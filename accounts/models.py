@@ -3,6 +3,17 @@ from origami_auth.base import AbstractOrigamiUser
 
 from common.helpers import column_length
 
+# Field names that code outside the model writes or lists, each spelled once.
+# The role names are origami-auth's columns (``origami_auth.views.ROLE_FIELDS``
+# holds them as a set, and a test holds the two together); the order here is
+# the one the admin's list and pages show them in.
+ROLE_ADMIN_FIELD = "is_role_admin"
+ROLE_FIELDS = (ROLE_ADMIN_FIELD, "is_dm", "is_player")
+#: The flag password reset reads (issue #931).
+EMAIL_VERIFIED_FIELD = "email_verified"
+#: The address waiting to replace the one on file, and when its link went.
+PENDING_EMAIL_FIELDS = ("pending_email", "pending_email_sent_at")
+
 
 class User(AbstractOrigamiUser):
     """Tarmar-studio's user, re-parented onto the shared abstract base.

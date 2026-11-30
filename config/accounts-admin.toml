@@ -1,0 +1,14 @@
+# The words Django's admin shows around an account: the headings of the
+# sections this site adds to the account pages at /admin/accounts/user/.
+#
+# Read once at startup (accounts.wording.load_admin_wording); a missing key or
+# an unknown key stops the server there rather than on a page.
+# ACCOUNTS_ADMIN_WORDING_FILE names another file. Change the wording freely.
+
+[user_admin]
+# The account's name and contact details.
+profile = "Profile"
+# Admin, Game Master and Player.
+roles = "Roles"
+# Whether the address on file is proved, which password reset needs (#931).
+email_confirmation = "Email confirmation"
