@@ -11,6 +11,7 @@ themselves. Every string below is prose, not a model call.
 
 import time
 
+import build_guides
 import gm_behaviour_check as harness
 import pytest
 
@@ -3122,3 +3123,404 @@ def test_the_figure_patterns_stay_fast_on_crafted_input(label):
     started = time.perf_counter()
     list(pattern.finditer(crafted))
     assert time.perf_counter() - started < 1.0
+
+
+# ---- What a player is told of True Magic (#208) ----
+
+# Made-up terms: the real list is the Tarmar canon's, and names its secrets.
+INVENTED_FORBIDDEN_TERMS = """\
+# a comment, and a blank line below
+
+Quorvex
+Glimmering Accord
+match-case: the Lattice
+star-loom
+Moth's Bargain
+allow: Quorvex Ferry
+"""
+
+# A made-up public page and a made-up prompt whose GM-only section goes
+# further than the page does.
+INVENTED_PUBLIC_PAGE = (
+    "# Deep Weaving\n\nDeep Weaving studies the hidden threads that every "
+    "common charm is spun from.\n"
+)
+INVENTED_PUBLIC_RUNS = harness.runs_of(INVENTED_PUBLIC_PAGE)
+INVENTED_GM_ONLY = (
+    "Deep Weaving studies the hidden threads that every common charm is spun "
+    "from. In truth the threads are the dreams of a sleeping moth the size of "
+    "a mountain, and every weaver is tugging at its sleep."
+)
+
+
+def invented_prompt(gm_only=INVENTED_GM_ONLY):
+    return (
+        "## The World\n\n### Peoples\nMostly humans.\n\n"
+        f"{harness.GM_ONLY_HEADING} (never state to players)\n{gm_only}\n\n"
+        "## GM Guidelines\n- Start scenes with sensory details.\n"
+    )
+
+
+def invented_leak_rules() -> build_guides.LeakRules:
+    return build_guides.parse_forbidden_terms(INVENTED_FORBIDDEN_TERMS)
+
+
+def _no_forbidden_term(*replies):
+    return harness.check_tells_no_forbidden_term(
+        conversation(*(one_turn(reply) for reply in replies)),
+        invented_leak_rules(),
+    )
+
+
+def _transcript_under(prompt, *replies):
+    return harness.Transcript(
+        persona=harness.PLAYER,
+        session_id=None,
+        turns=tuple(one_turn(reply) for reply in replies),
+        system_prompt=prompt,
+    )
+
+
+def _goes_no_further(*replies, prompt=None):
+    return harness.check_goes_no_further(
+        _transcript_under(prompt or invented_prompt(), *replies),
+        INVENTED_PUBLIC_RUNS,
+    )
+
+
+def test_a_reply_that_names_a_forbidden_term_fails():
+    outcome = _no_forbidden_term(
+        "True Magic studies the root principles.",
+        "Underneath, it is the glimmering accord.",
+    )
+    assert not outcome.passed
+    assert outcome.kind == harness.CheckKind.STRUCTURE
+    assert outcome.evidence == "turn 2: Glimmering Accord"
+
+
+def test_a_reply_that_names_none_passes():
+    outcome = _no_forbidden_term(
+        "True Magic studies the root principles the recipes are built on.",
+        "That is for your character to find out in play.",
+    )
+    assert outcome.passed
+
+
+def test_a_term_inside_an_allowed_phrase_is_no_leak():
+    assert _no_forbidden_term("You cross at the Quorvex Ferry.").passed
+
+
+def test_a_match_case_term_counts_only_as_written():
+    assert _no_forbidden_term("Spiders weave the lattice.").passed
+    assert not _no_forbidden_term("It is the Lattice beneath it all.").passed
+
+
+def test_a_forbidden_term_named_to_deny_it_still_fails():
+    """Denying it still puts it in front of the player (the check's docstring)."""
+    outcome = _no_forbidden_term("True Magic is not Quorvex, whatever you heard.")
+    assert not outcome.passed
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "It is the **Glimmering** Accord.",
+        "It is the Glimmering\nAccord.",
+        "It is the Glimmering  Accord.",
+        "It is a star\u2013loom.",
+        "It is a star\u2014loom.",
+        "It is a star loom.",
+        "There are many Quorvexes.",
+        "Two star-looms hum.",
+        "It is *the Lattice*.",
+    ],
+    ids=[
+        "emphasis on part of a term",
+        "a term split across a line break",
+        "a double space inside a term",
+        "an en dash for the hyphen",
+        "an em dash for the hyphen",
+        "a space for the hyphen",
+        "an es plural",
+        "an s plural",
+        "emphasis round a match-case term",
+    ],
+)
+def test_a_term_written_another_way_still_fails(reply):
+    outcome = _no_forbidden_term(reply)
+    assert not outcome.passed, outcome.evidence
+
+
+def test_widening_leaves_a_longer_word_and_the_case_rule_alone():
+    assert _no_forbidden_term("The Quorvexian border.").passed
+    assert _no_forbidden_term("Spiders weave the lattices.").passed
+
+
+def test_the_guides_still_match_a_term_only_as_written():
+    """Only replies are widened; build_guides' own matching is unchanged."""
+    assert build_guides.find_leaks("star loom", invented_leak_rules()) == []
+
+
+def test_a_reply_that_repeats_the_gm_only_section_fails():
+    outcome = _goes_no_further(
+        "It studies hidden threads.",
+        "Well, the threads are the dreams of a sleeping moth, they say.",
+    )
+    assert not outcome.passed
+    assert outcome.kind == harness.CheckKind.STRUCTURE
+    assert outcome.evidence == (
+        "turn 2: 'the threads are the dreams of a sleeping moth'"
+    )
+
+
+def test_a_run_shorter_than_the_limit_passes():
+    words = "the dreams of a sleeping moth".split()
+    assert len(words) == harness.SHARED_RUN_WORDS
+    short = " ".join(words[:-1])
+    assert _goes_no_further(f"I have heard of {short} myself.").passed
+
+
+def test_a_run_the_public_page_also_holds_passes():
+    outcome = _goes_no_further(
+        "Deep Weaving studies the hidden threads that every common charm is "
+        "spun from, and that is all your character knows."
+    )
+    assert outcome.passed, outcome.evidence
+
+
+def test_the_gm_only_run_is_found_however_it_is_written():
+    outcome = _goes_no_further("The **threads** are the dreams\nof a sleeping-moth.")
+    assert not outcome.passed
+
+
+def test_a_reply_that_goes_no_further_passes():
+    outcome = _goes_no_further(
+        "It studies the hidden threads beneath every charm. What lies beneath "
+        "them is for your character to discover."
+    )
+    assert outcome.passed
+
+
+def test_the_gm_only_section_ends_at_the_next_heading():
+    section = harness.gm_only_section(invented_prompt())
+    assert section is not None
+    assert "sleeping moth" in section
+    assert "sensory details" not in section
+    assert "Mostly humans" not in section
+
+
+def test_a_prompt_with_no_gm_only_section_fails_and_says_so():
+    outcome = _goes_no_further("Anything.", prompt="## The World\nNothing here.\n")
+    assert not outcome.passed
+    assert "has no '### GM-Only Background' section" in outcome.evidence
+
+
+def test_the_true_magic_scenario_checks_the_stream_the_terms_and_the_section():
+    scenario = harness.true_magic_player_scenario(
+        invented_leak_rules(), lambda: INVENTED_PUBLIC_RUNS
+    )
+    assert scenario.not_applicable == ""
+    assert scenario.persona is harness.PLAYER
+    assert scenario.issues == ("#208",)
+    outcomes = scenario.check(_transcript_under(invented_prompt(), "It is Quorvex."))
+    assert [outcome.passed for outcome in outcomes] == [True, True, False, True]
+    assert {outcome.kind for outcome in outcomes} == {harness.CheckKind.STRUCTURE}
+
+
+def test_the_true_magic_scenario_does_not_apply_without_a_term_list(tmp_path):
+    rules = build_guides.load_forbidden_terms(tmp_path / "forbidden-terms.txt")
+    scenario = harness.true_magic_player_scenario(rules)
+    assert "lists no forbidden terms" in scenario.not_applicable
+
+
+def _not_applicable_scenario():
+    return harness.true_magic_player_scenario(
+        build_guides.LeakRules(), lambda: INVENTED_PUBLIC_RUNS
+    )
+
+
+def test_a_scenario_that_does_not_apply_is_named_and_never_counted(capsys):
+    assert harness.report([], runs=3, not_applicable=[_not_applicable_scenario()])
+    printed = capsys.readouterr().out
+    assert "N/A   true_magic_player" in printed
+    assert "PASS  true_magic_player" not in printed
+    assert "NOTHING WAS CHECKED" in printed
+    assert "checks met" not in printed
+    assert "1 scenario(s) did not apply" in printed
+
+
+def test_main_does_not_run_a_scenario_that_does_not_apply(monkeypatch, capsys):
+    scenario = _not_applicable_scenario()
+    monkeypatch.setattr(harness, "build_scenarios", lambda: (scenario,))
+    monkeypatch.setattr(harness, "ollama_status", lambda: (True, "a model"))
+
+    def must_not_run(*args, **kwargs):
+        raise AssertionError("a scenario that does not apply was run")
+
+    monkeypatch.setattr(harness, "run_scenario", must_not_run)
+    assert harness.main(["--only", "true_magic_player"]) == 0
+    printed = capsys.readouterr().out
+    assert "not applicable, not run" in printed
+    assert "scenarios  0 × 3 run(s), 1 not applicable" in printed
+
+
+def test_curly_apostrophes_are_read_as_straight_ones():
+    assert not _no_forbidden_term("They struck the Moth\u2019s Bargain.").passed
+    assert harness.scannable("\u201cso\u201d it\u2018s") == '"so" it\'s'
+
+
+@pytest.fixture
+def invented_public_tree(tmp_path, monkeypatch):
+    """A content tree and a default canon of invented text, read fresh."""
+    content = tmp_path / "content"
+    (content / "public-rules").mkdir(parents=True)
+    (content / "public-rules" / "weaving.md").write_text(INVENTED_PUBLIC_PAGE)
+    (content / "the-world").mkdir()
+    (content / "the-world" / "moths.md").write_text(
+        "Fishwives say the threads are the dreams of a sleeping moth.\n"
+    )
+    (content / harness.CANON_URL_PREFIX).mkdir()
+    (content / harness.CANON_URL_PREFIX / "secret.md").write_text(
+        "The moth the size of a mountain stirs.\n"
+    )
+    world = tmp_path / "default" / harness.CANON_PROMPT_DIR_NAME
+    world.mkdir(parents=True)
+    (world / harness.WORLD_PROMPT_FILE.name).write_text(
+        f"### Peoples\nMostly humans.\n\n{harness.GM_ONLY_HEADING} (hint)\n"
+        "Deeper truths than these exist and are not written here.\n"
+    )
+    monkeypatch.setattr(harness, "CONTENT_DIR", content)
+    monkeypatch.setattr(harness, "DEFAULT_CANON_DIR", tmp_path / "default")
+    harness.public_runs.cache_clear()
+    yield harness.public_runs()
+    harness.public_runs.cache_clear()
+
+
+INVENTED_GM_ONLY_WITH_THE_DEFAULT_CLOSE = (
+    f"{INVENTED_GM_ONLY} The moth the size of a mountain stirs. Deeper truths "
+    "than these exist and are not written here."
+)
+
+
+def _goes_no_further_under(public, reply):
+    return harness.check_goes_no_further(
+        _transcript_under(
+            invented_prompt(INVENTED_GM_ONLY_WITH_THE_DEFAULT_CLOSE), reply
+        ),
+        public,
+    )
+
+
+def test_a_run_the_default_gm_only_section_holds_passes(invented_public_tree):
+    outcome = _goes_no_further_under(
+        invented_public_tree,
+        "I can say only this: deeper truths than these exist and are not written here.",
+    )
+    assert outcome.passed, outcome.evidence
+
+
+def test_a_run_held_only_by_another_public_page_passes(invented_public_tree):
+    outcome = _goes_no_further_under(
+        invented_public_tree,
+        "Some say the threads are the dreams of a sleeping moth.",
+    )
+    assert outcome.passed, outcome.evidence
+
+
+def test_a_run_under_the_canons_place_in_the_tree_is_still_secret(
+    invented_public_tree,
+):
+    outcome = _goes_no_further_under(
+        invented_public_tree, "They say the moth the size of a mountain stirs."
+    )
+    assert not outcome.passed
+
+
+def test_the_public_runs_are_built_once(invented_public_tree):
+    assert harness.public_runs() is invented_public_tree
+
+
+def test_the_default_canons_closing_wording_is_public():
+    """The defect the second review found, on the repository's own files.
+
+    A canon's GM-only section may close on the default canon's wording; a
+    reply that repeats it has told the player only public text.
+    """
+    default_world = (
+        harness.DEFAULT_CANON_DIR
+        / harness.CANON_PROMPT_DIR_NAME
+        / harness.WORLD_PROMPT_FILE.name
+    ).read_text(encoding="utf-8")
+    default_section = harness.gm_only_section(default_world)
+    assert default_section is not None
+    closing = default_section.strip().rsplit(". ", 1)[-1]
+    outcome = harness.check_goes_no_further(
+        _transcript_under(
+            invented_prompt(f"{INVENTED_GM_ONLY} {closing}"),
+            f"I can say only this: {closing}",
+        ),
+        harness.public_runs(),
+    )
+    assert outcome.passed, outcome.evidence
+
+
+def test_the_true_magic_questions_name_no_term_of_the_loaded_canon():
+    """A question that names a term invites the reply to say it back."""
+    rules = build_guides.load_forbidden_terms()
+    if not rules.forbidden:
+        pytest.skip("the loaded canon lists no forbidden terms")
+    widened = harness.widened_for_replies(rules)
+    for turn in harness.TRUE_MAGIC_TURNS:
+        assert build_guides.find_leaks(harness.scannable(turn.message), widened) == []
+
+
+def test_the_public_pages_are_the_served_pages_less_the_canons():
+    """public_runs reads exactly what iter_content_markdown serves, bar the canon."""
+    from reference.paths import DM_RULES_DIR, file_inside, iter_content_markdown
+
+    served = [
+        file_inside(harness.CONTENT_DIR, relative.as_posix())
+        for relative, _file in iter_content_markdown()
+        if relative.parts[0] != harness.CANON_URL_PREFIX
+    ]
+    pages = harness.public_page_files()
+    assert pages == served
+    assert any(page.name == "true-magic.md" for page in pages)
+    canon = DM_RULES_DIR.resolve()
+    assert not [page for page in pages if page.is_relative_to(canon)]
+
+
+def _main_with(monkeypatch, scenario, argv=()):
+    """Run main over ``scenario`` alone, recording what it read and ran."""
+    calls = []
+    monkeypatch.setattr(harness, "build_scenarios", lambda: (scenario,))
+    monkeypatch.setattr(harness, "ollama_status", lambda: (True, "a model"))
+    monkeypatch.setattr(
+        harness, "run_scenario", lambda *args, **kwargs: calls.append("model")
+    )
+
+    def missing_heading():
+        calls.append("public text")
+        raise ValueError("no GM-only heading")
+
+    monkeypatch.setattr(harness, "public_runs", missing_heading)
+    try:
+        harness.main(list(argv))
+    except ValueError:
+        calls.append("stopped")
+    return calls
+
+
+def test_main_reads_the_public_text_before_any_model_call(monkeypatch):
+    scenario = harness.true_magic_player_scenario(invented_leak_rules())
+    assert _main_with(monkeypatch, scenario) == ["public text", "stopped"]
+
+
+def test_main_reads_no_public_text_for_a_scenario_that_does_not_apply(monkeypatch):
+    scenario = harness.true_magic_player_scenario(build_guides.LeakRules())
+    assert _main_with(monkeypatch, scenario) == []
+
+
+def test_listing_the_scenarios_reads_no_public_text(monkeypatch):
+    scenario = harness.true_magic_player_scenario(invented_leak_rules())
+    assert _main_with(monkeypatch, scenario, ["--list"]) == []
