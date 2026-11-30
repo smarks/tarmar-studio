@@ -63,6 +63,18 @@ module.exports = defineConfig({
         EMAIL_BACKEND: FILE_EMAIL_BACKEND,
         EMAIL_FILE_PATH: E2E_MAIL_DIRECTORY,
         E2E_DICE_SEEDING: 'true',
+        // Believe X-Real-IP from the loopback peer, as production believes
+        // nginx's, so a spec whose context sends one is a client of its own
+        // (e2e/django.js specClientAddress): its limiter counters are then
+        // its alone, and no other worker's sign-in moves them. Every other
+        // request sends no such header and stays 127.0.0.1. The peer list
+        // and the shared secret are pinned to their defaults (loopback,
+        // none) so a developer's .env cannot change what the suite tests.
+        // A reused dev server (E2E_PORT unset) was not started with these,
+        // so the address-keyed specs fail there; set E2E_PORT to avoid it.
+        TRUST_PROXY_IP_HEADER: 'true',
+        TRUSTED_PROXY_IPS: '',
+        PROXY_SHARED_SECRET: '',
       },
     },
   ],

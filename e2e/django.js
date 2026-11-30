@@ -84,10 +84,78 @@ function readDjangoJson(script, tag) {
 
 /**
  * The address every Playwright worker reaches the dev server from, and so the
- * one the per-address limiters key on in a spec. Declared once here, as
+ * one the per-address limiters key on, unless a spec arrives from an address
+ * of its own (specClientAddress below). Declared once here, as
  * common/test_helpers.py declares it once for the Python tests.
  */
 const TEST_CLIENT_ADDRESS = '127.0.0.1';
+
+/**
+ * The header the dev server takes a client's address from when its peer is
+ * loopback: nginx's, which common.helpers.client_ip reads first.
+ * playwright.config.js turns that trust on for the dev server, as production
+ * has it behind nginx.
+ */
+const CLIENT_ADDRESS_HEADER = 'X-Real-IP';
+
+/** The /24s the per-worker spec addresses come from (RFC 5737 TEST-NET-2, -3). */
+const SPEC_CLIENT_NETWORK = '198.51.100';
+const OTHER_SPEC_CLIENT_NETWORK = '203.0.113';
+
+/**
+ * A client address of this worker's own, for a spec that reads, spends or
+ * releases a per-address limiter's counter.
+ *
+ * Every other request reaches the server from TEST_CLIENT_ADDRESS, so a
+ * counter keyed on it is charged and refunded by every sign-in in every
+ * worker (the login limiter charges before the password is checked and
+ * refunds a genuine sign-in). A spec reading that counter as a before and
+ * after, or deleting its row, races them all: a sign-in charged when the
+ * "before" was read and refunded later makes the "after" one short. A
+ * context that sends this address is a client of its own, whose counter no
+ * other spec touches. One address per worker, from a documentation range
+ * (TEST-NET-2, RFC 5737): only one test runs in a worker at a time.
+ * @param {{parallelIndex: number}} testInfo
+ * @returns {string}
+ */
+function specClientAddress(testInfo) {
+    return workerAddress(SPEC_CLIENT_NETWORK, testInfo);
+}
+
+/**
+ * A second address of this worker's own, from another documentation range
+ * (TEST-NET-3), for a test that needs a client besides specClientAddress's,
+ * such as one whose counter must survive a reset of the first.
+ * @param {{parallelIndex: number}} testInfo
+ * @returns {string}
+ */
+function otherSpecClientAddress(testInfo) {
+    return workerAddress(OTHER_SPEC_CLIENT_NETWORK, testInfo);
+}
+
+/**
+ * This worker's host in the /24 `network`: parallelIndex is never shared by
+ * two tests running at once.
+ * @param {string} network - the first three octets
+ * @param {{parallelIndex: number}} testInfo
+ * @returns {string}
+ */
+function workerAddress(network, testInfo) {
+    const host = testInfo.parallelIndex + 1;
+    if (host > 254) {
+        throw new Error(`no address in ${network} for worker ${testInfo.parallelIndex}`);
+    }
+    return `${network}.${host}`;
+}
+
+/**
+ * The headers a browser context sends to arrive from `address`.
+ * @param {string} address
+ * @returns {Record<string, string>}
+ */
+function clientAddressHeaders(address) {
+    return { [CLIENT_ADDRESS_HEADER]: address };
+}
 
 module.exports = {
     runDjangoCommand,
@@ -95,4 +163,7 @@ module.exports = {
     readDjangoShell,
     readDjangoJson,
     TEST_CLIENT_ADDRESS,
+    specClientAddress,
+    otherSpecClientAddress,
+    clientAddressHeaders,
 };
