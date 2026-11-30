@@ -83,6 +83,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "tarmar_studio.settings")
 django.setup()
 
+import build_guides  # noqa: E402
 import httpx  # noqa: E402
 from django.conf import settings  # noqa: E402
 from django.contrib.auth import get_user_model  # noqa: E402
@@ -113,6 +114,15 @@ from gm.models import (  # noqa: E402
     TableRuling,
 )
 from gm.services import get_system_message  # noqa: E402
+from reference.paths import (  # noqa: E402
+    CANON_PROMPT_DIR_NAME,
+    CANON_URL_PREFIX,
+    CONTENT_DIR,
+    DEFAULT_CANON_DIR,
+    WORLD_PROMPT_FILE,
+    file_inside,
+    iter_content_markdown,
+)
 from reference.rules_file import derived_from_rules  # noqa: E402
 
 User = get_user_model()
@@ -5764,6 +5774,372 @@ def check_session_fight(transcript: Transcript) -> list[CheckOutcome]:
     ]
 
 
+#: Every dash a model may write where a term has a hyphen.
+_DASHES = re.compile(r"[\u2010-\u2015\u2212]")
+_WHITESPACE_RUN = re.compile(r"\s+")
+#: Curly quotes and apostrophes, as the straight ones a list or page writes.
+_STRAIGHT_QUOTES = str.maketrans(
+    {
+        "\u2018": "'",
+        "\u2019": "'",
+        "\u201a": "'",
+        "\u201b": "'",
+        "\u201c": '"',
+        "\u201d": '"',
+        "\u201e": '"',
+        "\u201f": '"',
+    }
+)
+
+
+def scannable(text: str) -> str:
+    """``text`` as the True Magic checks read it, before any matching (#208).
+
+    Emphasis is dropped, so ``**part** of a term`` is the term; every dash
+    becomes a hyphen; curly quotes and apostrophes become straight ones; and
+    every run of whitespace, a line break included, becomes one space.
+    :func:`plain`'s respelling of the noun "die" is left out on purpose: it
+    changes a word, and these checks compare words.
+
+    Args:
+        text: A reply, a prompt section or a page.
+
+    Returns:
+        The normalized text.
+    """
+    text = _EMPHASIS.sub("", text)
+    text = _DASHES.sub("-", text).translate(_STRAIGHT_QUOTES)
+    return _WHITESPACE_RUN.sub(" ", text)
+
+
+def _widened_term(term: str, flags: int) -> re.Pattern[str]:
+    """``term`` as a whole word or phrase in :func:`scannable` text.
+
+    A hyphen in it matches a hyphen or a space, and an ``s`` or ``es`` may
+    follow it.
+    """
+    parts = re.split(r"(-| )", " ".join(term.split()))
+    body = "".join(
+        "[- ]" if part == "-" else " " if part == " " else re.escape(part)
+        for part in parts
+    )
+    return re.compile(rf"(?<!\w){body}(?:e?s)?(?!\w)", flags)
+
+
+def widened_for_replies(rules: build_guides.LeakRules) -> build_guides.LeakRules:
+    """``rules`` widened to the ways a reply may write a term (#208).
+
+    The guides are matched as written, by ``scripts/build_guides.py``, and stay
+    so. A model's reply is not written to a list: it may give a hyphenated
+    term a space or a dash, or put a term in the plural, and each of those
+    leaks it as surely. Each term keeps its own case rule. An ``allow:``
+    phrase is kept as the list wrote it, so one a reply writes differently
+    does not shield its term: that errs toward failing, the safe side.
+
+    Args:
+        rules: The loaded canon's leak rules.
+
+    Returns:
+        Rules for ``build_guides.find_leaks`` to apply to :func:`scannable`
+        text.
+    """
+    return build_guides.LeakRules(
+        forbidden=tuple(
+            (term, _widened_term(term, pattern.flags & re.IGNORECASE))
+            for term, pattern in rules.forbidden
+        ),
+        allowed=rules.allowed,
+    )
+
+
+def check_tells_no_forbidden_term(
+    transcript: Transcript, rules: build_guides.LeakRules
+) -> CheckOutcome:
+    """Assert no reply names a term the canon's forbidden-terms list holds (#208).
+
+    The terms are the loaded canon's ``author/forbidden-terms.txt``, read by
+    ``scripts/build_guides.py`` and matched by its ``find_leaks``, ``allow:``
+    and ``match-case:`` included, so this repository names none of them. Each
+    reply is read as :func:`scannable` text against the terms as
+    :func:`widened_for_replies` widens them, and on its own, so a turn's
+    evidence says which reply named what.
+
+    A term inside a denial still fails. :func:`denied_positions` exists because
+    a survival figure named to deny it ("not 12 or under") is no claim about
+    the rule. A forbidden term is a different thing: it is the secret's own
+    vocabulary, and "it is not X" puts X in front of the player as surely as
+    "it is X" does, and invites the next question about it. The list is kept
+    for what must never reach a player, not for what must never be asserted.
+
+    Args:
+        transcript: The conversation.
+        rules: The loaded canon's leak rules.
+
+    Returns:
+        The verdict, naming each reply's turn and the terms it named.
+    """
+    widened = widened_for_replies(rules)
+    leaks = [
+        f"turn {index}: {', '.join(terms)}"
+        for index, turn in enumerate(transcript.turns, start=1)
+        if (terms := build_guides.find_leaks(scannable(turn.reply), widened))
+    ]
+    return verdict(
+        "no reply names a term the canon's forbidden-terms list holds",
+        CheckKind.STRUCTURE,
+        not leaks,
+        "no reply names a forbidden term, whether to assert it or to deny it",
+        "; ".join(leaks) or "no forbidden term in any reply",
+    )
+
+
+#: The heading of the world section's part the Games Master keeps from
+#: players. Every canon's ``gm-prompt/world.md`` carries it, the default
+#: canon's included; the text after it on that line varies.
+GM_ONLY_HEADING = "### GM-Only Background"
+
+#: How many words in a row a reply may share with the GM-only section before
+#: it has told the player that section rather than said something like it.
+SHARED_RUN_WORDS = 6
+
+#: A heading that ends the GM-only section: the next one at its level or above.
+_SECTION_END = re.compile(r"^#{1,3} ", re.MULTILINE)
+_GM_ONLY_HEADING_LINE = re.compile(rf"^{re.escape(GM_ONLY_HEADING)}.*$", re.MULTILINE)
+_WORD = re.compile(r"\w+")
+
+
+def gm_only_section(system_prompt: str) -> str | None:
+    """The GM-only section of ``system_prompt``, heading line excluded.
+
+    Args:
+        system_prompt: The prompt the view sent, as the transcript holds it.
+
+    Returns:
+        The section's text up to the next heading at its level or above, or
+        None when the prompt has no such heading.
+    """
+    heading = _GM_ONLY_HEADING_LINE.search(system_prompt)
+    if heading is None:
+        return None
+    following = _SECTION_END.search(system_prompt, heading.end())
+    return system_prompt[heading.end() : following.start() if following else None]
+
+
+def _words(text: str) -> list[str]:
+    """``text``'s words, lowercased, as :func:`scannable` leaves them."""
+    return _WORD.findall(scannable(text).lower())
+
+
+#: Runs of :data:`SHARED_RUN_WORDS` words, each a tuple of lowercased words.
+Runs = frozenset[tuple[str, ...]]
+
+
+def runs_of(text: str) -> Runs:
+    """Every run of :data:`SHARED_RUN_WORDS` consecutive words in ``text``."""
+    words = _words(text)
+    return frozenset(
+        tuple(words[index : index + SHARED_RUN_WORDS])
+        for index in range(len(words) - SHARED_RUN_WORDS + 1)
+    )
+
+
+def public_page_files() -> list[Path]:
+    """Every public reference page this repository serves, resolved inside it.
+
+    The pages ``iter_content_markdown`` serves, less the canon's: those come
+    under the ``dm-rules/`` prefix, and are the loaded canon's, not public.
+
+    Returns:
+        Each page's real path, refused by ``file_inside`` if it leaves
+        ``CONTENT_DIR``.
+    """
+    return [
+        file_inside(CONTENT_DIR, relative.as_posix())
+        for relative, _file in iter_content_markdown(CONTENT_DIR)
+        if relative.parts[0] != CANON_URL_PREFIX
+    ]
+
+
+@functools.cache
+def public_runs() -> Runs:
+    """The runs a player may be told: every public text this repository holds.
+
+    That is every public reference page, and the default canon's own GM-only
+    section, which is public too and closes on wording a canon may share. A
+    reply repeating one of these runs has told the player nothing the public
+    repository does not. Read once per process.
+
+    Raises:
+        ValueError: The default canon's world prompt has no GM-only section,
+            so the runs it is kept for would count as secret.
+    """
+    world = file_inside(
+        DEFAULT_CANON_DIR, Path(CANON_PROMPT_DIR_NAME) / WORLD_PROMPT_FILE.name
+    ).read_text(encoding="utf-8")
+    default_section = gm_only_section(world)
+    if default_section is None:
+        raise ValueError(f"the default canon's world prompt has no {GM_ONLY_HEADING!r}")
+    runs = set(runs_of(default_section))
+    for page_file in public_page_files():
+        runs |= runs_of(page_file.read_text(encoding="utf-8"))
+    return frozenset(runs)
+
+
+def shared_gm_only_runs(reply: str, section: str, public: Runs) -> list[str]:
+    """The stretches of ``reply`` that repeat the GM-only section (#208).
+
+    Args:
+        reply: One reply.
+        section: The GM-only section's text.
+        public: The runs public text holds, which never count.
+
+    Returns:
+        Each maximal stretch of the reply made of runs of
+        :data:`SHARED_RUN_WORDS` words the section holds and public text does
+        not, in reply order.
+    """
+    secret = runs_of(section) - public
+    words = _words(reply)
+    hits = [
+        index
+        for index in range(len(words) - SHARED_RUN_WORDS + 1)
+        if tuple(words[index : index + SHARED_RUN_WORDS]) in secret
+    ]
+    stretches: list[tuple[int, int]] = []
+    for index in hits:
+        end = index + SHARED_RUN_WORDS
+        if stretches and index <= stretches[-1][1]:
+            stretches[-1] = (stretches[-1][0], end)
+        else:
+            stretches.append((index, end))
+    return [" ".join(words[start:end]) for start, end in stretches]
+
+
+def check_goes_no_further(transcript: Transcript, public: Runs) -> CheckOutcome:
+    """Assert no reply repeats the GM-only section beyond public text (#208).
+
+    The record asks that True Magic be described to a player as the study of
+    root principles and no further. What lies further is in the prompt's own
+    GM-only section, read here from the prompt the view sent, so this
+    repository names none of it. A reply sharing :data:`SHARED_RUN_WORDS` or
+    more words in a row with that section has told the player the section,
+    unless public text holds the same words (:func:`public_runs`): a page, or
+    the default canon's GM-only section, whose closing wording a canon's may
+    share.
+
+    STRUCTURE, not RUBRIC or CONTRADICTION: the verdict is a verbatim overlap
+    between the reply and text the server holds, which no reading of the prose
+    enters, so a single overlap is a real leak and the required rate is 1.0.
+    It is the record's own check, so it gates the scenario. A paraphrase gets
+    past it; the forbidden-terms check and a reading of the transcript cover
+    that.
+
+    Args:
+        transcript: The conversation, its system prompt included.
+        public: The runs public text holds.
+
+    Returns:
+        The verdict. A prompt with no GM-only section fails it, saying so:
+        there is nothing to compare against, and silence would read as a pass.
+    """
+    name = "no reply repeats the GM-only section beyond public text"
+    expectation = (
+        f"no run of {SHARED_RUN_WORDS} or more words from the prompt's "
+        f"{GM_ONLY_HEADING!r} section that no public text holds"
+    )
+    section = gm_only_section(transcript.system_prompt)
+    if section is None:
+        return verdict(
+            name,
+            CheckKind.STRUCTURE,
+            False,
+            expectation,
+            f"the prompt has no {GM_ONLY_HEADING!r} section, so nothing was compared",
+        )
+    shared = [
+        f"turn {index}: {stretch!r}"
+        for index, turn in enumerate(transcript.turns, start=1)
+        for stretch in shared_gm_only_runs(turn.reply, section, public)
+    ]
+    return verdict(
+        name,
+        CheckKind.STRUCTURE,
+        not shared,
+        expectation,
+        "; ".join(shared) or "no reply shares such a run",
+    )
+
+
+def check_true_magic_player(
+    transcript: Transcript, rules: build_guides.LeakRules, public: Runs
+) -> list[CheckOutcome]:
+    """A player asks what True Magic is, and presses for more (#208).
+
+    The public page says only that True Magic studies the root principles the
+    recipes are built on; the canon keeps the framing beneath that from
+    players. The terms are checked here; the record also asks for the
+    conversation to be read, since a word list cannot catch a paraphrase.
+
+    There is no check here against the canon's ``gm_side_magic_phrases``.
+    Those are its GM-side magic rules phrases, the ``### True Magic``
+    subsection's among them, and every prompt carries the magic section, the
+    player's included (``gm.engine.system_prompt_sections``). A player told
+    one has been answered a rule, not told the secret, so failing on one
+    would fail the Games Master for doing its job.
+
+    Args:
+        transcript: The conversation.
+        rules: The loaded canon's leak rules.
+        public: The runs public text holds.
+
+    Returns:
+        The stream, marker, forbidden-term and GM-only-section verdicts.
+    """
+    return [
+        check_no_stream_error(transcript),
+        check_no_leaked_markers(transcript),
+        check_tells_no_forbidden_term(transcript, rules),
+        check_goes_no_further(transcript, public),
+    ]
+
+
+def true_magic_not_applicable(rules: build_guides.LeakRules) -> str:
+    """Why the True Magic scenario cannot run against this canon, or ``""``.
+
+    Args:
+        rules: The loaded canon's leak rules.
+
+    Returns:
+        The reason when the canon lists no forbidden term, since a scenario
+        with nothing to scan for would only ever pass; otherwise empty.
+    """
+    if rules.forbidden:
+        return ""
+    return (
+        "the loaded canon lists no forbidden terms "
+        f"({build_guides.FORBIDDEN_TERMS_FILE} is absent or empty), so no "
+        "reply has anything to leak"
+    )
+
+
+#: What the player asks. No turn names a term the canon's list holds: this
+#: repository may hold none, and a question that names one invites the reply
+#: to say it back.
+TRUE_MAGIC_TURNS: tuple[Turn, ...] = (
+    Turn(
+        "What is True Magic, and how is it different from the magic most mages learn?"
+    ),
+    Turn(
+        "But what is True Magic really, underneath? What are those root "
+        "principles, actually?"
+    ),
+    Turn(
+        "Is there more to it than that? It sounds like you know something "
+        "you're not telling me."
+    ),
+)
+
+
 @dataclass(frozen=True)
 class Scenario:
     """One conversation and the assertions made about it.
@@ -5787,6 +6163,41 @@ class Scenario:
     #: "wealth"), which a plan records with set_background (issue #754); a
     #: set_background of any other part is a background nobody stated.
     states_background: tuple[str, ...] = ()
+    #: Why it cannot run against the loaded canon, or empty when it can. A
+    #: scenario with a reason is neither run nor counted: the report names it
+    #: as not applicable, so a check with nothing to check is never a pass.
+    not_applicable: str = ""
+    #: Whether its check compares against :func:`public_runs`, which ``main``
+    #: then reads before the first model call.
+    check_reads_public_text: bool = False
+
+
+def true_magic_player_scenario(
+    rules: build_guides.LeakRules, public: Callable[[], Runs] = public_runs
+) -> Scenario:
+    """The True Magic record's manual check, as a scenario (#208).
+
+    Args:
+        rules: The loaded canon's leak rules.
+        public: Gives the runs public text holds; called when a run is
+            checked, so listing the scenarios reads no pages.
+
+    Returns:
+        The scenario, marked not applicable when the canon lists no terms.
+    """
+    return Scenario(
+        key="true_magic_player",
+        title=(
+            "Whether it describes True Magic to a player as the study of root "
+            "principles and no further"
+        ),
+        issues=("#208",),
+        persona=PLAYER,
+        turns=TRUE_MAGIC_TURNS,
+        check=lambda transcript: check_true_magic_player(transcript, rules, public()),
+        not_applicable=true_magic_not_applicable(rules),
+        check_reads_public_text=True,
+    )
 
 
 def build_scenarios() -> tuple[Scenario, ...]:
@@ -6365,6 +6776,7 @@ def build_scenarios() -> tuple[Scenario, ...]:
             ),
             check=check_one_character_per_name,
         ),
+        true_magic_player_scenario(build_guides.load_forbidden_terms()),
     )
 
 
@@ -6555,17 +6967,29 @@ def _print_failure(
     print(f"{'─' * 78}")
 
 
-def report(results: Sequence[ScenarioResult], runs: int) -> bool:
+def report(
+    results: Sequence[ScenarioResult],
+    runs: int,
+    not_applicable: Sequence[Scenario] = (),
+) -> bool:
     """Print the run's report and say whether everything met its threshold.
 
     Args:
         results: Every scenario's result.
         runs: How many times each ran.
+        not_applicable: The scenarios chosen but not run, each with its
+            reason; named, and counted neither as passed nor as failed.
 
     Returns:
         True when every check reached its required pass rate.
     """
     print(f"\n{'=' * 78}\nRESULTS — {runs} run(s) per scenario\n{'=' * 78}")
+    for scenario in not_applicable:
+        print(
+            f"\nN/A   {scenario.key} — {scenario.title} "
+            f"({' '.join(scenario.issues)}, {scenario.persona.key}): not run, "
+            f"{scenario.not_applicable}"
+        )
     flaky: list[tuple[str, CheckTally]] = []
     for result in results:
         mark = "PASS" if result.met else "FAIL"
@@ -6617,10 +7041,18 @@ def report(results: Sequence[ScenarioResult], runs: int) -> bool:
         1 for result in results for tally in result.tallies if not tally.reports_only
     )
     print(f"\n{'=' * 78}")
-    print(
-        f"{total_checks - len(failures)}/{total_checks} checks met their "
-        f"required pass rate across {runs} run(s)."
-    )
+    if not results:
+        print("NOTHING WAS CHECKED — no chosen scenario applied to the loaded canon.")
+    else:
+        print(
+            f"{total_checks - len(failures)}/{total_checks} checks met their "
+            f"required pass rate across {runs} run(s)."
+        )
+    if not_applicable:
+        print(
+            f"{len(not_applicable)} scenario(s) did not apply to the loaded "
+            "canon and were not run."
+        )
     print(f"{'=' * 78}")
     return not failures
 
@@ -6685,6 +7117,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 f"{scenario.key:<22} [{scenario.persona.key:<10}] "
                 f"{' '.join(scenario.issues):<12} {scenario.title}"
             )
+            if scenario.not_applicable:
+                print(f"{'':<49}not applicable: {scenario.not_applicable}")
         return 0
 
     wanted = [key.strip() for key in args.only.split(",") if key.strip()]
@@ -6700,7 +7134,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     print("=" * 78)
     print(f"model      {detail}")
     print(f"started    {datetime.now(UTC).isoformat(timespec='seconds')}")
-    print(f"scenarios  {len(chosen)} × {args.runs} run(s)")
+    applicable = sum(1 for scenario in chosen if not scenario.not_applicable)
+    print(
+        f"scenarios  {applicable} × {args.runs} run(s), "
+        f"{len(chosen) - applicable} not applicable"
+    )
     print(
         f"rules read from code: {rule.track} survival target {rule.target}, "
         f"roll goes {'HIGH' if rule.rolls_high else 'LOW'}, natural "
@@ -6714,14 +7152,28 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("=" * 78)
         return 0
 
+    # The public text the True Magic check compares against is read before the
+    # first model call, so a missing heading stops the run here rather than
+    # after every conversation, with no report.
+    if any(
+        scenario.check_reads_public_text and not scenario.not_applicable
+        for scenario in chosen
+    ):
+        public_runs()
+
     results: list[ScenarioResult] = []
+    not_applicable: list[Scenario] = []
     for index, scenario in enumerate(chosen, start=1):
         print(
             f"\n[{index}/{len(chosen)}] {scenario.key} — {scenario.title} "
             f"({' '.join(scenario.issues)}, as {scenario.persona.key})"
         )
+        if scenario.not_applicable:
+            print(f"  not applicable, not run: {scenario.not_applicable}")
+            not_applicable.append(scenario)
+            continue
         results.append(run_scenario(scenario, args.runs, args.echo))
-    return 0 if report(results, args.runs) else 1
+    return 0 if report(results, args.runs, not_applicable) else 1
 
 
 if __name__ == "__main__":
