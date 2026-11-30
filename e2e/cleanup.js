@@ -4,14 +4,15 @@
  * The teardown removes the seeded accounts, and every battle a signed-in spec
  * makes goes with its account through `created_by`. A guest's battle has no
  * `created_by` (#305), so the guest spec's battles outlived every run. And the
- * guest rate limit counts every new guest battle from 127.0.0.1, so a repeat
+ * guest rate limit counts every new guest battle per address, so a repeat
  * run of the guest spec spent the hour's allowance on its sixth battle and
  * then tested the rate limit instead of the arena.
  *
  * Both scripts are narrow on purpose: a developer's own guest battles in the
- * same dev database carry no `E2E Guest ` name and survive, and only the
- * guest-battle rate key is cleared, never the login or gate counters. The
- * limit itself keeps its own server test (battle/tests/test_guest_play.py).
+ * same dev database carry no `E2E Guest ` name and survive, and only one
+ * address's guest-battle rate key is cleared, never another address's and
+ * never the login or gate counters. The limit itself keeps its own server
+ * test (battle/tests/test_guest_play.py).
  */
 
 const { runDjangoShell } = require('./django');
@@ -38,13 +39,18 @@ print(f'Deleted {battles} guest battle object(s) and {drafts} guest draft object
 `;
 }
 
-/** The Python that resets the guest-battle rate window for every client IP. */
-function guestRateResetScript() {
+/**
+ * The Python that resets the guest-battle rate window for `clientAddress`.
+ * @param {string} clientAddress
+ */
+function guestRateResetScript(clientAddress) {
     return `
 from battle.limits import GUEST_RATE_KEY_PREFIX
 from common.models import RateLimitCounter
 
-RateLimitCounter.objects.filter(key__startswith=GUEST_RATE_KEY_PREFIX).delete()
+RateLimitCounter.objects.filter(
+    key=GUEST_RATE_KEY_PREFIX + ${JSON.stringify(clientAddress)}
+).delete()
 `;
 }
 
@@ -59,9 +65,14 @@ function deleteGuestTestBattles(namePrefix = E2E_GUEST_BATTLE_PREFIX) {
     runDjangoShell(guestBattleCleanupScript(namePrefix));
 }
 
-/** Give the next guest test a fresh rate window (issue #882). */
-function resetGuestBattleRate() {
-    runDjangoShell(guestRateResetScript());
+/**
+ * Give the next guest test from `clientAddress` a fresh rate window (issue
+ * #882). Only that address's window: another worker's guest test, arriving
+ * from its own address (e2e/django.js specClientAddress), keeps its count.
+ * @param {string} clientAddress
+ */
+function resetGuestBattleRate(clientAddress) {
+    runDjangoShell(guestRateResetScript(clientAddress));
 }
 
 module.exports = {

@@ -54,8 +54,7 @@ LIVE_STATUSES = (
 
 
 #: The start of every guest-battle rate key; the client IP follows it. The
-#: e2e suite resets these keys between guest tests (issue #882), since every
-#: Playwright page is 127.0.0.1.
+#: e2e suite resets its own worker's key between guest tests (issue #882).
 GUEST_RATE_KEY_PREFIX = "rate_limit:guest-battle:"
 
 

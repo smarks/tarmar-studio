@@ -11,7 +11,7 @@ const os = require('os');
 const path = require('path');
 const { test, expect } = require('@playwright/test');
 const { uniqueStamp } = require('./unique-name');
-const { readDjangoShell } = require('./django');
+const { readDjangoShell, specClientAddress, otherSpecClientAddress } = require('./django');
 const {
     E2E_GUEST_BATTLE_PREFIX,
     deleteGuestTestBattles,
@@ -53,35 +53,45 @@ Battle.objects.filter(pk__in=[${ids[2]}, ${ids[3]}]).delete()
         expect(left).toContain('LEFT False False True True');
     });
 
-    test('a guest test starts with a fresh guest-battle rate window', () => {
+    test('a guest test starts with a fresh guest-battle rate window, and only its own', ({}, testInfo) => {
+        // Every key here is this worker's, so a copy of this test running in
+        // another worker shares no row with it: the address the reset is
+        // for, another guest address whose window must stand, and another
+        // limiter's key. Each starts from nothing, whatever an earlier test
+        // in this worker left on it.
+        const resetAddress = specClientAddress(testInfo);
+        const resetKey = `GUEST_RATE_KEY_PREFIX + ${JSON.stringify(resetAddress)}`;
+        const otherGuestKey = `GUEST_RATE_KEY_PREFIX + ${JSON.stringify(otherSpecClientAddress(testInfo))}`;
+        const otherLimiterKey = JSON.stringify(`e2e-cleanup-other-${testInfo.parallelIndex}`);
+        const keysAssignment = `keys = [${resetKey}, ${otherGuestKey}, ${otherLimiterKey}]`;
         const probe = readDjangoShell(`
-from datetime import timedelta
-from django.utils import timezone
 from battle.limits import GUEST_BATTLES_PER_WINDOW, GUEST_RATE_KEY_PREFIX
 from common.models import RateLimitCounter
 from common.rate_limit import charge, current_count
-key = GUEST_RATE_KEY_PREFIX + '203.0.113.9'
+${keysAssignment}
+RateLimitCounter.objects.filter(key__in=keys).delete()
 for _ in range(GUEST_BATTLES_PER_WINDOW):
-    charge(key, 3600)
-other = RateLimitCounter.objects.create(
-    key='e2e-cleanup-other', count=3, expires_at=timezone.now() + timedelta(hours=1)
-)
-print('BEFORE', current_count(key))
+    charge(keys[0], 3600)
+charge(keys[1], 3600)
+for _ in range(3):
+    charge(keys[2], 3600)
+print('BEFORE', *(current_count(key) for key in keys))
 `);
-        expect(probe).toContain('BEFORE 5');
+        expect(probe).toContain('BEFORE 5 1 3');
 
-        resetGuestBattleRate();
+        resetGuestBattleRate(resetAddress);
 
         const after = readDjangoShell(`
 from battle.limits import GUEST_RATE_KEY_PREFIX
 from common.models import RateLimitCounter
 from common.rate_limit import current_count
-print('AFTER', current_count(GUEST_RATE_KEY_PREFIX + '203.0.113.9'),
-      current_count('e2e-cleanup-other'))
-RateLimitCounter.objects.filter(key='e2e-cleanup-other').delete()
+${keysAssignment}
+print('AFTER', *(current_count(key) for key in keys))
+RateLimitCounter.objects.filter(key__in=keys).delete()
 `);
-        // The guest window is open again; any other limiter's count stands.
-        expect(after).toContain('AFTER 0 3');
+        // This address's guest window is open again; another address's guest
+        // window and any other limiter's count stand.
+        expect(after).toContain('AFTER 0 1 3');
     });
 
     test('removeMailDirectory removes the directory and what is in it, and a '

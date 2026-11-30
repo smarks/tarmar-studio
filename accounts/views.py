@@ -62,7 +62,7 @@ from accounts.mail_allowance import (
     address_digest,
     charge_address,
 )
-from accounts.models import User
+from accounts.models import ROLE_ADMIN_FIELD, User
 from accounts.password_reset import site_link_context
 from accounts.text_limits import ACCOUNT_TEXT_LIMITS
 from battle.access import actor_of, listable_battles
@@ -745,10 +745,7 @@ class AboutView(BreadcrumbMixin, ActivePageMixin, TemplateView):
 # permission ladder, so the two cannot drift apart into different answers for
 # the same request.
 
-ROLE_ADMIN_FIELD = "is_role_admin"
-
-#: The profile field the library would write directly, and why it may not.
-EMAIL_FIELD = "email"
+#: Why the library may not write the address directly (``User.EMAIL_FIELD``).
 EMAIL_FIELD_REFUSAL = (
     "The email address changes on its own page, with your password and a link "
     "sent to the new address."
@@ -944,7 +941,7 @@ def profile_update_field(
     # and again inside the library (#767); it names no field either way.
     if not isinstance(field, str):
         return _json_error("Invalid field")
-    if field == EMAIL_FIELD:
+    if field == User.EMAIL_FIELD:
         # The library writes the address on a plain POST, which would make a
         # signed-in browser enough to take the account through password reset
         # (issue #931). It changes on its own page, with the password and a

@@ -35,6 +35,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
+from accounts.wording import load_admin_wording  # noqa: E402
 from battle.refusal_words import (  # noqa: E402
     load_refusal_words as load_battle_refusal_words,
 )
@@ -221,6 +222,14 @@ PARTIES_REFUSAL_WORDS_FILE = BASE_DIR / (
     os.environ.get("PARTIES_REFUSAL_WORDS_FILE") or "config/parties-refusals.toml"
 )
 PARTIES_REFUSAL_WORDS = load_parties_refusal_words(PARTIES_REFUSAL_WORDS_FILE)
+
+# The headings of the sections this site adds to Django's admin pages for an
+# account, read and checked here as the refusals are. ACCOUNTS_ADMIN_WORDING_FILE
+# names another file, resolved as GATE_HINTS_FILE is; empty means the default.
+ACCOUNTS_ADMIN_WORDING_FILE = BASE_DIR / (
+    os.environ.get("ACCOUNTS_ADMIN_WORDING_FILE") or "config/accounts-admin.toml"
+)
+ACCOUNTS_ADMIN_WORDING = load_admin_wording(ACCOUNTS_ADMIN_WORDING_FILE)
 
 # How many wrong guesses in a window before a hint is shown. Three because of
 # the #55 evidence, stated once beside the hints comment in common/gate.py. It

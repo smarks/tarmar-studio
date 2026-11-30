@@ -18,27 +18,35 @@ const { test, expect } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { startCoverage, stopCoverage } = require('./coverage');
 const { E2E_GUEST_BATTLE_PREFIX, resetGuestBattleRate } = require('./cleanup');
+const { specClientAddress, clientAddressHeaders } = require('./django');
 
-/** A page in a brand-new context: no gate cookie, no login, no guest key. */
-async function openAsGuest(browser) {
-    const context = await browser.newContext();
+/**
+ * A page in a brand-new context: no gate cookie, no login, no guest key,
+ * arriving from this worker's own address (see the describe block below).
+ */
+async function openAsGuest(browser, testInfo) {
+    const context = await browser.newContext({
+        extraHTTPHeaders: clientAddressHeaders(specClientAddress(testInfo)),
+    });
     const page = await context.newPage();
     await startCoverage(page);
     return { context, page };
 }
 
 test.describe('Guest arena', () => {
-    // Every page here is 127.0.0.1, and the guest rate limit allows five new
-    // battles an hour per IP, so a repeat run spent the allowance on its sixth
-    // battle and then tested the limit instead of the arena (issue #882). Each
-    // test gets a fresh window; the limit keeps its own server test.
-    test.beforeEach(() => {
-        resetGuestBattleRate();
+    // The guest rate limit allows five new battles an hour per address, so a
+    // repeat run spent the allowance on its sixth battle and then tested the
+    // limit instead of the arena (issue #882). Each test gets a fresh window
+    // on an address of its worker's own: on the address every worker shares,
+    // one worker's guest battles spent another's budget and its reset wiped
+    // the other's count. The limit keeps its own server test.
+    test.beforeEach(({}, testInfo) => {
+        resetGuestBattleRate(specClientAddress(testInfo));
     });
 
     test('a visitor with no account and no passphrase plays a battle', async ({ browser }, testInfo) => {
         test.setTimeout(120000);
-        const { context, page } = await openAsGuest(browser);
+        const { context, page } = await openAsGuest(browser, testInfo);
         const battleName = uniqueName(`${E2E_GUEST_BATTLE_PREFIX}Bout`);
 
         // The arena opens on arrival — no gate form anywhere on the way.
@@ -99,7 +107,7 @@ test.describe('Guest arena', () => {
 
     test('a guest lobby offers a generated fighter and explains what it will not offer', async ({ browser }, testInfo) => {
         test.setTimeout(120000);
-        const { context, page } = await openAsGuest(browser);
+        const { context, page } = await openAsGuest(browser, testInfo);
         const battleName = uniqueName(`${E2E_GUEST_BATTLE_PREFIX}Seat`);
 
         await page.goto('/tarmar/battles/');

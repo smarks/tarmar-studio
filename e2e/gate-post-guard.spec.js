@@ -8,23 +8,27 @@
  * unit tests (common/tests/test_gate_post_guard.py) pin the counting and the
  * middleware order and are not repeated here.
  *
- * Every worker reaches the dev server from 127.0.0.1, and the gate's counter
- * is per address, so the counter is never read here: gate-hint.spec.js spends
- * and releases real guesses on the same row while this runs, and a count
- * read twice would see its work. Instead each test sends more than a whole
- * guessing budget of the requests the fix stops counting, then opens the
- * gate with the right passphrase: counted, those requests would have locked
- * the address out and the gate would answer 429 (the #175 lockout) instead.
- * Not counted, they spend nothing, so this spec can never lock another
- * worker out. The row is still released in `finally`, so a failing run of
- * this spec frees the address for the others.
+ * The gate's counter is per address. Every test here arrives from an
+ * address of this worker's own (e2e/django.js specClientAddress), so its
+ * requests, and the release of its row in `finally`, touch no other spec's
+ * counter: on the address every spec shares, that release deleted the row
+ * gate-hint.spec.js was guessing on. The counter is still never read here.
+ * The two tests that could spend it each send more than a whole guessing
+ * budget of the requests the fix stops counting, then open the gate with the
+ * right passphrase: counted, those requests would have locked the address
+ * out and the gate would answer 429 (the #175 lockout) instead.
  *
  * The gate's path, its counter key and its budget are the server's to name
  * (common/gate.py, common/middleware.py) and are read from it, not retyped.
  */
 
 const { test, expect, GATE_PASSPHRASE, passGateOnCurrentPage } = require('./fixtures');
-const { readDjangoJson, runDjangoShell, TEST_CLIENT_ADDRESS } = require('./django');
+const {
+    readDjangoJson,
+    runDjangoShell,
+    specClientAddress,
+    clientAddressHeaders,
+} = require('./django');
 
 const GATED_PAGE = '/tarmar/gm/';
 /** A public page the limiter used to count a passphrase field on. */
@@ -33,23 +37,24 @@ const WRONG_PASSPHRASE = 'gandalf';
 
 /**
  * The gate as the server in hand declares it: the path its form posts to,
- * the counter key for this client's address, and the guessing budget.
+ * the counter key for `clientAddress`, and the guessing budget.
+ * @param {string} clientAddress - the address the browser arrives from.
  * @returns {{path: string, counterKey: string, budget: number}}
  */
-function gateSettings() {
+function gateSettings(clientAddress) {
     return readDjangoJson(`
 import json
 from common.gate import GATE_PATH
 from common.middleware import GateRateLimitMiddleware, gate_counter_key
 print('GATE_SETTINGS', json.dumps({
     'path': GATE_PATH,
-    'counterKey': gate_counter_key(${JSON.stringify(TEST_CLIENT_ADDRESS)}),
+    'counterKey': gate_counter_key(${JSON.stringify(clientAddress)}),
     'budget': GateRateLimitMiddleware.MAX_ATTEMPTS,
 }))
 `, 'GATE_SETTINGS');
 }
 
-/** Release whatever is held against the test client's address at the gate. */
+/** Release whatever is held against `counterKey`'s address at the gate. */
 function releaseGateGuesses(counterKey) {
     runDjangoShell(`
 from common.models import RateLimitCounter
@@ -67,11 +72,15 @@ async function openTheGate(page) {
 }
 
 test.describe('The gate as a stranger meets it', () => {
-    test('the gate page and the refused POST carry X-Frame-Options', async ({ browser }) => {
-        const { path } = gateSettings();
+    test('the gate page and the refused POST carry X-Frame-Options', async ({ browser }, testInfo) => {
+        const clientAddress = specClientAddress(testInfo);
+        const { path } = gateSettings(clientAddress);
         // The shared `page` fixture answers the gate before every test, so a
-        // visitor who has not is a context of this spec's own.
-        const context = await browser.newContext();
+        // visitor who has not is a context of this spec's own, arriving from
+        // this worker's address like the two tests below.
+        const context = await browser.newContext({
+            extraHTTPHeaders: clientAddressHeaders(clientAddress),
+        });
         try {
             const gatePage = await context.request.get(GATED_PAGE);
             expect(gatePage.status()).toBe(200);
@@ -90,9 +99,12 @@ test.describe('The gate as a stranger meets it', () => {
         }
     });
 
-    test('a POST with no CSRF token opens nothing and counts for nothing', async ({ browser }) => {
-        const { path, counterKey, budget } = gateSettings();
-        const context = await browser.newContext();
+    test('a POST with no CSRF token opens nothing and counts for nothing', async ({ browser }, testInfo) => {
+        const clientAddress = specClientAddress(testInfo);
+        const { path, counterKey, budget } = gateSettings(clientAddress);
+        const context = await browser.newContext({
+            extraHTTPHeaders: clientAddressHeaders(clientAddress),
+        });
         try {
             const page = await context.newPage();
             await page.goto(GATED_PAGE);
@@ -127,9 +139,12 @@ test.describe('The gate as a stranger meets it', () => {
         }
     });
 
-    test('a passphrase posted to a public page is not a gate guess', async ({ browser }) => {
-        const { counterKey, budget } = gateSettings();
-        const context = await browser.newContext();
+    test('a passphrase posted to a public page is not a gate guess', async ({ browser }, testInfo) => {
+        const clientAddress = specClientAddress(testInfo);
+        const { counterKey, budget } = gateSettings(clientAddress);
+        const context = await browser.newContext({
+            extraHTTPHeaders: clientAddressHeaders(clientAddress),
+        });
         try {
             for (let attempt = 0; attempt <= budget; attempt += 1) {
                 // The battle list answers a POST with its own refusal; what
