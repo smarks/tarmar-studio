@@ -41,7 +41,7 @@ from accounts.mail_allowance import (
     address_digest,
     charge_address,
 )
-from accounts.models import User
+from accounts.models import EMAIL_VERIFIED_FIELD, PENDING_EMAIL_FIELDS, User
 from accounts.password_reset import site_link_context
 
 logger = logging.getLogger(__name__)
@@ -203,12 +203,12 @@ def request_confirmation(
 
     previous_address, previous_verified = user.email, user.email_verified
     previous_pending = (user.pending_email, user.pending_email_sent_at)
-    changed_fields = ["pending_email", "pending_email_sent_at"]
+    changed_fields = list(PENDING_EMAIL_FIELDS)
     if set_by is not None:
         # Set before the token is made: it hashes the address on file and its
         # flag, so these are the values the link is bound to.
         user.email, user.email_verified = address, False
-        changed_fields += ["email", "email_verified"]
+        changed_fields += [User.EMAIL_FIELD, EMAIL_VERIFIED_FIELD]
     user.pending_email = address
     # Whole seconds, so the value the token hashes is the one the database
     # gives back on every backend.
@@ -384,12 +384,7 @@ def confirm_pending_address(user: User) -> str:
     user.pending_email = ""
     user.pending_email_sent_at = None
     user.save(
-        update_fields=[
-            "email",
-            "email_verified",
-            "pending_email",
-            "pending_email_sent_at",
-        ]
+        update_fields=[User.EMAIL_FIELD, EMAIL_VERIFIED_FIELD, *PENDING_EMAIL_FIELDS]
     )
     audit_logger.info(
         "EMAIL_CHANGE_CONFIRMED: user=%s (pk=%s) address changed from %s to %s",

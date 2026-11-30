@@ -16,7 +16,7 @@ The change is written to the audit log. A pending address is left as it is.
 from django.core.management.base import BaseCommand, CommandError, CommandParser
 from origami_common.audit import audit_logger
 
-from accounts.models import User
+from accounts.models import EMAIL_VERIFIED_FIELD, User
 
 #: What the command accepts for each state.
 STATE_WORDS = {"true": True, "false": False}
@@ -49,7 +49,7 @@ class Command(BaseCommand):
             )
         previous = user.email_verified
         user.email_verified = verified
-        user.save(update_fields=["email_verified"])
+        user.save(update_fields=[EMAIL_VERIFIED_FIELD])
         audit_logger.info(
             "EMAIL_VERIFIED_SET: operator set email_verified from %s to %s on "
             "user=%s (pk=%s)",
