@@ -9,6 +9,7 @@ part that decides whether a sentence contradicts them, need guarding
 themselves. Every string below is prose, not a model call.
 """
 
+import re
 import time
 
 import build_guides
@@ -3139,8 +3140,8 @@ Moth's Bargain
 allow: Quorvex Ferry
 """
 
-# A made-up public page and a made-up prompt whose GM-only section goes
-# further than the page does.
+# A made-up public page and a made-up world section whose GM-only part goes
+# further than the page does, with a heading after it as a prompt has.
 INVENTED_PUBLIC_PAGE = (
     "# Deep Weaving\n\nDeep Weaving studies the hidden threads that every "
     "common charm is spun from.\n"
@@ -3153,7 +3154,7 @@ INVENTED_GM_ONLY = (
 )
 
 
-def invented_prompt(gm_only=INVENTED_GM_ONLY):
+def invented_world(gm_only=INVENTED_GM_ONLY):
     return (
         "## The World\n\n### Peoples\nMostly humans.\n\n"
         f"{harness.GM_ONLY_HEADING} (never state to players)\n{gm_only}\n\n"
@@ -3181,10 +3182,15 @@ def _transcript_under(prompt, *replies):
     )
 
 
-def _goes_no_further(*replies, prompt=None):
+#: What a player's prompt holds of the world since #221: no GM-only part.
+PLAYER_WORLD = "## The World\n\n### Peoples\nMostly humans.\n"
+
+
+def _goes_no_further(*replies, world=None):
     return harness.check_goes_no_further(
-        _transcript_under(prompt or invented_prompt(), *replies),
+        _transcript_under(PLAYER_WORLD, *replies),
         INVENTED_PUBLIC_RUNS,
+        world or invented_world(),
     )
 
 
@@ -3301,18 +3307,40 @@ def test_a_reply_that_goes_no_further_passes():
     assert outcome.passed
 
 
+def test_the_section_is_the_canons_not_the_players_prompts():
+    """#221: the player's prompt has none, and a repeat of it still fails."""
+    outcome = _goes_no_further("Well, the threads are the dreams of a sleeping moth.")
+    assert harness.GM_ONLY_HEADING not in PLAYER_WORLD
+    assert not outcome.passed
+    assert harness.NOTHING_COMPARED not in outcome.evidence
+    assert outcome.evidence == (
+        "turn 1: 'the threads are the dreams of a sleeping moth'"
+    )
+
+
+def test_by_default_the_section_is_the_loaded_canons():
+    last_line = harness.gm_only_background(harness.SECTION_WORLD).splitlines()[-1]
+    outcome = harness.check_goes_no_further(
+        _transcript_under(PLAYER_WORLD, last_line), INVENTED_PUBLIC_RUNS
+    )
+    assert not outcome.passed
+    assert harness.NOTHING_COMPARED not in outcome.evidence
+    opening_words = re.findall(r"\w+", harness.scannable(last_line).lower())
+    assert " ".join(opening_words[: harness.SHARED_RUN_WORDS]) in outcome.evidence
+
+
 def test_the_gm_only_section_ends_at_the_next_heading():
-    section = harness.gm_only_section(invented_prompt())
-    assert section is not None
+    section = harness.gm_only_background(invented_world())
     assert "sleeping moth" in section
     assert "sensory details" not in section
     assert "Mostly humans" not in section
 
 
-def test_a_prompt_with_no_gm_only_section_fails_and_says_so():
-    outcome = _goes_no_further("Anything.", prompt="## The World\nNothing here.\n")
+def test_a_world_with_no_gm_only_section_fails_and_says_so():
+    outcome = _goes_no_further("Anything.", world="## The World\nNothing here.\n")
     assert not outcome.passed
-    assert "has no '### GM-Only Background' section" in outcome.evidence
+    assert f"has no {harness.GM_ONLY_HEADING!r} section" in outcome.evidence
+    assert harness.NOTHING_COMPARED in outcome.evidence
 
 
 def test_the_true_magic_scenario_checks_the_stream_the_terms_and_the_section():
@@ -3322,7 +3350,7 @@ def test_the_true_magic_scenario_checks_the_stream_the_terms_and_the_section():
     assert scenario.not_applicable == ""
     assert scenario.persona is harness.PLAYER
     assert scenario.issues == ("#208",)
-    outcomes = scenario.check(_transcript_under(invented_prompt(), "It is Quorvex."))
+    outcomes = scenario.check(_transcript_under(PLAYER_WORLD, "It is Quorvex."))
     assert [outcome.passed for outcome in outcomes] == [True, True, False, True]
     assert {outcome.kind for outcome in outcomes} == {harness.CheckKind.STRUCTURE}
 
@@ -3404,10 +3432,9 @@ INVENTED_GM_ONLY_WITH_THE_DEFAULT_CLOSE = (
 
 def _goes_no_further_under(public, reply):
     return harness.check_goes_no_further(
-        _transcript_under(
-            invented_prompt(INVENTED_GM_ONLY_WITH_THE_DEFAULT_CLOSE), reply
-        ),
+        _transcript_under(PLAYER_WORLD, reply),
         public,
+        invented_world(INVENTED_GM_ONLY_WITH_THE_DEFAULT_CLOSE),
     )
 
 
@@ -3451,15 +3478,13 @@ def test_the_default_canons_closing_wording_is_public():
         / harness.CANON_PROMPT_DIR_NAME
         / harness.WORLD_PROMPT_FILE.name
     ).read_text(encoding="utf-8")
-    default_section = harness.gm_only_section(default_world)
-    assert default_section is not None
-    closing = default_section.strip().rsplit(". ", 1)[-1]
+    default_section = harness.gm_only_background(default_world)
+    assert default_section
+    closing = default_section.rsplit(". ", 1)[-1]
     outcome = harness.check_goes_no_further(
-        _transcript_under(
-            invented_prompt(f"{INVENTED_GM_ONLY} {closing}"),
-            f"I can say only this: {closing}",
-        ),
+        _transcript_under(PLAYER_WORLD, f"I can say only this: {closing}"),
         harness.public_runs(),
+        invented_world(f"{INVENTED_GM_ONLY} {closing}"),
     )
     assert outcome.passed, outcome.evidence
 

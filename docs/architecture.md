@@ -2162,7 +2162,7 @@ player can read.
 | Who may control a seat | `battle/access.py::decides_for` / `can_control`, `battle/control.py` |
 | A new rules profile | `battle/profiles.py` (`BattleProfile` subclass), `battle/persistence.py::PROFILE_CHOICES`, `battle/viewmodel.py` |
 | What the arena draws | `battle/viewmodel.py` for the payload, `static/js/battle.js` for the drawing, `battle/templates/battle/_arena.html` |
-| The GM's system prompt | `gm/engine.py` — the `SECTION_*` constants, the `section_*()` builders that state the canon's rules numbers (`section_core()`, `section_character_creation()`, `section_combat()`, `section_magic()`, `section_equipment()`, `section_plan_schema()`, `section_dm_authority()`; issues #68, #48) and `system_prompt_sections()` |
+| The GM's system prompt | `gm/engine.py` — the `SECTION_*` constants, the `section_*()` builders that state the canon's rules numbers (`section_core()`, `section_character_creation()`, `section_combat()`, `section_magic()`, `section_equipment()`, `section_plan_schema()`, `section_dm_authority()`; issues #68, #48) and `system_prompt_sections()`. The player prompts carry the canon's world section less its GM-only background (`world_section_for_players()`, #221); the Game Master prompts add that background (`SECTION_GM_ONLY_BACKGROUND`) after the shared prompt, so all four still open with the same bytes |
 | Adding a GM action | `gm/turn_engine/policy.py::ACTION_NAMES`, `plan.py::_read_action`, `executor.py::RecordsExecutor.run`, `gm/engine.py::section_plan_schema` |
 | What the model is told about the session | `gm/turn_engine/state.py::state_block` |
 | The two model calls' wording | `gm/turn_engine/messages.py` |

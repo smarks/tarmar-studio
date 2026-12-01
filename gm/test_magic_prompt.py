@@ -59,8 +59,9 @@ from .turn_record import prompt_hash
 # e366288c7f1051d571e0c160f7d5cf2a08ad4d5d0ed405b1fe3baee0e7307cea: changed by #190.
 # 04e9d3d6fe119fc75cd82dc0dbe38ae7b3a4529cb833decf8cca5c41d5d4a7c6: changed by #208.
 # f455cd147a9cf12ce349244c19b00611135cc05e27e8bcc9980cec879b784183: changed by #196.
+# d96f244d11d1a86f2b316b0c63642588811511bdd5f6aab5d1c131db19f5d281: changed by #221.
 TARMAR_MAGIC_SECTION_HASH = (
-    "d96f244d11d1a86f2b316b0c63642588811511bdd5f6aab5d1c131db19f5d281"
+    "eb7ea264a4b4000d1c34c51ddf47c7e8bc7e94b1c906f1be4c6b618f572bef1f"
 )
 
 #: The canon's expectations key for the words the Tarmar prompt must carry,

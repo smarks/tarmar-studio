@@ -17,6 +17,7 @@ from common.test_helpers import BaseTestCase
 
 from .engine import (
     SECTION_DM_AIDE,
+    SECTION_GM_ONLY_BACKGROUND,
     SECTION_GUIDELINES,
     SECTION_ROLE,
     dm_system_prompt,
@@ -38,7 +39,12 @@ class AidePromptShapeTest(BaseTestCase):
         self.assertEqual(
             dm_system_prompt(),
             "\n\n".join(
-                (*system_prompt_sections(), section_dm_authority(), SECTION_DM_AIDE)
+                (
+                    *system_prompt_sections(),
+                    SECTION_GM_ONLY_BACKGROUND,
+                    section_dm_authority(),
+                    SECTION_DM_AIDE,
+                )
             ),
         )
 

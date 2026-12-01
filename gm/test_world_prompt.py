@@ -5,7 +5,8 @@ lives in the canon directory as ``gm-prompt/world.md`` and leaves this
 repository with the rest of the canon. These tests pin the Tarmar world
 section's text by hash, that a canon without the file still gets a world
 section, that the default canon's digest has the shape every digest
-has, and that the file is prompt text, never a reference page.
+has, that only a Game Master's prompt carries the GM-only background (#221),
+and that the file is prompt text, never a reference page.
 """
 
 import os
@@ -50,10 +51,18 @@ from reference.paths import (
 
 from .engine import (
     FALLBACK_WORLD_SECTION,
+    GM_ONLY_HEADING,
+    SECTION_GM_ONLY_BACKGROUND,
     SECTION_WORLD,
+    SECTION_WORLD_FOR_PLAYERS,
     assemble_magic_section,
+    gm_only_addendum,
+    gm_only_background,
     load_magic_section,
     load_world_section,
+    system_prompt,
+    system_prompts_by_authority_and_mode,
+    world_section_for_players,
 )
 from .retrieval import iter_corpus_files
 from .turn_record import prompt_hash
@@ -114,6 +123,150 @@ class TarmarWorldSectionTest(SimpleTestCase):
 
     def test_the_world_section_is_the_pinned_text(self) -> None:
         self.assertEqual(prompt_hash(SECTION_WORLD), TARMAR_WORLD_SECTION_HASH)
+
+    def test_the_world_section_has_a_gm_only_background(self) -> None:
+        """So :class:`PlayerPromptsLeaveOutTheBackgroundTest` is not vacuous."""
+        self.assertTrue(gm_only_background(SECTION_WORLD))
+
+
+#: Pieces of an invented world section: its opening, a GM-only part with a
+#: level-4 heading of its own, a level-3 subsection and the next level-2
+#: section.
+INVENTED_WORLD_HEAD = "## The World of the Test Marches\nHills and fords."
+INVENTED_BACKGROUND = (
+    f"{GM_ONLY_HEADING} (never state to players)\n"
+    "The fords were cut by the river spirit.\n\n"
+    "#### Its Name\nNobody living knows it."
+)
+INVENTED_PEOPLES = "### Peoples\nMostly shepherds."
+INVENTED_NEXT_SECTION = "## GM Guidelines\nStart with the weather."
+
+
+class GMOnlyBackgroundSplitTest(SimpleTestCase):
+    """The world section, split for players and Game Masters (#221)."""
+
+    def test_a_level_two_heading_after_it_ends_it(self) -> None:
+        world = (
+            f"{INVENTED_WORLD_HEAD}\n\n{INVENTED_BACKGROUND}\n\n\n"
+            f"{INVENTED_NEXT_SECTION}"
+        )
+        self.assertEqual(gm_only_background(world), INVENTED_BACKGROUND)
+        self.assertEqual(
+            world_section_for_players(world),
+            f"{INVENTED_WORLD_HEAD}\n\n{INVENTED_NEXT_SECTION}",
+        )
+
+    def test_a_sibling_subsection_after_it_stays_out_of_the_players_version(
+        self,
+    ) -> None:
+        """It fails closed: a level-3 heading does not end the GM-only part."""
+        world = (
+            f"{INVENTED_WORLD_HEAD}\n\n{INVENTED_BACKGROUND}\n\n"
+            f"{INVENTED_PEOPLES}\n\n{INVENTED_NEXT_SECTION}"
+        )
+        self.assertEqual(
+            gm_only_background(world), f"{INVENTED_BACKGROUND}\n\n{INVENTED_PEOPLES}"
+        )
+        self.assertEqual(
+            world_section_for_players(world),
+            f"{INVENTED_WORLD_HEAD}\n\n{INVENTED_NEXT_SECTION}",
+        )
+
+    def test_a_second_heading_refuses_the_world(self) -> None:
+        world = (
+            f"{INVENTED_WORLD_HEAD}\n\n{INVENTED_BACKGROUND}\n\n"
+            f"{INVENTED_NEXT_SECTION}\n\n{GM_ONLY_HEADING}\nMore of it."
+        )
+        for split in (gm_only_background, world_section_for_players):
+            with self.subTest(split=split.__name__):
+                with self.assertRaisesRegex(
+                    ValueError, re.escape(f"2 {GM_ONLY_HEADING!r}")
+                ):
+                    split(world)
+
+    def test_an_indented_heading_is_found(self) -> None:
+        indented = f"   {INVENTED_BACKGROUND}"
+        world = f"{INVENTED_WORLD_HEAD}\n\n{indented}"
+        self.assertEqual(gm_only_background(world), INVENTED_BACKGROUND)
+        self.assertEqual(world_section_for_players(world), INVENTED_WORLD_HEAD)
+
+    def test_a_last_subsection_runs_to_the_end(self) -> None:
+        world = (
+            f"{INVENTED_WORLD_HEAD}\n\n{INVENTED_PEOPLES}\n\n{INVENTED_BACKGROUND}\n"
+        )
+        self.assertEqual(gm_only_background(world), INVENTED_BACKGROUND)
+        self.assertEqual(
+            world_section_for_players(world),
+            f"{INVENTED_WORLD_HEAD}\n\n{INVENTED_PEOPLES}",
+        )
+
+    def test_a_world_without_one_is_unchanged(self) -> None:
+        world = f"{INVENTED_WORLD_HEAD}\n\n{INVENTED_PEOPLES}"
+        self.assertEqual(gm_only_background(world), "")
+        self.assertEqual(world_section_for_players(world), world)
+        self.assertEqual(gm_only_addendum(world), "")
+
+    def test_a_deeper_heading_of_the_same_name_is_not_it(self) -> None:
+        world = f"{INVENTED_WORLD_HEAD}\n\n#{GM_ONLY_HEADING}\nNot the one."
+        self.assertEqual(gm_only_background(world), "")
+        self.assertEqual(world_section_for_players(world), world)
+
+    def test_the_addendum_carries_the_background_under_its_own_heading(self) -> None:
+        world = f"{INVENTED_WORLD_HEAD}\n\n{INVENTED_BACKGROUND}"
+        addendum = gm_only_addendum(world)
+        self.assertTrue(addendum.startswith("## "))
+        self.assertTrue(addendum.endswith(INVENTED_BACKGROUND))
+
+    def test_the_default_canons_digest_splits(self) -> None:
+        digest = load_world_section(DEFAULT_WORLD_PROMPT_FILE)
+        background = gm_only_background(digest)
+        self.assertTrue(background.startswith(GM_ONLY_HEADING))
+        self.assertNotIn(GM_ONLY_HEADING, world_section_for_players(digest))
+        self.assertTrue(digest.startswith(world_section_for_players(digest)))
+
+
+class PlayerPromptsLeaveOutTheBackgroundTest(SimpleTestCase):
+    """Under the loaded canon, only a Game Master's prompt has the background.
+
+    A player who pressed was told the GM-only background when the prompt held
+    it under an instruction not to (#221). Run under each canon.
+    """
+
+    def setUp(self) -> None:
+        self.prompts = system_prompts_by_authority_and_mode()
+        self.body_lines = [
+            line
+            for line in gm_only_background(SECTION_WORLD).splitlines()
+            if line.strip()
+        ]
+
+    def test_the_loaded_canon_has_a_background(self) -> None:
+        self.assertTrue(self.body_lines)
+        self.assertTrue(SECTION_GM_ONLY_BACKGROUND)
+
+    def test_no_player_prompt_carries_any_of_it(self) -> None:
+        self.assertNotIn(GM_ONLY_HEADING, SECTION_WORLD_FOR_PLAYERS)
+        for (is_game_master, mode), prompt in self.prompts.items():
+            if is_game_master:
+                continue
+            for line in (GM_ONLY_HEADING, *self.body_lines):
+                with self.subTest(mode=mode, line=line[:40]):
+                    self.assertNotIn(line, prompt)
+
+    def test_each_game_master_prompt_carries_it_once_after_the_shared_prompt(
+        self,
+    ) -> None:
+        shared = system_prompt()
+        for (is_game_master, mode), prompt in self.prompts.items():
+            if not is_game_master:
+                continue
+            with self.subTest(mode=mode):
+                self.assertEqual(prompt.count(SECTION_GM_ONLY_BACKGROUND), 1)
+                self.assertEqual(prompt.count(GM_ONLY_HEADING), 1)
+                self.assertGreater(
+                    prompt.index(SECTION_GM_ONLY_BACKGROUND), len(shared)
+                )
+                self.assertTrue(prompt.startswith(shared))
 
 
 def import_the_engine_on_a_test_canon(
@@ -272,7 +425,7 @@ class DefaultCanonWorldDigestTest(SimpleTestCase):
             "### The Lands",
             "### The Powers",
             "### Peoples",
-            "### GM-Only Background (never state to players",
+            f"{GM_ONLY_HEADING} (never state to players",
         )
         positions = [self.digest.index(heading) for heading in headings]
         self.assertEqual(positions, sorted(positions))
@@ -405,4 +558,4 @@ class PromptTextIsNotAPageTest(BaseTestCase):
         self.login_as(self.create_dm())
         response = self.client.get(f"/tarmar/reference/{self.PAGE_PATH}/")
         self.assertContains(response, "Content not found")
-        self.assertNotContains(response, "GM-Only Background")
+        self.assertNotContains(response, GM_ONLY_HEADING.lstrip("#").strip())

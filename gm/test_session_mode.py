@@ -33,6 +33,7 @@ from .engine import (
     MODE_AIDE,
     MODE_PLAY,
     SECTION_DM_AIDE,
+    SECTION_GM_ONLY_BACKGROUND,
     aide_system_prompt,
     default_mode_for,
     dm_play_system_prompt,
@@ -93,14 +94,27 @@ class PromptMatrixTest(BaseTestCase):
                 self.assertTrue(prompt.startswith(system_prompt()))
 
     def test_the_addenda_follow_the_shared_prompt_in_one_order(self):
-        """Authority, then aide, after the shared prompt (issues #352, #353)."""
+        """Background, authority, then aide, after the shared prompt.
+
+        Issues #352 and #353 added the authority and the aide; #221 moved the
+        world section's GM-only background out of the shared prompt to here.
+        """
         self.assertEqual(
             dm_system_prompt(),
-            "\n\n".join((system_prompt(), section_dm_authority(), SECTION_DM_AIDE)),
+            "\n\n".join(
+                (
+                    system_prompt(),
+                    SECTION_GM_ONLY_BACKGROUND,
+                    section_dm_authority(),
+                    SECTION_DM_AIDE,
+                )
+            ),
         )
         self.assertEqual(
             dm_play_system_prompt(),
-            "\n\n".join((system_prompt(), section_dm_authority())),
+            "\n\n".join(
+                (system_prompt(), SECTION_GM_ONLY_BACKGROUND, section_dm_authority())
+            ),
         )
         self.assertEqual(
             aide_system_prompt(), "\n\n".join((system_prompt(), SECTION_DM_AIDE))
