@@ -2,9 +2,9 @@
 
 ``SECTION_WORLD`` used to be a string in ``gm.engine``. It is canon, so it now
 lives in the canon directory as ``gm-prompt/world.md`` and leaves this
-repository with the rest of the canon. These tests pin that the move changed
-no byte of the Tarmar world section, that a canon without the file still gets a
-world section, that the default canon's digest has the shape every digest
+repository with the rest of the canon. These tests pin the Tarmar world
+section's text by hash, that a canon without the file still gets a world
+section, that the default canon's digest has the shape every digest
 has, and that the file is prompt text, never a reference page.
 """
 
@@ -58,11 +58,16 @@ from .engine import (
 from .retrieval import iter_corpus_files
 from .turn_record import prompt_hash
 
-# ``prompt_hash`` of the old ``SECTION_WORLD`` constant, as it stood in
-# ``gm.engine`` on main at 84ba6c0 before it moved into the canon. Kept until
-# #921 moves the Tarmar canon out of this repository.
-WORLD_SECTION_HASH_BEFORE_THE_MOVE = (
-    "de171e51bd3263729c66a8c7ff4a90ed28d7eea43fe6c89e52e31a2a7a84c249"
+# ``prompt_hash`` of the Tarmar canon's world section. Each hash it held
+# before, oldest first, with the issue that changed it. Only the issue says
+# why: the section is the Tarmar canon's and this repository is public, so
+# nothing here restates it (#192).
+#
+# de171e51bd3263729c66a8c7ff4a90ed28d7eea43fe6c89e52e31a2a7a84c249: the old
+# ``SECTION_WORLD`` constant byte for byte, as it stood in ``gm.engine`` on
+# main at 84ba6c0 before it moved into the canon; changed by #221.
+TARMAR_WORLD_SECTION_HASH = (
+    "9f5d066058715c7fc41e0df54c1add952183598758c814e2dbdccc5c43115f97"
 )
 
 DEFAULT_WORLD_PROMPT_FILE = DEFAULT_CANON_DIR / CANON_PROMPT_DIR_NAME / "world.md"
@@ -96,18 +101,19 @@ TARMAR_PROPER_NOUNS = (
 
 
 @skipUnless(CANON_NAME == TARMAR_CANON_NAME, "pins the Tarmar canon's digest")
-class TarmarWorldSectionUnchangedTest(SimpleTestCase):
-    """The Tarmar canon's ``world.md`` is the old constant, byte for byte.
+class TarmarWorldSectionTest(SimpleTestCase):
+    """The Tarmar canon's ``world.md`` is the pinned text.
 
-    With the prompt still the sections joined (``gm.tests``) and the section
-    still the canon's file (below), this says the move changed nothing the
-    model reads in the world section. It is not the real gate: the real one
-    is ``GMPromptSnapshot`` after deploy, where the first turn's prompt hash
-    shows whether production sent what was expected.
+    A change to it changes the production prompt, and with it the prompt
+    snapshot every later turn records (``GMPromptSnapshot``), so it is made
+    on purpose: update the hash, and add the old one to the list beside it
+    with the issue that changed it and nothing more. It is not the real
+    gate: the real one is ``GMPromptSnapshot`` after deploy, where the first
+    turn's prompt hash shows whether production sent what was expected.
     """
 
-    def test_the_world_section_is_the_old_constant(self) -> None:
-        self.assertEqual(prompt_hash(SECTION_WORLD), WORLD_SECTION_HASH_BEFORE_THE_MOVE)
+    def test_the_world_section_is_the_pinned_text(self) -> None:
+        self.assertEqual(prompt_hash(SECTION_WORLD), TARMAR_WORLD_SECTION_HASH)
 
 
 def import_the_engine_on_a_test_canon(
