@@ -27,6 +27,7 @@ from .character_schema import (
     extraction_prompt,
 )
 from .engine import (
+    SECTION_GM_ONLY_BACKGROUND,
     dm_system_prompt,
     section_dm_authority,
     system_prompt,
@@ -75,12 +76,13 @@ class PromptPerRoleTest(SimpleTestCase):
     def test_the_dm_prompt_is_the_player_prompt_plus_the_addendum(self):
         """The authority section is appended, and stays where it was.
 
-        The aide's manner (issue #353) follows it; this test pins the
-        authority section's own place in the join.
+        The GM-only background (#221) comes before it and the aide's manner
+        (issue #353) after it; this test pins the authority section's own
+        place in the join.
         """
         self.assertEqual(
             dm_system_prompt().split(section_dm_authority())[0],
-            f"{system_prompt()}\n\n",
+            f"{system_prompt()}\n\n{SECTION_GM_ONLY_BACKGROUND}\n\n",
         )
 
     def test_the_dm_prompt_shares_the_players_cacheable_prefix(self):

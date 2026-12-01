@@ -31,6 +31,7 @@ Left as code, for stages 6 and 7 or because no rules file holds them yet:
 
 import functools
 import logging
+import re
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from types import MappingProxyType
@@ -335,8 +336,8 @@ SECTION_ROLE = (
     "position, location, active effects)\n"
     "- Flag any rules inconsistencies you notice (this is also a playtesting "
     "tool)\n"
-    "- Keep hidden mechanics hidden — don't reveal damage formulas, GM-only "
-    "tables, or the GM-only world background marked below\n"
+    "- Keep hidden mechanics hidden — don't reveal damage formulas or GM-only "
+    "tables\n"
     "- Answer out-of-character rules questions plainly and briefly, then "
     "return to the scene"
 )
@@ -2037,6 +2038,135 @@ def load_world_section(
 
 SECTION_WORLD = load_world_section()
 
+#: The heading of the world section's part the Games Master keeps from
+#: players. Every canon's ``gm-prompt/world.md`` carries it, the default
+#: canon's included; the text after it on that line varies.
+GM_ONLY_HEADING = "### GM-Only Background"
+
+#: The heading's line, indented by up to three spaces as Markdown allows.
+_GM_ONLY_HEADING_LINE = re.compile(
+    rf"^ {{0,3}}{re.escape(GM_ONLY_HEADING)}.*$", re.MULTILINE
+)
+
+#: A heading that ends the GM-only part: the next at level 1 or 2, in
+#: practice the end of the world section. Not a level-3 one: whatever follows
+#: the background inside the world section stays with it, so a mistake in the
+#: canon's file keeps text from players rather than handing it to them.
+_GM_ONLY_SECTION_END = re.compile(r"^#{1,2} ", re.MULTILINE)
+
+
+def _gm_only_span(world: str) -> tuple[int, int] | None:
+    """Where the GM-only part of ``world`` starts and ends, if it has one.
+
+    Args:
+        world: A world section.
+
+    Returns:
+        The offsets of its heading line's start and of the next heading at
+        level 1 or 2 (or the end of ``world``), or None when it has no
+        :data:`GM_ONLY_HEADING`.
+
+    Raises:
+        ValueError: ``world`` has the heading more than once, so which text
+            is the GM's alone is not clear; the prompts are built at import,
+            so this stops the process rather than guessing.
+    """
+    headings = list(_GM_ONLY_HEADING_LINE.finditer(world))
+    if not headings:
+        return None
+    if len(headings) > 1:
+        raise ValueError(
+            f"The world section has {len(headings)} {GM_ONLY_HEADING!r} headings; "
+            "it may have one."
+        )
+    heading = headings[0]
+    following = _GM_ONLY_SECTION_END.search(world, heading.end())
+    return heading.start(), following.start() if following else len(world)
+
+
+def gm_only_background(world: str) -> str:
+    """The GM-only part of ``world``, its heading line included (#221).
+
+    Args:
+        world: A world section.
+
+    Returns:
+        The part from its heading line to the next heading at level 1 or 2 or
+        the end, stripped; "" when ``world`` has none.
+
+    Raises:
+        ValueError: ``world`` has the heading more than once.
+    """
+    span = _gm_only_span(world)
+    if span is None:
+        return ""
+    start, end = span
+    return world[start:end].strip()
+
+
+def world_section_for_players(world: str) -> str:
+    """``world`` without its GM-only part, for a player's prompt (#221).
+
+    A player's prompt used to carry the part under an instruction not to
+    state it, and a player who pressed was told it anyway. What the prompt
+    does not hold, the model cannot tell.
+
+    Args:
+        world: A world section.
+
+    Returns:
+        ``world`` with the part removed and the text either side joined by one
+        blank line; ``world`` itself when it has none.
+
+    Raises:
+        ValueError: ``world`` has the heading more than once.
+    """
+    span = _gm_only_span(world)
+    if span is None:
+        return world
+    start, end = span
+    return "\n\n".join(
+        part for part in (world[:start].rstrip(), world[end:].strip()) if part
+    )
+
+
+#: The world section every prompt carries: the canon's, less the part kept
+#: from players.
+SECTION_WORLD_FOR_PLAYERS = world_section_for_players(SECTION_WORLD)
+
+
+def gm_only_addendum(world: str) -> str:
+    """The section a Game Master's prompt adds for ``world``'s GM-only part.
+
+    It goes after the shared prompt, not back inside the world section, so
+    the four prompts still open with the same bytes and one warm-up serves
+    them all (#330, #372). Its own heading keeps it from reading as part of
+    whichever section precedes it.
+
+    Args:
+        world: A world section.
+
+    Returns:
+        A short heading and lead-in, then :func:`gm_only_background`; "" when
+        ``world`` has no GM-only part.
+
+    Raises:
+        ValueError: ``world`` has the heading more than once.
+    """
+    background = gm_only_background(world)
+    if not background:
+        return ""
+    return (
+        "## The World, Continued For The Game Master\n"
+        "More of the world, which players are not told. It belongs with the "
+        f"world section above.\n\n{background}"
+    )
+
+
+#: The section only a Game Master's prompt carries: :func:`gm_only_addendum`
+#: of the canon's world section.
+SECTION_GM_ONLY_BACKGROUND = gm_only_addendum(SECTION_WORLD)
+
 SECTION_GUIDELINES = (
     "## GM Guidelines\n"
     "- Start scenes with sensory details — what do they see, hear, smell?\n"
@@ -2581,7 +2711,7 @@ def system_prompt_sections() -> tuple[str, ...]:
         section_combat(),
         section_magic(),
         section_equipment(),
-        SECTION_WORLD,
+        SECTION_WORLD_FOR_PLAYERS,
         SECTION_GUIDELINES,
         SECTION_OUTCOMES,
         section_plan_schema(),
@@ -2590,6 +2720,15 @@ def system_prompt_sections() -> tuple[str, ...]:
 
 def _prompt(*addenda: str) -> str:
     return "\n\n".join((*system_prompt_sections(), *addenda))
+
+
+def _game_master_prompt(*addenda: str) -> str:
+    """The shared prompt, the GM-only background, the authority, then ``addenda``.
+
+    The background is left out when the canon's world section has none.
+    """
+    background = (SECTION_GM_ONLY_BACKGROUND,) if SECTION_GM_ONLY_BACKGROUND else ()
+    return _prompt(*background, section_dm_authority(), *addenda)
 
 
 @derived_from_rules
@@ -2614,14 +2753,14 @@ def aide_system_prompt() -> str:
 @functools.cache
 def dm_play_system_prompt() -> str:
     """A DM or admin playing a game."""
-    return _prompt(section_dm_authority())
+    return _game_master_prompt()
 
 
 @derived_from_rules
 @functools.cache
 def dm_system_prompt() -> str:
     """A DM or admin consulting the aide -- their default mode."""
-    return _prompt(section_dm_authority(), SECTION_DM_AIDE)
+    return _game_master_prompt(SECTION_DM_AIDE)
 
 
 @derived_from_rules

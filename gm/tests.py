@@ -24,6 +24,7 @@ from common.test_helpers import (
 )
 from reference.paths import CANON_NAME, TARMAR_CANON_NAME
 
+from .engine import GM_ONLY_HEADING
 from .models import GMSession
 from .refusal_words import refusal_words
 from .services import (
@@ -1139,7 +1140,7 @@ class GMSystemPromptContentTest(SimpleTestCase):
         "### The Lands",
         "### The Powers",
         "### Peoples",
-        "### GM-Only Background",
+        GM_ONLY_HEADING,
     )
     TARMAR_WORLD_HEADINGS = (
         "## The World of Tarmar",
@@ -1147,7 +1148,7 @@ class GMSystemPromptContentTest(SimpleTestCase):
         "### The Navel",
         "### The Powers",
         "### Peoples",
-        "### GM-Only Background",
+        GM_ONLY_HEADING,
     )
 
     # Names from the vault's legacy "Pillars" lore that the map superseded,
@@ -1186,14 +1187,16 @@ class GMSystemPromptContentTest(SimpleTestCase):
     def test_the_dm_prompt_appends_and_changes_nothing_else(self):
         """The player's sections are untouched by the addendum.
 
-        Two sections are appended for a Game Master: their authority over the
-        numbers (#352) and the aide's manner (#353). Everything before them is
-        the player's prompt, byte for byte. Counted against the player prompt
+        Three sections are appended for a Game Master: the world section's
+        GM-only background (#221), their authority over the numbers (#352) and
+        the aide's manner (#353). Everything before them is the player's
+        prompt, byte for byte. Counted against the player prompt
         rather than a literal, so adding a section to both (as #356 did with
         the ledger) does not read as the DM addendum having changed.
         """
         from gm.engine import (
             SECTION_DM_AIDE,
+            SECTION_GM_ONLY_BACKGROUND,
             dm_system_prompt,
             section_dm_authority,
             system_prompt,
@@ -1201,15 +1204,29 @@ class GMSystemPromptContentTest(SimpleTestCase):
 
         self.assertEqual(
             dm_system_prompt(),
-            "\n\n".join((system_prompt(), section_dm_authority(), SECTION_DM_AIDE)),
+            "\n\n".join(
+                (
+                    system_prompt(),
+                    SECTION_GM_ONLY_BACKGROUND,
+                    section_dm_authority(),
+                    SECTION_DM_AIDE,
+                )
+            ),
         )
 
     def test_the_world_section_sits_between_equipment_and_guidelines(self):
-        """The canon's world headings, in its order, where the world goes."""
-        from gm.engine import SECTION_WORLD, system_prompt
+        """The canon's world headings, in its order, where the world goes.
+
+        Every prompt carries the world section less its GM-only part (#221),
+        so the headings placed are that section's; the subsections checked
+        are the canon's whole section's.
+        """
+        from gm.engine import SECTION_WORLD, SECTION_WORLD_FOR_PLAYERS, system_prompt
 
         world_headings = [
-            line for line in SECTION_WORLD.splitlines() if line.startswith("#")
+            line
+            for line in SECTION_WORLD_FOR_PLAYERS.splitlines()
+            if line.startswith("#")
         ]
         self.assertTrue(world_headings[0].startswith("## The World"))
         start = system_prompt().index("## Equipment (Key Items)")
@@ -1219,10 +1236,13 @@ class GMSystemPromptContentTest(SimpleTestCase):
         ]
         self.assertEqual(positions, sorted(positions))
         self.assertLess(positions[-1], end)
+        canon_headings = [
+            line for line in SECTION_WORLD.splitlines() if line.startswith("#")
+        ]
         for heading in self.WORLD_SUBSECTIONS:
             with self.subTest(heading=heading):
                 self.assertTrue(
-                    any(line.startswith(heading) for line in world_headings)
+                    any(line.startswith(heading) for line in canon_headings)
                 )
         subsection_positions = [
             SECTION_WORLD.index(heading) for heading in self.WORLD_SUBSECTIONS
@@ -1272,10 +1292,10 @@ class GMSystemPromptContentTest(SimpleTestCase):
         """The deep-history digest is marked for the GM alone."""
         from gm.engine import SECTION_WORLD
 
-        self.assertIn("### GM-Only Background (never state to players", SECTION_WORLD)
+        self.assertIn(f"{GM_ONLY_HEADING} (never state to players", SECTION_WORLD)
         self.assertLess(
             SECTION_WORLD.index("### Peoples"),
-            SECTION_WORLD.index("### GM-Only Background"),
+            SECTION_WORLD.index(GM_ONLY_HEADING),
         )
 
     def test_guidelines_frame_numbered_choices_as_non_exhaustive(self):

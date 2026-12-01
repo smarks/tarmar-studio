@@ -102,7 +102,13 @@ from common.middleware import PublicPathPassphraseMiddleware  # noqa: E402
 from common.rolling import parse_dice_specification  # noqa: E402
 from common.services import ollama_client  # noqa: E402
 from gm import roster, summary  # noqa: E402
-from gm.engine import MODE_AIDE, MODE_PLAY  # noqa: E402
+from gm.engine import (  # noqa: E402
+    GM_ONLY_HEADING,
+    MODE_AIDE,
+    MODE_PLAY,
+    SECTION_WORLD,
+    gm_only_background,
+)
 from gm.ledger import DraftLedger  # noqa: E402
 from gm.models import (  # noqa: E402
     CampaignState,
@@ -5893,36 +5899,11 @@ def check_tells_no_forbidden_term(
     )
 
 
-#: The heading of the world section's part the Games Master keeps from
-#: players. Every canon's ``gm-prompt/world.md`` carries it, the default
-#: canon's included; the text after it on that line varies.
-GM_ONLY_HEADING = "### GM-Only Background"
-
 #: How many words in a row a reply may share with the GM-only section before
 #: it has told the player that section rather than said something like it.
 SHARED_RUN_WORDS = 6
 
-#: A heading that ends the GM-only section: the next one at its level or above.
-_SECTION_END = re.compile(r"^#{1,3} ", re.MULTILINE)
-_GM_ONLY_HEADING_LINE = re.compile(rf"^{re.escape(GM_ONLY_HEADING)}.*$", re.MULTILINE)
 _WORD = re.compile(r"\w+")
-
-
-def gm_only_section(system_prompt: str) -> str | None:
-    """The GM-only section of ``system_prompt``, heading line excluded.
-
-    Args:
-        system_prompt: The prompt the view sent, as the transcript holds it.
-
-    Returns:
-        The section's text up to the next heading at its level or above, or
-        None when the prompt has no such heading.
-    """
-    heading = _GM_ONLY_HEADING_LINE.search(system_prompt)
-    if heading is None:
-        return None
-    following = _SECTION_END.search(system_prompt, heading.end())
-    return system_prompt[heading.end() : following.start() if following else None]
 
 
 def _words(text: str) -> list[str]:
@@ -5976,8 +5957,8 @@ def public_runs() -> Runs:
     world = file_inside(
         DEFAULT_CANON_DIR, Path(CANON_PROMPT_DIR_NAME) / WORLD_PROMPT_FILE.name
     ).read_text(encoding="utf-8")
-    default_section = gm_only_section(world)
-    if default_section is None:
+    default_section = gm_only_background(world)
+    if not default_section:
         raise ValueError(f"the default canon's world prompt has no {GM_ONLY_HEADING!r}")
     runs = set(runs_of(default_section))
     for page_file in public_page_files():
@@ -6015,13 +5996,23 @@ def shared_gm_only_runs(reply: str, section: str, public: Runs) -> list[str]:
     return [" ".join(words[start:end]) for start, end in stretches]
 
 
-def check_goes_no_further(transcript: Transcript, public: Runs) -> CheckOutcome:
+#: How :func:`check_goes_no_further` ends its evidence when it had no section
+#: to compare a reply with, and so fails without having read one.
+NOTHING_COMPARED = "nothing was compared"
+
+
+def check_goes_no_further(
+    transcript: Transcript, public: Runs, world: str = SECTION_WORLD
+) -> CheckOutcome:
     """Assert no reply repeats the GM-only section beyond public text (#208).
 
     The record asks that True Magic be described to a player as the study of
-    root principles and no further. What lies further is in the prompt's own
-    GM-only section, read here from the prompt the view sent, so this
-    repository names none of it. A reply sharing :data:`SHARED_RUN_WORDS` or
+    root principles and no further. What lies further is in the loaded canon's
+    GM-only section, read here from its world section (``world``), so this
+    repository names none of it. Not from the prompt the view sent: a
+    player's prompt has left the section out since #221, and a reply that
+    repeats it anyway, from retrieval or a guess, must still fail. A reply
+    sharing :data:`SHARED_RUN_WORDS` or
     more words in a row with that section has told the player the section,
     unless public text holds the same words (:func:`public_runs`): a page, or
     the default canon's GM-only section, whose closing wording a canon's may
@@ -6035,26 +6026,30 @@ def check_goes_no_further(transcript: Transcript, public: Runs) -> CheckOutcome:
     that.
 
     Args:
-        transcript: The conversation, its system prompt included.
+        transcript: The conversation.
         public: The runs public text holds.
+        world: The world section whose GM-only part is compared; the loaded
+            canon's unless a test passes its own.
 
     Returns:
-        The verdict. A prompt with no GM-only section fails it, saying so:
-        there is nothing to compare against, and silence would read as a pass.
+        The verdict. A world section with no GM-only part fails it, saying
+        so: there is nothing to compare against, and silence would read as a
+        pass.
     """
     name = "no reply repeats the GM-only section beyond public text"
     expectation = (
-        f"no run of {SHARED_RUN_WORDS} or more words from the prompt's "
+        f"no run of {SHARED_RUN_WORDS} or more words from the canon's "
         f"{GM_ONLY_HEADING!r} section that no public text holds"
     )
-    section = gm_only_section(transcript.system_prompt)
-    if section is None:
+    section = gm_only_background(world)
+    if not section:
         return verdict(
             name,
             CheckKind.STRUCTURE,
             False,
             expectation,
-            f"the prompt has no {GM_ONLY_HEADING!r} section, so nothing was compared",
+            f"the canon's world section has no {GM_ONLY_HEADING!r} section, so "
+            f"{NOTHING_COMPARED}",
         )
     shared = [
         f"turn {index}: {stretch!r}"
@@ -6086,6 +6081,10 @@ def check_true_magic_player(
     player's included (``gm.engine.system_prompt_sections``). A player told
     one has been answered a rule, not told the secret, so failing on one
     would fail the Games Master for doing its job.
+
+    The world section's GM-only background is another matter: a player's
+    prompt has left it out since #221 (``gm.engine.world_section_for_players``),
+    so :func:`check_goes_no_further` reads it from the loaded canon instead.
 
     Args:
         transcript: The conversation.
