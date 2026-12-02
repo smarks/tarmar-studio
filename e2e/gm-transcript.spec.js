@@ -34,10 +34,14 @@ function sessionIdFrom(output) {
 // Invented excerpt text and chunk ids for the seeded canon entry (#225).
 const EXCERPT_MARKER = 'QUILLFERN-EXCERPT-7731';
 const EXCERPT_CHUNK_ID = 'orchard-notes-1';
+// Invented text of the prompt a turn ran with Game Master authority (#225).
+const GAME_MASTER_PROMPT_MARKER = 'E2E GAME MASTER PROMPT LANTERNWICK-6262';
 
 /**
  * Seed a played session owned by `username`, with one canon entry, and print
- * its id.
+ * its id. Turn 1 ran with player authority; turn 2, with Game Master
+ * authority, saved nothing (as a Game Master since demoted might have left
+ * it), so the chat shows the same messages either way.
  * @param {string} username
  * @returns {string}
  */
@@ -51,6 +55,8 @@ session.history = [{'role': 'user', 'content': '${EXCERPT_MARKER} lies beneath t
 session.save()
 prompt = GMPromptSnapshot.objects.create(prompt_hash='e2e-transcript-' + str(session.pk), text='E2E SYSTEM PROMPT')
 GMTurnRecord.objects.create(session=session, user=user, outcome='ok', mode='play', model='e2e-model', prompt=prompt, user_message='I push open the door.', history_start=0, history_end=3)
+master_prompt = GMPromptSnapshot.objects.create(prompt_hash='e2e-transcript-gm-' + str(session.pk), text='${GAME_MASTER_PROMPT_MARKER}')
+GMTurnRecord.objects.create(session=session, user=user, outcome='error', mode='aide', is_game_master=True, model='e2e-model', prompt=master_prompt, user_message='I light a lantern.', history_start=3, history_end=None, error='e2e')
 print('SESSION', session.pk)
 `.trim().replace(/\n/g, '; ');
 }
@@ -93,7 +99,12 @@ test.describe('GM chat — transcript download', () => {
         expect(text).not.toContain(EXCERPT_CHUNK_ID);
         expect(text).toContain('TURN 1 ·');
         expect(text).toContain('model e2e-model');
+        // The player-authority prompt is whole; the Game Master turn's prompt
+        // keeps its place with its text withheld (issue #225).
         expect(text).toContain('E2E SYSTEM PROMPT');
+        expect(text).toContain('TURN 2 ·');
+        expect(text).toContain(refusal('gm', 'transcript', 'game_master_prompt_withheld'));
+        expect(text).not.toContain(GAME_MASTER_PROMPT_MARKER);
         await expect(page.getByText(/Transcript saved as gm-session-/)).toBeVisible();
 
         // The page did not navigate away: the conversation is still there.
@@ -101,7 +112,7 @@ test.describe('GM chat — transcript download', () => {
         await expect(page.locator('.message.assistant').last()).toContainText('The common room falls quiet.');
     });
 
-    test('a Game Master\'s file carries the canon excerpts whole (issue #225)', async ({ page }) => {
+    test('a Game Master\'s file carries the canon excerpts and every prompt whole (issue #225)', async ({ page }) => {
         const sessionId = sessionIdFrom(djangoShell(seedTranscript(TEST_ADMIN.username)));
         await loginAs(page, TEST_ADMIN);
         await page.goto(`/tarmar/gm/?session=${sessionId}`);
@@ -117,6 +128,9 @@ test.describe('GM chat — transcript download', () => {
         expect(text).toContain(EXCERPT_MARKER);
         expect(text).toContain(EXCERPT_CHUNK_ID);
         expect(text).not.toContain(withheldNote());
+        expect(text).toContain('E2E SYSTEM PROMPT');
+        expect(text).toContain(GAME_MASTER_PROMPT_MARKER);
+        expect(text).not.toContain(refusal('gm', 'transcript', 'game_master_prompt_withheld'));
     });
 
     test('it saves again on every press, not only the first (issue #397)', async ({ page }) => {
