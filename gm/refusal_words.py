@@ -218,6 +218,15 @@ class AttachWords:
 
 
 @dataclass(frozen=True)
+class TranscriptWords:
+    """``gm.transcript``'s notes in a player's download (issue #225): what is
+    printed in place of the text a player may not read."""
+
+    canon_withheld: str = sentence("count", required=("count",))
+    game_master_prompt_withheld: str = sentence()
+
+
+@dataclass(frozen=True)
 class GmRefusalWords:
     """The whole file: one table per module."""
 
@@ -233,6 +242,7 @@ class GmRefusalWords:
     withdraw: WithdrawWords
     luck: LuckWords
     attach: AttachWords
+    transcript: TranscriptWords
 
 
 def load_refusal_words(path: Path) -> GmRefusalWords:

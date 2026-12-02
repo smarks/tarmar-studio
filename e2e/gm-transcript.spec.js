@@ -15,6 +15,7 @@
 const fs = require('fs');
 const { execSync } = require('child_process');
 const { test, expect, loginAs, TEST_ADMIN, TEST_USER } = require('./fixtures');
+const { refusal } = require('./refusals');
 
 function djangoShell(script) {
     return execSync(`uv run python manage.py shell -c "${script.replace(/"/g, '\\"')}"`, {
@@ -35,9 +36,8 @@ const EXCERPT_MARKER = 'QUILLFERN-EXCERPT-7731';
 const EXCERPT_CHUNK_ID = 'orchard-notes-1';
 
 /**
- * Seed a played session owned by `username`, with one canon entry.
- * Prints its id, and the note a player's transcript carries for that entry,
- * read from the app so the wording has one home.
+ * Seed a played session owned by `username`, with one canon entry, and print
+ * its id.
  * @param {string} username
  * @returns {string}
  */
@@ -45,7 +45,6 @@ function seedTranscript(username) {
     return `
 from django.contrib.auth import get_user_model
 from gm.models import GMPromptSnapshot, GMSession, GMTurnRecord
-from gm.transcript import WITHHELD_CANON
 user = get_user_model().objects.get(username='${username}')
 session = GMSession.objects.create(user=user, name='Transcript E2E')
 session.history = [{'role': 'user', 'content': '${EXCERPT_MARKER} lies beneath the salt orchard.', 'kind': 'canon', 'chunk_ids': ['${EXCERPT_CHUNK_ID}']}, {'role': 'user', 'content': 'I push open the door.'}, {'role': 'assistant', 'content': 'The common room falls quiet.'}]
@@ -53,16 +52,18 @@ session.save()
 prompt = GMPromptSnapshot.objects.create(prompt_hash='e2e-transcript-' + str(session.pk), text='E2E SYSTEM PROMPT')
 GMTurnRecord.objects.create(session=session, user=user, outcome='ok', mode='play', model='e2e-model', prompt=prompt, user_message='I push open the door.', history_start=0, history_end=3)
 print('SESSION', session.pk)
-print('WITHHELD', WITHHELD_CANON.format(count=1))
 `.trim().replace(/\n/g, '; ');
 }
 
 const SEED_TRANSCRIPT = seedTranscript(TEST_USER.username);
 
-function withheldNoteFrom(output) {
-    const match = output.match(/^WITHHELD (.+)$/m);
-    expect(match, `no withheld note in: ${output}`).not.toBeNull();
-    return match[1];
+/**
+ * The note a player's transcript carries for the seeded canon entry, read
+ * from the app's configured wording so it has one home.
+ * @returns {string}
+ */
+function withheldNote() {
+    return refusal('gm', 'transcript', 'canon_withheld', { count: 1 });
 }
 
 async function downloadedText(download) {
@@ -71,8 +72,7 @@ async function downloadedText(download) {
 
 test.describe('GM chat — transcript download', () => {
     test('the Transcript button saves the whole session, hidden entries marked', async ({ page }) => {
-        const seeded = djangoShell(SEED_TRANSCRIPT);
-        const sessionId = sessionIdFrom(seeded);
+        const sessionId = sessionIdFrom(djangoShell(SEED_TRANSCRIPT));
         await loginAs(page, TEST_USER);
         await page.goto(`/tarmar/gm/?session=${sessionId}`);
         await expect(page.locator('.message.user')).toContainText('I push open the door.');
@@ -88,7 +88,7 @@ test.describe('GM chat — transcript download', () => {
         expect(text).toContain('I push open the door.');
         // A player's file keeps the canon entry in place, its text withheld
         // (issue #225): no excerpt and no chunk id that names a page.
-        expect(text).toContain(`[#0] USER · canon · HIDDEN, model only\n${withheldNoteFrom(seeded)}\n`);
+        expect(text).toContain(`[#0] USER · canon · HIDDEN, model only\n${withheldNote()}\n`);
         expect(text).not.toContain(EXCERPT_MARKER);
         expect(text).not.toContain(EXCERPT_CHUNK_ID);
         expect(text).toContain('TURN 1 ·');
@@ -102,8 +102,7 @@ test.describe('GM chat — transcript download', () => {
     });
 
     test('a Game Master\'s file carries the canon excerpts whole (issue #225)', async ({ page }) => {
-        const seeded = djangoShell(seedTranscript(TEST_ADMIN.username));
-        const sessionId = sessionIdFrom(seeded);
+        const sessionId = sessionIdFrom(djangoShell(seedTranscript(TEST_ADMIN.username)));
         await loginAs(page, TEST_ADMIN);
         await page.goto(`/tarmar/gm/?session=${sessionId}`);
         await expect(page.locator('.message.user')).toContainText('I push open the door.');
@@ -117,7 +116,7 @@ test.describe('GM chat — transcript download', () => {
         expect(text).toContain('[#0] USER · canon · HIDDEN, model only');
         expect(text).toContain(EXCERPT_MARKER);
         expect(text).toContain(EXCERPT_CHUNK_ID);
-        expect(text).not.toContain(withheldNoteFrom(seeded));
+        expect(text).not.toContain(withheldNote());
     });
 
     test('it saves again on every press, not only the first (issue #397)', async ({ page }) => {

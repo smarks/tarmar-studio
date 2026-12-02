@@ -19,7 +19,7 @@ from common.test_helpers import BaseTestCase
 
 from .models import GMReviewRequest, GMSession
 from .refusal_words import refusal_words
-from .retrieval import CANON_KIND
+from .retrieval import CANON_KIND, CHUNK_IDS_KEY
 
 CREATE_URL = "/tarmar/gm/reviews/"
 
@@ -211,7 +211,7 @@ class SendForReviewViewTest(BaseTestCase):
                 "role": "user",
                 "content": "INVENTED-EXCERPT-4410",
                 "kind": CANON_KIND,
-                "chunk_ids": ["invented-1"],
+                CHUNK_IDS_KEY: ["invented-1"],
             },
             *session.history,
         ]
@@ -221,7 +221,7 @@ class SendForReviewViewTest(BaseTestCase):
 
         (canon_entry, *_rest) = GMReviewRequest.objects.get().snapshot["history"]
         self.assertEqual(canon_entry["message"]["content"], "INVENTED-EXCERPT-4410")
-        self.assertEqual(canon_entry["message"]["chunk_ids"], ["invented-1"])
+        self.assertEqual(canon_entry["message"][CHUNK_IDS_KEY], ["invented-1"])
 
     def test_a_player_cannot_send_one(self):
         player = self.create_user()

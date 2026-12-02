@@ -198,3 +198,12 @@ fight_over = "The fight is over"
 after_restart = "After the restart, the fight is over"
 foes_victorious = "The foes stand victorious — {names} left on the field"
 party_victorious = "The party stands victorious — {names} left on the field"
+
+# What a player's transcript download prints in place of the text a player may
+# not read (issue #225). Neither may name a canon page: a page's path can
+# itself name a secret.
+[transcript]
+# In place of a canon excerpt block. {count}: how many excerpts it held.
+canon_withheld = "(Canon excerpts are withheld from a player's transcript. This block held {count}.)"
+# In place of a system prompt a turn ran with Game Master authority.
+game_master_prompt_withheld = "(A Game Master's system prompt is withheld from a player's transcript.)"

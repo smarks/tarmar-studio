@@ -2533,16 +2533,20 @@ def gm_transcript(request: HttpRequest, session_id: int) -> HttpResponse:
     ``?format=json`` for tools. Only the session's owner can download it: a
     transcript carries every hidden entry, including the system prompt.
 
-    A player's download leaves one thing out (issue #225): the text of the
-    canon excerpt blocks, and their chunk ids. A player's Games Master is
-    grounded in pages the reference refuses a player, so the excerpts would
-    hand those pages over word for word. Each block keeps its place, marked
-    as withheld with how many excerpts it held. A Game Master's download
-    carries them whole.
+    A player's download leaves two things out (issue #225). First, the text
+    of the canon excerpt blocks, and their chunk ids: a player's Games Master
+    is grounded in pages the reference refuses a player, so the excerpts
+    would hand those pages over word for word. Each block keeps its place,
+    marked as withheld with how many excerpts it held. Second, the text of
+    any system prompt a turn ran with Game Master authority, which carries
+    the canon's GM-only background; its hash and turns stay. A Game
+    Master's download carries both whole.
     """
     session = get_object_or_404(GMSession, pk=session_id, user=request.user)
     # The requester is the owner (the filter above), so this is the owner's
-    # role now, which is the stricter reading for a demoted Game Master.
+    # role now. A Game Master demoted since gets a player's download: the
+    # excerpts withheld, and the prompts of the turns played with Game Master
+    # authority withheld too.
     for_game_master = is_dm(request.user)
     if request.GET.get("format") == "json":
         body = json.dumps(

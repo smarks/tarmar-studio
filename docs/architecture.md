@@ -1001,9 +1001,10 @@ the control modes, and the notes a guest reads beside a control -- are
 configuration the same way: `config/battle-refusals.toml`, one table per
 module, read by `battle/refusal_words.py` into `settings.BATTLE_REFUSAL_WORDS`
 (issues #97, #86). The Games Master app's refusals (its views, hand edits,
-fights, Luck, withdrawals, the plan policy and the executor) are
-`config/gm-refusals.toml`, read by `gm/refusal_words.py` into
-`settings.GM_REFUSAL_WORDS`. The characters app's field-table reasons for the
+fights, Luck, withdrawals, the plan policy and the executor), with the
+notes a player's transcript download prints in place of what it withholds
+(issue #225), are `config/gm-refusals.toml`, read by `gm/refusal_words.py`
+into `settings.GM_REFUSAL_WORDS`. The characters app's field-table reasons for the
 values only a Game Master sets, and the phrase that marks a Game Master's call
 on a history line, a check's line and the skill check's options, are
 `config/characters-refusals.toml`, read by `characters/refusal_words.py` into
