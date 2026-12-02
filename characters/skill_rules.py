@@ -538,11 +538,27 @@ class AttributeModifierRules:
     def __post_init__(self) -> None:
         if not self.modifiers:
             raise ValueError("modifiers has no rows")
+        if 0 not in self.modifiers:
+            raise ValueError(
+                "modifiers has no row of 0, so no score is average; the "
+                "creation page tells a newcomer which scores are"
+            )
 
     @property
     def highest_score(self) -> int:
         """The score of the table's last row."""
         return self.lowest_score + len(self.modifiers) - 1
+
+    @property
+    def average_scores(self) -> tuple[int, int]:
+        """The lowest and highest scores whose modifier is 0: the average
+        band, which neither helps nor hurts a roll (tarmar-studio #201)."""
+        average = [
+            self.lowest_score + row
+            for row, modifier in enumerate(self.modifiers)
+            if modifier == 0
+        ]
+        return average[0], average[-1]
 
     def modifier_for(self, score: int) -> int:
         """The modifier for ``score``.

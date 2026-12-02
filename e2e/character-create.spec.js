@@ -99,14 +99,19 @@ print('HELP', json.dumps({field: help_text()[field] for field, _label in CORE_AT
 /**
  * The creation page's configured guidance (tarmar-studio #199, #201), by key:
  * config/characters-refusals.toml's [create_page], which the spec reads
- * rather than types, since Spencer edits it.
+ * rather than types, since Spencer edits it. The dice explanation and the
+ * score guide come filled, as the page shows them, from the loaded canon.
  * @returns {Record<string, string>}
  */
 function creationGuidance() {
     return readDjangoJson(`
 import dataclasses, json
 from characters.refusal_words import refusal_words
-print('GUIDANCE', json.dumps(dataclasses.asdict(refusal_words().create_page)))
+from characters.views.characters import creation_roll_dice_explained, creation_score_guide
+words = dataclasses.asdict(refusal_words().create_page)
+words['roll_dice_explained'] = creation_roll_dice_explained()
+words['score_guide'] = creation_score_guide()
+print('GUIDANCE', json.dumps(words))
 `, 'GUIDANCE');
 }
 
@@ -127,6 +132,12 @@ test.describe('A newcomer reads what the creation page asks (#199, #201)', () =>
                 words.methods_intro
             );
 
+            // The roll's dice in plain words, and what makes a good score.
+            await expect(page.locator('#roll-dice-explained')).toHaveText(
+                words.roll_dice_explained
+            );
+            await expect(page.locator('#point-buy-score-guide')).toHaveText(words.score_guide);
+
             // Each attribute's help opens beside its input, in the sheet's
             // words, and stays inside the page at either width.
             const help = attributeHelp();
@@ -142,6 +153,10 @@ test.describe('A newcomer reads what the creation page asks (#199, #201)', () =>
                     () => document.documentElement.scrollWidth - document.documentElement.clientWidth
                 );
                 expect(overflow, `${field}'s help runs past the page edge`).toBeLessThanOrEqual(0);
+                // Anchored to the whole grid, not its cell, so it has room
+                // to read even on a phone.
+                const box = await body.boundingBox();
+                expect(box.width, `${field}'s help is too narrow to read`).toBeGreaterThanOrEqual(250);
                 await cell.locator('summary').click();
                 await expect(body).toBeHidden();
             }

@@ -141,6 +141,18 @@ class CreatePageWords:
     attributes_intro: str = sentence()
     methods_intro: str = sentence()
     attributes_rules_link: str = sentence()
+    roll_dice_explained: str = sentence(
+        "dice", "count", "sides", "minimum", "maximum", required=("dice",)
+    )
+    score_guide: str = sentence(
+        "average_low",
+        "average_high",
+        "best_modifier",
+        "best_score",
+        "worst_modifier",
+        "worst_score",
+        required=("average_low", "average_high"),
+    )
     visibility_note_roll: str = sentence()
     visibility_note_point_buy: str = sentence()
 

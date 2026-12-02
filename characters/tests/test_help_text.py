@@ -9,8 +9,13 @@ from characters.constants import CORE_ATTRIBUTE_FIELDS
 from characters.help_text import help_text
 from characters.models import Character
 from characters.refusal_words import refusal_words
+from characters.rules import character_rules
+from characters.skill_rules import skill_rules
 from characters.templatetags.character_help import help_for
+from characters.templatetags.dice_display import signed
 from characters.tests.fixed_refusals import with_fixed_refusals
+from common.number_words import number_in_words
+from common.rolling import parse_dice_specification
 from common.test_helpers import BaseTestCase
 
 CREATE_URL = "/tarmar/characters/create/"
@@ -266,6 +271,34 @@ class CharacterCreateGuidanceTest(BaseTestCase):
         self.assertContains(response, "Determining Core Attributes")
 
     @with_fixed_refusals
+    def test_the_roll_card_explains_its_dice(self):
+        """The attribute dice in plain words, filled from the canon's roll."""
+        roll = character_rules().attribute_roll
+        count, sides, _modifier = parse_dice_specification(roll.dice)
+        expected = (
+            "create_page.roll_dice_explained "
+            f"{number_in_words(count)} {roll.dice} {roll.maximum} {roll.minimum} "
+            f"{sides}"
+        )
+        page = self._page()
+        self.assertIn(f'<span id="roll-dice-explained">{expected}</span>', page)
+        self.assertLess(page.index(expected), page.index('id="point-buy-form"'))
+
+    @with_fixed_refusals
+    def test_the_points_card_says_what_makes_a_good_score(self):
+        """Higher is better, and only scores outside the average band earn a
+        modifier, from the canon's modifier table."""
+        table = skill_rules().attribute_modifier
+        average_low, average_high = table.average_scores
+        # The fixed words list the placeholders in alphabetical order.
+        expected = (
+            f"create_page.score_guide {average_high} {average_low} "
+            f"{signed(table.modifiers[-1])} {table.highest_score} "
+            f"{signed(table.modifiers[0])} {table.lowest_score}"
+        )
+        self.assertIn(f'<p id="point-buy-score-guide">{expected}</p>', self._page())
+
+    @with_fixed_refusals
     def test_each_form_says_which_character_its_visibility_answer_covers(self):
         """The roll form's note speaks of the rolled character and the
         point-buy form's of the bought one (#199), each inside its own form."""
@@ -284,22 +317,26 @@ class CharacterCreateGuidanceTest(BaseTestCase):
         self.assertNotIn("belongs to this method only", self._page())
 
 
-class CoreAttributeHelpFollowsTheRulesPageTest(TestCase):
-    """Each core attribute's help says only what the Attributes rules page
-    says the attribute governs (tarmar-studio #201).
+class CoreAttributeHelpFollowsTheRulesTest(TestCase):
+    """Each core attribute's help says what the public rules pages say of it,
+    and no more (tarmar-studio #201).
 
     The help read before #201 promised poison resistance from CON, spell
-    capacity and language learning from INT, notice rolls and willpower from
-    WIS, reaction-table modifiers from CHR and ranged-only aim from DEX, none
-    of which the rules page states. A newcomer now reads that help while
-    choosing scores, so a promise the rules do not make would mislead them.
+    capacity and craft thresholds from INT, notice rolls and willpower from
+    WIS, and reaction-table modifiers from CHR, none of which any rules page
+    states; those stay out. What the pages do state stays in, built from the
+    loaded rules: each attribute's part in Fatigue, how it is rolled in
+    checks (the Skills Glossary), and INT's literacy check at creation
+    (Location). A newcomer reads this help while choosing scores, and a
+    player reads it on the sheet, so an omission misleads as surely as a
+    promise.
     """
 
-    def test_no_attribute_help_promises_what_the_rules_page_does_not(self):
+    def test_no_attribute_help_promises_what_the_rules_do_not(self):
         unstated = (
             "poison",
             "spell capacity",
-            "language learning",
+            "craft",
             "notice rolls",
             "willpower",
             "reaction-table",
@@ -309,3 +346,36 @@ class CoreAttributeHelpFollowsTheRulesPageTest(TestCase):
             for claim in unstated:
                 with self.subTest(attribute=field_name, claim=claim):
                     self.assertNotIn(claim, help_text()[field_name].lower())
+
+    def test_each_attribute_says_whether_it_is_part_of_fatigue(self):
+        fatigue = character_rules().fatigue_roll
+        for field_name, short_name in CORE_ATTRIBUTE_FIELDS:
+            with self.subTest(attribute=field_name):
+                in_the_sum = short_name in fatigue.attributes + fatigue.best_of
+                self.assertEqual(
+                    "Part of your Fatigue" in help_text()[field_name], in_the_sum
+                )
+
+    def test_each_attribute_says_how_it_is_rolled_in_checks(self):
+        rules = skill_rules()
+        governed = {
+            *rules.skill_check.governing_attributes.values(),
+            *rules.skill_check.implied_governing_attributes.values(),
+        }
+        for field_name, short_name in CORE_ATTRIBUTE_FIELDS:
+            entry = help_text()[field_name]
+            with self.subTest(attribute=field_name):
+                self.assertIn(
+                    f"check on {short_name} is {rules.attribute_check.dice} ≤ "
+                    f"{short_name}.",
+                    entry,
+                )
+                self.assertEqual(
+                    f"adds {short_name}'s modifier to its "
+                    f"{rules.skill_check.dice} check" in entry,
+                    field_name in governed,
+                )
+
+    def test_intelligence_names_the_literacy_check(self):
+        check = character_rules().literacy_roll.check_text(0)
+        self.assertIn(f"the literacy check is {check}", help_text()["intelligence"])

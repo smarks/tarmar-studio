@@ -23,10 +23,10 @@
     gap: 1rem;
     margin-bottom: 1rem;
 }
-/* Each attribute's cell holds its help (#201): the help body opens over the
-   cell, spanning exactly its width, so it never runs past the page edge
-   whichever column the attribute sits in. */
-.point-buy-attribute {
+/* Each attribute's help (#201) opens over the whole grid, spanning exactly
+   its width: room to read on a phone, where a cell is under 100px, and never
+   past the page edge whichever column the attribute sits in. */
+.point-buy-grid {
     position: relative;
 }
 .point-buy-label {

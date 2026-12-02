@@ -11,6 +11,9 @@ loaded rules when the help is first asked for (issue #68), never at import.
 What is said of the skills only a Game Master starts is configured wording
 (``config/characters-refusals.toml``, tarmar-studio #208), filled with the
 canon's list.
+Each core attribute's help is what the Attributes rules page says it governs,
+followed by what the loaded rules make of it: its part in Fatigue, its checks,
+and (for STR and INT) the creation and literacy rolls (tarmar-studio #201).
 Left as written, because no rules file holds them: the injury bands and the
 survival save, the casting dice, Body's 2/3, Physical and Mental's halves, the
 Appearance roll, the skill cost ladder (1, 3, 6, ...), and the aim and dodge
@@ -21,6 +24,7 @@ import functools
 from collections.abc import Mapping
 from types import MappingProxyType
 
+from characters.constants import CORE_ATTRIBUTE_FIELDS
 from characters.equipment_rules import equipment_rules
 from characters.rules import character_rules, game_master_origins_in_words
 from characters.skill_rules import skill_rules
@@ -35,30 +39,6 @@ _COST_MULTIPLE_WORDS = {2: "double", 3: "triple"}
 #: The entries that state no number a rules file holds, as written.
 _WRITTEN_HELP: Mapping[str, str] = MappingProxyType(
     {
-        # Core attributes: what the Attributes rules page says each governs
-        # (tarmar-studio #201), shown on the sheet and on the creation page.
-        "dexterity": (
-            "Agility: the order you act in each turn after movement, your aim "
-            "with a physical attack and your dodge, keeping your footing, and "
-            "part of your movement. Armor reduces effective DEX (see Armor DEX "
-            "Penalty)."
-        ),
-        "intelligence": (
-            "Smarts: perceiving and inferring, learning skills, spell casting "
-            "rolls, and resisting certain effects."
-        ),
-        "wisdom": (
-            "Judgment: insight, awareness, persuasion, learning, and the casting "
-            "rolls of certain spells."
-        ),
-        "constitution": (
-            "Health and endurance: how much damage you can take, a key part of "
-            "Fatigue and Body, and your survival saves when dying."
-        ),
-        "charisma": (
-            "Personality: attracting, influencing and inspiring others, which "
-            "shows in persuasion, morale and leadership."
-        ),
         # Derived
         "body": (
             "Hit-point pool that absorbs physical damage. 2/3 of Fatigue, rounded up. "
@@ -159,15 +139,127 @@ _WRITTEN_HELP: Mapping[str, str] = MappingProxyType(
 )
 
 
-def _strength_help() -> str:
-    """STR's help: what it does, and how the six are made at creation."""
+#: What each core attribute governs, as the public Attributes rules page
+#: states it (tarmar-studio #201), by field name. The help that follows each
+#: (Fatigue, checks, the creation and literacy rolls) is built from the
+#: loaded rules by :func:`_attribute_help`.
+_ATTRIBUTE_GOVERNS: Mapping[str, str] = MappingProxyType(
+    {
+        "strength": (
+            "Physical power: how heavy a weapon you can wield, how much you can "
+            "carry, physical tasks, and the damage of physical attacks."
+        ),
+        "dexterity": (
+            "Agility: the order you act in each turn after movement, your aim "
+            "with a physical attack and your dodge, keeping your footing, and "
+            "part of your movement. Armor reduces effective DEX (see Armor DEX "
+            "Penalty)."
+        ),
+        "intelligence": (
+            "Smarts: perceiving and inferring, learning skills, spell casting "
+            "rolls, and resisting certain effects."
+        ),
+        "wisdom": (
+            "Judgment: insight, awareness, persuasion, learning, and the casting "
+            "rolls of certain spells."
+        ),
+        "constitution": (
+            "Health and endurance: how much damage you can take, and your "
+            "survival saves when dying."
+        ),
+        "charisma": (
+            "Personality: attracting, influencing and inspiring others, which "
+            "shows in persuasion, morale and leadership."
+        ),
+    }
+)
+
+
+def _in_a_series(names: tuple[str, ...]) -> str:
+    """Names as prose lists them: "DEX and STR", "DEX, STR and CON"."""
+    if len(names) < 2:
+        return "".join(names)
+    return f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+def _creation_clause() -> str:
+    """How the six are made at creation, with the canon's dice and budget."""
     rules = character_rules()
     return (
-        "Physical power: how heavy a weapon you can wield, how much you can "
-        "carry, physical tasks, and the damage of physical attacks. "
-        "At creation the six core attributes are either rolled "
+        " At creation the six core attributes are either rolled "
         f"{rules.attribute_roll.dice} in order or bought by dividing "
         f"{rules.attributes.point_buy.total} points among them."
+    )
+
+
+def _literacy_clause() -> str:
+    """The literacy check rolled on INT at creation, with the canon's dice."""
+    check = character_rules().literacy_roll.check_text(0)
+    return (
+        " At creation it decides whether you can read at all: the literacy "
+        f"check is {check}, less any penalty your origin carries."
+    )
+
+
+def _fatigue_clause(short_name: str) -> str:
+    """Whether the attribute counts toward Fatigue, from the canon's sum; ""
+    when it does not.
+
+    Args:
+        short_name: The attribute as the rules file names it ("CON").
+    """
+    fatigue = character_rules().fatigue_roll
+    # A best_of of one is added plainly, as the formula writes it.
+    if short_name in fatigue.attributes or fatigue.best_of == (short_name,):
+        return " Part of your Fatigue, and so of your Body."
+    if short_name in fatigue.best_of:
+        which = "higher" if len(fatigue.best_of) == 2 else "highest"
+        return (
+            " Part of your Fatigue, and so of your Body, when it is the "
+            f"{which} of {_in_a_series(fatigue.best_of)}."
+        )
+    return ""
+
+
+def _check_clause(field_name: str, short_name: str) -> str:
+    """How the attribute is rolled in checks, with the canon's dice: a skill
+    that rides on it adds its modifier, and a check with no skill is rolled
+    under the attribute itself.
+
+    Args:
+        field_name: The attribute's field name, as the skill check's
+            governing attributes name it.
+        short_name: The attribute as the rules file names it ("CON").
+    """
+    rules = skill_rules()
+    attribute_check = (
+        f"a check on {short_name} is {rules.attribute_check.dice} ≤ {short_name}."
+    )
+    governed = {
+        *rules.skill_check.governing_attributes.values(),
+        *rules.skill_check.implied_governing_attributes.values(),
+    }
+    if field_name not in governed:
+        return f" {attribute_check[0].upper()}{attribute_check[1:]}"
+    return (
+        f" A skill that rides on {short_name} adds {short_name}'s modifier to its "
+        f"{rules.skill_check.dice} check; with no skill to use, {attribute_check}"
+    )
+
+
+def _attribute_help(field_name: str, short_name: str) -> str:
+    """One core attribute's help: what it governs, then what the loaded
+    rules make of it (tarmar-studio #201).
+
+    Args:
+        field_name: The attribute's field name ("constitution").
+        short_name: The attribute as the rules file names it ("CON").
+    """
+    special = {"strength": _creation_clause, "intelligence": _literacy_clause}
+    extra = special[field_name]() if field_name in special else ""
+    return (
+        f"{_ATTRIBUTE_GOVERNS[field_name]}{extra}"
+        f"{_fatigue_clause(short_name)}{_check_clause(field_name, short_name)}"
     )
 
 
@@ -391,7 +483,10 @@ def _build_help(game_master_started_words: str) -> Mapping[str, str]:
     return MappingProxyType(
         {
             **_WRITTEN_HELP,
-            "strength": _strength_help(),
+            **{
+                field_name: _attribute_help(field_name, short_name)
+                for field_name, short_name in CORE_ATTRIBUTE_FIELDS
+            },
             "fatigue": _fatigue_help(),
             "fatigue_roll": _fatigue_roll_help(),
             "wealth_level": _wealth_level_help(),
