@@ -189,8 +189,16 @@ function planFor(latest, said) {
     }
     // Where the party is, which the Map tab follows (issue #579).
     const walked = latest.match(/walk to ([^.!?\n]+)/i);
+    const moving = walked ? [{ action: 'move_party', place: walked[1].trim() }] : [];
+    // Closing a thread the session already closed, as the model did when
+    // asked about a promise already kept (issue #222): the close is refused
+    // and the rest of the plan still runs.
+    const closing = latest.match(/close thread (\d+)/i);
+    if (closing) {
+        return { actions: [{ action: 'resolve_thread', thread_id: Number(closing[1]) }, ...moving] };
+    }
     if (walked) {
-        return { actions: [{ action: 'move_party', place: walked[1].trim() }] };
+        return { actions: moving };
     }
     // A plan whose optional fields the model had nothing to put in, written
     // as null exactly as a real model writes them (issue #648). One of these

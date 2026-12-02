@@ -148,6 +148,43 @@ def unknown_thread_error(said: int, open_ids: Collection[int]) -> str:
     )
 
 
+def closed_thread_refusal(
+    said: int, open_ids: Collection[int], closed_ids: Collection[int]
+) -> str:
+    """Why a ``resolve_thread`` is refused with the rest of its plan kept (#222).
+
+    Asked whether anything was still hanging after a promise had been kept
+    and its thread closed, the model planned to close it again -- by its id,
+    or by an id it made up. That is an impossible action, not a plan to send
+    back: the record already says the thread is closed, the re-ask returned
+    the same plan, and refusing the whole plan threw away the turn's other
+    actions. So it is refused like any action the records will not take, and
+    the ledger shows it.
+
+    :func:`unknown_thread_error` still answers the two cases where asking
+    again is what helps: an id that is no thread while others are open (the
+    model is told which), and a session that has never had a thread at all
+    (the promise was never opened as one, #627).
+
+    Args:
+        said: The id the plan named.
+        open_ids: Every thread this session still has open.
+        closed_ids: Every thread this session has closed.
+
+    Returns:
+        The refusal, in the executor's words; ``""`` when the thread is open
+        or the plan should be asked for again instead.
+    """
+    if said in open_ids:
+        return ""
+    words = refusal_words().executor
+    if said in closed_ids:
+        return words.thread_already_closed.format(id=said)
+    if closed_ids and not open_ids:
+        return words.no_thread_left_open.format(id=said)
+    return ""
+
+
 #: The times of day a plan may set, from the record's own choices so the two
 #: cannot drift apart.
 TIMES_OF_DAY = frozenset(value for value, _label in CampaignState.TIMES_OF_DAY)
@@ -600,6 +637,7 @@ def _read_action(
     index: int,
     started: dict[str, NewCharacter],
     thread_ids: Collection[int] = (),
+    closed_thread_ids: Collection[int] = (),
 ) -> tuple[PlannedAction | None, list[str]]:
     """One action, or the errors that stop it being one."""
     where = f"action {index}"
@@ -845,10 +883,15 @@ def _read_action(
         value = entry.get("thread_id")
         if not _is_whole(value):
             reader.fail("thread_id must be a thread id from the open threads")
-        elif value not in thread_ids:
-            reader.fail(unknown_thread_error(value, thread_ids))
-        else:
+        elif value in thread_ids:
             fields["thread_id"] = value
+        elif refused := closed_thread_refusal(value, thread_ids, closed_thread_ids):
+            # Kept, refused: read_plan leaves a refusal it does not replace
+            # with the policy's, and the executor reports it (#222).
+            fields["thread_id"] = value
+            fields["refusal"] = refused
+        else:
+            reader.fail(unknown_thread_error(value, thread_ids))
         if reader.given("resolution"):
             fields["resolution"] = reader.text(
                 "resolution", limit=StoryThread.MAX_TEXT_CHARS
@@ -971,6 +1014,7 @@ def read_plan(
     policy: TurnPolicy,
     settled: Mapping[str, str] | None = None,
     thread_ids: Collection[int] = (),
+    closed_thread_ids: Collection[int] = (),
     held_names: Mapping[str, int] | None = None,
 ) -> PlanReading:
     """Read a planning reply into checked actions.
@@ -988,7 +1032,12 @@ def read_plan(
         thread_ids: The ids of the session's open threads. A
             ``resolve_thread`` naming anything else is an error rather than
             a refusal, so the model is asked again with the ids it may
-            actually close (issue #627).
+            actually close (issue #627) -- except as
+            :func:`closed_thread_refusal` says.
+        closed_thread_ids: The ids of the session's closed threads. Closing
+            one again, or closing anything when every thread the session
+            opened is closed, is refused and the rest of the plan kept
+            (issue #222).
         held_names: The session's characters by name, casefolded, to their
             ids. A ``new_character`` with one of these names is an error, so
             the model is asked again and told the id (issue #856).
@@ -1015,7 +1064,9 @@ def read_plan(
     actions: list[PlannedAction] = []
     errors: list[str] = []
     for index, entry in enumerate(entries, start=1):
-        action, action_errors = _read_action(entry, index, started, thread_ids)
+        action, action_errors = _read_action(
+            entry, index, started, thread_ids, closed_thread_ids
+        )
         errors.extend(action_errors)
         if (
             action is not None

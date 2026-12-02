@@ -456,6 +456,17 @@ def entity_lines(session: GMSession | None, kind: str) -> list[str]:
     )
 
 
+def _thread_ids(session: GMSession | None, *, resolved: bool) -> list[int]:
+    """The ids of this session's threads that are, or are not, resolved."""
+    if session is None:
+        return []
+    return list(
+        StoryThread.objects.filter(session=session, resolved=resolved).values_list(
+            "pk", flat=True
+        )
+    )
+
+
 def open_thread_ids(session: GMSession | None) -> list[int]:
     """Every thread this session still has open, by id (issue #627).
 
@@ -463,13 +474,16 @@ def open_thread_ids(session: GMSession | None) -> list[int]:
     ``resolve_thread`` is held to, and an older thread the block no longer
     lists is still one the party may finish.
     """
-    if session is None:
-        return []
-    return list(
-        StoryThread.objects.filter(session=session, resolved=False).values_list(
-            "pk", flat=True
-        )
-    )
+    return _thread_ids(session, resolved=False)
+
+
+def closed_thread_ids(session: GMSession | None) -> list[int]:
+    """Every thread this session has closed, by id (issue #222).
+
+    A plan closing one of these again is refused with the rest of the plan
+    kept, rather than read as no plan at all.
+    """
+    return _thread_ids(session, resolved=True)
 
 
 def person_names(session: GMSession | None) -> list[str]:
@@ -528,6 +542,9 @@ class CampaignBlock:
     #: purpose -- the listed threads are capped, and closing an older one the
     #: block did not list is a right answer, not an invented id.
     open_thread_ids: Sequence[int] = ()
+    #: Every closed thread's id, uncapped and not part of the block: closing
+    #: one again is refused, not sent back to the model (issue #222).
+    closed_thread_ids: Sequence[int] = ()
 
     @classmethod
     def of(cls, session: GMSession | None) -> "CampaignBlock":
@@ -540,6 +557,7 @@ class CampaignBlock:
             threads=thread_lines(session),
             person_names=person_names(session),
             open_thread_ids=open_thread_ids(session),
+            closed_thread_ids=closed_thread_ids(session),
         )
 
     @property

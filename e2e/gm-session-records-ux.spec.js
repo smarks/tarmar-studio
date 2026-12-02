@@ -10,6 +10,7 @@
  * - #789, #790: the Game Master adds and corrects records by hand; a player cannot.
  * - #791: the fold's recap is shown where the fold is, and corrected by hand.
  * - #16: a correction being typed survives the turn's refetch of the tab.
+ * - #222: closing a thread already closed is refused; the turn's plan stands.
  *
  * Turns are played against the fake Ollama (e2e/fake-ollama.js). The fights
  * are a Game Master's, whose typed foes are built as typed.
@@ -385,5 +386,38 @@ StoryThread.objects.filter(session_id=${sessionId}, text='who took the iron box'
 
         await notice.getByRole('button', { name: /^Dismiss/ }).click();
         await expect(notice).toHaveCount(0);
+    });
+});
+
+test.describe('GM session — closing a thread already closed (#222)', () => {
+    test('the close is refused in the chat and the rest of the turn runs', async ({ page }) => {
+        const output = readDjangoShell(`
+from django.contrib.auth import get_user_model
+from gm.models import GMSession
+from gm.testing import run_actions
+user = get_user_model().objects.get(username=${JSON.stringify(TEST_ADMIN.username)})
+session = GMSession.objects.create(user=user, name=${JSON.stringify(uniqueName('Closed thread E2E'))}, mode='play')
+run_actions(session, {'action': 'open_thread', 'text': 'seal the iron box'})
+thread = session.threads.get()
+run_actions(session, {'action': 'resolve_thread', 'thread_id': thread.pk, 'resolution': 'sealed'})
+print('SESSION', session.pk, 'THREAD', thread.pk)
+`);
+        const match = output.match(/SESSION (\d+) THREAD (\d+)/);
+        expect(match, `no ids in: ${output}`).not.toBeNull();
+        const [, sessionId, threadId] = match;
+        await loginAs(page, TEST_ADMIN);
+        await page.goto(`/tarmar/gm/?session=${sessionId}`);
+
+        await send(page, `Close thread ${threadId} and walk to the shrine steps.`);
+
+        const chips = page.locator('#messages .dice-roll');
+        await expect(chips.filter({ hasText: 'Not done: closing a thread' })).toContainText(
+            refusal('gm', 'executor', 'thread_already_closed', { id: threadId }),
+        );
+        await expect(page.locator('#messages')).not.toContainText(refusal('gm', 'views', 'plan_unreadable'));
+        await page.click('#gm-panel-tab-campaign');
+        await expect(page.locator('#gm-panel-campaign')).toContainText('the shrine steps');
+        // Still closed, with the resolution it was closed with.
+        await expect(page.locator('#gm-campaign-threads-group .gm-campaign-resolved')).toContainText('seal the iron box');
     });
 });

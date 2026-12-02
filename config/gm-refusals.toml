@@ -154,6 +154,10 @@ not_carrying = "the party is not carrying {item}"
 # {kind}: "person" or "thing".
 already_recorded_as = "{name} is already recorded as a {kind}"
 no_open_thread = "there is no open thread with id {id} in this session"
+# Closing a thread that is already closed (#222): the rest of the plan runs.
+thread_already_closed = "thread {id} is already closed"
+# Closing a thread when every thread the session opened is closed (#222).
+no_thread_left_open = "there is no open thread {id} to close: every thread this session opened is already closed"
 no_active_ruling = "there is no active ruling with id {id} at this table"
 
 [withdraw]

@@ -1008,6 +1008,83 @@ class CampaignStateTest(ExecutorTestCase):
         said = " ".join(rejected[0]["errors"])
         self.assertIn(f"{open_ids[0]}, {open_ids[1]}", said)
 
+    def close_again(self, thread_id: int):
+        """Play a turn that closes ``thread_id`` and moves the party (#222)."""
+        return self.play(
+            plan(
+                {"action": "resolve_thread", "thread_id": thread_id},
+                {"action": "move_party", "place": "the shrine steps"},
+            )
+        )
+
+    def assert_refused_and_the_rest_ran(self, played, refusal: str) -> None:
+        """The turn kept its plan: one refusal, recorded, and the move ran."""
+        outcome, yielded, model, _turn = played
+        self.assertFalse(outcome.plan_unreadable)
+        self.assertEqual(
+            [event for event in yielded if event.kind == events.PLAN_REJECTED], []
+        )
+        self.assertEqual(len(model.requests), 2, "planned once, then narrated")
+        closing, moving = outcome.results
+        self.assertFalse(closing.ran)
+        self.assertEqual(closing.error, refusal)
+        self.assertTrue(moving.ran)
+        self.assertEqual(self.state().place, "the shrine steps")
+        # The ledger the next turn reads back has it (issue #614).
+        self.assertIn(f"- resolve_thread: {refusal}", self.executor().refused())
+
+    @with_fixed_gm_refusals
+    def test_closing_a_closed_thread_is_refused_and_the_rest_runs(self):
+        """Asked about a kept promise, the model closed it again (issue #222).
+
+        Read as no plan, the re-ask returned the same plan and the turn ran
+        nothing. Closing a closed thread is impossible, not malformed: it is
+        refused, the ledger shows it, and the turn's other actions run.
+        """
+        thread = StoryThread.objects.create(
+            session=self.session,
+            text="seal the iron box",
+            resolved=True,
+            resolution="sealed in the well",
+        )
+
+        played = self.close_again(thread.pk)
+
+        self.assert_refused_and_the_rest_ran(
+            played, refusal_words().executor.thread_already_closed.format(id=thread.pk)
+        )
+        thread.refresh_from_db()
+        self.assertEqual(thread.resolution, "sealed in the well")
+
+    @with_fixed_gm_refusals
+    def test_closing_an_unknown_thread_when_none_is_open_is_refused(self):
+        """The evidence of #222: an id no thread had, and nothing open."""
+        kept = StoryThread.objects.create(
+            session=self.session, text="seal the iron box", resolved=True
+        )
+        never = kept.pk + 1000
+
+        played = self.close_again(never)
+
+        self.assert_refused_and_the_rest_ran(
+            played, refusal_words().executor.no_thread_left_open.format(id=never)
+        )
+
+    @with_fixed_gm_refusals
+    def test_a_narration_repeating_a_closed_thread_is_not_run_again(self):
+        """The follow-up a narration carries is still read as before (#834)."""
+        thread = StoryThread.objects.create(
+            session=self.session, text="seal the iron box", resolved=True
+        )
+        closing = plan({"action": "resolve_thread", "thread_id": thread.pk})
+
+        outcome, _yielded, model, _turn = self.play(
+            plan(), narration="It is sealed. " + closing
+        )
+
+        self.assertEqual(outcome.actions, ())
+        self.assertEqual(len(model.requests), 2, "the repeat is not a plan to run")
+
     def test_a_thread_closed_between_planning_and_running_is_still_refused(self):
         """The race the plan check cannot see: it closed while the turn ran."""
         thread = StoryThread.objects.create(
