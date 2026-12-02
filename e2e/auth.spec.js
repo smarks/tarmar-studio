@@ -94,6 +94,56 @@ test.describe('Registration', () => {
     });
 });
 
+test.describe('Why the account pages ask (#203, #204)', () => {
+    // A page that needs an account; the issue's walkthrough met it signed out.
+    const MEMBERS_ONLY_URL = '/tarmar/characters/create/';
+    const EXPLAINED_FIELDS = ['real_name', 'email', 'phone', 'discord', 'preferred_contact'];
+
+    test('each optional sign-up field says what it is for', async ({ page }) => {
+        await page.goto('/tarmar/accounts/register/');
+
+        await expect(page.locator('#optional-fields-intro')).not.toBeEmpty();
+        for (const field of EXPLAINED_FIELDS) {
+            const line = page.locator(`#id_${field}-help`);
+            await expect(line).toBeVisible();
+            await expect(line).not.toBeEmpty();
+            // The control names its line, so a screen reader reads it too.
+            await expect(page.locator(`#id_${field}`)).toHaveAttribute(
+                'aria-describedby',
+                new RegExp(`(^| )id_${field}-help( |$)`),
+            );
+        }
+        await expect(page.locator('label[for="id_phone"]')).toHaveText('Phone');
+    });
+
+    test('a members-only link says why, and registering lands where it led', async ({ page }) => {
+        await page.goto(MEMBERS_ONLY_URL);
+
+        await expect(page).toHaveURL(/\/login\//);
+        await expect(page.locator('#members-only-notice')).toBeVisible();
+        await expect(page.locator('#members-only-notice')).not.toBeEmpty();
+
+        await page.click('#register-link');
+        await expect(page).toHaveURL(/\/register\/\?next=/);
+        const username = `testuser_${uniqueStamp()}`;
+        await page.fill('input[name="username"]', username);
+        await page.fill('input[name="password1"]', 'members-only-pass-1');
+        await page.fill('input[name="password2"]', 'members-only-pass-1');
+        await page.click('button[type="submit"]');
+
+        await expect(page).toHaveURL(new RegExp(`${MEMBERS_ONLY_URL}$`));
+    });
+
+    test('a chosen sign-in from a public page is not told it needs an account', async ({ page }) => {
+        await page.goto('/tarmar/battles/');
+        await page.locator('.guest-standing-actions a', { hasText: 'Sign in' }).click();
+
+        await expect(page).toHaveURL(/\/login\/\?next=/);
+        await expect(page.locator('#members-only-notice')).toHaveCount(0);
+        await expect(page.locator('#register-link')).toHaveAttribute('href', /next=/);
+    });
+});
+
 test.describe('Header identity block', () => {
     // Issue #206: on phones the identity block sat on top of the logo,
     // whose text had wrapped to two lines underneath it. Only a browser

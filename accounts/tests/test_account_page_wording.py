@@ -1,0 +1,242 @@
+"""The sign-up and login pages say why they ask and why the visitor is there.
+
+Issue #203: the register form asked for a real name, an email, a phone number
+and a Discord name, all optional, and said nothing about what any was for or
+who would see it. Each now carries a line saying both, read from
+``config/accounts-pages.toml`` (``settings.ACCOUNTS_PAGES_WORDING``); a
+player's own profile, which asks for the same fields, shows the same lines.
+
+Issue #204: a visitor sent to the login page by a members-only page was not
+told the page needs an account, and the Register link dropped ``next``. The
+login page now says so when ``next`` came from such a page, and both doors
+carry ``next`` on to the other.
+
+The shipped wording is Spencer's to edit, so these tests pin none of it: they
+run under fixed words in which each line is its own table and key.
+"""
+
+import re
+from dataclasses import fields
+from pathlib import Path
+
+from django.conf import settings
+from django.test import SimpleTestCase, override_settings
+from django.urls import reverse
+from django.utils.http import urlencode
+from origami_auth.views import PROFILE_FIELDS
+
+from accounts.models import User
+from accounts.wording import AccountsPagesWording, RegisterWords, load_pages_wording
+from common.templatetags.sign_in import SIGN_IN_CHOSEN_PARAMETER, SIGN_IN_CHOSEN_VALUE
+from common.test_helpers import BaseTestCase
+from common.wording import fixed_wording
+
+ROOT = Path(settings.BASE_DIR)
+FIXED_WORDS = fixed_wording(AccountsPagesWording)
+
+#: Run under words in which each line is its own table and key.
+with_fixed_words = override_settings(ACCOUNTS_PAGES_WORDING=FIXED_WORDS)
+
+#: The line above the optional fields, which explains no single field.
+INTRO_FIELD = "optional_intro"
+
+#: The fields each line explains, in the order the pages show them.
+EXPLAINED_FIELDS = [
+    word_field.name
+    for word_field in fields(RegisterWords)
+    if word_field.name != INTRO_FIELD
+]
+
+#: A page that needs an account, and so sends a visitor to log in.
+MEMBERS_ONLY_PAGE = reverse("profile")
+NOTICE_ID = 'id="members-only-notice"'
+REGISTER_PASSWORD = "brand-new-password-1"
+#: The label that promised texts the site never sends (#203).
+OLD_PHONE_LABEL = "Phone (SMS)"
+
+
+def help_line(field_name: str) -> str:
+    """The fixed line for ``field_name`` as a page renders it."""
+    text = getattr(FIXED_WORDS.register, field_name)
+    return f'<span class="field-hint" id="id_{field_name}-help">{text}</span>'
+
+
+def described_by(field_name: str) -> str:
+    """The input's reference to that line."""
+    return f"id_{field_name}-help"
+
+
+def with_query(url_name: str, **query: str) -> str:
+    """``url_name``'s path with ``query``, encoded as the pages encode it."""
+    return f"{reverse(url_name)}?{urlencode(query)}"
+
+
+class ShippedPagesWordingTest(SimpleTestCase):
+    def test_the_shipped_file_loads_and_settings_hold_the_named_file(self) -> None:
+        load_pages_wording(ROOT / "config" / "accounts-pages.toml")
+        self.assertEqual(
+            load_pages_wording(settings.ACCOUNTS_PAGES_WORDING_FILE),
+            settings.ACCOUNTS_PAGES_WORDING,
+        )
+
+    def test_every_optional_profile_field_has_a_line(self) -> None:
+        self.assertEqual(set(EXPLAINED_FIELDS), set(PROFILE_FIELDS))
+
+
+class TheLinesStayTrueTest(SimpleTestCase):
+    """Only the pages the lines name show the contact fields (#203).
+
+    The lines tell a player their real name, email, phone and Discord are
+    seen only by them and the site's Admins and Game Masters. That holds while
+    only these templates read those fields off an account: the sign-up page
+    (the visitor's own entries), the profile (the holder's own, or an Admin's
+    or Game Master's view) and the users list (Admins and Game Masters), with
+    the email-change and reset pages, which show the holder's own address.
+    A template added to this list must keep the lines true.
+    """
+
+    ALLOWED = {
+        "accounts/templates/accounts/register.html",
+        "accounts/templates/accounts/profile.html",
+        "accounts/templates/accounts/users_list.html",
+        "accounts/templates/accounts/email_change.html",
+        "accounts/templates/accounts/password_reset_form.html",
+        # Included by the sign-up page and the profile only.
+        "accounts/templates/accounts/partials/contact_select.html",
+    }
+    FIELD_READ = re.compile(
+        r"\b(\w+)\.(?:real_name|email|phone|discord|preferred_contact)\b"
+    )
+    #: Objects whose attributes of these names are not an account's data.
+    NOT_AN_ACCOUNT = {"contact_help", "form", "account_text_limits"}
+
+    def test_only_the_named_pages_read_the_contact_fields(self) -> None:
+        readers = set()
+        for template in ROOT.glob("**/templates/**/*.html"):
+            if ".venv" in template.parts or "node_modules" in template.parts:
+                continue
+            text = template.read_text(encoding="utf-8")
+            if any(
+                match.group(1) not in self.NOT_AN_ACCOUNT
+                for match in self.FIELD_READ.finditer(text)
+            ):
+                readers.add(template.relative_to(ROOT).as_posix())
+        self.assertLessEqual(readers, self.ALLOWED)
+
+
+@with_fixed_words
+class RegisterPageExplainsEachFieldTest(BaseTestCase):
+    def test_each_optional_field_says_what_it_is_for(self) -> None:
+        response = self.client.get(reverse("register"))
+
+        self.assertContains(response, FIXED_WORDS.register.optional_intro)
+        for field_name in EXPLAINED_FIELDS:
+            with self.subTest(field=field_name):
+                self.assertContains(response, help_line(field_name), html=True)
+                self.assertContains(response, described_by(field_name))
+
+    def test_the_phone_label_promises_no_texts(self) -> None:
+        response = self.client.get(reverse("register"))
+
+        self.assertNotContains(response, OLD_PHONE_LABEL)
+
+
+@with_fixed_words
+class ProfileExplainsEachFieldTest(BaseTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.player = self.create_user(username="lamplighter")
+
+    def test_your_own_profile_says_what_each_field_is_for(self) -> None:
+        self.login_as(self.player)
+
+        response = self.client.get(reverse("profile"))
+
+        for field_name in EXPLAINED_FIELDS:
+            with self.subTest(field=field_name):
+                self.assertContains(response, help_line(field_name), html=True)
+        self.assertNotContains(response, OLD_PHONE_LABEL)
+
+    def test_another_accounts_profile_does_not_speak_to_its_viewer(self) -> None:
+        """The lines say "seen only by you"; an Admin is not that "you"."""
+        admin = self.create_user(username="keeper", is_role_admin=True)
+        self.login_as(admin)
+
+        response = self.client.get(reverse("user_profile", args=[self.player.pk]))
+
+        self.assertEqual(response.status_code, 200)
+        for field_name in EXPLAINED_FIELDS:
+            with self.subTest(field=field_name):
+                self.assertNotContains(response, described_by(field_name))
+                self.assertNotContains(
+                    response, getattr(FIXED_WORDS.register, field_name)
+                )
+
+
+@with_fixed_words
+class LoginSaysWhyTheVisitorIsHereTest(BaseTestCase):
+    def test_a_members_only_page_sends_the_visitor_to_a_page_that_says_so(
+        self,
+    ) -> None:
+        response = self.client.get(MEMBERS_ONLY_PAGE, follow=True)
+
+        self.assertEqual(response.request["PATH_INFO"], reverse("login"))
+        self.assertContains(response, FIXED_WORDS.login.members_only)
+        self.assertContains(response, with_query("register", next=MEMBERS_ONLY_PAGE))
+
+    def test_the_plain_login_page_says_nothing_of_the_kind(self) -> None:
+        response = self.client.get(reverse("login"))
+
+        self.assertNotContains(response, NOTICE_ID)
+        self.assertContains(response, f'href="{reverse("register")}"')
+
+    def test_a_chosen_sign_in_is_not_told_the_page_needs_an_account(self) -> None:
+        """The arena's "Sign in" links come from public pages (#204)."""
+        query = {
+            "next": "/tarmar/battles/",
+            SIGN_IN_CHOSEN_PARAMETER: SIGN_IN_CHOSEN_VALUE,
+        }
+
+        response = self.client.get(with_query("login", **query))
+
+        self.assertNotContains(response, NOTICE_ID)
+        self.assertContains(response, with_query("register", next="/tarmar/battles/"))
+
+    def test_a_next_off_the_site_is_neither_announced_nor_carried(self) -> None:
+        response = self.client.get(with_query("login", next="https://elsewhere.test/"))
+
+        self.assertNotContains(response, NOTICE_ID)
+        self.assertNotContains(response, "elsewhere.test")
+
+
+class RegisteringCarriesNextTest(BaseTestCase):
+    def test_the_register_page_links_back_to_login_with_next(self) -> None:
+        """Picking Login here is a chosen sign-in: nothing more to explain."""
+        response = self.client.get(with_query("register", next=MEMBERS_ONLY_PAGE))
+
+        login_link = with_query(
+            "login",
+            next=MEMBERS_ONLY_PAGE,
+            **{SIGN_IN_CHOSEN_PARAMETER: SIGN_IN_CHOSEN_VALUE},
+        )
+        self.assertContains(response, login_link.replace("&", "&amp;"))
+        followed = self.client.get(login_link)
+        self.assertNotContains(followed, NOTICE_ID)
+
+    def test_the_plain_register_page_links_to_the_plain_login_page(self) -> None:
+        response = self.client.get(reverse("register"))
+
+        self.assertContains(response, f'href="{reverse("login")}" id="login-link"')
+
+    def test_registering_from_a_members_only_link_lands_on_that_page(self) -> None:
+        response = self.client.post(
+            with_query("register", next=MEMBERS_ONLY_PAGE),
+            {
+                "username": "newcomer",
+                "password1": REGISTER_PASSWORD,
+                "password2": REGISTER_PASSWORD,
+            },
+        )
+
+        self.assertRedirects(response, MEMBERS_ONLY_PAGE)
+        self.assertTrue(User.objects.filter(username="newcomer").exists())

@@ -25,25 +25,31 @@
         {% include "_field_error.html" with field=form.password2 %}
     </div>
 
+    <p class="account-note" id="optional-fields-intro">{{ contact_help.optional_intro }}</p>
+
     <div class="field">
         <label for="id_real_name">Real Name</label>
-        <input type="text" name="real_name" id="id_real_name" maxlength="{{ account_text_limits.real_name }}" value="{{ form.real_name.value|default:'' }}">
+        <input type="text" name="real_name" id="id_real_name" maxlength="{{ account_text_limits.real_name }}" value="{{ form.real_name.value|default:'' }}" aria-describedby="id_real_name-help">
+        {% include "accounts/partials/field_help.html" with field_id="id_real_name" text=contact_help.real_name %}
     </div>
 
     <div class="field">
         <label for="id_email">Email</label>
-        <input type="email" name="email" id="id_email" maxlength="{{ account_text_limits.email }}" value="{{ form.email.value|default:'' }}">
+        <input type="email" name="email" id="id_email" maxlength="{{ account_text_limits.email }}" value="{{ form.email.value|default:'' }}" aria-describedby="id_email-help">
+        {% include "accounts/partials/field_help.html" with field_id="id_email" text=contact_help.email %}
         {% include "_field_error.html" with field=form.email %}
     </div>
 
     <div class="field">
-        <label for="id_phone">Phone (SMS)</label>
-        <input type="tel" name="phone" id="id_phone" maxlength="{{ account_text_limits.phone }}" value="{{ form.phone.value|default:'' }}">
+        <label for="id_phone">Phone</label>
+        <input type="tel" name="phone" id="id_phone" maxlength="{{ account_text_limits.phone }}" value="{{ form.phone.value|default:'' }}" aria-describedby="id_phone-help">
+        {% include "accounts/partials/field_help.html" with field_id="id_phone" text=contact_help.phone %}
     </div>
 
     <div class="field">
         <label for="id_discord">Discord</label>
-        <input type="text" name="discord" id="id_discord" maxlength="{{ account_text_limits.discord }}" value="{{ form.discord.value|default:'' }}">
+        <input type="text" name="discord" id="id_discord" maxlength="{{ account_text_limits.discord }}" value="{{ form.discord.value|default:'' }}" aria-describedby="id_discord-help">
+        {% include "accounts/partials/field_help.html" with field_id="id_discord" text=contact_help.discord %}
     </div>
 
     <div class="field">
@@ -55,7 +61,7 @@
 </form>
 
 <div class="links">
-    Already have an account? <a href="{% url 'login' %}">Login</a>
+    Already have an account? <a href="{{ login_link }}" id="login-link">Login</a>
 </div>
 {% endblock %}
 
