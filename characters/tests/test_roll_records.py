@@ -251,13 +251,29 @@ class RecordWritersTest(BaseTestCase):
                     services.can_set_field(Character(), field_name, is_game_master=True)
                 )
 
+    @with_fixed_refusals
     def test_the_record_holds_only_the_one_roll_fields(self):
+        """Each refusal is the configured sentence (``[models]``), which a
+        Game Master importing a bad file reads."""
         character = create_character(self.create_user("record-bad"))
-        for bad in (["strength"], ["location", "location"], "location"):
+        words = refusal_words().models
+        for bad, reason in (
+            (
+                ["strength"],
+                words.rolled_fields_unknown.format(
+                    allowed=", ".join(ROLLED_ONCE_FIELDS), given="strength"
+                ),
+            ),
+            (["location", "location"], words.rolled_fields_repeated),
+            ("location", words.rolled_fields_not_list),
+        ):
             with self.subTest(bad=bad):
                 character.rolled_fields = bad
-                with self.assertRaises(ValidationError):
+                with self.assertRaises(ValidationError) as refused:
                     character.full_clean()
+                self.assertEqual(
+                    refused.exception.message_dict["rolled_fields"], [reason]
+                )
 
 
 class MigrationTest(BaseTestCase):
@@ -326,10 +342,36 @@ class MigrationTest(BaseTestCase):
                     (records.scores_bought, records.rolled_fields),
                 )
 
-    def test_going_back_leaves_the_log_alone(self):
+    def test_going_back_writes_only_what_the_log_no_longer_shows(self):
+        """The reverse step's lines: one per record the log has lost, each
+        one the frozen reader finds, and none for a log that shows them."""
         step = MIGRATION.Migration.operations[-1]
         self.assertIsInstance(step, RunPython)
-        self.assertIs(step.reverse_code, RunPython.noop)
+        self.assertIs(step.reverse_code, MIGRATION.log_from_records)
+        values = {"strength": 12, "height_roll": "5", "location": "Rural"}
+        whole = roll_all_character_stats()["dice_log"]
+        bought = build_point_buy_character_stats(VALID_BUY)["dice_log"]
+
+        self.assertEqual(
+            MIGRATION.missing_lines(whole, False, list(ROLLED_ONCE_FIELDS), values),
+            [],
+        )
+        self.assertEqual(MIGRATION.missing_lines(bought, True, [], values), [])
+        self.assertEqual(MIGRATION.missing_lines(CHECK_LINE, False, [], values), [])
+        for scores_bought, rolled in (
+            (True, []),
+            (False, ["location"]),
+            (True, ["height_roll", "location"]),
+        ):
+            with self.subTest(scores_bought=scores_bought, rolled=rolled):
+                lines = MIGRATION.missing_lines(
+                    CHECK_LINE, scores_bought, rolled, values
+                )
+                self.assertEqual(len(lines), int(scores_bought) + len(rolled))
+                self.assertEqual(
+                    MIGRATION.records_in_log("\n".join([CHECK_LINE, *lines])),
+                    (scores_bought, rolled),
+                )
 
 
 class ImportedRecordsTest(BaseTestCase):
@@ -568,4 +610,60 @@ class MigrationRunTest(TransactionTestCase):
         self.assertNotIn(
             "scores_bought",
             {field.name for field in character_back._meta.get_fields()},
+        )
+
+    def test_going_back_writes_the_lines_a_trimmed_log_lost(self):
+        """The cap has dropped the buy's and the rolls' lines; going back to
+        the code that reads them out of the log writes them back, so a player
+        is still held to the buy and to each roll."""
+        self.migrate_to(BEFORE_ROLL_RECORDS)
+        after = self.migrate_to(WITH_ROLL_RECORDS)
+        user_after = after.apps.get_model(settings.AUTH_USER_MODEL)
+        character_after = after.apps.get_model("characters", "Character")
+        owner = user_after.objects.create(username="trimmed-log-owner")
+        trimmed = full_log()
+        character_after.objects.create(
+            user=owner,
+            name="trimmed",
+            dice_log=trimmed,
+            strength=12,
+            height_roll="5",
+            weight_roll="3",
+            location="Rural",
+            scores_bought=True,
+            rolled_fields=list(ROLLED_ONCE_FIELDS),
+        )
+        whole = roll_all_character_stats()["dice_log"]
+        character_after.objects.create(
+            user=owner,
+            name="whole",
+            dice_log=whole,
+            rolled_fields=list(ROLLED_ONCE_FIELDS),
+        )
+        character_after.objects.create(user=owner, name="unheld", dice_log=trimmed)
+
+        rolled_back = self.migrate_to(BEFORE_ROLL_RECORDS)
+        logs = {
+            character.name: character.dice_log
+            for character in rolled_back.apps.get_model(
+                "characters", "Character"
+            ).objects.all()
+        }
+
+        self.assertEqual(
+            MIGRATION.records_in_log(logs["trimmed"]),
+            (True, list(ROLLED_ONCE_FIELDS)),
+        )
+        records = services.roll_records_in_log(logs["trimmed"])
+        self.assertEqual(
+            (records.scores_bought, records.rolled_fields),
+            (True, list(ROLLED_ONCE_FIELDS)),
+        )
+        self.assertTrue(logs["trimmed"].startswith(trimmed))
+        written_back = logs["trimmed"].splitlines()[MAX_DICE_LOG_LINES:]
+        self.assertEqual(len(written_back), 4)
+        self.assertTrue(written_back[0].startswith("strength: point-buy = 12 "))
+        self.assertEqual(
+            {"whole": whole, "unheld": trimmed},
+            {name: logs[name] for name in ("whole", "unheld")},
         )

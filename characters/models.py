@@ -364,17 +364,31 @@ def validate_experience_log_size(value):
 
 
 def validate_rolled_fields(value: object) -> None:
-    """The one-roll record is a list of :data:`ROLLED_ONCE_FIELDS` (#157)."""
+    """Check a one-roll record: a list of :data:`ROLLED_ONCE_FIELDS` (#157).
+
+    Nobody sets the record by hand, but a Game Master's import keeps the one
+    its file states, so the reasons are configured words
+    (``config/characters-refusals.toml``, ``[models]``).
+
+    Args:
+        value: The record to check.
+
+    Raises:
+        ValidationError: The record is not a list, names a field without a
+            one roll, or names a field twice.
+    """
+    words = refusal_words().models
     if not isinstance(value, list):
-        raise ValidationError("Rolled fields must be a list of field names.")
-    unknown = [name for name in value if name not in ROLLED_ONCE_FIELDS]
+        raise ValidationError(words.rolled_fields_not_list)
+    unknown = [str(name) for name in value if name not in ROLLED_ONCE_FIELDS]
     if unknown:
         raise ValidationError(
-            f"Rolled fields may name only {', '.join(ROLLED_ONCE_FIELDS)}; "
-            f"{', '.join(map(str, unknown))} given."
+            words.rolled_fields_unknown.format(
+                allowed=", ".join(ROLLED_ONCE_FIELDS), given=", ".join(unknown)
+            )
         )
-    if len(set(value)) != len(value):
-        raise ValidationError("Rolled fields must name each field once.")
+    if len(set(map(str, value))) != len(value):
+        raise ValidationError(words.rolled_fields_repeated)
 
 
 def validate_history_size(value):

@@ -152,5 +152,18 @@ never_cast_cell = "learned, never cast"
 # What the character sheet says about its own records (issue #157).
 [sheet]
 # Above a dice log the cap has trimmed: {kept} is how many of the newest lines
-# the log keeps, {dropped} how many earlier ones are gone.
-dice_log_dropped = "The dice log keeps the latest {kept} lines; {dropped} earlier ones were dropped, so this is not every roll the character made."
+# the log keeps, {dropped} how many earlier ones are gone (1 or more, so the
+# sentence states it as a count rather than agreeing a plural with it).
+dice_log_dropped = "The dice log keeps the latest {kept} lines, so this is not every roll the character made. Earlier lines dropped: {dropped}."
+
+# characters.models' words (issue #157): why a one-roll record is refused,
+# which a Game Master importing a file that states a bad one reads.
+# {allowed}: the fields a record may name; {given}: the names it gave that are
+# not among them.
+[models]
+# The record is not a list.
+rolled_fields_not_list = "Rolled fields must be a list of field names."
+# The record names a field that has no one roll.
+rolled_fields_unknown = "Rolled fields may name only {allowed}; {given} given."
+# The record names a field twice.
+rolled_fields_repeated = "Rolled fields must name each field once."

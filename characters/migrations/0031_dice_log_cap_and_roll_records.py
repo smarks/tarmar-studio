@@ -17,8 +17,15 @@ the code used until now, frozen here as they stood:
   effects: ...") is not.
 
 So no character's hold or one-roll record changes. Going back removes the
-three columns and leaves the log as it is, which still holds every line the
-readers read.
+three columns, but first writes a line back into the log for each record the
+log no longer shows (``log_from_records``): once the cap has trimmed a log,
+its oldest lines, the buy's and the rolls', may be gone, and the code before
+this migration would otherwise let a player roll scores still on hold or roll
+a rolled field again. Each line has the shape the readers above parse.
+
+A deploy runs this while the old code still serves, so a character created,
+typed or rolled in that gap gets only the log line and not the field. Deploys
+wait for an idle site, so that risk is accepted rather than fixed.
 """
 
 from django.apps.registry import Apps
@@ -54,6 +61,21 @@ ROLL_LINE_OPENINGS: dict[str, str] = {
 }
 
 
+#: The bought score's line written back when the migration is reversed: an
+#: attribute's field name and ``point-buy = `` open it, as the sheet's typed
+#: score does (``dice.point_buy_log_line``), so the frozen reader finds it.
+RESTORED_BUY_LINE = "{field_name}: point-buy = {value} {restored}"
+
+#: A roll's line written back when the migration is reversed, under its
+#: :data:`ROLL_LINE_OPENINGS` opening.
+RESTORED_ROLL_LINE = "{opening}{value} {restored}"
+
+#: Ends each line written back, so a reader of the log knows where it came
+#: from. Frozen here, not read from the wording files: a migration must write
+#: the same lines whenever it runs.
+RESTORED_NOTE = "(from the record, after the dice log's cap had dropped the roll)"
+
+
 def records_in_log(dice_log: str) -> tuple[bool, list[str]]:
     """``(scores_bought, rolled_fields)`` as the log's lines record them."""
     lines = dice_log.splitlines()
@@ -84,6 +106,77 @@ def record_from_logs(
     )
 
 
+def missing_lines(
+    dice_log: str,
+    scores_bought: bool,
+    rolled_fields: list[str],
+    values: dict[str, object],
+) -> list[str]:
+    """The lines a log needs for the frozen readers to see both records.
+
+    Args:
+        dice_log: The character's log, perhaps trimmed by the cap.
+        scores_bought: The character's point-buy hold.
+        rolled_fields: The fields whose one roll the record holds.
+        values: The character's value of each attribute and each rolled
+            field, by field name, for the lines to state.
+
+    Returns:
+        A line for the hold and one for each roll the log no longer shows, in
+        :data:`ROLL_LINE_OPENINGS`' order; none when the log shows them all.
+    """
+    logged_buy, logged_rolls = records_in_log(dice_log)
+    lines: list[str] = []
+    if scores_bought and not logged_buy:
+        field_name, _short_label = CORE_ATTRIBUTE_FIELDS[0]
+        lines.append(
+            RESTORED_BUY_LINE.format(
+                field_name=field_name,
+                value=values.get(field_name),
+                restored=RESTORED_NOTE,
+            )
+        )
+    for field_name, opening in ROLL_LINE_OPENINGS.items():
+        if field_name in rolled_fields and field_name not in logged_rolls:
+            lines.append(
+                RESTORED_ROLL_LINE.format(
+                    opening=opening,
+                    value=values.get(field_name),
+                    restored=RESTORED_NOTE,
+                )
+            )
+    return lines
+
+
+def log_from_records(
+    apps: Apps, schema_editor: BaseDatabaseSchemaEditor | None
+) -> None:
+    """Write back the lines a trimmed log lost, before the fields go."""
+    character_model = apps.get_model("characters", "Character")
+    value_fields = [
+        *(field_name for field_name, _short_label in CORE_ATTRIBUTE_FIELDS),
+        *ROLL_LINE_OPENINGS,
+    ]
+    changed = []
+    held = character_model.objects.filter(
+        models.Q(scores_bought=True) | ~models.Q(rolled_fields=[])
+    ).only("dice_log", "scores_bought", "rolled_fields", *value_fields)
+    for character in held.iterator():
+        lines = missing_lines(
+            character.dice_log or "",
+            character.scores_bought,
+            list(character.rolled_fields or []),
+            {field_name: getattr(character, field_name) for field_name in value_fields},
+        )
+        if not lines:
+            continue
+        character.dice_log = "\n".join(
+            part for part in (character.dice_log, *lines) if part
+        )
+        changed.append(character)
+    character_model.objects.bulk_update(changed, ["dice_log"], batch_size=500)
+
+
 class Migration(migrations.Migration):
     dependencies = [
         ("characters", "0030_schools_the_roll_no_longer_names"),
@@ -110,5 +203,5 @@ class Migration(migrations.Migration):
             name="scores_bought",
             field=models.BooleanField(db_default=False, default=False),
         ),
-        migrations.RunPython(record_from_logs, migrations.RunPython.noop),
+        migrations.RunPython(record_from_logs, log_from_records),
     ]
