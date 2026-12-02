@@ -133,6 +133,19 @@ class HelpTextWords:
 
 
 @dataclass(frozen=True)
+class CreatePageWords:
+    """The Create a Character page's guidance for a newcomer (tarmar-studio
+    #199, #201): what the six core attributes are, how the two ways of setting
+    them differ, and what each form's visibility question covers."""
+
+    attributes_intro: str = sentence()
+    methods_intro: str = sentence()
+    attributes_rules_link: str = sentence()
+    visibility_note_roll: str = sentence()
+    visibility_note_point_buy: str = sentence()
+
+
+@dataclass(frozen=True)
 class MagicWords:
     """``characters.magic``'s words for learning a spell: why a player may not
     learn one outside their school (issue #18) or above a rung they do not
@@ -163,6 +176,7 @@ class CharactersRefusalWords:
     views_access: ViewsAccessWords
     import_service: ImportServiceWords
     help_text: HelpTextWords
+    create_page: CreatePageWords
     magic: MagicWords
 
 

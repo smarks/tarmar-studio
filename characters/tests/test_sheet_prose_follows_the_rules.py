@@ -39,10 +39,13 @@ from gm.ledger import DraftLedger, draft_defaults
 
 #: Each built help entry under the default canon, as it read before #68 but
 #: for the Fatigue formula's one space, the sum's one rendering (the
-#: coordinator's ruling on the slice B review).
+#: coordinator's ruling on the slice B review), and for Strength's first
+#: sentence, which tarmar-studio #201 brought into line with the Attributes
+#: rules page.
 DEFAULT_HELP = {
     "strength": (
-        "Physical power: carry capacity, melee damage, and strength checks. At "
+        "Physical power: how heavy a weapon you can wield, how much you can "
+        "carry, physical tasks, and the damage of physical attacks. At "
         "creation the six core attributes are either rolled 3d6 in order or "
         "bought by dividing 65 points among them."
     ),

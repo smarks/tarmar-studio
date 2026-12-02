@@ -35,26 +35,29 @@ _COST_MULTIPLE_WORDS = {2: "double", 3: "triple"}
 #: The entries that state no number a rules file holds, as written.
 _WRITTEN_HELP: Mapping[str, str] = MappingProxyType(
     {
-        # Core attributes
+        # Core attributes: what the Attributes rules page says each governs
+        # (tarmar-studio #201), shown on the sheet and on the creation page.
         "dexterity": (
-            "Reflexes and coordination: ranged to-hit, dodge, and dexterity checks. "
-            "Armor reduces effective DEX (see Armor DEX Penalty)."
+            "Agility: the order you act in each turn after movement, your aim "
+            "with a physical attack and your dodge, keeping your footing, and "
+            "part of your movement. Armor reduces effective DEX (see Armor DEX "
+            "Penalty)."
         ),
         "intelligence": (
-            "Reasoning and recall: language learning, spell capacity, and INT checks. "
-            "Many crafts require an INT threshold to attempt."
+            "Smarts: perceiving and inferring, learning skills, spell casting "
+            "rolls, and resisting certain effects."
         ),
         "wisdom": (
-            "Perception and judgment: notice rolls, willpower, and WIS checks. "
-            "WIS contributes to your Fatigue pool."
+            "Judgment: insight, awareness, persuasion, learning, and the casting "
+            "rolls of certain spells."
         ),
         "constitution": (
-            "Endurance and toughness: hit points (Body), poison resistance, "
-            "long-march stamina. CON contributes to your Fatigue pool."
+            "Health and endurance: how much damage you can take, a key part of "
+            "Fatigue and Body, and your survival saves when dying."
         ),
         "charisma": (
-            "Social presence and persuasion: NPC reactions, leadership rolls, "
-            "and reaction-table modifiers."
+            "Personality: attracting, influencing and inspiring others, which "
+            "shows in persuasion, morale and leadership."
         ),
         # Derived
         "body": (
@@ -160,7 +163,8 @@ def _strength_help() -> str:
     """STR's help: what it does, and how the six are made at creation."""
     rules = character_rules()
     return (
-        "Physical power: carry capacity, melee damage, and strength checks. "
+        "Physical power: how heavy a weapon you can wield, how much you can "
+        "carry, physical tasks, and the damage of physical attacks. "
         "At creation the six core attributes are either rolled "
         f"{rules.attribute_roll.dice} in order or bought by dividing "
         f"{rules.attributes.point_buy.total} points among them."

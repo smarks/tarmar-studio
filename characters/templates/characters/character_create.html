@@ -1,10 +1,12 @@
 {% extends "base.html" %}
 {% load static %}
+{% load character_help %}
 
 {% block title %}Create a Character{% endblock %}
 {% block main_attrs %}class="page-width-700"{% endblock %}
 
 {% block extra_head %}
+<link rel="stylesheet" href="{% static 'css/help-disclosure.css' %}">
 <link rel="stylesheet" href="{% static 'css/character-create.css' %}">
 {% endblock %}
 
@@ -22,6 +24,13 @@
     Everything else — height, weight, appearance, provenance, wealth, location
     and fatigue — is rolled either way.
 </p>
+{% comment %}What the attributes are and how the two methods differ, for a
+   newcomer (tarmar-studio #201), in configured words.{% endcomment %}
+<p class="creation-guide" id="creation-attributes-guide">{{ create_words.attributes_intro }}</p>
+<p class="creation-guide" id="creation-methods-guide">
+    {{ create_words.methods_intro }}
+    <a href="{% url 'reference:view' 'public-rules/characters/attributes' %}">{{ create_words.attributes_rules_link }}</a>.
+</p>
 
 {% if point_buy_error %}
 <div class="errors" id="point-buy-server-error">
@@ -37,7 +46,7 @@
         <input type="hidden" name="method" value="roll">
         {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
         {% include "characters/_name_choice.html" with field_id="roll-name" %}
-        {% include "characters/_visibility_choice.html" %}
+        {% include "characters/_visibility_choice.html" with visibility_note=create_words.visibility_note_roll %}
         <button type="submit" class="button">Roll a New Character</button>
     </form>
 </section>
@@ -60,8 +69,13 @@
         {% include "characters/_name_choice.html" with field_id="point-buy-name" %}
         <div class="point-buy-grid">
             {% for attribute in core_attributes %}
-            <div>
-                <label for="point-buy-{{ attribute.field }}">{{ attribute.label }}</label>
+            <div class="point-buy-attribute">
+                {% comment %}The sheet's own help for the attribute (#201),
+                   beside its label rather than inside it, so opening the help
+                   does not focus the input.{% endcomment %}
+                <div class="point-buy-label">
+                    <label for="point-buy-{{ attribute.field }}">{{ attribute.label }}</label>{% help_for attribute.field %}
+                </div>
                 <input type="number"
                        id="point-buy-{{ attribute.field }}"
                        name="{{ attribute.field }}"
@@ -83,7 +97,7 @@
            emptied when the buy is back on budget. Never shown on a timer.{% endcomment %}
         <p class="point-buy-off-budget" id="point-buy-off-budget"></p>
         {% endif %}
-        {% include "characters/_visibility_choice.html" %}
+        {% include "characters/_visibility_choice.html" with visibility_note=create_words.visibility_note_point_buy %}
         <button type="submit" class="button" id="point-buy-submit">Create with Point-Buy</button>
     </form>
 </section>

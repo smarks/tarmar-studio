@@ -121,6 +121,24 @@ game_master_kept_skill = "import kept {skill} ({points} points): a skill only a 
 # a Game Master starts. {skills}: those skills, by name.
 game_master_started_skills = "By invitation only: {skills}. A Game Master starts such a skill, and once you hold it you raise it with your own points."
 
+# The Create a Character page's guidance for a newcomer (tarmar-studio #199,
+# #201). Agree with the public rules pages (Characters > Attributes): say
+# nothing of the rules they do not say. The page builds the dice and the
+# point budget into its own headings from the loaded canon, so these
+# sentences name no number.
+[create_page]
+# Under the page's introduction: what the six core attributes are for. The
+# "?" beside each attribute in the points form opens its own help.
+attributes_intro = "The six core attributes say what your character does well: strength (STR), agility (DEX), smarts (INT), judgment (WIS), health (CON) and personality (CHR). The ? beside each one in the points form below says what it governs."
+# How the two ways of setting them differ; a link to the rules follows it.
+methods_intro = "There are two ways to set them, both within the rules. Rolling is quick and leaves every score to chance. Dividing points lets you aim for the character you have in mind, choosing where it is strong and where it is weak. Either suits a first character."
+# The text of that link, to the Attributes rules page.
+attributes_rules_link = "Read the full rules for attributes"
+# Under "Who can see this character?" in each form: the answer belongs to the
+# character that form creates, and the other form asks for its own.
+visibility_note_roll = "This applies to the character you roll here. The points form below asks for its own answer."
+visibility_note_point_buy = "This applies to the character you build from points here. The roll above asks for its own answer."
+
 # characters.magic's words for learning a spell. The school (issue #18, the
 # canon's school_gates_a_new_spell ruling): a player learns a new spell only
 # from their own school, rolled and chosen first. The ladder (Spencer's

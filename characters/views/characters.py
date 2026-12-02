@@ -544,6 +544,10 @@ def _character_create_context(
         "point_buy_max": point_buy.maximum,
         "point_buy_error": error,
         "can_exceed_point_buy": can_exceed_point_buy,
+        # The newcomer's guidance (tarmar-studio #199, #201): what the
+        # attributes are, how the two methods differ, and what each form's
+        # visibility question covers, in configured words.
+        "create_words": refusal_words().create_page,
         "core_attributes": [
             {
                 "field": field_name,

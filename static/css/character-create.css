@@ -23,11 +23,29 @@
     gap: 1rem;
     margin-bottom: 1rem;
 }
+/* Each attribute's cell holds its help (#201): the help body opens over the
+   cell, spanning exactly its width, so it never runs past the page edge
+   whichever column the attribute sits in. */
+.point-buy-attribute {
+    position: relative;
+}
+.point-buy-label {
+    margin-bottom: 0.25rem;
+}
 .point-buy-grid label {
-    display: block;
     font-size: 0.875rem;
     color: var(--colour-ink-secondary);
-    margin-bottom: 0.25rem;
+}
+.point-buy-grid details.help {
+    position: static;
+}
+.point-buy-grid details.help .help-body {
+    position: absolute;
+    top: auto;
+    left: 0;
+    right: 0;
+    width: auto;
+    margin-top: 0.3rem;
 }
 .point-buy-grid input {
     width: 100%;
@@ -81,6 +99,11 @@
     margin: 0 0 1rem;
     font-size: 0.9rem;
     color: var(--colour-ink-breadcrumb);
+}
+
+/* The newcomer's guidance under the introduction (#201). */
+.creation-guide {
+    margin: 0 0 0.75rem;
 }
 
 /* The public/private choice on both creation forms (issue #273). */

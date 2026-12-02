@@ -156,14 +156,22 @@ class CharacterStylesheetTest(BaseTestCase):
         response = self.client.get(f"/tarmar/characters/{character.pk}/")
         self.assertEqual(
             stylesheet_hrefs(response),
-            ["/static/css/base.css", "/static/css/character-edit.css"],
+            [
+                "/static/css/base.css",
+                "/static/css/help-disclosure.css",
+                "/static/css/character-edit.css",
+            ],
         )
 
     def test_character_create_links_its_sheet(self):
         response = self.client.get("/tarmar/characters/create/")
         self.assertEqual(
             stylesheet_hrefs(response),
-            ["/static/css/base.css", "/static/css/character-create.css"],
+            [
+                "/static/css/base.css",
+                "/static/css/help-disclosure.css",
+                "/static/css/character-create.css",
+            ],
         )
 
 
@@ -206,6 +214,7 @@ class StylesheetFilesExistTest(TestCase):
             "character-create.css",
             "character-edit.css",
             "character-list.css",
+            "help-disclosure.css",
             "home.css",
             "journal.css",
             "profile.css",
