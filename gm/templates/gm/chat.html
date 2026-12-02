@@ -61,7 +61,7 @@ session picker takes (issues #431, #864).{% endcomment %}
         rendered from the stored mode.{% endcomment %}
         <div class="gm-mode-indicator" id="gm-mode-indicator">
             <span class="gm-mode-name">{{ session_mode_label }}</span>
-            <span class="gm-mode-note">{{ session_mode_description }}</span>
+            <span class="gm-mode-note" id="gm-mode-note">{{ session_mode_description }}</span>
             <form class="gm-mode-switch" method="post" action="{% url 'gm:mode' %}">
                 {% csrf_token %}
                 {% if active_session %}<input type="hidden" name="session_id" value="{{ active_session.pk }}">{% endif %}
@@ -75,6 +75,15 @@ session picker takes (issues #431, #864).{% endcomment %}
                 {# is here rather than beside the select the change already submits. #}
                 <noscript><button type="submit" class="btn btn-sm">Change mode</button></noscript>
             </form>
+            {% comment %}The session's tools on a phone (issue #206): the session
+               search and its pager in the bar above, the mode's description,
+               the session's name and the command bar, which together left the
+               conversation a quarter of the screen. chat.js folds them behind
+               this one control and shows it, and chat.css shows it on a small
+               screen only; without JavaScript it stays hidden and nothing
+               folds. It sits here, in the strip that stays, beside the mode's
+               name and select, so the session menu keeps the bar's width.{% endcomment %}
+            <button type="button" class="btn btn-sm gm-tools-toggle" id="gm-tools-toggle" aria-controls="{{ session_menu_picker.search_id }} gm-mode-note gm-session-header gm-command-bar" aria-expanded="true" hidden>Tools</button>
         </div>
         {% comment %}
         The session's name, editable in place (issue #339, item 10). It used
@@ -86,7 +95,7 @@ session picker takes (issues #431, #864).{% endcomment %}
         every other editable field in the studio, and the sidebar entry
         updates in place beside it.
         {% endcomment %}
-        <div class="chat-session-header">
+        <div class="chat-session-header" id="gm-session-header">
             {% if active_session %}
             <label class="session-name-label" for="session-name">Session</label>
             <div class="session-name-field" data-field="name">
@@ -131,7 +140,7 @@ session picker takes (issues #431, #864).{% endcomment %}
         </div>
 
         <!-- Command bar -->
-        <div class="command-bar">
+        <div class="command-bar" id="gm-command-bar">
             <button class="cmd-btn" type="button" data-command="roll" data-command-arg="3d6" title="Roll 3d6">Roll 3d6</button>
             <button class="cmd-btn" type="button" data-command="state" title="Game state summary">State</button>
             <button class="cmd-btn" id="gm-fight-button" type="button" title="Take the fight to the hex board (the GM picks the foes)">Fight</button>

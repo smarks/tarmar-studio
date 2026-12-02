@@ -1724,6 +1724,8 @@ async function promptSave(name) {
     return;
   }
   if (sessionNameField) {
+    // On a phone the field may be folded behind Tools (issue #206).
+    setSessionToolsOpen(true);
     sessionNameField.focus();
     sessionNameField.select();
     return;
@@ -1995,6 +1997,56 @@ function railText(part, id) {
   return element ? element.textContent.trim() : '';
 }
 
+// --- The session's tools on a phone (issue #206) ----------------------------
+// The session search, the mode's description, the session's name and the
+// command bar fold behind the mode strip's Tools control, so the conversation
+// takes most of a phone's screen. The page's data-session-tools says which
+// way they are, and chat.css folds them only on a small screen, so on a
+// desktop this changes nothing anyone sees. The control is hidden in the
+// markup and shown here, so without JavaScript nothing folds.
+
+/** The page element that carries the state, and the control. */
+const SESSION_TOOLS_PAGE_SELECTOR = '.chat-page';
+const SESSION_TOOLS_TOGGLE_ID = 'gm-tools-toggle';
+const SESSION_TOOLS_ATTRIBUTE = 'data-session-tools';
+const SESSION_TOOLS_OPEN = 'open';
+const SESSION_TOOLS_CLOSED = 'closed';
+/** How near the end, in pixels, still counts as reading the latest turn. */
+const TRANSCRIPT_END_SLACK_PX = 2;
+
+/**
+ * Open or close the session's tools, keeping the latest turn in view when the
+ * reader was at it (the transcript's height changes under them).
+ * @param {boolean} open
+ * @returns {boolean} Whether the page has the control at all.
+ */
+function setSessionToolsOpen(open) {
+  const page = document.querySelector(SESSION_TOOLS_PAGE_SELECTOR);
+  const toggle = document.getElementById(SESSION_TOOLS_TOGGLE_ID);
+  if (!page || !toggle) return false;
+  const atEnd = messagesEl
+    && messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight
+      <= TRANSCRIPT_END_SLACK_PX;
+  page.setAttribute(SESSION_TOOLS_ATTRIBUTE, open ? SESSION_TOOLS_OPEN : SESSION_TOOLS_CLOSED);
+  toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+  if (atEnd) scrollToBottom();
+  return true;
+}
+
+/** Whether the session's tools are open now. */
+function sessionToolsOpen() {
+  const page = document.querySelector(SESSION_TOOLS_PAGE_SELECTOR);
+  return Boolean(page) && page.getAttribute(SESSION_TOOLS_ATTRIBUTE) !== SESSION_TOOLS_CLOSED;
+}
+
+/** Fold the tools, show the control, and let it open and close them. */
+function wireSessionTools() {
+  const toggle = document.getElementById(SESSION_TOOLS_TOGGLE_ID);
+  if (!setSessionToolsOpen(false)) return;
+  toggle.hidden = false;
+  toggle.addEventListener('click', () => setSessionToolsOpen(!sessionToolsOpen()));
+}
+
 function wirePageControls() {
   const chatForm = document.getElementById('chat-form');
   if (chatForm) chatForm.addEventListener('submit', handleSubmit);
@@ -2029,6 +2081,7 @@ function wirePageControls() {
 }
 
 wirePageControls();
+wireSessionTools();
 
 // Export for testing (Node.js environment)
 if (typeof module !== 'undefined' && module.exports) {
@@ -2059,6 +2112,9 @@ if (typeof module !== 'undefined' && module.exports) {
     paintMode,
     linksToThisSite,
     PAGE_ACTIONS,
+    setSessionToolsOpen,
+    sessionToolsOpen,
+    wireSessionTools,
     // sessionId is module-scoped now that it comes from #chat-config rather
     // than an inline <script>'s global, so read it through a getter — a
     // snapshot would miss the reassignment a /save or a first message makes.

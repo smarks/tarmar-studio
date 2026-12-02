@@ -185,6 +185,8 @@ print('SESSION', json.dumps(session.pk))
             // So does a search of the small-screen menu, which is the one on
             // show once the window is that narrow.
             await page.setViewportSize({ width: 375, height: 812 });
+            // Its search folds behind Tools on a phone (issue #206).
+            await page.click('#gm-tools-toggle');
             await searchPicker(page, '#session-menu-picker-search', sessionName);
             await expectMenuLabelLocal();
             await page.setViewportSize({ width: 1280, height: 720 });
