@@ -567,15 +567,15 @@ class RetrieveTest(SimpleTestCase):
 
 
 # Made-up fixtures for the #223 tests; the real term list is the canon's.
-SECRET_TERM = "Zorvane"
-SECRET_SOURCE = "dm-rules/secret-page.md"
+FORBIDDEN_TERM = "Zorvane"
+SEALED_SOURCE = "dm-rules/sealed-page.md"
 TOOLS_SOURCE = "dm-rules/tools.md"
 OPEN_SOURCE = "open-page.md"
 OTHER_SOURCE = "other-page.md"
 INVENTED_TERMS = f"""\
-{SECRET_TERM}
+{FORBIDDEN_TERM}
 match-case: the Hollow Choir
-allow: {SECRET_TERM} Bridge
+allow: {FORBIDDEN_TERM} Bridge
 """
 
 
@@ -592,20 +592,20 @@ def _chunk(source: str, text: str, heading: str = "H") -> CorpusChunk:
     return CorpusChunk(chunk_id=source, source=source, heading=heading, text=text)
 
 
-class SecretSourcesTest(SimpleTestCase):
+class SealedSourcesTest(SimpleTestCase):
     """Which sources a player's session may not draw on (issue #223)."""
 
-    def test_a_source_holding_a_term_is_secret(self):
+    def test_a_source_holding_a_term_is_sealed(self):
         chunks = [
-            _chunk(SECRET_SOURCE, f"Long ago {SECRET_TERM} fell."),
+            _chunk(SEALED_SOURCE, f"Long ago {FORBIDDEN_TERM} fell."),
             _chunk(OPEN_SOURCE, "Nothing to hide here."),
         ]
         self.assertEqual(
-            secret_sources(chunks, _invented_rules()), frozenset({SECRET_SOURCE})
+            secret_sources(chunks, _invented_rules()), frozenset({SEALED_SOURCE})
         )
 
     def test_a_term_in_the_heading_or_path_counts(self):
-        path_with_term = f"dm-rules/{SECRET_TERM.lower()}.md"
+        path_with_term = f"dm-rules/{FORBIDDEN_TERM.lower()}.md"
         chunks = [
             _chunk(OPEN_SOURCE, "plain", heading="Page > in the Hollow Choir"),
             _chunk(path_with_term, "plain"),
@@ -615,24 +615,24 @@ class SecretSourcesTest(SimpleTestCase):
             frozenset({OPEN_SOURCE, path_with_term}),
         )
 
-    def test_an_ordinary_dm_rules_page_is_not_secret(self):
+    def test_an_ordinary_dm_rules_page_is_not_sealed(self):
         chunks = [_chunk(TOOLS_SOURCE, "A rope and a lamp.")]
         self.assertEqual(secret_sources(chunks, _invented_rules()), frozenset())
 
-    def test_an_allowed_phrase_does_not_make_a_page_secret(self):
-        chunks = [_chunk(OPEN_SOURCE, f"Cross the {SECRET_TERM} Bridge at dawn.")]
+    def test_an_allowed_phrase_does_not_make_a_page_sealed(self):
+        chunks = [_chunk(OPEN_SOURCE, f"Cross the {FORBIDDEN_TERM} Bridge at dawn.")]
         self.assertEqual(secret_sources(chunks, _invented_rules()), frozenset())
 
     def test_match_case_terms_keep_their_case(self):
         chunks = [_chunk(OPEN_SOURCE, "the hollow choir sang")]
         self.assertEqual(secret_sources(chunks, _invented_rules()), frozenset())
 
-    def test_no_terms_means_nothing_is_secret(self):
-        chunks = [_chunk(SECRET_SOURCE, f"Long ago {SECRET_TERM} fell.")]
+    def test_no_terms_means_nothing_is_sealed(self):
+        chunks = [_chunk(SEALED_SOURCE, f"Long ago {FORBIDDEN_TERM} fell.")]
         self.assertEqual(secret_sources(chunks, LeakRules()), frozenset())
 
 
-class LoadedSecretSourcesTest(SimpleTestCase):
+class LoadedSealedSourcesTest(SimpleTestCase):
     """load_index works the secret set out from the canon's term list (#223)."""
 
     def setUp(self):
@@ -641,8 +641,8 @@ class LoadedSecretSourcesTest(SimpleTestCase):
         temp = Path(self._temp.name)
         root = temp / "corpus"
         (root / "dm-rules").mkdir(parents=True)
-        (root / SECRET_SOURCE).write_text(
-            f"# Secret\n\n{SECRET_TERM} wakes.\n", encoding="utf-8"
+        (root / SEALED_SOURCE).write_text(
+            f"# Sealed\n\n{FORBIDDEN_TERM} wakes.\n", encoding="utf-8"
         )
         (root / TOOLS_SOURCE).write_text("# Tools\n\nA rope.\n", encoding="utf-8")
         self.index_path = temp / "gm-index.json"
@@ -655,11 +655,11 @@ class LoadedSecretSourcesTest(SimpleTestCase):
         )
         self.terms_file = temp / "forbidden-terms.txt"
 
-    def test_load_index_marks_secret_sources_from_the_canon_terms(self):
+    def test_load_index_marks_sealed_sources_from_the_canon_terms(self):
         self.terms_file.write_text(INVENTED_TERMS, encoding="utf-8")
         with _terms_file_patch(self.terms_file):
             index = load_index(self.index_path)
-        self.assertEqual(index.secret_sources, frozenset({SECRET_SOURCE}))
+        self.assertEqual(index.secret_sources, frozenset({SEALED_SOURCE}))
 
     def test_a_changed_term_list_is_picked_up_without_a_rebuild(self):
         with _terms_file_patch(self.terms_file):
@@ -668,7 +668,7 @@ class LoadedSecretSourcesTest(SimpleTestCase):
             self.assertEqual(before.secret_sources, frozenset())
             self.terms_file.write_text(INVENTED_TERMS, encoding="utf-8")
             after = load_index(self.index_path)
-            self.assertEqual(after.secret_sources, frozenset({SECRET_SOURCE}))
+            self.assertEqual(after.secret_sources, frozenset({SEALED_SOURCE}))
             self.assertIs(after.chunks, before.chunks, "the index was not re-read")
             self.terms_file.unlink()
             self.assertEqual(load_index(self.index_path).secret_sources, frozenset())
@@ -694,7 +694,7 @@ class LoadedSecretSourcesTest(SimpleTestCase):
 
 
 @skip_unless_canon_expects("secret_sources")
-class CanonSecretSourcesTest(SimpleTestCase):
+class CanonSealedSourcesTest(SimpleTestCase):
     """The loaded canon's secret pages are the ones it pins (#223).
 
     Read from the corpus chunks directly, so no index or embedding is needed.
@@ -702,7 +702,7 @@ class CanonSecretSourcesTest(SimpleTestCase):
     draw on, and the canon's ``tests/expectations.json`` must say so.
     """
 
-    def test_secret_sources_match_the_canon_expectations(self):
+    def test_sealed_sources_match_the_canon_expectations(self):
         chunks = list(iter_corpus_chunks(retrieval.DEFAULT_CORPUS_ROOT))
         self.assertEqual(
             sorted(secret_sources(chunks, load_forbidden_terms())),
@@ -717,9 +717,9 @@ class PlayerRetrievalFilterTest(SimpleTestCase):
         # (source, text, vector): the secret chunks rank highest for the query
         # below, and the secret source has a second chunk with no term in it.
         entries = [
-            (SECRET_SOURCE, f"{SECRET_TERM} wakes.", [1.0, 0.0, 0.0]),
-            (SECRET_SOURCE, "A quiet river.", [0.95, 0.05, 0.0]),
-            (OPEN_SOURCE, f"Long ago {SECRET_TERM} fell.", [0.9, 0.1, 0.0]),
+            (SEALED_SOURCE, f"{FORBIDDEN_TERM} wakes.", [1.0, 0.0, 0.0]),
+            (SEALED_SOURCE, "A quiet river.", [0.95, 0.05, 0.0]),
+            (OPEN_SOURCE, f"Long ago {FORBIDDEN_TERM} fell.", [0.9, 0.1, 0.0]),
             (TOOLS_SOURCE, "A rope and a lamp.", [0.6, 0.4, 0.0]),
             (OTHER_SOURCE, "A field.", [0.0, 1.0, 0.0]),
         ]
@@ -741,14 +741,14 @@ class PlayerRetrievalFilterTest(SimpleTestCase):
         results = retrieve(self.index, self.query, k=k, for_game_master=for_game_master)
         return [item.chunk.source for item in results]
 
-    def test_player_gets_no_chunk_of_a_secret_source(self):
+    def test_player_gets_no_chunk_of_a_sealed_source(self):
         sources = self._sources(k=5, for_game_master=False)
         self.assertEqual(sources, [TOOLS_SOURCE, OTHER_SOURCE])
 
     def test_player_still_gets_an_ordinary_dm_rules_chunk(self):
         self.assertIn(TOOLS_SOURCE, self._sources(k=1, for_game_master=False))
 
-    def test_player_k_is_filled_past_secret_top_ranked_chunks(self):
+    def test_player_k_is_filled_past_sealed_top_ranked_chunks(self):
         self.assertEqual(
             self._sources(k=2, for_game_master=False),
             [TOOLS_SOURCE, OTHER_SOURCE],
@@ -758,7 +758,7 @@ class PlayerRetrievalFilterTest(SimpleTestCase):
     def test_game_master_gets_everything(self):
         self.assertEqual(
             self._sources(k=5, for_game_master=True),
-            [SECRET_SOURCE, SECRET_SOURCE, OPEN_SOURCE, TOOLS_SOURCE, OTHER_SOURCE],
+            [SEALED_SOURCE, SEALED_SOURCE, OPEN_SOURCE, TOOLS_SOURCE, OTHER_SOURCE],
         )
 
 
@@ -1322,8 +1322,8 @@ class GMStreamRetrievalRoleTest(BaseTestCase):
         temp = Path(self._temp.name)
         root = temp / "corpus"
         (root / "dm-rules").mkdir(parents=True)
-        (root / SECRET_SOURCE).write_text(
-            f"# Secret\n\nThe dragon dragon dragon guards {SECRET_TERM}.\n",
+        (root / SEALED_SOURCE).write_text(
+            f"# Sealed\n\nThe dragon dragon dragon guards {FORBIDDEN_TERM}.\n",
             encoding="utf-8",
         )
         (root / self.BEASTS_SOURCE).write_text(
@@ -1377,17 +1377,17 @@ class GMStreamRetrievalRoleTest(BaseTestCase):
         self.assertEqual(len(entries), 1)
         return entries[0]
 
-    def test_player_turn_files_no_secret_chunk(self):
+    def test_player_turn_files_no_sealed_chunk(self):
         entry = self._canon_entry_after_a_turn(self.create_player())
-        self.assertNotIn(SECRET_TERM, entry["content"])
-        self.assertNotIn(SECRET_SOURCE, entry["content"])
+        self.assertNotIn(FORBIDDEN_TERM, entry["content"])
+        self.assertNotIn(SEALED_SOURCE, entry["content"])
         self.assertIn(f"### {self.BEASTS_SOURCE}", entry["content"])
         self.assertIn(f"### {OPEN_SOURCE}", entry["content"])
 
-    def test_game_master_turn_can_carry_secret_chunks(self):
+    def test_game_master_turn_can_carry_sealed_chunks(self):
         entry = self._canon_entry_after_a_turn(self.create_dm())
-        self.assertIn(f"### {SECRET_SOURCE}", entry["content"])
-        self.assertIn(SECRET_TERM, entry["content"])
+        self.assertIn(f"### {SEALED_SOURCE}", entry["content"])
+        self.assertIn(FORBIDDEN_TERM, entry["content"])
 
 
 class BuildGMIndexCommandTest(SimpleTestCase):
