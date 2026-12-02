@@ -488,6 +488,7 @@ class ServicesWords:
         "name", "fatigue_was", "fatigue", "body_was", "body", "mana_was", "mana"
     )
     figure_owed: str = sentence("owed_was", "owed")
+    choices_cleared: str = sentence()
     stays_dead: str = sentence("names", required=("names",))
     stay_dead: str = sentence("names", required=("names",))
     stays_off: str = sentence("names", required=("names",))

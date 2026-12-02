@@ -789,8 +789,13 @@ class GrantOnASeatedPlayersMenuTest(BaseTestCase):
         start_with_the_seat_ready(self.battle, self.seat, self.player)
 
     def crafts_awaited(self) -> set[str]:
-        """The workings the seated mage's awaited menu offers to craft."""
+        """The workings the seated mage's awaited menu offers to craft, the
+        turn advanced to it."""
         battle, _events = advance_turn(self.battle.pk)
+        return self.crafts_on(battle)
+
+    def crafts_on(self, battle: Battle) -> set[str]:
+        """The workings ``battle``'s awaited menu offers the mage to craft."""
         self.assertEqual(battle.status, Battle.STATUS_AWAITING)
         self.assertEqual(battle.pending_input_json["combatant_id"], self.seat.pk)
         return {
@@ -836,15 +841,17 @@ class GrantOnASeatedPlayersMenuTest(BaseTestCase):
         ungranted = self.crafts_awaited()
         self.assertNotIn(FIRST_TIER, ungranted)
         self.assertTrue(ungranted)
-        # The grant clears the pause, and the next advance asks again with
-        # the craft on the menu.
+        # The grant asks the mage again at once, the craft on the menu, with
+        # no Advance between (#215); the withdrawal takes it off the same way.
         battle, event = self.grant(granted=True)
         self.assertIsNotNone(event)
-        self.assertEqual(battle.status, Battle.STATUS_PAUSED)
-        self.assertEqual(self.crafts_awaited(), ungranted | {FIRST_TIER})
+        self.assertEqual(self.crafts_on(battle), ungranted | {FIRST_TIER})
+        self.assertEqual(
+            self.crafts_on(Battle.objects.get(pk=battle.pk)), ungranted | {FIRST_TIER}
+        )
         battle, event = self.grant(granted=False)
         self.assertIsNotNone(event)
-        self.assertEqual(self.crafts_awaited(), ungranted)
+        self.assertEqual(self.crafts_on(battle), ungranted)
 
     def test_a_released_seats_grants_go_with_the_figure_that_held_it(self) -> None:
         # A grant names a figure. The next character to claim the seat is

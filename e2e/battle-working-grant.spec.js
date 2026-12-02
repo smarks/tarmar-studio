@@ -90,13 +90,13 @@ test.describe('Granting a working', () => {
         );
         /**
          * The player's cast stage, as the server now offers it. A ruling made
-         * while a move is awaited clears the pause, so the Game Master
-         * advances and the turn replays to the player's move under it.
+         * while a move is awaited asks the player again at once, from a menu
+         * built under it (#215): the battle is still awaiting the player, and
+         * the Game Master has no Advance to press.
          */
         async function reopenTheStage() {
-            await expect(adminPage.locator('#advance-turn')).toBeEnabled();
-            await adminPage.click('#advance-turn');
             await expect(adminPage.locator('#battle-status')).toHaveText('Awaiting players');
+            await expect(adminPage.locator('#advance-turn')).toBeDisabled();
             await playerPage.reload();
             await playerPage.locator('#turn-panel .turn-option-cast').click();
             await expect(playerPage.locator('#turn-panel .turn-craft')).toBeVisible();

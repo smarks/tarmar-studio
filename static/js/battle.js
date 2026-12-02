@@ -2692,6 +2692,14 @@ if (typeof module !== 'undefined' && module.exports) {
             { seats: seatList, pending: pause }
         );
         let lastSeatsAndPause = seatsAndPause(seats, pending);
+        // The menu a selection was made on: the figure, the turn and its
+        // options. A Game Master's ruling rebuilds the awaited figure's menu
+        // in place (tarmar-studio #215), the same figure and turn with other
+        // options, so a selection made on the old menu goes with it rather
+        // than landing on whatever option now sits at its place.
+        const awaitedMenu = (pause) => (pause ? JSON.stringify([
+            pause.combatant_id, pause.turn, pause.candidates, pause.magic,
+        ]) : '');
         // Counts every response the page applies. A poll asked before an
         // act or an advance was answered may describe the battle before
         // it: applied after it, that would redraw the earlier pause, or
@@ -2876,10 +2884,10 @@ if (typeof module !== 'undefined' && module.exports) {
             currentTurn = data.turn;
             lastSequence = (view.next_sequence || 1) - 1;
             appliedCount += 1;
-            const wasPendingFor = pending && pending.combatant_id;
+            const wasMenu = awaitedMenu(pending);
             pending = data.pending || null;
             lastSeatsAndPause = seatsAndPause(seats, pending);
-            if (!pending || pending.combatant_id !== wasPendingFor) {
+            if (!pending || awaitedMenu(pending) !== wasMenu) {
                 selectedIndex = null;
                 castOpen = false;
                 craftPick = null;

@@ -35,6 +35,7 @@ from battle.services import (
     set_seat_ready,
     stale_pools,
     start_battle,
+    withdraw_from_fight,
     withheld_characters,
 )
 from battle.tests.fixed_refusals import with_fixed_refusals
@@ -606,6 +607,10 @@ class StalePoolsTest(BaseTestCase):
         self.assertTrue(says(note.message, words().services.pools_taken))
         # Nobody owes anything here, so the line says nothing of a debt.
         self.assertNotIn(sentence_parts(words().services.figure_owed)[0], note.message)
+        # Nor of cleared choices: no seat had chosen (#154).
+        self.assertNotIn(
+            sentence_parts(words().services.choices_cleared)[0], note.message
+        )
         advance_turn(battle.pk)
 
     @with_fixed_refusals
@@ -842,9 +847,12 @@ class StalePoolsAnsweredAlikeTest(BaseTestCase):
         return mock.patch("battle.services.advance_turn", side_effect=advance)
 
     def take_the_pools(self) -> None:
-        """The Game Master takes the pools, so the choice passes its check."""
-        resnapshot_pools(self.battle.pk, is_game_master=True)
-        self.battle = Battle.objects.get(pk=self.battle.pk)
+        """The Game Master takes the pools, so the choice passes its check.
+
+        The take asks the awaited figure again at once, from the new pools
+        (#154, #215), without another advance."""
+        self.battle = resnapshot_pools(self.battle.pk, is_game_master=True)
+        self.assertEqual(self.battle.status, Battle.STATUS_AWAITING)
         self.assertEqual(stale_pools(self.battle), [])
 
     def test_a_record_moved_after_the_choice_was_stored_takes_it_back(self):
@@ -914,6 +922,114 @@ class StalePoolsAnsweredAlikeTest(BaseTestCase):
         self.assertEqual(stale_pools(Battle.objects.get(pk=battle.pk)), ["Aldwin"])
         # The player's refused choice is not stored either (#133).
         self.assertEqual(Battle.objects.get(pk=battle.pk).turn_inputs_json, {})
+
+
+class SeatedChoicesClearedTest(BaseTestCase):
+    """A rewrite of the board clears every seat's stored choice (issue #154).
+
+    A choice is stored against a menu built from the board as it stood. The
+    Game Master's take of the pools from the records rewrote the board and
+    kept the choices seated before the refusal, so the next advance played
+    them under the new pools though nobody confirmed them again; a figure
+    taken off the board is the same rewrite.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.game_master = self.create_dm()
+        player = self.create_user("player")
+        self.aldwin = create_character(player, name="Aldwin")
+        self.brand = create_character(player, name="Brand")
+        battle = create_battle(
+            self.game_master,
+            name="Two seats",
+            count=1,
+            seed=3,
+            character_ids=(self.aldwin.pk, self.brand.pk),
+            control_mode=control.MANUAL,
+        )
+        self.opening, _events = advance_turn(battle.pk)
+        self.assertEqual(self.opening.status, Battle.STATUS_AWAITING)
+        self.first_seat = self.opening.pending_input_json["combatant_id"]
+        self.login_as(self.game_master)
+        # The first seat chooses, and the turn goes on to the next one.
+        accepted = self.act(first_option_choice(self.opening.pending_input_json))
+        self.assertEqual(accepted.status_code, 200, accepted.content)
+        self.battle = Battle.objects.get(pk=battle.pk)
+        self.assertEqual(self.battle.status, Battle.STATUS_AWAITING)
+        self.assertNotEqual(
+            self.battle.pending_input_json["combatant_id"], self.first_seat
+        )
+        self.assertEqual(list(self.battle.turn_inputs_json), [str(self.first_seat)])
+
+    def act(self, choice: dict):
+        """Post ``choice`` to the act endpoint as the logged-in account."""
+        return self.client.post(
+            reverse("battle:act", args=[self.battle_pk()]),
+            json.dumps(choice),
+            content_type="application/json",
+        )
+
+    def battle_pk(self) -> int:
+        """The battle under test, before and after ``self.battle`` is read."""
+        return self.opening.pk
+
+    def assert_every_seat_chooses_again(self, note_payload_key: str) -> None:
+        """Nothing stored, the line on ``note_payload_key`` says the choices
+        were cleared, and the battle already waits on the first seat again
+        with a fresh menu (#215) instead of playing its old choice, with no
+        turn played to get there."""
+        cleared = Battle.objects.get(pk=self.battle_pk())
+        self.assertEqual(cleared.turn_inputs_json, {})
+        note = cleared.events.filter(payload__has_key=note_payload_key).get()
+        self.assertTrue(says(note.message, words().services.choices_cleared))
+        self.assertEqual(cleared.status, Battle.STATUS_AWAITING)
+        self.assertEqual(cleared.turn_number, self.opening.turn_number)
+        self.assertEqual(cleared.pending_input_json["combatant_id"], self.first_seat)
+        self.assertTrue(cleared.pending_input_json["candidates"])
+
+    def test_the_take_clears_the_choices_seated_before_the_refusal(self):
+        # The record moves; the second seat's choice is refused as stale.
+        Character.objects.filter(pk=self.aldwin.pk).update(fatigue_damage=1)
+        refused = self.act(first_option_choice(self.battle.pending_input_json))
+        self.assertEqual(refused.status_code, 409, refused.content)
+        self.assertEqual(
+            list(Battle.objects.get(pk=self.battle_pk()).turn_inputs_json),
+            [str(self.first_seat)],
+        )
+
+        taken = resnapshot_pools(self.battle_pk(), is_game_master=True)
+
+        note = taken.events.filter(payload__has_key="resnapshot").get()
+        self.assertTrue(says(note.message, words().services.pools_taken))
+        self.assert_every_seat_chooses_again("resnapshot")
+
+    def test_a_player_cannot_take_the_pools_or_clear_the_choices(self):
+        Character.objects.filter(pk=self.aldwin.pk).update(fatigue_damage=1)
+
+        with self.assertRaisesMessage(
+            ValueError, refusal_words().services.resnapshot_game_master_only
+        ):
+            resnapshot_pools(self.battle_pk(), is_game_master=False)
+
+        self.assertEqual(
+            list(Battle.objects.get(pk=self.battle_pk()).turn_inputs_json),
+            [str(self.first_seat)],
+        )
+
+    def test_a_figure_taken_off_the_board_clears_the_other_seats_choices(self):
+        seats = dict(
+            self.battle.combatants.filter(character__isnull=False).values_list(
+                "character_id", "pk"
+            )
+        )
+        leaving = (
+            self.brand if seats[self.aldwin.pk] == self.first_seat else self.aldwin
+        )
+
+        self.assertTrue(withdraw_from_fight(self.battle_pk(), leaving, by=leaving.user))
+
+        self.assert_every_seat_chooses_again("withdrawn")
 
 
 class DemotedMakerStopsWritingTest(BaseTestCase):

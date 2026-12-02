@@ -4744,6 +4744,46 @@ describe('the poll follows the pause, and only forwards (#9)', () => {
         }
     });
 
+    test('a menu rebuilt in place for the same figure drops the selection (#215)', async () => {
+        // A Game Master's ruling asks the awaited figure again at once: the
+        // same figure and turn, another menu. The option selected on the old
+        // menu must not carry over to whatever sits at its place now.
+        jest.useFakeTimers();
+        try {
+            const before = Object.assign(pauseFor(1, 'Duel 1 Archer', true), {
+                candidates: [
+                    { letter: 'D', name: 'DODGE', target_id: null },
+                    { letter: 'K', name: 'DEFEND', target_id: null },
+                ],
+            });
+            const panel = mountAwaitingPage(before);
+            panel.querySelectorAll('.turn-option')[1].click();
+            expect(panel.querySelectorAll('.turn-option')[1]
+                .getAttribute('aria-pressed')).toBe('true');
+            const rebuilt = Object.assign(pauseFor(1, 'Duel 1 Archer', true), {
+                candidates: [
+                    { letter: 'A', name: 'ATTACK', target_id: 2 },
+                    { letter: 'D', name: 'DODGE', target_id: null },
+                ],
+            });
+            global.fetch = jest.fn().mockResolvedValue({
+                ok: true,
+                json: async () => Object.assign(stillAwaiting(rebuilt), {
+                    view: Object.assign(sampleState([figureA, figureB]), { next_sequence: 5 }),
+                }),
+            });
+
+            await jest.advanceTimersByTimeAsync(2100);
+
+            const options = Array.from(panel.querySelectorAll('.turn-option'));
+            expect(options.map((option) => option.getAttribute('aria-pressed')))
+                .toEqual(['false', 'false']);
+            expect(panel.querySelector('.turn-confirm').disabled).toBe(true);
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+
     test('a poll answer the act overtook is dropped, not drawn or read as a restart', async () => {
         // The Game Master's page polls while a move is awaited. A poll asked
         // before the choice was sent answers with the battle before it; the
