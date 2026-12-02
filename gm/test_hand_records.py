@@ -514,20 +514,20 @@ class FoldIsVisibleTest(BaseTestCase):
         self.assertContains(page, "Set by hand by fold-gm: recap corrected")
 
     def test_the_transcript_carries_the_recap_at_the_fold(self):
-        text = render_transcript_text(self.session)
+        text = render_transcript_text(self.session, for_game_master=True)
 
         self.assertIn("Folded: entries #0-#3 are read by the model", text)
         fold = text.index("[fold] ENTRIES #0-#3 ARE FOLDED")
         self.assertLess(text.index("reply 1"), fold)
         self.assertLess(fold, text.index("message 2"))
         self.assertIn(self.RECAP, text[fold:])
-        payload = transcript_payload(self.session)
+        payload = transcript_payload(self.session, for_game_master=True)
         self.assertEqual(payload["session"]["summary"], self.RECAP)
         self.assertEqual(payload["session"]["summary_covers"], 4)
 
     def test_the_transcript_lists_what_was_set_by_hand(self):
         correct_recap(self.session, self.game_master, "Corrected.")
-        text = render_transcript_text(self.session)
+        text = render_transcript_text(self.session, for_game_master=True)
 
         section = text[text.index("RECORDS SET BY HAND") :]
         self.assertIn(
@@ -535,6 +535,8 @@ class FoldIsVisibleTest(BaseTestCase):
         )
         self.assertIn(self.RECAP, section)
         self.assertEqual(
-            transcript_payload(self.session)["hand_edits"][0]["change"],
+            transcript_payload(self.session, for_game_master=True)["hand_edits"][0][
+                "change"
+            ],
             GMRecordEdit.EDITED,
         )

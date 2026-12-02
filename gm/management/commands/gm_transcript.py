@@ -1,7 +1,8 @@
 """Print a GM session's whole transcript (issue #389).
 
 The same document the chat page's Transcript button downloads, for reading a
-session over ssh without a browser or the owner's login::
+session over ssh without a browser or the owner's login. The operator reads
+it as a Game Master does, canon excerpts included (issue #225)::
 
     uv run python manage.py gm_transcript 28
     uv run python manage.py gm_transcript 28 --format json
@@ -31,11 +32,13 @@ class Command(BaseCommand):
         if options["format"] == "json":
             self.stdout.write(
                 json.dumps(
-                    transcript_payload(session),
+                    transcript_payload(session, for_game_master=True),
                     indent=2,
                     ensure_ascii=False,
                     default=str,
                 )
             )
         else:
-            self.stdout.write(render_transcript_text(session), ending="")
+            self.stdout.write(
+                render_transcript_text(session, for_game_master=True), ending=""
+            )

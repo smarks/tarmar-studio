@@ -7,6 +7,14 @@ draft as stored; and every distinct system prompt the turns ran with, once.
 
 One builder, three readers: the download the chat page offers, its JSON twin
 for tools, and ``manage.py gm_transcript`` for reading it over ssh.
+
+Everything, that is, but two things for a player (issue #225): a player's
+Games Master is grounded in canon pages the player may not read, so the
+excerpt blocks keep their place in a player's transcript with their text
+withheld; and a turn played with Game Master authority ran with a prompt
+carrying the canon's GM-only background, so that prompt keeps its hash and
+turns with its text withheld. A Game Master's transcript, and the
+operator's, carry both whole.
 """
 
 import json
@@ -21,8 +29,11 @@ from common.instants import labelled_instant
 
 from .messages import TYPED_KEY
 from .models import GMEvent, GMSession, GMTurnRecord
+from .refusal_words import refusal_words
 from .retrieval import (
+    CHUNK_IDS_KEY,
     ChatMessage,
+    is_canon_message,
     is_hidden_message,
     is_procedure_message,
     is_roll_message,
@@ -78,6 +89,69 @@ def visibility(message: ChatMessage) -> str:
     if message.get(TYPED_KEY):
         return TYPED
     return VISIBLE
+
+
+def entry_for_reader(message: ChatMessage, *, for_game_master: bool) -> ChatMessage:
+    """``message`` as the transcript's reader may have it (issue #225).
+
+    A Game Master has every entry whole. A player has every entry whole but
+    a canon excerpt block, which keeps its role and kind and its place but
+    carries the configured ``[transcript] canon_withheld`` note for its text
+    and no chunk ids: the excerpts may come from pages the reference refuses
+    a player, and their ids name those pages.
+
+    Args:
+        message: A stored history entry.
+        for_game_master: Whether the transcript is a Game Master's.
+
+    Returns:
+        ``message`` itself, or a withheld copy of it.
+    """
+    if for_game_master or not is_canon_message(message):
+        return message
+    withheld = {key: value for key, value in message.items() if key != CHUNK_IDS_KEY}
+    withheld["content"] = refusal_words().transcript.canon_withheld.format(
+        count=len(message.get(CHUNK_IDS_KEY) or ())
+    )
+    return withheld
+
+
+def prompts_for_reader(
+    records: list[GMTurnRecord], *, for_game_master: bool
+) -> dict[str, str]:
+    """Each prompt the turns ran with, by full hash, as the reader may have it.
+
+    A Game Master has every prompt whole. A player has a prompt whole unless
+    a turn ran with it under Game Master authority (issue #225): that prompt
+    carries the canon's GM-only background, so its text is the configured
+    ``[transcript] game_master_prompt_withheld`` note. A Game Master demoted
+    since is the case this covers.
+
+    Args:
+        records: The session's turn records.
+        for_game_master: Whether the transcript is a Game Master's.
+
+    Returns:
+        Prompt hash to the text the transcript prints for it, in first-use
+        order.
+    """
+    game_master_hashes = {
+        record.prompt.prompt_hash
+        for record in records
+        if record.prompt is not None and record.is_game_master
+    }
+    withheld = refusal_words().transcript.game_master_prompt_withheld
+    texts: dict[str, str] = {}
+    for record in records:
+        if record.prompt is None:
+            continue
+        prompt_hash = record.prompt.prompt_hash
+        texts[prompt_hash] = (
+            withheld
+            if not for_game_master and prompt_hash in game_master_hashes
+            else record.prompt.text
+        )
+    return texts
 
 
 @dataclass(frozen=True)
@@ -296,11 +370,14 @@ def _turn_end_lines(record: GMTurnRecord, number: int) -> list[str]:
     return lines
 
 
-def render_transcript_text(session: GMSession) -> str:
+def render_transcript_text(session: GMSession, *, for_game_master: bool) -> str:
     """The session as a plain-text document.
 
     Args:
         session: The session to export.
+        for_game_master: Whether the reader is a Game Master; a player's
+            transcript withholds the canon excerpts and Game Master prompts
+            (see :func:`entry_for_reader` and :func:`prompts_for_reader`).
 
     Returns:
         The whole transcript, ending in a newline.
@@ -340,7 +417,14 @@ def render_transcript_text(session: GMSession) -> str:
             if not fold_shown and block.index >= session.summary_covers:
                 lines.extend(_fold_lines(session))
                 fold_shown = True
-            lines.extend(_entry_lines(block.index, history[block.index]))
+            lines.extend(
+                _entry_lines(
+                    block.index,
+                    entry_for_reader(
+                        history[block.index], for_game_master=for_game_master
+                    ),
+                )
+            )
         elif block.kind == "turn_start" and block.record is not None:
             lines.extend(_turn_start_lines(block.record, block.number))
         elif block.record is not None:
@@ -365,7 +449,9 @@ def render_transcript_text(session: GMSession) -> str:
         )
     )
     lines.extend(["", RULE, "SYSTEM PROMPTS THESE TURNS RAN WITH", RULE])
-    prompts = _distinct_prompts(records)
+    prompts = _distinct_prompts(
+        records, prompts_for_reader(records, for_game_master=for_game_master)
+    )
     if not prompts:
         lines.append("(no turn records: this session predates detailed recording)")
     for short_hash, (turns, text) in prompts.items():
@@ -375,13 +461,19 @@ def render_transcript_text(session: GMSession) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
-def _distinct_prompts(records: list[GMTurnRecord]) -> dict[str, tuple[list[int], str]]:
+def _distinct_prompts(
+    records: list[GMTurnRecord], texts: dict[str, str]
+) -> dict[str, tuple[list[int], str]]:
+    """Each prompt by short hash: the turns that ran with it, and ``texts``'s
+    text for it."""
     prompts: dict[str, tuple[list[int], str]] = {}
     for number, record in enumerate(records, start=1):
         if record.prompt is None:
             continue
         short_hash = record.prompt.prompt_hash[:SHORT_HASH_LENGTH]
-        turns, _text = prompts.setdefault(short_hash, ([], record.prompt.text))
+        turns, _text = prompts.setdefault(
+            short_hash, ([], texts[record.prompt.prompt_hash])
+        )
         turns.append(number)
     return prompts
 
@@ -415,11 +507,14 @@ def _record_payload(record: GMTurnRecord, number: int) -> dict[str, Any]:
     }
 
 
-def transcript_payload(session: GMSession) -> dict[str, Any]:
+def transcript_payload(session: GMSession, *, for_game_master: bool) -> dict[str, Any]:
     """The same transcript as data, for tools rather than people.
 
     Args:
         session: The session to export.
+        for_game_master: Whether the reader is a Game Master; a player's
+            transcript withholds the canon excerpts and Game Master prompts
+            (see :func:`entry_for_reader` and :func:`prompts_for_reader`).
 
     Returns:
         A JSON-serialisable mapping.
@@ -454,7 +549,11 @@ def transcript_payload(session: GMSession) -> dict[str, Any]:
         "exported_at": timezone.now().isoformat(),
         "app_version": git_info(None)["git_sha_short"],
         "history": [
-            {"index": index, "visibility": visibility(message), "message": message}
+            {
+                "index": index,
+                "visibility": visibility(message),
+                "message": entry_for_reader(message, for_game_master=for_game_master),
+            }
             for index, message in enumerate(session.history)
         ],
         "turns": [
@@ -462,9 +561,5 @@ def transcript_payload(session: GMSession) -> dict[str, Any]:
             for number, record in enumerate(records, start=1)
         ],
         "characters": session_characters(session),
-        "prompts": {
-            record.prompt.prompt_hash: record.prompt.text
-            for record in records
-            if record.prompt is not None
-        },
+        "prompts": prompts_for_reader(records, for_game_master=for_game_master),
     }

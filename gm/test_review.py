@@ -19,6 +19,7 @@ from common.test_helpers import BaseTestCase
 
 from .models import GMReviewRequest, GMSession
 from .refusal_words import refusal_words
+from .retrieval import CANON_KIND, CHUNK_IDS_KEY
 
 CREATE_URL = "/tarmar/gm/reviews/"
 
@@ -199,6 +200,28 @@ class SendForReviewViewTest(BaseTestCase):
         session.save()
         review.refresh_from_db()
         self.assertEqual(len(review.snapshot["history"]), 2)
+
+    def test_the_snapshot_carries_canon_excerpts_whole(self):
+        """A review is a Game Master's, so it reads what the model read (#225)."""
+        game_master = self.create_dm()
+        self.login_as(game_master)
+        session = _session(game_master)
+        session.history = [
+            {
+                "role": "user",
+                "content": "INVENTED-EXCERPT-4410",
+                "kind": CANON_KIND,
+                CHUNK_IDS_KEY: ["invented-1"],
+            },
+            *session.history,
+        ]
+        session.save()
+
+        self.post_json(CREATE_URL, {"session_id": session.pk})
+
+        (canon_entry, *_rest) = GMReviewRequest.objects.get().snapshot["history"]
+        self.assertEqual(canon_entry["message"]["content"], "INVENTED-EXCERPT-4410")
+        self.assertEqual(canon_entry["message"][CHUNK_IDS_KEY], ["invented-1"])
 
     def test_a_player_cannot_send_one(self):
         player = self.create_user()
