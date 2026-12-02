@@ -31,7 +31,6 @@ build or check its guides as well.
 
 from __future__ import annotations
 
-import logging
 import re
 import sys
 from dataclasses import dataclass, field
@@ -45,6 +44,11 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from reference.leak_rules import (  # noqa: E402
+    LeakRules,
+    find_leaks,
+    load_forbidden_terms,
+)
 from reference.paths import (  # noqa: E402
     CANON_AUTHOR_DIR_NAME,
     CANON_GUIDES_DIR_NAME,
@@ -72,76 +76,6 @@ GENERATED_HEADER_COSMOLOGY = (
     "author/cosmology-notes.md and run tarmar-studio's "
     "scripts/build_guides.py -->"
 )
-
-# The deep-secret terms the player-facing guides are checked against. The
-# list is itself a summary of the secrets, so it lives in the Tarmar canon
-# (issue #921), not here; the format is described at the top of that file.
-FORBIDDEN_TERMS_FILE = DM_RULES_DIR / CANON_AUTHOR_DIR_NAME / "forbidden-terms.txt"
-ALLOW_PREFIX = "allow:"
-MATCH_CASE_PREFIX = "match-case:"
-
-logger = logging.getLogger(__name__)
-
-
-@dataclass(frozen=True)
-class LeakRules:
-    """What the leak check looks for, read from the canon's term list.
-
-    Attributes:
-        forbidden: (term, pattern) pairs; any match is a leak.
-        allowed: Phrases inside which a forbidden term is not a leak.
-    """
-
-    forbidden: tuple[tuple[str, re.Pattern[str]], ...] = ()
-    allowed: tuple[re.Pattern[str], ...] = ()
-
-
-def _phrase_pattern(phrase: str, flags: int) -> re.Pattern[str]:
-    """A pattern for ``phrase`` as a whole word or phrase."""
-    return re.compile(rf"(?<!\w){re.escape(phrase)}(?!\w)", flags)
-
-
-def parse_forbidden_terms(text: str) -> LeakRules:
-    """Parse a forbidden-terms list (one entry per line, ``#`` comments).
-
-    Args:
-        text: The file's contents.
-
-    Returns:
-        The rules: a plain line is a term matched ignoring case,
-        ``match-case: term`` one matched as written, and ``allow: phrase`` a
-        phrase whose occurrences of a term do not count.
-    """
-    forbidden: list[tuple[str, re.Pattern[str]]] = []
-    allowed: list[re.Pattern[str]] = []
-    for raw_line in text.splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#"):
-            continue
-        if line.startswith(ALLOW_PREFIX):
-            phrase = line[len(ALLOW_PREFIX) :].strip()
-            allowed.append(_phrase_pattern(phrase, re.IGNORECASE))
-        elif line.startswith(MATCH_CASE_PREFIX):
-            term = line[len(MATCH_CASE_PREFIX) :].strip()
-            forbidden.append((term, _phrase_pattern(term, 0)))
-        else:
-            forbidden.append((line, _phrase_pattern(line, re.IGNORECASE)))
-    return LeakRules(forbidden=tuple(forbidden), allowed=tuple(allowed))
-
-
-def load_forbidden_terms(path: Path = FORBIDDEN_TERMS_FILE) -> LeakRules:
-    """The canon's leak rules, or none when it has no term list.
-
-    Args:
-        path: The canon's ``author/forbidden-terms.txt``.
-
-    Returns:
-        The parsed rules; empty (and logged at info) when the file is absent.
-    """
-    if not path.is_file():
-        logger.info("No forbidden-terms list at %s: the leak check has no terms", path)
-        return LeakRules()
-    return parse_forbidden_terms(path.read_text(encoding="utf-8"))
 
 
 IMAGE_PATTERN = re.compile(r"!\[([^\]]*)\]\([^)]*\)")
@@ -292,18 +226,6 @@ def clean_links(markdown: str) -> str:
         line for line in text.splitlines() if not DRAFT_NOTE_PATTERN.match(line.strip())
     ]
     return "\n".join(kept)
-
-
-def find_leaks(markdown: str, rules: LeakRules) -> list[str]:
-    """Return the forbidden terms present in player-facing text.
-
-    Occurrences inside an allowed phrase are removed before the search, so a
-    term that only ever appears inside one is not reported.
-    """
-    text = markdown
-    for allowed in rules.allowed:
-        text = allowed.sub(" ", text)
-    return [term for term, pattern in rules.forbidden if pattern.search(text)]
 
 
 def anchor_for(path: str) -> str:

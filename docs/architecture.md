@@ -1419,6 +1419,13 @@ Two distinct things share the name "rules":
   the result as a hidden `kind: "canon"` history entry with a `user` role — so
   it persists and the prompt prefix keeps its cache across turns. A missing
   index or a failed embedding logs and returns nothing; the turn continues.
+  The index covers the whole tree, DM-only pages included. A page any chunk
+  of which names a term from the canon's forbidden-terms list
+  (`reference/leak_rules.py`, the list the guides are leak-checked against)
+  is secret, worked out once per index load; retrieval for a player's session
+  leaves out every chunk of a secret page before ranking, so only a Game
+  Master's session is grounded in the deep secrets (#223). Every other page,
+  DM-only ones included, stays open to a player's Games Master.
 
 ### The session fold
 

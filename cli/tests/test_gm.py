@@ -324,6 +324,22 @@ class RetrievalTest(TestCase):
         self.assertIn("GM index not found", logs.output[0])
         self.assertEqual(mock_chat.call_args.args[1], history)
 
+    def test_retrieval_follows_the_running_role(self):
+        """A player's CLI turn is never grounded in DM-only canon (issue #223)."""
+        for running_as_game_master in (False, True):
+            with (
+                self.subTest(running_as_game_master=running_as_game_master),
+                self._retrieval_on(RUNNING_AS_GAME_MASTER=running_as_game_master),
+                patch.object(
+                    cli_gm, "canon_entry_for_turn", return_value=None
+                ) as mock_entry,
+                patch("cli.gm.ollama_client.stream_chat", side_effect=self._fake_chat),
+            ):
+                cli_gm.stream_response([{"role": "user", "content": "x"}], query="x")
+            self.assertIs(
+                mock_entry.call_args.kwargs["for_game_master"], running_as_game_master
+            )
+
     def test_saved_sessions_keep_canon_entries_but_counts_skip_them(self):
         history = [
             {"role": "system", "content": "sys"},

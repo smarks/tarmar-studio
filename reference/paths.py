@@ -112,12 +112,14 @@ them):
 Four more entries a canon may carry are not pages either, so
 :func:`iter_content_markdown` skips them like ``gm-prompt/`` (issue #921;
 the Tarmar canon, a repository of its own, has all four): ``author/``, the
-author's working documents and ``forbidden-terms.txt``, the guide leak
-check's term list; ``guides/``, the Game Master's guide and the private
-cosmology notes that ``scripts/build_guides.py`` writes there when it runs
-against a Tarmar canon; ``tests/expectations.json``, the names and facts the
-Tarmar-only tests pin, read by ``common.test_helpers``; and the
-repository's ``README.md``.
+author's working documents and ``forbidden-terms.txt``, the deep-secret term
+list that the guide leak check reads and that decides which pages a player's
+Games Master retrieval leaves out (issue #223); ``guides/``, the Game
+Master's guide and the private cosmology notes that
+``scripts/build_guides.py`` writes there when it runs against a Tarmar
+canon; ``tests/expectations.json``, the names and facts the Tarmar-only
+tests pin, read by ``common.test_helpers``; and the repository's
+``README.md``.
 
 Production must name its canon: with ``DEBUG`` off outside a test run,
 ``tarmar_studio.settings`` logs a warning through

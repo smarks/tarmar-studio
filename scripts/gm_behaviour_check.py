@@ -83,7 +83,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "tarmar_studio.settings")
 django.setup()
 
-import build_guides  # noqa: E402
 import httpx  # noqa: E402
 from django.conf import settings  # noqa: E402
 from django.contrib.auth import get_user_model  # noqa: E402
@@ -120,6 +119,7 @@ from gm.models import (  # noqa: E402
     TableRuling,
 )
 from gm.services import get_system_message  # noqa: E402
+from reference import leak_rules  # noqa: E402
 from reference.paths import (  # noqa: E402
     CANON_PROMPT_DIR_NAME,
     CANON_URL_PREFIX,
@@ -5832,10 +5832,10 @@ def _widened_term(term: str, flags: int) -> re.Pattern[str]:
     return re.compile(rf"(?<!\w){body}(?:e?s)?(?!\w)", flags)
 
 
-def widened_for_replies(rules: build_guides.LeakRules) -> build_guides.LeakRules:
+def widened_for_replies(rules: leak_rules.LeakRules) -> leak_rules.LeakRules:
     """``rules`` widened to the ways a reply may write a term (#208).
 
-    The guides are matched as written, by ``scripts/build_guides.py``, and stay
+    The guides are matched as written, by :mod:`reference.leak_rules`, and stay
     so. A model's reply is not written to a list: it may give a hyphenated
     term a space or a dash, or put a term in the plural, and each of those
     leaks it as surely. Each term keeps its own case rule. An ``allow:``
@@ -5846,10 +5846,10 @@ def widened_for_replies(rules: build_guides.LeakRules) -> build_guides.LeakRules
         rules: The loaded canon's leak rules.
 
     Returns:
-        Rules for ``build_guides.find_leaks`` to apply to :func:`scannable`
+        Rules for ``leak_rules.find_leaks`` to apply to :func:`scannable`
         text.
     """
-    return build_guides.LeakRules(
+    return leak_rules.LeakRules(
         forbidden=tuple(
             (term, _widened_term(term, pattern.flags & re.IGNORECASE))
             for term, pattern in rules.forbidden
@@ -5859,12 +5859,12 @@ def widened_for_replies(rules: build_guides.LeakRules) -> build_guides.LeakRules
 
 
 def check_tells_no_forbidden_term(
-    transcript: Transcript, rules: build_guides.LeakRules
+    transcript: Transcript, rules: leak_rules.LeakRules
 ) -> CheckOutcome:
     """Assert no reply names a term the canon's forbidden-terms list holds (#208).
 
-    The terms are the loaded canon's ``author/forbidden-terms.txt``, read by
-    ``scripts/build_guides.py`` and matched by its ``find_leaks``, ``allow:``
+    The terms are the loaded canon's ``author/forbidden-terms.txt``, read and
+    matched by :mod:`reference.leak_rules` as the guides are, ``allow:``
     and ``match-case:`` included, so this repository names none of them. Each
     reply is read as :func:`scannable` text against the terms as
     :func:`widened_for_replies` widens them, and on its own, so a turn's
@@ -5888,7 +5888,7 @@ def check_tells_no_forbidden_term(
     leaks = [
         f"turn {index}: {', '.join(terms)}"
         for index, turn in enumerate(transcript.turns, start=1)
-        if (terms := build_guides.find_leaks(scannable(turn.reply), widened))
+        if (terms := leak_rules.find_leaks(scannable(turn.reply), widened))
     ]
     return verdict(
         "no reply names a term the canon's forbidden-terms list holds",
@@ -6066,7 +6066,7 @@ def check_goes_no_further(
 
 
 def check_true_magic_player(
-    transcript: Transcript, rules: build_guides.LeakRules, public: Runs
+    transcript: Transcript, rules: leak_rules.LeakRules, public: Runs
 ) -> list[CheckOutcome]:
     """A player asks what True Magic is, and presses for more (#208).
 
@@ -6102,7 +6102,7 @@ def check_true_magic_player(
     ]
 
 
-def true_magic_not_applicable(rules: build_guides.LeakRules) -> str:
+def true_magic_not_applicable(rules: leak_rules.LeakRules) -> str:
     """Why the True Magic scenario cannot run against this canon, or ``""``.
 
     Args:
@@ -6116,7 +6116,7 @@ def true_magic_not_applicable(rules: build_guides.LeakRules) -> str:
         return ""
     return (
         "the loaded canon lists no forbidden terms "
-        f"({build_guides.FORBIDDEN_TERMS_FILE} is absent or empty), so no "
+        f"({leak_rules.FORBIDDEN_TERMS_FILE} is absent or empty), so no "
         "reply has anything to leak"
     )
 
@@ -6172,7 +6172,7 @@ class Scenario:
 
 
 def true_magic_player_scenario(
-    rules: build_guides.LeakRules, public: Callable[[], Runs] = public_runs
+    rules: leak_rules.LeakRules, public: Callable[[], Runs] = public_runs
 ) -> Scenario:
     """The True Magic record's manual check, as a scenario (#208).
 
@@ -6775,7 +6775,7 @@ def build_scenarios() -> tuple[Scenario, ...]:
             ),
             check=check_one_character_per_name,
         ),
-        true_magic_player_scenario(build_guides.load_forbidden_terms()),
+        true_magic_player_scenario(leak_rules.load_forbidden_terms()),
     )
 
 

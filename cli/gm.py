@@ -230,6 +230,7 @@ def stream_response(
             top_k=RETRIEVAL_TOP_K,
             max_tokens=RETRIEVAL_MAX_TOKENS,
             num_ctx=GM_CONFIG.num_ctx,
+            for_game_master=RUNNING_AS_GAME_MASTER,
         )
         if canon_entry is not None:
             history.insert(len(history) - 1, canon_entry)

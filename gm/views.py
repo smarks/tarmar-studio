@@ -1415,11 +1415,10 @@ def _plan_turn(request: HttpRequest, turn: PlannedTurn) -> StreamingHttpResponse
     grounding_notices: list[str] = []
     known_results: tuple[str, ...] = ()
     latest = ""
-    policy = TurnPolicy.for_turn(
-        turn.mode,
-        is_game_master=is_dm(session.user if session is not None else request.user),
-        latest=None,
-    )
+    # Whose session this is decides the system prompt's authority and what
+    # canon the turn may be grounded in (issue #223): settled once, here.
+    is_game_master = is_dm(session.user if session is not None else request.user)
+    policy = TurnPolicy.for_turn(turn.mode, is_game_master=is_game_master, latest=None)
     # How many stored entries the fold took out of what the model reads; the
     # turn record counts entries of the stored history, which keeps them all.
     folded_away = 0
@@ -1432,7 +1431,12 @@ def _plan_turn(request: HttpRequest, turn: PlannedTurn) -> StreamingHttpResponse
         nonlocal known_results, latest, policy
         notices: list[str] = []
         if turn.ordinary_turn:
-            notices.append(ground_turn_in_canon(history, turn.user_message) or "")
+            notices.append(
+                ground_turn_in_canon(
+                    history, turn.user_message, for_game_master=is_game_master
+                )
+                or ""
+            )
         notices.append(ground_turn_in_battle(history, session) or "")
         grounding_notices.extend(notice for notice in notices if notice)
         latest_index = turn_history.latest_message_index(history)
@@ -1451,7 +1455,7 @@ def _plan_turn(request: HttpRequest, turn: PlannedTurn) -> StreamingHttpResponse
         )
         policy = TurnPolicy.for_turn(
             turn.mode,
-            is_game_master=is_dm(session.user if session is not None else request.user),
+            is_game_master=is_game_master,
             latest=latest,
             # What a bare "yes" answers (issue #177).
             proposal=turn_history.latest_assistant_reply_before(history, latest_index),

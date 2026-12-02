@@ -15,7 +15,7 @@
 import json
 from pathlib import Path
 
-from reference.paths import CANON_NAV_FILE_NAME, DM_RULES_DIR
+from reference.paths import CANON_NAV_FILE_NAME, CANON_URL_PREFIX, DM_RULES_DIR
 
 
 def _build_nav_path(prefix: str, slug: str) -> str:
@@ -266,3 +266,23 @@ REFERENCE_NAV = [
         "children": _load_canon_nav(),
     },
 ]
+
+
+def is_dm_only_path(path: str) -> bool:
+    """Whether the reference page at ``path`` is for a DM alone.
+
+    The one rule for what a player may not read on the reference site (issue
+    #166): the ``dm-rules/`` path convention, or a ``dm_only`` flag in the nav
+    on the page or an ancestor, so a sensitive page placed outside
+    ``dm-rules/`` is protected too. The page view and its search both ask
+    this.
+
+    Args:
+        path: The page's slug path, as the reference URL carries it.
+
+    Returns:
+        True when only a DM may see the page.
+    """
+    return path.startswith(CANON_URL_PREFIX) or path in collect_dm_only_paths(
+        REFERENCE_NAV
+    )
