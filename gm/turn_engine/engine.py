@@ -33,7 +33,7 @@ import logging
 import time
 from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import Any, Protocol
 
@@ -584,8 +584,17 @@ class TurnEngine:
                 len(leaked),
             )
             return ()
+        # Read strictly, as a first reading with no closed threads: a
+        # narration most often echoes the plan that just ran, and its close
+        # of the thread that plan closed is what makes the echo no plan.
+        # Dropping only the close would run the rest again -- the XP, the
+        # coin, the supplies, a second roll (issue #222 review).
         reading = self._read_plan(
-            leaked, request, lines, campaign, self.executor.settled()
+            leaked,
+            request,
+            lines,
+            replace(campaign, closed_thread_ids=()),
+            self.executor.settled(),
         )
         if not reading.ok or not reading.actions:
             logger.info("GM narration carried a plan that did not read; dropped")

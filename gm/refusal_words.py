@@ -76,6 +76,7 @@ class PolicyWords:
     literacy_ruling_origin: str = sentence("origin", required=("origin",))
     player_stated_scores: str = sentence()
     player_stated_fatigue: str = sentence()
+    action_unreadable: str = sentence()
     game_master_records: str = sentence()
     aide_unasked_roll: str = sentence()
     unaddressed_player_character: str = sentence("name", required=("name",))
@@ -187,7 +188,6 @@ class ExecutorWords:
     not_carrying: str = sentence("item")
     already_recorded_as: str = sentence("name", "kind")
     no_open_thread: str = sentence("id")
-    plan_action_unreadable: str = sentence()
     no_active_ruling: str = sentence("id")
 
 

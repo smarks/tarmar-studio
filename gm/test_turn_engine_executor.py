@@ -39,6 +39,8 @@ from .turn_engine.executor import RecordsExecutor
 from .turn_engine.model import FakeModel
 from .turn_engine.plan import NewCharacter, PlannedAction, read_plan
 from .turn_engine.policy import (
+    REASON_ACTION_UNREADABLE,
+    REFUSAL_REASON,
     TurnPolicy,
 )
 from .turn_engine.state import refusal_lines, settled_refusals
@@ -157,7 +159,10 @@ class GameMasterActionsTest(ExecutorTestCase):
         self.assertEqual(
             SessionCharacter.objects.get(character=twain).label, "the brother"
         )
-        self.assertTrue(all(result.ran for result in outcome.results))
+        self.assertTrue(
+            all(result.ran for result in outcome.results),
+            [result.error for result in outcome.results],
+        )
         narrate = model.requests[1][-1]["content"]
         self.assertIn(f"- id {twain.pk}: Twain (the brother)", narrate)
         # The background start_character rolled is named with it (#754).
@@ -1095,6 +1100,36 @@ class CampaignStateTest(ExecutorTestCase):
             refusal_words().executor.no_open_thread.format(id=4321), planning
         )
 
+    def test_a_narration_echoing_the_plan_runs_nothing_twice(self):
+        """The echo of a plan that closed a thread and awarded XP is no plan.
+
+        Dropping only the repeated close would have awarded the XP again;
+        read strictly, the closed thread makes the whole echo unreadable, so
+        the follow-up is dropped (#222 review, #603).
+        """
+        gorn = create_character(self.user, name="Gorn")
+        self.session.characters.add(gorn)
+        thread = StoryThread.objects.create(session=self.session, text="the bounty")
+        SupplyItem.objects.create(session=self.session, name="torches", amount="3")
+        echoed = plan(
+            {"action": "resolve_thread", "thread_id": thread.pk},
+            {"action": "award_xp", "character_id": gorn.pk, "xp": 50},
+            {"action": "adjust_supplies", "item": "torches", "spent": True},
+        )
+
+        outcome, _yielded, model, _turn = self.play(
+            echoed, narration="Paid, and the torches burned out. " + echoed
+        )
+
+        self.assertEqual(len(model.requests), 2, "the echo is not a plan to run")
+        self.assertEqual(len(outcome.actions), 3)
+        self.assertTrue(
+            all(result.ran for result in outcome.results),
+            [result.error for result in outcome.results],
+        )
+        gorn.refresh_from_db()
+        self.assertEqual(gorn.total_xp, 50, "awarded once")
+
     def test_a_narration_repeating_a_closed_thread_is_not_run_again(self):
         """The follow-up a narration carries closes nothing twice (#834)."""
         thread = StoryThread.objects.create(
@@ -1335,7 +1370,10 @@ class FollowUpReadsTheRecordsAfterTheFirstPlanTest(ExecutorTestCase):
             [action.action for action in outcome.actions],
             ["roll_attributes", "roll_fatigue"],
         )
-        self.assertTrue(all(result.ran for result in outcome.results))
+        self.assertTrue(
+            all(result.ran for result in outcome.results),
+            [result.error for result in outcome.results],
+        )
         self.assertIsNotNone(wren.fatigue_roll)
         self.assertNotIn(
             "executor.no_such_character", model.requests[-1][-1]["content"]
@@ -2096,6 +2134,43 @@ class PlayersAreHeldToTheRecordsRulesTest(ExecutorTestCase):
         self.assertTrue(outcome.results[0].ran, outcome.results[0].error)
         self.assertNotIn(" vs ", outcome.results[0].result)
 
+    def test_an_unreadable_check_is_not_listed_to_the_next_turn(self):
+        """One slip in a plan must not tell the model to stop planning checks."""
+        self.wren.skills = {"stealth": 3}
+        self.wren.save()
+        twice = plan(
+            {"action": "skill_check", "character_id": self.wren.pk},
+            {"action": "move_party", "place": "the shrine steps"},
+        )
+
+        outcome, *_rest = self.play(twice, replan=twice)
+        _outcome, _yielded, model, _turn = self.play(plan())
+
+        checking, moving = outcome.results
+        self.assertFalse(checking.ran)
+        self.assertEqual(checking.procedure[REFUSAL_REASON], REASON_ACTION_UNREADABLE)
+        self.assertTrue(moving.ran)
+        self.assertEqual(self.executor().refused(), [])
+        self.assertEqual(self.executor().settled(), {})
+        self.assertNotIn(
+            refusal_words().policy.action_unreadable, model.requests[0][-1]["content"]
+        )
+
+    def test_an_unreadable_question_is_refused_not_asked(self):
+        """A refused ask_gm is reported as refused, not as a question."""
+        twice = plan(
+            {"action": "ask_gm"},
+            {"action": "move_party", "place": "the shrine steps"},
+        )
+
+        outcome, *_rest = self.play(twice, replan=twice)
+
+        asking, moving = outcome.results
+        self.assertFalse(asking.ran)
+        self.assertEqual(asking.error, refusal_words().policy.action_unreadable)
+        self.assertNotIn("Question to ask first", asking.result)
+        self.assertTrue(moving.ran)
+
     def test_a_difficulty_planned_twice_costs_only_that_check(self):
         """The second reading leaves it to the service's refusal (#222)."""
         self.wren.skills = {"stealth": 3}
@@ -2160,7 +2235,10 @@ class FatigueIsRolledAtCreationTest(ExecutorTestCase):
         )
 
         wren = self.session.attached_characters().get()
-        self.assertTrue(all(result.ran for result in outcome.results))
+        self.assertTrue(
+            all(result.ran for result in outcome.results),
+            [result.error for result in outcome.results],
+        )
         self.assertIn(
             f"Fatigue roll made when the character was made: {wren.fatigue_roll}",
             outcome.results[1].result,

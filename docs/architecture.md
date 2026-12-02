@@ -1272,7 +1272,8 @@ straight when debugging:
    one action costs only that action: one the schema let through (a held
    name, a player's check override, an unknown thread, a settled refusal) is
    left to the refusal the server gives it, one the schema did not is
-   refused as `plan_action_unreadable`, and an entry naming no action is
+   refused (by the policy's reason when its kind alone has one, else
+   `REASON_ACTION_UNREADABLE`, never listed to later turns), and an entry naming no action is
    dropped; each is noted in the `plan` event's `set_aside`. An error in the
    reply as a whole (not JSON, no `actions` list, too many actions) sets
    `plan_unreadable`. Closing a thread that is already closed is dropped on

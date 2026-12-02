@@ -27,6 +27,7 @@ from .turn_engine.plan import (
 from .turn_engine.policy import (
     AIDE_MANNER,
     AIDE_PLANNING_GUIDANCE,
+    REASON_ACTION_UNREADABLE,
     REASON_PLAYER_STATED_SCORES,
     TurnPolicy,
     _check_words,
@@ -350,10 +351,26 @@ class SecondReadingTest(SimpleTestCase):
         self.assertIn("advance_time needs days", " ".join(first.errors))
         unreadable = second.actions[0]
         self.assertEqual(unreadable.action, "advance_time")
-        self.assertEqual(
-            unreadable.refusal, refusal_words().executor.plan_action_unreadable
-        )
+        self.assertEqual(unreadable.refusal, refusal_words().policy.action_unreadable)
+        self.assertEqual(unreadable.refusal_reason, REASON_ACTION_UNREADABLE)
         self.assertIn("advance_time needs days", second.set_aside[0])
+
+    def test_an_unreadable_action_keeps_the_policys_reason(self):
+        """A player's malformed scores are still a player's stated scores."""
+        _first, second = self.both(
+            {
+                "action": "record_attributes",
+                "new_character": {"name": "Wren"},
+                "scores": "lots",
+            },
+            self.ROLL,
+            policy=PLAYER,
+            roster_ids=(),
+        )
+
+        stating = second.actions[0]
+        self.assertEqual(stating.refusal_reason, REASON_PLAYER_STATED_SCORES)
+        self.assertEqual(stating.refusal, refusal_words().policy.player_stated_scores)
 
     def test_an_entry_that_names_no_action_is_dropped(self):
         for entry in ({"action": "fly"}, "fly", ["fly"]):

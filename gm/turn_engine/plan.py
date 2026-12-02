@@ -55,7 +55,13 @@ from ..models import (
 )
 from ..refusal_words import refusal_words
 from ..rules_lookup import MAX_SUBJECT_CHARS, MAX_TRACK_CHARS
-from .policy import ACTION_NAMES, TurnPolicy, already_refused_error, refusal_text
+from .policy import (
+    ACTION_NAMES,
+    REASON_ACTION_UNREADABLE,
+    TurnPolicy,
+    already_refused_error,
+    refusal_text,
+)
 
 #: The most actions one plan may hold. A turn asking for more is a plan gone
 #: wrong, not a table's real request.
@@ -977,6 +983,18 @@ def already_held_error(called: str, character_id: int) -> str:
     )
 
 
+def _unreadable(name: str, policy: TurnPolicy) -> PlannedAction:
+    """An action of kind ``name`` the second reading could not read (#222).
+
+    Refused by the policy's own reason when its kind alone is enough for one
+    -- a player's ``record_attributes`` states scores whatever its fields
+    say -- and otherwise as unreadable.
+    """
+    bare = PlannedAction(action=name)
+    reason = policy_refusal_reason(bare, policy) or REASON_ACTION_UNREADABLE
+    return replace(bare, refusal=refusal_text(reason), refusal_reason=reason)
+
+
 def _reask_error(
     action: PlannedAction,
     index: int,
@@ -1111,12 +1129,7 @@ def read_plan(
             set_aside.extend(action_errors)
             name = entry.get("action") if isinstance(entry, Mapping) else None
             if name in ACTION_NAMES:
-                actions.append(
-                    PlannedAction(
-                        action=name,
-                        refusal=refusal_words().executor.plan_action_unreadable,
-                    )
-                )
+                actions.append(_unreadable(name, policy))
             continue
         if action.action == "resolve_thread" and action.thread_id in closed_thread_ids:
             # Already closed: what it asks for holds, so it is dropped with
