@@ -22,6 +22,8 @@
         <input type="text" id="id_username" value="{{ profile_user.username }}" readonly>
     </div>
 
+    {% if contact_help %}<p class="account-note" id="contact-fields-who-sees">{{ contact_help.who_sees }}</p>{% endif %}
+
     <div class="field" data-field="real_name">
         <label for="id_real_name">Real Name</label>
         <input type="text" name="real_name" id="id_real_name" maxlength="{{ account_text_limits.real_name }}" value="{{ profile_user.real_name }}" class="autosave"{% if contact_help %} aria-describedby="id_real_name-help"{% endif %}>

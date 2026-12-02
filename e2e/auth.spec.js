@@ -103,6 +103,9 @@ test.describe('Why the account pages ask (#203, #204)', () => {
         await page.goto('/tarmar/accounts/register/');
 
         await expect(page.locator('#optional-fields-intro')).not.toBeEmpty();
+        // Who sees the fields is said once, above them, not under each.
+        await expect(page.locator('#contact-fields-who-sees')).toBeVisible();
+        await expect(page.locator('#contact-fields-who-sees')).not.toBeEmpty();
         for (const field of EXPLAINED_FIELDS) {
             const line = page.locator(`#id_${field}-help`);
             await expect(line).toBeVisible();

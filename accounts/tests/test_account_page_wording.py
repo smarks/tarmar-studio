@@ -37,14 +37,14 @@ FIXED_WORDS = fixed_wording(AccountsPagesWording)
 #: Run under words in which each line is its own table and key.
 with_fixed_words = override_settings(ACCOUNTS_PAGES_WORDING=FIXED_WORDS)
 
-#: The line above the optional fields, which explains no single field.
-INTRO_FIELD = "optional_intro"
+#: The lines above the optional fields, which explain no single field.
+ABOVE_THE_FIELDS = {"optional_intro", "who_sees"}
 
 #: The fields each line explains, in the order the pages show them.
 EXPLAINED_FIELDS = [
     word_field.name
     for word_field in fields(RegisterWords)
-    if word_field.name != INTRO_FIELD
+    if word_field.name not in ABOVE_THE_FIELDS
 ]
 
 #: A page that needs an account, and so sends a visitor to log in.
@@ -86,7 +86,7 @@ class ShippedPagesWordingTest(SimpleTestCase):
 class TheLinesStayTrueTest(SimpleTestCase):
     """Only the pages the lines name show the contact fields (#203).
 
-    The lines tell a player their real name, email, phone and Discord are
+    The pages tell a player their real name, email, phone and Discord are
     seen only by them and the site's Admins and Game Masters. That holds while
     only these templates read those fields off an account: the sign-up page
     (the visitor's own entries), the profile (the holder's own, or an Admin's
@@ -124,12 +124,38 @@ class TheLinesStayTrueTest(SimpleTestCase):
         self.assertLessEqual(readers, self.ALLOWED)
 
 
+class NoCodeOutsideAccountsReadsTheContactFieldsTest(SimpleTestCase):
+    """The same promise, held over Python outside the accounts app (#203).
+
+    A view, an export or a Game Master prompt that started reading a player's
+    real name, email, phone, Discord or preferred contact would show it to
+    someone the pages say never sees it. The accounts app, Django's admin
+    for it included, is where those fields belong; tests only set them up.
+    """
+
+    def test_no_python_outside_accounts_reads_the_contact_fields(self) -> None:
+        readers = []
+        for module in ROOT.glob("**/*.py"):
+            relative = module.relative_to(ROOT)
+            if relative.parts[0] in {".venv", "node_modules", "accounts"}:
+                continue
+            if "tests" in relative.parts or module.name.startswith("test_"):
+                continue
+            text = module.read_text(encoding="utf-8")
+            readers.extend(
+                f"{relative.as_posix()}: {match.group(0)}"
+                for match in TheLinesStayTrueTest.FIELD_READ.finditer(text)
+            )
+        self.assertEqual(readers, [])
+
+
 @with_fixed_words
 class RegisterPageExplainsEachFieldTest(BaseTestCase):
     def test_each_optional_field_says_what_it_is_for(self) -> None:
         response = self.client.get(reverse("register"))
 
         self.assertContains(response, FIXED_WORDS.register.optional_intro)
+        self.assertContains(response, FIXED_WORDS.register.who_sees)
         for field_name in EXPLAINED_FIELDS:
             with self.subTest(field=field_name):
                 self.assertContains(response, help_line(field_name), html=True)
@@ -152,19 +178,21 @@ class ProfileExplainsEachFieldTest(BaseTestCase):
 
         response = self.client.get(reverse("profile"))
 
+        self.assertContains(response, FIXED_WORDS.register.who_sees)
         for field_name in EXPLAINED_FIELDS:
             with self.subTest(field=field_name):
                 self.assertContains(response, help_line(field_name), html=True)
         self.assertNotContains(response, OLD_PHONE_LABEL)
 
     def test_another_accounts_profile_does_not_speak_to_its_viewer(self) -> None:
-        """The lines say "seen only by you"; an Admin is not that "you"."""
+        """The lines say "only you ... see these"; an Admin is not that "you"."""
         admin = self.create_user(username="keeper", is_role_admin=True)
         self.login_as(admin)
 
         response = self.client.get(reverse("user_profile", args=[self.player.pk]))
 
         self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, FIXED_WORDS.register.who_sees)
         for field_name in EXPLAINED_FIELDS:
             with self.subTest(field=field_name):
                 self.assertNotContains(response, described_by(field_name))
@@ -203,10 +231,12 @@ class LoginSaysWhyTheVisitorIsHereTest(BaseTestCase):
         self.assertContains(response, with_query("register", next="/tarmar/battles/"))
 
     def test_a_next_off_the_site_is_neither_announced_nor_carried(self) -> None:
-        response = self.client.get(with_query("login", next="https://elsewhere.test/"))
+        for destination in ("https://elsewhere.test/", "//elsewhere.test/"):
+            with self.subTest(next=destination):
+                response = self.client.get(with_query("login", next=destination))
 
-        self.assertNotContains(response, NOTICE_ID)
-        self.assertNotContains(response, "elsewhere.test")
+                self.assertNotContains(response, NOTICE_ID)
+                self.assertNotContains(response, "elsewhere.test")
 
 
 class RegisteringCarriesNextTest(BaseTestCase):

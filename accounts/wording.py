@@ -65,11 +65,13 @@ def admin_words() -> AccountsAdminWording:
 class RegisterWords:
     """What the optional sign-up fields are for and who sees them (#203).
 
-    Each field but ``optional_intro`` is named for the form field it explains,
-    so a page reads the line for a field by that field's name.
+    ``optional_intro`` and ``who_sees`` stand above the fields; each other
+    field is named for the form field it explains, so a page reads the line
+    for a field by that field's name.
     """
 
     optional_intro: str = sentence()
+    who_sees: str = sentence()
     real_name: str = sentence()
     email: str = sentence()
     phone: str = sentence()

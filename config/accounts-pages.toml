@@ -15,13 +15,18 @@
 [register]
 # Above the optional fields, on the sign-up page only.
 optional_intro = "Only a username and a password are needed. Everything below is optional, and you can add or change it later on your profile."
-# Under each field, on the sign-up page and on your own profile.
-real_name = "Optional. So an Admin or Game Master knows who is behind your username. Seen only by you and the site's Admins and Game Masters, never by other players."
-email = "Optional, but it is the only way to reset a forgotten password yourself: once you open the confirmation link sent to it, a reset link can be mailed there. Without a confirmed address you need an Admin's help to get back in. The site mails it only about your account. Seen only by you and the site's Admins and Game Masters, never by other players."
-phone = "Optional. So an Admin or Game Master can reach you outside the site; the site itself never calls or texts it. Seen only by you and the site's Admins and Game Masters, never by other players."
-discord = "Optional. Your Discord username, so an Admin or Game Master can reach you there; the site itself never posts to Discord. Seen only by you and the site's Admins and Game Masters, never by other players."
-preferred_contact = "Optional. Which of the above you would rather an Admin or Game Master use. Seen only by you and the site's Admins and Game Masters."
+# Above the optional fields, on the sign-up page and on your own profile: who
+# sees them, said once for all five.
+who_sees = "Only you and the site's Admins and Game Masters see these details, never other players."
+# Under each field, on the sign-up page and on your own profile: what it is for.
+real_name = "So an Admin or Game Master knows who is behind your username."
+email = "The only way to reset a forgotten password yourself: once you open the confirmation link sent to it, a reset link can be mailed there. The site mails it only about your account."
+phone = "So an Admin or Game Master can reach you outside the site; the site itself never calls or texts it."
+discord = "Your Discord username, so an Admin or Game Master can reach you there; the site itself never posts to Discord."
+preferred_contact = "Which of the above you would rather an Admin or Game Master use."
 
 [login]
 # On the login page when a members-only page sent the visitor here (#204).
-members_only = "The page you were opening needs an account. Log in, or register if you do not have one yet; either way you will be taken on to that page."
+# Keep it true for a page only an Admin or Game Master may open: the visitor
+# is sent back to it, which is not the same as being let in.
+members_only = "The page you were opening needs an account. Log in, or register if you do not have one yet, and then you will be sent back to the page you asked for."
