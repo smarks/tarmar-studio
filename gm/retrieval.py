@@ -94,6 +94,9 @@ REPLY_RESERVE_TOKENS = 2048
 # them.
 CANON_KIND = "canon"
 
+#: The key on a canon entry listing the chunks its block carries.
+CHUNK_IDS_KEY = "chunk_ids"
+
 # Marker on a history entry carrying the session's character sheets (issue
 # #341; built by gm.character_sheet). Same lifecycle as a canon entry: filed
 # ahead of the player's message, hidden from readers, stripped on the wire.
@@ -908,7 +911,7 @@ def canon_chunk_ids(messages: Sequence[ChatMessage]) -> set[str]:
     ids: set[str] = set()
     for message in messages:
         if is_canon_message(message):
-            ids.update(message.get("chunk_ids", ()))
+            ids.update(message.get(CHUNK_IDS_KEY, ()))
     return ids
 
 
@@ -969,7 +972,7 @@ def canon_context_message(retrieved: Sequence[RetrievedChunk]) -> ChatMessage:
         "role": "user",
         "content": format_canon_context(retrieved),
         "kind": CANON_KIND,
-        "chunk_ids": [item.chunk.chunk_id for item in retrieved],
+        CHUNK_IDS_KEY: [item.chunk.chunk_id for item in retrieved],
     }
 
 

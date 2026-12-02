@@ -24,15 +24,26 @@ from gm.transcript import (
     CHIP,
     HIDDEN,
     VISIBLE,
+    WITHHELD_CANON,
     Block,
+    entry_for_reader,
     render_transcript_text,
     transcript_blocks,
+    transcript_payload,
 )
 from gm.turn_record import TurnRecorder, prompt_hash
 
 from .refusal_words import refusal_words
 
 STREAM_URL = "/tarmar/gm/stream/"
+
+#: Invented excerpt text the canon entry carries in these tests (issue #225):
+#: what must never reach a player's transcript.
+EXCERPT_MARKER = "QUILLFERN-EXCERPT-7731 lies beneath the salt orchard"
+#: The canon entry's chunk ids, which name pages and so are withheld too.
+EXCERPT_CHUNK_IDS = ["orchard-notes-1", "orchard-notes-2"]
+#: The withheld note a player's transcript carries for that entry.
+WITHHELD_NOTE = WITHHELD_CANON.format(count=len(EXCERPT_CHUNK_IDS))
 
 
 def _post_turn(client, body: dict) -> list[dict]:
@@ -296,9 +307,9 @@ class TranscriptDownloadTest(BaseTestCase):
         self.session.history = [
             {
                 "role": "user",
-                "content": "Canon: the Broken Wheel is an inn.",
+                "content": f"### pages/orchard.md — Roots\n{EXCERPT_MARKER}",
                 "kind": CANON_KIND,
-                "chunk_ids": ["inns-1"],
+                "chunk_ids": EXCERPT_CHUNK_IDS,
             },
             {"role": "user", "content": "I push open the door."},
             {
@@ -359,8 +370,7 @@ class TranscriptDownloadTest(BaseTestCase):
         body = response.content.decode()
         self.assertIn(f"Session {self.session.pk}: The Broken Wheel", body)
         self.assertIn("Mode now: aide", body)
-        self.assertIn(f"[#0] USER · canon · {HIDDEN}", body)
-        self.assertIn('data: {"chunk_ids": ["inns-1"]}', body)
+        self.assertIn(f"[#0] USER · canon · {HIDDEN}\n{WITHHELD_NOTE}\n", body)
         self.assertIn(f"[#1] USER · message · {VISIBLE}", body)
         self.assertIn(f"[#2] USER · procedure · {CHIP}", body)
         self.assertIn("The common room falls quiet.", body)
@@ -409,6 +419,65 @@ class TranscriptDownloadTest(BaseTestCase):
         )
         self.assertFalse(character["complete"])
         self.assertEqual(list(payload["prompts"].values()), ["THE PROMPT TEXT"])
+
+    def test_a_players_text_download_withholds_the_canon_excerpts(self):
+        """The excerpt block keeps its place and says what it held (#225)."""
+        body = self.client.get(self.url).content.decode()
+
+        self.assertNotIn(EXCERPT_MARKER, body)
+        self.assertNotIn("orchard", body)
+        self.assertNotIn("chunk_ids", body)
+        self.assertIn(f"[#0] USER · canon · {HIDDEN}\n{WITHHELD_NOTE}\n", body)
+        self.assertIn("[#1] USER · message", body)
+
+    def test_a_players_json_download_withholds_the_canon_excerpts(self):
+        body = self.client.get(self.url, {"format": "json"}).content.decode()
+
+        self.assertNotIn(EXCERPT_MARKER, body)
+        self.assertNotIn("orchard", body)
+        payload = json.loads(body)
+        canon_entry = payload["history"][0]
+        self.assertEqual(
+            canon_entry,
+            {
+                "index": 0,
+                "visibility": HIDDEN,
+                "message": {
+                    "role": "user",
+                    "content": WITHHELD_NOTE,
+                    "kind": CANON_KIND,
+                },
+            },
+        )
+        self.assertEqual([entry["index"] for entry in payload["history"]], [0, 1, 2, 3])
+
+    def test_a_game_masters_downloads_carry_the_canon_excerpts_whole(self):
+        game_master = self.create_dm()
+        GMSession.objects.filter(pk=self.session.pk).update(user=game_master)
+        self.logout()
+        self.login_as(game_master)
+
+        text = self.client.get(self.url).content.decode()
+        payload = self.client.get(self.url, {"format": "json"}).json()
+
+        self.assertIn(EXCERPT_MARKER, text)
+        self.assertIn(
+            'data: {"chunk_ids": ["orchard-notes-1", "orchard-notes-2"]}', text
+        )
+        self.assertNotIn(WITHHELD_NOTE, text)
+        message = payload["history"][0]["message"]
+        self.assertIn(EXCERPT_MARKER, message["content"])
+        self.assertEqual(message["chunk_ids"], EXCERPT_CHUNK_IDS)
+
+    def test_the_stored_session_keeps_its_excerpts(self):
+        """Withholding shapes the download; the history the model reads is
+        untouched."""
+        self.client.get(self.url)
+        self.client.get(self.url, {"format": "json"})
+
+        self.session.refresh_from_db()
+        self.assertIn(EXCERPT_MARKER, self.session.history[0]["content"])
+        self.assertEqual(self.session.history[0]["chunk_ids"], EXCERPT_CHUNK_IDS)
 
     def test_nobody_else_can_download_it(self):
         self.logout()
@@ -464,7 +533,9 @@ class TranscriptDownloadTest(BaseTestCase):
         self.session.refresh_from_db()
 
         with patch("django.utils.timezone.now", return_value=exported):
-            lines = render_transcript_text(self.session).splitlines()
+            lines = render_transcript_text(
+                self.session, for_game_master=False
+            ).splitlines()
 
         self.assertIn("Created: 2026-10-15 02:50:11 UTC", lines)
         self.assertIn("Updated: 2026-10-16 08:05:00 UTC", lines)
@@ -481,13 +552,87 @@ class TranscriptDownloadTest(BaseTestCase):
         )
 
 
+class TranscriptForReaderTest(BaseTestCase):
+    """The two builders, for each reader (issue #225)."""
+
+    def setUp(self):
+        super().setUp()
+        self.canon_entry = {
+            "role": "user",
+            "content": EXCERPT_MARKER,
+            "kind": CANON_KIND,
+            "chunk_ids": EXCERPT_CHUNK_IDS,
+        }
+        self.session = GMSession.objects.create(
+            user=self.create_user(), name="Reader test"
+        )
+        self.session.history = [
+            self.canon_entry,
+            {"role": "user", "content": "I look around."},
+        ]
+        self.session.save()
+
+    def test_a_player_reads_the_withheld_note_in_place_of_the_excerpts(self):
+        self.assertEqual(
+            entry_for_reader(self.canon_entry, for_game_master=False),
+            {"role": "user", "content": WITHHELD_NOTE, "kind": CANON_KIND},
+        )
+
+    def test_a_game_master_reads_the_entry_as_stored(self):
+        self.assertIs(
+            entry_for_reader(self.canon_entry, for_game_master=True), self.canon_entry
+        )
+
+    def test_every_other_entry_is_the_same_for_both(self):
+        message = {"role": "user", "content": "I look around."}
+
+        for for_game_master in (False, True):
+            self.assertIs(
+                entry_for_reader(message, for_game_master=for_game_master), message
+            )
+
+    def test_a_block_with_no_chunk_ids_counts_none(self):
+        bare = {"role": "user", "content": EXCERPT_MARKER, "kind": CANON_KIND}
+
+        self.assertEqual(
+            entry_for_reader(bare, for_game_master=False)["content"],
+            WITHHELD_CANON.format(count=0),
+        )
+
+    def test_a_players_text_and_json_withhold_and_a_game_masters_do_not(self):
+        player_text = render_transcript_text(self.session, for_game_master=False)
+        player_json = json.dumps(
+            transcript_payload(self.session, for_game_master=False)
+        )
+        master_text = render_transcript_text(self.session, for_game_master=True)
+        master_json = json.dumps(transcript_payload(self.session, for_game_master=True))
+
+        for withheld in (player_text, player_json):
+            self.assertNotIn(EXCERPT_MARKER, withheld)
+            self.assertNotIn("orchard-notes", withheld)
+            self.assertIn(WITHHELD_NOTE, withheld)
+            self.assertIn("I look around.", withheld)
+        for whole in (master_text, master_json):
+            self.assertIn(EXCERPT_MARKER, whole)
+            self.assertIn("orchard-notes-2", whole)
+            self.assertNotIn(WITHHELD_NOTE, whole)
+
+
 class TranscriptCommandTest(BaseTestCase):
     def setUp(self):
         super().setUp()
         self.session = GMSession.objects.create(
             user=self.create_user(), name="Over ssh"
         )
-        self.session.history = [{"role": "user", "content": "Hello from the table."}]
+        self.session.history = [
+            {
+                "role": "user",
+                "content": EXCERPT_MARKER,
+                "kind": CANON_KIND,
+                "chunk_ids": EXCERPT_CHUNK_IDS,
+            },
+            {"role": "user", "content": "Hello from the table."},
+        ]
         self.session.save()
 
     def test_it_prints_the_text_transcript(self):
@@ -497,13 +642,19 @@ class TranscriptCommandTest(BaseTestCase):
 
         self.assertIn("GM SESSION TRANSCRIPT", out.getvalue())
         self.assertIn("Hello from the table.", out.getvalue())
+        # The operator reads the excerpts whole, as a Game Master does (#225).
+        self.assertIn(EXCERPT_MARKER, out.getvalue())
 
     def test_it_prints_json_on_request(self):
         out = StringIO()
 
         call_command("gm_transcript", self.session.pk, "--format", "json", stdout=out)
 
-        self.assertEqual(json.loads(out.getvalue())["session"]["name"], "Over ssh")
+        payload = json.loads(out.getvalue())
+        self.assertEqual(payload["session"]["name"], "Over ssh")
+        self.assertEqual(
+            payload["history"][0]["message"]["chunk_ids"], EXCERPT_CHUNK_IDS
+        )
 
     def test_an_unknown_session_is_an_error(self):
         with self.assertRaisesMessage(CommandError, "No GM session 999999"):

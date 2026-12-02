@@ -2532,17 +2532,31 @@ def gm_transcript(request: HttpRequest, session_id: int) -> HttpResponse:
     Plain text by default, for reading and pasting into a bug report;
     ``?format=json`` for tools. Only the session's owner can download it: a
     transcript carries every hidden entry, including the system prompt.
+
+    A player's download leaves one thing out (issue #225): the text of the
+    canon excerpt blocks, and their chunk ids. A player's Games Master is
+    grounded in pages the reference refuses a player, so the excerpts would
+    hand those pages over word for word. Each block keeps its place, marked
+    as withheld with how many excerpts it held. A Game Master's download
+    carries them whole.
     """
     session = get_object_or_404(GMSession, pk=session_id, user=request.user)
+    # The requester is the owner (the filter above), so this is the owner's
+    # role now, which is the stricter reading for a demoted Game Master.
+    for_game_master = is_dm(request.user)
     if request.GET.get("format") == "json":
         body = json.dumps(
-            transcript_payload(session), indent=2, ensure_ascii=False, default=str
+            transcript_payload(session, for_game_master=for_game_master),
+            indent=2,
+            ensure_ascii=False,
+            default=str,
         )
         response = HttpResponse(body, content_type="application/json; charset=utf-8")
         extension = "json"
     else:
         response = HttpResponse(
-            render_transcript_text(session), content_type="text/plain; charset=utf-8"
+            render_transcript_text(session, for_game_master=for_game_master),
+            content_type="text/plain; charset=utf-8",
         )
         extension = "txt"
     filename = transcript_filename(session, extension)
@@ -2585,7 +2599,7 @@ def gm_review_create(request: HttpRequest) -> JsonResponse:
         session=session,
         requested_by=request.user,
         note=note.strip()[:MAX_REVIEW_NOTE_CHARS],
-        snapshot=transcript_payload(session),
+        snapshot=transcript_payload(session, for_game_master=True),
     )
     return JsonResponse(
         {

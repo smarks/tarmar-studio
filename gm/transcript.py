@@ -7,6 +7,11 @@ draft as stored; and every distinct system prompt the turns ran with, once.
 
 One builder, three readers: the download the chat page offers, its JSON twin
 for tools, and ``manage.py gm_transcript`` for reading it over ssh.
+
+Everything, that is, but one thing for a player (issue #225): a player's
+Games Master is grounded in canon pages the player may not read, so the
+excerpt blocks keep their place in a player's transcript with their text
+withheld. A Game Master's transcript, and the operator's, carry them whole.
 """
 
 import json
@@ -22,7 +27,9 @@ from common.instants import labelled_instant
 from .messages import TYPED_KEY
 from .models import GMEvent, GMSession, GMTurnRecord
 from .retrieval import (
+    CHUNK_IDS_KEY,
     ChatMessage,
+    is_canon_message,
     is_hidden_message,
     is_procedure_message,
     is_roll_message,
@@ -44,6 +51,11 @@ HIDDEN = "HIDDEN, model only"
 #: A /roll (issue #838): the player sees the line under ``typed`` and its
 #: chip; the model reads the entry's text.
 TYPED = "shown to the player as typed; the model reads the text below"
+#: What a player's transcript prints in place of a canon excerpt block (issue
+#: #225). It names no source: a page's path can itself name a secret.
+WITHHELD_CANON = (
+    "(Canon excerpts are withheld from a player's transcript. This block held {count}.)"
+)
 
 # Keys every history entry carries and the transcript prints on its own line;
 # anything else on an entry is printed under it as data.
@@ -78,6 +90,31 @@ def visibility(message: ChatMessage) -> str:
     if message.get(TYPED_KEY):
         return TYPED
     return VISIBLE
+
+
+def entry_for_reader(message: ChatMessage, *, for_game_master: bool) -> ChatMessage:
+    """``message`` as the transcript's reader may have it (issue #225).
+
+    A Game Master has every entry whole. A player has every entry whole but
+    a canon excerpt block, which keeps its role and kind and its place but
+    carries :data:`WITHHELD_CANON` for its text and no chunk ids: the
+    excerpts may come from pages the reference refuses a player, and their
+    ids name those pages.
+
+    Args:
+        message: A stored history entry.
+        for_game_master: Whether the transcript is a Game Master's.
+
+    Returns:
+        ``message`` itself, or a withheld copy of it.
+    """
+    if for_game_master or not is_canon_message(message):
+        return message
+    withheld = {key: value for key, value in message.items() if key != CHUNK_IDS_KEY}
+    withheld["content"] = WITHHELD_CANON.format(
+        count=len(message.get(CHUNK_IDS_KEY) or ())
+    )
+    return withheld
 
 
 @dataclass(frozen=True)
@@ -296,11 +333,14 @@ def _turn_end_lines(record: GMTurnRecord, number: int) -> list[str]:
     return lines
 
 
-def render_transcript_text(session: GMSession) -> str:
+def render_transcript_text(session: GMSession, *, for_game_master: bool) -> str:
     """The session as a plain-text document.
 
     Args:
         session: The session to export.
+        for_game_master: Whether the reader is a Game Master; a player's
+            transcript withholds the canon excerpts (see
+            :func:`entry_for_reader`).
 
     Returns:
         The whole transcript, ending in a newline.
@@ -340,7 +380,14 @@ def render_transcript_text(session: GMSession) -> str:
             if not fold_shown and block.index >= session.summary_covers:
                 lines.extend(_fold_lines(session))
                 fold_shown = True
-            lines.extend(_entry_lines(block.index, history[block.index]))
+            lines.extend(
+                _entry_lines(
+                    block.index,
+                    entry_for_reader(
+                        history[block.index], for_game_master=for_game_master
+                    ),
+                )
+            )
         elif block.kind == "turn_start" and block.record is not None:
             lines.extend(_turn_start_lines(block.record, block.number))
         elif block.record is not None:
@@ -415,11 +462,14 @@ def _record_payload(record: GMTurnRecord, number: int) -> dict[str, Any]:
     }
 
 
-def transcript_payload(session: GMSession) -> dict[str, Any]:
+def transcript_payload(session: GMSession, *, for_game_master: bool) -> dict[str, Any]:
     """The same transcript as data, for tools rather than people.
 
     Args:
         session: The session to export.
+        for_game_master: Whether the reader is a Game Master; a player's
+            transcript withholds the canon excerpts (see
+            :func:`entry_for_reader`).
 
     Returns:
         A JSON-serialisable mapping.
@@ -454,7 +504,11 @@ def transcript_payload(session: GMSession) -> dict[str, Any]:
         "exported_at": timezone.now().isoformat(),
         "app_version": git_info(None)["git_sha_short"],
         "history": [
-            {"index": index, "visibility": visibility(message), "message": message}
+            {
+                "index": index,
+                "visibility": visibility(message),
+                "message": entry_for_reader(message, for_game_master=for_game_master),
+            }
             for index, message in enumerate(session.history)
         ],
         "turns": [
