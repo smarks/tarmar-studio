@@ -41,7 +41,7 @@ class ReferenceView(BreadcrumbMixin, ActivePageMixin, TemplateView):
         """The page's navigation, title and rendered content, added to ``context``."""
 
         # Import navigation config
-        from .nav import REFERENCE_NAV, collect_dm_only_paths, process_nav_items
+        from .nav import REFERENCE_NAV, is_dm_only_path, process_nav_items
 
         # Get the path from URL
         path = self.kwargs.get("path", "overview")
@@ -58,10 +58,7 @@ class ReferenceView(BreadcrumbMixin, ActivePageMixin, TemplateView):
         # the dm-rules/ path convention OR an explicit dm_only nav flag (so a
         # sensitive page placed outside dm-rules/ is still protected, not just
         # hidden from the sidebar).
-        is_dm_only = path.startswith("dm-rules") or path in collect_dm_only_paths(
-            REFERENCE_NAV
-        )
-        if is_dm_only and not is_dm:
+        if is_dm_only_path(path) and not is_dm:
             context["content"] = (
                 "<p>You do not have permission to view this content.</p>"
             )
@@ -163,20 +160,16 @@ def _search_content(query, is_dm):
     `reference.search_index`) instead of walking the filesystem per request.
     DM-only filtering happens here so the index is shared across users.
     """
-    from .nav import REFERENCE_NAV, collect_dm_only_paths
+    from .nav import is_dm_only_path
     from .search_index import get_index, get_raw_content
 
     results = []
     query_lower = query.lower()
-    # Same DM-only gate as ReferenceView.get_context_data: the dm-rules/ path
-    # convention OR an explicit dm_only nav flag, so a sensitive page placed
-    # outside dm-rules/ is hidden from players in search too, not just
-    # protected on direct access (issue #166).
-    dm_only_paths = collect_dm_only_paths(REFERENCE_NAV)
-
     for path_str, (title, normalized_content) in get_index().items():
-        is_dm_only = path_str.startswith("dm-rules") or path_str in dm_only_paths
-        if is_dm_only and not is_dm:
+        # Same DM-only gate as ReferenceView, so a sensitive page placed
+        # outside dm-rules/ is hidden from players in search too, not just
+        # protected on direct access (issue #166).
+        if is_dm_only_path(path_str) and not is_dm:
             continue
 
         if query_lower not in title.lower() and query_lower not in normalized_content:

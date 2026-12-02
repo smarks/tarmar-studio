@@ -21,6 +21,13 @@ has already been shown are never re-injected, the block is bounded by a token
 budget, and :func:`model_messages` drops the oldest blocks first when the
 whole history would crowd out the reply.
 
+A player's session is never grounded in a page that holds a deep secret
+(issue #223): a source any of whose chunks names a term from the canon's
+forbidden-terms list (:mod:`reference.leak_rules`) is secret, and for a
+session that is not a Game Master's :func:`retrieve` leaves out every chunk
+of a secret source before it ranks. Every other page, DM-only ones included,
+stays open to a player's Games Master. A canon with no list has no secrets.
+
 Like :mod:`gm.engine`, this module must not import Django: the offline CLI
 (``cli/gm.py``) uses it standalone. Every path, URL, and model name is a
 parameter; the Django-aware defaults live in ``gm/services.py`` and
@@ -33,21 +40,36 @@ import logging
 import math
 import re
 from collections.abc import Callable, Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
 import httpx
 
-from reference.paths import CONTENT_DIR, REPO_ROOT, iter_content_markdown
+from reference.leak_rules import (
+    FORBIDDEN_TERMS_FILE,
+    LeakRules,
+    find_leaks,
+    load_forbidden_terms,
+)
+from reference.paths import (
+    CANON_NAME,
+    CONTENT_DIR,
+    DEFAULT_CANON_NAME,
+    REPO_ROOT,
+    iter_content_markdown,
+)
 
 logger = logging.getLogger(__name__)
 
-# The canon corpus: rules, DM material, and the world pages. ``proposals/``
-# under it is not canon and is skipped by :func:`iter_corpus_chunks`. Its
-# ``dm-rules/`` part is read from ``reference.paths.DM_RULES_DIR``, which may
-# live outside this tree (issue #917); chunk sources keep the ``dm-rules/``
-# prefix either way, so an existing index and hidden canon entries still match.
+# The canon corpus: rules, DM material, and the world pages; which of it a
+# player's turn may draw on is decided when the index is loaded and applied at
+# query time (see :func:`retrieve`), so one index serves every session.
+# ``proposals/`` under it is not canon and is skipped by
+# :func:`iter_corpus_chunks`. Its ``dm-rules/`` part is read from
+# ``reference.paths.DM_RULES_DIR``, which may live outside this tree (issue
+# #917); chunk sources keep the ``dm-rules/`` prefix either way, so an
+# existing index and hidden canon entries still match.
 DEFAULT_CORPUS_ROOT = CONTENT_DIR
 EXCLUDED_CORPUS_DIRS = frozenset({"proposals"})
 
@@ -242,13 +264,19 @@ class RetrievedChunk:
 
 @dataclass(frozen=True)
 class GMIndex:
-    """The loaded on-disk index: chunks and their unit-length vectors."""
+    """The loaded on-disk index: chunks and their unit-length vectors.
+
+    ``secret_sources`` is not stored in the file: :func:`load_index` derives
+    it from the chunks and the canon's forbidden terms (:func:`secret_sources`),
+    once per load.
+    """
 
     corpus_hash: str
     embedding_model: str
     dimensions: int
     chunks: tuple[CorpusChunk, ...]
     vectors: tuple[tuple[float, ...], ...]
+    secret_sources: frozenset[str]
 
 
 @dataclass(frozen=True)
@@ -625,20 +653,82 @@ def build_index(
 # Parsed indexes keyed by path, with the file signature they were read from,
 # so a web worker does not re-parse several megabytes of JSON on every turn
 # yet still picks up a rebuild.
-_index_cache: dict[Path, tuple[tuple[int, int], GMIndex]] = {}
+#
+# The secret sources depend on the canon's forbidden-terms list as well, so
+# its signature (``None`` while the file is absent) is held beside the
+# index's: a changed list is picked up without an index rebuild (#223).
+_index_cache: dict[Path, tuple[tuple[int, int], tuple[int, int] | None, GMIndex]] = {}
+
+
+def _file_signature(path: Path) -> tuple[int, int] | None:
+    """``path``'s mtime and size, or ``None`` when there is no such file."""
+    try:
+        stat = path.stat()
+    except FileNotFoundError:
+        return None
+    return (stat.st_mtime_ns, stat.st_size)
+
+
+def _canon_secret_sources(chunks: Sequence[CorpusChunk]) -> frozenset[str]:
+    """:func:`secret_sources` against the loaded canon's term list.
+
+    A named canon with no list leaves a player's retrieval unfiltered, which
+    is logged as a warning; the default canon has no secrets and no list.
+    """
+    if not FORBIDDEN_TERMS_FILE.is_file() and CANON_NAME != DEFAULT_CANON_NAME:
+        logger.warning(
+            "The %s canon has no forbidden-terms list at %s: retrieval for "
+            "players' sessions is unfiltered",
+            CANON_NAME,
+            FORBIDDEN_TERMS_FILE,
+        )
+    return secret_sources(chunks, load_forbidden_terms(FORBIDDEN_TERMS_FILE))
+
+
+def secret_sources(chunks: Sequence[CorpusChunk], rules: LeakRules) -> frozenset[str]:
+    """The sources a player's session may not be grounded in (issue #223).
+
+    A source is secret when any of its chunks names a forbidden term. The
+    source path and heading are read with the text, since the excerpt block
+    shows the model all three. With no terms nothing is secret.
+
+    Args:
+        chunks: The index's chunks.
+        rules: The canon's leak rules
+            (:func:`reference.leak_rules.load_forbidden_terms`).
+
+    Returns:
+        The ``source`` of every chunk that leaks, or of none.
+    """
+    if not rules.forbidden:
+        return frozenset()
+    return frozenset(
+        chunk.source
+        for chunk in chunks
+        if find_leaks(f"{chunk.source}\n{chunk.heading}\n{chunk.text}", rules)
+    )
 
 
 def load_index(index_path: Path) -> GMIndex:
     """Read the JSON index at ``index_path`` (cached by file mtime and size).
+
+    The secret sources are worked out here, against the loaded canon's
+    forbidden terms, so a query only looks them up; a change to the term list
+    alone recomputes them without re-reading the index.
 
     Raises:
         FileNotFoundError: When there is no index file.
     """
     stat = index_path.stat()
     signature = (stat.st_mtime_ns, stat.st_size)
+    terms_signature = _file_signature(FORBIDDEN_TERMS_FILE)
     cached = _index_cache.get(index_path)
     if cached is not None and cached[0] == signature:
-        return cached[1]
+        _signature, cached_terms_signature, index = cached
+        if cached_terms_signature != terms_signature:
+            index = replace(index, secret_sources=_canon_secret_sources(index.chunks))
+            _index_cache[index_path] = (signature, terms_signature, index)
+        return index
 
     payload = json.loads(index_path.read_text(encoding="utf-8"))
     chunks = tuple(
@@ -657,20 +747,32 @@ def load_index(index_path: Path) -> GMIndex:
         dimensions=payload["dimensions"],
         chunks=chunks,
         vectors=vectors,
+        secret_sources=_canon_secret_sources(chunks),
     )
-    _index_cache[index_path] = (signature, index)
+    _index_cache[index_path] = (signature, terms_signature, index)
     return index
 
 
 def retrieve(
-    index: GMIndex, query_vector: Sequence[float], *, k: int
+    index: GMIndex,
+    query_vector: Sequence[float],
+    *,
+    k: int,
+    for_game_master: bool,
 ) -> list[RetrievedChunk]:
     """Return the ``k`` chunks most similar to ``query_vector`` by cosine.
+
+    For a player (``for_game_master`` false) every chunk of a secret source
+    (``index.secret_sources``) is left out before ranking, so the ``k`` come
+    from what a player may be told rather than being whatever of the overall
+    top ``k`` survives a filter.
 
     Args:
         index: A loaded :class:`GMIndex` (its vectors are unit-length).
         query_vector: The embedded query; normalised here.
         k: How many chunks to return.
+        for_game_master: Whether the session is a Game Master's, who may be
+            shown secret pages; a player is not (:func:`secret_sources`).
 
     Returns:
         Chunks in descending similarity order, at most ``k`` of them.
@@ -697,13 +799,19 @@ def retrieve(
             ),
         )
         for chunk, vector in zip(index.chunks, index.vectors, strict=True)
+        if for_game_master or chunk.source not in index.secret_sources
     ]
     scored.sort(key=lambda retrieved: retrieved.score, reverse=True)
     return scored[:k]
 
 
 def retrieve_for_query(
-    query: str, *, index_path: Path, base_url: str, top_k: int
+    query: str,
+    *,
+    index_path: Path,
+    base_url: str,
+    top_k: int,
+    for_game_master: bool,
 ) -> list[RetrievedChunk]:
     """Retrieve the top-k canon chunks for a chat message, degrading visibly.
 
@@ -717,6 +825,8 @@ def retrieve_for_query(
         index_path: The JSON index built by :func:`build_index`.
         base_url: Ollama origin used to embed the query with the index's model.
         top_k: How many chunks to return.
+        for_game_master: Whether secret pages may come back (see
+            :func:`retrieve`).
 
     Returns:
         The retrieved chunks, or an empty list when retrieval was not possible.
@@ -733,7 +843,7 @@ def retrieve_for_query(
         query_vector = embed_query(
             query, model=index.embedding_model, base_url=base_url
         )
-        return retrieve(index, query_vector, k=top_k)
+        return retrieve(index, query_vector, k=top_k, for_game_master=for_game_master)
     except (httpx.HTTPError, ValueError, KeyError):
         # The ValueError branch also covers a query vector whose size does
         # not match the index (the served model changed under the same name).
@@ -902,6 +1012,7 @@ def canon_entry_for_turn(
     top_k: int,
     max_tokens: int,
     num_ctx: int,
+    for_game_master: bool,
 ) -> ChatMessage | None:
     """Retrieve the excerpt block to file in front of the player's message.
 
@@ -920,12 +1031,18 @@ def canon_entry_for_turn(
         top_k: Retrieval width.
         max_tokens: Budget for the block, in estimated tokens.
         num_ctx: The model's context window, for the guard.
+        for_game_master: Whether the session is a Game Master's; a player's
+            block never carries a secret page (see :func:`retrieve`).
 
     Returns:
         The new canon entry, or ``None`` when nothing new was retrieved.
     """
     retrieved = retrieve_for_query(
-        query, index_path=index_path, base_url=base_url, top_k=top_k
+        query,
+        index_path=index_path,
+        base_url=base_url,
+        top_k=top_k,
+        for_game_master=for_game_master,
     )
     if not retrieved:
         return None

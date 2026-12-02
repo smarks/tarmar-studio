@@ -18,6 +18,7 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import SimpleTestCase, override_settings
 
+from accounts.models import User
 from common.test_helpers import (
     CANON_EXPECTATIONS,
     FAKE_EMBED_VOCABULARY,
@@ -37,6 +38,7 @@ from gm.retrieval import (
     MESSAGE_OVERHEAD_TOKENS,
     MIN_CHUNK_TOKENS,
     REPLY_RESERVE_TOKENS,
+    ChatMessage,
     CorpusChunk,
     GMIndex,
     RetrievedChunk,
@@ -55,9 +57,16 @@ from gm.retrieval import (
     model_messages,
     retrieve,
     retrieve_for_query,
+    secret_sources,
     select_within_budget,
 )
 from gm.testing import gm_replies
+from reference.leak_rules import (
+    LeakRules,
+    load_forbidden_terms,
+    parse_forbidden_terms,
+)
+from reference.paths import DEFAULT_CANON_NAME, TARMAR_CANON_NAME
 
 VOCABULARY = FAKE_EMBED_VOCABULARY
 write_corpus = write_fake_corpus
@@ -287,17 +296,21 @@ class TrimmedWorldLoreReachesTheModelTest(SimpleTestCase):
                 def fake_embed_texts(texts, *, model, base_url, embedder=embedder):
                     return embedder(texts)
 
-                with patch.object(retrieval, "embed_texts", fake_embed_texts):
-                    results = retrieve_for_query(
-                        query,
-                        index_path=index_path,
-                        base_url="http://unused",
-                        top_k=self.PRODUCTION_TOP_K,
-                    )
-                retrieved_text = "\n".join(item.chunk.text for item in results)
-                for fact in facts:
-                    self.assertIn(fact, retrieved_text)
-                    self.assertNotIn(fact, system_prompt())
+                # The lore left the prompt every session shares, so a
+                # player's retrieval must bring it back too (issue #223).
+                for for_game_master in (True, False):
+                    with patch.object(retrieval, "embed_texts", fake_embed_texts):
+                        results = retrieve_for_query(
+                            query,
+                            index_path=index_path,
+                            base_url="http://unused",
+                            top_k=self.PRODUCTION_TOP_K,
+                            for_game_master=for_game_master,
+                        )
+                    retrieved_text = "\n".join(item.chunk.text for item in results)
+                    for fact in facts:
+                        self.assertIn(fact, retrieved_text, f"{for_game_master=}")
+                        self.assertNotIn(fact, system_prompt())
 
 
 class EmbedClientTest(SimpleTestCase):
@@ -507,6 +520,7 @@ def _make_index(entries: Sequence[tuple[str, Sequence[float]]]) -> GMIndex:
         dimensions=len(entries[0][1]),
         chunks=chunks,
         vectors=tuple(_unit(vector) for _name, vector in entries),
+        secret_sources=frozenset(),
     )
 
 
@@ -524,7 +538,7 @@ class RetrieveTest(SimpleTestCase):
         )
 
     def test_ranks_by_cosine_similarity(self):
-        results = retrieve(self.index, [2.0, 0.0, 0.0], k=3)
+        results = retrieve(self.index, [2.0, 0.0, 0.0], k=3, for_game_master=True)
         self.assertEqual(
             [item.chunk.heading for item in results], ["dragons", "mixed", "emperor"]
         )
@@ -533,17 +547,219 @@ class RetrieveTest(SimpleTestCase):
         self.assertAlmostEqual(results[2].score, 0.0, places=6)
 
     def test_k_bounds_result_count(self):
-        self.assertEqual(len(retrieve(self.index, [1.0, 1.0, 1.0], k=2)), 2)
-        self.assertEqual(len(retrieve(self.index, [1.0, 1.0, 1.0], k=10)), 4)
-        self.assertEqual(retrieve(self.index, [1.0, 1.0, 1.0], k=0), [])
+        self.assertEqual(
+            len(retrieve(self.index, [1.0, 1.0, 1.0], k=2, for_game_master=True)), 2
+        )
+        self.assertEqual(
+            len(retrieve(self.index, [1.0, 1.0, 1.0], k=10, for_game_master=True)), 4
+        )
+        self.assertEqual(
+            retrieve(self.index, [1.0, 1.0, 1.0], k=0, for_game_master=True), []
+        )
 
     def test_dimension_mismatch_raises(self):
         with self.assertRaisesRegex(ValueError, "2 dimensions; index has 3"):
-            retrieve(self.index, [1.0, 0.0], k=1)
+            retrieve(self.index, [1.0, 0.0], k=1, for_game_master=True)
 
     def test_zero_query_vector_scores_everything_zero(self):
-        results = retrieve(self.index, [0.0, 0.0, 0.0], k=4)
+        results = retrieve(self.index, [0.0, 0.0, 0.0], k=4, for_game_master=True)
         self.assertTrue(all(item.score == 0.0 for item in results))
+
+
+# Made-up fixtures for the #223 tests; the real term list is the canon's.
+FORBIDDEN_TERM = "Zorvane"
+SEALED_SOURCE = "dm-rules/sealed-page.md"
+TOOLS_SOURCE = "dm-rules/tools.md"
+OPEN_SOURCE = "open-page.md"
+OTHER_SOURCE = "other-page.md"
+INVENTED_TERMS = f"""\
+{FORBIDDEN_TERM}
+match-case: the Hollow Choir
+allow: {FORBIDDEN_TERM} Bridge
+"""
+
+
+def _invented_rules() -> LeakRules:
+    return parse_forbidden_terms(INVENTED_TERMS)
+
+
+def _terms_file_patch(terms_file: Path):
+    """Point retrieval at ``terms_file`` as the loaded canon's term list."""
+    return patch.object(retrieval, "FORBIDDEN_TERMS_FILE", terms_file)
+
+
+def _chunk(source: str, text: str, heading: str = "H") -> CorpusChunk:
+    return CorpusChunk(chunk_id=source, source=source, heading=heading, text=text)
+
+
+class SealedSourcesTest(SimpleTestCase):
+    """Which sources a player's session may not draw on (issue #223)."""
+
+    def test_a_source_holding_a_term_is_sealed(self):
+        chunks = [
+            _chunk(SEALED_SOURCE, f"Long ago {FORBIDDEN_TERM} fell."),
+            _chunk(OPEN_SOURCE, "Nothing to hide here."),
+        ]
+        self.assertEqual(
+            secret_sources(chunks, _invented_rules()), frozenset({SEALED_SOURCE})
+        )
+
+    def test_a_term_in_the_heading_or_path_counts(self):
+        path_with_term = f"dm-rules/{FORBIDDEN_TERM.lower()}.md"
+        chunks = [
+            _chunk(OPEN_SOURCE, "plain", heading="Page > in the Hollow Choir"),
+            _chunk(path_with_term, "plain"),
+        ]
+        self.assertEqual(
+            secret_sources(chunks, _invented_rules()),
+            frozenset({OPEN_SOURCE, path_with_term}),
+        )
+
+    def test_an_ordinary_dm_rules_page_is_not_sealed(self):
+        chunks = [_chunk(TOOLS_SOURCE, "A rope and a lamp.")]
+        self.assertEqual(secret_sources(chunks, _invented_rules()), frozenset())
+
+    def test_an_allowed_phrase_does_not_make_a_page_sealed(self):
+        chunks = [_chunk(OPEN_SOURCE, f"Cross the {FORBIDDEN_TERM} Bridge at dawn.")]
+        self.assertEqual(secret_sources(chunks, _invented_rules()), frozenset())
+
+    def test_match_case_terms_keep_their_case(self):
+        chunks = [_chunk(OPEN_SOURCE, "the hollow choir sang")]
+        self.assertEqual(secret_sources(chunks, _invented_rules()), frozenset())
+
+    def test_no_terms_means_nothing_is_sealed(self):
+        chunks = [_chunk(SEALED_SOURCE, f"Long ago {FORBIDDEN_TERM} fell.")]
+        self.assertEqual(secret_sources(chunks, LeakRules()), frozenset())
+
+
+class LoadedSealedSourcesTest(SimpleTestCase):
+    """load_index works the secret set out from the canon's term list (#223)."""
+
+    def setUp(self):
+        self._temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._temp.cleanup)
+        temp = Path(self._temp.name)
+        root = temp / "corpus"
+        (root / "dm-rules").mkdir(parents=True)
+        (root / SEALED_SOURCE).write_text(
+            f"# Sealed\n\n{FORBIDDEN_TERM} wakes.\n", encoding="utf-8"
+        )
+        (root / TOOLS_SOURCE).write_text("# Tools\n\nA rope.\n", encoding="utf-8")
+        self.index_path = temp / "gm-index.json"
+        build_index(
+            corpus_root=root,
+            index_path=self.index_path,
+            embed_model="fake-model",
+            base_url="http://unused",
+            embedder=fake_embedder,
+        )
+        self.terms_file = temp / "forbidden-terms.txt"
+
+    def test_load_index_marks_sealed_sources_from_the_canon_terms(self):
+        self.terms_file.write_text(INVENTED_TERMS, encoding="utf-8")
+        with _terms_file_patch(self.terms_file):
+            index = load_index(self.index_path)
+        self.assertEqual(index.secret_sources, frozenset({SEALED_SOURCE}))
+
+    def test_a_changed_term_list_is_picked_up_without_a_rebuild(self):
+        with _terms_file_patch(self.terms_file):
+            self.terms_file.write_text("# no terms yet\n", encoding="utf-8")
+            before = load_index(self.index_path)
+            self.assertEqual(before.secret_sources, frozenset())
+            self.terms_file.write_text(INVENTED_TERMS, encoding="utf-8")
+            after = load_index(self.index_path)
+            self.assertEqual(after.secret_sources, frozenset({SEALED_SOURCE}))
+            self.assertIs(after.chunks, before.chunks, "the index was not re-read")
+            self.terms_file.unlink()
+            self.assertEqual(load_index(self.index_path).secret_sources, frozenset())
+
+    def test_a_named_canon_without_a_term_list_warns(self):
+        with (
+            _terms_file_patch(self.terms_file),
+            patch.object(retrieval, "CANON_NAME", TARMAR_CANON_NAME),
+            self.assertLogs("gm.retrieval", level="WARNING") as logs,
+        ):
+            index = load_index(self.index_path)
+        self.assertEqual(index.secret_sources, frozenset())
+        self.assertIn("players' sessions is unfiltered", logs.output[0])
+
+    def test_the_default_canon_without_a_term_list_does_not_warn(self):
+        with (
+            _terms_file_patch(self.terms_file),
+            patch.object(retrieval, "CANON_NAME", DEFAULT_CANON_NAME),
+            self.assertNoLogs("gm.retrieval", level="WARNING"),
+        ):
+            index = load_index(self.index_path)
+        self.assertEqual(index.secret_sources, frozenset())
+
+
+@skip_unless_canon_expects("secret_sources")
+class CanonSealedSourcesTest(SimpleTestCase):
+    """The loaded canon's secret pages are the ones it pins (#223).
+
+    Read from the corpus chunks directly, so no index or embedding is needed.
+    A page gaining or losing a term changes what a player's Games Master may
+    draw on, and the canon's ``tests/expectations.json`` must say so.
+    """
+
+    def test_sealed_sources_match_the_canon_expectations(self):
+        chunks = list(iter_corpus_chunks(retrieval.DEFAULT_CORPUS_ROOT))
+        self.assertEqual(
+            sorted(secret_sources(chunks, load_forbidden_terms())),
+            sorted(CANON_EXPECTATIONS["secret_sources"]),
+        )
+
+
+class PlayerRetrievalFilterTest(SimpleTestCase):
+    """A player is never grounded in a secret page (issue #223)."""
+
+    def setUp(self):
+        # (source, text, vector): the secret chunks rank highest for the query
+        # below, and the secret source has a second chunk with no term in it.
+        entries = [
+            (SEALED_SOURCE, f"{FORBIDDEN_TERM} wakes.", [1.0, 0.0, 0.0]),
+            (SEALED_SOURCE, "A quiet river.", [0.95, 0.05, 0.0]),
+            (OPEN_SOURCE, f"Long ago {FORBIDDEN_TERM} fell.", [0.9, 0.1, 0.0]),
+            (TOOLS_SOURCE, "A rope and a lamp.", [0.6, 0.4, 0.0]),
+            (OTHER_SOURCE, "A field.", [0.0, 1.0, 0.0]),
+        ]
+        chunks = tuple(
+            CorpusChunk(chunk_id=f"id{number}", source=source, heading="H", text=text)
+            for number, (source, text, _vector) in enumerate(entries)
+        )
+        self.index = GMIndex(
+            corpus_hash="h",
+            embedding_model="fake-model",
+            dimensions=3,
+            chunks=chunks,
+            vectors=tuple(_unit(vector) for _source, _text, vector in entries),
+            secret_sources=secret_sources(chunks, _invented_rules()),
+        )
+        self.query = [1.0, 0.0, 0.0]
+
+    def _sources(self, *, k: int, for_game_master: bool) -> list[str]:
+        results = retrieve(self.index, self.query, k=k, for_game_master=for_game_master)
+        return [item.chunk.source for item in results]
+
+    def test_player_gets_no_chunk_of_a_sealed_source(self):
+        sources = self._sources(k=5, for_game_master=False)
+        self.assertEqual(sources, [TOOLS_SOURCE, OTHER_SOURCE])
+
+    def test_player_still_gets_an_ordinary_dm_rules_chunk(self):
+        self.assertIn(TOOLS_SOURCE, self._sources(k=1, for_game_master=False))
+
+    def test_player_k_is_filled_past_sealed_top_ranked_chunks(self):
+        self.assertEqual(
+            self._sources(k=2, for_game_master=False),
+            [TOOLS_SOURCE, OTHER_SOURCE],
+            "the three top-ranked chunks are secret, yet the player still gets two",
+        )
+
+    def test_game_master_gets_everything(self):
+        self.assertEqual(
+            self._sources(k=5, for_game_master=True),
+            [SEALED_SOURCE, SEALED_SOURCE, OPEN_SOURCE, TOOLS_SOURCE, OTHER_SOURCE],
+        )
 
 
 class ChatTimeRetrievalTest(SimpleTestCase):
@@ -577,6 +793,7 @@ class ChatTimeRetrievalTest(SimpleTestCase):
                 index_path=self.index_path,
                 base_url="http://ollama",
                 top_k=1,
+                for_game_master=False,
             )
         self.assertEqual(len(results), 1)
         self.assertEqual(results[0].chunk.source, "the-world.md")
@@ -586,7 +803,11 @@ class ChatTimeRetrievalTest(SimpleTestCase):
         missing = Path(self._temp.name) / "absent.json"
         with self.assertLogs("gm.retrieval", level="WARNING") as logs:
             results = retrieve_for_query(
-                "dragon", index_path=missing, base_url="http://ollama", top_k=3
+                "dragon",
+                index_path=missing,
+                base_url="http://ollama",
+                top_k=3,
+                for_game_master=False,
             )
         self.assertEqual(results, [])
         self.assertIn("GM index not found", logs.output[0])
@@ -601,7 +822,11 @@ class ChatTimeRetrievalTest(SimpleTestCase):
             self.assertLogs("gm.retrieval", level="ERROR") as logs,
         ):
             results = retrieve_for_query(
-                "dragon", index_path=self.index_path, base_url="http://o", top_k=3
+                "dragon",
+                index_path=self.index_path,
+                base_url="http://o",
+                top_k=3,
+                for_game_master=False,
             )
         self.assertEqual(results, [])
         self.assertIn("Embedding the GM query", logs.output[0])
@@ -617,7 +842,11 @@ class ChatTimeRetrievalTest(SimpleTestCase):
             self.assertLogs("gm.retrieval", level="ERROR"),
         ):
             results = retrieve_for_query(
-                "dragon", index_path=self.index_path, base_url="http://o", top_k=3
+                "dragon",
+                index_path=self.index_path,
+                base_url="http://o",
+                top_k=3,
+                for_game_master=False,
             )
         self.assertEqual(results, [])
 
@@ -663,6 +892,7 @@ class ChatTimeRetrievalTest(SimpleTestCase):
             "top_k": 2,
             "max_tokens": 900,
             "num_ctx": 32768,
+            "for_game_master": False,
         }
         options.update(overrides)
         with patch.object(retrieval, "embed_texts", self._fake_embed_texts):
@@ -1079,6 +1309,85 @@ class GMStreamRetrievalTest(BaseTestCase):
         from django.conf import settings
 
         self.assertFalse(settings.GM_RETRIEVAL_ENABLED)
+
+
+class GMStreamRetrievalRoleTest(BaseTestCase):
+    """The session's role decides whether its turn may carry secret canon (#223)."""
+
+    BEASTS_SOURCE = "dm-rules/beasts.md"
+
+    def setUp(self):
+        super().setUp()
+        self._temp = tempfile.TemporaryDirectory()
+        temp = Path(self._temp.name)
+        root = temp / "corpus"
+        (root / "dm-rules").mkdir(parents=True)
+        (root / SEALED_SOURCE).write_text(
+            f"# Sealed\n\nThe dragon dragon dragon guards {FORBIDDEN_TERM}.\n",
+            encoding="utf-8",
+        )
+        (root / self.BEASTS_SOURCE).write_text(
+            "# Beasts\n\nThe dragon dragon is a large beast.\n", encoding="utf-8"
+        )
+        (root / OPEN_SOURCE).write_text(
+            "# Open\n\nA dragon sleeps.\n", encoding="utf-8"
+        )
+        self.index_path = temp / "gm-index.json"
+        build_index(
+            corpus_root=root,
+            index_path=self.index_path,
+            embed_model="fake-model",
+            base_url="http://unused",
+            embedder=fake_embedder,
+        )
+        self.terms_file = temp / "forbidden-terms.txt"
+        self.terms_file.write_text(INVENTED_TERMS, encoding="utf-8")
+
+    def tearDown(self):
+        self._temp.cleanup()
+        super().tearDown()
+
+    def _canon_entry_after_a_turn(self, user: User) -> ChatMessage:
+        self.login_as(user)
+        with (
+            override_settings(
+                GM_RETRIEVAL_ENABLED=True,
+                GM_INDEX_PATH=self.index_path,
+                GM_NUM_CTX=32768,
+                GM_RETRIEVAL_TOP_K=6,
+            ),
+            _terms_file_patch(self.terms_file),
+            patch.object(
+                retrieval,
+                "embed_texts",
+                lambda texts, *, model, base_url: fake_embedder(texts),
+            ),
+            patch("gm.turn_engine.model.ollama_client.stream_chat") as mock_stream,
+        ):
+            mock_stream.side_effect = gm_replies(["ok"])
+            response = self.client.post(
+                "/tarmar/gm/stream/",
+                json.dumps({"message": "Tell me about the dragon"}),
+                content_type="application/json",
+            )
+            self.assertEqual(response.status_code, 200)
+            b"".join(response.streaming_content)
+        session = GMSession.objects.get(user=user)
+        entries = [entry for entry in session.history if is_canon_message(entry)]
+        self.assertEqual(len(entries), 1)
+        return entries[0]
+
+    def test_player_turn_files_no_sealed_chunk(self):
+        entry = self._canon_entry_after_a_turn(self.create_player())
+        self.assertNotIn(FORBIDDEN_TERM, entry["content"])
+        self.assertNotIn(SEALED_SOURCE, entry["content"])
+        self.assertIn(f"### {self.BEASTS_SOURCE}", entry["content"])
+        self.assertIn(f"### {OPEN_SOURCE}", entry["content"])
+
+    def test_game_master_turn_can_carry_sealed_chunks(self):
+        entry = self._canon_entry_after_a_turn(self.create_dm())
+        self.assertIn(f"### {SEALED_SOURCE}", entry["content"])
+        self.assertIn(FORBIDDEN_TERM, entry["content"])
 
 
 class BuildGMIndexCommandTest(SimpleTestCase):

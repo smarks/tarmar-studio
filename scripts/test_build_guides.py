@@ -2,6 +2,8 @@
 
 import build_guides
 
+from reference import leak_rules
+
 
 def test_demote_headings_adds_one_level():
     source = "# Title\n\ntext\n\n## Sub\n"
@@ -45,50 +47,50 @@ allow: Lantern of the Seven Fords
 """
 
 
-def made_up_rules() -> build_guides.LeakRules:
-    return build_guides.parse_forbidden_terms(MADE_UP_TERMS)
+def made_up_rules() -> leak_rules.LeakRules:
+    return leak_rules.parse_forbidden_terms(MADE_UP_TERMS)
 
 
 def test_find_leaks_detects_forbidden_terms():
-    leaks = build_guides.find_leaks(
+    leaks = leak_rules.find_leaks(
         "The quorvex is real; so is the Glimmering Accord.", made_up_rules()
     )
     assert leaks == ["Quorvex", "Glimmering Accord"]
 
 
 def test_find_leaks_matches_whole_words_only():
-    assert build_guides.find_leaks("Quorvexian lanterns", made_up_rules()) == []
+    assert leak_rules.find_leaks("Quorvexian lanterns", made_up_rules()) == []
 
 
 def test_a_match_case_term_matches_only_as_written():
-    assert build_guides.find_leaks("the lattice of vines", made_up_rules()) == []
-    assert build_guides.find_leaks("the Lattice wakes", made_up_rules()) == [
+    assert leak_rules.find_leaks("the lattice of vines", made_up_rules()) == []
+    assert leak_rules.find_leaks("the Lattice wakes", made_up_rules()) == [
         "the Lattice"
     ]
 
 
 def test_find_leaks_allows_the_phrase_but_flags_the_bare_term():
     rules = made_up_rules()
-    assert build_guides.find_leaks("the Lantern of the Seven Fords", rules) == []
-    assert build_guides.find_leaks("a lantern installed after", rules) == ["lantern"]
+    assert leak_rules.find_leaks("the Lantern of the Seven Fords", rules) == []
+    assert leak_rules.find_leaks("a lantern installed after", rules) == ["lantern"]
 
 
 def test_find_leaks_clean_text_passes():
     rules = made_up_rules()
-    assert build_guides.find_leaks("The dragons watched and took no side.", rules) == []
+    assert leak_rules.find_leaks("The dragons watched and took no side.", rules) == []
 
 
 def test_no_term_list_means_no_terms(tmp_path):
-    rules = build_guides.load_forbidden_terms(tmp_path / "forbidden-terms.txt")
-    assert rules == build_guides.LeakRules()
-    assert build_guides.find_leaks("Quorvex", rules) == []
+    rules = leak_rules.load_forbidden_terms(tmp_path / "forbidden-terms.txt")
+    assert rules == leak_rules.LeakRules()
+    assert leak_rules.find_leaks("Quorvex", rules) == []
 
 
 def test_the_term_list_is_read_from_the_canons_author_notes(tmp_path):
     term_file = tmp_path / "forbidden-terms.txt"
     term_file.write_text(MADE_UP_TERMS, encoding="utf-8")
-    assert build_guides.load_forbidden_terms(term_file) == made_up_rules()
-    assert build_guides.FORBIDDEN_TERMS_FILE == (
+    assert leak_rules.load_forbidden_terms(term_file) == made_up_rules()
+    assert leak_rules.FORBIDDEN_TERMS_FILE == (
         build_guides.DM_RULES_DIR / "author" / "forbidden-terms.txt"
     )
 

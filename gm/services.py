@@ -240,7 +240,9 @@ def _ground_or_degrade(what: str, ground: Callable[[], None]) -> str | None:
     return None
 
 
-def ground_turn_in_canon(history: list[ChatMessage], query: str) -> str | None:
+def ground_turn_in_canon(
+    history: list[ChatMessage], query: str, *, for_game_master: bool
+) -> str | None:
     """File this turn's canon excerpts into ``history`` ahead of the player's message.
 
     Wraps :func:`gm.retrieval.canon_entry_for_turn` with the ``GM_*``
@@ -249,6 +251,13 @@ def ground_turn_in_canon(history: list[ChatMessage], query: str) -> str | None:
     session so the model-visible prefix stays cache-friendly. Nothing is
     inserted with ``GM_RETRIEVAL_ENABLED`` off, when retrieval degrades, or
     when every retrieved chunk is already in the session.
+
+    Args:
+        history: The conversation, ending with the player's message.
+        query: The text to retrieve against.
+        for_game_master: Whether the session is a Game Master's; a player's
+            turn is never grounded in a page holding a deep-secret term
+            (issue #223).
 
     Returns:
         A notice for the player when the excerpts could not be attached, or
@@ -266,6 +275,7 @@ def ground_turn_in_canon(history: list[ChatMessage], query: str) -> str | None:
             top_k=settings.GM_RETRIEVAL_TOP_K,
             max_tokens=settings.GM_RETRIEVAL_MAX_TOKENS,
             num_ctx=settings.GM_NUM_CTX,
+            for_game_master=for_game_master,
         )
         if entry is not None:
             history.insert(len(history) - 1, entry)

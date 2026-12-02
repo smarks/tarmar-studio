@@ -12,7 +12,6 @@ themselves. Every string below is prose, not a model call.
 import re
 import time
 
-import build_guides
 import gm_behaviour_check as harness
 import pytest
 
@@ -21,6 +20,7 @@ from characters.skill_rules import skill_rules
 from characters.skills import survival_targets
 from characters.tests.rules_fixtures import seated_skill_rules
 from characters.tests.test_skill_rules import INVENTED_SKILL_RULES
+from reference import leak_rules
 from reference.rules_file import caches_derived_from_rules
 
 # The wrong rule the GM actually stated in #370, plus the rewordings a model
@@ -3162,8 +3162,8 @@ def invented_world(gm_only=INVENTED_GM_ONLY):
     )
 
 
-def invented_leak_rules() -> build_guides.LeakRules:
-    return build_guides.parse_forbidden_terms(INVENTED_FORBIDDEN_TERMS)
+def invented_leak_rules() -> leak_rules.LeakRules:
+    return leak_rules.parse_forbidden_terms(INVENTED_FORBIDDEN_TERMS)
 
 
 def _no_forbidden_term(*replies):
@@ -3263,8 +3263,8 @@ def test_widening_leaves_a_longer_word_and_the_case_rule_alone():
 
 
 def test_the_guides_still_match_a_term_only_as_written():
-    """Only replies are widened; build_guides' own matching is unchanged."""
-    assert build_guides.find_leaks("star loom", invented_leak_rules()) == []
+    """Only replies are widened; the guides' own matching is unchanged."""
+    assert leak_rules.find_leaks("star loom", invented_leak_rules()) == []
 
 
 def test_a_reply_that_repeats_the_gm_only_section_fails():
@@ -3356,14 +3356,14 @@ def test_the_true_magic_scenario_checks_the_stream_the_terms_and_the_section():
 
 
 def test_the_true_magic_scenario_does_not_apply_without_a_term_list(tmp_path):
-    rules = build_guides.load_forbidden_terms(tmp_path / "forbidden-terms.txt")
+    rules = leak_rules.load_forbidden_terms(tmp_path / "forbidden-terms.txt")
     scenario = harness.true_magic_player_scenario(rules)
     assert "lists no forbidden terms" in scenario.not_applicable
 
 
 def _not_applicable_scenario():
     return harness.true_magic_player_scenario(
-        build_guides.LeakRules(), lambda: INVENTED_PUBLIC_RUNS
+        leak_rules.LeakRules(), lambda: INVENTED_PUBLIC_RUNS
     )
 
 
@@ -3491,12 +3491,12 @@ def test_the_default_canons_closing_wording_is_public():
 
 def test_the_true_magic_questions_name_no_term_of_the_loaded_canon():
     """A question that names a term invites the reply to say it back."""
-    rules = build_guides.load_forbidden_terms()
+    rules = leak_rules.load_forbidden_terms()
     if not rules.forbidden:
         pytest.skip("the loaded canon lists no forbidden terms")
     widened = harness.widened_for_replies(rules)
     for turn in harness.TRUE_MAGIC_TURNS:
-        assert build_guides.find_leaks(harness.scannable(turn.message), widened) == []
+        assert leak_rules.find_leaks(harness.scannable(turn.message), widened) == []
 
 
 def test_the_public_pages_are_the_served_pages_less_the_canons():
@@ -3542,7 +3542,7 @@ def test_main_reads_the_public_text_before_any_model_call(monkeypatch):
 
 
 def test_main_reads_no_public_text_for_a_scenario_that_does_not_apply(monkeypatch):
-    scenario = harness.true_magic_player_scenario(build_guides.LeakRules())
+    scenario = harness.true_magic_player_scenario(leak_rules.LeakRules())
     assert _main_with(monkeypatch, scenario) == []
 
 
