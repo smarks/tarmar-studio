@@ -1,7 +1,5 @@
 # Get Started
 
-*Version 2026-09-04 23:07 EDT, merged to main as bd9e50d via PR #284.*
-
 New to Tarmar? Here is the short path from "curious" to "playing." Take the steps in order, or jump to whatever pulls at you.
 
 ## 1. Read the Introduction

@@ -59,8 +59,6 @@
 
 ## Get Started
 
-*Version 2026-09-04 23:07 EDT, merged to main as bd9e50d via PR #284.*
-
 New to Tarmar? Here is the short path from "curious" to "playing." Take the steps in order, or jump to whatever pulls at you.
 
 ### 1. Read the Introduction
@@ -222,8 +220,6 @@ Come find them.
 <a id="page-introduction"></a>
 
 ## Welcome to Tarmar
-
-*Version 2026-06-16 20:31 EDT, committed to main as 559277a.*
 
 There is a world that is older than its own memory.
 
