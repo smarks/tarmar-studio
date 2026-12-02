@@ -187,8 +187,7 @@ class ExecutorWords:
     not_carrying: str = sentence("item")
     already_recorded_as: str = sentence("name", "kind")
     no_open_thread: str = sentence("id")
-    thread_already_closed: str = sentence("id")
-    no_thread_left_open: str = sentence("id")
+    plan_action_unreadable: str = sentence()
     no_active_ruling: str = sentence("id")
 
 

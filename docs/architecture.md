@@ -1267,8 +1267,16 @@ rule_literacy}` plus the two house-rule actions. Refusals come in three layers, 
 straight when debugging:
 
 1. **Schema errors** — not a refusal. `read_plan` returns errors, the engine
-   emits `PLAN_REJECTED`, sends `replan_message(errors)` and re-reads once;
-   a second failure sets `plan_unreadable`.
+   emits `PLAN_REJECTED`, sends `replan_message(errors)` and re-reads once,
+   with `second_reading=True` (#222). On that reading an error belonging to
+   one action costs only that action: one the schema let through (a held
+   name, a player's check override, an unknown thread, a settled refusal) is
+   left to the refusal the server gives it, one the schema did not is
+   refused as `plan_action_unreadable`, and an entry naming no action is
+   dropped; each is noted in the `plan` event's `set_aside`. An error in the
+   reply as a whole (not JSON, no `actions` list, too many actions) sets
+   `plan_unreadable`. Closing a thread that is already closed is dropped on
+   either reading, with only a `set_aside` note.
 2. **Policy refusals** — `TurnPolicy.refusal_reason` names the reason, a
    `REASON_*` key of the `[policy]` table in `config/gm-refusals.toml`
    (`game_master_only`, `house_rule`, `player_stated_scores`,

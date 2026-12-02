@@ -286,9 +286,8 @@ class TurnEngineTest(SimpleTestCase):
         self.assertEqual(sink.kinds().count(events.PLAN_REJECTED), 1)
 
     def test_a_second_bad_plan_runs_nothing_and_says_so(self):
-        model = FakeModel(
-            ["prose", '{"actions": [{"action": "fly"}]}', "Nothing happened."]
-        )
+        """A reply that is no plan as a whole, twice (issue #222 keeps this)."""
+        model = FakeModel(["prose", '{"actions": "fly"}', "Nothing happened."])
         sink = events.MemorySink()
         executor = ScriptedExecutor()
 
@@ -299,6 +298,28 @@ class TurnEngineTest(SimpleTestCase):
         self.assertIn(PLAN_UNREADABLE, model.requests[2][-1]["content"])
         self.assertEqual(sink.kinds().count(events.PLAN_REJECTED), 2)
         self.assertNotIn(events.PLAN, sink.kinds())
+
+    def test_a_second_bad_action_costs_only_that_action(self):
+        """The second reading drops an action it cannot read (issue #222)."""
+        twice = json.dumps(
+            {
+                "actions": [
+                    {"action": "fly"},
+                    {"action": "roll", "dice": "3d6", "purpose": "nerve"},
+                ]
+            }
+        )
+        model = FakeModel([twice, twice, "Rolled."])
+        sink = events.MemorySink()
+        executor = ScriptedExecutor()
+
+        _yielded, outcome = run_turn(engine_for(model, executor, sink), request())
+
+        self.assertFalse(outcome.plan_unreadable)
+        self.assertEqual([action.action for action in executor.ran], ["roll"])
+        self.assertEqual(sink.kinds().count(events.PLAN_REJECTED), 1)
+        (planned,) = [event for event in sink.events if event.kind == events.PLAN]
+        self.assertIn("unknown action 'fly'", planned.payload["set_aside"][0])
 
     def test_refused_actions_are_reported_in_order(self):
         raw = json.dumps(

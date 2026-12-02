@@ -45,7 +45,7 @@ from ..retrieval import (
     is_played_entry,
 )
 from . import events
-from .policy import REFUSAL_REASON, SETTLED_REASONS, TurnPolicy
+from .policy import REFUSAL_REASON, SETTLED_REASONS, THREAD_ACTIONS, TurnPolicy
 
 #: The heading above the character list.
 ROSTER_HEADING = "Session characters:"
@@ -946,6 +946,9 @@ def refusal_lines(
     what it has already learned the hard way.
 
     Distinct by action and reason: the same refusal three times is one line.
+    A thread action's refusal is never listed (issue #222): "there is no open
+    thread 4" stops being true when a thread opens or a Game Master reopens
+    one by hand, and the open threads are in the state block anyway.
 
     Args:
         session: The session, or ``None`` before there is one.
@@ -959,9 +962,10 @@ def refusal_lines(
     for payload in recent:
         frame = (payload or {}).get("frame") or {}
         error = str(frame.get("error") or "")
-        if frame.get("ran") or not error:
+        kind = str(frame.get("kind") or "")
+        if frame.get("ran") or not error or kind in THREAD_ACTIONS:
             continue
-        said.setdefault((str(frame.get("kind") or ""), error), None)
+        said.setdefault((kind, error), None)
         if len(said) >= MAX_REFUSALS_LISTED:
             break
     return [f"- {kind}: {error}" for kind, error in said]

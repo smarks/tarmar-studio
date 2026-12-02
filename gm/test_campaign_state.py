@@ -22,7 +22,6 @@ from django.test import TestCase, TransactionTestCase
 
 from common.test_helpers import BaseTestCase
 from gm.models import CampaignState, GMSession, SceneEntity, StoryThread, SupplyItem
-from gm.refusal_words import refusal_words
 from gm.retrieval import REPLY_RESERVE_TOKENS
 from gm.summary import (
     FOLD_AT_FRACTION,
@@ -31,7 +30,6 @@ from gm.summary import (
     usable_budget,
 )
 from gm.test_summary import turns
-from gm.testing import with_fixed_gm_refusals
 from gm.turn_engine.plan import read_plan
 from gm.turn_engine.policy import CAMPAIGN_ACTIONS, TurnPolicy
 from gm.turn_engine.state import (
@@ -51,7 +49,9 @@ BEFORE_SUPPLY_ITEMS = "0017_gmsession_summary_gmsession_summary_covers"
 WITH_SUPPLY_ITEMS = "0018_supply_items"
 
 
-def read_campaign_plan(*actions: dict, thread_ids=(), closed_thread_ids=()):
+def read_campaign_plan(
+    *actions: dict, thread_ids=(), closed_thread_ids=(), second_reading=False
+):
     """A Game Master's plan of ``actions``, read against these threads."""
     return read_plan(
         json.dumps({"actions": list(actions)}),
@@ -59,6 +59,7 @@ def read_campaign_plan(*actions: dict, thread_ids=(), closed_thread_ids=()):
         policy=GAME_MASTER,
         thread_ids=thread_ids,
         closed_thread_ids=closed_thread_ids,
+        second_reading=second_reading,
     )
 
 
@@ -188,56 +189,69 @@ class ReadingCampaignActionsTest(TestCase):
         self.assertIn("thread_id must be a thread id", " ".join(reading.errors))
 
 
-@with_fixed_gm_refusals
-class ClosingAClosedThreadTest(TestCase):
-    """Closing a thread that is already closed keeps the plan (issue #222).
+class ThreadsAPlanMayCloseTest(TestCase):
+    """Which threads a plan may close, on each reading (issues #627, #222).
 
     Asked whether anything still hung over them after a kept promise, the
     model planned resolve_thread for a thread that was closed, or for an id
-    no thread had. Read as no plan, the re-ask returned the same plan and
-    the turn lost every action it held. It is refused, and the rest runs.
+    no thread had. Read as no plan twice, the turn lost every action it
+    held.
     """
 
     MOVE = {"action": "move_party", "place": "the well's rim"}
 
-    def read(self, *actions: dict, open_ids=(), closed_ids=(7,)):
+    def read(self, *actions: dict, open_ids=(), closed_ids=(7,), second=False):
         return read_campaign_plan(
-            *actions, thread_ids=open_ids, closed_thread_ids=closed_ids
+            *actions,
+            thread_ids=open_ids,
+            closed_thread_ids=closed_ids,
+            second_reading=second,
         )
 
-    def test_a_closed_thread_is_refused_and_the_plan_kept(self):
-        reading = self.read({"action": "resolve_thread", "thread_id": 7}, self.MOVE)
+    def test_a_closed_thread_is_dropped_on_either_reading(self):
+        """What it asks for already holds: no re-ask and no refusal."""
+        for second in (False, True):
+            with self.subTest(second_reading=second):
+                reading = self.read(
+                    {"action": "resolve_thread", "thread_id": 7},
+                    self.MOVE,
+                    open_ids=(8,),
+                    second=second,
+                )
 
-        self.assertTrue(reading.ok, reading.errors)
-        closing, moving = reading.actions
-        self.assertEqual(closing.thread_id, 7)
-        self.assertEqual(
-            closing.refusal,
-            refusal_words().executor.thread_already_closed.format(id=7),
-        )
-        self.assertFalse(moving.refused)
+                self.assertTrue(reading.ok, reading.errors)
+                self.assertEqual(
+                    [action.action for action in reading.actions], ["move_party"]
+                )
+                self.assertIn("thread 7 is already closed", reading.set_aside[0])
 
-    def test_a_closed_thread_is_refused_while_others_are_open(self):
-        reading = self.read({"action": "resolve_thread", "thread_id": 7}, open_ids=(8,))
-
-        self.assertTrue(reading.ok, reading.errors)
-        self.assertEqual(
-            reading.actions[0].refusal,
-            refusal_words().executor.thread_already_closed.format(id=7),
-        )
-
-    def test_an_id_no_thread_had_is_refused_when_none_is_open(self):
-        """The evidence of #222: thread 1 never existed, and nothing was open."""
+    def test_an_unknown_id_with_nothing_open_is_asked_about_first(self):
+        """The evidence of #222, on the first reading: the re-ask says both
+        things the model may mean, and keeps #627's lesson."""
         reading = self.read({"action": "resolve_thread", "thread_id": 1}, self.MOVE)
 
-        self.assertTrue(reading.ok, reading.errors)
-        self.assertEqual(
-            reading.actions[0].refusal,
-            refusal_words().executor.no_thread_left_open.format(id=1),
-        )
-        self.assertFalse(reading.actions[1].refused)
+        self.assertFalse(reading.ok)
+        said = " ".join(reading.errors)
+        self.assertIn("action 1 (resolve_thread): there is no thread 1", said)
+        self.assertIn("already closed and needs nothing more", said)
+        self.assertIn("open it with open_thread first", said)
 
-    def test_an_id_no_thread_had_is_sent_back_while_some_are_open(self):
+    def test_an_unknown_id_is_left_to_the_executor_on_the_second_reading(self):
+        for open_ids, closed_ids in (((), (7,)), ((8, 9), ()), ((), ())):
+            with self.subTest(open_ids=open_ids, closed_ids=closed_ids):
+                reading = self.read(
+                    {"action": "resolve_thread", "thread_id": 1},
+                    self.MOVE,
+                    open_ids=open_ids,
+                    closed_ids=closed_ids,
+                    second=True,
+                )
+
+                self.assertTrue(reading.ok, reading.errors)
+                self.assertEqual(reading.actions[0].thread_id, 1)
+                self.assertFalse(reading.actions[1].refused)
+
+    def test_an_unknown_id_while_some_are_open_names_them_first(self):
         """The model is told which it may close (issue #627), as before."""
         reading = self.read(
             {"action": "resolve_thread", "thread_id": 1}, open_ids=(8, 9)
@@ -246,18 +260,19 @@ class ClosingAClosedThreadTest(TestCase):
         self.assertFalse(reading.ok)
         self.assertIn("the open threads are 8, 9", " ".join(reading.errors))
 
-    def test_a_session_that_never_had_a_thread_is_sent_back(self):
+    def test_a_session_that_never_had_a_thread_is_asked_about_first(self):
         """The promise was never opened as a thread (issue #627), as before."""
         reading = self.read({"action": "resolve_thread", "thread_id": 1}, closed_ids=())
 
         self.assertFalse(reading.ok)
-        self.assertIn("no open threads", " ".join(reading.errors))
+        self.assertIn("open it with open_thread first", " ".join(reading.errors))
 
     def test_an_open_thread_still_closes(self):
         reading = self.read({"action": "resolve_thread", "thread_id": 8}, open_ids=(8,))
 
         self.assertTrue(reading.ok, reading.errors)
         self.assertFalse(reading.actions[0].refused)
+        self.assertEqual(reading.set_aside, ())
 
 
 class CampaignBlockTest(BaseTestCase):

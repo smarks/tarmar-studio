@@ -5,8 +5,9 @@ The planning call answers with ``{"actions": [...]}``, parsed with
 
 * A plan that is not the schema -- prose, broken JSON, an unknown action, a
   field of the wrong type -- is an *error*. The model is asked again once with
-  the errors; a second failure means the turn runs no actions and says so.
-  Nothing is guessed from a malformed plan.
+  the errors. On that second reading an error belonging to one action costs
+  only that action (issue #222); an error in the reply as a whole means the
+  turn runs no actions and says so. Nothing is guessed from a malformed plan.
 * A well-formed action this turn may not run -- a character id the session
   does not have, a player stating attribute scores, a player reviving someone
   -- is a *refusal*. It is kept in the plan, in order, and reported in the
@@ -123,9 +124,15 @@ def unknown_thread_error(said: int, open_ids: Collection[int]) -> str:
     the party's promise inside an NPC's ``condition`` field rather than
     opening a thread for it, so there was nothing to close. Refusing the
     action left the narration to say the promise was kept with no record of
-    it; this makes the plan unreadable instead, which the engine answers by
-    asking once more -- with the ids that exist, and with what to do when
-    none do.
+    it; this makes the first reading of the plan fail instead, which the
+    engine answers by asking once more -- with the ids that exist, and with
+    what to do when none do. The second reading refuses the action alone
+    (issue #222).
+
+    Asked about a promise already kept, the model closes a thread again with
+    an id no thread had (#222), so the words say both things it may mean:
+    the promise was a thread and is already closed, or it was never one.
+    They say only what holds while this turn runs.
 
     Args:
         said: The id the plan named.
@@ -136,53 +143,17 @@ def unknown_thread_error(said: int, open_ids: Collection[int]) -> str:
     """
     if not open_ids:
         return (
-            f"there is no thread {said}: this session has no open threads, so "
-            "nothing can be closed. A promise, a debt or anything else left "
-            "hanging is opened with open_thread first, in the same plan, and "
-            "closed in a later turn"
+            f"there is no thread {said} open to close: this session has no open "
+            "threads now. If the promise or debt you mean was opened as a "
+            "thread, it is already closed and needs nothing more, so leave "
+            "resolve_thread out. If it was never opened as one, open it with "
+            "open_thread first, in the same plan, and close it in a later turn"
         )
     listed = ", ".join(str(one) for one in sorted(open_ids))
     return (
         f"there is no open thread {said} in this session; the open threads "
         f"are {listed}. Close one of those, or open a new one with open_thread"
     )
-
-
-def closed_thread_refusal(
-    said: int, open_ids: Collection[int], closed_ids: Collection[int]
-) -> str:
-    """Why a ``resolve_thread`` is refused with the rest of its plan kept (#222).
-
-    Asked whether anything was still hanging after a promise had been kept
-    and its thread closed, the model planned to close it again -- by its id,
-    or by an id it made up. That is an impossible action, not a plan to send
-    back: the record already says the thread is closed, the re-ask returned
-    the same plan, and refusing the whole plan threw away the turn's other
-    actions. So it is refused like any action the records will not take, and
-    the ledger shows it.
-
-    :func:`unknown_thread_error` still answers the two cases where asking
-    again is what helps: an id that is no thread while others are open (the
-    model is told which), and a session that has never had a thread at all
-    (the promise was never opened as one, #627).
-
-    Args:
-        said: The id the plan named.
-        open_ids: Every thread this session still has open.
-        closed_ids: Every thread this session has closed.
-
-    Returns:
-        The refusal, in the executor's words; ``""`` when the thread is open
-        or the plan should be asked for again instead.
-    """
-    if said in open_ids:
-        return ""
-    words = refusal_words().executor
-    if said in closed_ids:
-        return words.thread_already_closed.format(id=said)
-    if closed_ids and not open_ids:
-        return words.no_thread_left_open.format(id=said)
-    return ""
 
 
 #: The times of day a plan may set, from the record's own choices so the two
@@ -390,10 +361,16 @@ class PlanReading:
         actions: The actions, in order, refused ones included; empty when the
             reply had errors.
         errors: Why the reply is not a plan; empty when it is one.
+        set_aside: What the reading changed without the model being asked:
+            an action dropped because what it asks for already holds, and on
+            the second reading each action error turned into that action's
+            refusal (issue #222). For the turn's record, not the model's or
+            the player's.
     """
 
     actions: tuple[PlannedAction, ...] = ()
     errors: tuple[str, ...] = ()
+    set_aside: tuple[str, ...] = ()
 
     @property
     def ok(self) -> bool:
@@ -636,8 +613,6 @@ def _read_action(
     entry: object,
     index: int,
     started: dict[str, NewCharacter],
-    thread_ids: Collection[int] = (),
-    closed_thread_ids: Collection[int] = (),
 ) -> tuple[PlannedAction | None, list[str]]:
     """One action, or the errors that stop it being one."""
     where = f"action {index}"
@@ -881,17 +856,12 @@ def _read_action(
         fields["text"] = reader.text("text", limit=StoryThread.MAX_TEXT_CHARS)
     elif name == "resolve_thread":
         value = entry.get("thread_id")
+        # Whether it names a thread the session may close is read_plan's
+        # question: the answer depends on the reading (issues #627, #222).
         if not _is_whole(value):
             reader.fail("thread_id must be a thread id from the open threads")
-        elif value in thread_ids:
-            fields["thread_id"] = value
-        elif refused := closed_thread_refusal(value, thread_ids, closed_thread_ids):
-            # Kept, refused: read_plan leaves a refusal it does not replace
-            # with the policy's, and the executor reports it (#222).
-            fields["thread_id"] = value
-            fields["refusal"] = refused
         else:
-            reader.fail(unknown_thread_error(value, thread_ids))
+            fields["thread_id"] = value
         if reader.given("resolution"):
             fields["resolution"] = reader.text(
                 "resolution", limit=StoryThread.MAX_TEXT_CHARS
@@ -1007,6 +977,62 @@ def already_held_error(called: str, character_id: int) -> str:
     )
 
 
+def _reask_error(
+    action: PlannedAction,
+    index: int,
+    *,
+    policy: TurnPolicy,
+    settled: Mapping[str, str],
+    thread_ids: Collection[int],
+    held_names: Mapping[str, int],
+) -> str:
+    """Why the first reading sends a well-formed ``action`` back, or ``""``.
+
+    Each is an action the records or the rules will not take, where asking
+    the model again inside the turn is what helps: it is told why and what
+    to do instead. On the second reading none of these is asked about: the
+    action is left to the refusal the server gives it anyway (issue #222).
+    """
+    where = f"action {index} ({action.action}): "
+    if (
+        action.action == "skill_check"
+        and not policy.is_game_master
+        and (action.difficulty is not None or action.attribute or action.stated_total)
+    ):
+        # The skill check's service refuses these for a player too; as a
+        # plan error the model is asked again inside the turn and the
+        # check the player asked for still rolls (issue #843).
+        return PLAYER_SKILL_CHECK_ERROR.format(index=index)
+    if (
+        action.action == "attribute_check"
+        and not policy.is_game_master
+        and (action.stated_total is not None or action.modifier)
+    ):
+        # As for a skill check: the check's service refuses it too, but as
+        # a plan error the model is asked again and the check still rolls.
+        return PLAYER_ATTRIBUTE_CHECK_ERROR.format(index=index)
+    if action.new_character is not None:
+        # The executor refuses a second character of a held name too.
+        held = held_names.get(action.new_character.called.casefold())
+        if held is not None:
+            return where + already_held_error(action.new_character.called, held)
+    if (
+        action.action == "resolve_thread"
+        and action.thread_id is not None
+        and action.thread_id not in thread_ids
+    ):
+        # The executor refuses closing a thread that is not open too.
+        return where + unknown_thread_error(action.thread_id, thread_ids)
+    # Held against the plan only while this turn's policy would still
+    # refuse it: the role a settled refusal turned on is read off the
+    # account every turn, and may have changed since (issue #835). The
+    # policy refuses it on the second reading.
+    settled_reason = settled.get(action.action)
+    if settled_reason and policy_refusal(action, policy):
+        return already_refused_error(action.action, settled_reason)
+    return ""
+
+
 def read_plan(
     raw: str,
     *,
@@ -1016,8 +1042,20 @@ def read_plan(
     thread_ids: Collection[int] = (),
     closed_thread_ids: Collection[int] = (),
     held_names: Mapping[str, int] | None = None,
+    second_reading: bool = False,
 ) -> PlanReading:
     """Read a planning reply into checked actions.
+
+    Two kinds of error are told apart. A *plan error* -- a reply that is not
+    JSON, not ``{"actions": [...]}``, or holds too many actions -- makes the
+    reply no plan on any reading. An *action error* belongs to one action:
+    a field the schema does not allow, an unknown action, or one of the
+    checks :func:`_reask_error` makes. On the first reading an action error
+    makes the reply no plan too, so the model is asked again with the
+    reasons. On the second reading it costs only that action (issue #222):
+    one the schema let through is left to the refusal the server gives it,
+    one the schema did not is refused as unreadable, and one that names no
+    action is dropped. The rest of the plan runs either way.
 
     Args:
         raw: The model's reply, as it wrote it.
@@ -1026,21 +1064,21 @@ def read_plan(
         settled: Actions already refused in this session for a reason that
             cannot change, from
             :func:`gm.turn_engine.state.settled_refusals`. Planning one again
-            makes the reply no plan, so the model is asked once more with the
-            reason and what to do instead -- a wasted turn becomes a second
-            try inside the same turn (issue #614).
+            makes the first reading no plan, so the model is asked once more
+            with the reason and what to do instead -- a wasted turn becomes a
+            second try inside the same turn (issue #614).
         thread_ids: The ids of the session's open threads. A
-            ``resolve_thread`` naming anything else is an error rather than
-            a refusal, so the model is asked again with the ids it may
-            actually close (issue #627) -- except as
-            :func:`closed_thread_refusal` says.
+            ``resolve_thread`` naming anything else is an action error, so
+            the model is asked again with the ids it may actually close
+            (issue #627).
         closed_thread_ids: The ids of the session's closed threads. Closing
-            one again, or closing anything when every thread the session
-            opened is closed, is refused and the rest of the plan kept
-            (issue #222).
+            one again is dropped on any reading: what it asks for already
+            holds (issue #222).
         held_names: The session's characters by name, casefolded, to their
-            ids. A ``new_character`` with one of these names is an error, so
-            the model is asked again and told the id (issue #856).
+            ids. A ``new_character`` with one of these names is an action
+            error, so the model is asked again and told the id (issue #856).
+        second_reading: Whether this is the reply to the re-ask, after which
+            the model is not asked again.
 
     Returns:
         The actions with their refusals, or the errors that make the reply no
@@ -1063,56 +1101,49 @@ def read_plan(
     started: dict[str, NewCharacter] = {}
     actions: list[PlannedAction] = []
     errors: list[str] = []
+    set_aside: list[str] = []
     for index, entry in enumerate(entries, start=1):
-        action, action_errors = _read_action(
-            entry, index, started, thread_ids, closed_thread_ids
-        )
-        errors.extend(action_errors)
-        if (
-            action is not None
-            and action.action == "skill_check"
-            and not policy.is_game_master
-            and (
-                action.difficulty is not None or action.attribute or action.stated_total
-            )
-        ):
-            # The skill check's service refuses these for a player too; as a
-            # plan error the model is asked again inside the turn and the
-            # check the player asked for still rolls (issue #843).
-            errors.append(PLAYER_SKILL_CHECK_ERROR.format(index=index))
-            continue
-        if (
-            action is not None
-            and action.action == "attribute_check"
-            and not policy.is_game_master
-            and (action.stated_total is not None or action.modifier)
-        ):
-            # As for a skill check: the check's service refuses it too, but as
-            # a plan error the model is asked again and the check still rolls.
-            errors.append(PLAYER_ATTRIBUTE_CHECK_ERROR.format(index=index))
-            continue
-        if action is not None and action.new_character is not None:
-            held = (held_names or {}).get(action.new_character.called.casefold())
-            if held is not None:
-                errors.append(
-                    f"action {index} ({action.action}): "
-                    + already_held_error(action.new_character.called, held)
+        action, action_errors = _read_action(entry, index, started)
+        if action is None:
+            if not second_reading:
+                errors.extend(action_errors)
+                continue
+            set_aside.extend(action_errors)
+            name = entry.get("action") if isinstance(entry, Mapping) else None
+            if name in ACTION_NAMES:
+                actions.append(
+                    PlannedAction(
+                        action=name,
+                        refusal=refusal_words().executor.plan_action_unreadable,
+                    )
                 )
-                continue
-        if action is not None:
-            # Held against the plan only while this turn's policy would still
-            # refuse it: the role a settled refusal turned on is read off the
-            # account every turn, and may have changed since (issue #835).
-            settled_reason = (settled or {}).get(action.action)
-            if settled_reason and policy_refusal(action, policy):
-                errors.append(already_refused_error(action.action, settled_reason))
-                continue
-            refusal, reason = _refusal(action, roster_ids, policy)
-            actions.append(
-                replace(action, refusal=refusal, refusal_reason=reason)
-                if refusal
-                else action
+            continue
+        if action.action == "resolve_thread" and action.thread_id in closed_thread_ids:
+            # Already closed: what it asks for holds, so it is dropped with
+            # no refusal for the chat or the next turn to read (issue #222).
+            set_aside.append(
+                f"action {index} (resolve_thread): thread {action.thread_id} "
+                "is already closed; dropped"
             )
+            continue
+        if not second_reading:
+            reask = _reask_error(
+                action,
+                index,
+                policy=policy,
+                settled=settled or {},
+                thread_ids=thread_ids,
+                held_names=held_names or {},
+            )
+            if reask:
+                errors.append(reask)
+                continue
+        refusal, reason = _refusal(action, roster_ids, policy)
+        actions.append(
+            replace(action, refusal=refusal, refusal_reason=reason)
+            if refusal
+            else action
+        )
     if errors:
         return PlanReading(errors=tuple(errors))
-    return PlanReading(actions=tuple(actions))
+    return PlanReading(actions=tuple(actions), set_aside=tuple(set_aside))

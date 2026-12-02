@@ -7,7 +7,9 @@ GROUNDING
     session's characters by id with their key figures.
 PLANNING
     The model is asked for a JSON plan. A reply that is not a plan is sent
-    back once with its errors; a second failure means no actions, said so.
+    back once with its errors. On the second reading one bad action costs
+    only that action (#222); a reply that is still no plan as a whole means
+    no actions, said so.
 EXECUTING
     Each action runs, in order, through the :class:`Executor`, which changes
     records only through :mod:`characters.services`. Refused actions are
@@ -31,7 +33,7 @@ import logging
 import time
 from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Protocol
 
@@ -187,7 +189,8 @@ class TurnOutcome:
         session_id: The session it was saved to.
         actions: The plan's actions, refused ones included.
         results: What each action did, in order.
-        plan_unreadable: Whether planning failed twice, so nothing ran.
+        plan_unreadable: Whether the reply was no plan as a whole twice, so
+            nothing ran.
     """
 
     narration: str = ""
@@ -199,6 +202,18 @@ class TurnOutcome:
 
 def _prompt_hash(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
+
+
+def _plan_payload(reading: PlanReading) -> dict[str, Any]:
+    """A plan as its ``plan`` event records it: the actions, and what the
+    reading set aside without asking the model, for the turn's record
+    (issue #222)."""
+    payload: dict[str, Any] = {
+        "actions": [action.as_payload() for action in reading.actions]
+    }
+    if reading.set_aside:
+        payload["set_aside"] = list(reading.set_aside)
+    return payload
 
 
 def _roster_keys(lines: Sequence[RosterLine]) -> tuple[set[int], dict[str, int]]:
@@ -433,7 +448,11 @@ class TurnEngine:
             reply = yield from self._call(
                 "replan", asked, prefix, status=STATUS_PLANNING, stream_tokens=False
             )
-            reading = self._read_plan(reply, request, lines, campaign, settled)
+            # The last reading: an action it cannot run costs that action
+            # alone, never the turn (issue #222).
+            reading = self._read_plan(
+                reply, request, lines, campaign, settled, second_reading=True
+            )
             if not reading.ok:
                 yield self._emit(
                     TurnEvent(
@@ -442,12 +461,7 @@ class TurnEngine:
                     )
                 )
                 return reading
-        yield self._emit(
-            TurnEvent(
-                events.PLAN,
-                {"actions": [action.as_payload() for action in reading.actions]},
-            )
-        )
+        yield self._emit(TurnEvent(events.PLAN, _plan_payload(reading)))
         return reading
 
     def _read_plan(
@@ -457,10 +471,12 @@ class TurnEngine:
         lines: Sequence[RosterLine],
         campaign: CampaignBlock,
         settled: Mapping[str, str],
+        *,
+        second_reading: bool = False,
     ) -> PlanReading:
         """Read a plan against the session's characters and threads as they
         stand: who it may name (#856) and which threads it may close (#627,
-        #222)."""
+        #222). ``second_reading`` is :func:`read_plan`'s."""
         roster_ids, held_names = _roster_keys(lines)
         return read_plan(
             reply,
@@ -470,6 +486,7 @@ class TurnEngine:
             thread_ids=campaign.open_thread_ids,
             closed_thread_ids=campaign.closed_thread_ids,
             held_names=held_names,
+            second_reading=second_reading,
         )
 
     def _execute(
@@ -567,28 +584,14 @@ class TurnEngine:
                 len(leaked),
             )
             return ()
-        # Closing a closed thread is refused with the rest of a first plan
-        # kept (#222), but a narration that carries one is most often
-        # repeating the plan that just closed it: read as no plan, as before,
-        # so the repeat neither runs nor shows a second refusal (#834).
         reading = self._read_plan(
-            leaked,
-            request,
-            lines,
-            replace(campaign, closed_thread_ids=()),
-            self.executor.settled(),
+            leaked, request, lines, campaign, self.executor.settled()
         )
         if not reading.ok or not reading.actions:
             logger.info("GM narration carried a plan that did not read; dropped")
             return ()
         self._emit(
-            TurnEvent(
-                events.PLAN,
-                {
-                    "actions": [action.as_payload() for action in reading.actions],
-                    "from": "narration",
-                },
-            )
+            TurnEvent(events.PLAN, {**_plan_payload(reading), "from": "narration"})
         )
         return tuple(reading.actions)
 

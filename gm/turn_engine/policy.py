@@ -77,6 +77,12 @@ CAMPAIGN_ACTIONS = frozenset(
     }
 )
 
+#: Actions on the session's threads (issue #579). Their refusals are left out
+#: of the refusals the next turns read (issue #222): whether a thread may be
+#: closed changes as threads open and close, and the state block already
+#: lists the open ones.
+THREAD_ACTIONS = frozenset({"open_thread", "resolve_thread"})
+
 #: Actions that set the rules this table plays by (issue #600).
 HOUSE_RULE_ACTIONS = frozenset({"record_house_rule", "retire_house_rule"})
 
