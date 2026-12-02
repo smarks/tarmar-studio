@@ -579,7 +579,9 @@ class PlayerActionsTest(ExecutorTestCase):
         sheet: set_background goes through change_field, which refuses it."""
         character = add_character(self.session, recorded("Gorn"))
         character.location = "Rural"
+        # The roll's line and its record, as the roll leaves them (#157).
         character.dice_log = "Location: d100=80 -> Rural"
+        character.record_roll("location")
         character.save()
 
         outcome, _yielded, model, _turn = self.play(

@@ -513,6 +513,13 @@ function paintSheet(data) {
         const section = document.getElementById('dice-log');
         if (section) section.hidden = !data.dice_log;
     }
+    // The server's sentence when the log's cap has dropped earlier lines
+    // (issue #157), or nothing.
+    if (data.dice_log_dropped_note !== undefined) {
+        paintText('dice-log-dropped', data.dice_log_dropped_note);
+        const dropped = document.getElementById('dice-log-dropped');
+        if (dropped) dropped.hidden = !data.dice_log_dropped_note;
+    }
 }
 
 /**

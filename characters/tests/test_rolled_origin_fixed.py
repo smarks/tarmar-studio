@@ -5,22 +5,26 @@ rolled, the same rule as #948: a player chooses OR rolls, and a roll is final;
 a Game Master may change it, and a Game Master's change rerolls literacy
 (#745)."
 
-The one-roll record is the dice log's location-table line ("Location: d100=NN
--> City", ``services.roll_lines``), which only code writes: creation, the
-Games Master's roster, the sheet's roll, and the line an import writes for an
-Origin it kept from the importer's own rolled character.
+The one-roll record is ``Character.rolled_fields`` (issue #157), which only
+code writes, beside the dice log's location-table line ("Location: d100=NN ->
+City") it writes for the roll: creation, the Games Master's roster, the
+sheet's roll, and an import that kept an Origin from the importer's own rolled
+character. A fixture that stands for a rolled character carries both, as
+those writers leave it; a log written before #157 is read by migration 0031.
 """
 
 import json
 import re
 from unittest.mock import patch
 
+from django.apps import apps
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
 from character_export.export_utils import generate_character_json
 from characters import services
 from characters.models import Character
+from characters.tests.test_roll_records import MIGRATION
 from common.test_helpers import BaseTestCase, create_character
 
 ROLLED_RURAL_LINE = "Location: d100=80 -> Rural"
@@ -55,6 +59,7 @@ class RolledOriginFixedTest(BaseTestCase):
             skills={"survival": 1},
             origin_skill="survival",
             dice_log=ROLLED_RURAL_LINE,
+            rolled_fields=["location"],
         )
 
     def update(self, value: str):
@@ -164,17 +169,20 @@ class RolledOriginFixedTest(BaseTestCase):
         self.assertTrue(_origin_select(self.edit_page(chosen)))
 
     def test_the_effects_line_is_not_a_roll(self):
-        """Only the table's own line counts: "Location effects: ..." does not."""
-        chosen = create_character(
-            self.player,
-            name="Effects",
-            dice_log="Location effects: Survival 1 point, literacy 3d6 <= INT - 4",
-        )
+        """Only the table's own line counts: "Location effects: ..." does not,
+        neither in a log written before #157 (migration 0031) nor in an older
+        file a Game Master imports (``services.roll_records_in_log``)."""
+        effects = "Location effects: Survival 1 point, literacy 3d6 <= INT - 4"
+        chosen = create_character(self.player, name="Effects", dice_log=effects)
+        MIGRATION.record_from_logs(apps, None)
+        chosen.refresh_from_db()
         self.assertFalse(services.field_rolled(chosen, "location"))
+        self.assertEqual(services.roll_records_in_log(effects).rolled_fields, [])
 
 
 class OlderDiceLogsTest(BaseTestCase):
-    """What a dice log written before #970 says about the Origin.
+    """What a dice log written before #970 says about the Origin, as migration
+    0031 reads it into the one-roll record (issue #157).
 
     The history of characters/ holds one writer of a location-table line,
     ``dice.roll_location_logged``, unchanged since 762446a (2026-01-10, when
@@ -188,6 +196,12 @@ class OlderDiceLogsTest(BaseTestCase):
     def setUp(self):
         super().setUp()
         self.player = self.create_user("older-log-player")
+
+    def migrated(self, character: Character) -> Character:
+        """The character as migration 0031 leaves it."""
+        MIGRATION.record_from_logs(apps, None)
+        character.refresh_from_db()
+        return character
 
     def test_a_creation_log_from_before_the_lock_counts_as_the_roll(self):
         """A character created before #970, whose player then chose another
@@ -204,11 +218,13 @@ class OlderDiceLogsTest(BaseTestCase):
                 "Wealth: d100=50 -> Moderate"
             ),
         )
+        older = self.migrated(older)
 
         self.assertEqual(
             services.roll_lines(older.dice_log, "location"),
             ["Location: d100=80 -> Rural"],
         )
+        self.assertEqual(older.rolled_fields, ["location"])
         self.assertFalse(
             services.can_set_field(older, "location", is_game_master=False)
         )
@@ -219,6 +235,7 @@ class OlderDiceLogsTest(BaseTestCase):
             self.player,
             dice_log="Location effects: Street Smarts 1 point, literacy 3d6 <= INT",
         )
+        older = self.migrated(older)
 
         self.assertEqual(services.roll_lines(older.dice_log, "location"), [])
         self.assertTrue(services.can_set_field(older, "location", is_game_master=False))
@@ -227,8 +244,11 @@ class OlderDiceLogsTest(BaseTestCase):
         older = create_character(
             self.player, dice_log="Strength: 3d6 = 4+4+4 = 12\nHeight: 1d6: 3"
         )
+        older = self.migrated(older)
 
         self.assertFalse(services.field_rolled(older, "location"))
+        # The height line in it is the height's roll.
+        self.assertTrue(services.field_rolled(older, "height_roll"))
 
 
 class RolledWhereverItIsRolledTest(BaseTestCase):
@@ -305,6 +325,7 @@ class RolledOriginOnReImportTest(BaseTestCase):
             skills={"survival": 1},
             origin_skill="survival",
             dice_log=f"Appearance: 1d6: 3\n{ROLLED_RURAL_LINE}",
+            rolled_fields=["location"],
         )
 
     def import_file(self, payload: dict) -> Character:

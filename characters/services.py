@@ -76,6 +76,7 @@ from .models import (
     CHARACTER_FIELDS,
     CHARACTER_INT_FIELD_MAX,
     DIE_ROLL_FIELDS,
+    MAX_DICE_LOG_LINES,
     Character,
     CurrentCondition,
     mana_pool_text,
@@ -251,6 +252,11 @@ FIELD_RULES: Mapping[str, FieldRule] = MappingProxyType(
         "history": _nobody(),
         "combat_log": _nobody(),
         "dice_log": _nobody(),
+        # The cap's count, and the two records a roll or a bought score
+        # writes beside its dice-log line (issue #157).
+        "dice_log_lines_dropped": _nobody(),
+        "scores_bought": _nobody(),
+        "rolled_fields": _nobody(),
         # What a player's import dropped (#744): written by the import,
         # cleared by the dismiss control.
         "import_notice": _nobody(),
@@ -406,7 +412,7 @@ def can_set_field(
     the 65-point buy (:func:`check_point_buy`), and locks once recorded.
     attributes.md: "Players can roll 3d6 to determine each attribute OR
     divide 65 points between the six core attributes". And a height, weight
-    or Origin the dice log records a roll of is fixed (:func:`field_rolled`,
+    or Origin whose roll is on the record is fixed (:func:`field_rolled`,
     issues #948, #970).
 
     Args:
@@ -460,17 +466,15 @@ def bought_scores(character: Character) -> bool:
     typed score commits the character to the buy, and the roll is refused for
     the rest (a Game Master may still roll).
 
-    This reads the bought-score lines out of ``dice_log``
-    (:func:`characters.dice.is_point_buy_log_line`, which reads what the
-    creation page and the sheet write), so whatever a player can write into
-    ``dice_log`` decides whether they are held to the buy. A player's import
-    must never set ``dice_log`` (the #744 branch drops it); keep it that way,
-    or a player could clear the marker by importing and roll the scores they
+    This reads ``Character.scores_bought``, which the creation page's point
+    buy and a player's typed score on the sheet (:func:`change_field`) set
+    beside the dice-log line they write, and nothing clears (issue #157). A
+    player's import never sets it (``FIELD_RULES``: nobody, so the #744
+    branch gives the import a fresh character's ``False``); keep it that way,
+    or a player could clear the hold by importing and roll the scores they
     had committed to buying.
     """
-    return any(
-        is_point_buy_log_line(line) for line in (character.dice_log or "").splitlines()
-    )
+    return character.scores_bought
 
 
 def check_point_buy(character: Character, name: str, value: int) -> str:
@@ -595,18 +599,20 @@ ROLL_LOG_LABELS: Mapping[str, str] = MappingProxyType(
 
 
 def field_rolled(character: Character, field_name: str) -> bool:
-    """Whether the character's dice log records a roll of this field.
+    """Whether the character's one roll of this field has been made.
 
-    The one-roll record (issues #948, #970): a roll at creation, on the
-    Games Master's roster, on the sheet, or one an import kept from the
-    importer's own character (:func:`roll_lines`). Clearing or choosing over
-    the cell does not clear it.
+    The one-roll record (issues #948, #970), ``Character.rolled_fields``
+    (issue #157): a roll at creation, on the Games Master's roster, on the
+    sheet, or one an import kept from the importer's own character, each
+    recorded by the code that rolled it (``Character.record_roll``).
+    Clearing or choosing over the cell does not clear it, and trimming the
+    dice log does not either.
 
     Args:
         character: The character.
         field_name: A field of :data:`ROLL_FIXED_REASONS`.
     """
-    return bool(roll_lines(character.dice_log or "", field_name))
+    return field_name in (character.rolled_fields or [])
 
 
 def check_player_choice(
@@ -2578,6 +2584,8 @@ def change_field(
         append_dice_log(
             character, check_point_buy(character, field_name, int(str(value)))
         )
+        # A typed score commits the character to the buy (bought_scores).
+        character.scores_bought = True
     origin_was_recorded = character.location_recorded
     old = character.apply_field_change(field_name, value)
     if field_name in SECRET_FIELDS:
@@ -2607,7 +2615,7 @@ def change_field(
 
 
 def append_dice_log(character: Character, line: str) -> None:
-    """Add a line to the character's dice log, where every roll is kept.
+    """Add a line to the character's dice log, keeping the newest lines.
 
     Every die the server throws for the character off the battle board goes
     here, at creation, on the sheet and through the Games Master's record
@@ -2616,8 +2624,18 @@ def append_dice_log(character: Character, line: str) -> None:
     (issue #147). Two kinds of roll keep their own record instead: a battle's
     in its events, and the prior-experience years' in the experience log. A
     total a Game Master states from his table is in the history only.
+
+    The log keeps the newest :data:`~characters.models.MAX_DICE_LOG_LINES`
+    lines and counts the ones it drops (``dice_log_lines_dropped``), which
+    the sheet says (issue #157). A save that names its fields names
+    :data:`~characters.models.DICE_LOG_FIELDS`.
     """
-    character.dice_log = "\n".join(part for part in (character.dice_log, line) if part)
+    if not line:
+        return
+    lines = [*(character.dice_log or "").splitlines(), *line.splitlines()]
+    dropped = max(0, len(lines) - MAX_DICE_LOG_LINES)
+    character.dice_log = "\n".join(lines[dropped:])
+    character.dice_log_lines_dropped = (character.dice_log_lines_dropped or 0) + dropped
 
 
 def _format_coin(coin: int | None) -> str:
@@ -2788,6 +2806,7 @@ def apply_origin_roll(character: Character, *, is_game_master: bool = False) -> 
     character.location = location
     character.location_recorded = True
     append_dice_log(character, log)
+    character.record_roll("location")
     followed = follow_origin(character, old_origin, was_recorded=was_recorded)
     granted = any(
         line.endswith(f"granted by the {location} origin") for *_, line in followed
@@ -2908,8 +2927,11 @@ def apply_appearance_roll(character: Character, *, is_game_master: bool = False)
 def roll_lines(dice_log: str, field_name: str) -> list[str]:
     """The dice-log lines that record a roll of a "choose or roll" field.
 
-    The dice log is written by code alone (``FIELD_RULES``: nobody), so each
-    line is a roll this site made: a height or weight at creation
+    Before issue #157 these lines were the one-roll record; now
+    ``Character.rolled_fields`` is, and this reads only a log written before
+    it (:func:`roll_records_in_log`). The dice log is written by code alone
+    (``FIELD_RULES``: nobody), so each line is a roll this site made: a
+    height or weight at creation
     (``dice.roll_physical_features``), on the Games Master's roster, or on
     the sheet (:func:`apply_physical_roll`), issue #941; an Origin at
     creation, on the roster or on the sheet (:func:`apply_origin_roll`),
@@ -2927,6 +2949,44 @@ def roll_lines(dice_log: str, field_name: str) -> list[str]:
     """
     prefix = f"{ROLL_LOG_LABELS[field_name]}: "
     return [line for line in dice_log.splitlines() if line.startswith(prefix)]
+
+
+@dataclass(frozen=True)
+class RollRecords:
+    """The two records a dice log written before issue #157 held.
+
+    Attributes:
+        scores_bought: Whether a line records a bought score
+            (:func:`characters.dice.is_point_buy_log_line`).
+        rolled_fields: The fields of :data:`ROLL_FIXED_REASONS` a line
+            records a roll of (:func:`roll_lines`), in that table's order.
+    """
+
+    scores_bought: bool
+    rolled_fields: list[str]
+
+
+def roll_records_in_log(dice_log: str) -> RollRecords:
+    """What a dice log written before issue #157 says of the two records.
+
+    Read where nothing else holds them: a Game Master's import of a file
+    exported before the records had fields of their own
+    (``characters.import_service``). Migration 0031 froze the same readers
+    for the characters that existed then.
+
+    Args:
+        dice_log: The log.
+    """
+    return RollRecords(
+        scores_bought=any(
+            is_point_buy_log_line(line) for line in dice_log.splitlines()
+        ),
+        rolled_fields=[
+            field_name
+            for field_name in ROLL_FIXED_REASONS
+            if roll_lines(dice_log, field_name)
+        ],
+    )
 
 
 def _roll_height() -> tuple[str, str]:
@@ -2953,8 +3013,8 @@ def may_roll_physical(
     """Whether this asker may roll a height or weight now (issue #941).
 
     A Game Master may roll any time. A player rolls a blank one, once: a
-    character whose dice log records a roll of it has had its roll, so
-    clearing the cell does not buy another. A player who would rather choose
+    character whose roll of it is on the record (:func:`field_rolled`) has
+    had its roll, so clearing the cell does not buy another. A player who would rather choose
     a face types it instead, before any roll (:func:`player_chosen_face_reasons`);
     after one the cell is fixed for them (:func:`field_rolled`, #948).
     """
@@ -2987,6 +3047,7 @@ def apply_physical_roll(
     value, log = _PHYSICAL_ROLLERS[field_name]()
     setattr(character, field_name, value)
     append_dice_log(character, f"{label}: {log}")
+    character.record_roll(field_name)
     return f"rolled {label.lower()}, {log}"
 
 

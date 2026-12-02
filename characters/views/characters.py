@@ -404,6 +404,10 @@ _CREATION_STAT_FIELDS = (
     "wealth_level",
     "starting_coin",
     "dice_log",
+    # The records the rolls and the buy write beside their dice-log lines
+    # (issue #157).
+    "scores_bought",
+    "rolled_fields",
 )
 
 
@@ -2011,6 +2015,8 @@ def sheet_repaint(character: Character, viewer: User | AnonymousUser) -> dict:
             {"recent_history": recent_history_entries(character)},
         ),
         "dice_log": character.dice_log or "",
+        # What the log says when its cap has dropped earlier lines (#157).
+        "dice_log_dropped_note": character.dice_log_dropped_note,
     }
 
 

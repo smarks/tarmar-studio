@@ -974,6 +974,9 @@ runs.
     response carries the log back (issues #792, #147).{% endcomment %}
     <div id="dice-log" class="stats-section dice-log"{% if not character.dice_log %} hidden{% endif %}>
         <h2>Dice Roll Log</h2>
+        {% comment %}The log keeps its newest lines; when it has dropped any, it
+        says so, and a roll that trims it repaints the sentence (issue #157).{% endcomment %}
+        <p id="dice-log-dropped" class="dice-log-dropped"{% if not character.dice_log_dropped_note %} hidden{% endif %}>{{ character.dice_log_dropped_note }}</p>
         <pre id="dice-log-text">{{ character.dice_log }}</pre>
     </div>
 

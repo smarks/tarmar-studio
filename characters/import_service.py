@@ -402,6 +402,15 @@ def validate_import_payload(payload: object) -> ImportedCharacter:
         raise CharacterImportError(validation_error.messages[0]) from None
 
     fields = {key: data[key] for key in EXPORTABLE_FIELDS if key in data}
+    # A file exported before issue #157 holds the point-buy hold and the
+    # one-roll record only as dice-log lines: read them off its log, as
+    # migration 0031 did for the characters stored then, so a Game Master's
+    # import keeps them as it keeps the log. A player's import gives both a
+    # fresh character's values whatever the file says (held_to_player).
+    if "dice_log" in fields:
+        records = services.roll_records_in_log(str(fields["dice_log"] or ""))
+        fields.setdefault("scores_bought", records.scores_bought)
+        fields.setdefault("rolled_fields", records.rolled_fields)
     # The name is validated explicitly above (presence, length, pattern), so
     # full_clean later excludes it. There is nothing else for it to check:
     # a character's identity is its id and two may share a name (issue #571).
@@ -580,13 +589,17 @@ def _describe(name: str, value: object) -> str:
 
 
 #: What the notice does not name as dropped: the equipment, named item by
-#: item instead; the dice log, a record of rolls and not a value; the death
-#: cause, which the death names; and the background flags, which the
-#: provenance and wealth they stand for name.
+#: item instead; the dice log and the records kept beside it (issue #157),
+#: records of rolls and not values; the death cause, which the death names;
+#: and the background flags, which the provenance and wealth they stand for
+#: name.
 _NOT_NAMED = frozenset(
     {
         "equipment",
         "dice_log",
+        "dice_log_lines_dropped",
+        "scores_bought",
+        "rolled_fields",
         "death_cause",
         "provenance_recorded",
         "location_recorded",
@@ -819,12 +832,14 @@ def _unchosen_faces(
 
     Returns:
         ``(changes, site_rolls_kept)``: each field to set -- a blanked value
-        at the model's default, or the dice log recording a kept chain -- and
-        a line for the notice for each chain kept.
+        at the model's default, or the dice log and the one-roll record
+        (``rolled_fields``, issue #157) recording a kept roll -- and a line
+        for the notice for each chain kept.
     """
     changes: dict[str, object] = {}
     site_rolls_kept: list[str] = []
     kept_lines: list[str] = []
+    kept_rolls: list[str] = []
     source: Character | None = None
     looked_up = False
 
@@ -869,15 +884,17 @@ def _unchosen_faces(
             if (
                 matched is None
                 or getattr(matched, rolled_field) != value
-                or not services.roll_lines(matched.dice_log or "", rolled_field)
+                or not services.field_rolled(matched, rolled_field)
             ):
                 continue
         kept_lines.append(
             f"{services.ROLL_LOG_LABELS[rolled_field]}: kept from your character "
             f"{matched.name} on import = {value}"
         )
+        kept_rolls.append(rolled_field)
     if kept_lines:
         changes["dice_log"] = "\n".join(kept_lines)
+        changes["rolled_fields"] = kept_rolls
     return changes, site_rolls_kept
 
 

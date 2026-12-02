@@ -153,6 +153,13 @@ class MagicWords:
 
 
 @dataclass(frozen=True)
+class SheetWords:
+    """What the character sheet says about its own records (issue #157)."""
+
+    dice_log_dropped: str = sentence("kept", "dropped")
+
+
+@dataclass(frozen=True)
 class CharactersRefusalWords:
     """The whole file: one table per module, and the phrases they share."""
 
@@ -164,6 +171,7 @@ class CharactersRefusalWords:
     import_service: ImportServiceWords
     help_text: HelpTextWords
     magic: MagicWords
+    sheet: SheetWords
 
 
 def load_refusal_words(path: Path) -> CharactersRefusalWords:
