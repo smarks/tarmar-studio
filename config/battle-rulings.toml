@@ -487,6 +487,16 @@ thrown_spell = "Thrown"
 creation_spell = "Creation"
 special_spell = "Special"
 
+# The battle log's own words (tarmar-studio #205). A decision reads as play:
+# {name} chose {option}, the option's name as the turn menu shows it, aimed at
+# {target} where it names one. The AI's working (its odds and scoring) sits
+# behind the [turn_panel] show_scoring switch, off until a reader asks.
+[battle_log]
+decision = "{name} chooses {option}"
+decision_aimed = "{name} chooses {option} against {target}"
+# The log's switch for the dice lines; on until a reader turns it off.
+dice_switch = "Show every die roll"
+
 # The battle's own lines that are not a ruling (issue #136): the battle log's
 # lines and the notes a fight's roster and seats carry. A cast option's cost is
 # [cast_stage] mana_cost.

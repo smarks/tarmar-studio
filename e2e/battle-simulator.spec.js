@@ -37,10 +37,11 @@ test.describe('Battle simulator', () => {
         const initiativeRoll = adminPage.locator('.event-roll', { hasText: 'initiative 1d6' }).first();
         await expect(initiativeRoll).toContainText(/1d6: \[\d\]( [+-]\d+)? = -?\d+/);
 
-        // A decision is present and expands into scored candidates with a
-        // one-line rationale each.
+        // A decision is present and, with the AI's scoring shown (#205),
+        // expands into scored candidates with a one-line rationale each.
         const decision = adminPage.locator('.event-decision').first();
         await expect(decision).toContainText('chooses');
+        await adminPage.check('#battle-log-scoring');
         await decision.locator('summary').click();
         await expect(decision.locator('ul li').first()).toContainText('score');
 
@@ -79,9 +80,11 @@ test.describe('Battle simulator', () => {
         await expect(attack).toContainText(/1d20: \[\d+\]( [+-]\d+)? = -?\d+ vs TN \d+ \(need \d+\+\) — [a-z]+/);
 
         // The deliberation says it is a forecast, and its factors multiply
-        // out to the score printed beside the option.
+        // out to the score printed beside the option. It is the AI's working,
+        // shown through the scoring switch (#205).
         const decision = adminPage.locator('.event-decision').first();
         await expect(decision).toContainText('Forecast —');
+        await adminPage.check('#battle-log-scoring');
         await decision.locator('summary').click();
         const candidate = await decision.locator('ul li').first().textContent();
         const printedScore = candidate.match(/score (-?\d+\.\d+):/);

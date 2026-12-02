@@ -90,7 +90,9 @@ class EventPartialTest(SimpleTestCase):
             )
         )
         self.assertIn(
-            "<details> <summary>A chooses ATTACK (j): P(hit) 60%</summary> <ul>", html
+            '<details class="event-working"> '
+            "<summary>A chooses ATTACK (j): P(hit) 60%</summary> <ul>",
+            html,
         )
         rows = re.findall(r"<li> (.*?) </li>", html)
         self.assertEqual(
@@ -240,7 +242,7 @@ class EndpointsReturnThePagesMarkupTest(BaseTestCase):
         data = response.json()
         self.assertEqual([turn["turn"] for turn in data["turns_html"]], [1])
         sent = squash(data["turns_html"][0]["html"])
-        self.assertIn("<details>", sent)
+        self.assertIn('<details class="event-working">', sent)
         self.assertEqual(sent.count('class="battle-event'), len(data["events"]))
         self.assertIn(sent, self.page_log())
 

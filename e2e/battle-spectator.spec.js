@@ -94,6 +94,15 @@ test.describe('Battle spectators', () => {
         await playerPage.click('#turn-panel .turn-confirm');
         await expect(playerPage.locator('#battle-turn')).toHaveText('1');
 
+        // What the player first reads in the log is play (#205): each
+        // decision as who chose what, and none of the AI's working until
+        // the player asks for its scoring.
+        const playersDecision = playerPage.locator('.event-decision').first();
+        await expect(playersDecision.locator('.event-play')).toBeVisible();
+        await expect(playersDecision.locator('.event-working')).toBeHidden();
+        expect(await playerPage.locator('#battle-log').innerText())
+            .not.toContain('P(hit)');
+
         // The spectator's page catches the completed turn purely by polling:
         // the turn counter ticks and the event log grows a turn group — and
         // the page still offers no controls.

@@ -474,6 +474,18 @@ class CastStageWords:
 
 
 @dataclass(frozen=True)
+class BattleLogWords:
+    """The battle log's own words (tarmar-studio #205): the line a decision
+    reads as in play, ahead of the AI's working, and the log's switches."""
+
+    decision: str = sentence("name", "option", required=("name", "option"))
+    decision_aimed: str = sentence(
+        "name", "option", "target", required=("name", "option")
+    )
+    dice_switch: str = sentence()
+
+
+@dataclass(frozen=True)
 class ServicesWords:
     """``battle.services``'s words that are not refusals (issue #136): the
     battle log's lines and the notes a fight's roster and seats carry. A cast
@@ -545,6 +557,7 @@ class RulingsWording:
     true_magic: TrueMagicWords
     true_magic_log: TrueMagicLogWords
     cast_stage: CastStageWords
+    battle_log: BattleLogWords
     services: ServicesWords
     control: ControlWords
 

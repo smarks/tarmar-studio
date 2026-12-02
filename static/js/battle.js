@@ -2477,6 +2477,37 @@ if (typeof module !== 'undefined' && module.exports) {
     }
 
     /**
+     * Wire the log's scoring switch (tarmar-studio #205) to the log's own
+     * class: the AI's working under each decision (``.event-working``) is
+     * on screen only while it is checked. It is the turn menu's scoring
+     * switch too, one remembered preference (SCORING_PREFERENCE_KEY), off
+     * until a reader asks; the working stays in the DOM either way.
+     *
+     * @param {Element|null} log - #battle-log
+     * @param {ParentNode} [scope]
+     * @param {function(boolean): void} [onChange] - told when the reader
+     *     flips this switch, so the turn menu follows it
+     * @returns {function(boolean): void} shows or hides the working without
+     *     remembering, for the turn menu's own switch to keep this one in step
+     */
+    function initScoringToggle(log, scope, onChange) {
+        const toggle = (scope || document).querySelector('#battle-log-scoring');
+        const apply = (shown) => {
+            if (toggle) { toggle.checked = shown; }
+            if (log) { log.classList.toggle('scoring-hidden', !shown); }
+        };
+        apply(scoringPreference());
+        if (toggle) {
+            toggle.addEventListener('change', () => {
+                apply(toggle.checked);
+                rememberScoringPreference(toggle.checked);
+                if (onChange) { onChange(toggle.checked); }
+            });
+        }
+        return apply;
+    }
+
+    /**
      * The stale-pools notice's record within ``container`` (#134): its
      * ``data-record``, or null when there is no notice.
      *
@@ -2662,6 +2693,12 @@ if (typeof module !== 'undefined' && module.exports) {
         }
 
         initDiceToggle(log, root);
+        // The log's scoring switch and the turn menu's are one (#205): each
+        // keeps the other in step.
+        const showLogScoring = initScoringToggle(log, root, (shown) => {
+            showScoring = shown;
+            renderPanel();
+        });
 
         // What to draw, not the rules state: the server computes this per
         // profile (see battle/viewmodel.py).
@@ -2792,6 +2829,7 @@ if (typeof module !== 'undefined' && module.exports) {
                 onToggleScoring: () => {
                     showScoring = !showScoring;
                     rememberScoringPreference(showScoring);
+                    showLogScoring(showScoring);
                     renderPanel();
                 },
                 onSelect: (index) => {
@@ -3225,6 +3263,7 @@ if (typeof module !== 'undefined' && module.exports) {
             repaintRulings,
             lobbyEditing,
             initDiceToggle,
+            initScoringToggle,
             initBattlePage,
             initLobbyPage,
             stopPagePolls,

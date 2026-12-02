@@ -9,12 +9,17 @@ Channel (#960) says so beneath it, in the engine's words, outside the
 collapsed working so it reads without opening it. A cast or counter that went
 past a bound a Game Master lifted for its figure (#37) says so beneath its
 line, in the configured words (battle.magic_bounds.event_past_by_ruling).
+A decision leads with the line it reads as in play (event.play_line,
+battle.log_lines, tarmar-studio #205); the engine's own message, the AI's
+working, and the scored candidates follow in .event-working, which the log's
+scoring switch shows (battle.js, SCORING_PREFERENCE_KEY; hidden until asked).
 {% endcomment %}
 {% load battle_rulings %}
 <li id="event-{{ event.sequence }}"
     class="battle-event event-{{ event.event_type }}{% if event.payload.destination_refused %} is-refused{% endif %}">
     {% if event.event_type == "decision" %}
-    <details>
+    <span class="event-play">{{ event.play_line }}</span>
+    <details class="event-working">
         <summary>{{ event.message }}</summary>
         <ul>
             {% for candidate in event.payload.candidates %}

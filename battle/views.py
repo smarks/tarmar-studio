@@ -93,6 +93,7 @@ from .adaptation import NO_MODELLED_ATTACK_NOTE, beast_attack
 from .figure_rulings import FigureRuling
 from .generation import ARCHETYPES
 from .limits import charge_guest_creation, guest_creation_blocker
+from .log_lines import with_play_lines
 from .magic_rules import magic_rules
 from .models import SEED_RANGE, Battle, BattleCombatant, BattleDraft, BattleEvent
 from .persistence import (
@@ -1071,11 +1072,14 @@ def event_turns(events) -> list[dict]:
     """Events grouped by turn, in the order given: ``[{turn, events}, ...]``.
 
     The one grouping the battle page's log and the endpoints' turn fragments
-    are both rendered from (#504).
+    are both rendered from (#504). Each decision carries the line it reads as
+    in play (:func:`battle.log_lines.with_play_lines`, tarmar-studio #205).
     """
     return [
         {"turn": turn, "events": list(turn_events)}
-        for turn, turn_events in groupby(events, key=lambda event: event.turn)
+        for turn, turn_events in groupby(
+            with_play_lines(list(events)), key=lambda event: event.turn
+        )
     ]
 
 
@@ -1377,6 +1381,10 @@ WORKING_GRANTS_CONTEXT = "working_grants"
 #: battle/_arena.html renders as #battle-turn-panel-words.
 TURN_PANEL_WORDS_CONTEXT = "turn_panel_words"
 
+#: The arena context's name for the battle log's own words (tarmar-studio
+#: #205): its switches' labels.
+BATTLE_LOG_WORDS_CONTEXT = "battle_log_words"
+
 
 def ruling_panels_html(
     battle, actor: Actor, request: HttpRequest | None
@@ -1583,6 +1591,7 @@ def arena_context(battle, actor: Actor, *, show_all_turns: bool = False) -> dict
         # [turn_panel], once per page, since they cannot change while the
         # server runs, so battle.js prints no wording of its own.
         TURN_PANEL_WORDS_CONTEXT: asdict(words().turn_panel),
+        BATTLE_LOG_WORDS_CONTEXT: words().battle_log,
         "advance": advance_control(battle, actor),
         HTH_AGREEMENT_CONTEXT: hth_agreement_panel(battle, actor),
         MAGIC_BOUNDS_CONTEXT: magic_bounds_panel(battle, actor),

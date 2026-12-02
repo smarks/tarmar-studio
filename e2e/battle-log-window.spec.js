@@ -15,12 +15,63 @@
 
 const { test, expect, createBattleViaSetup } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
+const { battleLineParts, rulingWords } = require('./rulings');
 
 // One more than the server's window, so a battle that reaches it has
 // something to hold back.
 const TURNS_TO_PLAY = 14;
 
 test.describe('The battle event log', () => {
+    test('reads as play first, the AI\'s working behind the scoring switch (#205)',
+        async ({ adminPage }) => {
+            await createBattleViaSetup(adminPage, {
+                name: uniqueName('E2E Log as play'),
+                fighters: 2,
+                seed: 42,
+                controlMode: 'automatic',
+            });
+            await adminPage.click('#advance-turn');
+            await expect(adminPage.locator('.turn-group[data-turn="1"]'))
+                .toBeVisible();
+
+            // A decision opens on who chose what, in the configured words; the
+            // engine's forecast and the scored options are not on screen.
+            const decision = adminPage.locator('.event-decision').first();
+            const play = decision.locator('.event-play');
+            await expect(play).toBeVisible();
+            for (const part of battleLineParts('battle_log', 'decision')) {
+                await expect(play).toContainText(part);
+            }
+            await expect(play).not.toContainText('P(hit)');
+            const working = decision.locator('.event-working');
+            await expect(working).toBeHidden();
+            const log = adminPage.locator('#battle-log');
+            expect(await log.innerText()).not.toContain('P(hit)');
+            expect(await log.innerText()).not.toContain('Forecast —');
+
+            // The switch is a permanent control, unchecked by default, in the
+            // turn menu's own words; a Game Master reads the odds through it.
+            const toggle = adminPage.locator('#battle-log-scoring');
+            await expect(toggle).not.toBeChecked();
+            await expect(adminPage.locator('label[for="battle-log-scoring"]'))
+                .toContainText(rulingWords().turn_panel.show_scoring);
+            await toggle.check();
+            await expect(working).toBeVisible();
+            await expect(working.locator('summary')).toContainText('Forecast —');
+            await working.locator('summary').click();
+            await expect(working.locator('ul li').first()).toContainText('score');
+
+            // It is the reader's state: a reload keeps it, and turning it off
+            // hides the working again without dropping it from the page.
+            await adminPage.reload();
+            await expect(toggle).toBeChecked();
+            await expect(adminPage.locator('.event-working').first()).toBeVisible();
+            await toggle.uncheck();
+            await expect(adminPage.locator('.event-working').first()).toBeHidden();
+            await expect(adminPage.locator('.event-working').first())
+                .toContainText('Forecast —');
+        });
+
     test('opens on its last turns and offers the earlier ones by URL',
         async ({ adminPage }) => {
             test.setTimeout(180000);
