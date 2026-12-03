@@ -175,7 +175,11 @@ class UnitTestModels(BaseTestCase):
 
     def test_user_preferred_contact_display(self):
         """User should return correct preferred contact display."""
-        user = self.create_user(username="prefuser", preferred_contact="email")
+        # The address too: a preference stands only for a method filled in
+        # (issue #238, User.save).
+        user = self.create_user(
+            username="prefuser", email="pref@example.test", preferred_contact="email"
+        )
         self.assertEqual(user.get_preferred_contact_display(), "Email")
 
     def test_contact_choices_template_tag(self):

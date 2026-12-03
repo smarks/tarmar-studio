@@ -4,6 +4,13 @@
  * - Auto-selects if only one contact method is filled
  * - Disables dropdown if 0 or 1 contact methods filled
  *
+ * The first run, as the page loads, only paints. The server stores the
+ * preference settled by the same rule whenever a contact field is saved
+ * (accounts.models.User.save), so there is nothing to save, and opening a
+ * profile must write nothing to it (issue #238): it used to save here, so an
+ * Admin who only looked at an account changed it and left an audit line.
+ * Typing in a contact field saves a choice the typing changed.
+ *
  * @param {Function} onChangeCallback - Optional callback when value changes (for auto-save)
  */
 function initPreferredContact(onChangeCallback) {
@@ -16,7 +23,10 @@ function initPreferredContact(onChangeCallback) {
         return;
     }
 
-    function updatePreferredContact() {
+    /**
+     * @param {boolean} saveChange - whether a choice this changes is saved
+     */
+    function updatePreferredContact(saveChange) {
         const contacts = [];
 
         if (emailInput.value.trim()) contacts.push('email');
@@ -46,14 +56,15 @@ function initPreferredContact(onChangeCallback) {
             }
         }
 
-        if (oldValue !== preferredSelect.value && onChangeCallback) {
+        if (saveChange && oldValue !== preferredSelect.value && onChangeCallback) {
             onChangeCallback('preferred_contact', preferredSelect.value);
         }
     }
 
-    emailInput.addEventListener('input', updatePreferredContact);
-    phoneInput.addEventListener('input', updatePreferredContact);
-    discordInput.addEventListener('input', updatePreferredContact);
+    const updateAndSave = () => updatePreferredContact(true);
+    emailInput.addEventListener('input', updateAndSave);
+    phoneInput.addEventListener('input', updateAndSave);
+    discordInput.addEventListener('input', updateAndSave);
 
     // A disabled field is left out of a form submission, so the contact this
     // chose for a player with only one method never reached the server and
@@ -65,5 +76,9 @@ function initPreferredContact(onChangeCallback) {
         });
     }
 
-    updatePreferredContact();
+    updatePreferredContact(false);
+}
+
+if (typeof module !== 'undefined' && module.exports) {
+    module.exports = { initPreferredContact };
 }

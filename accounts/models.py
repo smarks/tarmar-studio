@@ -1,3 +1,6 @@
+from collections.abc import Collection, Iterable
+from typing import Any
+
 from django.db import models
 from origami_auth.base import AbstractOrigamiUser
 
@@ -13,6 +16,54 @@ ROLE_FIELDS = (ROLE_ADMIN_FIELD, "is_dm", "is_player")
 EMAIL_VERIFIED_FIELD = "email_verified"
 #: The address waiting to replace the one on file, and when its link went.
 PENDING_EMAIL_FIELDS = ("pending_email", "pending_email_sent_at")
+#: Which contact method the account holder would rather be reached by.
+PREFERRED_CONTACT_FIELD = "preferred_contact"
+#: The contact methods a preference can name. Each choice's value is the name
+#: of the column that holds that method (``email``, ``phone``, ``discord``).
+CONTACT_METHOD_FIELDS = tuple(
+    method for method, _label in AbstractOrigamiUser.CONTACT_CHOICES
+)
+#: The columns whose writes can change which preference is allowed.
+PREFERENCE_SETTLING_FIELDS = frozenset(
+    {*CONTACT_METHOD_FIELDS, PREFERRED_CONTACT_FIELD}
+)
+
+
+def filled_contact_methods(account: object) -> list[str]:
+    """The contact methods ``account`` has filled in, in the choices' order.
+
+    A blank or all-space value is not a way to reach anyone.
+
+    Args:
+        account: A user, or a migration's historical user.
+
+    Returns:
+        The method names, each one of :data:`CONTACT_METHOD_FIELDS`.
+    """
+    return [
+        method
+        for method in CONTACT_METHOD_FIELDS
+        if str(getattr(account, method) or "").strip()
+    ]
+
+
+def settled_preferred_contact(filled: Collection[str], chosen: str) -> str:
+    """The preferred contact an account with ``filled`` methods holds.
+
+    The rule the profile and sign-up pages show (``preferred_contact.js``):
+    with one method there is nothing to choose, so it is that one; with more,
+    the holder's choice stands while it names one of them; otherwise none.
+
+    Args:
+        filled: The methods filled in (:func:`filled_contact_methods`).
+        chosen: The preference as posted or stored.
+
+    Returns:
+        A method from ``filled``, or ``""``.
+    """
+    if len(filled) == 1:
+        return next(iter(filled))
+    return chosen if chosen in filled else ""
 
 
 class User(AbstractOrigamiUser):
@@ -59,6 +110,37 @@ class User(AbstractOrigamiUser):
         db_default="",
     )
     pending_email_sent_at = models.DateTimeField(null=True, blank=True)
+
+    def save(self, *args: Any, **kwargs: Any) -> None:
+        """Save, settling the preferred contact when a contact column is written.
+
+        The preference is stored settled (:func:`settled_preferred_contact`)
+        by whichever path writes a contact method or the preference itself:
+        registration, the profile's field saves, Django's admin, the email
+        confirmation and an Admin setting an address. The profile page then
+        has nothing to correct when it is opened, so viewing an account
+        writes nothing to it (issue #238); its script used to save the
+        choice on load. A save naming only other columns (a sign-in's
+        ``last_login``) leaves the preference alone.
+
+        Args:
+            *args: Passed to Django's ``save``.
+            **kwargs: Passed to Django's ``save``; ``update_fields`` gains the
+                preference when settling changes it.
+        """
+        named: Iterable[str] | None = kwargs.get("update_fields")
+        update_fields = None if named is None else set(named)
+        if update_fields is not None:
+            kwargs["update_fields"] = update_fields
+        if update_fields is None or update_fields & PREFERENCE_SETTLING_FIELDS:
+            settled = settled_preferred_contact(
+                filled_contact_methods(self), self.preferred_contact
+            )
+            if settled != self.preferred_contact:
+                self.preferred_contact = settled
+                if update_fields is not None:
+                    update_fields.add(PREFERRED_CONTACT_FIELD)
+        super().save(*args, **kwargs)
 
     # Plain Meta (not inheriting AbstractOrigamiUser.Meta) to match this app's
     # existing recorded migration state exactly — inheriting would add explicit

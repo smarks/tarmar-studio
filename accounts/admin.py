@@ -7,7 +7,13 @@ from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.forms import ModelForm
 from django.http import HttpRequest
 
-from .models import EMAIL_VERIFIED_FIELD, PENDING_EMAIL_FIELDS, ROLE_FIELDS, User
+from .models import (
+    EMAIL_VERIFIED_FIELD,
+    PENDING_EMAIL_FIELDS,
+    PREFERRED_CONTACT_FIELD,
+    ROLE_FIELDS,
+    User,
+)
 from .wording import UserAdminWords, admin_words
 
 if TYPE_CHECKING:
@@ -33,7 +39,7 @@ def change_page_fieldsets(words: UserAdminWords) -> Fieldsets:
     return BaseUserAdmin.fieldsets + (  # type: ignore[reportOperatorIssue]  # django-stubs types UserAdmin.fieldsets as optional and fixed-arity, so concatenating extra fieldset tuples doesn't type-check even though it works at runtime
         (
             words.profile,
-            {"fields": (REAL_NAME_FIELD, "phone", "discord", "preferred_contact")},
+            {"fields": (REAL_NAME_FIELD, "phone", "discord", PREFERRED_CONTACT_FIELD)},
         ),
         (words.roles, {"fields": ROLE_FIELDS}),
         # Issue #931: password reset mails only a confirmed address. An
