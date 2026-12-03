@@ -144,8 +144,9 @@ NAV_GUIDES: list[GuideSpec] = [
         key="gms_guide",
         title="Tarmar — Game Master's Guide",
         blurb=(
-            "The complete Game Master's guide to Tarmar — for the GM only. Contains "
-            "the hidden mechanics, regional detail, generators, scenario seeds, and "
+            "The complete Game Master's guide to Tarmar — for the Game Master "
+            "only. Contains the hidden mechanics, regional detail, generators, "
+            "scenario seeds, and "
             "reference material that players should not read. For the deep cosmology "
             "and design reasoning, see the separate Author's Bible and Canon files."
         ),

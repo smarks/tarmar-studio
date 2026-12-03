@@ -18,6 +18,7 @@ from django.urls import reverse
 
 from accounts.views import player_journal
 from battle.models import Battle, BattleCombatant
+from common.roles import AI_GAME_MASTER
 from common.test_helpers import BaseTestCase, create_character
 from gm.models import GMSession
 
@@ -201,7 +202,7 @@ class JournalPageTest(BaseTestCase):
             html,
         )
         self.assertIn("Create your first character", html)
-        self.assertIn("No Game Master sessions yet", html)
+        self.assertIn(f"No {AI_GAME_MASTER} sessions yet", html)
         self.assertIn("No battles yet", html)
 
     def test_the_players_own_characters_are_listed_with_their_sheets(self) -> None:

@@ -16,6 +16,7 @@ const {
     test, expect, loginAs, TEST_USER, TEST_ADMIN, escaped,
 } = require('./fixtures');
 const { readDjangoShell, readDjangoJson } = require('./django');
+const { ROLE_NAMES } = require('./role-names');
 
 const CREATE_URL = '/tarmar/characters/create/';
 
@@ -491,7 +492,7 @@ test.describe('Creation follows the loaded canon\'s rules (#59)', () => {
         const shownCoin = page.locator('[data-readonly-field="starting_coin"]');
         if (coin === null) {
             expect(character.starting_coin).toBeNull();
-            await expect(shownCoin).toHaveText('Consult GM');
+            await expect(shownCoin).toHaveText(`Consult ${ROLE_NAMES.human.informal}`);
         } else if (typeof coin === 'number') {
             expect(character.starting_coin).toBe(coin);
             await expect(shownCoin).toHaveText(String(coin));

@@ -1960,21 +1960,21 @@ describe('while the GM is working (issue #398)', () => {
         await settle();
 
         expect(status.hidden).toBe(false);
-        expect(status.textContent).toBe('The Game Master is working');
+        expect(status.textContent).toBe(`The ${TEST_ROLE_NAMES.ai.formal} is working`);
         expect(document.getElementById('send-btn').disabled).toBe(true);
         expect(document.getElementById('user-input').disabled).toBe(false);
 
         stream.push('data: {"procedure":{"label":"5 years on the magic track for Sister","ran":true,"lines":["⚙️ magic year 1"]}}\n\n');
         await settle();
-        expect(status.textContent).toBe('The Game Master is working: 5 years on the magic track for Sister');
+        expect(status.textContent).toBe(`The ${TEST_ROLE_NAMES.ai.formal} is working: 5 years on the magic track for Sister`);
 
         stream.push('data: {"gm_roll":{"line":"🎲 2d6 = 7"}}\n\n');
         await settle();
-        expect(status.textContent).toBe('The Game Master is working: rolling dice');
+        expect(status.textContent).toBe(`The ${TEST_ROLE_NAMES.ai.formal} is working: rolling dice`);
 
         stream.push('data: {"token":"Both twins are built."}\n\n');
         await settle();
-        expect(status.textContent).toBe('The Game Master is working: writing');
+        expect(status.textContent).toBe(`The ${TEST_ROLE_NAMES.ai.formal} is working: writing`);
 
         stream.push('data: {"done":true,"full_response":"Both twins are built."}\n\n');
         stream.end();

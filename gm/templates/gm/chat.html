@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load static %}
 {% load local_time %}
-{% block title %}Game Master — Tarmar Studio{% endblock %}
+{% block title %}{% role_name "ai" "formal" %} — Tarmar Studio{% endblock %}
 
 {% block extra_head %}
 <link rel="stylesheet" href="{% static 'css/battle.css' %}">
@@ -65,7 +65,7 @@ session picker takes (issues #431, #864).{% endcomment %}
             <form class="gm-mode-switch" method="post" action="{% url 'gm:mode' %}">
                 {% csrf_token %}
                 {% if active_session %}<input type="hidden" name="session_id" value="{{ active_session.pk }}">{% endif %}
-                <label class="sr-only" for="gm-mode-select">Game Master mode</label>
+                <label class="sr-only" for="gm-mode-select">{% role_name "ai" "formal" %} mode</label>
                 <select id="gm-mode-select" name="mode">
                     {% for option in session_mode_options %}
                     <option value="{{ option.value }}" data-description="{{ option.description }}" data-placeholder="{{ option.placeholder }}" data-opening="{{ option.opening }}"{% if option.selected %} selected{% endif %}>{{ option.label }}</option>
@@ -152,7 +152,7 @@ session picker takes (issues #431, #864).{% endcomment %}
         <div class="command-bar" id="gm-command-bar">
             <button class="cmd-btn" type="button" data-command="roll" data-command-arg="3d6" title="Roll 3d6">Roll 3d6</button>
             <button class="cmd-btn" type="button" data-command="state" title="Game state summary">State</button>
-            <button class="cmd-btn" id="gm-fight-button" type="button" title="Take the fight to the hex board (the GM picks the foes)">Fight</button>
+            <button class="cmd-btn" id="gm-fight-button" type="button" title="Take the fight to the hex board (the {% role_name "ai" "informal" %} picks the foes)">Fight</button>
             {# It renames the session; it is called Rename (issue #339, item 10). #}
             <button class="cmd-btn" type="button" data-action="rename-session" title="Rename this session">Rename</button>
             {# The whole session as a file, hidden entries included, for a bug report (issue #389). #}

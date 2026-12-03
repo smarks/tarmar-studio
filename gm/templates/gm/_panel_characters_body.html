@@ -20,6 +20,6 @@ note, stay as typed through that (gm-panel-drafts.js, issues #864, #16).
     {% for sheet in panel_characters %}
     {% include "gm/_panel_sheet.html" with sheet=sheet ledger=None heading=sheet.name character=None first=False %}
     {% empty %}
-    {% if not panel_drafts %}<p class="gm-sheet-empty" id="gm-sheets-empty">No characters in this session yet. Attach one above and the GM will know their sheet.</p>{% endif %}
+    {% if not panel_drafts %}<p class="gm-sheet-empty" id="gm-sheets-empty">No characters in this session yet. Attach one above and the {% role_name "ai" "formal" %} will know their sheet.</p>{% endif %}
     {% endfor %}
     </div>

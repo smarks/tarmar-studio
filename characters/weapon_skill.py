@@ -20,6 +20,7 @@ import functools
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from common.roles import GAME_MASTER
 from reference.rules_file import derived_from_rules
 
 from .combat import SKILL_BONUS_PER_LEVEL, weapon_skill_bonus
@@ -271,7 +272,7 @@ def record_weapon_skill(
         raise CharacterChangeError(f"Unknown weapon: {item_id}")
     if not needs_weapon_tie(skill_name) and not is_game_master:
         raise CharacterChangeError(
-            "This Weapon skill is already tied to its weapon; only a Game Master "
+            f"This Weapon skill is already tied to its weapon; only a {GAME_MASTER} "
             "can change which"
         )
     target = weapon_skill_name(item_id)

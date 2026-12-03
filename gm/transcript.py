@@ -26,6 +26,7 @@ from django.utils.text import slugify
 
 from common.context_processors import git_info
 from common.instants import labelled_instant
+from common.roles import AI_GAME_MASTER, GAME_MASTER
 
 from .messages import TYPED_KEY
 from .models import GMEvent, GMSession, GMTurnRecord
@@ -315,7 +316,7 @@ def _fold_lines(session: GMSession) -> list[str]:
 
 def _turn_start_lines(record: GMTurnRecord, number: int) -> list[str]:
     started = labelled_instant(record.started_at)
-    authority = "Game Master authority" if record.is_game_master else "player"
+    authority = f"{GAME_MASTER} authority" if record.is_game_master else "player"
     prompt = (
         record.prompt.prompt_hash[:SHORT_HASH_LENGTH] if record.prompt else "unknown"
     )
@@ -385,7 +386,7 @@ def render_transcript_text(session: GMSession, *, for_game_master: bool) -> str:
     history = session.history
     records = _records(session)
     lines = [
-        "TARMAR STUDIO · GM SESSION TRANSCRIPT",
+        f"TARMAR STUDIO · {AI_GAME_MASTER.upper()} SESSION TRANSCRIPT",
         RULE,
         f"Session {session.pk}: {session.name}",
         f"Owner: {_owner(session)}",
@@ -437,7 +438,7 @@ def render_transcript_text(session: GMSession, *, for_game_master: bool) -> str:
         lines.append("(none: every record here was written by the turns)")
     for edit in edits:
         stamp = labelled_instant(edit.created_at)
-        authority = "Game Master authority" if edit.is_game_master else "player"
+        authority = f"{GAME_MASTER} authority" if edit.is_game_master else "player"
         lines.append(f"{stamp} · {authority} · {edit.line}")
         lines.append(f"  before: {_compact(edit.before)}")
         lines.append(f"  after: {_compact(edit.after)}")

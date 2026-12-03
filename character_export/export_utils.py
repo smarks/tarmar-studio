@@ -322,7 +322,7 @@ def generate_character_markdown(character) -> str:
     lines.append(f"- **Location:** {character.location}")
     lines.append(f"- **Literacy:** {character.literacy_summary}")
     lines.append(f"- **Wealth Level:** {character.wealth_level}")
-    # A Rich character's coin is the purse's "Consult GM" until set (issues
+    # A Rich character's coin is the purse's "Consult DM" until set (issues
     # #749, #136).
     coin = (
         characters_words().purse.consult_gm

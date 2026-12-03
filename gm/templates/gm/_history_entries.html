@@ -29,7 +29,7 @@ are what the model now reads as this recap. A Game Master may correct
 it; the server checks the account too.{% endcomment %}
 <section class="message gm-fold-recap" id="gm-fold-recap" data-history-turn="{{ turn.number }}" aria-labelledby="gm-fold-recap-heading">
     <h3 class="message-role" id="gm-fold-recap-heading">Recap so far</h3>
-    <p class="gm-fold-note">The {{ msg.covers }} message{{ msg.covers|pluralize }} above {{ msg.covers|pluralize:"is,are" }} now read by the Game Master as this recap, not word for word.</p>
+    <p class="gm-fold-note">The {{ msg.covers }} message{{ msg.covers|pluralize }} above {{ msg.covers|pluralize:"is,are" }} now read by the {% role_name "ai" "formal" %} as this recap, not word for word.</p>
     <div class="message-content" id="gm-fold-recap-text">{{ msg.content }}</div>
     <p class="gm-panel-status" id="gm-fold-recap-status" role="status"{% if not msg.set_by %} hidden{% endif %}>{{ msg.set_by|default:"" }}</p>
     {% if is_game_master %}
@@ -49,7 +49,7 @@ it; the server checks the account too.{% endcomment %}
 /character save report) -- shown as text, never markdown.{% endcomment %}
 <div class="message {{ msg.role }}{% if msg.kind %} notice{% endif %}" data-history-turn="{{ turn.number }}"{% if msg.kind == 'fight_verdict' %} data-battle-verdict="{{ msg.battle_id }}:{{ msg.battle_ending }}"{% endif %}>
     {% comment %}A notice is the app speaking, not the Game Master (issue #339, item 11; #785).{% endcomment %}
-    <div class="message-role">{% if msg.role == 'user' %}You{% elif msg.kind %}Notice{% else %}GM{% endif %}</div>
+    <div class="message-role">{% if msg.role == 'user' %}You{% elif msg.kind %}Notice{% else %}{% role_name "ai" "informal" %}{% endif %}</div>
     <div class="message-content" {% if msg.role == 'assistant' and not msg.kind %}data-markdown{% endif %}>{{ msg.content }}</div>
 </div>
 {% endif %}

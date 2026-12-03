@@ -43,6 +43,24 @@
     }
 
     /**
+     * A role's name (issue #198), read from the ``role-names`` block base.html
+     * writes from config/role-names.toml, so no script spells one.
+     *
+     * @param {'human'|'ai'} role ``human`` runs the table; ``ai`` is the AI.
+     * @param {'formal'|'formal_plural'|'informal'|'informal_plural'} form The
+     *     formal name for headings and explanations, the informal one for
+     *     compact labels.
+     * @returns {string} The name.
+     */
+    function roleName(role, form) {
+        const block = document.getElementById('role-names');
+        if (!block) { throw new Error('The page has no role-names block (base.html writes it)'); }
+        const name = JSON.parse(block.textContent)[role]?.[form];
+        if (typeof name !== 'string') { throw new Error(`No role name ${role}.${form}`); }
+        return name;
+    }
+
+    /**
      * The header that marks a request as the page's script rather than a
      * plain form post. ``common.helpers.wants_json`` reads it, so an endpoint
      * that serves both answers a script in JSON, a server failure included
@@ -563,6 +581,7 @@
     root.filledWords = filledWords;
     root.appendFilledWords = appendFilledWords;
     root.pageNavigation = pageNavigation;
+    root.roleName = roleName;
 
     // Export for testing (Node.js environment)
     if (typeof module !== 'undefined' && module.exports) {
@@ -570,7 +589,7 @@
             csrfToken, SCRIPT_CALLER_HEADERS, postWithCsrf, postJson, postForSuccess, bindCommitKeys, readCaret, putCaret, elementByFocusKey, formatSigned,
             requestHeld, holdRequest, paintHeldControl, setRenderedDisabled, submitButtonsOf,
             uiNotify, uiConfirm, uiPrompt, paintNameChrome, pageNavigation, filledWords, appendFilledWords,
-            showFieldError, clearFieldError, FIELD_NETWORK_ERROR
+            showFieldError, clearFieldError, FIELD_NETWORK_ERROR, roleName
         };
     }
 })(typeof globalThis !== 'undefined' ? globalThis : window);

@@ -33,6 +33,7 @@ from characters.views.characters import (
     aging_preview_horizon_age,
     survival_naturals_note,
 )
+from common.roles import AI_GAME_MASTER, DM, GAME_MASTER
 from common.test_helpers import BaseTestCase, create_character
 from gm.character_schema import character_fields
 from gm.ledger import DraftLedger, draft_defaults
@@ -77,13 +78,13 @@ DEFAULT_HELP = {
     ),
     "fatigue_roll": (
         "The 2d6 roll folded into Fatigue. Rolled once, by the server: roll it "
-        "here, or in a Games Master session. Only a Game Master can have it "
+        f"here, or in an {AI_GAME_MASTER} session. Only a {GAME_MASTER} can have it "
         "rolled again."
     ),
     "wealth_level": (
         "Lifestyle tier you can sustain between adventures — rolled separately "
         "from Provenance. Sets starting coin: Subsistence 10, Moderate 100, "
-        "Merchant 100 + d100, Rich by GM."
+        f"Merchant 100 + d100, Rich by {DM}."
     ),
     "free_skill_points": (
         "Unspent points from earned experience. Allocate via the + button on "
@@ -96,7 +97,7 @@ DEFAULT_HELP = {
     ),
     "skill_check": (
         "Roll 2d6 + the governing attribute's modifier + your skill level against "
-        "the difficulty the GM sets. A natural 12 always succeeds, a natural 2 "
+        f"the difficulty the {GAME_MASTER} sets. A natural 12 always succeeds, a natural 2 "
         "always fails. help_text.skill_modifier help_text.any_attribute 2d6 "
         "help_text.attribute_check help_text.any_attribute 3d6"
     ),
@@ -284,11 +285,11 @@ class InventedRulesTest(SimpleTestCase):
             "fatigue": "Formula: CON + fatigue roll.",
             "fatigue_roll": "The 1d8+1 roll folded into Fatigue.",
             "wealth_level": "Sets starting coin: Poor 5, Comfortable 50 + 2d6, "
-            "Wealthy by GM.",
+            f"Wealthy by {DM}.",
             "location": "the two points the old origin gave are taken back, "
             "points you bought stay, and the new origin's two are added. ",
             "skill_check": "Roll 3d4 + the governing attribute's modifier + your "
-            "skill level against the difficulty the GM sets. A natural 11 always "
+            f"skill level against the difficulty the {GAME_MASTER} sets. A natural 11 always "
             "succeeds, a natural 3 always fails. help_text.skill_modifier "
             "help_text.any_attribute 3d4 help_text.attribute_check "
             "help_text.any_attribute 2d8",

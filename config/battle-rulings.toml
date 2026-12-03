@@ -428,10 +428,12 @@ completed = "{name} completes {working}: {roll}, a success ({mana} mana gathered
 failed_handed_back = "{name}'s {working} fails: {roll}; the {mana_returned} mana gathered is handed back ({mana_left} left; Channel {channel})"
 debt_handed_back = "{line}, and {debt_returned} comes off the debt, leaving a debt of {debt}"
 failed_spent = "{name}'s {working} fails: {roll}; the {mana} mana gathered is spent ({mana_left} left; Channel {channel})"
-# A working whose effect the rules leave to the Game Master; {magnitude} is
-# magnitude_clause where the effect rolls dice, empty otherwise.
-narrated = "{name}'s {working} goes off: tier {tier}{magnitude}, for the Game Master to describe"
-narrated_naming = "{name}'s {working} goes off, naming {target}: tier {tier}{magnitude}, for the Game Master to describe"
+# A working whose effect the rules leave to whoever runs the fight: a Game
+# Master at a table, the AI-Game Master in its own session, so the wording
+# names neither. {magnitude} is magnitude_clause where the effect rolls dice,
+# empty otherwise.
+narrated = "{name}'s {working} goes off: tier {tier}{magnitude}, its effect for whoever runs the fight to describe"
+narrated_naming = "{name}'s {working} goes off, naming {target}: tier {tier}{magnitude}, its effect for whoever runs the fight to describe"
 magnitude_clause = ", magnitude {magnitude}"
 # A healing working that restores another figure; {left} is what their pool
 # then holds.

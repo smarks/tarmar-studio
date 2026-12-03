@@ -9,6 +9,7 @@ from unittest.mock import patch
 from django.urls import reverse
 
 from characters.models import Character
+from common.roles import DM
 from common.test_helpers import BaseTestCase, create_character
 
 
@@ -906,7 +907,7 @@ class CharacterViewsTest(BaseTestCase):
         character.refresh_from_db()
         self.assertIsNone(character.starting_coin)
         page = self.client.get(reverse("characters:edit", args=[character.pk])).content
-        self.assertIn(b'placeholder="Consult GM"', page)
+        self.assertIn(f'placeholder="Consult {DM}"'.encode(), page)
 
     def test_character_update_total_xp_returns_level(self):
         """Updating total_xp returns the computed level."""

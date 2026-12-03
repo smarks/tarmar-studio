@@ -37,6 +37,7 @@ from characters.rules import (
 from characters.skill_rules import skill_rules
 from characters.skills import ARCANE_SKILL_NAME
 from common.number_words import number_in_words
+from common.roles import AI_GAME_MASTER, DM, GAME_MASTER
 from reference.rules_file import derived_from_rules
 
 if TYPE_CHECKING:
@@ -81,7 +82,7 @@ _WRITTEN_HELP: Mapping[str, str] = MappingProxyType(
         # Physical
         "appearance": (
             "Roll 1d6: 1 is pretty, 6 is ugly, 2-5 unremarkable. A 1 or 6 stands "
-            "as rolled — ask the GM to further qualify what it means."
+            f"as rolled — ask the {GAME_MASTER} to further qualify what it means."
         ),
         # Provenance / wealth
         "provenance_class": (
@@ -93,7 +94,7 @@ _WRITTEN_HELP: Mapping[str, str] = MappingProxyType(
         # Skills / experience
         "free_spell_points": (
             "The Mana Pool: the Magic track's Spell Point results, plus any mana a "
-            "Game Master grants. Skill points do not convert into it. Spells are "
+            f"{GAME_MASTER} grants. Skill points do not convert into it. Spells are "
             "learned by putting skill points into them (level I casts the spell); "
             "casting costs mana equal to the spell's level and rolls 3d6 ≤ INT or "
             "WIS."
@@ -104,7 +105,7 @@ _WRITTEN_HELP: Mapping[str, str] = MappingProxyType(
         ),
         "total_xp": (
             "Lifetime experience. Drives your level. Earned in play and prior "
-            "experience; only a Game Master can change it by hand."
+            f"experience; only a {GAME_MASTER} can change it by hand."
         ),
         # Combat / equipment
         "armor_stops": (
@@ -139,8 +140,8 @@ _WRITTEN_HELP: Mapping[str, str] = MappingProxyType(
             "Target Number (weapon class vs the defender's armor, plus shield and "
             "dodge), your to-hit total, the roll, and damage after stops. A natural "
             "20 rolls to confirm a severe critical; a natural 1 rolls the fumble "
-            "subtable. The four 'GM supplies' fields describe your target — ask the "
-            "GM for them. The skill added is decided from the weapon: a Weapon skill "
+            f"subtable. The four '{DM} supplies' fields describe your target — ask the "
+            f"{GAME_MASTER} for them. The skill added is decided from the weapon: a Weapon skill "
             "gives its full level with the weapon it was taken for and half with "
             "another of the same class; Archery covers bows and crossbows. The "
             "to-hit and damage "
@@ -250,8 +251,8 @@ def _fatigue_roll_help() -> str:
     """The Fatigue roll's help, with the canon's dice."""
     return (
         f"The {character_rules().fatigue_roll.dice} roll folded into Fatigue. "
-        "Rolled once, by the server: roll it here, or in a Games Master "
-        "session. Only a Game Master can have it rolled again."
+        f"Rolled once, by the server: roll it here, or in an {AI_GAME_MASTER} "
+        f"session. Only a {GAME_MASTER} can have it rolled again."
     )
 
 
@@ -306,7 +307,7 @@ def _game_master_origin_help() -> str:
     if not origins:
         return ""
     return (
-        f" {origins} has no check to roll: the Game Master rules whether the "
+        f" {origins} has no check to roll: the {GAME_MASTER} rules whether the "
         "character can read, and that ruling fixes the origin the way a roll does."
     )
 
@@ -340,14 +341,14 @@ def _location_help() -> str:
     return (
         f"Where your character grew up.{_origin_grants()} Changing the origin "
         f"moves the grant: {_origin_grant_moves()}. Roll or choose the origin "
-        "before rolling literacy; a rolled origin is final, and only a Game "
-        "Master can change it. The literacy check is "
+        "before rolling literacy; a rolled origin is final, and only a "
+        f"{GAME_MASTER} can change it. The literacy check is "
         "the check to read at all, not the Literacy skill, and the origin's "
         "number is a penalty on it — added to the "
         f"{character_rules().literacy_roll.dice} roll, equivalently taken "
         f"off INT{_hardest_origin_help()}. Roll "
-        "it once with Roll literacy; a Game Master may roll it again. Once "
-        "it is rolled only a Game Master can change the origin, and doing so "
+        f"it once with Roll literacy; a {GAME_MASTER} may roll it again. Once "
+        f"it is rolled only a {GAME_MASTER} can change the origin, and doing so "
         f"rolls literacy again against the new one.{_game_master_origin_help()}"
     )
 
@@ -401,7 +402,7 @@ def _skill_check_help(words: "HelpTextWords") -> str:
     check = skill_rules().skill_check
     return (
         f"Roll {check.dice} + the governing attribute's modifier + your skill "
-        f"level against the difficulty the GM sets. A natural "
+        f"level against the difficulty the {GAME_MASTER} sets. A natural "
         f"{check.natural_success} always succeeds, a natural "
         f"{check.natural_failure} always fails. "
         f"{_checks_help(words, words.any_attribute, governed=True)}"

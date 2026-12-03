@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 from django.test import SimpleTestCase, override_settings
 
+from common.roles import AI_DM
 from common.rolling import Roller
 from common.test_helpers import BaseTestCase
 
@@ -111,7 +112,7 @@ class RollLineTest(SimpleTestCase):
     def test_the_dice_line_shows_the_faces_and_never_recomputes(self):
         self.assertEqual(
             dice_line(self.rolled(purpose="reaction")),
-            "🎲 GM rolls 2d6 for reaction: [4, 3] = 7",
+            f"🎲 {AI_DM} rolls 2d6 for reaction: [4, 3] = 7",
         )
         self.assertEqual(
             dice_line(self.rolled(roller="Grishak")), "🎲 Grishak rolls 2d6: [4, 3] = 7"
@@ -185,9 +186,10 @@ class GMRollTurnTest(BaseTestCase):
             payloads = self.post({"message": "The patrol spots me"}, stream)
 
         (roll,) = [frame["gm_roll"] for frame in payloads if "gm_roll" in frame]
-        self.assertEqual(roll["line"], "🎲 GM rolls 2d6 for reaction: [4, 3] = 7")
+        self.assertEqual(roll["line"], f"🎲 {AI_DM} rolls 2d6 for reaction: [4, 3] = 7")
         self.assertIn(
-            "GM rolls 2d6 for reaction: [4, 3] = 7", stream.calls[1][-1]["content"]
+            f"{AI_DM} rolls 2d6 for reaction: [4, 3] = 7",
+            stream.calls[1][-1]["content"],
         )
         session_id = payloads[-1]["session_id"]
         page = self.client.get(f"/tarmar/gm/?session={session_id}")

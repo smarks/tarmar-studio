@@ -44,6 +44,7 @@ from characters.skills import (
     selectable_tracks,
     track_key_for,
 )
+from common.roles import GAME_MASTER
 
 from ..models import (
     CampaignState,
@@ -1035,7 +1036,7 @@ def _refusal(
 #: Why a player's skill check may not carry the Game Master's overrides.
 PLAYER_SKILL_CHECK_ERROR = (
     "action {index} (skill_check): a player's skill check carries no "
-    "difficulty, attribute or total -- those are the Game Master's to set; "
+    f"difficulty, attribute or total -- those are the {GAME_MASTER}'s to set; "
     "plan it with the character and the skill alone"
 )
 
@@ -1044,7 +1045,7 @@ PLAYER_SKILL_CHECK_ERROR = (
 #: modifier (#953).
 PLAYER_ATTRIBUTE_CHECK_ERROR = (
     "action {index} (attribute_check): a player's attribute check carries no "
-    "total or modifier -- the dice are rolled here, and only the Game Master "
+    f"total or modifier -- the dice are rolled here, and only the {GAME_MASTER} "
     "states his table's or sets a modifier; plan it with the character and "
     "the attribute alone"
 )

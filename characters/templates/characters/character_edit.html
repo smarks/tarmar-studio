@@ -75,7 +75,7 @@ badge in place).
         Public &mdash; any registered user can view this character
     </label>
     {% else %}
-    <span class="visibility-note">You are viewing {{ character.user.username }}&rsquo;s character. Only the owner and DMs can edit it.</span>
+    <span class="visibility-note">You are viewing {{ character.user.username }}&rsquo;s character. Only the owner and {% role_name "human" "informal_plural" %} can edit it.</span>
     {% endif %}
 </p>
 
@@ -193,7 +193,7 @@ runs.
                 <th>Dragonborn</th>
                 <td>
                     {% if can_edit %}<div class="editable-field" data-field="is_dragonborn"><input type="checkbox" class="autosave" aria-label="Dragonborn"{% if character.is_dragonborn %} checked{% endif %}></div>{% else %}{{ character.is_dragonborn|yesno:"Yes,No" }}{% endif %}
-                    <span class="formula">The Game Master's secret: the player's sheet never shows it.</span>
+                    <span class="formula">The {% role_name "human" "formal" %}'s secret: the player's sheet never shows it.</span>
                 </td>
             </tr>
             {% endif %}
@@ -305,8 +305,8 @@ runs.
             Rendered only where the model carries the field (migration 0022).{% endcomment %}
             {% if sheet_fields.origin_ruling %}
             <tr id="origin-ruling-row"{% if not character.origin_defers_to_game_master %} hidden{% endif %}>
-                <th>Game Master's ruling</th>
-                <td>{% editable_text character "origin_ruling" can_edit "Game Master's ruling on the origin" %}</td>
+                <th>{% role_name "human" "formal" %}'s ruling</th>
+                <td>{% role_name "human" "formal" as game_master %}{% editable_text character "origin_ruling" can_edit game_master|add:"'s ruling on the origin" %}</td>
             </tr>
             {% endif %}
             <tr id="literacy-row">
@@ -320,7 +320,7 @@ runs.
                     {% if may_rule_literacy %}
                     {% comment %}The Game Master's ruling (issue #743): an origin the rules leave to him has no check to roll, so he decides. Hidden, not left out, at any other origin, since changing the Origin can bring it back.{% endcomment %}
                     <span id="literacy-ruling-control"{% if not can_rule_literacy %} hidden{% endif %}>
-                        <label for="literacy-ruling-select">Game Master's ruling</label>
+                        <label for="literacy-ruling-select">{% role_name "human" "formal" %}'s ruling</label>
                         <select id="literacy-ruling-select">
                             <option value=""{% if character.literacy_ruling is None %} selected{% endif %}>Undecided</option>
                             <option value="literate"{% if character.literacy_ruling is True %} selected{% endif %}>Literate</option>
@@ -348,7 +348,7 @@ runs.
             <tr>
                 <th>Starting Coin</th>
                 <td>
-                    {% editable_number character "starting_coin" can_edit "Starting Coin" empty="Consult GM" %}
+                    {% role_name "human" "informal" as dm %}{% editable_number character "starting_coin" can_edit "Starting Coin" empty="Consult "|add:dm %}
                     {% comment %}Rendered hidden for a Game Master while the wealth gives no coin, so a
                     wealth change that makes the coin rollable can show it (#792 sweep).{% endcomment %}
                     {% if can_edit and is_game_master or can_edit and sheet_rolls.starting_coin.available %}
@@ -383,7 +383,7 @@ runs.
             <label>Reason
                 <input type="text" name="reason" maxlength="{{ text_limits.coin_reason }}" aria-label="Reason for the coin">
             </label>
-            <button type="button" class="button secondary mechanics-submit">Move coin (Game Master)</button>
+            <button type="button" class="button secondary mechanics-submit">Move coin ({% role_name "human" "informal" %})</button>
             <span class="mechanics-error" role="alert" hidden></span>
         </div>
         {% endif %}
@@ -541,10 +541,10 @@ runs.
                 </select>
             </label>
             {% if is_game_master %}
-            <label>Difficulty (Game Master)
+            <label>Difficulty ({% role_name "human" "informal" %})
                 <input type="number" name="difficulty" id="skill-check-difficulty" min="0" max="{{ number_limits.check_difficulty }}" aria-label="Difficulty">
             </label>
-            <label>Attribute (Game Master)
+            <label>Attribute ({% role_name "human" "informal" %})
                 <select name="attribute" aria-label="Substitute attribute">
                     <option value="">Governing attribute</option>
                     {% for attribute in skill_check_attributes %}
@@ -606,7 +606,7 @@ runs.
         {% endif %}
         {% if schools_to_choose %}
         <div class="choose-school" data-mechanics-form="chooseSchoolUrl" data-reload="true">
-            <label>{% if is_game_master %}Set the school (Game Master){% else %}Choose your school from the roll's list{% endif %}
+            <label>{% if is_game_master %}Set the school ({% role_name "human" "informal" %}){% else %}Choose your school from the roll's list{% endif %}
                 <select name="school" id="choose-school-select" aria-label="School of magic">
                     {% for school in schools_to_choose %}
                     <option value="{{ school }}">{{ school }}</option>
@@ -621,7 +621,7 @@ runs.
         {% comment %}A player's control spends a free point: hidden, not left out, at
         none, so a run that earns one shows it (issue #792).{% endcomment %}
         <div class="learn-spell{% if not is_game_master %} needs-free-points{% endif %}" data-mechanics-form="learnSpellUrl" data-reload="true"{% if not is_game_master and character.free_skill_points <= 0 %} hidden{% endif %}>
-            <label>{% if is_game_master %}Teach (Game Master, spends no points){% else %}Put a skill point into{% endif %}
+            <label>{% if is_game_master %}Teach ({% role_name "human" "informal" %}, spends no points){% else %}Put a skill point into{% endif %}
                 <select name="spell" id="learn-spell-select" aria-label="Spell to learn">
                     {% for spell in learnable_spells %}
                     <option value="{{ spell.key }}">{{ spell.name }} ({{ spell.school }} {{ spell.level }})</option>
@@ -634,13 +634,13 @@ runs.
         {% elif magic_schools and not character.magic_school %}
         <p class="learn-spell-note" id="learn-spell-note">Roll and choose a school of magic to learn its spells.</p>
         {% else %}
-        <p class="learn-spell-note" id="learn-spell-note">The battle's spells hold none of the {{ character.magic_school }} school yet; a Game Master may teach a spell of another.</p>
+        <p class="learn-spell-note" id="learn-spell-note">The battle's spells hold none of the {{ character.magic_school }} school yet; a {% role_name "human" "formal" %} may teach a spell of another.</p>
         {% endif %}
         {% comment %}A cast in the story (issue #18): the server rolls, spends the
         mana and writes the history; the line stays until the next cast.{% endcomment %}
         {% if castable_spells %}
         <div class="cast-spell" id="cast-spell" data-mechanics-form="castSpellUrl" data-result="cast-spell-result">
-            <label>{% if is_game_master %}Cast (Game Master, any spell){% else %}Cast a spell you know{% endif %}
+            <label>{% if is_game_master %}Cast ({% role_name "human" "informal" %}, any spell){% else %}Cast a spell you know{% endif %}
                 <select name="spell" id="cast-spell-select" aria-label="Spell to cast">
                     {% for spell in castable_spells %}
                     <option value="{{ spell.key }}">{{ spell.name }} ({{ spell.level }} mana, {{ casting_dice }} ≤ {{ spell.attribute }})</option>
@@ -657,7 +657,7 @@ runs.
         {% endif %}
         {% if is_game_master %}
         <div class="grant-mana" data-mechanics-form="grantManaUrl" data-reload="true">
-            <label>Raise the Mana Pool's maximum (Game Master). Mana a fight spent is restored with the Game Master's pool setting, not here.
+            <label>Raise the Mana Pool's maximum ({% role_name "human" "informal" %}). Mana a fight spent is restored with the {% role_name "human" "formal" %}'s pool setting, not here.
                 <input type="number" name="amount" min="-{{ number_limits.mana_grant }}" max="{{ number_limits.mana_grant }}" aria-label="Mana to grant">
             </label>
             <button type="button" class="button secondary mechanics-submit">Grant</button>
@@ -813,7 +813,7 @@ runs.
             {% if is_game_master %}
             <label class="in-pack-checkbox">
                 <input type="checkbox" id="add-free">
-                Give free (Game Master)
+                Give free ({% role_name "human" "informal" %})
             </label>
             {% endif %}
             <button id="add-equipment-btn" class="button" disabled>Add Item</button>
@@ -857,7 +857,7 @@ runs.
                the record's to say (issue #753), the same resolver the battle
                board seats a fighter with. The breakdown names it.{% endcomment %}
             <div class="attack-field">
-                <label for="attack-armour-tier">Defender armour <span class="gm-supplied">(GM supplies)</span></label>
+                <label for="attack-armour-tier">Defender armour <span class="gm-supplied">({% role_name "human" "informal" %} supplies)</span></label>
                 <select id="attack-armour-tier">
                     {% for tier in attack_armour_tiers %}
                     <option value="{{ tier }}">{{ tier }}</option>
@@ -865,11 +865,11 @@ runs.
                 </select>
             </div>
             <div class="attack-field">
-                <label for="attack-stops">Defender stops <span class="gm-supplied">(GM supplies)</span></label>
+                <label for="attack-stops">Defender stops <span class="gm-supplied">({% role_name "human" "informal" %} supplies)</span></label>
                 <input type="number" id="attack-stops" value="0" min="0" max="{{ number_limits.armor_stops }}">
             </div>
             <div class="attack-field">
-                <label for="attack-shield">Defender shield <span class="gm-supplied">(GM supplies)</span></label>
+                <label for="attack-shield">Defender shield <span class="gm-supplied">({% role_name "human" "informal" %} supplies)</span></label>
                 <select id="attack-shield">
                     <option value="">None</option>
                     {% for shield in attack_shields %}
@@ -878,7 +878,7 @@ runs.
                 </select>
             </div>
             <div class="attack-field">
-                <label for="attack-dodge">Defender dodge <span class="gm-supplied">(GM supplies)</span></label>
+                <label for="attack-dodge">Defender dodge <span class="gm-supplied">({% role_name "human" "informal" %} supplies)</span></label>
                 <input type="number" id="attack-dodge" value="{{ number_limits.defender_dodge_minimum }}" min="{{ number_limits.defender_dodge_minimum }}" max="{{ number_limits.defender_dodge_maximum }}">
             </div>
             <div class="attack-field">
@@ -905,7 +905,7 @@ runs.
         above rather than offered and then refused, and named here so a player
         holding one is told why instead of hunting for it.
         {% endcomment %}
-        <p class="attack-footnote" id="attack-gm-adjudicated"{% if not attack_gm_adjudicated_weapons %} hidden{% endif %}>Not listed: <span id="attack-gm-adjudicated-names">{% for name in attack_gm_adjudicated_weapons %}{{ name }}{% if not forloop.last %}, {% endif %}{% endfor %}</span> — damage varies, GM adjudicates.</p>
+        <p class="attack-footnote" id="attack-gm-adjudicated"{% if not attack_gm_adjudicated_weapons %} hidden{% endif %}>Not listed: <span id="attack-gm-adjudicated-names">{% for name in attack_gm_adjudicated_weapons %}{{ name }}{% if not forloop.last %}, {% endif %}{% endfor %}</span> — damage varies, the {% role_name "human" "formal" %} adjudicates.</p>
 
         <!-- Server-rendered combat log, newest first. This is the state-driven
              half: the result above is this page's copy of the last response,

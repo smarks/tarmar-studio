@@ -15,6 +15,7 @@ from unittest.mock import patch
 from django.core.management import CommandError, call_command
 from django.utils import timezone
 
+from common.roles import AI_DM
 from common.test_helpers import BaseTestCase
 
 from .models import GMReviewRequest, GMSession
@@ -317,7 +318,7 @@ class ReviewPageTest(BaseTestCase):
 
         self.assertContains(response, "<strong>The twins merged.</strong>")
         self.assertNotContains(response, "<script>alert")
-        self.assertContains(response, f"discuss GM review {review.pk}")
+        self.assertContains(response, f"discuss {AI_DM} review {review.pk}")
 
     def test_a_failed_review_gives_the_reason(self):
         review = _review(self.admin, status=GMReviewRequest.STATUS_CLAIMED)

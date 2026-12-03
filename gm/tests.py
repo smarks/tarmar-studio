@@ -15,6 +15,7 @@ from unittest.mock import Mock, patch
 from django.conf import settings
 from django.test import SimpleTestCase, TestCase, override_settings
 
+from common.roles import GAME_MASTER
 from common.services import ollama_client
 from common.test_helpers import (
     CANON_EXPECTATIONS,
@@ -2089,8 +2090,10 @@ class PromptMatchesTheRulesPagesTest(SimpleTestCase):
         )
 
     def test_the_starting_coin_is_the_pages(self):
+        from characters.refusal_words import refusal_words as character_words
         from gm import rules_lookup
 
+        consult_dm = character_words().purse.consult_gm
         coin = rules_lookup.look_up("starting_coin")
         page = _rules_page("characters/wealth.md")
         for row, said in (
@@ -2100,9 +2103,10 @@ class PromptMatchesTheRulesPagesTest(SimpleTestCase):
                 "| 71-95      | Merchant    | 100 + percentile dice |",
                 "Merchant 100 + percentile dice",
             ),
+            # The page's cell is the sheet's own word for a coin not yet set.
             (
-                "| 96-100     | Rich        | Consult GM            |",
-                "Rich: the Game Master sets it",
+                f"| 96-100     | Rich        | {consult_dm:<22}|",
+                f"Rich: the {GAME_MASTER} sets it",
             ),
         ):
             with self.subTest(level=said.split()[0]):

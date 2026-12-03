@@ -25,7 +25,7 @@ Expect three things from your first few hours of play:
   who people think you are in your second. Reputations in Tarmar are built
   the slow way, starting now.
 
-You do not need to know the rules to play. The GM handles the mechanics
+You do not need to know the rules to play. The Game Master handles the mechanics
 until you want them; your job is to say what your character does and mean
 it.
 
@@ -69,14 +69,14 @@ enough to take it on:
   wrong seal, and someone always needs a wall watched overnight. Trouble
   that finds you no matter where you're from.
 
-Your GM will bring one of these threads to the table — or your character's
+Your Game Master will bring one of these threads to the table — or your character's
 own past will supply one. Either way, you don't pick your first adventure
 so much as answer it.
 
-## For the GM
+## For the Game Master
 
-Bringing new players in? The tools on the GM side of the reference string
-these threads together for you (GM access required):
+Bringing new players in? The tools on the Game Master's side of the reference string
+these threads together for you (DM access required):
 
 - The [Hook Generator](/tarmar/gm/hooks/) rolls a ready-to-run hook matched
   to a party's experience, and shows its dice.

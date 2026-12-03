@@ -7,7 +7,7 @@ the attribute that matters most when you cast it.
 [Casting Spells](../casting-spells) it's also the **mana cost** — a level 4
 spell costs 4 mana to cast. *Affinity* is whichever of INT or WIS the
 [Casting Roll](../casting-spells) uses for that spell (3d6 ≤ your attribute);
-*Why* is a one-line reason, not a house rule — your GM has final say on any
+*Why* is a one-line reason, not a house rule — your Game Master has final say on any
 spell not listed here.
 
 **The general split:** INT governs spells that require precise technical
@@ -34,7 +34,7 @@ wall of stone into an exact form is technique, not insight.
 | Bolt | 3 | INT | A stronger, single-line application of the same control. | A punishing line of your element, faster and harder-hitting than a Missile, still aimed at one target or in a line through several. The step up in level buys raw power, not new tricks. |
 | Shield (Elemental) | 4 | INT | Holding a precise, constantly-adjusting ward around yourself. | A personal ward that dampens or deflects incoming attacks of the caster's chosen element. It has to track and cancel force in real time, which is why it costs more than the offensive spells beneath it. Distinct from Protection's **Shield**, below — this one only stops its own element. |
 | Barrier | 5 | INT | Shaping a standing, lasting structure out of raw element. | A wall or dome of the chosen element, large enough to block movement and line of sight, or to box enemies in. Holds its shape without the caster's continued attention once it's up, though it still needs renewal to persist past the turn it's cast. |
-| Elemental | 6 | INT | The school's capstone: total command of the medium. | The full expression of the school — a lasting, powerful manifestation of the caster's element, closer to summoning a localized force of nature than throwing a spell. GMs should treat its exact effect as a set-piece, not a fixed stat block. |
+| Elemental | 6 | INT | The school's capstone: total command of the medium. | The full expression of the school — a lasting, powerful manifestation of the caster's element, closer to summoning a localized force of nature than throwing a spell. Game Masters should treat its exact effect as a set-piece, not a fixed stat block. |
 
 ## Passage
 
@@ -54,7 +54,7 @@ straight down the list.
 | Lock | 3 | INT | The offensive twin of Knock: precisely jamming a mechanism. | Seals a mundane lock, latch, or door shut against anyone but the caster — the reverse of Knock, and just as easily countered by a rival caster's Knock. |
 | Breathing | 4 | INT | Sustaining an exact physical condition around the body. | Lets the target breathe normally underwater, in smoke, or in thin air for the duration — a precise, sustained alteration of the air immediately around them rather than a change to their body. |
 | Flying | 5 | INT | Continuous, exacting control over the target's own momentum. | Grants the target true, controlled flight for the duration. High-cost and high-value: it turns the vertical axis and any water or chasm into a non-obstacle, which is exactly why it sits near the top of the school. |
-| Pass Wall | 6 | INT | Precisely unmaking a solid barrier for a moment. | Opens a temporary passage straight through a wall or similar solid barrier, closing again once the spell ends (with anyone still inside when it closes at the GM's mercy). |
+| Pass Wall | 6 | INT | Precisely unmaking a solid barrier for a moment. | Opens a temporary passage straight through a wall or similar solid barrier, closing again once the spell ends (with anyone still inside when it closes at the Game Master's mercy). |
 | Shape Change | 7 | INT | The school's capstone: total technical control of one's own form. | Reshapes the caster's own body into another form — animal, or something stranger — for the duration. The highest-level Passage spell for a reason: getting every detail of an unfamiliar body right, and getting back, is exacting work. |
 
 ## Protection
@@ -68,7 +68,7 @@ what's coming, which puts most of it on the **WIS** side of the split.
 | Shield (Protection) | 1 | WIS | A defensive instinct, not a shaped effect. | A general ward that improves the target's chances against an incoming attack (mundane or magical) rather than blocking one element specifically. Where Elemental's **Shield** is a precise dampening field, this one is closer to a heightened sense of danger made physical. |
 | Detect Magic | 1 | INT | Reading a trace of worked power is perception, not judgment. | See Passage, above — the same spell, taught on this track as well. |
 | Shield Wall | 2 | WIS | Extending protective instinct to a group. | Extends a Shield-like ward across a line of allies rather than a single target — a formation spell, cast by whoever is standing where the enemy will hit hardest. |
-| Knowledge | 2 | WIS | Insight and judgment about what's known, not a technical readout. | Surfaces relevant facts the caster (or a target) doesn't consciously know, at the GM's discretion — closer to a flash of applied wisdom than a spell-as-search-engine. |
+| Knowledge | 2 | WIS | Insight and judgment about what's known, not a technical readout. | Surfaces relevant facts the caster (or a target) doesn't consciously know, at the Game Master's discretion — closer to a flash of applied wisdom than a spell-as-search-engine. |
 | Minor Protection from Element | 3 | WIS | Judging and blunting a specific danger. | Grants meaningful resistance to one element (fire, cold, and so on) for the duration — the practical answer to Elemental's offensive spells. |
 | Major Protection from Element | 4 | WIS | The stronger form of the same protective judgment. | As Minor Protection, but the resistance is much harder to overcome — the answer to a caster who's learned Barrier or Elemental in that same element. |
 | Encase | 5 | WIS | A defensive judgment call taken to its extreme: total isolation. | Seals the target (willing or not) inside a nearly impenetrable shell — the strongest single-target defense in the school, and a favorite for containing something dangerous rather than protecting an ally. |
@@ -126,10 +126,10 @@ sense-impression or raw compulsion (technique, so **INT**).
 | Major Illusion | 5 | INT | The strongest single-sense illusion the school offers. | A large, detailed, and durable illusion, potentially fooling more than one sense at once and holding up to real scrutiny far longer than Illusion. |
 | Area Effect | 5 | INT | Extending precise sensory craft across a whole area. | Not a single effect but a modifier: lets the caster spread another Control illusion or sense-effect across an area rather than a single target — usually paired with Illusion or Major Illusion. |
 | Effect Senses | 5 | INT | Directly overriding a target's senses is technical, not persuasive. | Blocks, dulls, or falsifies one of the target's senses outright (beyond the specific Blind/Deafen pair at level 3) — a broader, higher-level sensory override. |
-| Force | 6 | INT | Raw compulsion of a body against its will is pure technique. | The school's capstone: a family of effects — **Paralyze**, **Move**, **Breath**, **Run**, **Sleep**, and others at the GM's discretion — that physically compel the target's body rather than persuading their mind. Each still costs a level-6 casting; a caster typically knows it for one or two named effects, not the whole family at once. |
+| Force | 6 | INT | Raw compulsion of a body against its will is pure technique. | The school's capstone: a family of effects — **Paralyze**, **Move**, **Breath**, **Run**, **Sleep**, and others at the Game Master's discretion — that physically compel the target's body rather than persuading their mind. Each still costs a level-6 casting; a caster typically knows it for one or two named effects, not the whole family at once. |
 
 ## Open questions for the author
 
 - **"Force …, etc." (Control 6):** the source list leaves this open-ended;
-  treat Paralyze/Move/Breath/Run/Sleep as the known set and let the GM add
+  treat Paralyze/Move/Breath/Run/Sleep as the known set and let the Game Master add
   more at the same level.

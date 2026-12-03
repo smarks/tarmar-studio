@@ -39,6 +39,7 @@ from characters.templatetags.character_fields import (
     ATTRIBUTE_LOCKED_NOTE_ID,
     SHARED_LOCKED_NOTES,
 )
+from common.roles import DM
 from common.test_helpers import BaseTestCase, create_character
 
 MIGRATION = importlib.import_module(
@@ -617,9 +618,9 @@ class SheetRollTest(BaseTestCase):
         character.refresh_from_db()
         self.assertEqual(character.wealth_level, "Rich")
         self.assertIsNone(character.starting_coin)
-        self.assertIn("starting coin = Consult GM", character.dice_log)
+        self.assertIn(f"starting coin = Consult {DM}", character.dice_log)
         page = self.client.get(reverse("characters:edit", args=[character.pk]))
-        self.assertContains(page, 'data-readonly-field="starting_coin">Consult GM<')
+        self.assertContains(page, f'data-readonly-field="starting_coin">Consult {DM}<')
 
     def test_an_unset_rich_coin_exports_as_consult_gm(self):
         rich = create_character(self.player, wealth_level="Rich", starting_coin=None)
@@ -650,7 +651,7 @@ class SheetRollTest(BaseTestCase):
         self.assertIn("Starting coin rerolled: 100 + d100(7) = 107", character.dice_log)
         refused = self.roll(rich, "starting_coin")
         self.assertEqual(refused.status_code, 400)
-        self.assertIn("Consult GM", refused.json()["error"])
+        self.assertIn(f"Consult {DM}", refused.json()["error"])
 
     def test_appearance_is_rolled_when_it_is_missing(self):
         character = create_character(self.player, appearance_roll="")

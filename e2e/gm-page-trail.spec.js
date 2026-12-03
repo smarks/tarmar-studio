@@ -8,6 +8,7 @@
  */
 
 const { test, expect } = require('./fixtures');
+const { ROLE_NAMES } = require('./role-names');
 
 for (const viewport of [
     { name: 'desktop', width: 1440, height: 900 },
@@ -17,9 +18,9 @@ for (const viewport of [
         await page.setViewportSize({ width: viewport.width, height: viewport.height });
         await page.goto('/tarmar/gm/');
 
-        await expect(page.locator('.breadcrumb [aria-current="page"]')).toHaveText('Game Master');
+        await expect(page.locator('.breadcrumb [aria-current="page"]')).toHaveText(`${ROLE_NAMES.ai.formal}`);
         await expect(page.locator('.breadcrumb a', { hasText: 'Tarmar' })).toBeVisible();
-        await expect(page.locator('a.submenu', { hasText: 'Game Master' }).first()).toHaveClass(/disabled/);
+        await expect(page.locator('a.submenu', { hasText: ROLE_NAMES.ai.informal }).first()).toHaveClass(/disabled/);
 
         const send = await page.locator('#send-btn').boundingBox();
         const main = await page.locator('main').boundingBox();

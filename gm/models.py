@@ -6,6 +6,8 @@ from django.db import models, transaction
 from django.template.defaultfilters import pluralize
 from django.utils import timezone
 
+from common.roles import AI_DM
+
 from .engine import GM_MODES, MODE_AIDE, MODE_PLAY, TIMES_OF_DAY
 from .messages import as_typed, build_mode_switch_message
 from .retrieval import ChatMessage, is_hidden_message
@@ -14,8 +16,8 @@ from .retrieval import ChatMessage, is_hidden_message
 #: does. The mode indicator (issue #353) reads both from here, so the badge,
 #: the control's options and the prompt cannot name different things.
 MODE_LABELS: dict[str, str] = {
-    MODE_PLAY: "Game Master",
-    MODE_AIDE: "GM aide",
+    MODE_PLAY: AI_DM,
+    MODE_AIDE: f"{AI_DM} as aide",
 }
 MODE_DESCRIPTIONS: dict[str, str] = {
     MODE_PLAY: "Runs the game for you: sets the scene, plays the world, and asks what you do.",
@@ -40,6 +42,14 @@ MODE_OPENINGS: dict[str, str] = {
 MODE_CHOICES: tuple[tuple[str, str], ...] = tuple(
     (mode, MODE_LABELS[mode]) for mode in GM_MODES
 )
+
+
+def mode_choices() -> tuple[tuple[str, str], ...]:
+    """The mode fields' choices, as a callable so a migration names this
+    function rather than freezing the labels, which read the role names from
+    configuration (#198) and change when it does."""
+    return MODE_CHOICES
+
 
 #: What a session is called before anything has been said in it. Every
 #: session used to keep this name forever, so a sidebar of a player's whole
@@ -105,7 +115,7 @@ class GMSession(models.Model):
     # here (issue #352). The column default is the neutral one; both creation
     # paths pass the mode this account's role opens in, so a DM still starts
     # in the aide they had before this field existed.
-    mode = models.CharField(max_length=8, choices=MODE_CHOICES, default=MODE_PLAY)
+    mode = models.CharField(max_length=8, choices=mode_choices, default=MODE_PLAY)
     history_json = models.TextField(default="[]")
     # The recap of this session's older turns, and how many history entries
     # it covers (issue #579). On the session rather than its own table: one
@@ -374,7 +384,7 @@ class GMTurnRecord(models.Model):
     MAX_COMMAND_CHARS = 16
     # "" for an ordinary message; otherwise the slash command it was.
     command = models.CharField(max_length=MAX_COMMAND_CHARS, blank=True)
-    mode = models.CharField(max_length=8, choices=MODE_CHOICES)
+    mode = models.CharField(max_length=8, choices=mode_choices)
     is_game_master = models.BooleanField(default=False)
     model = models.CharField(max_length=200, blank=True)
     options = models.JSONField(default=dict, blank=True)

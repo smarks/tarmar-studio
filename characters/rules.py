@@ -107,6 +107,7 @@ from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
+from common.roles import DM
 from common.rolling import dice_total_range, standard_dice_specification
 from reference.paths import CHARACTER_RULES_FILE
 from reference.rules_file import (
@@ -743,7 +744,7 @@ class WealthRow(TableRow):
         """The starting coin as the sheet writes it: "100", "100 + d100" or
         "by GM" (issue #68)."""
         if self.coin is None:
-            return "by GM"
+            return f"by {DM}"
         if isinstance(self.coin, CoinRoll):
             return f"{self.coin.base} + {self.coin.dice_label}"
         return str(self.coin)

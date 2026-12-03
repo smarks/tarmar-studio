@@ -11,6 +11,7 @@ from django.conf import settings
 from django.db import transaction
 
 from battle.access import is_dm
+from common.roles import AI_GAME_MASTER
 from common.services import ollama_client
 from common.services.ollama_client import StreamDeadlinePassed
 
@@ -202,7 +203,7 @@ def _degraded_notice(what: str) -> str:
         The notice's text.
     """
     return (
-        f"The {what} could not be attached to this turn, so the Game Master "
+        f"The {what} could not be attached to this turn, so the {AI_GAME_MASTER} "
         "answered without it. The error has been logged. Treat anything in the "
         "reply that should have come from it as unverified."
     )

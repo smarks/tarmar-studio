@@ -74,7 +74,7 @@ describe('play-with-gm.js', () => {
         expect(reached).toBe(false);
         expect(pageNavigation.go).not.toHaveBeenCalled();
         expect(errorLine().hidden).toBe(false);
-        expect(errorLine().textContent).toBe('The Game Master could not take this character: Character is dead.');
+        expect(errorLine().textContent).toBe(`The ${TEST_ROLE_NAMES.ai.formal} could not take this character: Character is dead.`);
         expect(button().disabled).toBe(false);
         // No timer takes it away.
         await new Promise((resolve) => setTimeout(resolve, 20));

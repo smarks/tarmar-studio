@@ -27,6 +27,7 @@ from battle.services import (
 from bestiary.models import Beast
 from characters.models import Character
 from common.refusal_words import refusal_words as common_refusal_words
+from common.roles import AI_GAME_MASTER
 from common.services.ollama_client import (
     STRUCTURED_OUTPUT_UNAVAILABLE_STATUS,
     StreamDeadlinePassed,
@@ -977,7 +978,7 @@ class BattleReportTest(BaseTestCase):
         self.assertEqual(len(death), 1)
         self.assertEqual((death[0]["old"], death[0]["new"]), ("True", "False"))
         self.assertEqual(
-            {entry["by"] for entry in self.aldwin.history}, {"Games Master"}
+            {entry["by"] for entry in self.aldwin.history}, {AI_GAME_MASTER}
         )
         self.assertFalse(self.aldwin.is_played)
 
@@ -1552,7 +1553,7 @@ class PlayersFoesAreTheGameMastersTest(BaseTestCase):
         self.assertFalse(figures["Bandit"]["is_beast"])
         self.session.refresh_from_db()
         self.assertIn(
-            "the Game Master set the foes", self.session.history[-1]["content"]
+            f"the {AI_GAME_MASTER} set the foes", self.session.history[-1]["content"]
         )
 
     @patch("gm.services.ollama_client.chat")
@@ -1587,7 +1588,7 @@ class PlayersFoesAreTheGameMastersTest(BaseTestCase):
         opening = self.session.history[-1]["content"]
         self.assertTrue(
             opening.startswith(
-                'You asked for "an ancient red dragon"; the Game Master set the foes.'
+                f'You asked for "an ancient red dragon"; the {AI_GAME_MASTER} set the foes.'
             ),
             opening,
         )
@@ -1605,7 +1606,7 @@ class PlayersFoesAreTheGameMastersTest(BaseTestCase):
         self.session.refresh_from_db()
         self.assertTrue(
             self.session.history[-1]["content"].startswith(
-                "the Game Master set the foes."
+                f"the {AI_GAME_MASTER} set the foes."
             )
         )
 

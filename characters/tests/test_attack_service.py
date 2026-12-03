@@ -12,6 +12,7 @@ from django.test import TestCase
 from characters import attack, combat
 from characters.equipment_rules import equipment_rules
 from characters.models import Character
+from characters.refusal_words import refusal_words
 from characters.tests.rules_fixtures import DEFAULT_EQUIPMENT_CATALOG
 from common.test_helpers import TEST_PASSWORD
 
@@ -157,7 +158,9 @@ class AttackValidationTest(AttackServiceTestBase):
         """
         with self.assertRaises(attack.AttackValidationError) as caught:
             self.resolve(ScriptedRoller(d20s=[19]), weapon_index=5)
-        self.assertIn("GM-adjudicated", str(caught.exception))
+        self.assertEqual(
+            str(caught.exception), refusal_words().attack.damage_not_rollable
+        )
 
     def test_every_unrollable_catalog_weapon_is_recognised_as_such(self):
         """The five the catalog actually carries, checked against the catalog.

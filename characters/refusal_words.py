@@ -199,6 +199,13 @@ class SheetWords:
 
 
 @dataclass(frozen=True)
+class AttackWords:
+    """``characters.attack``'s refusals of a weapon it cannot resolve."""
+
+    damage_not_rollable: str = sentence()
+
+
+@dataclass(frozen=True)
 class ModelsWords:
     """``characters.models``' refusals: why a one-roll record
     (``Character.rolled_fields``) is not valid (issue #157)."""
@@ -222,6 +229,7 @@ class CharactersRefusalWords:
     create_page: CreatePageWords
     magic: MagicWords
     sheet: SheetWords
+    attack: AttackWords
     models: ModelsWords
 
 

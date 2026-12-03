@@ -1,10 +1,10 @@
-# GM Tools
+# Game Master Tools
 
 Everything for running sessions: the interactive tools built into the site, and random tables for people, jobs, ruins, towns, factions, trade and the first push into an adventure.
 
 ## Interactive tools
 
-- **[Game Master chat](/tarmar/gm/)** — The AI game master: run scenes, roll dice and keep session notes.
+- **[AI-DM chat](/tarmar/gm/)** — The AI-Game Master: run scenes, roll dice and keep session notes.
 
 - **[Battles](/tarmar/battles/)** — The battle simulator: hex arena, six-phase turns, every roll and decision shown.
 

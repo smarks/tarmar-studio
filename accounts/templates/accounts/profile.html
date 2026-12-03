@@ -84,7 +84,7 @@
 
     <div class="checkbox-field" data-field="is_dm">
         <input type="checkbox" name="is_dm" id="id_is_dm"{% if profile_user.is_dm %} checked{% endif %} class="autosave">
-        <label for="id_is_dm">DM</label>
+        <label for="id_is_dm">{% role_name "human" "informal" %}</label>
     </div>
 
     <div class="checkbox-field" data-field="is_player">

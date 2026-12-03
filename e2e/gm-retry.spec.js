@@ -8,6 +8,7 @@
  */
 
 const { test, expect } = require('./fixtures');
+const { ROLE_NAMES } = require('./role-names');
 
 function sseBody(fullResponse) {
     return [
@@ -35,7 +36,7 @@ test.describe('GM chat — a broken connection', () => {
         await page.fill('#user-input', 'I knock on the gate');
         await page.click('#send-btn');
 
-        const notice = page.locator('.notice', { hasText: 'The connection to the Game Master broke' });
+        const notice = page.locator('.notice', { hasText: `The connection to the ${ROLE_NAMES.ai.formal} broke` });
         await expect(notice).toBeVisible();
         await notice.getByRole('button', { name: 'Retry' }).click();
 

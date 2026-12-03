@@ -1,0 +1,24 @@
+# The names of the two roles at a Tarmar table (issue #198), declared here and
+# nowhere else. Every page, script and sentence the site writes in code reads
+# them from this file; the wording files beside it are configuration too and
+# spell the names out, so a rename here is followed by a search of config/.
+#
+# Spencer's decision of 2026-12-02: the person running the table is the
+# Game Master, informally the DM. The AI is always the same name with the
+# prefix below, so a newcomer can tell the person from the AI anywhere.
+# The formal name goes in headings and explanations; the informal one in
+# compact labels (badges, checkboxes, short notes, chips, menu links).
+#
+# Read once at startup (common.role_names.load_role_names); a missing or an
+# unknown key stops the server there rather than on a page. ROLE_NAMES_FILE
+# names another file.
+
+[human]
+formal = "Game Master"
+formal_plural = "Game Masters"
+informal = "DM"
+informal_plural = "DMs"
+
+[ai]
+# Put before each of the human role's names to name the AI.
+prefix = "AI-"

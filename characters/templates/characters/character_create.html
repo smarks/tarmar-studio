@@ -59,7 +59,7 @@
         attributes. Each attribute must be between {{ point_buy_min }} and
         {{ point_buy_max }}.
         {% if can_exceed_point_buy %}
-        As an admin or DM you may go over or under the {{ point_buy_total }}
+        As an admin or {% role_name "human" "informal" %} you may go over or under the {{ point_buy_total }}
         points — the tally warns you, and the character records it.
         {% endif %}
     </p>

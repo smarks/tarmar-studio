@@ -67,7 +67,7 @@ the same way (`character`, for a character with a Mana Pool).
         {% else %}
         <button type="button" class="button secondary sheet-roll-btn" id="roll-survival-save-btn"
                 data-roll-kind="survival_save" data-roll-url="{% url 'characters:roll_survival_save' character.pk %}"
-                data-confirm="Roll {{ character.name }}'s survival save? A failure is death, which only a Game Master can undo."
+                data-confirm="Roll {{ character.name }}'s survival save? A failure is death, which only a {% role_name "human" "formal" %} can undo."
                 data-confirm-label="Roll the save">
             Roll the survival save (3d6 &le; {{ condition.survival_save_target|add:condition.survival_save_penalty }})
         </button>
@@ -80,7 +80,7 @@ the same way (`character`, for a character with a Mana Pool).
         rest, Mana restored or a wound taken off the board.
         {% else %}
         A fight on the board records these as it goes; healing, rest and
-        restoring Mana are the Game Master's to set.
+        restoring Mana are the {% role_name "human" "formal" %}'s to set.
         {% endif %}
     </p>
 </div>

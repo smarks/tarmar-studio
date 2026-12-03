@@ -28,6 +28,7 @@ from characters.models import Character
 from characters.skills import get_skill_level
 from common.decorators import internal_errors_logged, rate_limit
 from common.helpers import _json_error, _parse_json_body, database_integer
+from common.roles import GAME_MASTER
 
 from .models import GMSession, SessionCharacter
 from .refusal_words import refusal_words
@@ -157,7 +158,7 @@ def spend_luck(
         link.luck_spent += 1
         link.save(update_fields=["luck_spent"])
         past = (
-            " (past the level: the Game Master's grant)"
+            f" (past the level: the {GAME_MASTER}'s grant)"
             if link.luck_spent > level
             else ""
         )

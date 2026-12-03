@@ -1,4 +1,5 @@
 from django import template
+from django.conf import settings
 
 from accounts.models import User
 
@@ -12,7 +13,7 @@ def role_names(user) -> list[str]:
     if user.is_role_admin:
         roles.append("Admin")
     if user.is_dm:
-        roles.append("DM")
+        roles.append(settings.ROLE_NAMES.human.informal)
     if user.is_player:
         roles.append("Player")
     return roles

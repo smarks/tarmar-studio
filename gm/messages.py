@@ -18,6 +18,8 @@ session changes mode (issue #372).
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from common.roles import AI_GAME_MASTER
+
 from .engine import MODE_AIDE, MODE_PLAY
 from .retrieval import INTERRUPTED_KIND, MODE_KIND
 
@@ -152,7 +154,7 @@ def cut_short_notice(
     if not kept:
         return ""
     return (
-        "That turn was cut short before the Game Master finished writing. What "
+        f"That turn was cut short before the {AI_GAME_MASTER} finished writing. What "
         "the server had already worked out for it is recorded and stands: "
         f"{'; '.join(kept)}."
     )

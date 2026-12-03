@@ -12,7 +12,7 @@ const {
     csrfToken, SCRIPT_CALLER_HEADERS, postWithCsrf, postJson, postForSuccess, bindCommitKeys, formatSigned,
     readCaret, putCaret, elementByFocusKey, filledWords, appendFilledWords,
     uiNotify, uiConfirm, uiPrompt,
-    showFieldError, clearFieldError, FIELD_NETWORK_ERROR
+    showFieldError, clearFieldError, FIELD_NETWORK_ERROR, roleName
 } = require('../api.js');
 
 describe('csrfToken', () => {
@@ -626,5 +626,33 @@ describe('appendFilledWords', () => {
         who.textContent = 'Bram';
         appendFilledWords(line, 'Waiting for {name}, {player}.', { name: who, player: 'sam' });
         expect(line.innerHTML).toBe('Waiting for <strong>Bram</strong>, sam.');
+    });
+});
+
+// Issue #198: a script names a role only through roleName, which reads the
+// role-names block base.html writes from config/role-names.toml. jest.setup.js
+// installs that block with TEST_ROLE_NAMES, made-up names no script spells.
+describe('roleName', () => {
+    test('reads each form of both roles from the page block', () => {
+        expect(roleName('human', 'formal')).toBe(TEST_ROLE_NAMES.human.formal);
+        expect(roleName('human', 'informal_plural')).toBe(TEST_ROLE_NAMES.human.informal_plural);
+        expect(roleName('ai', 'formal')).toBe(TEST_ROLE_NAMES.ai.formal);
+        expect(roleName('ai', 'informal')).toBe(TEST_ROLE_NAMES.ai.informal);
+    });
+
+    test('a name changed in the block is the name the next call reads', () => {
+        const block = document.getElementById('role-names');
+        block.textContent = JSON.stringify({ ...TEST_ROLE_NAMES, ai: { ...TEST_ROLE_NAMES.ai, formal: 'Other' } });
+        expect(roleName('ai', 'formal')).toBe('Other');
+    });
+
+    test('an unknown role or form throws rather than printing nothing', () => {
+        expect(() => roleName('robot', 'formal')).toThrow('No role name robot.formal');
+        expect(() => roleName('ai', 'nickname')).toThrow('No role name ai.nickname');
+    });
+
+    test('a page without the block throws', () => {
+        document.getElementById('role-names').remove();
+        expect(() => roleName('ai', 'formal')).toThrow('The page has no role-names block');
     });
 });

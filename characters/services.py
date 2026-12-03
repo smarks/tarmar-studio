@@ -37,6 +37,7 @@ from django.db.models import Q
 
 from accounts.models import User
 from battle.magic_rules import magic_schools
+from common.roles import AI_GAME_MASTER, DM, GAME_MASTER
 
 from .constants import (
     CHARACTER_ATTRIBUTE_FIELDS,
@@ -186,7 +187,7 @@ def _nobody() -> FieldRule:
 SECRET_FIELDS: frozenset[str] = frozenset({"is_dragonborn"})
 #: What the history records for a change to one of them.
 SECRET_HISTORY_FIELD = "game_master_note"
-SECRET_HISTORY_NOTE = "a Game Master's note"
+SECRET_HISTORY_NOTE = f"a {GAME_MASTER}'s note"
 
 
 def _attribute_reason() -> str:
@@ -455,7 +456,7 @@ def bought_not_rolled_reason() -> str:
     total = character_rules().attributes.point_buy.total
     return (
         f"Typed scores committed this character to the {total}-point buy; type "
-        f"the rest (the six must total {total}), or ask a Game Master"
+        f"the rest (the six must total {total}), or ask a {GAME_MASTER}"
     )
 
 
@@ -517,7 +518,7 @@ def check_point_buy(character: Character, name: str, value: int) -> str:
         # A buyer may not roll the rest (bought_scores), so only a Game Master
         # can finish this character.
         instead = (
-            "ask a Game Master to record the rest"
+            f"ask a {GAME_MASTER} to record the rest"
             if bought_scores(character)
             else "roll the missing ones instead"
         )
@@ -550,7 +551,7 @@ def player_chosen_face_reasons() -> Mapping[str, str]:
     return MappingProxyType(
         {
             "height_roll": "A player chooses one height face, 1 to 6; a longer "
-            "chain comes only from a roll or a Game Master.",
+            f"chain comes only from a roll or a {GAME_MASTER}.",
             "weight_roll": "A player chooses one base-weight face, 1 to 6 "
             f"({min(stones)} to {max(stones)} stones).",
         }
@@ -702,7 +703,7 @@ DEAD_EDITABLE_FIELDS: frozenset[str] = frozenset({"name"})
 def dead_refusal(character: Character) -> str:
     """What anyone asking to change a dead character is told (issue #932)."""
     who = character.name or "The character"
-    return f"{who} is dead; a Game Master must bring them back to life first"
+    return f"{who} is dead; a {GAME_MASTER} must bring them back to life first"
 
 
 def refuse_the_dead(character: Character) -> None:
@@ -897,7 +898,7 @@ def check_first_roll(already_rolled: bool, what: str, is_game_master: bool) -> N
     """
     if already_rolled and not is_game_master:
         raise CharacterChangeError(
-            f"{what} already recorded; only a Game Master can roll again"
+            f"{what} already recorded; only a {GAME_MASTER} can roll again"
         )
 
 
@@ -993,7 +994,7 @@ LITERACY_BEFORE_ORIGIN_REASON = (
 #: Why a player's Origin stops being editable (Spencer's ruling on #741). The
 #: field-update refusal says it, and the sheet's note beside the Origin says it.
 ORIGIN_FIXED_REASON = (
-    "The Origin is fixed once literacy is rolled or ruled; only a Game Master "
+    f"The Origin is fixed once literacy is rolled or ruled; only a {GAME_MASTER} "
     "can change it."
 )
 
@@ -1052,12 +1053,12 @@ def apply_literacy_ruling(
         refusal = f"The {character.location} origin has a literacy check to roll"
         origins = game_master_origins_in_words(character_rules())
         if origins:
-            refusal += f"; a Game Master's ruling is for an origin of {origins}"
+            refusal += f"; a {GAME_MASTER}'s ruling is for an origin of {origins}"
         raise CharacterChangeError(refusal)
     character.literacy_ruling = literate
     if literate is None:
-        return "the Game Master's literacy ruling withdrawn"
-    return f"ruled {'literate' if literate else 'illiterate'} by the Game Master"
+        return f"the {GAME_MASTER}'s literacy ruling withdrawn"
+    return f"ruled {'literate' if literate else 'illiterate'} by the {GAME_MASTER}"
 
 
 def apply_literacy_roll(character: Character, *, is_game_master: bool = False) -> str:
@@ -1091,7 +1092,7 @@ def apply_literacy_roll(character: Character, *, is_game_master: bool = False) -
     if character.origin_defers_to_game_master:
         raise CharacterChangeError(
             f"The rules publish no literacy check for an origin of "
-            f"{character.location}; the Game Master decides whether this "
+            f"{character.location}; the {GAME_MASTER} decides whether this "
             "character can read"
         )
     if not is_game_master and not character.location_recorded:
@@ -1176,7 +1177,7 @@ MAX_POOL_DAMAGE = CHARACTER_INT_FIELD_MAX["fatigue_damage"]
 #: Whom the history names for what a Games Master session's fight did: the
 #: side that dealt it belongs to the Game Master (#762), not to the player who
 #: started the fight.
-GAMES_MASTER_AUTHOR = "Games Master"
+GAMES_MASTER_AUTHOR = AI_GAME_MASTER
 
 #: Why a fight's one history line is written for a character: it ended.
 FIGHT_ENDED = "ended"
@@ -1486,7 +1487,7 @@ def apply_current_pools(
     now = [condition.summary] if condition is not None else []
     if character.mana_text:
         now.append(character.mana_text)
-    return f"set by the Game Master to {'; '.join(now)}"
+    return f"set by the {GAME_MASTER} to {'; '.join(now)}"
 
 
 def set_current_pools(
@@ -1543,13 +1544,13 @@ def allocation_target(skills: Mapping[str, int] | None, skill: str) -> str:
 #: Why a player may not start a skill the rules do not name (issue #862).
 ALLOCATION_REFUSED_REASON = (
     "A free point goes into a skill the skills glossary names, or one the "
-    "character already holds; only a Game Master may start another skill"
+    f"character already holds; only a {GAME_MASTER} may start another skill"
 )
 
 #: Why a player may not start a Knowledge field (issue #862), as a rename
 #: may not focus one (:data:`RENAME_REFUSED_REASON`).
 KNOWLEDGE_FIELD_REFUSED_REASON = (
-    "Only a Game Master may focus Knowledge on a field; a player's free point "
+    f"Only a {GAME_MASTER} may focus Knowledge on a field; a player's free point "
     "goes into Knowledge itself"
 )
 
@@ -1560,7 +1561,7 @@ KNOWLEDGE_FIELD_REFUSED_REASON = (
 #: a name the glossary does not know, a Knowledge field, and a skill the canon
 #: leaves to a Game Master to start (tarmar-studio #208) alike.
 GAME_MASTER_STARTED_SKILL_NOTE = (
-    "started by the Game Master: a skill only a Game Master may start"
+    f"started by the {GAME_MASTER}: a skill only a {GAME_MASTER} may start"
 )
 
 
@@ -1702,7 +1703,7 @@ def apply_skill_points(
         f"{left} free skill point{'' if left == 1 else 's'} left"
     )
     if granted:
-        note += f"; {granted} past the points earned, granted by the Game Master"
+        note += f"; {granted} past the points earned, granted by the {GAME_MASTER}"
     if refusal is not None:
         note += f"; {name} {GAME_MASTER_STARTED_SKILL_NOTE}"
     return note, granted
@@ -1711,8 +1712,8 @@ def apply_skill_points(
 #: Why a player may not add prior experience to a character in play (#803).
 IN_PLAY_REASON = (
     "This character has entered play (seated in a battle, or played in a "
-    "Games Master session); prior experience comes before play, so only a "
-    "Game Master can add years now"
+    f"{AI_GAME_MASTER} session); prior experience comes before play, so only a "
+    f"{GAME_MASTER} can add years now"
 )
 
 
@@ -1936,7 +1937,7 @@ def apply_xp_change(character: Character, new_xp: int) -> str:
 RENAME_REFUSED_REASON = (
     "A rename may not move points to another skill. A player may name a "
     "Maker Skill's craft once, or move a Village origin's point between "
-    "Street Smarts and Survival; only a Game Master may focus Knowledge or "
+    f"Street Smarts and Survival; only a {GAME_MASTER} may focus Knowledge or "
     "move points between skills"
 )
 
@@ -2031,8 +2032,8 @@ def apply_skill_rename(
             # Every name an attack reads (issue #753).
             raise CharacterChangeError(
                 "A skill that adds to attacks (Weapon or Archery) cannot "
-                "be renamed, nor another skill renamed into one; only a Game "
-                "Master can"
+                "be renamed, nor another skill renamed into one; only a "
+                f"{GAME_MASTER} can"
             )
         if not (origin_choice or _names_chosen_part(old_skill, new_skill)):
             raise CharacterChangeError(RENAME_REFUSED_REASON)
@@ -2349,7 +2350,7 @@ def apply_origin_to_literacy(
             (
                 "literacy_ruling",
                 ruling,
-                f"the Game Master's ruling "
+                f"the {GAME_MASTER}'s ruling "
                 f"({'literate' if ruling else 'illiterate'}) withdrawn {because}, "
                 "which has a check to roll",
             )
@@ -2367,7 +2368,7 @@ def apply_origin_to_literacy(
                 "literacy_roll",
                 roll_before,
                 f"literacy roll {roll_before} cleared {because}, which publishes "
-                "no check; the Game Master decides whether this character can "
+                f"no check; the {GAME_MASTER} decides whether this character can "
                 "read",
             )
         )
@@ -2516,7 +2517,7 @@ def withdraw_origin_ruling(character: Character) -> list[tuple[str, object, str]
         (
             "origin_ruling",
             ruling,
-            f"the Game Master's origin ruling ({ruling}) withdrawn because "
+            f"the {GAME_MASTER}'s origin ruling ({ruling}) withdrawn because "
             f"Origin changed to {character.location}",
         )
     ]
@@ -2563,8 +2564,8 @@ def change_field(
         and not character.origin_defers_to_game_master
     ):
         raise CharacterChangeError(
-            f"The {character.location} origin is a row of the table; a Game "
-            "Master's origin ruling is for the origin the rules leave to him"
+            f"The {character.location} origin is a row of the table; a "
+            f"{GAME_MASTER}'s origin ruling is for the origin the rules leave to him"
         )
     if field_name == "total_xp":
         old_xp = character.total_xp
@@ -2639,7 +2640,7 @@ def append_dice_log(character: Character, line: str) -> None:
 
 
 def _format_coin(coin: int | None) -> str:
-    return "Consult GM" if coin is None else str(coin)
+    return f"Consult {DM}" if coin is None else str(coin)
 
 
 def apply_wealth_to_coin(character: Character) -> str:
@@ -2662,7 +2663,7 @@ def apply_wealth_to_coin(character: Character) -> str:
     if character.wealth_recorded:
         return (
             f"starting coin kept at {_format_coin(character.starting_coin)}; "
-            "a Game Master may reroll it"
+            f"a {GAME_MASTER} may reroll it"
         )
     coin, detail = starting_coin_for_wealth(character.wealth_level)
     character.starting_coin = coin
@@ -2717,7 +2718,7 @@ def apply_wealth_roll(character: Character, *, is_game_master: bool = False) -> 
 
 #: Why a player may not roll the school (issue #18): a Game Master set it.
 SCHOOL_SET_BY_GAME_MASTER_REASON = (
-    "A Game Master set this character's school of magic; only a Game Master "
+    f"A {GAME_MASTER} set this character's school of magic; only a {GAME_MASTER} "
     "can roll it again"
 )
 
@@ -2830,7 +2831,7 @@ def apply_origin_roll(character: Character, *, is_game_master: bool = False) -> 
 #: one-roll rule, and Spencer's rulings on #749).
 BACKGROUND_ALREADY_ROLLED = (
     "The background (origin, provenance and wealth) is already recorded; only "
-    "a Game Master can roll it again"
+    f"a {GAME_MASTER} can roll it again"
 )
 
 
@@ -2890,13 +2891,13 @@ def apply_starting_coin_roll(
     """
     if not is_game_master:
         raise CharacterChangeError(
-            "The starting coin is rolled once with the wealth; only a Game "
-            "Master can have it rolled again"
+            "The starting coin is rolled once with the wealth; only a "
+            f"{GAME_MASTER} can have it rolled again"
         )
     if not wealth_gives_coin(character.wealth_level):
         raise CharacterChangeError(
             f"The wealth table gives {character.wealth_level} no coin to roll "
-            "(Consult GM); type the Game Master's figure instead"
+            f"(Consult {DM}); type the {GAME_MASTER}'s figure instead"
         )
     coin, detail = starting_coin_for_wealth(character.wealth_level)
     character.starting_coin = coin
@@ -2920,7 +2921,7 @@ def apply_appearance_roll(character: Character, *, is_game_master: bool = False)
     append_dice_log(character, f"Appearance: {log}")
     note = f"rolled appearance, {log}"
     if value in (1, 6):
-        note += "; a 1 or a 6 is for the Game Master to qualify"
+        note += f"; a 1 or a 6 is for the {GAME_MASTER} to qualify"
     return note
 
 
@@ -3041,7 +3042,7 @@ def apply_physical_roll(
     label = DIE_ROLL_FIELDS[field_name]
     if not may_roll_physical(character, field_name, is_game_master=is_game_master):
         raise CharacterChangeError(
-            f"{label} is already recorded or rolled; only a Game Master can "
+            f"{label} is already recorded or rolled; only a {GAME_MASTER} can "
             "roll it again"
         )
     value, log = _PHYSICAL_ROLLERS[field_name]()
@@ -3363,7 +3364,7 @@ NO_SURVIVAL_SAVE_DUE = (
 #: Why a player rolls no second save against the same wounds (#839 review).
 SURVIVAL_SAVE_ALREADY_ROLLED = (
     "The survival save for these wounds is already rolled; the next is rolled "
-    "when the pools change, or when a Game Master calls for one"
+    f"when the pools change, or when a {GAME_MASTER} calls for one"
 )
 
 #: Why the sheet rolls no save for a character fighting on the board.
