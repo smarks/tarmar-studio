@@ -25,7 +25,7 @@
  * controls a turn panel shows only in play.
  */
 
-const { test, expect, TEST_USER, escaped } = require('./fixtures');
+const { test, expect, TEST_USER, escaped, advanceTurn, confirmTurn } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { stopCoverage } = require('./coverage');
 const { rulingWords, chosenBy } = require('./rulings');
@@ -109,7 +109,7 @@ test.describe('Crafting a working', () => {
         await expect(confirm).toBeEnabled();
         const atTheCraft = await violations(playerPage, { include: '#turn-panel' });
         expect(atTheCraft, describe(atTheCraft)).toEqual([]);
-        await confirm.click();
+        await confirmTurn(confirm);
 
         // Turn 1: the craft begins, credited to the player, and stands on
         // the mage's card.
@@ -131,7 +131,7 @@ test.describe('Crafting a working', () => {
 
         // Each turn after: one continuation, naming the working and its turn.
         for (let turn = 2; turn <= working.turns; turn += 1) {
-            await adminPage.click('#advance-turn');
+            await advanceTurn(adminPage);
             const continuation = playerPage.locator('#turn-panel .turn-option-craft');
             await expect(continuation).toHaveCount(1, { timeout: 15000 });
             await expect(continuation).toHaveAttribute('data-working', working.key);
@@ -147,7 +147,7 @@ test.describe('Crafting a working', () => {
             }
             await continuation.click();
             await expect(continuation).toHaveAttribute('aria-pressed', 'true');
-            await confirm.click();
+            await confirmTurn(confirm);
             await expect(playerPage.locator('#battle-turn')).toHaveText(String(turn));
             await expect(events.filter({
                 hasText: filled(log.craft_continued, {
@@ -196,7 +196,7 @@ test.describe('Crafting a working', () => {
             `#turn-panel .turn-craft-tier[data-working="${working.key}"]`
         );
         await tier.click();
-        await playerPage.click('#turn-panel .turn-confirm');
+        await confirmTurn(playerPage.locator('#turn-panel .turn-confirm'));
 
         // The hit's roll, with the total and target the dry run read, and the
         // craft kept through it.
@@ -216,7 +216,7 @@ test.describe('Crafting a working', () => {
         }));
 
         // The next turn offers the craft's continuation.
-        await adminPage.click('#advance-turn');
+        await advanceTurn(adminPage);
         await expect(playerPage.locator('#turn-panel .turn-option-craft .turn-option-plain'))
             .toHaveText(filled(said.craft_continue, {
                 working: working.name, turn: 2, turns: working.turns,

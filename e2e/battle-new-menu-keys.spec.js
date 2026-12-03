@@ -12,7 +12,7 @@
  * Sprint, carried out in Final Movement instead (turn-sequence.md).
  */
 
-const { test, expect, createBattleViaSetup, escaped } = require('./fixtures');
+const { test, expect, createBattleViaSetup, escaped, advanceTurn, confirmTurn } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { chosenBy } = require('./rulings');
 
@@ -30,7 +30,7 @@ async function firstManualTurn(page, label) {
         seed: 42,
         controlMode: 'manual',
     });
-    await page.click('#advance-turn');
+    await advanceTurn(page);
     await expect(page.locator('#advance-turn')).toHaveText(/^Waiting on .+'s move$/);
     const waitingLabel = await page.locator('#advance-turn').textContent();
     return waitingLabel.replace('Waiting on ', '').replace("'s move", '').trim();
@@ -62,7 +62,7 @@ async function choose(page, name) {
     await expect(option).toHaveCount(1);
     await option.click();
     await expect(option).toHaveAttribute('aria-pressed', 'true');
-    await page.locator('#turn-panel .turn-confirm').click();
+    await confirmTurn(page.locator('#turn-panel .turn-confirm'));
 }
 
 /**

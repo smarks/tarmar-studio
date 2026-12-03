@@ -12,6 +12,7 @@
 
 const {
     test, expect, loginAs, TEST_ADMIN, createNamedCharacter, searchPicker,
+    advanceTurn,
 } = require('./fixtures');
 const { uniqueStamp } = require('./unique-name');
 const { battleLineParts, battleWord } = require('./rulings');
@@ -111,7 +112,7 @@ test.describe('Battle teams', () => {
 
         // One team standing is a finished battle: the first advance ends it
         // and the victory line names the team, not a lone fighter.
-        await adminPage.click('#advance-turn');
+        await advanceTurn(adminPage);
         await expect(adminPage.locator('#battle-status')).toHaveText('Finished');
         const log = adminPage.locator('#battle-log');
         await expect(log).toContainText(partyName);

@@ -14,6 +14,8 @@ const { refusal } = require('./refusals');
 const {
     test, expect, TEST_USER, TEST_ADMIN, loginAs, submitPassphrase,
     createBattleViaSetup, battleRowOnList, chooseToAttach,
+    untilAnswered,
+    POSTS,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { battleLineParts, battleWord } = require('./rulings');
@@ -222,7 +224,7 @@ test.describe('The GM chat keeps what the player typed (#339)', () => {
         await expect(field).toBeVisible();
         await expect(page.locator('.cmd-btn', { hasText: 'Rename' })).toBeVisible();
         await field.fill('The One-Handed Thief');
-        await page.locator('#user-input').click();
+        await untilAnswered(page, POSTS.sessionSave, () => page.locator('#user-input').click());
         await expect(page.locator('[data-field="name"]')).toHaveClass(/saved/);
         await expect(page.locator('.session-item.active .session-name'))
             .toHaveText('The One-Handed Thief');
@@ -230,7 +232,7 @@ test.describe('The GM chat keeps what the player typed (#339)', () => {
 
         // An empty name is refused, and the field says so where it stands.
         await field.fill('   ');
-        await page.locator('#user-input').click();
+        await untilAnswered(page, POSTS.sessionSave, () => page.locator('#user-input').click(), { expectStatus: 400 });
         await expect(page.locator('.autosave-error')).toContainText(
             refusal('gm', 'views', 'session_needs_name')
         );

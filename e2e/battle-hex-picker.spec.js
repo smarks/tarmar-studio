@@ -7,7 +7,7 @@
  * sent with the choice, and the engine moves the figure there.
  */
 
-const { test, expect, createBattleViaSetup, escaped } = require('./fixtures');
+const { test, expect, createBattleViaSetup, escaped, advanceTurn, confirmTurn } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { menuWords, menuLine } = require('./turn-menu');
 
@@ -25,7 +25,7 @@ async function firstManualTurn(page, label) {
         seed: 42,
         controlMode: 'manual',
     });
-    await page.click('#advance-turn');
+    await advanceTurn(page);
     await expect(page.locator('#advance-turn')).toHaveText(/^Waiting on .+'s move$/);
     const waitingLabel = await page.locator('#advance-turn').textContent();
     return waitingLabel.replace('Waiting on ', '').replace("'s move", '').trim();
@@ -65,7 +65,7 @@ test.describe('The hex picker', () => {
         await expect(panel.locator('.turn-destination-line'))
             .toHaveText(menuLine(menuWords().panel.moving_to, { hex: escaped(`(${q}, ${r})`) }));
 
-        await panel.locator('.turn-confirm').click();
+        await confirmTurn(panel.locator('.turn-confirm'));
         await expect(adminPage.locator('#advance-turn')).not.toHaveText(`Waiting on ${mover}'s move`);
         await expect(arena.locator('.arena-destination')).toHaveCount(0);
         // The second duelist holds its ground so the turn commits.
@@ -73,7 +73,7 @@ test.describe('The hex picker', () => {
         await expect(names.first()).toBeVisible();
         const offered = (await names.allTextContents()).map((name) => name.trim());
         await option(adminPage, offered.includes('DODGE') ? 'DODGE' : 'DEFEND').click();
-        await panel.locator('.turn-confirm').click();
+        await confirmTurn(panel.locator('.turn-confirm'));
 
         const turnOne = adminPage.locator('.turn-group[data-turn="1"]');
         await expect(turnOne).toBeVisible();

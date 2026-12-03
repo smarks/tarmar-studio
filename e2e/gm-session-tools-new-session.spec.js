@@ -9,7 +9,7 @@
  */
 
 const { execSync } = require('child_process');
-const { test, expect, loginAs, TEST_ADMIN } = require('./fixtures');
+const { test, expect, loginAs, TEST_ADMIN, untilAnswered, POSTS } = require('./fixtures');
 
 function djangoShell(script) {
     return execSync(`uv run python manage.py shell -c "${script.replace(/"/g, '\\"')}"`, {
@@ -61,6 +61,6 @@ test('Transcript and Send to Claude work on a session started from a fresh page'
     const ask = notices.locator('.notice-prompt');
     await expect(ask).toContainText('What should Claude look at?');
     await ask.locator('.notice-prompt-input').fill('the twins');
-    await ask.locator('button:has-text("Send to Claude")').click();
+    await untilAnswered(ask, POSTS.review, () => ask.locator('button:has-text("Send to Claude")').click());
     await expect(notices).toContainText('Sent to Claude as review #');
 });

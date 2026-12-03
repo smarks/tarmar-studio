@@ -12,7 +12,7 @@
  */
 
 const { refusal } = require('./refusals');
-const { test, expect, loginAs, TEST_USER, chooseToAttach } = require('./fixtures');
+const { test, expect, loginAs, TEST_USER, chooseToAttach, advanceTurn, confirmTurn, untilAnswered, POSTS } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { battleLine } = require('./rulings');
 const { runDjangoShell, readDjangoShell } = require('./django');
@@ -110,7 +110,7 @@ test.describe('GM panel — Battle tab', () => {
 
         // The slash command from the chat input.
         await page.fill('#user-input', '/fight two gray wolves');
-        await page.press('#user-input', 'Enter');
+        await untilAnswered(page, POSTS.fight, () => page.press('#user-input', 'Enter'));
 
         // The board is drawn on the same session with the Battle tab up.
         const board = page.locator('#gm-battle');
@@ -140,13 +140,13 @@ test.describe('GM panel — Battle tab', () => {
         await page.screenshot({ path: testInfo.outputPath('battle-tab.png'), fullPage: true });
 
         // Advance: the turn stops at Aldwin, whose move is the player's.
-        await page.click('#advance-turn');
+        await advanceTurn(page);
         const panel = page.locator('#turn-panel');
         await expect(panel).toBeVisible();
         await expect(panel).toContainText('Aldwin the Bold');
         await expect(page.locator('#advance-turn')).toBeDisabled();
         await panel.locator('.turn-option').first().click();
-        await panel.locator('.turn-confirm').click();
+        await confirmTurn(panel.locator('.turn-confirm'));
 
         // The turn commits: the log shows turn 1 and the counter moves.
         await expect(page.locator('#battle-log .turn-group[data-turn="1"]')).toBeVisible();
@@ -180,7 +180,7 @@ test.describe('GM panel — Battle tab', () => {
         await markThePage(page);
 
         await page.fill('#user-input', '/fight two gray wolves');
-        await page.press('#user-input', 'Enter');
+        await untilAnswered(page, POSTS.fight, () => page.press('#user-input', 'Enter'));
 
         // The board, as the server renders it, in the tab.
         await expect(page.locator('#gm-battle')).toBeVisible();
@@ -199,11 +199,11 @@ test.describe('GM panel — Battle tab', () => {
 
         // The arena drawn in place is wired: Advance stops at the player's
         // figure and its turn menu plays, with the page still the same.
-        await page.click('#advance-turn');
+        await advanceTurn(page);
         const panel = page.locator('#turn-panel');
         await expect(panel).toContainText(name);
         await panel.locator('.turn-option').first().click();
-        await panel.locator('.turn-confirm').click();
+        await confirmTurn(panel.locator('.turn-confirm'));
         await expect(page.locator('#battle-log .turn-group[data-turn="1"]')).toBeVisible();
         await expect(page.locator('#battle-turn')).toHaveText('1');
         await expect(moves.first()).toHaveText('Player move 1.');
@@ -225,7 +225,7 @@ test.describe('GM panel — Battle tab', () => {
         await expect(sheet.locator('.gm-sheet-condition')).toContainText('survival save each turn');
 
         await page.fill('#user-input', '/fight a gray wolf');
-        await page.press('#user-input', 'Enter');
+        await untilAnswered(page, POSTS.fight, () => page.press('#user-input', 'Enter'));
         await expect(page.locator('#gm-battle')).toBeVisible();
         // The session's foes are the Game Master's, and so is the restart.
         await expect(page.locator('#restart-battle')).toHaveCount(0);
@@ -233,7 +233,7 @@ test.describe('GM panel — Battle tab', () => {
         await expect(page.locator('#battle-counts-note')).toContainText('This battle counts');
 
         // One turn: the survival save cannot be made, and the fight is over.
-        await page.click('#advance-turn');
+        await advanceTurn(page);
         await expect(page.locator('#battle-status')).toHaveText('Finished');
         await page.screenshot({ path: testInfo.outputPath('death-on-the-board.png'), fullPage: true });
 
@@ -260,7 +260,7 @@ test.describe('GM panel — Battle tab', () => {
         await page.fill('#user-input', 'We look around slowly');
         await page.press('#user-input', 'Enter');
         await expect(page.locator('.message.assistant').last()).toContainText('considers it');
-        await page.click('#gm-fight-button');
+        await untilAnswered(page, POSTS.fight, () => page.click('#gm-fight-button'), { expectStatus: 409 });
 
         const error = page.locator('#gm-panel-battle-error');
         await expect(error).toBeVisible();

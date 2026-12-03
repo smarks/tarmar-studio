@@ -16,6 +16,8 @@
 
 const {
     test, expect, loginAs, seedCharacterFromExport, TEST_USER,
+    untilAnswered,
+    POSTS,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const {
@@ -124,7 +126,7 @@ test.describe('Attack Resolution panel', () => {
         await page.locator('#attack-shield').selectOption('large_shield');
         await page.locator('#attack-dodge').fill(String(dodge));
         await page.locator('#attack-situational').fill('2');
-        await page.locator('#attack-resolve-btn').click();
+        await untilAnswered(page, POSTS.attack, () => page.locator('#attack-resolve-btn').click());
 
         // The breakdown appears and carries the server's Target Number: the
         // matrix's base for the saber's loaded class against Medium, the
@@ -174,7 +176,7 @@ test.describe('Attack Resolution panel', () => {
         await expect(page.locator('#attack-result')).toBeHidden();
 
         // A second attack appends rather than replacing.
-        await page.locator('#attack-resolve-btn').click();
+        await untilAnswered(page, POSTS.attack, () => page.locator('#attack-resolve-btn').click());
         await expect(page.locator('#attack-result')).toBeVisible();
         await page.reload();
         await expect(page.locator('.combat-log-entry')).toHaveCount(2);
@@ -194,7 +196,7 @@ test.describe('Attack Resolution panel', () => {
         // The input's max attribute is advisory; fill() bypasses it, which is
         // exactly what a hand-rolled request would do. The server decides.
         await dodgeInput.fill(String(bounds.maximum + 1));
-        await page.locator('#attack-resolve-btn').click();
+        await untilAnswered(page, POSTS.attack, () => page.locator('#attack-resolve-btn').click(), { expectStatus: 400 });
 
         await expect(page.locator('#attack-result')).toBeHidden();
         // The notice is state-driven and stays until dismissed (notify.js).
@@ -204,7 +206,7 @@ test.describe('Attack Resolution panel', () => {
 
         // The canon's most is accepted.
         await dodgeInput.fill(String(bounds.maximum));
-        await page.locator('#attack-resolve-btn').click();
+        await untilAnswered(page, POSTS.attack, () => page.locator('#attack-resolve-btn').click());
         await expect(breakdownValue(page, 'Target Number')).toContainText(
             `${bounds.maximum} dodge`
         );
@@ -241,12 +243,12 @@ test.describe('Attack Resolution panel', () => {
             `${missile.name} (${missile.weapon_class}, ${missile.damage})`
         );
         await weaponSelect.selectOption(await missileOption.getAttribute('value'));
-        await page.locator('#attack-resolve-btn').click();
+        await untilAnswered(page, POSTS.attack, () => page.locator('#attack-resolve-btn').click());
         await expect(breakdownValue(page, 'Skill')).toContainText('(full: Archery, a Missile weapon)');
 
         const saberOption = weaponSelect.locator('option[data-item-id="saber"]');
         await weaponSelect.selectOption(await saberOption.getAttribute('value'));
-        await page.locator('#attack-resolve-btn').click();
+        await untilAnswered(page, POSTS.attack, () => page.locator('#attack-resolve-btn').click());
         await expect(breakdownValue(page, 'Skill')).toHaveText('untrained');
     });
 
@@ -259,7 +261,7 @@ test.describe('Attack Resolution panel', () => {
         // Item 24: adding a catalog weapon extends the select with no reload.
         await page.locator('#equipment-category').selectOption('weapons');
         await page.locator('#equipment-item').selectOption('dagger');
-        await page.locator('#add-equipment-btn').click();
+        await untilAnswered(page, POSTS.equipmentAdd, () => page.locator('#add-equipment-btn').click());
         await expect(weaponSelect.locator('option')).toHaveCount(2);
         const dagger = item('dagger');
         await expect(weaponSelect.locator('option[data-item-id="dagger"]')).toHaveText(
@@ -269,13 +271,13 @@ test.describe('Attack Resolution panel', () => {
         // Item 22: a row field that saves says so on the field itself.
         const backpackRow = page.locator('.equipment-row', { hasText: 'Backpack' });
         await backpackRow.locator('input[data-field="quantity"]').fill('2');
-        await backpackRow.locator('input[data-field="quantity"]').press('Tab');
+        await untilAnswered(backpackRow, POSTS.equipmentUpdate, () => backpackRow.locator('input[data-field="quantity"]').press('Tab'));
         await expect(page.locator('.equipment-row', { hasText: 'Backpack' }).locator('.item-quantity')).toHaveClass(/saved/);
 
         // A refused value is explained beside the field and put back.
         const refusedRow = page.locator('.equipment-row', { hasText: 'Backpack' });
         await refusedRow.locator('input[data-field="quantity"]').fill('0');
-        await refusedRow.locator('input[data-field="quantity"]').press('Tab');
+        await untilAnswered(refusedRow, POSTS.equipmentUpdate, () => refusedRow.locator('input[data-field="quantity"]').press('Tab'), { expectStatus: 400 });
         const quantityField = refusedRow.locator('.item-quantity');
         await expect(quantityField).toHaveClass(/error/);
         await expect(quantityField.locator('.autosave-error')).toHaveText('Quantity must be at least 1');
@@ -287,13 +289,13 @@ test.describe('Attack Resolution panel', () => {
         const skillName = page.locator('.skill-row .skill-name', { hasText: 'Maker Skill' });
         await skillName.click();
         await skillName.fill('Maker Skill (Smith)');
-        await skillName.press('Enter');
+        await untilAnswered(skillName, POSTS.renameSkill, () => skillName.press('Enter'));
         await expect(page.locator('.skill-row .skill-name.saved')).toHaveText(/^Maker Skill \(smith\)$/i);
 
         // Removing the saber takes it out of the select, again without a reload.
         const saberRow = page.locator('.equipment-row', { hasText: 'Saber' });
         await saberRow.locator('.remove-btn').click();
-        await page.locator('.notice-confirm button:has-text("Remove")').click();
+        await untilAnswered(page, POSTS.equipmentRemove, () => page.locator('.notice-confirm button:has-text("Remove")').click());
         await expect(weaponSelect.locator('option')).toHaveCount(1);
         await expect(weaponSelect.locator('option')).toHaveAttribute('data-item-id', 'dagger');
     });

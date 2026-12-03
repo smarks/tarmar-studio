@@ -13,6 +13,8 @@
 const {
     test, expect, TEST_USER, TEST_WATCHER, loginAs, submitPassphrase,
     createBattleViaSetup, battleRowOnList,
+    advanceTurn,
+    confirmTurn,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { chosenBy } = require('./rulings');
@@ -77,7 +79,7 @@ test.describe('Battle spectators', () => {
         // The DM advances into the player's turn. The spectator's page polls
         // its way to the awaiting notice — naming who the battle waits on,
         // offering neither the candidate menu nor the AI hand-off.
-        await adminPage.click('#advance-turn');
+        await advanceTurn(adminPage);
         await expect(adminPage.locator('#battle-status'))
             .toHaveText('Awaiting players');
         await expect(watcherPage.locator('#turn-panel'))
@@ -91,7 +93,7 @@ test.describe('Battle spectators', () => {
         const firstOption = playerPage.locator('#turn-panel .turn-option').first();
         await expect(firstOption).toBeVisible({ timeout: 15000 });
         await firstOption.click();
-        await playerPage.click('#turn-panel .turn-confirm');
+        await confirmTurn(playerPage.locator('#turn-panel .turn-confirm'));
         await expect(playerPage.locator('#battle-turn')).toHaveText('1');
 
         // What the player first reads in the log is play (#205): each

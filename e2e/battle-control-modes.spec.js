@@ -19,7 +19,7 @@
  * reader can see.
  */
 
-const { test, expect, createBattleViaSetup } = require('./fixtures');
+const { test, expect, createBattleViaSetup, advanceTurn, confirmTurn } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { battleLine, battleLineParts } = require('./rulings');
 const { menuWords, sentencePattern } = require('./turn-menu');
@@ -66,7 +66,7 @@ test.describe('Battle control modes', () => {
             if (await adminPage.locator('#advance-turn').isDisabled()) {
                 break; // the fight ended, which is the other legal stop
             }
-            await adminPage.click('#advance-turn');
+            await advanceTurn(adminPage);
             await expect(adminPage.locator(`.turn-group[data-turn="${turn}"]`)).toBeVisible();
             await expect(adminPage.locator('#turn-panel')).toBeHidden();
             await expect(adminPage.locator('#battle-status')).not.toHaveText('Awaiting players');
@@ -106,7 +106,7 @@ test.describe('Battle control modes', () => {
         }
 
         // One press runs the AI figures and stops at the manual one.
-        await adminPage.click('#advance-turn');
+        await advanceTurn(adminPage);
         const advance = adminPage.locator('#advance-turn');
         await expect(advance).toHaveText(`Waiting on ${mineName}'s move`);
         await expect(advance).toBeDisabled();
@@ -124,7 +124,7 @@ test.describe('Battle control modes', () => {
         await expect(panel).toBeVisible();
         await expect(panel).toContainText(new RegExp(sentencePattern(menuWords().panel.your_move)));
         await panel.locator('.turn-option').first().click();
-        await panel.locator('.turn-confirm').click();
+        await confirmTurn(panel.locator('.turn-confirm'));
 
         await expect(adminPage.locator('.turn-group[data-turn="1"]')).toBeVisible();
         await expect(adminPage.locator('#battle-turn')).toHaveText('1');
@@ -146,7 +146,7 @@ test.describe('Battle control modes', () => {
 
         await expect(adminPage.locator('#battle-control .control-default'))
             .toContainText('Manual');
-        await adminPage.click('#advance-turn');
+        await advanceTurn(adminPage);
         // Wait for the server's readout, not for the optimistic disable the
         // click itself applies — otherwise the label is still "Advance turn".
         await expect(adminPage.locator('#advance-turn'))

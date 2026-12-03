@@ -15,6 +15,9 @@
 
 const {
     test, expect, createBattleViaSetup, escaped,
+    advanceTurn,
+    untilAnswered,
+    POSTS,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { menuWords, sentencePattern } = require('./turn-menu');
@@ -36,7 +39,7 @@ test.describe('Taking a turn from the keyboard', () => {
                 controlMode: 'manual',
             });
 
-            await adminPage.click('#advance-turn');
+            await advanceTurn(adminPage);
             const panel = adminPage.locator('#turn-panel');
             await expect(panel).toContainText(new RegExp(sentencePattern(menuWords().panel.your_move)));
 
@@ -68,9 +71,6 @@ test.describe('Taking a turn from the keyboard', () => {
             // the confirm button is a short walk from the option in hand
             // rather than a walk from <body> through the whole menu.
             const turnGroup = adminPage.locator('.turn-group[data-turn="1"]');
-            const actPath = new URL(
-                await panel.getAttribute('data-act-url'), adminPage.url()
-            ).pathname;
             for (let pause = 0; pause < 6; pause += 1) {
                 if (await turnGroup.count()) { break; }
                 await expect(panel.locator('.turn-prompt')).toBeVisible();
@@ -85,11 +85,6 @@ test.describe('Taking a turn from the keyboard', () => {
                 expect(await focusKeyOfActiveElement(adminPage)).toBe('option-0');
                 await expect(panel.locator('.turn-confirm')).toBeEnabled();
                 await panel.locator('.turn-confirm').focus();
-                const answered = adminPage.waitForResponse((response) => (
-                    response.request().method() === 'POST'
-                    && new URL(response.url()).pathname === actPath
-                ));
-                await adminPage.keyboard.press('Enter');
                 // Wait for the server's answer, then for the page to show
                 // it: either the turn committed, or it paused on the next
                 // figure. While the action is in flight the confirm button
@@ -100,7 +95,9 @@ test.describe('Taking a turn from the keyboard', () => {
                 // answer that committed the turn in between emptied the
                 // panel, and the text read then waited for a prompt that
                 // never came back, for as long as the wait allowed.
-                await answered;
+                await untilAnswered(
+                    adminPage, POSTS.act, () => adminPage.keyboard.press('Enter')
+                );
                 const nextFigure = panel.locator('.turn-prompt strong')
                     .filter({ hasNotText: exactly(awaited) });
                 await expect(turnGroup.or(nextFigure).first()).toBeVisible();

@@ -8,7 +8,7 @@
  * transient UI).
  */
 
-const { test, expect, createBattleViaSetup } = require('./fixtures');
+const { test, expect, createBattleViaSetup, advanceTurn, untilAnswered, POSTS } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { readDjangoShell } = require('./django');
 const { menuWords, sentencePattern } = require('./turn-menu');
@@ -28,7 +28,7 @@ test.describe('Battle simulator', () => {
 
         // Advance two turns.
         for (const turn of [1, 2]) {
-            await adminPage.click('#advance-turn');
+            await advanceTurn(adminPage);
             await expect(adminPage.locator(`.turn-group[data-turn="${turn}"]`)).toBeVisible();
             await expect(adminPage.locator('#battle-turn')).toHaveText(String(turn));
         }
@@ -68,7 +68,7 @@ test.describe('Battle simulator', () => {
 
         // Advance until an attack has actually been resolved.
         for (let turn = 1; turn <= 6; turn += 1) {
-            await adminPage.click('#advance-turn');
+            await advanceTurn(adminPage);
             await expect(adminPage.locator(`.turn-group[data-turn="${turn}"]`)).toBeVisible();
             if (await adminPage.locator('.event-roll', { hasText: 'attack 1d20' }).count()) {
                 break;
@@ -137,7 +137,7 @@ test.describe('Battle simulator', () => {
         await expect(adminPage.locator('#battle-arena .arena-combatant.is-beast')).toHaveCount(1);
 
         // Advance a turn: the wolf's own initiative roll shows its faces.
-        await adminPage.click('#advance-turn');
+        await advanceTurn(adminPage);
         await expect(adminPage.locator('.turn-group[data-turn="1"]')).toBeVisible();
         await expect(
             adminPage.locator('.event-roll', { hasText: 'Dire Wolf initiative 1d6' })
@@ -151,7 +151,7 @@ test.describe('Battle simulator', () => {
         await expect(adminPage.locator('h1')).toHaveText(battleName);
 
         // Run a turn, then remember what its first log line said.
-        await adminPage.click('#advance-turn');
+        await advanceTurn(adminPage);
         await expect(adminPage.locator('.turn-group[data-turn="1"]')).toBeVisible();
         const firstLine = await adminPage
             .locator('.turn-group[data-turn="1"] .battle-event').first().textContent();
@@ -166,7 +166,7 @@ test.describe('Battle simulator', () => {
 
         // Confirming clears the log and puts the battle back at turn 0.
         await adminPage.click('#restart-battle');
-        await adminPage.click('#restart-confirm');
+        await untilAnswered(adminPage, POSTS.restart, () => adminPage.click('#restart-confirm'));
         await expect(adminPage.locator('#battle-turn')).toHaveText('0');
         await expect(adminPage.locator('#battle-status')).toHaveText('Setup');
         await expect(adminPage.locator('.turn-group')).toHaveCount(0);
@@ -177,7 +177,7 @@ test.describe('Battle simulator', () => {
         await adminPage.reload();
         await expect(adminPage.locator('#battle-turn')).toHaveText('0');
         await expect(adminPage.locator('.turn-group')).toHaveCount(0);
-        await adminPage.click('#advance-turn');
+        await advanceTurn(adminPage);
         await expect(adminPage.locator('.turn-group[data-turn="1"]')).toBeVisible();
         await expect(
             adminPage.locator('.turn-group[data-turn="1"] .battle-event').first()
@@ -225,7 +225,7 @@ test.describe('Battle simulator', () => {
         await firstName.click();
         const editor = adminPage.locator('.combatant-rename-input');
         await editor.fill('Torin Blackbriar');
-        await editor.press('Enter');
+        await untilAnswered(editor, POSTS.battleRename, () => editor.press('Enter'));
 
         await expect(
             adminPage.locator('.combatant-card .combatant-name').first()
@@ -251,7 +251,7 @@ test.describe('Battle simulator', () => {
             name: uniqueName('E2E Rename poll'), fighters: 3, seed: 7, controlMode: 'manual',
         });
         const battleId = new URL(adminPage.url()).pathname.match(/battles\/(\d+)\//)[1];
-        await adminPage.click('#advance-turn');
+        await advanceTurn(adminPage);
         await expect(adminPage.locator('#turn-panel')).toContainText(new RegExp(sentencePattern(menuWords().panel.your_move)));
 
         const card = adminPage.locator('#battle-roster [data-combatant]').first();
@@ -286,7 +286,7 @@ print('NAME', BattleCombatant.objects.get(pk=${combatantId}).display_name)
         expect(midway).toContain('NAME Shell Renamed');
 
         await adminPage.keyboard.type('ackbriar');
-        await adminPage.keyboard.press('Enter');
+        await untilAnswered(adminPage, POSTS.battleRename, () => adminPage.keyboard.press('Enter'));
         await expect(adminPage.locator(`#battle-roster [data-combatant="${combatantId}"] .combatant-name`))
             .toHaveText('Torin Blackbriar');
         await expect(adminPage.locator('.rename-changed-note')).toHaveCount(0);

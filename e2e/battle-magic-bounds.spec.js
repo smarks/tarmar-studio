@@ -11,6 +11,7 @@
 
 const {
     test, expect, createBattleViaSetup, TEST_ADMIN, loadedCanon, DEFAULT_CANON,
+    confirmTurn,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { stopCoverage } = require('./coverage');
@@ -135,7 +136,7 @@ test.describe('Magic bounds lifted', () => {
             await expect.poll(() => amounts.count()).toBeGreaterThan(defaultCanon ? 4 : 1);
             await amounts.last().click();
             await expect(missileGroup.locator('.turn-push-cost')).toContainText(past.menu);
-            await playerPage.click('#turn-panel .turn-confirm');
+            await confirmTurn(playerPage.locator('#turn-panel .turn-confirm'));
 
             await expect(playerPage.locator('#battle-turn')).toHaveText('1');
             await expect(playerPage.locator('.event-past-by-ruling')).toHaveText([past.log]);

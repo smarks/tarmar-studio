@@ -23,6 +23,8 @@
 const {
     test, expect, TEST_USER, loginAs, submitPassphrase, createBattleViaSetup, battleRowOnList,
     escaped,
+    advanceTurn,
+    confirmTurn,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { chosenBy, rulingWords } = require('./rulings');
@@ -139,7 +141,7 @@ test.describe('Wizard cast flow', () => {
         await adminPage.click('.battle-start-form button[type="submit"]');
         await expect(playerPage.locator('#battle-arena'))
             .toBeVisible({ timeout: 15000 });
-        await adminPage.click('#advance-turn');
+        await advanceTurn(adminPage);
         await expect(adminPage.locator('#battle-status'))
             .toHaveText('Awaiting players');
 
@@ -177,7 +179,7 @@ test.describe('Wizard cast flow', () => {
         ).trim();
         await spell.click();
         await expect(spell).toHaveAttribute('aria-pressed', 'true');
-        await playerPage.click('#turn-panel .turn-confirm');
+        await confirmTurn(playerPage.locator('#turn-panel .turn-confirm'));
 
         // The turn completes and the log credits the player's cast.
         await expect(playerPage.locator('#battle-turn')).toHaveText('1');
@@ -248,7 +250,7 @@ test.describe('Wizard cast flow', () => {
         // Cast at the far foe.
         await missileRows.nth(1).click();
         await expect(missileRows.nth(1)).toHaveAttribute('aria-pressed', 'true');
-        await playerPage.click('#turn-panel .turn-confirm');
+        await confirmTurn(playerPage.locator('#turn-panel .turn-confirm'));
         await expect(playerPage.locator('#battle-turn')).toHaveText('1');
         const decision = playerPage.locator('.event-decision', {
             hasText: chosenBy(TEST_USER.username),
@@ -330,7 +332,7 @@ test.describe('Wizard cast flow', () => {
 
             await other.click();
             await expect(other).toHaveAttribute('aria-pressed', 'true');
-            await playerPage.click('#turn-panel .turn-confirm');
+            await confirmTurn(playerPage.locator('#turn-panel .turn-confirm'));
 
             await expect(playerPage.locator('#battle-turn')).toHaveText('1');
             await expect(playerPage.locator('.event-decision', {
@@ -372,7 +374,7 @@ test.describe('Wizard cast flow', () => {
             await group.locator('.turn-true-cast').click();
             // "None", then the amounts.
             await group.locator('.turn-push-amount').nth(push).click();
-            await playerPage.click('#turn-panel .turn-confirm');
+            await confirmTurn(playerPage.locator('#turn-panel .turn-confirm'));
 
             await expect(playerPage.locator('#battle-turn')).toHaveText('1');
             await expect(playerPage.locator('.battle-event').filter({

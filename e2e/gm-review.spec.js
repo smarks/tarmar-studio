@@ -9,7 +9,7 @@
  */
 
 const { execSync } = require('child_process');
-const { test, expect, loginAs, TEST_USER, TEST_ADMIN } = require('./fixtures');
+const { test, expect, loginAs, TEST_USER, TEST_ADMIN, untilAnswered, POSTS } = require('./fixtures');
 const { uniqueStamp } = require('./unique-name');
 
 function djangoShell(script) {
@@ -55,7 +55,7 @@ test.describe('GM chat — send to Claude', () => {
         const ask = page.locator('.notice-prompt');
         await expect(ask).toContainText('What should Claude look at?');
         await ask.locator('.notice-prompt-input').fill('the twins merged');
-        await ask.locator('button:has-text("Send to Claude")').click();
+        await untilAnswered(ask, POSTS.review, () => ask.locator('button:has-text("Send to Claude")').click());
 
         const sent = page.getByText(/Sent to Claude as review #\d+/);
         await expect(sent).toBeVisible();

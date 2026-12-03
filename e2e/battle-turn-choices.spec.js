@@ -12,7 +12,7 @@
  * a reload; and the strike the player picks is the one the engine swings.
  */
 
-const { test, expect, createBattleViaSetup, escaped } = require('./fixtures');
+const { test, expect, createBattleViaSetup, escaped, advanceTurn, confirmTurn } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { chosenBy } = require('./rulings');
 const { readDjangoShell } = require('./django');
@@ -63,7 +63,7 @@ test.describe('Choosing a turn by hand', () => {
         const { chooser, foes } = standBetween(battleId);
         await page.reload();
 
-        await page.click('#advance-turn');
+        await advanceTurn(page);
         await expect(page.locator('#advance-turn')).toHaveText(`Waiting on ${chooser}'s move`);
         const panel = page.locator('#turn-panel');
         const attacks = panel.locator('.turn-option').filter({
@@ -113,7 +113,7 @@ test.describe('Choosing a turn by hand', () => {
         const target = foes.find((foe) => attackLine(foe).test(plainLine));
         expect(target).toBeTruthy();
         await notPicked.first().click();
-        await panel.locator('.turn-confirm').click();
+        await confirmTurn(panel.locator('.turn-confirm'));
 
         await expect(page.locator('.battle-event.event-decision', {
             hasText: `${chooser} chooses ATTACK (j): ${chosenBy()}`,

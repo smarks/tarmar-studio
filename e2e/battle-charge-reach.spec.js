@@ -12,7 +12,7 @@
  * and the engine's charge falls short.
  */
 
-const { test, expect, createBattleViaSetup, escaped } = require('./fixtures');
+const { test, expect, createBattleViaSetup, escaped, advanceTurn, confirmTurn } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { readDjangoShell } = require('./django');
 const { menuWords, menuLine, sentencePattern } = require('./turn-menu');
@@ -88,7 +88,7 @@ async function openTheChoosersMenu(page, withFar) {
     const battleId = Number(new URL(page.url()).pathname.match(/battles\/(\d+)\//)[1]);
     const names = wallOffTheNearerEnemy(battleId, withFar);
     await page.reload();
-    await page.click('#advance-turn');
+    await advanceTurn(page);
     await expect(page.locator('#advance-turn')).toHaveText(`Waiting on ${names.chooser}'s move`);
     const charges = page.locator('#turn-panel .turn-option').filter({
         has: page.locator('.turn-option-name', { hasText: /^CHARGE ATTACK$/ }),
@@ -104,7 +104,7 @@ async function openTheChoosersMenu(page, withFar) {
  */
 async function chargeIt(page, charges) {
     await charges.click();
-    await page.locator('#turn-panel .turn-confirm').click();
+    await confirmTurn(page.locator('#turn-panel .turn-confirm'));
 }
 
 test.describe('The CHARGE rows', () => {

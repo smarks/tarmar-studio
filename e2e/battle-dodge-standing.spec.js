@@ -10,7 +10,7 @@
  * turn's log shows the engine doing exactly that.
  */
 
-const { test, expect, createBattleViaSetup, escaped } = require('./fixtures');
+const { test, expect, createBattleViaSetup, escaped, advanceTurn, confirmTurn } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { readDjangoShell } = require('./django');
 const { menuWords, menuLine, sentencePattern } = require('./turn-menu');
@@ -83,7 +83,7 @@ test.describe('The DODGE line', () => {
         const battleId = Number(new URL(page.url()).pathname.match(/battles\/(\d+)\//)[1]);
         const { boxed, open, gait } = boxInAnArcher(battleId);
         await page.reload();
-        await page.click('#advance-turn');
+        await advanceTurn(page);
 
         const panel = page.locator('#turn-panel');
         const dodgeRow = panel.locator('.turn-option').filter({
@@ -113,7 +113,7 @@ test.describe('The DODGE line', () => {
             expect(Object.keys(expected)).toContain(archer);
             await expect(dodgeRow.locator('.turn-option-plain')).toHaveText(expected[archer]);
             await dodgeRow.click();
-            await panel.locator('.turn-confirm').click();
+            await confirmTurn(panel.locator('.turn-confirm'));
             previous = archer;
         }
 

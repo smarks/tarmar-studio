@@ -12,6 +12,8 @@
 
 const {
     test, expect, loginAs, TEST_USER, TEST_ADMIN, createCharacter,
+    untilAnswered,
+    POSTS,
 } = require('./fixtures');
 const { runDjangoShell } = require('./django');
 
@@ -48,7 +50,7 @@ async function exportAndImport(page, edit) {
 async function clearField(page, field) {
     const cell = page.locator(`.editable-field[data-field="${field}"] input`);
     await cell.fill('');
-    await cell.blur();
+    await untilAnswered(cell, POSTS.fieldSave, () => cell.blur());
     await expect(
         page.locator(`.editable-field[data-field="${field}"]`)
     ).toHaveClass(/saved/);
@@ -111,7 +113,7 @@ test.describe('Character export round trip', () => {
         // It stays across a reload, and goes only when dismissed.
         await page.reload();
         await expect(notice).toBeVisible();
-        await page.locator('#dismiss-import-notice-btn').click();
+        await untilAnswered(page, POSTS.dismissImportNotice, () => page.locator('#dismiss-import-notice-btn').click());
         await expect(notice).toHaveCount(0);
         await page.reload();
         await expect(notice).toHaveCount(0);
@@ -167,7 +169,7 @@ test.describe('Character export round trip', () => {
         const height = page.locator('.editable-field[data-field="height_roll"] input');
         await expect(height).toHaveValue('');
         await expect(page.locator('#import-notice')).toContainText('no character of yours is the record this file came from');
-        await page.locator('#roll-height-btn').click();
+        await untilAnswered(page, POSTS.roll, () => page.locator('#roll-height-btn').click());
         // Rolled, it is fixed for the player (#948): the reloaded sheet shows
         // the roll as text with the reason.
         await expect(heightLocked).toBeVisible();

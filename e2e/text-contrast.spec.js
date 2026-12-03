@@ -22,6 +22,8 @@
 
 const {
     test, expect, loginAs, createNamedCharacter, TEST_USER, TEST_ADMIN,
+    untilAnswered,
+    POSTS,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { readDjangoShell } = require('./django');
@@ -174,7 +176,7 @@ test('the green an equipped item is marked with reads on the row behind it', asy
     await page.selectOption('#equipment-category', 'armor');
     await page.selectOption('#equipment-item', 'leather_armor');
     await page.locator('#add-free').check();
-    await page.locator('#add-equipment-btn').click();
+    await untilAnswered(page, POSTS.equipmentAdd, () => page.locator('#add-equipment-btn').click());
     await expect(page.locator('.equipment-row')).toHaveCount(1);
 
     await expectReadableAtEveryWidth(page, editorUrl, ['.equipment-row .item-equipped']);
