@@ -285,10 +285,18 @@ class GoldenSeedsStillFinishTest(BaseTestCase):
         # forecasts: a hurt figure's now read "to hit less 1 injury" with the
         # bonus and P(hit) of the penalised roll, and turn 9's Dorra Redfen
         # forecasts her shot at Harar from the side he turned to on turn 8.
+        #
+        # Re-pinned for tarmar-engine v0.9.25. No decision and no die
+        # changed: Yaria still wins at 37, in the same 824 lines, and one line
+        # changed wording only, under Spencer's role names of 2026-12-02. It
+        # is turn 23's bleeding status after Ulfan Ashvale's severe critical,
+        # which said the bleeding is "GM-adjudicated" and now says it is "for
+        # the Game Master to adjudicate". Nobody here enters hand-to-hand, so
+        # the new break-away pricing (engine #64) never comes up.
         self.assertEqual(battle.turn_number, 37)
         self.assertEqual(
             stream_hash(battle),
-            "e245f0dbde03a26ca3863a28886e23609d97134b09bc15faa095a25b28ecb82c",
+            "449034448bac671f368909f6986ca8f5e88ed9794a6e98bfbe79268d992de03a",
         )
 
     def test_classic_golden_seed_unchanged(self):
