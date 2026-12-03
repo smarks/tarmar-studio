@@ -74,9 +74,10 @@ const rolledOriginFixed = () => refusal('characters', 'services', 'roll_fixed_or
  * Create a character whose player chose the Origin rather than rolled it.
  *
  * Creation rolls the Origin, which fixes it for the player (#970). Taking the
- * location table's line out of the dice log leaves the Origin creation
- * landed on as a choice (location.md: "Roll percentile dice or choose"),
- * which stays the player's until literacy is rolled or ruled (#741).
+ * roll off the record (Character.rolled_fields, issue #157) and the location
+ * table's line out of the dice log leaves the Origin creation landed on as a
+ * choice (location.md: "Roll percentile dice or choose"), which stays the
+ * player's until literacy is rolled or ruled (#741).
  *
  * @param {import('@playwright/test').Page} page
  * @returns {Promise<string>} The character's id.
@@ -89,7 +90,8 @@ async function createWithChosenOrigin(page) {
         + `character = Character.objects.get(pk=${characterId}); `
         + 'character.dice_log = chr(10).join(line for line in character.dice_log.splitlines() '
         + 'if not line.startswith("Location: ")); '
-        + 'character.save(update_fields=["dice_log"])'
+        + 'character.rolled_fields = [name for name in character.rolled_fields if name != "location"]; '
+        + 'character.save(update_fields=["dice_log", "rolled_fields"])'
     );
     await page.reload();
     return characterId;

@@ -22,7 +22,7 @@ from common.helpers import (
 
 from .. import attack
 from ..equipment_service import validate_equipment_index
-from ..models import MAX_COMBAT_LOG_ENTRIES
+from ..models import DICE_LOG_FIELDS, MAX_COMBAT_LOG_ENTRIES
 from .access import edit_denied, edit_right_first, locked_character_or_404
 from .characters import _log_character_event, sheet_repaint
 
@@ -92,7 +92,7 @@ def character_resolve_attack(request, pk):
         )
         entries.append(entry)
         character.combat_log = entries[-MAX_COMBAT_LOG_ENTRIES:]
-        character.save(update_fields=["combat_log", "dice_log"])
+        character.save(update_fields=["combat_log", *DICE_LOG_FIELDS])
 
     _log_character_event(request, character, "ATTACK_RESOLVE", result["weapon"]["name"])
 

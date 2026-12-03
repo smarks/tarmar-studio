@@ -183,7 +183,8 @@ test.describe('Character sheet — the Origin and its skill (issue #754)', () =>
         await createCharacter(page);
         const id = Number(page.url().match(/\/characters\/(\d+)\//)[1]);
         // A City character holding the City's point, before literacy is
-        // rolled, whose player chose the Origin: no roll in the dice log. This
+        // rolled, whose player chose the Origin: no roll in the dice log or on
+        // the record (Character.rolled_fields, issue #157). This
         // used to keep creation's roll and choose over it, which a rolled
         // Origin no longer allows a player (#970).
         runDjangoShell(
@@ -191,7 +192,7 @@ test.describe('Character sheet — the Origin and its skill (issue #754)', () =>
             + `Character.objects.filter(pk=${id}).update(location="City", `
             + 'skills={"street smarts": 1}, origin_skill="street smarts", '
             + 'literacy_roll=None, literacy_rolled=False, literacy_ruling=None, '
-            + 'dice_log="")'
+            + 'dice_log="", rolled_fields=[])'
         );
         await page.reload();
         let reloaded = false;

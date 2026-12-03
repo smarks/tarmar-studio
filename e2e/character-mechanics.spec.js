@@ -7,6 +7,8 @@
  *   battle board price the same level.
  * - #756: the skill-check control rolls on the server, the result stays on
  *   the page, and the roll is in the history after a reload.
+ * - #157: the dice log keeps its newest lines, and a check that trims a full
+ *   log puts the server's sentence above it, without a reload and after one.
  * - #757: buying catalog gear spends the purse, and a purchase the purse
  *   cannot cover is refused.
  * - #774/#755: a spell learned with a skill point is on the sheet, and the
@@ -40,7 +42,7 @@ const { uniqueName } = require('./unique-name');
 const { startCoverage } = require('./coverage');
 const { pinDice } = require('./dice');
 const { diceLogLine } = require('./dice-log');
-const { runDjangoShell } = require('./django');
+const { runDjangoShell, readDjangoJson } = require('./django');
 const { refusal, refusalFixedParts, gameMasterCallNote } = require('./refusals');
 const { loadedSkillRules } = require('./skill-rules');
 const { item, sheetValues } = require('./equipment-rules');
@@ -271,6 +273,40 @@ test.describe('Sheet mechanics', () => {
         await page.reload();
         await expect(page.locator('#recent-changes')).toContainText('stealth check: 2d6');
         await expect(page.locator('#dice-log-text')).toContainText(logged);
+    });
+
+    test('#157: a check that trims a full dice log says earlier rolls were dropped', async ({ page }) => {
+        await loginAs(page, TEST_USER);
+        await importCharacter(page, uniqueName('Longlog'));
+        const characterId = characterIdFromUrl(page);
+        // A log already at the server's cap (characters.models.MAX_DICE_LOG_LINES).
+        runDjangoShell(
+            'from characters.models import Character, MAX_DICE_LOG_LINES; '
+            + `character = Character.objects.get(pk=${characterId}); `
+            + 'character.dice_log = chr(10).join(["earlier roll"] * MAX_DICE_LOG_LINES); '
+            + 'character.save(update_fields=["dice_log"])'
+        );
+        await page.reload();
+        const dropped = page.locator('#dice-log-dropped');
+        await expect(page.locator('#dice-log')).toBeVisible();
+        await expect(dropped).toBeHidden();
+
+        await page.locator('#skill-check-skill').selectOption('stealth');
+        await page.locator('#skill-check-btn').click();
+        await expect(page.locator('#skill-check-result')).toBeVisible();
+
+        // The server's configured sentence, as the record now gives it.
+        const note = readDjangoJson(
+            'import json; from characters.models import Character; '
+            + `print("DROPPED_NOTE", json.dumps(Character.objects.get(pk=${characterId}).dice_log_dropped_note))`,
+            'DROPPED_NOTE',
+        );
+        expect(note).not.toBe('');
+        await expect(dropped).toBeVisible();
+        await expect(dropped).toHaveText(note);
+        await page.reload();
+        await expect(dropped).toBeVisible();
+        await expect(dropped).toHaveText(note);
     });
 
     test('#70: the check rolls the canon\'s dice and its natural success succeeds', async ({ page }) => {

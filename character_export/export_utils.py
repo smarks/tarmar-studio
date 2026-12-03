@@ -94,6 +94,11 @@ EXPORTABLE_FIELDS = (
     "wealth_level",
     "starting_coin",
     "dice_log",
+    # The cap's count and the two records kept beside the log (issue #157):
+    # a Game Master's import keeps them, a player's starts them fresh.
+    "dice_log_lines_dropped",
+    "scores_bought",
+    "rolled_fields",
     "skills",
     "free_skill_points",
     "free_spell_points",
@@ -506,6 +511,10 @@ def generate_character_markdown(character) -> str:
     if character.dice_log:
         lines.append("## Dice Log")
         lines.append("")
+        # The sheet's sentence above a trimmed log (issue #157).
+        if character.dice_log_dropped_note:
+            lines.append(character.dice_log_dropped_note)
+            lines.append("")
         lines.append("```")
         lines.append(character.dice_log)
         lines.append("```")

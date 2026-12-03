@@ -24,6 +24,7 @@ from .constants import (
     MAX_MAGIC_SCHOOL_LENGTH,
     MAX_SKILL_NAME_LENGTH,
     MINOR_INJURY_ROLL_PENALTY,
+    ROLLED_ONCE_FIELDS,
     SEVERE_INJURY_BAND_TOP,
     SEVERE_INJURY_ROLL_PENALTY,
     too_long,
@@ -49,6 +50,7 @@ from .equipment import (
 from .equipment_rules import equipment_rules
 from .movement import compute_gaits
 from .movement import movement_modifier as _movement_modifier
+from .refusal_words import refusal_words
 from .rules import (
     PERCENTILE_TOP,
     character_rules,
@@ -281,6 +283,21 @@ MAX_EQUIPMENT_ITEMS = 500
 MAX_EXPERIENCE_LOG_ENTRIES = 200
 MAX_HISTORY_ENTRIES = 50
 MAX_COMBAT_LOG_ENTRIES = 20
+#: The newest lines a character's dice log keeps (issue #157). The log's
+#: writers come in bursts: creation writes about sixteen lines, a sheet attack
+#: two to four (the to-hit die, a confirm or fumble, the damage dice) under
+#: the attack endpoint's 60 a minute, and each check the Games Master runs on
+#: an AI turn one, at most ``gm.turn_engine.plan.MAX_ACTIONS`` (16) a turn.
+#: Two hundred keeps the last fifty or so attacks, or a dozen full AI turns:
+#: an evening's play. At about sixty characters a line, the log every sheet
+#: change sends back stays near 12 KB. Nothing reads a rule out of what is
+#: kept: the point-buy hold and the one-roll record are fields of their own
+#: (``Character.scores_bought`` and ``Character.rolled_fields``).
+MAX_DICE_LOG_LINES = 200
+
+#: The fields a write to the dice log changes (``services.append_dice_log``),
+#: for a save that names its fields.
+DICE_LOG_FIELDS: tuple[str, ...] = ("dice_log", "dice_log_lines_dropped")
 
 
 def validate_skills_size(value):
@@ -344,6 +361,34 @@ def validate_experience_log_size(value):
             f"Too many experience entries ({len(value)}); "
             f"max is {MAX_EXPERIENCE_LOG_ENTRIES}."
         )
+
+
+def validate_rolled_fields(value: object) -> None:
+    """Check a one-roll record: a list of :data:`ROLLED_ONCE_FIELDS` (#157).
+
+    Nobody sets the record by hand, but a Game Master's import keeps the one
+    its file states, so the reasons are configured words
+    (``config/characters-refusals.toml``, ``[models]``).
+
+    Args:
+        value: The record to check.
+
+    Raises:
+        ValidationError: The record is not a list, names a field without a
+            one roll, or names a field twice.
+    """
+    words = refusal_words().models
+    if not isinstance(value, list):
+        raise ValidationError(words.rolled_fields_not_list)
+    unknown = [str(name) for name in value if name not in ROLLED_ONCE_FIELDS]
+    if unknown:
+        raise ValidationError(
+            words.rolled_fields_unknown.format(
+                allowed=", ".join(ROLLED_ONCE_FIELDS), given=", ".join(unknown)
+            )
+        )
+    if len(set(map(str, value))) != len(value):
+        raise ValidationError(words.rolled_fields_repeated)
 
 
 def validate_history_size(value):
@@ -826,8 +871,27 @@ class Character(models.Model):
     wealth_recorded = models.BooleanField(default=True, db_default=True)
 
     # Every die the server rolls for the character off the battle board
-    # (services.append_dice_log says which, issue #147).
+    # (services.append_dice_log says which, issue #147), the newest
+    # MAX_DICE_LOG_LINES of them (issue #157). A record of rolls, not of
+    # state: no rule reads its answer out of it.
     dice_log = models.TextField(blank=True, default="")
+    # How many of the oldest dice-log lines the cap has dropped, so the sheet
+    # says the log is not the whole record (issue #157).
+    dice_log_lines_dropped = models.PositiveIntegerField(default=0, db_default=0)
+    # Whether a typed score committed the character to the point buy, which
+    # attributes.md gives a player "OR" the roll, not a mix (issue #748): the
+    # creation page's point buy and a player's typed score on the sheet set
+    # it, and nothing clears it. Written by code alone (issue #157).
+    scores_bought = models.BooleanField(default=False, db_default=False)
+    # The "choose or roll" fields (constants.ROLLED_ONCE_FIELDS) whose one
+    # roll has been made, which a player may then no longer change (issues
+    # #948, #970). Written by the rolls alone (issue #157): at creation, on
+    # the Games Master's roster, on the sheet, and by a player's import that
+    # keeps a roll from the importer's own character. Clearing or choosing
+    # over the cell does not take a field off it.
+    rolled_fields = models.JSONField(
+        default=list, db_default=[], blank=True, validators=[validate_rolled_fields]
+    )
 
     # Skills data
     skills = models.JSONField(
@@ -1127,6 +1191,34 @@ class Character(models.Model):
         """
         if self.user_id == user.id and not self.is_played:
             self.is_played = True
+
+    def record_roll(self, field_name: str) -> None:
+        """Record that this "choose or roll" field's one roll was made (#157).
+
+        Called by the code that makes the roll, beside the dice-log line it
+        writes; the record is what holds a player to the roll (issues #948,
+        #970), so the log can be trimmed without changing the rule.
+
+        Args:
+            field_name: A field of :data:`ROLLED_ONCE_FIELDS`.
+        """
+        rolled = list(self.rolled_fields or [])
+        if field_name not in rolled:
+            self.rolled_fields = [*rolled, field_name]
+
+    @property
+    def dice_log_dropped_note(self) -> str:
+        """What the sheet says above a trimmed dice log, or ``""`` (#157).
+
+        The configured sentence (``config/characters-refusals.toml``,
+        ``[sheet] dice_log_dropped``), so a player reading the log knows it is
+        not every roll the character made.
+        """
+        if not self.dice_log_lines_dropped:
+            return ""
+        return refusal_words().sheet.dice_log_dropped.format(
+            kept=MAX_DICE_LOG_LINES, dropped=self.dice_log_lines_dropped
+        )
 
     def record_field_change(
         self, field: str, old_value, new_value, username: str

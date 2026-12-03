@@ -33,6 +33,7 @@ from common.test_helpers import BaseTestCase, FacesRoller, create_character
 
 from .test_attack_endpoint import CHARACTER_DEFAULTS, VALID_ATTACK
 from .test_point_buy import CREATE_URL, buy_post
+from .test_roll_records import MIGRATION
 
 
 def log_lines(character: Character) -> list[str]:
@@ -90,17 +91,30 @@ class SkillCheckDiceLogTest(BaseTestCase):
         """A Maker Skill's craft is the player's words, and the skill check's
         line carries the name: only a bought score's own line is a buy, the
         sheet's (under the field name) and the creation page's (under the
-        short label) alike."""
+        short label) alike. Since #157 the hold is a field the buy sets, and
+        a log is read for it only when it was written before then: by
+        migration 0031 and for an older file a Game Master imports
+        (``services.roll_records_in_log``). Both readers are held here."""
         label = SKILL_CHECK_LOG_LABEL.format(skill="maker skill (point-buy = 3)")
-        self.character.dice_log = f"{label}: 2d6: [1, 1] = 2"
-        self.assertFalse(services.bought_scores(self.character))
+        checked = f"{label}: 2d6: [1, 1] = 2"
+        self.assertFalse(services.roll_records_in_log(checked).scores_bought)
+        self.assertFalse(MIGRATION.records_in_log(checked)[0])
         for bought in (
             "strength: point-buy = 12 (typed on the sheet)",
             "STR: point-buy = 14",
         ):
             with self.subTest(line=bought):
-                self.character.dice_log = f"{label}: 2d6: [1, 1] = 2\n{bought}"
-                self.assertTrue(services.bought_scores(self.character))
+                log = f"{checked}\n{bought}"
+                self.assertTrue(services.roll_records_in_log(log).scores_bought)
+                self.assertTrue(MIGRATION.records_in_log(log)[0])
+
+    def test_a_skill_check_never_commits_the_character_to_the_buy(self):
+        """The check writes its line and leaves the hold alone (issue #157)."""
+        self.login_as(self.owner)
+        response = self.post_json(self.url, {"skill": "Stealth"})
+        self.assertEqual(response.status_code, 200, response.content)
+        self.character.refresh_from_db()
+        self.assertFalse(self.character.scores_bought)
 
 
 class BoughtAtCreationTest(BaseTestCase):
