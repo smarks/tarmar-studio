@@ -47,6 +47,16 @@ details.help .help-body {
     text-align: left;
 }
 
+/* A heading with its help just after it (characters/_help_heading.html),
+   kept on the heading's line: outside the heading, so the heading is named by
+   its label alone (tarmar-studio #201). Aligned on the text's baseline, so
+   the heading's own margins move nothing. */
+.help-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+}
+
 @media (max-width: 480px) {
     /* Help popovers flow inline on phones so they never push past the edge. */
     details.help .help-body {

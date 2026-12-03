@@ -38,6 +38,14 @@ class HelpForTagTest(TestCase):
         html = str(help_for("armor_dex_penalty"))
         self.assertIn('aria-label="Help for armor dex penalty"', html)
 
+    def test_the_button_is_named_for_the_label_on_screen_when_given(self):
+        html = str(help_for("armor_dex_penalty", "Armor DEX Penalty"))
+        self.assertIn('aria-label="Help for Armor DEX Penalty"', html)
+
+    def test_the_disclosure_carries_its_key(self):
+        html = str(help_for("armor_dex_penalty", "Armor DEX Penalty"))
+        self.assertIn('data-help="armor_dex_penalty"', html)
+
 
 class CharacterEditHelpIconsTest(BaseTestCase):
     """Help icons appear next to each game-specific label."""
@@ -155,63 +163,128 @@ class CharacterEditHelpIconsTest(BaseTestCase):
         body = self._get_page().content.decode()
         # Tooltip-style elements would be `<span title=...>`. The issue calls
         # for a click target with displayed help, hence <details>.
-        self.assertIn('<details class="help">', body)
+        self.assertIn('<details class="help"', body)
 
-    def test_a_header_or_heading_with_help_is_named_by_its_label_alone(self):
-        """Named from its content, a header cell or heading took the
-        disclosure's words into its accessible name, the whole help once
-        opened; a screen reader announces a header's name with every cell
-        under it, and a heading's as it is reached (#201)."""
-        labelled = _HelpLabels()
-        labelled.feed(self._get_page().content.decode())
+    def test_a_header_cell_with_help_is_named_by_its_label_alone(self):
+        """Named from its content, a header cell took the disclosure's words
+        into its accessible name, the whole help once opened, and a screen
+        reader announces a header's name with every cell under it (#201). A
+        cell can hold nothing beside it, so it names itself by its label; its
+        button is named for that label too."""
+        page = _HelpPlacement()
+        page.feed(self._get_page().content.decode())
 
-        with_help = [element for element in labelled.found if element.has_help]
-        for tag in ("th", "h2", "h3", "h4"):
+        self.assertGreaterEqual(len(page.cells), len(CORE_ATTRIBUTE_FIELDS))
+        for cell in page.cells:
+            with self.subTest(label=cell.label):
+                self.assertEqual(cell.aria_label, cell.label)
+                self.assertEqual(cell.button, f"Help for {cell.label}")
+
+    def test_a_headings_help_follows_it_rather_than_sitting_in_it(self):
+        """A heading named by an aria-label may be read by its label in
+        place of its contents, skipping the "?" and an opened help, so the
+        help stands just after the heading instead (#201), its button named
+        for the heading's words."""
+        page = _HelpPlacement()
+        page.feed(self._get_page().content.decode())
+
+        self.assertEqual(page.headings_holding_help, [])
+        for tag in ("h2", "h3", "h4"):
             with self.subTest(tag=tag):
-                self.assertTrue(any(element.tag == tag for element in with_help))
-        for element in with_help:
-            with self.subTest(tag=element.tag, label=element.label):
-                self.assertEqual(element.aria_label, element.label)
+                self.assertTrue(any(pair.tag == tag for pair in page.pairs))
+        for pair in page.pairs:
+            with self.subTest(tag=pair.tag, label=pair.label):
+                self.assertIsNone(pair.aria_label)
+                self.assertEqual(pair.button, f"Help for {pair.label}")
 
 
-#: The elements named from their content that a help disclosure sits in.
-_NAMED_FROM_CONTENT = frozenset({"th", "h2", "h3", "h4"})
+#: The headings a help disclosure may stand beside.
+_HEADINGS = frozenset({"h2", "h3", "h4"})
+#: The class of the wrapper that holds a heading and its help.
+_HELP_HEADING_CLASS = "help-heading"
 
 
-class _HelpLabel:
-    """One header cell or heading: its tag, ``aria-label``, the words before
-    any help, and whether a help disclosure sits inside it."""
+class _Labelled:
+    """A header cell, or a heading beside its help: its tag, its
+    ``aria-label``, its words, and the name of the help's button."""
 
     def __init__(self, tag: str, aria_label: str | None) -> None:
         self.tag = tag
         self.aria_label = aria_label
         self.label = ""
-        self.has_help = False
+        self.button: str | None = None
 
 
-class _HelpLabels(HTMLParser):
-    """Every header cell and heading on a page, as :class:`_HelpLabel`."""
+class _HelpPlacement(HTMLParser):
+    """Where a page's help disclosures stand beside header cells and
+    headings.
+
+    Attributes:
+        cells: Each ``th`` holding a help disclosure.
+        pairs: Each heading in a help-heading wrapper, with the button of
+            the help that follows it.
+        headings_holding_help: The words of each heading with a help
+            disclosure inside it.
+    """
 
     def __init__(self) -> None:
         super().__init__()
-        self.found: list[_HelpLabel] = []
-        self._open: _HelpLabel | None = None
+        self.cells: list[_Labelled] = []
+        self.pairs: list[_Labelled] = []
+        self.headings_holding_help: list[str] = []
+        self._cell: _Labelled | None = None
+        self._heading: _Labelled | None = None
+        self._heading_holds_help = False
+        self._pair: _Labelled | None = None
+        self._pair_divs = 0
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        if tag in _NAMED_FROM_CONTENT:
-            self._open = _HelpLabel(tag, dict(attrs).get("aria-label"))
-            self.found.append(self._open)
-        elif tag == "details" and self._open is not None:
-            self._open.has_help = True
+        attributes = dict(attrs)
+        if tag == "div" and self._pair is not None:
+            self._pair_divs += 1
+        elif tag == "div" and _HELP_HEADING_CLASS in (attributes.get("class") or ""):
+            self._pair = _Labelled("", None)
+            self._pair_divs = 0
+        elif tag == "th":
+            self._cell = _Labelled(tag, attributes.get("aria-label"))
+        elif tag in _HEADINGS:
+            self._heading = _Labelled(tag, attributes.get("aria-label"))
+            self._heading_holds_help = False
+        elif tag == "details" and self._heading is not None:
+            self._heading_holds_help = True
+        elif tag == "summary":
+            button = attributes.get("aria-label")
+            for holder in (self._cell, self._pair):
+                if holder is not None:
+                    holder.button = button
 
     def handle_endtag(self, tag: str) -> None:
-        if self._open is not None and tag == self._open.tag:
-            self._open.label = self._open.label.strip()
-            self._open = None
+        if tag == "th" and self._cell is not None:
+            if self._cell.button is not None:
+                self._cell.label = self._cell.label.strip()
+                self.cells.append(self._cell)
+            self._cell = None
+        elif tag in _HEADINGS and self._heading is not None:
+            label = self._heading.label.strip()
+            if self._heading_holds_help:
+                self.headings_holding_help.append(label)
+            if self._pair is not None:
+                self._pair.tag = tag
+                self._pair.aria_label = self._heading.aria_label
+                self._pair.label = label
+            self._heading = None
+        elif tag == "div" and self._pair is not None:
+            if self._pair_divs:
+                self._pair_divs -= 1
+            else:
+                self.pairs.append(self._pair)
+                self._pair = None
 
     def handle_data(self, data: str) -> None:
-        if self._open is not None and not self._open.has_help:
-            self._open.label += data
+        if self._cell is not None and self._cell.button is None:
+            self._cell.label += data
+        if self._heading is not None and not self._heading_holds_help:
+            self._heading.label += data
 
 
 class AppearanceRulingTest(BaseTestCase):

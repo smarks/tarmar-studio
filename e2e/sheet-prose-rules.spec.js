@@ -24,13 +24,13 @@ function characterId(page) {
 }
 
 /**
- * The body of the help disclosure for ``key``.
+ * The body of the help disclosure for ``key``, found by the key it carries:
+ * its button is named for the words on screen, not the key (#201).
  * @param {import('@playwright/test').Page} page
  * @param {string} key
  */
 function helpBody(page, key) {
-    const label = key.replace(/_/g, ' ');
-    return page.locator(`details.help:has(summary[aria-label="Help for ${label}"]) .help-body`).first();
+    return page.locator(`details.help[data-help="${key}"] .help-body`).first();
 }
 
 test.describe('The sheet states the loaded canon\'s numbers (#68)', () => {

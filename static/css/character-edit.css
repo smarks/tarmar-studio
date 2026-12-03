@@ -29,6 +29,18 @@
     border-bottom: 1px solid var(--colour-border-card);
     padding-bottom: 0.5rem;
 }
+/* A section heading with its help beside it (#201): the rule under it spans
+   the heading and its "?", as it did when the "?" sat inside the heading. */
+.stats-section .help-heading:has(> h2) {
+    margin-bottom: 1rem;
+    border-bottom: 1px solid var(--colour-border-card);
+    padding-bottom: 0.5rem;
+}
+.stats-section .help-heading > h2 {
+    margin-bottom: 0;
+    border-bottom: 0;
+    padding-bottom: 0;
+}
 .editable-field {
     display: inline-block;
 }
