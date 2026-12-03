@@ -258,6 +258,10 @@ FIELD_RULES: Mapping[str, FieldRule] = MappingProxyType(
         "dice_log_lines_dropped": _nobody(),
         "scores_bought": _nobody(),
         "rolled_fields": _nobody(),
+        # The pools the last survival save was rolled against (issue #228):
+        # written by the save and cleared when the pools move; carried over
+        # only by a Game Master's import.
+        "last_survival_save_pools": _nobody(),
         # What a player's import dropped (#744): written by the import,
         # cleared by the dismiss control.
         "import_notice": _nobody(),
@@ -788,6 +792,11 @@ def changing(
             but a :class:`DeadCharacterWrite` (``None``, the default) refuses
             one.
 
+    Every change that moves the pools of a character already on the record
+    comes through here (the sheet, the Game Master's pools, a fight's
+    report, a run of years), so this is where the last survival save's pools
+    are let go once the pools are no longer those (:func:`release_survival_save`).
+
     Yields:
         The change, holding the locked character.
 
@@ -814,6 +823,7 @@ def changing(
             character.record_field_change(field_name, old, new, by)
         if mark_played and actor is not None:
             character.mark_played_by(actor)
+        release_survival_save(character)
         character.save()
 
 
@@ -3380,6 +3390,34 @@ CAST_ON_THE_BOARD = "is fighting on the board, which casts on its own turns; cas
 SURVIVAL_SAVE_FIELD = "survival save"
 
 
+def release_survival_save(character: Character) -> None:
+    """Let go of the last survival save once the pools have moved (#228).
+
+    A player rolls one save for each state of the pools, and the next "when
+    the pools change" (:data:`SURVIVAL_SAVE_ALREADY_ROLLED`). A character
+    healed and then wounded back to the very same pools has had them change
+    twice and is owed a save, so the record is cleared as soon as the pools
+    differ from it, and a later return to them does not bring it back.
+    :func:`changing` calls this before every save of a change, and a Game
+    Master's import before it saves the character it brings in.
+
+    The pools are compared as ``Character.save`` will leave them: it sets
+    the aging penalties from the age (``reconcile_aging_penalties``), which
+    moves effective CON and with it the pools' maxima, so a change of age is
+    reconciled here first. Reconciling is idempotent, so the save then
+    changes nothing more.
+
+    Args:
+        character: The character about to be saved, in memory.
+    """
+    if not character.last_survival_save_pools:
+        return
+    character.reconcile_aging_penalties()
+    condition = character.condition
+    if condition is None or condition.pools != character.last_survival_save_pools:
+        character.last_survival_save_pools = ""
+
+
 def seated_in_a_live_fight(character: Character) -> bool:
     """Whether a live record-writing fight has this character on its board.
 
@@ -3396,14 +3434,6 @@ def seated_in_a_live_fight(character: Character) -> bool:
     return live.filter(held).exists()
 
 
-def _last_save_against(character: Character) -> str | None:
-    """The pools the last recorded survival save was rolled against, or None."""
-    for entry in reversed(character.history or []):
-        if entry.get("field") == SURVIVAL_SAVE_FIELD:
-            return entry.get("old")
-    return None
-
-
 def survival_save_refusal(character: Character, *, is_game_master: bool) -> str | None:
     """Why the sheet may not roll a survival save now, or None (#839 review).
 
@@ -3412,6 +3442,11 @@ def survival_save_refusal(character: Character, *, is_game_master: bool) -> str 
     pools change; a Game Master may call further saves; and nobody rolls one
     from the sheet while the character is on a live record-writing board,
     whose own phase 6 rolls it.
+
+    The pools of the last save are ``Character.last_survival_save_pools``,
+    which :func:`apply_survival_save` writes (issue #228): read from the
+    history, they were lost once 50 other changes had pushed the save's
+    entry out, and a player could roll again on the same wounds.
 
     Returns:
         The refusal, or None when a save may be rolled.
@@ -3426,7 +3461,7 @@ def survival_save_refusal(character: Character, *, is_game_master: bool) -> str 
         return NO_SURVIVAL_SAVE_DUE
     if seated_in_a_live_fight(character):
         return f"{character.name} {SURVIVAL_SAVE_ON_THE_BOARD}"
-    if not is_game_master and _last_save_against(character) == condition.pools:
+    if not is_game_master and character.last_survival_save_pools == condition.pools:
         return SURVIVAL_SAVE_ALREADY_ROLLED
     return None
 
@@ -3447,8 +3482,10 @@ def apply_survival_save(
 
     Code owns the dice (Spencer's ruling: a survival save is rolled once, by
     code, and recorded). Each call is one save, rolled once, into the dice
-    log; a failure marks the character dead, which only a Game Master's
-    revive undoes. What limits the calls is :func:`survival_save_refusal`.
+    log, with the pools it was rolled against kept in
+    ``Character.last_survival_save_pools`` (issue #228); a failure marks the
+    character dead, which only a Game Master's revive undoes. What limits
+    the calls is :func:`survival_save_refusal`, which reads those pools.
 
     Args:
         character: The locked character.
@@ -3478,6 +3515,8 @@ def apply_survival_save(
         "survives this turn" if survived else "fails, and dies"
     )
     append_dice_log(character, f"Survival save at {condition.pools}: {log}")
+    # The record that holds a player to one save for these pools (#228).
+    character.last_survival_save_pools = condition.pools
     if not survived:
         character.is_alive = False
         character.death_cause = f"Failed a survival save ({total} > {target})"
@@ -3496,9 +3535,10 @@ def roll_survival_save(
 
     See :func:`apply_survival_save`. Whoever may edit the character rolls it:
     the owner for their own dying character, and a Game Master for any. The
-    history line keeps the pools it was rolled against (its old value), which
-    is what holds a player to one save for each state of them. Not marked as
-    played, like a fight's wounds: the save is the rules acting.
+    history line keeps the pools it was rolled against (its old value), for a
+    reader of the history; what holds a player to one save for each state of
+    them is ``Character.last_survival_save_pools`` (issue #228). Not marked
+    as played, like a fight's wounds: the save is the rules acting.
     """
     with changing(
         character_id, actor=actor, authorize=authorize, mark_played=False
