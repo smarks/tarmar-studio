@@ -90,10 +90,16 @@ class ShippedPagesWordingTest(SimpleTestCase):
 CONTACT_FIELDS = "|".join(sorted({*PROFILE_FIELDS, *PENDING_EMAIL_FIELDS}))
 
 #: Each shape a read of a contact field takes. A quoted name covers
-#: ``getattr(user, "email")`` and ``.values("real_name")``; a lookup covers
-#: ``filter(player__email=...)`` and ``F("player__real_name")``.
+#: ``getattr(user, "email")`` and ``.values("real_name")``. A lookup covers a
+#: field reached across a relation, with or without a comparison after it:
+#: ``F("player__real_name")``, ``player__email=`` and
+#: ``player__real_name__icontains=``. A filter name covers a field named
+#: first in a keyword, so a search cannot leak a name or an address letter by
+#: letter: ``filter(email=x)``, ``filter(email__iexact=x)``,
+#: ``Q(email__icontains=q)``; ``==`` is a comparison, not a keyword.
 QUOTED_FIELD = re.compile(rf"[\"']({CONTACT_FIELDS})[\"']")
-LOOKUP_FIELD = re.compile(rf"__({CONTACT_FIELDS})\b")
+LOOKUP_FIELD = re.compile(rf"__({CONTACT_FIELDS})(?=__|\b)")
+FILTER_NAME = re.compile(rf"(?:\b|__)({CONTACT_FIELDS})(?:__\w+)?\s*=(?!=)")
 #: An attribute read; group 1 is the receiver's name, group 2 a ``)`` or
 #: ``]`` that stands before the dot (``owner().email``, ``players[0].discord``),
 #: whose receiver cannot be named and so is always flagged.
@@ -157,7 +163,10 @@ def contact_field_reads(text: str) -> list[tuple[int, str]]:
     elsewhere), an expression split across lines, a value an accounts/
     helper returns to its caller, an aliased ``model_to_dict``, a
     ``ModelSerializer`` whose ``fields`` are ``"__all__"``, ``copy``,
-    ``pickle`` or ``__getstate__`` of an account, or an account rendered whole, as
+    ``pickle`` or ``__getstate__`` of an account, a related manager's
+    ``values()`` with no field named (``user.seats.values()``, which has no
+    ``objects.`` on its line), raw SQL naming a column (``.raw(...)``,
+    ``cursor.execute(...)``), or an account rendered whole, as
     ``{{ seat.player }}`` renders ``str(user)``. The last is held by
     :class:`AnAccountPrintsOnlyItsUsernameTest` instead; the rest are the
     reviewer's to catch.
@@ -180,6 +189,7 @@ def contact_field_reads(text: str) -> list[tuple[int, str]]:
             or every_column
             or QUOTED_FIELD.search(line)
             or LOOKUP_FIELD.search(line)
+            or FILTER_NAME.search(line)
             or INDIRECT_FIELD.search(line)
             or WHOLE_OBJECT_DUMP.search(line)
         ):
@@ -222,6 +232,12 @@ class TheGuardCanFailTest(SimpleTestCase):
         "rows = list(User.objects.values())",
         "rows = User.objects.values_list()",
         "rows = User.objects.filter(pk=pk).values( )",
+        # Filters, which a search could use to leak a field letter by letter.
+        "found = User.objects.filter(email__iexact=address)",
+        "taken = User.objects.filter(email=address).exists()",
+        "matches = User.objects.filter(Q(email__icontains=query))",
+        "local = User.objects.filter(phone__startswith='+1')",
+        "seats = Seat.objects.filter(player__real_name__icontains=query)",
     )
     NOT_READS = (
         "address = form.email",
@@ -235,6 +251,10 @@ class TheGuardCanFailTest(SimpleTestCase):
         "host = settings.EMAIL_HOST",
         "name = user.username",
         "words = 'an email to the Game Master'",
+        # A field whose name only begins like a contact field's, and a
+        # comparison rather than a keyword.
+        "confirmed = User.objects.filter(email_verified=True)",
+        "if email == expected:",
     )
 
     def test_every_shape_of_a_read_is_caught(self) -> None:
