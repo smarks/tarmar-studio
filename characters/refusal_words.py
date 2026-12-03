@@ -192,6 +192,23 @@ class MagicWords:
 
 
 @dataclass(frozen=True)
+class SheetWords:
+    """What the character sheet says about its own records (issue #157)."""
+
+    dice_log_dropped: str = sentence("kept", "dropped")
+
+
+@dataclass(frozen=True)
+class ModelsWords:
+    """``characters.models``' refusals: why a one-roll record
+    (``Character.rolled_fields``) is not valid (issue #157)."""
+
+    rolled_fields_not_list: str = sentence()
+    rolled_fields_unknown: str = sentence("allowed", "given", required=("given",))
+    rolled_fields_repeated: str = sentence()
+
+
+@dataclass(frozen=True)
 class CharactersRefusalWords:
     """The whole file: one table per module, and the phrases they share."""
 
@@ -204,6 +221,8 @@ class CharactersRefusalWords:
     help_text: HelpTextWords
     create_page: CreatePageWords
     magic: MagicWords
+    sheet: SheetWords
+    models: ModelsWords
 
 
 def load_refusal_words(path: Path) -> CharactersRefusalWords:

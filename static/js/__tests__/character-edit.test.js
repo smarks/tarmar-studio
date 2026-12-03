@@ -3367,7 +3367,7 @@ describe('the sheet repaints what a change moves (issues #763-#766, #792, #797, 
             <p class="attack-incomplete" id="attack-incomplete">Attacks are resolved once this
                 character is complete (<span class="incomplete-marks-list">needs Fatigue roll</span>).</p>
             <div id="attack-ready" hidden></div>
-            <div id="dice-log" hidden><pre id="dice-log-text"></pre></div>
+            <div id="dice-log" hidden><p id="dice-log-dropped" hidden></p><pre id="dice-log-text"></pre></div>
             <div id="recent-changes" hidden><table><tbody id="recent-changes-rows"></tbody></table></div>
         `);
     }
@@ -3461,6 +3461,28 @@ describe('the sheet repaints what a change moves (issues #763-#766, #792, #797, 
         expect(document.getElementById('dice-log-text').textContent).toBe('Fatigue: 2d6 [3, 5] = 8');
         expect(document.getElementById('recent-changes').hidden).toBe(false);
         expect(document.getElementById('recent-changes-rows').textContent).toContain('fatigue_roll');
+    });
+
+    test('a roll that trims the dice log shows the server\'s sentence, and a whole log hides it (#157)', async () => {
+        await loadPage();
+        addSheetParts();
+        // The server's own sentence (Character.dice_log_dropped_note), here a
+        // stand-in: the page paints whatever it is given.
+        const note = 'server sentence: 3 earlier lines dropped';
+        characterEdit.paintSheet({ ...COMPLETE, dice_log_dropped_note: note });
+
+        const dropped = document.getElementById('dice-log-dropped');
+        expect(dropped.hidden).toBe(false);
+        expect(dropped.textContent).toBe(note);
+
+        characterEdit.paintSheet({ ...COMPLETE, dice_log_dropped_note: '' });
+        expect(dropped.hidden).toBe(true);
+        expect(dropped.textContent).toBe('');
+
+        // A response that does not carry it leaves it as it is.
+        characterEdit.paintSheet({ ...COMPLETE, dice_log_dropped_note: note });
+        characterEdit.paintSheet({ is_complete: true });
+        expect(dropped.hidden).toBe(false);
     });
 
     test('a field update that leaves a part missing repaints the marks it names (#764)', async () => {

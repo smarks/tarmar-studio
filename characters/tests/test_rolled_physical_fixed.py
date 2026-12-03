@@ -5,9 +5,11 @@ player once rolled, as the Fatigue roll and attributes are (#590); a player
 chooses OR rolls, and a roll is final. A Game Master may change it at any
 time. The one-roll record applies at creation too."
 
-The one-roll record is the dice log (``services.roll_lines``), which
-only code writes: creation, the Games Master's roster, the sheet's roll, and
-a chain an import kept from the importer's own character.
+The one-roll record is ``Character.rolled_fields`` (issue #157), which
+only code writes, beside the dice-log line it writes for the roll: creation,
+the Games Master's roster, the sheet's roll, and a chain an import kept from
+the importer's own character. A fixture that stands for a rolled character
+carries both, as those writers leave it.
 """
 
 import re
@@ -44,6 +46,7 @@ class RolledPhysicalFixedTest(BaseTestCase):
             height_roll="2",
             weight_roll="5",
             dice_log=f"{ROLLED_HEIGHT_LINE}\n{ROLLED_WEIGHT_LINE}",
+            rolled_fields=["height_roll", "weight_roll"],
         )
 
     def update(self, field: str, value: object):
