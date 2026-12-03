@@ -515,6 +515,9 @@ class GMViewTest(BaseTestCase):
                 "reviewUrl",
                 # What the page says when it has no reviewUrl (#94).
                 "reviewGameMasterOnly",
+                # The phone's Session tools label while an error holds them
+                # open (issue #206).
+                "sessionToolsHeldOpen",
                 # Where a lost turn is asked after, and the turn still
                 # running when the page loaded (issue #515).
                 "turnUrlTemplate",

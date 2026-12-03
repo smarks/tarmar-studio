@@ -136,6 +136,7 @@ class ViewsWords:
     attach_or_send: str = sentence()
     foes_not_text: str = sentence()
     send_to_claude_game_master_only: str = sentence()
+    session_tools_held_open: str = sentence()
     note_not_text: str = sentence()
     reviews_game_master_only: str = sentence()
 

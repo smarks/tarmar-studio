@@ -198,9 +198,18 @@ main.chat-main {
     text-transform: uppercase;
     letter-spacing: 0.04em;
 }
-/* The control sits at the far end of the strip so the name reads first. */
+/* The phone's control for the session's tools (issue #206), in this strip so
+   it stays in view; a desktop shows every tool and has no use for it. */
+.gm-tools-toggle {
+    display: none;
+}
+/* The control sits at the far end of the strip so the name reads first. Its
+   label, select and (without JavaScript) button share one row: base.css lays
+   every form out as a column, which stacked them and doubled the strip's
+   height on a page without scripts (issue #206). */
 .gm-mode-switch {
     display: flex;
+    flex-direction: row;
     align-items: center;
     gap: 0.4rem;
     margin-left: auto;
@@ -410,9 +419,13 @@ main.chat-main {
 /* A command-bar link (the reviews list, issue #572) looks like its buttons. */
 a.cmd-btn { display: inline-flex; align-items: center; text-decoration: none; }
 
-/* Input bar */
+/* Input bar. The message box and Send share one row at every width: base.css
+   lays every form out as a column, which put Send on a row of its own under
+   the box, the full width of it, on a desktop as on a phone (issue #206). */
 .chat-input {
     display: flex;
+    flex-direction: row;
+    align-items: flex-end;
     gap: 0.5rem;
     padding: 0.75rem 1.5rem;
     border-top: 1px solid var(--colour-hairline);
@@ -1092,6 +1105,30 @@ body.gm-panel-resizing, body.gm-panel-resizing-rows { user-select: none; }
         max-width: none;
         margin: 0.2rem 0 0;
     }
+    /* The session's tools, folded behind the mode strip's "Session tools"
+       control (issue #206): at 375 x 812 the session search, the mode's
+       description, the session's name and the command bar left the
+       conversation 212px, a quarter of the screen. They fold from the first
+       paint on the mark base.html's head sets when scripts run, so they never
+       show and then vanish; chat.js sets the page's data-session-tools to open
+       or closed with the control's aria-expanded. Without JavaScript there is
+       no mark: the control is not shown and nothing folds. The mode's name
+       and select stay, so which Game Master the player is talking to is
+       always on screen, and so do the lines saying what the session is. */
+    :root[data-scripts] .chat-page:not([data-session-tools="open"]) .mobile-session-bar .picker-search,
+    :root[data-scripts] .chat-page:not([data-session-tools="open"]) .mobile-session-bar .picker-status,
+    :root[data-scripts] .chat-page:not([data-session-tools="open"]) .mobile-session-bar .picker-pager,
+    :root[data-scripts] .chat-page:not([data-session-tools="open"]) .gm-mode-note,
+    :root[data-scripts] .chat-page:not([data-session-tools="open"]) .chat-session-header,
+    :root[data-scripts] .chat-page:not([data-session-tools="open"]) .command-bar {
+        display: none;
+    }
+    :root[data-scripts] .gm-tools-toggle {
+        display: inline-block;
+    }
+    .gm-tools-toggle[aria-expanded="true"] {
+        background: var(--colour-hairline);
+    }
     .chat-messages { padding: 1rem; }
     .command-bar, .chat-input { padding-left: 1rem; padding-right: 1rem; }
     /* The command buttons wrap onto further rows rather than run off the edge
@@ -1137,6 +1174,16 @@ body.gm-panel-resizing, body.gm-panel-resizing-rows { user-select: none; }
     display: flex;
     align-items: center;
     gap: 0.5rem;
+    padding: 0.5rem 1.5rem 0;
+}
+/* A page with no session yet has no name to edit; chat.js puts the field in
+   when the first message names the session. */
+.chat-session-header:empty {
+    display: none;
+}
+/* What the session is (issue #206): kept apart from the name row, which a
+   phone folds with the session's tools, so these lines stay in view. */
+.chat-session-info {
     padding: 0.5rem 1.5rem 0;
 }
 .session-name-label {
@@ -1187,7 +1234,7 @@ body.gm-panel-resizing, body.gm-panel-resizing-rows { user-select: none; }
     color: var(--colour-ink-secondary);
 }
 @media (max-width: 768px) {
-    .chat-session-header { padding-left: 1rem; padding-right: 1rem; }
+    .chat-session-header, .chat-session-info { padding-left: 1rem; padding-right: 1rem; }
 }
 
 /* Notices beside the input (issue #436): results of Transcript and Send to
