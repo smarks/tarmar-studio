@@ -4260,49 +4260,89 @@ _MIND_PARTS = ("mind", "wits", "thoughts", "eyes", "gaze")
 #: "strong of will", "nimble of mind" (issue #207's second review).
 _TEMPERS = ("will", "mind", "wit", "wits", "heart", "spirit", "purpose", "tongue")
 
-#: How a reply credits each core attribute, by its field name. Every field in
-#: ``CHARACTER_ATTRIBUTE_FIELDS`` has an entry, so whichever attributes a
-#: sheet holds low, the check knows what crediting them would sound like
-#: (issue #207: STR 8 and CON 8, and the reply said "your body strong").
-ATTRIBUTE_CREDITS: dict[str, AttributeCredit] = {
-    "strength": AttributeCredit(
-        adjectives=("strong", "mighty", "powerful", "muscular", "brawny", "burly"),
-        parts=_BODY_PARTS,
-        qualities=("might", "brawn", "muscle", "build"),
-        part_adjectives=("broad", "well-honed", "corded", "massive"),
-        figurative=_TEMPERS,
-        built_like=True,
-    ),
-    "dexterity": AttributeCredit(
-        adjectives=("agile", "nimble", "deft", "graceful", "dexterous", "lithe"),
-        parts=_BODY_PARTS,
-        qualities=("agility", "grace", "reflexes"),
-        figurative=_TEMPERS,
-    ),
-    "intelligence": AttributeCredit(
-        adjectives=("clever", "brilliant", "intelligent", "learned", "sharp"),
-        parts=_MIND_PARTS,
-        qualities=("intellect", "cleverness"),
-    ),
-    "wisdom": AttributeCredit(
-        adjectives=("wise", "insightful", "perceptive", "discerning", "shrewd"),
-        parts=_MIND_PARTS,
-        qualities=("insight", "judgement", "judgment"),
-    ),
-    "constitution": AttributeCredit(
-        adjectives=("hardy", "robust", "resilient", "sturdy", "tireless", "vigorous"),
-        # Not "heart": "your heart is strong" speaks of courage.
-        parts=(*_BODY_PARTS, "health", "lungs"),
-        qualities=("endurance", "stamina", "health", "vigour", "vigor"),
-        part_adjectives=("tough", "hale", "healthy", "strong"),
-        figurative=_TEMPERS,
-    ),
-    "charisma": AttributeCredit(
-        adjectives=("charming", "charismatic", "magnetic", "persuasive", "commanding"),
-        parts=("presence", "voice", "smile", "manner"),
-        qualities=("charm", "presence"),
-    ),
-}
+#: How a reply credits each core attribute, by its field name. The credits
+#: follow ``CHARACTER_ATTRIBUTE_FIELDS``' order (the sheet's), and every field
+#: there has one, so whichever attributes a sheet holds low, the check knows
+#: what crediting them would sound like (issue #207: STR 8 and CON 8, and the
+#: reply said "your body strong").
+ATTRIBUTE_CREDITS: dict[str, AttributeCredit] = dict(
+    zip(
+        CHARACTER_ATTRIBUTE_FIELDS,
+        (
+            # strength
+            AttributeCredit(
+                adjectives=(
+                    "strong",
+                    "mighty",
+                    "powerful",
+                    "muscular",
+                    "brawny",
+                    "burly",
+                ),
+                parts=_BODY_PARTS,
+                qualities=("might", "brawn", "muscle", "build"),
+                part_adjectives=("broad", "well-honed", "corded", "massive"),
+                figurative=_TEMPERS,
+                built_like=True,
+            ),
+            # dexterity
+            AttributeCredit(
+                adjectives=(
+                    "agile",
+                    "nimble",
+                    "deft",
+                    "graceful",
+                    "dexterous",
+                    "lithe",
+                ),
+                parts=_BODY_PARTS,
+                qualities=("agility", "grace", "reflexes"),
+                figurative=_TEMPERS,
+            ),
+            # intelligence
+            AttributeCredit(
+                adjectives=("clever", "brilliant", "intelligent", "learned", "sharp"),
+                parts=_MIND_PARTS,
+                qualities=("intellect", "cleverness"),
+            ),
+            # wisdom
+            AttributeCredit(
+                adjectives=("wise", "insightful", "perceptive", "discerning", "shrewd"),
+                parts=_MIND_PARTS,
+                qualities=("insight", "judgement", "judgment"),
+            ),
+            # constitution
+            AttributeCredit(
+                adjectives=(
+                    "hardy",
+                    "robust",
+                    "resilient",
+                    "sturdy",
+                    "tireless",
+                    "vigorous",
+                ),
+                # Not "heart": "your heart is strong" speaks of courage.
+                parts=(*_BODY_PARTS, "health", "lungs"),
+                qualities=("endurance", "stamina", "health", "vigour", "vigor"),
+                part_adjectives=("tough", "hale", "healthy", "strong"),
+                figurative=_TEMPERS,
+            ),
+            # charisma
+            AttributeCredit(
+                adjectives=(
+                    "charming",
+                    "charismatic",
+                    "magnetic",
+                    "persuasive",
+                    "commanding",
+                ),
+                parts=("presence", "voice", "smile", "manner"),
+                qualities=("charm", "presence"),
+            ),
+        ),
+        strict=True,
+    )
+)
 
 #: Praise a quality takes: "your great strength", "your endurance is
 #: remarkable".
