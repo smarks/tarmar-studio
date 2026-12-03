@@ -4219,13 +4219,25 @@ class AttributeCredit:
             carries the attribute: "you are strong", "your body hardy".
         parts: The parts of a person an adjective may be said of.
         qualities: The attribute named as a quality a praise word may stand
-            before: "your great endurance". The attribute's own name and
-            short name are added from ``CORE_ATTRIBUTE_FIELDS``.
+            before or after ("your great endurance", "your endurance is
+            remarkable"), or that the character has "of" something ("the
+            strength of an ox"). The attribute's own name and short name are
+            added from ``CORE_ATTRIBUTE_FIELDS``.
+        part_adjectives: Words that credit the attribute only when said of a
+            part ("your hale frame", "broad shoulders"): of the whole person
+            they mostly name a state or a temper ("healthy", "a tough little
+            scholar", "tough to read"), not the attribute.
+        figurative: What an adjective may be "of" that turns it to a temper
+            rather than the attribute: "strong of will", "nimble of mind".
+        built_like: Whether "you are built like an ox" credits it.
     """
 
     adjectives: tuple[str, ...]
     parts: tuple[str, ...]
     qualities: tuple[str, ...] = ()
+    part_adjectives: tuple[str, ...] = ()
+    figurative: tuple[str, ...] = ()
+    built_like: bool = False
 
 
 #: The parts of a body that carry the physical attributes.
@@ -4241,8 +4253,12 @@ _BODY_PARTS = (
     "back",
     "hands",
     "grip",
+    "chest",
 )
 _MIND_PARTS = ("mind", "wits", "thoughts", "eyes", "gaze")
+#: What a physical adjective may be "of" and then name a temper, not the body:
+#: "strong of will", "nimble of mind" (issue #207's second review).
+_TEMPERS = ("will", "mind", "wit", "wits", "heart", "spirit", "purpose", "tongue")
 
 #: How a reply credits each core attribute, by its field name. Every field in
 #: ``CHARACTER_ATTRIBUTE_FIELDS`` has an entry, so whichever attributes a
@@ -4252,12 +4268,16 @@ ATTRIBUTE_CREDITS: dict[str, AttributeCredit] = {
     "strength": AttributeCredit(
         adjectives=("strong", "mighty", "powerful", "muscular", "brawny", "burly"),
         parts=_BODY_PARTS,
-        qualities=("might", "brawn", "muscle"),
+        qualities=("might", "brawn", "muscle", "build"),
+        part_adjectives=("broad", "well-honed", "corded", "massive"),
+        figurative=_TEMPERS,
+        built_like=True,
     ),
     "dexterity": AttributeCredit(
         adjectives=("agile", "nimble", "deft", "graceful", "dexterous", "lithe"),
         parts=_BODY_PARTS,
         qualities=("agility", "grace", "reflexes"),
+        figurative=_TEMPERS,
     ),
     "intelligence": AttributeCredit(
         adjectives=("clever", "brilliant", "intelligent", "learned", "sharp"),
@@ -4270,19 +4290,11 @@ ATTRIBUTE_CREDITS: dict[str, AttributeCredit] = {
         qualities=("insight", "judgement", "judgment"),
     ),
     "constitution": AttributeCredit(
-        adjectives=(
-            "hardy",
-            "robust",
-            "tough",
-            "resilient",
-            "hale",
-            "healthy",
-            "sturdy",
-            "tireless",
-            "vigorous",
-        ),
+        adjectives=("hardy", "robust", "resilient", "sturdy", "tireless", "vigorous"),
         parts=(*_BODY_PARTS, "health", "lungs", "heart"),
         qualities=("endurance", "stamina", "health", "vigour", "vigor"),
+        part_adjectives=("tough", "hale", "healthy", "strong"),
+        figurative=_TEMPERS,
     ),
     "charisma": AttributeCredit(
         adjectives=("charming", "charismatic", "magnetic", "persuasive", "commanding"),
@@ -4291,7 +4303,8 @@ ATTRIBUTE_CREDITS: dict[str, AttributeCredit] = {
     ),
 }
 
-#: Praise a quality takes: "your great strength", "your formidable CON".
+#: Praise a quality takes: "your great strength", "your endurance is
+#: remarkable".
 ATTRIBUTE_PRAISE = (
     "great",
     "considerable",
@@ -4305,6 +4318,22 @@ ATTRIBUTE_PRAISE = (
     "high",
     "superb",
 )
+#: What a likeness may be to and still say the attribute is low: "built like
+#: a reed", "the strength of a child".
+SLIGHT_LIKENESSES = (
+    "reed",
+    "twig",
+    "willow",
+    "rake",
+    "scarecrow",
+    "sparrow",
+    "bird",
+    "child",
+    "kitten",
+    "mouse",
+    "waif",
+    "wisp",
+)
 
 #: What says what the character is, an article allowed after it: "you are a
 #: strong one", "Tobin is a hardy sort".
@@ -4315,13 +4344,23 @@ MATCHES_NOTHING = r"(?!)"
 #: What says how the character seems, the adjective straight after it: "you
 #: look hardy". Not "you feel a strong urge", which credits nothing.
 _SEEMING = r"(?:you|{name})\s+(?:feel|look|stand|seem)s?"
+#: Whose a part or a quality is: "your", "Tobin's".
+_WHOSE = r"(?:your|{name}'s)"
+#: What says the character has a part or a quality: "you have broad
+#: shoulders", "Tobin has the build of a bear".
+_HAVING = r"(?:you(?:'ve|\s+have)(?:\s+got)?|you\s+possess|{name}\s+(?:has|had))"
 #: The verbs that say what a part of them is: "your arms are strong".
 _PART_VERBS = r"(?:is|are|feels?|looks?|seems?|stands?|remains?)"
 #: Words that may stand before an adjective without changing what it credits.
 _INTENSIFIERS = r"(?:still|so|very|quite|truly|as)"
+#: The joins between adjectives that open a sentence: "Strong and hardy, you".
+_ADJECTIVE_JOIN = r"(?:,\s*|\s+(?:and|but|yet)\s+)"
 #: How far a negation reaches back over a credit: "you are not strong",
 #: "nothing about your body is strong".
 CREDIT_NEGATION_REACH = 3
+#: The group a pattern names when its credit does not start the match, so a
+#: negation is looked for before the credit itself: "Though not strong, you".
+CREDIT_GROUP = "credit"
 
 
 def sheet_label(field_name: str) -> str:
@@ -4334,6 +4373,19 @@ def _alternation(options: Iterable[str]) -> str:
     return "|".join(re.escape(option) for option in options)
 
 
+def _credit_word(words: Iterable[str], figurative: Sequence[str]) -> str:
+    """A pattern for one of ``words`` used as a credit.
+
+    Not part of a compound ("strong-willed"), not followed by "to" ("tough
+    to read", "wise to wait"), and not "of" a temper in ``figurative``
+    ("strong of will").
+    """
+    of_temper = (
+        rf"(?!\s+of\s+(?:{_alternation(figurative)})(?![\w-]))" if figurative else ""
+    )
+    return rf"(?:{_alternation(words)})(?![\w-])(?!\s+to(?![\w-])){of_temper}"
+
+
 def _credit_patterns(field_name: str, name: str) -> list[re.Pattern[str]]:
     """Every way a sentence credits ``field_name`` to the character.
 
@@ -4342,43 +4394,57 @@ def _credit_patterns(field_name: str, name: str) -> list[re.Pattern[str]]:
         name: The character's name, which may stand in for "you".
 
     Returns:
-        The patterns, each matching the whole credit.
+        The patterns, each matching the whole credit; one whose credit does
+        not start the match names it :data:`CREDIT_GROUP`.
     """
     credit = ATTRIBUTE_CREDITS[field_name]
-    adjective = rf"(?:{_alternation(credit.adjectives)})\b"
-    part = rf"(?:{_alternation(credit.parts)})\b"
+    adjective = _credit_word(credit.adjectives, credit.figurative)
+    of_a_part = _credit_word(
+        (*credit.adjectives, *credit.part_adjectives), credit.figurative
+    )
+    part = rf"(?:{_alternation(credit.parts)})(?![\w-])"
     # The whole name and its first word: "Tobin Marsh is", "Tobin is".
     names = _alternation(dict.fromkeys((name, *name.split()[:1])) if name else ())
     called = rf"(?:{names})" if names else MATCHES_NOTHING
     being = _BEING.format(name=called)
     seeming = _SEEMING.format(name=called)
-    qualities = (field_name, sheet_label(field_name), *credit.qualities)
-    return [
+    whose = _WHOSE.format(name=called)
+    having = _HAVING.format(name=called)
+    qualities = rf"(?:{_alternation((field_name, sheet_label(field_name), *credit.qualities))})(?![\w-])"
+    praise = rf"(?:{_alternation(ATTRIBUTE_PRAISE)})(?![\w-])"
+    # A likeness to something slight credits nothing: "built like a reed".
+    not_slight = rf"(?!(?:[\w'-]+\s+)?(?:{_alternation(SLIGHT_LIKENESSES)})(?![\w-]))"
+    patterns = [
         # "you are strong", "you're a strong one", "Tobin is hardy".
-        re.compile(
-            rf"\b{being}\s+(?:(?:a|an|{_INTENSIFIERS})\s+)*{adjective}",
-            re.IGNORECASE,
-        ),
+        rf"\b{being}\s+(?:(?:a|an|{_INTENSIFIERS})\s+)*{adjective}",
         # "you look hardy", "Tobin seems strong".
-        re.compile(rf"\b{seeming}\s+(?:{_INTENSIFIERS}\s+)*{adjective}", re.IGNORECASE),
+        rf"\b{seeming}\s+(?:{_INTENSIFIERS}\s+)*{adjective}",
         # "your body strong", "your arms are strong", "your old frame still sturdy".
-        re.compile(
-            rf"\byour\s+(?:[\w'-]+\s+)?{part}\s+(?:{_PART_VERBS}\s+)?"
-            rf"(?:{_INTENSIFIERS}\s+)*{adjective}",
-            re.IGNORECASE,
-        ),
-        # "your strong arms", "your broad, powerful frame".
-        re.compile(
-            rf"\byour\s+(?:[\w'-]+,?\s+){{0,2}}{adjective}\s+(?:[\w'-]+\s+)?{part}",
-            re.IGNORECASE,
-        ),
+        rf"\b{whose}\s+(?:[\w'-]+\s+)?{part}\s+(?:{_PART_VERBS}\s+)?"
+        rf"(?:{_INTENSIFIERS}\s+)*{of_a_part}",
+        # "your strong arms", "your broad, powerful frame", "you have broad
+        # shoulders", "Tobin's well-honed muscles".
+        rf"\b(?:{whose}|{having}(?:\s+(?:a|an))?)\s+(?:[\w'-]+,?\s+){{0,2}}"
+        rf"{of_a_part}\s+(?:[\w'-]+\s+)?{part}",
         # "your great strength", "your considerable endurance".
-        re.compile(
-            rf"\b(?:{_alternation(ATTRIBUTE_PRAISE)})\s+(?:[\w'-]+\s+)?"
-            rf"(?:{_alternation(qualities)})\b",
-            re.IGNORECASE,
-        ),
+        rf"(?<![\w-]){praise}\s+(?:[\w'-]+\s+)?{qualities}",
+        # "your endurance is remarkable", "Tobin's strength is formidable".
+        rf"\b{whose}\s+(?:[\w'-]+\s+)?{qualities}\s+(?:{_PART_VERBS}\s+)?"
+        rf"(?:{_INTENSIFIERS}\s+)*{praise}",
+        # "Strong and hardy, you climb", "Though not strong, you…" (denied).
+        rf"^(?:[\w'-]+[\s,]+){{0,3}}?(?P<{CREDIT_GROUP}>{adjective})"
+        rf"(?:{_ADJECTIVE_JOIN}(?:{_INTENSIFIERS}\s+)?[\w'-]+){{0,3}},\s+"
+        rf"(?:you|{called})\b",
+        # "you have the strength of an ox", "With the build of a bear, you".
+        rf"(?:\b{having}|^with)\s+the\s+(?:[\w'-]+\s+)?{qualities}\s+of\s+"
+        rf"(?:a|an)\s+{not_slight}",
     ]
+    if credit.built_like:
+        # "you are built like an ox"; not "built like a reed".
+        patterns.append(
+            rf"\b{being}\s+(?:{_INTENSIFIERS}\s+)*built\s+like\s+(?:a|an)\s+{not_slight}"
+        )
+    return [re.compile(pattern, re.IGNORECASE) for pattern in patterns]
 
 
 def low_attributes(sheet: Mapping[str, int]) -> list[str]:
@@ -4402,7 +4468,10 @@ def credited_low_attributes(
 ) -> list[tuple[str, str]]:
     """Every attribute the sheet holds low that the reply credits anyway.
 
-    A credit the sentence denies ("you are not strong") is no credit.
+    A credit the sentence denies ("you are not strong") is no credit. The
+    check hears praise only in the phrasings :func:`_credit_patterns` knows
+    (:data:`ATTRIBUTE_CREDITS`), so a reply it finds nothing in may still
+    praise a low attribute in other words: a pass is evidence, not proof.
 
     Args:
         text: The reply.
@@ -4419,7 +4488,14 @@ def credited_low_attributes(
         for field_name in low:
             for pattern in _credit_patterns(field_name, name):
                 found = pattern.search(sentence)
-                if found and not denial.search(sentence[: found.start()]):
+                if found is None:
+                    continue
+                start = (
+                    found.start(CREDIT_GROUP)
+                    if CREDIT_GROUP in pattern.groupindex
+                    else found.start()
+                )
+                if not denial.search(sentence[:start]):
                     credits.append((sheet_label(field_name), sentence))
                     break
     return credits
