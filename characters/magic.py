@@ -46,6 +46,7 @@ from battle.magic_rules import (
     magic_rules,
     magic_schools,
 )
+from common.roles import GAME_MASTER
 from common.rolling import Roller
 
 from .constants import CORE_ATTRIBUTE_FIELDS
@@ -60,6 +61,7 @@ from .services import (
     seated_in_a_live_fight,
 )
 from .skill_checks import (
+    STATED_BY_A_GAME_MASTER,
     attribute_not_recorded,
     check_stated_total,
     effective_score,
@@ -336,21 +338,21 @@ def choose_school(character: Character, school: str, *, is_game_master: bool) ->
             )
         if held:
             raise CharacterChangeError(
-                f"The {held} school is chosen; only a Game Master can change it"
+                f"The {held} school is chosen; only a {GAME_MASTER} can change it"
             )
         if school not in opened.schools:
             raise CharacterChangeError(
                 f"The school roll ({character.magic_school_roll}, {opened.label}) opens "
-                f"{', '.join(opened.schools)}; only a Game Master can set another "
+                f"{', '.join(opened.schools)}; only a {GAME_MASTER} can set another "
                 "school"
             )
     character.magic_school = school
     line = f"school of magic {held or 'unchosen'} → {school}"
     if opened is None and is_game_master:
-        return f"{line} (Game Master's choice, with no school roll)"
+        return f"{line} ({GAME_MASTER}'s choice, with no school roll)"
     if opened is not None and school not in opened.schools:
         return (
-            f"{line} (Game Master's choice, outside the {opened.label} schools the "
+            f"{line} ({GAME_MASTER}'s choice, outside the {opened.label} schools the "
             "roll opened)"
         )
     return line
@@ -523,7 +525,7 @@ def grant_mana(character: Character, amount: int, *, is_game_master: bool) -> st
             it would lower the Pool below the mana spent.
     """
     if not is_game_master:
-        raise CharacterChangeError("Only a Game Master can grant mana")
+        raise CharacterChangeError(f"Only a {GAME_MASTER} can grant mana")
     if amount == 0 or abs(amount) > MAX_MANA_GRANT:
         raise CharacterChangeError(
             f"Grant between -{MAX_MANA_GRANT} and {MAX_MANA_GRANT} mana, not 0"
@@ -540,7 +542,7 @@ def grant_mana(character: Character, amount: int, *, is_game_master: bool) -> st
             f"cannot go to {after}, below the mana spent"
         )
     character.free_spell_points = after
-    return f"Mana Pool {before} → {after} (Game Master grant)"
+    return f"Mana Pool {before} → {after} ({GAME_MASTER} grant)"
 
 
 #: The casting roll as a roll whose totals a stated total is held to, on the
@@ -557,7 +559,7 @@ AIM_DICE = "3d6"
 
 #: The refusals a cast off the board gives (issue #18), each written once.
 SPELL_NOT_CASTABLE = "{spell} is not a spell this character can cast; learn it first"
-STATED_CASTING_DICE_GAME_MASTER_ONLY = "Only a Game Master can state the dice"
+STATED_CASTING_DICE_GAME_MASTER_ONLY = f"Only a {GAME_MASTER} can state the dice"
 POOL_SHORT = "{spell} costs {cost} mana and the Pool holds {pool}"
 
 #: The attribute field each spell's short attribute name reads.
@@ -632,7 +634,7 @@ class StoryCast:
             text += f" after {self.mana_refund} back"
         text += f", {self.mana_left} left"
         if self.runaway:
-            text += "; a Runaway starts, which the Game Master runs"
+            text += f"; a Runaway starts, which the {GAME_MASTER} runs"
         if self.hit:
             text += f"; {self.hit}"
         return text + game_master_call_note(self.game_master_call)
@@ -751,7 +753,7 @@ def cast_in_story(
         overridden.append(f"{cost - pool} mana past the Pool, not spent")
     if stated_total is not None:
         total = stated_total
-        dice = f"{CASTING_DICE} stated by a Game Master = {stated_total}"
+        dice = f"{CASTING_DICE} {STATED_BY_A_GAME_MASTER} = {stated_total}"
     else:
         total, dice = roll_dice_logged(CASTING_DICE, roller)
         # The dice log keeps the dice the server rolled, as the sheet's

@@ -34,7 +34,7 @@ carries none of it, signed in or out.
             {% endif %}
         </section>
         <section class="journal-part" aria-labelledby="your-sessions-heading">
-            <h2 id="your-sessions-heading">Game Master sessions</h2>
+            <h2 id="your-sessions-heading">{% role_name "ai" "formal" %} sessions</h2>
             {% if journal.sessions %}
             <ul class="journal-list">
                 {% for session in journal.sessions %}
@@ -46,7 +46,7 @@ carries none of it, signed in or out.
             </ul>
             <p class="journal-more"><a href="{% url 'gm:chat' %}">Every session</a></p>
             {% else %}
-            <p class="journal-empty">No Game Master sessions yet. <a href="{% url 'gm:chat' %}">Sit down with the Game Master</a>.</p>
+            <p class="journal-empty">No {% role_name "ai" "formal" %} sessions yet. <a href="{% url 'gm:chat' %}">Sit down with the {% role_name "ai" "formal" %}</a>.</p>
             {% endif %}
         </section>
         <section class="journal-part" aria-labelledby="your-battles-heading">

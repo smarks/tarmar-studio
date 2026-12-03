@@ -137,6 +137,8 @@ dodge = "Dodge {how}: missiles and thrown weapons roll {dice} to hit you, not {p
 dodge_moving = "while moving up to {hexes} hexes"
 dodge_moving_toward = "while moving up to {hexes} hexes toward {aimed}"
 shift_defend = "Shift a hex and defend: blows in melee roll {dice} to hit you, not {plain_dice}"
+sling_weapon = "Sling the {weapon} and fight bare-handed"
+slung = "the {weapon} is slung"
 pick_up_any = "Pick up a weapon in reach"
 crawl = "Crawl up to {hexes} hexes, staying down"
 disengage = "Step away from the enemies engaging you"
@@ -151,9 +153,6 @@ no_attack = "{line}: no attack, since {reason}"
 # True of each foe out of reach, and of one in a pile with a friend, which a
 # missile is not loosed into.
 no_foe_struck = "no foe here is one {weapon} will strike"
-# An option offered here that the rules then refuse to carry out: drawn, but
-# not to be chosen.
-cannot_carry_out = "{line}: it cannot be carried out here"
 no_grapple = "bare hands can only grapple, and no foe here may be grappled"
 cast_cost = "{strength} ST"
 go_prone = "Drop prone where you stand"

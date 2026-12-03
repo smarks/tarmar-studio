@@ -15,7 +15,7 @@
  * and this keeps them so.
  */
 
-const { test, expect, createBattleViaSetup } = require('./fixtures');
+const { test, expect, createBattleViaSetup, advanceTurn } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { differingRows } = require('./pixels');
 
@@ -112,11 +112,14 @@ test.describe('A list marker sits beside its item\'s first line (#61)', () => {
     test('a wrapped Forecast in the battle log, closed and opened', async ({ adminPage: page }) => {
         await page.setViewportSize(DESKTOP);
         await createBattleViaSetup(page, { name: uniqueName('E2E Markers'), fighters: 2, seed: 42 });
-        await page.click('#advance-turn');
+        await advanceTurn(page);
         await expect(page.locator('.turn-group[data-turn="1"]')).toBeVisible();
 
         const decision = page.locator('.turn-events > .event-decision').first();
         await expect(decision).toContainText('Forecast —');
+        // The forecast is the AI's working, on screen through the scoring
+        // switch (#205), beneath the decision's line of play.
+        await page.check('#battle-log-scoring');
         await expectMarkerOnFirstLine(page, decision, 'the closed forecast');
 
         await decision.locator('summary').click();

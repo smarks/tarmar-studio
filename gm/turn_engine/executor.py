@@ -35,6 +35,7 @@ from characters.skill_checks import (
 )
 from characters.skills import normalize_skill_name
 from common.helpers import is_owner_or_manager
+from common.roles import AI_GAME_MASTER
 
 from .. import maps, roster, rules_lookup
 from ..models import (
@@ -268,7 +269,9 @@ class RecordsExecutor:
     def run(
         self, action: PlannedAction, record: Callable[[TurnEvent], None]
     ) -> ActionResult:
-        if action.action == "ask_gm":
+        # A refused question is reported as refused, below, like any action
+        # (issue #222): it is not a question to ask.
+        if action.action == "ask_gm" and not action.refused:
             result = ActionResult(
                 result=f"Question to ask first: {action.question}", ran=False
             )
@@ -658,7 +661,9 @@ class RecordsExecutor:
             return self._ran(action, _called(entry.character, entry.label), note, [])
         who = _called(changed.character, entry.label)
         introduced = ""
+        started_id: int | None = None
         if started and action.new_character is not None:
+            started_id = character_id
             for key in action.new_character.keys:
                 self._started[key] = character_id
             # What start_character rolled for it (#754), so the narration
@@ -673,7 +678,15 @@ class RecordsExecutor:
                 f"{who} is a new character, id {character_id}, with {rolled}: "
                 f"{changed.character.background_summary}. "
             )
-        return self._ran(action, who, changed.note, lines, details, introduced)
+        return self._ran(
+            action,
+            who,
+            changed.note,
+            lines,
+            details,
+            introduced,
+            started_id=started_id,
+        )
 
     def _set_coin(
         self, action: PlannedAction, character_id: int
@@ -711,7 +724,7 @@ class RecordsExecutor:
                 )
             try:
                 note = move_coin_for_reason(
-                    character, amount, reason=action.reason or "Game Master"
+                    character, amount, reason=action.reason or AI_GAME_MASTER
                 )
             except PurseError as refusal:
                 raise _Refused(str(refusal)) from refusal
@@ -1088,6 +1101,8 @@ class RecordsExecutor:
         lines: list[str],
         details: str = "",
         introduced: str = "",
+        *,
+        started_id: int | None = None,
     ) -> ActionResult:
         sentence = f"{introduced}{who}: {note}."
         procedure = {
@@ -1103,6 +1118,7 @@ class RecordsExecutor:
             ran=True,
             note=f"{who}: {note}",
             procedure=procedure,
+            started_id=started_id,
         )
 
     def _refused(

@@ -30,6 +30,7 @@ from battle.services import (
     option_variant,
     record_player_action,
 )
+from battle.tests.choice_bodies import pause_answered
 from common.test_helpers import BaseTestCase
 
 from . import true_magic_play as play
@@ -265,8 +266,7 @@ class RecordTrueCastTest(TrueMagicChoiceTestCase):
         self.login_as(self.player)
         url = reverse("battle:act", args=[self.battle.pk])
         body = {
-            "combatant_id": self.seat.pk,
-            "turn": self.pending["turn"],
+            **pause_answered(self.pending),
             "letter": offered["letter"],
             "target_id": offered["target_id"],
             "spell_key": SIBLING,
@@ -348,8 +348,7 @@ class RecordCraftTest(TrueMagicChoiceTestCase):
         response = self.post_json(
             reverse("battle:act", args=[self.battle.pk]),
             {
-                "combatant_id": self.seat.pk,
-                "turn": self.pending["turn"],
+                **pause_answered(self.pending),
                 "letter": CRAFT_OPTION,
                 "target_id": offered["target_id"],
                 "spell_key": play.SEAR,

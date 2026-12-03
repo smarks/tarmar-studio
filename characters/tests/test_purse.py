@@ -357,7 +357,7 @@ class ConsultGameMasterPurseTest(BaseTestCase):
     def test_nothing_is_bought_until_coin_is_given_or_recorded(self):
         with self.assertRaises(PurseError) as refused:
             charge_for_catalog_item(self.character, "dagger", 1)
-        self.assertIn("Consult GM", str(refused.exception))
+        self.assertIn(refusal_words().purse.consult_gm, str(refused.exception))
         self.assertEqual(self.character.coin_adjustment, 0)
         charge_for_catalog_item(self.character, "dagger", 1, free=True)
 

@@ -29,6 +29,18 @@
     border-bottom: 1px solid var(--colour-border-card);
     padding-bottom: 0.5rem;
 }
+/* A section heading with its help beside it (#201): the rule under it spans
+   the heading and its "?", as it did when the "?" sat inside the heading. */
+.stats-section .help-heading:has(> h2) {
+    margin-bottom: 1rem;
+    border-bottom: 1px solid var(--colour-border-card);
+    padding-bottom: 0.5rem;
+}
+.stats-section .help-heading > h2 {
+    margin-bottom: 0;
+    border-bottom: 0;
+    padding-bottom: 0;
+}
 .editable-field {
     display: inline-block;
 }
@@ -303,50 +315,6 @@
     padding: 0.25rem 0.5rem;
     font-size: 0.85rem;
     cursor: pointer;
-}
-/* Inline help disclosure rendered by the help_for template tag. */
-details.help {
-    display: inline-block;
-    margin-left: 0.35rem;
-    vertical-align: middle;
-    position: relative;
-}
-details.help > summary {
-    cursor: help;
-    list-style: none;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 1.1rem;
-    height: 1.1rem;
-    border-radius: 50%;
-    background: var(--colour-help-surface);
-    color: var(--colour-help-ink);
-    font-size: 0.75rem;
-    font-weight: 700;
-    border: 1px solid var(--colour-border-cool);
-}
-details.help > summary::-webkit-details-marker { display: none; }
-details.help > summary:hover { background: var(--colour-help-surface-hover); }
-details.help[open] > summary { background: var(--colour-accent-teal); color: var(--colour-surface); border-color: var(--colour-accent-teal); }
-details.help .help-body {
-    position: absolute;
-    z-index: 10;
-    top: 1.4rem;
-    left: 0;
-    width: 260px;
-    padding: 0.6rem 0.75rem;
-    background: var(--colour-surface);
-    color: var(--colour-ink-strong);
-    border: 1px solid var(--colour-border-cool);
-    border-radius: 4px;
-    box-shadow: 0 4px 10px rgba(0,0,0,0.08);
-    font-size: 0.85rem;
-    line-height: 1.4;
-    font-weight: 400;
-    white-space: normal;
-    text-transform: none;
-    text-align: left;
 }
 /* An empty state is copy the reader is meant to act on, and
    --colour-ink-faint sits under AA on this panel's tinted ground
@@ -857,13 +825,6 @@ details.help .help-body {
         display: block;
         overflow-x: auto;
         -webkit-overflow-scrolling: touch;
-    }
-    /* Help popovers flow inline on phones so they never push past the edge. */
-    details.help .help-body {
-        position: static;
-        width: auto;
-        margin-top: 0.3rem;
-        box-shadow: none;
     }
 }
 

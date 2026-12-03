@@ -32,6 +32,7 @@ from django.views.decorators.http import require_POST
 from accounts.models import User
 from common.decorators import internal_errors_logged, rate_limit
 from common.helpers import _parse_json_body, whole_number
+from common.roles import GAME_MASTER
 
 from .. import services
 from ..magic import cast_in_story, choose_school, grant_mana, learn_spell
@@ -185,7 +186,7 @@ def character_move_coin(request: HttpRequest, pk: int) -> HttpResponse:
     def apply(character: Character, data: dict) -> str:
         if not is_game_master:
             raise services.CharacterChangeError(
-                "Only a Game Master can give or take coin; buy gear from the catalog"
+                f"Only a {GAME_MASTER} can give or take coin; buy gear from the catalog"
             )
         try:
             amount = Decimal(str(data.get("amount", "")))
@@ -195,7 +196,7 @@ def character_move_coin(request: HttpRequest, pk: int) -> HttpResponse:
             raise services.CharacterChangeError(
                 f"Move between -{MAX_COIN_MOVEMENT} and {MAX_COIN_MOVEMENT} gp, not 0"
             )
-        reason = str(data.get("reason") or "").strip() or "Game Master"
+        reason = str(data.get("reason") or "").strip() or GAME_MASTER
         return move_coin_for_reason(character, amount, reason=reason)
 
     return _change(

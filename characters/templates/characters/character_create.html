@@ -1,10 +1,12 @@
 {% extends "base.html" %}
 {% load static %}
+{% load character_help %}
 
 {% block title %}Create a Character{% endblock %}
 {% block main_attrs %}class="page-width-700"{% endblock %}
 
 {% block extra_head %}
+<link rel="stylesheet" href="{% static 'css/help-disclosure.css' %}">
 <link rel="stylesheet" href="{% static 'css/character-create.css' %}">
 {% endblock %}
 
@@ -22,6 +24,13 @@
     Everything else — height, weight, appearance, provenance, wealth, location
     and fatigue — is rolled either way.
 </p>
+{% comment %}What the attributes are and how the two methods differ, for a
+   newcomer (tarmar-studio #201), in configured words.{% endcomment %}
+<p class="creation-guide" id="creation-attributes-guide">{{ create_words.attributes_intro }}</p>
+<p class="creation-guide" id="creation-methods-guide">
+    {{ create_words.methods_intro }}
+    <a href="{% url 'reference:view' 'public-rules/characters/attributes' %}">{{ create_words.attributes_rules_link }}</a>.
+</p>
 
 {% if point_buy_error %}
 <div class="errors" id="point-buy-server-error">
@@ -31,13 +40,14 @@
 
 <section class="creation-option">
     <h2>Roll {{ attribute_dice }}</h2>
-    <p>Roll {{ attribute_dice }} for each of the six core attributes, in order.</p>
+    <p>Roll {{ attribute_dice }} for each of the six core attributes, in order.
+        <span id="roll-dice-explained">{{ roll_dice_explained }}</span></p>
     <form method="post" action="{% url 'characters:create' %}">
         {% csrf_token %}
         <input type="hidden" name="method" value="roll">
         {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
         {% include "characters/_name_choice.html" with field_id="roll-name" %}
-        {% include "characters/_visibility_choice.html" %}
+        {% include "characters/_visibility_choice.html" with visibility_note=create_words.visibility_note_roll %}
         <button type="submit" class="button">Roll a New Character</button>
     </form>
 </section>
@@ -49,10 +59,13 @@
         attributes. Each attribute must be between {{ point_buy_min }} and
         {{ point_buy_max }}.
         {% if can_exceed_point_buy %}
-        As an admin or DM you may go over or under the {{ point_buy_total }}
+        As an admin or {% role_name "human" "informal" %} you may go over or under the {{ point_buy_total }}
         points — the tally warns you, and the character records it.
         {% endif %}
     </p>
+    {% comment %}What makes a good score (#201), from the canon's modifier
+       table, in configured words.{% endcomment %}
+    <p id="point-buy-score-guide">{{ score_guide }}</p>
     <form method="post" action="{% url 'characters:create' %}" id="point-buy-form">
         {% csrf_token %}
         <input type="hidden" name="method" value="point-buy">
@@ -60,8 +73,13 @@
         {% include "characters/_name_choice.html" with field_id="point-buy-name" %}
         <div class="point-buy-grid">
             {% for attribute in core_attributes %}
-            <div>
-                <label for="point-buy-{{ attribute.field }}">{{ attribute.label }}</label>
+            <div class="point-buy-attribute">
+                {% comment %}The sheet's own help for the attribute (#201),
+                   beside its label rather than inside it, so opening the help
+                   does not focus the input.{% endcomment %}
+                <div class="point-buy-label">
+                    <label for="point-buy-{{ attribute.field }}">{{ attribute.label }}</label>{% help_for attribute.field %}
+                </div>
                 <input type="number"
                        id="point-buy-{{ attribute.field }}"
                        name="{{ attribute.field }}"
@@ -83,7 +101,7 @@
            emptied when the buy is back on budget. Never shown on a timer.{% endcomment %}
         <p class="point-buy-off-budget" id="point-buy-off-budget"></p>
         {% endif %}
-        {% include "characters/_visibility_choice.html" %}
+        {% include "characters/_visibility_choice.html" with visibility_note=create_words.visibility_note_point_buy %}
         <button type="submit" class="button" id="point-buy-submit">Create with Point-Buy</button>
     </form>
 </section>

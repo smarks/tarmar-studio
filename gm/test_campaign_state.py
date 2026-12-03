@@ -13,6 +13,8 @@ where the party was, what hour it was, and who they had met. These tests are
 about the records that now hold all of it.
 """
 
+import json
+
 from django.conf import settings
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
@@ -47,18 +49,25 @@ BEFORE_SUPPLY_ITEMS = "0017_gmsession_summary_gmsession_summary_covers"
 WITH_SUPPLY_ITEMS = "0018_supply_items"
 
 
+def read_campaign_plan(
+    *actions: dict, thread_ids=(), closed_thread_ids=(), second_reading=False
+):
+    """A Game Master's plan of ``actions``, read against these threads."""
+    return read_plan(
+        json.dumps({"actions": list(actions)}),
+        roster_ids=set(),
+        policy=GAME_MASTER,
+        thread_ids=thread_ids,
+        closed_thread_ids=closed_thread_ids,
+        second_reading=second_reading,
+    )
+
+
 class ReadingCampaignActionsTest(TestCase):
     """What a plan may say about the campaign, and what it may not."""
 
     def read(self, *actions: dict, thread_ids=(2,)):
-        import json
-
-        return read_plan(
-            json.dumps({"actions": list(actions)}),
-            roster_ids=set(),
-            policy=GAME_MASTER,
-            thread_ids=thread_ids,
-        )
+        return read_campaign_plan(*actions, thread_ids=thread_ids)
 
     def test_every_campaign_action_is_a_known_action(self):
         """The schema, the reader and the executor agree on the names."""
@@ -178,6 +187,92 @@ class ReadingCampaignActionsTest(TestCase):
 
         self.assertFalse(reading.ok)
         self.assertIn("thread_id must be a thread id", " ".join(reading.errors))
+
+
+class ThreadsAPlanMayCloseTest(TestCase):
+    """Which threads a plan may close, on each reading (issues #627, #222).
+
+    Asked whether anything still hung over them after a kept promise, the
+    model planned resolve_thread for a thread that was closed, or for an id
+    no thread had. Read as no plan twice, the turn lost every action it
+    held.
+    """
+
+    MOVE = {"action": "move_party", "place": "the well's rim"}
+
+    def read(self, *actions: dict, open_ids=(), closed_ids=(7,), second=False):
+        return read_campaign_plan(
+            *actions,
+            thread_ids=open_ids,
+            closed_thread_ids=closed_ids,
+            second_reading=second,
+        )
+
+    def test_a_closed_thread_is_dropped_on_either_reading(self):
+        """What it asks for already holds: no re-ask and no refusal."""
+        for second in (False, True):
+            with self.subTest(second_reading=second):
+                reading = self.read(
+                    {"action": "resolve_thread", "thread_id": 7},
+                    self.MOVE,
+                    open_ids=(8,),
+                    second=second,
+                )
+
+                self.assertTrue(reading.ok, reading.errors)
+                self.assertEqual(
+                    [action.action for action in reading.actions], ["move_party"]
+                )
+                self.assertIn("thread 7 is already closed", reading.set_aside[0])
+
+    def test_an_unknown_id_with_nothing_open_is_asked_about_first(self):
+        """The evidence of #222, on the first reading: the re-ask says both
+        things the model may mean, and keeps #627's lesson."""
+        reading = self.read({"action": "resolve_thread", "thread_id": 1}, self.MOVE)
+
+        self.assertFalse(reading.ok)
+        said = " ".join(reading.errors)
+        self.assertIn("action 1 (resolve_thread): there is no thread 1", said)
+        self.assertIn("already closed and needs nothing more", said)
+        self.assertIn("open it with open_thread first", said)
+
+    def test_an_unknown_id_is_left_to_the_executor_on_the_second_reading(self):
+        for open_ids, closed_ids in (((), (7,)), ((8, 9), ()), ((), ())):
+            with self.subTest(open_ids=open_ids, closed_ids=closed_ids):
+                reading = self.read(
+                    {"action": "resolve_thread", "thread_id": 1},
+                    self.MOVE,
+                    open_ids=open_ids,
+                    closed_ids=closed_ids,
+                    second=True,
+                )
+
+                self.assertTrue(reading.ok, reading.errors)
+                self.assertEqual(reading.actions[0].thread_id, 1)
+                self.assertFalse(reading.actions[1].refused)
+
+    def test_an_unknown_id_while_some_are_open_names_them_first(self):
+        """The model is told which it may close (issue #627), as before."""
+        reading = self.read(
+            {"action": "resolve_thread", "thread_id": 1}, open_ids=(8, 9)
+        )
+
+        self.assertFalse(reading.ok)
+        self.assertIn("the open threads are 8, 9", " ".join(reading.errors))
+
+    def test_a_session_that_never_had_a_thread_is_asked_about_first(self):
+        """The promise was never opened as a thread (issue #627), as before."""
+        reading = self.read({"action": "resolve_thread", "thread_id": 1}, closed_ids=())
+
+        self.assertFalse(reading.ok)
+        self.assertIn("open it with open_thread first", " ".join(reading.errors))
+
+    def test_an_open_thread_still_closes(self):
+        reading = self.read({"action": "resolve_thread", "thread_id": 8}, open_ids=(8,))
+
+        self.assertTrue(reading.ok, reading.errors)
+        self.assertFalse(reading.actions[0].refused)
+        self.assertEqual(reading.set_aside, ())
 
 
 class CampaignBlockTest(BaseTestCase):

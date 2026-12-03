@@ -7,12 +7,19 @@ row and any fight stay.
 
 from django.urls import reverse
 
+from battle import control
 from battle.models import Battle, BattleEvent
 from battle.profiles import for_battle
 from battle.refusal_words import refusal_words
-from battle.services import restart_battle, take_seat, withdraw_from_fight
+from battle.services import (
+    restart_battle,
+    set_combatant_control_mode,
+    take_seat,
+    withdraw_from_fight,
+)
 from battle.wording import words
-from common.test_helpers import BaseTestCase, create_character
+from common.roles import AI_GAME_MASTER
+from common.test_helpers import BaseTestCase, create_character, sentence_parts
 
 from .fight import start_fight
 from .models import GMSession, SessionCharacter
@@ -220,17 +227,57 @@ class WithdrawMidFightTest(BaseTestCase):
         ]
         self.assertEqual(offer["take_seat_url"], "")
 
-    def test_an_awaited_choice_for_the_withdrawn_figure_is_let_go(self) -> None:
+    def await_the_withdrawn_figure(self) -> None:
+        """The turn paused on the leaver, its own choice already stored."""
         Battle.objects.filter(pk=self.battle.pk).update(
             status=Battle.STATUS_AWAITING,
             pending_input_json={"combatant_id": self.seat.pk, "turn": 1},
             turn_inputs_json={str(self.seat.pk): {"letter": "a"}},
         )
+
+    def test_an_awaited_choice_for_the_withdrawn_figure_is_let_go(self) -> None:
+        self.await_the_withdrawn_figure()
+        withdraw(self.aldwin, self.session.pk, self.player)
+        battle = Battle.objects.get(pk=self.battle.pk)
+        # The next seat the turn stops for is asked at once, without another
+        # Advance (#215), and no turn was played to find it.
+        self.assertEqual(battle.status, Battle.STATUS_AWAITING)
+        self.assertEqual(
+            battle.pending_input_json["combatant_id"],
+            self.battle.combatants.get(character=self.brand).pk,
+        )
+        self.assertTrue(battle.pending_input_json["candidates"])
+        self.assertEqual(battle.turn_number, self.battle.turn_number)
+        self.assertEqual(battle.turn_inputs_json, {})
+        # Only the leaver had chosen, so no other seat's choice was cleared
+        # and the line does not say so (#154).
+        (line,) = BattleEvent.objects.filter(
+            battle=self.battle, payload__has_key="withdrawn"
+        )
+        self.assertNotIn(
+            sentence_parts(words().services.choices_cleared)[0], line.message
+        )
+
+    def test_with_nobody_left_to_ask_the_battle_waits_for_the_advance(self) -> None:
+        # Brand's seat goes to the AI, so nobody is left whom the turn would
+        # stop for: the withdrawal leaves the battle between turns and plays
+        # no turn of its own (#215).
+        set_combatant_control_mode(
+            self.battle.pk,
+            self.battle.combatants.get(character=self.brand).pk,
+            control.AUTOMATIC,
+        )
+        self.await_the_withdrawn_figure()
+        lines_before = BattleEvent.objects.filter(battle=self.battle).count()
         withdraw(self.aldwin, self.session.pk, self.player)
         battle = Battle.objects.get(pk=self.battle.pk)
         self.assertEqual(battle.status, Battle.STATUS_PAUSED)
         self.assertEqual(battle.pending_input_json, {})
         self.assertEqual(battle.turn_inputs_json, {})
+        self.assertEqual(battle.turn_number, self.battle.turn_number)
+        self.assertEqual(
+            BattleEvent.objects.filter(battle=self.battle).count(), lines_before + 1
+        )
 
     def test_a_restart_keeps_the_withdrawn_off_the_board(self) -> None:
         withdraw(self.aldwin, self.session.pk, self.player)
@@ -250,7 +297,7 @@ class WithdrawMidFightTest(BaseTestCase):
         entry = self.aldwin.history[-1]
         self.assertEqual(
             (entry["field"], entry["old"], entry["new"], entry["by"]),
-            ("Games Master session", "Road", "withdrawn", "alice"),
+            (f"{AI_GAME_MASTER} session", "Road", "withdrawn", "alice"),
         )
         self.session.refresh_from_db()
         self.assertEqual(

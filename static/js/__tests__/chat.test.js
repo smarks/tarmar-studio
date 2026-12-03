@@ -398,10 +398,12 @@ describe('deleting another session', () => {
 
     test('drops the line saying the open session continues the deleted one', async () => {
         setUpPage({
-            extra: '<p class="session-continued" id="gm-session-continued" data-continued-from="99">Continues the campaign of The road</p>',
+            extra: '<div class="chat-session-info" id="gm-session-info"><p class="session-continued" id="gm-session-continued" data-continued-from="99">Continues the campaign of The road</p></div>',
         });
         await chatModule.deleteSession(99, 'The road');
         expect(document.getElementById('gm-session-continued')).toBeNull();
+        // Its box goes with it, so no empty band is left above the transcript.
+        expect(document.getElementById('gm-session-info')).toBeNull();
     });
 
     test('keeps that line when it names another session', async () => {
@@ -1958,21 +1960,21 @@ describe('while the GM is working (issue #398)', () => {
         await settle();
 
         expect(status.hidden).toBe(false);
-        expect(status.textContent).toBe('The Game Master is working');
+        expect(status.textContent).toBe(`The ${TEST_ROLE_NAMES.ai.formal} is working`);
         expect(document.getElementById('send-btn').disabled).toBe(true);
         expect(document.getElementById('user-input').disabled).toBe(false);
 
         stream.push('data: {"procedure":{"label":"5 years on the magic track for Sister","ran":true,"lines":["⚙️ magic year 1"]}}\n\n');
         await settle();
-        expect(status.textContent).toBe('The Game Master is working: 5 years on the magic track for Sister');
+        expect(status.textContent).toBe(`The ${TEST_ROLE_NAMES.ai.formal} is working: 5 years on the magic track for Sister`);
 
         stream.push('data: {"gm_roll":{"line":"🎲 2d6 = 7"}}\n\n');
         await settle();
-        expect(status.textContent).toBe('The Game Master is working: rolling dice');
+        expect(status.textContent).toBe(`The ${TEST_ROLE_NAMES.ai.formal} is working: rolling dice`);
 
         stream.push('data: {"token":"Both twins are built."}\n\n');
         await settle();
-        expect(status.textContent).toBe('The Game Master is working: writing');
+        expect(status.textContent).toBe(`The ${TEST_ROLE_NAMES.ai.formal} is working: writing`);
 
         stream.push('data: {"done":true,"full_response":"Both twins are built."}\n\n');
         stream.end();
@@ -2154,10 +2156,31 @@ describe('/help is written for the account reading it (issue #830)', () => {
         return document.getElementById('messages').textContent;
     }
 
+    /** The command cell of each row of the /help table ``config`` is shown. */
+    function helpCommands(config) {
+        helpFor(config);
+        return Array.from(
+            document.querySelectorAll('#messages table tbody tr td:first-child'),
+            (cell) => cell.textContent,
+        );
+    }
+
+    // The rows only a Game Master's page carries; a player sending one is refused.
+    const GAME_MASTER_ONLY_COMMANDS = ['/review <what to look at>'];
+
     test('a player is not offered /review', () => {
         const help = helpFor({ sessionId: 5 });
         expect(help).not.toContain('/review');
-        expect(help).not.toContain('Game Masters');
+    });
+
+    test("a player is offered every row of a Game Master's table but the Game-Master-only ones", () => {
+        const player = helpCommands({ sessionId: 5 });
+        const gameMaster = helpCommands({ sessionId: 5, reviewUrl: '/tarmar/gm/reviews/' });
+
+        expect(gameMaster).toEqual(expect.arrayContaining(GAME_MASTER_ONLY_COMMANDS));
+        expect(player).toEqual(
+            gameMaster.filter((command) => !GAME_MASTER_ONLY_COMMANDS.includes(command)),
+        );
     });
 
     test('a Game Master is', () => {
@@ -2329,7 +2352,10 @@ describe('showNewSessionInRail (issue #62)', () => {
                 <option value="3">Older</option>
             </select>
             <ul id="session-list"><li class="session-item" data-id="3"><a href="?session=3">Older</a></li></ul>
-            <p class="session-name-none">A new session takes its name from your first message</p>
+            <div class="chat-session-header" id="gm-session-header"></div>
+            <div class="chat-session-info" id="gm-session-info">
+                <p class="session-name-none">A new session takes its name from your first message</p>
+            </div>
         `);
         global.marked = require('../marked.min.js').marked;
         global.DOMPurify = require('../dompurify.min.js');
@@ -2386,6 +2412,17 @@ describe('showNewSessionInRail (issue #62)', () => {
         const field = document.getElementById('session-name');
         expect(field.value).toBe('Fresh start');
         expect(field.dataset.sessionId).toBe('9');
+    });
+
+    test('puts the name field in the header the phone folds, and drops the emptied info box', () => {
+        // The header folds with the session's tools; the line it replaces
+        // sat apart from them (issue #206).
+        showNewSessionInRail(9, { name: 'Fresh start', rowHtml: SERVER_ROW });
+
+        const header = document.getElementById('gm-session-header');
+        expect(header.querySelector('#session-name')).not.toBeNull();
+        expect(header.querySelector('label[for="session-name"]')).not.toBeNull();
+        expect(document.getElementById('gm-session-info')).toBeNull();
     });
 
     test('puts the server\'s option into the small-screen menu, after its prompt', () => {

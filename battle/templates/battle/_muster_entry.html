@@ -5,6 +5,7 @@ _muster_rows dict), plus the page's ``draft``, ``teams``, ``setup_url``,
 carries a move form — a select over the free pool and every team, submitted
 without JavaScript.
 {% endcomment %}
+{% load wording %}
 <li class="muster-entry{% if row.stale %} is-stale{% endif %}">
     <span class="muster-index">{{ counter }}</span>
     <div class="muster-words">
@@ -43,7 +44,7 @@ without JavaScript.
         </a>
         {% endif %}
         <form method="post" action="{% url 'battle:setup-remove' draft.pk %}"
-              data-confirm="Strike {{ row.label }} from the muster?"
+              data-confirm="{% filled setup_words.strike_entry name=row.label %}"
               data-confirm-label="Strike">
             {% csrf_token %}
             <input type="hidden" name="index" value="{{ row.index }}">

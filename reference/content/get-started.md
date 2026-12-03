@@ -1,7 +1,5 @@
 # Get Started
 
-*Version 2026-09-04 23:07 EDT, merged to main as bd9e50d via PR #284.*
-
 New to Tarmar? Here is the short path from "curious" to "playing." Take the steps in order, or jump to whatever pulls at you.
 
 ## 1. Read the Introduction
@@ -28,7 +26,7 @@ Everything else you can learn at the table, in the moment it matters.
 ## 5. Play
 
 Read [Your First Session](/tarmar/reference/first-session/) for what those first
-hours at the table look like and where in the world your story starts. Then sit down with the **[Game Master](/tarmar/gm/)**, bring your character, and start asking the world questions. The best stories here come from choices with real stakes — so make the choice that's interesting, not just the one that's safe.
+hours at the table look like and where in the world your story starts. Then sit down with the **[AI-Game Master](/tarmar/gm/)**, bring your character, and start asking the world questions. The best stories here come from choices with real stakes — so make the choice that's interesting, not just the one that's safe.
 
 ---
 

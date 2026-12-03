@@ -26,6 +26,7 @@ from django.apps import AppConfig
 from django.core.checks import CheckMessage, Error, register
 
 from common.helpers import column_length
+from common.roles import GAME_MASTER
 from reference.paths import (
     CANON_CHARACTER_RULES_FILE_NAME,
     CANON_EQUIPMENT_CATALOG_FILE_NAME,
@@ -424,7 +425,7 @@ def check_game_master_started_skills(
     return [
         Error(
             f"{'; '.join(granted)}: {GAME_MASTER_STARTED_BLOCK} leaves each to a "
-            "Game Master to start, and a track's table or an Origin's row gives "
+            f"{GAME_MASTER} to start, and a track's table or an Origin's row gives "
             "a skill to any character",
             hint=(
                 "Take the skill off the track or the Origin, or out of "

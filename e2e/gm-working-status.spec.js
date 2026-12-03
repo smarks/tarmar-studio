@@ -9,6 +9,7 @@
  */
 
 const { test, expect } = require('./fixtures');
+const { ROLE_NAMES } = require('./role-names');
 
 function sseBody(fullResponse) {
     return [
@@ -35,7 +36,7 @@ test.describe('GM chat — while the GM is working', () => {
 
         const status = page.locator('#gm-status');
         await expect(status).toBeVisible();
-        await expect(status).toContainText('The Game Master is working');
+        await expect(status).toContainText(`The ${ROLE_NAMES.ai.formal} is working`);
         await expect(page.locator('#send-btn')).toBeDisabled();
         await expect(page.locator('#user-input')).toBeEnabled();
 

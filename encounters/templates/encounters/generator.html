@@ -51,7 +51,7 @@ the address of a result reproduces it exactly.</p>
     {% if beast %}
     {% include "bestiary/_beast_card.html" with beast=beast %}
     {% else %}
-    <p class="beast-meta">No bestiary entry for this one — it is the GM's to
+    <p class="beast-meta">No bestiary entry for this one — it is the {% role_name "human" "formal" %}'s to
     portray.</p>
     {% endif %}
 </section>

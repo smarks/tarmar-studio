@@ -72,12 +72,12 @@ game_master_started_skill = "Only a Game Master can start {skill}, which is lear
 [purse]
 held = "{coin} gp"
 # A Rich character's starting coin until a Game Master records it (wealth.md).
-consult_gm = "Consult GM"
+consult_gm = "Consult DM"
 # Coin held while the starting coin is still consult_gm.
 held_and_unknown = "{held} + {unknown}"
 # {held} is what the purse holds; {unknown} is starting_coin_unknown, or nothing.
 not_enough = "Not enough coin: {reason} costs {cost} gp and the purse holds {held} gp{unknown}"
-starting_coin_unknown = " (the starting coin is Consult GM until a Game Master records it)"
+starting_coin_unknown = " (the starting coin is Consult DM until a Game Master records it)"
 paid = "paid {coin} gp ({reason}); purse {purse}"
 received = "received {coin} gp ({reason}); purse {purse}"
 # How the length refusal names a coin movement's reason.
@@ -120,6 +120,61 @@ game_master_kept_skill = "import kept {skill} ({points} points): a skill only a 
 # Ends the help beside the free skill points when the canon names skills only
 # a Game Master starts. {skills}: those skills, by name.
 game_master_started_skills = "By invitation only: {skills}. A Game Master starts such a skill, and once you hold it you raise it with your own points."
+# Each core attribute's help on the sheet and the creation page (#201): what
+# the public Attributes rules page says it governs. Say nothing the rules
+# pages do not.
+strength_governs = "Physical power: the weapons you can wield, what you can carry, and the damage you deal."
+dexterity_governs = "Agility: when you act, your aim and dodge, footing and movement; armor lowers it."
+intelligence_governs = "Smarts: perception, learning skills, spell casting and resisting certain effects."
+wisdom_governs = "Judgment: insight, awareness, persuasion, learning and some spells."
+constitution_governs = "Health and endurance: the damage you can take and your saves when dying."
+charisma_governs = "Personality: persuasion, morale and leadership."
+# INT's help: the literacy check made at creation. {check}: the check as the
+# rules print it ("3d6 ≤ INT").
+literacy_check = "Whether you can read is rolled at creation: {check}, less your origin's penalty."
+# An attribute in the canon's Fatigue sum.
+fatigue_counts = "It feeds Fatigue and Body."
+# An attribute of which the Fatigue sum takes only the best. {attributes}:
+# the attributes compared ("DEX and STR").
+fatigue_counts_best_of = "It feeds Fatigue and Body when it is the best of {attributes}."
+# How an attribute counts in checks: in each attribute's help, and at the end
+# of the skill check's help, so the rule is stated once. {attribute}: the
+# attribute's short name, or any_attribute in the skill check's help; {dice}:
+# the canon's skill check dice, then its attribute check dice. The skill
+# sentence is left out for an attribute no skill rides on.
+skill_modifier = "Skills using {attribute} add its modifier to their {dice} roll, trained or not."
+attribute_check = "A check on {attribute} alone is {dice} ≤ its score."
+any_attribute = "an attribute"
+
+# The Create a Character page's guidance for a newcomer (tarmar-studio #199,
+# #201). Agree with the public rules pages (Characters > Attributes): say
+# nothing of the rules they do not say. The page builds the dice and the
+# point budget into its own headings from the loaded canon, so these
+# sentences name no number.
+[create_page]
+# Under the page's introduction: what the six core attributes are for, by the
+# names the grid, the sheet and the rules page use. The "?" beside each
+# attribute in the points form opens its own help.
+attributes_intro = "Six core attributes say what your character does well: Strength (STR), how strong you are; Dexterity (DEX), how quick and agile you are; Intelligence (INT), how sharp your mind is; Wisdom (WIS), how sound your judgment is; Constitution (CON), how healthy and hardy you are; and Charisma (CHR), how well you draw and sway others. The ? beside each one in the points form below says what it governs."
+# How the two ways of setting them differ; a link to the rules follows it.
+methods_intro = "There are two ways to set them. Rolling is quick and leaves every score to chance. Dividing points lets you aim for the character you have in mind, choosing where it is strong and where it is weak. Either suits a first character."
+# The text of that link, to the Attributes rules page.
+attributes_rules_link = "Read the full rules for attributes"
+# After the Roll card's "Roll <dice> for each of the six core attributes":
+# the dice notation in plain words, for someone new to tabletop games.
+# {dice}: the canon's attribute dice ("3d6"); {count} and {sides}: how many
+# dice and how many sides each, the count spelled out; {minimum} and
+# {maximum}: the lowest and highest total they can roll.
+roll_dice_explained = "{dice} means rolling {count} {sides}-sided dice and adding them up, so each score lands between {minimum} and {maximum}."
+# On the points form: what makes a good score, from the canon's modifier
+# table. {average_low} to {average_high}: the scores whose modifier is 0;
+# {best_modifier} at {best_score}: the table's top row; {worst_modifier} at
+# {worst_score}: its bottom row.
+score_guide = "Higher is better. A score from {average_low} to {average_high} is average and earns no modifier; above that it earns a bonus, up to {best_modifier} at {best_score}, and below it a penalty, down to {worst_modifier} at {worst_score}. The score itself still counts in attribute checks, and in Fatigue for the attributes that feed it."
+# Under "Who can see this character?" in each form: the answer belongs to the
+# character that form creates, and the other form asks for its own.
+visibility_note_roll = "This applies to the character you roll here. The points form below asks for its own answer."
+visibility_note_point_buy = "This applies to the character you build from points here. The roll above asks for its own answer."
 
 # characters.magic's words for learning a spell. The school (issue #18, the
 # canon's school_gates_a_new_spell ruling): a player learns a new spell only
@@ -148,3 +203,29 @@ never_cast = "{spell} is learned and never cast"
 # What a list of known spells prints for such a spell in place of a mana cost
 # and a casting roll, on the sheet and in the export; the row names the spell.
 never_cast_cell = "learned, never cast"
+
+# What the character sheet says about its own records (issue #157).
+[sheet]
+# Above a dice log the cap has trimmed: {kept} is how many of the newest lines
+# the log keeps, {dropped} how many earlier ones are gone (1 or more, so the
+# sentence states it as a count rather than agreeing a plural with it).
+dice_log_dropped = "The dice log keeps the latest {kept} lines, so this is not every roll the character made. Earlier lines dropped: {dropped}."
+
+# characters.attack's words: why the attack panel's endpoint refuses a weapon
+# it cannot resolve. The panel does not offer one, so a hand-built request
+# reads these.
+[attack]
+# The weapon's damage is not dice the panel can roll.
+damage_not_rollable = "This weapon's damage is the Game Master's to adjudicate, so it cannot be resolved here."
+
+# characters.models' words (issue #157): why a one-roll record is refused,
+# which a Game Master importing a file that states a bad one reads.
+# {allowed}: the fields a record may name; {given}: the names it gave that are
+# not among them.
+[models]
+# The record is not a list.
+rolled_fields_not_list = "Rolled fields must be a list of field names."
+# The record names a field that has no one roll.
+rolled_fields_unknown = "Rolled fields may name only {allowed}; {given} given."
+# The record names a field twice.
+rolled_fields_repeated = "Rolled fields must name each field once."

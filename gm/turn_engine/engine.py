@@ -7,7 +7,9 @@ GROUNDING
     session's characters by id with their key figures.
 PLANNING
     The model is asked for a JSON plan. A reply that is not a plan is sent
-    back once with its errors; a second failure means no actions, said so.
+    back once with its errors. On the second reading one bad action costs
+    only that action (#222); a reply that is still no plan as a whole means
+    no actions, said so.
 EXECUTING
     Each action runs, in order, through the :class:`Executor`, which changes
     records only through :mod:`characters.services`. Refused actions are
@@ -29,9 +31,9 @@ happen, and the SSE view relays them.
 import hashlib
 import logging
 import time
-from collections.abc import Callable, Generator, Iterator, Sequence
+from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import Any, Protocol
 
@@ -48,7 +50,7 @@ from .narration import (
     with_open_choices,
     with_record_figure,
 )
-from .plan import PlannedAction, PlanReading, read_plan
+from .plan import PlannedAction, PlanReading, read_plan, without_repeats
 from .policy import TurnPolicy
 from .state import CampaignBlock, RosterLine, state_block
 
@@ -103,6 +105,8 @@ class ActionResult:
         error: Why it did not run; ``""`` when it ran.
         procedure: The chip frame the page shows for a character change.
         rolls: The dice-line frames for dice it rolled.
+        started_id: The id of the character it started, which its
+            ``result`` tells the model; ``None`` when it started none.
     """
 
     result: str
@@ -111,6 +115,7 @@ class ActionResult:
     error: str = ""
     procedure: dict[str, Any] | None = None
     rolls: tuple[dict[str, Any], ...] = ()
+    started_id: int | None = None
 
 
 class Executor(Protocol):
@@ -187,7 +192,8 @@ class TurnOutcome:
         session_id: The session it was saved to.
         actions: The plan's actions, refused ones included.
         results: What each action did, in order.
-        plan_unreadable: Whether planning failed twice, so nothing ran.
+        plan_unreadable: Whether the reply was no plan as a whole twice, so
+            nothing ran.
     """
 
     narration: str = ""
@@ -199,6 +205,35 @@ class TurnOutcome:
 
 def _prompt_hash(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
+
+
+def _started_ids(
+    actions: Sequence[PlannedAction], results: Sequence[ActionResult]
+) -> dict[str, int]:
+    """The id each character ``actions`` started was given, by every name
+    the plan called them (casefolded), as ``results`` told the model.
+
+    A name given twice goes to the later character, as the executor
+    resolved a ``new_character_ref`` to it; this is for those references
+    only, since a start's own result says which character it made."""
+    started: dict[str, int] = {}
+    for action, result in zip(actions, results, strict=True):
+        if action.new_character is not None and result.started_id is not None:
+            for key in action.new_character.keys:
+                started[key] = result.started_id
+    return started
+
+
+def _plan_payload(reading: PlanReading) -> dict[str, Any]:
+    """A plan as its ``plan`` event records it: the actions, and what the
+    reading set aside without asking the model, for the turn's record
+    (issue #222)."""
+    payload: dict[str, Any] = {
+        "actions": [action.as_payload() for action in reading.actions]
+    }
+    if reading.set_aside:
+        payload["set_aside"] = list(reading.set_aside)
+    return payload
 
 
 def _roster_keys(lines: Sequence[RosterLine]) -> tuple[set[int], dict[str, int]]:
@@ -408,9 +443,8 @@ class TurnEngine:
         request: TurnRequest,
         state: str,
         lines: Sequence[RosterLine],
-        thread_ids: Sequence[int],
+        campaign: CampaignBlock,
     ) -> Generator[TurnEvent, None, PlanReading]:
-        roster_ids, held_names = _roster_keys(lines)
         yield self._enter(TurnState.PLANNING)
         yield self._status(STATUS_PLANNING)
         prefix = request.prefix
@@ -419,14 +453,7 @@ class TurnEngine:
             "plan", asked, prefix, status=STATUS_PLANNING, stream_tokens=False
         )
         settled = self.executor.settled()
-        reading = read_plan(
-            reply,
-            roster_ids=roster_ids,
-            policy=request.policy,
-            settled=settled,
-            thread_ids=thread_ids,
-            held_names=held_names,
-        )
+        reading = self._read_plan(reply, request, lines, campaign, settled)
         if not reading.ok:
             yield self._emit(
                 TurnEvent(
@@ -441,13 +468,10 @@ class TurnEngine:
             reply = yield from self._call(
                 "replan", asked, prefix, status=STATUS_PLANNING, stream_tokens=False
             )
-            reading = read_plan(
-                reply,
-                roster_ids=roster_ids,
-                policy=request.policy,
-                settled=settled,
-                thread_ids=thread_ids,
-                held_names=held_names,
+            # The last reading: an action it cannot run costs that action
+            # alone, never the turn (issue #222).
+            reading = self._read_plan(
+                reply, request, lines, campaign, settled, second_reading=True
             )
             if not reading.ok:
                 yield self._emit(
@@ -457,13 +481,33 @@ class TurnEngine:
                     )
                 )
                 return reading
-        yield self._emit(
-            TurnEvent(
-                events.PLAN,
-                {"actions": [action.as_payload() for action in reading.actions]},
-            )
-        )
+        yield self._emit(TurnEvent(events.PLAN, _plan_payload(reading)))
         return reading
+
+    def _read_plan(
+        self,
+        reply: str,
+        request: TurnRequest,
+        lines: Sequence[RosterLine],
+        campaign: CampaignBlock,
+        settled: Mapping[str, str],
+        *,
+        second_reading: bool = False,
+    ) -> PlanReading:
+        """Read a plan against the session's characters and threads as they
+        stand: who it may name (#856) and which threads it may close (#627,
+        #222). ``second_reading`` is :func:`read_plan`'s."""
+        roster_ids, held_names = _roster_keys(lines)
+        return read_plan(
+            reply,
+            roster_ids=roster_ids,
+            policy=request.policy,
+            settled=settled,
+            thread_ids=campaign.open_thread_ids,
+            closed_thread_ids=campaign.closed_thread_ids,
+            held_names=held_names,
+            second_reading=second_reading,
+        )
 
     def _execute(
         self, actions: Sequence[PlannedAction], outcome: TurnOutcome
@@ -521,7 +565,9 @@ class TurnEngine:
         self,
         request: TurnRequest,
         lines: Sequence[RosterLine],
-        thread_ids: Sequence[int],
+        campaign: CampaignBlock,
+        earlier: Sequence[PlannedAction],
+        earlier_results: Sequence[ActionResult],
     ) -> tuple[PlannedAction, ...]:
         """The actions the narration asked for, when it wrote a plan (#603).
 
@@ -543,9 +589,16 @@ class TurnEngine:
             lines: The session's characters as they stand after the first
                 plan ran, so a character it started can be named (issue
                 #834), and not started a second time (issue #856).
-            thread_ids: The open threads as they stand after the first plan
-                ran, so a thread it opened can be closed and one it closed is
-                not offered again (issue #834).
+            campaign: The campaign as it stands after the first plan ran, so
+                a thread it opened can be closed and one it closed is not
+                offered again (issue #834).
+            earlier: The actions the first plan held. The narration most
+                often echoes them, and an echoed action must not run a
+                second time (issue #229); one the first plan did not hold
+                is a follow-up, and runs.
+            earlier_results: What each of ``earlier`` did, in order: the
+                ids of the characters it started, which the echo names
+                them by.
         """
         if not self.narration_leaked_a_plan or self.followed_up:
             return ()
@@ -560,26 +613,34 @@ class TurnEngine:
                 len(leaked),
             )
             return ()
-        roster_ids, held_names = _roster_keys(lines)
-        reading = read_plan(
+        # Read strictly, as a first reading with no closed threads: a
+        # narration most often echoes the plan that just ran, and its close
+        # of the thread that plan closed is what makes the echo no plan.
+        # Dropping only the close would run the rest again -- the XP, the
+        # coin, the supplies, a second roll (issue #222 review).
+        reading = self._read_plan(
             leaked,
-            roster_ids=roster_ids,
-            policy=request.policy,
-            settled=self.executor.settled(),
-            thread_ids=thread_ids,
-            held_names=held_names,
+            request,
+            lines,
+            replace(campaign, closed_thread_ids=()),
+            self.executor.settled(),
         )
         if not reading.ok or not reading.actions:
             logger.info("GM narration carried a plan that did not read; dropped")
             return ()
+        reading = without_repeats(
+            reading,
+            [
+                (action, result.started_id)
+                for action, result in zip(earlier, earlier_results, strict=True)
+            ],
+            _started_ids(earlier, earlier_results),
+        )
+        if not reading.actions:
+            logger.info("GM narration repeated the turn's plan; nothing run again")
+            return ()
         self._emit(
-            TurnEvent(
-                events.PLAN,
-                {
-                    "actions": [action.as_payload() for action in reading.actions],
-                    "from": "narration",
-                },
-            )
+            TurnEvent(events.PLAN, {**_plan_payload(reading), "from": "narration"})
         )
         return tuple(reading.actions)
 
@@ -604,9 +665,7 @@ class TurnEngine:
             )
             results: list[str] = list(request.known_results)
             if request.plan:
-                reading = yield from self._plan(
-                    request, state, lines, campaign.open_thread_ids
-                )
+                reading = yield from self._plan(request, state, lines, campaign)
                 if reading.ok:
                     outcome.actions = reading.actions
                     yield from self._execute(reading.actions, outcome)
@@ -626,7 +685,9 @@ class TurnEngine:
             followup = self._leaked_plan(
                 request,
                 self.executor.roster(),
-                self.executor.campaign().open_thread_ids,
+                self.executor.campaign(),
+                outcome.actions,
+                outcome.results,
             )
             if followup:
                 outcome.actions = (*outcome.actions, *followup)

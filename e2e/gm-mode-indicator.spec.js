@@ -11,8 +11,9 @@
  * The seeded 'admin' is an admin and a DM; 'testuser' has neither role.
  */
 
-const { test, expect, loginAs, TEST_USER, TEST_ADMIN } = require('./fixtures');
+const { test, expect, loginAs, TEST_USER, TEST_ADMIN, untilAnswered, POSTS } = require('./fixtures');
 const { readDjangoShell } = require('./django');
+const { ROLE_NAMES } = require('./role-names');
 
 /** Leave a mark on the page that a reload would wipe. */
 async function markThePage(page) {
@@ -31,7 +32,7 @@ test.describe('GM chat — mode indicator', () => {
 
         const indicator = page.locator('#gm-mode-indicator');
         await expect(indicator).toBeVisible();
-        await expect(indicator.locator('.gm-mode-name')).toHaveText('GM aide');
+        await expect(indicator.locator('.gm-mode-name')).toHaveText(`${ROLE_NAMES.ai.informal} as aide`);
         await expect(indicator).toContainText('You are running the game; it is not.');
 
         // Above the transcript, inside the chat column — not floating over it.
@@ -57,7 +58,7 @@ test.describe('GM chat — mode indicator', () => {
 
         const indicator = page.locator('#gm-mode-indicator');
         await expect(indicator).toBeVisible();
-        await expect(indicator.locator('.gm-mode-name')).toHaveText('Game Master');
+        await expect(indicator.locator('.gm-mode-name')).toHaveText(`${ROLE_NAMES.ai.informal}`);
         await expect(page.locator('#gm-mode-select')).toHaveValue('play');
     });
 
@@ -79,7 +80,7 @@ test.describe('GM chat — mode indicator', () => {
         await page.waitForURL(/mode=play/);
 
         await expect(page.locator('#gm-mode-indicator .gm-mode-name'))
-            .toHaveText('Game Master');
+            .toHaveText(`${ROLE_NAMES.ai.informal}`);
         await expect(page.locator('#gm-mode-select')).toHaveValue('play');
         await expect(page.locator('#user-input')).toHaveAttribute('placeholder',
                                                                   'What do you do?');
@@ -108,9 +109,9 @@ print('SESSION', session.pk)
         await page.goto(`/tarmar/gm/?session=${sessionId}`);
         await markThePage(page);
 
-        await page.locator('#gm-mode-select').selectOption('play');
+        await untilAnswered(page, POSTS.mode, () => page.locator('#gm-mode-select').selectOption('play'));
 
-        await expect(page.locator('#gm-mode-indicator .gm-mode-name')).toHaveText('Game Master');
+        await expect(page.locator('#gm-mode-indicator .gm-mode-name')).toHaveText(`${ROLE_NAMES.ai.informal}`);
         await expect(page.locator('#user-input')).toHaveAttribute('placeholder', 'What do you do?');
         await expect(page.locator('#messages')).toContainText('The Margrave does.');
         expect(new URL(page.url()).searchParams.get('session')).toBe(sessionId);

@@ -91,6 +91,8 @@
 const {
     test, expect, TEST_USER, loginAs, submitPassphrase, createBattleViaSetup, battleRowOnList,
     loadedCanon, DEFAULT_CANON, escaped,
+    advanceTurn,
+    confirmTurn,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { chosenBy } = require('./rulings');
@@ -500,7 +502,7 @@ test.describe('Pushing mana into a cast', () => {
                 }),
             })
         );
-        await playerPage.click('#turn-panel .turn-confirm');
+        await confirmTurn(playerPage.locator('#turn-panel .turn-confirm'));
 
         // The turn ran: the player's pushed cast, and under the default
         // canon its Control Roll against INT and the roll's outcome, all in
@@ -587,7 +589,7 @@ test.describe('Pushing mana into a cast', () => {
         await expect(copies.first()).toHaveAttribute('aria-pressed', 'true');
         await expect(missileGroup.locator('.turn-borrow-cost'))
             .toContainText('borrows the 1 you lack as debt');
-        await playerPage.click('#turn-panel .turn-confirm');
+        await confirmTurn(playerPage.locator('#turn-panel .turn-confirm'));
 
         // The turn ran: the borrowing cast, then its debt roll and how it
         // went, all in the log.
@@ -622,7 +624,7 @@ test.describe('Pushing mana into a cast', () => {
                 has: playerPage.locator('.turn-spell-name', { hasText: 'Fire Missile' }),
             });
             await missileGroup.locator('.turn-borrow-amount').first().click();
-            await playerPage.click('#turn-panel .turn-confirm');
+            await confirmTurn(playerPage.locator('#turn-panel .turn-confirm'));
 
             await expect(playerPage.locator('#battle-turn')).toHaveText('1');
             // The real turn rolled the total the dry run read: WIS fed nothing
@@ -673,7 +675,7 @@ test.describe('Pushing mana into a cast', () => {
             });
             await missileGroup.locator('.turn-spell').click();
             await missileGroup.locator('.turn-push-amount').nth(2).click();
-            await playerPage.click('#turn-panel .turn-confirm');
+            await confirmTurn(playerPage.locator('#turn-panel .turn-confirm'));
             await expect(playerPage.locator('#battle-turn')).toHaveText('1');
             await expect(playerPage.locator('.event-roll', { hasText: 'control 3d6' }))
                 .toContainText('= 18 vs INT');
@@ -685,7 +687,7 @@ test.describe('Pushing mana into a cast', () => {
                 'Runaway Fire Missile: began this turn; it takes 4 a turn from mana'
             );
 
-            await adminPage.click('#advance-turn');
+            await advanceTurn(adminPage);
             await expect(adminPage.locator('#battle-status')).toHaveText('Awaiting players');
         }
 
@@ -703,7 +705,7 @@ test.describe('Pushing mana into a cast', () => {
         );
         await expect(runawayLine).toHaveCount(1);
         await anchor.click();
-        await playerPage.click('#turn-panel .turn-confirm');
+        await confirmTurn(playerPage.locator('#turn-panel .turn-confirm'));
 
         // The turn ran: the spell fed in the Renew Spells phase, then the
         // caster's anchor roll and how it went, all in the log.
@@ -747,7 +749,7 @@ test.describe('Pushing mana into a cast', () => {
             await playerPage.locator('#turn-panel .turn-cast-stage .turn-spell', {
                 has: playerPage.locator('.turn-spell-name', { hasText: 'Fire Missile' }),
             }).click();
-            await playerPage.click('#turn-panel .turn-confirm');
+            await confirmTurn(playerPage.locator('#turn-panel .turn-confirm'));
 
             await expect(playerPage.locator('#battle-turn')).toHaveText('1');
             const castingRoll = playerPage.locator('.event-roll', { hasText: ' casting 3d6' });
@@ -809,7 +811,7 @@ test.describe('Pushing mana into a cast', () => {
             pinTheTurns(battleId, COUNTER_TURNS_SEED);
         }
         await adminPage.reload();
-        await adminPage.click('#advance-turn');
+        await advanceTurn(adminPage);
 
         // Turn 1: the defender counters, the caster casts Fire Missile at it.
         let committed = '';
@@ -845,7 +847,7 @@ test.describe('Pushing mana into a cast', () => {
                             mana: committed,
                         }))
                     );
-                    await playerPage.click('#turn-panel .turn-confirm');
+                    await confirmTurn(playerPage.locator('#turn-panel .turn-confirm'));
                 },
             },
             {
@@ -855,7 +857,7 @@ test.describe('Pushing mana into a cast', () => {
                     await adminPage.locator('#turn-panel .turn-spell', {
                         has: adminPage.locator('.turn-spell-name', { hasText: 'Fire Missile' }),
                     }).click();
-                    await adminPage.click('#turn-panel .turn-confirm');
+                    await confirmTurn(adminPage.locator('#turn-panel .turn-confirm'));
                 },
             },
         ]);
@@ -886,7 +888,7 @@ test.describe('Pushing mana into a cast', () => {
 
         // Turn 2: the caster presses it again; the defender does something
         // else, so no counter meets it.
-        await adminPage.click('#advance-turn');
+        await advanceTurn(adminPage);
         await bothChoose([
             {
                 page: playerPage,
@@ -894,7 +896,7 @@ test.describe('Pushing mana into a cast', () => {
                     await playerPage.locator('#turn-panel .turn-option', {
                         has: playerPage.locator('.turn-option-name', { hasText: /^DODGE$/ }),
                     }).click();
-                    await playerPage.click('#turn-panel .turn-confirm');
+                    await confirmTurn(playerPage.locator('#turn-panel .turn-confirm'));
                 },
             },
             {
@@ -908,7 +910,7 @@ test.describe('Pushing mana into a cast', () => {
                         })
                     );
                     await pressed.click();
-                    await adminPage.click('#turn-panel .turn-confirm');
+                    await confirmTurn(adminPage.locator('#turn-panel .turn-confirm'));
                 },
             },
         ]);

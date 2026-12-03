@@ -63,6 +63,19 @@ class Agreement:
             ),
         )
 
+    def without_figure(self, combatant_id: int) -> Agreement:
+        """This ruling with no pair naming the figure (tarmar-studio #211).
+
+        A mark on the whole battle names no figure, and stays.
+
+        Args:
+            combatant_id: The figure's ``BattleCombatant`` pk.
+        """
+        return Agreement(
+            self.whole_battle,
+            frozenset(pair for pair in self.pairs if combatant_id not in pair),
+        )
+
     def to_json(self) -> dict:
         """The stored shape; ``{}`` when nothing is marked."""
         if not self.whole_battle and not self.pairs:

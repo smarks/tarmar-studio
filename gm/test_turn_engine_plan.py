@@ -2,6 +2,7 @@
 
 import json
 import time
+from dataclasses import replace
 
 from django.test import SimpleTestCase
 
@@ -22,11 +23,15 @@ from .turn_engine.plan import (
     MAX_ACTIONS,
     NewCharacter,
     PlannedAction,
+    PlanReading,
     read_plan,
+    without_repeats,
 )
 from .turn_engine.policy import (
     AIDE_MANNER,
     AIDE_PLANNING_GUIDANCE,
+    REASON_ACTION_UNREADABLE,
+    REASON_PLAYER_STATED_SCORES,
     TurnPolicy,
     _check_words,
 )
@@ -318,6 +323,233 @@ class ReadPlanTest(SimpleTestCase):
                 "background": {"location": "City"},
             },
         )
+
+
+class SecondReadingTest(SimpleTestCase):
+    """After the re-ask, one bad action costs only that action (issue #222).
+
+    The first reading sends every action error back to the model with what
+    to do instead; the second reading, after which nothing is asked again,
+    keeps the rest of the plan. Errors in the reply as a whole still make
+    it no plan.
+    """
+
+    ROLL = {"action": "roll", "dice": "3d6", "purpose": "nerve"}
+
+    def both(self, *entries: object, policy=GAME_MASTER, **context):
+        """The first reading's errors and the second reading, which still
+        runs the roll after the bad entry."""
+        raw = json.dumps({"actions": list(entries)})
+        first = read_plan(raw, policy=policy, **context)
+        second = read_plan(raw, policy=policy, second_reading=True, **context)
+        self.assertFalse(first.ok, "the first reading asks again")
+        self.assertTrue(second.ok, second.errors)
+        self.assertEqual(second.actions[-1].action, "roll")
+        self.assertFalse(second.actions[-1].refused)
+        return first, second
+
+    def test_an_action_the_schema_refuses_is_refused_as_unreadable(self):
+        first, second = self.both({"action": "advance_time"}, self.ROLL, roster_ids=())
+
+        self.assertIn("advance_time needs days", " ".join(first.errors))
+        unreadable = second.actions[0]
+        self.assertEqual(unreadable.action, "advance_time")
+        self.assertEqual(unreadable.refusal, refusal_words().policy.action_unreadable)
+        self.assertEqual(unreadable.refusal_reason, REASON_ACTION_UNREADABLE)
+        self.assertIn("advance_time needs days", second.set_aside[0])
+
+    def test_an_unreadable_action_keeps_the_policys_reason(self):
+        """A player's malformed scores are still a player's stated scores."""
+        _first, second = self.both(
+            {
+                "action": "record_attributes",
+                "new_character": {"name": "Wren"},
+                "scores": "lots",
+            },
+            self.ROLL,
+            policy=PLAYER,
+            roster_ids=(),
+        )
+
+        stating = second.actions[0]
+        self.assertEqual(stating.refusal_reason, REASON_PLAYER_STATED_SCORES)
+        self.assertEqual(stating.refusal, refusal_words().policy.player_stated_scores)
+
+    def test_an_entry_that_names_no_action_is_dropped(self):
+        for entry in ({"action": "fly"}, "fly", ["fly"]):
+            with self.subTest(entry=entry):
+                _first, second = self.both(entry, self.ROLL, roster_ids=())
+
+                self.assertEqual(len(second.actions), 1)
+                self.assertEqual(len(second.set_aside), 1)
+
+    def test_a_players_check_overrides_are_left_to_the_service(self):
+        """#843 and #911: the check's own service refuses them for a player."""
+        for check, said in (
+            (
+                {"action": "skill_check", "skill": "stealth", "difficulty": 2},
+                "carries no difficulty",
+            ),
+            (
+                {"action": "attribute_check", "attribute": "wisdom", "total": 9},
+                "carries no total or modifier",
+            ),
+        ):
+            with self.subTest(action=check["action"]):
+                first, second = self.both(
+                    {**check, "character_id": 41},
+                    self.ROLL,
+                    policy=PLAYER,
+                    roster_ids={41},
+                )
+
+                self.assertIn(said, " ".join(first.errors))
+                self.assertFalse(second.actions[0].refused)
+
+    def test_a_held_name_is_left_to_the_executor(self):
+        """#856: the executor refuses a second character of a held name."""
+        first, second = self.both(
+            {"action": "roll_attributes", "new_character": {"name": "Wren"}},
+            self.ROLL,
+            roster_ids={41},
+            held_names={"wren": 41},
+        )
+
+        self.assertIn("Wren is already a character", " ".join(first.errors))
+        self.assertFalse(second.actions[0].refused)
+
+    def test_a_settled_refusal_is_refused_by_the_policy(self):
+        """#614: refused again by the reason that settled it, not asked about."""
+        stated = {
+            "action": "record_attributes",
+            "new_character": {"name": "Wren", "label": ""},
+            "all": 13,
+        }
+        reason = refusal_words().policy.player_stated_scores
+        first, second = self.both(
+            stated,
+            self.ROLL,
+            policy=PLAYER,
+            roster_ids=(),
+            settled={"record_attributes": reason},
+        )
+
+        self.assertIn(reason, " ".join(first.errors))
+        self.assertEqual(second.actions[0].refusal, reason)
+        self.assertEqual(second.actions[0].refusal_reason, REASON_PLAYER_STATED_SCORES)
+
+    def test_a_reply_that_is_no_plan_stays_no_plan(self):
+        for raw in (
+            "prose",
+            '{"actions": "fly"}',
+            plan(*[self.ROLL] * (MAX_ACTIONS + 1)),
+        ):
+            with self.subTest(raw=raw[:20]):
+                reading = read_plan(
+                    raw, roster_ids=(), policy=GAME_MASTER, second_reading=True
+                )
+
+                self.assertFalse(reading.ok)
+
+
+class WithoutRepeatsTest(SimpleTestCase):
+    """A narration's plan less what the turn already planned (issue #229)."""
+
+    AWARD = PlannedAction(action="award_xp", character_id=4, xp=50)
+    MOVE = PlannedAction(action="move_party", place="the lamplit stair")
+
+    def test_a_repeat_is_dropped_and_noted(self):
+        kept = without_repeats(
+            PlanReading(actions=(self.AWARD, self.MOVE)), [(self.AWARD, None)], {}
+        )
+
+        self.assertEqual(kept.actions, (self.MOVE,))
+        self.assertIn("action 1 (award_xp)", " ".join(kept.set_aside))
+
+    def test_an_action_that_differs_is_kept(self):
+        """The same kind with another figure is a real follow-up."""
+        more = PlannedAction(action="award_xp", character_id=4, xp=20)
+
+        kept = without_repeats(PlanReading(actions=(more,)), [(self.AWARD, None)], {})
+
+        self.assertEqual(kept.actions, (more,))
+        self.assertEqual(kept.set_aside, ())
+
+    def test_a_refusal_does_not_make_an_echo_new(self):
+        """A refused action echoed is the same action, and is dropped."""
+        refused = replace(
+            self.AWARD, refusal="no", refusal_reason="game_master_records"
+        )
+
+        kept = without_repeats(
+            PlanReading(actions=(self.AWARD,)), [(refused, None)], {}
+        )
+
+        self.assertEqual(kept.actions, ())
+
+    def test_what_the_reading_set_aside_is_kept(self):
+        reading = PlanReading(actions=(self.AWARD,), set_aside=("earlier note",))
+
+        kept = without_repeats(reading, [(self.AWARD, None)], {})
+
+        self.assertEqual(kept.set_aside[0], "earlier note")
+
+    def test_a_started_character_is_compared_by_the_id_it_was_given(self):
+        """An echo names by id the character the plan named by name."""
+        started = NewCharacter(name="Gorn", label="the smith")
+        first = (
+            (PlannedAction(action="roll_attributes", new_character=started), 12),
+            (PlannedAction(action="award_xp", new_character_ref="Gorn", xp=50), None),
+        )
+        echo = (
+            PlannedAction(action="roll_attributes", character_id=12),
+            PlannedAction(action="award_xp", character_id=12, xp=50),
+        )
+
+        kept = without_repeats(
+            PlanReading(actions=echo), first, {"gorn": 12, "the smith": 12}
+        )
+
+        self.assertEqual(kept.actions, ())
+
+    def test_another_character_by_id_is_not_a_repeat(self):
+        first = (
+            (PlannedAction(action="award_xp", new_character_ref="Gorn", xp=50), None),
+        )
+        other = PlannedAction(action="award_xp", character_id=13, xp=50)
+
+        kept = without_repeats(PlanReading(actions=(other,)), first, {"gorn": 12})
+
+        self.assertEqual(kept.actions, (other,))
+
+    def test_a_start_keeps_its_own_id_when_its_label_is_another_s_name(self):
+        """One character's label is another's name, and the other way about.
+
+        Looked up by name, "ann" went to the later character, so Ann's own
+        start was compared under Smithy's id and an echo of it by Ann's id
+        ran again (issue #229 review). A start takes the id its own result
+        gave; a reference resolves last-wins, as the executor ran it.
+        """
+        ann = NewCharacter(name="Ann", label="smith")
+        smithy = NewCharacter(name="Smithy", label="ann")
+        first = (
+            (PlannedAction(action="roll_attributes", new_character=ann), 21),
+            (PlannedAction(action="roll_attributes", new_character=smithy), 22),
+            (PlannedAction(action="award_xp", new_character_ref="Ann", xp=50), None),
+        )
+        names = {"ann": 22, "smith": 21, "smithy": 22}
+        ann_start = PlannedAction(action="roll_attributes", character_id=21)
+        smithy_start = PlannedAction(action="roll_attributes", character_id=22)
+        award_to_ref = PlannedAction(action="award_xp", character_id=22, xp=50)
+        award_to_ann = PlannedAction(action="award_xp", character_id=21, xp=50)
+
+        kept = without_repeats(
+            PlanReading(actions=(ann_start, smithy_start, award_to_ref, award_to_ann)),
+            first,
+            names,
+        )
+
+        self.assertEqual(kept.actions, (award_to_ann,))
 
 
 class FencedPlanTest(SimpleTestCase):

@@ -162,6 +162,14 @@ dodge = "Dodge {how}: missiles and thrown weapons roll {dice} to hit you, not {p
 dodge_moving = "while moving up to {hexes} hexes"
 dodge_moving_toward = "while moving up to {hexes} hexes toward {aimed}"
 shift_defend = "Shift a hex and defend: blows in melee roll {dice} to hit you, not {plain_dice}"
+# A READY WEAPON or CHANGE WEAPONS that takes up nothing: the weapon in
+# hand is slung, still carried, and the figure fights bare-handed
+# (tarmar-engine #69).
+sling_weapon = "Sling the {weapon} and fight bare-handed"
+# What CHANGE WEAPONS does to the weapon it puts away: the classic engine
+# keeps it carried (#170), where a Tarmar change drops it
+# (turn_menu.dropped).
+slung = "the {weapon} is slung"
 pick_up_any = "Pick up a weapon in reach"
 crawl = "Crawl up to {hexes} hexes, staying down"
 disengage = "Step away from the enemies engaging you"
@@ -176,9 +184,6 @@ no_attack = "{line}: no attack, since {reason}"
 # True of each foe out of reach, and of one in a pile with a friend, which a
 # missile is not loosed into.
 no_foe_struck = "no foe here is one {weapon} will strike"
-# An option offered here that the rules then refuse to carry out: drawn, but
-# not to be chosen.
-cannot_carry_out = "{line}: it cannot be carried out here"
 no_grapple = "bare hands can only grapple, and no foe here may be grappled"
 cast_cost = "{strength} ST"
 go_prone = "Drop prone where you stand"
@@ -428,10 +433,12 @@ completed = "{name} completes {working}: {roll}, a success ({mana} mana gathered
 failed_handed_back = "{name}'s {working} fails: {roll}; the {mana_returned} mana gathered is handed back ({mana_left} left; Channel {channel})"
 debt_handed_back = "{line}, and {debt_returned} comes off the debt, leaving a debt of {debt}"
 failed_spent = "{name}'s {working} fails: {roll}; the {mana} mana gathered is spent ({mana_left} left; Channel {channel})"
-# A working whose effect the rules leave to the Game Master; {magnitude} is
-# magnitude_clause where the effect rolls dice, empty otherwise.
-narrated = "{name}'s {working} goes off: tier {tier}{magnitude}, for the Game Master to describe"
-narrated_naming = "{name}'s {working} goes off, naming {target}: tier {tier}{magnitude}, for the Game Master to describe"
+# A working whose effect the rules leave to whoever runs the fight: a Game
+# Master at a table, the AI-Game Master in its own session, so the wording
+# names neither. {magnitude} is magnitude_clause where the effect rolls dice,
+# empty otherwise.
+narrated = "{name}'s {working} goes off: tier {tier}{magnitude}, its effect for whoever runs the fight to describe"
+narrated_naming = "{name}'s {working} goes off, naming {target}: tier {tier}{magnitude}, its effect for whoever runs the fight to describe"
 magnitude_clause = ", magnitude {magnitude}"
 # A healing working that restores another figure; {left} is what their pool
 # then holds.
@@ -487,6 +494,70 @@ thrown_spell = "Thrown"
 creation_spell = "Creation"
 special_spell = "Special"
 
+# The battle log's own words (tarmar-studio #205). A decision reads as play,
+# in the line [battle_log.options] gives the option chosen. The AI's working
+# (its odds and scoring), and a phase's detail ("adjusted-DEX order, high to
+# low"), sit behind the [turn_panel] show_scoring switch, off until a reader
+# asks.
+[battle_log]
+# A decision's line says what the figure means to do; the dice and the
+# engine's lines beneath it say what happened. This pair stands in for an
+# option [battle_log.options] does not name, or whose line needs a {target} or
+# a {spell} the decision does not carry: {option} is the option's name, in
+# lower case.
+decision = "{name} decides to {option}"
+decision_aimed = "{name} decides to {option} against {target}"
+# The log's switch for the dice lines; on until a reader turns it off.
+dice_switch = "Show every die roll"
+
+# One line per option either rules profile can choose, keyed by the engine's
+# name for it (the key must match exactly). {name} is the figure choosing,
+# {target} the figure the option is aimed at, {spell} the spell or working
+# cast, crafted or anchored. A line that uses {target} or {spell} is used only
+# when the decision carries it; otherwise the pair above stands in.
+# A line names no {target} where an engine may settle the figure later: an
+# attack, a shot or a charge strikes whom the engine finds when it lands (the
+# classic profile declares attacks after everyone has moved, and the Tarmar
+# profile turns on the nearest foe if the one named has fallen), and a Tarmar
+# cast does the same. One line serves both profiles.
+[battle_log.options]
+"ANCHOR" = "{name} decides to anchor {spell}"
+"ATTACK" = "{name} decides to attack"
+"ATTEMPT HTH" = "{name} decides to grapple {target}"
+"CAST SPELL" = "{name} decides to cast {spell}"
+"CHANGE WEAPON" = "{name} decides to change weapon"
+"CHANGE WEAPONS" = "{name} decides to change weapons"
+"CHARGE ATTACK" = "{name} decides to charge"
+"COUNTER SPELL" = "{name} decides to counter {target}'s spell"
+"CRAFT WORKING" = "{name} decides to craft {spell}"
+"CRAWL" = "{name} decides to crawl"
+"DEFEND" = "{name} decides to defend"
+"DISENGAGE" = "{name} decides to disengage"
+"DO NOTHING" = "{name} decides to stay put"
+"DODGE" = "{name} decides to dodge"
+"DRAW DAGGER" = "{name} decides to draw a dagger"
+"DROP" = "{name} decides to drop prone"
+"GO PRONE" = "{name} decides to go prone"
+"HALF MOVE" = "{name} decides to make a half move toward {target}"
+"HOLD STILL" = "{name} decides to hold still in {target}'s grip"
+"HTH ATTACK" = "{name} decides to strike hand-to-hand"
+"KNEEL" = "{name} decides to kneel"
+"MAINTAIN" = "{name} decides to keep hold of {target}"
+"MISSILE ATTACK" = "{name} decides to shoot"
+"MOVE" = "{name} decides to move toward {target}"
+"MOVE (SPRINT)" = "{name} decides to sprint toward {target}"
+"ONE LAST SHOT" = "{name} decides to take one last shot"
+"PASS" = "{name} decides to wait and move last"
+"PICK UP WEAPON" = "{name} decides to pick up a weapon"
+"READY WEAPON" = "{name} decides to ready a weapon"
+"RELEASE" = "{name} decides to let go of {target}"
+"SHIFT AND ATTACK" = "{name} decides to shift and attack"
+"SHIFT AND DEFEND" = "{name} decides to shift and defend"
+"SQUEEZE" = "{name} decides to squeeze {target}"
+"STAND UP" = "{name} decides to stand up"
+"STRIKE BACK" = "{name} decides to strike back at {target}"
+"STRUGGLE FREE" = "{name} decides to struggle free of {target}"
+
 # The battle's own lines that are not a ruling (issue #136): the battle log's
 # lines and the notes a fight's roster and seats carry. A cast option's cost is
 # [cast_stage] mana_cost.
@@ -505,6 +576,23 @@ pools_taken = "The Game Master took the pools from the character records: {pools
 figure_pools = "{name} Fatigue {fatigue_was}→{fatigue}, Body {body_was}→{body}, Mana {mana_was}→{mana}"
 # Added to figure_pools where either side owes mana.
 figure_owed = ", owed {owed_was}→{owed}"
+# Added to a line that changes the board or a ruling mid-turn (pools_taken,
+# leaves_fight, and the Game Master's rulings above) where a seat had already
+# chosen this turn (#154, #169): those choices were made against the old board
+# and rulings, so each seat is asked again.
+choices_cleared = ". The choices already made this turn were cleared: each seat chooses again as things now stand"
+# Added instead to a control change mid-turn that kept some choices: the
+# seats acting before the first figure whose controller changed chose on a
+# turn it does not alter. {names} are the seats whose choices were cleared.
+later_choices_cleared = ". The choices {names} made this turn were cleared: the change alters the turn they were made on"
+# Added for the seat the battle parks on when the turn, run again, no longer
+# offers its stored choice on its menu, so it is asked again; not the
+# change's doing. Only that one seat can be dropped so.
+stale_choice_dropped = ". {name} chose an option no longer on their menu, and is asked again"
+# The line that opens stale_choice_dropped when play resumes with no change
+# of control or ruling, and the turn's stored choice is no longer on the
+# seat's menu: one stored before an update that stopped offering the option.
+play_resumed = "Play resumed"
 # A restart.
 stays_dead = "{names} stays dead: the record says so, and a restart does not bring anyone back. A Game Master revives a character on its sheet"
 stay_dead = "{names} stay dead: the record says so, and a restart does not bring anyone back. A Game Master revives a character on its sheet"
@@ -555,3 +643,78 @@ battle_default = "Control: the battle's default is now {mode} — combatants wit
 follows_again = "Control: {name} follows the battle again ({mode}) — decided by {decided_by}"
 played_by_hand = "Control: {name} is now played by hand — decided by {decided_by}"
 hands_to_ai = "Control: {name} now hands its decisions to {ai}"
+
+# The battle list (tarmar-studio #200): the heading and the line that tell a
+# newcomer what a battle is, and what the list says when it is empty. The
+# full setup's list of who fights is the roster (it was called the muster).
+[battle_list]
+heading = "Battles"
+lede = "A battle is a turn-by-turn fight on a hex arena, under the game's rules: your characters, a party or beasts, each played by you or by {ai}."
+# {ai} in both ledes is [control] ai_owner, the name a fight gives whoever
+# plays a figure nobody plays by hand.
+# The button that opens the quick start page.
+quick_start_link = "Quick start"
+# A draft's size on the list; {count} is how many are on its roster.
+draft_count = "{count} on the roster"
+empty = "No battles yet. Quick start, above, puts one of your characters against a single beast; New battle sets up any fight, starting with who is on its roster."
+empty_guest = "No battles here yet. New battle, above, sets up a fight, starting with who is on its roster — and a battle you start as a guest is listed here for you while it runs."
+# Under a status filter (Open lobbies, Under way, Finished) with nothing in it.
+empty_filtered = "No battles in this state right now. All battles, above, shows the rest."
+# Under the Deleted filter, with nothing deleted.
+empty_deleted = "No deleted battles. Deleting one puts it here, with its log, until you restore it."
+
+# The full setup page's words about its roster (tarmar-studio #200).
+[battle_setup]
+lede = "Set the terms, choose who fights, and begin. Everything on this page is saved as you go — leave for the character editor and it will be waiting when you come back."
+# {name} in discard_draft for a draft nobody has named.
+unnamed_draft = "this unnamed draft"
+discard_draft = "Discard {name}? The draft and its roster are thrown away for good."
+roster_stage = "The roster"
+roster_heading = "Roster"
+roster_empty = "Nobody is on the roster yet. Add fighters, saved characters, beasts, or open seats from the left — each appears here as a line."
+strike_entry = "Strike {name} from the roster?"
+# Why Begin is disabled: {fewest} is the smallest battle, {total} the roster's size.
+roster_too_small_one = "Add at least {fewest} to the roster — it holds {total} entry so far"
+roster_too_small = "Add at least {fewest} to the roster — it holds {total} entries so far"
+opens_as_lobby = "The roster holds open seats, so this opens as a lobby — the fight begins once the seats are settled."
+# The same note when the roster holds no open seats.
+begins_at_once = "The roster holds no open seats, so the battle begins at once."
+# How full the roster is; {count} entries of {most} a battle holds.
+capacity = "{count} of {most} places filled"
+# What stops the battle beginning while an entry's character has died or
+# gone since it joined the roster.
+strike_unavailable = "Strike the unavailable entries first"
+# A party brought in as a team; {count} is how many joined.
+party_joined_one = "{team} joins as a team — {count} member on the roster"
+party_joined = "{team} joins as a team — {count} members on the roster"
+# {notice} is party_joined, {skipped} the skipped_ lines below, joined.
+party_skipped = "{notice} ({skipped} — skipped)"
+skipped_hidden = "{count} not visible to you"
+skipped_fallen = "{count} dead or gone"
+skipped_already = "{count} already on the roster"
+
+# The lobby's panel, where players claim the open seats (tarmar-studio #200).
+[lobby]
+heading = "Seats"
+
+# The quick start (tarmar-studio #202): one of the player's own characters
+# against one catalog beast of about its strength, on the default rules and a
+# rolled seed. The player plays the character; the beast is the AI's.
+[quick_start]
+heading = "Quick start"
+# {profile} is the rules the fight is played under.
+lede = "Pick one of your characters. The site finds a single beast of about its strength, rolls the dice for the fight and starts it under the {profile} rules: you play your character, and {ai} plays the beast."
+character_label = "Your character"
+begin = "Start the fight"
+# Beside the refusal for a player with no finished character.
+create_character = "Create a character"
+# The link to the player's own characters, for one who has only unfinished
+# or dead ones.
+your_characters = "Your characters"
+# Beside the guest's refusal.
+sign_in = "Sign in"
+full_setup_note = "To choose the rules, the seed, several fighters, beasts, parties or teams, set the battle up yourself."
+full_setup = "Set up a battle"
+# The battle's name on the list.
+battle_name = "{character} against {beast}"
+

@@ -147,3 +147,29 @@ beforeEach(() => {
   }
   meta.setAttribute('content', 'test-token');
 });
+
+// The role names every page carries in base.html's role-names block (issue
+// #198), which api.js's roleName reads. Tests run under these made-up names,
+// as Python tests run under fixed wording: a script that spelled a real name
+// itself would show it, and a test asserting what the page says asserts it
+// through TEST_ROLE_NAMES, so it proves the name came from the block.
+global.TEST_ROLE_NAMES = {
+  human: {
+    formal: 'Human-Formal', formal_plural: 'Human-Formals',
+    informal: 'Human-Short', informal_plural: 'Human-Shorts',
+  },
+  ai: {
+    formal: 'Robot-Formal', formal_plural: 'Robot-Formals',
+    informal: 'Robot-Short', informal_plural: 'Robot-Shorts',
+  },
+};
+beforeEach(() => {
+  let block = document.getElementById('role-names');
+  if (!block) {
+    block = document.createElement('script');
+    block.id = 'role-names';
+    block.type = 'application/json';
+    document.head.appendChild(block);
+  }
+  block.textContent = JSON.stringify(global.TEST_ROLE_NAMES);
+});

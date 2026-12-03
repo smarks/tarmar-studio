@@ -30,7 +30,7 @@ partial and kept as they were, since the specs find those lines by them.
         <button type="button" class="gm-sheet-detach" data-character-id="{{ sheet.pk }}" data-focus-key="detach-{{ sheet.pk }}" aria-label="Detach {{ sheet.name }}" title="Detach from this session">&times;</button>
         {% endif %}
     </header>
-    {% if ledger %}<p class="gm-draft-note">The server keeps these numbers, not the Game Master. Every change is saved to the character as it happens.</p>{% endif %}
+    {% if ledger %}<p class="gm-draft-note">The server keeps these numbers, not the {% role_name "ai" "formal" %}. Every change is saved to the character as it happens.</p>{% endif %}
 
     <table class="gm-sheet-attributes">
         <tr>{% for line in sheet.attributes %}<th>{{ line.label }}</th>{% endfor %}</tr>
@@ -60,7 +60,7 @@ partial and kept as they were, since the specs find those lines by them.
     <ul class="gm-sheet-list gm-draft-account">
         <li><span>Earned from XP thresholds</span><span class="gm-sheet-note">{{ ledger.skill_points.from_experience_xp }}</span></li>
         <li><span>Earned from track grants</span><span class="gm-sheet-note">{{ ledger.skill_points.from_track_grants }}</span></li>
-        {% if ledger.skill_points.from_game_master %}<li><span>Granted by the Game Master</span><span class="gm-sheet-note">{{ ledger.skill_points.from_game_master }}</span></li>{% endif %}
+        {% if ledger.skill_points.from_game_master %}<li><span>Granted by the {% role_name "human" "formal" %}</span><span class="gm-sheet-note">{{ ledger.skill_points.from_game_master }}</span></li>{% endif %}
         <li><span>Spent</span><span class="gm-sheet-note">{{ ledger.skill_points.spent }}</span></li>
         {% if ledger.skill_points.unexplained %}<li><span>Not accounted for</span><span class="gm-sheet-note">{{ ledger.skill_points.unexplained }} free point{{ ledger.skill_points.unexplained|pluralize }} this breakdown cannot explain</span></li>{% endif %}
         <li><span><strong>Free now</strong></span><span class="gm-sheet-note"><strong>{{ ledger.skill_points.remaining }}</strong></span></li>
@@ -91,7 +91,7 @@ partial and kept as they were, since the specs find those lines by them.
         <div><dt>Background</dt><dd class="gm-draft-background">{{ sheet.provenance_class }} &mdash; {{ sheet.provenance_detail }}{% if not sheet.provenance_recorded %} (not rolled){% endif %}, {{ sheet.location }}{% if not sheet.location_recorded %} (not rolled){% endif %}</dd></div>
         {# Right after Background, as on the sheet (review of #848). #}
         <div><dt>Literacy</dt><dd{% if ledger and first %} id="gm-draft-literacy"{% endif %}>{{ sheet.literacy }}</dd></div>
-        <div><dt>Wealth</dt><dd class="gm-draft-wealth">{{ sheet.wealth_level }}, {{ sheet.starting_coin|default_if_none:"Consult GM for" }} coin{% if not sheet.wealth_recorded %} (not rolled){% endif %}{% if sheet.money_earned %} + {{ sheet.money_earned }} earned{% endif %}</dd></div>
+        <div><dt>Wealth</dt><dd class="gm-draft-wealth">{{ sheet.wealth_level }}, {% if sheet.starting_coin is None %}Consult {% role_name "human" "informal" %} for{% else %}{{ sheet.starting_coin }}{% endif %} coin{% if not sheet.wealth_recorded %} (not rolled){% endif %}{% if sheet.money_earned %} + {{ sheet.money_earned }} earned{% endif %}</dd></div>
         <div><dt>Purse</dt><dd class="gm-sheet-purse">{{ sheet.purse }}</dd></div>
         {% if sheet.spells %}<div><dt>Spells</dt><dd class="gm-sheet-spells">{{ sheet.spells|join:", " }}</dd></div>{% endif %}
         <div><dt>XP</dt><dd>{{ sheet.total_xp }} (level {{ sheet.level }})</dd></div>

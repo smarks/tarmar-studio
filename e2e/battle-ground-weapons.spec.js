@@ -9,7 +9,7 @@
  * after the pick-up the arena shows the saber the figure dropped instead.
  */
 
-const { test, expect, createBattleViaSetup } = require('./fixtures');
+const { test, expect, createBattleViaSetup, advanceTurn, confirmTurn } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { readDjangoShell } = require('./django');
 
@@ -57,7 +57,7 @@ test.describe('Weapons lying on the field', () => {
         await expect(lying.first().locator('title')).toHaveText('Lying here: Broadsword');
         await expect(lying.nth(1)).toHaveAttribute('aria-label', 'Lying here: Broadsword');
 
-        await page.click('#advance-turn');
+        await advanceTurn(page);
         await expect(page.locator('#advance-turn')).toHaveText(/^Waiting on .+'s move$/);
         const first = (await page.locator('#advance-turn').textContent())
             .replace('Waiting on ', '').replace("'s move", '').trim();
@@ -67,14 +67,14 @@ test.describe('Weapons lying on the field', () => {
         });
         await expect(pickUp).toHaveCount(1);
         await pickUp.click();
-        await panel.locator('.turn-confirm').click();
+        await confirmTurn(panel.locator('.turn-confirm'));
 
         await expect(page.locator('#advance-turn')).not.toHaveText(`Waiting on ${first}'s move`);
         const dodge = panel.locator('.turn-option').filter({
             has: page.locator('.turn-option-name', { hasText: /^DODGE$/ }),
         });
         await dodge.click();
-        await panel.locator('.turn-confirm').click();
+        await confirmTurn(panel.locator('.turn-confirm'));
 
         await expect(page.locator('#battle-turn')).toHaveText('1');
         await expect(page.locator('.turn-group[data-turn="1"]'))

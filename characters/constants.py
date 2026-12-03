@@ -61,6 +61,24 @@ CHARACTER_ATTRIBUTE_FIELDS: tuple[str, ...] = tuple(
 # the pair (issue #138), as it does for the six attributes (#84).
 PROVENANCE_FIELDS: tuple[str, ...] = ("provenance_class", "provenance_detail")
 
+# The "choose or roll" fields whose one roll is final for a player (issues
+# #948, #970): the height, the base weight and the Origin. ``Character.
+# rolled_fields`` records which of them were rolled (issue #157), and
+# ``characters.services.ROLL_FIXED_REASONS`` says why each is then fixed.
+ROLLED_ONCE_FIELDS: tuple[str, ...] = ("height_roll", "weight_roll", "location")
+
+
+def rolled_once_fields_in(stats: dict) -> list[str]:
+    """The fields of :data:`ROLLED_ONCE_FIELDS` a set of creation rolls set.
+
+    What ``Character.rolled_fields`` records for a character made from those
+    rolls (issue #157), in this module's order.
+
+    Args:
+        stats: The fields the rolls produced, by name.
+    """
+    return [field_name for field_name in ROLLED_ONCE_FIELDS if field_name in stats]
+
 
 def point_buy_budget_note(spent: int) -> str | None:
     """How far a bought set of attributes sits off the point budget.

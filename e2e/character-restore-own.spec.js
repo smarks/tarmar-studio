@@ -7,7 +7,7 @@
  * among the active ones afterwards.
  */
 
-const { test, expect, loginAs } = require('./fixtures');
+const { test, expect, loginAs, untilAnswered, POSTS } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { readDjangoShell, runDjangoShell } = require('./django');
 const { specAccount, deleteSpecAccountsScript } = require('./accounts');
@@ -62,7 +62,7 @@ test('a player restores their own deleted character from the list', async ({ pag
 
     const question = page.locator('.notice-confirm');
     await expect(question).toContainText('Restore this character?');
-    await question.locator('button:has-text("Restore")').click();
+    await untilAnswered(question, POSTS.restore, () => question.locator('button:has-text("Restore")').click());
 
     // The restore reloads the list; wait for the reloaded row, which offers
     // Delete instead of Restore, before navigating, or the two navigations race.

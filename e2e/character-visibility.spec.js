@@ -7,7 +7,7 @@
  * flips it back — at which point the other user is locked out again.
  */
 
-const { test, expect, loginAs, logout, createCharacter, TEST_USER, TEST_WATCHER } = require('./fixtures');
+const { test, expect, loginAs, logout, createCharacter, TEST_USER, TEST_WATCHER, untilAnswered, POSTS } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 
 test.describe('Character visibility', () => {
@@ -24,11 +24,11 @@ test.describe('Character visibility', () => {
         const name = uniqueName('Public Figure');
         const nameInput = page.locator('[data-field="name"] input');
         await nameInput.fill(name);
-        await nameInput.blur();
+        await untilAnswered(nameInput, POSTS.fieldSave, () => nameInput.blur());
         await expect(badge).toHaveText('Private'); // still private after edits
 
         // Flip it public with the sheet's toggle; the badge follows in place.
-        await page.locator('#visibility-toggle').check();
+        await untilAnswered(page, POSTS.setVisibility, () => page.locator('#visibility-toggle').check());
         await expect(badge).toHaveText('Public');
         await logout(page);
 
@@ -63,7 +63,7 @@ test.describe('Character visibility', () => {
         // The owner flips it back to private...
         await loginAs(page, TEST_USER);
         await page.goto(sheetUrl);
-        await page.locator('#visibility-toggle').uncheck();
+        await untilAnswered(page, POSTS.setVisibility, () => page.locator('#visibility-toggle').uncheck());
         await expect(badge).toHaveText('Private');
         await logout(page);
 

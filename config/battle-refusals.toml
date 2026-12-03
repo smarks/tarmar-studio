@@ -19,20 +19,28 @@ not_seatable_characters = "Not characters you can seat (they may have died or be
 combatant_count = "A battle needs between {fewest} and {most} combatants (characters, beasts, and player seats together); got {total}"
 team_needs_name = "A team needs a name"
 no_such_team = "No such team on this draft"
-no_such_muster_entry = "No such muster entry"
+no_such_muster_entry = "No such entry on the roster"
 no_such_party = "No such party"
 party_has_no_members = "{party} has no members to import"
-nobody_in_party_can_join = "Nobody in {party} can join: {hidden} hidden from you, {fallen} dead or gone, {already} already on the muster"
-no_room_for_party = "No room for {party}: {joining} would join a muster of {mustered}, and a battle holds at most {most}"
-muster_full = "The muster is full — a battle holds at most {most}"
+nobody_in_party_can_join = "Nobody in {party} can join: {hidden} hidden from you, {fallen} dead or gone, {already} already on the roster"
+no_room_for_party = "No room for {party}: {joining} would join a roster of {on_roster}, and a battle holds at most {most}"
+muster_full = "The roster is full — a battle holds at most {most}"
 unknown_archetype = "Unknown archetype"
 no_such_beast = "No catalog beast matches that request"
 unknown_beast_category = "Unknown beast category"
 unknown_difficulty_band = "Unknown difficulty band"
 not_a_seatable_character = "Not a character you can seat"
-already_on_muster = "{name} is already on the muster"
+already_on_muster = "{name} is already on the roster"
 unknown_roster_entry_kind = "Unknown roster entry kind"
 battle_needs_name = "A battle needs a name"
+# The quick start (tarmar-studio #202): one of the player's own characters
+# against one beast. The page shows the first two with a way out of them.
+quick_start_no_character = "Quick start brings one of your finished characters, and you have none yet. Create a character, then come back."
+# A player whose own characters are all unfinished or dead.
+quick_start_unfinished_character = "Quick start brings one of your finished, living characters, and none of yours is ready to fight. Finish one of your characters, or create a new one."
+quick_start_guest = "Quick start brings one of your saved characters, and saving a character needs an account. Sign in, or set up a battle with generated fighters."
+# {name} is the character.
+quick_start_no_beast = "No catalog beast suits {name} for a quick start. Set up the battle yourself to choose the foe."
 
 # The lobby: claiming, releasing and readying seats, and starting.
 choose_character_or_archetype = "Choose a character or an archetype to generate"
@@ -43,7 +51,7 @@ already_hold_a_seat = "You already hold a seat in this battle"
 seat_already_taken = "That seat is already taken"
 not_your_living_character = "That is not one of your living characters"
 not_an_occupied_seat = "That is not an occupied seat"
-release_seat_player_or_dm = "Only the seat's player or a DM can release it"
+release_seat_player_or_dm = "Only the seat's player or a Game Master can release it"
 not_your_seat = "That is not your seat"
 died_since_claiming = "{name} has died since claiming a seat; the seat must be released before the battle can start"
 already_started = "This battle has already started"
@@ -77,13 +85,17 @@ no_input_pending = "No player input is pending"
 stale_choice = "That choice was made for {chosen_name} on turn {chosen_turn}, but the battle is waiting on {awaited_name}'s turn {awaited_turn}. The menu has moved on — choose again."
 # {chosen_name} above, when the figure the choice named is not in the battle.
 stale_choice_unknown_figure = "another combatant"
+# A choice sent from a menu a Game Master's ruling or a change of who decides
+# has since rebuilt, for the same figure and turn (#215 review).
+stale_menu = "That choice was made on {name}'s menu before it changed. Choose again from the menu as it now stands."
+# A choice sent with no menu at all, against a pause that names its menu: it
+# comes only from a page loaded before the update that added the menu's name,
+# which cannot send one however often it chooses (#215 review).
+page_from_before_update = "This page is from before an update. Reload it, then choose."
 hand_choice_to_ai_denied = "Only the player sitting in this seat, or a Game Master, can hand its choice to the AI; whoever runs the battle decides for a figure nobody sits in"
 no_pending_menu = "No pending menu to choose from"
 not_your_combatant = "That is not your combatant"
 option_not_on_menu = "That option is not on the pending menu"
-# An option the menu shows but the rules refuse to carry out here (review of
-# #146); {option} is its name.
-option_cannot_be_carried_out = "{option} cannot be carried out here; choose another option"
 # {hex}: the hex asked for, as (q, r).
 destination_not_marked = "{option} cannot move {name} to hex {hex}: pick one of the marked hexes, or none"
 # {option} above, for an option with no name.
@@ -94,14 +106,14 @@ still_in_lobby = "This battle is still in its lobby"
 
 [views]
 # Who may run a battle.
-control_denied = "Only this battle's DM or the person who made it can do that"
-foes_belong_to_game_master = "This fight came from a Games Master session: its foes belong to the Game Master, so only a Game Master can restart it or change who decides"
-combatant_control_denied = "Only this battle's DM, the person who made it, or the combatant's own player can do that"
+control_denied = "Only this battle's Game Master or the person who made it can do that"
+foes_belong_to_game_master = "This fight came from an AI-Game Master session: its foes belong to the AI-Game Master, so only a Game Master can restart it or change who decides"
+combatant_control_denied = "Only this battle's Game Master, the person who made it, or the combatant's own player can do that"
 # A figure another player is seated in (issue #180, Spencer's decision of
 # 2026-11-10): its holder acts for it, a Game Master may override, and the
 # battle's maker may not.
 seat_belongs_to_holder = "That figure is another player's seat: only the player sitting in it, or a Game Master, can act for it"
-start_denied = "Only this battle's DM or the person who made it can start it"
+start_denied = "Only this battle's Game Master or the person who made it can start it"
 
 # The setup page's terms and muster.
 seed_out_of_range = "Seed must be between 0 and {highest}"
@@ -132,7 +144,7 @@ numeric_after_marker = "A numeric after marker is required"
 # Beside a disabled control, and as the refusal when a guest posts to it anyway.
 saved_characters = "Signed-in players can seat their saved characters here. As a guest you fight with generated fighters and catalog beasts."
 claim_character = "Signed-in players can bring one of their own characters to a seat. As a guest, generate a fighter below — it fights exactly the same, it just is not kept afterwards."
-parties = "Parties are saved teams, and saving needs an account. Teams you name on this muster still work — they last as long as the battle."
+parties = "Parties are saved teams, and saving needs an account. Teams you name on this roster still work — they last as long as the battle."
 keep = "Nothing here is saved to an account: the fighters this battle rolls exist only inside it. Sign in before you start and the battle is kept under your name."
 
 [control]

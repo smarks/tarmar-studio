@@ -13,14 +13,108 @@
  * back is there too. Nothing here is a toggle that forgets itself.
  */
 
-const { test, expect, createBattleViaSetup } = require('./fixtures');
+const { test, expect, createBattleViaSetup, advanceTurn } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
+const { rulingWords } = require('./rulings');
+
+/**
+ * Whether ``text`` reads as one of the configured option lines, whatever fills
+ * its {names}.
+ * @param {string} text
+ * @param {Object<string, string>} optionLines ``[battle_log.options]``
+ * @returns {boolean}
+ */
+function readsAsAnOptionLine(text, optionLines) {
+    const escape = (part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return Object.values(optionLines).some((line) => new RegExp(
+        `^${line.split(/\{[a-z]+\}/).map(escape).join('.+')}$`
+    ).test(text.trim()));
+}
 
 // One more than the server's window, so a battle that reaches it has
 // something to hold back.
 const TURNS_TO_PLAY = 14;
 
 test.describe('The battle event log', () => {
+    test('reads as play first, the AI\'s working behind the scoring switch (#205)',
+        async ({ adminPage }) => {
+            await createBattleViaSetup(adminPage, {
+                name: uniqueName('E2E Log as play'),
+                fighters: 2,
+                seed: 42,
+                controlMode: 'automatic',
+            });
+            await advanceTurn(adminPage);
+            await expect(adminPage.locator('.turn-group[data-turn="1"]'))
+                .toBeVisible();
+
+            // A decision opens on what its figure means to do, in its option's
+            // configured line; the engine's forecast and the scored options
+            // are not on screen.
+            const decision = adminPage.locator('.event-decision').first();
+            const play = decision.locator('.event-play');
+            await expect(play).toBeVisible();
+            const optionLines = rulingWords().battle_log.options;
+            expect(readsAsAnOptionLine(await play.innerText(), optionLines))
+                .toBe(true);
+            await expect(play).not.toContainText('P(hit)');
+            const working = decision.locator('.event-working');
+            await expect(working).toBeHidden();
+            const log = adminPage.locator('#battle-log');
+            expect(await log.innerText()).not.toContain('P(hit)');
+            expect(await log.innerText()).not.toContain('Forecast —');
+            // A phase banner reads as its name; how the phase orders its
+            // figures is the engine's working too.
+            await expect(log.locator('.event-phase').first()).toBeVisible();
+            expect(await log.innerText()).not.toContain('order, high to low');
+
+            // The switch is a permanent control, unchecked by default, in the
+            // turn menu's own words; a Game Master reads the odds through it.
+            const toggle = adminPage.locator('#battle-log-scoring');
+            await expect(toggle).not.toBeChecked();
+            await expect(adminPage.locator('label[for="battle-log-scoring"]'))
+                .toContainText(rulingWords().turn_panel.show_scoring);
+            await toggle.check();
+            await expect(working).toBeVisible();
+            expect(await log.innerText()).toContain('order, high to low');
+            await expect(working.locator('summary')).toContainText('Forecast —');
+            await working.locator('summary').click();
+            await expect(working.locator('ul li').first()).toContainText('score');
+
+            // It is the reader's state: a reload keeps it, and turning it off
+            // hides the working again without dropping it from the page.
+            await adminPage.reload();
+            await expect(toggle).toBeChecked();
+            await expect(adminPage.locator('.event-decision .event-working').first()).toBeVisible();
+            await toggle.uncheck();
+            await expect(adminPage.locator('.event-decision .event-working').first()).toBeHidden();
+            await expect(adminPage.locator('.event-decision .event-working').first())
+                .toContainText('Forecast —');
+        });
+
+    test('marks each classic turn once, by its own heading (#205)',
+        async ({ adminPage }) => {
+            await createBattleViaSetup(adminPage, {
+                name: uniqueName('E2E Classic turn marks'),
+                fighters: 2,
+                seed: 4242,
+                rulesProfile: 'classic-melee',
+            });
+            const log = adminPage.locator('#battle-log');
+            // The classic engine ends a turn with "— Turn 2 —" for the next;
+            // the log's heading marks that turn already, live and on reload.
+            const engineMarker = /— Turn \d+ —/;
+            for (const turn of [1, 2]) {
+                await advanceTurn(adminPage);
+                await expect(log.locator(`.turn-group[data-turn="${turn}"] h3`))
+                    .toHaveText(`Turn ${turn}`);
+                expect(await log.innerText()).not.toMatch(engineMarker);
+            }
+            await adminPage.reload();
+            await expect(log.locator('.turn-group h3')).toHaveText(['Turn 1', 'Turn 2']);
+            expect(await log.innerText()).not.toMatch(engineMarker);
+        });
+
     test('opens on its last turns and offers the earlier ones by URL',
         async ({ adminPage }) => {
             test.setTimeout(180000);
@@ -35,7 +129,7 @@ test.describe('The battle event log', () => {
             const advance = adminPage.locator('#advance-turn');
             for (let turn = 1; turn <= TURNS_TO_PLAY; turn += 1) {
                 if (await advance.isDisabled()) { break; } // the fight ended
-                await advance.click();
+                await advanceTurn(adminPage);
                 await expect(adminPage.locator(`.turn-group[data-turn="${turn}"]`))
                     .toBeVisible();
             }

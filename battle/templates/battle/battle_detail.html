@@ -148,7 +148,7 @@ so, and whoever runs it can put it back from here.
 {% if battle.status == "lobby" %}
 <div class="battle-panel battle-lobby-panel" id="battle-lobby"
      data-state-url="{% url 'battle:state' battle.pk %}">
-    <h2>Muster</h2>
+    <h2>{{ lobby_words.heading }}</h2>
     <p class="lobby-lede">
         {% if can_control %}
         The battle starts when you say so — or on its own once every seat is

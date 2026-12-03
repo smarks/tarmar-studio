@@ -9,8 +9,9 @@
  */
 
 const { execSync } = require('child_process');
-const { test, expect, loginAs, TEST_USER, TEST_ADMIN } = require('./fixtures');
+const { test, expect, loginAs, TEST_USER, TEST_ADMIN, untilAnswered, POSTS } = require('./fixtures');
 const { uniqueStamp } = require('./unique-name');
+const { ROLE_NAMES } = require('./role-names');
 
 function djangoShell(script) {
     return execSync(`uv run python manage.py shell -c "${script.replace(/"/g, '\\"')}"`, {
@@ -55,7 +56,7 @@ test.describe('GM chat — send to Claude', () => {
         const ask = page.locator('.notice-prompt');
         await expect(ask).toContainText('What should Claude look at?');
         await ask.locator('.notice-prompt-input').fill('the twins merged');
-        await ask.locator('button:has-text("Send to Claude")').click();
+        await untilAnswered(ask, POSTS.review, () => ask.locator('button:has-text("Send to Claude")').click());
 
         const sent = page.getByText(/Sent to Claude as review #\d+/);
         await expect(sent).toBeVisible();
@@ -71,7 +72,7 @@ test.describe('GM chat — send to Claude', () => {
 
         await expect(page.locator('#gm-review-status')).toHaveText('Reviewed');
         await expect(page.locator('#gm-review-findings strong')).toHaveText('The twins merged.');
-        await expect(page.locator('.gm-review-discuss')).toContainText(`discuss GM review ${reviewId}`);
+        await expect(page.locator('.gm-review-discuss')).toContainText(`discuss ${ROLE_NAMES.ai.informal} review ${reviewId}`);
     });
 
     test('a player is not offered the button', async ({ page }) => {

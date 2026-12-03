@@ -214,8 +214,8 @@ const autosave = initAutosave({
         }
         paintText('weight_lbs', data.weight_lbs);
         if (data.starting_coin !== undefined) {
-            // A Rich character's coin is "Consult GM" until set (issue #749).
-            paintFieldInput('starting_coin', data.starting_coin, 'Consult GM');
+            // A Rich character's coin is "Consult DM" until set (issue #749).
+            paintFieldInput('starting_coin', data.starting_coin, `Consult ${roleName('human', 'informal')}`);
         }
         // The coin moves the purse and the Wealth table (review of #757).
         refreshPurse(data);
@@ -512,6 +512,13 @@ function paintSheet(data) {
         paintText('dice-log-text', data.dice_log);
         const section = document.getElementById('dice-log');
         if (section) section.hidden = !data.dice_log;
+    }
+    // The server's sentence when the log's cap has dropped earlier lines
+    // (issue #157), or nothing.
+    if (data.dice_log_dropped_note !== undefined) {
+        paintText('dice-log-dropped', data.dice_log_dropped_note);
+        const dropped = document.getElementById('dice-log-dropped');
+        if (dropped) dropped.hidden = !data.dice_log_dropped_note;
     }
 }
 
@@ -1624,7 +1631,7 @@ function itemModifierSummary(item) {
         .map(([field, label]) => `${label} ${formatSigned(Number(item[field]))}`);
     if (parts.length === 0) return '';
     const who = item.modifiers_set_by
-        ? `set by ${escapeHtml(item.modifiers_set_by)}, a Game Master`
+        ? `set by ${escapeHtml(item.modifiers_set_by)}, a ${roleName('human', 'formal')}`
         : 'not recorded who set them';
     return `
                     <span class="item-mods item-mods-granted">${parts.join(', ')} (${who})</span>`;

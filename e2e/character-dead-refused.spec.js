@@ -8,7 +8,7 @@
  * back. Real server, no routed responses.
  */
 
-const { test, expect, loginAs, TEST_USER } = require('./fixtures');
+const { test, expect, loginAs, TEST_USER, untilAnswered, POSTS } = require('./fixtures');
 const { uniqueStamp } = require('./unique-name');
 const { readDjangoShell, runDjangoShell } = require('./django');
 
@@ -38,7 +38,7 @@ print('CHARACTER', Character.objects.create(user=user, **values).pk)
         );
 
         await page.locator('#new-skill-name').fill('Stealth');
-        await page.locator('#add-skill-btn').click();
+        await untilAnswered(page, POSTS.allocateSkill, () => page.locator('#add-skill-btn').click(), { expectStatus: 400 });
         await expect(page.locator('.notice .notice-text').first())
             .toContainText(`${name} is dead; a Game Master must bring them back to life first`);
 

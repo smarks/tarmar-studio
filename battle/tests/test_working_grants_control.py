@@ -25,6 +25,7 @@ from battle.models import Battle, BattleEvent
 from battle.persistence import CLASSIC_PROFILE
 from battle.refusals import BattleRefusal
 from battle.services import create_battle, set_magic_bounds_lifted
+from battle.tests.choice_bodies import pause_answered
 from battle.views import (
     WORKING_GRANTS_CONTEXT,
     WORKING_GRANTS_PANEL_ID,
@@ -878,8 +879,7 @@ class ThePageCarriesTheCraftTest(BaseTestCase):
         acted = self.post_json(
             reverse("battle:act", args=[self.battle.pk]),
             {
-                "combatant_id": pending["combatant_id"],
-                "turn": pending["turn"],
+                **pause_answered(pending),
                 "letter": begun["letter"],
                 "target_id": begun["target_id"],
                 "spell_key": begun["spell_key"],

@@ -43,11 +43,18 @@ one arena per page is the rule and the ids need no prefix.
                  rendered here. This control only chooses how much of it is
                  on screen: it toggles a class on #battle-log, so it is a
                  state the reader sets and nothing disappears on its own.
-                 Checked (dice shown) is the default (#301). -->
+                 Checked (dice shown) is the default (#301). The scoring
+                 switch does the same for the AI's working under each
+                 decision (tarmar-studio #205), and is the turn menu's own
+                 scoring switch: unchecked (working hidden) is the default. -->
             <p class="battle-log-controls">
                 <label for="battle-log-dice">
                     <input type="checkbox" id="battle-log-dice" checked>
-                    Show every die roll
+                    {{ battle_log_words.dice_switch }}
+                </label>
+                <label for="battle-log-scoring">
+                    <input type="checkbox" id="battle-log-scoring">
+                    {{ turn_panel_words.show_scoring }}
                 </label>
             </p>
             {% comment %}
@@ -69,7 +76,7 @@ one arena per page is the rule and the ids need no prefix.
                 {% endif %}
             </p>
             {% endif %}
-            <div id="battle-log">
+            <div id="battle-log" class="scoring-hidden">
                 {% for group in event_turns %}
                 {% include "battle/_turn_group.html" %}
                 {% empty %}

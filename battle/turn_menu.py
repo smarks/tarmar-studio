@@ -39,7 +39,6 @@ marked, which both profiles' pages read.
 
 from __future__ import annotations
 
-import logging
 from dataclasses import dataclass, fields
 
 from hexarena.hex import Hex
@@ -53,8 +52,7 @@ from tarmar_engine.classic.data import THREE_DICE, DamageDice
 from tarmar_engine.classic.figure import Figure
 from tarmar_engine.classic.options import Option as ClassicOption
 from tarmar_engine.classic.options import spec as classic_spec
-from tarmar_engine.classic.state import GameState
-from tarmar_engine.classic.state import IllegalAction as ClassicIllegalAction
+from tarmar_engine.classic.state import BARE_HANDS_CHOICE, GameState
 from tarmar_engine.magic import SpellEffectKind
 from tarmar_engine.movement import RUN_FATIGUE_COST, SPRINT_FATIGUE_COST
 from tarmar_engine.policy import (
@@ -78,8 +76,6 @@ from .wording import (
     TurnMenuWords,
     words,
 )
-
-logger = logging.getLogger(__name__)
 
 
 def _shared() -> TurnMenuWords:
@@ -735,11 +731,6 @@ def _plain_line(
     return plain, cost
 
 
-#: The payload key marking an option the engine refuses to carry out here
-#: (review of #146), read by the choice path and the turn panel.
-REFUSED = "refused"
-
-
 @dataclass
 class DescribedCandidate(Candidate):
     """An engine candidate as a player weighs it (issue #788).
@@ -772,10 +763,6 @@ class DescribedCandidate(Candidate):
             for the continuation of one that stands the mana still to
             gather less the pool. That is not the ``owed`` a continuation's
             cost names, which is what this turn's share alone borrows.
-        refused: An option the engine's menu offers and its own verbs refuse
-            to carry out here (review of #146): drawn but not selectable, and
-            refused when chosen; in the payload under :data:`REFUSED` only
-            when true.
     """
 
     ai_choice: bool = False
@@ -785,7 +772,6 @@ class DescribedCandidate(Candidate):
     described: bool = False
     destinations: tuple[tuple[int, int], ...] = ()
     borrowed: int = 0
-    refused: bool = False
 
     def to_payload(self) -> dict:
         payload = super().to_payload()
@@ -796,8 +782,6 @@ class DescribedCandidate(Candidate):
             payload["target_name"] = self.target_name
         if self.borrowed:
             payload["borrowed"] = self.borrowed
-        if self.refused:
-            payload[REFUSED] = True
         return payload
 
     def menu_payload(self) -> dict:
@@ -923,10 +907,11 @@ _CLASSIC_STRIKES = frozenset(
 
 
 #: The classic options that move toward their target and say so, read as
-#: standing when the engine's plan for them walks nowhere (issue #57).
-_CLASSIC_STANDING_MOVERS = frozenset(
-    {ClassicOption.MOVE, ClassicOption.HALF_MOVE, ClassicOption.DODGE}
-)
+#: standing when the engine's plan for them walks nowhere (issue #57). A
+#: MOVE, HALF MOVE or CRAWL that cannot get nearer is not offered at all
+#: (tarmar-engine #73), so only a DODGE, which defends where it stands, is
+#: read so.
+_CLASSIC_STANDING_MOVERS = frozenset({ClassicOption.DODGE})
 
 
 @dataclass(frozen=True)
@@ -945,17 +930,12 @@ class _ClassicBlow:
             option leaves the figure (``GameState.attack_forecast`` on the
             rehearsal), its facing bonus and a pole's charge die included;
             None for a grapple, no blow, or an option that does not strike.
-        refused: Whether the engine refuses to carry the option out on the
-            copy though its menu offered it (the engine's own disagreement,
-            found in review of #146: CHANGE WEAPONS to a bow while engaged;
-            tarmar-engine #68, #69).
     """
 
     path: list[Hex]
     struck: Figure | None
     grapples: bool
     forecast: AttackForecast | None
-    refused: bool = False
 
 
 def _classic_rehearsed_blow(
@@ -986,9 +966,9 @@ def _classic_rehearsed_blow(
     ``planned_blow`` keeps to itself. A charge may strike a foe other than the
     one it closes on, or nobody (issue #56).
 
-    An option the engine's menu offers but its verbs refuse on the copy is
-    the engine disagreeing with itself; the row says so, in the engine's
-    words, rather than the menu failing (review of #146).
+    Every option the engine's menu offers plays (tarmar-engine 0.9.25, #68,
+    #69, #72, #73), so the copy carries it out; an engine that refused one
+    would be the engine's bug, and its refusal is raised, not worded.
 
     Args:
         game: The live game the menu was built from.
@@ -999,31 +979,21 @@ def _classic_rehearsed_blow(
             the caller has already asked for.
 
     Returns:
-        The option's path, the foe it attacks, whether it grapples, the
-        blow's forecast, and whether the engine refuses the option.
+        The option's path, the foe it attacks, whether it grapples, and the
+        blow's forecast.
 
     Raises:
         LookupError: if the copy of the game has lost the figure, or the live
             game the foe it strikes, which the snapshot contract rules out
             (as ``classic.ai.planned_blow`` raises).
+        tarmar_engine.classic.state.IllegalAction: if the engine refuses an
+            option its own menu offered.
     """
     rehearsal = GameState.from_dict(game.to_dict())
     charger = _classic_figure(rehearsal, figure.uid)
     if charger is None:
         raise LookupError(f"{figure.name} is missing from a copy of the game")
-    try:
-        classic_ai.apply(rehearsal, charger, plan)
-    except ClassicIllegalAction as refusal:
-        # The engine's words are for its developers, not a player's menu: they
-        # go to the log, and the row says it in the studio's (review of #146).
-        # Debug, since the menu is rebuilt on every replay of the turn.
-        logger.debug(
-            "The classic engine offered %s %s and refused it on a copy: %s",
-            figure.name,
-            candidate.letter,
-            refusal,
-        )
-        return _ClassicBlow(list(plan.path), None, False, None, refused=True)
+    classic_ai.apply(rehearsal, charger, plan)
     blow = classic_ai.attack_blow(rehearsal, charger)
     if blow is None:
         return _ClassicBlow(list(plan.path), None, False, None)
@@ -1118,9 +1088,8 @@ def _classic_strike(forecast: AttackForecast | None) -> str:
 
 def _classic_plain_line(
     game: GameState, figure: Figure, candidate: Candidate, target: Figure | None
-) -> tuple[str, str, bool]:
-    """The sentence a player reads for one classic option, what it costs, and
-    whether the engine refuses to carry it out here (review of #146).
+) -> tuple[str, str]:
+    """The sentence a player reads for one classic option, and what it costs.
 
     The classic counterpart of :func:`_plain_line` (issue #890). Only a spell
     costs anything in a classic turn: the ST it invests, which is also the
@@ -1166,13 +1135,7 @@ def _classic_plain_line(
     # A grapple is settled by the defender's roll, not a to-hit roll, so it
     # carries no odds (Melee p.17).
     grapple = classic.grapple_words
-    refused = rehearsed is not None and rehearsed.refused
-    if (
-        option in _CLASSIC_STRIKES
-        and target is not None
-        and rehearsed is not None
-        and not refused
-    ):
+    if option in _CLASSIC_STRIKES and target is not None and rehearsed is not None:
         plain = _classic_strike_line(
             option, target, rehearsed, budget=budget, wielding=wielding
         )
@@ -1198,13 +1161,6 @@ def _classic_plain_line(
                 else classic.no_foe_struck.format(weapon=wielding)
             )
             plain = classic.no_attack.format(line=plain, reason=reason)
-    elif option in _CLASSIC_STRIKES and target is not None:
-        # Refused on the copy: the option's own sentence, without odds, and
-        # the refusal said below.
-        verbs = _classic_strike_verbs()
-        plain = verbs[option].format(aimed=aimed, hexes=budget, weapon=wielding)
-    elif option in (ClassicOption.MOVE, ClassicOption.HALF_MOVE) and stands:
-        plain = _stand_line(no_nearer)
     elif option == ClassicOption.MOVE:
         plain = (
             classic.move_toward.format(hexes=budget, aimed=aimed)
@@ -1248,17 +1204,28 @@ def _classic_plain_line(
             dice=_classic_roll(dice), plain_dice=_classic_roll(THREE_DICE)
         )
     elif option in (ClassicOption.READY_WEAPON, ClassicOption.CHANGE_WEAPONS):
-        # The weapon the engine takes up for this option, as it will enact it.
+        # The weapon the engine takes up for this option, as it will enact it:
+        # one of ``GameState.switch_choices``, which ``plan_for`` chooses from
+        # (tarmar-engine #68, #69).
         taken = plan.ready if plan is not None else ""
-        if option == ClassicOption.READY_WEAPON:
+        if taken == BARE_HANDS_CHOICE and weapon is not None:
+            # Nothing else to take up: the weapon in hand is slung, still
+            # carried, and the figure fights bare-handed.
+            plain = classic.sling_weapon.format(weapon=weapon.name)
+        elif option == ClassicOption.READY_WEAPON:
             plain = _ready_line(taken)
         else:
             plain = _change_line(taken)
             if weapon is not None:
-                cost = shared.dropped.format(weapon=weapon.name)
+                # The classic switch keeps the weapon put away carried (#170).
+                cost = classic.slung.format(weapon=weapon.name)
     elif option == ClassicOption.PICK_UP:
         taken = plan.ready if plan is not None else ""
         plain = shared.pick_up.format(weapon=taken) if taken else classic.pick_up_any
+        if weapon is not None:
+            # Picking up drops the weapon in hand to the ground
+            # (``GameState.pick_up_weapon``), as a Tarmar pick-up does.
+            cost = shared.dropped.format(weapon=weapon.name)
     elif option == ClassicOption.STAND_UP:
         plain = shared.stand_up
     elif option == ClassicOption.CRAWL:
@@ -1291,13 +1258,7 @@ def _classic_plain_line(
         plain = classic.pass_turn
     else:
         plain = candidate.name.capitalize()
-    if refused:
-        # The engine's menu offers an option its own verbs refuse here (review
-        # of #146); the row says it cannot be carried out, and is not offered,
-        # so it costs nothing.
-        plain = classic.cannot_carry_out.format(line=plain)
-        cost = ""
-    elif (
+    if (
         rehearsed is not None
         and rehearsed.grapples
         and struck is not None
@@ -1309,7 +1270,7 @@ def _classic_plain_line(
         plain = classic.then_grapple.format(
             line=plain, struck=struck.name, grapple=grapple
         )
-    return plain, cost, refused
+    return plain, cost
 
 
 def _classic_strike_verbs() -> dict[ClassicOption, str]:
@@ -1383,7 +1344,7 @@ def describe_classic(
 ) -> DescribedCandidate:
     """One classic option as the turn panel draws it (issue #890)."""
     target = _classic_figure(game, candidate.target_id)
-    plain, cost, refused = _classic_plain_line(game, figure, candidate, target)
+    plain, cost = _classic_plain_line(game, figure, candidate, target)
     return DescribedCandidate(
         **_base_fields(candidate),
         ai_choice=ai_choice,
@@ -1391,7 +1352,6 @@ def describe_classic(
         cost=cost,
         target_name=target.name if target is not None else "",
         described=True,
-        refused=refused,
     )
 
 

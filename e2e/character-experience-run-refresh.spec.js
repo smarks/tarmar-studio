@@ -9,7 +9,7 @@
  * a real browser shows that; the page never reloads here.
  */
 
-const { test, expect, loginAs, TEST_USER } = require('./fixtures');
+const { test, expect, loginAs, TEST_USER, untilAnswered, POSTS } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { readDjangoShell } = require('./django');
 
@@ -45,7 +45,7 @@ test.describe('A run of experience years (#638)', () => {
 
         await page.selectOption('#track-select', 'laborer');
         await page.fill('#years-input', '1');
-        await page.locator('#roll-years-btn').click();
+        await untilAnswered(page, POSTS.addYears, () => page.locator('#roll-years-btn').click());
         await expect(page.locator('#character-age')).toHaveText(String(AGE_BEFORE_AGING + 1));
 
         // Aging took a point off INT and WIS, so Mental moved with them.

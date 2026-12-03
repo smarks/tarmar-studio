@@ -10,7 +10,7 @@ A skill makes you better at one kind of task. When you attempt something a skill
 covers:
 
 > **Skill check:** roll **2d6 + the governing attribute's modifier + your skill
-> level**, against a difficulty the GM sets. A natural 12 always succeeds; a
+> level**, against a difficulty the Game Master sets. A natural 12 always succeeds; a
 > natural 2 always fails. Untrained, you roll with the attribute modifier alone.
 
 Skill level adds **+1 per level**, so a skill contributes:
@@ -40,16 +40,16 @@ The Arcane skill is learned only by invitation (see
 from.) A level V skill (+5) is worth as much as a peak attribute, and climbing
 past it costs steeply but is never barred — so specializing matters. The
 **Governs** column below names the attribute whose modifier the skill rides on;
-the GM may substitute a better-fit attribute for an unusual use.
+the Game Master may substitute a better-fit attribute for an unusual use.
 
 ## Naming and renaming a skill
 
 A skill's name says which rule it falls under, and renaming one never moves its
 points to another skill. You make two choices by name: the craft of a **Maker
 Skill** (once), and a **Village** origin's Street Smarts or Survival. Focusing
-a **Knowledge** on a field is the GM's to allow. A **Weapon** skill is tied to its weapon the same
+a **Knowledge** on a field is the Game Master's to allow. A **Weapon** skill is tied to its weapon the same
 way — *Weapon (Broadsword)* — see [Weapon Classes](#weapon-classes). Moving
-points from one skill to another is the GM's call alone.
+points from one skill to another is the Game Master's call alone.
 
 ## How a skill is granted
 
@@ -98,7 +98,7 @@ in full.
 | Appraise | INT | Merchant 15 · Underworld 13 · Civil Service 18 · Craft 10, 18 | Adds to judging the value, quality, and authenticity of goods. (Absorbs the former "Estimate".) |
 | Logistics | INT | Merchant 12 · Civil Service 10 · Craft 9 | Adds to organizing supply, transport, and provisioning for a group or journey. |
 | Literacy | INT | Merchant 7 · Campaigner 12 · Laborer 4 · Magic 3, 4 · Underworld 8 · Civil Service 15, 16 · Craft 8 | Lets you read and write; adds to deciphering or composing documents. Without it, you cannot read at all. |
-| Knowledge | INT | Merchant 17 · Campaigner 13 · Laborer 5 · Magic 14, 15 · Civil Service 6, 7 · Craft 11 · Hunter/Gatherer 12 | Adds to recalling lore, history, and facts. (Taken broadly; the GM may let you focus a field for a larger bonus in it. A focused field is written after the skill, *Knowledge (History)*.) |
+| Knowledge | INT | Merchant 17 · Campaigner 13 · Laborer 5 · Magic 14, 15 · Civil Service 6, 7 · Craft 11 · Hunter/Gatherer 12 | Adds to recalling lore, history, and facts. (Taken broadly; the Game Master may let you focus a field for a larger bonus in it. A focused field is written after the skill, *Knowledge (History)*.) |
 | Contracts/Law | INT | Civil Service 17 | Adds to legal procedure, contracts, and statute. |
 | Maker Skill | INT | Laborer 6, 7 · Craft 13, 14, 15, 16, 17 | A **chosen craft** (smith, carpenter, tailor…), written after the skill: *Maker Skill (Smith)*. Adds to making and repairing in that craft; drives the Craft track's income. |
 | Arts | CHA | Craft 5 | Adds to performing and creating fine art — music, painting, sculpture — and to judging it. |
@@ -115,7 +115,7 @@ failed the check cannot read, whatever this skill's level.
 **House ruling (provisional) on a focused Knowledge field** — coordinator's
 ruling under the standing rule; Spencer may overrule. The "larger bonus" a
 focused field gives is **+1** to checks in that field, on top of the skill's
-level. A focused field is the GM's to allow.
+level. A focused field is the Game Master's to allow.
 
 ## Wilderness, survival & labor skills
 

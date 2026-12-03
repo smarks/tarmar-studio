@@ -72,6 +72,7 @@ from bestiary.models import CATEGORY_CHOICES, Beast
 from characters.constants import too_long
 from characters.models import Character
 from common.helpers import column_length, is_owner_or_manager
+from common.roles import AI_GAME_MASTER
 
 from .battle_report import battle_entry, pending_battle_entries
 from .character_schema import SCHEMA_IN_PROMPT_PREAMBLE, parse_extraction_reply
@@ -136,6 +137,10 @@ FOE_SCHEMA: dict = {
 #: The action a player's session's foes are chosen through (issue #841): the
 #: Game Master's answer to the player's request, held to the catalog.
 SET_FOES_ACTION = "set_foes"
+#: How a player's fight opens when the foes were set for their request (#841):
+#: the AI chose them, so it is named as the AI (#198). The behaviour check
+#: reads this, so the line and the check cannot drift apart.
+FOES_SET_BY_THE_AI = f"the {AI_GAME_MASTER} set the foes"
 
 _FOE_COUNT_SCHEMA: dict = {
     "type": "integer",
@@ -888,7 +893,7 @@ def opening_line(
     chosen = ""
     if requested is not None:
         asked = f'You asked for "{requested.strip()}"; ' if requested.strip() else ""
-        chosen = f"{asked}the Game Master set the foes. "
+        chosen = f"{asked}{FOES_SET_BY_THE_AI}. "
     return (
         f"{chosen}The fight moves to the board: {party_names} against "
         f"{foe_names}. Play it out in the Battle tab — I will narrate from the "

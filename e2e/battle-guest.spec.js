@@ -14,7 +14,8 @@
  */
 
 const { refusal } = require('./refusals');
-const { test, expect } = require('./fixtures');
+const { battleWord } = require('./rulings');
+const { test, expect, advanceTurn } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { startCoverage, stopCoverage } = require('./coverage');
 const { E2E_GUEST_BATTLE_PREFIX, resetGuestBattleRate } = require('./cleanup');
@@ -52,7 +53,7 @@ test.describe('Guest arena', () => {
         // The arena opens on arrival — no gate form anywhere on the way.
         await page.goto('/tarmar/battles/');
         await expect(page.locator('input[name="passphrase"]')).toHaveCount(0);
-        await expect(page.locator('h1')).toHaveText('Battle Royale Simulator');
+        await expect(page.locator('h1')).toHaveText(battleWord('battle_list', 'heading'));
         await expect(page.locator('.guest-standing-title')).toHaveText(
             'You are playing as a guest'
         );
@@ -97,7 +98,7 @@ test.describe('Guest arena', () => {
         // And the guest runs their own battle: the turn advances and the
         // log fills in.
         await expect(page.locator('#advance-turn')).toBeVisible();
-        await page.click('#advance-turn');
+        await advanceTurn(page);
         await expect(page.locator('#battle-turn')).toHaveText('1');
         await expect(page.locator('.turn-group')).toHaveCount(1);
 

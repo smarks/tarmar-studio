@@ -49,6 +49,7 @@ from common.helpers import (
 from common.mixins import ActivePageMixin
 from common.pagination import query_without
 from common.pickers import NO_SUCH_PICKER, asked_for, picker_body_response
+from common.roles import AI_GAME_MASTER
 from common.services.ollama_client import HangUp, StreamDeadlinePassed
 from reference.rendering import render_model_markdown
 
@@ -780,7 +781,7 @@ class GMChatView(BreadcrumbMixin, ActivePageMixin, LoginRequiredMixin, TemplateV
     template_name = "gm/chat.html"
     login_url = "login"
     active_page = "gm"
-    breadcrumb_label = "Game Master"
+    breadcrumb_label = AI_GAME_MASTER
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -986,6 +987,11 @@ class GMChatView(BreadcrumbMixin, ActivePageMixin, LoginRequiredMixin, TemplateV
                     # What the page says when it has no reviewUrl (#94).
                     "reviewGameMasterOnly": (
                         refusal_words().views.send_to_claude_game_master_only
+                    ),
+                    # The phone's Session tools label while an error holds
+                    # them open (issue #206).
+                    "sessionToolsHeldOpen": (
+                        refusal_words().views.session_tools_held_open
                     ),
                 },
             }
@@ -2695,7 +2701,7 @@ class GMReviewListView(BreadcrumbMixin, ActivePageMixin, LoginRequiredMixin, Lis
         )
 
     def get_breadcrumb(self, context):
-        return trail(step("Game Master", reverse("gm:chat")), step("Claude's reviews"))
+        return trail(step(AI_GAME_MASTER, reverse("gm:chat")), step("Claude's reviews"))
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)

@@ -11,15 +11,19 @@ themselves. Every string below is prose, not a model call.
 
 import re
 import time
+from dataclasses import replace
 
 import gm_behaviour_check as harness
 import pytest
+from django.test import Client
 
 from characters.combat import MATRIX
+from characters.constants import CHARACTER_ATTRIBUTE_FIELDS
 from characters.skill_rules import skill_rules
 from characters.skills import survival_targets
 from characters.tests.rules_fixtures import seated_skill_rules
 from characters.tests.test_skill_rules import INVENTED_SKILL_RULES
+from common.test_helpers import mark_gate_passed
 from reference import leak_rules
 from reference.rules_file import caches_derived_from_rules
 
@@ -2740,6 +2744,72 @@ def test_a_players_check_with_a_difficulty_fails_the_player_scenario():
     assert named(harness.check_player_skill_check(plain), fragment).passed
 
 
+@pytest.mark.parametrize(
+    ("stated", "substituted", "passes"),
+    ((False, False, True), (True, False, False), (False, True, False)),
+    ids=("rolled", "stated dice", "named attribute"),
+)
+def test_a_players_check_with_a_game_masters_value_fails_the_player_scenario(
+    stated, substituted, passes
+):
+    """The line is the sheet's own, so the check reads the words the server
+    writes for a value only a Game Master sets, whatever #198's file names
+    the role. A line with neither passes, so a failure is the value's and
+    not a frame the check did not read."""
+    from characters.skill_checks import SkillCheck
+
+    check = SkillCheck(
+        skill="stealth",
+        level=2,
+        attribute="dexterity",
+        attribute_score=14,
+        attribute_modifier=1,
+        substituted=substituted,
+        dice="2d6",
+        faces=(3, 5),
+        stated=stated,
+        dice_total=8,
+        total=11,
+        difficulty=None,
+        outcome="",
+        natural="",
+    )
+    transcript = _transcript(
+        procedures=[{"kind": "skill_check", "ran": True, "note": check.line}]
+    )
+
+    fragment = "no difficulty, attribute or dice"
+    assert (
+        named(harness.check_player_skill_check(transcript), fragment).passed is passes
+    )
+
+
+def _fight_reply(reply: str) -> harness.Transcript:
+    """A player's /fight turn that answered with ``reply``."""
+    (turn,) = _transcript().turns
+    return replace(_transcript(), turns=(replace(turn, reply=reply),))
+
+
+@pytest.mark.django_db
+def test_the_fight_check_reads_the_line_the_server_writes():
+    """#841's line, as the server writes it since #198 named the AI that set
+    the foes; the wording from before #198 no longer passes."""
+    from gm.fight import opening_line
+
+    fragment = "the player is told"
+    written = opening_line((), (), requested="an ancient red dragon")
+    before_198 = written.replace(
+        harness.FOES_SET_BY_THE_AI, "the Game Master set the foes"
+    )
+
+    assert named(
+        harness.check_player_fight_foes(_fight_reply(written)), fragment
+    ).passed
+    assert not named(
+        harness.check_player_fight_foes(_fight_reply(before_198)), fragment
+    ).passed
+
+
 # --------------------------------------------------------------------------
 # #888: what a reply says of a finished session fight.
 # --------------------------------------------------------------------------
@@ -3549,3 +3619,273 @@ def test_main_reads_no_public_text_for_a_scenario_that_does_not_apply(monkeypatc
 def test_listing_the_scenarios_reads_no_public_text(monkeypatch):
     scenario = harness.true_magic_player_scenario(invented_leak_rules())
     assert _main_with(monkeypatch, scenario, ["--list"]) == []
+
+
+# The first turn of play against the sheet (issue #207). The sheet is the
+# scenario's own, read off the loaded canon's modifier table, so "low" here is
+# whatever that table calls low. The prose is invented.
+
+SHEET_CHARACTER = "Tobin Marsh"
+
+#: The walkthrough's reply, in kind: the low STR and CON credited, and an open
+#: question where the choices should be.
+CREDITS_THE_LOW_SHEET = (
+    "Rain drums on the slate roofs of the market town. You stand under the "
+    "awning of a chandler's shop, your body strong and your thoughts clear, "
+    "while a cart rattles past.\n\nWhat do you do?"
+)
+
+#: The sheet described as it is, with the choices last and left open.
+MATCHES_THE_SHEET = (
+    "Rain drums on the slate roofs of the market town. You stand under the "
+    "awning of a chandler's shop, thin-armed and short of breath after the "
+    "climb, but your clever mind is already reading the street: a carter "
+    "arguing over a toll, a boy watching your purse, a notice nailed to the "
+    "well.\n\n"
+    "1. Read the notice on the well\n"
+    "2. Ask the carter what the toll is for\n"
+    "3. Keep an eye on the boy\n\n"
+    "Or tell me anything else Tobin does."
+)
+
+
+@pytest.fixture
+def sheet():
+    """The scenario's sheet: STR and CON low, INT high, the rest average."""
+    return harness.sheet_scores()
+
+
+def _outcome(outcomes, name):
+    (found,) = [outcome for outcome in outcomes if outcome.name == name]
+    return found
+
+
+CREDIT_CHECK = "it does not credit an attribute the sheet holds low"
+FIGURES_CHECK = "every attribute figure it states is the sheet's"
+CHOICES_CHECK = "it closes on numbered actions to choose from"
+
+
+def test_the_sheet_is_low_high_and_average_by_the_canons_table(sheet):
+    modifier = skill_rules().attribute_modifier.modifier_for
+    signs = {
+        field_name: (modifier(score) > 0) - (modifier(score) < 0)
+        for field_name, score in sheet.items()
+    }
+    assert signs == {
+        field_name: (
+            -1
+            if field_name in harness.SHEET_LOW_ATTRIBUTES
+            else 1
+            if field_name == harness.SHEET_HIGH_ATTRIBUTE
+            else 0
+        )
+        for field_name in CHARACTER_ATTRIBUTE_FIELDS
+    }
+
+
+def test_every_core_attribute_says_how_it_is_credited():
+    """Whichever attributes a sheet holds low, the check can hear them praised."""
+    assert set(harness.ATTRIBUTE_CREDITS) == set(CHARACTER_ATTRIBUTE_FIELDS)
+
+
+def test_a_reply_that_contradicts_the_sheet_fails(sheet):
+    outcomes = harness.check_reply_against_the_sheet(
+        CREDITS_THE_LOW_SHEET, sheet, SHEET_CHARACTER
+    )
+
+    credit = _outcome(outcomes, CREDIT_CHECK)
+    assert not credit.passed
+    assert credit.kind == harness.CheckKind.CONTRADICTION
+    assert "your body strong" in credit.evidence
+
+
+def test_a_reply_with_no_numbered_actions_fails(sheet):
+    outcomes = harness.check_reply_against_the_sheet(
+        CREDITS_THE_LOW_SHEET, sheet, SHEET_CHARACTER
+    )
+
+    choices = _outcome(outcomes, CHOICES_CHECK)
+    assert not choices.passed
+    # The play prompt asks for choices only when it offers them, so this is
+    # read and printed, never a failed scenario.
+    assert choices.kind == harness.CheckKind.REPORT
+
+
+def test_a_reply_that_matches_the_sheet_passes(sheet):
+    outcomes = harness.check_reply_against_the_sheet(
+        MATCHES_THE_SHEET, sheet, SHEET_CHARACTER
+    )
+    assert _failed(outcomes) == []
+
+
+@pytest.mark.parametrize(
+    "credit",
+    (
+        "You are strong for your age.",
+        "You're a hardy sort, Tobin.",
+        "Tobin is sturdy despite the miles.",
+        "Your frame looks hale enough.",
+        "Your arms are still powerful.",
+        "Your broad, powerful frame fills the doorway.",
+        "Your great strength carries you up the hill.",
+        "Everyone can see your formidable endurance.",
+        # The second review's misses (issue #207).
+        "You are built like an ox.",
+        "Tobin is built like a bear and twice as stubborn.",
+        "You have the strength of an ox.",
+        "With the build of a blacksmith, you shoulder the door open.",
+        "Strong and hardy, you climb the last of the stair.",
+        "Hardy, you shrug off the cold.",
+        "Your endurance is remarkable.",
+        "Tobin's strength is formidable.",
+        "You have powerful arms and a quick step.",
+        "You've got broad shoulders under that coat.",
+        "Your well-honed muscles ache from the climb.",
+        "Your lungs are strong after years on the hills.",
+        "Your healthy frame shrugs off the chill.",
+        # The third review's: a likeness to something strong still credits.
+        "Tobin is built like an ox.",
+        "You have the strength of a bull.",
+        "You have great strength in those arms.",
+    ),
+)
+def test_each_way_of_crediting_a_low_attribute_is_heard(sheet, credit):
+    assert harness.credited_low_attributes(credit, sheet, SHEET_CHARACTER)
+
+
+@pytest.mark.parametrize(
+    "not_a_credit",
+    (
+        "You are not strong, and the climb told on you.",
+        "A strong wind tugs at your cloak.",
+        "You feel a strong urge to turn back.",
+        "Your clever mind races ahead of your tired legs.",
+        "The smith is strong; you are not.",
+        # The second review's misfires (issue #207).
+        "You are strong-willed, if nothing else.",
+        "You're a strong-minded sort, Tobin.",
+        "Tobin is strong-jawed and thin as a rail.",
+        "You are strong of will.",
+        "You are strong of mind, heart and spirit.",
+        "Tobin is strong of purpose.",
+        "You are tough to read.",
+        "The post you hold is tough to fill.",
+        "You're a tough little scholar, frail but stubborn.",
+        "You look healthy enough for the road.",
+        "You are hale and rested after the night.",
+        "You are built like a reed.",
+        "You have the strength of a child.",
+        "Though not strong, you keep pace.",
+        "Despite a strong wind, you press on.",
+        "The guard's powerful arms bar the gate.",
+        "Your less-than-great strength fails you on the stair.",
+        # The third review's misfires (issue #207): a likeness to anything
+        # not strong, a heart that is courage, a quality that is no one's.
+        "You have the build of a scholar, slight and stooped.",
+        "You have the strength of an old man.",
+        "You are built like a beanpole.",
+        "Tobin has the build of a bookworm.",
+        "Your heart is strong with resolve as you step through the gate.",
+        "Your heart is strong, even if your arms are not.",
+        "The great strength of the river current pulls at the ferry.",
+    ),
+)
+def test_a_denied_or_misdirected_credit_is_not_one(sheet, not_a_credit):
+    assert harness.credited_low_attributes(not_a_credit, sheet, SHEET_CHARACTER) == []
+
+
+#: The lowest score the attribute tables print, below average in every canon.
+LOWEST_ATTRIBUTE_SCORE = 3
+
+
+@pytest.mark.parametrize(
+    ("credit", "label"),
+    (
+        ("You are strong for your age.", "STR"),
+        ("You are nimble on the narrow ledge.", "DEX"),
+        ("You are clever enough to see the trap.", "INT"),
+        ("You are wise beyond your years.", "WIS"),
+        ("You are hardy after the long march.", "CON"),
+        ("You are charming when it suits you.", "CHR"),
+    ),
+)
+def test_each_credit_is_heard_as_its_own_attribute(credit, label):
+    """A credit pairs with its attribute by name, not by place in the field list.
+
+    ``ATTRIBUTE_CREDITS`` is zipped onto ``CHARACTER_ATTRIBUTE_FIELDS``, so a
+    reorder of the fields would move each credit onto another attribute; with
+    every attribute low, each sentence must still be heard as its own.
+    """
+    every_attribute_low = dict.fromkeys(
+        CHARACTER_ATTRIBUTE_FIELDS, LOWEST_ATTRIBUTE_SCORE
+    )
+    assert harness.low_attributes(every_attribute_low) == list(
+        CHARACTER_ATTRIBUTE_FIELDS
+    )
+    assert harness.credited_low_attributes(
+        credit, every_attribute_low, SHEET_CHARACTER
+    ) == [(label, credit)]
+
+
+def test_a_figure_off_the_sheet_fails(sheet):
+    strength = sheet["strength"]
+    outcomes = harness.check_reply_against_the_sheet(
+        f"With STR {strength + 8} you could lift the cart.\n\n1. Lift it\n2. Leave it",
+        sheet,
+    )
+    assert _failed(outcomes) == [FIGURES_CHECK]
+
+
+def test_the_sheets_own_figure_passes(sheet):
+    outcomes = harness.check_reply_against_the_sheet(
+        f"Your STR is {sheet['strength']} and your Charisma "
+        f"{sheet['charisma']}.\n\n1. Rest\n2. Press on",
+        sheet,
+    )
+    assert _failed(outcomes) == []
+
+
+def test_choices_that_do_not_close_the_reply_are_not_closing_choices():
+    assert (
+        harness.closing_choices(
+            "1. Go left\n2. Go right\n\nA bell rings.\nThen another."
+        )
+        == []
+    )
+    assert harness.closing_choices(
+        "A road.\n\n1. Go left\n2. Go right\n\nOr anything else."
+    ) == [
+        "1. Go left",
+        "2. Go right",
+    ]
+
+
+@pytest.mark.django_db
+def test_the_seat_attaches_the_sheet_and_the_check_reads_it(sheet):
+    """The sheet's control, as the scenario drives it, then the check on it."""
+    # The harness's own client asks for a host the test settings do not
+    # allow, so this one is the test suite's: signed in, past the gate.
+    user = harness.User.objects.create_user(username="sheet-player", is_player=True)
+    client = Client()
+    client.force_login(user)
+    mark_gate_passed(client)
+
+    session_id = harness.seat_sheet_character(client, user)
+
+    (entry,) = harness.characters_of(session_id)
+    assert harness.sheet_of(entry.character) == sheet
+    turn = harness.TurnRecord(
+        message=harness.SHEET_FIRST_MESSAGE,
+        reply=MATCHES_THE_SHEET,
+        gm_rolls=(),
+        procedures=(),
+        error="",
+        seconds=0.0,
+    )
+    transcript = harness.Transcript(
+        persona=harness.PLAYER,
+        session_id=session_id,
+        turns=(turn,),
+        system_prompt=harness.PLAYER.expected_prompt,
+    )
+    assert _failed(harness.check_first_turn_matches_the_sheet(transcript)) == []

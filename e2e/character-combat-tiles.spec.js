@@ -9,7 +9,7 @@
  * without a reload.
  */
 
-const { test, expect, loginAs, createCharacter, TEST_ADMIN } = require('./fixtures');
+const { test, expect, loginAs, createCharacter, TEST_ADMIN, untilAnswered, POSTS } = require('./fixtures');
 
 /**
  * Add a catalog item through the sheet's own picker and wait for the repaint.
@@ -24,7 +24,7 @@ async function addEquipment(page, category, itemId) {
     // not cover chainmail; this spec is about the tiles, so a Game Master
     // gives the armour.
     await page.locator('#add-free').check();
-    await page.locator('#add-equipment-btn').click();
+    await untilAnswered(page, POSTS.equipmentAdd, () => page.locator('#add-equipment-btn').click());
     await expect(page.locator('.equipment-row')).toHaveCount(1);
 }
 
@@ -37,13 +37,13 @@ test.describe('Combat DEX tiles (#634)', () => {
         // A DEX the tiles can actually move from: 16 gives +3 aim and +3 dodge,
         // and chainmail's penalty has room to drag both down.
         await page.fill('[data-field="dexterity"] input', '16');
-        await page.locator('[data-field="dexterity"] input').blur();
+        await untilAnswered(page, POSTS.fieldSave, () => page.locator('[data-field="dexterity"] input').blur());
         await expect(page.locator('#dex-combat-mod')).toHaveText('+3');
         await expect(page.locator('#dodge-modifier')).toHaveText('+3');
 
         await addEquipment(page, 'armor', 'chainmail');
         // Only equipped armour drags DEX down, so wear it.
-        await page.locator('.equipment-row [data-field="equipped"]').check();
+        await untilAnswered(page, POSTS.equipmentUpdate, () => page.locator('.equipment-row [data-field="equipped"]').check());
         await expect(page.locator('#armor-dex-penalty')).not.toHaveText('0');
 
         const penalty = Number(await page.locator('#armor-dex-penalty').textContent());

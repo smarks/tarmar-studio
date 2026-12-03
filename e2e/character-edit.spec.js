@@ -13,6 +13,8 @@
 
 const {
     test, expect, loginAs, logout, createNamedCharacter, seedCharacterFromExport, TEST_USER, TEST_ADMIN,
+    untilAnswered,
+    POSTS,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { pinDice } = require('./dice');
@@ -65,7 +67,7 @@ test.describe('Auto-save Functionality', () => {
         // Change value and blur
         const originalValue = await autosaveInput.inputValue();
         await autosaveInput.fill(originalValue + 'x');
-        await autosaveInput.blur();
+        await untilAnswered(autosaveInput, POSTS.fieldSave, () => autosaveInput.blur());
 
         // Container should briefly have saving class (may be too fast to catch)
         // Wait for saved or error class
@@ -84,14 +86,14 @@ test.describe('Auto-save Functionality', () => {
 
         // Change and blur
         await nameInput.fill(originalValue + 'Test');
-        await nameInput.blur();
+        await untilAnswered(nameInput, POSTS.fieldSave, () => nameInput.blur());
 
         // Wait for saved class
         await expect(nameField).toHaveClass(/saved/, { timeout: 5000 });
 
         // Restore original value
         await nameInput.fill(originalValue);
-        await nameInput.blur();
+        await untilAnswered(nameInput, POSTS.fieldSave, () => nameInput.blur());
     });
 
     test('Enter key triggers save', async ({ page }) => {
@@ -105,14 +107,14 @@ test.describe('Auto-save Functionality', () => {
 
         // Change value and press Enter
         await nameInput.fill(originalValue + 'Enter');
-        await nameInput.press('Enter');
+        await untilAnswered(nameInput, POSTS.fieldSave, () => nameInput.press('Enter'));
 
         // Should trigger save
         await expect(nameField).toHaveClass(/saved|saving/, { timeout: 5000 });
 
         // Restore
         await nameInput.fill(originalValue);
-        await nameInput.press('Enter');
+        await untilAnswered(nameInput, POSTS.fieldSave, () => nameInput.press('Enter'));
     });
 
     test('validation error surfaces inline next to the field', async ({ page }) => {
@@ -126,7 +128,7 @@ test.describe('Auto-save Functionality', () => {
 
         // Emoji are rejected by the server-side regex on the name field.
         await nameInput.fill('🎲');
-        await nameInput.blur();
+        await untilAnswered(nameInput, POSTS.fieldSave, () => nameInput.blur(), { expectStatus: 400 });
 
         // The inline indicator should appear and persist with the server message.
         const errorIndicator = nameField.locator('.autosave-error');
@@ -149,13 +151,14 @@ test.describe('Character Stats Display', () => {
     test('displays character attributes', async ({ page }) => {
         await seedCharacterOnItsEditor(page, 'Edited');
 
-        // Scoped to the header cell: a bare `text=STR` also matches every
-        // ancestor that contains it, which is a strict-mode violation. The
-        // word boundaries keep it from drifting onto a future STRENGTH or
-        // STR_MOD heading.
+        // The column header by its accessible name, exactly: the name a
+        // screen reader announces for every cell in the column. Matching the
+        // cell's text instead also found DEX's, whose help (inside the cell)
+        // names STR under the default canon (#201); an exact name also keeps
+        // the help's words out of what each cell is announced as.
         const strengthHeading = page
-            .locator('table.stats-table th')
-            .filter({ hasText: /\bSTR\b/ });
+            .locator('table.stats-table')
+            .getByRole('columnheader', { name: 'STR', exact: true });
         await expect(strengthHeading).toHaveCount(1);
         await expect(strengthHeading).toBeVisible();
     });
@@ -278,7 +281,7 @@ test.describe('Prior-experience workbench', () => {
     async function rollOneYearSurviving(page) {
         await pinDice(page, '**/add-years/', SURVIVING_YEAR_SEED);
         await page.locator('#track-select').selectOption('laborer');
-        await page.locator('#roll-years-btn').click();
+        await untilAnswered(page, POSTS.addYears, () => page.locator('#roll-years-btn').click());
         await expect(page.locator('#workbench-eyebrow')).toHaveText('NEXT — YEAR 2');
         await expect(page.locator('#workbench-card .death-card')).toHaveCount(0);
         const yearEntries = page.locator('#experience-log .term-entry');
@@ -438,7 +441,7 @@ test.describe('Prior-experience workbench', () => {
 
             await pinDice(page, '**/add-years/', SURVIVING_YEAR_SEED);
             await page.locator('#track-select').selectOption(track.key);
-            await page.locator('#roll-years-btn').click();
+            await untilAnswered(page, POSTS.addYears, () => page.locator('#roll-years-btn').click());
             const entry = page.locator('#experience-log .term-entry').first();
             await expect(entry).toContainText('Year 1: ');
 
@@ -527,7 +530,7 @@ test.describe('Add-skill type-ahead (issue #224)', () => {
         // offers and submit, the way selecting the browser's autocomplete
         // entry would fill the field.
         await skillInput.fill('Weapon');
-        await page.locator('#add-skill-btn').click();
+        await untilAnswered(page, POSTS.allocateSkill, () => page.locator('#add-skill-btn').click());
         await expect(page.locator('.skill-row[data-skill="weapon"] .skill-name')).toHaveText('Weapon');
         await expect(skillInput).toHaveValue('');
 
@@ -536,7 +539,7 @@ test.describe('Add-skill type-ahead (issue #224)', () => {
         // into a skill the glossary names (#862). This used to show a
         // player's free-typed "Wolf's Bane" taken, which was #862 itself.
         await skillInput.fill("Wolf's Bane");
-        await page.locator('#add-skill-btn').click();
+        await untilAnswered(page, POSTS.allocateSkill, () => page.locator('#add-skill-btn').click(), { expectStatus: 400 });
         await expect(page.locator('.notice .notice-text').first()).toContainText('skills glossary names');
         await expect(page.locator(`.skill-row[data-skill="wolf's bane"]`)).toHaveCount(0);
 
@@ -545,7 +548,7 @@ test.describe('Add-skill type-ahead (issue #224)', () => {
         await loginAs(page, TEST_ADMIN);
         await page.goto(`/tarmar/characters/${characterId}/`);
         await page.locator('#new-skill-name').fill("Wolf's Bane");
-        await page.locator('#add-skill-btn').click();
+        await untilAnswered(page, POSTS.allocateSkill, () => page.locator('#add-skill-btn').click());
         await expect(page.locator(`.skill-row[data-skill="wolf's bane"] .skill-name`)).toHaveText("Wolf's Bane");
     });
 });

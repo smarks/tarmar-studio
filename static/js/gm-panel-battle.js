@@ -398,7 +398,7 @@ if (typeof module !== 'undefined' && module.exports) {
    * @returns {Promise<boolean>} true when the fight started.
    */
   async function sendFight(sessionId, fightUrl, foes) {
-    show('status', foes ? 'Setting the board…' : 'Asking the GM who you face…');
+    show('status', foes ? 'Setting the board…' : `Asking the ${roleName('ai', 'formal')} who you face…`);
     let response;
     try {
       response = await postWithCsrf(fightUrl, csrfToken(), {

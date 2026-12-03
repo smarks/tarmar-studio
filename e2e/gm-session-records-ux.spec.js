@@ -10,15 +10,17 @@
  * - #789, #790: the Game Master adds and corrects records by hand; a player cannot.
  * - #791: the fold's recap is shown where the fold is, and corrected by hand.
  * - #16: a correction being typed survives the turn's refetch of the tab.
+ * - #222: closing a thread already closed is refused; the turn's plan stands.
  *
  * Turns are played against the fake Ollama (e2e/fake-ollama.js). The fights
  * are a Game Master's, whose typed foes are built as typed.
  */
 
-const { test, expect, loginAs, TEST_USER, TEST_ADMIN, chooseToAttach } = require('./fixtures');
+const { test, expect, loginAs, TEST_USER, TEST_ADMIN, chooseToAttach, advanceTurn, untilAnswered, POSTS } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { runDjangoShell, readDjangoShell } = require('./django');
 const { refusal, refusalFixedParts } = require('./refusals');
+const { ROLE_NAMES } = require('./role-names');
 
 /** A character for ``owner`` whose first turn on the board is their last. */
 function seedDyingCharacter(owner, name) {
@@ -130,7 +132,7 @@ test.describe('GM session — a fight on the board', () => {
         await page.waitForURL(/\/tarmar\/gm\/\?session=\d+$/);
 
         await page.fill('#user-input', '/fight a gray wolf');
-        await page.press('#user-input', 'Enter');
+        await untilAnswered(page, POSTS.fight, () => page.press('#user-input', 'Enter'));
         await expect(page.locator('#gm-battle')).toBeVisible();
 
         // Named from its sides, and on one line however narrow the pane.
@@ -142,7 +144,7 @@ test.describe('GM session — a fight on the board', () => {
         await expect(page.locator('#gm-battle-verdict')).toBeHidden();
 
         // One turn: the survival save cannot be made, and the fight is over.
-        await page.click('#advance-turn');
+        await advanceTurn(page);
         await expect(page.locator('#battle-status')).toHaveText('Finished');
 
         // Told at once, without a message from the player or a reload.
@@ -191,7 +193,7 @@ test.describe('GM session — the Characters pane draws every character one way'
             expect(builtLabels).toContain(label);
         }
         expect(builtLabels.indexOf('Literacy')).toBe(builtLabels.indexOf('Background') + 1);
-        await expect(built.locator('.gm-sheet-purse')).toHaveText(/gp|Consult GM/);
+        await expect(built.locator('.gm-sheet-purse')).toHaveText(new RegExp(`gp|Consult ${ROLE_NAMES.human.informal}`));
     });
 });
 
@@ -209,7 +211,7 @@ run_actions(session, {'action': 'record_npc', 'name': 'Brannoc', 'where': 'the w
         await campaign.locator('#gm-add-ruling summary').click();
         await campaign.locator('#gm-add-ruling input[name="topic"]').fill('critical hits');
         await campaign.locator('#gm-add-ruling textarea[name="text"]').fill('a natural 20 just crits');
-        await campaign.locator('#gm-add-ruling button[type="submit"]').click();
+        await untilAnswered(campaign, POSTS.ruling, () => campaign.locator('#gm-add-ruling button[type="submit"]').click());
         const rulings = page.locator('#gm-table-rulings li');
         await expect(rulings).toHaveCount(1);
         await expect(rulings.first()).toContainText('critical hits: a natural 20 just crits');
@@ -223,7 +225,7 @@ run_actions(session, {'action': 'record_npc', 'name': 'Brannoc', 'where': 'the w
         await expect(brannoc).toContainText('at the wrong shrine');
         await brannoc.locator('summary', { hasText: 'Correct' }).click();
         await brannoc.locator('input[name="where"]').fill('the shrine of Qasha');
-        await brannoc.locator('button[type="submit"]').click();
+        await untilAnswered(brannoc, POSTS.entity, () => brannoc.locator('button[type="submit"]').click());
         const corrected = page.locator('#gm-panel-campaign li[data-entity-id]', { hasText: 'Brannoc' });
         await expect(corrected).toContainText('at the shrine of Qasha');
         await expect(corrected).toContainText('person');
@@ -231,12 +233,12 @@ run_actions(session, {'action': 'record_npc', 'name': 'Brannoc', 'where': 'the w
         // A thread, opened with its number shown, then closed.
         await campaign.locator('#gm-open-thread summary').click();
         await campaign.locator('#gm-open-thread textarea[name="text"]').fill('who took the iron box');
-        await campaign.locator('#gm-open-thread button[type="submit"]').click();
+        await untilAnswered(campaign, POSTS.thread, () => campaign.locator('#gm-open-thread button[type="submit"]').click());
         const thread = page.locator('#gm-panel-campaign li[data-thread-id]', { hasText: 'who took the iron box' });
         await expect(thread.locator('.gm-thread-number')).toHaveText(/^thread \d+$/);
         await thread.locator('summary', { hasText: 'Resolve' }).click();
         await thread.locator('input[name="resolution"]').fill('Brannoc had it');
-        await thread.getByRole('button', { name: 'Close the thread' }).click();
+        await untilAnswered(thread, POSTS.thread, () => thread.getByRole('button', { name: 'Close the thread' }).click());
         await expect(page.locator('#gm-panel-campaign .gm-campaign-resolved')).toContainText('1 resolved');
         await expect(page.locator('#gm-panel-campaign-error')).toBeHidden();
     });
@@ -272,7 +274,7 @@ session.save()
         const recap = page.locator('#gm-fold-recap');
         await expect(recap).toBeVisible();
         await expect(recap).toContainText('Recap so far');
-        await expect(recap).toContainText('The 4 messages above are now read by the Game Master as this recap');
+        await expect(recap).toContainText(`The 4 messages above are now read by the ${ROLE_NAMES.ai.formal} as this recap`);
         // Between the last folded message and the first kept one.
         const order = await page.locator('#messages > *').evaluateAll((nodes) => nodes.map((node) => node.id || node.textContent.replace(/\s+/g, ' ').trim()));
         const at = order.indexOf('gm-fold-recap');
@@ -281,7 +283,7 @@ session.save()
 
         await recap.locator('summary').click();
         await recap.locator('textarea[name="text"]').fill('The party went down into the crypt and found four empty rooms.\n\nNothing stirred.');
-        await recap.locator('button[type="submit"]').click();
+        await untilAnswered(recap, POSTS.recap, () => recap.locator('button[type="submit"]').click());
         // Its paragraphs kept (review of #791).
         await expect(page.locator('#gm-fold-recap-text')).toHaveText('The party went down into the crypt and found four empty rooms.\n\nNothing stirred.');
         await expect(page.locator('#gm-fold-recap-status')).toContainText(`Set by hand by ${TEST_ADMIN.username}`);
@@ -385,5 +387,57 @@ StoryThread.objects.filter(session_id=${sessionId}, text='who took the iron box'
 
         await notice.getByRole('button', { name: /^Dismiss/ }).click();
         await expect(notice).toHaveCount(0);
+    });
+});
+
+test.describe('GM session — a thread the plan cannot close (#222)', () => {
+    /** A play session of the Game Master's whose one thread is closed. */
+    function seedClosedThread() {
+        const output = readDjangoShell(`
+from django.contrib.auth import get_user_model
+from gm.models import GMSession
+from gm.testing import run_actions
+user = get_user_model().objects.get(username=${JSON.stringify(TEST_ADMIN.username)})
+session = GMSession.objects.create(user=user, name=${JSON.stringify(uniqueName('Closed thread E2E'))}, mode='play')
+run_actions(session, {'action': 'open_thread', 'text': 'seal the iron box'})
+thread = session.threads.get()
+run_actions(session, {'action': 'resolve_thread', 'thread_id': thread.pk, 'resolution': 'sealed'})
+print('SESSION', session.pk, 'THREAD', thread.pk)
+`);
+        const match = output.match(/SESSION (\d+) THREAD (\d+)/);
+        expect(match, `no ids in: ${output}`).not.toBeNull();
+        return { sessionId: match[1], threadId: Number(match[2]) };
+    }
+
+    async function expectTheMoveRan(page) {
+        await expect(page.locator('#messages')).not.toContainText(refusal('gm', 'views', 'plan_unreadable'));
+        await page.click('#gm-panel-tab-campaign');
+        await expect(page.locator('#gm-panel-campaign')).toContainText('the shrine steps');
+        await expect(page.locator('#gm-campaign-threads-group .gm-campaign-resolved')).toContainText('seal the iron box');
+    }
+
+    test('closing it again is dropped quietly and the rest of the turn runs', async ({ page }) => {
+        const { sessionId, threadId } = seedClosedThread();
+        await loginAs(page, TEST_ADMIN);
+        await page.goto(`/tarmar/gm/?session=${sessionId}`);
+
+        await send(page, `Close thread ${threadId} and walk to the shrine steps.`);
+
+        await expect(page.locator('#messages')).not.toContainText('Not done');
+        await expectTheMoveRan(page);
+    });
+
+    test('an unknown thread sent back twice is refused alone', async ({ page }) => {
+        const { sessionId, threadId } = seedClosedThread();
+        const unknown = threadId + 1000000;
+        await loginAs(page, TEST_ADMIN);
+        await page.goto(`/tarmar/gm/?session=${sessionId}`);
+
+        await send(page, `Stubbornly close thread ${unknown} and walk to the shrine steps.`);
+
+        await expect(page.locator('#messages .dice-roll').filter({ hasText: 'Not done: closing a thread' })).toContainText(
+            refusal('gm', 'executor', 'no_open_thread', { id: unknown }),
+        );
+        await expectTheMoveRan(page);
     });
 });

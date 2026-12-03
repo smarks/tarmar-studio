@@ -10,7 +10,7 @@ from django.core.exceptions import ImproperlyConfigured
 from django.test import SimpleTestCase, override_settings
 
 from battle import control, wording
-from battle.tests.rulings_words import with_fixed_words
+from battle.tests.rulings_words import rulings_text, with_fixed_words
 from common.tests.refusal_scan import literal_refusals, literal_returns
 
 ROOT = Path(settings.BASE_DIR)
@@ -25,9 +25,12 @@ class LoadRulingsWordingTest(SimpleTestCase):
         path.write_text(text, encoding="utf-8")
         return path
 
-    def shipped_with(self, table: str, key: str | None, value: str | None) -> str:
+    def shipped_with(
+        self, table: str, key: str | None, value: str | dict[str, str] | None
+    ) -> str:
         """The shipped file's text with one key changed, or dropped (None), or
-        with a whole table dropped (``key`` None)."""
+        with a whole table dropped (``key`` None). A table of sentences (a
+        dict) is written inline."""
         raw = tomllib.loads(SHIPPED.read_text(encoding="utf-8"))
         if key is None:
             del raw[table]
@@ -35,13 +38,7 @@ class LoadRulingsWordingTest(SimpleTestCase):
             del raw[table][key]
         else:
             raw[table][key] = value
-        return "\n".join(
-            f"[{name}]\n"
-            + "\n".join(
-                f"{field} = {_toml_string(text)}" for field, text in keys.items()
-            )
-            for name, keys in raw.items()
-        )
+        return rulings_text(raw)
 
     def test_the_shipped_file_loads_and_settings_hold_the_named_file(self):
         """The shipped file passes every check; its sentences are Spencer's
@@ -77,6 +74,9 @@ class LoadRulingsWordingTest(SimpleTestCase):
                     self.assertRaisesMessage(ImproperlyConfigured, str(path)),
                 ):
                     wording.load_rulings_wording(path)
+            shipped_options = tomllib.loads(SHIPPED.read_text(encoding="utf-8"))[
+                "battle_log"
+            ]["options"]
             for label, (table, key, value, message) in {
                 "missing key": ("magic_bounds", "heading", None, "missing keys"),
                 "unknown key": ("magic_bounds", "headline", "x", "unknown keys"),
@@ -149,6 +149,30 @@ class LoadRulingsWordingTest(SimpleTestCase):
                     "Dodge: +4 to your Target Number",
                     "[tarmar_menu] dodge must use ['guards']",
                 ),
+                "option with a stray name": (
+                    "battle_log",
+                    "options",
+                    shipped_options | {"ATTACK": "{name} hits {foe}"},
+                    "[battle_log] options.ATTACK cannot be filled (KeyError('foe'))",
+                ),
+                "option without its figure": (
+                    "battle_log",
+                    "options",
+                    shipped_options | {"ATTACK": "attacks {target}"},
+                    "[battle_log] options.ATTACK must use ['name']",
+                ),
+                "options as a sentence": (
+                    "battle_log",
+                    "options",
+                    "{name} acts",
+                    "[battle_log] options is not a table of sentences",
+                ),
+                "options empty": (
+                    "battle_log",
+                    "options",
+                    {},
+                    "[battle_log] options is not a table of sentences",
+                ),
             }.items():
                 path = self.write(directory, self.shipped_with(table, key, value))
                 with (
@@ -186,12 +210,6 @@ class WordsTest(SimpleTestCase):
             self.assertEqual(wording.listed(["A"]), "A")
             self.assertEqual(wording.game_master_name("dm"), "Spielleiter dm")
             self.assertEqual(wording.name_of({1: "Aldwin"}, 2), "niemand")
-
-
-def _toml_string(text: str) -> str:
-    """``text`` as a TOML basic string."""
-    escaped = text.replace("\\", "\\\\").replace('"', '\\"')
-    return f'"{escaped}"'
 
 
 class NoPlaceholderSentenceTest(SimpleTestCase):

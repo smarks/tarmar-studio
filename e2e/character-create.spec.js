@@ -15,7 +15,8 @@
 const {
     test, expect, loginAs, TEST_USER, TEST_ADMIN, escaped,
 } = require('./fixtures');
-const { readDjangoShell } = require('./django');
+const { readDjangoShell, readDjangoJson } = require('./django');
+const { ROLE_NAMES } = require('./role-names');
 
 const CREATE_URL = '/tarmar/characters/create/';
 
@@ -79,6 +80,102 @@ test.describe('Character Creation Chooser', () => {
         await expect(page.locator('#point-buy-remaining')).toHaveText('0');
         await expect(page.locator('#point-buy-submit')).toBeEnabled();
     });
+});
+
+/**
+ * Each core attribute's help, as the sheet and the creation page render it
+ * (characters.help_text), by field name: read from the server, since the
+ * help states the loaded canon's numbers.
+ * @returns {Record<string, string>}
+ */
+function attributeHelp() {
+    return readDjangoJson(`
+import json
+from characters.constants import CORE_ATTRIBUTE_FIELDS
+from characters.help_text import help_text
+print('HELP', json.dumps({field: help_text()[field] for field, _label in CORE_ATTRIBUTE_FIELDS}))
+`, 'HELP');
+}
+
+/**
+ * The creation page's configured guidance (tarmar-studio #199, #201), by key:
+ * config/characters-refusals.toml's [create_page], which the spec reads
+ * rather than types, since Spencer edits it. The dice explanation and the
+ * score guide come filled, as the page shows them, from the loaded canon.
+ * @returns {Record<string, string>}
+ */
+function creationGuidance() {
+    return readDjangoJson(`
+import dataclasses, json
+from characters.refusal_words import refusal_words
+from characters.views.characters import creation_roll_dice_explained, creation_score_guide
+words = dataclasses.asdict(refusal_words().create_page)
+words['roll_dice_explained'] = creation_roll_dice_explained()
+words['score_guide'] = creation_score_guide()
+print('GUIDANCE', json.dumps(words))
+`, 'GUIDANCE');
+}
+
+test.describe('A newcomer reads what the creation page asks (#199, #201)', () => {
+    for (const viewport of [{ width: 1280, height: 900 }, { width: 375, height: 812 }]) {
+        test(`explains the attributes, the two methods and each visibility question at ${viewport.width} wide`, async ({ page }) => {
+            const words = creationGuidance();
+            await page.setViewportSize(viewport);
+            await loginAs(page, TEST_USER);
+            await page.goto(CREATE_URL);
+
+            // What the six attributes are and how the two methods differ,
+            // above both forms.
+            await expect(page.locator('#creation-attributes-guide')).toHaveText(
+                words.attributes_intro
+            );
+            await expect(page.locator('#creation-methods-guide')).toContainText(
+                words.methods_intro
+            );
+
+            // The roll's dice in plain words, and what makes a good score.
+            await expect(page.locator('#roll-dice-explained')).toHaveText(
+                words.roll_dice_explained
+            );
+            await expect(page.locator('#point-buy-score-guide')).toHaveText(words.score_guide);
+
+            // Each attribute's help opens beside its input, in the sheet's
+            // words, and stays inside the page at either width.
+            const help = attributeHelp();
+            for (const [field, text] of Object.entries(help)) {
+                const cell = page.locator('.point-buy-attribute', {
+                    has: page.locator(`#point-buy-${field}`),
+                });
+                await cell.locator('summary').click();
+                const body = cell.locator('.help-body');
+                await expect(body).toBeVisible();
+                await expect(body).toHaveText(text);
+                const overflow = await page.evaluate(
+                    () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+                );
+                expect(overflow, `${field}'s help runs past the page edge`).toBeLessThanOrEqual(0);
+                // Anchored to the whole grid, not its cell, so it has room
+                // to read even on a phone.
+                const box = await body.boundingBox();
+                expect(box.width, `${field}'s help is too narrow to read`).toBeGreaterThanOrEqual(250);
+                await cell.locator('summary').click();
+                await expect(body).toBeHidden();
+            }
+
+            // Each form's visibility question says which character it covers.
+            await expect(
+                page.locator('form:has(input[name="method"][value="roll"]) .visibility-choice-note')
+            ).toHaveText(words.visibility_note_roll);
+            await expect(page.locator('#point-buy-form .visibility-choice-note')).toHaveText(
+                words.visibility_note_point_buy
+            );
+
+            // The full rules are one link away.
+            await page.getByRole('link', { name: words.attributes_rules_link }).click();
+            await expect(page).toHaveURL(/\/reference\/public-rules\/characters\/attributes\/$/);
+            await expect(page.locator('h1')).toHaveText('Attributes');
+        });
+    }
 });
 
 test.describe('Rolling a Character', () => {
@@ -395,7 +492,7 @@ test.describe('Creation follows the loaded canon\'s rules (#59)', () => {
         const shownCoin = page.locator('[data-readonly-field="starting_coin"]');
         if (coin === null) {
             expect(character.starting_coin).toBeNull();
-            await expect(shownCoin).toHaveText('Consult GM');
+            await expect(shownCoin).toHaveText(`Consult ${ROLE_NAMES.human.informal}`);
         } else if (typeof coin === 'number') {
             expect(character.starting_coin).toBe(coin);
             await expect(shownCoin).toHaveText(String(coin));

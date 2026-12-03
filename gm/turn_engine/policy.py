@@ -77,6 +77,12 @@ CAMPAIGN_ACTIONS = frozenset(
     }
 )
 
+#: Actions on the session's threads (issue #579). Their refusals are left out
+#: of the refusals the next turns read (issue #222): whether a thread may be
+#: closed changes as threads open and close, and the state block already
+#: lists the open ones.
+THREAD_ACTIONS = frozenset({"open_thread", "resolve_thread"})
+
 #: Actions that set the rules this table plays by (issue #600).
 HOUSE_RULE_ACTIONS = frozenset({"record_house_rule", "retire_house_rule"})
 
@@ -109,6 +115,10 @@ REASON_PLAYER_STATED_SCORES = "player_stated_scores"
 REASON_PLAYER_STATED_FATIGUE = "player_stated_fatigue"
 REASON_GAME_MASTER_RECORDS = "game_master_records"
 REASON_AIDE_UNASKED_ROLL = "aide_unasked_roll"
+#: An action the plan wrote wrongly twice, refused alone on the second
+#: reading (issue #222). Not about the action, so never listed to the next
+#: turns as refused, and never settled.
+REASON_ACTION_UNREADABLE = "action_unreadable"
 #: A Game Master's action on another player's character that his own message
 #: never named (issue #177). Depends on the message, so never settled.
 REASON_UNADDRESSED_PLAYER_CHARACTER = "unaddressed_player_character"

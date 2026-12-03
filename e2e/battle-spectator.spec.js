@@ -13,6 +13,8 @@
 const {
     test, expect, TEST_USER, TEST_WATCHER, loginAs, submitPassphrase,
     createBattleViaSetup, battleRowOnList,
+    advanceTurn,
+    confirmTurn,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { chosenBy } = require('./rulings');
@@ -77,7 +79,7 @@ test.describe('Battle spectators', () => {
         // The DM advances into the player's turn. The spectator's page polls
         // its way to the awaiting notice — naming who the battle waits on,
         // offering neither the candidate menu nor the AI hand-off.
-        await adminPage.click('#advance-turn');
+        await advanceTurn(adminPage);
         await expect(adminPage.locator('#battle-status'))
             .toHaveText('Awaiting players');
         await expect(watcherPage.locator('#turn-panel'))
@@ -91,8 +93,17 @@ test.describe('Battle spectators', () => {
         const firstOption = playerPage.locator('#turn-panel .turn-option').first();
         await expect(firstOption).toBeVisible({ timeout: 15000 });
         await firstOption.click();
-        await playerPage.click('#turn-panel .turn-confirm');
+        await confirmTurn(playerPage.locator('#turn-panel .turn-confirm'));
         await expect(playerPage.locator('#battle-turn')).toHaveText('1');
+
+        // What the player first reads in the log is play (#205): each
+        // decision as who chose what, and none of the AI's working until
+        // the player asks for its scoring.
+        const playersDecision = playerPage.locator('.event-decision').first();
+        await expect(playersDecision.locator('.event-play')).toBeVisible();
+        await expect(playersDecision.locator('.event-working')).toBeHidden();
+        expect(await playerPage.locator('#battle-log').innerText())
+            .not.toContain('P(hit)');
 
         // The spectator's page catches the completed turn purely by polling:
         // the turn counter ticks and the event log grows a turn group — and

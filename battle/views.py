@@ -48,6 +48,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.html import conditional_escape, format_html
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.text import capfirst
 from django.views.decorators.http import require_GET, require_POST
@@ -93,6 +94,7 @@ from .adaptation import NO_MODELLED_ATTACK_NOTE, beast_attack
 from .figure_rulings import FigureRuling
 from .generation import ARCHETYPES
 from .limits import charge_guest_creation, guest_creation_blocker
+from .log_lines import readable_log
 from .magic_rules import magic_rules
 from .models import SEED_RANGE, Battle, BattleCombatant, BattleDraft, BattleEvent
 from .persistence import (
@@ -108,16 +110,21 @@ from .services import (
     BARE_HANDED_KEY,
     MAX_COMBATANTS,
     MAX_TEAM_NAME,
+    MENU_TOKEN_KEY,
     MIN_COMBATANTS,
+    NO_MENU_SENT,
     StalePools,
     add_draft_entry,
     add_draft_team,
     advance_turn,
     bare_handed_line,
     claim_seat,
+    claimable_characters,
     dead_seats,
     held_by_another,
     import_party_into_draft,
+    quick_start,
+    quick_start_missing_character,
     record_player_action,
     release_seat,
     remove_draft_entry,
@@ -365,6 +372,12 @@ class BattleListView(
         context["drafts"] = own_drafts(actor)
         context["is_guest"] = actor.is_guest
         context["guest_keep_note"] = refusal_words().guest_notes.keep
+        # What a battle is, and the empty list's words (tarmar-studio #200).
+        context["list_words"] = words().battle_list
+        context["list_lede"] = words().battle_list.lede.format(
+            ai=words().control.ai_owner
+        )
+        context["setup_words"] = words().battle_setup
         # Why the New battle button is disabled, when it is. Rendered from
         # the same sentence the create endpoint refuses on, so the page
         # cannot promise something the server will decline.
@@ -625,16 +638,20 @@ def _setup_context(
         for team in teams
     ]
     free_rows = [row for row in rows if row["team"] not in teams or not row["team"]]
+    setup_words = words().battle_setup
     blockers = []
     if total < MIN_COMBATANTS:
-        blockers.append(
-            f"Add at least {MIN_COMBATANTS} to the muster — it holds {total} "
-            f"{'entry' if total == 1 else 'entries'} so far"
+        too_small = (
+            setup_words.roster_too_small_one
+            if total == 1
+            else setup_words.roster_too_small
         )
+        blockers.append(too_small.format(fewest=MIN_COMBATANTS, total=total))
     if any(row["stale"] for row in rows):
-        blockers.append("Strike the unavailable entries first")
+        blockers.append(setup_words.strike_unavailable)
     setup_url = reverse("battle:setup", args=[draft.pk])
     return {
+        "setup_words": setup_words,
         "error_field": error_field,
         # A resumed draft that already has a name is called by it (issue
         # #339, item 27); only an unnamed one is still a "New battle".
@@ -660,6 +677,14 @@ def _setup_context(
         "guest_notes": refusal_words().guest_notes,
         "notice": notice,
         "muster_total": total,
+        # The count is styled on its own, so the sentence is filled with
+        # its markup; the sentence itself is escaped first.
+        "capacity_html": format_html(
+            conditional_escape(setup_words.capacity),
+            count=format_html(CAPACITY_COUNT_MARKUP, total),
+            most=MAX_COMBATANTS,
+        ),
+        "capacity_label": setup_words.capacity.format(count=total, most=MAX_COMBATANTS),
         "min_combatants": MIN_COMBATANTS,
         "max_combatants": MAX_COMBATANTS,
         # The two text inputs' maxlength, the server's own (issue #938).
@@ -686,6 +711,8 @@ def _setup_context(
 
 
 SETUP_TEMPLATE = "battle/battle_setup.html"
+#: The roster's count inside its capacity sentence, styled on its own.
+CAPACITY_COUNT_MARKUP = '<span class="setup-capacity-count">{}</span>'
 
 # Where a setup action leaves the notice it wants shown on the page it
 # redirects to (issue #339, item 20). Keyed by draft, so two drafts open in
@@ -722,6 +749,84 @@ def battle_setup_create(request):
         rules_profile=storable_profile(request_theme(request).default_rules_profile),
     )
     return redirect("battle:setup", pk=draft.pk)
+
+
+QUICK_START_TEMPLATE = "battle/quick_start.html"
+#: The quick start form's field naming the character (tarmar-studio #202).
+QUICK_START_CHARACTER_FIELD = "character_id"
+
+
+def _quick_start_page(request, *, error: str = "", status: int = 200):
+    """The quick start page: one of your characters against one beast.
+
+    A guest, and a player with no finished character, read the refusal the
+    start would give them (``refusal`` in the context), with the way out of
+    it, rather than a form that cannot work. ``error`` is a refused start's
+    reason, kept on the page (house rule: nothing transient).
+    """
+    actor = actor_of(request)
+    services_refusals = refusal_words().services
+    characters = (
+        list(claimable_characters(actor.user).order_by("name", "pk"))
+        if actor.user is not None
+        else []
+    )
+    if actor.user is None:
+        refusal = services_refusals.quick_start_guest
+    elif not characters:
+        refusal = quick_start_missing_character(actor.user)
+    else:
+        refusal = ""
+    profile = storable_profile(request_theme(request).default_rules_profile)
+    quick_words = words().quick_start
+    context = {
+        "quick_words": quick_words,
+        "lede": quick_words.lede.format(
+            profile=dict(PROFILE_CHOICES)[profile], ai=words().control.ai_owner
+        ),
+        "characters": characters,
+        "character_field": QUICK_START_CHARACTER_FIELD,
+        "refusal": refusal,
+        # Unfinished or dead characters of their own: finish one first.
+        "offers_own_characters": (
+            refusal == services_refusals.quick_start_unfinished_character
+        ),
+        "is_guest": actor.is_guest,
+        "error": error,
+    }
+    return render(request, QUICK_START_TEMPLATE, context, status=status)
+
+
+@internal_errors_logged()
+def battle_quick_start(request):
+    """Start one of your characters against one beast (tarmar-studio #202).
+
+    GET shows the page; POST starts the fight (:func:`battle.services.
+    quick_start`) on the rules the door proposes for a new battle, and goes
+    to it. A refusal is shown on the page.
+    """
+    if request.method != "POST":
+        return _quick_start_page(request)
+    actor = actor_of(request)
+    try:
+        character_id = int(request.POST.get(QUICK_START_CHARACTER_FIELD) or "")
+    except ValueError:
+        return _quick_start_page(
+            request,
+            error=refusal_words().services.quick_start_no_character,
+            status=400,
+        )
+    try:
+        battle = quick_start(
+            actor.user,
+            character_id=character_id,
+            rules_profile=storable_profile(
+                request_theme(request).default_rules_profile
+            ),
+        )
+    except BattleRefusal as refusal:
+        return _quick_start_page(request, error=str(refusal), status=400)
+    return redirect("battle:detail", pk=battle.pk)
 
 
 def battle_setup(request, pk):
@@ -926,20 +1031,26 @@ def battle_setup_import_party(request, pk):
             _setup_context(request, draft, str(import_error)),
             status=400,
         )
-    skipped = []
-    if result["hidden"]:
-        skipped.append(f"{result['hidden']} not visible to you")
-    if result["fallen"]:
-        skipped.append(f"{result['fallen']} dead or gone")
-    if result["already_mustered"]:
-        skipped.append(f"{result['already_mustered']} already on the muster")
-    notice = (
-        f"{result['team']} joins as a team — "
-        f"{result['imported']} member{'s' if result['imported'] != 1 else ''} "
-        f"mustered"
+    setup_words = words().battle_setup
+    skipped = [
+        sentence.format(count=result[key])
+        for key, sentence in (
+            ("hidden", setup_words.skipped_hidden),
+            ("fallen", setup_words.skipped_fallen),
+            ("already_mustered", setup_words.skipped_already),
+        )
+        if result[key]
+    ]
+    joined = (
+        setup_words.party_joined_one
+        if result["imported"] == 1
+        else setup_words.party_joined
     )
+    notice = joined.format(team=result["team"], count=result["imported"])
     if skipped:
-        notice += f" ({', '.join(skipped)} — skipped)"
+        notice = setup_words.party_skipped.format(
+            notice=notice, skipped=", ".join(skipped)
+        )
     # Redirect like every other setup action (issue #339, item 20). Rendering
     # the page at this POST address meant a refresh offered to post the
     # import again. The notice rides the session to the page it lands on.
@@ -1071,11 +1182,16 @@ def event_turns(events) -> list[dict]:
     """Events grouped by turn, in the order given: ``[{turn, events}, ...]``.
 
     The one grouping the battle page's log and the endpoints' turn fragments
-    are both rendered from (#504).
+    are both rendered from (#504). The events are the log's as a player reads
+    them (:func:`battle.log_lines.readable_log`, tarmar-studio #205): each
+    decision and phase banner carries the line it reads as, and a banner for
+    a phase in which nothing happened is left out.
     """
     return [
         {"turn": turn, "events": list(turn_events)}
-        for turn, turn_events in groupby(events, key=lambda event: event.turn)
+        for turn, turn_events in groupby(
+            readable_log(list(events)), key=lambda event: event.turn
+        )
     ]
 
 
@@ -1245,6 +1361,10 @@ def pending_payload(battle, actor: Actor) -> dict | None:
     payload = {
         "combatant_id": seat.pk,
         "turn": pending.get("turn"),
+        # The menu's token (#215 review), sent back with the choice, so one
+        # made on a menu since rebuilt for the same figure and turn is
+        # refused. Empty for a pause stored before the token existed.
+        MENU_TOKEN_KEY: pending.get(MENU_TOKEN_KEY, ""),
         "display_name": seat.display_name,
         "player": control.seat_holder_label(seat),
         "is_you": is_you,
@@ -1376,6 +1496,10 @@ WORKING_GRANTS_CONTEXT = "working_grants"
 #: The arena context's name for the turn panel's words (#94), which
 #: battle/_arena.html renders as #battle-turn-panel-words.
 TURN_PANEL_WORDS_CONTEXT = "turn_panel_words"
+
+#: The arena context's name for the battle log's own words (tarmar-studio
+#: #205): its switches' labels.
+BATTLE_LOG_WORDS_CONTEXT = "battle_log_words"
 
 
 def ruling_panels_html(
@@ -1583,6 +1707,7 @@ def arena_context(battle, actor: Actor, *, show_all_turns: bool = False) -> dict
         # [turn_panel], once per page, since they cannot change while the
         # server runs, so battle.js prints no wording of its own.
         TURN_PANEL_WORDS_CONTEXT: asdict(words().turn_panel),
+        BATTLE_LOG_WORDS_CONTEXT: words().battle_log,
         "advance": advance_control(battle, actor),
         HTH_AGREEMENT_CONTEXT: hth_agreement_panel(battle, actor),
         MAGIC_BOUNDS_CONTEXT: magic_bounds_panel(battle, actor),
@@ -1889,6 +2014,7 @@ class BattleDetailView(
         context["is_dm"] = actor.is_dm
         context["is_guest"] = actor.is_guest
         context["guest_notes"] = refusal_words().guest_notes
+        context["lobby_words"] = words().lobby
         # The control desk (#308): the battle's default, and how many
         # combatants are ignoring it. Both are read off stored state, so
         # the panel says the same thing on a reload as it did before one.
@@ -2707,6 +2833,14 @@ def battle_act(request, pk):
             true_cast=true_cast,
             destination=destination,
             as_ai=as_ai,
+            # The menu the page composed the choice on (#215 review). A body
+            # without one comes from a tab still running a battle.js from
+            # before the token, which a pause carrying a token refuses and
+            # asks to be reloaded. A pause stored before the token is held to
+            # the figure and turn alone. The service, which scripts and tests
+            # call with no menu, stays lenient; this is decided there, under
+            # the battle's lock.
+            menu=str(data[MENU_TOKEN_KEY]) if MENU_TOKEN_KEY in data else NO_MENU_SENT,
         )
     except StalePools as stale:
         # The choice resumes the turn, which a record-writing fight whose

@@ -1,7 +1,5 @@
 # Welcome to Tarmar
 
-*Version 2026-06-16 20:31 EDT, committed to main as 559277a.*
-
 There is a world that is older than its own memory.
 
 Its name is Tarmar, and it is a place of crowded harbors and quiet ruins, of crowded gods and quieter mysteries. Crops grow. Trade flows. Children are born, grow old, and die. For most of the people who live there, the world is exactly as large as the road between their village and the next market town — and that is enough.

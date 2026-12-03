@@ -16,8 +16,10 @@ from unittest import mock
 
 from django.urls import reverse
 from django.utils.html import escape
+from tarmar_engine.engine import TurnRunner
 
 from battle import control, profiles
+from battle.access import Actor
 from battle.engine.state import BattleState
 from battle.models import Battle
 from battle.persistence import CLASSIC_PROFILE, TARMAR_PROFILE, load_state
@@ -28,20 +30,25 @@ from battle.services import (
     claim_seat,
     create_battle,
     fight_reports,
+    manual_controllers,
     resnapshot_pools,
     restart_battle,
     results_recorded,
     set_combatant_control_mode,
+    set_hth_agreement,
     set_seat_ready,
     stale_pools,
     start_battle,
+    withdraw_from_fight,
     withheld_characters,
 )
+from battle.tests.choice_bodies import pause_answered
 from battle.tests.fixed_refusals import with_fixed_refusals
 from battle.wording import words
 from characters import services as character_services
 from characters.models import Character
 from characters.services import FightReport
+from common.roles import AI_GAME_MASTER, GAME_MASTER
 from common.test_helpers import BaseTestCase, create_character, says, sentence_parts
 from gm.models import GMSession
 
@@ -56,8 +63,7 @@ def first_option_choice(pending: dict) -> dict:
     """The act endpoint's body choosing the pending menu's first option."""
     option = pending["candidates"][0]
     return {
-        "combatant_id": pending["combatant_id"],
-        "turn": pending["turn"],
+        **pause_answered(pending),
         "letter": option["letter"],
         "target_id": option.get("target_id"),
         "spell_key": option.get("spell_key") or "",
@@ -292,6 +298,26 @@ class FightWriteBackTest(BaseTestCase):
         # the board agree: the 7 is kept, and this turn's loss added to it.
         self.assertEqual(self.character.body_damage, after.max_body - after.body)
         self.assertGreaterEqual(self.character.body_damage, 7)
+
+    def test_a_battle_whose_maker_is_gone_credits_the_game_master_role(self):
+        """The history names the person's role, not the AI's (review of #198).
+
+        A fight from an AI-Game Master session is the AI's; a battle a Game
+        Master ran keeps their role when the account is gone.
+        """
+        battle = self.make_battle()
+        Battle.objects.filter(pk=battle.pk).update(created_by=None)
+        battle.refresh_from_db()
+        seat_id = self.seat(battle).pk
+        full = {seat_id: profiles.FigureVitals(alive=True, fatigue=59, body=40)}
+        hurt = {seat_id: profiles.FigureVitals(alive=True, fatigue=50, body=40)}
+        [report] = fight_reports(battle, full, hurt, turn=1)
+        self.assertEqual(report.author, GAME_MASTER)
+        Battle.objects.filter(pk=battle.pk).update(foes_belong_to_game_master=True)
+        battle.refresh_from_db()
+        [report] = fight_reports(battle, full, hurt, turn=1)
+        self.assertEqual(report.author, character_services.GAMES_MASTER_AUTHOR)
+        self.assertEqual(report.author, AI_GAME_MASTER)
 
     def test_a_figure_missing_from_either_snapshot_reports_nothing(self):
         battle = self.make_battle()
@@ -606,6 +632,10 @@ class StalePoolsTest(BaseTestCase):
         self.assertTrue(says(note.message, words().services.pools_taken))
         # Nobody owes anything here, so the line says nothing of a debt.
         self.assertNotIn(sentence_parts(words().services.figure_owed)[0], note.message)
+        # Nor of cleared choices: no seat had chosen (#154).
+        self.assertNotIn(
+            sentence_parts(words().services.choices_cleared)[0], note.message
+        )
         advance_turn(battle.pk)
 
     @with_fixed_refusals
@@ -804,13 +834,7 @@ class StalePoolsAnsweredAlikeTest(BaseTestCase):
         """The Game Master's other way to store a choice: handing it to the AI."""
         pending = self.battle.pending_input_json
 
-        response = self.act(
-            {
-                "combatant_id": pending["combatant_id"],
-                "turn": pending["turn"],
-                "ai": True,
-            }
-        )
+        response = self.act({**pause_answered(pending), "ai": True})
 
         self.assertEqual(response.status_code, 409, response.content)
         self.assert_nothing_stored_and_nothing_replays()
@@ -842,9 +866,12 @@ class StalePoolsAnsweredAlikeTest(BaseTestCase):
         return mock.patch("battle.services.advance_turn", side_effect=advance)
 
     def take_the_pools(self) -> None:
-        """The Game Master takes the pools, so the choice passes its check."""
-        resnapshot_pools(self.battle.pk, is_game_master=True)
-        self.battle = Battle.objects.get(pk=self.battle.pk)
+        """The Game Master takes the pools, so the choice passes its check.
+
+        The take asks the awaited figure again at once, from the new pools
+        (#154, #215), without another advance."""
+        self.battle = resnapshot_pools(self.battle.pk, is_game_master=True)
+        self.assertEqual(self.battle.status, Battle.STATUS_AWAITING)
         self.assertEqual(stale_pools(self.battle), [])
 
     def test_a_record_moved_after_the_choice_was_stored_takes_it_back(self):
@@ -914,6 +941,156 @@ class StalePoolsAnsweredAlikeTest(BaseTestCase):
         self.assertEqual(stale_pools(Battle.objects.get(pk=battle.pk)), ["Aldwin"])
         # The player's refused choice is not stored either (#133).
         self.assertEqual(Battle.objects.get(pk=battle.pk).turn_inputs_json, {})
+
+
+class SeatedChoicesClearedTest(BaseTestCase):
+    """A rewrite of the board clears every seat's stored choice (issue #154).
+
+    A choice is stored against a menu built from the board as it stood. The
+    Game Master's take of the pools from the records rewrote the board and
+    kept the choices seated before the refusal, so the next advance played
+    them under the new pools though nobody confirmed them again; a figure
+    taken off the board is the same rewrite.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.game_master = self.create_dm()
+        player = self.create_user("player")
+        self.aldwin = create_character(player, name="Aldwin")
+        self.brand = create_character(player, name="Brand")
+        battle = create_battle(
+            self.game_master,
+            name="Two seats",
+            count=1,
+            seed=3,
+            character_ids=(self.aldwin.pk, self.brand.pk),
+            control_mode=control.MANUAL,
+        )
+        self.opening, _events = advance_turn(battle.pk)
+        self.assertEqual(self.opening.status, Battle.STATUS_AWAITING)
+        self.first_seat = self.opening.pending_input_json["combatant_id"]
+        self.login_as(self.game_master)
+        # The first seat chooses, and the turn goes on to the next one.
+        accepted = self.act(first_option_choice(self.opening.pending_input_json))
+        self.assertEqual(accepted.status_code, 200, accepted.content)
+        self.battle = Battle.objects.get(pk=battle.pk)
+        self.assertEqual(self.battle.status, Battle.STATUS_AWAITING)
+        self.assertNotEqual(
+            self.battle.pending_input_json["combatant_id"], self.first_seat
+        )
+        self.assertEqual(list(self.battle.turn_inputs_json), [str(self.first_seat)])
+
+    def act(self, choice: dict):
+        """Post ``choice`` to the act endpoint as the logged-in account."""
+        return self.client.post(
+            reverse("battle:act", args=[self.battle_pk()]),
+            json.dumps(choice),
+            content_type="application/json",
+        )
+
+    def battle_pk(self) -> int:
+        """The battle under test, before and after ``self.battle`` is read."""
+        return self.opening.pk
+
+    def assert_every_seat_chooses_again(self, note_payload_key: str) -> None:
+        """Nothing stored, the line on ``note_payload_key`` says the choices
+        were cleared, and the battle already waits on the first seat again
+        with a fresh menu (#215) instead of playing its old choice, with no
+        turn played to get there."""
+        cleared = Battle.objects.get(pk=self.battle_pk())
+        self.assertEqual(cleared.turn_inputs_json, {})
+        note = cleared.events.filter(payload__has_key=note_payload_key).get()
+        self.assertTrue(says(note.message, words().services.choices_cleared))
+        self.assertEqual(cleared.status, Battle.STATUS_AWAITING)
+        self.assertEqual(cleared.turn_number, self.opening.turn_number)
+        self.assertEqual(cleared.pending_input_json["combatant_id"], self.first_seat)
+        self.assertTrue(cleared.pending_input_json["candidates"])
+
+    def test_the_take_clears_the_choices_seated_before_the_refusal(self):
+        # The record moves; the second seat's choice is refused as stale.
+        Character.objects.filter(pk=self.aldwin.pk).update(fatigue_damage=1)
+        refused = self.act(first_option_choice(self.battle.pending_input_json))
+        self.assertEqual(refused.status_code, 409, refused.content)
+        self.assertEqual(
+            list(Battle.objects.get(pk=self.battle_pk()).turn_inputs_json),
+            [str(self.first_seat)],
+        )
+
+        taken = resnapshot_pools(self.battle_pk(), is_game_master=True)
+
+        note = taken.events.filter(payload__has_key="resnapshot").get()
+        self.assertTrue(says(note.message, words().services.pools_taken))
+        self.assert_every_seat_chooses_again("resnapshot")
+
+    def test_a_player_cannot_take_the_pools_or_clear_the_choices(self):
+        Character.objects.filter(pk=self.aldwin.pk).update(fatigue_damage=1)
+
+        with self.assertRaisesMessage(
+            ValueError, refusal_words().services.resnapshot_game_master_only
+        ):
+            resnapshot_pools(self.battle_pk(), is_game_master=False)
+
+        self.assertEqual(
+            list(Battle.objects.get(pk=self.battle_pk()).turn_inputs_json),
+            [str(self.first_seat)],
+        )
+
+    def test_a_figure_taken_off_the_board_clears_the_other_seats_choices(self):
+        seats = dict(
+            self.battle.combatants.filter(character__isnull=False).values_list(
+                "character_id", "pk"
+            )
+        )
+        leaving = (
+            self.brand if seats[self.aldwin.pk] == self.first_seat else self.aldwin
+        )
+
+        self.assertTrue(withdraw_from_fight(self.battle_pk(), leaving, by=leaving.user))
+
+        self.assert_every_seat_chooses_again("withdrawn")
+
+    def test_asking_again_keeps_nothing_of_the_turn_it_ran(self):
+        """Review of #215: the turn run to find the next seat ran on lists it
+        shared with the saved board, so what a figure did before the awaited
+        seat (entering hand-to-hand, a continuing spell) was saved with the
+        ruling, and played again when the turn was played for real."""
+        fighter = (
+            self.battle.combatants.exclude(character__in=(self.aldwin, self.brand))
+            .get()
+            .pk
+        )
+        set_combatant_control_mode(self.battle_pk(), fighter, control.AUTOMATIC)
+        manual = manual_controllers(Battle.objects.get(pk=self.battle_pk()))
+        self.assertNotIn(fighter, manual)
+        before = Battle.objects.get(pk=self.battle_pk()).state_json
+        real_run = profiles.TarmarProfile.run_turn
+        runs = []
+
+        def run_turn(profile, state, roller, decide):
+            # The AI's figure enters hand-to-hand with a seat before the
+            # awaited seat acts, as the engine itself enters it.
+            by_id = {figure.combatant_id: figure for figure in state.combatants}
+            TurnRunner._enter_hth(by_id[fighter], by_id[next(iter(manual))])
+            runs.append(state)
+            return real_run(profile, state, roller, decide)
+
+        with mock.patch.object(profiles.TarmarProfile, "run_turn", run_turn):
+            set_hth_agreement(
+                self.battle_pk(),
+                Actor(user=self.game_master, guest_key=""),
+                agreed=True,
+                whole_battle=True,
+            )
+
+        self.assertTrue(runs, "the ruling ran the turn to ask a seat again")
+        self.assertEqual(
+            Battle.objects.get(pk=self.battle_pk()).status, Battle.STATUS_AWAITING
+        )
+        after = Battle.objects.get(pk=self.battle_pk()).state_json
+        # The ruling's own record: its line in the log, numbered on the board.
+        self.assertEqual(after.pop("next_sequence"), before.pop("next_sequence") + 1)
+        self.assertEqual(after, before)
 
 
 class DemotedMakerStopsWritingTest(BaseTestCase):

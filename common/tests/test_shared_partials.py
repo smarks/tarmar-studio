@@ -7,6 +7,8 @@ from django.template.loader import render_to_string
 from django.test import RequestFactory, SimpleTestCase, TestCase
 from django.urls import reverse
 
+from common.templatetags.sign_in import SIGN_IN_CHOSEN_PARAMETER, SIGN_IN_CHOSEN_VALUE
+
 
 class NoticePartialTest(SimpleTestCase):
     """templates/_notice.html renders the markup notify.js builds."""
@@ -84,8 +86,16 @@ class ContactSelectPartialTest(TestCase):
         self.assertEqual(html.count(" selected>"), 1)
 
 
+#: The chosen-sign-in mark as the tag writes it into an attribute (#204).
+CHOSEN_MARK = f"&amp;{SIGN_IN_CHOSEN_PARAMETER}={SIGN_IN_CHOSEN_VALUE}"
+
+
 class SignInUrlTagTest(SimpleTestCase):
-    """{% sign_in_url %} is the hand-written login?next= expression, once."""
+    """{% sign_in_url %} is the hand-written login?next= expression, once.
+
+    Since #204 it also marks the sign-in as chosen, so the login page does not
+    tell a visitor from a public page that the page needs an account.
+    """
 
     def render(self, path: str) -> tuple[str, str]:
         request = RequestFactory().get(path)
@@ -94,7 +104,7 @@ class SignInUrlTagTest(SimpleTestCase):
         by_hand = Template(
             "{% url 'login' %}?next={{ request.get_full_path|urlencode }}"
         ).render(context)
-        return tag, by_hand
+        return tag, by_hand + CHOSEN_MARK
 
     def test_it_matches_the_expression_it_replaces(self):
         for path in (
@@ -110,7 +120,9 @@ class SignInUrlTagTest(SimpleTestCase):
     def test_it_points_at_login_and_comes_back_here(self):
         tag, _ = self.render("/tarmar/battles/7/")
 
-        self.assertEqual(tag, f"{reverse('login')}?next=/tarmar/battles/7/")
+        self.assertEqual(
+            tag, f"{reverse('login')}?next=/tarmar/battles/7/{CHOSEN_MARK}"
+        )
 
     def test_without_a_request_it_is_the_plain_login_url(self):
         html = Template("{% load sign_in %}{% sign_in_url %}").render(Context({}))

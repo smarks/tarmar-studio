@@ -29,18 +29,19 @@ from tarmar_engine.classic.data import (
     SMALL_BOW,
     SPEAR,
 )
-from tarmar_engine.classic.figure import Figure, create_human, create_wizard
+from tarmar_engine.classic.figure import Figure, Posture, create_human, create_wizard
 from tarmar_engine.classic.monsters import create_monster
 from tarmar_engine.classic.options import Option as ClassicOption
 from tarmar_engine.classic.state import GameState
 
 from battle import control, turn_menu
 from battle.models import Battle
-from battle.persistence import CLASSIC_PROFILE
+from battle.persistence import CLASSIC_PROFILE, dump_state
 from battle.policy import Candidate
 from battle.services import advance_turn, create_battle
-from battle.tests.fixed_refusals import with_fixed_refusals
+from battle.tests.choice_bodies import pause_answered
 from battle.tests.test_persistence import classic_game
+from battle.wording import words
 from common.test_helpers import BaseTestCase, create_character
 
 from .rulings_words import with_fixed_words
@@ -197,32 +198,25 @@ class ClassicMenuIsDescribedTest(BaseTestCase):
             self.entry(entries, "move")["plain"], "classic_menu.move_toward Blue 8"
         )
 
-    def test_a_boxed_in_figure_s_moves_read_as_standing(self):
-        """A move the classic engine's plan walks nowhere says so (#57)."""
+    def test_a_boxed_in_figure_is_offered_no_move_and_its_dodge_stands(self):
+        """A MOVE or HALF MOVE that cannot get nearer is not offered
+        (tarmar-engine #73), and the DODGE, which defends where it stands,
+        says it stands (#57)."""
         game, red = archer_board(boxed=True)
         entries = self.menu_for(game, red)
-        # The engine's own plan for each walks nowhere.
-        for letter in ("move", "half_move", "dodge"):
-            with self.subTest(letter=letter):
-                candidate = next(
-                    candidate
-                    for candidate in classic_policy.choose_option(game, red).candidates
-                    if candidate.letter == letter
-                )
-                self.assertEqual(classic_policy.plan_for(game, red, candidate).path, [])
-
-        def no_nearer(hexes: int) -> str:
-            return f"turn_menu.no_nearer Blue {CLASSIC_REACH.format(hexes=hexes)}"
-
-        self.assertEqual(
-            self.entry(entries, "move")["plain"], f"turn_menu.stand {no_nearer(10)}"
+        letters = [entry["letter"] for entry in entries]
+        self.assertNotIn("move", letters)
+        self.assertNotIn("half_move", letters)
+        dodge = next(
+            candidate
+            for candidate in classic_policy.choose_option(game, red).candidates
+            if candidate.letter == "dodge"
         )
-        self.assertEqual(
-            self.entry(entries, "half_move")["plain"], f"turn_menu.stand {no_nearer(5)}"
-        )
+        self.assertEqual(classic_policy.plan_for(game, red, dodge).path, [])
+        no_nearer = f"turn_menu.no_nearer Blue {CLASSIC_REACH.format(hexes=5)}"
         self.assertEqual(
             self.entry(entries, "dodge")["plain"],
-            f"classic_menu.dodge 4d6 turn_menu.standing {no_nearer(5)} 3d6",
+            f"classic_menu.dodge 4d6 turn_menu.standing {no_nearer} 3d6",
         )
 
     def test_in_the_open_the_dodge_moves_toward_the_archer(self):
@@ -482,33 +476,59 @@ class ClassicMenuIsDescribedTest(BaseTestCase):
             "Light crossbow",
         )
 
-    def test_an_option_the_engine_offers_and_then_refuses_says_so(self):
-        """The engine's menu offers CHANGE WEAPONS to a bow while engaged, and
-        its own verbs then refuse to ready a missile weapon there (review of
-        #146; tarmar-engine #68, #69). The menu is built, the row says in the
-        studio's words that it cannot be carried out, and it is marked so the
-        panel draws it unselectable and the choice path refuses it."""
+    def test_an_engaged_archer_with_nothing_else_slings_its_bow(self):
+        """An engaged archer with no other weapon may not ready a missile
+        weapon there, so its only switch is to sling the bow and fight
+        bare-handed (tarmar-engine #68, #69): the row says so, never "Change
+        to the (bare hands)", and costs nothing, the bow still carried."""
         archer = armed("Red", "red", Hex(4, 4), SMALL_BOW)
         game = GameState(
             Arena(cols=9, rows=15),
             [archer, armed("Blue", "blue", Hex(4, 5), BROADSWORD)],
         )
         before = game.to_dict()
-        entries = self.menu_for(game, archer)
-        entry = self.entry(entries, "change_weapons")
-        self.assertEqual(
-            entry["plain"],
-            "classic_menu.cannot_carry_out turn_menu.change_to Small bow",
-        )
-        self.assertIs(entry[turn_menu.REFUSED], True)
-        # Not to be taken, so it costs nothing (the weapon is not dropped).
+        entry = self.entry(self.menu_for(game, archer), "change_weapons")
+        self.assertEqual(entry["plain"], "classic_menu.sling_weapon Small bow")
         self.assertEqual(entry["cost"], "")
-        # Only the refused option carries the mark.
-        self.assertEqual(
-            [one["letter"] for one in entries if turn_menu.REFUSED in one],
-            ["change_weapons"],
-        )
         self.assertEqual(game.to_dict(), before)
+
+    def test_a_ready_weapon_with_nothing_else_slings_the_weapon(self):
+        """READY WEAPON reads the re-sling the same way: a figure whose only
+        weapon is in hand has nothing else to ready (tarmar-engine #69)."""
+        game, red = self.unengaged_with(BROADSWORD)
+        entry = self.entry(self.menu_for(game, red), "ready_weapon")
+        self.assertEqual(entry["plain"], "classic_menu.sling_weapon Broadsword")
+        self.assertEqual(entry["cost"], "")
+
+    def test_a_change_of_weapons_says_the_old_one_is_slung(self):
+        """The classic CHANGE WEAPONS keeps the weapon it puts away carried,
+        so its cost says the weapon is slung, not dropped (#170)."""
+        swordsman = armed("Red", "red", Hex(4, 4), BROADSWORD)
+        swordsman.weapons.append(DAGGER)
+        game = GameState(
+            Arena(cols=9, rows=15),
+            [swordsman, armed("Blue", "blue", Hex(4, 5), BROADSWORD)],
+        )
+        entry = self.entry(self.menu_for(game, swordsman), "change_weapons")
+        self.assertEqual(entry["plain"], "turn_menu.change_to Dagger")
+        self.assertEqual(entry["cost"], "classic_menu.slung Broadsword")
+
+    def test_a_pick_up_says_the_weapon_in_hand_is_dropped(self):
+        """PICK UP drops the weapon in hand to the ground
+        (``GameState.pick_up_weapon``), and its row says so."""
+        game, red = self.unengaged_with(BROADSWORD)
+        game.dropped.append((red.position, DAGGER))
+        entry = self.entry(self.menu_for(game, red), "pick_up")
+        self.assertEqual(entry["plain"], "turn_menu.pick_up Dagger")
+        self.assertEqual(entry["cost"], "turn_menu.dropped Broadsword")
+
+    def unengaged_with(self, weapon) -> tuple[GameState, Figure]:
+        """Red holding ``weapon`` and carrying nothing else, Blue far off."""
+        red = armed("Red", "red", Hex(4, 4), weapon)
+        game = GameState(
+            Arena(cols=9, rows=15), [red, armed("Blue", "blue", Hex(4, 12))]
+        )
+        return game, red
 
     def test_bare_hands_grapple_after_a_hold_named_at_nobody(self):
         """A hold with no foe named is rehearsed too (review of #146)."""
@@ -564,85 +584,100 @@ class ClassicMenuIsDescribedTest(BaseTestCase):
         self.assertRegex(cast["cost"], r"^classic_menu\.cast_cost \d+$")
 
 
-@with_fixed_refusals
-class AnOptionTheRulesRefuseIsRefusedWhenChosenTest(BaseTestCase):
-    """A choice of an option the menu marks refused is refused, not stored to
-    fail the turn (review of #146): the same for a player, a Game Master and
-    the AI hand-off. The choice path reads the stored menu, the same in either
-    profile, so a Tarmar battle's pause stands in, one option marked."""
+class AStoredMoveNoLongerOfferedIsAskedAgainTest(BaseTestCase):
+    """A classic seat's choice stored before tarmar-engine #73 can name a move
+    the menu no longer offers: a CRAWL that cannot get nearer, for a downed
+    figure beside its foe. Resuming the battle drops that choice, asks the
+    seat again from the menu as it now stands, and says why in the log, in
+    the words a control change uses for the same case, rather than failing
+    the turn."""
 
-    def setUp(self):
-        super().setUp()
-        self.game_master = self.create_dm()
+    def test_resuming_drops_the_stale_crawl_and_asks_again(self):
+        game_master = self.create_dm()
         battle = create_battle(
-            self.game_master,
-            name="Refused option",
+            game_master,
+            name="Stale crawl",
             count=1,
             seed=3,
+            rules_profile=CLASSIC_PROFILE,
             character_ids=(
                 create_character(self.create_user("player"), name="Aldwin").pk,
             ),
             control_mode=control.MANUAL,
         )
+        seat = battle.combatants.get(is_saved_character=True)
+        foe = battle.combatants.exclude(pk=seat.pk).get()
+        # Only the seat waits on a person; the AI plays the foe.
+        battle.combatants.filter(pk=foe.pk).update(control_mode=control.AUTOMATIC)
+        # The #73 board: the seat down, beside its foe, and both facing.
+        state = GameState.from_dict(battle.state_json)
+        by_uid = {figure.uid: figure for figure in state.figures}
+        downed, standing = by_uid[str(seat.pk)], by_uid[str(foe.pk)]
+        foe_at = standing.position
+        assert foe_at is not None
+        # Any hex beside the foe: neighbors are on the board.
+        seat_at = state.arena.neighbors(foe_at)[0]
+        downed.position = seat_at
+        downed.posture = Posture.PRONE
+        downed.facing = facing_toward(state.arena, seat_at, foe_at)
+        standing.facing = facing_toward(state.arena, foe_at, seat_at)
+        battle.state_json = dump_state(state)
+        battle.save(update_fields=["state_json"])
+        # The crawl is a legal option there, but not one the menu offers.
+        self.assertIn(ClassicOption.CRAWL, state.legal_options(downed))
         battle, _events = advance_turn(battle.pk)
         self.assertEqual(battle.status, Battle.STATUS_AWAITING)
-        pending = battle.pending_input_json
-        self.refused = pending["candidates"][0]
-        self.refused[turn_menu.REFUSED] = True
-        Battle.objects.filter(pk=battle.pk).update(pending_input_json=pending)
-        self.battle = Battle.objects.get(pk=battle.pk)
-        self.login_as(self.game_master)
+        self.assertEqual(battle.pending_input_json["combatant_id"], seat.pk)
+        offered = [one["letter"] for one in battle.pending_input_json["candidates"]]
+        self.assertNotIn(ClassicOption.CRAWL.value, offered)
+        # The choice an earlier menu took: a crawl, with no hex picked.
+        stale = {
+            "letter": ClassicOption.CRAWL.value,
+            "target_id": foe.pk,
+            "spell_key": "",
+            "destination": None,
+        }
+        Battle.objects.filter(pk=battle.pk).update(
+            turn_inputs_json={str(seat.pk): stale}
+        )
+        turn = battle.turn_number
 
-    def act(self, choice: dict):
-        pending = self.battle.pending_input_json
-        return self.client.post(
-            reverse("battle:act", args=[self.battle.pk]),
+        battle, events = advance_turn(battle.pk)
+
+        self.assertEqual(battle.status, Battle.STATUS_AWAITING)
+        self.assertEqual(battle.turn_number, turn)
+        self.assertEqual(battle.pending_input_json["combatant_id"], seat.pk)
+        self.assertEqual(battle.turn_inputs_json, {})
+        said = words().services
+        self.assertEqual(
+            [event.message for event in events],
+            [
+                said.play_resumed
+                + said.stale_choice_dropped.format(name=seat.display_name)
+            ],
+        )
+        self.assertEqual(
+            battle.events.order_by("-pk").first().payload, {"stale_choice": seat.pk}
+        )
+
+        # Asked again, the seat's choice from the menu as it stands plays.
+        stand_up = next(
+            one
+            for one in battle.pending_input_json["candidates"]
+            if one["letter"] == ClassicOption.STAND_UP.value
+        )
+        self.login_as(game_master)
+        response = self.client.post(
+            reverse("battle:act", args=[battle.pk]),
             json.dumps(
-                {"combatant_id": pending["combatant_id"], "turn": pending["turn"]}
-                | choice
+                pause_answered(battle.pending_input_json)
+                | {
+                    "letter": stand_up["letter"],
+                    "target_id": stand_up.get("target_id"),
+                    "spell_key": "",
+                }
             ),
             content_type="application/json",
         )
-
-    def assert_refused(self, response) -> None:
-        self.assertEqual(response.status_code, 400, response.content)
-        self.assertEqual(
-            response.json()["error"],
-            "services.option_cannot_be_carried_out " + self.refused["name"],
-        )
-        after = Battle.objects.get(pk=self.battle.pk)
-        self.assertEqual(after.turn_inputs_json, {})
-        self.assertEqual(after.status, Battle.STATUS_AWAITING)
-        self.assertEqual(after.turn_number, self.battle.turn_number)
-
-    def test_choosing_it_is_refused(self):
-        self.assert_refused(
-            self.act(
-                {
-                    "letter": self.refused["letter"],
-                    "target_id": self.refused.get("target_id"),
-                    "spell_key": self.refused.get("spell_key") or "",
-                }
-            )
-        )
-
-    def test_handing_it_to_the_ai_is_refused(self):
-        pending = self.battle.pending_input_json
-        for candidate in pending["candidates"]:
-            candidate.pop("ai_choice", None)
-        self.refused["ai_choice"] = True
-        pending["candidates"][0] = self.refused
-        Battle.objects.filter(pk=self.battle.pk).update(pending_input_json=pending)
-        self.battle = Battle.objects.get(pk=self.battle.pk)
-        self.assert_refused(self.act({"ai": True}))
-
-    def test_another_option_is_still_taken(self):
-        other = self.battle.pending_input_json["candidates"][1]
-        response = self.act(
-            {
-                "letter": other["letter"],
-                "target_id": other.get("target_id"),
-                "spell_key": other.get("spell_key") or "",
-            }
-        )
         self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(Battle.objects.get(pk=battle.pk).turn_number, turn + 1)

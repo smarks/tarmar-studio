@@ -39,6 +39,7 @@ from battle.services import (
     record_player_action,
     snapshot_character,
 )
+from battle.tests.choice_bodies import pause_answered
 from battle.turn_menu import borrowed_mana
 from battle.wording import words
 from characters.equipment_rules import EquipmentCatalogError
@@ -616,8 +617,7 @@ class RecordPushedChoiceTest(BaseTestCase):
         self.login_as(self.player)
         url = reverse("battle:act", args=[self.battle.pk])
         body = {
-            "combatant_id": self.seat.pk,
-            "turn": self.pending["turn"],
+            **pause_answered(self.pending),
             "letter": self.offered["letter"],
             "target_id": self.offered["target_id"],
             "spell_key": self.offered["spell_key"],
@@ -738,8 +738,7 @@ class RecordBorrowedChoiceTest(BaseTestCase):
         self.login_as(self.player)
         url = reverse("battle:act", args=[self.battle.pk])
         body = {
-            "combatant_id": self.seat.pk,
-            "turn": self.pending["turn"],
+            **pause_answered(self.pending),
             "letter": self.offered["letter"],
             "target_id": self.offered["target_id"],
             "spell_key": self.offered["spell_key"],

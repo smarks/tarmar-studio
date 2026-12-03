@@ -9,7 +9,7 @@ d20 + to-hit bonus ≥ Target Number  →  HIT
 
 (Only combat attacks use the d20. A **skill check** rolls **2d6 + the
 governing attribute's modifier + your skill level** against a difficulty the
-GM sets, as the [Skills Glossary](../../../characters/prior-experience/skills-glossary)
+Game Master sets, as the [Skills Glossary](../../../characters/prior-experience/skills-glossary)
 defines it — that page is the source. An attribute check with no skill,
 survival saves, and spellcasting still roll **3d6 ≤ attribute**.)
 

@@ -7,6 +7,7 @@ const { test: base, expect } = require('@playwright/test');
 const { startCoverage, stopCoverage } = require('./coverage');
 const { BASE_ACCOUNTS, workerAccount } = require('./accounts');
 const { readDjangoShell } = require('./django');
+const { POSTS, untilAnswered, advanceTurn, confirmTurn } = require('./answered');
 
 // baseURL is 127.0.0.1; the classic arena is the same server under another
 // name. Chromium resolves any *.localhost name to loopback with no DNS, so the
@@ -200,7 +201,7 @@ async function createCharacter(page, characterName = 'E2E Hero') {
 async function createNamedCharacter(page, characterName) {
     await createCharacter(page);
     await page.fill('#id_name', characterName);
-    await page.locator('#id_name').blur();
+    await untilAnswered(page, POSTS.fieldSave, () => page.locator('#id_name').blur());
     await expect(page.locator('.name-field')).toHaveClass(/saved/);
 }
 
@@ -441,6 +442,10 @@ module.exports = {
     logout,
     createCharacter,
     createNamedCharacter,
+    POSTS,
+    untilAnswered,
+    advanceTurn,
+    confirmTurn,
     createBattleViaSetup,
     seedCharacterFromExport,
     submitPassphrase,

@@ -127,9 +127,48 @@ class ImportServiceWords:
 class HelpTextWords:
     """``characters.help_text``'s configured words: what the help beside the
     free skill points says of the skills only a Game Master starts
-    (tarmar-studio #208)."""
+    (tarmar-studio #208), and each core attribute's help (#201), whose
+    ``<field>_governs`` keys ``characters.help_text.GOVERNS_KEY_SUFFIX``
+    names."""
 
     game_master_started_skills: str = sentence("skills", required=("skills",))
+    strength_governs: str = sentence()
+    dexterity_governs: str = sentence()
+    intelligence_governs: str = sentence()
+    wisdom_governs: str = sentence()
+    constitution_governs: str = sentence()
+    charisma_governs: str = sentence()
+    literacy_check: str = sentence("check", required=("check",))
+    fatigue_counts: str = sentence()
+    fatigue_counts_best_of: str = sentence("attributes", required=("attributes",))
+    skill_modifier: str = sentence("attribute", "dice", required=("attribute",))
+    attribute_check: str = sentence("attribute", "dice", required=("attribute",))
+    any_attribute: str = sentence()
+
+
+@dataclass(frozen=True)
+class CreatePageWords:
+    """The Create a Character page's guidance for a newcomer (tarmar-studio
+    #199, #201): what the six core attributes are, how the two ways of setting
+    them differ, and what each form's visibility question covers."""
+
+    attributes_intro: str = sentence()
+    methods_intro: str = sentence()
+    attributes_rules_link: str = sentence()
+    roll_dice_explained: str = sentence(
+        "dice", "count", "sides", "minimum", "maximum", required=("dice",)
+    )
+    score_guide: str = sentence(
+        "average_low",
+        "average_high",
+        "best_modifier",
+        "best_score",
+        "worst_modifier",
+        "worst_score",
+        required=("average_low", "average_high"),
+    )
+    visibility_note_roll: str = sentence()
+    visibility_note_point_buy: str = sentence()
 
 
 @dataclass(frozen=True)
@@ -153,6 +192,30 @@ class MagicWords:
 
 
 @dataclass(frozen=True)
+class SheetWords:
+    """What the character sheet says about its own records (issue #157)."""
+
+    dice_log_dropped: str = sentence("kept", "dropped")
+
+
+@dataclass(frozen=True)
+class AttackWords:
+    """``characters.attack``'s refusals of a weapon it cannot resolve."""
+
+    damage_not_rollable: str = sentence()
+
+
+@dataclass(frozen=True)
+class ModelsWords:
+    """``characters.models``' refusals: why a one-roll record
+    (``Character.rolled_fields``) is not valid (issue #157)."""
+
+    rolled_fields_not_list: str = sentence()
+    rolled_fields_unknown: str = sentence("allowed", "given", required=("given",))
+    rolled_fields_repeated: str = sentence()
+
+
+@dataclass(frozen=True)
 class CharactersRefusalWords:
     """The whole file: one table per module, and the phrases they share."""
 
@@ -163,7 +226,11 @@ class CharactersRefusalWords:
     views_access: ViewsAccessWords
     import_service: ImportServiceWords
     help_text: HelpTextWords
+    create_page: CreatePageWords
     magic: MagicWords
+    sheet: SheetWords
+    attack: AttackWords
+    models: ModelsWords
 
 
 def load_refusal_words(path: Path) -> CharactersRefusalWords:

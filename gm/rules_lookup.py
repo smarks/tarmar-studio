@@ -36,6 +36,7 @@ from characters.skills import (
     survival_targets,
     track_key_for,
 )
+from common.roles import GAME_MASTER
 
 #: The longest a subject may be, so a plan cannot smuggle prose in here.
 MAX_SUBJECT_CHARS = 60
@@ -167,7 +168,7 @@ def _origins(_narrowing: str = "") -> str:
     for row in rules.location.rows:
         if row.literacy_modifier is None:
             rows.append(
-                f"{row.label}: the Game Master decides what it gives and whether "
+                f"{row.label}: the {GAME_MASTER} decides what it gives and whether "
                 "the character can read"
             )
             continue
@@ -191,7 +192,7 @@ def _starting_coin(_narrowing: str = "") -> str:
         elif coin is not None:
             rows.append(f"{row.label} {coin}")
         else:
-            rows.append(f"{row.label}: the Game Master sets it")
+            rows.append(f"{row.label}: the {GAME_MASTER} sets it")
     return "Starting coin, rolled with the wealth level, once: " + "; ".join(rows) + "."
 
 
@@ -212,7 +213,7 @@ def _skill_check(skill: str = "") -> str:
     general = (
         f"Skill check: roll {checks.dice}, add the governing attribute's "
         "modifier (from its aged score) and the skill level, against a "
-        f"difficulty the Game Master sets (0 to {MAX_DIFFICULTY}); a player "
+        f"difficulty the {GAME_MASTER} sets (0 to {MAX_DIFFICULTY}); a player "
         f"sets none. A natural {checks.natural_success} always succeeds and a "
         f"natural {checks.natural_failure} always fails; untrained, the "
         "modifier alone. Luck is not rolled as a check."
@@ -246,7 +247,7 @@ def _attribute_check(_narrowing: str = "") -> str:
         f"{signed(MINOR_INJURY_ROLL_PENALTY)} with a pool down to half (but "
         f"above {SEVERE_INJURY_BAND_TOP}), {signed(SEVERE_INJURY_ROLL_PENALTY)} "
         f"with a pool at 1 to {SEVERE_INJURY_BAND_TOP}, the worse pool "
-        "governing. The Game Master may state a total "
+        f"governing. The {GAME_MASTER} may state a total "
         f"({check.minimum} to {check.maximum}) rolled at his table, and set a "
         f"modifier ({signed(-limit)} to {signed(limit)}) on the score after any "
         "injury for the situation; a player sets neither. That modifier is not "

@@ -118,29 +118,29 @@ describe('the working line through one turn', () => {
         const turn = chat.streamMessage({ session_id: 7, message: 'I test my nerve' });
         await settle();
         expect(statusLine().hidden).toBe(false);
-        expect(statusLine().textContent).toBe('The Game Master is working');
+        expect(statusLine().textContent).toBe(`The ${TEST_ROLE_NAMES.ai.formal} is working`);
 
         stream.send({ token: 'The warden weighs it. ' });
         await settle();
-        expect(statusLine().textContent).toBe('The Game Master is working: writing');
+        expect(statusLine().textContent).toBe(`The ${TEST_ROLE_NAMES.ai.formal} is working: writing`);
 
         // The marker is being written now: nothing more will be shown until
         // the step has run, and the line says what the step is.
         stream.send({ status: 'preparing 5 years on the underworld track' });
         await settle();
         expect(statusLine().textContent)
-            .toBe('The Game Master is working: preparing 5 years on the underworld track');
+            .toBe(`The ${TEST_ROLE_NAMES.ai.formal} is working: preparing 5 years on the underworld track`);
 
         stream.send({ procedure: { label: '5 years on the underworld track', lines: ['⚙️ 5 years'] } });
         await settle();
         expect(statusLine().textContent)
-            .toBe('The Game Master is working: 5 years on the underworld track');
+            .toBe(`The ${TEST_ROLE_NAMES.ai.formal} is working: 5 years on the underworld track`);
 
         // The next pass is quiet: the turn is alive, and says how long it has
         // been going.
         stream.send({ status: 'thinking', elapsed: 40 });
         await settle();
-        expect(statusLine().textContent).toBe('The Game Master is working: thinking, 40s');
+        expect(statusLine().textContent).toBe(`The ${TEST_ROLE_NAMES.ai.formal} is working: thinking, 40s`);
 
         stream.send({ done: true, full_response: 'The warden steps aside.' });
         stream.end();
@@ -162,11 +162,11 @@ describe('the working line through one turn', () => {
         stream.send({ status: 'thinking', elapsed: 12 });
         await settle();
 
-        expect(statusLine().textContent).toBe('The Game Master is working: thinking, 40s');
+        expect(statusLine().textContent).toBe(`The ${TEST_ROLE_NAMES.ai.formal} is working: thinking, 40s`);
 
         stream.send({ status: 'thinking', elapsed: 51 });
         await settle();
-        expect(statusLine().textContent).toBe('The Game Master is working: thinking, 51s');
+        expect(statusLine().textContent).toBe(`The ${TEST_ROLE_NAMES.ai.formal} is working: thinking, 51s`);
 
         stream.end();
         await turn;
@@ -185,7 +185,7 @@ describe('the working line through one turn', () => {
         await settle();
 
         expect(statusLine().textContent)
-            .toBe('The Game Master is working: preparing 3d6 for a test of nerve');
+            .toBe(`The ${TEST_ROLE_NAMES.ai.formal} is working: preparing 3d6 for a test of nerve`);
 
         stream.end();
         await turn;
@@ -252,11 +252,11 @@ describe('a turn waiting behind other tables (issue #64)', () => {
         // Served: the silences after that are the model working.
         stream.send({ status: 'planning', elapsed: 30 });
         await settle();
-        expect(statusLine().textContent).toBe('The Game Master is working: planning, 30s');
+        expect(statusLine().textContent).toBe(`The ${TEST_ROLE_NAMES.ai.formal} is working: planning, 30s`);
 
         stream.send({ token: 'The door opens.' });
         await settle();
-        expect(statusLine().textContent).toBe('The Game Master is working: writing');
+        expect(statusLine().textContent).toBe(`The ${TEST_ROLE_NAMES.ai.formal} is working: writing`);
 
         stream.send({ done: true, full_response: 'The door opens.' });
         stream.end();

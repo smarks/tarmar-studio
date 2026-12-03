@@ -26,6 +26,8 @@ a classic snapshot, so a Tarmar-only import chain never pulls it in.
 
 from __future__ import annotations
 
+import copy
+
 from tarmar_engine.profile import CLASSIC_MELEE_NAME, TARMAR
 
 from .engine.state import BattleState
@@ -98,12 +100,21 @@ def tarmar_state(snapshot: dict) -> BattleState:
     so an entry with no spell skill levels takes its mastery's. A figure
     snapshotted since has the two equal, so the fill changes nothing for it.
 
+    The state is built from a deep copy of ``snapshot``, never from it
+    (tarmar-studio #215 review): the state's lists (a figure's ``hth_with``,
+    ``active_spells``, ``weapon_skills``) would otherwise be the snapshot's
+    own, so a turn run on the state and thrown away (the dry run of
+    :func:`battle.services._dry_run_turn`) or a ruling filled onto it for
+    a page would write into ``battle.state_json``, and the next save of the
+    battle would keep it.
+
     Args:
         snapshot: A Tarmar ``state_json``, or the lobby's assembled one.
 
     Returns:
         The engine's state.
     """
+    snapshot = copy.deepcopy(snapshot)
     combatants = []
     for entry in snapshot.get("combatants", []):
         if not entry.get("spell_skill_levels"):
@@ -118,6 +129,9 @@ def tarmar_state(snapshot: dict) -> BattleState:
 def load_state(snapshot: dict, profile_name: str):
     """Rebuild the state in ``snapshot``, as the named profile's state type.
 
+    Either profile's state is built from a deep copy of ``snapshot``, never
+    from it, for :func:`tarmar_state`'s reason.
+
     Args:
         snapshot: A dict written by :func:`dump_state`.
         profile_name: The battle's ``rules_profile``.
@@ -131,7 +145,7 @@ def load_state(snapshot: dict, profile_name: str):
     # quarantined from every Tarmar-canon import chain.
     from tarmar_engine.classic.state import GameState
 
-    return GameState.from_dict(snapshot)
+    return GameState.from_dict(copy.deepcopy(snapshot))
 
 
 def roster_entries(snapshot: dict) -> list:

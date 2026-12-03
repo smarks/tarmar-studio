@@ -33,6 +33,7 @@ from characters.services import (
     ORIGIN_FIXED_REASON,
     CharacterChangeError,
 )
+from common.roles import DM
 from common.test_helpers import BaseTestCase, create_character
 from gm.models import GMSession, SessionCharacter
 
@@ -694,7 +695,7 @@ class BackgroundSummaryTest(BaseTestCase):
 
         self.assertEqual(
             character.background_summary,
-            "origin Rural; provenance Merchant (Trader); wealth Rich, Consult GM "
+            f"origin Rural; provenance Merchant (Trader); wealth Rich, Consult {DM} "
             "for starting coin",
         )
 

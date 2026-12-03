@@ -45,6 +45,7 @@ from accounts.models import User
 from character_export.export_utils import (
     EXPORTABLE_FIELDS,
 )
+from common.roles import GAME_MASTER
 
 from . import services
 from .constants import (
@@ -402,6 +403,15 @@ def validate_import_payload(payload: object) -> ImportedCharacter:
         raise CharacterImportError(validation_error.messages[0]) from None
 
     fields = {key: data[key] for key in EXPORTABLE_FIELDS if key in data}
+    # A file exported before issue #157 holds the point-buy hold and the
+    # one-roll record only as dice-log lines: read them off its log, as
+    # migration 0031 did for the characters stored then, so a Game Master's
+    # import keeps them as it keeps the log. A player's import gives both a
+    # fresh character's values whatever the file says (held_to_player).
+    if "dice_log" in fields:
+        records = services.roll_records_in_log(str(fields["dice_log"] or ""))
+        fields.setdefault("scores_bought", records.scores_bought)
+        fields.setdefault("rolled_fields", records.rolled_fields)
     # The name is validated explicitly above (presence, length, pattern), so
     # full_clean later excludes it. There is nothing else for it to check:
     # a character's identity is its id and two may share a name (issue #571).
@@ -552,7 +562,7 @@ def _describe(name: str, value: object) -> str:
         return "the record that literacy was rolled"
     if name == "literacy_ruling":
         return (
-            "the Game Master's literacy ruling "
+            f"the {GAME_MASTER}'s literacy ruling "
             f"({'literate' if value else 'illiterate'})"
         )
     if name in ("skills", "spells") and isinstance(value, dict):
@@ -565,7 +575,7 @@ def _describe(name: str, value: object) -> str:
     if name in services.player_chosen_face_reasons():
         return (
             f"{name.replace('_', ' ')} {value} (a chain comes only from the dice "
-            "or a Game Master, and no character of yours is the record this "
+            f"or a {GAME_MASTER}, and no character of yours is the record this "
             "file came from)"
         )
     if name == "total_xp":
@@ -580,13 +590,17 @@ def _describe(name: str, value: object) -> str:
 
 
 #: What the notice does not name as dropped: the equipment, named item by
-#: item instead; the dice log, a record of rolls and not a value; the death
-#: cause, which the death names; and the background flags, which the
-#: provenance and wealth they stand for name.
+#: item instead; the dice log and the records kept beside it (issue #157),
+#: records of rolls and not values; the death cause, which the death names;
+#: and the background flags, which the provenance and wealth they stand for
+#: name.
 _NOT_NAMED = frozenset(
     {
         "equipment",
         "dice_log",
+        "dice_log_lines_dropped",
+        "scores_bought",
+        "rolled_fields",
         "death_cause",
         "provenance_recorded",
         "location_recorded",
@@ -730,7 +744,7 @@ def _gear_left_out(equipment: Sequence[dict]) -> list[str]:
         quantity = int(entry.get("quantity", 1) or 1)
         called = (item or {}).get("name") or entry.get("name") or item_id
         if item is None:
-            left_out.append(f"{called} (a custom item is a Game Master's to add)")
+            left_out.append(f"{called} (a custom item is a {GAME_MASTER}'s to add)")
         else:
             left_out.append(f"{quantity} × {called} ({UNROLLED_WEALTH_BUYS_NOTHING})")
     return left_out
@@ -819,12 +833,14 @@ def _unchosen_faces(
 
     Returns:
         ``(changes, site_rolls_kept)``: each field to set -- a blanked value
-        at the model's default, or the dice log recording a kept chain -- and
-        a line for the notice for each chain kept.
+        at the model's default, or the dice log and the one-roll record
+        (``rolled_fields``, issue #157) recording a kept roll -- and a line
+        for the notice for each chain kept.
     """
     changes: dict[str, object] = {}
     site_rolls_kept: list[str] = []
     kept_lines: list[str] = []
+    kept_rolls: list[str] = []
     source: Character | None = None
     looked_up = False
 
@@ -869,15 +885,17 @@ def _unchosen_faces(
             if (
                 matched is None
                 or getattr(matched, rolled_field) != value
-                or not services.roll_lines(matched.dice_log or "", rolled_field)
+                or not services.field_rolled(matched, rolled_field)
             ):
                 continue
         kept_lines.append(
             f"{services.ROLL_LOG_LABELS[rolled_field]}: kept from your character "
             f"{matched.name} on import = {value}"
         )
+        kept_rolls.append(rolled_field)
     if kept_lines:
         changes["dice_log"] = "\n".join(kept_lines)
+        changes["rolled_fields"] = kept_rolls
     return changes, site_rolls_kept
 
 

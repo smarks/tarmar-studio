@@ -24,13 +24,13 @@ function characterId(page) {
 }
 
 /**
- * The body of the help disclosure for ``key``.
+ * The body of the help disclosure for ``key``, found by the key it carries:
+ * its button is named for the words on screen, not the key (#201).
  * @param {import('@playwright/test').Page} page
  * @param {string} key
  */
 function helpBody(page, key) {
-    const label = key.replace(/_/g, ' ');
-    return page.locator(`details.help:has(summary[aria-label="Help for ${label}"]) .help-body`).first();
+    return page.locator(`details.help[data-help="${key}"] .help-body`).first();
 }
 
 test.describe('The sheet states the loaded canon\'s numbers (#68)', () => {
@@ -76,20 +76,23 @@ test.describe('The sheet states the loaded canon\'s numbers (#68)', () => {
         await expect(page.locator('#roll-literacy-btn')).toHaveText(`Roll literacy (${rules.literacy_dice})`);
     });
 
-    test('the sheet\'s help states the canon\'s creation dice and checks', async ({ page }) => {
+    test('the sheet\'s help states the canon\'s check dice', async ({ page }) => {
         const rules = loadedCharacterRules();
         const skills = loadedSkillRules();
         await loginAs(page, TEST_USER);
         await createCharacter(page, 'Prose Helpwright');
 
+        // Each attribute's help names the canon's check dice, in configured
+        // words this spec does not type (tarmar-studio #201). The creation
+        // dice it once named now sit on the creation page, beside its methods.
+        const check = skills.skill_check;
+        await expect(helpBody(page, 'strength')).toContainText(`${check.dice} roll`);
         await expect(helpBody(page, 'strength')).toContainText(
-            `either rolled ${rules.attribute_dice} in order or bought by dividing `
-            + `${rules.point_buy.total} points among them.`
+            `${skills.attribute_check.dice} ≤`
         );
         await expect(helpBody(page, 'fatigue')).toContainText(
             `Formula: ${rules.fatigue.help_formula}.`
         );
-        const check = skills.skill_check;
         await expect(helpBody(page, 'skill_check')).toContainText(
             `Roll ${check.dice} + the governing attribute's modifier + your skill level`
         );
@@ -97,7 +100,7 @@ test.describe('The sheet states the loaded canon\'s numbers (#68)', () => {
             `A natural ${check.natural_success} always succeeds`
         );
         await expect(helpBody(page, 'skill_check')).toContainText(
-            `${skills.attribute_check.dice} ≤ the attribute instead.`
+            `${skills.attribute_check.dice} ≤`
         );
     });
 

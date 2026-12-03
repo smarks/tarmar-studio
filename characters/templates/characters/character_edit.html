@@ -9,6 +9,7 @@
 {% block title %}{{ character.name }}{% endblock %}
 
 {% block extra_head %}
+<link rel="stylesheet" href="{% static 'css/help-disclosure.css' %}">
 <link rel="stylesheet" href="{% static 'css/character-edit.css' %}">
 {% endblock %}
 
@@ -74,7 +75,7 @@ badge in place).
         Public &mdash; any registered user can view this character
     </label>
     {% else %}
-    <span class="visibility-note">You are viewing {{ character.user.username }}&rsquo;s character. Only the owner and DMs can edit it.</span>
+    <span class="visibility-note">You are viewing {{ character.user.username }}&rsquo;s character. Only the owner and {% role_name "human" "informal_plural" %} can edit it.</span>
     {% endif %}
 </p>
 
@@ -114,12 +115,12 @@ runs.
         <h2>Core Attributes</h2>
         <table class="stats-table scroll-cue">
             <tr>
-                <th>STR{% help_for "strength" %}</th>
-                <th>DEX{% help_for "dexterity" %}</th>
-                <th>INT{% help_for "intelligence" %}</th>
-                <th>WIS{% help_for "wisdom" %}</th>
-                <th>CON{% help_for "constitution" %}</th>
-                <th>CHR{% help_for "charisma" %}</th>
+                {% include "characters/_help_th.html" with label="STR" key="strength" %}
+                {% include "characters/_help_th.html" with label="DEX" key="dexterity" %}
+                {% include "characters/_help_th.html" with label="INT" key="intelligence" %}
+                {% include "characters/_help_th.html" with label="WIS" key="wisdom" %}
+                {% include "characters/_help_th.html" with label="CON" key="constitution" %}
+                {% include "characters/_help_th.html" with label="CHR" key="charisma" %}
             </tr>
             <tr>
                 <td>{% editable_attribute character "strength" can_edit %}</td>
@@ -146,7 +147,7 @@ runs.
         <h2>Physical Attributes</h2>
         <table class="physical-table scroll-cue">
             <tr>
-                <th>Appearance{% help_for "appearance" %}</th>
+                {% include "characters/_help_th.html" with label="Appearance" key="appearance" %}
                 <td>
                     {% editable_text character "appearance_roll" can_edit "Appearance" %}
                     {% if can_edit and sheet_rolls.appearance.available %}
@@ -192,7 +193,7 @@ runs.
                 <th>Dragonborn</th>
                 <td>
                     {% if can_edit %}<div class="editable-field" data-field="is_dragonborn"><input type="checkbox" class="autosave" aria-label="Dragonborn"{% if character.is_dragonborn %} checked{% endif %}></div>{% else %}{{ character.is_dragonborn|yesno:"Yes,No" }}{% endif %}
-                    <span class="formula">The Game Master's secret: the player's sheet never shows it.</span>
+                    <span class="formula">The {% role_name "human" "formal" %}'s secret: the player's sheet never shows it.</span>
                 </td>
             </tr>
             {% endif %}
@@ -203,7 +204,7 @@ runs.
         <h2>Derived Attributes</h2>
         <table>
             <tr>
-                <th>Fatigue{% help_for "fatigue" %}</th>
+                {% include "characters/_help_th.html" with label="Fatigue" key="fatigue" %}
                 <td><span class="derived-value" id="fatigue">{{ character.fatigue|default_if_none:"—" }}</span></td>
                 <td class="formula">{{ fatigue_formula }}</td>
             </tr>
@@ -214,7 +215,7 @@ runs.
             one roll and a Game Master may ask for another (issue #590), so the button
             renders for an editor and the server decides.{% endcomment %}
             <tr>
-                <th>Fatigue roll{% help_for "fatigue_roll" %}</th>
+                {% include "characters/_help_th.html" with label="Fatigue roll" key="fatigue_roll" %}
                 <td>
                     <span class="derived-value" id="fatigue-roll">{{ character.fatigue_roll|default_if_none:"—" }}</span>
                     {% if can_edit and can_roll_fatigue %}
@@ -224,17 +225,17 @@ runs.
                 <td class="formula">{{ fatigue_dice }}, rolled once</td>
             </tr>
             <tr>
-                <th>Body{% help_for "body" %}</th>
+                {% include "characters/_help_th.html" with label="Body" key="body" %}
                 <td><span class="derived-value" id="body">{{ character.body|default_if_none:"—" }}</span></td>
                 <td class="formula">2/3 of Fatigue, rounded up</td>
             </tr>
             <tr>
-                <th>Physical{% help_for "physical" %}</th>
+                {% include "characters/_help_th.html" with label="Physical" key="physical" %}
                 <td><span class="derived-value" id="physical">{{ character.physical|default_if_none:"—" }}</span></td>
                 <td class="formula">(STR + DEX + CON) / 2, rounded up</td>
             </tr>
             <tr>
-                <th>Mental{% help_for "mental" %}</th>
+                {% include "characters/_help_th.html" with label="Mental" key="mental" %}
                 <td><span class="derived-value" id="mental">{{ character.mental|default_if_none:"—" }}</span></td>
                 <td class="formula">(WIS + INT + CHA) / 2, rounded up</td>
             </tr>
@@ -242,7 +243,7 @@ runs.
     </div>
 
     <div id="injury-thresholds-section" class="stats-section">
-        <h2>Injury Thresholds{% help_for "injury_thresholds" %}</h2>
+        {% include "characters/_help_heading.html" with level=2 label="Injury Thresholds" key="injury_thresholds" %}
         {# Swapped wholesale by character-edit.js from the server's re-render, so the #}
         {# table appears the moment a character becomes complete (issues #571, #639). #}
         <div id="injury-thresholds">
@@ -251,7 +252,7 @@ runs.
     </div>
 
     <div id="provenance" class="stats-section">
-        <h2>Provenance{% help_for "provenance_class" %}</h2>
+        {% include "characters/_help_heading.html" with level=2 label="Provenance" key="provenance_class" %}
         <table class="physical-table scroll-cue">
             <tr>
                 <th>Social Class</th>
@@ -274,7 +275,7 @@ runs.
     </div>
 
     <div id="location" class="stats-section">
-        <h2>Location{% help_for "location" %}</h2>
+        {% include "characters/_help_heading.html" with level=2 label="Location" key="location" %}
         <table class="physical-table scroll-cue">
             <tr>
                 <th>Origin</th>
@@ -304,8 +305,8 @@ runs.
             Rendered only where the model carries the field (migration 0022).{% endcomment %}
             {% if sheet_fields.origin_ruling %}
             <tr id="origin-ruling-row"{% if not character.origin_defers_to_game_master %} hidden{% endif %}>
-                <th>Game Master's ruling</th>
-                <td>{% editable_text character "origin_ruling" can_edit "Game Master's ruling on the origin" %}</td>
+                <th>{% role_name "human" "formal" %}'s ruling</th>
+                <td>{% role_name "human" "formal" as game_master %}{% editable_text character "origin_ruling" can_edit game_master|add:"'s ruling on the origin" %}</td>
             </tr>
             {% endif %}
             <tr id="literacy-row">
@@ -319,7 +320,7 @@ runs.
                     {% if may_rule_literacy %}
                     {% comment %}The Game Master's ruling (issue #743): an origin the rules leave to him has no check to roll, so he decides. Hidden, not left out, at any other origin, since changing the Origin can bring it back.{% endcomment %}
                     <span id="literacy-ruling-control"{% if not can_rule_literacy %} hidden{% endif %}>
-                        <label for="literacy-ruling-select">Game Master's ruling</label>
+                        <label for="literacy-ruling-select">{% role_name "human" "formal" %}'s ruling</label>
                         <select id="literacy-ruling-select">
                             <option value=""{% if character.literacy_ruling is None %} selected{% endif %}>Undecided</option>
                             <option value="literate"{% if character.literacy_ruling is True %} selected{% endif %}>Literate</option>
@@ -336,7 +337,7 @@ runs.
     </div>
 
     <div id="wealth" class="stats-section">
-        <h2>Wealth{% help_for "wealth_level" %}</h2>
+        {% include "characters/_help_heading.html" with level=2 label="Wealth" key="wealth_level" %}
         <table class="physical-table scroll-cue">
             <tr>
                 <th>Level</th>
@@ -347,7 +348,7 @@ runs.
             <tr>
                 <th>Starting Coin</th>
                 <td>
-                    {% editable_number character "starting_coin" can_edit "Starting Coin" empty="Consult GM" %}
+                    {% role_name "human" "informal" as dm %}{% editable_number character "starting_coin" can_edit "Starting Coin" empty="Consult "|add:dm %}
                     {% comment %}Rendered hidden for a Game Master while the wealth gives no coin, so a
                     wealth change that makes the coin rollable can show it (#792 sweep).{% endcomment %}
                     {% if can_edit and is_game_master or can_edit and sheet_rolls.starting_coin.available %}
@@ -382,7 +383,7 @@ runs.
             <label>Reason
                 <input type="text" name="reason" maxlength="{{ text_limits.coin_reason }}" aria-label="Reason for the coin">
             </label>
-            <button type="button" class="button secondary mechanics-submit">Move coin (Game Master)</button>
+            <button type="button" class="button secondary mechanics-submit">Move coin ({% role_name "human" "informal" %})</button>
             <span class="mechanics-error" role="alert" hidden></span>
         </div>
         {% endif %}
@@ -390,7 +391,7 @@ runs.
 
     <!-- Skills Section -->
     <div id="skills" class="stats-section">
-        <h2>Skills & Experience{% help_for "experience_term" %}</h2>
+        {% include "characters/_help_heading.html" with level=2 label="Skills & Experience" key="experience_term" %}
 
         <div class="skills-summary">
             <div class="summary-item">
@@ -533,17 +534,17 @@ runs.
         {% comment %}Hidden, not left out, until the character is complete: the
         response that completes it shows it (issue #764).{% endcomment %}
         <div class="skill-check" id="skill-check" data-mechanics-form="skillCheckUrl" data-result="skill-check-result"{% if not character.is_complete %} hidden{% endif %}>
-            <h3>Skill check{% help_for "skill_check" %}</h3>
+            {% include "characters/_help_heading.html" with level=3 label="Skill check" key="skill_check" %}
             <label>Skill
                 <select name="skill" id="skill-check-skill" aria-label="Skill to check">
                     {% include "characters/_skill_check_options.html" %}
                 </select>
             </label>
             {% if is_game_master %}
-            <label>Difficulty (Game Master)
+            <label>Difficulty ({% role_name "human" "informal" %})
                 <input type="number" name="difficulty" id="skill-check-difficulty" min="0" max="{{ number_limits.check_difficulty }}" aria-label="Difficulty">
             </label>
-            <label>Attribute (Game Master)
+            <label>Attribute ({% role_name "human" "informal" %})
                 <select name="attribute" aria-label="Substitute attribute">
                     <option value="">Governing attribute</option>
                     {% for attribute in skill_check_attributes %}
@@ -563,7 +564,7 @@ runs.
     <!-- Magic (issues #774, #755): the spells the character knows and the Mana
          Pool the battle seats them with. -->
     <div id="magic" class="stats-section">
-        <h2>Magic{% help_for "free_spell_points" %}</h2>
+        {% include "characters/_help_heading.html" with level=2 label="Magic" key="free_spell_points" %}
         <p class="mana-pool">Mana: <strong id="mana-current">{{ current_mana }}</strong> of a Pool of <strong id="mana-pool">{{ character.free_spell_points }}</strong></p>
         {% comment %}The school of magic (issue #18): rolled on the canon's table, chosen
         from the row the roll lands on. A canon with no table gates no spell by
@@ -605,7 +606,7 @@ runs.
         {% endif %}
         {% if schools_to_choose %}
         <div class="choose-school" data-mechanics-form="chooseSchoolUrl" data-reload="true">
-            <label>{% if is_game_master %}Set the school (Game Master){% else %}Choose your school from the roll's list{% endif %}
+            <label>{% if is_game_master %}Set the school ({% role_name "human" "informal" %}){% else %}Choose your school from the roll's list{% endif %}
                 <select name="school" id="choose-school-select" aria-label="School of magic">
                     {% for school in schools_to_choose %}
                     <option value="{{ school }}">{{ school }}</option>
@@ -620,7 +621,7 @@ runs.
         {% comment %}A player's control spends a free point: hidden, not left out, at
         none, so a run that earns one shows it (issue #792).{% endcomment %}
         <div class="learn-spell{% if not is_game_master %} needs-free-points{% endif %}" data-mechanics-form="learnSpellUrl" data-reload="true"{% if not is_game_master and character.free_skill_points <= 0 %} hidden{% endif %}>
-            <label>{% if is_game_master %}Teach (Game Master, spends no points){% else %}Put a skill point into{% endif %}
+            <label>{% if is_game_master %}Teach ({% role_name "human" "informal" %}, spends no points){% else %}Put a skill point into{% endif %}
                 <select name="spell" id="learn-spell-select" aria-label="Spell to learn">
                     {% for spell in learnable_spells %}
                     <option value="{{ spell.key }}">{{ spell.name }} ({{ spell.school }} {{ spell.level }})</option>
@@ -633,13 +634,13 @@ runs.
         {% elif magic_schools and not character.magic_school %}
         <p class="learn-spell-note" id="learn-spell-note">Roll and choose a school of magic to learn its spells.</p>
         {% else %}
-        <p class="learn-spell-note" id="learn-spell-note">The battle's spells hold none of the {{ character.magic_school }} school yet; a Game Master may teach a spell of another.</p>
+        <p class="learn-spell-note" id="learn-spell-note">The battle's spells hold none of the {{ character.magic_school }} school yet; a {% role_name "human" "formal" %} may teach a spell of another.</p>
         {% endif %}
         {% comment %}A cast in the story (issue #18): the server rolls, spends the
         mana and writes the history; the line stays until the next cast.{% endcomment %}
         {% if castable_spells %}
         <div class="cast-spell" id="cast-spell" data-mechanics-form="castSpellUrl" data-result="cast-spell-result">
-            <label>{% if is_game_master %}Cast (Game Master, any spell){% else %}Cast a spell you know{% endif %}
+            <label>{% if is_game_master %}Cast ({% role_name "human" "informal" %}, any spell){% else %}Cast a spell you know{% endif %}
                 <select name="spell" id="cast-spell-select" aria-label="Spell to cast">
                     {% for spell in castable_spells %}
                     <option value="{{ spell.key }}">{{ spell.name }} ({{ spell.level }} mana, {{ casting_dice }} ≤ {{ spell.attribute }})</option>
@@ -656,7 +657,7 @@ runs.
         {% endif %}
         {% if is_game_master %}
         <div class="grant-mana" data-mechanics-form="grantManaUrl" data-reload="true">
-            <label>Raise the Mana Pool's maximum (Game Master). Mana a fight spent is restored with the Game Master's pool setting, not here.
+            <label>Raise the Mana Pool's maximum ({% role_name "human" "informal" %}). Mana a fight spent is restored with the {% role_name "human" "formal" %}'s pool setting, not here.
                 <input type="number" name="amount" min="-{{ number_limits.mana_grant }}" max="{{ number_limits.mana_grant }}" aria-label="Mana to grant">
             </label>
             <button type="button" class="button secondary mechanics-submit">Grant</button>
@@ -669,33 +670,33 @@ runs.
 
     <!-- Equipment Section -->
     <div id="equipment" class="stats-section">
-        <h2>Equipment & Encumbrance{% help_for "encumbrance" %}</h2>
+        {% include "characters/_help_heading.html" with level=2 label="Equipment & Encumbrance" key="encumbrance" %}
 
         <!-- Combat Stats -->
         <div class="combat-stats" id="combat-stats">
             <div class="combat-stat-card">
-                <h4>Armor Stops{% help_for "armor_stops" %}</h4>
+                {% include "characters/_help_heading.html" with level=4 label="Armor Stops" key="armor_stops" %}
                 <div class="value" id="armor-stops">{{ character.armor_stops }}</div>
                 <div class="detail">Damage reduction</div>
             </div>
             <div class="combat-stat-card">
-                <h4>Armor DEX Penalty{% help_for "armor_dex_penalty" %}</h4>
+                {% include "characters/_help_heading.html" with level=4 label="Armor DEX Penalty" key="armor_dex_penalty" %}
                 <div class="value {% if character.armor_dex_penalty < 0 %}negative{% endif %}" id="armor-dex-penalty">{{ character.armor_dex_penalty }}</div>
                 <div class="detail">Applied to DEX checks</div>
             </div>
             <div class="combat-stat-card">
-                <h4>DEX Combat Mod{% help_for "dex_combat_mod" %}</h4>
+                {% include "characters/_help_heading.html" with level=4 label="DEX Combat Mod" key="dex_combat_mod" %}
                 {# "—" rather than a number for a character whose DEX nobody has recorded (issue #630). #}
                 <div class="value {% if character.dex_modifier > 0 %}positive{% elif character.dex_modifier < 0 %}negative{% endif %}" id="dex-combat-mod">{% if character.dex_modifier is None %}—{% else %}{{ character.dex_modifier|signed }}{% endif %}</div>
                 <div class="detail">Added to your attack d20</div>
             </div>
             <div class="combat-stat-card">
-                <h4>Dodge{% help_for "dodge_modifier" %}</h4>
+                {% include "characters/_help_heading.html" with level=4 label="Dodge" key="dodge_modifier" %}
                 <div class="value {% if character.dodge_modifier > 0 %}positive{% endif %}" id="dodge-modifier">{% if character.dodge_modifier is None %}—{% else %}+{{ character.dodge_modifier }}{% endif %}</div>
                 <div class="detail">Added to an attacker's Target Number</div>
             </div>
             <div class="combat-stat-card">
-                <h4>Weapon To-Hit{% help_for "weapon_to_hit" %}</h4>
+                {% include "characters/_help_heading.html" with level=4 label="Weapon To-Hit" key="weapon_to_hit" %}
                 <div class="value {% if character.weapon_to_hit_mod > 0 %}positive{% elif character.weapon_to_hit_mod < 0 %}negative{% endif %}" id="weapon-to-hit">{{ character.weapon_to_hit_mod|signed }}</div>
                 <div class="detail">Attack modifier</div>
             </div>
@@ -812,7 +813,7 @@ runs.
             {% if is_game_master %}
             <label class="in-pack-checkbox">
                 <input type="checkbox" id="add-free">
-                Give free (Game Master)
+                Give free ({% role_name "human" "informal" %})
             </label>
             {% endif %}
             <button id="add-equipment-btn" class="button" disabled>Add Item</button>
@@ -825,7 +826,7 @@ runs.
     <!-- Attack Resolution (issue #101). Every number below the form is the
          server's; attack-panel.js formats the response and computes nothing. -->
     <div class="stats-section" id="attack-panel">
-        <h2>Attack Resolution{% help_for "attack_resolution" %}</h2>
+        {% include "characters/_help_heading.html" with level=2 label="Attack Resolution" key="attack_resolution" %}
 
         {% if can_edit %}
         {% comment %}A character whose attributes or Fatigue roll nobody has recorded
@@ -856,7 +857,7 @@ runs.
                the record's to say (issue #753), the same resolver the battle
                board seats a fighter with. The breakdown names it.{% endcomment %}
             <div class="attack-field">
-                <label for="attack-armour-tier">Defender armour <span class="gm-supplied">(GM supplies)</span></label>
+                <label for="attack-armour-tier">Defender armour <span class="gm-supplied">({% role_name "human" "informal" %} supplies)</span></label>
                 <select id="attack-armour-tier">
                     {% for tier in attack_armour_tiers %}
                     <option value="{{ tier }}">{{ tier }}</option>
@@ -864,11 +865,11 @@ runs.
                 </select>
             </div>
             <div class="attack-field">
-                <label for="attack-stops">Defender stops <span class="gm-supplied">(GM supplies)</span></label>
+                <label for="attack-stops">Defender stops <span class="gm-supplied">({% role_name "human" "informal" %} supplies)</span></label>
                 <input type="number" id="attack-stops" value="0" min="0" max="{{ number_limits.armor_stops }}">
             </div>
             <div class="attack-field">
-                <label for="attack-shield">Defender shield <span class="gm-supplied">(GM supplies)</span></label>
+                <label for="attack-shield">Defender shield <span class="gm-supplied">({% role_name "human" "informal" %} supplies)</span></label>
                 <select id="attack-shield">
                     <option value="">None</option>
                     {% for shield in attack_shields %}
@@ -877,7 +878,7 @@ runs.
                 </select>
             </div>
             <div class="attack-field">
-                <label for="attack-dodge">Defender dodge <span class="gm-supplied">(GM supplies)</span></label>
+                <label for="attack-dodge">Defender dodge <span class="gm-supplied">({% role_name "human" "informal" %} supplies)</span></label>
                 <input type="number" id="attack-dodge" value="{{ number_limits.defender_dodge_minimum }}" min="{{ number_limits.defender_dodge_minimum }}" max="{{ number_limits.defender_dodge_maximum }}">
             </div>
             <div class="attack-field">
@@ -904,7 +905,7 @@ runs.
         above rather than offered and then refused, and named here so a player
         holding one is told why instead of hunting for it.
         {% endcomment %}
-        <p class="attack-footnote" id="attack-gm-adjudicated"{% if not attack_gm_adjudicated_weapons %} hidden{% endif %}>Not listed: <span id="attack-gm-adjudicated-names">{% for name in attack_gm_adjudicated_weapons %}{{ name }}{% if not forloop.last %}, {% endif %}{% endfor %}</span> — damage varies, GM adjudicates.</p>
+        <p class="attack-footnote" id="attack-gm-adjudicated"{% if not attack_gm_adjudicated_weapons %} hidden{% endif %}>Not listed: <span id="attack-gm-adjudicated-names">{% for name in attack_gm_adjudicated_weapons %}{{ name }}{% if not forloop.last %}, {% endif %}{% endfor %}</span> — damage varies, the {% role_name "human" "formal" %} adjudicates.</p>
 
         <!-- Server-rendered combat log, newest first. This is the state-driven
              half: the result above is this page's copy of the last response,
@@ -974,6 +975,9 @@ runs.
     response carries the log back (issues #792, #147).{% endcomment %}
     <div id="dice-log" class="stats-section dice-log"{% if not character.dice_log %} hidden{% endif %}>
         <h2>Dice Roll Log</h2>
+        {% comment %}The log keeps its newest lines; when it has dropped any, it
+        says so, and a roll that trims it repaints the sentence (issue #157).{% endcomment %}
+        <p id="dice-log-dropped" class="dice-log-dropped"{% if not character.dice_log_dropped_note %} hidden{% endif %}>{{ character.dice_log_dropped_note }}</p>
         <pre id="dice-log-text">{{ character.dice_log }}</pre>
     </div>
 

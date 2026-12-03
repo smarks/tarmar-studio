@@ -15,6 +15,7 @@ const { test, expect, loginAs, TEST_ADMIN, TEST_USER } = require('./fixtures');
 const { uniqueStamp } = require('./unique-name');
 const { readDjangoShell } = require('./django');
 const { loadedSkillRules } = require('./skill-rules');
+const { ROLE_NAMES } = require('./role-names');
 
 /** A session of ``account`` holding one complete character of theirs. */
 function seedSession(name, account = TEST_ADMIN, mode = 'aide') {
@@ -82,9 +83,9 @@ test.describe('GM chat — a Game Master records deaths, XP, coin and skill chec
         await send(page, `${name} makes a wisdom check at ${check.maximum} with ${check.modifier_limit}`);
         await expect(checks).toHaveCount(1);
         await expect(checks.last()).toContainText(
-            `wisdom check, ${check.dice} stated by a Game Master = ${check.maximum}`
+            `wisdom check, ${check.dice} stated by a ${ROLE_NAMES.human.formal} = ${check.maximum}`
         );
-        await expect(checks.last()).toContainText(`+${check.modifier_limit} modifier set by a Game Master`);
+        await expect(checks.last()).toContainText(`+${check.modifier_limit} modifier set by a ${ROLE_NAMES.human.formal}`);
         expect(latestPlanRefusals(sessionId)).toBe('');
 
         // One past either is refused, and the journal says why: the plan is
@@ -107,9 +108,9 @@ test.describe('GM chat — a Game Master records deaths, XP, coin and skill chec
         expect(latestPlanRefusals(sessionId)).toBe('');
         await expect(checks).toHaveCount(2);
         await expect(checks.last()).toContainText(
-            `${check.dice} stated by a Game Master = ${check.minimum + 1}`
+            `${check.dice} stated by a ${ROLE_NAMES.human.formal} = ${check.minimum + 1}`
         );
-        await expect(checks.last()).toContainText(`-${check.modifier_limit} modifier set by a Game Master`);
+        await expect(checks.last()).toContainText(`-${check.modifier_limit} modifier set by a ${ROLE_NAMES.human.formal}`);
     });
 
     test('each is a chip in the chat and a change on the record', async ({ page }, testInfo) => {

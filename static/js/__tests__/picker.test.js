@@ -207,6 +207,21 @@ test('a failed search says so in the status line and leaves the rows', async () 
     expect(picker.querySelectorAll('li')).toHaveLength(2);
 });
 
+test('a failed search marks its status line, and the next answer clears it', async () => {
+    // A page that folds the picker away keeps it open while the mark is there
+    // (the Game Master page on a phone, issue #206).
+    const picker = buildPicker();
+    global.fetch = jest.fn(() => Promise.resolve({ ok: false, status: 500 }));
+    const { loadPage, FAILED_ATTRIBUTE } = loadPicker();
+
+    await loadPage(picker, 1);
+    expect(picker.querySelector(`[${FAILED_ATTRIBUTE}]`)).not.toBeNull();
+
+    answering('<ul><li>Wren</li></ul><p data-picker-status>1 character</p>');
+    await loadPage(picker, 1);
+    expect(picker.querySelector(`[${FAILED_ATTRIBUTE}]`)).toBeNull();
+});
+
 test('a network failure is reported the same way', async () => {
     const picker = buildPicker();
     answering(new Error('offline'));

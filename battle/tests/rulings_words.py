@@ -9,6 +9,8 @@ the gate hints' (#77): tests pin the code to its configuration, not to the
 file; ``test_wording`` checks the shipped file itself.
 """
 
+import json
+from collections.abc import Mapping
 from pathlib import Path
 
 from django.conf import settings
@@ -33,3 +35,31 @@ SHIPPED_WORDS = load_rulings_wording(
 
 #: A class or method decorator: run under :data:`SHIPPED_WORDS`.
 with_shipped_words = override_settings(BATTLE_RULINGS_WORDING=SHIPPED_WORDS)
+
+
+def rulings_text(tables: Mapping[str, Mapping[str, str | Mapping[str, str]]]) -> str:
+    """``tables`` written as a rulings file, for a test to load.
+
+    Args:
+        tables: Each table's keys and sentences, as ``tomllib`` reads the
+            file; a table of sentences (``[battle_log.options]``) is a dict.
+
+    Returns:
+        The file's text: a sentence as a basic string, a table of sentences
+        inline.
+    """
+    return "\n".join(
+        f"[{name}]\n"
+        + "\n".join(f"{key} = {_toml_value(value)}" for key, value in keys.items())
+        for name, keys in tables.items()
+    )
+
+
+def _toml_value(value: str | Mapping[str, str]) -> str:
+    """``value`` as TOML; JSON's string escapes are TOML's basic string's."""
+    if isinstance(value, str):
+        return json.dumps(value)
+    entries = ", ".join(
+        f"{json.dumps(key)} = {json.dumps(text)}" for key, text in value.items()
+    )
+    return f"{{ {entries} }}"

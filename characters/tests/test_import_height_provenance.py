@@ -43,6 +43,8 @@ class HeightChainProvenanceTest(BaseTestCase):
             name="Bran",
             height_roll=CHAIN,
             dice_log=f"Appearance: 1d6: 3\n{CHAIN_LINE}\nWeight: 1d6: 3",
+            # As creation records the rolls beside their lines (issue #157).
+            rolled_fields=["height_roll", "weight_roll"],
         )
 
     def import_file(self, payload: dict) -> Character:
@@ -94,6 +96,7 @@ class HeightChainProvenanceTest(BaseTestCase):
             height_roll="4",
             weight_roll="2",
             dice_log="Height: Demon d6: 4 = 4\nWeight: 1d6: 2",
+            rolled_fields=["height_roll", "weight_roll"],
         )
         self.login_as(self.player)
 
@@ -245,8 +248,11 @@ class HeightChainProvenanceTest(BaseTestCase):
         self.assertEqual(kept.fields["height_roll"], "6.6.6.5")
 
     def test_creation_and_the_sheet_write_the_lines_the_lookup_reads(self):
-        """The dice log's label is the one prefix both sides use."""
-        _stats, lines = roll_physical_features()
+        """Creation records both rolls (issue #157), and its lines are still
+        the ones the reader of an older file's log finds
+        (``services.roll_records_in_log``): one label, both sides."""
+        stats, lines = roll_physical_features()
+        self.assertEqual(stats["rolled_fields"], ["height_roll", "weight_roll"])
         dice_log = "\n".join(lines)
         for field_name in ("height_roll", "weight_roll"):
             with self.subTest(field_name):

@@ -23,9 +23,9 @@ search box with no name, so the form posts only the select's choice.
     {% if choose_session %}
     <label for="play-with-gm-session-{{ character.pk }}">Take {{ character.name }} to</label>
     {% include "_picker.html" with picker=picker %}
-    <button type="submit" class="button">Play with the Game Master</button>
+    <button type="submit" class="button">Play with the {% role_name "ai" "formal" %}</button>
     {% else %}
-    <button type="submit" class="button" aria-label="Play {{ character.name }} with the Game Master">Play</button>
+    <button type="submit" class="button" aria-label="Play {{ character.name }} with the {% role_name "ai" "formal" %}">Play</button>
     {% endif %}
     <p class="play-with-gm-error" role="alert" hidden></p>
 </form>

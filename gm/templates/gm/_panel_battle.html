@@ -28,7 +28,7 @@ data-popout-empty is what the disabled control says instead.
 <section class="gm-panel-tab gm-panel-battle battle-page" id="gm-panel-battle" data-panel-container="battle" role="region" aria-labelledby="gm-panel-tab-battle"{% if panel_battle %} data-popout-url="{% url 'battle:detail' panel_battle.pk %}"{% else %} data-popout-empty="No fight on the board to open yet"{% endif %} hidden>
     <form class="gm-panel-picker gm-fight-form" id="gm-fight-form" data-fight-url="{% url 'gm:fight' %}" data-verdict-url="{% url 'gm:fight_verdict' %}" data-live="{% if battle_live %}true{% else %}false{% endif %}">
         <label class="sr-only" for="gm-fight-foes">Foes to fight (optional)</label>
-        <input type="text" id="gm-fight-foes" placeholder="Foes, e.g. two gray wolves — or leave blank to ask the GM" autocomplete="off" {% if battle_live %}disabled{% endif %}>
+        <input type="text" id="gm-fight-foes" placeholder="Foes, e.g. two gray wolves — or leave blank to ask the {% role_name "ai" "informal" %}" autocomplete="off" {% if battle_live %}disabled{% endif %}>
         <button type="submit" class="btn btn-sm" id="gm-fight-start" {% if battle_live %}disabled title="A fight is already under way"{% endif %}>Fight</button>
     </form>
     <p class="gm-panel-status" id="gm-panel-battle-status" role="status" hidden></p>
@@ -69,6 +69,6 @@ data-popout-empty is what the disabled control says instead.
         {% if working_grants %}{% include "battle/_working_grants.html" with battle=panel_battle %}{% endif %}
     </div>
     {% else %}
-    <p class="gm-sheet-empty" id="gm-battle-empty">No fight on the board. Attach your characters, then press Fight (or type /fight) when the story comes to blows — name the foes, or leave it to the GM.</p>
+    <p class="gm-sheet-empty" id="gm-battle-empty">No fight on the board. Attach your characters, then press Fight (or type /fight) when the story comes to blows — name the foes, or leave it to the {% role_name "ai" "formal" %}.</p>
     {% endif %}
 </section>

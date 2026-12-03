@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% load static %}
 {% load sign_in %}
+{% load wording %}
 
 {% block title %}{{ draft.name|default:"New battle" }}{% endblock %}
 
@@ -33,14 +34,10 @@ whole flow works before any JavaScript runs.
 <header class="setup-masthead">
     <div class="setup-masthead-words">
         <h1>{{ draft.name|default:"New battle" }}</h1>
-        <p class="setup-lede">
-            Set the terms, muster the roster, march. Everything on this page
-            is saved as you go — leave for the character editor and it will
-            be waiting when you come back.
-        </p>
+        <p class="setup-lede">{{ setup_words.lede }}</p>
     </div>
     <form method="post" action="{% url 'battle:setup-discard' draft.pk %}"
-          data-confirm="Discard {{ draft.name|default:'this draft' }}? The draft and its muster are thrown away for good."
+          data-confirm="{% filled setup_words.discard_draft name=draft.name|default:setup_words.unnamed_draft %}"
           data-confirm-label="Discard"
           data-confirm-danger="true">
         {% csrf_token %}
@@ -159,7 +156,7 @@ whole flow works before any JavaScript runs.
 
 <section class="setup-stage" aria-labelledby="stage-muster" id="muster">
     <h2 class="setup-stage-title" id="stage-muster">
-        <span class="setup-stage-numeral">II</span> The muster
+        <span class="setup-stage-numeral">II</span> {{ setup_words.roster_stage }}
     </h2>
     <div class="setup-muster">
         <div class="setup-sources">
@@ -367,14 +364,11 @@ whole flow works before any JavaScript runs.
 
         <div class="setup-ledger">
             <div class="setup-ledger-head">
-                <h3 class="setup-source-title">Muster roll</h3>
-                <p class="setup-capacity">
-                    <span class="setup-capacity-count">{{ muster_total }}</span>
-                    of {{ max_combatants }} places filled
-                </p>
+                <h3 class="setup-source-title">{{ setup_words.roster_heading }}</h3>
+                <p class="setup-capacity">{{ capacity_html }}</p>
                 <div class="setup-capacity-bar"
                      role="img"
-                     aria-label="{{ muster_total }} of {{ max_combatants }} places filled">
+                     aria-label="{{ capacity_label }}">
                     <span style="width: {% widthratio muster_total max_combatants 100 %}%"></span>
                 </div>
             </div>
@@ -437,11 +431,7 @@ whole flow works before any JavaScript runs.
             </ol>
             {% endif %}
             {% else %}
-            <p class="muster-empty">
-                Nobody is mustered yet. Enlist fighters, saved characters,
-                beasts, or open seats from the left — each appears here as a
-                line on the roll.
-            </p>
+            <p class="muster-empty">{{ setup_words.roster_empty }}</p>
             {% endif %}
         </div>
     </div>
@@ -469,10 +459,9 @@ whole flow works before any JavaScript runs.
     {% else %}
     <p class="setup-march-note">
         {% if has_open_seats %}
-        The muster holds open seats, so this opens as a lobby — the fight
-        begins once the seats are settled.
+        {{ setup_words.opens_as_lobby }}
         {% else %}
-        No open seats on the roll, so the battle begins at once.
+        {{ setup_words.begins_at_once }}
         {% endif %}
     </p>
     {% endif %}

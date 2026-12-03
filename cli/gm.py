@@ -20,6 +20,7 @@ except ImportError:
 
 import httpx
 
+from common.roles import AI_DM, AI_GAME_MASTER, GAME_MASTER
 from common.services import ollama_client
 from common.services.sse import ThinkingFilter
 from gm.character_schema import (
@@ -331,7 +332,9 @@ def save_character_file(history: list[ChatMessage], name: str) -> Path | None:
         payload = extract_character_payload(history)
     except json.JSONDecodeError as error:
         spinner.stop()
-        console.print(f"[red]The GM's answer was not valid JSON: {error.msg}[/red]")
+        console.print(
+            f"[red]The {AI_GAME_MASTER}'s answer was not valid JSON: {error.msg}[/red]"
+        )
         return None
     finally:
         spinner.stop()
@@ -344,14 +347,14 @@ def save_character_file(history: list[ChatMessage], name: str) -> Path | None:
     console.print(
         f"[green]Character written to {save_path}[/green] -- import it from "
         "the site's character list. A player's import drops the rolled, "
-        "earned and ruled values in this file; a Game Master's keeps them."
+        f"earned and ruled values in this file; a {GAME_MASTER}'s keeps them."
     )
     return save_path
 
 
 def show_help() -> None:
     """Display available commands."""
-    help_text = """
+    help_text = f"""
 ## Commands
 
 | Command | Description |
@@ -360,10 +363,10 @@ def show_help() -> None:
 | `/load <name>` | Load a saved session |
 | `/saves` | List all saved sessions |
 | `/quit` | Save prompt then exit |
-| `/state` | Ask the GM to summarize current game state |
+| `/state` | Ask the {AI_DM} to summarize current game state |
 | `/reset` | Start a fresh session |
 | `/roll NdN` | Roll dice (e.g., `/roll 3d6`, `/roll 2d6+3`) |
-| `/character [name]` | Write the character the GM has been creating as an importable JSON file |
+| `/character [name]` | Write the character the {AI_DM} has been creating as an importable JSON file |
 | `/rules <question>` | Precise rules lookup (slower -- injects full rules text) |
 | `/help` | Show this help message |
 """
@@ -391,7 +394,7 @@ def main() -> None:
     console.print(
         Panel(
             Text.from_markup(
-                "[bold]Tarmar AI Game Master[/bold]\n"
+                f"[bold]Tarmar {AI_GAME_MASTER}[/bold]\n"
                 "[dim]A local LLM-powered tabletop RPG experience[/dim]\n"
                 "[dim]Type /help for commands[/dim]"
             ),
@@ -530,7 +533,7 @@ def main() -> None:
 
         history.append({"role": "user", "content": user_input})
 
-        console.print(Panel("[bold]GM[/bold]", border_style="magenta"))
+        console.print(Panel(f"[bold]{AI_DM}[/bold]", border_style="magenta"))
         response = stream_response(history, query=user_input)
         if response:
             history.append({"role": "assistant", "content": response})

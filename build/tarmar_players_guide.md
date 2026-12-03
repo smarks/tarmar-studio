@@ -59,8 +59,6 @@
 
 ## Get Started
 
-*Version 2026-09-04 23:07 EDT, merged to main as bd9e50d via PR #284.*
-
 New to Tarmar? Here is the short path from "curious" to "playing." Take the steps in order, or jump to whatever pulls at you.
 
 ### 1. Read the Introduction
@@ -87,7 +85,7 @@ Everything else you can learn at the table, in the moment it matters.
 ### 5. Play
 
 Read Your First Session for what those first
-hours at the table look like and where in the world your story starts. Then sit down with the **Game Master**, bring your character, and start asking the world questions. The best stories here come from choices with real stakes — so make the choice that's interesting, not just the one that's safe.
+hours at the table look like and where in the world your story starts. Then sit down with the **AI-Game Master**, bring your character, and start asking the world questions. The best stories here come from choices with real stakes — so make the choice that's interesting, not just the one that's safe.
 
 ---
 
@@ -124,7 +122,7 @@ Expect three things from your first few hours of play:
   who people think you are in your second. Reputations in Tarmar are built
   the slow way, starting now.
 
-You do not need to know the rules to play. The GM handles the mechanics
+You do not need to know the rules to play. The Game Master handles the mechanics
 until you want them; your job is to say what your character does and mean
 it.
 
@@ -168,14 +166,14 @@ enough to take it on:
   wrong seal, and someone always needs a wall watched overnight. Trouble
   that finds you no matter where you're from.
 
-Your GM will bring one of these threads to the table — or your character's
+Your Game Master will bring one of these threads to the table — or your character's
 own past will supply one. Either way, you don't pick your first adventure
 so much as answer it.
 
-### For the GM
+### For the Game Master
 
-Bringing new players in? The tools on the GM side of the reference string
-these threads together for you (GM access required):
+Bringing new players in? The tools on the Game Master's side of the reference string
+these threads together for you (DM access required):
 
 - The Hook Generator rolls a ready-to-run hook matched
   to a party's experience, and shows its dice.
@@ -222,8 +220,6 @@ Come find them.
 <a id="page-introduction"></a>
 
 ## Welcome to Tarmar
-
-*Version 2026-06-16 20:31 EDT, committed to main as 559277a.*
 
 There is a world that is older than its own memory.
 
@@ -740,7 +736,7 @@ Players can roll 3d6 to determine each attribute **OR** divide **65 points** bet
 
 **House ruling (provisional)** — coordinator's ruling under the standing
 rule; Spencer may overrule. A score can leave 3–18 after creation: a Laborer's +1 STR, DEX or CON raises it
-(to at most 30), a GM may set one, and aging lowers it. The table stops at 3
+(to at most 30), a Game Master may set one, and aging lowers it. The table stops at 3
 and 18 and does not continue: **a score below 3 takes −5 and a score above 18
 takes +5**, the modifier of the nearest row.
 
@@ -779,7 +775,7 @@ takes +5**, the modifier of the nearest row.
 
 ### Secondary Attributes
 
-**Appearance** determines how attractive a character is. Roll 1d6: 1 is pretty, 6 is ugly. If you roll a 1 or 6, ask the GM to further qualify.
+**Appearance** determines how attractive a character is. Roll 1d6: 1 is pretty, 6 is ugly. If you roll a 1 or 6, ask the Game Master to further qualify.
 
 **Height:** Choose or roll 1d6:
 
@@ -872,9 +868,9 @@ These apply to both Fatigue and Body (whichever is worse):
 Characters are grouped into social classes: **Nobility**, **Merchant**, **Commoner**
 
 Roll percentile dice. This page used to let a player choose Merchant or
-Commoner instead, and ask for the GM's sign-off on Nobility without a roll; the
+Commoner instead, and ask for the Game Master's sign-off on Nobility without a roll; the
 ruling of 2026-09-28 overrides that choice: a player rolls provenance once and
-cannot choose it, and only the GM sets it or rolls it again.
+cannot choose it, and only the Game Master sets it or rolls it again.
 
 ### 1-10 Nobility (Roll again)
 
@@ -920,9 +916,9 @@ Roll percentile dice or choose:
 | 71-99      | Rural      |
 | 100        | Consult GM |
 
-A **Consult GM** result is the GM's to decide: where the character is from,
-what that gives them, and whether they can read. The sheet records the GM's
-ruling and says it is one.
+A roll of 100 is the Game Master's to decide: where the character is from,
+what that gives them, and whether they can read. The sheet records the Game
+Master's ruling and says it is one.
 
 ### Location Effects
 
@@ -946,15 +942,15 @@ Roll percentile dice. The table used to let a player choose instead ("or
 choose if you don't want to be rich"); the ruling of 2026-09-28 overrides that
 choice: a player rolls wealth once and cannot choose it. The starting coin is
 rolled with it, once, and choosing a level again never rolls it again; only
-the GM sets wealth or coin, or rolls them again. Rich gives no coin figure:
-the GM sets it.
+the Game Master sets wealth or coin, or rolls them again. Rich gives no coin figure:
+the Game Master sets it.
 
 | Percentile | Level       | Starting Coin         |
 | ---------- | ----------- | --------------------- |
 | 0-15       | Subsistence | 10                    |
 | 16-70      | Moderate    | 100                   |
 | 71-95      | Merchant    | 100 + percentile dice |
-| 96-100     | Rich        | Consult GM            |
+| 96-100     | Rich        | Consult DM            |
 
 ---
 
@@ -1164,7 +1160,7 @@ A skill makes you better at one kind of task. When you attempt something a skill
 covers:
 
 > **Skill check:** roll **2d6 + the governing attribute's modifier + your skill
-> level**, against a difficulty the GM sets. A natural 12 always succeeds; a
+> level**, against a difficulty the Game Master sets. A natural 12 always succeeds; a
 > natural 2 always fails. Untrained, you roll with the attribute modifier alone.
 
 Skill level adds **+1 per level**, so a skill contributes:
@@ -1194,16 +1190,16 @@ The Arcane skill is learned only by invitation (see
 from.) A level V skill (+5) is worth as much as a peak attribute, and climbing
 past it costs steeply but is never barred — so specializing matters. The
 **Governs** column below names the attribute whose modifier the skill rides on;
-the GM may substitute a better-fit attribute for an unusual use.
+the Game Master may substitute a better-fit attribute for an unusual use.
 
 ### Naming and renaming a skill
 
 A skill's name says which rule it falls under, and renaming one never moves its
 points to another skill. You make two choices by name: the craft of a **Maker
 Skill** (once), and a **Village** origin's Street Smarts or Survival. Focusing
-a **Knowledge** on a field is the GM's to allow. A **Weapon** skill is tied to its weapon the same
+a **Knowledge** on a field is the Game Master's to allow. A **Weapon** skill is tied to its weapon the same
 way — *Weapon (Broadsword)* — see [Weapon Classes](#weapon-classes). Moving
-points from one skill to another is the GM's call alone.
+points from one skill to another is the Game Master's call alone.
 
 ### How a skill is granted
 
@@ -1252,7 +1248,7 @@ in full.
 | Appraise | INT | Merchant 15 · Underworld 13 · Civil Service 18 · Craft 10, 18 | Adds to judging the value, quality, and authenticity of goods. (Absorbs the former "Estimate".) |
 | Logistics | INT | Merchant 12 · Civil Service 10 · Craft 9 | Adds to organizing supply, transport, and provisioning for a group or journey. |
 | Literacy | INT | Merchant 7 · Campaigner 12 · Laborer 4 · Magic 3, 4 · Underworld 8 · Civil Service 15, 16 · Craft 8 | Lets you read and write; adds to deciphering or composing documents. Without it, you cannot read at all. |
-| Knowledge | INT | Merchant 17 · Campaigner 13 · Laborer 5 · Magic 14, 15 · Civil Service 6, 7 · Craft 11 · Hunter/Gatherer 12 | Adds to recalling lore, history, and facts. (Taken broadly; the GM may let you focus a field for a larger bonus in it. A focused field is written after the skill, *Knowledge (History)*.) |
+| Knowledge | INT | Merchant 17 · Campaigner 13 · Laborer 5 · Magic 14, 15 · Civil Service 6, 7 · Craft 11 · Hunter/Gatherer 12 | Adds to recalling lore, history, and facts. (Taken broadly; the Game Master may let you focus a field for a larger bonus in it. A focused field is written after the skill, *Knowledge (History)*.) |
 | Contracts/Law | INT | Civil Service 17 | Adds to legal procedure, contracts, and statute. |
 | Maker Skill | INT | Laborer 6, 7 · Craft 13, 14, 15, 16, 17 | A **chosen craft** (smith, carpenter, tailor…), written after the skill: *Maker Skill (Smith)*. Adds to making and repairing in that craft; drives the Craft track's income. |
 | Arts | CHA | Craft 5 | Adds to performing and creating fine art — music, painting, sculpture — and to judging it. |
@@ -1269,7 +1265,7 @@ failed the check cannot read, whatever this skill's level.
 **House ruling (provisional) on a focused Knowledge field** — coordinator's
 ruling under the standing rule; Spencer may overrule. The "larger bonus" a
 focused field gives is **+1** to checks in that field, on top of the skill's
-level. A focused field is the GM's to allow.
+level. A focused field is the Game Master's to allow.
 
 ### Wilderness, survival & labor skills
 
@@ -1383,7 +1379,7 @@ Mana is completely separate from other attributes. A clever weakling may have va
 
 **Roll:** 3d6 ≤ INT or WIS (depending on the spell)
 
-Very low and very high rolls have special effects—some fortunate, some catastrophic. Your GM will tell you what happens.
+Very low and very high rolls have special effects—some fortunate, some catastrophic. Your Game Master will tell you what happens.
 
 **Some spells must hit:** Magic requiring hitting a target needs an additional DEX roll.
 
@@ -1556,7 +1552,7 @@ the attribute that matters most when you cast it.
 [Casting Spells](../casting-spells) it's also the **mana cost** — a level 4
 spell costs 4 mana to cast. *Affinity* is whichever of INT or WIS the
 [Casting Roll](../casting-spells) uses for that spell (3d6 ≤ your attribute);
-*Why* is a one-line reason, not a house rule — your GM has final say on any
+*Why* is a one-line reason, not a house rule — your Game Master has final say on any
 spell not listed here.
 
 **The general split:** INT governs spells that require precise technical
@@ -1583,7 +1579,7 @@ wall of stone into an exact form is technique, not insight.
 | Bolt | 3 | INT | A stronger, single-line application of the same control. | A punishing line of your element, faster and harder-hitting than a Missile, still aimed at one target or in a line through several. The step up in level buys raw power, not new tricks. |
 | Shield (Elemental) | 4 | INT | Holding a precise, constantly-adjusting ward around yourself. | A personal ward that dampens or deflects incoming attacks of the caster's chosen element. It has to track and cancel force in real time, which is why it costs more than the offensive spells beneath it. Distinct from Protection's **Shield**, below — this one only stops its own element. |
 | Barrier | 5 | INT | Shaping a standing, lasting structure out of raw element. | A wall or dome of the chosen element, large enough to block movement and line of sight, or to box enemies in. Holds its shape without the caster's continued attention once it's up, though it still needs renewal to persist past the turn it's cast. |
-| Elemental | 6 | INT | The school's capstone: total command of the medium. | The full expression of the school — a lasting, powerful manifestation of the caster's element, closer to summoning a localized force of nature than throwing a spell. GMs should treat its exact effect as a set-piece, not a fixed stat block. |
+| Elemental | 6 | INT | The school's capstone: total command of the medium. | The full expression of the school — a lasting, powerful manifestation of the caster's element, closer to summoning a localized force of nature than throwing a spell. Game Masters should treat its exact effect as a set-piece, not a fixed stat block. |
 
 ### Passage
 
@@ -1603,7 +1599,7 @@ straight down the list.
 | Lock | 3 | INT | The offensive twin of Knock: precisely jamming a mechanism. | Seals a mundane lock, latch, or door shut against anyone but the caster — the reverse of Knock, and just as easily countered by a rival caster's Knock. |
 | Breathing | 4 | INT | Sustaining an exact physical condition around the body. | Lets the target breathe normally underwater, in smoke, or in thin air for the duration — a precise, sustained alteration of the air immediately around them rather than a change to their body. |
 | Flying | 5 | INT | Continuous, exacting control over the target's own momentum. | Grants the target true, controlled flight for the duration. High-cost and high-value: it turns the vertical axis and any water or chasm into a non-obstacle, which is exactly why it sits near the top of the school. |
-| Pass Wall | 6 | INT | Precisely unmaking a solid barrier for a moment. | Opens a temporary passage straight through a wall or similar solid barrier, closing again once the spell ends (with anyone still inside when it closes at the GM's mercy). |
+| Pass Wall | 6 | INT | Precisely unmaking a solid barrier for a moment. | Opens a temporary passage straight through a wall or similar solid barrier, closing again once the spell ends (with anyone still inside when it closes at the Game Master's mercy). |
 | Shape Change | 7 | INT | The school's capstone: total technical control of one's own form. | Reshapes the caster's own body into another form — animal, or something stranger — for the duration. The highest-level Passage spell for a reason: getting every detail of an unfamiliar body right, and getting back, is exacting work. |
 
 ### Protection
@@ -1617,7 +1613,7 @@ what's coming, which puts most of it on the **WIS** side of the split.
 | Shield (Protection) | 1 | WIS | A defensive instinct, not a shaped effect. | A general ward that improves the target's chances against an incoming attack (mundane or magical) rather than blocking one element specifically. Where Elemental's **Shield** is a precise dampening field, this one is closer to a heightened sense of danger made physical. |
 | Detect Magic | 1 | INT | Reading a trace of worked power is perception, not judgment. | See Passage, above — the same spell, taught on this track as well. |
 | Shield Wall | 2 | WIS | Extending protective instinct to a group. | Extends a Shield-like ward across a line of allies rather than a single target — a formation spell, cast by whoever is standing where the enemy will hit hardest. |
-| Knowledge | 2 | WIS | Insight and judgment about what's known, not a technical readout. | Surfaces relevant facts the caster (or a target) doesn't consciously know, at the GM's discretion — closer to a flash of applied wisdom than a spell-as-search-engine. |
+| Knowledge | 2 | WIS | Insight and judgment about what's known, not a technical readout. | Surfaces relevant facts the caster (or a target) doesn't consciously know, at the Game Master's discretion — closer to a flash of applied wisdom than a spell-as-search-engine. |
 | Minor Protection from Element | 3 | WIS | Judging and blunting a specific danger. | Grants meaningful resistance to one element (fire, cold, and so on) for the duration — the practical answer to Elemental's offensive spells. |
 | Major Protection from Element | 4 | WIS | The stronger form of the same protective judgment. | As Minor Protection, but the resistance is much harder to overcome — the answer to a caster who's learned Barrier or Elemental in that same element. |
 | Encase | 5 | WIS | A defensive judgment call taken to its extreme: total isolation. | Seals the target (willing or not) inside a nearly impenetrable shell — the strongest single-target defense in the school, and a favorite for containing something dangerous rather than protecting an ally. |
@@ -1675,12 +1671,12 @@ sense-impression or raw compulsion (technique, so **INT**).
 | Major Illusion | 5 | INT | The strongest single-sense illusion the school offers. | A large, detailed, and durable illusion, potentially fooling more than one sense at once and holding up to real scrutiny far longer than Illusion. |
 | Area Effect | 5 | INT | Extending precise sensory craft across a whole area. | Not a single effect but a modifier: lets the caster spread another Control illusion or sense-effect across an area rather than a single target — usually paired with Illusion or Major Illusion. |
 | Effect Senses | 5 | INT | Directly overriding a target's senses is technical, not persuasive. | Blocks, dulls, or falsifies one of the target's senses outright (beyond the specific Blind/Deafen pair at level 3) — a broader, higher-level sensory override. |
-| Force | 6 | INT | Raw compulsion of a body against its will is pure technique. | The school's capstone: a family of effects — **Paralyze**, **Move**, **Breath**, **Run**, **Sleep**, and others at the GM's discretion — that physically compel the target's body rather than persuading their mind. Each still costs a level-6 casting; a caster typically knows it for one or two named effects, not the whole family at once. |
+| Force | 6 | INT | Raw compulsion of a body against its will is pure technique. | The school's capstone: a family of effects — **Paralyze**, **Move**, **Breath**, **Run**, **Sleep**, and others at the Game Master's discretion — that physically compel the target's body rather than persuading their mind. Each still costs a level-6 casting; a caster typically knows it for one or two named effects, not the whole family at once. |
 
 ### Open questions for the author
 
 - **"Force …, etc." (Control 6):** the source list leaves this open-ended;
-  treat Paralyze/Move/Breath/Run/Sleep as the known set and let the GM add
+  treat Paralyze/Move/Breath/Run/Sleep as the known set and let the Game Master add
   more at the same level.
 
 ---
@@ -1835,7 +1831,7 @@ d20 + to-hit bonus ≥ Target Number  →  HIT
 
 (Only combat attacks use the d20. A **skill check** rolls **2d6 + the
 governing attribute's modifier + your skill level** against a difficulty the
-GM sets, as the [Skills Glossary](../../../characters/prior-experience/skills-glossary)
+Game Master sets, as the [Skills Glossary](../../../characters/prior-experience/skills-glossary)
 defines it — that page is the source. An attribute check with no skill,
 survival saves, and spellcasting still roll **3d6 ≤ attribute**.)
 

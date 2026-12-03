@@ -29,7 +29,7 @@ from pathlib import Path
 from django.conf import settings
 
 from common.prose_list import listed_in_words
-from common.wording import load_wording, sentence
+from common.wording import load_wording, sentence, sentences
 
 
 @dataclass(frozen=True)
@@ -158,6 +158,8 @@ class ClassicMenuWords:
     dodge_moving: str = sentence("hexes")
     dodge_moving_toward: str = sentence("hexes", "aimed")
     shift_defend: str = sentence("dice", "plain_dice")
+    sling_weapon: str = sentence("weapon")
+    slung: str = sentence("weapon")
     pick_up_any: str = sentence()
     crawl: str = sentence("hexes")
     disengage: str = sentence()
@@ -166,7 +168,6 @@ class ClassicMenuWords:
     then_grapple: str = sentence("line", "struck", "grapple", required=("line",))
     no_attack: str = sentence("line", "reason", required=("line", "reason"))
     no_foe_struck: str = sentence("weapon")
-    cannot_carry_out: str = sentence("line", required=("line",))
     no_grapple: str = sentence()
     cast_cost: str = sentence("strength")
     go_prone: str = sentence()
@@ -474,6 +475,26 @@ class CastStageWords:
 
 
 @dataclass(frozen=True)
+class BattleLogWords:
+    """The battle log's own words (tarmar-studio #205): the line a decision
+    reads as in play, ahead of the AI's working, and the log's switches.
+
+    ``options`` holds the line for each option an engine can choose, keyed by
+    the option's name (:func:`battle.log_lines.chosen_option_names`);
+    ``decision`` and ``decision_aimed`` are the fallback for an option it
+    does not name, or one whose line needs a target or a spell the decision
+    does not carry.
+    """
+
+    decision: str = sentence("name", "option", required=("name", "option"))
+    decision_aimed: str = sentence(
+        "name", "option", "target", required=("name", "option")
+    )
+    dice_switch: str = sentence()
+    options: dict[str, str] = sentences("name", "target", "spell", required=("name",))
+
+
+@dataclass(frozen=True)
 class ServicesWords:
     """``battle.services``'s words that are not refusals (issue #136): the
     battle log's lines and the notes a fight's roster and seats carry. A cast
@@ -488,6 +509,10 @@ class ServicesWords:
         "name", "fatigue_was", "fatigue", "body_was", "body", "mana_was", "mana"
     )
     figure_owed: str = sentence("owed_was", "owed")
+    choices_cleared: str = sentence()
+    later_choices_cleared: str = sentence("names", required=("names",))
+    stale_choice_dropped: str = sentence("name", required=("name",))
+    play_resumed: str = sentence()
     stays_dead: str = sentence("names", required=("names",))
     stay_dead: str = sentence("names", required=("names",))
     stays_off: str = sentence("names", required=("names",))
@@ -531,6 +556,73 @@ class ControlWords:
 
 
 @dataclass(frozen=True)
+class BattleListWords:
+    """The battle list's words (tarmar-studio #200): what a battle is, for a
+    newcomer, and what the list says when it is empty."""
+
+    heading: str = sentence()
+    #: {ai} is [control] ai_owner, the one name of whoever plays a figure
+    #: nobody plays by hand.
+    lede: str = sentence("ai")
+    quick_start_link: str = sentence()
+    draft_count: str = sentence("count", required=("count",))
+    empty: str = sentence()
+    empty_guest: str = sentence()
+    empty_filtered: str = sentence()
+    empty_deleted: str = sentence()
+
+
+@dataclass(frozen=True)
+class BattleSetupWords:
+    """The full setup's words about its roster, the list of who fights
+    (tarmar-studio #200; it was called the muster)."""
+
+    lede: str = sentence()
+    unnamed_draft: str = sentence()
+    discard_draft: str = sentence("name", required=("name",))
+    roster_stage: str = sentence()
+    roster_heading: str = sentence()
+    roster_empty: str = sentence()
+    strike_entry: str = sentence("name", required=("name",))
+    roster_too_small_one: str = sentence("fewest", "total")
+    roster_too_small: str = sentence("fewest", "total")
+    opens_as_lobby: str = sentence()
+    begins_at_once: str = sentence()
+    capacity: str = sentence("count", "most", required=("count", "most"))
+    strike_unavailable: str = sentence()
+    party_joined_one: str = sentence("team", "count")
+    party_joined: str = sentence("team", "count")
+    party_skipped: str = sentence("notice", "skipped", required=("notice",))
+    skipped_hidden: str = sentence("count")
+    skipped_fallen: str = sentence("count")
+    skipped_already: str = sentence("count")
+
+
+@dataclass(frozen=True)
+class LobbyWords:
+    """The lobby panel's words (tarmar-studio #200)."""
+
+    heading: str = sentence()
+
+
+@dataclass(frozen=True)
+class QuickStartWords:
+    """The quick start's words (tarmar-studio #202): one of the player's
+    characters against one beast of about its strength."""
+
+    heading: str = sentence()
+    lede: str = sentence("profile", "ai")
+    character_label: str = sentence()
+    begin: str = sentence()
+    create_character: str = sentence()
+    your_characters: str = sentence()
+    sign_in: str = sentence()
+    full_setup_note: str = sentence()
+    full_setup: str = sentence()
+    battle_name: str = sentence("character", "beast")
+
+
+@dataclass(frozen=True)
 class RulingsWording:
     """The whole file: one table per ruling, and the words they share."""
 
@@ -545,8 +637,13 @@ class RulingsWording:
     true_magic: TrueMagicWords
     true_magic_log: TrueMagicLogWords
     cast_stage: CastStageWords
+    battle_log: BattleLogWords
     services: ServicesWords
     control: ControlWords
+    battle_list: BattleListWords
+    battle_setup: BattleSetupWords
+    lobby: LobbyWords
+    quick_start: QuickStartWords
 
 
 def load_rulings_wording(path: Path) -> RulingsWording:

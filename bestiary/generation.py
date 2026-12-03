@@ -54,6 +54,45 @@ def catalog_queryset():
     return Beast.objects.filter(is_generated=False)
 
 
+def in_band(queryset, difficulty: str):
+    """``queryset``'s beasts whose strength falls in the ``difficulty`` band.
+
+    Args:
+        queryset: Beasts.
+        difficulty: A key of :data:`DIFFICULTY_BANDS`.
+
+    Raises:
+        ValueError: if ``difficulty`` is not a known band.
+    """
+    if difficulty not in DIFFICULTY_BANDS:
+        raise ValueError(f"Unknown difficulty band: {difficulty}")
+    minimum, maximum = DIFFICULTY_BANDS[difficulty]
+    queryset = queryset.filter(strength__gte=minimum)
+    if maximum is not None:
+        queryset = queryset.filter(strength__lte=maximum)
+    return queryset
+
+
+def band_for_strength(strength: int) -> str:
+    """The difficulty band a beast of ``strength`` falls in.
+
+    The bands are read off the catalog's strength (:data:`DIFFICULTY_BANDS`),
+    so the band a character's strength falls in holds the beasts of about
+    its strength (tarmar-studio #202). A strength below the weakest band is
+    in it.
+
+    Args:
+        strength: A strength score.
+
+    Returns:
+        A key of :data:`DIFFICULTY_BANDS`.
+    """
+    for band, (_minimum, maximum) in DIFFICULTY_BANDS.items():
+        if maximum is None or strength <= maximum:
+            return band
+    raise AssertionError("the last band is open-ended")  # pragma: no cover
+
+
 def pick_base(
     *,
     name: str | None = None,
@@ -74,12 +113,7 @@ def pick_base(
     if category:
         queryset = queryset.filter(category=category)
     if difficulty:
-        if difficulty not in DIFFICULTY_BANDS:
-            raise ValueError(f"Unknown difficulty band: {difficulty}")
-        minimum, maximum = DIFFICULTY_BANDS[difficulty]
-        queryset = queryset.filter(strength__gte=minimum)
-        if maximum is not None:
-            queryset = queryset.filter(strength__lte=maximum)
+        queryset = in_band(queryset, difficulty)
     identifiers = list(queryset.values_list("pk", flat=True))
     if not identifiers:
         raise Beast.DoesNotExist("No catalog beast matches the request")

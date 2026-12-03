@@ -8,7 +8,7 @@
  * numbers (adjDX on 3d6, the weapon's dice less the armour).
  */
 
-const { test, expect, createBattleViaSetup, escaped } = require('./fixtures');
+const { test, expect, createBattleViaSetup, escaped, advanceTurn, confirmTurn } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { chosenBy } = require('./rulings');
 const { readDjangoShell } = require('./django');
@@ -53,7 +53,7 @@ test.describe('Choosing a classic turn by hand', () => {
         const { names } = standFaceToFace(battleId);
         await page.reload();
 
-        await page.click('#advance-turn');
+        await advanceTurn(page);
         await expect(page.locator('#advance-turn')).toHaveText(/^Waiting on .+'s move$/);
         const panel = page.locator('#turn-panel');
         const options = panel.locator('.turn-option');
@@ -119,7 +119,7 @@ test.describe('Choosing a classic turn by hand', () => {
                 has: page.locator('.turn-option-name', { hasText: /^ATTACK$/ }),
             }).click();
             await expect(page.locator('#turn-panel .turn-confirm')).toBeEnabled();
-            await page.click('#turn-panel .turn-confirm');
+            await confirmTurn(page.locator('#turn-panel .turn-confirm'));
             await expect(waitingOn).not.toContainText(`Waiting on ${chooser}'s move`);
         }
         await expect(page.locator('#battle-turn')).toHaveText('1');

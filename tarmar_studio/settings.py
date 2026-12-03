@@ -35,7 +35,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
-from accounts.wording import load_admin_wording  # noqa: E402
+from accounts.wording import load_admin_wording, load_pages_wording  # noqa: E402
 from battle.refusal_words import (  # noqa: E402
     load_refusal_words as load_battle_refusal_words,
 )
@@ -66,6 +66,11 @@ from common.message_templates import (  # noqa: E402
 from common.public_paths import LOGIN_PATH  # noqa: E402
 from common.refusal_words import (  # noqa: E402
     load_refusal_words as load_common_refusal_words,
+)
+from common.role_names import (  # noqa: E402
+    RoleNamesError,
+    role_names,
+    role_names_file,
 )
 from common.services import ollama_client  # noqa: E402
 from gm.address_words import load_address_words  # noqa: E402
@@ -185,6 +190,17 @@ GATE_HINTS_FILE = (
 )
 GATE_HINTS = load_gate_hints(GATE_HINTS_FILE)
 
+# The names of the two roles at a table, the person running it and the AI
+# (issue #198), declared once in config/role-names.toml: every page and every
+# sentence built in code reads them through common.role_names, which reads the
+# file once per process. ROLE_NAMES_FILE names another file, resolved as
+# GATE_HINTS_FILE is; empty means the default. A bad file stops the server here.
+ROLE_NAMES_FILE = role_names_file()
+try:
+    ROLE_NAMES = role_names()
+except RoleNamesError as role_names_error:
+    raise ImproperlyConfigured(str(role_names_error)) from role_names_error
+
 # The words a Game Master's rulings on a battle are shown in: panel headings
 # and buttons, battle-log lines, refusals (issues #867, #37). Content, not code,
 # so they live in a TOML file Spencer edits with no Python, read once here so a
@@ -230,6 +246,13 @@ ACCOUNTS_ADMIN_WORDING_FILE = BASE_DIR / (
     os.environ.get("ACCOUNTS_ADMIN_WORDING_FILE") or "config/accounts-admin.toml"
 )
 ACCOUNTS_ADMIN_WORDING = load_admin_wording(ACCOUNTS_ADMIN_WORDING_FILE)
+# What the sign-up fields are for and who sees them, and the login page's line
+# for a visitor a members-only page sent there (#203, #204), read and checked
+# the same way. ACCOUNTS_PAGES_WORDING_FILE names another file.
+ACCOUNTS_PAGES_WORDING_FILE = BASE_DIR / (
+    os.environ.get("ACCOUNTS_PAGES_WORDING_FILE") or "config/accounts-pages.toml"
+)
+ACCOUNTS_PAGES_WORDING = load_pages_wording(ACCOUNTS_PAGES_WORDING_FILE)
 
 # How many wrong guesses in a window before a hint is shown. Three because of
 # the #55 evidence, stated once beside the hints comment in common/gate.py. It
@@ -567,6 +590,8 @@ TEMPLATES = [
                 # below admits by nonce (issue #178).
                 "django.template.context_processors.csp",
             ],
+            # {% role_name %} on every template with no {% load %} (#198).
+            "builtins": ["common.templatetags.role_names"],
         },
     },
 ]
@@ -778,13 +803,13 @@ GM_ADDRESS_WORDS = load_address_words(GM_ADDRESS_WORDS_FILE)
 # template, its fields whole numbers; a literal brace is written doubled.
 GM_QUEUE_STATUS_ONE_AHEAD = _message_from_environment(
     "GM_QUEUE_STATUS_ONE_AHEAD",
-    "The Game Master is busy with another table: a turn started before yours "
+    f"The {ROLE_NAMES.ai.formal} is busy with another table: a turn started before yours "
     "is still running ({seconds}s so far)",
     "seconds",
 )
 GM_QUEUE_STATUS_MANY_AHEAD = _message_from_environment(
     "GM_QUEUE_STATUS_MANY_AHEAD",
-    "The Game Master is busy with other tables: {turns_ahead} turns started "
+    f"The {ROLE_NAMES.ai.formal} is busy with other tables: {{turns_ahead}} turns started "
     "before yours are still running ({seconds}s so far)",
     "turns_ahead",
     "seconds",
@@ -798,13 +823,13 @@ GM_QUEUE_STATUS_MANY_AHEAD = _message_from_environment(
 # the budget.
 GM_STREAM_TOO_SLOW_MESSAGE = _message_from_environment(
     "GM_STREAM_TOO_SLOW_MESSAGE",
-    "The Game Master is thinking longer than this table will wait, so that "
+    f"The {ROLE_NAMES.ai.formal} is thinking longer than this table will wait, so that "
     "turn was cut short. It usually means the model went cold. Send your "
     "message again — the next attempt is normally much faster.",
 )
 GM_STREAM_QUEUED_TOO_LONG_MESSAGE = _message_from_environment(
     "GM_STREAM_QUEUED_TOO_LONG_MESSAGE",
-    "The Game Master was busy with other tables, and this turn spent "
+    f"The {ROLE_NAMES.ai.formal} was busy with other tables, and this turn spent "
     "{waited_seconds} of its {budget_seconds} seconds waiting behind their "
     "turns, so it was cut short. Sending it again straight away puts it at the "
     "back of the same line: give the other tables a minute, then send it again.",
@@ -818,7 +843,7 @@ GM_STREAM_QUEUED_TOO_LONG_MESSAGE = _message_from_environment(
 # immediate retry, which would only join the end of that line.
 GM_FIGHT_TOO_SLOW_MESSAGE = _message_from_environment(
     "GM_FIGHT_TOO_SLOW_MESSAGE",
-    "The Game Master took longer than this table will wait to choose who you "
+    f"The {ROLE_NAMES.ai.formal} took longer than this table will wait to choose who you "
     "face, so nothing was started. It is often busy with other tables when "
     "that happens: give it a minute before you start the fight again.",
 )

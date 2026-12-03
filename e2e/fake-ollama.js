@@ -55,10 +55,21 @@ function lastUserMessage(messages) {
     return users.length ? String(users[users.length - 1].content || '') : '';
 }
 
+const LATEST_MESSAGE = 'Latest message: ';
+
 // What a plan-engine call's last message says the latest message was.
 function latestMessage(said) {
     const match = said.match(/Latest message: ([\s\S]*?)(?:\n\nNarrate this turn|$)/);
     return match ? match[1] : said;
+}
+
+// The last message of the call that names the latest message: a re-ask's
+// own last message names none, so this is the planning message before it.
+function plannedMessage(messages) {
+    const asked = (messages || []).filter(
+        (message) => message.role === 'user' && String(message.content || '').includes(LATEST_MESSAGE),
+    );
+    return asked.length ? String(asked[asked.length - 1].content) : '';
 }
 
 function isPlanCall(said) {
@@ -189,8 +200,16 @@ function planFor(latest, said) {
     }
     // Where the party is, which the Map tab follows (issue #579).
     const walked = latest.match(/walk to ([^.!?\n]+)/i);
+    const moving = walked ? [{ action: 'move_party', place: walked[1].trim() }] : [];
+    // Closing a thread, beside a move: one already closed, as the model did
+    // when asked about a promise already kept (issue #222), is dropped and
+    // the move still runs.
+    const closing = latest.match(/close thread (\d+)/i);
+    if (closing) {
+        return { actions: [{ action: 'resolve_thread', thread_id: Number(closing[1]) }, ...moving] };
+    }
     if (walked) {
-        return { actions: [{ action: 'move_party', place: walked[1].trim() }] };
+        return { actions: moving };
     }
     // A plan whose optional fields the model had nothing to put in, written
     // as null exactly as a real model writes them (issue #648). One of these
@@ -255,12 +274,18 @@ async function answerChat(request, response, payload) {
     }
     response.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
     if (isPlanCall(said)) {
-        const latest = latestMessage(said);
+        // A model that sends the same plan back when it is asked again
+        // (issue #222): the re-ask of a message saying "stubbornly" is
+        // planned from that message, as the first plan was.
+        const planned = plannedMessage(payload.messages);
+        const stubborn = !said.includes(LATEST_MESSAGE) && /stubbornly/i.test(latestMessage(planned));
+        const asked = stubborn ? planned : said;
+        const latest = latestMessage(asked);
         if (/dice step/i.test(latest)) {
             // A slow plan, so the page can be looked at while it is planning.
             await sleep(MARKER_PAUSE_MS);
         }
-        response.end(chunk(JSON.stringify(planFor(latest, said)), true));
+        response.end(chunk(JSON.stringify(planFor(latest, asked)), true));
         return;
     }
     if (/what level/i.test(latestMessage(said))) {

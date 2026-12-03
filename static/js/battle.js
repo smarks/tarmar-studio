@@ -2195,17 +2195,9 @@ if (typeof module !== 'undefined' && module.exports) {
             if (candidate.anchor_target != null) {
                 option.classList.add('turn-option-anchor');
             }
-            // An option the rules refuse to carry out here (review of #146):
-            // drawn with the server's line saying so, and not selectable; the
-            // server refuses it too if it is sent anyway.
-            if (candidate.refused) {
-                option.disabled = true;
-                option.classList.add('is-refused');
-            } else {
-                option.addEventListener('click', () => {
-                    if (opts.onSelect) { opts.onSelect(index); }
-                });
-            }
+            option.addEventListener('click', () => {
+                if (opts.onSelect) { opts.onSelect(index); }
+            });
             menu.appendChild(option);
         });
 
@@ -2477,6 +2469,37 @@ if (typeof module !== 'undefined' && module.exports) {
     }
 
     /**
+     * Wire the log's scoring switch (tarmar-studio #205) to the log's own
+     * class: the AI's working under each decision, and each phase banner's
+     * detail (``.event-working``), are on screen only while it is checked. It is the turn menu's scoring
+     * switch too, one remembered preference (SCORING_PREFERENCE_KEY), off
+     * until a reader asks; the working stays in the DOM either way.
+     *
+     * @param {Element|null} log - #battle-log
+     * @param {ParentNode} [scope]
+     * @param {function(boolean): void} [onChange] - told when the reader
+     *     flips this switch, so the turn menu follows it
+     * @returns {function(boolean): void} shows or hides the working without
+     *     remembering, for the turn menu's own switch to keep this one in step
+     */
+    function initScoringToggle(log, scope, onChange) {
+        const toggle = (scope || document).querySelector('#battle-log-scoring');
+        const apply = (shown) => {
+            if (toggle) { toggle.checked = shown; }
+            if (log) { log.classList.toggle('scoring-hidden', !shown); }
+        };
+        apply(scoringPreference());
+        if (toggle) {
+            toggle.addEventListener('change', () => {
+                apply(toggle.checked);
+                rememberScoringPreference(toggle.checked);
+                if (onChange) { onChange(toggle.checked); }
+            });
+        }
+        return apply;
+    }
+
+    /**
      * The stale-pools notice's record within ``container`` (#134): its
      * ``data-record``, or null when there is no notice.
      *
@@ -2662,6 +2685,12 @@ if (typeof module !== 'undefined' && module.exports) {
         }
 
         initDiceToggle(log, root);
+        // The log's scoring switch and the turn menu's are one (#205): each
+        // keeps the other in step.
+        const showLogScoring = initScoringToggle(log, root, (shown) => {
+            showScoring = shown;
+            renderPanel();
+        });
 
         // What to draw, not the rules state: the server computes this per
         // profile (see battle/viewmodel.py).
@@ -2692,6 +2721,14 @@ if (typeof module !== 'undefined' && module.exports) {
             { seats: seatList, pending: pause }
         );
         let lastSeatsAndPause = seatsAndPause(seats, pending);
+        // The menu a selection was made on: the figure, the turn and its
+        // options. A Game Master's ruling rebuilds the awaited figure's menu
+        // in place (tarmar-studio #215), the same figure and turn with other
+        // options, so a selection made on the old menu goes with it rather
+        // than landing on whatever option now sits at its place.
+        const awaitedMenu = (pause) => (pause ? JSON.stringify([
+            pause.combatant_id, pause.turn, pause.candidates, pause.magic,
+        ]) : '');
         // Counts every response the page applies. A poll asked before an
         // act or an advance was answered may describe the battle before
         // it: applied after it, that would redraw the earlier pause, or
@@ -2792,6 +2829,7 @@ if (typeof module !== 'undefined' && module.exports) {
                 onToggleScoring: () => {
                     showScoring = !showScoring;
                     rememberScoringPreference(showScoring);
+                    showLogScoring(showScoring);
                     renderPanel();
                 },
                 onSelect: (index) => {
@@ -2830,6 +2868,9 @@ if (typeof module !== 'undefined' && module.exports) {
                 onConfirm: (candidate) => submitAction(Object.assign({
                     combatant_id: answering.combatant_id,
                     turn: answering.turn,
+                    // The menu the choice was made on (#215 review): a ruling
+                    // can rebuild it for the same figure and turn.
+                    menu: answering.menu,
                     letter: candidate.letter,
                     target_id: candidate.target_id,
                     spell_key: candidate.spell_key || '',
@@ -2855,6 +2896,7 @@ if (typeof module !== 'undefined' && module.exports) {
                 onAiChoose: () => submitAction({
                     combatant_id: answering.combatant_id,
                     turn: answering.turn,
+                    menu: answering.menu,
                     ai: true,
                 }),
             });
@@ -2876,10 +2918,10 @@ if (typeof module !== 'undefined' && module.exports) {
             currentTurn = data.turn;
             lastSequence = (view.next_sequence || 1) - 1;
             appliedCount += 1;
-            const wasPendingFor = pending && pending.combatant_id;
+            const wasMenu = awaitedMenu(pending);
             pending = data.pending || null;
             lastSeatsAndPause = seatsAndPause(seats, pending);
-            if (!pending || pending.combatant_id !== wasPendingFor) {
+            if (!pending || awaitedMenu(pending) !== wasMenu) {
                 selectedIndex = null;
                 castOpen = false;
                 craftPick = null;
@@ -3225,6 +3267,7 @@ if (typeof module !== 'undefined' && module.exports) {
             repaintRulings,
             lobbyEditing,
             initDiceToggle,
+            initScoringToggle,
             initBattlePage,
             initLobbyPage,
             stopPagePolls,

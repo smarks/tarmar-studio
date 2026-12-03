@@ -86,7 +86,7 @@ A Game Master can press **Send to Claude** (or type `/review <what to look at>`)
 3. runs the Claude CLI in that folder, unattended, with the prompt in `gm-review-prompt.md`;
 4. posts the findings back to the review, or marks it failed, and files the findings in the vault under `work/projects/gm-reviews/`.
 
-The findings appear on the review's page in the app. To discuss them, open any Claude session and ask to discuss GM review N; `manage.py gm_review show N` gives the note, the frozen session and the findings.
+The findings appear on the review's page in the app. To discuss them, open any Claude session and ask to discuss AI-DM review N; `manage.py gm_review show N` gives the note, the frozen session and the findings.
 
 The vault note puts the findings inside a fenced block under a line saying they are model output derived from text players typed (issue #679). The lockdown below covers the model *run*; it does not reach a session that later reads the note, and that session runs under the user's own settings. The fence is what tells such a reader, human or model, that the block is data rather than a request.
 

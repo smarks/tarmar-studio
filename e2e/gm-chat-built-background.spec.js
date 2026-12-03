@@ -18,6 +18,8 @@
 
 const {
     test, expect, loginAs, createCharacter, TEST_USER,
+    untilAnswered,
+    POSTS,
 } = require('./fixtures');
 const { uniqueStamp } = require('./unique-name');
 const { refusal } = require('./refusals');
@@ -183,7 +185,8 @@ test.describe('Character sheet — the Origin and its skill (issue #754)', () =>
         await createCharacter(page);
         const id = Number(page.url().match(/\/characters\/(\d+)\//)[1]);
         // A City character holding the City's point, before literacy is
-        // rolled, whose player chose the Origin: no roll in the dice log. This
+        // rolled, whose player chose the Origin: no roll in the dice log or on
+        // the record (Character.rolled_fields, issue #157). This
         // used to keep creation's roll and choose over it, which a rolled
         // Origin no longer allows a player (#970).
         runDjangoShell(
@@ -191,7 +194,7 @@ test.describe('Character sheet — the Origin and its skill (issue #754)', () =>
             + `Character.objects.filter(pk=${id}).update(location="City", `
             + 'skills={"street smarts": 1}, origin_skill="street smarts", '
             + 'literacy_roll=None, literacy_rolled=False, literacy_ruling=None, '
-            + 'dice_log="")'
+            + 'dice_log="", rolled_fields=[])'
         );
         await page.reload();
         let reloaded = false;
@@ -199,7 +202,7 @@ test.describe('Character sheet — the Origin and its skill (issue #754)', () =>
         const skills = page.locator('#skills-list');
         await expect(skills).toContainText('Street Smarts');
 
-        await page.locator('[data-field="location"] select').selectOption('Rural');
+        await untilAnswered(page, POSTS.fieldSave, () => page.locator('[data-field="location"] select').selectOption('Rural'));
 
         await expect(skills).toContainText('Survival');
         await expect(skills).not.toContainText('Street Smarts');
@@ -221,7 +224,7 @@ test.describe('Character sheet — the Origin and its skill (issue #754)', () =>
         await page.reload();
         await expect(page.locator('#origin-not-rolled')).toBeVisible();
 
-        await page.locator('#roll-origin-btn').click();
+        await untilAnswered(page, POSTS.roll, () => page.locator('#roll-origin-btn').click());
 
         await expect(page.locator('#roll-origin-btn')).toHaveCount(0);
         await expect(page.locator('#origin-not-rolled')).toBeHidden();

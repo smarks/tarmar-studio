@@ -11,7 +11,9 @@ door's skin and open onto the other's rooms.
 
 from django.test import override_settings
 
+from battle.wording import words
 from common.test_helpers import TEST_PASSWORD, BaseTestCase
+from common.theme import CLASSIC_ARENA_THEME
 
 ARENA_HOST = "melee.example.com"
 
@@ -41,7 +43,17 @@ class FrontDoorLandingTest(BaseTestCase):
         chain = [url for url, status in response.redirect_chain]
         self.assertEqual(chain, ["/tarmar/battles/"])
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Battle Royale Simulator")
+        # The arena's own name is its theme's, in the header's logo (the
+        # footer's attribution names it too, so the logo is what is checked);
+        # the list's heading is the configured one every host shares (#200).
+        self.assertContains(
+            response,
+            f'<span class="logo-name">{CLASSIC_ARENA_THEME.site_name}</span>',
+            html=True,
+        )
+        self.assertContains(
+            response, f"<h1>{words().battle_list.heading}</h1>", html=True
+        )
 
 
 @arena_settings

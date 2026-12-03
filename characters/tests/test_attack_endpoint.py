@@ -15,6 +15,7 @@ whatever the die does. The tests that need an exact face patch
 from unittest.mock import patch
 
 from characters.models import MAX_COMBAT_LOG_ENTRIES, Character
+from characters.refusal_words import refusal_words
 from common.test_helpers import BaseTestCase
 
 CHARACTER_DEFAULTS = {
@@ -126,14 +127,17 @@ class AttackValidationEndpointTest(AttackEndpointTestBase):
         self.assertIn("no combat class", self.assert_rejected(weapon_index=2))
 
     @patch("characters.dice.roll_d20", return_value=19)
-    def test_a_gm_adjudicated_weapon_is_a_400_not_a_500(self, _roll):
+    def test_a_game_master_adjudicated_weapon_is_a_400_not_a_500(self, _roll):
         """Club has a class but "varies" for damage; a *landed* hit must not 500.
 
         The die is forced to a hit on purpose — the crash this guards was in the
         damage roll, which a miss never reaches, so a random die would pass this
         test most of the time by accident.
         """
-        self.assertIn("GM-adjudicated", self.assert_rejected(weapon_index=3))
+        self.assertIn(
+            refusal_words().attack.damage_not_rollable,
+            self.assert_rejected(weapon_index=3),
+        )
 
     def test_an_unknown_armour_tier_is_rejected(self):
         self.assertIn(

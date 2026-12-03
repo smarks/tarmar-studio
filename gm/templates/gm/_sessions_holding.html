@@ -11,7 +11,7 @@ marked data-name-chrome, so a rename on the sheet repaints it (#903).
 {% endcomment %}
 {% if holding %}
 <section class="sessions-holding" id="sessions-holding" aria-labelledby="sessions-holding-heading">
-    <h2 id="sessions-holding-heading">At a Game Master's table</h2>
+    <h2 id="sessions-holding-heading">At an {% role_name "ai" "formal" %}'s table</h2>
     <ul class="sessions-holding-list">
         {% for entry in holding %}
         <li class="sessions-holding-entry" data-session-id="{{ entry.session.pk }}">

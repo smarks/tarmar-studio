@@ -8,6 +8,8 @@
 
 const { test, expect, createBattleViaSetup } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
+const { battleWord } = require('./rulings');
+const { ROLE_NAMES } = require('./role-names');
 
 test.describe('Navigation trail', () => {
     test('a character sheet trails back to the character list', async ({ adminPage }) => {
@@ -31,7 +33,7 @@ test.describe('Navigation trail', () => {
         // Landed here by redirect; the trail still knows where it sits.
         await expect(adminPage.locator('.breadcrumb [aria-current="page"]')).toHaveText(battleName);
         await adminPage.locator('.breadcrumb a', { hasText: 'Battles' }).click();
-        await expect(adminPage.locator('h1')).toHaveText('Battle Royale Simulator');
+        await expect(adminPage.locator('h1')).toHaveText(battleWord('battle_list', 'heading'));
     });
 
     test('a beast trails back to its filtered category', async ({ adminPage }) => {
@@ -52,7 +54,7 @@ test.describe('Navigation trail', () => {
             ['/tarmar/gm/ruins/', 'Ruin generator'],
             ['/tarmar/accounts/profile/', 'Profile'],
             ['/tarmar/characters/create/', 'New character'],
-            ['/tarmar/gm/', 'Game Master'],
+            ['/tarmar/gm/', ROLE_NAMES.ai.formal],
         ]) {
             await adminPage.goto(path);
             await expect(adminPage.locator('.breadcrumb [aria-current="page"]')).toHaveText(label);

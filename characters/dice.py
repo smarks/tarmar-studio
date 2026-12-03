@@ -26,9 +26,14 @@ import random  # noqa: F401
 import re
 from collections.abc import Iterable
 
+from common.roles import DM
 from common.rolling import Roller, RollRecord, parse_dice_specification
 
-from .constants import CORE_ATTRIBUTE_FIELDS, point_buy_budget_note
+from .constants import (
+    CORE_ATTRIBUTE_FIELDS,
+    point_buy_budget_note,
+    rolled_once_fields_in,
+)
 from .rules import CoinRoll, character_rules, social_class_display
 from .skill_names import normalize_skill_name
 from .skill_rules import skill_rules
@@ -591,7 +596,7 @@ def starting_coin_for_wealth(
         total = coin.base + bonus_roll
         return total, f"{coin.base} + {coin.dice_label}({bonus_roll}) = {total}"
     if coin is None:
-        return None, "Consult GM"
+        return None, f"Consult {DM}"
     return coin, str(coin)
 
 
@@ -638,7 +643,7 @@ def roll_provenance_logged(roller: Roller | None = None) -> tuple[str, str, str]
 
 def roll_physical_features(
     roller: Roller | None = None,
-) -> tuple[dict[str, str], list[str]]:
+) -> tuple[dict[str, object], list[str]]:
     """Roll appearance, height and weight: the dice nobody chooses.
 
     Height uses the exploding demon die (documented rule). Appearance and base
@@ -650,16 +655,19 @@ def roll_physical_features(
         roller: Roll through this roller instead of the module default.
 
     Returns:
-        ``(stats, log_entries)``: the three roll fields and their log lines.
+        ``(stats, log_entries)``: the three roll fields and their log lines,
+        and ``rolled_fields``, the record that the height and weight were
+        rolled (``Character.rolled_fields``, issue #157).
     """
     appearance_value, appearance_log = roll_d6_logged(roller)
     height_value, height_log = roll_demon_die_logged(roller)
     weight_value, weight_log = roll_d6_logged(roller)
-    stats = {
+    stats: dict[str, object] = {
         "appearance_roll": str(appearance_value),
         "height_roll": height_value,
         "weight_roll": str(weight_value),
     }
+    stats["rolled_fields"] = rolled_once_fields_in(stats)
     log_entries = [
         f"Appearance: {appearance_log}",
         f"Height: {height_log}",
@@ -721,6 +729,8 @@ def roll_secondary_character_stats(roller: Roller | None = None):
             "starting_coin": starting_coin,
         }
     )
+    # The height, weight and Origin were all rolled here (issue #157).
+    stats["rolled_fields"] = rolled_once_fields_in(stats)
     return stats, log_entries
 
 
@@ -751,6 +761,7 @@ def roll_all_character_stats(roller: Roller | None = None):
     log_entries.extend(secondary_log)
 
     stats["dice_log"] = "\n".join(log_entries)
+    stats["scores_bought"] = False
     return stats
 
 
@@ -793,4 +804,6 @@ def build_point_buy_character_stats(attributes):
     log_entries.extend(secondary_log)
 
     stats["dice_log"] = "\n".join(log_entries)
+    # The buy holds the character to it (services.bought_scores, issue #157).
+    stats["scores_bought"] = True
     return stats

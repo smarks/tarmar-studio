@@ -26,6 +26,7 @@ from .engine import (
     system_prompt_for,
     system_prompt_sections,
 )
+from .models import MODE_AIDE, MODE_LABELS, MODE_PLAY
 from .services import get_system_message
 
 CHAT_URL = "/tarmar/gm/"
@@ -244,7 +245,7 @@ class ModeIndicatorTest(BaseTestCase):
     def test_a_game_master_sees_the_aide_badge(self):
         page = self._page(self.create_dm())
         self.assertIn('class="gm-mode-indicator"', page)
-        self.assertIn("GM aide", page)
+        self.assertIn(MODE_LABELS[MODE_AIDE], page)
         self.assertIn("You are running the game; it is not.", page)
 
     def test_an_admin_sees_it_too(self):
@@ -260,8 +261,10 @@ class ModeIndicatorTest(BaseTestCase):
         """
         page = self._page(self.create_player())
         self.assertIn('class="gm-mode-indicator"', page)
-        self.assertIn("Game Master", page)
-        self.assertNotIn("GM aide</span>", page)
+        self.assertIn(
+            f'<span class="gm-mode-name">{MODE_LABELS[MODE_PLAY]}</span>', page
+        )
+        self.assertNotIn(f"{MODE_LABELS[MODE_AIDE]}</span>", page)
 
     def test_the_badge_is_part_of_the_page_not_a_toast(self):
         """It renders in the served HTML and nothing dismisses it."""

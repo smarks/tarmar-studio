@@ -14,6 +14,8 @@
 
 const {
     test, expect, TEST_USER, loginAs, submitPassphrase, createBattleViaSetup,
+    advanceTurn,
+    confirmTurn,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { chosenBy, ownManualLine } = require('./rulings');
@@ -53,7 +55,7 @@ test.describe('Classic-profile battle', () => {
             .toHaveCount(0);
 
         // It plays: one turn through the same Advance button.
-        await adminPage.click('#advance-turn');
+        await advanceTurn(adminPage);
         await expect(adminPage.locator('.turn-group[data-turn="1"]')).toBeVisible();
         // And the arena re-renders from the advance response, not a reload.
         await expect(arena.locator('.arena-combatant').first()).toBeVisible();
@@ -101,7 +103,7 @@ test.describe('Classic-profile battle', () => {
                 break;
             }
             if (await adminPage.locator('#advance-turn').isDisabled()) { break; }
-            await adminPage.click('#advance-turn');
+            await advanceTurn(adminPage);
             await expect(adminPage.locator('#battle-turn')).toHaveText(String(turn + 1));
         }
         await expect(adminPage.locator('#battle-log')).toContainText(spellNames);
@@ -177,7 +179,7 @@ test.describe('Classic-profile battle', () => {
         // The DM advances: the turn reaches the seated figure and parks.
         // This is the assertion the whole slice exists for — under classic
         // rules a human is asked, rather than quietly played by the AI.
-        await adminPage.click('#advance-turn');
+        await advanceTurn(adminPage);
         await expect(adminPage.locator('#battle-status'))
             .toHaveText('Awaiting players');
 
@@ -186,7 +188,7 @@ test.describe('Classic-profile battle', () => {
         await expect(firstOption).toBeVisible({ timeout: 15000 });
         await firstOption.click();
         await expect(firstOption).toHaveAttribute('aria-pressed', 'true');
-        await playerPage.click('#turn-panel .turn-confirm');
+        await confirmTurn(playerPage.locator('#turn-panel .turn-confirm'));
 
         // The classic turn completes and the decision is credited to them.
         await expect(playerPage.locator('#battle-turn')).toHaveText('1');

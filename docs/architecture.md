@@ -1029,6 +1029,23 @@ loader,
 blank value or a `{name}` a sentence may not use at startup. Tests run under
 `common.wording.fixed_wording`, never the shipped sentences.
 
+The two roles' names are declared once, in `config/role-names.toml` (issue
+#198): the person running the table (Game Master, informally DM) and the AI,
+whose names are the same with the file's `AI-` prefix. Formal names go in
+headings and explanations, informal ones in compact labels.
+`common/role_names.py` reads the file without Django (the CLI's import chain
+reaches sentences that name a role) into `settings.ROLE_NAMES`; templates name
+a role with the builtin `{% role_name "ai" "formal" %}` tag, scripts with
+api.js's `roleName('ai', 'formal')` from base.html's `role-names` block, and
+Python sentences with the constants in `common/roles.py`. The wording files and
+the reference pages under `reference/content/` may spell the names, but only
+ones the file declares. The exceptions are listed in the test: the location
+table's "Consult GM", a stored origin value the canon owns, and two pages
+tarmar-engine vendors as spec snapshots.
+`common/tests/test_role_names.py` fails when a template, a script or a sentence
+built in Python spells one; model prompts keep their own words, and are
+listed there by name.
+
 ### True Magic on the battle board
 
 A figure with a level in the True skill may True cast a catalog spell and
@@ -1267,8 +1284,17 @@ rule_literacy}` plus the two house-rule actions. Refusals come in three layers, 
 straight when debugging:
 
 1. **Schema errors** — not a refusal. `read_plan` returns errors, the engine
-   emits `PLAN_REJECTED`, sends `replan_message(errors)` and re-reads once;
-   a second failure sets `plan_unreadable`.
+   emits `PLAN_REJECTED`, sends `replan_message(errors)` and re-reads once,
+   with `second_reading=True` (#222). On that reading an error belonging to
+   one action costs only that action: one the schema let through (a held
+   name, a player's check override, an unknown thread, a settled refusal) is
+   left to the refusal the server gives it, one the schema did not is
+   refused (by the policy's reason when its kind alone has one, else
+   `REASON_ACTION_UNREADABLE`, never listed to later turns), and an entry naming no action is
+   dropped; each is noted in the `plan` event's `set_aside`. An error in the
+   reply as a whole (not JSON, no `actions` list, too many actions) sets
+   `plan_unreadable`. Closing a thread that is already closed is dropped on
+   either reading, with only a `set_aside` note.
 2. **Policy refusals** — `TurnPolicy.refusal_reason` names the reason, a
    `REASON_*` key of the `[policy]` table in `config/gm-refusals.toml`
    (`game_master_only`, `house_rule`, `player_stated_scores`,
@@ -1679,7 +1705,11 @@ together.
   fired.
 - Related: **issue #603**, `PlanLeakFilter` withholds a plan that leaks into the
   narration stream; `TurnEngine._leaked_plan` re-reads it, runs it once, and
-  narrates again.
+  narrates again. An action identical to one the turn's first plan held is
+  an echo and is dropped (`plan.without_repeats`, issue #229), so a
+  narration that repeats its plan awards, spends and rolls nothing twice. A
+  character the first plan started is compared by the id its results gave
+  them (`ActionResult.started_id`), which is how the echo names them.
 
 ### The ledger
 

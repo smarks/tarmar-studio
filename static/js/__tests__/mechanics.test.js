@@ -160,7 +160,7 @@ test('names a natural and a stated roll', async () => {
     document.getElementById('roll').click();
     await flush();
     expect(document.getElementById('check-result').textContent).toContain(
-        '2d6 stated by a Game Master = 2'
+        `2d6 stated by a ${TEST_ROLE_NAMES.human.formal} = 2`
     );
     expect(document.getElementById('check-result').textContent).toContain('(natural 2)');
 });

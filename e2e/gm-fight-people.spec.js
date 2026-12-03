@@ -9,9 +9,10 @@
  * catalog's beast.
  */
 
-const { test, expect, TEST_ADMIN, TEST_USER, chooseToAttach } = require('./fixtures');
+const { test, expect, TEST_ADMIN, TEST_USER, chooseToAttach, untilAnswered, POSTS } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { runDjangoShell } = require('./django');
+const { ROLE_NAMES } = require('./role-names');
 
 /**
  * A complete character for this worker's Game Master (or `owner`) to take
@@ -44,7 +45,7 @@ test.describe('GM fight — people among the foes', () => {
         await page.waitForURL(/\/tarmar\/gm\/\?session=\d+$/);
 
         await page.fill('#user-input', '/fight two bandits, a gray wolf');
-        await page.press('#user-input', 'Enter');
+        await untilAnswered(page, POSTS.fight, () => page.press('#user-input', 'Enter'));
         await expect(page.locator('#gm-battle')).toBeVisible();
 
         await expect(page.locator('#battle-arena .arena-combatant')).toHaveCount(4);
@@ -72,7 +73,7 @@ test.describe('GM fight — people among the foes', () => {
         await page.waitForURL(/\/tarmar\/gm\/\?session=\d+$/);
 
         await page.fill('#user-input', '/fight two bandits');
-        await page.press('#user-input', 'Enter');
+        await untilAnswered(page, POSTS.fight, () => page.press('#user-input', 'Enter'));
         await expect(page.locator('#gm-battle')).toBeVisible();
 
         await expect(page.locator('#battle-arena .arena-combatant')).toHaveCount(3);
@@ -84,6 +85,6 @@ test.describe('GM fight — people among the foes', () => {
         }
         const opening = page.locator('.message.assistant').last();
         await expect(opening).toContainText('2 × Bandit (a person: unarmoured duelist)');
-        await expect(opening).toContainText('the Game Master set the foes');
+        await expect(opening).toContainText(`the ${ROLE_NAMES.ai.formal} set the foes`);
     });
 });

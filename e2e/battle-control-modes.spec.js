@@ -19,10 +19,11 @@
  * reader can see.
  */
 
-const { test, expect, createBattleViaSetup } = require('./fixtures');
+const { test, expect, createBattleViaSetup, advanceTurn, confirmTurn } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { battleLine, battleLineParts } = require('./rulings');
 const { menuWords, sentencePattern } = require('./turn-menu');
+const { readDjangoJson } = require('./django');
 
 /**
  * Open the per-combatant disclosure so its rows can be driven.
@@ -65,7 +66,7 @@ test.describe('Battle control modes', () => {
             if (await adminPage.locator('#advance-turn').isDisabled()) {
                 break; // the fight ended, which is the other legal stop
             }
-            await adminPage.click('#advance-turn');
+            await advanceTurn(adminPage);
             await expect(adminPage.locator(`.turn-group[data-turn="${turn}"]`)).toBeVisible();
             await expect(adminPage.locator('#turn-panel')).toBeHidden();
             await expect(adminPage.locator('#battle-status')).not.toHaveText('Awaiting players');
@@ -105,7 +106,7 @@ test.describe('Battle control modes', () => {
         }
 
         // One press runs the AI figures and stops at the manual one.
-        await adminPage.click('#advance-turn');
+        await advanceTurn(adminPage);
         const advance = adminPage.locator('#advance-turn');
         await expect(advance).toHaveText(`Waiting on ${mineName}'s move`);
         await expect(advance).toBeDisabled();
@@ -123,7 +124,7 @@ test.describe('Battle control modes', () => {
         await expect(panel).toBeVisible();
         await expect(panel).toContainText(new RegExp(sentencePattern(menuWords().panel.your_move)));
         await panel.locator('.turn-option').first().click();
-        await panel.locator('.turn-confirm').click();
+        await confirmTurn(panel.locator('.turn-confirm'));
 
         await expect(adminPage.locator('.turn-group[data-turn="1"]')).toBeVisible();
         await expect(adminPage.locator('#battle-turn')).toHaveText('1');
@@ -145,7 +146,7 @@ test.describe('Battle control modes', () => {
 
         await expect(adminPage.locator('#battle-control .control-default'))
             .toContainText('Manual');
-        await adminPage.click('#advance-turn');
+        await advanceTurn(adminPage);
         // Wait for the server's readout, not for the optimistic disable the
         // click itself applies — otherwise the label is still "Advance turn".
         await expect(adminPage.locator('#advance-turn'))
@@ -162,14 +163,78 @@ test.describe('Battle control modes', () => {
         await row.locator('button:has-text("Set")').click();
         await adminPage.waitForURL(/\/tarmar\/battles\/\d+\/$/);
 
-        // The pause is gone and the button works again — no reload trick,
-        // no wedged battle.
-        await expect(adminPage.locator('#advance-turn')).toBeEnabled();
+        // Nobody waits on the figure the AI now decides: the turn is asked
+        // again at once and stops for the other manual figure, with no
+        // Advance pressed (#154 review).
+        const nowWaiting = adminPage.locator('#advance-turn');
+        // Server-drawn after the form's redirect, so the label keeps its
+        // template's surrounding whitespace.
+        await expect(nowWaiting).toHaveText(/Waiting on .+'s move/);
+        await expect(nowWaiting).not.toContainText(awaited);
+        await expect(nowWaiting).toBeDisabled();
         const handed = adminPage.locator('.event-status').last();
         await expect(handed).toContainText(battleLine('control', 'ai_owner'));
         for (const part of battleLineParts('control', 'hands_to_ai')) {
             await expect(handed).toContainText(part);
         }
+    });
+
+    test('handing a seat that chose to the AI keeps the choices made before it', async ({ adminPage }) => {
+        await createBattleViaSetup(adminPage, {
+            name: uniqueName('E2E Partial clear'),
+            fighters: 3,
+            seed: 42,
+            controlMode: 'manual',
+        });
+        const battleId = Number(adminPage.url().match(/\/battles\/(\d+)\//)[1]);
+        const advance = adminPage.locator('#advance-turn');
+        const panel = adminPage.locator('#turn-panel');
+        const awaitedName = async () => (await advance.textContent())
+            .trim().replace(/^Waiting on /, '').replace(/'s move$/, '');
+        const chooseFirstOption = async () => {
+            await expect(panel).toBeVisible();
+            await panel.locator('.turn-option').first().click();
+            await confirmTurn(panel.locator('.turn-confirm'));
+        };
+
+        // The first seat chooses, then the second; the turn waits on the third.
+        await advanceTurn(adminPage);
+        await expect(advance).toHaveText(/^Waiting on .+'s move$/);
+        const first = await awaitedName();
+        await chooseFirstOption();
+        await expect(advance).not.toContainText(first);
+        await expect(advance).toHaveText(/^Waiting on .+'s move$/);
+        const second = await awaitedName();
+        await chooseFirstOption();
+        await expect(advance).not.toContainText(second);
+        await expect(advance).toHaveText(/^Waiting on .+'s move$/);
+        const third = await awaitedName();
+
+        // The Game Master hands the second seat to the AI mid-turn.
+        await openWhoDecides(adminPage);
+        const row = adminPage.locator('#battle-control .control-combatant')
+            .filter({ hasText: second }).first();
+        await row.locator('select[name="control_mode"]').selectOption('automatic');
+        await row.locator('button:has-text("Set")').click();
+        await adminPage.waitForURL(/\/tarmar\/battles\/\d+\/$/);
+
+        // The turn the second seat chose on changes from it on, so its choice
+        // goes and the log says whose; the first seat's choice stands, and the
+        // third seat is asked again with no Advance (#154 review, #215).
+        await expect(advance).toHaveText(new RegExp(`Waiting on ${third}'s move`));
+        const handed = adminPage.locator('.event-status').last();
+        await expect(handed).toContainText(
+            battleLine('services', 'later_choices_cleared', { names: second })
+        );
+        await expect(handed).not.toContainText(battleLine('services', 'choices_cleared'));
+        const standing = readDjangoJson(`
+import json
+from battle.models import Battle
+battle = Battle.objects.get(pk=${battleId})
+names = dict(battle.combatants.values_list('pk', 'display_name'))
+print('STANDING', json.dumps([names[int(seat)] for seat in battle.turn_inputs_json]))
+`, 'STANDING');
+        expect(standing).toEqual([first]);
     });
 
     test('set every combatant to follow the battle clears the overrides', async ({ adminPage }) => {

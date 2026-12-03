@@ -64,7 +64,7 @@ appears or goes away on a timer.
     </div>
     {% include "_pagination.html" with pagination_label="Review list pages" qs=preserved_query %}
     {% else %}
-    <p class="gm-reviews-none" id="gm-reviews-none">{% if status_filter == "all" %}No reviews yet. Press Send to Claude on a Game Master session to ask for one.{% else %}No reviews match this filter.{% endif %}</p>
+    <p class="gm-reviews-none" id="gm-reviews-none">{% if status_filter == "all" %}No reviews yet. Press Send to Claude on an {% role_name "ai" "formal" %} session to ask for one.{% else %}No reviews match this filter.{% endif %}</p>
     {% endif %}
 
     {% if open_review_ids %}
