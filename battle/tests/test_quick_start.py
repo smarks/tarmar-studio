@@ -435,7 +435,10 @@ class RosterNotMusterTest(BaseTestCase):
 
     def test_the_configured_words_never_say_it(self):
         for table_name, table in (("words", words()), ("refusals", refusal_words())):
-            for path, sentence in configured_sentences(table, table_name):
+            sentences = list(configured_sentences(table, table_name))
+            # A walk that finds nothing would pass without checking anything.
+            self.assertTrue(sentences, f"no sentences found in {table_name}")
+            for path, sentence in sentences:
                 with self.subTest(path=path):
                     self.assertNotIn(RETIRED_WORD, sentence.lower())
 
