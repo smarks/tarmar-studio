@@ -426,6 +426,10 @@ class AttributeRollRules(DiceRollRules):
     """
 
 
+#: The attribute the literacy check is rolled under, by short name.
+LITERACY_ATTRIBUTE = "INT"
+
+
 @dataclass(frozen=True)
 class LiteracyRollRules(DiceRollRules):
     """The roll to be literate at all.
@@ -443,7 +447,7 @@ class LiteracyRollRules(DiceRollRules):
         Args:
             modifier: An origin's literacy modifier.
         """
-        check = f"{self.dice} ≤ INT"
+        check = f"{self.dice} ≤ {LITERACY_ATTRIBUTE}"
         return f"{check} − {modifier}" if modifier else check
 
 

@@ -6,7 +6,7 @@ from django.urls import reverse
 from django.utils.html import escape
 
 from characters.constants import CORE_ATTRIBUTE_FIELDS
-from characters.help_text import help_text
+from characters.help_text import GOVERNS_KEY_SUFFIX, help_text
 from characters.models import Character
 from characters.refusal_words import refusal_words
 from characters.rules import character_rules
@@ -347,16 +347,40 @@ class CoreAttributeHelpFollowsTheRulesTest(TestCase):
                 with self.subTest(attribute=field_name, claim=claim):
                     self.assertNotIn(claim, help_text()[field_name].lower())
 
-    def test_each_attribute_says_whether_it_is_part_of_fatigue(self):
-        fatigue = character_rules().fatigue_roll
-        for field_name, short_name in CORE_ATTRIBUTE_FIELDS:
+    @with_fixed_refusals
+    def test_each_attribute_starts_with_what_it_governs(self):
+        words = refusal_words().help_text
+        for field_name, _short_name in CORE_ATTRIBUTE_FIELDS:
             with self.subTest(attribute=field_name):
-                in_the_sum = short_name in fatigue.attributes + fatigue.best_of
-                self.assertEqual(
-                    "Part of your Fatigue" in help_text()[field_name], in_the_sum
+                self.assertTrue(
+                    help_text()[field_name].startswith(
+                        getattr(words, f"{field_name}{GOVERNS_KEY_SUFFIX}")
+                    )
                 )
 
-    def test_each_attribute_says_how_it_is_rolled_in_checks(self):
+    @with_fixed_refusals
+    def test_each_attribute_says_whether_it_is_part_of_fatigue(self):
+        words = refusal_words().help_text
+        fatigue = character_rules().fatigue_roll
+        best_of = words.fatigue_counts_best_of.format(
+            attributes=" and ".join(fatigue.best_of)
+        )
+        for field_name, short_name in CORE_ATTRIBUTE_FIELDS:
+            entry = help_text()[field_name]
+            with self.subTest(attribute=field_name):
+                # Spaced, since under the fixed words the plain sentence's
+                # key starts the best-of sentence's.
+                self.assertEqual(
+                    f" {words.fatigue_counts} " in entry,
+                    short_name in fatigue.attributes,
+                )
+                self.assertEqual(best_of in entry, short_name in fatigue.best_of)
+
+    @with_fixed_refusals
+    def test_each_attribute_says_how_it_counts_in_checks(self):
+        """A skill that uses the attribute adds its modifier, trained or not;
+        the attribute's own check is the attribute check dice under it."""
+        words = refusal_words().help_text
         rules = skill_rules()
         governed = {
             *rules.skill_check.governing_attributes.values(),
@@ -366,16 +390,45 @@ class CoreAttributeHelpFollowsTheRulesTest(TestCase):
             entry = help_text()[field_name]
             with self.subTest(attribute=field_name):
                 self.assertIn(
-                    f"check on {short_name} is {rules.attribute_check.dice} ≤ "
-                    f"{short_name}.",
+                    words.attribute_check.format(
+                        attribute=short_name, dice=rules.attribute_check.dice
+                    ),
                     entry,
                 )
                 self.assertEqual(
-                    f"adds {short_name}'s modifier to its "
-                    f"{rules.skill_check.dice} check" in entry,
+                    words.skill_modifier.format(
+                        attribute=short_name, dice=rules.skill_check.dice
+                    )
+                    in entry,
                     field_name in governed,
                 )
 
+    @with_fixed_refusals
+    def test_the_skill_check_help_states_the_same_rule(self):
+        """The skill check's help ends with the very sentences the attributes'
+        help uses, so the untrained rule is stated once (#201)."""
+        words = refusal_words().help_text
+        rules = skill_rules()
+        self.assertTrue(
+            help_text()["skill_check"].endswith(
+                words.skill_modifier.format(
+                    attribute=words.any_attribute, dice=rules.skill_check.dice
+                )
+                + " "
+                + words.attribute_check.format(
+                    attribute=words.any_attribute, dice=rules.attribute_check.dice
+                )
+            )
+        )
+
+    @with_fixed_refusals
     def test_intelligence_names_the_literacy_check(self):
         check = character_rules().literacy_roll.check_text(0)
-        self.assertIn(f"the literacy check is {check}", help_text()["intelligence"])
+        self.assertIn(
+            refusal_words().help_text.literacy_check.format(check=check),
+            help_text()["intelligence"],
+        )
+        for field_name, _short_name in CORE_ATTRIBUTE_FIELDS:
+            if field_name != "intelligence":
+                with self.subTest(attribute=field_name):
+                    self.assertNotIn(check, help_text()[field_name])

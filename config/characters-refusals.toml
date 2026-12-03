@@ -120,6 +120,31 @@ game_master_kept_skill = "import kept {skill} ({points} points): a skill only a 
 # Ends the help beside the free skill points when the canon names skills only
 # a Game Master starts. {skills}: those skills, by name.
 game_master_started_skills = "By invitation only: {skills}. A Game Master starts such a skill, and once you hold it you raise it with your own points."
+# Each core attribute's help on the sheet and the creation page (#201): what
+# the public Attributes rules page says it governs. Say nothing the rules
+# pages do not.
+strength_governs = "Physical power: the weapons you can wield, what you can carry, and the damage you deal."
+dexterity_governs = "Agility: when you act, your aim and dodge, footing and movement; armor lowers it."
+intelligence_governs = "Smarts: perception, learning skills, spell casting and resisting certain effects."
+wisdom_governs = "Judgment: insight, awareness, persuasion, learning and some spells."
+constitution_governs = "Health and endurance: the damage you can take and your saves when dying."
+charisma_governs = "Personality: persuasion, morale and leadership."
+# INT's help: the literacy check made at creation. {check}: the check as the
+# rules print it ("3d6 ≤ INT").
+literacy_check = "Whether you can read is rolled at creation: {check}, less your origin's penalty."
+# An attribute in the canon's Fatigue sum.
+fatigue_counts = "It feeds Fatigue and Body."
+# An attribute of which the Fatigue sum takes only the best. {attributes}:
+# the attributes compared ("DEX and STR").
+fatigue_counts_best_of = "It feeds Fatigue and Body when it is the best of {attributes}."
+# How an attribute counts in checks: in each attribute's help, and at the end
+# of the skill check's help, so the rule is stated once. {attribute}: the
+# attribute's short name, or any_attribute in the skill check's help; {dice}:
+# the canon's skill check dice, then its attribute check dice. The skill
+# sentence is left out for an attribute no skill rides on.
+skill_modifier = "Skills using {attribute} add its modifier to their {dice} roll, trained or not."
+attribute_check = "A check on {attribute} alone is {dice} ≤ its score."
+any_attribute = "an attribute"
 
 # The Create a Character page's guidance for a newcomer (tarmar-studio #199,
 # #201). Agree with the public rules pages (Characters > Attributes): say
@@ -145,7 +170,7 @@ roll_dice_explained = "{dice} means rolling {count} {sides}-sided dice and addin
 # table. {average_low} to {average_high}: the scores whose modifier is 0;
 # {best_modifier} at {best_score}: the table's top row; {worst_modifier} at
 # {worst_score}: its bottom row.
-score_guide = "Higher is better. A score from {average_low} to {average_high} is average and adds nothing to a roll; above that it earns a bonus, up to {best_modifier} at {best_score}, and below it a penalty, down to {worst_modifier} at {worst_score}."
+score_guide = "Higher is better. A score from {average_low} to {average_high} is average and earns no modifier; above that it earns a bonus, up to {best_modifier} at {best_score}, and below it a penalty, down to {worst_modifier} at {worst_score}. The score itself still counts in attribute checks, and in Fatigue for the attributes that feed it."
 # Under "Who can see this character?" in each form: the answer belongs to the
 # character that form creates, and the other form asks for its own.
 visibility_note_roll = "This applies to the character you roll here. The points form below asks for its own answer."

@@ -37,54 +37,39 @@ from common.test_helpers import BaseTestCase, create_character
 from gm.character_schema import character_fields
 from gm.ledger import DraftLedger, draft_defaults
 
-#: Each built help entry under the default canon, as it read before #68 but
-#: for the Fatigue formula's one space, the sum's one rendering (the
-#: coordinator's ruling on the slice B review), and for the six core
-#: attributes, which tarmar-studio #201 rewrote: what the Attributes rules
-#: page says each governs, then its part in Fatigue and its checks (and the
-#: creation and literacy rolls for STR and INT), built from the rules.
+#: Each built help entry under the default canon and the fixed words
+#: (``characters/tests/fixed_refusals.py``), as it read before #68 but for
+#: the Fatigue formula's one space, the sum's one rendering (the
+#: coordinator's ruling on the slice B review). The six core attributes and
+#: the end of the skill check are configured sentences since tarmar-studio
+#: #201, so here they show which sentence was chosen and what filled it.
 DEFAULT_HELP = {
     "strength": (
-        "Physical power: how heavy a weapon you can wield, how much you can "
-        "carry, physical tasks, and the damage of physical attacks. At "
-        "creation the six core attributes are either rolled 3d6 in order or "
-        "bought by dividing 65 points among them. Part of your Fatigue, and so "
-        "of your Body, when it is the higher of DEX and STR. A skill that rides "
-        "on STR adds STR's modifier to its 2d6 check; with no skill to use, a "
-        "check on STR is 3d6 ≤ STR."
+        "help_text.strength_governs help_text.fatigue_counts_best_of DEX and STR "
+        "help_text.skill_modifier STR 2d6 help_text.attribute_check STR 3d6"
     ),
     "dexterity": (
-        "Agility: the order you act in each turn after movement, your aim with "
-        "a physical attack and your dodge, keeping your footing, and part of "
-        "your movement. Armor reduces effective DEX (see Armor DEX Penalty). "
-        "Part of your Fatigue, and so of your Body, when it is the higher of "
-        "DEX and STR. A skill that rides on DEX adds DEX's modifier to its 2d6 "
-        "check; with no skill to use, a check on DEX is 3d6 ≤ DEX."
+        "help_text.dexterity_governs help_text.fatigue_counts_best_of DEX and STR "
+        "help_text.skill_modifier DEX 2d6 help_text.attribute_check DEX 3d6"
     ),
     "intelligence": (
-        "Smarts: perceiving and inferring, learning skills, spell casting "
-        "rolls, and resisting certain effects. At creation it decides whether "
-        "you can read at all: the literacy check is 3d6 ≤ INT, less any "
-        "penalty your origin carries. Part of your Fatigue, and so of your "
-        "Body. A skill that rides on INT adds INT's modifier to its 2d6 check; "
-        "with no skill to use, a check on INT is 3d6 ≤ INT."
+        "help_text.intelligence_governs help_text.literacy_check 3d6 ≤ INT "
+        "help_text.fatigue_counts help_text.skill_modifier INT 2d6 "
+        "help_text.attribute_check INT 3d6"
     ),
     "wisdom": (
-        "Judgment: insight, awareness, persuasion, learning, and the casting "
-        "rolls of certain spells. Part of your Fatigue, and so of your Body. A "
-        "skill that rides on WIS adds WIS's modifier to its 2d6 check; with no "
-        "skill to use, a check on WIS is 3d6 ≤ WIS."
+        "help_text.wisdom_governs help_text.fatigue_counts "
+        "help_text.skill_modifier WIS 2d6 help_text.attribute_check WIS 3d6"
     ),
+    # No skill rides on CON, so its help has no skill sentence.
     "constitution": (
-        "Health and endurance: how much damage you can take, and your survival "
-        "saves when dying. Part of your Fatigue, and so of your Body. A check "
-        "on CON is 3d6 ≤ CON."
+        "help_text.constitution_governs help_text.fatigue_counts "
+        "help_text.attribute_check CON 3d6"
     ),
+    # CHR is not in the Fatigue sum.
     "charisma": (
-        "Personality: attracting, influencing and inspiring others, which shows "
-        "in persuasion, morale and leadership. A skill that rides on CHR adds "
-        "CHR's modifier to its 2d6 check; with no skill to use, a check on CHR "
-        "is 3d6 ≤ CHR."
+        "help_text.charisma_governs help_text.skill_modifier CHR 2d6 "
+        "help_text.attribute_check CHR 3d6"
     ),
     "fatigue": (
         "Total stamina pool. Spent for spells, special maneuvers, and exhaustion. "
@@ -112,8 +97,8 @@ DEFAULT_HELP = {
     "skill_check": (
         "Roll 2d6 + the governing attribute's modifier + your skill level against "
         "the difficulty the GM sets. A natural 12 always succeeds, a natural 2 "
-        "always fails; untrained, you add the attribute modifier alone. A check "
-        "on an attribute with no skill is 3d6 ≤ the attribute instead."
+        "always fails. help_text.skill_modifier help_text.any_attribute 2d6 "
+        "help_text.attribute_check help_text.any_attribute 3d6"
     ),
     "encumbrance": (
         "Carry-weight tier based on STR. Unencumbered (≤STR), light (≤1.5×STR), "
@@ -247,15 +232,20 @@ class DefaultCanonTextTest(SimpleTestCase):
         )
         self.assertEqual(one_best.fatigue_roll.formula("roll"), "CON + DEX + roll")
 
+    @with_fixed_refusals
     def test_the_attribute_help_reads_any_best_of_in_prose(self) -> None:
-        """One best_of attribute is plainly part of Fatigue; three are the
-        highest of a series (tarmar-studio #201)."""
+        """One best_of attribute is plainly part of Fatigue; three are listed
+        as a series (tarmar-studio #201)."""
         cases = (
-            (("DEX",), "dexterity", " Part of your Fatigue, and so of your Body. "),
+            (
+                ("DEX",),
+                "dexterity",
+                "help_text.dexterity_governs help_text.fatigue_counts help_text.",
+            ),
             (
                 ("DEX", "STR", "CHR"),
                 "charisma",
-                "when it is the highest of DEX, STR and CHR.",
+                "help_text.fatigue_counts_best_of DEX, STR and CHR",
             ),
         )
         for best_of, field_name, expected in cases:
@@ -279,19 +269,18 @@ class InventedRulesTest(SimpleTestCase):
         self.enterContext(seated_skill_rules(INVENTED_SKILL_RULES))
         self.enterContext(seated_equipment_rules(INVENTED_EQUIPMENT_RULES))
 
+    @with_fixed_refusals
     def test_the_help_follows_the_rules(self) -> None:
         expected = {
-            "strength": "either rolled 4d4 in order or bought by dividing 50 "
-            "points among them. A skill that rides on STR adds STR's modifier "
-            "to its 3d4 check; with no skill to use, a check on STR is 2d8 ≤ STR.",
-            "dexterity": "Penalty). A skill that rides on DEX adds DEX's "
-            "modifier to its 3d4 check; with no skill to use, a check on DEX is "
-            "2d8 ≤ DEX.",
+            "strength": "help_text.strength_governs help_text.skill_modifier STR "
+            "3d4 help_text.attribute_check STR 2d8",
+            "dexterity": "help_text.dexterity_governs help_text.skill_modifier "
+            "DEX 3d4 help_text.attribute_check DEX 2d8",
             # INT governs no invented skill and is not in the invented sum.
-            "intelligence": "the literacy check is 2d10 ≤ INT, less any penalty "
-            "your origin carries. A check on INT is 2d8 ≤ INT.",
-            "constitution": "dying. Part of your Fatigue, and so of your Body. A "
-            "check on CON is 2d8 ≤ CON.",
+            "intelligence": "help_text.intelligence_governs "
+            "help_text.literacy_check 2d10 ≤ INT help_text.attribute_check INT 2d8",
+            "constitution": "help_text.constitution_governs "
+            "help_text.fatigue_counts help_text.attribute_check CON 2d8",
             "fatigue": "Formula: CON + fatigue roll.",
             "fatigue_roll": "The 1d8+1 roll folded into Fatigue.",
             "wealth_level": "Sets starting coin: Poor 5, Comfortable 50 + 2d6, "
@@ -300,9 +289,9 @@ class InventedRulesTest(SimpleTestCase):
             "points you bought stay, and the new origin's two are added. ",
             "skill_check": "Roll 3d4 + the governing attribute's modifier + your "
             "skill level against the difficulty the GM sets. A natural 11 always "
-            "succeeds, a natural 3 always fails; untrained, you add the attribute "
-            "modifier alone. A check on an attribute with no skill is 2d8 ≤ the "
-            "attribute instead.",
+            "succeeds, a natural 3 always fails. help_text.skill_modifier "
+            "help_text.any_attribute 3d4 help_text.attribute_check "
+            "help_text.any_attribute 2d8",
             "encumbrance": "Carry-weight tier based on STR. Free (≤STR), laden "
             "(≤3.5×STR), crushed (above). Each tier",
             "movement": "base distance (Dash 9, Trot 5, Amble 0) plus your "
@@ -314,7 +303,7 @@ class InventedRulesTest(SimpleTestCase):
         # Only CON is in the invented Fatigue sum.
         for key in ("strength", "dexterity", "intelligence", "wisdom", "charisma"):
             with self.subTest(key=key):
-                self.assertNotIn("Fatigue", help_text()[key])
+                self.assertNotIn("help_text.fatigue_counts", help_text()[key])
         self.assertIn("added to the 2d10 roll", help_text()["location"])
         self.assertIn(
             "worn armor; Crushed caps Amble at 2 hex regardless of the formula.",

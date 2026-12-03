@@ -127,9 +127,23 @@ class ImportServiceWords:
 class HelpTextWords:
     """``characters.help_text``'s configured words: what the help beside the
     free skill points says of the skills only a Game Master starts
-    (tarmar-studio #208)."""
+    (tarmar-studio #208), and each core attribute's help (#201), whose
+    ``<field>_governs`` keys ``characters.help_text.GOVERNS_KEY_SUFFIX``
+    names."""
 
     game_master_started_skills: str = sentence("skills", required=("skills",))
+    strength_governs: str = sentence()
+    dexterity_governs: str = sentence()
+    intelligence_governs: str = sentence()
+    wisdom_governs: str = sentence()
+    constitution_governs: str = sentence()
+    charisma_governs: str = sentence()
+    literacy_check: str = sentence("check", required=("check",))
+    fatigue_counts: str = sentence()
+    fatigue_counts_best_of: str = sentence("attributes", required=("attributes",))
+    skill_modifier: str = sentence("attribute", "dice", required=("attribute",))
+    attribute_check: str = sentence("attribute", "dice", required=("attribute",))
+    any_attribute: str = sentence()
 
 
 @dataclass(frozen=True)

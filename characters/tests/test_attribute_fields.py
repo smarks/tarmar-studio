@@ -117,9 +117,6 @@ SITES_THAT_NAME_ALL_SIX = {
     "bestiary/translation.py::translate": 1,
     # Six values, one per name.
     "characters/skills.py::simulate_experience_years": 1,
-    # Six descriptions, one per attribute, as the Attributes rules page words
-    # each (tarmar-studio #201).
-    "characters/help_text.py::_ATTRIBUTE_GOVERNS": 1,
 }
 SKIPPED_SOURCE_DIRECTORY_NAMES = frozenset({"migrations", "tests", "e2e"})
 CONTAINER_NODES = (ast.Dict, ast.Tuple, ast.List, ast.Set)

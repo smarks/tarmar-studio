@@ -621,6 +621,13 @@ class SkillRulesFileTest(SimpleTestCase):
                 "modifiers has no row of 0",
             ),
             (
+                lambda rules: rules["attribute_modifier"].update(
+                    modifiers=[-1, 0, 1, 0, 2]
+                ),
+                "attribute_modifier:",
+                "modifiers' rows of 0 are not one run",
+            ),
+            (
                 lambda rules: rules["skill_check"].update(dice="3d"),
                 "skill_check:",
                 "Invalid dice expression: 3d",

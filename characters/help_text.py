@@ -4,16 +4,18 @@ Rendered next to each labelled element by `characters/templates/characters/_help
 as a `<details>` disclosure so the panel is state-driven (persists until the
 user closes it) and needs no JavaScript.
 
-Keep entries short — one or two sentences. The wiki has the full rules.
+Keep entries short: a few short sentences. The wiki has the full rules.
 
 Every sentence that states a number a canon rules file holds is built from the
 loaded rules when the help is first asked for (issue #68), never at import.
 What is said of the skills only a Game Master starts is configured wording
 (``config/characters-refusals.toml``, tarmar-studio #208), filled with the
 canon's list.
-Each core attribute's help is what the Attributes rules page says it governs,
-followed by what the loaded rules make of it: its part in Fatigue, its checks,
-and (for STR and INT) the creation and literacy rolls (tarmar-studio #201).
+Each core attribute's help is configured wording too, in the same file's
+``[help_text]`` table (tarmar-studio #201): what the Attributes rules page says
+it governs, then its part in Fatigue, how it counts in checks and, for INT,
+the literacy check, each filled from the loaded rules. The checks sentences
+are the skill check's help's too, so the rule is stated once.
 Left as written, because no rules file holds them: the injury bands and the
 survival save, the casting dice, Body's 2/3, Physical and Mental's halves, the
 Appearance roll, the skill cost ladder (1, 3, 6, ...), and the aim and dodge
@@ -23,14 +25,24 @@ formulas, which are the engine's (stages 6 and 7).
 import functools
 from collections.abc import Mapping
 from types import MappingProxyType
+from typing import TYPE_CHECKING
 
 from characters.constants import CORE_ATTRIBUTE_FIELDS
 from characters.equipment_rules import equipment_rules
-from characters.rules import character_rules, game_master_origins_in_words
+from characters.rules import (
+    LITERACY_ATTRIBUTE,
+    character_rules,
+    game_master_origins_in_words,
+)
 from characters.skill_rules import skill_rules
 from characters.skills import ARCANE_SKILL_NAME
 from common.number_words import number_in_words
 from reference.rules_file import derived_from_rules
+
+if TYPE_CHECKING:
+    # Only for annotations: this module is imported where there are no
+    # Django settings (the command-line Games Master).
+    from characters.refusal_words import HelpTextWords
 
 #: What a skill cost multiple is called in prose; any other multiple is "N×".
 _COST_MULTIPLE_WORDS = {2: "double", 3: "triple"}
@@ -139,40 +151,9 @@ _WRITTEN_HELP: Mapping[str, str] = MappingProxyType(
 )
 
 
-#: What each core attribute governs, as the public Attributes rules page
-#: states it (tarmar-studio #201), by field name. The help that follows each
-#: (Fatigue, checks, the creation and literacy rolls) is built from the
-#: loaded rules by :func:`_attribute_help`.
-_ATTRIBUTE_GOVERNS: Mapping[str, str] = MappingProxyType(
-    {
-        "strength": (
-            "Physical power: how heavy a weapon you can wield, how much you can "
-            "carry, physical tasks, and the damage of physical attacks."
-        ),
-        "dexterity": (
-            "Agility: the order you act in each turn after movement, your aim "
-            "with a physical attack and your dodge, keeping your footing, and "
-            "part of your movement. Armor reduces effective DEX (see Armor DEX "
-            "Penalty)."
-        ),
-        "intelligence": (
-            "Smarts: perceiving and inferring, learning skills, spell casting "
-            "rolls, and resisting certain effects."
-        ),
-        "wisdom": (
-            "Judgment: insight, awareness, persuasion, learning, and the casting "
-            "rolls of certain spells."
-        ),
-        "constitution": (
-            "Health and endurance: how much damage you can take, and your "
-            "survival saves when dying."
-        ),
-        "charisma": (
-            "Personality: attracting, influencing and inspiring others, which "
-            "shows in persuasion, morale and leadership."
-        ),
-    }
-)
+#: What ends the ``[help_text]`` key that says what an attribute governs:
+#: ``strength_governs`` for STR, and so on for each field name.
+GOVERNS_KEY_SUFFIX = "_governs"
 
 
 def _in_a_series(names: tuple[str, ...]) -> str:
@@ -182,85 +163,79 @@ def _in_a_series(names: tuple[str, ...]) -> str:
     return f"{', '.join(names[:-1])} and {names[-1]}"
 
 
-def _creation_clause() -> str:
-    """How the six are made at creation, with the canon's dice and budget."""
-    rules = character_rules()
-    return (
-        " At creation the six core attributes are either rolled "
-        f"{rules.attribute_roll.dice} in order or bought by dividing "
-        f"{rules.attributes.point_buy.total} points among them."
-    )
-
-
-def _literacy_clause() -> str:
-    """The literacy check rolled on INT at creation, with the canon's dice."""
-    check = character_rules().literacy_roll.check_text(0)
-    return (
-        " At creation it decides whether you can read at all: the literacy "
-        f"check is {check}, less any penalty your origin carries."
-    )
-
-
-def _fatigue_clause(short_name: str) -> str:
-    """Whether the attribute counts toward Fatigue, from the canon's sum; ""
-    when it does not.
+def _governed_by_a_skill(field_name: str) -> bool:
+    """Whether any skill rides on the attribute, by the canon's skill table.
 
     Args:
+        field_name: The attribute's field name, as the skill check's
+            governing attributes name it.
+    """
+    check = skill_rules().skill_check
+    return field_name in {
+        *check.governing_attributes.values(),
+        *check.implied_governing_attributes.values(),
+    }
+
+
+def _checks_help(words: "HelpTextWords", attribute: str, *, governed: bool) -> str:
+    """How an attribute counts in checks, in the configured sentences filled
+    with the canon's dice: the one statement of the rule, for an attribute's
+    help and the skill check's alike (tarmar-studio #201).
+
+    Args:
+        words: The configured help words.
+        attribute: What the sentences name: an attribute's short name, or
+            the configured words for any attribute.
+        governed: Whether a skill rides on it, so the skill sentence applies.
+    """
+    rules = skill_rules()
+    attribute_check = words.attribute_check.format(
+        attribute=attribute, dice=rules.attribute_check.dice
+    )
+    if not governed:
+        return attribute_check
+    skill_modifier = words.skill_modifier.format(
+        attribute=attribute, dice=rules.skill_check.dice
+    )
+    return f"{skill_modifier} {attribute_check}"
+
+
+def _fatigue_part(words: "HelpTextWords", short_name: str) -> str:
+    """Whether the attribute counts toward Fatigue, from the canon's sum, in
+    the configured words; "" when it does not.
+
+    Args:
+        words: The configured help words.
         short_name: The attribute as the rules file names it ("CON").
     """
     fatigue = character_rules().fatigue_roll
     # A best_of of one is added plainly, as the formula writes it.
     if short_name in fatigue.attributes or fatigue.best_of == (short_name,):
-        return " Part of your Fatigue, and so of your Body."
+        return f" {words.fatigue_counts}"
     if short_name in fatigue.best_of:
-        which = "higher" if len(fatigue.best_of) == 2 else "highest"
-        return (
-            " Part of your Fatigue, and so of your Body, when it is the "
-            f"{which} of {_in_a_series(fatigue.best_of)}."
+        best_of = words.fatigue_counts_best_of.format(
+            attributes=_in_a_series(fatigue.best_of)
         )
+        return f" {best_of}"
     return ""
 
 
-def _check_clause(field_name: str, short_name: str) -> str:
-    """How the attribute is rolled in checks, with the canon's dice: a skill
-    that rides on it adds its modifier, and a check with no skill is rolled
-    under the attribute itself.
+def _attribute_help(words: "HelpTextWords", field_name: str, short_name: str) -> str:
+    """One core attribute's help (tarmar-studio #201): what it governs, the
+    literacy check for INT, its part in Fatigue and how it counts in checks.
 
     Args:
-        field_name: The attribute's field name, as the skill check's
-            governing attributes name it.
-        short_name: The attribute as the rules file names it ("CON").
-    """
-    rules = skill_rules()
-    attribute_check = (
-        f"a check on {short_name} is {rules.attribute_check.dice} ≤ {short_name}."
-    )
-    governed = {
-        *rules.skill_check.governing_attributes.values(),
-        *rules.skill_check.implied_governing_attributes.values(),
-    }
-    if field_name not in governed:
-        return f" {attribute_check[0].upper()}{attribute_check[1:]}"
-    return (
-        f" A skill that rides on {short_name} adds {short_name}'s modifier to its "
-        f"{rules.skill_check.dice} check; with no skill to use, {attribute_check}"
-    )
-
-
-def _attribute_help(field_name: str, short_name: str) -> str:
-    """One core attribute's help: what it governs, then what the loaded
-    rules make of it (tarmar-studio #201).
-
-    Args:
+        words: The configured help words.
         field_name: The attribute's field name ("constitution").
         short_name: The attribute as the rules file names it ("CON").
     """
-    special = {"strength": _creation_clause, "intelligence": _literacy_clause}
-    extra = special[field_name]() if field_name in special else ""
-    return (
-        f"{_ATTRIBUTE_GOVERNS[field_name]}{extra}"
-        f"{_fatigue_clause(short_name)}{_check_clause(field_name, short_name)}"
-    )
+    governs = getattr(words, f"{field_name}{GOVERNS_KEY_SUFFIX}")
+    literacy = ""
+    if short_name == LITERACY_ATTRIBUTE:
+        check = character_rules().literacy_roll.check_text(0)
+        literacy = f" {words.literacy_check.format(check=check)}"
+    checks = _checks_help(words, short_name, governed=_governed_by_a_skill(field_name))
+    return f"{governs}{literacy}{_fatigue_part(words, short_name)} {checks}"
 
 
 def _fatigue_help() -> str:
@@ -416,17 +391,20 @@ def _free_skill_points_help(game_master_started_words: str) -> str:
     )
 
 
-def _skill_check_help() -> str:
-    """The skill check's help, with the canon's dice and naturals."""
-    rules = skill_rules()
-    check = rules.skill_check
+def _skill_check_help(words: "HelpTextWords") -> str:
+    """The skill check's help, with the canon's dice and naturals, ending in
+    the configured checks sentences every attribute's help shares.
+
+    Args:
+        words: The configured help words.
+    """
+    check = skill_rules().skill_check
     return (
         f"Roll {check.dice} + the governing attribute's modifier + your skill "
         f"level against the difficulty the GM sets. A natural "
         f"{check.natural_success} always succeeds, a natural "
-        f"{check.natural_failure} always fails; untrained, you add the attribute "
-        "modifier alone. A check on an attribute with no skill is "
-        f"{rules.attribute_check.dice} ≤ the attribute instead."
+        f"{check.natural_failure} always fails. "
+        f"{_checks_help(words, words.any_attribute, governed=True)}"
     )
 
 
@@ -472,27 +450,28 @@ def _movement_help() -> str:
     )
 
 
-def _build_help(game_master_started_words: str) -> Mapping[str, str]:
+def _build_help(words: "HelpTextWords") -> Mapping[str, str]:
     """Every help entry by key: the written entries and the ones built from
     the loaded rules together.
 
     Args:
-        game_master_started_words: The configured sentence for the skills
-            only a Game Master starts.
+        words: The configured help words.
     """
     return MappingProxyType(
         {
             **_WRITTEN_HELP,
             **{
-                field_name: _attribute_help(field_name, short_name)
+                field_name: _attribute_help(words, field_name, short_name)
                 for field_name, short_name in CORE_ATTRIBUTE_FIELDS
             },
             "fatigue": _fatigue_help(),
             "fatigue_roll": _fatigue_roll_help(),
             "wealth_level": _wealth_level_help(),
             "location": _location_help(),
-            "free_skill_points": _free_skill_points_help(game_master_started_words),
-            "skill_check": _skill_check_help(),
+            "free_skill_points": _free_skill_points_help(
+                words.game_master_started_skills
+            ),
+            "skill_check": _skill_check_help(words),
             "encumbrance": _encumbrance_help(),
             "movement": _movement_help(),
         }
@@ -501,9 +480,9 @@ def _build_help(game_master_started_words: str) -> Mapping[str, str]:
 
 @derived_from_rules
 @functools.cache
-def _help_by_wording() -> dict[str, Mapping[str, str]]:
+def _help_by_wording() -> "dict[HelpTextWords, Mapping[str, str]]":
     """The help already built from the loaded rules, by the configured
-    sentence it was built with; :func:`help_text` fills it.
+    words it was built with; :func:`help_text` fills it.
 
     Cached, so the sheet renders the same text for the life of the process,
     and cleared with the other values derived from the rules when a canon is
@@ -515,13 +494,13 @@ def _help_by_wording() -> dict[str, Mapping[str, str]]:
 
 def help_text() -> Mapping[str, str]:
     """Every help entry by key, built from the loaded rules on first use, with
-    the configured words for the skills only a Game Master starts
-    (``config/characters-refusals.toml``, tarmar-studio #208)."""
+    the configured words of ``config/characters-refusals.toml``'s
+    ``[help_text]`` table (tarmar-studio #208, #201)."""
     # Imported here: the words are Django settings, and this module is
     # imported where there are none (the command-line Games Master).
     from characters.refusal_words import refusal_words
 
-    words = refusal_words().help_text.game_master_started_skills
+    words = refusal_words().help_text
     built = _help_by_wording()
     if words not in built:
         built[words] = _build_help(words)
