@@ -2224,6 +2224,9 @@
 
 .quick-start-form {
     display: flex;
+    /* A row: base.css makes every form a column, which turned the field's
+       14rem flex basis into its height. */
+    flex-direction: row;
     flex-wrap: wrap;
     align-items: flex-end;
     gap: 0.8rem;

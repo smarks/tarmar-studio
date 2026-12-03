@@ -74,6 +74,32 @@ async function spillsSideways(locator) {
     return box.x < 0 || box.x + box.width > width;
 }
 
+/**
+ * The most empty room, in CSS pixels, a compact form may leave: about the
+ * form's own gap and the field's, with a little to spare.
+ */
+const SLACK = 24;
+
+/**
+ * How the quick start's form is laid out: how much taller the character
+ * field is than its caption and select, and how far below the select the
+ * button starts (negative when the button sits beside it). A form laid out
+ * as a column stretched the field to its 14rem flex basis, leaving some
+ * 180px of nothing between the select and the button.
+ * @param {import('@playwright/test').Page} page
+ * @returns {Promise<{fieldSlack: number, buttonDrop: number}>}
+ */
+async function quickStartFormLayout(page) {
+    const field = await page.locator('.quick-start-field').boundingBox();
+    const caption = await page.locator('.quick-start-field > span').boundingBox();
+    const select = await page.locator('.quick-start-field select').boundingBox();
+    const button = await page.locator('#quick-start-begin').boundingBox();
+    return {
+        fieldSlack: field.height - caption.height - select.height,
+        buttonDrop: button.y - (select.y + select.height),
+    };
+}
+
 test.describe('Quick start', () => {
     test.afterAll(({}, testInfo) => {
         runDjangoShell(deleteSpecAccountsScript(
@@ -117,6 +143,13 @@ test.describe('Quick start', () => {
                 battleWord('quick_start', 'full_setup')
             );
             expect(await scrollsSideways(page)).toBe(false);
+            // The field holds its caption and select and no more, and the
+            // button follows the select, beside it or just below.
+            const layout = await quickStartFormLayout(page);
+            expect(layout.fieldSlack, 'room left in the character field')
+                .toBeLessThanOrEqual(SLACK);
+            expect(layout.buttonDrop, 'room between the select and the button')
+                .toBeLessThanOrEqual(SLACK);
 
             // Click two: the fight starts, against one beast.
             await page.locator('#quick-start-begin').click();
