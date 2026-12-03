@@ -4,6 +4,8 @@ import argparse
 import os
 import sys
 
+from common.roles import AI_GAME_MASTER
+
 
 def cmd_play(_args: argparse.Namespace) -> None:
     """Launch the RPG Game Master session."""
@@ -37,12 +39,12 @@ def cmd_simulate(args: argparse.Namespace) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(
         prog="tarmar",
-        description="Tarmar -- AI Game Master",
+        description=f"Tarmar -- {AI_GAME_MASTER}",
     )
     subparsers = parser.add_subparsers(dest="command")
 
     # tarmar play
-    sub_play = subparsers.add_parser("play", help="Launch the RPG Game Master")
+    sub_play = subparsers.add_parser("play", help=f"Launch the {AI_GAME_MASTER}")
     sub_play.set_defaults(func=cmd_play)
 
     # tarmar simulate
