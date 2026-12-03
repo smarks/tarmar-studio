@@ -2812,7 +2812,8 @@ def _clear_seated_choices(
             _park_on_awaited_seat(battle, run.needed)
     # Two reasons a choice goes, said apart: the change alters the turn it
     # was made on, or the battle parked on a seat whose stored choice its
-    # replayed menu no longer offers (only by tampering or a bug).
+    # replayed menu no longer offers (by tampering, a bug, or an update
+    # that stopped offering the option).
     by_the_change = [seat for seat in stored if seat not in kept]
     # Only the seat the battle parks on can be dropped for a stale menu.
     stale = [seat for seat in kept if seat not in battle.turn_inputs_json]
