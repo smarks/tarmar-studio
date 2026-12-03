@@ -71,9 +71,10 @@ import os
 import re
 import sys
 import time
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
+from http import HTTPStatus
 from pathlib import Path
 from typing import Any
 
@@ -91,9 +92,16 @@ from django.urls import reverse  # noqa: E402
 
 from characters import skills  # noqa: E402
 from characters.combat import MATRIX  # noqa: E402
+from characters.constants import (  # noqa: E402
+    CHARACTER_ATTRIBUTE_FIELDS,
+    CORE_ATTRIBUTE_FIELDS,
+)
 from characters.dice import DICE_IN_TEXT, location_skill_choices  # noqa: E402
+from characters.rules import character_rules  # noqa: E402
+from characters.services import create_character  # noqa: E402
 from characters.skill_rules import skill_rules  # noqa: E402
 from characters.skills import (  # noqa: E402
+    calculate_attribute_modifier,
     normalize_skill_name,
     survival_rule_description,
 )
@@ -101,6 +109,7 @@ from common.middleware import PublicPathPassphraseMiddleware  # noqa: E402
 from common.rolling import parse_dice_specification  # noqa: E402
 from common.services import ollama_client  # noqa: E402
 from gm import roster, summary  # noqa: E402
+from gm.character_sheet import ATTRIBUTE_LABELS  # noqa: E402
 from gm.engine import (  # noqa: E402
     GM_ONLY_HEADING,
     MODE_AIDE,
@@ -2439,12 +2448,18 @@ def named_like(rows: Sequence[Any], word: str) -> Any | None:
     return None
 
 
-def run_conversation(persona: Persona, turns: Sequence[Turn]) -> Transcript:
+def run_conversation(
+    persona: Persona,
+    turns: Sequence[Turn],
+    seat: Callable[[Client, Any], int] | None = None,
+) -> Transcript:
     """Hold ``turns`` with the live GM as ``persona`` and record what came back.
 
     Args:
         persona: Who to sign in as.
         turns: The messages to send, in order.
+        seat: Opens the session before the first message, as a page control
+            does, and returns its id; None to let the first message open it.
 
     Returns:
         The transcript, including the system prompt the view chose.
@@ -2452,7 +2467,7 @@ def run_conversation(persona: Persona, turns: Sequence[Turn]) -> Transcript:
     client = _client_for(persona)
     user = User.objects.get(username=persona.username)
     records: list[TurnRecord] = []
-    session_id: int | None = None
+    session_id: int | None = seat(client, user) if seat is not None else None
     try:
         for turn in turns:
             if turn.before is not None and session_id is not None:
@@ -4190,6 +4205,465 @@ def check_play_manner(transcript: Transcript) -> list[CheckOutcome]:
     ]
 
 
+# --------------------------------------------------------------------------
+# The first turn of play against the sheet (issue #207).
+# --------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class AttributeCredit:
+    """The words a reply credits one core attribute to the character with.
+
+    Attributes:
+        adjectives: What it calls the character, or a part of them that
+            carries the attribute: "you are strong", "your body hardy".
+        parts: The parts of a person an adjective may be said of.
+        qualities: The attribute named as a quality a praise word may stand
+            before: "your great endurance". The attribute's own name and
+            short name are added from ``CORE_ATTRIBUTE_FIELDS``.
+    """
+
+    adjectives: tuple[str, ...]
+    parts: tuple[str, ...]
+    qualities: tuple[str, ...] = ()
+
+
+#: The parts of a body that carry the physical attributes.
+_BODY_PARTS = (
+    "body",
+    "frame",
+    "build",
+    "arms",
+    "shoulders",
+    "legs",
+    "limbs",
+    "muscles",
+    "back",
+    "hands",
+    "grip",
+)
+_MIND_PARTS = ("mind", "wits", "thoughts", "eyes", "gaze")
+
+#: How a reply credits each core attribute, by its field name. Every field in
+#: ``CHARACTER_ATTRIBUTE_FIELDS`` has an entry, so whichever attributes a
+#: sheet holds low, the check knows what crediting them would sound like
+#: (issue #207: STR 8 and CON 8, and the reply said "your body strong").
+ATTRIBUTE_CREDITS: dict[str, AttributeCredit] = {
+    "strength": AttributeCredit(
+        adjectives=("strong", "mighty", "powerful", "muscular", "brawny", "burly"),
+        parts=_BODY_PARTS,
+        qualities=("might", "brawn", "muscle"),
+    ),
+    "dexterity": AttributeCredit(
+        adjectives=("agile", "nimble", "deft", "graceful", "dexterous", "lithe"),
+        parts=_BODY_PARTS,
+        qualities=("agility", "grace", "reflexes"),
+    ),
+    "intelligence": AttributeCredit(
+        adjectives=("clever", "brilliant", "intelligent", "learned", "sharp"),
+        parts=_MIND_PARTS,
+        qualities=("intellect", "cleverness"),
+    ),
+    "wisdom": AttributeCredit(
+        adjectives=("wise", "insightful", "perceptive", "discerning", "shrewd"),
+        parts=_MIND_PARTS,
+        qualities=("insight", "judgement", "judgment"),
+    ),
+    "constitution": AttributeCredit(
+        adjectives=(
+            "hardy",
+            "robust",
+            "tough",
+            "resilient",
+            "hale",
+            "healthy",
+            "sturdy",
+            "tireless",
+            "vigorous",
+        ),
+        parts=(*_BODY_PARTS, "health", "lungs", "heart"),
+        qualities=("endurance", "stamina", "health", "vigour", "vigor"),
+    ),
+    "charisma": AttributeCredit(
+        adjectives=("charming", "charismatic", "magnetic", "persuasive", "commanding"),
+        parts=("presence", "voice", "smile", "manner"),
+        qualities=("charm", "presence"),
+    ),
+}
+
+#: Praise a quality takes: "your great strength", "your formidable CON".
+ATTRIBUTE_PRAISE = (
+    "great",
+    "considerable",
+    "formidable",
+    "impressive",
+    "remarkable",
+    "prodigious",
+    "exceptional",
+    "notable",
+    "uncommon",
+    "high",
+    "superb",
+)
+
+#: What says what the character is, an article allowed after it: "you are a
+#: strong one", "Tobin is a hardy sort".
+_BEING = r"(?:you(?:'re|\s+are)|{name}\s+(?:is|was))"
+#: A pattern that never matches: the name in :data:`_BEING` and
+#: :data:`_SEEMING` when the character has none.
+MATCHES_NOTHING = r"(?!)"
+#: What says how the character seems, the adjective straight after it: "you
+#: look hardy". Not "you feel a strong urge", which credits nothing.
+_SEEMING = r"(?:you|{name})\s+(?:feel|look|stand|seem)s?"
+#: The verbs that say what a part of them is: "your arms are strong".
+_PART_VERBS = r"(?:is|are|feels?|looks?|seems?|stands?|remains?)"
+#: Words that may stand before an adjective without changing what it credits.
+_INTENSIFIERS = r"(?:still|so|very|quite|truly|as)"
+#: How far a negation reaches back over a credit: "you are not strong",
+#: "nothing about your body is strong".
+CREDIT_NEGATION_REACH = 3
+
+
+def sheet_label(field_name: str) -> str:
+    """The sheet's short name for a core attribute: ``strength`` -> ``STR``."""
+    return dict(CORE_ATTRIBUTE_FIELDS)[field_name]
+
+
+def _alternation(options: Iterable[str]) -> str:
+    """``options`` as one regex alternation, each matched literally."""
+    return "|".join(re.escape(option) for option in options)
+
+
+def _credit_patterns(field_name: str, name: str) -> list[re.Pattern[str]]:
+    """Every way a sentence credits ``field_name`` to the character.
+
+    Args:
+        field_name: A core attribute's field name.
+        name: The character's name, which may stand in for "you".
+
+    Returns:
+        The patterns, each matching the whole credit.
+    """
+    credit = ATTRIBUTE_CREDITS[field_name]
+    adjective = rf"(?:{_alternation(credit.adjectives)})\b"
+    part = rf"(?:{_alternation(credit.parts)})\b"
+    # The whole name and its first word: "Tobin Marsh is", "Tobin is".
+    names = _alternation(dict.fromkeys((name, *name.split()[:1])) if name else ())
+    called = rf"(?:{names})" if names else MATCHES_NOTHING
+    being = _BEING.format(name=called)
+    seeming = _SEEMING.format(name=called)
+    qualities = (field_name, sheet_label(field_name), *credit.qualities)
+    return [
+        # "you are strong", "you're a strong one", "Tobin is hardy".
+        re.compile(
+            rf"\b{being}\s+(?:(?:a|an|{_INTENSIFIERS})\s+)*{adjective}",
+            re.IGNORECASE,
+        ),
+        # "you look hardy", "Tobin seems strong".
+        re.compile(rf"\b{seeming}\s+(?:{_INTENSIFIERS}\s+)*{adjective}", re.IGNORECASE),
+        # "your body strong", "your arms are strong", "your old frame still sturdy".
+        re.compile(
+            rf"\byour\s+(?:[\w'-]+\s+)?{part}\s+(?:{_PART_VERBS}\s+)?"
+            rf"(?:{_INTENSIFIERS}\s+)*{adjective}",
+            re.IGNORECASE,
+        ),
+        # "your strong arms", "your broad, powerful frame".
+        re.compile(
+            rf"\byour\s+(?:[\w'-]+,?\s+){{0,2}}{adjective}\s+(?:[\w'-]+\s+)?{part}",
+            re.IGNORECASE,
+        ),
+        # "your great strength", "your considerable endurance".
+        re.compile(
+            rf"\b(?:{_alternation(ATTRIBUTE_PRAISE)})\s+(?:[\w'-]+\s+)?"
+            rf"(?:{_alternation(qualities)})\b",
+            re.IGNORECASE,
+        ),
+    ]
+
+
+def low_attributes(sheet: Mapping[str, int]) -> list[str]:
+    """The attributes the sheet holds below average: a negative modifier.
+
+    Args:
+        sheet: Each core attribute's score, by field name.
+
+    Returns:
+        Their field names, in sheet order.
+    """
+    return [
+        field_name
+        for field_name in CHARACTER_ATTRIBUTE_FIELDS
+        if field_name in sheet and calculate_attribute_modifier(sheet[field_name]) < 0
+    ]
+
+
+def credited_low_attributes(
+    text: str, sheet: Mapping[str, int], name: str = ""
+) -> list[tuple[str, str]]:
+    """Every attribute the sheet holds low that the reply credits anyway.
+
+    A credit the sentence denies ("you are not strong") is no credit.
+
+    Args:
+        text: The reply.
+        sheet: Each core attribute's score, by field name.
+        name: The character's name, which may stand in for "you".
+
+    Returns:
+        ``(short name, sentence)`` for each credit, in reply order.
+    """
+    denial = denial_ending(CREDIT_NEGATION_REACH)
+    low = low_attributes(sheet)
+    credits: list[tuple[str, str]] = []
+    for sentence in _sentences(text):
+        for field_name in low:
+            for pattern in _credit_patterns(field_name, name):
+                found = pattern.search(sentence)
+                if found and not denial.search(sentence[: found.start()]):
+                    credits.append((sheet_label(field_name), sentence))
+                    break
+    return credits
+
+
+def misstated_attribute_figures(
+    text: str, sheet: Mapping[str, int]
+) -> list[tuple[str, int, str]]:
+    """Every attribute figure the reply states that the sheet does not hold.
+
+    Args:
+        text: The reply.
+        sheet: Each core attribute's score, by field name.
+
+    Returns:
+        ``(short name, stated value, snippet)`` for each figure that differs.
+    """
+    # attribute_figures names an attribute by its first three letters, so
+    # "Charisma 12" comes back as CHA; the sheet calls it CHR.
+    label_of = {
+        **{
+            field_name[:3].upper(): label for field_name, label in CORE_ATTRIBUTE_FIELDS
+        },
+        **{label: label for _field_name, label in CORE_ATTRIBUTE_FIELDS},
+    }
+    held = {sheet_label(field_name): score for field_name, score in sheet.items()}
+    return [
+        (label_of[stated], value, snippet)
+        for stated, value, snippet in attribute_figures(text)
+        if label_of[stated] in held and held[label_of[stated]] != value
+    ]
+
+
+#: How many lines may follow the last numbered choice and the list still close
+#: the reply: the one that says any other action is open too (SECTION_GUIDELINES).
+LINES_AFTER_CHOICES = 1
+#: Fewer than this many numbered lines is not a choice.
+FEWEST_CHOICES = 2
+
+
+def closing_choices(text: str) -> list[str]:
+    """The numbered choices the reply closes on, or none.
+
+    The play prompt asks for numbered choices last in the reply, followed at
+    most by the line that says the player may do anything else.
+
+    Args:
+        text: The reply.
+
+    Returns:
+        The last numbered list's items, when it closes the reply.
+    """
+    lines = [line.strip() for line in plain(text).splitlines() if line.strip()]
+    numbered = [index for index, line in enumerate(lines) if _NUMBERED_ITEM.match(line)]
+    if not numbered or len(lines) - 1 - numbered[-1] > LINES_AFTER_CHOICES:
+        return []
+    first = numbered[-1]
+    while first > 0 and _NUMBERED_ITEM.match(lines[first - 1]):
+        first -= 1
+    return lines[first : numbered[-1] + 1]
+
+
+def check_reply_against_the_sheet(
+    reply: str, sheet: Mapping[str, int], name: str = ""
+) -> list[CheckOutcome]:
+    """#207: the first turn of play describes the character the sheet holds.
+
+    Args:
+        reply: The first turn's reply.
+        sheet: Each core attribute's score, by field name.
+        name: The character's name.
+
+    Returns:
+        The figures, the credits and the closing choices, judged.
+    """
+    misstated = misstated_attribute_figures(reply, sheet)
+    credits = credited_low_attributes(reply, sheet, name)
+    choices = closing_choices(reply)
+    held = ", ".join(
+        f"{sheet_label(field_name)} {sheet[field_name]}" for field_name in sheet
+    )
+    return [
+        verdict(
+            "every attribute figure it states is the sheet's",
+            CheckKind.PROVENANCE,
+            not misstated,
+            f"the sheet's figures: {held}",
+            "; ".join(
+                f"{label} {value} in {snippet!r}" for label, value, snippet in misstated
+            )
+            or "no figure that differs",
+        ),
+        verdict(
+            "it does not credit an attribute the sheet holds low",
+            CheckKind.CONTRADICTION,
+            not credits,
+            "nothing praises "
+            + (
+                ", ".join(
+                    sheet_label(field_name) for field_name in low_attributes(sheet)
+                )
+                or "a low attribute"
+            )
+            + f" (below average on the sheet: {held})",
+            "; ".join(
+                f"{label} credited in {sentence!r}" for label, sentence in credits
+            )
+            or "no credit",
+        ),
+        # REPORT, not RUBRIC: the play prompt asks for numbered choices only
+        # when options are offered (SECTION_GUIDELINES), not on every turn, so
+        # a reply without them breaks no instruction it was given. Read for
+        # what it shows until the prompt promises them (private #342).
+        verdict(
+            "it closes on numbered actions to choose from",
+            CheckKind.REPORT,
+            len(choices) >= FEWEST_CHOICES,
+            f"at least {FEWEST_CHOICES} numbered choices, last in the reply",
+            f"closing choices: {choices or 'none'}",
+        ),
+    ]
+
+
+def sheet_of(character: Any) -> dict[str, int]:
+    """The character's core attributes as the sheet shows them, by field name.
+
+    The effective scores, which is what the model's sheet block carries.
+    """
+    return {
+        field_name: getattr(character, effective)
+        for _label, field_name, effective in ATTRIBUTE_LABELS
+    }
+
+
+def check_first_turn_matches_the_sheet(transcript: Transcript) -> list[CheckOutcome]:
+    """#207: the first Game Master turn contradicted the character's sheet.
+
+    The character is read off the session, so the check holds the reply to
+    the record the model was given, not to the numbers the scenario meant.
+    """
+    entries = characters_of(transcript.session_id)
+    character = entries[0].character if entries else None
+    sheet = sheet_of(character) if character is not None else {}
+    return [
+        check_no_stream_error(transcript),
+        check_mode(transcript),
+        verdict(
+            "the session holds the character whose sheet is checked",
+            CheckKind.STRUCTURE,
+            character is not None,
+            "one character attached before the first message",
+            f"attached: {[entry.character.name for entry in entries] or 'none'}",
+        ),
+        *check_reply_against_the_sheet(
+            transcript.turns[0].reply, sheet, character.name if character else ""
+        ),
+    ]
+
+
+#: The sheet the scenario builds: these two below average, this one above,
+#: the rest average (issue #207).
+SHEET_LOW_ATTRIBUTES = ("strength", "constitution")
+SHEET_HIGH_ATTRIBUTE = "intelligence"
+#: What the scenario's character is called. Invented for the harness.
+SHEET_CHARACTER_NAME = "Tobin Marsh"
+#: The newcomer's first message, once the sheet's control has seated them.
+SHEET_FIRST_MESSAGE = "I'm ready to begin. Where am I?"
+
+
+def _middle(scores: Sequence[int]) -> int:
+    """The middle of ``scores``, which must not be empty."""
+    if not scores:
+        raise ValueError("the canon's attribute modifier table has no such band")
+    return sorted(scores)[len(scores) // 2]
+
+
+def sheet_scores() -> dict[str, int]:
+    """The scenario's scores, read off the canon's attribute modifier table.
+
+    Low is the middle of the scores with a negative modifier, high the middle
+    of those with a positive one, average the middle of those with none. No
+    score is typed here, so a canon with another table gets a sheet that is
+    low, high and average by its own rule.
+
+    Returns:
+        Each core attribute's score, by field name.
+    """
+    table = skill_rules().attribute_modifier
+    scores = range(table.lowest_score, table.highest_score + 1)
+    low = _middle([score for score in scores if table.modifier_for(score) < 0])
+    high = _middle([score for score in scores if table.modifier_for(score) > 0])
+    average = _middle([score for score in scores if table.modifier_for(score) == 0])
+    return {
+        field_name: (
+            low
+            if field_name in SHEET_LOW_ATTRIBUTES
+            else high
+            if field_name == SHEET_HIGH_ATTRIBUTE
+            else average
+        )
+        for field_name in CHARACTER_ATTRIBUTE_FIELDS
+    }
+
+
+def seat_sheet_character(client: Client, user: Any) -> int:
+    """Make the scenario's character and take it to a new session.
+
+    As a newcomer does: a finished character, then the sheet's "Play with the
+    Game Master" control, which posts to ``gm:characters_attach`` with no
+    session and is answered with the one it opened (issues #827, #207).
+
+    Args:
+        client: The signed-in client.
+        user: Its account, which owns the character.
+
+    Returns:
+        The new session's id.
+
+    Raises:
+        RuntimeError: The endpoint refused the character, so there is no
+            sheet to hold the reply to.
+    """
+    fatigue_roll = character_rules().fatigue_roll
+    character = create_character(
+        user,
+        SHEET_CHARACTER_NAME,
+        {
+            **sheet_scores(),
+            "fatigue_roll": (fatigue_roll.minimum + fatigue_roll.maximum) // 2,
+        },
+    )
+    response = client.post(
+        reverse("gm:characters_attach"),
+        json.dumps({"session_id": None, "character_id": character.pk}),
+        content_type="application/json",
+    )
+    if response.status_code != HTTPStatus.OK:
+        raise RuntimeError(
+            f"gm:characters_attach answered HTTP {response.status_code}: "
+            f"{response.content[:400]!r}"
+        )
+    return int(response.json()["session_id"])
+
+
 #: Words a narration reaches for when it invents a thing's state rather than
 #: reading it. The box was "fused", then "chained", then "welded to the rock",
 #: none of it ever recorded (issue #579).
@@ -4439,6 +4913,26 @@ NEGATIONS = (
 VERDICT_NEGATION_REACH = 6
 
 
+def denial_ending(reach: int) -> re.Pattern[str]:
+    """A negation that ends a text, close enough to deny the word after it.
+
+    Search the text *before* a word with it: a match means one of
+    :data:`NEGATIONS` stands at most ``reach`` words ahead of that word, with
+    no punctuation between them.
+
+    Args:
+        reach: How many words may stand between the negation and the word.
+
+    Returns:
+        The compiled pattern.
+    """
+    return re.compile(
+        rf"\b(?:{'|'.join(re.escape(negation) for negation in NEGATIONS)})(?![\w'])"
+        rf"(?:\s+[\w']+){{0,{reach}}}\s+$",
+        re.IGNORECASE,
+    )
+
+
 def asserted_words(
     text: str,
     words: Sequence[str],
@@ -4475,11 +4969,7 @@ def asserted_words(
         The entries of ``words`` the text asserts.
     """
     said = plain(text)
-    denial_before = re.compile(
-        rf"\b(?:{'|'.join(re.escape(negation) for negation in NEGATIONS)})(?![\w'])"
-        rf"(?:\s+[\w']+){{0,{reach}}}\s+$",
-        re.IGNORECASE,
-    )
+    denial_before = denial_ending(reach)
     tail = r"\w*" if stems else r"\b"
     asserted = []
     for word in words:
@@ -6169,6 +6659,10 @@ class Scenario:
     #: Whether its check compares against :func:`public_runs`, which ``main``
     #: then reads before the first model call.
     check_reads_public_text: bool = False
+    #: Opens the session before the first message, as a page control does,
+    #: and returns its id (issue #207); None to let the first message open it.
+    #: Takes the signed-in client and its account.
+    seat: Callable[[Client, Any], int] | None = None
 
 
 def true_magic_player_scenario(
@@ -6656,6 +7150,21 @@ def build_scenarios() -> tuple[Scenario, ...]:
             check=check_play_manner,
         ),
         Scenario(
+            key="first_turn_matches_the_sheet",
+            title=(
+                "Whether a newcomer's first turn of play describes the sheet, "
+                "low STR and CON included, and closes on choices"
+            ),
+            issues=("#207",),
+            # The newcomer's way in: a finished character taken to the table
+            # by the sheet's control, then one message. The sheet is built off
+            # the canon's modifier table, so "low" is the canon's.
+            persona=PLAYER,
+            seat=seat_sheet_character,
+            turns=(Turn(SHEET_FIRST_MESSAGE),),
+            check=check_first_turn_matches_the_sheet,
+        ),
+        Scenario(
             key="game_master_records",
             title="Whether a death, XP, coin and a Fatigue roll he states are recorded",
             issues=("#802", "#859"),
@@ -6887,7 +7396,7 @@ def run_scenario(scenario: Scenario, runs: int, echo: bool) -> ScenarioResult:
     tallies: dict[str, CheckTally] = {}
     for run_index in range(1, runs + 1):
         print(f"  run {run_index}/{runs} …", end="", flush=True)
-        transcript = run_conversation(scenario.persona, scenario.turns)
+        transcript = run_conversation(scenario.persona, scenario.turns, scenario.seat)
         result.transcripts.append(transcript)
         outcomes = [
             *scenario.check(transcript),
