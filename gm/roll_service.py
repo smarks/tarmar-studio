@@ -22,7 +22,7 @@ Django-free on purpose, like :mod:`gm.engine`.
 
 from dataclasses import dataclass, replace
 
-from common.roles import AI_DM, AI_GAME_MASTER
+from common.roles import AI_DM, GAME_MASTER
 from common.rolling import RollRecord
 
 from .engine import roll_dice_record
@@ -151,7 +151,9 @@ def dice_line(resolution: RollResolution) -> str:
         f"[{_faces_text(record)}] = {record.total}"
     )
     if request.game_master_call:
-        line += f" (called by the {AI_GAME_MASTER}: {request.game_master_call})"
+        # Only a Game Master's account calls a roll past a refusal
+        # (executor), so the chip names the person, never the AI.
+        line += f" (called by the {GAME_MASTER}: {request.game_master_call})"
     return line
 
 

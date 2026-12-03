@@ -30,7 +30,7 @@ Players can roll 3d6 to determine each attribute **OR** divide **65 points** bet
 
 **House ruling (provisional)** — coordinator's ruling under the standing
 rule; Spencer may overrule. A score can leave 3–18 after creation: a Laborer's +1 STR, DEX or CON raises it
-(to at most 30), a GM may set one, and aging lowers it. The table stops at 3
+(to at most 30), a Game Master may set one, and aging lowers it. The table stops at 3
 and 18 and does not continue: **a score below 3 takes −5 and a score above 18
 takes +5**, the modifier of the nearest row.
 
@@ -69,7 +69,7 @@ takes +5**, the modifier of the nearest row.
 
 ## Secondary Attributes
 
-**Appearance** determines how attractive a character is. Roll 1d6: 1 is pretty, 6 is ugly. If you roll a 1 or 6, ask the GM to further qualify.
+**Appearance** determines how attractive a character is. Roll 1d6: 1 is pretty, 6 is ugly. If you roll a 1 or 6, ask the Game Master to further qualify.
 
 **Height:** Choose or roll 1d6:
 

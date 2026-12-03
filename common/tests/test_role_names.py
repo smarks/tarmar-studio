@@ -29,6 +29,7 @@ from django.urls import reverse
 
 from common.role_names import RoleName, RoleNames, RoleNamesError, load_role_names
 from common.test_helpers import BaseTestCase, tracked_text_files
+from gm.retrieval import EXCLUDED_CORPUS_DIRS
 
 ROOT = Path(settings.BASE_DIR)
 
@@ -51,13 +52,43 @@ NOT_A_ROLE_NAME = frozenset(
 )
 
 #: Python that writes for the model rather than for a person: the system
-#: prompt and the prompts and notes built for it. The AI's own words for its
-#: part stay as they are ("Games Master"): nobody reads them on a page, and
-#: changing them needs a behaviour check. ``None`` is the whole module;
-#: otherwise the top-level names whose strings are the model's.
-MODEL_FACING: dict[str, frozenset[str] | None] = {
-    "gm/engine.py": None,
-    "gm/character_schema.py": None,
+#: prompt and the prompts and notes built for it, named one top-level string
+#: or function at a time, so a new page-facing string in the same module is
+#: still caught. The AI's own words for its part stay as they are ("Games
+#: Master"): nobody reads them on a page, and changing them needs a behaviour
+#: check.
+MODEL_FACING: dict[str, frozenset[str]] = {
+    # The system prompt's sections and the pieces they are built from.
+    "gm/engine.py": frozenset(
+        {
+            "SECTION_ROLE",
+            "SECTION_GUIDELINES",
+            "SECTION_OUTCOMES",
+            "FALLBACK_WORLD_SECTION",
+            "GM_ONLY_HEADING",
+            "_DM_AIDE_OPENING",
+            "_DM_AIDE_REST",
+            "_render_checks_fragment",
+            "_render_game_master_origin_sentence",
+            "_render_rule_literacy_example",
+            "_working_effect_phrase",
+            "_dm_authority_body",
+            "section_core",
+            "section_character_creation",
+            "section_combat",
+            "section_dm_authority",
+            "section_plan_schema",
+            "load_magic_section",
+            "load_world_section",
+            "gm_only_addendum",
+            "render_runaway",
+            "render_true_magic",
+        }
+    ),
+    # The prompt that reads a character sheet into a record.
+    "gm/character_schema.py": frozenset(
+        {"_literacy_ruling_rule", "_literacy_ruling_description", "extraction_prompt"}
+    ),
     "gm/fight.py": frozenset({"SET_FOES_PREAMBLE"}),
     "gm/messages.py": frozenset({"_MODE_DESCRIPTIONS"}),
     "gm/summary.py": frozenset({"SUMMARY_REQUEST"}),
@@ -79,9 +110,60 @@ LOGGING_CALLS = frozenset(
     {"debug", "info", "warning", "warn", "error", "exception", "critical", "log"}
 )
 
+#: A logger, the only receiver whose ``error(...)`` and kin write for the
+#: operator: ``logger``, ``audit_logger``, ``self.logger``, ``logging`` and
+#: ``logging.getLogger(...)``. ``messages.error(request, ...)`` reaches a
+#: page and is scanned.
+LOGGER_RECEIVER = re.compile(
+    r"(?:^|[._])[A-Za-z_]*logger$|^logging(?:\.getLogger\(.*\))?$"
+)
+
 TEMPLATE_COMMENT = re.compile(
     r"\{%\s*comment\s*%\}.*?\{%\s*endcomment\s*%\}|\{#.*?#\}|<!--.*?-->", re.S
 )
+
+
+#: The only role spellings a reference page may keep that role-names.toml
+#: does not declare, each for a reason outside this repository, and each
+#: checked to still be there, so a fixed one is dropped from the list.
+KEPT_SPELLINGS: dict[str, tuple[str, ...]] = {
+    # A stored value, not a name the page chose: the location table's last
+    # origin is the canon's "Consult GM", which characters store and the
+    # sheet matches on. Its rename belongs to the canon and has an issue of
+    # its own; until then the page shows the value the record holds.
+    "reference/content/public-rules/characters/location.md": ("Consult GM",),
+    # tarmar-engine vendors these two pages as spec snapshots, and
+    # battle/tests/test_rules_drift.py holds the page to the snapshot, so
+    # their wording changes with an engine release, not here.
+    "reference/content/public-rules/combat/action-options/attack-rolls.md": (
+        "GM sets, as the",
+    ),
+    "reference/content/public-rules/magic/casting-spells.md": (
+        "Your GM will tell you what happens.",
+    ),
+}
+
+
+def _without(line: str, phrases: tuple[str, ...]) -> str:
+    """``line`` with each kept phrase taken out."""
+    for phrase in phrases:
+        line = line.replace(phrase, "")
+    return line
+
+
+def configured_names() -> frozenset[str]:
+    """Every spelling role-names.toml declares, for both roles."""
+    names = settings.ROLE_NAMES
+    return frozenset(
+        spelled
+        for role in (names.human, names.ai)
+        for spelled in (
+            role.formal,
+            role.formal_plural,
+            role.informal,
+            role.informal_plural,
+        )
+    )
 
 
 def _relative(path: Path) -> str:
@@ -214,6 +296,7 @@ def python_role_words(
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Attribute)
             and node.func.attr in LOGGING_CALLS
+            and LOGGER_RECEIVER.search(ast.unparse(node.func.value))
         ):
             quiet.update(id(inner) for inner in ast.walk(node))
     for statement in tree.body:
@@ -237,9 +320,7 @@ def page_python() -> Iterator[tuple[str, str, frozenset[str]]]:
         name = _relative(path)
         if NOT_PAGE_CODE.search(name) or name.startswith("reference/default_canon/"):
             continue
-        if name in MODEL_FACING and MODEL_FACING[name] is None:
-            continue
-        yield name, text, MODEL_FACING.get(name) or frozenset()
+        yield name, text, MODEL_FACING.get(name, frozenset())
 
 
 def _role_file(path: Path, human: str, ai: str) -> Path:
@@ -416,17 +497,7 @@ class NoPageSpellsARoleNameTest(SimpleTestCase):
         """The wording files are configuration and may spell a name, but only
         one role-names.toml declares: a retired spelling (GM, Games Master) or
         a name left behind by a rename fails here."""
-        names = settings.ROLE_NAMES
-        allowed = {
-            spelled
-            for role in (names.human, names.ai)
-            for spelled in (
-                role.formal,
-                role.formal_plural,
-                role.informal,
-                role.informal_plural,
-            )
-        }
+        allowed = configured_names()
 
         def values(table: object) -> Iterator[str]:
             if isinstance(table, dict):
@@ -446,6 +517,41 @@ class NoPageSpellsARoleNameTest(SimpleTestCase):
             if word not in allowed
         ]
         self.assertEqual(stray, [], "\n".join(stray))
+
+    def test_the_reference_pages_use_only_the_configured_names(self):
+        """The reference pages are prose and spell the names, as the wording
+        files do, but only ones role-names.toml declares. The pages under
+        ``proposals/`` are drafts nobody is shown and the model never reads
+        (gm.retrieval skips them), so they are not scanned."""
+        allowed = configured_names()
+        stray = [
+            f"{_relative(path)}:{number}: {word!r} in {line.strip()!r}"
+            for path, text in tracked_text_files(
+                # git's pathspec "*" crosses directories: every page, at
+                # any depth ("**/" would miss the top-level ones).
+                "reference/content/*.md"
+            )
+            if not EXCLUDED_CORPUS_DIRS.intersection(
+                path.relative_to(ROOT / "reference" / "content").parts
+            )
+            for number, line in enumerate(text.splitlines(), start=1)
+            for word in ROLE_WORDS.findall(
+                _without(line, KEPT_SPELLINGS.get(_relative(path), ()))
+            )
+            if word not in allowed
+        ]
+        self.assertEqual(stray, [], "\n".join(stray))
+
+    def test_every_kept_spelling_is_still_on_its_page(self):
+        """A kept spelling that is gone was fixed: drop it from the list, so
+        the page is held to the configured names from then on."""
+        gone = [
+            f"{name}: {phrase!r}"
+            for name, phrases in KEPT_SPELLINGS.items()
+            for phrase in phrases
+            if phrase not in (ROOT / name).read_text(encoding="utf-8")
+        ]
+        self.assertEqual(gone, [], "\n".join(gone))
 
 
 class GuardFindsWhatItShouldTest(SimpleTestCase):
@@ -487,11 +593,17 @@ class GuardFindsWhatItShouldTest(SimpleTestCase):
             '    logger.warning("GM turn %s failed", 3)\n'
             '    return "only a Game Master can"\n'
             'HEADER = "X-GM-Turn"\n'
+            "def view(request):\n"
+            '    messages.error(request, "Ask the DM")\n'
+            '    audit_logger.info("DM %s acted", 1)\n'
+            '    logging.getLogger(__name__).error("GM gone")\n'
         )
-        self.assertEqual([line for line, _text in python_role_words(source)], [4, 8])
+        self.assertEqual(
+            [line for line, _text in python_role_words(source)], [4, 8, 11]
+        )
         self.assertEqual(
             [line for line, _text in python_role_words(source, frozenset({"PROMPT"}))],
-            [8],
+            [8, 11],
         )
 
 

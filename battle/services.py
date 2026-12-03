@@ -45,6 +45,7 @@ from characters.models import (
 from characters.services import FightReport, record_entry_into_play
 from characters.skills import glossary_skill_level
 from characters.weapon_skill import resolve_weapon_skill
+from common.roles import GAME_MASTER
 
 from . import (
     agreement,
@@ -1992,11 +1993,14 @@ def fight_reports(
         # Not a record this fight may still write (review of #837).
         if character_id not in withheld
     ]
-    # Who the history names (second review): the Game Master for a fight
-    # whose foes are theirs -- the player who started it did not mark their
-    # own wounds -- and otherwise the Game Master who made the battle count.
-    if battle.foes_belong_to_game_master or battle.created_by is None:
+    # Who the history names (second review): the AI-Game Master for a fight
+    # from its session, whose foes are its own -- the player who started it
+    # did not mark their own wounds -- and otherwise the Game Master who made
+    # the battle count, by role when that account is gone.
+    if battle.foes_belong_to_game_master:
         author = character_services.GAMES_MASTER_AUTHOR
+    elif battle.created_by is None:
+        author = GAME_MASTER
     else:
         author = battle.created_by.username
     reports = []

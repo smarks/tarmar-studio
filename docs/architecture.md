@@ -1037,11 +1037,14 @@ headings and explanations, informal ones in compact labels.
 reaches sentences that name a role) into `settings.ROLE_NAMES`; templates name
 a role with the builtin `{% role_name "ai" "formal" %}` tag, scripts with
 api.js's `roleName('ai', 'formal')` from base.html's `role-names` block, and
-Python sentences with the constants in `common/roles.py`. The wording files may
-spell the names, but only ones the file declares.
+Python sentences with the constants in `common/roles.py`. The wording files and
+the reference pages under `reference/content/` may spell the names, but only
+ones the file declares. The exceptions are listed in the test: the location
+table's "Consult GM", a stored origin value the canon owns, and two pages
+tarmar-engine vendors as spec snapshots.
 `common/tests/test_role_names.py` fails when a template, a script or a sentence
 built in Python spells one; model prompts keep their own words, and are
-listed there.
+listed there by name.
 
 ### True Magic on the battle board
 

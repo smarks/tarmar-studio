@@ -781,7 +781,7 @@ class GMChatView(BreadcrumbMixin, ActivePageMixin, LoginRequiredMixin, TemplateV
     template_name = "gm/chat.html"
     login_url = "login"
     active_page = "gm"
-    breadcrumb_label = f"{AI_GAME_MASTER}"
+    breadcrumb_label = AI_GAME_MASTER
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -2696,9 +2696,7 @@ class GMReviewListView(BreadcrumbMixin, ActivePageMixin, LoginRequiredMixin, Lis
         )
 
     def get_breadcrumb(self, context):
-        return trail(
-            step(f"{AI_GAME_MASTER}", reverse("gm:chat")), step("Claude's reviews")
-        )
+        return trail(step(AI_GAME_MASTER, reverse("gm:chat")), step("Claude's reviews"))
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)

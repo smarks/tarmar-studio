@@ -9,9 +9,9 @@ Roll percentile dice or choose:
 | 71-99      | Rural      |
 | 100        | Consult GM |
 
-A **Consult GM** result is the GM's to decide: where the character is from,
-what that gives them, and whether they can read. The sheet records the GM's
-ruling and says it is one.
+A roll of 100 is the Game Master's to decide: where the character is from,
+what that gives them, and whether they can read. The sheet records the Game
+Master's ruling and says it is one.
 
 ## Location Effects
 

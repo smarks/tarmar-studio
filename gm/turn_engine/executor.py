@@ -712,7 +712,7 @@ class RecordsExecutor:
                 )
             try:
                 note = move_coin_for_reason(
-                    character, amount, reason=action.reason or f"{AI_GAME_MASTER}"
+                    character, amount, reason=action.reason or AI_GAME_MASTER
                 )
             except PurseError as refusal:
                 raise _Refused(str(refusal)) from refusal

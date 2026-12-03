@@ -3,9 +3,9 @@
 Characters are grouped into social classes: **Nobility**, **Merchant**, **Commoner**
 
 Roll percentile dice. This page used to let a player choose Merchant or
-Commoner instead, and ask for the GM's sign-off on Nobility without a roll; the
+Commoner instead, and ask for the Game Master's sign-off on Nobility without a roll; the
 ruling of 2026-09-28 overrides that choice: a player rolls provenance once and
-cannot choose it, and only the GM sets it or rolls it again.
+cannot choose it, and only the Game Master sets it or rolls it again.
 
 ## 1-10 Nobility (Roll again)
 

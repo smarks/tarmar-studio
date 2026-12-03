@@ -50,6 +50,7 @@ from characters.skills import (
     points_for_level,
     skill_cost_multiplier,
 )
+from common.roles import GAME_MASTER
 from common.test_helpers import CANON_EXPECTATIONS, skip_unless_canon_expects
 from reference.markdown_tables import is_separator_row, split_table_row
 from reference.paths import CONTENT_DIR, DM_RULES_DIR
@@ -935,7 +936,7 @@ class ProvenanceRuleTest(SimpleTestCase):
         instead, and says who may set it."""
         text = " ".join(PROVENANCE_RULES.read_text(encoding="utf-8").lower().split())
         self.assertIn("a player rolls provenance once and cannot choose it", text)
-        self.assertIn("only the gm sets it", text)
+        self.assertIn(f"only the {GAME_MASTER.lower()} sets it", text)
 
 
 class EquipmentCostRuleTest(SimpleTestCase):

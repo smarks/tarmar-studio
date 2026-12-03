@@ -158,11 +158,11 @@ class CharacterEditHelpIconsTest(BaseTestCase):
 
 
 class AppearanceRulingTest(BaseTestCase):
-    """A 1 or a 6 for Appearance sends the player to the GM (#685 item 4).
+    """A 1 or a 6 for Appearance sends the player to the Game Master (#685 item 4).
 
     attributes.md: "**Appearance** determines how attractive a character is.
-    Roll 1d6: 1 is pretty, 6 is ugly. If you roll a 1 or 6, ask the GM to
-    further qualify."
+    Roll 1d6: 1 is pretty, 6 is ugly. If you roll a 1 or 6, ask the Game Master
+    to further qualify."
 
     The instruction was in help_text.py and nowhere else: nothing asserted it
     was there, nothing tied it back to attributes.md, and nothing checked the
@@ -194,7 +194,9 @@ class AppearanceRulingTest(BaseTestCase):
         page = Path(
             "reference/content/public-rules/characters/attributes.md"
         ).read_text()
-        self.assertIn("If you roll a 1 or 6, ask the GM to further qualify", page)
+        self.assertIn(
+            f"If you roll a 1 or 6, ask the {GAME_MASTER} to further qualify", page
+        )
 
         self.assertIn("A 1 or 6 stands", help_text()["appearance"])
         self.assertIn(

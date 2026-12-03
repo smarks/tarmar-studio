@@ -214,7 +214,7 @@ const autosave = initAutosave({
         }
         paintText('weight_lbs', data.weight_lbs);
         if (data.starting_coin !== undefined) {
-            // A Rich character's coin is "Consult GM" until set (issue #749).
+            // A Rich character's coin is "Consult DM" until set (issue #749).
             paintFieldInput('starting_coin', data.starting_coin, `Consult ${roleName('human', 'informal')}`);
         }
         // The coin moves the purse and the Wealth table (review of #757).

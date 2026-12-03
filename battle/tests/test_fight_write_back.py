@@ -42,6 +42,7 @@ from battle.wording import words
 from characters import services as character_services
 from characters.models import Character
 from characters.services import FightReport
+from common.roles import AI_GAME_MASTER, GAME_MASTER
 from common.test_helpers import BaseTestCase, create_character, says, sentence_parts
 from gm.models import GMSession
 
@@ -292,6 +293,26 @@ class FightWriteBackTest(BaseTestCase):
         # the board agree: the 7 is kept, and this turn's loss added to it.
         self.assertEqual(self.character.body_damage, after.max_body - after.body)
         self.assertGreaterEqual(self.character.body_damage, 7)
+
+    def test_a_battle_whose_maker_is_gone_credits_the_game_master_role(self):
+        """The history names the person's role, not the AI's (review of #198).
+
+        A fight from an AI-Game Master session is the AI's; a battle a Game
+        Master ran keeps their role when the account is gone.
+        """
+        battle = self.make_battle()
+        Battle.objects.filter(pk=battle.pk).update(created_by=None)
+        battle.refresh_from_db()
+        seat_id = self.seat(battle).pk
+        full = {seat_id: profiles.FigureVitals(alive=True, fatigue=59, body=40)}
+        hurt = {seat_id: profiles.FigureVitals(alive=True, fatigue=50, body=40)}
+        [report] = fight_reports(battle, full, hurt, turn=1)
+        self.assertEqual(report.author, GAME_MASTER)
+        Battle.objects.filter(pk=battle.pk).update(foes_belong_to_game_master=True)
+        battle.refresh_from_db()
+        [report] = fight_reports(battle, full, hurt, turn=1)
+        self.assertEqual(report.author, character_services.GAMES_MASTER_AUTHOR)
+        self.assertEqual(report.author, AI_GAME_MASTER)
 
     def test_a_figure_missing_from_either_snapshot_reports_nothing(self):
         battle = self.make_battle()

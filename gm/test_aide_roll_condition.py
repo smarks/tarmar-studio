@@ -20,7 +20,7 @@ from unittest.mock import patch
 
 from characters.models import Character
 from characters.services import SURVIVAL_SAVE_ALREADY_ROLLED, SURVIVAL_SAVE_FIELD
-from common.roles import AI_GAME_MASTER
+from common.roles import AI_GAME_MASTER, GAME_MASTER
 from common.rolling import RollRecord
 from common.test_helpers import create_character
 
@@ -214,7 +214,10 @@ class GameMastersRollTest(ExecutorTestCase):
         )
         result = outcome.results[0]
         self.assertTrue(result.ran, result.error)
-        self.assertIn(f"called by the {AI_GAME_MASTER}: unconscious", result.result)
+        # Only a Game Master's account calls a roll past a refusal, so the
+        # chip credits the person, not the AI (review of #198).
+        self.assertIn(f"called by the {GAME_MASTER}: unconscious", result.result)
+        self.assertNotIn(AI_GAME_MASTER, result.result)
 
     def test_a_game_masters_injured_roll_runs_and_takes_no_penalty(self):
         fatigue = self.dain.fatigue
