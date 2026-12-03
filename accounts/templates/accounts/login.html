@@ -5,6 +5,10 @@
 {% block content %}
 <h1>Login</h1>
 
+{% if members_only %}
+<p class="notice notice-info" id="members-only-notice">{{ login_words.members_only }}</p>
+{% endif %}
+
 {% include "accounts/partials/form_errors.html" %}
 
 <form method="post">
@@ -30,6 +34,6 @@
 </div>
 
 <div class="links">
-    Don't have an account? <a href="{% url 'register' %}">Register</a>
+    Don't have an account? <a href="{{ register_link }}" id="register-link">Register</a>
 </div>
 {% endblock %}
