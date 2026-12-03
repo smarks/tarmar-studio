@@ -16,9 +16,10 @@ import dataclasses
 import random
 import re
 from collections.abc import Iterator, Mapping
+from html.parser import HTMLParser
 
 from django.urls import reverse
-from django.utils.html import escape, strip_tags
+from django.utils.html import escape
 
 from battle import control
 from battle.adaptation import beast_attack
@@ -45,10 +46,11 @@ from common.test_helpers import BaseTestCase, create_character
 RETIRED_WORD = "muster"
 #: Attributes whose values a reader sees or hears: a confirmation's question,
 #: a screen reader's label, a tooltip.
-READ_ATTRIBUTES = re.compile(
-    r'(?:data-confirm|aria-label|title|placeholder|alt)="([^"]*)"'
+READ_ATTRIBUTES = frozenset(
+    {"data-confirm", "aria-label", "title", "placeholder", "alt"}
 )
-SCRIPT = re.compile(r"<script\b.*?</script>", re.DOTALL)
+#: Elements whose content is code, not text a reader meets.
+UNREAD_ELEMENTS = frozenset({"script", "style"})
 #: The payload key every change-of-control log line carries.
 CONTROL_PAYLOAD_KEY = "control_mode"
 
@@ -62,12 +64,47 @@ def control_lines(battle: Battle) -> list[BattleEvent]:
     ]
 
 
+class _ReadTextParser(HTMLParser):
+    """Collects what a reader of a page meets: the text outside scripts and
+    styles, and the values of :data:`READ_ATTRIBUTES` on every element.
+
+    A parser, not a pattern: it reads tags in any case, attributes in any
+    quoting, and entities decoded, as a browser does.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.read: list[str] = []
+        self._unread_depth = 0
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self.read.extend(
+            value for name, value in attrs if name in READ_ATTRIBUTES and value
+        )
+        if tag in UNREAD_ELEMENTS:
+            self._unread_depth += 1
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        # A self-closed element opens nothing to skip.
+        self.read.extend(
+            value for name, value in attrs if name in READ_ATTRIBUTES and value
+        )
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in UNREAD_ELEMENTS and self._unread_depth:
+            self._unread_depth -= 1
+
+    def handle_data(self, data: str) -> None:
+        if not self._unread_depth:
+            self.read.append(data)
+
+
 def read_text(html: str) -> str:
     """What a reader of the page meets: its text and its spoken attributes."""
-    without_scripts = SCRIPT.sub("", html)
-    return " ".join(
-        [strip_tags(without_scripts), *READ_ATTRIBUTES.findall(without_scripts)]
-    )
+    parser = _ReadTextParser()
+    parser.feed(html)
+    parser.close()
+    return " ".join(parser.read)
 
 
 def configured_sentences(value: object, path: str) -> Iterator[tuple[str, str]]:
