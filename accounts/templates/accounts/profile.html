@@ -108,7 +108,8 @@
     const updateUrl = '{% url "profile_update_field" %}';
     {% endif %}
     const { saveField, updateOriginalValue } = initAutosave({ updateUrl: updateUrl });
-    initPreferredContact(saveField);
+    // Paints only; the server settles the preference (issue #238).
+    initPreferredContact(updateOriginalValue);
     {% if admin_sets_email %}
     initAdminEmail({ saveField, updateOriginalValue });
     {% endif %}

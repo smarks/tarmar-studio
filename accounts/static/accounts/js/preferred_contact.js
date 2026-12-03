@@ -4,9 +4,21 @@
  * - Auto-selects if only one contact method is filled
  * - Disables dropdown if 0 or 1 contact methods filled
  *
- * @param {Function} onChangeCallback - Optional callback when value changes (for auto-save)
+ * This only paints; it never saves (issue #238). The server stores the
+ * preference settled by the same rule whenever a contact field is saved
+ * (accounts.models.User.save), so neither opening a profile nor typing in a
+ * contact field has a preference to post. It used to post one: on load, so
+ * an Admin who only looked at an account changed it, and on each keystroke,
+ * a choice the server then stored otherwise, under an audit line naming it.
+ * The preference is posted only when the person picks one in the select,
+ * by autosave.js's own change listener.
+ *
+ * @param {function(string, string): void} [onRepaint] - told the choice the
+ *   typing moved the select to (the profile passes autosave.js's
+ *   updateOriginalValue), so a pick is compared against what the page shows
+ *   and what the server will settle, not against the choice it loaded with
  */
-function initPreferredContact(onChangeCallback) {
+function initPreferredContact(onRepaint) {
     const emailInput = document.getElementById('id_email');
     const phoneInput = document.getElementById('id_phone');
     const discordInput = document.getElementById('id_discord');
@@ -16,7 +28,10 @@ function initPreferredContact(onChangeCallback) {
         return;
     }
 
-    function updatePreferredContact() {
+    /**
+     * @param {boolean} typed - whether typing in a contact field called it
+     */
+    function updatePreferredContact(typed) {
         const contacts = [];
 
         if (emailInput.value.trim()) contacts.push('email');
@@ -46,14 +61,15 @@ function initPreferredContact(onChangeCallback) {
             }
         }
 
-        if (oldValue !== preferredSelect.value && onChangeCallback) {
-            onChangeCallback('preferred_contact', preferredSelect.value);
+        if (typed && oldValue !== preferredSelect.value && onRepaint) {
+            onRepaint(preferredSelect.name, preferredSelect.value);
         }
     }
 
-    emailInput.addEventListener('input', updatePreferredContact);
-    phoneInput.addEventListener('input', updatePreferredContact);
-    discordInput.addEventListener('input', updatePreferredContact);
+    const updateAfterTyping = () => updatePreferredContact(true);
+    emailInput.addEventListener('input', updateAfterTyping);
+    phoneInput.addEventListener('input', updateAfterTyping);
+    discordInput.addEventListener('input', updateAfterTyping);
 
     // A disabled field is left out of a form submission, so the contact this
     // chose for a player with only one method never reached the server and
@@ -65,5 +81,9 @@ function initPreferredContact(onChangeCallback) {
         });
     }
 
-    updatePreferredContact();
+    updatePreferredContact(false);
+}
+
+if (typeof module !== 'undefined' && module.exports) {
+    module.exports = { initPreferredContact };
 }

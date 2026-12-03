@@ -64,7 +64,13 @@ from accounts.mail_allowance import (
     address_digest,
     charge_address,
 )
-from accounts.models import ROLE_ADMIN_FIELD, User
+from accounts.models import (
+    CONTACT_METHOD_FIELDS,
+    PREFERRED_CONTACT_FIELD,
+    ROLE_ADMIN_FIELD,
+    User,
+    filled_contact_methods,
+)
 from accounts.password_reset import site_link_context
 from accounts.text_limits import ACCOUNT_TEXT_LIMITS
 from accounts.wording import pages_words
@@ -935,10 +941,15 @@ def delete_user(request: HttpRequest, user_id: int) -> HttpResponse:
     return auth_views.delete_user(request, user_id)
 
 
-# The library's own limit on this endpoint, in its own bucket: the address is
-# set here rather than in the library, so the library's decorator never runs
-# for it, and an Admin's address writes count with their other profile writes.
-@rate_limit("profile_update", max_requests=30, window_seconds=60)
+# The library's own limit on this endpoint (origami_auth.views'
+# ``profile_update_field``), in its own bucket, for the answers given here
+# rather than by the library, whose decorator never runs for them: they count
+# with the caller's other profile writes.
+PROFILE_UPDATE_LIMIT = rate_limit("profile_update", max_requests=30, window_seconds=60)
+
+
+# The address is set here rather than in the library.
+@PROFILE_UPDATE_LIMIT
 def _admin_sets_email(
     request: HttpRequest, target_user_id: int, value: object
 ) -> HttpResponse:
@@ -999,6 +1010,60 @@ def _admin_sets_email(
     return JsonResponse({"success": True})
 
 
+def _set_preferred_contact(
+    request: HttpRequest, user_id: int | None, value: object
+) -> HttpResponse:
+    """Refuse a preferred contact naming a method the account has not filled in.
+
+    The library checks the value against the choices only, and ``User.save``
+    then settles it, so a pick of a method with no value answered 200 while
+    the server stored another (#238): the page went on showing the pick. Such
+    a pick is refused here, so the select goes back as any refused field does.
+    A blank pick, and every other check, is the library's.
+
+    The caller's right to edit another account was checked before the body
+    was read; an account that does not exist is the library's 403, so this
+    says nothing about who exists.
+
+    Args:
+        request: The AJAX POST from a profile page.
+        user_id: The account being edited, or None for the caller's own.
+        value: The posted preference, unchecked.
+
+    Returns:
+        A 400 naming why, or the library's response.
+    """
+    target_user = (
+        request.user if user_id is None else User.objects.filter(pk=user_id).first()
+    )
+    if (
+        target_user is not None
+        and isinstance(value, str)
+        and value
+        and value in CONTACT_METHOD_FIELDS
+        and value not in filled_contact_methods(target_user)
+    ):
+        return _refuse_preference(request)
+    return auth_views.profile_update_field(request, user_id)
+
+
+@PROFILE_UPDATE_LIMIT
+def _refuse_preference(request: HttpRequest) -> HttpResponse:
+    """The refusal of a preference naming an empty method, counted (#238).
+
+    Only the refusal is counted here: a pick the library takes is counted by
+    the library's own decorator, in the same bucket.
+
+    Args:
+        request: The AJAX POST from a profile page.
+
+    Returns:
+        A 400 saying the method has to be filled in first, or a 429 once the
+        caller is over the limit.
+    """
+    return _json_error(pages_words().profile.preference_not_filled_in)
+
+
 @login_required
 @require_POST
 @internal_errors_logged(json_only=True)
@@ -1025,6 +1090,9 @@ def profile_update_field(
     one exception is an Admin setting another account's address on the
     manager path (issue #954, :func:`_admin_sets_email`); an Admin's own
     address, on either path, goes through the change form like anyone's.
+
+    A preferred contact naming a method the account has not filled in is
+    refused (#238, :func:`_set_preferred_contact`).
 
     Every request that is not an admin's role write is handed straight to the
     library, which owns the permission ladder — including the lookup that
@@ -1067,6 +1135,8 @@ def profile_update_field(
         ):
             return _admin_sets_email(request, user_id, data.get("value"))
         return _json_error(EMAIL_FIELD_REFUSAL)
+    if field == PREFERRED_CONTACT_FIELD:
+        return _set_preferred_contact(request, user_id, data.get("value"))
     if field not in ROLE_FIELDS or not request.user.is_role_admin:
         return auth_views.profile_update_field(request, user_id)
 

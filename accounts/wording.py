@@ -87,11 +87,20 @@ class LoginWords:
 
 
 @dataclass(frozen=True)
+class ProfileWords:
+    """What the profile says when it refuses a save (#238)."""
+
+    #: A preferred contact naming a method the account has not filled in.
+    preference_not_filled_in: str = sentence()
+
+
+@dataclass(frozen=True)
 class AccountsPagesWording:
     """The whole file: one table per page."""
 
     register: RegisterWords
     login: LoginWords
+    profile: ProfileWords
 
 
 def load_pages_wording(path: Path) -> AccountsPagesWording:
