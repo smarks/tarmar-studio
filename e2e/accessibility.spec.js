@@ -25,6 +25,7 @@ const AxeBuilder = require('@axe-core/playwright').default;
 const {
     test, expect, loginAs, createNamedCharacter, TEST_USER, TEST_ADMIN,
     TEST_WATCHER, postAsGameMaster, characterIdFromUrl, createBattleViaSetup,
+    advanceTurn,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { readDjangoShell } = require('./django');
@@ -399,7 +400,7 @@ test.describe('Battle roster — a downed figure and the notes on its card (issu
             name: uniqueName('E2E Down contrast'), fighters: 3, seed: 7, controlMode: 'manual',
         });
         const battleId = new URL(page.url()).pathname.match(/battles\/(\d+)\//)[1];
-        await page.click('#advance-turn');
+        await advanceTurn(page);
         const awaited = (await page.locator('#turn-panel .turn-prompt strong').textContent()).trim();
 
         // One figure the turn is not waiting on goes down, on the record.

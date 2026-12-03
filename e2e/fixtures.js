@@ -200,8 +200,61 @@ async function createCharacter(page, characterName = 'E2E Hero') {
 async function createNamedCharacter(page, characterName) {
     await createCharacter(page);
     await page.fill('#id_name', characterName);
-    await page.locator('#id_name').blur();
+    await untilAnswered(page, FIELD_SAVE_PATH, () => page.locator('#id_name').blur());
     await expect(page.locator('.name-field')).toHaveClass(/saved/);
+}
+
+// The ends of the paths the pages post to: a battle's Advance and its chosen
+// move, a sheet field's autosave, and a Game Master's current pools.
+const ADVANCE_PATH = '/advance/';
+const ACT_PATH = '/act/';
+const FIELD_SAVE_PATH = '/update-field/';
+const SET_POOLS_PATH = '/set-pools/';
+
+/**
+ * Do something on the page that posts to the server, and come back once the
+ * server has answered that post.
+ *
+ * An expectation after a click or a blur is about what the page paints from
+ * the server's answer. Left to cover the round trip as well, its five seconds
+ * were also a deadline on the server, which a loaded machine misses: the gate
+ * failed with Advance still disabled and a name field still "saving", the
+ * request in flight and nothing wrong with the page (F1). Waiting on the
+ * answer first leaves each expectation timing the page alone, so a repaint
+ * that never comes still fails in five seconds. An action that posts nothing
+ * to ``pathEnd`` fails too, at the test's timeout, instead of passing on a
+ * page that happened to look right.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} pathEnd - the end of the posted URL's path, e.g. ADVANCE_PATH
+ * @param {() => Promise<unknown>} action - what posts, e.g. a click
+ * @returns {Promise<import('@playwright/test').Response>} the server's answer
+ */
+async function untilAnswered(page, pathEnd, action) {
+    const answered = page.waitForResponse((response) => (
+        response.request().method() === 'POST'
+        && new URL(response.url()).pathname.endsWith(pathEnd)
+    ));
+    await action();
+    return answered;
+}
+
+/**
+ * Press a battle's Advance and wait for the server's answer to it.
+ * @param {import('@playwright/test').Page} page
+ * @returns {Promise<import('@playwright/test').Response>}
+ */
+async function advanceTurn(page) {
+    return untilAnswered(page, ADVANCE_PATH, () => page.click('#advance-turn'));
+}
+
+/**
+ * Confirm the chosen move and wait for the server's answer to it.
+ * @param {import('@playwright/test').Locator} confirm - the panel's confirm
+ *   button; the page it is on is the one that posts
+ * @returns {Promise<import('@playwright/test').Response>}
+ */
+async function confirmTurn(confirm) {
+    return untilAnswered(confirm.page(), ACT_PATH, () => confirm.click());
 }
 
 // The archetype cycle as the setup page's fighter buttons offer it, in the
@@ -441,6 +494,11 @@ module.exports = {
     logout,
     createCharacter,
     createNamedCharacter,
+    ACT_PATH,
+    SET_POOLS_PATH,
+    untilAnswered,
+    advanceTurn,
+    confirmTurn,
     createBattleViaSetup,
     seedCharacterFromExport,
     submitPassphrase,

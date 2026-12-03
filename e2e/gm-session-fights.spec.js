@@ -26,7 +26,7 @@
  */
 
 const { refusal } = require('./refusals');
-const { test, expect, loginAs, submitPassphrase, chooseToAttach } = require('./fixtures');
+const { test, expect, loginAs, submitPassphrase, chooseToAttach, advanceTurn, confirmTurn } = require('./fixtures');
 const { readDjangoShell, runDjangoShell } = require('./django');
 const { battleLine, rulingWords } = require('./rulings');
 const { uniqueStamp } = require('./unique-name');
@@ -218,7 +218,7 @@ users.delete()
         await expect(page.locator('#gm-panel-unarmed'))
             .toHaveText(battleLine('services', 'bare_handed_one', { names: dainName }));
 
-        await page.click('#advance-turn');
+        await advanceTurn(page);
         await expect(page.locator('#battle-status')).toHaveText('Finished');
         await expect(page.locator('#gm-fight-start')).toBeEnabled();
         await expect(page.locator('#gm-fight-foes')).toBeEnabled();
@@ -256,7 +256,7 @@ users.delete()
         expect(page.url()).toBe(sessionUrl);
         expect(await page.evaluate(() => window.issue89NotReloaded === true)).toBe(true);
         // The board drawn again is wired: Advance still plays.
-        await page.click('#advance-turn');
+        await advanceTurn(page);
         await expect(page.locator('#turn-panel')).toContainText(miraName);
     });
 
@@ -271,11 +271,11 @@ mira = create_character(master, name=name('Restart Mira'), equipment=${DAGGER})`
         await page.goto('/tarmar/gm/');
         await attachAndFight(page, [dainName, miraName], 'a gray wolf');
 
-        await page.click('#advance-turn');
+        await advanceTurn(page);
         const panel = page.locator('#turn-panel');
         await expect(panel).toContainText(miraName);
         await panel.locator('.turn-option').first().click();
-        await panel.locator('.turn-confirm').click();
+        await confirmTurn(panel.locator('.turn-confirm'));
         await expect(page.locator('#battle-turn')).toHaveText('1');
         await expect(card(page, dainName)).toHaveClass(/is-down/);
 

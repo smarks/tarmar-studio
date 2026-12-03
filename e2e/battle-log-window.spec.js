@@ -13,7 +13,7 @@
  * back is there too. Nothing here is a toggle that forgets itself.
  */
 
-const { test, expect, createBattleViaSetup } = require('./fixtures');
+const { test, expect, createBattleViaSetup, advanceTurn } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 
 // One more than the server's window, so a battle that reaches it has
@@ -35,7 +35,7 @@ test.describe('The battle event log', () => {
             const advance = adminPage.locator('#advance-turn');
             for (let turn = 1; turn <= TURNS_TO_PLAY; turn += 1) {
                 if (await advance.isDisabled()) { break; } // the fight ended
-                await advance.click();
+                await advanceTurn(adminPage);
                 await expect(adminPage.locator(`.turn-group[data-turn="${turn}"]`))
                     .toBeVisible();
             }

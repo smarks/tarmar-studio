@@ -15,7 +15,7 @@
  * are a Game Master's, whose typed foes are built as typed.
  */
 
-const { test, expect, loginAs, TEST_USER, TEST_ADMIN, chooseToAttach } = require('./fixtures');
+const { test, expect, loginAs, TEST_USER, TEST_ADMIN, chooseToAttach, advanceTurn } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { runDjangoShell, readDjangoShell } = require('./django');
 const { refusal, refusalFixedParts } = require('./refusals');
@@ -142,7 +142,7 @@ test.describe('GM session — a fight on the board', () => {
         await expect(page.locator('#gm-battle-verdict')).toBeHidden();
 
         // One turn: the survival save cannot be made, and the fight is over.
-        await page.click('#advance-turn');
+        await advanceTurn(page);
         await expect(page.locator('#battle-status')).toHaveText('Finished');
 
         // Told at once, without a message from the player or a reload.

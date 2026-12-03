@@ -11,7 +11,7 @@
 
 const { refusal } = require('./refusals');
 const { battleLineParts } = require('./rulings');
-const { test, expect, loginAs, TEST_ADMIN } = require('./fixtures');
+const { test, expect, loginAs, TEST_ADMIN, advanceTurn, confirmTurn } = require('./fixtures');
 const { uniqueStamp } = require('./unique-name');
 const { readDjangoShell } = require('./django');
 
@@ -119,7 +119,7 @@ test.describe('Battle page — a fight whose records moved under it', () => {
         await expect(page.locator('#battle-stale-pools')).toHaveCount(0);
 
         heal(characterId);
-        await page.click('#advance-turn');
+        await advanceTurn(page);
 
         await expect(page.locator('#battle-stale-pools')).toContainText(
             refusal('battle', 'services', 'stale_pools', { names: name })
@@ -144,12 +144,7 @@ test.describe('Battle page — a fight whose records moved under it', () => {
         await panel.locator('.turn-option').first().click();
         // The Game Master's poll brings the notice too while the move is
         // awaited (#892), so the act's own answer is what is checked.
-        const answered = page.waitForResponse((response) => (
-            response.url().endsWith(`/tarmar/battles/${battleId}/act/`)
-            && response.request().method() === 'POST'
-        ));
-        await panel.locator('.turn-confirm').click();
-        const response = await answered;
+        const response = await confirmTurn(panel.locator('.turn-confirm'));
 
         expect(response.status()).toBe(409);
         expect((await response.json()).stale_html).toContain('id="resnapshot-pools"');

@@ -12,6 +12,8 @@
 
 const {
     test, expect, TEST_USER, TEST_WATCHER, loginAs, submitPassphrase, createBattleViaSetup, battleRowOnList,
+    advanceTurn,
+    confirmTurn,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { chosenBy, ownManualLine } = require('./rulings');
@@ -85,7 +87,7 @@ test.describe('Battle lobby and remote play', () => {
 
         // The DM advances into the player's turn: the battle parks awaiting
         // the player, and the DM sees who it waits on.
-        await adminPage.click('#advance-turn');
+        await advanceTurn(adminPage);
         await expect(adminPage.locator('#battle-status'))
             .toHaveText('Awaiting players');
         await expect(adminPage.locator('#turn-panel')).toContainText(
@@ -110,7 +112,7 @@ test.describe('Battle lobby and remote play', () => {
         await expect(firstOption).toContainText('score');
         await firstOption.click();
         await expect(firstOption).toHaveAttribute('aria-pressed', 'true');
-        await playerPage.click('#turn-panel .turn-confirm');
+        await confirmTurn(playerPage.locator('#turn-panel .turn-confirm'));
 
         // The turn completes on the player's page, the decision credited to
         // them with the alternatives preserved.

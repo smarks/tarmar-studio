@@ -23,7 +23,7 @@
  * cast stage the grant appears on.
  */
 
-const { test, expect, TEST_USER, TEST_ADMIN, escaped } = require('./fixtures');
+const { test, expect, TEST_USER, TEST_ADMIN, escaped, advanceTurn } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { stopCoverage } = require('./coverage');
 const { rulingWords } = require('./rulings');
@@ -95,7 +95,7 @@ test.describe('Granting a working', () => {
          */
         async function reopenTheStage() {
             await expect(adminPage.locator('#advance-turn')).toBeEnabled();
-            await adminPage.click('#advance-turn');
+            await advanceTurn(adminPage);
             await expect(adminPage.locator('#battle-status')).toHaveText('Awaiting players');
             await playerPage.reload();
             await playerPage.locator('#turn-panel .turn-option-cast').click();

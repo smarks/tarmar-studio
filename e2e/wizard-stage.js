@@ -12,6 +12,7 @@
 
 const {
     expect, TEST_USER, loginAs, submitPassphrase, createBattleViaSetup, battleRowOnList,
+    advanceTurn,
 } = require('./fixtures');
 const { startCoverage } = require('./coverage');
 const { pinDice } = require('./dice');
@@ -115,7 +116,7 @@ async function openTheWizardsStage(
         await beforeTurn(battleId, wizardName);
         await adminPage.reload();
     }
-    await adminPage.click('#advance-turn');
+    await advanceTurn(adminPage);
     await expect(adminPage.locator('#battle-status')).toHaveText('Awaiting players');
 
     const castOption = page.locator('#turn-panel .turn-option-cast');

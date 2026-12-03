@@ -16,6 +16,7 @@
 const {
     test, expect, TEST_WATCHER, loginAs, submitPassphrase,
     createBattleViaSetup,
+    advanceTurn,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { startCoverage, stopCoverage } = require('./coverage');
@@ -47,7 +48,7 @@ test.describe('Combatant attributes on the battle page', () => {
 
         // A turn repaints the roster from the server. The panel stays open —
         // it closes when the reader closes it, and at no other time.
-        await adminPage.click('#advance-turn');
+        await advanceTurn(adminPage);
         await expect(adminPage.locator('.turn-group[data-turn="1"]')).toBeVisible();
         await expect(
             adminPage.locator('.combatant-card').first().locator('.detail-group h4').first()

@@ -11,6 +11,8 @@
 
 const {
     test, expect, loginAs, createCharacter, submitPassphrase, TEST_USER, TEST_ADMIN,
+    untilAnswered,
+    SET_POOLS_PATH,
 } = require('./fixtures');
 const { startCoverage } = require('./coverage');
 
@@ -42,7 +44,7 @@ test.describe('Current Fatigue and Body', () => {
             const input = gameMaster.locator('input#current-fatigue');
             await expect(input).toHaveValue(fatigue);
             await input.fill('0');
-            await input.blur();
+            await untilAnswered(gameMaster, SET_POOLS_PATH, () => input.blur());
             await expect(gameMaster.locator('#current-pools-state')).toHaveText('Unconscious');
             await expect(gameMaster.locator('input#current-fatigue')).toHaveValue('0');
             await gameMaster.screenshot({ path: testInfo.outputPath('game-master-sets-pools.png'), fullPage: true });
@@ -50,7 +52,7 @@ test.describe('Current Fatigue and Body', () => {
             // Above the maximum is refused, and says so.
             const again = gameMaster.locator('input#current-fatigue');
             await again.fill(String(Number(fatigue) + 1));
-            await again.blur();
+            await untilAnswered(gameMaster, SET_POOLS_PATH, () => again.blur());
             await expect(gameMaster.locator('#notice-region .notice-error').last())
                 .toContainText(`above its maximum of ${fatigue}`);
             // The refused number does not stay on the sheet: the input goes

@@ -9,7 +9,7 @@
  */
 
 const { refusal } = require('./refusals');
-const { test, expect, loginAs, TEST_ADMIN } = require('./fixtures');
+const { test, expect, loginAs, TEST_ADMIN, confirmTurn } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { readDjangoShell } = require('./django');
 
@@ -54,12 +54,7 @@ test.describe('Battle page — an internal failure under a choice', () => {
 
         breakFirstFigure(battleId);
         await panel.locator('.turn-option').first().click();
-        const answered = page.waitForResponse((response) => (
-            response.url().endsWith(`/tarmar/battles/${battleId}/act/`)
-            && response.request().method() === 'POST'
-        ));
-        await panel.locator('.turn-confirm').click();
-        const response = await answered;
+        const response = await confirmTurn(panel.locator('.turn-confirm'));
 
         expect(response.status()).toBe(500);
         expect(response.headers()['content-type']).toContain('application/json');

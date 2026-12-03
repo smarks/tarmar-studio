@@ -17,7 +17,7 @@
  */
 
 const { refusalFixedParts } = require('./refusals');
-const { test, expect, createBattleViaSetup } = require('./fixtures');
+const { test, expect, createBattleViaSetup, advanceTurn, confirmTurn } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { menuWords, sentencePattern } = require('./turn-menu');
 
@@ -31,7 +31,7 @@ test.describe('A turn choice names the pause it was made for', () => {
                 controlMode: 'manual',
             });
 
-            await adminPage.click('#advance-turn');
+            await advanceTurn(adminPage);
             const panel = adminPage.locator('#turn-panel');
             await expect(panel).toContainText(new RegExp(sentencePattern(menuWords().panel.your_move)));
 
@@ -69,7 +69,7 @@ test.describe('A turn choice names the pause it was made for', () => {
             }, otherId);
 
             await panel.locator('.turn-option').first().click();
-            await panel.locator('.turn-confirm').click();
+            await confirmTurn(panel.locator('.turn-confirm'));
 
             // The reason stands on the page until it is dismissed — a
             // notice, not a flash (the project's no-transient-UI rule).

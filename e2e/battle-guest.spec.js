@@ -14,7 +14,7 @@
  */
 
 const { refusal } = require('./refusals');
-const { test, expect } = require('./fixtures');
+const { test, expect, advanceTurn } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { startCoverage, stopCoverage } = require('./coverage');
 const { E2E_GUEST_BATTLE_PREFIX, resetGuestBattleRate } = require('./cleanup');
@@ -97,7 +97,7 @@ test.describe('Guest arena', () => {
         // And the guest runs their own battle: the turn advances and the
         // log fills in.
         await expect(page.locator('#advance-turn')).toBeVisible();
-        await page.click('#advance-turn');
+        await advanceTurn(page);
         await expect(page.locator('#battle-turn')).toHaveText('1');
         await expect(page.locator('.turn-group')).toHaveCount(1);
 
