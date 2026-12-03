@@ -7,13 +7,17 @@ message stays the event's own, stored as the engine wrote it, and the Games
 Master's battle report reads it so. What a reader of the battle page sees
 first is a line of play built here from the decision's payload, in the
 configured words (``config/battle-rulings.toml``'s ``[battle_log.options]``,
-one line per option, keyed by the engine's name for it): "Ulfa attacks
-Ravan". The working sits behind the AI's scoring switch (``battle/_event.html``,
+one line per option, keyed by the engine's name for it): "Ulfa decides to
+attack". It says what the figure means to do, never what it did: the dice and
+the engine's lines beneath it say that, so a decision never reads as a second
+act. The working sits behind the AI's scoring switch (``battle/_event.html``,
 ``battle.js``'s ``SCORING_PREFERENCE_KEY``), off until a reader asks.
 
 A phase banner reads the same way: "Phase 5: Actions" on screen, and the
 engine's detail ("— adjusted-DEX order, high to low") behind the same switch.
-A banner for a phase in which nothing happened is not shown at all.
+A banner for a phase in which nothing happened is not shown at all: a line
+filed between turns (phase 0) or the battle's verdict (filed under the last
+phase, ``battle.services.VERDICT_KEYS``) is not the phase's doing.
 
 The figure aimed at is named as its roster row is named now: the payload
 carries only its id. The deciding figure is named as the engine named it,
@@ -33,6 +37,7 @@ from tarmar_engine.classic.options import CATALOG as CLASSIC_CATALOG
 
 from .magic_rules import loaded_spell
 from .models import BattleCombatant, BattleEvent
+from .services import VERDICT_KEYS
 from .wording import words
 
 logger = logging.getLogger(__name__)
@@ -176,10 +181,12 @@ def decision_play_line(
         names: The battle's figures' names by ``BattleCombatant`` pk.
 
     Returns:
-        The option's configured line ("Ulfa attacks Ravan"), or the generic
-        one ("Ulfa chooses attack against Ravan") for an option the
+        The option's configured line ("Ulfa decides to attack"), or the
+        generic one ("Ulfa decides to cast spell") for an option the
         configuration does not name, or whose line needs a target or a
-        spell the decision does not carry.
+        spell the decision does not carry. The generic line names the option
+        as the configuration keys it, without an engine's decorations
+        ("(PUSH 2 MANA)"), or as printed for an option it does not know.
     """
     said = words().battle_log
     printed = str(chosen.get(OPTION_NAME_KEY) or "")
@@ -202,9 +209,10 @@ def decision_play_line(
         }
         if all(filling[placeholder] is not None for placeholder in used):
             return line.format(**filling)
+    named_option = (option.key or printed).lower()
     if target is None:
-        return said.decision.format(name=actor, option=printed.lower())
-    return said.decision_aimed.format(name=actor, option=printed.lower(), target=target)
+        return said.decision.format(name=actor, option=named_option)
+    return said.decision_aimed.format(name=actor, option=named_option, target=target)
 
 
 def _phase_logged_something(events: Sequence[BattleEvent], index: int) -> bool:
@@ -214,15 +222,22 @@ def _phase_logged_something(events: Sequence[BattleEvent], index: int) -> bool:
     of the banner's turn and phase, before the turn's next banner, is the
     phase's. A line filed between turns (a Game Master's ruling, phase 0)
     is not, so a banner is shown or not the same way however much of the
-    turn a page has drawn.
+    turn a page has drawn; nor is the battle's verdict, which is filed under
+    the turn's last phase whichever phase the fight ended in.
     """
     banner = events[index]
     for later in events[index + 1 :]:
         if later.turn != banner.turn or later.event_type == PHASE_EVENT:
             return False
-        if later.phase == banner.phase:
+        if later.phase == banner.phase and not _is_verdict(later):
             return True
     return False
+
+
+def _is_verdict(event: BattleEvent) -> bool:
+    """Whether ``event`` is the battle's victory or stalemate line."""
+    payload = event.payload or {}
+    return any(key in payload for key in VERDICT_KEYS)
 
 
 def readable_log(events: Sequence[BattleEvent]) -> list[BattleEvent]:

@@ -13,7 +13,7 @@ the shipped file's wording; only the shipped table's keys are checked.
 """
 
 import tomllib
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from string import Formatter
 from types import SimpleNamespace
@@ -23,21 +23,29 @@ from django.conf import settings
 from django.template.loader import render_to_string
 from django.test import SimpleTestCase, override_settings
 
+from battle import turn_menu
+from battle.engine.state import BattleState, RunawayState
 from battle.log_lines import (
     PHASE_DETAIL_SEPARATOR,
+    SPELL_PLACEHOLDER,
+    TARGET_PLACEHOLDER,
     chosen_option,
     chosen_option_names,
     decision_play_line,
     readable_log,
 )
 from battle.models import BattleEvent
-from battle.persistence import CLASSIC_PROFILE
-from battle.services import advance_turn, create_battle
+from battle.persistence import CLASSIC_PROFILE, TARMAR_PROFILE
+from battle.services import VERDICT_KEYS, advance_turn, create_battle
 from battle.views import event_turns
 from common.test_helpers import BaseTestCase
 from common.wording import fixed_sentence
 
+from . import true_magic_play
+from .magic_fixtures import DEFAULT_MAGIC_RULES, RUNAWAY_RULES, seated_rules
 from .rulings_words import FIXED_WORDS
+from .test_turn_menu import figure, plain_line_board
+from .test_turn_menu_wording import _wizard
 
 NAMES = {7: "Ravan", 9: "Ulfa"}
 
@@ -49,18 +57,22 @@ SHIPPED_OPTIONS = tomllib.loads(
 )["battle_log"]["options"]
 
 
-def option_line(option: str) -> str:
-    """The fixed line for ``option``: its key, then the placeholders its shipped
-    line uses, "battle_log.options.ATTACK {name} {target}"; so the shipped
-    choice of what each line names meets real decisions, in fixed words."""
-    used = frozenset(
+def line_placeholders(option: str) -> frozenset[str]:
+    """The names ``option``'s shipped line fills."""
+    return frozenset(
         placeholder
         for _text, placeholder, _spec, _conversion in Formatter().parse(
             SHIPPED_OPTIONS[option]
         )
         if placeholder
     )
-    return fixed_sentence(f"battle_log.options.{option}", used)
+
+
+def option_line(option: str) -> str:
+    """The fixed line for ``option``: its key, then the placeholders its shipped
+    line uses, "battle_log.options.ATTACK {name} {target}"; so the shipped
+    choice of what each line names meets real decisions, in fixed words."""
+    return fixed_sentence(f"battle_log.options.{option}", line_placeholders(option))
 
 
 #: The fixed words, with a fixed line for every option an engine can choose.
@@ -131,15 +143,31 @@ class ChosenOptionTest(SimpleTestCase):
 class DecisionPlayLineTest(BaseTestCase):
     def test_an_option_reads_in_its_own_line_with_its_target(self):
         self.assertEqual(
-            decision_play_line("Ulfa", {"name": "ATTACK", "target_id": 7}, NAMES),
-            "battle_log.options.ATTACK Ulfa Ravan",
+            decision_play_line("Ulfa", {"name": "MOVE", "target_id": 7}, NAMES),
+            "battle_log.options.MOVE Ulfa Ravan",
         )
 
     def test_a_classic_target_is_its_combatants_pk_as_text(self):
         self.assertEqual(
-            decision_play_line("Ulfa", {"name": "ATTACK", "target_id": "7"}, NAMES),
-            "battle_log.options.ATTACK Ulfa Ravan",
+            decision_play_line("Ulfa", {"name": "MOVE", "target_id": "7"}, NAMES),
+            "battle_log.options.MOVE Ulfa Ravan",
         )
+
+    def test_an_attack_names_no_target_the_engine_may_change(self):
+        """Whom a blow lands on is the engine's to settle when it lands, so
+        the shipped line for an attack, a shot, a charge and a cast names
+        none; the dice beneath it say whom it struck."""
+        for option in (
+            "ATTACK",
+            "CHARGE ATTACK",
+            "MISSILE ATTACK",
+            "ONE LAST SHOT",
+            "SHIFT AND ATTACK",
+            "HTH ATTACK",
+            "CAST SPELL",
+        ):
+            with self.subTest(option=option):
+                self.assertNotIn("{target}", SHIPPED_OPTIONS[option])
 
     def test_a_line_that_needs_no_target_is_used_without_one(self):
         with override_settings(BATTLE_RULINGS_WORDING=needing_only_a_name("DODGE")):
@@ -157,17 +185,32 @@ class DecisionPlayLineTest(BaseTestCase):
         self,
     ):
         for chosen in (
-            {"name": "ATTACK", "target_id": None},
-            {"name": "ATTACK", "target_id": 404},
-            {"name": "ATTACK", "target_id": "not-a-pk"},
+            {"name": "MOVE", "target_id": None},
+            {"name": "MOVE", "target_id": 404},
+            {"name": "MOVE", "target_id": "not-a-pk"},
             # JSON's true is no figure, though Python counts it as 1.
-            {"name": "ATTACK", "target_id": True},
+            {"name": "MOVE", "target_id": True},
         ):
             with self.subTest(chosen=chosen):
                 self.assertEqual(
                     decision_play_line("Ulfa", chosen, NAMES),
-                    "battle_log.decision Ulfa attack",
+                    "battle_log.decision Ulfa move",
                 )
+
+    def test_the_fallback_names_the_option_without_its_decorations(self):
+        """A Tarmar cast whose spell cannot be named falls back on the option
+        as configured, not on the engine's "(PUSH 1 MANA)"."""
+        with mock.patch("battle.log_lines.loaded_spell", side_effect=KeyError("g")):
+            line = decision_play_line(
+                "Ulfa",
+                {
+                    "name": "CAST SPELL (PUSH 1 MANA)",
+                    "target_id": None,
+                    "spell_key": "g",
+                },
+                NAMES,
+            )
+        self.assertEqual(line, "battle_log.decision Ulfa cast spell")
 
     def test_an_option_with_no_line_falls_back_to_the_generic_one(self):
         self.assertEqual(
@@ -186,7 +229,7 @@ class DecisionPlayLineTest(BaseTestCase):
                 {"name": "CAST SPELL Glimmerfall", "target_id": "7", "spell_key": "g"},
                 NAMES,
             ),
-            "battle_log.options.CAST SPELL Ulfa Glimmerfall Ravan",
+            "battle_log.options.CAST SPELL Ulfa Glimmerfall",
         )
 
     def test_a_tarmar_cast_names_its_spell_from_the_loaded_canon(self):
@@ -198,7 +241,17 @@ class DecisionPlayLineTest(BaseTestCase):
                 NAMES,
             )
         found.assert_called_once_with("g")
-        self.assertEqual(line, "battle_log.options.CAST SPELL Ulfa Glimmerfall Ravan")
+        self.assertEqual(line, "battle_log.options.CAST SPELL Ulfa Glimmerfall")
+
+    def test_a_tarmar_cast_with_no_target_still_names_its_spell(self):
+        spell = SimpleNamespace(name="Glimmerfall")
+        with mock.patch("battle.log_lines.loaded_spell", return_value=spell):
+            line = decision_play_line(
+                "Ulfa",
+                {"name": "CAST SPELL", "target_id": None, "spell_key": "g"},
+                NAMES,
+            )
+        self.assertEqual(line, "battle_log.options.CAST SPELL Ulfa Glimmerfall")
 
     def test_a_spell_the_canon_no_longer_holds_falls_back_and_says_so(self):
         with (
@@ -224,8 +277,9 @@ class DecisionPlayLineTest(BaseTestCase):
 
     def assert_each_decision_reads_in_its_line(self, battle) -> None:
         """Three turns of ``battle``: every decision names its option's line,
-        its figure and, where the option is aimed at one of the battle's
-        figures, that figure; in one query."""
+        its figure and, where the line names the figure the option is aimed
+        at, that figure; in one query. Every option the engine scored beside
+        the one chosen would read in its own line too."""
         for _turn in range(3):
             advance_turn(battle.pk)
         names = dict(battle.combatants.values_list("pk", "display_name"))
@@ -247,10 +301,17 @@ class DecisionPlayLineTest(BaseTestCase):
                     event.play_line,
                 )
                 self.assertIn(event.actor, event.play_line)
-                target = chosen.get("target_id")
-                if target is not None and "{target}" in SHIPPED_OPTIONS[option]:
-                    self.assertIn(names[int(target)], event.play_line)
-                    aimed += 1
+            for candidate in event.payload["candidates"]:
+                offered = chosen_option(candidate["name"], chosen_option_names()).key
+                line = decision_play_line(event.actor, candidate, names)
+                with self.subTest(sequence=event.sequence, offered=candidate["name"]):
+                    assert offered is not None, candidate["name"]
+                    self.assertTrue(
+                        line.startswith(f"battle_log.options.{offered} "), line
+                    )
+                    if TARGET_PLACEHOLDER in line_placeholders(offered):
+                        self.assertIn(names[int(candidate["target_id"])], line)
+                        aimed += 1
         self.assertTrue(aimed)
         # The log's grouping gives each decision its line, for the page and
         # the endpoints alike.
@@ -263,7 +324,13 @@ class DecisionPlayLineTest(BaseTestCase):
 
 
 def logged(
-    sequence: int, event_type: str, *, phase: int, turn: int = 1, message: str = ""
+    sequence: int,
+    event_type: str,
+    *,
+    phase: int,
+    turn: int = 1,
+    message: str = "",
+    payload: dict | None = None,
 ) -> BattleEvent:
     """An event as the log reads one, never saved."""
     return BattleEvent(
@@ -272,7 +339,7 @@ def logged(
         phase=phase,
         turn=turn,
         message=message,
-        payload={},
+        payload=payload or {},
         actor="",
         battle_id=1,
     )
@@ -339,6 +406,31 @@ class PhaseBannerTest(SimpleTestCase):
 
         self.assertEqual([event.sequence for event in shown], [1, 2, 4])
 
+    def test_the_verdict_does_not_keep_the_last_phase_on_screen(self):
+        """The victory or stalemate line is filed under the turn's last phase
+        whichever phase the fight ended in; it is not that phase's doing."""
+        for key in VERDICT_KEYS:
+            with self.subTest(key=key):
+                events = [
+                    self.banner(1, 5),
+                    logged(2, "damage", phase=5),
+                    self.banner(3, 6),
+                    logged(4, "info", phase=6, payload={key: 1}),
+                ]
+
+                shown = readable_log(events)
+
+                self.assertEqual([event.sequence for event in shown], [1, 2, 4])
+
+    def test_a_phase_that_did_something_keeps_its_banner_beside_the_verdict(self):
+        events = [
+            self.banner(1, 6),
+            logged(2, "movement", phase=6),
+            logged(3, "info", phase=6, payload={VERDICT_KEYS[0]: 1}),
+        ]
+
+        self.assertEqual([event.sequence for event in readable_log(events)], [1, 2, 3])
+
 
 class RealPhaseBannerTest(BaseTestCase):
     def test_the_engines_banners_read_as_their_name_and_only_where_play_was(self):
@@ -387,4 +479,123 @@ class DecisionMarkupTest(BaseTestCase):
             '</span> <details class="event-working"> <summary>Forecast — '
             "&lt;i&gt;A&lt;/i&gt; chooses ATTACK (j): P(hit) 0.450</summary>",
             html,
+        )
+
+
+#: The names a decision must carry for its option's own line to be used.
+CARRIED_PLACEHOLDERS = frozenset({TARGET_PLACEHOLDER, SPELL_PLACEHOLDER})
+
+
+def needing_what_a_decision_carries() -> frozenset[str]:
+    """The options whose shipped line names a figure or a spell."""
+    return frozenset(
+        option
+        for option in SHIPPED_OPTIONS
+        if line_placeholders(option) & CARRIED_PLACEHOLDERS
+    )
+
+
+@dataclass(frozen=True)
+class OfferedMenu:
+    """What an engine offered one figure, as a decision payload carries it."""
+
+    #: Where the menu came from, for a failure to name.
+    board: str
+    #: The figure choosing, as the log names it.
+    actor: str
+    #: Each option offered, as ``Candidate.to_payload`` writes it.
+    candidates: list[dict]
+    #: The board's figures' names by the id a candidate's ``target_id`` reads.
+    names: dict[int, str]
+
+
+@with_option_words
+class EveryShippedLineIsMetByTheEnginesTest(BaseTestCase):
+    """The class check (tarmar-studio #205 review): a line that names {target}
+    or {spell} is used only when the decision carries one, so a line an
+    engine never fills (DISENGAGE once named a target the Tarmar engine never
+    sends) reads as the generic fallback every time. Every option such a line
+    belongs to is met here, offered by the engines' own menu builders, in
+    real battles of both profiles and on boards built for the options a short
+    battle rarely reaches (a grapple, an anchor, a craft); and every option
+    offered reads in its own line."""
+
+    def test_every_option_offered_reads_in_its_own_line(self):
+        options = chosen_option_names()
+        met: set[str] = set()
+        for menu in self.offered_menus():
+            for candidate in menu.candidates:
+                option = chosen_option(candidate["name"], options).key
+                with self.subTest(board=menu.board, offered=candidate["name"]):
+                    self.assertIsNotNone(option)
+                    line = decision_play_line(menu.actor, candidate, menu.names)
+                    self.assertTrue(
+                        line.startswith(f"battle_log.options.{option} "), line
+                    )
+                if option is not None:
+                    met.add(option)
+        self.assertLessEqual(needing_what_a_decision_carries(), met)
+
+    def offered_menus(self) -> list[OfferedMenu]:
+        """Real battles' scored options in both profiles, and the seated
+        menus of the boards built for the rarer options."""
+        menus = self.battle_menus()
+        state, holder, held = plain_line_board()
+        holder.grappling, held.grappled_by = held.combatant_id, holder.combatant_id
+        menus.append(self.tarmar_menu("a grappler", state, holder))
+        state, holder, held = plain_line_board()
+        held.grappling, holder.grappled_by = holder.combatant_id, held.combatant_id
+        menus.append(self.tarmar_menu("held", state, holder))
+        state, striker, foe = plain_line_board()
+        striker.hth_with, foe.hth_with = [foe.combatant_id], [striker.combatant_id]
+        menus.append(self.tarmar_menu("in hand-to-hand", state, striker))
+        with seated_rules(RUNAWAY_RULES):
+            wizard = _wizard(runaway=RunawayState("fire_missile", 3))
+            friend = figure(3, "Bram", (0, 1), runaway=RunawayState("fire_missile", 3))
+            state = BattleState(
+                arena_radius=6, combatants=[wizard, figure(2, "Foe", (3, 0)), friend]
+            )
+            menus.append(self.tarmar_menu("a runaway to anchor", state, wizard))
+        with seated_rules(DEFAULT_MAGIC_RULES):
+            state = true_magic_play.board(friend=True)
+            menus.append(self.tarmar_menu("a True mage", state, state.combatants[0]))
+        return menus
+
+    def battle_menus(self) -> list[OfferedMenu]:
+        """Every option scored in one turn of a six-figure battle in each
+        profile: casts, counters, a grapple attempt and both gaits of a move
+        in the Tarmar one, a half move in the classic."""
+        menus = []
+        game_master = self.create_dm()
+        for profile in (TARMAR_PROFILE, CLASSIC_PROFILE):
+            battle = create_battle(
+                game_master, name="Melee", count=6, seed=1, rules_profile=profile
+            )
+            advance_turn(battle.pk)
+            names = dict(battle.combatants.values_list("pk", "display_name"))
+            for event in BattleEvent.objects.filter(
+                battle=battle, event_type="decision"
+            ):
+                menus.append(
+                    OfferedMenu(
+                        board=f"{profile} battle, {event.sequence}",
+                        actor=event.actor,
+                        candidates=event.payload["candidates"],
+                        names=names,
+                    )
+                )
+        return menus
+
+    def tarmar_menu(self, board: str, state, actor) -> OfferedMenu:
+        """``actor``'s seated menu on ``state``, read while its rules are."""
+        return OfferedMenu(
+            board=board,
+            actor=actor.name,
+            candidates=[
+                candidate.to_payload()
+                for candidate in turn_menu.player_menu(TARMAR_PROFILE, state, actor)
+            ],
+            names={
+                combatant.combatant_id: combatant.name for combatant in state.combatants
+            },
         )
