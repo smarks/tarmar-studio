@@ -63,7 +63,8 @@ def settle_preferred_contacts(
             changed += 1
     # Quiet when nothing changed, as on every test database and gate run.
     if changed:
-        print(f"  Settled the preferred contact of {changed} accounts.")
+        accounts = "account" if changed == 1 else "accounts"
+        print(f"  Settled the preferred contact of {changed} {accounts}.")
 
 
 class Migration(migrations.Migration):
