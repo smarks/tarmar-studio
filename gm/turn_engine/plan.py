@@ -389,8 +389,31 @@ def _unrefused(action: PlannedAction) -> PlannedAction:
     return replace(action, refusal="", refusal_reason="")
 
 
+def _by_id(action: PlannedAction, started: Mapping[str, int]) -> PlannedAction:
+    """``action`` naming a character this turn started by the id it was given.
+
+    A plan names a character it starts by name, in ``new_character`` and
+    then ``new_character_ref``; once it has run, the roster lists that
+    character by id, and a narration echoing the plan names them so.
+    """
+    if action.new_character_ref:
+        called = action.new_character_ref
+    elif action.new_character is not None:
+        called = action.new_character.called
+    else:
+        return action
+    character_id = started.get(called.casefold())
+    if character_id is None:
+        return action
+    return replace(
+        action, character_id=character_id, new_character=None, new_character_ref=""
+    )
+
+
 def without_repeats(
-    reading: PlanReading, earlier: Collection[PlannedAction]
+    reading: PlanReading,
+    earlier: Collection[PlannedAction],
+    started: Mapping[str, int],
 ) -> PlanReading:
     """``reading`` less every action the turn already planned (issue #229).
 
@@ -398,19 +421,24 @@ def without_repeats(
     just ran (#603): read as a second plan, its actions ran again, so XP
     was awarded twice and supplies spent twice. An action identical to one
     this turn already planned is dropped, and noted in ``set_aside``; one it
-    did not plan is a real follow-up and stays. The refusals are left out of
-    the comparison: they are weighed again for each reading, and an echo of
-    a refused action would only be refused a second time.
+    did not plan is a real follow-up and stays. A character the earlier
+    plan started is compared by the id it was given, which is how the echo
+    names them. The refusals are left out of the comparison, since they
+    are weighed again for each reading: an echo of a refused action is the
+    same action, and is dropped like any other repeat.
 
     Args:
         reading: The plan the narration carried, read.
         earlier: Every action this turn planned before it, refused ones
             included.
+        started: The id each character the earlier plan started was given,
+            by every name the plan called them (casefolded), as the results
+            the model saw reported it.
 
     Returns:
         The reading with the repeats taken out.
     """
-    planned = {_unrefused(action) for action in earlier}
+    planned = {_unrefused(_by_id(action, started)) for action in earlier}
     kept: list[PlannedAction] = []
     set_aside = list(reading.set_aside)
     for index, action in enumerate(reading.actions, start=1):

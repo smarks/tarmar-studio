@@ -1188,12 +1188,16 @@ class PlanWrittenIntoTheNarrationTest(ExecutorTestCase):
     this, it also meant the actions never ran and the turn recorded nothing.
     """
 
-    def play_two(self, raw_plan: str, narration: str, then: str = "Done."):
-        """A turn whose narration carries a plan, and the reply that follows."""
+    def play_two(self, raw_plan: str, narration, then: str = "Done."):
+        """A turn whose narration carries a plan, and the reply that follows.
+
+        ``narration`` may be a callable, written when it is asked for, to
+        name a character the first plan started by the id it was given.
+        """
         turn = GMTurnRecord.objects.create(
             user=self.user, session=self.session, outcome="running", mode=self.mode
         )
-        model = FakeModel([raw_plan, narration, then])
+        model = FakeModel(_Deferred(raw_plan, narration, then))
         engine = TurnEngine(
             model,
             events.DatabaseSink(turn.pk),
@@ -1303,6 +1307,41 @@ class PlanWrittenIntoTheNarrationTest(ExecutorTestCase):
             [result.error for result in outcome.results],
         )
         gorn.refresh_from_db()
+        self.assertEqual(gorn.total_xp, 50, "awarded once")
+
+    def test_an_echo_naming_a_started_character_by_id_runs_nothing_twice(self):
+        """The echo names the character by the id the first plan gave them.
+
+        The first plan started Gorn and named them by name; the results it
+        reported gave Gorn's id, and the echo used that. Compared as written,
+        the two awards differed, and the XP was awarded twice (issue #229
+        review).
+        """
+
+        def echo() -> str:
+            gorn = self.session.attached_characters().get(name="Gorn")
+            return "Gorn stands, and learns.\n" + plan(
+                {"action": "award_xp", "character_id": gorn.pk, "xp": 50}
+            )
+
+        outcome, _yielded, model, _engine = self.play_two(
+            plan(
+                {"action": "roll_attributes", "new_character": {"name": "Gorn"}},
+                {"action": "award_xp", "new_character_ref": "Gorn", "xp": 50},
+            ),
+            echo,
+        )
+
+        self.assertEqual(len(model.requests), 2, "the echo is not a plan to run")
+        self.assertEqual(
+            [action.action for action in outcome.actions],
+            ["roll_attributes", "award_xp"],
+        )
+        self.assertTrue(
+            all(result.ran for result in outcome.results),
+            [result.error for result in outcome.results],
+        )
+        gorn = self.session.attached_characters().get(name="Gorn")
         self.assertEqual(gorn.total_xp, 50, "awarded once")
 
     def test_an_echo_with_a_new_action_runs_only_the_new_one(self):

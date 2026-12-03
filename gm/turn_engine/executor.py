@@ -660,7 +660,9 @@ class RecordsExecutor:
             return self._ran(action, _called(entry.character, entry.label), note, [])
         who = _called(changed.character, entry.label)
         introduced = ""
+        started_id: int | None = None
         if started and action.new_character is not None:
+            started_id = character_id
             for key in action.new_character.keys:
                 self._started[key] = character_id
             # What start_character rolled for it (#754), so the narration
@@ -675,7 +677,15 @@ class RecordsExecutor:
                 f"{who} is a new character, id {character_id}, with {rolled}: "
                 f"{changed.character.background_summary}. "
             )
-        return self._ran(action, who, changed.note, lines, details, introduced)
+        return self._ran(
+            action,
+            who,
+            changed.note,
+            lines,
+            details,
+            introduced,
+            started_id=started_id,
+        )
 
     def _set_coin(
         self, action: PlannedAction, character_id: int
@@ -1090,6 +1100,8 @@ class RecordsExecutor:
         lines: list[str],
         details: str = "",
         introduced: str = "",
+        *,
+        started_id: int | None = None,
     ) -> ActionResult:
         sentence = f"{introduced}{who}: {note}."
         procedure = {
@@ -1105,6 +1117,7 @@ class RecordsExecutor:
             ran=True,
             note=f"{who}: {note}",
             procedure=procedure,
+            started_id=started_id,
         )
 
     def _refused(

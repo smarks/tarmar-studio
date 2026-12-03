@@ -460,7 +460,7 @@ class WithoutRepeatsTest(SimpleTestCase):
 
     def test_a_repeat_is_dropped_and_noted(self):
         kept = without_repeats(
-            PlanReading(actions=(self.AWARD, self.MOVE)), [self.AWARD]
+            PlanReading(actions=(self.AWARD, self.MOVE)), [self.AWARD], {}
         )
 
         self.assertEqual(kept.actions, (self.MOVE,))
@@ -470,27 +470,53 @@ class WithoutRepeatsTest(SimpleTestCase):
         """The same kind with another figure is a real follow-up."""
         more = PlannedAction(action="award_xp", character_id=4, xp=20)
 
-        kept = without_repeats(PlanReading(actions=(more,)), [self.AWARD])
+        kept = without_repeats(PlanReading(actions=(more,)), [self.AWARD], {})
 
         self.assertEqual(kept.actions, (more,))
         self.assertEqual(kept.set_aside, ())
 
     def test_a_refusal_does_not_make_an_echo_new(self):
-        """A refused action echoed is the same action: it is not refused twice."""
+        """A refused action echoed is the same action, and is dropped."""
         refused = replace(
             self.AWARD, refusal="no", refusal_reason="game_master_records"
         )
 
-        kept = without_repeats(PlanReading(actions=(self.AWARD,)), [refused])
+        kept = without_repeats(PlanReading(actions=(self.AWARD,)), [refused], {})
 
         self.assertEqual(kept.actions, ())
 
     def test_what_the_reading_set_aside_is_kept(self):
         reading = PlanReading(actions=(self.AWARD,), set_aside=("earlier note",))
 
-        kept = without_repeats(reading, [self.AWARD])
+        kept = without_repeats(reading, [self.AWARD], {})
 
         self.assertEqual(kept.set_aside[0], "earlier note")
+
+    def test_a_started_character_is_compared_by_the_id_it_was_given(self):
+        """An echo names by id the character the plan named by name."""
+        started = NewCharacter(name="Gorn", label="the smith")
+        first = (
+            PlannedAction(action="roll_attributes", new_character=started),
+            PlannedAction(action="award_xp", new_character_ref="Gorn", xp=50),
+        )
+        echo = (
+            PlannedAction(action="roll_attributes", character_id=12),
+            PlannedAction(action="award_xp", character_id=12, xp=50),
+        )
+
+        kept = without_repeats(
+            PlanReading(actions=echo), first, {"gorn": 12, "the smith": 12}
+        )
+
+        self.assertEqual(kept.actions, ())
+
+    def test_another_character_by_id_is_not_a_repeat(self):
+        first = (PlannedAction(action="award_xp", new_character_ref="Gorn", xp=50),)
+        other = PlannedAction(action="award_xp", character_id=13, xp=50)
+
+        kept = without_repeats(PlanReading(actions=(other,)), first, {"gorn": 12})
+
+        self.assertEqual(kept.actions, (other,))
 
 
 class FencedPlanTest(SimpleTestCase):
