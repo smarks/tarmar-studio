@@ -43,6 +43,7 @@ from django.utils.text import capfirst
 from battle import profiles
 from battle.magic_bounds import event_past_by_ruling
 from battle.models import Battle, BattleEvent
+from battle.services import VERDICT_KEYS, WINNING_TEAM_KEY
 
 from .models import GMSession
 from .refusal_words import refusal_words
@@ -253,14 +254,14 @@ def closing_line(battle: Battle) -> str:
     """
     verdict = (
         battle.events.filter(event_type="info")
-        .filter(payload__has_any_keys=["winner", "winner_team", "stalemate"])
+        .filter(payload__has_any_keys=list(VERDICT_KEYS))
         .order_by("-sequence")
         .first()
     )
     if verdict is None:
         return f"The battle ended ({battle.get_status_display().lower()})"
     payload = verdict.payload or {}
-    sentence = _session_victories().get(str(payload.get("winner_team") or ""))
+    sentence = _session_victories().get(str(payload.get(WINNING_TEAM_KEY) or ""))
     if sentence is None:
         return verdict.message
     return sentence.format(names=_winner_names(battle, payload.get("winners")))

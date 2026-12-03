@@ -4324,6 +4324,144 @@ describe('initDiceToggle', () => {
     });
 });
 
+describe('initScoringToggle (#205)', () => {
+    /**
+     * The AI's working under each decision is always in the DOM. The log's
+     * scoring switch decides whether it is on screen: off until a reader
+     * asks, remembered under the turn menu's own key, and one switch with the
+     * turn menu's.
+     */
+    function mount() {
+        document.body.innerHTML = `
+            <input type="checkbox" id="battle-log-scoring">
+            <div id="battle-log" class="scoring-hidden">
+                <li class="battle-event event-decision">
+                    <span class="event-play">A chooses ATTACK against B</span>
+                    <details class="event-working"><summary>Forecast</summary></details>
+                </li>
+            </div>`;
+        return document.getElementById('battle-log');
+    }
+
+    beforeEach(() => { window.localStorage.clear(); });
+
+    test('the working is hidden by default', () => {
+        const log = mount();
+        battle.initScoringToggle(log);
+        expect(log.classList.contains('scoring-hidden')).toBe(true);
+        expect(document.getElementById('battle-log-scoring').checked).toBe(false);
+    });
+
+    test('checking shows the working, remembers it, and tells the turn menu', () => {
+        const log = mount();
+        const onChange = jest.fn();
+        battle.initScoringToggle(log, document, onChange);
+        const toggle = document.getElementById('battle-log-scoring');
+        toggle.checked = true;
+        toggle.dispatchEvent(new Event('change'));
+        expect(log.classList.contains('scoring-hidden')).toBe(false);
+        expect(log.querySelectorAll('.event-working')).toHaveLength(1);
+        expect(window.localStorage.getItem('battle.showScoring')).toBe('shown');
+        expect(onChange).toHaveBeenCalledWith(true);
+    });
+
+    test('the turn menu\'s stored choice is the log\'s on the next load', () => {
+        window.localStorage.setItem('battle.showScoring', 'shown');
+        const log = mount();
+        battle.initScoringToggle(log);
+        expect(log.classList.contains('scoring-hidden')).toBe(false);
+        expect(document.getElementById('battle-log-scoring').checked).toBe(true);
+    });
+
+    test('the returned setter keeps the log in step without remembering', () => {
+        const log = mount();
+        const show = battle.initScoringToggle(log);
+        show(true);
+        expect(log.classList.contains('scoring-hidden')).toBe(false);
+        expect(document.getElementById('battle-log-scoring').checked).toBe(true);
+        expect(window.localStorage.getItem('battle.showScoring')).toBeNull();
+    });
+
+    test('a phase banner\'s detail is behind the same switch, its name is not', () => {
+        // The banner as battle/_event.html draws it, under battle.css.
+        const css = require('fs').readFileSync(
+            require('path').join(__dirname, '..', '..', 'css', 'battle.css'), 'utf8'
+        );
+        document.body.innerHTML = `
+            <style>${css}</style>
+            <input type="checkbox" id="battle-log-scoring">
+            <div id="battle-log" class="scoring-hidden">
+                <li class="battle-event event-phase">Phase 5: Stage<span
+                    class="event-working"> — in some order</span></li>
+            </div>`;
+        const log = document.getElementById('battle-log');
+        const detail = log.querySelector('.event-phase .event-working');
+        battle.initScoringToggle(log);
+        expect(window.getComputedStyle(detail).display).toBe('none');
+        expect(window.getComputedStyle(log.querySelector('.event-phase')).display)
+            .not.toBe('none');
+
+        const toggle = document.getElementById('battle-log-scoring');
+        toggle.checked = true;
+        toggle.dispatchEvent(new Event('change'));
+        expect(window.getComputedStyle(detail).display).not.toBe('none');
+        expect(log.textContent).toContain('— in some order');
+    });
+
+    test('a page without the checkbox is left alone', () => {
+        document.body.innerHTML = '<div id="battle-log" class="scoring-hidden"></div>';
+        const log = document.getElementById('battle-log');
+        expect(() => battle.initScoringToggle(log)).not.toThrow();
+        expect(log.classList.contains('scoring-hidden')).toBe(true);
+    });
+
+    test('on the page, the log\'s switch and the turn menu\'s move together', () => {
+        const figure = sampleCombatant({ combatant_id: 1, name: 'Duel 1 Archer' });
+        const pending = {
+            combatant_id: 1, turn: 1, display_name: 'Duel 1 Archer', player: '',
+            is_you: true,
+            candidates: [{ letter: 'D', name: 'DODGE', target_id: null,
+                           plain: 'Dodge where you stand', score: 0.5,
+                           score_text: '0.500', rationale: 'working' }],
+        };
+        document.body.innerHTML = `
+            <strong id="battle-status">Awaiting players</strong>
+            <span id="battle-turn">0</span>
+            <div id="battle-roster"></div>
+            <svg id="battle-arena"></svg>
+            <input type="checkbox" id="battle-log-scoring">
+            <div id="battle-log" class="scoring-hidden"></div>
+            <div id="turn-panel" hidden
+                 data-act-url="/tarmar/battles/1/act/"></div>
+            <script id="battle-view" type="application/json">${JSON.stringify(sampleState([figure]))}</script>
+            <script id="battle-seats" type="application/json">[]</script>
+            <script id="battle-status-labels" type="application/json">${JSON.stringify(STATUS_CHOICES)}</script>
+            <script id="battle-pending" type="application/json">${JSON.stringify(pending)}</script>
+            <script id="battle-turn-panel-words" type="application/json">${JSON.stringify(PANEL_WORDS)}</script>
+        `;
+        battle.initBattlePage();
+        const log = document.getElementById('battle-log');
+        const logSwitch = document.getElementById('battle-log-scoring');
+        const panel = document.getElementById('turn-panel');
+        expect(panel.querySelector('.turn-option-advice')).toBeNull();
+
+        // The turn menu's switch shows the log's working too.
+        panel.querySelector('.turn-scoring-toggle').click();
+        expect(panel.querySelector('.turn-option-advice')).not.toBeNull();
+        expect(logSwitch.checked).toBe(true);
+        expect(log.classList.contains('scoring-hidden')).toBe(false);
+
+        // And the log's switch hides the menu's scoring again.
+        logSwitch.checked = false;
+        logSwitch.dispatchEvent(new Event('change'));
+        expect(log.classList.contains('scoring-hidden')).toBe(true);
+        expect(panel.querySelector('.turn-option-advice')).toBeNull();
+        expect(panel.querySelector('.turn-scoring-toggle').getAttribute('aria-pressed'))
+            .toBe('false');
+        expect(window.localStorage.getItem('battle.showScoring')).toBe('hidden');
+    });
+});
+
 /**
  * Control modes on the page (#308).
  *

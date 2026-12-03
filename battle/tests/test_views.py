@@ -7,12 +7,14 @@ from django.utils.html import escape
 
 from battle import control, profiles
 from battle.access import Actor, detail_visible_ids
+from battle.log_lines import CHOSEN_KEY, decision_play_line
 from battle.models import Battle, BattleEvent
 from battle.refusal_words import refusal_words
 from battle.services import (
     create_battle,
     take_seat,
 )
+from battle.wording import words
 from common.refusal_words import refusal_words as common_refusal_words
 from common.test_helpers import BaseTestCase, create_character, logged_exception
 
@@ -91,7 +93,8 @@ class BattleDetailTest(BaseTestCase):
         self.assertContains(response, 'data-turn="1"')
         self.assertContains(response, "Phase 1: Initiative")
         self.assertContains(response, "initiative 1d6")
-        self.assertContains(response, "<details>")  # a decision's candidates
+        # A decision's candidates, behind the scoring switch (#205).
+        self.assertContains(response, '<details class="event-working">')
 
     def test_detail_always_records_and_shows_the_dice(self):
         """#301: the dice are in the log, and the toggle only moves them.
@@ -111,6 +114,36 @@ class BattleDetailTest(BaseTestCase):
         self.assertTrue(rolls.exists())
         for event in rolls:
             self.assertContains(response, event.message.split(":")[0])
+
+    def test_the_log_opens_on_play_with_the_ais_working_switched_off(self):
+        """#205: each decision reads as play, its working behind the switch.
+
+        The scoring switch is a permanent checkbox beside the dice one, in
+        the turn menu's own words, unchecked; the log starts with the working
+        hidden, and the working is rendered all the same, so the switch only
+        moves it.
+        """
+        from battle.models import BattleEvent
+        from battle.services import advance_turn
+
+        advance_turn(self.battle.pk)
+        response = self.client.get(reverse("battle:detail", args=[self.battle.pk]))
+        html = response.content.decode()
+        self.assertIn('<div id="battle-log" class="scoring-hidden">', html)
+        self.assertRegex(html, r'<input type="checkbox" id="battle-log-scoring">')
+        self.assertContains(response, words().turn_panel.show_scoring)
+        self.assertContains(response, words().battle_log.dice_switch)
+        decisions = BattleEvent.objects.filter(
+            battle=self.battle, event_type="decision"
+        )
+        self.assertTrue(decisions.exists())
+        names = dict(self.battle.combatants.values_list("pk", "display_name"))
+        for decision in decisions:
+            play = decision_play_line(
+                decision.actor, decision.payload[CHOSEN_KEY], names
+            )
+            self.assertIn(f'<span class="event-play">{escape(play)}</span>', html)
+            self.assertIn(escape(decision.message), html)
 
     def test_detail_prints_a_candidate_score_at_its_rationale_width(self):
         """#301: the score beside an option matches the rationale's total."""

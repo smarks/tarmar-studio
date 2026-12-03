@@ -126,6 +126,15 @@ _TIER_RANK = {"None": 0, "Light": 1, "Medium": 2, "Heavy": 3}
 # app's own, not the engine's, so it keeps one home in both.
 VICTORY_PHASE = 6
 
+#: The payload keys that mark the battle's verdict line: the winning figure,
+#: the winning team, or a stalemate. The Games Master's report finds the
+#: verdict by them (``gm.battle_report``), and the log does not let the line
+#: keep the last phase's banner on screen (``battle.log_lines``).
+WINNER_KEY = "winner"
+WINNING_TEAM_KEY = "winner_team"
+STALEMATE_KEY = "stalemate"
+VERDICT_KEYS = (WINNER_KEY, WINNING_TEAM_KEY, STALEMATE_KEY)
+
 #: The turn the crossing notes are filed under. A classic ``GameState``
 #: opens on turn 1, so the notes share it rather than inventing a turn 0 the
 #: state never had.
@@ -3698,7 +3707,7 @@ def _advance_turn_once(battle_id: int) -> tuple[Battle, list[BattleEvent]]:
                             event_type="info",
                             actor=winning_team,
                             payload={
-                                "winner_team": winning_team,
+                                WINNING_TEAM_KEY: winning_team,
                                 "winners": [
                                     profile.actor_id(actor) for actor in survivors
                                 ],
@@ -3717,7 +3726,7 @@ def _advance_turn_once(battle_id: int) -> tuple[Battle, list[BattleEvent]]:
                             phase=VICTORY_PHASE,
                             event_type="info",
                             actor=winner_name,
-                            payload={"winner": profile.actor_id(winner)},
+                            payload={WINNER_KEY: profile.actor_id(winner)},
                             message=words().services.victorious.format(
                                 name=winner_name
                             ),
@@ -3742,7 +3751,7 @@ def _advance_turn_once(battle_id: int) -> tuple[Battle, list[BattleEvent]]:
                         event_type="info",
                         actor="",
                         payload={
-                            "stalemate": True,
+                            STALEMATE_KEY: True,
                             "standing": [
                                 profile.actor_id(actor) for actor in survivors
                             ],

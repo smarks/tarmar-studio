@@ -14,6 +14,10 @@ table a frozen dataclass whose fields are its keys, so code and templates read
 a sentence as an attribute and no key is spelled twice. A key's field is made
 with :func:`sentence`, which names the ``{placeholders}`` that sentence may use;
 a sentence may leave any of them out, except the names a field requires (each carries another sentence).
+A key made with :func:`sentences` is a TOML table of its own, a sentence per
+key under the same rules, for words keyed by something the code names rather
+than by a field: the battle log's line for each option an engine can choose
+(tarmar-studio #205), keyed by the option's name.
 
 settings.py imports this module while it is still loading, so nothing here
 reads the settings.
@@ -23,7 +27,8 @@ from __future__ import annotations
 
 import string
 import tomllib
-from dataclasses import field, fields
+from collections.abc import Iterable
+from dataclasses import Field, field, fields
 from pathlib import Path
 from typing import Any, get_type_hints
 
@@ -41,6 +46,10 @@ PLACEHOLDERS = "placeholders"
 #: {weapon}, {grapple}, {aimed}, {name}) stays optional, as every other
 #: placeholder is.
 REQUIRED = "required"
+
+#: The field metadata key marking a key whose value is a table of sentences
+#: (:func:`sentences`) rather than one sentence.
+SENTENCE_TABLE = "sentence_table"
 
 
 def sentence(*placeholders: str, required: tuple[str, ...] = ()) -> Any:
@@ -62,6 +71,31 @@ def sentence(*placeholders: str, required: tuple[str, ...] = ()) -> Any:
     )
 
 
+def sentences(*placeholders: str, required: tuple[str, ...] = ()) -> Any:
+    """A wording field holding a table of sentences, each like :func:`sentence`.
+
+    The TOML value is a table whose keys the code chooses (an engine option's
+    name, say) and whose values are sentences that may use ``placeholders``
+    and must use ``required``. Which keys the table must hold is the caller's
+    to check against its own source of them, in a test: the loader cannot
+    import every such source while the settings load.
+
+    Args:
+        *placeholders: The ``{names}`` each sentence may fill.
+        required: The names among them each sentence must use.
+
+    Returns:
+        A dataclass field carrying both sets, marked as a table.
+    """
+    return field(
+        metadata={
+            PLACEHOLDERS: frozenset(placeholders),
+            REQUIRED: frozenset(required),
+            SENTENCE_TABLE: True,
+        }
+    )
+
+
 def _table(where: str, raw: Any, words_type: type) -> Any:
     """One table of a file as its dataclass, or ``ImproperlyConfigured``."""
     if not isinstance(raw, dict):
@@ -75,42 +109,53 @@ def _table(where: str, raw: Any, words_type: type) -> Any:
         )
     for key, word_field in known.items():
         value = raw[key]
-        if not isinstance(value, str) or not value.strip():
-            raise ImproperlyConfigured(f"{where} {key} is not a sentence")
-        allowed = word_field.metadata[PLACEHOLDERS]
-        # A trial fill with every name the sentence may use catches what a
-        # player would otherwise meet: a name it may not use, a stray or
-        # unbalanced brace, a positional {} or a nested {name:{spec}}.
-        try:
-            value.format(**dict.fromkeys(allowed, ""))
-        except (KeyError, IndexError, ValueError, AttributeError) as error:
-            raise ImproperlyConfigured(
-                f"{where} {key} cannot be filled ({error!r}); it may use only "
-                f"{sorted(allowed)}"
-            ) from error
-        # An empty trial value fills shapes the real ones break on, and the
-        # page fills some of these itself (#94): each field is a bare name.
-        try:
-            require_bare_fields(f"{where} {key}", value)
-        except MessageTemplateError as error:
-            raise ImproperlyConfigured(str(error)) from error
-        used = {
-            field_name
-            for _text, field_name, _spec, _conversion in string.Formatter().parse(value)
-        }
-        dropped = sorted(word_field.metadata[REQUIRED] - used)
-        if dropped:
-            raise ImproperlyConfigured(
-                f"{where} {key} must use {dropped}: each carries another sentence"
-            )
-        # A sentence with no placeholders is sent as it is, never formatted, so
-        # a doubled brace would reach the reader doubled.
-        if not allowed and ("{{" in value or "}}" in value):
-            raise ImproperlyConfigured(
-                f"{where} {key} takes no placeholders, so it cannot write a "
-                f"doubled brace; write a single brace"
-            )
+        if not word_field.metadata.get(SENTENCE_TABLE):
+            _check_sentence(where, key, value, word_field)
+            continue
+        if not isinstance(value, dict) or not value:
+            raise ImproperlyConfigured(f"{where} {key} is not a table of sentences")
+        for entry, text in value.items():
+            _check_sentence(where, f"{key}.{entry}", text, word_field)
     return words_type(**raw)
+
+
+def _check_sentence(where: str, key: str, value: Any, word_field: Field) -> None:
+    """Refuse ``value`` unless it is a sentence ``word_field`` allows."""
+    if not isinstance(value, str) or not value.strip():
+        raise ImproperlyConfigured(f"{where} {key} is not a sentence")
+    allowed = word_field.metadata[PLACEHOLDERS]
+    # A trial fill with every name the sentence may use catches what a
+    # player would otherwise meet: a name it may not use, a stray or
+    # unbalanced brace, a positional {} or a nested {name:{spec}}.
+    try:
+        value.format(**dict.fromkeys(allowed, ""))
+    except (KeyError, IndexError, ValueError, AttributeError) as error:
+        raise ImproperlyConfigured(
+            f"{where} {key} cannot be filled ({error!r}); it may use only "
+            f"{sorted(allowed)}"
+        ) from error
+    # An empty trial value fills shapes the real ones break on, and the
+    # page fills some of these itself (#94): each field is a bare name.
+    try:
+        require_bare_fields(f"{where} {key}", value)
+    except MessageTemplateError as error:
+        raise ImproperlyConfigured(str(error)) from error
+    used = {
+        field_name
+        for _text, field_name, _spec, _conversion in string.Formatter().parse(value)
+    }
+    dropped = sorted(word_field.metadata[REQUIRED] - used)
+    if dropped:
+        raise ImproperlyConfigured(
+            f"{where} {key} must use {dropped}: each carries another sentence"
+        )
+    # A sentence with no placeholders is sent as it is, never formatted, so
+    # a doubled brace would reach the reader doubled.
+    if not allowed and ("{{" in value or "}}" in value):
+        raise ImproperlyConfigured(
+            f"{where} {key} takes no placeholders, so it cannot write a "
+            f"doubled brace; write a single brace"
+        )
 
 
 def load_wording[Wording](
@@ -170,16 +215,34 @@ def fixed_wording[Wording](wording_type: type[Wording]) -> Wording:
     for table, words_type in get_type_hints(wording_type).items():
         tables[table] = words_type(
             **{
-                word_field.name: " ".join(
-                    [
+                word_field.name: (
+                    # A table of sentences has keys only its caller knows, so
+                    # it comes back empty; a test that needs entries fills
+                    # them with :func:`fixed_sentence`.
+                    {}
+                    if word_field.metadata.get(SENTENCE_TABLE)
+                    else fixed_sentence(
                         f"{table}.{word_field.name}",
-                        *(
-                            f"{{{placeholder}}}"
-                            for placeholder in sorted(word_field.metadata[PLACEHOLDERS])
-                        ),
-                    ]
+                        word_field.metadata[PLACEHOLDERS],
+                    )
                 )
                 for word_field in fields(words_type)
             }
         )
     return wording_type(**tables)
+
+
+def fixed_sentence(label: str, placeholders: Iterable[str]) -> str:
+    """``label`` followed by each ``{name}`` in ``placeholders``, for tests.
+
+    Args:
+        label: What the sentence is, ``"<table>.<key>"`` or deeper.
+        placeholders: The names it carries; a field's are its
+            ``metadata[PLACEHOLDERS]``.
+
+    Returns:
+        The fixed sentence, as :func:`fixed_wording` writes each one.
+    """
+    return " ".join(
+        [label, *(f"{{{placeholder}}}" for placeholder in sorted(placeholders))]
+    )

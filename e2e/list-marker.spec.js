@@ -117,6 +117,9 @@ test.describe('A list marker sits beside its item\'s first line (#61)', () => {
 
         const decision = page.locator('.turn-events > .event-decision').first();
         await expect(decision).toContainText('Forecast —');
+        // The forecast is the AI's working, on screen through the scoring
+        // switch (#205), beneath the decision's line of play.
+        await page.check('#battle-log-scoring');
         await expectMarkerOnFirstLine(page, decision, 'the closed forecast');
 
         await decision.locator('summary').click();

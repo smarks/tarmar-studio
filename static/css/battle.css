@@ -492,6 +492,11 @@
     margin: 0 0 0.4rem;
     font-size: 0.8rem;
     color: var(--colour-ink-breadcrumb);
+    /* The dice and scoring switches side by side, each wrapping whole onto
+       its own line on a phone (#205). */
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.2rem 1rem;
 }
 
 .battle-log-controls label {
@@ -533,6 +538,19 @@
 .event-decision details {
     display: block;
 }
+
+/* A decision reads as play first (tarmar-studio #205); the AI's working is
+   beneath it, and a phase banner's detail after its name, on screen only
+   while the scoring switch is on. Like the dice, it stays in the DOM either
+   way. */
+.event-play {
+    display: block;
+}
+
+#battle-log.scoring-hidden .event-working {
+    display: none;
+}
+
 
 .event-decision summary {
     cursor: pointer;
