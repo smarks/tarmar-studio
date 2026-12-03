@@ -35,7 +35,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
-from accounts.wording import load_admin_wording  # noqa: E402
+from accounts.wording import load_admin_wording, load_pages_wording  # noqa: E402
 from battle.refusal_words import (  # noqa: E402
     load_refusal_words as load_battle_refusal_words,
 )
@@ -230,6 +230,13 @@ ACCOUNTS_ADMIN_WORDING_FILE = BASE_DIR / (
     os.environ.get("ACCOUNTS_ADMIN_WORDING_FILE") or "config/accounts-admin.toml"
 )
 ACCOUNTS_ADMIN_WORDING = load_admin_wording(ACCOUNTS_ADMIN_WORDING_FILE)
+# What the sign-up fields are for and who sees them, and the login page's line
+# for a visitor a members-only page sent there (#203, #204), read and checked
+# the same way. ACCOUNTS_PAGES_WORDING_FILE names another file.
+ACCOUNTS_PAGES_WORDING_FILE = BASE_DIR / (
+    os.environ.get("ACCOUNTS_PAGES_WORDING_FILE") or "config/accounts-pages.toml"
+)
+ACCOUNTS_PAGES_WORDING = load_pages_wording(ACCOUNTS_PAGES_WORDING_FILE)
 
 # How many wrong guesses in a window before a hint is shown. Three because of
 # the #55 evidence, stated once beside the hints comment in common/gate.py. It

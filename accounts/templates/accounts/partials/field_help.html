@@ -1,0 +1,9 @@
+{% comment %}
+What an optional account field is for and who sees it (#203), under the field
+on the sign-up page and on the player's own profile. The words come from
+config/accounts-pages.toml through the view's contact_help.
+
+    {% include "accounts/partials/field_help.html" with field_id="id_phone" text=contact_help.phone %}
+
+The input names the same id in its aria-describedby: <field_id>-help.
+{% endcomment %}<span class="field-hint" id="{{ field_id }}-help">{{ text }}</span>

@@ -15,6 +15,7 @@ schedule and this site is the one that can be left with no Admin.
 from dataclasses import dataclass
 from typing import Any, cast
 
+from django.contrib.auth import REDIRECT_FIELD_NAME
 from django.contrib.auth import views as django_auth_views
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.forms import PasswordResetForm
@@ -24,6 +25,7 @@ from django.db.models import Q
 from django.forms import BaseForm
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect, JsonResponse
 from django.urls import reverse, reverse_lazy
+from django.utils.http import urlencode
 from django.views.decorators.http import require_POST
 from django.views.generic import FormView, RedirectView, TemplateView
 from django.views.generic.base import ContextMixin
@@ -65,6 +67,7 @@ from accounts.mail_allowance import (
 from accounts.models import ROLE_ADMIN_FIELD, User
 from accounts.password_reset import site_link_context
 from accounts.text_limits import ACCOUNT_TEXT_LIMITS
+from accounts.wording import pages_words
 from battle.access import actor_of, listable_battles
 from battle.models import Battle, BattleCombatant
 from characters.models import Character
@@ -80,6 +83,7 @@ from common.rate_limit import (
     current_count,
     too_many_attempts,
 )
+from common.templatetags.sign_in import SIGN_IN_CHOSEN_PARAMETER, SIGN_IN_CHOSEN_VALUE
 from gm.models import GMSession
 
 
@@ -150,13 +154,85 @@ class AccountTextLimitsMixin(ContextMixin):
         return context
 
 
+def url_carrying_destination(
+    url_name: str, destination: str, *, chosen: bool = False
+) -> str:
+    """The sign-in or sign-up page's URL, still bound for ``destination`` (#204).
+
+    The login page's Register link and the register page's Login link both
+    carry the visitor's ``next`` across, so whichever door they take lands them
+    where they were going.
+
+    Args:
+        url_name: The page to link, ``"login"`` or ``"register"``.
+        destination: The checked, same-site ``next``, or ``""`` for none.
+        chosen: Add the chosen-sign-in mark, for a Login link the visitor
+            picks on purpose, so the login page does not tell them a page
+            needs an account.
+
+    Returns:
+        The page's path, with ``next`` (and the mark) when there is a destination.
+    """
+    page = reverse(url_name)
+    if not destination:
+        return page
+    query = {REDIRECT_FIELD_NAME: destination}
+    if chosen:
+        query[SIGN_IN_CHOSEN_PARAMETER] = SIGN_IN_CHOSEN_VALUE
+    return f"{page}?{urlencode(query)}"
+
+
+class ContactFieldHelpMixin(ContextMixin):
+    """Put ``contact_help``, what each optional profile field is for, in context.
+
+    The sign-up page and a player's own profile ask for the same real name,
+    email, phone, Discord and preferred contact, and both say under each what
+    it is for and who sees it (#203), from ``config/accounts-pages.toml``.
+    """
+
+    def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
+        """Add the configured lines.
+
+        Args:
+            **kwargs: Passed through to the view's own context.
+
+        Returns:
+            The template context with ``contact_help`` set.
+        """
+        context = super().get_context_data(**kwargs)
+        context["contact_help"] = pages_words().register
+        return context
+
+
 class RegisterView(
-    AccountTextLimitsMixin, django_auth_views.RedirectURLMixin, auth_views.RegisterView
+    AccountTextLimitsMixin,
+    ContactFieldHelpMixin,
+    django_auth_views.RedirectURLMixin,
+    auth_views.RegisterView,
 ):
     template_name = "accounts/register.html"
     # The shared form, with password refusals moved off Confirm Password and
     # onto the password they are about (issue #711).
     form_class = RegistrationForm
+
+    def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
+        """The page's context, with a Login link still bound for ``next`` (#204).
+
+        The visitor who follows it has chosen to sign in instead, so it carries
+        the chosen-sign-in mark: the login page has nothing to explain to them,
+        whether they came here from a members-only page or a public one.
+
+        Args:
+            **kwargs: Passed through to the library's view.
+
+        Returns:
+            The context, with ``login_link`` set.
+        """
+        context = super().get_context_data(**kwargs)
+        context["login_link"] = url_carrying_destination(
+            "login", self.get_redirect_url(), chosen=True
+        )
+        return context
 
     def get_success_url(self) -> str:
         """Land a new account where a sign-in lands, unless ``next`` says where.
@@ -226,6 +302,31 @@ class LoginView(AccountTextLimitsMixin, auth_views.LoginView):
     """
 
     template_name = "accounts/login.html"
+
+    def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
+        """The page's context, saying why a members-only page sent the visitor.
+
+        A ``next`` without the chosen-sign-in mark came from a page that needs
+        an account (Django's ``redirect_to_login``); the page says so and its
+        Register link carries ``next`` too, so a newcomer who registers lands
+        where they were going (#204). A "Sign in" link from a public page
+        carries the mark, and that visitor is told nothing untrue.
+
+        Args:
+            **kwargs: Passed through to Django's view.
+
+        Returns:
+            The context, with ``members_only``, ``login_words`` and
+            ``register_link`` set.
+        """
+        context = super().get_context_data(**kwargs)
+        destination = self.get_redirect_url()
+        context["members_only"] = bool(destination) and (
+            SIGN_IN_CHOSEN_PARAMETER not in self.request.GET
+        )
+        context["login_words"] = pages_words().login
+        context["register_link"] = url_carrying_destination("register", destination)
+        return context
 
     def get_success_url(self) -> str:
         """Where a completed sign-in lands, never behind a door it cannot open.
@@ -595,7 +696,12 @@ class EmailConfirmView(TemplateView):
         )
 
 
-class ProfileView(AccountTextLimitsMixin, BreadcrumbMixin, auth_views.ProfileView):
+class ProfileView(
+    AccountTextLimitsMixin,
+    ContactFieldHelpMixin,
+    BreadcrumbMixin,
+    auth_views.ProfileView,
+):
     template_name = "accounts/profile.html"
     login_url = "login"
     breadcrumb_label = "Profile"
@@ -608,13 +714,18 @@ class ProfileView(AccountTextLimitsMixin, BreadcrumbMixin, auth_views.ProfileVie
 
         Returns:
             The context, with ``admin_sets_email`` True when an Admin is
-            looking at another account (issue #954, :func:`_admin_sets_email`).
+            looking at another account (issue #954, :func:`_admin_sets_email`),
+            and ``contact_help`` only on the viewer's own profile (#203).
         """
         context = super().get_context_data(**kwargs)
         viewer = cast(User, self.request.user)
-        context["admin_sets_email"] = (
-            viewer.is_role_admin and context["profile_user"].pk != viewer.pk
-        )
+        someone_else = context["profile_user"].pk != viewer.pk
+        context["admin_sets_email"] = viewer.is_role_admin and someone_else
+        # The lines under each field speak to the account holder ("seen only by
+        # you ..."), so an Admin or Game Master looking at another account's
+        # profile does not get them (#203).
+        if someone_else:
+            context["contact_help"] = None
         return context
 
 

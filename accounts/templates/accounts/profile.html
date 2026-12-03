@@ -22,9 +22,12 @@
         <input type="text" id="id_username" value="{{ profile_user.username }}" readonly>
     </div>
 
+    {% if contact_help %}<p class="account-note" id="contact-fields-who-sees">{{ contact_help.who_sees }}</p>{% endif %}
+
     <div class="field" data-field="real_name">
         <label for="id_real_name">Real Name</label>
-        <input type="text" name="real_name" id="id_real_name" maxlength="{{ account_text_limits.real_name }}" value="{{ profile_user.real_name }}" class="autosave">
+        <input type="text" name="real_name" id="id_real_name" maxlength="{{ account_text_limits.real_name }}" value="{{ profile_user.real_name }}" class="autosave"{% if contact_help %} aria-describedby="id_real_name-help"{% endif %}>
+        {% if contact_help %}{% include "accounts/partials/field_help.html" with field_id="id_real_name" text=contact_help.real_name %}{% endif %}
     </div>
 
     {% comment %}Not autosaved (issue #931): the address is where a reset link
@@ -34,7 +37,8 @@
     state below is always read from the account.{% endcomment %}
     <div class="field" id="profile-email"{% if admin_sets_email %} data-field="email"{% endif %}>
         <label for="id_email">Email</label>
-        <input type="email" name="email" id="id_email" maxlength="{{ account_text_limits.email }}" value="{{ profile_user.email }}"{% if not admin_sets_email %} readonly{% endif %}>
+        <input type="email" name="email" id="id_email" maxlength="{{ account_text_limits.email }}" value="{{ profile_user.email }}"{% if not admin_sets_email %} readonly{% endif %}{% if contact_help %} aria-describedby="id_email-help"{% endif %}>
+        {% if contact_help %}{% include "accounts/partials/field_help.html" with field_id="id_email" text=contact_help.email %}{% endif %}
         <p class="account-note" id="email-status">{% if not profile_user.email %}No address on file.{% elif profile_user.email_verified %}Confirmed.{% else %}Not confirmed yet, so a password-reset link will not be sent to it.{% endif %}</p>
         {% if profile_user.pending_email %}
         {% if profile_user.pending_email == profile_user.email %}
@@ -54,13 +58,15 @@
     </div>
 
     <div class="field" data-field="phone">
-        <label for="id_phone">Phone (SMS)</label>
-        <input type="tel" name="phone" id="id_phone" maxlength="{{ account_text_limits.phone }}" value="{{ profile_user.phone }}" class="autosave">
+        <label for="id_phone">Phone</label>
+        <input type="tel" name="phone" id="id_phone" maxlength="{{ account_text_limits.phone }}" value="{{ profile_user.phone }}" class="autosave"{% if contact_help %} aria-describedby="id_phone-help"{% endif %}>
+        {% if contact_help %}{% include "accounts/partials/field_help.html" with field_id="id_phone" text=contact_help.phone %}{% endif %}
     </div>
 
     <div class="field" data-field="discord">
         <label for="id_discord">Discord</label>
-        <input type="text" name="discord" id="id_discord" maxlength="{{ account_text_limits.discord }}" value="{{ profile_user.discord }}" class="autosave">
+        <input type="text" name="discord" id="id_discord" maxlength="{{ account_text_limits.discord }}" value="{{ profile_user.discord }}" class="autosave"{% if contact_help %} aria-describedby="id_discord-help"{% endif %}>
+        {% if contact_help %}{% include "accounts/partials/field_help.html" with field_id="id_discord" text=contact_help.discord %}{% endif %}
     </div>
 
     <div class="field" data-field="preferred_contact">

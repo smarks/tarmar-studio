@@ -1,0 +1,32 @@
+# The words the sign-up and sign-in pages show a visitor: what each optional
+# sign-up field is for and who sees it (#203), and the line the login page
+# shows when a members-only page sent the visitor there (#204).
+#
+# Read once at startup (accounts.wording.load_pages_wording); a missing key or
+# an unknown key stops the server there rather than on a page.
+# ACCOUNTS_PAGES_WORDING_FILE names another file. Change the wording freely,
+# but keep it true to what the site does: as of #203, real name, phone and
+# Discord are only shown (on the users list and the profile pages Admins and
+# Game Masters can open); the site sends no texts and posts nothing to
+# Discord; email is mailed only about the account (its confirmation link,
+# password-reset links, a notice when it changes), and a reset link goes only
+# to a confirmed address.
+
+[register]
+# Above the optional fields, on the sign-up page only.
+optional_intro = "Only a username and a password are needed. Everything below is optional, and you can add or change it later on your profile."
+# Above the optional fields, on the sign-up page and on your own profile: who
+# sees them, said once for all five.
+who_sees = "Only you and the site's Admins and Game Masters see these details, never other players."
+# Under each field, on the sign-up page and on your own profile: what it is for.
+real_name = "So an Admin or Game Master knows who is behind your username."
+email = "The only way to reset a forgotten password yourself: once you open the confirmation link sent to it, a reset link can be mailed there. The site mails it only about your account."
+phone = "So an Admin or Game Master can reach you outside the site; the site itself never calls or texts it."
+discord = "Your Discord username, so an Admin or Game Master can reach you there; the site itself never posts to Discord."
+preferred_contact = "Which of the above you would rather an Admin or Game Master use."
+
+[login]
+# On the login page when a members-only page sent the visitor here (#204).
+# Keep it true for a page only an Admin or Game Master may open: the visitor
+# is sent back to it, which is not the same as being let in.
+members_only = "The page you were opening needs an account. Log in, or register if you do not have one yet, and then you will be sent back to the page you asked for."
