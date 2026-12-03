@@ -1,11 +1,24 @@
-"""Tests for inline help icons on the character edit page (issue #7)."""
+"""Tests for inline help icons on the character edit page (issue #7) and on
+the creation page (tarmar-studio #199, #201)."""
 
 from django.test import TestCase
+from django.urls import reverse
+from django.utils.html import escape
 
-from characters.help_text import help_text
+from characters.constants import CORE_ATTRIBUTE_FIELDS
+from characters.help_text import GOVERNS_KEY_SUFFIX, help_text
 from characters.models import Character
+from characters.refusal_words import refusal_words
+from characters.rules import character_rules
+from characters.skill_rules import skill_rules
 from characters.templatetags.character_help import help_for
+from characters.templatetags.dice_display import signed
+from characters.tests.fixed_refusals import with_fixed_refusals
+from common.number_words import number_in_words
+from common.rolling import parse_dice_specification
 from common.test_helpers import BaseTestCase
+
+CREATE_URL = "/tarmar/characters/create/"
 
 
 class HelpForTagTest(TestCase):
@@ -203,3 +216,219 @@ class AppearanceRulingTest(BaseTestCase):
                 self.character.save()
                 response = self.client.get(f"/tarmar/characters/{self.character.pk}/")
                 self.assertContains(response, "ask the GM to further qualify")
+
+
+class CharacterCreateGuidanceTest(BaseTestCase):
+    """A newcomer on the creation page learns what the six attributes are,
+    how the two methods differ, and which character each visibility question
+    covers (tarmar-studio #199, #201)."""
+
+    def setUp(self):
+        super().setUp()
+        self.login_as(self.create_user("newcomer"))
+
+    def _page(self) -> str:
+        """The creation page as a player first sees it."""
+        return self.client.get(CREATE_URL).content.decode()
+
+    def test_each_point_buy_attribute_carries_the_sheets_help(self):
+        """The sheet's own help sits beside each attribute's input: one
+        source of help, so the two pages cannot drift apart."""
+        page = self._page()
+        for field_name, _label in CORE_ATTRIBUTE_FIELDS:
+            with self.subTest(attribute=field_name):
+                self.assertIn(str(help_for(field_name)), page)
+                # Beside the input, not elsewhere on the page: the help is
+                # rendered after the attribute's label and before its input.
+                label_at = page.index(f'for="point-buy-{field_name}"')
+                help_at = page.index(f'aria-label="Help for {field_name}"')
+                input_at = page.index(f'id="point-buy-{field_name}"')
+                self.assertLess(label_at, help_at)
+                self.assertLess(help_at, input_at)
+
+    @with_fixed_refusals
+    def test_the_page_explains_the_attributes_and_the_two_methods(self):
+        """The configured guidance is shown under the introduction, with a
+        link to the Attributes rules page, above both forms."""
+        words = refusal_words().create_page
+        page = self._page()
+        attributes_at = page.index(escape(words.attributes_intro))
+        methods_at = page.index(escape(words.methods_intro))
+        rules_href = reverse(
+            "reference:view", args=["public-rules/characters/attributes"]
+        )
+        link = f'<a href="{rules_href}">{escape(words.attributes_rules_link)}</a>'
+        self.assertIn(link, page)
+        first_form_at = page.index('<form method="post"')
+        self.assertLess(attributes_at, first_form_at)
+        self.assertLess(methods_at, first_form_at)
+
+    def test_the_rules_link_reaches_the_attributes_page(self):
+        """The link a newcomer follows opens the rules page, not a 404."""
+        response = self.client.get(
+            reverse("reference:view", args=["public-rules/characters/attributes"])
+        )
+        self.assertContains(response, "Determining Core Attributes")
+
+    @with_fixed_refusals
+    def test_the_roll_card_explains_its_dice(self):
+        """The attribute dice in plain words, filled from the canon's roll."""
+        roll = character_rules().attribute_roll
+        count, sides, _modifier = parse_dice_specification(roll.dice)
+        expected = (
+            "create_page.roll_dice_explained "
+            f"{number_in_words(count)} {roll.dice} {roll.maximum} {roll.minimum} "
+            f"{sides}"
+        )
+        page = self._page()
+        self.assertIn(f'<span id="roll-dice-explained">{expected}</span>', page)
+        self.assertLess(page.index(expected), page.index('id="point-buy-form"'))
+
+    @with_fixed_refusals
+    def test_the_points_card_says_what_makes_a_good_score(self):
+        """Higher is better, and only scores outside the average band earn a
+        modifier, from the canon's modifier table."""
+        table = skill_rules().attribute_modifier
+        average_low, average_high = table.average_scores
+        # The fixed words list the placeholders in alphabetical order.
+        expected = (
+            f"create_page.score_guide {average_high} {average_low} "
+            f"{signed(table.modifiers[-1])} {table.highest_score} "
+            f"{signed(table.modifiers[0])} {table.lowest_score}"
+        )
+        self.assertIn(f'<p id="point-buy-score-guide">{expected}</p>', self._page())
+
+    @with_fixed_refusals
+    def test_each_form_says_which_character_its_visibility_answer_covers(self):
+        """The roll form's note speaks of the rolled character and the
+        point-buy form's of the bought one (#199), each inside its own form."""
+        words = refusal_words().create_page
+        page = self._page()
+        roll_note_at = page.index(escape(words.visibility_note_roll))
+        point_buy_form_at = page.index('id="point-buy-form"')
+        point_buy_note_at = page.index(escape(words.visibility_note_point_buy))
+        self.assertLess(roll_note_at, point_buy_form_at)
+        self.assertLess(point_buy_form_at, point_buy_note_at)
+        self.assertEqual(page.count(escape(words.visibility_note_roll)), 1)
+        self.assertEqual(page.count(escape(words.visibility_note_point_buy)), 1)
+
+    def test_the_old_note_is_gone(self):
+        """The note #199 found unreadable is not on the page."""
+        self.assertNotIn("belongs to this method only", self._page())
+
+
+class CoreAttributeHelpFollowsTheRulesTest(TestCase):
+    """Each core attribute's help says what the public rules pages say of it,
+    and no more (tarmar-studio #201).
+
+    The help read before #201 promised poison resistance from CON, spell
+    capacity and craft thresholds from INT, notice rolls and willpower from
+    WIS, and reaction-table modifiers from CHR, none of which any rules page
+    states; those stay out. What the pages do state stays in, built from the
+    loaded rules: each attribute's part in Fatigue, how it is rolled in
+    checks (the Skills Glossary), and INT's literacy check at creation
+    (Location). A newcomer reads this help while choosing scores, and a
+    player reads it on the sheet, so an omission misleads as surely as a
+    promise.
+    """
+
+    def test_no_attribute_help_promises_what_the_rules_do_not(self):
+        unstated = (
+            "poison",
+            "spell capacity",
+            "craft",
+            "notice rolls",
+            "willpower",
+            "reaction-table",
+            "ranged to-hit",
+        )
+        for field_name, _label in CORE_ATTRIBUTE_FIELDS:
+            for claim in unstated:
+                with self.subTest(attribute=field_name, claim=claim):
+                    self.assertNotIn(claim, help_text()[field_name].lower())
+
+    @with_fixed_refusals
+    def test_each_attribute_starts_with_what_it_governs(self):
+        words = refusal_words().help_text
+        for field_name, _short_name in CORE_ATTRIBUTE_FIELDS:
+            with self.subTest(attribute=field_name):
+                self.assertTrue(
+                    help_text()[field_name].startswith(
+                        getattr(words, f"{field_name}{GOVERNS_KEY_SUFFIX}")
+                    )
+                )
+
+    @with_fixed_refusals
+    def test_each_attribute_says_whether_it_is_part_of_fatigue(self):
+        words = refusal_words().help_text
+        fatigue = character_rules().fatigue_roll
+        best_of = words.fatigue_counts_best_of.format(
+            attributes=" and ".join(fatigue.best_of)
+        )
+        for field_name, short_name in CORE_ATTRIBUTE_FIELDS:
+            entry = help_text()[field_name]
+            with self.subTest(attribute=field_name):
+                # Spaced, since under the fixed words the plain sentence's
+                # key starts the best-of sentence's.
+                self.assertEqual(
+                    f" {words.fatigue_counts} " in entry,
+                    short_name in fatigue.attributes,
+                )
+                self.assertEqual(best_of in entry, short_name in fatigue.best_of)
+
+    @with_fixed_refusals
+    def test_each_attribute_says_how_it_counts_in_checks(self):
+        """A skill that uses the attribute adds its modifier, trained or not;
+        the attribute's own check is the attribute check dice under it."""
+        words = refusal_words().help_text
+        rules = skill_rules()
+        governed = {
+            *rules.skill_check.governing_attributes.values(),
+            *rules.skill_check.implied_governing_attributes.values(),
+        }
+        for field_name, short_name in CORE_ATTRIBUTE_FIELDS:
+            entry = help_text()[field_name]
+            with self.subTest(attribute=field_name):
+                self.assertIn(
+                    words.attribute_check.format(
+                        attribute=short_name, dice=rules.attribute_check.dice
+                    ),
+                    entry,
+                )
+                self.assertEqual(
+                    words.skill_modifier.format(
+                        attribute=short_name, dice=rules.skill_check.dice
+                    )
+                    in entry,
+                    field_name in governed,
+                )
+
+    @with_fixed_refusals
+    def test_the_skill_check_help_states_the_same_rule(self):
+        """The skill check's help ends with the very sentences the attributes'
+        help uses, so the untrained rule is stated once (#201)."""
+        words = refusal_words().help_text
+        rules = skill_rules()
+        self.assertTrue(
+            help_text()["skill_check"].endswith(
+                words.skill_modifier.format(
+                    attribute=words.any_attribute, dice=rules.skill_check.dice
+                )
+                + " "
+                + words.attribute_check.format(
+                    attribute=words.any_attribute, dice=rules.attribute_check.dice
+                )
+            )
+        )
+
+    @with_fixed_refusals
+    def test_intelligence_names_the_literacy_check(self):
+        check = character_rules().literacy_roll.check_text(0)
+        self.assertIn(
+            refusal_words().help_text.literacy_check.format(check=check),
+            help_text()["intelligence"],
+        )
+        for field_name, _short_name in CORE_ATTRIBUTE_FIELDS:
+            if field_name != "intelligence":
+                with self.subTest(attribute=field_name):
+                    self.assertNotIn(check, help_text()[field_name])
