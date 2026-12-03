@@ -7,7 +7,7 @@ const { test: base, expect } = require('@playwright/test');
 const { startCoverage, stopCoverage } = require('./coverage');
 const { BASE_ACCOUNTS, workerAccount } = require('./accounts');
 const { readDjangoShell } = require('./django');
-const { POSTS, untilAnswered, savesField, advanceTurn, confirmTurn } = require('./answered');
+const { POSTS, untilAnswered, requestSavingField, saveCell, advanceTurn, confirmTurn } = require('./answered');
 
 // baseURL is 127.0.0.1; the classic arena is the same server under another
 // name. Chromium resolves any *.localhost name to loopback with no DNS, so the
@@ -444,7 +444,8 @@ module.exports = {
     createNamedCharacter,
     POSTS,
     untilAnswered,
-    savesField,
+    requestSavingField,
+    saveCell,
     advanceTurn,
     confirmTurn,
     createBattleViaSetup,

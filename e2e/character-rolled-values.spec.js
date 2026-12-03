@@ -17,7 +17,7 @@
 
 const {
     test, expect, loginAs, logout, createCharacter, TEST_USER, TEST_ADMIN,
-    untilAnswered,
+    untilAnswered, saveCell,
     POSTS,
 } = require('./fixtures');
 const { runDjangoShell, readDjangoShell } = require('./django');
@@ -326,10 +326,7 @@ test.describe('Rolled and awarded values (#748, #749, #752)', () => {
         await loginAs(page, TEST_ADMIN);
         await page.goto(`/tarmar/characters/${id}/`);
         await expect(page.locator('[data-locked-field="height_roll"]')).toHaveCount(0);
-        const input = page.locator('[data-field="height_roll"] input');
-        await input.fill('6.6.3');
-        await untilAnswered(input, POSTS.fieldSave, () => input.blur());
-        await expect(page.locator('[data-field="height_roll"]')).toHaveClass(/saved/);
+        await saveCell(page, 'height_roll', '6.6.3');
         const stored = readDjangoShell(
             `from characters.models import Character; print(Character.objects.get(pk=${id}).height_roll)`
         );

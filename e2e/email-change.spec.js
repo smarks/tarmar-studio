@@ -16,7 +16,7 @@
  */
 
 const {
-    test, expect, loginAs, TEST_ADMIN, untilAnswered, savesField, POSTS,
+    test, expect, loginAs, TEST_ADMIN, untilAnswered, requestSavingField, POSTS,
 } = require('./fixtures');
 const { uniqueStamp } = require('./unique-name');
 const { readDjangoShell, runDjangoShell } = require('./django');
@@ -134,7 +134,7 @@ print('ACCOUNT', get_user_model().objects.create_user(
         // The waits below name the email's save: this account has only an
         // address, so the page saved its preferred contact as it loaded, and
         // that save's answer can come after a wait is armed.
-        const emailSave = savesField('email');
+        const emailSave = requestSavingField('email');
 
         // A malformed address is refused inline and the field put back.
         await page.fill('#id_email', 'not-an-address');

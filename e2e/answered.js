@@ -123,8 +123,71 @@ async function untilAnswered(target, post, action, { expectStatus, requestMatche
  * @param {string} field - the field's name, as autosave.js posts it
  * @returns {(request: import('@playwright/test').Request) => boolean}
  */
-function savesField(field) {
+function requestSavingField(field) {
     return (request) => request.postDataJSON().field === field;
+}
+
+/**
+ * A value other than ``value`` for an autosaving cell to hold for a moment:
+ * the next whole number inside the cell's own min and max for a number cell,
+ * and blank for any other.
+ * @param {import('@playwright/test').Locator} input
+ * @param {string} value
+ * @returns {Promise<string>}
+ * @throws {Error} when the only stand-in on offer is ``value`` itself (a
+ *   blank typed into a cell that is already blank), which would save nothing
+ */
+async function standInFor(input, value) {
+    if (await input.getAttribute('type') !== 'number') {
+        if (value === '') {
+            throw new Error('saveCell has no stand-in for a blank that is already blank');
+        }
+        return '';
+    }
+    const lowest = await input.getAttribute('min');
+    const below = Number(value) - 1;
+    return String(lowest === null || below >= Number(lowest) ? below : Number(value) + 1);
+}
+
+/**
+ * Type a value into one autosaving cell of a character sheet and wait for the
+ * server to save it.
+ *
+ * autosave.js posts on blur only when the cell's value differs from the one
+ * it last saved, so typing what the cell already holds posts nothing and a
+ * wait for that save never ends. A cell a roll filled can hold any value,
+ * the one a spec types included: a DEX rolled as the 16 a spec types hung
+ * the wait. So a cell already holding the value is first saved as a stand-in
+ * (``standInFor``), and the value named is always saved last, by the sheet's
+ * own save, with the repaint the spec checks following that save.
+ *
+ * The stand-in is a real save, so this is only for a cell the viewer may save
+ * twice, such as one on a Game Master's sheet. It is unsafe for the name,
+ * which the page refuses blank before posting, and on a player's sheet, where
+ * a typed score locks once saved (#748) and a rolled one cannot be retyped
+ * (#948).
+ * @param {import('@playwright/test').Page} page
+ * @param {string} field - the cell's data-field
+ * @param {string|number} value
+ * @returns {Promise<import('@playwright/test').Response>} the answer to the
+ *   save of ``value``
+ */
+async function saveCell(page, field, value) {
+    const cell = page.locator(`[data-field="${field}"]`);
+    const input = cell.locator('input');
+    const typed = String(value);
+    if (await input.inputValue() === typed) {
+        await input.fill(await standInFor(input, typed));
+        await untilAnswered(input, POSTS.fieldSave, () => input.blur());
+        // The answer's headers arrive before the page reads its body and
+        // records the stand-in as saved; a blur before that compares the
+        // value against the old one, finds no change, and posts nothing.
+        await expect(cell).toHaveClass(/saved/);
+    }
+    await input.fill(typed);
+    const answer = await untilAnswered(input, POSTS.fieldSave, () => input.blur());
+    await expect(cell).toHaveClass(/saved/);
+    return answer;
 }
 
 /**
@@ -148,4 +211,4 @@ async function confirmTurn(confirm, options) {
     return untilAnswered(confirm, POSTS.act, () => confirm.click(), options);
 }
 
-module.exports = { POSTS, untilAnswered, savesField, advanceTurn, confirmTurn };
+module.exports = { POSTS, untilAnswered, requestSavingField, saveCell, advanceTurn, confirmTurn };
