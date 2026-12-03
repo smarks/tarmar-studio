@@ -43,8 +43,10 @@ from common.helpers import (
     safe_next_url,
 )
 from common.mixins import ActivePageMixin, AdminOrDMRequiredMixin
+from common.number_words import number_in_words
 from common.pagination import PAGE_SIZE, query_without
 from common.pickers import asked_for, picker_body_response
+from common.rolling import parse_dice_specification
 from gm.templatetags.gm_play import play_with_game_master
 
 from .. import attack, services
@@ -116,7 +118,7 @@ from ..skills import (
     survival_targets,
     track_labels,
 )
-from ..templatetags.dice_display import natural_total_name
+from ..templatetags.dice_display import natural_total_name, signed
 from ..weapon_skill import UNRECORDED_WEAPON_SKILL, weapon_choices
 from .access import (
     answer_change,
@@ -490,6 +492,36 @@ def _point_buy_defaults() -> list[int]:
     ]
 
 
+def creation_roll_dice_explained() -> str:
+    """The Roll card's attribute dice in plain words, for a newcomer
+    (tarmar-studio #201): the configured sentence, filled from the canon's
+    attribute roll."""
+    roll = character_rules().attribute_roll
+    count, sides, _modifier = parse_dice_specification(roll.dice)
+    return refusal_words().create_page.roll_dice_explained.format(
+        dice=roll.dice,
+        count=number_in_words(count),
+        sides=sides,
+        minimum=roll.minimum,
+        maximum=roll.maximum,
+    )
+
+
+def creation_score_guide() -> str:
+    """What makes a good score, for the points form (tarmar-studio #201): the
+    configured sentence, filled from the canon's attribute modifier table."""
+    table = skill_rules().attribute_modifier
+    average_low, average_high = table.average_scores
+    return refusal_words().create_page.score_guide.format(
+        average_low=average_low,
+        average_high=average_high,
+        best_modifier=signed(table.modifiers[-1]),
+        best_score=table.highest_score,
+        worst_modifier=signed(table.modifiers[0]),
+        worst_score=table.lowest_score,
+    )
+
+
 def _character_create_context(
     submitted: Mapping[str, str] | None = None,
     error: str | None = None,
@@ -544,6 +576,12 @@ def _character_create_context(
         "point_buy_max": point_buy.maximum,
         "point_buy_error": error,
         "can_exceed_point_buy": can_exceed_point_buy,
+        # The newcomer's guidance (tarmar-studio #199, #201): what the
+        # attributes are, how the two methods differ, and what each form's
+        # visibility question covers, in configured words.
+        "create_words": refusal_words().create_page,
+        "roll_dice_explained": creation_roll_dice_explained(),
+        "score_guide": creation_score_guide(),
         "core_attributes": [
             {
                 "field": field_name,
