@@ -13,7 +13,9 @@
  * plausible rather than reproduced for exactly that reason.
  */
 
-const { test, expect, loginAs, createNamedCharacter, TEST_USER } = require('./fixtures');
+const {
+    test, expect, loginAs, createNamedCharacter, TEST_USER, untilAnswered, POSTS,
+} = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 
 test('a second save waits for the first, and the field ends on the later value', async ({ page }) => {
@@ -42,8 +44,12 @@ test('a second save waits for the first, and the field ends on the later value',
     // The second save is held behind the first rather than racing it.
     await expect.poll(() => bodies.length).toBe(1);
     expect(bodies[0].value).toBe('Twice 111');
-    releaseFirst();
-    await expect.poll(() => bodies.length).toBe(2);
+    // Released, the first answers and the queued second is sent; the wait
+    // names the second, since the first's answer is the one that comes first.
+    await untilAnswered(page, POSTS.fieldSave, async () => releaseFirst(), {
+        requestMatches: (request) => request.postDataJSON().value === 'Twice 222',
+    });
+    expect(bodies.length).toBe(2);
     expect(bodies[1].value).toBe('Twice 222');
 
     await expect(page.locator('[data-field="name"]')).toHaveClass(/saved/);

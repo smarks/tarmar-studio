@@ -114,7 +114,7 @@ test.describe('Auto-save Functionality', () => {
 
         // Restore
         await nameInput.fill(originalValue);
-        await nameInput.press('Enter');
+        await untilAnswered(nameInput, POSTS.fieldSave, () => nameInput.press('Enter'));
     });
 
     test('validation error surfaces inline next to the field', async ({ page }) => {
@@ -128,7 +128,7 @@ test.describe('Auto-save Functionality', () => {
 
         // Emoji are rejected by the server-side regex on the name field.
         await nameInput.fill('🎲');
-        await untilAnswered(nameInput, POSTS.fieldSave, () => nameInput.blur());
+        await untilAnswered(nameInput, POSTS.fieldSave, () => nameInput.blur(), { expectStatus: 400 });
 
         // The inline indicator should appear and persist with the server message.
         const errorIndicator = nameField.locator('.autosave-error');
@@ -538,7 +538,7 @@ test.describe('Add-skill type-ahead (issue #224)', () => {
         // into a skill the glossary names (#862). This used to show a
         // player's free-typed "Wolf's Bane" taken, which was #862 itself.
         await skillInput.fill("Wolf's Bane");
-        await untilAnswered(page, POSTS.allocateSkill, () => page.locator('#add-skill-btn').click());
+        await untilAnswered(page, POSTS.allocateSkill, () => page.locator('#add-skill-btn').click(), { expectStatus: 400 });
         await expect(page.locator('.notice .notice-text').first()).toContainText('skills glossary names');
         await expect(page.locator(`.skill-row[data-skill="wolf's bane"]`)).toHaveCount(0);
 

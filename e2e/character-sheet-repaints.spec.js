@@ -267,7 +267,7 @@ test.describe('The sheet repaints without a reload', () => {
         }));
 
         await page.locator('#new-skill-name').fill('Herbalism');
-        await untilAnswered(page, POSTS.allocateSkill, () => page.locator('#add-skill-btn').click());
+        await untilAnswered(page, POSTS.allocateSkill, () => page.locator('#add-skill-btn').click(), { expectStatus: 400 });
         await expect(page.locator('.notice .notice-text').first()).toContainText('No free skill points');
         await expect(page.locator('#new-skill-name')).toHaveValue('Herbalism');
     });
@@ -307,7 +307,7 @@ test.describe('The sheet repaints without a reload', () => {
 
         await page.locator('#equipment-category').selectOption('weapons');
         await page.locator('#equipment-item').selectOption('dagger');
-        await untilAnswered(page, POSTS.equipmentAdd, () => page.locator('#add-equipment-btn').click());
+        await untilAnswered(page, POSTS.equipmentAdd, () => page.locator('#add-equipment-btn').click(), { expectStatus: 400 });
 
         await expect(page.locator('.notice .notice-text').first()).toContainText(refusal('characters', 'purse', 'wealth_first'));
         await expect(page.locator('.equipment-row')).toHaveCount(0);
@@ -321,7 +321,7 @@ test.describe('The sheet repaints without a reload', () => {
 
         const input = page.locator('[data-field="height_roll"] input');
         await input.fill('tall');
-        await untilAnswered(input, POSTS.fieldSave, () => input.blur());
+        await untilAnswered(input, POSTS.fieldSave, () => input.blur(), { expectStatus: 400 });
         await expect(page.locator('[data-field="height_roll"]')).toHaveClass(/error/);
         await expect(page.locator('[data-field="height_roll"] .autosave-error')).toContainText('die faces 1 to 6');
         await expect(page.locator('#height_display')).toHaveText(before);
@@ -489,7 +489,7 @@ print('CHARACTER', character.pk)
         await page.goto(`/tarmar/characters/${characterId}/`);
 
         await page.locator('#new-skill-name').fill('Brawling');
-        await untilAnswered(page, POSTS.allocateSkill, () => page.locator('#add-skill-btn').click());
+        await untilAnswered(page, POSTS.allocateSkill, () => page.locator('#add-skill-btn').click(), { expectStatus: 400 });
         await expect(page.locator('.notice .notice-text').first()).toContainText('skills glossary names');
         await expect(page.locator('#free-points')).toHaveText('1');
         await expect(page.locator('.skill-row[data-skill="brawling"]')).toHaveCount(0);

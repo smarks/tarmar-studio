@@ -69,7 +69,7 @@ test.describe('A turn choice names the pause it was made for', () => {
             }, otherId);
 
             await panel.locator('.turn-option').first().click();
-            await confirmTurn(panel.locator('.turn-confirm'));
+            await confirmTurn(panel.locator('.turn-confirm'), { expectStatus: 400 });
 
             // The reason stands on the page until it is dismissed — a
             // notice, not a flash (the project's no-transient-UI rule).

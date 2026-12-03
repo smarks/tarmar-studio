@@ -52,7 +52,7 @@ test.describe('Current Fatigue and Body', () => {
             // Above the maximum is refused, and says so.
             const again = gameMaster.locator('input#current-fatigue');
             await again.fill(String(Number(fatigue) + 1));
-            await untilAnswered(gameMaster, POSTS.setPools, () => again.blur());
+            await untilAnswered(gameMaster, POSTS.setPools, () => again.blur(), { expectStatus: 400 });
             await expect(gameMaster.locator('#notice-region .notice-error').last())
                 .toContainText(`above its maximum of ${fatigue}`);
             // The refused number does not stay on the sheet: the input goes

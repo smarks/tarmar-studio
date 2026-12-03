@@ -22,7 +22,10 @@
  * button that posts (a roll, an attach, Spend Luck), a check or select on an
  * autosaving control, an Enter or Tab press that commits a field, a fill the
  * page saves as it is typed, and any of these written through a variable,
- * such as ``advance.click()``. Those were converted by running the suite with
+ * such as ``advance.click()``. Nor does it catch Advance or a turn's confirm
+ * reached by role or text (``getByRole('button', { name: 'Advance' })``), a
+ * ``keyboard.press('Enter')`` on a focused confirm, or a blur sent with
+ * ``dispatchEvent('blur')``. Those were converted by running the suite with
  * every POST traced to the action that sent it (F1); a new one is caught only
  * in review, or by the gate when a loaded machine makes it fail.
  */
@@ -66,9 +69,8 @@ test.describe('Waiting for the answer to a post', () => {
             await route.continue();
         });
 
-        const response = await advanceTurn(adminPage);
+        await advanceTurn(adminPage);
 
-        expect(response.ok()).toBe(true);
         await expect(adminPage.locator('.turn-group[data-turn="1"]')).toBeVisible();
         await expect(adminPage.locator('#battle-turn')).toHaveText('1');
     });

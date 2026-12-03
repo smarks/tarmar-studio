@@ -38,7 +38,7 @@ print('CHARACTER', Character.objects.create(user=user, **values).pk)
         );
 
         await page.locator('#new-skill-name').fill('Stealth');
-        await untilAnswered(page, POSTS.allocateSkill, () => page.locator('#add-skill-btn').click());
+        await untilAnswered(page, POSTS.allocateSkill, () => page.locator('#add-skill-btn').click(), { expectStatus: 400 });
         await expect(page.locator('.notice .notice-text').first())
             .toContainText(`${name} is dead; a Game Master must bring them back to life first`);
 

@@ -55,7 +55,7 @@ test.describe('The sheet holds a rename and an XP award to the rules', () => {
         // Into Arcane: the points would buy another rule. Refused, and put back.
         await skillName.click();
         await skillName.fill('Arcane');
-        await untilAnswered(skillName, POSTS.renameSkill, () => skillName.press('Enter'));
+        await untilAnswered(skillName, POSTS.renameSkill, () => skillName.press('Enter'), { expectStatus: 400 });
         await expect(skillName).toHaveClass(/error/);
         await expect(skillRow.locator('.autosave-error')).toContainText('only a Game Master');
         await expect(skillName).toHaveText(/^Maker Skill$/i);

@@ -260,7 +260,7 @@ test.describe('GM panel — Battle tab', () => {
         await page.fill('#user-input', 'We look around slowly');
         await page.press('#user-input', 'Enter');
         await expect(page.locator('.message.assistant').last()).toContainText('considers it');
-        await untilAnswered(page, POSTS.fight, () => page.click('#gm-fight-button'));
+        await untilAnswered(page, POSTS.fight, () => page.click('#gm-fight-button'), { expectStatus: 409 });
 
         const error = page.locator('#gm-panel-battle-error');
         await expect(error).toBeVisible();

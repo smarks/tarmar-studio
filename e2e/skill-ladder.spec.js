@@ -199,7 +199,7 @@ test.describe('Skill level ladder', () => {
         await expect(page.locator('#skill-name-suggestions option').first()).toBeAttached();
         await expect(suggested).toHaveCount(0);
         await page.locator('#new-skill-name').fill(invited);
-        await untilAnswered(page, POSTS.allocateSkill, () => page.locator('#add-skill-btn').click());
+        await untilAnswered(page, POSTS.allocateSkill, () => page.locator('#add-skill-btn').click(), { expectStatus: 400 });
         await expect(page.locator('.notice .notice-text').first()).toHaveText(
             refusal('characters', 'services', 'game_master_started_skill', { skill: invited })
         );

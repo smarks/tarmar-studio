@@ -232,7 +232,7 @@ test.describe('The GM chat keeps what the player typed (#339)', () => {
 
         // An empty name is refused, and the field says so where it stands.
         await field.fill('   ');
-        await untilAnswered(page, POSTS.sessionSave, () => page.locator('#user-input').click());
+        await untilAnswered(page, POSTS.sessionSave, () => page.locator('#user-input').click(), { expectStatus: 400 });
         await expect(page.locator('.autosave-error')).toContainText(
             refusal('gm', 'views', 'session_needs_name')
         );

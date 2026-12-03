@@ -54,9 +54,8 @@ test.describe('Battle page — an internal failure under a choice', () => {
 
         breakFirstFigure(battleId);
         await panel.locator('.turn-option').first().click();
-        const response = await confirmTurn(panel.locator('.turn-confirm'));
+        const response = await confirmTurn(panel.locator('.turn-confirm'), { expectStatus: 500 });
 
-        expect(response.status()).toBe(500);
         expect(response.headers()['content-type']).toContain('application/json');
         expect((await response.json()).error).toBe(message);
         await expect(page.locator('#notice-region .notice-text', {

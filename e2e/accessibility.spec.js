@@ -448,7 +448,7 @@ print('DONE')
 
         // Refused: the name another figure already has.
         await page.locator('.combatant-rename-input').fill(otherName);
-        await untilAnswered(page, POSTS.battleRename, () => page.keyboard.press('Enter'));
+        await untilAnswered(page, POSTS.battleRename, () => page.keyboard.press('Enter'), { expectStatus: 400 });
         await expect(down.locator('.roster-rename-note')).toContainText(
             refusal('battle', 'services', 'name_taken')
         );

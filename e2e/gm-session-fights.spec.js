@@ -227,7 +227,7 @@ users.delete()
 
         // The form posts again: with Dain dead there is nobody to fight.
         await page.fill('#gm-fight-foes', 'a gray wolf');
-        await untilAnswered(page, POSTS.fight, () => page.click('#gm-fight-start'));
+        await untilAnswered(page, POSTS.fight, () => page.click('#gm-fight-start'), { expectStatus: 400 });
         await expect(page.locator('#gm-panel-battle-error'))
             .toHaveText(refusal('gm', 'fight', 'attach_living_character'));
     });
@@ -329,7 +329,7 @@ dain.save()`);
         await luck.locator('.gm-luck-roll').fill('the climb');
         await untilAnswered(luck, POSTS.luck, () => luck.getByRole('button', { name: 'Spend Luck' }).click());
         await expect(page.locator('.gm-luck-count')).toHaveText('Luck +1: 1 of 1 used this session');
-        await untilAnswered(page, POSTS.luck, () => page.locator('.gm-luck-form').getByRole('button', { name: 'Spend Luck' }).click());
+        await untilAnswered(page, POSTS.luck, () => page.locator('.gm-luck-form').getByRole('button', { name: 'Spend Luck' }).click(), { expectStatus: 400 });
         await expect(page.locator('#gm-panel-characters-error')).toContainText(
             refusal('gm', 'luck', 'luck_spent', { name: wrenName, level: 1 })
         );
@@ -381,7 +381,7 @@ scribe.save()`);
         await expect(check.locator('#skill-check-skill option[value="literacy"]'))
             .toContainText('not known to read');
         await check.locator('#skill-check-skill').selectOption('literacy');
-        await untilAnswered(check, POSTS.skillCheck, () => check.locator('#skill-check-btn').click());
+        await untilAnswered(check, POSTS.skillCheck, () => check.locator('#skill-check-btn').click(), { expectStatus: 400 });
         await expect(check.locator('.mechanics-error')).toContainText('cannot read');
 
         await check.locator('#skill-check-skill').selectOption('stealth');

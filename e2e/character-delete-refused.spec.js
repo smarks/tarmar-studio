@@ -32,7 +32,7 @@ test('a refused delete leaves the row and says why, and the notice stays', async
     await row.getByRole('button', { name: 'Delete' }).click();
     const question = page.locator('.notice-confirm');
     await expect(question).toContainText(`Delete character "${name}"?`);
-    await untilAnswered(question, POSTS.characterDelete, () => question.locator('button:has-text("Delete")').click());
+    await untilAnswered(question, POSTS.characterDelete, () => question.locator('button:has-text("Delete")').click(), { expectStatus: 403 });
 
     await expect(page.locator('.notice')).toContainText('Permission denied');
     await expect(row).toBeVisible();

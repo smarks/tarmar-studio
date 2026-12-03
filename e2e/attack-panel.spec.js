@@ -196,7 +196,7 @@ test.describe('Attack Resolution panel', () => {
         // The input's max attribute is advisory; fill() bypasses it, which is
         // exactly what a hand-rolled request would do. The server decides.
         await dodgeInput.fill(String(bounds.maximum + 1));
-        await untilAnswered(page, POSTS.attack, () => page.locator('#attack-resolve-btn').click());
+        await untilAnswered(page, POSTS.attack, () => page.locator('#attack-resolve-btn').click(), { expectStatus: 400 });
 
         await expect(page.locator('#attack-result')).toBeHidden();
         // The notice is state-driven and stays until dismissed (notify.js).
@@ -277,7 +277,7 @@ test.describe('Attack Resolution panel', () => {
         // A refused value is explained beside the field and put back.
         const refusedRow = page.locator('.equipment-row', { hasText: 'Backpack' });
         await refusedRow.locator('input[data-field="quantity"]').fill('0');
-        await untilAnswered(refusedRow, POSTS.equipmentUpdate, () => refusedRow.locator('input[data-field="quantity"]').press('Tab'));
+        await untilAnswered(refusedRow, POSTS.equipmentUpdate, () => refusedRow.locator('input[data-field="quantity"]').press('Tab'), { expectStatus: 400 });
         const quantityField = refusedRow.locator('.item-quantity');
         await expect(quantityField).toHaveClass(/error/);
         await expect(quantityField.locator('.autosave-error')).toHaveText('Quantity must be at least 1');

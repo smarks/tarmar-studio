@@ -350,7 +350,7 @@ test.describe('Sheet mechanics', () => {
         await expect(page.locator('#equipment-purse')).toHaveText(await expectPurse(page, leftOver));
         await page.locator('#equipment-category').selectOption('armor');
         await page.locator('#equipment-item').selectOption('chainmail');
-        await untilAnswered(page, POSTS.equipmentAdd, () => page.locator('#add-equipment-btn').click());
+        await untilAnswered(page, POSTS.equipmentAdd, () => page.locator('#add-equipment-btn').click(), { expectStatus: 400 });
         await expect(page.locator('.notice .notice-text').first()).toContainText(
             refusalFixedParts('characters', 'purse', 'not_enough')[0]
         );

@@ -18,8 +18,7 @@ test('a named draft is called by its name when the setup page is reopened', asyn
 
     const nameInput = page.locator('input[name="name"]');
     await nameInput.fill(battleName);
-    const saved = await untilAnswered(nameInput, POSTS.setupUpdate, () => nameInput.blur());
-    expect(saved.ok()).toBe(true);
+    await untilAnswered(nameInput, POSTS.setupUpdate, () => nameInput.blur());
 
     await page.reload();
 

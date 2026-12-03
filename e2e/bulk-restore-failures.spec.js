@@ -47,7 +47,7 @@ print('OWNER', owner.pk)
 
         const urlBefore = page.url();
         await page.click('#restore-selected-btn');
-        await untilAnswered(page, POSTS.restore, () => page.locator('.notice-confirm button', { hasText: 'Restore' }).click());
+        await untilAnswered(page, POSTS.restore, () => page.locator('.notice-confirm button', { hasText: 'Restore' }).click(), { expectStatus: 500 });
 
         await expect(page.locator('.notice-error')).toContainText('1 of 2 character(s) could not be restored');
         expect(page.url()).toBe(urlBefore);

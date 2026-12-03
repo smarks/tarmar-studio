@@ -119,7 +119,7 @@ test.describe('Battle page — a fight whose records moved under it', () => {
         await expect(page.locator('#battle-stale-pools')).toHaveCount(0);
 
         heal(characterId);
-        await advanceTurn(page);
+        await advanceTurn(page, { expectStatus: 409 });
 
         await expect(page.locator('#battle-stale-pools')).toContainText(
             refusal('battle', 'services', 'stale_pools', { names: name })
@@ -144,9 +144,8 @@ test.describe('Battle page — a fight whose records moved under it', () => {
         await panel.locator('.turn-option').first().click();
         // The Game Master's poll brings the notice too while the move is
         // awaited (#892), so the act's own answer is what is checked.
-        const response = await confirmTurn(panel.locator('.turn-confirm'));
+        const response = await confirmTurn(panel.locator('.turn-confirm'), { expectStatus: 409 });
 
-        expect(response.status()).toBe(409);
         expect((await response.json()).stale_html).toContain('id="resnapshot-pools"');
         await expect(page.locator('#battle-stale-pools')).toContainText(
             refusal('battle', 'services', 'stale_pools', { names: name })

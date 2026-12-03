@@ -131,7 +131,7 @@ print('ACCOUNT', get_user_model().objects.create_user(
 
         // A malformed address is refused inline and the field put back.
         await page.fill('#id_email', 'not-an-address');
-        await untilAnswered(page, POSTS.fieldSave, () => page.click('#email-set-button'));
+        await untilAnswered(page, POSTS.fieldSave, () => page.click('#email-set-button'), { expectStatus: 400 });
         await expect(page.locator('#profile-email .autosave-error')).toHaveText(
             'Enter a valid email address.',
         );
