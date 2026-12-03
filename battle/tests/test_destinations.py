@@ -18,6 +18,7 @@ from battle.services import (
     record_player_action,
     set_combatant_control_mode,
 )
+from battle.tests.choice_bodies import pause_answered
 from battle.tests.fixed_refusals import with_fixed_refusals
 from common.test_helpers import BaseTestCase
 
@@ -133,8 +134,7 @@ class PickedDestinationTest(BaseTestCase):
         self.login_as(self.player)
         url = reverse("battle:act", args=[battle.pk])
         body = {
-            "combatant_id": battle.pending_input_json["combatant_id"],
-            "turn": battle.pending_input_json["turn"],
+            **pause_answered(battle.pending_input_json),
             "letter": move["letter"],
             "target_id": move.get("target_id"),
         }

@@ -42,6 +42,7 @@ from battle.services import (
     withdraw_from_fight,
     withheld_characters,
 )
+from battle.tests.choice_bodies import pause_answered
 from battle.tests.fixed_refusals import with_fixed_refusals
 from battle.wording import words
 from characters import services as character_services
@@ -61,8 +62,7 @@ def first_option_choice(pending: dict) -> dict:
     """The act endpoint's body choosing the pending menu's first option."""
     option = pending["candidates"][0]
     return {
-        "combatant_id": pending["combatant_id"],
-        "turn": pending["turn"],
+        **pause_answered(pending),
         "letter": option["letter"],
         "target_id": option.get("target_id"),
         "spell_key": option.get("spell_key") or "",
@@ -813,13 +813,7 @@ class StalePoolsAnsweredAlikeTest(BaseTestCase):
         """The Game Master's other way to store a choice: handing it to the AI."""
         pending = self.battle.pending_input_json
 
-        response = self.act(
-            {
-                "combatant_id": pending["combatant_id"],
-                "turn": pending["turn"],
-                "ai": True,
-            }
-        )
+        response = self.act({**pause_answered(pending), "ai": True})
 
         self.assertEqual(response.status_code, 409, response.content)
         self.assert_nothing_stored_and_nothing_replays()

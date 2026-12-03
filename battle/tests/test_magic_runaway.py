@@ -26,6 +26,7 @@ from battle.services import (
     record_player_action,
     set_combatant_control_mode,
 )
+from battle.tests.choice_bodies import pause_answered
 from battle.viewmodel import tarmar_view
 from battle.wording import words
 from characters.models import Character
@@ -183,8 +184,7 @@ class SelfAnchorMenuTest(BaseTestCase):
         self.login_as(self.player)
         url = reverse("battle:act", args=[self.battle.pk])
         body = {
-            "combatant_id": self.seat.pk,
-            "turn": self.pending["turn"],
+            **pause_answered(self.pending),
             "letter": self.offered["letter"],
             "target_id": self.offered["target_id"],
         }

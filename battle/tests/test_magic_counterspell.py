@@ -29,6 +29,7 @@ from battle.services import (
     record_player_action,
     set_combatant_control_mode,
 )
+from battle.tests.choice_bodies import pause_answered
 from battle.viewmodel import tarmar_view
 from battle.wording import words
 from common.test_helpers import BaseTestCase, says
@@ -224,8 +225,7 @@ class CounterMenuTest(BaseTestCase):
         url = reverse("battle:act", args=[self.battle.pk])
         offered = self.offered[0]
         body = {
-            "combatant_id": self.seat.pk,
-            "turn": self.pending["turn"],
+            **pause_answered(self.pending),
             "letter": offered["letter"],
             "target_id": offered["target_id"],
         }

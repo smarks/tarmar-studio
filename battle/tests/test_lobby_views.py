@@ -15,6 +15,7 @@ from battle.services import (
     set_seat_ready,
     start_battle,
 )
+from battle.tests.choice_bodies import pause_answered
 from battle.tests.fixed_refusals import with_fixed_refusals
 from battle.wording import words
 from common.test_helpers import BaseTestCase
@@ -260,10 +261,7 @@ class ActAndStateEndpointTest(LobbyViewTestMixin):
         them in its own payload.
         """
         pending = battle.pending_input_json or {}
-        body = {
-            "combatant_id": pending.get("combatant_id"),
-            "turn": pending.get("turn"),
-        }
+        body = pause_answered(pending)
         body.update(payload)
         return self.client.post(
             reverse("battle:act", args=[battle.pk]),
@@ -368,6 +366,62 @@ class ActAndStateEndpointTest(LobbyViewTestMixin):
         battle.refresh_from_db()
         self.assertEqual(battle.status, Battle.STATUS_AWAITING)
         self.assertEqual(battle.turn_inputs_json, {})
+
+    def post_without_a_menu(self, battle, payload):
+        """POST a choice naming the figure and turn but no menu, as a tab
+        still running a battle.js from before the token does."""
+        pending = battle.pending_input_json
+        body = {"combatant_id": pending["combatant_id"], "turn": pending["turn"]}
+        return self.client.post(
+            reverse("battle:act", args=[battle.pk]),
+            json.dumps(body | payload),
+            content_type="application/json",
+        )
+
+    @with_fixed_refusals
+    def test_a_submission_with_no_menu_is_refused_when_the_pause_has_one(self):
+        """The page answers a pause with a token by sending it back (#215
+        review); a body without one was composed on a page that cannot say
+        which menu it chose from, so the endpoint refuses it. The service,
+        which scripts call with no menu, does not."""
+        battle, _seat = self.awaiting_battle()
+        chosen = battle.pending_input_json["candidates"][0]
+        self.login_as(self.player)
+        for label, payload in (
+            ("a choice", {"letter": chosen["letter"]}),
+            ("a hand-off to the AI", {"ai": True}),
+        ):
+            with self.subTest(label):
+                response = self.post_without_a_menu(battle, payload)
+
+                self.assertEqual(response.status_code, 400, response.content)
+                self.assertIn("services.stale_menu", response.json()["error"])
+                battle.refresh_from_db()
+                self.assertEqual(battle.status, Battle.STATUS_AWAITING)
+                self.assertEqual(battle.turn_inputs_json, {})
+
+    def test_a_pause_stored_with_no_menu_takes_a_choice_with_none(self):
+        """A pause stored before the token existed is held to the figure and
+        turn alone, at the endpoint as in the service."""
+        battle, _seat = self.awaiting_battle()
+        pending = dict(battle.pending_input_json)
+        del pending[MENU_TOKEN_KEY]
+        Battle.objects.filter(pk=battle.pk).update(pending_input_json=pending)
+        battle.refresh_from_db()
+        chosen = pending["candidates"][0]
+        self.login_as(self.player)
+
+        response = self.post_without_a_menu(
+            battle,
+            {
+                "letter": chosen["letter"],
+                "target_id": chosen.get("target_id"),
+                "spell_key": chosen.get("spell_key") or "",
+            },
+        )
+
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertIsNone(response.json()["pending"])
 
     def test_the_poll_carries_the_menu_token_and_the_page_sends_it_back(self):
         battle, _seat = self.awaiting_battle()

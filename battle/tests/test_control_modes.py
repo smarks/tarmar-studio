@@ -377,10 +377,11 @@ class HandOffMidTurnTest(BaseTestCase):
 
     Review of #154: handing a figure to the AI, or back to a person, changes
     what the turn does before the seats after it choose, so a choice stored
-    on the board as it stood would play on another one unconfirmed. Every
-    stored choice is dropped and the seat the turn now stops for is asked at
-    once, with no Advance; a change that leaves every figure deciding as it
-    did keeps them.
+    on the board as it stood would play on another one unconfirmed. The
+    stored choices from the earliest changed figure on, in the turn's order,
+    are dropped, those of the seats that act before it stand, and the seat
+    the turn now stops for is asked at once, with no Advance; a change that
+    leaves every figure deciding as it did keeps them all.
     """
 
     def setUp(self):
@@ -459,6 +460,92 @@ class HandOffMidTurnTest(BaseTestCase):
         battle = self.hand(self.first_seat, control.MANUAL)
 
         self.assert_asked_without_a_turn(battle, self.first_seat)
+
+    def three_seats(self) -> tuple[int, int, int]:
+        """The turn's three seats in the order it asks them: the first has
+        chosen and the second is awaited, as the battle is left."""
+        self.battle = self.choose_first_option()
+        second_seat = self.battle.pending_input_json["combatant_id"]
+        (third_seat,) = set(manual_controllers(self.battle)) - {
+            self.first_seat,
+            second_seat,
+        }
+        return self.first_seat, second_seat, third_seat
+
+    def last_line(self, battle: Battle) -> str:
+        return battle.events.order_by("-pk").first().message
+
+    def test_the_awaited_seat_handed_to_the_ai_keeps_the_earlier_choice(self):
+        """The first seat chose on a board the hand-off does not touch."""
+        first, second, third = self.three_seats()
+        stored = dict(self.battle.turn_inputs_json)
+
+        battle = self.hand(second, control.AUTOMATIC)
+
+        self.assertEqual(battle.turn_inputs_json, stored)
+        self.assertEqual(battle.status, Battle.STATUS_AWAITING)
+        self.assertEqual(battle.pending_input_json["combatant_id"], third)
+        self.assertEqual(battle.pending_input_json["turn"], self.turn)
+        self.assertEqual(battle.turn_number, self.turns_played)
+        # Nothing stored was dropped, so the line says nothing was.
+        self.assertFalse(says(self.last_line(battle), words().services.choices_cleared))
+        self.assertIn(str(first), battle.turn_inputs_json)
+
+    def test_the_first_seat_handed_to_the_ai_clears_every_seat_after_it(self):
+        first, second, third = self.three_seats()
+        self.battle = self.choose_first_option()
+        self.assertEqual(self.battle.pending_input_json["combatant_id"], third)
+        self.assertEqual(set(self.battle.turn_inputs_json), {str(first), str(second)})
+
+        battle = self.hand(first, control.AUTOMATIC)
+
+        self.assert_asked_without_a_turn(battle, second)
+        self.assertTrue(says(self.last_line(battle), words().services.choices_cleared))
+
+    def test_a_later_seat_handed_to_the_ai_keeps_what_comes_before_it(self):
+        """The second seat chose, and the third is handed over: the first two
+        choices stand and the third is no longer waited on."""
+        first, second, third = self.three_seats()
+        self.battle = self.choose_first_option()
+        stored = dict(self.battle.turn_inputs_json)
+        self.assertEqual(set(stored), {str(first), str(second)})
+
+        battle = self.hand(third, control.AUTOMATIC)
+
+        self.assertEqual(battle.turn_inputs_json, stored)
+        self.assertNotEqual(battle.status, Battle.STATUS_AWAITING)
+        self.assertEqual(battle.turn_number, self.turns_played)
+
+    def test_a_middle_seat_handed_over_clears_its_choice_and_says_from_whom(self):
+        first, second, third = self.three_seats()
+        self.battle = self.choose_first_option()
+        stored = dict(self.battle.turn_inputs_json)
+        middle = self.battle.combatants.get(pk=second)
+
+        battle = self.hand(second, control.AUTOMATIC)
+
+        self.assertEqual(battle.turn_inputs_json, {str(first): stored[str(first)]})
+        self.assertEqual(battle.status, Battle.STATUS_AWAITING)
+        self.assertEqual(battle.pending_input_json["combatant_id"], third)
+        self.assertTrue(
+            says(
+                self.last_line(battle),
+                words().services.later_choices_cleared,
+                middle.display_name,
+            )
+        )
+
+    def test_a_seat_after_the_awaited_one_changing_leaves_the_pause_alone(self):
+        """The awaited seat acts before the change, so its menu stands."""
+        first, second, third = self.three_seats()
+        stored = dict(self.battle.turn_inputs_json)
+        awaited = dict(self.battle.pending_input_json)
+
+        battle = self.hand(third, control.AUTOMATIC)
+
+        self.assertEqual(battle.turn_inputs_json, stored)
+        self.assertEqual(battle.status, Battle.STATUS_AWAITING)
+        self.assertEqual(battle.pending_input_json, awaited)
 
     def test_a_change_that_leaves_every_mode_as_it_was_keeps_the_choices(self):
         self.battle = self.choose_first_option()

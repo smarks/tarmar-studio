@@ -166,6 +166,10 @@ BATTLE_DETAIL_TEMPLATE = "battle/battle_detail.html"
 #: mean the same thing to every endpoint that reads one.
 TRUTHY_FORM_VALUES = frozenset({"1", "true", "on"})
 
+#: The menu a choice posted with no ``menu`` names (#215 review): none. No
+#: pause's token is empty, so a pause that carries one refuses it.
+NO_MENU_SENT = ""
+
 
 def _form_flag(value) -> bool:
     """Whether a form or JSON field carries a yes.
@@ -2712,9 +2716,14 @@ def battle_act(request, pk):
             true_cast=true_cast,
             destination=destination,
             as_ai=as_ai,
-            # The menu the page composed the choice on (#215 review); a body
-            # without one is held to the figure and turn alone.
-            menu=str(data[MENU_TOKEN_KEY]) if MENU_TOKEN_KEY in data else None,
+            # The menu the page composed the choice on (#215 review). A body
+            # without one names no menu, so a pause that carries a token
+            # refuses it as made on a menu that changed: a tab still running
+            # a battle.js from before the token. A pause stored before the
+            # token is held to the figure and turn alone. The service, which
+            # scripts and tests call with no menu, stays lenient; this is
+            # decided there, under the battle's lock.
+            menu=str(data[MENU_TOKEN_KEY]) if MENU_TOKEN_KEY in data else NO_MENU_SENT,
         )
     except StalePools as stale:
         # The choice resumes the turn, which a record-writing fight whose
