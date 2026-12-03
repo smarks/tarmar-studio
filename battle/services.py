@@ -28,7 +28,13 @@ from tarmar_engine.spells import Spell
 from tarmar_engine.weapons import missile_rate_from_note
 
 from accounts.models import User
-from bestiary.generation import DIFFICULTY_BANDS, pick_base
+from bestiary.generation import (
+    DIFFICULTY_BANDS,
+    band_for_strength,
+    catalog_queryset,
+    in_band,
+    pick_base,
+)
 from bestiary.models import CATEGORY_CHOICES, Beast
 from characters import services as character_services
 from characters.equipment import (
@@ -47,6 +53,7 @@ from characters.models import (
 from characters.services import FightReport, record_entry_into_play
 from characters.skills import glossary_skill_level
 from characters.weapon_skill import resolve_weapon_skill
+from common.helpers import column_length
 
 from . import (
     agreement,
@@ -65,7 +72,7 @@ from .access import (
     is_dm,
     seat_is_held,
 )
-from .adaptation import engine_gait_names, snapshot_beast
+from .adaptation import beast_attack, engine_gait_names, snapshot_beast
 from .classic_adaptation import cast_row_name, classic_state
 from .engine import hexes
 from .engine.state import (
@@ -1157,7 +1164,7 @@ def import_party_into_draft(draft: BattleDraft, user, party_id: int) -> dict:
             refusal_words().services.no_room_for_party.format(
                 party=party.name,
                 joining=len(importable),
-                mustered=len(roster),
+                on_roster=len(roster),
                 most=MAX_COMBATANTS,
             )
         )
@@ -1346,6 +1353,101 @@ def start_draft(draft: BattleDraft) -> Battle:
         draft.created_by, guest_key=draft.guest_key, **draft_create_kwargs(draft)
     )
     draft.delete()
+    return battle
+
+
+# --------------------------------------------------------------- quick start
+
+
+def quick_start_beast(character: Character, rng: random.Random) -> Beast:
+    """A catalog beast of about ``character``'s strength (tarmar-studio #202).
+
+    A first fight's foe: a beast that fights on its own -- it moves, and its
+    catalog attack is modelled rather than stood in for (:func:`battle.
+    adaptation.beast_attack`) -- from the difficulty band the character's
+    strength falls in (:func:`bestiary.generation.band_for_strength`), no
+    stronger than the character and at least half as strong. When that
+    leaves nobody, any such beast in the band.
+
+    Args:
+        character: The player's character.
+        rng: The draw, from the battle's seed.
+
+    Returns:
+        The beast.
+
+    Raises:
+        BattleRefusal: no beast in the character's band fights on its own.
+    """
+    strength = character.strength or 0
+    band = in_band(catalog_queryset(), band_for_strength(strength)).order_by("pk")
+    fighters = [
+        beast
+        for beast in band
+        if beast.movement > 0 and not beast_attack(beast).substituted
+    ]
+    matched = [
+        beast for beast in fighters if strength // 2 <= beast.strength <= strength
+    ]
+    choices = matched or fighters
+    if not choices:
+        raise BattleRefusal(
+            refusal_words().services.quick_start_no_beast.format(name=character.name)
+        )
+    return rng.choice(choices)
+
+
+def quick_start(user, *, character_id: int, rules_profile: str) -> Battle:
+    """One of ``user``'s characters against one beast, begun (#202).
+
+    The quick start builds the draft the full setup would (the character and
+    a beast on the roster, the default rules, a rolled seed) through the
+    setup's own gate (:func:`add_draft_entry`, :func:`start_draft`), so it
+    makes nothing the setup would refuse the player. The character must be
+    the player's own and finished (:func:`claimable_characters`); the beast
+    is :func:`quick_start_beast`'s. The battle counts for no record, as a
+    practice fight; the beast is the AI's to play, and the character the
+    player's, the mode the player may set on their own figure (#308).
+
+    Args:
+        user: The signed-in player; ``None`` for a guest, who is refused.
+        character_id: The character to bring.
+        rules_profile: The rules the door proposes for a new battle.
+
+    Returns:
+        The battle, its fight ready to advance.
+
+    Raises:
+        BattleRefusal: a guest, a character that is not the player's own
+            and finished, or no beast to match it.
+    """
+    if user is None:
+        raise BattleRefusal(refusal_words().services.quick_start_guest)
+    character = claimable_characters(user).filter(pk=character_id).first()
+    if character is None:
+        raise BattleRefusal(refusal_words().services.quick_start_no_character)
+    seed = random.randrange(SEED_RANGE)
+    beast = quick_start_beast(character, random.Random(seed))
+    name = words().quick_start.battle_name.format(
+        character=character.name, beast=beast.name
+    )
+    with transaction.atomic():
+        draft = BattleDraft.objects.create(
+            created_by=user,
+            name=name[: column_length(Battle, "name")],
+            seed=seed,
+            rules_profile=rules_profile,
+            control_mode=control.AUTOMATIC,
+            writes_to_records=False,
+        )
+        add_draft_entry(draft, user, kind="character", character_id=character.pk)
+        add_draft_entry(draft, user, kind="beast", slug=beast.slug)
+        battle = start_draft(draft)
+        figure = battle.combatants.get(character=character)
+        if decides_for(Actor.for_user_or_guest(user, ""), battle, figure):
+            battle, _figure, _event = set_combatant_control_mode(
+                battle.pk, figure.pk, control.MANUAL
+            )
     return battle
 
 

@@ -14,7 +14,7 @@ const {
     test, expect, loginAs, TEST_ADMIN, createNamedCharacter, searchPicker,
 } = require('./fixtures');
 const { uniqueStamp } = require('./unique-name');
-const { battleLineParts } = require('./rulings');
+const { battleLineParts, battleWord } = require('./rulings');
 
 test.describe('Battle teams', () => {
     test('DM imports a party as a team and fights to a team victory', async ({ adminPage }) => {
@@ -62,7 +62,7 @@ test.describe('Battle teams', () => {
         // (issue #339, item 20), with the notice carried across.
         await adminPage.waitForURL(setupUrl);
         await expect(adminPage.locator('.setup-notice')).toContainText(
-            `${partyName} joins as a team — 2 members mustered`
+            battleWord('battle_setup', 'party_joined', { team: partyName, count: 2 })
         );
         const teamSection = adminPage.locator(
             `.muster-team[data-team="${partyName}"]`

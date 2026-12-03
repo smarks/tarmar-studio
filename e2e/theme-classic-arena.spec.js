@@ -14,6 +14,7 @@
 const {
     test, expect, ARENA_ORIGIN, passGateOnCurrentPage,
 } = require('./fixtures');
+const { battleWord } = require('./rulings');
 
 test.describe('The classic arena front door', () => {
     test('the arena front door needs no passphrase and no account', async ({ page }) => {
@@ -25,7 +26,7 @@ test.describe('The classic arena front door', () => {
         await guestPage.waitForURL(`${ARENA_ORIGIN}/tarmar/battles/`);
         await expect(guestPage.locator('input[name="passphrase"]')).toHaveCount(0);
         await expect(guestPage.locator('html')).toHaveAttribute('data-theme', 'classic-arena');
-        await expect(guestPage.locator('h1')).toHaveText('Battle Royale Simulator');
+        await expect(guestPage.locator('h1')).toHaveText(battleWord('battle_list', 'heading'));
         await expect(guestPage.locator('.guest-standing-title')).toBeVisible();
         await guest.close();
     });

@@ -2,6 +2,7 @@
 {% load static %}
 {% load sign_in %}
 {% load local_time %}
+{% load wording %}
 
 {% block title %}Battles{% endblock %}
 
@@ -23,7 +24,14 @@ staged setup page, and this page keeps only the way in — the New battle
 button, and any drafts still on the DM's desk.
 {% endcomment %}
 <div class="battle-list-masthead">
-    <h1>Battle Royale Simulator</h1>
+    {% comment %}
+    What a battle is, for a newcomer (tarmar-studio #200): the heading and
+    the line under it are configuration (battle.wording, [battle_list]).
+    {% endcomment %}
+    <div class="battle-list-intro">
+        <h1>{{ list_words.heading }}</h1>
+        <p class="battle-list-lede">{{ list_words.lede }}</p>
+    </div>
     {% comment %}
     Anyone may open a battle since #305, so the button is unconditional and
     it is the *limits* that are conditional. When a guest is at one, the
@@ -32,13 +40,23 @@ button, and any drafts still on the DM's desk.
     server will decline. It stays on the page; nothing here dismisses
     itself (house rule).
     {% endcomment %}
-    <form method="post" action="{% url 'battle:setup-create' %}">
-        {% csrf_token %}
-        <button type="submit" class="battle-button battle-button-primary"
-                {% if creation_blocker %}disabled{% endif %}>
-            New battle
-        </button>
-    </form>
+    <div class="battle-list-ways-in">
+        {% comment %}
+        The quick start (tarmar-studio #202): one of your characters against
+        one beast, a click from here. New battle beside it is the full setup.
+        {% endcomment %}
+        {% if not is_guest %}
+        <a class="battle-button battle-button-primary" id="quick-start-link"
+           href="{% url 'battle:quick-start' %}">{{ list_words.quick_start_link }}</a>
+        {% endif %}
+        <form method="post" action="{% url 'battle:setup-create' %}">
+            {% csrf_token %}
+            <button type="submit" class="battle-button battle-button-outline"
+                    {% if creation_blocker %}disabled{% endif %}>
+                New battle
+            </button>
+        </form>
+    </div>
 </div>
 
 {% if is_guest %}
@@ -68,13 +86,13 @@ button, and any drafts still on the DM's desk.
                 {{ draft.name|default:"Unnamed battle" }}
             </a>
             <span class="battle-draft-meta">
-                {{ draft.roster_json|length }} mustered —
+                {% filled list_words.draft_count count=draft.roster_json|length %} —
                 {% local_time draft.updated_at "Y-m-d H:i" %}
             </span>
             <a class="battle-button battle-button-outline battle-button-compact"
                href="{% url 'battle:setup' draft.pk %}">Resume</a>
             <form method="post" action="{% url 'battle:setup-discard' draft.pk %}"
-                  data-confirm="Discard {{ draft.name|default:'this unnamed draft' }}? The draft and its muster are thrown away for good."
+                  data-confirm="{% filled setup_words.discard_draft name=draft.name|default:setup_words.unnamed_draft %}"
                   data-confirm-label="Discard"
                   data-confirm-danger="true">
                 {% csrf_token %}
@@ -190,15 +208,13 @@ button, and any drafts still on the DM's desk.
     </table>
     {% include "_pagination.html" with pagination_label="Battle list pages" qs=list_query %}
     {% elif show == "deleted" %}
-    <p>No deleted battles. Deleting one puts it here, with its log, until you
-       restore it.</p>
+    <p class="battle-list-empty">{{ list_words.empty_deleted }}</p>
     {% elif show != "all" %}
-    <p>No battles in this state right now. All battles, above, shows the rest.</p>
+    <p class="battle-list-empty">{{ list_words.empty_filtered }}</p>
     {% elif is_guest %}
-    <p>No battles here yet. New battle, above, opens the muster — and a
-       battle you start as a guest is listed here for you while it runs.</p>
+    <p class="battle-list-empty">{{ list_words.empty_guest }}</p>
     {% else %}
-    <p>No battles yet. New battle, above, opens the muster.</p>
+    <p class="battle-list-empty">{{ list_words.empty }}</p>
     {% endif %}
 </section>
 {% endblock %}

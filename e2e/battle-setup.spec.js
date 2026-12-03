@@ -15,6 +15,7 @@ const {
 } = require('./fixtures');
 const { uniqueName, uniqueStamp } = require('./unique-name');
 const { startCoverage, stopCoverage } = require('./coverage');
+const { battleWord } = require('./rulings');
 
 test.describe('Battle setup', () => {
     test('DM builds a mixed roster with a saved character, round-trips the editor, and starts', async ({ adminPage }) => {
@@ -115,7 +116,9 @@ test.describe('Battle setup', () => {
         // strikes it (issue #339, item 19).
         const question = adminPage.locator('.notice-confirm');
         await adminPage.locator('.muster-entry').last().locator('button:has-text("Strike")').click();
-        await expect(question).toContainText('from the muster?');
+        await expect(question).toContainText(
+            battleWord('battle_setup', 'strike_entry', { name: characterName })
+        );
         await question.locator('button:has-text("Cancel")').click();
         await expect(question).toHaveCount(0);
         await expect(adminPage.locator('.muster-entry')).toHaveCount(2);

@@ -16,7 +16,7 @@ const {
     createBattleViaSetup, battleRowOnList, chooseToAttach,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
-const { battleLineParts } = require('./rulings');
+const { battleLineParts, battleWord } = require('./rulings');
 const { startCoverage } = require('./coverage');
 
 /** A second, fully separate browser context signed in as the plain player. */
@@ -42,10 +42,10 @@ test.describe('Battles are reachable and manageable (#339)', () => {
         await expect(page.locator('#menu a[href="/tarmar/battles/"]')).toBeVisible();
 
         await page.click('.home-nav a[href="/tarmar/battles/"]');
-        await expect(page.locator('h1')).toHaveText('Battle Royale Simulator');
+        await expect(page.locator('h1')).toHaveText(battleWord('battle_list', 'heading'));
     });
 
-    test('a refused claim lands back on the muster with the reason', async ({ adminPage, browser }) => {
+    test('a refused claim lands back on the seats with the reason', async ({ adminPage, browser }) => {
         test.setTimeout(120000);
         const battleName = uniqueName('E2E Refusal');
         await createBattleViaSetup(adminPage, {

@@ -12,6 +12,7 @@ const { test, expect, createBattleViaSetup } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { readDjangoShell } = require('./django');
 const { menuWords, sentencePattern } = require('./turn-menu');
+const { battleWord } = require('./rulings');
 
 test.describe('Battle simulator', () => {
     test('create, advance two turns, see rolls and decisions, survive reload', async ({ adminPage }) => {
@@ -206,7 +207,7 @@ test.describe('Battle simulator', () => {
 
         // And All battles goes back to the list (issue #339, item 30).
         await newBattle.click();
-        await expect(adminPage.locator('h1')).toHaveText('Battle Royale Simulator');
+        await expect(adminPage.locator('h1')).toHaveText(battleWord('battle_list', 'heading'));
     });
 
     test('the DM renames a combatant inline and the new name sticks', async ({ adminPage }) => {

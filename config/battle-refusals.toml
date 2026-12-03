@@ -19,20 +19,26 @@ not_seatable_characters = "Not characters you can seat (they may have died or be
 combatant_count = "A battle needs between {fewest} and {most} combatants (characters, beasts, and player seats together); got {total}"
 team_needs_name = "A team needs a name"
 no_such_team = "No such team on this draft"
-no_such_muster_entry = "No such muster entry"
+no_such_muster_entry = "No such entry on the roster"
 no_such_party = "No such party"
 party_has_no_members = "{party} has no members to import"
-nobody_in_party_can_join = "Nobody in {party} can join: {hidden} hidden from you, {fallen} dead or gone, {already} already on the muster"
-no_room_for_party = "No room for {party}: {joining} would join a muster of {mustered}, and a battle holds at most {most}"
-muster_full = "The muster is full — a battle holds at most {most}"
+nobody_in_party_can_join = "Nobody in {party} can join: {hidden} hidden from you, {fallen} dead or gone, {already} already on the roster"
+no_room_for_party = "No room for {party}: {joining} would join a roster of {on_roster}, and a battle holds at most {most}"
+muster_full = "The roster is full — a battle holds at most {most}"
 unknown_archetype = "Unknown archetype"
 no_such_beast = "No catalog beast matches that request"
 unknown_beast_category = "Unknown beast category"
 unknown_difficulty_band = "Unknown difficulty band"
 not_a_seatable_character = "Not a character you can seat"
-already_on_muster = "{name} is already on the muster"
+already_on_muster = "{name} is already on the roster"
 unknown_roster_entry_kind = "Unknown roster entry kind"
 battle_needs_name = "A battle needs a name"
+# The quick start (tarmar-studio #202): one of the player's own characters
+# against one beast. The page shows the first two with a way out of them.
+quick_start_no_character = "Quick start brings one of your finished characters, and you have none yet. Create a character, then come back."
+quick_start_guest = "Quick start brings one of your saved characters, and saving a character needs an account. Sign in, or set up a battle with generated fighters."
+# {name} is the character.
+quick_start_no_beast = "No catalog beast suits {name} for a quick start. Set up the battle yourself to choose the foe."
 
 # The lobby: claiming, releasing and readying seats, and starting.
 choose_character_or_archetype = "Choose a character or an archetype to generate"
@@ -135,7 +141,7 @@ numeric_after_marker = "A numeric after marker is required"
 # Beside a disabled control, and as the refusal when a guest posts to it anyway.
 saved_characters = "Signed-in players can seat their saved characters here. As a guest you fight with generated fighters and catalog beasts."
 claim_character = "Signed-in players can bring one of their own characters to a seat. As a guest, generate a fighter below — it fights exactly the same, it just is not kept afterwards."
-parties = "Parties are saved teams, and saving needs an account. Teams you name on this muster still work — they last as long as the battle."
+parties = "Parties are saved teams, and saving needs an account. Teams you name on this roster still work — they last as long as the battle."
 keep = "Nothing here is saved to an account: the fighters this battle rolls exist only inside it. Sign in before you start and the battle is kept under your name."
 
 [control]

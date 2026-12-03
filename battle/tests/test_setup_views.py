@@ -14,6 +14,7 @@ from battle.models import Battle, BattleDraft
 from battle.persistence import CLASSIC_PROFILE, TARMAR_PROFILE
 from battle.refusal_words import refusal_words
 from battle.services import create_battle
+from battle.wording import words
 from common.test_helpers import BaseTestCase, create_character
 
 from .test_services import make_beast
@@ -95,7 +96,7 @@ class SetupAuthMatrixTest(BaseTestCase):
         self.login_as(self.dm)
         response = self.client.get(reverse("battle:setup", args=[self.draft.pk]))
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "The muster")
+        self.assertContains(response, words().battle_setup.roster_stage)
 
 
 class SetupCreateTest(BaseTestCase):
@@ -122,13 +123,13 @@ class SetupPageTest(BaseTestCase):
         response = self.client.get(self.setup_url())
         for expected in (
             "The terms",
-            "The muster",
+            words().battle_setup.roster_stage,
             "The march",
             "Fighters",
             "Saved characters",
             "Beasts",
             "Open seats",
-            "Muster roll",
+            words().battle_setup.roster_heading,
             "Test Wolf",
         ):
             self.assertContains(response, expected)
@@ -149,9 +150,12 @@ class SetupPageTest(BaseTestCase):
 
     def test_the_empty_muster_explains_itself_and_blocks_the_march(self):
         response = self.client.get(self.setup_url())
-        self.assertContains(response, "Nobody is mustered yet")
+        self.assertContains(response, escape(words().battle_setup.roster_empty))
         self.assertContains(response, "disabled")
-        self.assertContains(response, "Add at least 2")
+        self.assertContains(
+            response,
+            escape(words().battle_setup.roster_too_small.format(fewest=2, total=0)),
+        )
 
 
 class SetupUpdateTest(BaseTestCase):

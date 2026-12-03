@@ -13,6 +13,7 @@ from battle.services import (
     create_battle,
     take_seat,
 )
+from battle.wording import words
 from common.refusal_words import refusal_words as common_refusal_words
 from common.test_helpers import BaseTestCase, create_character, logged_exception
 
@@ -45,7 +46,7 @@ class BattleAccessTest(BaseTestCase):
         """The arena is playable on arrival (#305) — no account, no gate."""
         response = self.client.get(reverse("battle:list"))
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Battle Royale Simulator")
+        self.assertContains(response, f"<h1>{words().battle_list.heading}</h1>")
         self.assertContains(response, "New battle")
 
     def test_dm_sees_the_list(self):
@@ -53,7 +54,7 @@ class BattleAccessTest(BaseTestCase):
         self.login_as(dm)
         response = self.client.get(reverse("battle:list"))
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Battle Royale Simulator")
+        self.assertContains(response, f"<h1>{words().battle_list.heading}</h1>")
         self.assertContains(response, "New battle")
 
     def test_player_may_create_but_not_run_someone_elses_battle(self):

@@ -532,6 +532,67 @@ class ControlWords:
 
 
 @dataclass(frozen=True)
+class BattleListWords:
+    """The battle list's words (tarmar-studio #200): what a battle is, for a
+    newcomer, and what the list says when it is empty."""
+
+    heading: str = sentence()
+    lede: str = sentence()
+    quick_start_link: str = sentence()
+    draft_count: str = sentence("count", required=("count",))
+    empty: str = sentence()
+    empty_guest: str = sentence()
+    empty_filtered: str = sentence()
+    empty_deleted: str = sentence()
+
+
+@dataclass(frozen=True)
+class BattleSetupWords:
+    """The full setup's words about its roster, the list of who fights
+    (tarmar-studio #200; it was called the muster)."""
+
+    lede: str = sentence()
+    unnamed_draft: str = sentence()
+    discard_draft: str = sentence("name", required=("name",))
+    roster_stage: str = sentence()
+    roster_heading: str = sentence()
+    roster_empty: str = sentence()
+    strike_entry: str = sentence("name", required=("name",))
+    roster_too_small_one: str = sentence("fewest", "total")
+    roster_too_small: str = sentence("fewest", "total")
+    opens_as_lobby: str = sentence()
+    party_joined_one: str = sentence("team", "count")
+    party_joined: str = sentence("team", "count")
+    party_skipped: str = sentence("notice", "skipped", required=("notice",))
+    skipped_hidden: str = sentence("count")
+    skipped_fallen: str = sentence("count")
+    skipped_already: str = sentence("count")
+
+
+@dataclass(frozen=True)
+class LobbyWords:
+    """The lobby panel's words (tarmar-studio #200)."""
+
+    heading: str = sentence()
+
+
+@dataclass(frozen=True)
+class QuickStartWords:
+    """The quick start's words (tarmar-studio #202): one of the player's
+    characters against one beast of about its strength."""
+
+    heading: str = sentence()
+    lede: str = sentence("profile")
+    character_label: str = sentence()
+    begin: str = sentence()
+    create_character: str = sentence()
+    sign_in: str = sentence()
+    full_setup_note: str = sentence()
+    full_setup: str = sentence()
+    battle_name: str = sentence("character", "beast")
+
+
+@dataclass(frozen=True)
 class RulingsWording:
     """The whole file: one table per ruling, and the words they share."""
 
@@ -548,6 +609,10 @@ class RulingsWording:
     cast_stage: CastStageWords
     services: ServicesWords
     control: ControlWords
+    battle_list: BattleListWords
+    battle_setup: BattleSetupWords
+    lobby: LobbyWords
+    quick_start: QuickStartWords
 
 
 def load_rulings_wording(path: Path) -> RulingsWording:
