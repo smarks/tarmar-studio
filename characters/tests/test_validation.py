@@ -715,10 +715,12 @@ class CharacterEditTemplateEscapingTest(TestCase):
             / "characters"
             / "character_edit.html"
         ).read_text(encoding="utf-8")
+        # Tag and attribute names are read in any case, as a browser reads
+        # them: an inline <SCRIPT> block runs as well as a <script> one.
         executable_blocks = [
             tag
-            for tag in re.findall(r"<script[^>]*>", source)
-            if "application/json" not in tag and "src=" not in tag
+            for tag in re.findall(r"<script[^>]*>", source, re.IGNORECASE)
+            if "application/json" not in tag.lower() and "src=" not in tag.lower()
         ]
         self.assertEqual(executable_blocks, [])
 
