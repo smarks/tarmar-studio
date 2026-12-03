@@ -1,0 +1,7 @@
+{% load character_help %}{% comment %}
+A header cell with a help disclosure beside its label. The label is the
+cell's accessible name, said outright: named from its content, the cell took
+the disclosure's "Help for …" too, and the whole help once it was opened, and
+a screen reader announces a header's name with every cell under it (#201).
+Takes ``label``, the header's words, and ``key``, the help_text entry.
+{% endcomment %}<th aria-label="{{ label }}">{{ label }}{% help_for key %}</th>

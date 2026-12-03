@@ -115,12 +115,12 @@ runs.
         <h2>Core Attributes</h2>
         <table class="stats-table scroll-cue">
             <tr>
-                <th>STR{% help_for "strength" %}</th>
-                <th>DEX{% help_for "dexterity" %}</th>
-                <th>INT{% help_for "intelligence" %}</th>
-                <th>WIS{% help_for "wisdom" %}</th>
-                <th>CON{% help_for "constitution" %}</th>
-                <th>CHR{% help_for "charisma" %}</th>
+                {% include "characters/_help_th.html" with label="STR" key="strength" %}
+                {% include "characters/_help_th.html" with label="DEX" key="dexterity" %}
+                {% include "characters/_help_th.html" with label="INT" key="intelligence" %}
+                {% include "characters/_help_th.html" with label="WIS" key="wisdom" %}
+                {% include "characters/_help_th.html" with label="CON" key="constitution" %}
+                {% include "characters/_help_th.html" with label="CHR" key="charisma" %}
             </tr>
             <tr>
                 <td>{% editable_attribute character "strength" can_edit %}</td>
@@ -147,7 +147,7 @@ runs.
         <h2>Physical Attributes</h2>
         <table class="physical-table scroll-cue">
             <tr>
-                <th>Appearance{% help_for "appearance" %}</th>
+                {% include "characters/_help_th.html" with label="Appearance" key="appearance" %}
                 <td>
                     {% editable_text character "appearance_roll" can_edit "Appearance" %}
                     {% if can_edit and sheet_rolls.appearance.available %}
@@ -204,7 +204,7 @@ runs.
         <h2>Derived Attributes</h2>
         <table>
             <tr>
-                <th>Fatigue{% help_for "fatigue" %}</th>
+                {% include "characters/_help_th.html" with label="Fatigue" key="fatigue" %}
                 <td><span class="derived-value" id="fatigue">{{ character.fatigue|default_if_none:"—" }}</span></td>
                 <td class="formula">{{ fatigue_formula }}</td>
             </tr>
@@ -215,7 +215,7 @@ runs.
             one roll and a Game Master may ask for another (issue #590), so the button
             renders for an editor and the server decides.{% endcomment %}
             <tr>
-                <th>Fatigue roll{% help_for "fatigue_roll" %}</th>
+                {% include "characters/_help_th.html" with label="Fatigue roll" key="fatigue_roll" %}
                 <td>
                     <span class="derived-value" id="fatigue-roll">{{ character.fatigue_roll|default_if_none:"—" }}</span>
                     {% if can_edit and can_roll_fatigue %}
@@ -225,17 +225,17 @@ runs.
                 <td class="formula">{{ fatigue_dice }}, rolled once</td>
             </tr>
             <tr>
-                <th>Body{% help_for "body" %}</th>
+                {% include "characters/_help_th.html" with label="Body" key="body" %}
                 <td><span class="derived-value" id="body">{{ character.body|default_if_none:"—" }}</span></td>
                 <td class="formula">2/3 of Fatigue, rounded up</td>
             </tr>
             <tr>
-                <th>Physical{% help_for "physical" %}</th>
+                {% include "characters/_help_th.html" with label="Physical" key="physical" %}
                 <td><span class="derived-value" id="physical">{{ character.physical|default_if_none:"—" }}</span></td>
                 <td class="formula">(STR + DEX + CON) / 2, rounded up</td>
             </tr>
             <tr>
-                <th>Mental{% help_for "mental" %}</th>
+                {% include "characters/_help_th.html" with label="Mental" key="mental" %}
                 <td><span class="derived-value" id="mental">{{ character.mental|default_if_none:"—" }}</span></td>
                 <td class="formula">(WIS + INT + CHA) / 2, rounded up</td>
             </tr>

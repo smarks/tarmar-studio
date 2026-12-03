@@ -151,13 +151,14 @@ test.describe('Character Stats Display', () => {
     test('displays character attributes', async ({ page }) => {
         await seedCharacterOnItsEditor(page, 'Edited');
 
-        // Scoped to the header cell: a bare `text=STR` also matches every
-        // ancestor that contains it, which is a strict-mode violation. The
-        // word boundaries keep it from drifting onto a future STRENGTH or
-        // STR_MOD heading.
+        // The column header by its accessible name, exactly: the name a
+        // screen reader announces for every cell in the column. Matching the
+        // cell's text instead also found DEX's, whose help (inside the cell)
+        // names STR under the default canon (#201); an exact name also keeps
+        // the help's words out of what each cell is announced as.
         const strengthHeading = page
-            .locator('table.stats-table th')
-            .filter({ hasText: /\bSTR\b/ });
+            .locator('table.stats-table')
+            .getByRole('columnheader', { name: 'STR', exact: true });
         await expect(strengthHeading).toHaveCount(1);
         await expect(strengthHeading).toBeVisible();
     });

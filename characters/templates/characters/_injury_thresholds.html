@@ -109,7 +109,7 @@ the same way (`character`, for a character with a Mana Pool).
             <td id="injury-body-unconscious_at">{{ thresholds.body.unconscious_at }}</td>
         </tr>
         <tr>
-            <th>Survival save each turn at or below{% help_for "survival_save" %}</th>
+            {% include "characters/_help_th.html" with label="Survival save each turn at or below" key="survival_save" %}
             <td id="injury-fatigue-survival_save_at">{{ thresholds.fatigue.survival_save_at }}</td>
             <td id="injury-body-survival_save_at">{{ thresholds.body.survival_save_at }}</td>
         </tr>

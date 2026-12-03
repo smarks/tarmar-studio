@@ -1,6 +1,8 @@
 """Tests for inline help icons on the character edit page (issue #7) and on
 the creation page (tarmar-studio #199, #201)."""
 
+from html.parser import HTMLParser
+
 from django.test import TestCase
 from django.urls import reverse
 from django.utils.html import escape
@@ -154,6 +156,54 @@ class CharacterEditHelpIconsTest(BaseTestCase):
         # Tooltip-style elements would be `<span title=...>`. The issue calls
         # for a click target with displayed help, hence <details>.
         self.assertIn('<details class="help">', body)
+
+    def test_a_header_cell_with_help_is_named_by_its_label_alone(self):
+        """Named from its content, a header cell took the disclosure's words
+        into its accessible name, the whole help once opened, and a screen
+        reader announces a header's name with every cell under it (#201)."""
+        cells = _HeaderCells()
+        cells.feed(self._get_page().content.decode())
+
+        with_help = [cell for cell in cells.found if cell.has_help]
+        self.assertGreaterEqual(len(with_help), len(CORE_ATTRIBUTE_FIELDS))
+        for cell in with_help:
+            with self.subTest(label=cell.label):
+                self.assertEqual(cell.aria_label, cell.label)
+
+
+class _HeaderCell:
+    """One ``th``: its ``aria-label``, the words before any help, and
+    whether a help disclosure sits inside it."""
+
+    def __init__(self, aria_label: str | None) -> None:
+        self.aria_label = aria_label
+        self.label = ""
+        self.has_help = False
+
+
+class _HeaderCells(HTMLParser):
+    """Every ``th`` on a page, as :class:`_HeaderCell`."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.found: list[_HeaderCell] = []
+        self._open: _HeaderCell | None = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "th":
+            self._open = _HeaderCell(dict(attrs).get("aria-label"))
+            self.found.append(self._open)
+        elif tag == "details" and self._open is not None:
+            self._open.has_help = True
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "th" and self._open is not None:
+            self._open.label = self._open.label.strip()
+            self._open = None
+
+    def handle_data(self, data: str) -> None:
+        if self._open is not None and not self._open.has_help:
+            self._open.label += data
 
 
 class AppearanceRulingTest(BaseTestCase):
