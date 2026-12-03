@@ -80,6 +80,24 @@ print('BOUND_KEYS', json.dumps({name: getattr(magic_bounds, name) for name in na
 }
 
 /**
+ * The magic-bounds endpoint's field names, as battle.magic_bounds declares
+ * them: ``{combatant, bounds, lifted}``.
+ * @returns {{combatant: string, bounds: string, lifted: string}}
+ */
+function magicBoundsFields() {
+    return readDjangoJson(`
+import json
+from battle import magic_bounds
+fields = {
+    "combatant": magic_bounds.COMBATANT_FIELD,
+    "bounds": magic_bounds.BOUNDS_FIELD,
+    "lifted": magic_bounds.LIFTED_FIELD,
+}
+print('BOUND_FIELDS', json.dumps(fields))
+`, 'BOUND_FIELDS');
+}
+
+/**
  * The words for going past these lifted bounds, as the menu's cost line
  * carries them and as the battle log prints them beneath the line.
  * @param {string[]} bounds
@@ -159,5 +177,5 @@ module.exports = {
     ownManualLine,
     battleLineParts,
     rulingWords, hthWholeBattleLogLine, magicBoundsLogLine, offeredBounds, boundKeys,
-    pastByRuling,
+    magicBoundsFields, pastByRuling,
 };

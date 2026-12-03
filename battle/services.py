@@ -1368,6 +1368,48 @@ def _display_name_for(battle: Battle, wanted: str) -> str:
     return _numbered_variant(wanted, taken)
 
 
+#: Every ruling a Game Master may record on a battle that names single
+#: figures (tarmar-studio #211): each record type has ``of``,
+#: ``without_figure``, ``to_json`` and ``battle_field``. A new per-figure
+#: ruling joins here, and every path that empties a seat drops it with the
+#: rest (:func:`_drop_seat_rulings`).
+SEAT_RULINGS = (
+    agreement.Agreement,
+    magic_bounds.LiftedBounds,
+    working_grants.WorkingGrants,
+)
+
+
+def _drop_seat_rulings(battle: Battle, seat: BattleCombatant) -> list[str]:
+    """Take off the battle every ruling made for the figure in ``seat``.
+
+    A Game Master's ruling names a figure: a pair marked "HTH by agreement"
+    (#867), a lifted magic bound (#37), a granted working (#208), the seat's
+    own answer to who decides (#308). A seat that is emptied, claimed or
+    taken off the roster before the fight holds another figure next, or
+    none, so the rulings go with the figure they were made for rather than
+    passing to whoever sits there next (tarmar-studio #211). Rulings on the
+    whole battle and on other seats stay.
+
+    Args:
+        battle: The battle, locked by the caller.
+        seat: The seat; its ``control_mode`` is reset here, and the caller
+            saves it.
+
+    Returns:
+        The ``Battle`` fields changed, for the caller's save.
+    """
+    seat.control_mode = control.INHERIT
+    changed = []
+    for ruling in SEAT_RULINGS:
+        record = ruling.of(battle)
+        kept = record.without_figure(seat.pk)
+        if kept != record:
+            setattr(battle, ruling.battle_field, kept.to_json())
+            changed.append(ruling.battle_field)
+    return changed
+
+
 def claim_seat(
     battle_id: int,
     seat_id: int,
@@ -1465,6 +1507,11 @@ def claim_seat(
         seat.snapshot_json = asdict(snapshot)
         seat.is_saved_character = bool(character_id)
         seat.is_ready = False
+        # A ruling made on the seat while it stood empty named no figure,
+        # and is not this one's (#211).
+        changed = _drop_seat_rulings(battle, seat)
+        if changed:
+            battle.save(update_fields=changed)
         # Claiming a seat *is* the statement "I will play this one" (#308),
         # so it writes the mode down instead of leaving it to be inferred
         # from ``player`` later. That keeps #250/#305 seated play working
@@ -1482,9 +1529,10 @@ def release_seat(
     """Give an occupied seat back to the lobby (its holder, or any DM).
 
     The character row the player brought or generated survives — only the
-    seat's claim, snapshot, and ready flag clear. The workings a Game Master
-    granted the figure in the seat go with it (tarmar-studio #208): a grant
-    names a figure, and whoever claims the seat next is another.
+    seat's claim, snapshot, and ready flag clear. Every ruling a Game Master
+    made for the figure in the seat goes with it (:func:`_drop_seat_rulings`;
+    tarmar-studio #208, #211): a ruling names a figure, and whoever claims
+    the seat next is another.
 
     Raises:
         ValueError: battle not in its lobby, seat unknown, or not yours.
@@ -1507,19 +1555,17 @@ def release_seat(
         seat.character = None
         seat.is_ready = False
         seat.is_saved_character = False
-        # The claim's override goes with the claim: an empty seat has no
-        # owner of its own and follows the battle again (#308).
-        seat.control_mode = control.INHERIT
+        # The claim's override goes with the claim, with every other ruling
+        # for the figure: an empty seat has no owner of its own and follows
+        # the battle again (#308, #211).
+        changed = _drop_seat_rulings(battle, seat)
         seat.snapshot_json = {}
         seat.display_name = _display_name_for(
             battle, words().services.open_seat.format(number=rank + 1)
         )
         seat.save()
-        grants = working_grants.WorkingGrants.of(battle)
-        kept = grants.without(seat.pk, grants.for_figure(seat.pk))
-        if kept != grants:
-            setattr(battle, kept.battle_field, kept.to_json())
-            battle.save(update_fields=[kept.battle_field])
+        if changed:
+            battle.save(update_fields=changed)
     return seat
 
 
@@ -1631,7 +1677,12 @@ def _start_locked(battle: Battle) -> Battle:
         claimed_seat_q(), is_open_seat=True, is_ready=False
     ).exists():
         raise BattleRefusal(refusal_words().services.every_player_ready)
-    battle.combatants.filter(is_open_seat=True).exclude(claimed_seat_q()).delete()
+    unclaimed = battle.combatants.filter(is_open_seat=True).exclude(claimed_seat_q())
+    # A ruling made on a seat nobody claimed names no figure that will fight
+    # (#211); the battle saves below.
+    for seat in unclaimed:
+        _drop_seat_rulings(battle, seat)
+    unclaimed.delete()
     combatants = list(battle.combatants.select_related("character"))
     if len(combatants) < MIN_COMBATANTS:
         raise BattleRefusal(

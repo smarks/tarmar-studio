@@ -167,6 +167,14 @@ class FigureRulings:
         )
         return type(self)(self.entries + added)
 
+    def without_figure(self, combatant_id: int) -> Self:
+        """This record with nothing ruled for the figure (tarmar-studio #211).
+
+        Args:
+            combatant_id: The figure's ``BattleCombatant`` pk.
+        """
+        return self.without(combatant_id, self.for_figure(combatant_id))
+
     def without(self, combatant_id: int, subjects: Iterable[str]) -> Self:
         """This record with ``subjects`` no longer ruled for the figure.
 
