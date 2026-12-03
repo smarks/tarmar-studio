@@ -61,6 +61,7 @@ from .services import (
     seated_in_a_live_fight,
 )
 from .skill_checks import (
+    STATED_BY_A_GAME_MASTER,
     attribute_not_recorded,
     check_stated_total,
     effective_score,
@@ -752,7 +753,7 @@ def cast_in_story(
         overridden.append(f"{cost - pool} mana past the Pool, not spent")
     if stated_total is not None:
         total = stated_total
-        dice = f"{CASTING_DICE} stated by a {GAME_MASTER} = {stated_total}"
+        dice = f"{CASTING_DICE} {STATED_BY_A_GAME_MASTER} = {stated_total}"
     else:
         total, dice = roll_dice_logged(CASTING_DICE, roller)
         # The dice log keeps the dice the server rolled, as the sheet's

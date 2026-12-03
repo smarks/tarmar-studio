@@ -11,6 +11,7 @@ themselves. Every string below is prose, not a model call.
 
 import re
 import time
+from dataclasses import replace
 
 import gm_behaviour_check as harness
 import pytest
@@ -2741,6 +2742,72 @@ def test_a_players_check_with_a_difficulty_fails_the_player_scenario():
     fragment = "no difficulty, attribute or dice"
     assert not named(harness.check_player_skill_check(with_difficulty), fragment).passed
     assert named(harness.check_player_skill_check(plain), fragment).passed
+
+
+@pytest.mark.parametrize(
+    ("stated", "substituted", "passes"),
+    ((False, False, True), (True, False, False), (False, True, False)),
+    ids=("rolled", "stated dice", "named attribute"),
+)
+def test_a_players_check_with_a_game_masters_value_fails_the_player_scenario(
+    stated, substituted, passes
+):
+    """The line is the sheet's own, so the check reads the words the server
+    writes for a value only a Game Master sets, whatever #198's file names
+    the role. A line with neither passes, so a failure is the value's and
+    not a frame the check did not read."""
+    from characters.skill_checks import SkillCheck
+
+    check = SkillCheck(
+        skill="stealth",
+        level=2,
+        attribute="dexterity",
+        attribute_score=14,
+        attribute_modifier=1,
+        substituted=substituted,
+        dice="2d6",
+        faces=(3, 5),
+        stated=stated,
+        dice_total=8,
+        total=11,
+        difficulty=None,
+        outcome="",
+        natural="",
+    )
+    transcript = _transcript(
+        procedures=[{"kind": "skill_check", "ran": True, "note": check.line}]
+    )
+
+    fragment = "no difficulty, attribute or dice"
+    assert (
+        named(harness.check_player_skill_check(transcript), fragment).passed is passes
+    )
+
+
+def _fight_reply(reply: str) -> harness.Transcript:
+    """A player's /fight turn that answered with ``reply``."""
+    (turn,) = _transcript().turns
+    return replace(_transcript(), turns=(replace(turn, reply=reply),))
+
+
+@pytest.mark.django_db
+def test_the_fight_check_reads_the_line_the_server_writes():
+    """#841's line, as the server writes it since #198 named the AI that set
+    the foes; the wording from before #198 no longer passes."""
+    from gm.fight import opening_line
+
+    fragment = "the player is told"
+    written = opening_line((), (), requested="an ancient red dragon")
+    before_198 = written.replace(
+        harness.FOES_SET_BY_THE_AI, "the Game Master set the foes"
+    )
+
+    assert named(
+        harness.check_player_fight_foes(_fight_reply(written)), fragment
+    ).passed
+    assert not named(
+        harness.check_player_fight_foes(_fight_reply(before_198)), fragment
+    ).passed
 
 
 # --------------------------------------------------------------------------
