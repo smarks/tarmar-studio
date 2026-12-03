@@ -1,4 +1,4 @@
-# DM Tools
+# Game Master Tools
 
 Everything for running sessions: the interactive tools built into the site, and random tables for people, jobs, ruins, towns, factions, trade and the first push into an adventure.
 
