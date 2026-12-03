@@ -372,6 +372,27 @@ class MigrationTest(BaseTestCase):
                     MIGRATION.records_in_log("\n".join([CHECK_LINE, *lines])),
                     (scores_bought, rolled),
                 )
+                for line in lines:
+                    note = (
+                        MIGRATION.RESTORED_BUY_NOTE
+                        if "point-buy = " in line
+                        else MIGRATION.RESTORED_ROLL_NOTE
+                    )
+                    self.assertTrue(line.endswith(note), line)
+
+    def test_a_restored_buy_names_only_the_attributes_holding_a_score(self):
+        """No line for an attribute nobody scored, and never ``None``."""
+        dexterity_only = MIGRATION.missing_lines(
+            CHECK_LINE, True, [], {"strength": None, "dexterity": 9}
+        )
+        self.assertEqual(len(dexterity_only), 1)
+        self.assertTrue(dexterity_only[0].startswith("dexterity: point-buy = 9 "))
+
+        none_left = MIGRATION.missing_lines(CHECK_LINE, True, [], {})
+        self.assertEqual(len(none_left), 1)
+        self.assertNotIn("None", none_left[0])
+        self.assertIn(MIGRATION.NO_SCORE_RECORDED, none_left[0])
+        self.assertEqual(MIGRATION.records_in_log(none_left[0]), (True, []))
 
 
 class ImportedRecordsTest(BaseTestCase):
@@ -641,6 +662,15 @@ class MigrationRunTest(TransactionTestCase):
             rolled_fields=list(ROLLED_ONCE_FIELDS),
         )
         character_after.objects.create(user=owner, name="unheld", dice_log=trimmed)
+        # A score typed on the sheet, not strength: the buy is restored under
+        # the attribute that holds it, and nothing under strength.
+        character_after.objects.create(
+            user=owner,
+            name="typed",
+            dice_log=trimmed,
+            wisdom=11,
+            scores_bought=True,
+        )
 
         rolled_back = self.migrate_to(BEFORE_ROLL_RECORDS)
         logs = {
@@ -663,6 +693,10 @@ class MigrationRunTest(TransactionTestCase):
         written_back = logs["trimmed"].splitlines()[MAX_DICE_LOG_LINES:]
         self.assertEqual(len(written_back), 4)
         self.assertTrue(written_back[0].startswith("strength: point-buy = 12 "))
+        typed_back = logs["typed"].splitlines()[MAX_DICE_LOG_LINES:]
+        self.assertEqual(len(typed_back), 1)
+        self.assertTrue(typed_back[0].startswith("wisdom: point-buy = 11 "))
+        self.assertEqual(MIGRATION.records_in_log(logs["typed"]), (True, []))
         self.assertEqual(
             {"whole": whole, "unheld": trimmed},
             {name: logs[name] for name in ("whole", "unheld")},

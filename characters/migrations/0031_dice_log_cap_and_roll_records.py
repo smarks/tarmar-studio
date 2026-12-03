@@ -61,19 +61,24 @@ ROLL_LINE_OPENINGS: dict[str, str] = {
 }
 
 
-#: The bought score's line written back when the migration is reversed: an
+#: A bought score's line written back when the migration is reversed: the
 #: attribute's field name and ``point-buy = `` open it, as the sheet's typed
 #: score does (``dice.point_buy_log_line``), so the frozen reader finds it.
 RESTORED_BUY_LINE = "{field_name}: point-buy = {value} {restored}"
+
+#: What a restored buy line states in place of a score when the hold stands
+#: but no attribute holds one (a Game Master cleared them after the buy).
+NO_SCORE_RECORDED = "no score recorded"
 
 #: A roll's line written back when the migration is reversed, under its
 #: :data:`ROLL_LINE_OPENINGS` opening.
 RESTORED_ROLL_LINE = "{opening}{value} {restored}"
 
-#: Ends each line written back, so a reader of the log knows where it came
-#: from. Frozen here, not read from the wording files: a migration must write
-#: the same lines whenever it runs.
-RESTORED_NOTE = "(from the record, after the dice log's cap had dropped the roll)"
+#: End each line written back, a buy's or a roll's, so a reader of the log
+#: knows where it came from. Frozen here, not read from the wording files: a
+#: migration must write the same lines whenever it runs.
+RESTORED_BUY_NOTE = "(from the record, after the dice log's cap had dropped the buy)"
+RESTORED_ROLL_NOTE = "(from the record, after the dice log's cap had dropped the roll)"
 
 
 def records_in_log(dice_log: str) -> tuple[bool, list[str]]:
@@ -122,27 +127,37 @@ def missing_lines(
             field, by field name, for the lines to state.
 
     Returns:
-        A line for the hold and one for each roll the log no longer shows, in
-        :data:`ROLL_LINE_OPENINGS`' order; none when the log shows them all.
+        When the log no longer shows the hold, a line for each attribute that
+        holds a score (or one stating none, when none does); then one for
+        each roll it no longer shows, in :data:`ROLL_LINE_OPENINGS`' order.
+        None when the log shows every record.
     """
     logged_buy, logged_rolls = records_in_log(dice_log)
     lines: list[str] = []
     if scores_bought and not logged_buy:
-        field_name, _short_label = CORE_ATTRIBUTE_FIELDS[0]
-        lines.append(
-            RESTORED_BUY_LINE.format(
-                field_name=field_name,
-                value=values.get(field_name),
-                restored=RESTORED_NOTE,
+        # The record holds the hold, not which scores were bought, so each
+        # attribute that holds a score gets its line under its own name: the
+        # buy set every score it gave. A hold with no score left still needs
+        # one line for the reader to find.
+        scored = [
+            (field_name, values[field_name])
+            for field_name, _short_label in CORE_ATTRIBUTE_FIELDS
+            if values.get(field_name) is not None
+        ]
+        first_attribute, _short_label = CORE_ATTRIBUTE_FIELDS[0]
+        for field_name, value in scored or [(first_attribute, NO_SCORE_RECORDED)]:
+            lines.append(
+                RESTORED_BUY_LINE.format(
+                    field_name=field_name, value=value, restored=RESTORED_BUY_NOTE
+                )
             )
-        )
     for field_name, opening in ROLL_LINE_OPENINGS.items():
         if field_name in rolled_fields and field_name not in logged_rolls:
             lines.append(
                 RESTORED_ROLL_LINE.format(
                     opening=opening,
                     value=values.get(field_name),
-                    restored=RESTORED_NOTE,
+                    restored=RESTORED_ROLL_NOTE,
                 )
             )
     return lines
