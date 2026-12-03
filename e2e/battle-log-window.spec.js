@@ -48,7 +48,7 @@ test.describe('The battle event log', () => {
             await expect(adminPage.locator('.turn-group[data-turn="1"]'))
                 .toBeVisible();
 
-            // A decision opens on what its figure did, in its option's
+            // A decision opens on what its figure means to do, in its option's
             // configured line; the engine's forecast and the scored options
             // are not on screen.
             const decision = adminPage.locator('.event-decision').first();
@@ -90,6 +90,29 @@ test.describe('The battle event log', () => {
             await expect(adminPage.locator('.event-decision .event-working').first()).toBeHidden();
             await expect(adminPage.locator('.event-decision .event-working').first())
                 .toContainText('Forecast —');
+        });
+
+    test('marks each classic turn once, by its own heading (#205)',
+        async ({ adminPage }) => {
+            await createBattleViaSetup(adminPage, {
+                name: uniqueName('E2E Classic turn marks'),
+                fighters: 2,
+                seed: 4242,
+                rulesProfile: 'classic-melee',
+            });
+            const log = adminPage.locator('#battle-log');
+            // The classic engine ends a turn with "— Turn 2 —" for the next;
+            // the log's heading marks that turn already, live and on reload.
+            const engineMarker = /— Turn \d+ —/;
+            for (const turn of [1, 2]) {
+                await adminPage.click('#advance-turn');
+                await expect(log.locator(`.turn-group[data-turn="${turn}"] h3`))
+                    .toHaveText(`Turn ${turn}`);
+                expect(await log.innerText()).not.toMatch(engineMarker);
+            }
+            await adminPage.reload();
+            await expect(log.locator('.turn-group h3')).toHaveText(['Turn 1', 'Turn 2']);
+            expect(await log.innerText()).not.toMatch(engineMarker);
         });
 
     test('opens on its last turns and offers the earlier ones by URL',

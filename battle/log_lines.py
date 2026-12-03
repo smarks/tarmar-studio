@@ -17,7 +17,10 @@ A phase banner reads the same way: "Phase 5: Actions" on screen, and the
 engine's detail ("— adjusted-DEX order, high to low") behind the same switch.
 A banner for a phase in which nothing happened is not shown at all: a line
 filed between turns (phase 0) or the battle's verdict (filed under the last
-phase, ``battle.services.VERDICT_KEYS``) is not the phase's doing.
+phase, ``battle.services.VERDICT_KEYS``) is not the phase's doing. The
+classic engine's "— Turn 4 —", which it writes as the last line of turn 3, is
+not shown either: the log's own heading already marks every turn that has a
+line in it (``battle/_turn_group.html``).
 
 The figure aimed at is named as its roster row is named now: the payload
 carries only its id. The deciding figure is named as the engine named it,
@@ -33,6 +36,7 @@ from string import Formatter
 
 from tarmar_engine import actions
 from tarmar_engine import policy as tarmar_policy
+from tarmar_engine.classic.narrative import narrate_turn
 from tarmar_engine.classic.options import CATALOG as CLASSIC_CATALOG
 
 from .magic_rules import loaded_spell
@@ -46,6 +50,9 @@ logger = logging.getLogger(__name__)
 DECISION_EVENT = "decision"
 #: The event type of a phase's banner (the Tarmar engine's ``begin_phase``).
 PHASE_EVENT = "phase"
+#: The event type the classic profile files the engine's own lines under,
+#: its "— Turn 4 —" among them (``battle.profiles``).
+INFO_EVENT = "info"
 #: What the Tarmar engine's ``begin_phase`` writes between a phase's name and
 #: its detail: "Phase 5: Actions — adjusted-DEX order, high to low".
 PHASE_DETAIL_SEPARATOR = " — "
@@ -193,7 +200,13 @@ def decision_play_line(
     target_pk = _combatant_id(chosen.get(TARGET_ID_KEY))
     target = names.get(target_pk) if target_pk is not None else None
     option = chosen_option(printed, said.options)
-    if option.key is not None:
+    if option.key is None:
+        logger.warning(
+            "The battle log has no line for option %r: [battle_log.options] "
+            "names none it begins with, so the generic line stands in",
+            printed,
+        )
+    else:
         line = said.options[option.key]
         filling = {
             NAME_PLACEHOLDER: actor,
@@ -240,13 +253,27 @@ def _is_verdict(event: BattleEvent) -> bool:
     return any(key in payload for key in VERDICT_KEYS)
 
 
+def _is_turn_marker(event: BattleEvent) -> bool:
+    """Whether ``event`` is the classic engine's marker for the next turn.
+
+    The classic runner ends each turn's lines with ``narrate_turn`` of the
+    turn to come, so the marker is filed under the turn before the one it
+    names; the log heads that turn's own group when its first line lands.
+    """
+    return event.event_type == INFO_EVENT and event.message == narrate_turn(
+        event.turn + 1
+    )
+
+
 def readable_log(events: Sequence[BattleEvent]) -> list[BattleEvent]:
     """``events`` as the log shows them: decisions read as play, phases bare.
 
     Each decision carries ``play_line``. Each phase banner carries
     ``play_line``, its name ("Phase 5: Actions"), and ``working_tail``, the
     engine's detail after it ("" when it has none). A banner for a phase in
-    which nothing happened is left out. The names of the figures aimed at are
+    which nothing happened is left out, and so is the classic engine's turn
+    marker, which repeats the next turn's heading. The names of the figures
+    aimed at are
     read once, from the battle of the first decision: every caller hands
     over one battle's events.
 
@@ -256,10 +283,14 @@ def readable_log(events: Sequence[BattleEvent]) -> list[BattleEvent]:
     Returns:
         The events to show, in the same order.
     """
+    # A turn whose only line is the marker keeps it, so no turn the log holds
+    # is left without its heading.
+    turns_with_play = {event.turn for event in events if not _is_turn_marker(event)}
     shown = [
         event
         for index, event in enumerate(events)
-        if event.event_type != PHASE_EVENT or _phase_logged_something(events, index)
+        if (event.turn not in turns_with_play or not _is_turn_marker(event))
+        and (event.event_type != PHASE_EVENT or _phase_logged_something(events, index))
     ]
     for event in shown:
         if event.event_type == PHASE_EVENT:

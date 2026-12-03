@@ -22,6 +22,7 @@ from unittest import mock
 from django.conf import settings
 from django.template.loader import render_to_string
 from django.test import SimpleTestCase, override_settings
+from tarmar_engine.classic.narrative import narrate_turn
 
 from battle import turn_menu
 from battle.engine.state import BattleState, RunawayState
@@ -213,14 +214,28 @@ class DecisionPlayLineTest(BaseTestCase):
         self.assertEqual(line, "battle_log.decision Ulfa cast spell")
 
     def test_an_option_with_no_line_falls_back_to_the_generic_one(self):
-        self.assertEqual(
-            decision_play_line("Ulfa", {"name": "JUGGLE", "target_id": 7}, NAMES),
-            "battle_log.decision_aimed Ulfa juggle Ravan",
-        )
-        self.assertEqual(
-            decision_play_line("Ulfa", {"name": "JUGGLE"}, NAMES),
-            "battle_log.decision Ulfa juggle",
-        )
+        with self.assertLogs("battle.log_lines", level="WARNING"):
+            self.assertEqual(
+                decision_play_line("Ulfa", {"name": "JUGGLE", "target_id": 7}, NAMES),
+                "battle_log.decision_aimed Ulfa juggle Ravan",
+            )
+            self.assertEqual(
+                decision_play_line("Ulfa", {"name": "JUGGLE"}, NAMES),
+                "battle_log.decision Ulfa juggle",
+            )
+
+    def test_an_option_with_no_line_says_so_by_name(self):
+        """An option no line begins (one an engine adds, or a standalone key
+        the shipped table cannot be checked against) is logged, not only
+        read in the generic line."""
+        with self.assertLogs("battle.log_lines", level="WARNING") as logged_lines:
+            decision_play_line("Ulfa", {"name": "Juggle Three Knives"}, NAMES)
+        self.assertEqual(len(logged_lines.output), 1)
+        self.assertIn("'Juggle Three Knives'", logged_lines.output[0])
+
+    def test_an_option_with_a_line_logs_nothing(self):
+        with self.assertNoLogs("battle.log_lines", level="WARNING"):
+            decision_play_line("Ulfa", {"name": "MOVE", "target_id": None}, NAMES)
 
     def test_a_classic_cast_names_the_spell_its_name_carries(self):
         self.assertEqual(
@@ -430,6 +445,59 @@ class PhaseBannerTest(SimpleTestCase):
         ]
 
         self.assertEqual([event.sequence for event in readable_log(events)], [1, 2, 3])
+
+
+class ClassicTurnMarkerTest(BaseTestCase):
+    """The classic engine ends each turn's lines with "— Turn N —" for the
+    turn to come, filed under the turn before; the log's own heading marks
+    every turn, so the marker would mark each turn twice."""
+
+    def test_a_classic_log_marks_each_turn_once_and_every_turn_still_has_its_heading(
+        self,
+    ):
+        battle = create_battle(
+            self.create_dm(),
+            name="Duel",
+            count=2,
+            seed=7,
+            rules_profile=CLASSIC_PROFILE,
+        )
+        for _turn in range(3):
+            advance_turn(battle.pk)
+        events = list(BattleEvent.objects.filter(battle=battle))
+        markers = [
+            event for event in events if event.message == narrate_turn(event.turn + 1)
+        ]
+        self.assertEqual(len(markers), 3)
+
+        groups = event_turns(events)
+
+        shown = [event for group in groups for event in group["events"]]
+        self.assertFalse(set(markers) & set(shown))
+        self.assertEqual(
+            [group["turn"] for group in groups],
+            sorted({event.turn for event in events}),
+        )
+        html = render_to_string("battle/_turn_group.html", {"group": groups[-1]})
+        self.assertIn(f"Turn {groups[-1]['turn']}", html)
+        self.assertNotIn(narrate_turn(groups[-1]["turn"] + 1), html)
+
+    def test_a_turn_whose_only_line_is_the_marker_keeps_it(self):
+        events = [
+            logged(1, "info", phase=0, turn=1, message="Ulfa advances."),
+            logged(2, "info", phase=0, turn=1, message=narrate_turn(2)),
+            logged(3, "info", phase=0, turn=2, message=narrate_turn(3)),
+        ]
+
+        self.assertEqual([event.sequence for event in readable_log(events)], [1, 3])
+
+    def test_a_line_that_names_another_turn_is_kept(self):
+        events = [
+            logged(1, "info", phase=0, turn=1, message="Ulfa advances."),
+            logged(2, "info", phase=0, turn=1, message=narrate_turn(5)),
+        ]
+
+        self.assertEqual([event.sequence for event in readable_log(events)], [1, 2])
 
 
 class RealPhaseBannerTest(BaseTestCase):
