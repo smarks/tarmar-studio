@@ -76,6 +76,7 @@ class PolicyWords:
     literacy_ruling_origin: str = sentence("origin", required=("origin",))
     player_stated_scores: str = sentence()
     player_stated_fatigue: str = sentence()
+    action_unreadable: str = sentence()
     game_master_records: str = sentence()
     aide_unasked_roll: str = sentence()
     unaddressed_player_character: str = sentence("name", required=("name",))

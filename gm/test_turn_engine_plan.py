@@ -27,6 +27,8 @@ from .turn_engine.plan import (
 from .turn_engine.policy import (
     AIDE_MANNER,
     AIDE_PLANNING_GUIDANCE,
+    REASON_ACTION_UNREADABLE,
+    REASON_PLAYER_STATED_SCORES,
     TurnPolicy,
     _check_words,
 )
@@ -318,6 +320,133 @@ class ReadPlanTest(SimpleTestCase):
                 "background": {"location": "City"},
             },
         )
+
+
+class SecondReadingTest(SimpleTestCase):
+    """After the re-ask, one bad action costs only that action (issue #222).
+
+    The first reading sends every action error back to the model with what
+    to do instead; the second reading, after which nothing is asked again,
+    keeps the rest of the plan. Errors in the reply as a whole still make
+    it no plan.
+    """
+
+    ROLL = {"action": "roll", "dice": "3d6", "purpose": "nerve"}
+
+    def both(self, *entries: object, policy=GAME_MASTER, **context):
+        """The first reading's errors and the second reading, which still
+        runs the roll after the bad entry."""
+        raw = json.dumps({"actions": list(entries)})
+        first = read_plan(raw, policy=policy, **context)
+        second = read_plan(raw, policy=policy, second_reading=True, **context)
+        self.assertFalse(first.ok, "the first reading asks again")
+        self.assertTrue(second.ok, second.errors)
+        self.assertEqual(second.actions[-1].action, "roll")
+        self.assertFalse(second.actions[-1].refused)
+        return first, second
+
+    def test_an_action_the_schema_refuses_is_refused_as_unreadable(self):
+        first, second = self.both({"action": "advance_time"}, self.ROLL, roster_ids=())
+
+        self.assertIn("advance_time needs days", " ".join(first.errors))
+        unreadable = second.actions[0]
+        self.assertEqual(unreadable.action, "advance_time")
+        self.assertEqual(unreadable.refusal, refusal_words().policy.action_unreadable)
+        self.assertEqual(unreadable.refusal_reason, REASON_ACTION_UNREADABLE)
+        self.assertIn("advance_time needs days", second.set_aside[0])
+
+    def test_an_unreadable_action_keeps_the_policys_reason(self):
+        """A player's malformed scores are still a player's stated scores."""
+        _first, second = self.both(
+            {
+                "action": "record_attributes",
+                "new_character": {"name": "Wren"},
+                "scores": "lots",
+            },
+            self.ROLL,
+            policy=PLAYER,
+            roster_ids=(),
+        )
+
+        stating = second.actions[0]
+        self.assertEqual(stating.refusal_reason, REASON_PLAYER_STATED_SCORES)
+        self.assertEqual(stating.refusal, refusal_words().policy.player_stated_scores)
+
+    def test_an_entry_that_names_no_action_is_dropped(self):
+        for entry in ({"action": "fly"}, "fly", ["fly"]):
+            with self.subTest(entry=entry):
+                _first, second = self.both(entry, self.ROLL, roster_ids=())
+
+                self.assertEqual(len(second.actions), 1)
+                self.assertEqual(len(second.set_aside), 1)
+
+    def test_a_players_check_overrides_are_left_to_the_service(self):
+        """#843 and #911: the check's own service refuses them for a player."""
+        for check, said in (
+            (
+                {"action": "skill_check", "skill": "stealth", "difficulty": 2},
+                "carries no difficulty",
+            ),
+            (
+                {"action": "attribute_check", "attribute": "wisdom", "total": 9},
+                "carries no total or modifier",
+            ),
+        ):
+            with self.subTest(action=check["action"]):
+                first, second = self.both(
+                    {**check, "character_id": 41},
+                    self.ROLL,
+                    policy=PLAYER,
+                    roster_ids={41},
+                )
+
+                self.assertIn(said, " ".join(first.errors))
+                self.assertFalse(second.actions[0].refused)
+
+    def test_a_held_name_is_left_to_the_executor(self):
+        """#856: the executor refuses a second character of a held name."""
+        first, second = self.both(
+            {"action": "roll_attributes", "new_character": {"name": "Wren"}},
+            self.ROLL,
+            roster_ids={41},
+            held_names={"wren": 41},
+        )
+
+        self.assertIn("Wren is already a character", " ".join(first.errors))
+        self.assertFalse(second.actions[0].refused)
+
+    def test_a_settled_refusal_is_refused_by_the_policy(self):
+        """#614: refused again by the reason that settled it, not asked about."""
+        stated = {
+            "action": "record_attributes",
+            "new_character": {"name": "Wren", "label": ""},
+            "all": 13,
+        }
+        reason = refusal_words().policy.player_stated_scores
+        first, second = self.both(
+            stated,
+            self.ROLL,
+            policy=PLAYER,
+            roster_ids=(),
+            settled={"record_attributes": reason},
+        )
+
+        self.assertIn(reason, " ".join(first.errors))
+        self.assertEqual(second.actions[0].refusal, reason)
+        self.assertEqual(second.actions[0].refusal_reason, REASON_PLAYER_STATED_SCORES)
+
+    def test_a_reply_that_is_no_plan_stays_no_plan(self):
+        for raw in (
+            "prose",
+            '{"actions": "fly"}',
+            plan(*[self.ROLL] * (MAX_ACTIONS + 1)),
+        ):
+            with self.subTest(raw=raw[:20]):
+                reading = read_plan(
+                    raw, roster_ids=(), policy=GAME_MASTER, second_reading=True
+                )
+
+                self.assertFalse(reading.ok)
 
 
 class FencedPlanTest(SimpleTestCase):

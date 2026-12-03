@@ -67,6 +67,10 @@ literacy_ruling_origin = ", and at an Origin of {origin} the Game Master decides
 player_stated_scores = "a player's attribute scores are rolled, not stated; only a Game Master can set them to chosen values"
 # When a plan states a player's Fatigue roll (issue #802).
 player_stated_fatigue = "a player's Fatigue roll is rolled, not stated; only a Game Master can record a roll made at his table"
+# An action the AI-Game Master's plan wrote wrongly twice, once asked again
+# (#222): it alone is not done, and the rest of the plan runs. Never listed
+# to the next turns as refused: one slip says nothing about the next plan.
+action_unreadable = "the AI-Game Master's plan for it could not be read"
 # When a plan marks a death, awards XP or moves coin (issue #802).
 game_master_records = "only the Game Master marks a death, awards XP, or gives or takes coin; a player's coin moves when they buy something"
 # What an aide is told when a plan rolls dice nobody asked for (issue #598).

@@ -268,7 +268,9 @@ class RecordsExecutor:
     def run(
         self, action: PlannedAction, record: Callable[[TurnEvent], None]
     ) -> ActionResult:
-        if action.action == "ask_gm":
+        # A refused question is reported as refused, below, like any action
+        # (issue #222): it is not a question to ask.
+        if action.action == "ask_gm" and not action.refused:
             result = ActionResult(
                 result=f"Question to ask first: {action.question}", ran=False
             )

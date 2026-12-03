@@ -189,7 +189,7 @@ def run_actions(
     from .turn_engine.executor import RecordsExecutor
     from .turn_engine.plan import read_plan
     from .turn_engine.policy import TurnPolicy
-    from .turn_engine.state import open_thread_ids, roster_lines
+    from .turn_engine.state import closed_thread_ids, open_thread_ids, roster_lines
 
     authority = is_dm(session.user) if is_game_master is None else is_game_master
     policy = TurnPolicy.for_turn(MODE_AIDE, is_game_master=authority)
@@ -199,6 +199,7 @@ def run_actions(
         roster_ids={line.character_id for line in lines},
         policy=policy,
         thread_ids=open_thread_ids(session),
+        closed_thread_ids=closed_thread_ids(session),
     )
     assert reading.ok, reading.errors
     executor = RecordsExecutor(policy, session, lambda: session, session.user)

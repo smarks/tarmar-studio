@@ -45,7 +45,13 @@ from ..retrieval import (
     is_played_entry,
 )
 from . import events
-from .policy import REFUSAL_REASON, SETTLED_REASONS, TurnPolicy
+from .policy import (
+    REASON_ACTION_UNREADABLE,
+    REFUSAL_REASON,
+    SETTLED_REASONS,
+    THREAD_ACTIONS,
+    TurnPolicy,
+)
 
 #: The heading above the character list.
 ROSTER_HEADING = "Session characters:"
@@ -456,6 +462,17 @@ def entity_lines(session: GMSession | None, kind: str) -> list[str]:
     )
 
 
+def _thread_ids(session: GMSession | None, *, resolved: bool) -> list[int]:
+    """The ids of this session's threads that are, or are not, resolved."""
+    if session is None:
+        return []
+    return list(
+        StoryThread.objects.filter(session=session, resolved=resolved).values_list(
+            "pk", flat=True
+        )
+    )
+
+
 def open_thread_ids(session: GMSession | None) -> list[int]:
     """Every thread this session still has open, by id (issue #627).
 
@@ -463,13 +480,16 @@ def open_thread_ids(session: GMSession | None) -> list[int]:
     ``resolve_thread`` is held to, and an older thread the block no longer
     lists is still one the party may finish.
     """
-    if session is None:
-        return []
-    return list(
-        StoryThread.objects.filter(session=session, resolved=False).values_list(
-            "pk", flat=True
-        )
-    )
+    return _thread_ids(session, resolved=False)
+
+
+def closed_thread_ids(session: GMSession | None) -> list[int]:
+    """Every thread this session has closed, by id (issue #222).
+
+    A plan closing one of these again is refused with the rest of the plan
+    kept, rather than read as no plan at all.
+    """
+    return _thread_ids(session, resolved=True)
 
 
 def person_names(session: GMSession | None) -> list[str]:
@@ -528,6 +548,9 @@ class CampaignBlock:
     #: purpose -- the listed threads are capped, and closing an older one the
     #: block did not list is a right answer, not an invented id.
     open_thread_ids: Sequence[int] = ()
+    #: Every closed thread's id, uncapped and not part of the block: closing
+    #: one again is refused, not sent back to the model (issue #222).
+    closed_thread_ids: Sequence[int] = ()
 
     @classmethod
     def of(cls, session: GMSession | None) -> "CampaignBlock":
@@ -540,6 +563,7 @@ class CampaignBlock:
             threads=thread_lines(session),
             person_names=person_names(session),
             open_thread_ids=open_thread_ids(session),
+            closed_thread_ids=closed_thread_ids(session),
         )
 
     @property
@@ -928,6 +952,11 @@ def refusal_lines(
     what it has already learned the hard way.
 
     Distinct by action and reason: the same refusal three times is one line.
+    A thread action's refusal is never listed (issue #222): "there is no open
+    thread 4" stops being true when a thread opens or a Game Master reopens
+    one by hand, and the open threads are in the state block anyway. Nor is
+    an action refused because the plan wrote it wrongly twice: one slip is
+    no reason not to plan that action again.
 
     Args:
         session: The session, or ``None`` before there is one.
@@ -941,9 +970,15 @@ def refusal_lines(
     for payload in recent:
         frame = (payload or {}).get("frame") or {}
         error = str(frame.get("error") or "")
-        if frame.get("ran") or not error:
+        kind = str(frame.get("kind") or "")
+        if (
+            frame.get("ran")
+            or not error
+            or kind in THREAD_ACTIONS
+            or frame.get(REFUSAL_REASON) == REASON_ACTION_UNREADABLE
+        ):
             continue
-        said.setdefault((str(frame.get("kind") or ""), error), None)
+        said.setdefault((kind, error), None)
         if len(said) >= MAX_REFUSALS_LISTED:
             break
     return [f"- {kind}: {error}" for kind, error in said]
