@@ -381,9 +381,10 @@ class ActAndStateEndpointTest(LobbyViewTestMixin):
     @with_fixed_refusals
     def test_a_submission_with_no_menu_is_refused_when_the_pause_has_one(self):
         """The page answers a pause with a token by sending it back (#215
-        review); a body without one was composed on a page that cannot say
-        which menu it chose from, so the endpoint refuses it. The service,
-        which scripts call with no menu, does not."""
+        review); a body without one comes from a page loaded before the
+        update that added it, which no new choice can fix, so the endpoint
+        asks for a reload. The service, which scripts call with no menu,
+        does not refuse."""
         battle, _seat = self.awaiting_battle()
         chosen = battle.pending_input_json["candidates"][0]
         self.login_as(self.player)
@@ -395,7 +396,10 @@ class ActAndStateEndpointTest(LobbyViewTestMixin):
                 response = self.post_without_a_menu(battle, payload)
 
                 self.assertEqual(response.status_code, 400, response.content)
-                self.assertIn("services.stale_menu", response.json()["error"])
+                self.assertIn(
+                    "services.page_from_before_update", response.json()["error"]
+                )
+                self.assertNotIn("services.stale_menu", response.json()["error"])
                 battle.refresh_from_db()
                 self.assertEqual(battle.status, Battle.STATUS_AWAITING)
                 self.assertEqual(battle.turn_inputs_json, {})

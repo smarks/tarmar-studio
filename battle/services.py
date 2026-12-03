@@ -12,9 +12,9 @@ import functools
 import hashlib
 import json
 import random
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import asdict, dataclass, replace
-from typing import Concatenate
+from typing import Any, Concatenate
 
 from django.db import transaction
 from django.utils import timezone
@@ -94,6 +94,7 @@ from .refusals import BattleRefusal
 from .signals import battle_ended
 from .spells import get_spell
 from .wording import game_master_name, words
+from .wording import listed as in_prose
 
 
 class DraftFieldError(BattleRefusal):
@@ -2355,11 +2356,10 @@ def _settle_control_change(
     one, unconfirmed: the same case as a ruling's (#154, #169). So where any
     figure's effective mode changed, the stored choices from the earliest
     such figure on, in this turn's order, are dropped; the seats that act
-    before it chose on a board the change does not touch, and keep theirs
-    (:func:`_choices_before_the_change`). The awaited seat, or the first
-    one the turn now stops for, is asked at once
-    (:func:`_clear_seated_choices`); an awaited figure the AI now speaks for
-    is no longer waited on. A change that leaves every figure deciding as it
+    before it chose on a board the change does not touch, and keep theirs.
+    The awaited seat, or the first one the turn now stops for, is asked at
+    once (:func:`_clear_seated_choices`); an awaited figure the AI now
+    speaks for is no longer waited on. A change that leaves every figure deciding as it
     did only files its line.
 
     Args:
@@ -2375,68 +2375,7 @@ def _settle_control_change(
     changed = set(manual_controllers(battle)) ^ set(manual_before)
     if not changed:
         return _control_event(battle, message, payload)
-    kept, first_changed = _choices_before_the_change(battle, changed)
-    return _clear_seated_choices(
-        battle, message, payload, kept=kept, first_changed=first_changed
-    )
-
-
-class _ReachedTheChange(Exception):
-    """A dry run of the turn reached a figure whose controller changed."""
-
-    def __init__(self, combatant_id: int) -> None:
-        super().__init__(f"Combatant {combatant_id}'s controller changed")
-        self.combatant_id = combatant_id
-
-
-def _choices_before_the_change(
-    battle: Battle, changed: Collection[int]
-) -> tuple[dict, int | None]:
-    """The stored choices made before the first figure in ``changed`` acts.
-
-    The turn is run on a copy of the board, as :func:`_ask_the_next_seat`
-    runs it, until it reaches a figure in ``changed`` or stops for a seat
-    with no choice. Every seat decided before that point decided on a board
-    the change does not touch, so its stored choice stands; nothing of the
-    run is kept. When the turn cannot be run (no board yet, or a
-    record-writing fight whose records moved), no choice is kept.
-
-    Args:
-        battle: The battle, locked by the caller, the change already made.
-        changed: The figures whose controller the change changed.
-
-    Returns:
-        The stored choices to keep, by seat, and the first changed figure
-        the run reached (None when it reached none).
-    """
-    inputs = battle.turn_inputs_json or {}
-    if not inputs or not battle.state_json:
-        return {}, None
-    profile = profiles.for_battle(battle)
-    state = profile.load(battle.state_json)
-    if _pools_answer_to_records(battle) and _moved_figures(battle, state):
-        return {}, None
-    decide = _human_decider(profile, manual_controllers(battle), inputs)
-    decided: set[str] = set()
-
-    def until_the_change(state, actor):
-        combatant_id = profile.actor_id(actor)
-        if combatant_id in changed:
-            raise _ReachedTheChange(combatant_id)
-        decided.add(str(combatant_id))
-        return decide(state, actor)
-
-    first_changed: int | None = None
-    try:
-        profile.run_turn(state, profile.roller(), until_the_change)
-    except _ReachedTheChange as reached:
-        first_changed = reached.combatant_id
-    except PlayerInputNeeded:
-        # The turn stops for a seat with no choice before any changed figure
-        # acts, so every choice stored so far was made ahead of the change.
-        first_changed = None
-    kept = {seat: choice for seat, choice in inputs.items() if seat in decided}
-    return kept, first_changed
+    return _clear_seated_choices(battle, message, payload, changed=changed)
 
 
 def set_battle_control_mode(
@@ -2608,92 +2547,147 @@ def _clear_seated_choices(
     message: str,
     payload: dict,
     *,
-    kept: dict | None = None,
-    first_changed: int | None = None,
+    changed: Collection[int] | None = None,
 ) -> BattleEvent | None:
-    """Ask every seat again after a change mid-turn, and log the change.
+    """Ask the seats again after a change mid-turn, and log the change.
 
     A stored choice was made against a menu whose rows, odds and costs came
     from the board and the rulings as they stood. A path that changes either
     between the choice and its replay (the Game Master taking the pools from
     the records, issue #154; a figure taken off the board; a Game Master's
     ruling, #169) would leave a choice that is still legal to play
-    unconfirmed with odds nobody saw, so every stored choice is dropped and
-    the log line, ``message``, says so in the configured ``choices_cleared``
-    sentence when there was one. A control change keeps the choices of the
-    seats that act before the figure it changed (``kept``), and its line
-    says which were cleared in ``later_choices_cleared``.
+    unconfirmed with odds nobody saw, so every stored choice is dropped. A
+    change of who decides some figures (``changed``) alters only the turn
+    from the earliest of them on, so the choices of the seats that act
+    before it stand (:func:`_dry_run_turn`).
 
-    A person whose move was awaited gets a fresh menu at once (#215,
-    :func:`_ask_the_next_seat`), without the Game Master pressing Advance
-    again. The caller saves the battle (:data:`SEATED_CHOICE_FIELDS`).
+    A person whose move was awaited gets a fresh menu at once (#215),
+    without the Game Master pressing Advance again: the same run of the turn
+    that settles which choices stand finds who it now stops for. The log
+    line, ``message``, names what was cleared: every choice in the
+    configured ``choices_cleared``, some in ``later_choices_cleared``, and
+    nothing when nothing was. The caller saves the battle
+    (:data:`SEATED_CHOICE_FIELDS`).
 
     Args:
         battle: The battle, locked by the caller, the change already made.
         message: The change's log line.
         payload: The log line's payload.
-        kept: The stored choices that stand, by seat; none when omitted.
-        first_changed: The figure from which a control change cleared the
-            choices, named in its line when it kept any.
+        changed: The figures a control change changed the controller of;
+            None for a change that alters every seat's turn.
 
     Returns:
         The log line (None when the battle has no log yet).
     """
-    kept = dict(kept or {})
-    cleared = set(battle.turn_inputs_json or {}) - set(kept)
-    battle.turn_inputs_json = kept
+    stored = dict(battle.turn_inputs_json or {})
     was_awaiting = battle.status == Battle.STATUS_AWAITING
+    run = None
+    if was_awaiting or (changed is not None and stored):
+        run = _dry_run_turn(
+            battle, stored if changed is not None else {}, changed=changed or ()
+        )
+    battle.turn_inputs_json = dict(run.kept) if run is not None else {}
     if was_awaiting:
         battle.pending_input_json = {}
         battle.status = Battle.STATUS_PAUSED
+        if run is not None and run.needed is not None:
+            _park_on_awaited_seat(battle, run.needed)
+    # A choice the menu no longer offers is dropped as the battle parks, so
+    # what was cleared is read once it has.
+    cleared = [seat for seat in stored if seat not in battle.turn_inputs_json]
     said = ""
-    if cleared and kept and first_changed is not None:
-        changed_figure = battle.combatants.get(pk=first_changed)
+    if cleared and battle.turn_inputs_json:
+        names = dict(
+            battle.combatants.filter(pk__in=cleared).values_list("pk", "display_name")
+        )
         said = words().services.later_choices_cleared.format(
-            name=changed_figure.display_name
+            names=in_prose([names[int(seat)] for seat in cleared if int(seat) in names])
         )
     elif cleared:
         said = words().services.choices_cleared
-    event = _control_event(battle, message + said, payload)
-    # After the log line, so the menu is built from the very state the next
-    # advance loads.
-    if was_awaiting:
-        _ask_the_next_seat(battle)
-    return event
+    # The run read the board before this line was filed: the line moves
+    # only the log's numbering, which no decision or menu reads.
+    return _control_event(battle, message + said, payload)
 
 
-def _ask_the_next_seat(battle: Battle) -> None:
-    """Pause on the seat the turn would stop for, without running it (#215).
+@dataclass(frozen=True)
+class _DryRun:
+    """What a run of the turn on a copy of the board found (#215).
 
-    The turn is run on a copy of the board with the same seed and decider
-    :func:`advance_turn` uses, so the seat and menu found are the ones the
-    next advance would find; nothing of the run is kept. When it stops for a
-    person, the battle parks on that person's menu
-    (:func:`_park_on_awaited_seat`). When nobody would stop it, or the
-    records moved under a record-writing fight (the advance would refuse),
-    the battle stays paused between turns and the Game Master advances: a
-    change mid-turn never commits a turn of its own.
+    Attributes:
+        kept: The stored choices that stand, by seat.
+        needed: Where the run stopped for a person; None when nobody
+            stopped it.
+    """
+
+    kept: Mapping[str, Any]
+    needed: PlayerInputNeeded | None
+
+
+def _dry_run_turn(
+    battle: Battle, inputs: Mapping[str, Any], *, changed: Collection[int] = ()
+) -> _DryRun | None:
+    """Run the turn on a copy of the board, as the next advance would.
+
+    The same seed and decider :func:`advance_turn` uses, so the seat and
+    menu found are the ones the next advance would find; nothing of the run
+    is kept, and a change mid-turn never commits a turn of its own. The
+    stored choices in ``inputs`` stand for the seats the turn decides before
+    the first figure in ``changed``; from that figure on, a stored choice was
+    made on a turn the change alters, so it is set aside and its seat asked
+    again.
 
     Args:
-        battle: The battle, locked by the caller and paused.
+        battle: The battle, locked by the caller.
+        inputs: The stored choices to replay, by seat.
+        changed: The figures whose controller changed; none, and every
+            choice in ``inputs`` stands.
+
+    Returns:
+        What the run found; None when the turn cannot be run, because the
+        battle has no board yet or the records moved under a record-writing
+        fight (the advance would refuse), and then no choice stands.
     """
-    controllers = manual_controllers(battle)
-    if not controllers or not battle.state_json:
-        return
+    if not battle.state_json:
+        return None
     profile = profiles.for_battle(battle)
     state = profile.load(battle.state_json)
     if _pools_answer_to_records(battle) and _moved_figures(battle, state):
-        return
-    decide = _human_decider(profile, controllers, battle.turn_inputs_json or {})
+        return None
+    # The decider reads this as each seat decides, so a choice set aside here
+    # is asked again when its seat's turn comes.
+    standing = dict(inputs)
+    decide = _human_decider(profile, manual_controllers(battle), standing)
+    kept: dict[str, Any] = {}
+    reached_the_change = False
+
+    def deciding(state, actor):
+        nonlocal reached_the_change
+        combatant_id = profile.actor_id(actor)
+        if not reached_the_change and combatant_id in changed:
+            reached_the_change = True
+            for seat in set(standing) - set(kept):
+                del standing[seat]
+        seat = str(combatant_id)
+        if not reached_the_change and seat in standing:
+            kept[seat] = standing[seat]
+        return decide(state, actor)
+
     try:
-        profile.run_turn(state, profile.roller(), decide)
+        profile.run_turn(state, profile.roller(), deciding)
     except PlayerInputNeeded as needed:
-        _park_on_awaited_seat(battle, needed)
+        return _DryRun(kept=kept, needed=needed)
+    return _DryRun(kept=kept, needed=None)
 
 
 #: ``pending_input_json``'s key for the token naming the menu a pause offers
 #: (#215 review), which the page sends back with its choice.
 MENU_TOKEN_KEY = "menu"
+#: The menu a choice sent with no token names (#215 review): the act
+#: endpoint's, for a body without one. Only a page from before the token
+#: sends that, so a pause that carries a token asks for a reload rather than
+#: a new choice. No token is empty, so this never names a real menu.
+NO_MENU_SENT = ""
 
 
 def menu_token(candidates: list[dict]) -> str:
@@ -4416,7 +4410,9 @@ def record_player_action(
     review): a Game Master's ruling rebuilds the awaited figure's menu on the
     same figure and turn, and a choice sent from the old one is refused. The
     page always sends it; a caller that composed no menu (``None``) is held
-    to the figure and turn alone.
+    to the figure and turn alone. :data:`NO_MENU_SENT` is the act
+    endpoint's body with no token, from a page older than the token, which
+    a pause with a token refuses, asking for a reload.
 
     The submitted option must also be one of the pending menu's candidates
     (the deterministic replay re-derives that menu and re-checks — the
@@ -4476,6 +4472,8 @@ def record_player_action(
         # A pause stored before the token existed carries none, and is held
         # to the figure and turn alone.
         awaited_menu = pending.get(MENU_TOKEN_KEY)
+        if menu == NO_MENU_SENT and awaited_menu is not None:
+            raise BattleRefusal(refusal_words().services.page_from_before_update)
         if menu is not None and awaited_menu is not None and menu != awaited_menu:
             raise BattleRefusal(
                 refusal_words().services.stale_menu.format(name=seat.display_name)

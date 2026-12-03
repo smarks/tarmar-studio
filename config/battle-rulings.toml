@@ -510,10 +510,10 @@ figure_owed = ", owed {owed_was}→{owed}"
 # chosen this turn (#154, #169): those choices were made against the old board
 # and rulings, so each seat is asked again.
 choices_cleared = ". The choices already made this turn were cleared: each seat chooses again as things now stand"
-# Added instead to a control change mid-turn that kept the choices of the
-# seats acting before {name}, the first figure whose controller changed: only
-# the choices from that figure on were made on a turn the change alters.
-later_choices_cleared = ". The choices made this turn from {name} on were cleared: those seats choose again as things now stand"
+# Added instead to a control change mid-turn that kept some choices: the
+# seats acting before the first figure whose controller changed chose on a
+# turn it does not alter. {names} are the seats whose choices were cleared.
+later_choices_cleared = ". The choices {names} made this turn were cleared: the change alters the turn they were made on"
 # A restart.
 stays_dead = "{names} stays dead: the record says so, and a restart does not bring anyone back. A Game Master revives a character on its sheet"
 stay_dead = "{names} stay dead: the record says so, and a restart does not bring anyone back. A Game Master revives a character on its sheet"

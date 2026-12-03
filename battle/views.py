@@ -110,6 +110,7 @@ from .services import (
     MAX_TEAM_NAME,
     MENU_TOKEN_KEY,
     MIN_COMBATANTS,
+    NO_MENU_SENT,
     StalePools,
     add_draft_entry,
     add_draft_team,
@@ -165,10 +166,6 @@ BATTLE_DETAIL_TEMPLATE = "battle/battle_detail.html"
 #: "on" for a checked box, script tends to send "1" or "true", and all three
 #: mean the same thing to every endpoint that reads one.
 TRUTHY_FORM_VALUES = frozenset({"1", "true", "on"})
-
-#: The menu a choice posted with no ``menu`` names (#215 review): none. No
-#: pause's token is empty, so a pause that carries one refuses it.
-NO_MENU_SENT = ""
 
 
 def _form_flag(value) -> bool:
@@ -2717,12 +2714,12 @@ def battle_act(request, pk):
             destination=destination,
             as_ai=as_ai,
             # The menu the page composed the choice on (#215 review). A body
-            # without one names no menu, so a pause that carries a token
-            # refuses it as made on a menu that changed: a tab still running
-            # a battle.js from before the token. A pause stored before the
-            # token is held to the figure and turn alone. The service, which
-            # scripts and tests call with no menu, stays lenient; this is
-            # decided there, under the battle's lock.
+            # without one comes from a tab still running a battle.js from
+            # before the token, which a pause carrying a token refuses and
+            # asks to be reloaded. A pause stored before the token is held to
+            # the figure and turn alone. The service, which scripts and tests
+            # call with no menu, stays lenient; this is decided there, under
+            # the battle's lock.
             menu=str(data[MENU_TOKEN_KEY]) if MENU_TOKEN_KEY in data else NO_MENU_SENT,
         )
     except StalePools as stale:

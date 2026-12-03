@@ -23,11 +23,12 @@ not None``) silently missed a guest's seat entirely.
 """
 
 import json
+from unittest import mock
 
 from django.test import Client
 from django.urls import reverse
 
-from battle import control
+from battle import control, services
 from battle.access import Actor, decides_for
 from battle.engine.state import BattleState
 from battle.models import Battle, BattleEvent
@@ -534,6 +535,41 @@ class HandOffMidTurnTest(BaseTestCase):
                 middle.display_name,
             )
         )
+
+    def test_the_line_names_only_the_choices_cleared(self):
+        """A stored choice the replayed menu no longer offers is dropped
+        before the changed figure is reached: the line names that seat
+        alone, not every choice of the turn (#215 review)."""
+        first, second, third = self.three_seats()
+        self.battle = self.choose_first_option()
+        stored = dict(self.battle.turn_inputs_json)
+        stored[str(second)] = {
+            **stored[str(second)],
+            "letter": "an option never offered",
+        }
+        Battle.objects.filter(pk=self.battle.pk).update(turn_inputs_json=stored)
+        middle = self.battle.combatants.get(pk=second)
+
+        battle = self.hand(third, control.AUTOMATIC)
+
+        self.assertEqual(battle.turn_inputs_json, {str(first): stored[str(first)]})
+        self.assertEqual(battle.pending_input_json["combatant_id"], second)
+        line = self.last_line(battle)
+        self.assertTrue(
+            says(line, words().services.later_choices_cleared, middle.display_name)
+        )
+        self.assertFalse(says(line, words().services.choices_cleared))
+
+    def test_one_run_of_the_turn_settles_the_choices_and_the_next_seat(self):
+        """The choices kept and the seat asked come from the same run."""
+        _first, second, _third = self.three_seats()
+
+        with mock.patch(
+            "battle.services._dry_run_turn", wraps=services._dry_run_turn
+        ) as dry_run:
+            self.hand(second, control.AUTOMATIC)
+
+        self.assertEqual(dry_run.call_count, 1)
 
     def test_a_seat_after_the_awaited_one_changing_leaves_the_pause_alone(self):
         """The awaited seat acts before the change, so its menu stands."""

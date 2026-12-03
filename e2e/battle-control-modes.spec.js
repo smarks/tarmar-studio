@@ -23,6 +23,7 @@ const { test, expect, createBattleViaSetup } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { battleLine, battleLineParts } = require('./rulings');
 const { menuWords, sentencePattern } = require('./turn-menu');
+const { readDjangoJson } = require('./django');
 
 /**
  * Open the per-combatant disclosure so its rows can be driven.
@@ -176,6 +177,64 @@ test.describe('Battle control modes', () => {
         for (const part of battleLineParts('control', 'hands_to_ai')) {
             await expect(handed).toContainText(part);
         }
+    });
+
+    test('handing a seat that chose to the AI keeps the choices made before it', async ({ adminPage }) => {
+        await createBattleViaSetup(adminPage, {
+            name: uniqueName('E2E Partial clear'),
+            fighters: 3,
+            seed: 42,
+            controlMode: 'manual',
+        });
+        const battleId = Number(adminPage.url().match(/\/battles\/(\d+)\//)[1]);
+        const advance = adminPage.locator('#advance-turn');
+        const panel = adminPage.locator('#turn-panel');
+        const awaitedName = async () => (await advance.textContent())
+            .trim().replace(/^Waiting on /, '').replace(/'s move$/, '');
+        const chooseFirstOption = async () => {
+            await expect(panel).toBeVisible();
+            await panel.locator('.turn-option').first().click();
+            await panel.locator('.turn-confirm').click();
+        };
+
+        // The first seat chooses, then the second; the turn waits on the third.
+        await adminPage.click('#advance-turn');
+        await expect(advance).toHaveText(/^Waiting on .+'s move$/);
+        const first = await awaitedName();
+        await chooseFirstOption();
+        await expect(advance).not.toContainText(first);
+        await expect(advance).toHaveText(/^Waiting on .+'s move$/);
+        const second = await awaitedName();
+        await chooseFirstOption();
+        await expect(advance).not.toContainText(second);
+        await expect(advance).toHaveText(/^Waiting on .+'s move$/);
+        const third = await awaitedName();
+
+        // The Game Master hands the second seat to the AI mid-turn.
+        await openWhoDecides(adminPage);
+        const row = adminPage.locator('#battle-control .control-combatant')
+            .filter({ hasText: second }).first();
+        await row.locator('select[name="control_mode"]').selectOption('automatic');
+        await row.locator('button:has-text("Set")').click();
+        await adminPage.waitForURL(/\/tarmar\/battles\/\d+\/$/);
+
+        // The turn the second seat chose on changes from it on, so its choice
+        // goes and the log says whose; the first seat's choice stands, and the
+        // third seat is asked again with no Advance (#154 review, #215).
+        await expect(advance).toHaveText(new RegExp(`Waiting on ${third}'s move`));
+        const handed = adminPage.locator('.event-status').last();
+        await expect(handed).toContainText(
+            battleLine('services', 'later_choices_cleared', { names: second })
+        );
+        await expect(handed).not.toContainText(battleLine('services', 'choices_cleared'));
+        const standing = readDjangoJson(`
+import json
+from battle.models import Battle
+battle = Battle.objects.get(pk=${battleId})
+names = dict(battle.combatants.values_list('pk', 'display_name'))
+print('STANDING', json.dumps([names[int(seat)] for seat in battle.turn_inputs_json]))
+`, 'STANDING');
+        expect(standing).toEqual([first]);
     });
 
     test('set every combatant to follow the battle clears the overrides', async ({ adminPage }) => {
