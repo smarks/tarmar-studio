@@ -29,12 +29,12 @@ from types import ModuleType
 from typing import Protocol
 
 from common.helpers import whole_number
-from common.roles import GAME_MASTER
 
 from . import combat, dice
 from .constants import MAX_ARMOR_STOPS
 from .equipment import get_item, get_shield_bonus
 from .equipment_rules import equipment_rules
+from .refusal_words import refusal_words
 from .services import append_dice_log
 from .skill_checks import injury_penalty, unconscious_refusal
 from .weapon_skill import resolve_weapon_skill
@@ -140,10 +140,7 @@ def _selected_weapon(character, weapon_index):
     # request could still name one, and letting it through would raise a plain
     # ValueError out of the dice parser — a 500, not a 400.
     if not damage_is_rollable(item_data):
-        raise AttackValidationError(
-            f"This weapon's damage is the {GAME_MASTER}'s to adjudicate, so it "
-            "cannot be resolved here"
-        )
+        raise AttackValidationError(refusal_words().attack.damage_not_rollable)
     return index, item, item_data, weapon_class
 
 

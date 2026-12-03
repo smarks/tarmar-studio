@@ -211,6 +211,13 @@ never_cast_cell = "learned, never cast"
 # sentence states it as a count rather than agreeing a plural with it).
 dice_log_dropped = "The dice log keeps the latest {kept} lines, so this is not every roll the character made. Earlier lines dropped: {dropped}."
 
+# characters.attack's words: why the attack panel's endpoint refuses a weapon
+# it cannot resolve. The panel does not offer one, so a hand-built request
+# reads these.
+[attack]
+# The weapon's damage is not dice the panel can roll.
+damage_not_rollable = "This weapon's damage is the Game Master's to adjudicate, so it cannot be resolved here."
+
 # characters.models' words (issue #157): why a one-roll record is refused,
 # which a Game Master importing a file that states a bad one reads.
 # {allowed}: the fields a record may name; {given}: the names it gave that are

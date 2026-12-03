@@ -12,6 +12,7 @@ sentence built in code spells a role name itself.
 """
 
 import ast
+import json
 import os
 import re
 import subprocess
@@ -30,15 +31,19 @@ from django.urls import reverse
 from common.role_names import RoleName, RoleNames, RoleNamesError, load_role_names
 from common.test_helpers import BaseTestCase, tracked_text_files
 from gm.retrieval import EXCLUDED_CORPUS_DIRS
+from reference.paths import CANON_NON_PAGE_NAMES, DEFAULT_CANON_DIR
+from reference.rules_file import RULINGS_FIELD
 
 ROOT = Path(settings.BASE_DIR)
 
 #: Every way a page has spelled either role: the names in use, the
 #: abbreviation "GM" the decision retired, "Games Master", and "Dungeon
-#: Master". Upper-case GM and DM only, so code names (``is_dm``, ``gm:chat``,
-#: ``dm-rules``) are not role names.
+#: Master", written apart, hyphenated or run together ("Game-Master-only",
+#: "Gamemaster"); "GM-adjudicated" is GM before a hyphen, which the word
+#: boundary already finds. Upper-case GM and DM only, so code names
+#: (``is_dm``, ``gm:chat``, ``dm-rules``) are not role names.
 ROLE_WORDS = re.compile(
-    r"\b(?:[Gg]ames? [Mm]asters?|[Dd]ungeon [Mm]asters?|GMs?|DMs?)\b"
+    r"\b(?:[Gg]ames?[ -]?[Mm]asters?|[Dd]ungeon[ -]?[Mm]asters?|GMs?|DMs?)\b"
 )
 
 #: Strings that carry a role's letters without naming the role to anyone.
@@ -132,6 +137,8 @@ KEPT_SPELLINGS: dict[str, tuple[str, ...]] = {
     # sheet matches on. Its rename belongs to the canon and has an issue of
     # its own; until then the page shows the value the record holds.
     "reference/content/public-rules/characters/location.md": ("Consult GM",),
+    # The same value where the default canon declares it.
+    "reference/default_canon/character-rules.json": ("Consult GM",),
     # tarmar-engine vendors these two pages as spec snapshots, and
     # battle/tests/test_rules_drift.py holds the page to the snapshot, so
     # their wording changes with an engine release, not here.
@@ -142,6 +149,39 @@ KEPT_SPELLINGS: dict[str, tuple[str, ...]] = {
         "Your GM will tell you what happens.",
     ),
 }
+
+
+def reference_pages() -> Iterator[tuple[Path, str]]:
+    """Each reference page a person is shown or the model reads: the site's
+    pages but ``proposals/`` (drafts nobody is shown, which gm.retrieval
+    skips), and the default canon's pages but its prompt text, guides and
+    author's documents (``CANON_NON_PAGE_NAMES``)."""
+    # git's pathspec "*" crosses directories: every page, at any depth
+    # ("**/" would miss the top-level ones).
+    for path, text in tracked_text_files(
+        "reference/content/*.md", "reference/default_canon/*.md"
+    ):
+        if path.is_relative_to(DEFAULT_CANON_DIR):
+            skipped = CANON_NON_PAGE_NAMES
+            parts = path.relative_to(DEFAULT_CANON_DIR).parts
+        else:
+            skipped = EXCLUDED_CORPUS_DIRS
+            parts = path.relative_to(ROOT / "reference" / "content").parts
+        if not skipped.intersection(parts):
+            yield path, text
+
+
+def _string_values(table: object, skip: str = "") -> Iterator[str]:
+    """Every string in parsed TOML or JSON, but under a key named ``skip``."""
+    if isinstance(table, dict):
+        for key, value in table.items():
+            if key != skip:
+                yield from _string_values(value, skip)
+    elif isinstance(table, list):
+        for value in table:
+            yield from _string_values(value, skip)
+    elif isinstance(table, str):
+        yield table
 
 
 def _without(line: str, phrases: tuple[str, ...]) -> str:
@@ -498,21 +538,10 @@ class NoPageSpellsARoleNameTest(SimpleTestCase):
         one role-names.toml declares: a retired spelling (GM, Games Master) or
         a name left behind by a rename fails here."""
         allowed = configured_names()
-
-        def values(table: object) -> Iterator[str]:
-            if isinstance(table, dict):
-                for value in table.values():
-                    yield from values(value)
-            elif isinstance(table, list):
-                for value in table:
-                    yield from values(value)
-            elif isinstance(table, str):
-                yield table
-
         stray = [
             f"{path.name}: {word!r} in {value!r}"
             for path in sorted((ROOT / "config").glob("*.toml"))
-            for value in values(tomllib.loads(path.read_text(encoding="utf-8")))
+            for value in _string_values(tomllib.loads(path.read_text(encoding="utf-8")))
             for word in ROLE_WORDS.findall(value)
             if word not in allowed
         ]
@@ -520,23 +549,31 @@ class NoPageSpellsARoleNameTest(SimpleTestCase):
 
     def test_the_reference_pages_use_only_the_configured_names(self):
         """The reference pages are prose and spell the names, as the wording
-        files do, but only ones role-names.toml declares. The pages under
-        ``proposals/`` are drafts nobody is shown and the model never reads
-        (gm.retrieval skips them), so they are not scanned."""
+        files do, but only ones role-names.toml declares: the site's own pages
+        and the default canon's."""
         allowed = configured_names()
         stray = [
             f"{_relative(path)}:{number}: {word!r} in {line.strip()!r}"
-            for path, text in tracked_text_files(
-                # git's pathspec "*" crosses directories: every page, at
-                # any depth ("**/" would miss the top-level ones).
-                "reference/content/*.md"
-            )
-            if not EXCLUDED_CORPUS_DIRS.intersection(
-                path.relative_to(ROOT / "reference" / "content").parts
-            )
+            for path, text in reference_pages()
             for number, line in enumerate(text.splitlines(), start=1)
             for word in ROLE_WORDS.findall(
                 _without(line, KEPT_SPELLINGS.get(_relative(path), ()))
+            )
+            if word not in allowed
+        ]
+        self.assertEqual(stray, [], "\n".join(stray))
+
+    def test_the_default_canons_rules_use_only_the_configured_names(self):
+        """The default canon's rules files hold what pages show (nav titles,
+        table labels). Every string counts except the ``rulings`` record,
+        which reference.rules_file checks for shape and nothing reads."""
+        allowed = configured_names()
+        stray = [
+            f"{_relative(path)}: {word!r} in {value!r}"
+            for path, text in tracked_text_files("reference/default_canon/*.json")
+            for value in _string_values(json.loads(text), skip=RULINGS_FIELD)
+            for word in ROLE_WORDS.findall(
+                _without(value, KEPT_SPELLINGS.get(_relative(path), ()))
             )
             if word not in allowed
         ]
@@ -597,13 +634,19 @@ class GuardFindsWhatItShouldTest(SimpleTestCase):
             '    messages.error(request, "Ask the DM")\n'
             '    audit_logger.info("DM %s acted", 1)\n'
             '    logging.getLogger(__name__).error("GM gone")\n'
+            'HYPHENED = "damage is GM-adjudicated"\n'
+            'JOINED = ("a Game-Master-only value", "the Gamemaster", "GameMasters")\n'
+            'CODE = ("is_dm", "gm:chat", "dm-rules", "game_master")\n'
         )
         self.assertEqual(
-            [line for line, _text in python_role_words(source)], [4, 8, 11]
+            sorted(line for line, _text in python_role_words(source)),
+            [4, 8, 11, 14, 15, 15, 15],
         )
         self.assertEqual(
-            [line for line, _text in python_role_words(source, frozenset({"PROMPT"}))],
-            [8, 11],
+            sorted(
+                line for line, _text in python_role_words(source, frozenset({"PROMPT"}))
+            ),
+            [8, 11, 14, 15, 15, 15],
         )
 
 

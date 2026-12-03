@@ -1,4 +1,4 @@
-# Magic Mechanics (GM Reference)
+# Magic Mechanics (Game Master Reference)
 
 How the risks of casting play out at the table. Each page restates what the public [magic rules](/tarmar/reference/public-rules/magic/) tell players, and nothing more: this default canon adds no hidden numbers. Where the public rules are silent, the Game Master decides.
 
