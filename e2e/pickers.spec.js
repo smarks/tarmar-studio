@@ -20,6 +20,7 @@
 const { test, expect, loginAs, searchPicker, chooseToAttach } = require('./fixtures');
 const { runDjangoShell, readDjangoShell } = require('./django');
 const { specAccount, deleteSpecAccountsScript } = require('./accounts');
+const { ROLE_NAMES } = require('./role-names');
 
 const PAGE_SIZE = 50;
 const MADE = PAGE_SIZE + 5;
@@ -227,7 +228,7 @@ print("SEEDED", character.pk, sessions[0])
         await searchPicker(page, `#play-with-gm-search-${seeded.character}`, nightOf(0));
         await expect(select.locator('option')).toHaveCount(2);
         await select.selectOption(String(seeded.oldest));
-        await page.locator('form.play-with-gm button:has-text("Play with the Game Master")').click();
+        await page.locator(`form.play-with-gm button:has-text("Play with the ${ROLE_NAMES.ai.formal}")`).click();
         await page.waitForURL(new RegExp(`/tarmar/gm/\\?session=${seeded.oldest}$`));
         await expect(page.locator('.gm-sheet .gm-sheet-name')).toHaveText(nameOf(MADE - 1));
     });

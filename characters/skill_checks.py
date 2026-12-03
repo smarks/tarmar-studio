@@ -23,6 +23,8 @@ aged scores everywhere except the creation-time checks.
 
 from dataclasses import dataclass
 
+from common.roles import GAME_MASTER
+
 from .constants import CHARACTER_ATTRIBUTE_FIELDS
 from .dice import (
     ATTRIBUTE_CHECK_LOG_LABEL,
@@ -57,7 +59,7 @@ LITERACY_SKILL = "literacy"
 #: from the Literacy skill").
 ILLITERATE_REASON = (
     "This character failed the literacy check, the check to be literate at "
-    "all, and cannot read; only a Game Master can call for a Literacy check"
+    f"all, and cannot read; only a {GAME_MASTER} can call for a Literacy check"
 )
 
 
@@ -69,7 +71,7 @@ def literacy_unsettled_reason() -> str:
     ruled = f" (or, at {origins}, ruled)" if origins else ""
     return (
         f"This character's literacy check has not been rolled{ruled}, so nothing "
-        "says they can read; only a Game Master can call for a Literacy check "
+        f"says they can read; only a {GAME_MASTER} can call for a Literacy check "
         "until it is"
     )
 
@@ -237,7 +239,7 @@ class SkillCheck:
         dice = (
             f"{self.dice} {list(self.faces)} = {self.dice_total}"
             if not self.stated
-            else f"{self.dice} stated by a Game Master = {self.dice_total}"
+            else f"{self.dice} stated by a {GAME_MASTER} = {self.dice_total}"
         )
         attribute = self.attribute[:3].upper()
         text = (
@@ -249,7 +251,7 @@ class SkillCheck:
             text += f" {self.injury_penalty:+d} injured"
         text += f" = {self.total}"
         if self.substituted:
-            text += f" ({attribute} named by a Game Master)"
+            text += f" ({attribute} named by a {GAME_MASTER})"
         if self.difficulty is not None:
             text += f" vs {self.difficulty}"
         if self.outcome:
@@ -365,7 +367,7 @@ def skill_check(
         attribute is not None or stated_total is not None or difficulty is not None
     ):
         raise CharacterChangeError(
-            "Only a Game Master can set the difficulty, name the attribute or "
+            f"Only a {GAME_MASTER} can set the difficulty, name the attribute or "
             "state the dice"
         )
     if attribute is not None and attribute not in CHARACTER_ATTRIBUTE_FIELDS:
@@ -373,7 +375,7 @@ def skill_check(
     used = attribute or governing
     if used is None:
         raise CharacterChangeError(
-            f"No rule names the attribute {skill_name} rides on; a Game Master "
+            f"No rule names the attribute {skill_name} rides on; a {GAME_MASTER} "
             "names one for the check"
         )
     if difficulty is not None and not 0 <= difficulty <= MAX_DIFFICULTY:
@@ -509,7 +511,7 @@ class AttributeCheck:
             f"{self.attribute[:3].upper()} {self.attribute_score}"
             + (f" {self.injury_penalty:+d} injured" if self.injury_penalty else "")
             + (
-                f" {self.modifier:+d} modifier set by a Game Master"
+                f" {self.modifier:+d} modifier set by a {GAME_MASTER}"
                 if self.modifier
                 else ""
             )
@@ -579,7 +581,7 @@ def attribute_check(
         raise CharacterChangeError(f"Unknown attribute: {attribute}")
     if not is_game_master and (stated_total is not None or modifier):
         raise CharacterChangeError(
-            "Only a Game Master can set a modifier or state the dice"
+            f"Only a {GAME_MASTER} can set a modifier or state the dice"
         )
     rules = skill_rules().attribute_check
     limit = rules.game_master_modifier_limit
@@ -593,7 +595,7 @@ def attribute_check(
     if stated_total is not None:
         check_stated_total(rules, stated_total)
         dice_total = stated_total
-        dice = f"{rules.dice} stated by a Game Master = {stated_total}"
+        dice = f"{rules.dice} stated by a {GAME_MASTER} = {stated_total}"
     else:
         dice_total, dice = roll_dice_logged(rules.dice, roller)
         append_dice_log(

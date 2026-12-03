@@ -16,6 +16,7 @@ const { test, expect, loginAs, TEST_USER, chooseToAttach } = require('./fixtures
 const { uniqueName } = require('./unique-name');
 const { battleLine } = require('./rulings');
 const { runDjangoShell, readDjangoShell } = require('./django');
+const { ROLE_NAMES } = require('./role-names');
 
 /** Leave a mark on the page that a reload would wipe. */
 async function markThePage(page) {
@@ -136,7 +137,7 @@ test.describe('GM panel — Battle tab', () => {
         await expect(page.locator('.message.assistant').last()).toContainText('The fight moves to the board');
         // What the player typed was a request; the line says who set the foes (#841).
         await expect(page.locator('.message.assistant').last())
-            .toContainText('You asked for "two gray wolves"; the Game Master set the foes.');
+            .toContainText(`You asked for "two gray wolves"; the ${ROLE_NAMES.ai.formal} set the foes.`);
         await page.screenshot({ path: testInfo.outputPath('battle-tab.png'), fullPage: true });
 
         // Advance: the turn stops at Aldwin, whose move is the player's.

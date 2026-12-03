@@ -29,6 +29,7 @@ from types import ModuleType
 from typing import Protocol
 
 from common.helpers import whole_number
+from common.roles import GAME_MASTER
 
 from . import combat, dice
 from .constants import MAX_ARMOR_STOPS
@@ -140,7 +141,8 @@ def _selected_weapon(character, weapon_index):
     # ValueError out of the dice parser — a 500, not a 400.
     if not damage_is_rollable(item_data):
         raise AttackValidationError(
-            "This weapon's damage is GM-adjudicated, so it cannot be resolved here"
+            f"This weapon's damage is the {GAME_MASTER}'s to adjudicate, so it "
+            "cannot be resolved here"
         )
     return index, item, item_data, weapon_class
 

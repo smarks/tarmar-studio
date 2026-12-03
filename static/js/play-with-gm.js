@@ -78,7 +78,7 @@
             showRefusal(
                 form,
                 answer.data.error
-                    ? `The Game Master could not take this character: ${answer.data.error}.`
+                    ? `The ${roleName('ai', 'formal')} could not take this character: ${answer.data.error}.`
                     : `The server did not take the request (${answer.status} ${answer.statusText}).`
             );
             return false;

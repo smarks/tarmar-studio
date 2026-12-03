@@ -19,6 +19,7 @@ const { test, expect, loginAs, TEST_USER, TEST_ADMIN, chooseToAttach } = require
 const { uniqueName } = require('./unique-name');
 const { runDjangoShell, readDjangoShell } = require('./django');
 const { refusal, refusalFixedParts } = require('./refusals');
+const { ROLE_NAMES } = require('./role-names');
 
 /** A character for ``owner`` whose first turn on the board is their last. */
 function seedDyingCharacter(owner, name) {
@@ -191,7 +192,7 @@ test.describe('GM session — the Characters pane draws every character one way'
             expect(builtLabels).toContain(label);
         }
         expect(builtLabels.indexOf('Literacy')).toBe(builtLabels.indexOf('Background') + 1);
-        await expect(built.locator('.gm-sheet-purse')).toHaveText(/gp|Consult GM/);
+        await expect(built.locator('.gm-sheet-purse')).toHaveText(new RegExp(`gp|Consult ${ROLE_NAMES.human.informal}`));
     });
 });
 
@@ -272,7 +273,7 @@ session.save()
         const recap = page.locator('#gm-fold-recap');
         await expect(recap).toBeVisible();
         await expect(recap).toContainText('Recap so far');
-        await expect(recap).toContainText('The 4 messages above are now read by the Game Master as this recap');
+        await expect(recap).toContainText(`The 4 messages above are now read by the ${ROLE_NAMES.ai.formal} as this recap`);
         // Between the last folded message and the first kept one.
         const order = await page.locator('#messages > *').evaluateAll((nodes) => nodes.map((node) => node.id || node.textContent.replace(/\s+/g, ' ').trim()));
         const at = order.indexOf('gm-fold-recap');

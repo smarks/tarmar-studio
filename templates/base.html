@@ -24,6 +24,7 @@
     — those parse before anything at the end of the body, and they reference
     these names. No `defer`, for the same reason.
     {% endcomment %}
+    {% role_names_script %}
     <script src="{% static 'js/api.js' %}"></script>
     <link rel="stylesheet" href="{% static 'css/base.css' %}">
     {% if theme.stylesheet %}<link rel="stylesheet" href="{% static theme.stylesheet %}">{% endif %}
@@ -93,7 +94,7 @@
             {% endcomment %}
             {% menu_link 'battle:list' 'Battles' page='battles' %}
             {% menu_link 'reference:index' 'Reference' page='reference' %}
-            {% menu_link 'gm:chat' 'Game Master' page='gm' %}
+            {% role_name "ai" "informal" as ai_dm %}{% menu_link 'gm:chat' ai_dm page='gm' %}
             {% if user.is_authenticated and character %}
                 {# CharacterEditView sets active_page "character_editor"; this is the entry that value marks, so the editor gets the same you-are-here treatment as every other page in the menu. Deliberately not reusing "characters" for the editor: that would grey out the Characters link, and .disabled sets pointer-events: none, stranding you on the sheet. #}
                 <div class="menu-section">Character</div>

@@ -72,12 +72,12 @@ game_master_started_skill = "Only a Game Master can start {skill}, which is lear
 [purse]
 held = "{coin} gp"
 # A Rich character's starting coin until a Game Master records it (wealth.md).
-consult_gm = "Consult GM"
+consult_gm = "Consult DM"
 # Coin held while the starting coin is still consult_gm.
 held_and_unknown = "{held} + {unknown}"
 # {held} is what the purse holds; {unknown} is starting_coin_unknown, or nothing.
 not_enough = "Not enough coin: {reason} costs {cost} gp and the purse holds {held} gp{unknown}"
-starting_coin_unknown = " (the starting coin is Consult GM until a Game Master records it)"
+starting_coin_unknown = " (the starting coin is Consult DM until a Game Master records it)"
 paid = "paid {coin} gp ({reason}); purse {purse}"
 received = "received {coin} gp ({reason}); purse {purse}"
 # How the length refusal names a coin movement's reason.

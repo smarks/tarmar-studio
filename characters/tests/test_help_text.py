@@ -15,6 +15,7 @@ from characters.templatetags.character_help import help_for
 from characters.templatetags.dice_display import signed
 from characters.tests.fixed_refusals import with_fixed_refusals
 from common.number_words import number_in_words
+from common.roles import GAME_MASTER
 from common.rolling import parse_dice_specification
 from common.test_helpers import BaseTestCase
 
@@ -196,11 +197,13 @@ class AppearanceRulingTest(BaseTestCase):
         self.assertIn("If you roll a 1 or 6, ask the GM to further qualify", page)
 
         self.assertIn("A 1 or 6 stands", help_text()["appearance"])
-        self.assertIn("ask the GM to further qualify", help_text()["appearance"])
+        self.assertIn(
+            f"ask the {GAME_MASTER} to further qualify", help_text()["appearance"]
+        )
 
         self.login_as(self.user)
         response = self.client.get(f"/tarmar/characters/{self.character.pk}/")
-        self.assertContains(response, "ask the GM to further qualify")
+        self.assertContains(response, f"ask the {GAME_MASTER} to further qualify")
 
     def test_the_ruling_is_shown_whatever_the_roll(self):
         """It is field help, not a banner: the sheet states it from the start.
@@ -215,7 +218,9 @@ class AppearanceRulingTest(BaseTestCase):
                 self.character.appearance_roll = roll
                 self.character.save()
                 response = self.client.get(f"/tarmar/characters/{self.character.pk}/")
-                self.assertContains(response, "ask the GM to further qualify")
+                self.assertContains(
+                    response, f"ask the {GAME_MASTER} to further qualify"
+                )
 
 
 class CharacterCreateGuidanceTest(BaseTestCase):

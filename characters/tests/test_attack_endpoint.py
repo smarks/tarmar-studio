@@ -15,6 +15,7 @@ whatever the die does. The tests that need an exact face patch
 from unittest.mock import patch
 
 from characters.models import MAX_COMBAT_LOG_ENTRIES, Character
+from common.roles import GAME_MASTER
 from common.test_helpers import BaseTestCase
 
 CHARACTER_DEFAULTS = {
@@ -133,7 +134,9 @@ class AttackValidationEndpointTest(AttackEndpointTestBase):
         damage roll, which a miss never reaches, so a random die would pass this
         test most of the time by accident.
         """
-        self.assertIn("GM-adjudicated", self.assert_rejected(weapon_index=3))
+        self.assertIn(
+            f"the {GAME_MASTER}'s to adjudicate", self.assert_rejected(weapon_index=3)
+        )
 
     def test_an_unknown_armour_tier_is_rejected(self):
         self.assertIn(

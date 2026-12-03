@@ -3202,7 +3202,7 @@ describe("a player's sheet: rolled and awarded values (issues #748, #749, #752)"
             expect(document.querySelector(`[data-field="${field}"]`)).toBeNull();
         }
         expect(sword.querySelector('.item-mods-granted').textContent)
-            .toBe('Hit +2, Dmg -1 (set by gm-one, a Game Master)');
+            .toBe(`Hit +2, Dmg -1 (set by gm-one, a ${TEST_ROLE_NAMES.human.formal})`);
         expect(leather.querySelector('.item-mods-granted').textContent)
             .toBe('Stops +1 (not recorded who set them)');
         // The player still equips their own armour.
@@ -3923,7 +3923,7 @@ describe('the states a reload used to be needed for (#903)', () => {
         const choice = document.getElementById('play-with-gm-session-7');
         choice.value = '12';
         const refusal = slot.querySelector('.play-with-gm-error');
-        refusal.textContent = 'The Game Master could not take this character: Character is dead.';
+        refusal.textContent = `The ${TEST_ROLE_NAMES.ai.formal} could not take this character: Character is dead.`;
         refusal.hidden = false;
         choice.focus();
 

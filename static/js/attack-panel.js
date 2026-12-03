@@ -96,7 +96,7 @@ if (typeof module !== 'undefined' && module.exports) {
             rows.push(['Damage through', String(damage.final)]);
         }
         if (attack.severe) rows.push(['Severe', 'Confirmed severe critical']);
-        if (attack.bleeding) rows.push(['Bleeding', 'Reported for the GM to adjudicate']);
+        if (attack.bleeding) rows.push(['Bleeding', `Reported for the ${roleName('human', 'informal')} to adjudicate`]);
         if (damage.multiplier > 0) {
             rows.push(['Reaches Body', attack.reaches_body ? 'yes' : 'no']);
         }

@@ -72,6 +72,7 @@ from bestiary.models import CATEGORY_CHOICES, Beast
 from characters.constants import too_long
 from characters.models import Character
 from common.helpers import column_length, is_owner_or_manager
+from common.roles import AI_GAME_MASTER
 
 from .battle_report import battle_entry, pending_battle_entries
 from .character_schema import SCHEMA_IN_PROMPT_PREAMBLE, parse_extraction_reply
@@ -888,7 +889,7 @@ def opening_line(
     chosen = ""
     if requested is not None:
         asked = f'You asked for "{requested.strip()}"; ' if requested.strip() else ""
-        chosen = f"{asked}the Game Master set the foes. "
+        chosen = f"{asked}the {AI_GAME_MASTER} set the foes. "
     return (
         f"{chosen}The fight moves to the board: {party_names} against "
         f"{foe_names}. Play it out in the Battle tab — I will narrate from the "

@@ -19,5 +19,5 @@ has to exist there for the JS clone to find and un-hide.
     <h3><span data-name-chrome>{{ death_name }}</span> died</h3>
     <p class="death-cause">{{ death_cause }}</p>
     <p class="fatal-roll"{% if not fatal_check %} hidden{% endif %}>{% if fatal_check %}Fatal roll: {{ fatal_check|survival_roll }}{% endif %}</p>
-    <p class="death-note">A DM can resurrect this character.</p>
+    <p class="death-note">A {% role_name "human" "informal" %} can resurrect this character.</p>
 </div>

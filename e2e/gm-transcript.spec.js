@@ -16,6 +16,7 @@ const fs = require('fs');
 const { execSync } = require('child_process');
 const { test, expect, loginAs, TEST_ADMIN, TEST_USER } = require('./fixtures');
 const { refusal } = require('./refusals');
+const { ROLE_NAMES } = require('./role-names');
 
 function djangoShell(script) {
     return execSync(`uv run python manage.py shell -c "${script.replace(/"/g, '\\"')}"`, {
@@ -90,7 +91,7 @@ test.describe('GM chat — transcript download', () => {
 
         expect(download.suggestedFilename()).toMatch(new RegExp(`^gm-session-${sessionId}-transcript-e2e-\\d{8}-\\d{6}\\.txt$`));
         const text = await downloadedText(download);
-        expect(text).toContain('GM SESSION TRANSCRIPT');
+        expect(text).toContain(`${ROLE_NAMES.ai.formal.toUpperCase()} SESSION TRANSCRIPT`);
         expect(text).toContain('I push open the door.');
         // A player's file keeps the canon entry in place, its text withheld
         // (issue #225): no excerpt and no chunk id that names a page.
@@ -147,7 +148,7 @@ test.describe('GM chat — transcript download', () => {
                 page.waitForEvent('download'),
                 page.locator('#gm-transcript-button').click(),
             ]);
-            expect(await downloadedText(download)).toContain('GM SESSION TRANSCRIPT');
+            expect(await downloadedText(download)).toContain(`${ROLE_NAMES.ai.formal.toUpperCase()} SESSION TRANSCRIPT`);
         }
 
         expect(requests).toHaveLength(3);

@@ -35,6 +35,7 @@ from characters.skill_checks import (
 )
 from characters.skills import normalize_skill_name
 from common.helpers import is_owner_or_manager
+from common.roles import AI_GAME_MASTER
 
 from .. import maps, roster, rules_lookup
 from ..models import (
@@ -711,7 +712,7 @@ class RecordsExecutor:
                 )
             try:
                 note = move_coin_for_reason(
-                    character, amount, reason=action.reason or "Game Master"
+                    character, amount, reason=action.reason or f"{AI_GAME_MASTER}"
                 )
             except PurseError as refusal:
                 raise _Refused(str(refusal)) from refusal

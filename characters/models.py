@@ -13,6 +13,7 @@ from django.utils.text import capfirst
 
 from battle.magic_rules import magic_schools
 from common.helpers import column_length, whole_number
+from common.roles import DM, GAME_MASTER
 
 from .constants import (
     ATTRIBUTE_BONUS_FIELDS,
@@ -1888,13 +1889,13 @@ class Character(models.Model):
         """
         if self.origin_defers_to_game_master and self.literacy_ruling is not None:
             outcome = "Literate" if self.literacy_ruling else "Illiterate"
-            return f"{outcome} (Game Master's ruling)"
+            return f"{outcome} ({GAME_MASTER}'s ruling)"
         if self.literacy_roll is None:
             # Rolled once, then cleared by a Game Master's move to "Consult
             # GM", which publishes no check (#741). Anywhere else a missing
             # roll reads as not rolled, though the flag still holds the lock.
             if self.literacy_rolled and self.origin_defers_to_game_master:
-                return "Roll cleared; the Game Master decides"
+                return f"Roll cleared; the {GAME_MASTER} decides"
             return "Not rolled"
         modifier = self.location_literacy_modifier
         if self.is_literate is None or modifier is None:
@@ -1923,7 +1924,7 @@ class Character(models.Model):
         note a new session character is introduced with all read this.
         """
         coin = (
-            "Consult GM for starting coin"
+            f"Consult {DM} for starting coin"
             if self.starting_coin is None
             else f"{self.starting_coin} starting coin"
         )
@@ -1931,10 +1932,10 @@ class Character(models.Model):
         # GM") has only a Game Master to set it (FIELD_RULES), so its figure
         # is his (#801).
         if not wealth_gives_coin(self.wealth_level) and self.starting_coin is not None:
-            coin = f"{coin} (Game Master's figure)"
+            coin = f"{coin} ({GAME_MASTER}'s figure)"
         origin = f"origin {self.location}"
         if self.origin_ruling:
-            origin = f"{origin} ({self.origin_ruling}, the Game Master's ruling)"
+            origin = f"{origin} ({self.origin_ruling}, the {GAME_MASTER}'s ruling)"
         parts = (
             (origin, self.location_recorded),
             (

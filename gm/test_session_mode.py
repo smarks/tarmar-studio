@@ -23,6 +23,7 @@ than a badge that only reports.
 import json
 from unittest.mock import patch
 
+from django.conf import settings
 from django.utils.html import escape
 
 from common.helpers import SCRIPT_CALLER_HEADERS
@@ -517,7 +518,9 @@ class ModeSwitchedInPlaceTest(BaseTestCase):
         response = self._switch({"mode": MODE_AIDE, "session_id": session.pk})
 
         self.assertEqual(response.status_code, 404)
-        self.assertEqual(response.json()["error"], "GM session not found")
+        self.assertEqual(
+            response.json()["error"], settings.GM_REFUSAL_WORDS.views.session_not_found
+        )
         session.refresh_from_db()
         self.assertEqual(session.mode, MODE_PLAY)
 

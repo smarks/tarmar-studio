@@ -11,6 +11,7 @@
 const { execSync } = require('child_process');
 const { test, expect, loginAs, TEST_USER, TEST_ADMIN } = require('./fixtures');
 const { uniqueStamp } = require('./unique-name');
+const { ROLE_NAMES } = require('./role-names');
 
 function djangoShell(script) {
     return execSync(`uv run python manage.py shell -c "${script.replace(/"/g, '\\"')}"`, {
@@ -71,7 +72,7 @@ test.describe('GM chat — send to Claude', () => {
 
         await expect(page.locator('#gm-review-status')).toHaveText('Reviewed');
         await expect(page.locator('#gm-review-findings strong')).toHaveText('The twins merged.');
-        await expect(page.locator('.gm-review-discuss')).toContainText(`discuss GM review ${reviewId}`);
+        await expect(page.locator('.gm-review-discuss')).toContainText(`discuss ${ROLE_NAMES.ai.informal} review ${reviewId}`);
     });
 
     test('a player is not offered the button', async ({ page }) => {

@@ -1,5 +1,6 @@
 """The GM chat page names where it sits, like every other page (issue #339, item 13)."""
 
+from common.roles import AI_GAME_MASTER
 from common.test_helpers import BaseTestCase
 
 
@@ -13,7 +14,7 @@ class ChatPageNavigationTest(BaseTestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(
-            response.context["breadcrumb"][-1], {"label": "Game Master", "url": ""}
+            response.context["breadcrumb"][-1], {"label": AI_GAME_MASTER, "url": ""}
         )
         self.assertContains(
             response, '<nav class="breadcrumb" aria-label="Breadcrumb">'

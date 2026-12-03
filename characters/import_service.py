@@ -45,6 +45,7 @@ from accounts.models import User
 from character_export.export_utils import (
     EXPORTABLE_FIELDS,
 )
+from common.roles import GAME_MASTER
 
 from . import services
 from .constants import (
@@ -561,7 +562,7 @@ def _describe(name: str, value: object) -> str:
         return "the record that literacy was rolled"
     if name == "literacy_ruling":
         return (
-            "the Game Master's literacy ruling "
+            f"the {GAME_MASTER}'s literacy ruling "
             f"({'literate' if value else 'illiterate'})"
         )
     if name in ("skills", "spells") and isinstance(value, dict):
@@ -574,7 +575,7 @@ def _describe(name: str, value: object) -> str:
     if name in services.player_chosen_face_reasons():
         return (
             f"{name.replace('_', ' ')} {value} (a chain comes only from the dice "
-            "or a Game Master, and no character of yours is the record this "
+            f"or a {GAME_MASTER}, and no character of yours is the record this "
             "file came from)"
         )
     if name == "total_xp":
@@ -743,7 +744,7 @@ def _gear_left_out(equipment: Sequence[dict]) -> list[str]:
         quantity = int(entry.get("quantity", 1) or 1)
         called = (item or {}).get("name") or entry.get("name") or item_id
         if item is None:
-            left_out.append(f"{called} (a custom item is a Game Master's to add)")
+            left_out.append(f"{called} (a custom item is a {GAME_MASTER}'s to add)")
         else:
             left_out.append(f"{quantity} × {called} ({UNROLLED_WEALTH_BUYS_NOTHING})")
     return left_out

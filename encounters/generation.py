@@ -22,6 +22,7 @@ view resolves ``beast_slug`` to a ``Beast`` row itself.
 
 from dataclasses import dataclass
 
+from common.roles import GAME_MASTER
 from common.rolling import Roller, RollRecord
 
 MAIN_TABLE_SIZE = 20
@@ -67,7 +68,7 @@ _UNDEAD = EncounterEntry(name="Undead", beast_slug="ghoul", count="2d6")
 _GREAT_UNDEAD = EncounterEntry(
     name="Greater undead",
     beast_slug="headless-man",
-    note="Or another greater horror from the undead shelf, GM's choice.",
+    note=f"Or another greater horror from the undead shelf, {GAME_MASTER}'s choice.",
 )
 _SPIDERBAT = EncounterEntry(
     name="Spiderbats",

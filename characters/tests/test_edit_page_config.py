@@ -32,6 +32,7 @@ from characters.views.characters import (
     aging_preview_horizon_age,
     character_number_limits,
 )
+from common.roles import GAME_MASTER
 from common.test_helpers import BaseTestCase
 
 CHARACTER_DEFAULTS = {
@@ -356,7 +357,7 @@ class AttackPanelConfigBlockTest(BaseTestCase):
         self.assertEqual(
             response.context["attack_gm_adjudicated_weapons"], ["Club", "Bola"]
         )
-        self.assertContains(response, "damage varies, GM adjudicates")
+        self.assertContains(response, f"damage varies, the {GAME_MASTER} adjudicates")
 
     def test_no_footnote_when_every_weapon_is_resolvable(self):
         """The footnote is rendered hidden, so an equipment change can show it

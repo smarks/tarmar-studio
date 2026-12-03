@@ -22,6 +22,7 @@ Django-free on purpose, like :mod:`gm.engine`.
 
 from dataclasses import dataclass, replace
 
+from common.roles import AI_DM, AI_GAME_MASTER
 from common.rolling import RollRecord
 
 from .engine import roll_dice_record
@@ -137,7 +138,7 @@ def dice_line(resolution: RollResolution) -> str:
         ``"🎲 GM rolls 2d6 for the patrol's reaction: [4, 3] = 7"``.
     """
     request = resolution.request
-    who = request.roller or "GM"
+    who = request.roller or AI_DM
     what = f" for {request.purpose}" if request.purpose else ""
     if resolution.record is None:
         return (
@@ -150,7 +151,7 @@ def dice_line(resolution: RollResolution) -> str:
         f"[{_faces_text(record)}] = {record.total}"
     )
     if request.game_master_call:
-        line += f" (called by the Game Master: {request.game_master_call})"
+        line += f" (called by the {AI_GAME_MASTER}: {request.game_master_call})"
     return line
 
 

@@ -26,6 +26,7 @@ import random  # noqa: F401
 import re
 from collections.abc import Iterable
 
+from common.roles import DM
 from common.rolling import Roller, RollRecord, parse_dice_specification
 
 from .constants import (
@@ -595,7 +596,7 @@ def starting_coin_for_wealth(
         total = coin.base + bonus_roll
         return total, f"{coin.base} + {coin.dice_label}({bonus_roll}) = {total}"
     if coin is None:
-        return None, "Consult GM"
+        return None, f"Consult {DM}"
     return coin, str(coin)
 
 

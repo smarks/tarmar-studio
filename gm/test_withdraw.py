@@ -12,6 +12,7 @@ from battle.profiles import for_battle
 from battle.refusal_words import refusal_words
 from battle.services import restart_battle, take_seat, withdraw_from_fight
 from battle.wording import words
+from common.roles import AI_GAME_MASTER
 from common.test_helpers import BaseTestCase, create_character
 
 from .fight import start_fight
@@ -250,7 +251,7 @@ class WithdrawMidFightTest(BaseTestCase):
         entry = self.aldwin.history[-1]
         self.assertEqual(
             (entry["field"], entry["old"], entry["new"], entry["by"]),
-            ("Games Master session", "Road", "withdrawn", "alice"),
+            (f"{AI_GAME_MASTER} session", "Road", "withdrawn", "alice"),
         )
         self.session.refresh_from_db()
         self.assertEqual(

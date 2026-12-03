@@ -204,8 +204,8 @@ function setWorkingStatus(activity) {
     return;
   }
   showStatusLine(activity
-    ? `The Game Master is working: ${activity}`
-    : 'The Game Master is working');
+    ? `The ${roleName('ai', 'formal')} is working: ${activity}`
+    : `The ${roleName('ai', 'formal')} is working`);
 }
 
 /**
@@ -244,7 +244,7 @@ function addMessage(role, content, opts = {}) {
 
   const roleDiv = document.createElement('div');
   roleDiv.className = 'message-role';
-  roleDiv.textContent = role === 'user' ? 'You' : 'GM';
+  roleDiv.textContent = role === 'user' ? 'You' : roleName('ai', 'informal');
 
   const contentDiv = document.createElement('div');
   contentDiv.className = 'message-content';
@@ -540,8 +540,8 @@ async function failureReason(resp) {
     // is the honest thing to say, and it is what the player can act on.
   }
   return resp.statusText
-    ? `The Game Master could not answer (${resp.status} ${resp.statusText}).`
-    : `The Game Master could not answer (${resp.status}).`;
+    ? `The ${roleName('ai', 'formal')} could not answer (${resp.status} ${resp.statusText}).`
+    : `The ${roleName('ai', 'formal')} could not answer (${resp.status}).`;
 }
 
 /**
@@ -669,7 +669,7 @@ function showNewSessionInRail(id, details) {
  */
 function retryTurn(pending) {
   if (isStreaming) {
-    uiNotify('Wait for the Game Master to finish this turn, then retry.');
+    uiNotify(`Wait for the ${roleName('ai', 'formal')} to finish this turn, then retry.`);
     return false;
   }
   if (inputEl.value === pending.text) inputEl.value = '';
@@ -1073,7 +1073,7 @@ async function resumeOwnTurn(remembered) {
     showFailure(`That turn did not finish: ${data.error || 'the server gave no reason'}.`, null);
     return;
   }
-  setTurnRunning(`The Game Master is still working on your last message ("${remembered.message}"). ` +
+  setTurnRunning(`The ${roleName('ai', 'formal')} is still working on your last message ("${remembered.message}"). ` +
                  'The reply will appear here when it is ready.');
   awaitRunningTurn(remembered.id, {
     text: remembered.message,
@@ -1096,7 +1096,7 @@ function turnLostFromView(turnId) {
   removeThinking();
   const pending = inFlightUserMessage;
   inFlightUserMessage = null;
-  setTurnRunning('The connection to the Game Master dropped, but your turn is still ' +
+  setTurnRunning(`The connection to the ${roleName('ai', 'formal')} dropped, but your turn is still ` +
                  'running. The reply will appear here when it is ready.');
   awaitRunningTurn(turnId, pending);
 }
@@ -1214,7 +1214,7 @@ async function streamMessage(body) {
           // where the reply was being written when there is one, and at the
           // end of the chat when the turn was cut before a word arrived.
           showNotices(contentDiv ? contentDiv.parentElement : messagesEl, data.notices);
-          failTurn(data.error || 'The Game Master stopped without saying why.',
+          failTurn(data.error || `The ${roleName('ai', 'formal')} stopped without saying why.`,
                    contentDiv === null);
           return;
         }
@@ -1330,7 +1330,7 @@ async function streamMessage(body) {
       turnLostFromView(turnId);
       return;
     }
-    failTurn(`The connection to the Game Master broke: ${err.message}.`,
+    failTurn(`The connection to the ${roleName('ai', 'formal')} broke: ${err.message}.`,
              contentDiv === null);
     return;
   }
@@ -1914,7 +1914,7 @@ function removeDeletedSession(id) {
 function helpTable() {
   const rows = [
     ['`/roll NdN`', 'Roll dice (e.g., /roll 3d6, /roll 2d6+3)'],
-    ['`/state`', 'Ask the GM to summarize current game state'],
+    ['`/state`', `Ask the ${roleName('ai', 'formal')} to summarize current game state`],
     ['`/transcript`', 'Download this whole session as a text file, for debugging'],
   ];
   if (CHAT_CONFIG.reviewUrl) {
@@ -1922,7 +1922,7 @@ function helpTable() {
   }
   rows.push(
     ['`/rules <question>`', 'Precise rules lookup (slower)'],
-    ['`/fight [foes]`', 'Take the fight to the hex board (name the foes, or let the GM)'],
+    ['`/fight [foes]`', `Take the fight to the hex board (name the foes, or let the ${roleName('ai', 'formal')})`],
     ['`/rename <name>` (or `/save`)', 'Rename this session'],
     ['`/help`', 'Show this help'],
   );
@@ -1948,7 +1948,7 @@ if (lastHistoryReplyMarkdown) {
 // saved on the server whether or not the page watches; the page says so and
 // shows it when it lands.
 if (RUNNING_TURN) {
-  setTurnRunning(`The Game Master is still working on your last message ("${RUNNING_TURN.message}"). ` +
+  setTurnRunning(`The ${roleName('ai', 'formal')} is still working on your last message ("${RUNNING_TURN.message}"). ` +
                  'The reply will appear here when it is ready.');
   awaitRunningTurn(RUNNING_TURN.id, {
     text: RUNNING_TURN.message,

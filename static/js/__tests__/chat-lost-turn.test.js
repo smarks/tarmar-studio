@@ -90,7 +90,7 @@ function historyPage(html) {
 function renderedTurn(number, said, reply) {
     return `<div class="message user" data-history-turn="${number}"><div class="message-role">You</div>`
         + `<div class="message-content">${said}</div></div>`
-        + `<div class="message assistant" data-history-turn="${number}"><div class="message-role">GM</div>`
+        + `<div class="message assistant" data-history-turn="${number}"><div class="message-role">${TEST_ROLE_NAMES.ai.informal}</div>`
         + `<div class="message-content" data-markdown>${reply}</div></div>`;
 }
 
@@ -256,7 +256,7 @@ describe('a stream lost after the turn started', () => {
 
         await chat.streamMessage({ session_id: 7, message: 'I search the crypt' });
 
-        expect(alert.mock.calls[0][0]).toContain('The connection to the Game Master broke');
+        expect(alert.mock.calls[0][0]).toContain(`The connection to the ${TEST_ROLE_NAMES.ai.formal} broke`);
         expect(document.getElementById('gm-turn-running').hidden).toBe(true);
     });
 });

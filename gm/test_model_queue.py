@@ -17,6 +17,7 @@ from django.conf import settings
 from django.test import SimpleTestCase, override_settings
 from django.utils import timezone
 
+from common.roles import AI_GAME_MASTER
 from common.test_helpers import BaseTestCase
 
 from . import views
@@ -235,7 +236,7 @@ class ShippedQueueWordingTest(SimpleTestCase):
     def test_the_line_says_the_game_master_is_busy_with_another_table(self):
         self.assertEqual(
             views.queue_status_line(1, 5),
-            "The Game Master is busy with another table: a turn started before "
+            f"The {AI_GAME_MASTER} is busy with another table: a turn started before "
             "yours is still running (5s so far)",
         )
 

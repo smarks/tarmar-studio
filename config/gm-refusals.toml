@@ -11,7 +11,7 @@
 # What anyone without a Game Master's account is told.
 game_master_only = "Only a Game Master sets the records at this table by hand; a player's records follow the story."
 # Why a recap correction is refused while a turn runs.
-recap_while_turn_running = "The Game Master is still answering a message in this session, and that turn may rewrite the recap. Correct it once the reply has appeared."
+recap_while_turn_running = "The AI-Game Master is still answering a message in this session, and that turn may rewrite the recap. Correct it once the reply has appeared."
 # {label}: how the refusal names the field ("The thread", "The recap").
 not_text = "{label} must be text"
 needed = "{label} is needed"
@@ -80,32 +80,32 @@ unaddressed_player_character = "the message did not name {name} (or the party) a
 [views]
 # What the player reads when a turn or a fight fails on an exception nobody
 # wrote for them (issue #13); the exception itself goes to the log.
-server_error = "The Game Master ran into an error on the server and could not finish. It has been logged; send your message again in a moment."
+server_error = "The AI-Game Master ran into an error on the server and could not finish. It has been logged; send your message again in a moment."
 # A second message to a session whose turn is still running (issue #515).
-turn_already_running = "The Game Master is still answering your last message in this session. Its reply will appear here when it is ready; send this one after that."
+turn_already_running = "The AI-Game Master is still answering your last message in this session. Its reply will appear here when it is ready; send this one after that."
 # A message or a fight sent while the account already has as many turns
 # running as it may at once, across all its sessions (issue #174).
-too_many_turns_running = "The Game Master is already answering as many of your messages as one account may have running at once. Wait for a reply to appear, then send this one."
+too_many_turns_running = "The AI-Game Master is already answering as many of your messages as one account may have running at once. Wait for a reply to appear, then send this one."
 # A message or a fight sent while the site already has as many turns running
 # as it serves at once (issue #174).
-site_turns_full = "The Game Master is busy with as many tables as the site can serve at once. Wait a moment, then send this one again."
+site_turns_full = "The AI-Game Master is busy with as many tables as the site can serve at once. Wait a moment, then send this one again."
 # /fight while a message is still being answered (issue #836).
-fight_while_turn_running = "The Game Master is still answering your last message in this session. Start the fight once the reply has appeared."
+fight_while_turn_running = "The AI-Game Master is still answering your last message in this session. Start the fight once the reply has appeared."
 # /fight when the model cannot be asked who the party faces.
-fight_model_unreachable = "The Game Master could not be reached to choose who you face. Nothing was started; try the fight again in a moment."
+fight_model_unreachable = "The AI-Game Master could not be reached to choose who you face. Nothing was started; try the fight again in a moment."
 # A Retry of a turn that finished after its page lost the stream (issue #515).
 turn_already_answered = "That message was already answered while the page was away. Reload the page to see the reply."
 # When the model's plan could not be read twice over (issue #590).
-plan_unreadable = "The Game Master could not work out what to record or roll for that message, so nothing was changed. Try asking again in other words."
+plan_unreadable = "The AI-Game Master could not work out what to record or roll for that message, so nothing was changed. Try asking again in other words."
 invalid_session_id = "Invalid session_id"
-session_not_found = "GM session not found"
+session_not_found = "AI-Game Master session not found"
 invalid_character_id = "Invalid character_id"
 character_not_found = "Character not found"
 message_not_text = "message must be a string"
 no_message = "No message provided"
 # /rules when the canon's rules directory is missing.
 rules_not_found = "Rules directory not found"
-turn_not_found = "GM turn not found"
+turn_not_found = "AI-Game Master turn not found"
 name_not_text = "name must be a string"
 no_session_id = "No session_id"
 session_needs_name = "A session needs a name"
@@ -126,10 +126,10 @@ since_not_turn = "since must be the number of a turn"
 before_not_thread = "before must be the id of a thread"
 
 [fight]
-name_a_foe = "Name at least one foe, or leave it blank to ask the GM"
-could_not_say_who = "The GM could not say who you face — try naming the foes"
-found_nobody = "The GM found nobody to fight — try naming the foes"
-no_foes_in_bestiary = "The Game Master could not find foes for that in the bestiary — try asking again"
+name_a_foe = "Name at least one foe, or leave it blank to ask the AI-Game Master"
+could_not_say_who = "The AI-Game Master could not say who you face — try naming the foes"
+found_nobody = "The AI-Game Master found nobody to fight — try naming the foes"
+no_foes_in_bestiary = "The AI-Game Master could not find foes for that in the bestiary — try asking again"
 bestiary_empty = "The bestiary is empty — load the catalog before fighting"
 # {calling}: what was asked for, quoted.
 not_a_calling = "{calling} is not a calling"

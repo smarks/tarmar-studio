@@ -21,6 +21,7 @@ const {
 } = require('./fixtures');
 const { uniqueName, uniqueStamp } = require('./unique-name');
 const { runDjangoShell } = require('./django');
+const { ROLE_NAMES } = require('./role-names');
 
 const CREATE_URL = '/tarmar/characters/create/';
 const HOME_URL = '/tarmar/';
@@ -176,7 +177,7 @@ test.describe('the journal shows the player what is theirs (#827, #924, #952)', 
         await atEveryWidth(page, JOURNAL_URL, 'journal-characters', testInfo, async () => {
             const row = page.locator('.journal-character', { hasText: name });
             const link = row.locator(`a[href="${sheetPath}"]`);
-            const play = row.getByRole('button', { name: `Play ${name} with the Game Master` });
+            const play = row.getByRole('button', { name: `Play ${name} with the ${ROLE_NAMES.ai.formal}` });
             await expect(link).toHaveText(name);
             await expect(row.locator('.status-badge')).toHaveText('Ready');
             await expect(play).toBeVisible();
@@ -188,7 +189,7 @@ test.describe('the journal shows the player what is theirs (#827, #924, #952)', 
         });
 
         await page.goto(JOURNAL_URL);
-        await page.getByRole('button', { name: `Play ${name} with the Game Master` }).click();
+        await page.getByRole('button', { name: `Play ${name} with the ${ROLE_NAMES.ai.formal}` }).click();
 
         await page.waitForURL(/\/tarmar\/gm\/\?session=\d+$/);
         const sessionId = new URL(page.url()).searchParams.get('session');
@@ -224,7 +225,7 @@ test.describe('the sheet takes the character to the Game Master (#828)', () => {
         });
 
         await page.goto(firstSheet);
-        await page.getByRole('button', { name: 'Play with the Game Master' }).click();
+        await page.getByRole('button', { name: `Play with the ${ROLE_NAMES.ai.formal}` }).click();
         await page.waitForURL(/\/tarmar\/gm\/\?session=\d+$/);
         const sessionId = new URL(page.url()).searchParams.get('session');
         await expect(page.locator('.gm-sheet-name')).toHaveText(first);
@@ -239,7 +240,7 @@ test.describe('the sheet takes the character to the Game Master (#828)', () => {
         const second = uniqueName('Sheet Two');
         await createCharacter(page, second);
         await page.getByLabel(`Take ${second} to`).selectOption(sessionId);
-        await page.getByRole('button', { name: 'Play with the Game Master' }).click();
+        await page.getByRole('button', { name: `Play with the ${ROLE_NAMES.ai.formal}` }).click();
 
         await page.waitForURL(new RegExp(`/tarmar/gm/\\?session=${sessionId}$`));
         await expect(page.locator('.gm-sheet-name')).toHaveText([first, second]);
@@ -254,14 +255,14 @@ test.describe('the sheet takes the character to the Game Master (#828)', () => {
             body: JSON.stringify({ error: 'Character is dead' }),
         }));
 
-        await page.getByRole('button', { name: 'Play with the Game Master' }).click();
+        await page.getByRole('button', { name: `Play with the ${ROLE_NAMES.ai.formal}` }).click();
 
         const refusal = page.locator('.play-with-gm-error');
-        await expect(refusal).toHaveText('The Game Master could not take this character: Character is dead.');
+        await expect(refusal).toHaveText(`The ${ROLE_NAMES.ai.formal} could not take this character: Character is dead.`);
         await expect(page).toHaveURL(/\/characters\/\d+\/$/);
         // No timer takes it away.
         await page.waitForTimeout(3000);
         await expect(refusal).toBeVisible();
-        await expect(page.getByRole('button', { name: 'Play with the Game Master' })).toBeEnabled();
+        await expect(page.getByRole('button', { name: `Play with the ${ROLE_NAMES.ai.formal}` })).toBeEnabled();
     });
 });

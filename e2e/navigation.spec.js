@@ -8,6 +8,7 @@
 
 const { test, expect, createBattleViaSetup } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
+const { ROLE_NAMES } = require('./role-names');
 
 test.describe('Navigation trail', () => {
     test('a character sheet trails back to the character list', async ({ adminPage }) => {
@@ -52,7 +53,7 @@ test.describe('Navigation trail', () => {
             ['/tarmar/gm/ruins/', 'Ruin generator'],
             ['/tarmar/accounts/profile/', 'Profile'],
             ['/tarmar/characters/create/', 'New character'],
-            ['/tarmar/gm/', 'Game Master'],
+            ['/tarmar/gm/', ROLE_NAMES.ai.formal],
         ]) {
             await adminPage.goto(path);
             await expect(adminPage.locator('.breadcrumb [aria-current="page"]')).toHaveText(label);

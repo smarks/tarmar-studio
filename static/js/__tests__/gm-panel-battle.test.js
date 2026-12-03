@@ -161,7 +161,7 @@ describe('startFight', () => {
         loadTab();
         global.fetch.mockReturnValue(jsonResponse({ ok: true, session_id: 12, battle_id: 4, battle_name: 'x' }));
         const done = panelBattle.startFight('   ');
-        expect(document.getElementById('gm-panel-battle-status').textContent).toBe('Asking the GM who you face…');
+        expect(document.getElementById('gm-panel-battle-status').textContent).toBe(`Asking the ${TEST_ROLE_NAMES.ai.formal} who you face…`);
         await done;
         expect(JSON.parse(global.fetch.mock.calls[0][1].body).foes).toBe('');
     });

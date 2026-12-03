@@ -11,7 +11,7 @@ passes its own configured sentence (tarmar-studio #199).
     <p class="visibility-choice-note">{{ visibility_note }}</p>
     <label>
         <input type="radio" name="visibility" value="private"{% if visibility != "public" %} checked{% endif %}>
-        Private &mdash; only you and the DMs can see it
+        Private &mdash; only you and the {% role_name "human" "informal_plural" %} can see it
     </label>
     <label>
         <input type="radio" name="visibility" value="public"{% if visibility == "public" %} checked{% endif %}>

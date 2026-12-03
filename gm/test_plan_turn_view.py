@@ -7,6 +7,7 @@ from unittest.mock import Mock, patch
 
 from django.test import override_settings
 
+from common.roles import AI_DM
 from common.test_helpers import (
     BaseTestCase,
     logged_exception,
@@ -262,7 +263,9 @@ class PlanTurnViewTest(PlanTurnTestCase):
         rolls = [frame["gm_roll"] for frame in sent if "gm_roll" in frame]
         self.assertEqual(len(rolls), 1)
         self.assertTrue(
-            rolls[0]["line"].startswith("🎲 GM rolls 2d6 for the patrol's reaction")
+            rolls[0]["line"].startswith(
+                f"🎲 {AI_DM} rolls 2d6 for the patrol's reaction"
+            )
         )
         self.assertEqual(sent[-1]["gm_rolls"], rolls)
         session = GMSession.objects.get(pk=sent[-1]["session_id"])
@@ -467,7 +470,7 @@ class PlanTurnTranscriptTest(PlanTurnTestCase):
         text = self.client.get(
             f"/tarmar/gm/sessions/{sent[-1]['session_id']}/transcript/"
         ).content.decode()
-        self.assertIn("roll: 🎲 GM rolls 1d6: [", text)
+        self.assertIn(f"roll: 🎲 {AI_DM} rolls 1d6: [", text)
 
 
 class AFailureWithNoMessageTest(PlanTurnTestCase):

@@ -13,6 +13,7 @@ from characters import attack, combat
 from characters.equipment_rules import equipment_rules
 from characters.models import Character
 from characters.tests.rules_fixtures import DEFAULT_EQUIPMENT_CATALOG
+from common.roles import GAME_MASTER
 from common.test_helpers import TEST_PASSWORD
 
 CHARACTER_DEFAULTS = {
@@ -157,7 +158,7 @@ class AttackValidationTest(AttackServiceTestBase):
         """
         with self.assertRaises(attack.AttackValidationError) as caught:
             self.resolve(ScriptedRoller(d20s=[19]), weapon_index=5)
-        self.assertIn("GM-adjudicated", str(caught.exception))
+        self.assertIn(f"the {GAME_MASTER}'s to adjudicate", str(caught.exception))
 
     def test_every_unrollable_catalog_weapon_is_recognised_as_such(self):
         """The five the catalog actually carries, checked against the catalog.

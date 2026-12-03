@@ -15,6 +15,7 @@
 import json
 from pathlib import Path
 
+from common.roles import DM
 from reference.paths import CANON_NAV_FILE_NAME, CANON_URL_PREFIX, DM_RULES_DIR
 
 
@@ -259,7 +260,7 @@ REFERENCE_NAV = [
         ],
     },
     {
-        "title": "DM Rules",
+        "title": f"{DM} Rules",
         "slug": "dm-rules",
         "dm_only": True,
         "guides": ["gms_guide"],

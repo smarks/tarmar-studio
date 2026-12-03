@@ -41,6 +41,7 @@ from characters.skills import (
     track_labels,
 )
 from characters.templatetags.dice_display import in_aging_order, survival_roll
+from common.roles import DM
 from common.test_helpers import BaseTestCase, FacesRoller
 from gm import engine
 from gm.engine import MODE_AIDE
@@ -494,7 +495,7 @@ class SkillAndAttributeChecksTest(SeatedSkillRulesTestCase):
         html = self.client.get(
             f"/tarmar/characters/{self.character.pk}/"
         ).content.decode()
-        self.assertIn("3d4 rolled at the table (Game Master)", html)
+        self.assertIn(f"3d4 rolled at the table ({DM})", html)
         self.assertRegex(html, r'name="total" min="3" max="12"')
         self.assertIn('<option value="rope"', html)
         self.assertNotIn('<option value="stealth"', html)

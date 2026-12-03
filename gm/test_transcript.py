@@ -15,6 +15,7 @@ from unittest.mock import patch
 from django.core.management import CommandError, call_command
 from django.test import override_settings
 
+from common.roles import AI_GAME_MASTER
 from common.test_helpers import BaseTestCase
 from gm.engine import dm_system_prompt, system_prompt
 from gm.models import GMEvent, GMPromptSnapshot, GMSession, GMTurnRecord
@@ -791,7 +792,7 @@ class TranscriptCommandTest(BaseTestCase):
 
         call_command("gm_transcript", self.session.pk, stdout=out)
 
-        self.assertIn("GM SESSION TRANSCRIPT", out.getvalue())
+        self.assertIn(f"{AI_GAME_MASTER.upper()} SESSION TRANSCRIPT", out.getvalue())
         self.assertIn("Hello from the table.", out.getvalue())
         # The operator reads the excerpts whole, as a Game Master does (#225).
         self.assertIn(EXCERPT_MARKER, out.getvalue())

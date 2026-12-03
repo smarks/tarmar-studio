@@ -77,6 +77,7 @@ from characters.views.characters import (
     _parse_point_buy_attributes,
     _point_buy_defaults,
 )
+from common.roles import DM
 from common.rolling import Roller
 from common.test_helpers import BaseTestCase, create_character
 from gm.character_schema import character_json_schema, extraction_prompt
@@ -274,7 +275,7 @@ class TablesTest(SeatedRulesTestCase):
 
     def test_the_starting_coin_is_the_canons(self) -> None:
         self.assertEqual(starting_coin_for_wealth("Poor"), (5, "5"))
-        self.assertEqual(starting_coin_for_wealth("Wealthy"), (None, "Consult GM"))
+        self.assertEqual(starting_coin_for_wealth("Wealthy"), (None, f"Consult {DM}"))
         self.assertFalse(wealth_gives_coin("Wealthy"))
         self.assertTrue(wealth_gives_coin("Comfortable"))
         bonus = Roller(seed=59).roll("2d6", purpose="2d6").total

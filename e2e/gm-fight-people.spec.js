@@ -12,6 +12,7 @@
 const { test, expect, TEST_ADMIN, TEST_USER, chooseToAttach } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { runDjangoShell } = require('./django');
+const { ROLE_NAMES } = require('./role-names');
 
 /**
  * A complete character for this worker's Game Master (or `owner`) to take
@@ -84,6 +85,6 @@ test.describe('GM fight — people among the foes', () => {
         }
         const opening = page.locator('.message.assistant').last();
         await expect(opening).toContainText('2 × Bandit (a person: unarmoured duelist)');
-        await expect(opening).toContainText('the Game Master set the foes');
+        await expect(opening).toContainText(`the ${ROLE_NAMES.ai.formal} set the foes`);
     });
 });

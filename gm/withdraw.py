@@ -29,6 +29,7 @@ from characters.models import Character
 from characters.services import DeadCharacterWrite, changing
 from common.decorators import rate_limit
 from common.helpers import database_integer
+from common.roles import AI_GAME_MASTER
 
 from .fight import fight_in_progress
 from .models import GMSession
@@ -140,7 +141,7 @@ def withdraw(character: Character, session_id: int, owner) -> bool:
             mark_played=False,
             dead=DeadCharacterWrite.SESSION,
         ) as change:
-            change.note("Games Master session", session.name, "withdrawn")
+            change.note(f"{AI_GAME_MASTER} session", session.name, "withdrawn")
         if session.battle_id is not None:
             withdraw_from_fight(session.battle_id, character, by=owner)
     return True
