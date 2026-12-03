@@ -179,10 +179,17 @@ document.querySelectorAll('[data-markdown]').forEach(el => {
 /** Where scrollToBottom last put the transcript, to tell its scroll events
  * from the reader's. */
 let endScrolledTo = null;
+/**
+ * Whether the reader is at the latest turn: set by every scroll of the
+ * reader's own and by every scroll to the end, the page's sends among them,
+ * so a reader who scrolled up and then sent is at the end again.
+ */
+let readerAtEnd = true;
 
 function scrollToBottom() {
   messagesEl.scrollTop = messagesEl.scrollHeight;
   endScrolledTo = messagesEl.scrollTop;
+  readerAtEnd = true;
 }
 
 /** How near the end, in pixels, still counts as reading the latest turn. */
@@ -203,7 +210,6 @@ function transcriptAtEnd() {
 // A scroll event of scrollToBottom's own can arrive after the box has shrunk,
 // when the transcript no longer reads as at its end, so it is not the
 // reader's say: the browser sends scroll events before it reports a resize.
-let readerAtEnd = true;
 if (messagesEl) {
   messagesEl.addEventListener('scroll', () => {
     if (messagesEl.scrollTop === endScrolledTo) return;
@@ -214,6 +220,105 @@ if (messagesEl) {
     new ResizeObserver(() => { if (readerAtEnd) scrollToBottom(); }).observe(messagesEl);
   }
 }
+
+// --- The session's tools on a phone (issue #206) ----------------------------
+// The session search, the mode's description, the session's name and the
+// command bar fold behind the mode strip's "Session tools" control, so the
+// conversation takes most of a phone's screen. They fold from the first
+// paint: base.html marks a page whose scripts run, and chat.css folds on that
+// mark on a small screen unless the page's data-session-tools says open, so on
+// a desktop this changes nothing anyone sees and without JavaScript nothing
+// folds. Here the control opens and closes them, and they stay open, or open,
+// while anything in them shows an error, which folded would go unseen; the
+// control's label says so then, from configured words, so a press that does
+// not fold them is not a dead one. It is wired here, ahead of the rest of the
+// page, so a failure further down this file cannot leave a phone with the
+// tools folded and a control that does nothing.
+
+/** The page element that carries the state, and the control. */
+const SESSION_TOOLS_PAGE_SELECTOR = '.chat-page';
+const SESSION_TOOLS_TOGGLE_ID = 'gm-tools-toggle';
+const SESSION_TOOLS_ATTRIBUTE = 'data-session-tools';
+const SESSION_TOOLS_OPEN = 'open';
+const SESSION_TOOLS_CLOSED = 'closed';
+/** The control's label while an error holds the tools open (config/gm-refusals.toml). */
+const SESSION_TOOLS_HELD_LABEL = CHAT_CONFIG.sessionToolsHeldOpen
+  ? filledWords(CHAT_CONFIG.sessionToolsHeldOpen)
+  : '';
+/** The control's own label, as the page rendered it; set when it is wired. */
+let sessionToolsLabel = '';
+/**
+ * An error inside the tools: a field's failed save (autosave.js marks its
+ * container and api.js writes the message), or a session search that did not
+ * reach the server (picker.js marks its status line, on a page that has it).
+ */
+const SESSION_TOOLS_ERROR_SELECTOR = [
+  '[data-field].error',
+  '.autosave-error',
+  ...(window.picker ? [`[${window.picker.FAILED_ATTRIBUTE}]`] : []),
+].join(', ');
+/** The elements the control folds: the ones its aria-controls names. */
+function sessionToolsRegions(toggle) {
+  return (toggle.getAttribute('aria-controls') || '')
+    .split(/\s+/)
+    .map((id) => id && document.getElementById(id))
+    .filter(Boolean);
+}
+
+/** Whether anything the control folds is showing an error. */
+function sessionToolsShowError(toggle) {
+  return sessionToolsRegions(toggle).some((region) =>
+    region.matches(SESSION_TOOLS_ERROR_SELECTOR)
+    || Boolean(region.querySelector(SESSION_TOOLS_ERROR_SELECTOR)));
+}
+
+/**
+ * Open or close the session's tools, keeping the latest turn in view when the
+ * reader was at it (the transcript's height changes under them). They do not
+ * close while something in them shows an error, and the control's label says
+ * why for as long as it shows.
+ * @param {boolean} open
+ * @returns {boolean} Whether the page has the control at all.
+ */
+function setSessionToolsOpen(open) {
+  const page = document.querySelector(SESSION_TOOLS_PAGE_SELECTOR);
+  const toggle = document.getElementById(SESSION_TOOLS_TOGGLE_ID);
+  if (!page || !toggle) return false;
+  const held = sessionToolsShowError(toggle);
+  const opened = open || held;
+  const atEnd = transcriptAtEnd();
+  page.setAttribute(SESSION_TOOLS_ATTRIBUTE, opened ? SESSION_TOOLS_OPEN : SESSION_TOOLS_CLOSED);
+  toggle.setAttribute('aria-expanded', opened ? 'true' : 'false');
+  const label = held && SESSION_TOOLS_HELD_LABEL ? SESSION_TOOLS_HELD_LABEL : sessionToolsLabel;
+  if (label && toggle.textContent !== label) toggle.textContent = label;
+  if (atEnd) scrollToBottom();
+  return true;
+}
+
+/** Whether the session's tools are open now. */
+function sessionToolsOpen() {
+  const page = document.querySelector(SESSION_TOOLS_PAGE_SELECTOR);
+  return Boolean(page) && page.getAttribute(SESSION_TOOLS_ATTRIBUTE) !== SESSION_TOOLS_CLOSED;
+}
+
+/**
+ * Fold the tools, let the control open and close them, and open them when an
+ * error appears in them while they are folded.
+ */
+function wireSessionTools() {
+  const toggle = document.getElementById(SESSION_TOOLS_TOGGLE_ID);
+  if (toggle) sessionToolsLabel = toggle.textContent;
+  if (!setSessionToolsOpen(false)) return;
+  toggle.addEventListener('click', () => setSessionToolsOpen(!sessionToolsOpen()));
+  // An error appearing opens them; one appearing or clearing while they are
+  // open changes only the control's label.
+  const observer = new MutationObserver(() => setSessionToolsOpen(sessionToolsOpen()));
+  sessionToolsRegions(toggle).forEach((region) => observer.observe(region, {
+    subtree: true, childList: true, attributes: true,
+  }));
+}
+
+wireSessionTools();
 
 function setStreaming(active) {
   isStreaming = active;
@@ -2048,88 +2153,6 @@ function railText(part, id) {
   return element ? element.textContent.trim() : '';
 }
 
-// --- The session's tools on a phone (issue #206) ----------------------------
-// The session search, the mode's description, the session's name and the
-// command bar fold behind the mode strip's "Session tools" control, so the
-// conversation takes most of a phone's screen. They fold from the first
-// paint: base.html marks a page whose scripts run, and chat.css folds on that
-// mark on a small screen unless the page's data-session-tools says open, so on
-// a desktop this changes nothing anyone sees and without JavaScript nothing
-// folds. Here the control opens and closes them, and they stay open, or open,
-// while anything in them shows an error, which folded would go unseen.
-
-/** The page element that carries the state, and the control. */
-const SESSION_TOOLS_PAGE_SELECTOR = '.chat-page';
-const SESSION_TOOLS_TOGGLE_ID = 'gm-tools-toggle';
-const SESSION_TOOLS_ATTRIBUTE = 'data-session-tools';
-const SESSION_TOOLS_OPEN = 'open';
-const SESSION_TOOLS_CLOSED = 'closed';
-/**
- * An error inside the tools: a field's failed save (autosave.js marks its
- * container and api.js writes the message), or a session search that did not
- * reach the server (picker.js marks its status line, on a page that has it).
- */
-const SESSION_TOOLS_ERROR_SELECTOR = [
-  '[data-field].error',
-  '.autosave-error',
-  ...(window.picker ? [`[${window.picker.FAILED_ATTRIBUTE}]`] : []),
-].join(', ');
-/** The elements the control folds: the ones its aria-controls names. */
-function sessionToolsRegions(toggle) {
-  return (toggle.getAttribute('aria-controls') || '')
-    .split(/\s+/)
-    .map((id) => id && document.getElementById(id))
-    .filter(Boolean);
-}
-
-/** Whether anything the control folds is showing an error. */
-function sessionToolsShowError(toggle) {
-  return sessionToolsRegions(toggle).some((region) =>
-    region.matches(SESSION_TOOLS_ERROR_SELECTOR)
-    || Boolean(region.querySelector(SESSION_TOOLS_ERROR_SELECTOR)));
-}
-
-/**
- * Open or close the session's tools, keeping the latest turn in view when the
- * reader was at it (the transcript's height changes under them). They do not
- * close while something in them shows an error.
- * @param {boolean} open
- * @returns {boolean} Whether the page has the control at all.
- */
-function setSessionToolsOpen(open) {
-  const page = document.querySelector(SESSION_TOOLS_PAGE_SELECTOR);
-  const toggle = document.getElementById(SESSION_TOOLS_TOGGLE_ID);
-  if (!page || !toggle) return false;
-  const opened = open || sessionToolsShowError(toggle);
-  const atEnd = transcriptAtEnd();
-  page.setAttribute(SESSION_TOOLS_ATTRIBUTE, opened ? SESSION_TOOLS_OPEN : SESSION_TOOLS_CLOSED);
-  toggle.setAttribute('aria-expanded', opened ? 'true' : 'false');
-  if (atEnd) scrollToBottom();
-  return true;
-}
-
-/** Whether the session's tools are open now. */
-function sessionToolsOpen() {
-  const page = document.querySelector(SESSION_TOOLS_PAGE_SELECTOR);
-  return Boolean(page) && page.getAttribute(SESSION_TOOLS_ATTRIBUTE) !== SESSION_TOOLS_CLOSED;
-}
-
-/**
- * Fold the tools, let the control open and close them, and open them when an
- * error appears in them while they are folded.
- */
-function wireSessionTools() {
-  const toggle = document.getElementById(SESSION_TOOLS_TOGGLE_ID);
-  if (!setSessionToolsOpen(false)) return;
-  toggle.addEventListener('click', () => setSessionToolsOpen(!sessionToolsOpen()));
-  const observer = new MutationObserver(() => {
-    if (!sessionToolsOpen() && sessionToolsShowError(toggle)) setSessionToolsOpen(true);
-  });
-  sessionToolsRegions(toggle).forEach((region) => observer.observe(region, {
-    subtree: true, childList: true, attributes: true,
-  }));
-}
-
 function wirePageControls() {
   const chatForm = document.getElementById('chat-form');
   if (chatForm) chatForm.addEventListener('submit', handleSubmit);
@@ -2164,7 +2187,6 @@ function wirePageControls() {
 }
 
 wirePageControls();
-wireSessionTools();
 
 // Export for testing (Node.js environment)
 if (typeof module !== 'undefined' && module.exports) {

@@ -211,10 +211,18 @@ test.describe('the Game Master page on a phone (issue #206)', () => {
         await expect(error).toBeVisible();
         await expect(toggle).toHaveAttribute('aria-expanded', 'true');
 
-        // While it shows, the control does not fold them over it.
+        // While it shows, the control does not fold them over it, and says
+        // why in its label (configured, so read rather than repeated here),
+        // which still fits the phone's width.
+        await expect(toggle).not.toHaveText('Session tools');
         await toggle.click();
         await expect(error).toBeVisible();
         await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+        await expect(toggle).toBeInViewport({ ratio: 1 });
+        const sideways = await page.evaluate(
+            () => document.scrollingElement.scrollWidth - window.innerWidth,
+        );
+        expect(sideways).toBeLessThanOrEqual(0);
     });
 
     test('the control opens and closes the session tools from the keyboard', async ({ authenticatedPage: page }) => {

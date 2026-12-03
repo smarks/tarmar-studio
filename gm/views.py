@@ -987,6 +987,11 @@ class GMChatView(BreadcrumbMixin, ActivePageMixin, LoginRequiredMixin, TemplateV
                     "reviewGameMasterOnly": (
                         refusal_words().views.send_to_claude_game_master_only
                     ),
+                    # The phone's Session tools label while an error holds
+                    # them open (issue #206).
+                    "sessionToolsHeldOpen": (
+                        refusal_words().views.session_tools_held_open
+                    ),
                 },
             }
         )

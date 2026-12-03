@@ -113,6 +113,10 @@ resolved_from_not_thread = "resolved_from must be the id of a thread"
 attach_or_send = "Attach a character or send a message first"
 foes_not_text = "foes must be a string"
 send_to_claude_game_master_only = "Only a Game Master can send a session to Claude."
+# The Game Master page's "Session tools" control on a phone, in place of its
+# own label while a field in the tools shows an error: the tools stay open
+# then, so a press does not fold the error out of sight (issue #206).
+session_tools_held_open = "Session tools (fix the error to close)"
 note_not_text = "note must be a string"
 reviews_game_master_only = "Only a Game Master can see Claude's reviews."
 
