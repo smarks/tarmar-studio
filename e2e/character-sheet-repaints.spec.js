@@ -13,7 +13,7 @@
 
 const {
     test, expect, loginAs, TEST_USER, TEST_ADMIN, escaped,
-    untilAnswered,
+    untilAnswered, saveCell,
     POSTS,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
@@ -79,14 +79,6 @@ async function expectTheServersLoadAndGaits(page, characterId) {
         await expect(page.locator(`#gait-${gait.key} .gait-value`)).toHaveText(shown);
     }
     return sheet;
-}
-
-/** Type a value into one autosaving cell and wait for the save. */
-async function saveCell(page, field, value) {
-    const input = page.locator(`[data-field="${field}"] input`);
-    await input.fill(String(value));
-    await untilAnswered(input, POSTS.fieldSave, () => input.blur());
-    await expect(page.locator(`[data-field="${field}"]`)).toHaveClass(/saved/);
 }
 
 test.describe('The sheet repaints without a reload', () => {

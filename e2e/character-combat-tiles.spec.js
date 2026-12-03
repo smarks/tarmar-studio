@@ -9,7 +9,9 @@
  * without a reload.
  */
 
-const { test, expect, loginAs, createCharacter, TEST_ADMIN, untilAnswered, POSTS } = require('./fixtures');
+const {
+    test, expect, loginAs, createCharacter, TEST_ADMIN, untilAnswered, saveCell, POSTS,
+} = require('./fixtures');
 
 /**
  * Add a catalog item through the sheet's own picker and wait for the repaint.
@@ -36,8 +38,7 @@ test.describe('Combat DEX tiles (#634)', () => {
 
         // A DEX the tiles can actually move from: 16 gives +3 aim and +3 dodge,
         // and chainmail's penalty has room to drag both down.
-        await page.fill('[data-field="dexterity"] input', '16');
-        await untilAnswered(page, POSTS.fieldSave, () => page.locator('[data-field="dexterity"] input').blur());
+        await saveCell(page, 'dexterity', 16);
         await expect(page.locator('#dex-combat-mod')).toHaveText('+3');
         await expect(page.locator('#dodge-modifier')).toHaveText('+3');
 
