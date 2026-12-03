@@ -1372,7 +1372,10 @@ def _display_name_for(battle: Battle, wanted: str) -> str:
 #: figures (tarmar-studio #211): each record type has ``of``,
 #: ``without_figure``, ``to_json`` and ``battle_field``. A new per-figure
 #: ruling joins here, and every path that empties a seat drops it with the
-#: rest (:func:`_drop_seat_rulings`).
+#: rest (:func:`_drop_seat_rulings`). ``test_released_seat_rulings`` files
+#: every ``Battle`` JSON field and every seat field as one of these, the
+#: seat's ``control_mode``, or holding no ruling, so a new field fails there
+#: until someone decides which.
 SEAT_RULINGS = (
     agreement.Agreement,
     magic_bounds.LiftedBounds,

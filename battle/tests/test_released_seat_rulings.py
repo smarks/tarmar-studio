@@ -16,11 +16,15 @@ fighters are not). The bounds tests run under a canon imposing every bound
 imposes.
 """
 
+from collections.abc import Iterable
+from dataclasses import dataclass, replace
+from typing import Any, Self
+
+from django.db import models
 from django.test import SimpleTestCase
 
 from battle import agreement, control, magic_bounds, working_grants
 from battle.access import Actor
-from battle.figure_rulings import FigureRulings
 from battle.models import Battle, BattleCombatant
 from battle.services import (
     SEAT_RULINGS,
@@ -184,10 +188,179 @@ class EmptySeatRulingsTest(SeatRulingsTestCase):
         self.assertEqual(battle.hth_agreement_json, {})
 
 
+#: The seat's own ruling, its answer to who decides (#308), which
+#: ``_drop_seat_rulings`` resets on the seat itself.
+SEAT_OWN_RULING = "control_mode"
+
+#: Every ``Battle`` JSON field that holds no Game Master ruling for one
+#: figure, and why. Each other JSON field on ``Battle`` is a ruling and must
+#: be the ``battle_field`` of an entry in ``SEAT_RULINGS``.
+BATTLE_FIELDS_WITHOUT_SEAT_RULINGS: dict[str, str] = {
+    "pending_input_json": (
+        "the choice a turn in play is paused on; a seat changes hands only "
+        "in the lobby, before the first turn"
+    ),
+    "turn_inputs_json": (
+        "the players' own choices for the turn in play, not a Game Master's "
+        "ruling; a seat changes hands only in the lobby"
+    ),
+    "state_json": (
+        "the engine state, built from the seats' snapshots when the lobby "
+        "closes; rulings are written onto it every turn from their own fields"
+    ),
+    "initial_state_json": (
+        "the turn-0 engine state, frozen when the fight starts, after the "
+        "last seat change"
+    ),
+}
+
+#: Every ``BattleCombatant`` field that holds no Game Master ruling for the
+#: seat's figure, and why. The one seat field that does is
+#: :data:`SEAT_OWN_RULING`.
+SEAT_FIELDS_WITHOUT_RULINGS: dict[str, str] = {
+    "id": "the seat itself, which the rulings name",
+    "battle": "the battle the seat belongs to, whoever sits in it",
+    "character": "the figure, which a claim sets and a release clears",
+    "beast": "a generated foe's provenance; a beast's row is never a seat",
+    "display_name": "the figure's name, set by a claim and reset by a release",
+    "team": "the seat's side, which stays with the seat",
+    "is_saved_character": "the figure's provenance, set by a claim",
+    "is_open_seat": "what the row was made as, a claimable seat or a fighter",
+    "player": "who holds the seat, set by a claim and cleared by a release",
+    "guest_key": "the guest who holds the seat, cleared by a release",
+    "is_ready": "the holder's own lobby ready flag, cleared by a release",
+    "snapshot_json": "the figure's engine snapshot, replaced by a claim",
+}
+
+
+def battle_json_fields() -> list[str]:
+    """The name of every JSON field on ``Battle``."""
+    return [
+        field.name
+        for field in Battle._meta.get_fields()
+        if isinstance(field, models.JSONField)
+    ]
+
+
+def seat_fields() -> list[str]:
+    """The name of every field on ``BattleCombatant``, relations included."""
+    return [field.name for field in BattleCombatant._meta.get_fields()]
+
+
+@dataclass(frozen=True)
+class FieldFiling:
+    """Where each field a seat's figure could have a ruling in is filed.
+
+    Attributes:
+        ruling_fields: The ``Battle`` fields the rulings in
+            ``SEAT_RULINGS`` are stored in.
+        seat_rulings: The seat fields that are a ruling.
+        battle_fields_without_rulings: The ``Battle`` JSON fields that hold
+            none.
+        seat_fields_without_rulings: The seat fields that hold none.
+    """
+
+    ruling_fields: frozenset[str]
+    seat_rulings: frozenset[str]
+    battle_fields_without_rulings: frozenset[str]
+    seat_fields_without_rulings: frozenset[str]
+
+    @classmethod
+    def as_filed(cls, rulings: Iterable[type[Any]] = SEAT_RULINGS) -> Self:
+        """The filing as it stands, with ``rulings`` as ``SEAT_RULINGS``."""
+        return cls(
+            ruling_fields=frozenset(ruling.battle_field for ruling in rulings),
+            seat_rulings=frozenset({SEAT_OWN_RULING}),
+            battle_fields_without_rulings=frozenset(BATTLE_FIELDS_WITHOUT_SEAT_RULINGS),
+            seat_fields_without_rulings=frozenset(SEAT_FIELDS_WITHOUT_RULINGS),
+        )
+
+    def unfiled(
+        self, battle_fields: Iterable[str], seat_fields: Iterable[str]
+    ) -> list[str]:
+        """Every field filed nowhere, and every filed name that is no field.
+
+        Args:
+            battle_fields: The ``Battle`` JSON fields.
+            seat_fields: The ``BattleCombatant`` fields.
+
+        Returns:
+            ``"Battle.<name>"`` and ``"BattleCombatant.<name>"`` for each,
+            sorted; empty when every field is filed exactly where it is.
+        """
+        battle_filed = self.ruling_fields | self.battle_fields_without_rulings
+        seat_filed = self.seat_rulings | self.seat_fields_without_rulings
+        battle_names = set(battle_fields)
+        seat_names = set(seat_fields)
+        return sorted(
+            [f"Battle.{name}" for name in battle_names ^ battle_filed]
+            + [f"BattleCombatant.{name}" for name in seat_names ^ seat_filed]
+        )
+
+
 class EveryFigureRulingIsDroppedTest(SimpleTestCase):
-    def test_every_kind_of_ruling_for_one_figure_is_in_the_one_list(self):
-        """A new per-figure ruling built on the shared record joins the list
-        the seat paths drop, or a released seat would pass it on (#211)."""
-        kinds = set(FigureRulings.__subclasses__())
-        self.assertTrue(kinds)
-        self.assertLessEqual(kinds, set(SEAT_RULINGS))
+    """Every field a ruling for one figure could live in is filed as a ruling
+    the seat paths drop, or as holding none, so a new one fails here until
+    someone decides which (#211)."""
+
+    def assert_unfiled(self, filing: FieldFiling, name: str) -> None:
+        """``filing`` leaves ``name`` unfiled."""
+        self.assertIn(name, filing.unfiled(battle_json_fields(), seat_fields()))
+
+    def test_every_field_is_filed(self):
+        self.assertEqual(
+            FieldFiling.as_filed().unfiled(battle_json_fields(), seat_fields()), []
+        )
+
+    def test_a_ruling_left_out_of_the_list_is_unfiled(self):
+        for left_out in SEAT_RULINGS:
+            with self.subTest(ruling=left_out.__name__):
+                rulings = [ruling for ruling in SEAT_RULINGS if ruling is not left_out]
+                self.assert_unfiled(
+                    FieldFiling.as_filed(rulings), f"Battle.{left_out.battle_field}"
+                )
+
+    def test_the_seat_ruling_left_out_is_unfiled(self):
+        filing = replace(FieldFiling.as_filed(), seat_rulings=frozenset())
+        self.assert_unfiled(filing, f"BattleCombatant.{SEAT_OWN_RULING}")
+
+    def test_a_battle_field_left_off_the_named_list_is_unfiled(self):
+        filed = FieldFiling.as_filed()
+        for name in BATTLE_FIELDS_WITHOUT_SEAT_RULINGS:
+            with self.subTest(field=name):
+                filing = replace(
+                    filed,
+                    battle_fields_without_rulings=(
+                        filed.battle_fields_without_rulings - {name}
+                    ),
+                )
+                self.assert_unfiled(filing, f"Battle.{name}")
+
+    def test_a_seat_field_left_off_the_named_list_is_unfiled(self):
+        filed = FieldFiling.as_filed()
+        for name in SEAT_FIELDS_WITHOUT_RULINGS:
+            with self.subTest(field=name):
+                filing = replace(
+                    filed,
+                    seat_fields_without_rulings=filed.seat_fields_without_rulings
+                    - {name},
+                )
+                self.assert_unfiled(filing, f"BattleCombatant.{name}")
+
+    def test_a_new_field_is_unfiled_until_someone_files_it(self):
+        unfiled = FieldFiling.as_filed().unfiled(
+            [*battle_json_fields(), "invented_ruling_json"],
+            [*seat_fields(), "invented_column"],
+        )
+        self.assertEqual(
+            unfiled, ["Battle.invented_ruling_json", "BattleCombatant.invented_column"]
+        )
+
+    def test_a_filed_name_that_is_no_field_is_unfiled(self):
+        filed = FieldFiling.as_filed()
+        filing = replace(
+            filed,
+            seat_fields_without_rulings=filed.seat_fields_without_rulings
+            | {"invented_column"},
+        )
+        self.assert_unfiled(filing, "BattleCombatant.invented_column")
