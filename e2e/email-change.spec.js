@@ -15,7 +15,9 @@
  * is told, and the link sent to the new one confirms it.
  */
 
-const { test, expect, loginAs, TEST_ADMIN, untilAnswered, POSTS } = require('./fixtures');
+const {
+    test, expect, loginAs, TEST_ADMIN, untilAnswered, savesField, POSTS,
+} = require('./fixtures');
 const { uniqueStamp } = require('./unique-name');
 const { readDjangoShell, runDjangoShell } = require('./django');
 const { missingMailMessage, takeMessageTo } = require('./mail');
@@ -129,16 +131,25 @@ print('ACCOUNT', get_user_model().objects.create_user(
         await page.goto(`/tarmar/accounts/profile/${userId}/`);
         await expect(page.locator('#email-status')).toHaveText('Confirmed.');
 
+        // The waits below name the email's save: this account has only an
+        // address, so the page saved its preferred contact as it loaded, and
+        // that save's answer can come after a wait is armed.
+        const emailSave = savesField('email');
+
         // A malformed address is refused inline and the field put back.
         await page.fill('#id_email', 'not-an-address');
-        await untilAnswered(page, POSTS.fieldSave, () => page.click('#email-set-button'), { expectStatus: 400 });
+        await untilAnswered(page, POSTS.fieldSave, () => page.click('#email-set-button'), {
+            expectStatus: 400, requestMatches: emailSave,
+        });
         await expect(page.locator('#profile-email .autosave-error')).toHaveText(
             'Enter a valid email address.',
         );
         await expect(page.locator('#id_email')).toHaveValue(oldEmail);
 
         await page.fill('#id_email', newEmail);
-        await untilAnswered(page, POSTS.fieldSave, () => page.click('#email-set-button'));
+        await untilAnswered(page, POSTS.fieldSave, () => page.click('#email-set-button'), {
+            requestMatches: emailSave,
+        });
         await expect(page.locator('#email-status')).toHaveText(
             'Not confirmed yet, so a password-reset link will not be sent to it.',
         );

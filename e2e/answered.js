@@ -115,6 +115,19 @@ async function untilAnswered(target, post, action, { expectStatus, requestMatche
 }
 
 /**
+ * A ``requestMatches`` for a wait on POSTS.fieldSave that names the field
+ * saved, for a page that saves another field to the same path by itself.
+ * The profile does: as it loads, the preferred contact is chosen for an
+ * account with one way to reach it, and saved, so a wait armed after the
+ * load can be answered by that save instead of the one the action made.
+ * @param {string} field - the field's name, as autosave.js posts it
+ * @returns {(request: import('@playwright/test').Request) => boolean}
+ */
+function savesField(field) {
+    return (request) => request.postDataJSON().field === field;
+}
+
+/**
  * Press a battle's Advance and wait for the server's answer to it.
  * @param {import('@playwright/test').Page} page
  * @param {{expectStatus?: number}} [options] - as for untilAnswered
@@ -135,4 +148,4 @@ async function confirmTurn(confirm, options) {
     return untilAnswered(confirm, POSTS.act, () => confirm.click(), options);
 }
 
-module.exports = { POSTS, untilAnswered, advanceTurn, confirmTurn };
+module.exports = { POSTS, untilAnswered, savesField, advanceTurn, confirmTurn };
