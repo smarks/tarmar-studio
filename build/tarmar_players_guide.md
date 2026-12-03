@@ -1379,7 +1379,7 @@ Mana is completely separate from other attributes. A clever weakling may have va
 
 **Roll:** 3d6 ≤ INT or WIS (depending on the spell)
 
-Very low and very high rolls have special effects—some fortunate, some catastrophic. Your GM will tell you what happens.
+Very low and very high rolls have special effects—some fortunate, some catastrophic. Your Game Master will tell you what happens.
 
 **Some spells must hit:** Magic requiring hitting a target needs an additional DEX roll.
 
@@ -1831,7 +1831,7 @@ d20 + to-hit bonus ≥ Target Number  →  HIT
 
 (Only combat attacks use the d20. A **skill check** rolls **2d6 + the
 governing attribute's modifier + your skill level** against a difficulty the
-GM sets, as the [Skills Glossary](../../../characters/prior-experience/skills-glossary)
+Game Master sets, as the [Skills Glossary](../../../characters/prior-experience/skills-glossary)
 defines it — that page is the source. An attribute check with no skill,
 survival saves, and spellcasting still roll **3d6 ≤ attribute**.)
 

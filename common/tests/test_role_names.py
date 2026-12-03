@@ -139,15 +139,6 @@ KEPT_SPELLINGS: dict[str, tuple[str, ...]] = {
     "reference/content/public-rules/characters/location.md": ("Consult GM",),
     # The same value where the default canon declares it.
     "reference/default_canon/character-rules.json": ("Consult GM",),
-    # tarmar-engine vendors these two pages as spec snapshots, and
-    # battle/tests/test_rules_drift.py holds the page to the snapshot, so
-    # their wording changes with an engine release, not here.
-    "reference/content/public-rules/combat/action-options/attack-rolls.md": (
-        "GM sets, as the",
-    ),
-    "reference/content/public-rules/magic/casting-spells.md": (
-        "Your GM will tell you what happens.",
-    ),
 }
 
 
