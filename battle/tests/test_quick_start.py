@@ -12,8 +12,10 @@ rolled seed, through the setup's own gate, so it makes nothing the full setup
 would refuse the player.
 """
 
+import dataclasses
 import random
 import re
+from collections.abc import Iterator, Mapping
 
 from django.urls import reverse
 from django.utils.html import escape, strip_tags
@@ -66,6 +68,34 @@ def read_text(html: str) -> str:
     return " ".join(
         [strip_tags(without_scripts), *READ_ATTRIBUTES.findall(without_scripts)]
     )
+
+
+def configured_sentences(value: object, path: str) -> Iterator[tuple[str, str]]:
+    """Every sentence in a loaded wording table, at any depth, by its path.
+
+    A table is dataclasses of groups, and a group's value may itself be a
+    mapping or a sequence of sentences (a per-option table, say). Anything
+    else is a shape this sweep does not know, and it says so rather than
+    passing over it.
+    """
+    if isinstance(value, str):
+        yield path, value
+    elif dataclasses.is_dataclass(value) and not isinstance(value, type):
+        for field in dataclasses.fields(value):
+            yield from configured_sentences(
+                getattr(value, field.name), f"{path}.{field.name}"
+            )
+    elif isinstance(value, Mapping):
+        for key, item in value.items():
+            yield from configured_sentences(item, f"{path}[{key!r}]")
+    elif isinstance(value, (list, tuple)):
+        for index, item in enumerate(value):
+            yield from configured_sentences(item, f"{path}[{index}]")
+    else:
+        raise TypeError(
+            f"{path} is a {type(value).__name__}; the sweep reads only "
+            "sentences, dataclasses, mappings and sequences"
+        )
 
 
 class SuitableBeastTest(BaseTestCase):
@@ -404,11 +434,10 @@ class RosterNotMusterTest(BaseTestCase):
         self.assertNotIn(RETIRED_WORD, read_text(response.content.decode()).lower())
 
     def test_the_configured_words_never_say_it(self):
-        for table in (words(), refusal_words()):
-            for group in vars(table).values():
-                for key, sentence in vars(group).items():
-                    with self.subTest(key=key):
-                        self.assertNotIn(RETIRED_WORD, sentence.lower())
+        for table_name, table in (("words", words()), ("refusals", refusal_words())):
+            for path, sentence in configured_sentences(table, table_name):
+                with self.subTest(path=path):
+                    self.assertNotIn(RETIRED_WORD, sentence.lower())
 
     def test_the_list_with_a_draft_on_it(self):
         self.client.post(reverse("battle:setup-create"))
