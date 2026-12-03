@@ -92,13 +92,20 @@ test.describe('Granting a working', () => {
          * The player's cast stage, as the server now offers it. A ruling made
          * while a move is awaited asks the player again at once, from a menu
          * built under it (#215): the battle is still awaiting the player, and
-         * the Game Master has no Advance to press.
+         * the Game Master has no Advance to press. The player's page is not
+         * reloaded: it redraws the new menu from its own poll, which repaints
+         * the grants it reads in the same answer (`grantsShown`). A rebuilt
+         * menu closes the stage the player had open, so it is opened again;
+         * a menu the ruling left as it was keeps it open.
          */
-        async function reopenTheStage() {
+        async function reopenTheStage(grantsShown, { menuRebuilt }) {
             await expect(adminPage.locator('#battle-status')).toHaveText('Awaiting players');
             await expect(adminPage.locator('#advance-turn')).toBeDisabled();
-            await playerPage.reload();
-            await playerPage.locator('#turn-panel .turn-option-cast').click();
+            await expect(playersPanel.locator('.working-grant')).toHaveCount(grantsShown);
+            if (menuRebuilt) {
+                await expect(playerPage.locator('#turn-panel .turn-craft')).toHaveCount(0);
+                await playerPage.locator('#turn-panel .turn-option-cast').click();
+            }
             await expect(playerPage.locator('#turn-panel .turn-craft')).toBeVisible();
         }
 
@@ -131,10 +138,10 @@ test.describe('Granting a working', () => {
             hasText: filled(said.log_granted, { name: gameMastersMage, working: working.name }),
         })).toHaveCount(1);
 
-        // Granted to the other mage, it is not the player's to craft.
-        await reopenTheStage();
+        // Granted to the other mage, it is not the player's to craft, and
+        // the player's menu is as it was.
+        await reopenTheStage(1, { menuRebuilt: false });
         await expect(grantedTier).toHaveCount(0);
-        await expect(playersPanel.locator('.working-grant')).toHaveCount(1);
 
         // Granted to the player's mage too, it is offered there, marked.
         await grantForm.locator('select').first().selectOption({ label: playersMage });
@@ -142,7 +149,7 @@ test.describe('Granting a working', () => {
         await grantForm.locator('input[type="number"]').fill('1');
         await postedBy(adminPage, grantForm.getByRole('button', { name: said.grant_button }));
         await expect(grants).toHaveCount(2);
-        await reopenTheStage();
+        await reopenTheStage(2, { menuRebuilt: true });
         await expect(grantedTier).toHaveCount(1);
         await expect(grantedTier.locator('.turn-craft-granted')).toHaveText(panel.craft_granted);
         const onTheStage = await violations(playerPage, { include: '#turn-panel' });
@@ -166,7 +173,8 @@ test.describe('Granting a working', () => {
             return response.status;
         }, { path: `${battlePath}working-grants/`, formFields: fields });
         expect(refused).toBe(403);
-        await playerPage.reload();
+        // The page's next poll reads the battle as the server now holds it.
+        await playerPage.waitForResponse((response) => response.url().includes('/state/'));
         await expect(playersPanel.locator('.working-grant')).toHaveCount(2);
 
         // The Game Master withdraws the player's grant through its own form.
@@ -181,7 +189,7 @@ test.describe('Granting a working', () => {
         await expect(events.filter({
             hasText: filled(said.log_withdrawn, { name: playersMage, working: working.name }),
         })).toHaveCount(1);
-        await reopenTheStage();
+        await reopenTheStage(1, { menuRebuilt: true });
         await expect(grantedTier).toHaveCount(0);
 
         await stopCoverage(playerPage, `${testInfo.title} (player context)`);

@@ -85,6 +85,7 @@ class ServicesWords:
         "chosen_name", "chosen_turn", "awaited_name", "awaited_turn"
     )
     stale_choice_unknown_figure: str = sentence()
+    stale_menu: str = sentence("name")
     hand_choice_to_ai_denied: str = sentence()
     no_pending_menu: str = sentence()
     not_your_combatant: str = sentence()

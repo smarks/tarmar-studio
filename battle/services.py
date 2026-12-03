@@ -9,6 +9,8 @@ the same seed and generation are identical event for event.
 from __future__ import annotations
 
 import functools
+import hashlib
+import json
 import random
 from collections.abc import Callable, Collection
 from dataclasses import asdict, dataclass, replace
@@ -2341,32 +2343,35 @@ def _control_event(battle: Battle, message: str, payload: dict) -> BattleEvent |
     return event
 
 
-def _resettle_pending(battle: Battle) -> None:
-    """After a control change, stop awaiting anyone the AI now speaks for.
+def _settle_control_change(
+    battle: Battle, manual_before: Collection[int], message: str, payload: dict
+) -> BattleEvent | None:
+    """Log a control change, and ask every seat again if a mode changed.
 
-    The battle parks in ``awaiting`` on one named combatant. Hand that
-    combatant to the AI mid-pause and nobody is coming — the turn would sit
-    there with its Advance button disabled forever. Clearing the pause puts
-    the battle back where it was before the turn was attempted; the next
-    advance replays the same turn from the same state and seed, and the AI
-    now answers where the person used to.
+    A figure handed to the AI or to a person mid-turn changes who decides
+    it, and so what the turn does before the seats after it choose: the
+    AI's move is not the dropped choice, and a person's is not the AI's. A
+    stored choice made on the board its chooser saw would play on another
+    one, unconfirmed: the same case as a ruling's (#154, #169). So where any
+    figure's effective mode changed, every stored choice is dropped and the
+    awaited seat, or the first one the turn now stops for, is asked at once
+    (:func:`_clear_seated_choices`); an awaited figure the AI now speaks for
+    is no longer waited on. A change that leaves every figure deciding as it
+    did only files its line.
 
-    A recorded choice belonging to a combatant that is no longer manual is
-    dropped in the same breath: it is the AI's decision now, and leaving the
-    input would quietly resurrect the old one if the mode flipped back.
+    Args:
+        battle: The battle, locked by the caller, the change already made.
+        manual_before: The figures the turn stopped for before the change
+            (:func:`manual_controllers`' keys).
+        message: The change's log line.
+        payload: The log line's payload.
+
+    Returns:
+        The log line (None when the battle has no log yet).
     """
-    inputs = dict(battle.turn_inputs_json or {})
-    manual = manual_controllers(battle)
-    stale = [key for key in inputs if int(key) not in manual]
-    for key in stale:
-        inputs.pop(key)
-    battle.turn_inputs_json = inputs
-    if battle.status != Battle.STATUS_AWAITING:
-        return
-    awaited = (battle.pending_input_json or {}).get("combatant_id")
-    if awaited not in manual:
-        battle.pending_input_json = {}
-        battle.status = Battle.STATUS_PAUSED
+    if set(manual_controllers(battle)) == set(manual_before):
+        return _control_event(battle, message, payload)
+    return _clear_seated_choices(battle, message, payload)
 
 
 def set_battle_control_mode(
@@ -2399,6 +2404,7 @@ def set_battle_control_mode(
     mode = control.clean_mode(mode)
     with transaction.atomic():
         battle = Battle.objects.select_for_update().get(pk=battle_id)
+        manual_before = set(manual_controllers(battle))
         battle.control_mode = mode
         if apply_to_all:
             overridden = battle.combatants.exclude(control_mode=control.INHERIT)
@@ -2408,9 +2414,9 @@ def set_battle_control_mode(
                 if not decides_for(actor, battle, combatant)
             ]
             overridden.exclude(pk__in=kept).update(control_mode=control.INHERIT)
-        _resettle_pending(battle)
-        event = _control_event(
+        event = _settle_control_change(
             battle,
+            manual_before,
             control.battle_change_message(mode, applied_to_all=apply_to_all),
             {"control_mode": mode, "scope": "battle", "applied_to_all": apply_to_all},
         )
@@ -2605,6 +2611,29 @@ def _ask_the_next_seat(battle: Battle) -> None:
         _park_on_awaited_seat(battle, needed)
 
 
+#: ``pending_input_json``'s key for the token naming the menu a pause offers
+#: (#215 review), which the page sends back with its choice.
+MENU_TOKEN_KEY = "menu"
+
+
+def menu_token(candidates: list[dict]) -> str:
+    """A short token naming one menu, the same for the same options.
+
+    A ruling can rebuild the awaited figure's menu in place, on the same
+    figure and turn (#215), so the figure and turn alone (#644) no longer
+    name the menu a choice was made on; this does. The options as stored,
+    hashed, so a re-ask that leaves the menu as it was keeps its token.
+
+    Args:
+        candidates: The pause's menu, as ``pending_input_json`` stores it.
+
+    Returns:
+        Sixteen hex digits.
+    """
+    canonical = json.dumps(candidates, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode()).hexdigest()[:16]
+
+
 def _park_on_awaited_seat(battle: Battle, needed: PlayerInputNeeded) -> None:
     """Park the battle on the person a run of the turn stopped for.
 
@@ -2617,13 +2646,13 @@ def _park_on_awaited_seat(battle: Battle, needed: PlayerInputNeeded) -> None:
         needed: Where the run stopped, and the menu it built there.
     """
     battle.status = Battle.STATUS_AWAITING
+    # The menu keeps the hexes each option may take (#819, #866).
+    candidates = [turn_menu.menu_payload(candidate) for candidate in needed.candidates]
     battle.pending_input_json = {
         "combatant_id": needed.combatant_id,
         "turn": battle.turn_number + 1,
-        # The menu keeps the hexes each option may take (#819, #866).
-        "candidates": [
-            turn_menu.menu_payload(candidate) for candidate in needed.candidates
-        ],
+        "candidates": candidates,
+        MENU_TOKEN_KEY: menu_token(candidates),
     }
     if needed.stale:
         inputs = dict(battle.turn_inputs_json or {})
@@ -2952,11 +2981,12 @@ def set_combatant_control_mode(
         )
         if combatant is None:
             raise BattleRefusal(refusal_words().services.no_such_combatant)
+        manual_before = set(manual_controllers(battle))
         combatant.control_mode = mode
         combatant.save(update_fields=["control_mode"])
-        _resettle_pending(battle)
-        event = _control_event(
+        event = _settle_control_change(
             battle,
+            manual_before,
             control.combatant_change_message(battle, combatant, mode),
             {
                 "control_mode": mode,
@@ -4291,6 +4321,7 @@ def record_player_action(
     true_cast: bool = False,
     destination: tuple[int, int] | None = None,
     as_ai: bool = False,
+    menu: str | None = None,
 ) -> tuple[Battle, list[BattleEvent]]:
     """Record the awaited player's choice, then resume the paused turn.
 
@@ -4301,7 +4332,11 @@ def record_player_action(
     one figure's decision against another whenever the option is legal for
     both — which the generic options (DODGE, DEFEND, DISENGAGE) nearly
     always are. Binding the submission is what makes that a refusal instead
-    of a silent misattribution.
+    of a silent misattribution. ``menu`` binds it to the menu too (#215
+    review): a Game Master's ruling rebuilds the awaited figure's menu on the
+    same figure and turn, and a choice sent from the old one is refused. The
+    page always sends it; a caller that composed no menu (``None``) is held
+    to the figure and turn alone.
 
     The submitted option must also be one of the pending menu's candidates
     (the deterministic replay re-derives that menu and re-checks — the
@@ -4357,6 +4392,13 @@ def record_player_action(
         if combatant_id != awaited_combatant_id or turn != awaited_turn:
             raise BattleRefusal(
                 _stale_choice_message(battle, seat, awaited_turn, combatant_id, turn)
+            )
+        # A pause stored before the token existed carries none, and is held
+        # to the figure and turn alone.
+        awaited_menu = pending.get(MENU_TOKEN_KEY)
+        if menu is not None and awaited_menu is not None and menu != awaited_menu:
+            raise BattleRefusal(
+                refusal_words().services.stale_menu.format(name=seat.display_name)
             )
         candidates = pending.get("candidates", [])
         actor = Actor.for_user_or_guest(user, guest_key)

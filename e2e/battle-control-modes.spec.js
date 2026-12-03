@@ -162,9 +162,15 @@ test.describe('Battle control modes', () => {
         await row.locator('button:has-text("Set")').click();
         await adminPage.waitForURL(/\/tarmar\/battles\/\d+\/$/);
 
-        // The pause is gone and the button works again — no reload trick,
-        // no wedged battle.
-        await expect(adminPage.locator('#advance-turn')).toBeEnabled();
+        // Nobody waits on the figure the AI now decides: the turn is asked
+        // again at once and stops for the other manual figure, with no
+        // Advance pressed (#154 review).
+        const nowWaiting = adminPage.locator('#advance-turn');
+        // Server-drawn after the form's redirect, so the label keeps its
+        // template's surrounding whitespace.
+        await expect(nowWaiting).toHaveText(/Waiting on .+'s move/);
+        await expect(nowWaiting).not.toContainText(awaited);
+        await expect(nowWaiting).toBeDisabled();
         const handed = adminPage.locator('.event-status').last();
         await expect(handed).toContainText(battleLine('control', 'ai_owner'));
         for (const part of battleLineParts('control', 'hands_to_ai')) {

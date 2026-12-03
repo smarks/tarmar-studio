@@ -108,6 +108,7 @@ from .services import (
     BARE_HANDED_KEY,
     MAX_COMBATANTS,
     MAX_TEAM_NAME,
+    MENU_TOKEN_KEY,
     MIN_COMBATANTS,
     StalePools,
     add_draft_entry,
@@ -1245,6 +1246,10 @@ def pending_payload(battle, actor: Actor) -> dict | None:
     payload = {
         "combatant_id": seat.pk,
         "turn": pending.get("turn"),
+        # The menu's token (#215 review), sent back with the choice, so one
+        # made on a menu since rebuilt for the same figure and turn is
+        # refused. Empty for a pause stored before the token existed.
+        MENU_TOKEN_KEY: pending.get(MENU_TOKEN_KEY, ""),
         "display_name": seat.display_name,
         "player": control.seat_holder_label(seat),
         "is_you": is_you,
@@ -2707,6 +2712,9 @@ def battle_act(request, pk):
             true_cast=true_cast,
             destination=destination,
             as_ai=as_ai,
+            # The menu the page composed the choice on (#215 review); a body
+            # without one is held to the figure and turn alone.
+            menu=str(data[MENU_TOKEN_KEY]) if MENU_TOKEN_KEY in data else None,
         )
     except StalePools as stale:
         # The choice resumes the turn, which a record-writing fight whose

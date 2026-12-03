@@ -8,6 +8,7 @@ from django.utils.html import escape
 from battle.models import Battle
 from battle.refusal_words import refusal_words
 from battle.services import (
+    MENU_TOKEN_KEY,
     advance_turn,
     claim_seat,
     create_battle,
@@ -345,6 +346,49 @@ class ActAndStateEndpointTest(LobbyViewTestMixin):
         )
         self.assertEqual(response.status_code, 400)
         self.assertIn("services.stale_choice", response.json()["error"])
+
+    @with_fixed_refusals
+    def test_a_submission_made_on_a_menu_since_rebuilt_is_refused(self):
+        """A ruling can rebuild the awaited figure's menu on the same figure
+        and turn (#215), so the choice names its menu too (#215 review)."""
+        battle, _seat = self.awaiting_battle()
+        chosen = battle.pending_input_json["candidates"][0]
+        self.login_as(self.player)
+        response = self.act(
+            battle,
+            {
+                "letter": chosen["letter"],
+                "target_id": chosen.get("target_id"),
+                "spell_key": chosen.get("spell_key") or "",
+                MENU_TOKEN_KEY: "a menu no longer offered",
+            },
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("services.stale_menu", response.json()["error"])
+        battle.refresh_from_db()
+        self.assertEqual(battle.status, Battle.STATUS_AWAITING)
+        self.assertEqual(battle.turn_inputs_json, {})
+
+    def test_the_poll_carries_the_menu_token_and_the_page_sends_it_back(self):
+        battle, _seat = self.awaiting_battle()
+        self.login_as(self.player)
+        pending = self.client.get(reverse("battle:state", args=[battle.pk])).json()[
+            "pending"
+        ]
+        self.assertEqual(
+            pending[MENU_TOKEN_KEY], battle.pending_input_json[MENU_TOKEN_KEY]
+        )
+        chosen = pending["candidates"][0]
+        response = self.act(
+            battle,
+            {
+                "letter": chosen["letter"],
+                "target_id": chosen.get("target_id"),
+                "spell_key": chosen.get("spell_key") or "",
+                MENU_TOKEN_KEY: pending[MENU_TOKEN_KEY],
+            },
+        )
+        self.assertEqual(response.status_code, 200, response.content)
 
     def test_another_player_may_not_act(self):
         battle, _seat = self.awaiting_battle()

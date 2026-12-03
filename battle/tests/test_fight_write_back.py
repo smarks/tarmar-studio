@@ -16,8 +16,10 @@ from unittest import mock
 
 from django.urls import reverse
 from django.utils.html import escape
+from tarmar_engine.engine import TurnRunner
 
 from battle import control, profiles
+from battle.access import Actor
 from battle.engine.state import BattleState
 from battle.models import Battle
 from battle.persistence import CLASSIC_PROFILE, TARMAR_PROFILE, load_state
@@ -28,10 +30,12 @@ from battle.services import (
     claim_seat,
     create_battle,
     fight_reports,
+    manual_controllers,
     resnapshot_pools,
     restart_battle,
     results_recorded,
     set_combatant_control_mode,
+    set_hth_agreement,
     set_seat_ready,
     stale_pools,
     start_battle,
@@ -1030,6 +1034,48 @@ class SeatedChoicesClearedTest(BaseTestCase):
         self.assertTrue(withdraw_from_fight(self.battle_pk(), leaving, by=leaving.user))
 
         self.assert_every_seat_chooses_again("withdrawn")
+
+    def test_asking_again_keeps_nothing_of_the_turn_it_ran(self):
+        """Review of #215: the turn run to find the next seat ran on lists it
+        shared with the saved board, so what a figure did before the awaited
+        seat (entering hand-to-hand, a continuing spell) was saved with the
+        ruling, and played again when the turn was played for real."""
+        fighter = (
+            self.battle.combatants.exclude(character__in=(self.aldwin, self.brand))
+            .get()
+            .pk
+        )
+        set_combatant_control_mode(self.battle_pk(), fighter, control.AUTOMATIC)
+        manual = manual_controllers(Battle.objects.get(pk=self.battle_pk()))
+        self.assertNotIn(fighter, manual)
+        before = Battle.objects.get(pk=self.battle_pk()).state_json
+        real_run = profiles.TarmarProfile.run_turn
+        runs = []
+
+        def run_turn(profile, state, roller, decide):
+            # The AI's figure enters hand-to-hand with a seat before the
+            # awaited seat acts, as the engine itself enters it.
+            by_id = {figure.combatant_id: figure for figure in state.combatants}
+            TurnRunner._enter_hth(by_id[fighter], by_id[next(iter(manual))])
+            runs.append(state)
+            return real_run(profile, state, roller, decide)
+
+        with mock.patch.object(profiles.TarmarProfile, "run_turn", run_turn):
+            set_hth_agreement(
+                self.battle_pk(),
+                Actor(user=self.game_master, guest_key=""),
+                agreed=True,
+                whole_battle=True,
+            )
+
+        self.assertTrue(runs, "the ruling ran the turn to ask a seat again")
+        self.assertEqual(
+            Battle.objects.get(pk=self.battle_pk()).status, Battle.STATUS_AWAITING
+        )
+        after = Battle.objects.get(pk=self.battle_pk()).state_json
+        # The ruling's own record: its line in the log, numbered on the board.
+        self.assertEqual(after.pop("next_sequence"), before.pop("next_sequence") + 1)
+        self.assertEqual(after, before)
 
 
 class DemotedMakerStopsWritingTest(BaseTestCase):

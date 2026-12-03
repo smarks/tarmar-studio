@@ -2838,6 +2838,9 @@ if (typeof module !== 'undefined' && module.exports) {
                 onConfirm: (candidate) => submitAction(Object.assign({
                     combatant_id: answering.combatant_id,
                     turn: answering.turn,
+                    // The menu the choice was made on (#215 review): a ruling
+                    // can rebuild it for the same figure and turn.
+                    menu: answering.menu,
                     letter: candidate.letter,
                     target_id: candidate.target_id,
                     spell_key: candidate.spell_key || '',
@@ -2863,6 +2866,7 @@ if (typeof module !== 'undefined' && module.exports) {
                 onAiChoose: () => submitAction({
                     combatant_id: answering.combatant_id,
                     turn: answering.turn,
+                    menu: answering.menu,
                     ai: true,
                 }),
             });
