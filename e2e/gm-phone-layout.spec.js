@@ -13,7 +13,7 @@
  */
 
 const {
-    test, expect, TEST_USER, loginAs, passGateOnCurrentPage,
+    test, expect, TEST_USER, loginAs, passGateOnCurrentPage, untilAnswered, POSTS,
 } = require('./fixtures');
 const { runDjangoShell, readDjangoJson } = require('./django');
 
@@ -206,7 +206,7 @@ test.describe('the Game Master page on a phone (issue #206)', () => {
         // the name, so the refusal comes back after they have folded.
         await toggle.click();
         await page.fill('#session-name', 'A name the server refuses');
-        await toggle.click();
+        await untilAnswered(page, POSTS.sessionSave, () => toggle.click(), { expectStatus: 400 });
         await expect(error).toContainText(SAVE_REFUSAL);
         await expect(error).toBeVisible();
         await expect(toggle).toHaveAttribute('aria-expanded', 'true');

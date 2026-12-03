@@ -12,7 +12,9 @@
  * (config/battle-rulings.toml), never typed here.
  */
 
-const { test, expect, loginAs, escaped } = require('./fixtures');
+const {
+    test, expect, loginAs, escaped, advanceTurn, confirmTurn,
+} = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { readDjangoShell, runDjangoShell } = require('./django');
 const { specAccount, deleteSpecAccountsScript } = require('./accounts');
@@ -126,7 +128,7 @@ test.describe('Quick start', () => {
 
             // Click three: Advance runs the beast's side and stops at the
             // newcomer's own figure, whose menu they are offered.
-            await page.click('#advance-turn');
+            await advanceTurn(page);
             const panel = page.locator('#turn-panel');
             await expect(panel).toBeVisible();
             await expect(panel).toContainText(new RegExp(sentencePattern(menuWords().panel.your_move)));
@@ -134,7 +136,7 @@ test.describe('Quick start', () => {
 
             // Clicks four and five: an action, confirmed; the turn commits.
             await panel.locator('.turn-option').first().click();
-            await panel.locator('.turn-confirm').click();
+            await confirmTurn(panel.locator('.turn-confirm'));
             await expect(page.locator('.turn-group[data-turn="1"]')).toBeVisible();
             await expect(page.locator('#battle-turn')).toHaveText('1');
         });

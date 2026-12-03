@@ -194,11 +194,11 @@ test.describe('Battle control modes', () => {
         const chooseFirstOption = async () => {
             await expect(panel).toBeVisible();
             await panel.locator('.turn-option').first().click();
-            await panel.locator('.turn-confirm').click();
+            await confirmTurn(panel.locator('.turn-confirm'));
         };
 
         // The first seat chooses, then the second; the turn waits on the third.
-        await adminPage.click('#advance-turn');
+        await advanceTurn(adminPage);
         await expect(advance).toHaveText(/^Waiting on .+'s move$/);
         const first = await awaitedName();
         await chooseFirstOption();

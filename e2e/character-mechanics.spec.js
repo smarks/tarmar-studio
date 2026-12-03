@@ -294,7 +294,7 @@ test.describe('Sheet mechanics', () => {
         await expect(dropped).toBeHidden();
 
         await page.locator('#skill-check-skill').selectOption('stealth');
-        await page.locator('#skill-check-btn').click();
+        await untilAnswered(page, POSTS.skillCheck, () => page.locator('#skill-check-btn').click());
         await expect(page.locator('#skill-check-result')).toBeVisible();
 
         // The server's configured sentence, as the record now gives it.

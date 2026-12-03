@@ -44,7 +44,7 @@ test.describe('The battle event log', () => {
                 seed: 42,
                 controlMode: 'automatic',
             });
-            await adminPage.click('#advance-turn');
+            await advanceTurn(adminPage);
             await expect(adminPage.locator('.turn-group[data-turn="1"]'))
                 .toBeVisible();
 
@@ -105,7 +105,7 @@ test.describe('The battle event log', () => {
             // the log's heading marks that turn already, live and on reload.
             const engineMarker = /— Turn \d+ —/;
             for (const turn of [1, 2]) {
-                await adminPage.click('#advance-turn');
+                await advanceTurn(adminPage);
                 await expect(log.locator(`.turn-group[data-turn="${turn}"] h3`))
                     .toHaveText(`Turn ${turn}`);
                 expect(await log.innerText()).not.toMatch(engineMarker);
