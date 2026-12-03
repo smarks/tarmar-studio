@@ -243,7 +243,7 @@ runs.
     </div>
 
     <div id="injury-thresholds-section" class="stats-section">
-        <h2>Injury Thresholds{% help_for "injury_thresholds" %}</h2>
+        {% include "characters/_help_heading.html" with level=2 label="Injury Thresholds" key="injury_thresholds" %}
         {# Swapped wholesale by character-edit.js from the server's re-render, so the #}
         {# table appears the moment a character becomes complete (issues #571, #639). #}
         <div id="injury-thresholds">
@@ -252,7 +252,7 @@ runs.
     </div>
 
     <div id="provenance" class="stats-section">
-        <h2>Provenance{% help_for "provenance_class" %}</h2>
+        {% include "characters/_help_heading.html" with level=2 label="Provenance" key="provenance_class" %}
         <table class="physical-table scroll-cue">
             <tr>
                 <th>Social Class</th>
@@ -275,7 +275,7 @@ runs.
     </div>
 
     <div id="location" class="stats-section">
-        <h2>Location{% help_for "location" %}</h2>
+        {% include "characters/_help_heading.html" with level=2 label="Location" key="location" %}
         <table class="physical-table scroll-cue">
             <tr>
                 <th>Origin</th>
@@ -337,7 +337,7 @@ runs.
     </div>
 
     <div id="wealth" class="stats-section">
-        <h2>Wealth{% help_for "wealth_level" %}</h2>
+        {% include "characters/_help_heading.html" with level=2 label="Wealth" key="wealth_level" %}
         <table class="physical-table scroll-cue">
             <tr>
                 <th>Level</th>
@@ -391,7 +391,7 @@ runs.
 
     <!-- Skills Section -->
     <div id="skills" class="stats-section">
-        <h2>Skills & Experience{% help_for "experience_term" %}</h2>
+        {% include "characters/_help_heading.html" with level=2 label="Skills & Experience" key="experience_term" %}
 
         <div class="skills-summary">
             <div class="summary-item">
@@ -534,7 +534,7 @@ runs.
         {% comment %}Hidden, not left out, until the character is complete: the
         response that completes it shows it (issue #764).{% endcomment %}
         <div class="skill-check" id="skill-check" data-mechanics-form="skillCheckUrl" data-result="skill-check-result"{% if not character.is_complete %} hidden{% endif %}>
-            <h3>Skill check{% help_for "skill_check" %}</h3>
+            {% include "characters/_help_heading.html" with level=3 label="Skill check" key="skill_check" %}
             <label>Skill
                 <select name="skill" id="skill-check-skill" aria-label="Skill to check">
                     {% include "characters/_skill_check_options.html" %}
@@ -564,7 +564,7 @@ runs.
     <!-- Magic (issues #774, #755): the spells the character knows and the Mana
          Pool the battle seats them with. -->
     <div id="magic" class="stats-section">
-        <h2>Magic{% help_for "free_spell_points" %}</h2>
+        {% include "characters/_help_heading.html" with level=2 label="Magic" key="free_spell_points" %}
         <p class="mana-pool">Mana: <strong id="mana-current">{{ current_mana }}</strong> of a Pool of <strong id="mana-pool">{{ character.free_spell_points }}</strong></p>
         {% comment %}The school of magic (issue #18): rolled on the canon's table, chosen
         from the row the roll lands on. A canon with no table gates no spell by
@@ -670,33 +670,33 @@ runs.
 
     <!-- Equipment Section -->
     <div id="equipment" class="stats-section">
-        <h2>Equipment & Encumbrance{% help_for "encumbrance" %}</h2>
+        {% include "characters/_help_heading.html" with level=2 label="Equipment & Encumbrance" key="encumbrance" %}
 
         <!-- Combat Stats -->
         <div class="combat-stats" id="combat-stats">
             <div class="combat-stat-card">
-                <h4>Armor Stops{% help_for "armor_stops" %}</h4>
+                {% include "characters/_help_heading.html" with level=4 label="Armor Stops" key="armor_stops" %}
                 <div class="value" id="armor-stops">{{ character.armor_stops }}</div>
                 <div class="detail">Damage reduction</div>
             </div>
             <div class="combat-stat-card">
-                <h4>Armor DEX Penalty{% help_for "armor_dex_penalty" %}</h4>
+                {% include "characters/_help_heading.html" with level=4 label="Armor DEX Penalty" key="armor_dex_penalty" %}
                 <div class="value {% if character.armor_dex_penalty < 0 %}negative{% endif %}" id="armor-dex-penalty">{{ character.armor_dex_penalty }}</div>
                 <div class="detail">Applied to DEX checks</div>
             </div>
             <div class="combat-stat-card">
-                <h4>DEX Combat Mod{% help_for "dex_combat_mod" %}</h4>
+                {% include "characters/_help_heading.html" with level=4 label="DEX Combat Mod" key="dex_combat_mod" %}
                 {# "—" rather than a number for a character whose DEX nobody has recorded (issue #630). #}
                 <div class="value {% if character.dex_modifier > 0 %}positive{% elif character.dex_modifier < 0 %}negative{% endif %}" id="dex-combat-mod">{% if character.dex_modifier is None %}—{% else %}{{ character.dex_modifier|signed }}{% endif %}</div>
                 <div class="detail">Added to your attack d20</div>
             </div>
             <div class="combat-stat-card">
-                <h4>Dodge{% help_for "dodge_modifier" %}</h4>
+                {% include "characters/_help_heading.html" with level=4 label="Dodge" key="dodge_modifier" %}
                 <div class="value {% if character.dodge_modifier > 0 %}positive{% endif %}" id="dodge-modifier">{% if character.dodge_modifier is None %}—{% else %}+{{ character.dodge_modifier }}{% endif %}</div>
                 <div class="detail">Added to an attacker's Target Number</div>
             </div>
             <div class="combat-stat-card">
-                <h4>Weapon To-Hit{% help_for "weapon_to_hit" %}</h4>
+                {% include "characters/_help_heading.html" with level=4 label="Weapon To-Hit" key="weapon_to_hit" %}
                 <div class="value {% if character.weapon_to_hit_mod > 0 %}positive{% elif character.weapon_to_hit_mod < 0 %}negative{% endif %}" id="weapon-to-hit">{{ character.weapon_to_hit_mod|signed }}</div>
                 <div class="detail">Attack modifier</div>
             </div>
@@ -826,7 +826,7 @@ runs.
     <!-- Attack Resolution (issue #101). Every number below the form is the
          server's; attack-panel.js formats the response and computes nothing. -->
     <div class="stats-section" id="attack-panel">
-        <h2>Attack Resolution{% help_for "attack_resolution" %}</h2>
+        {% include "characters/_help_heading.html" with level=2 label="Attack Resolution" key="attack_resolution" %}
 
         {% if can_edit %}
         {% comment %}A character whose attributes or Fatigue roll nobody has recorded

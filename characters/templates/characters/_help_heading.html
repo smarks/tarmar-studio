@@ -1,0 +1,8 @@
+{% load character_help %}{% comment %}
+A heading with a help disclosure beside its label: the heading counterpart of
+_help_th.html. The label is the heading's accessible name, said outright:
+named from its content, the heading took the disclosure's "Help for …" too,
+and the whole help once it was opened (#201).
+Takes ``level`` (2, 3 or 4), ``label``, the heading's words, and ``key``, the
+help_text entry.
+{% endcomment %}<h{{ level }} aria-label="{{ label }}">{{ label }}{% help_for key %}</h{{ level }}>

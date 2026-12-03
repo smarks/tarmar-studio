@@ -157,47 +157,55 @@ class CharacterEditHelpIconsTest(BaseTestCase):
         # for a click target with displayed help, hence <details>.
         self.assertIn('<details class="help">', body)
 
-    def test_a_header_cell_with_help_is_named_by_its_label_alone(self):
-        """Named from its content, a header cell took the disclosure's words
-        into its accessible name, the whole help once opened, and a screen
-        reader announces a header's name with every cell under it (#201)."""
-        cells = _HeaderCells()
-        cells.feed(self._get_page().content.decode())
+    def test_a_header_or_heading_with_help_is_named_by_its_label_alone(self):
+        """Named from its content, a header cell or heading took the
+        disclosure's words into its accessible name, the whole help once
+        opened; a screen reader announces a header's name with every cell
+        under it, and a heading's as it is reached (#201)."""
+        labelled = _HelpLabels()
+        labelled.feed(self._get_page().content.decode())
 
-        with_help = [cell for cell in cells.found if cell.has_help]
-        self.assertGreaterEqual(len(with_help), len(CORE_ATTRIBUTE_FIELDS))
-        for cell in with_help:
-            with self.subTest(label=cell.label):
-                self.assertEqual(cell.aria_label, cell.label)
+        with_help = [element for element in labelled.found if element.has_help]
+        for tag in ("th", "h2", "h3", "h4"):
+            with self.subTest(tag=tag):
+                self.assertTrue(any(element.tag == tag for element in with_help))
+        for element in with_help:
+            with self.subTest(tag=element.tag, label=element.label):
+                self.assertEqual(element.aria_label, element.label)
 
 
-class _HeaderCell:
-    """One ``th``: its ``aria-label``, the words before any help, and
-    whether a help disclosure sits inside it."""
+#: The elements named from their content that a help disclosure sits in.
+_NAMED_FROM_CONTENT = frozenset({"th", "h2", "h3", "h4"})
 
-    def __init__(self, aria_label: str | None) -> None:
+
+class _HelpLabel:
+    """One header cell or heading: its tag, ``aria-label``, the words before
+    any help, and whether a help disclosure sits inside it."""
+
+    def __init__(self, tag: str, aria_label: str | None) -> None:
+        self.tag = tag
         self.aria_label = aria_label
         self.label = ""
         self.has_help = False
 
 
-class _HeaderCells(HTMLParser):
-    """Every ``th`` on a page, as :class:`_HeaderCell`."""
+class _HelpLabels(HTMLParser):
+    """Every header cell and heading on a page, as :class:`_HelpLabel`."""
 
     def __init__(self) -> None:
         super().__init__()
-        self.found: list[_HeaderCell] = []
-        self._open: _HeaderCell | None = None
+        self.found: list[_HelpLabel] = []
+        self._open: _HelpLabel | None = None
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        if tag == "th":
-            self._open = _HeaderCell(dict(attrs).get("aria-label"))
+        if tag in _NAMED_FROM_CONTENT:
+            self._open = _HelpLabel(tag, dict(attrs).get("aria-label"))
             self.found.append(self._open)
         elif tag == "details" and self._open is not None:
             self._open.has_help = True
 
     def handle_endtag(self, tag: str) -> None:
-        if tag == "th" and self._open is not None:
+        if self._open is not None and tag == self._open.tag:
             self._open.label = self._open.label.strip()
             self._open = None
 
