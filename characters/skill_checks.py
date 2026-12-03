@@ -50,6 +50,12 @@ from .skills import (
 )
 from .weapon_skill import is_weapon_skill
 
+#: How a roll's line marks dice whose total a Game Master stated rather than
+#: rolled, and the attribute a Game Master named for a skill's own. A player
+#: sets neither, which the behaviour check reads off a player's line (#843).
+STATED_BY_A_GAME_MASTER = f"stated by a {GAME_MASTER}"
+NAMED_BY_A_GAME_MASTER = f"named by a {GAME_MASTER}"
+
 #: The Literacy skill's stored name.
 LITERACY_SKILL = "literacy"
 
@@ -239,7 +245,7 @@ class SkillCheck:
         dice = (
             f"{self.dice} {list(self.faces)} = {self.dice_total}"
             if not self.stated
-            else f"{self.dice} stated by a {GAME_MASTER} = {self.dice_total}"
+            else f"{self.dice} {STATED_BY_A_GAME_MASTER} = {self.dice_total}"
         )
         attribute = self.attribute[:3].upper()
         text = (
@@ -251,7 +257,7 @@ class SkillCheck:
             text += f" {self.injury_penalty:+d} injured"
         text += f" = {self.total}"
         if self.substituted:
-            text += f" ({attribute} named by a {GAME_MASTER})"
+            text += f" ({attribute} {NAMED_BY_A_GAME_MASTER})"
         if self.difficulty is not None:
             text += f" vs {self.difficulty}"
         if self.outcome:
@@ -595,7 +601,7 @@ def attribute_check(
     if stated_total is not None:
         check_stated_total(rules, stated_total)
         dice_total = stated_total
-        dice = f"{rules.dice} stated by a {GAME_MASTER} = {stated_total}"
+        dice = f"{rules.dice} {STATED_BY_A_GAME_MASTER} = {stated_total}"
     else:
         dice_total, dice = roll_dice_logged(rules.dice, roller)
         append_dice_log(

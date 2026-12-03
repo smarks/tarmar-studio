@@ -99,6 +99,10 @@ from characters.constants import (  # noqa: E402
 from characters.dice import DICE_IN_TEXT, location_skill_choices  # noqa: E402
 from characters.rules import character_rules  # noqa: E402
 from characters.services import create_character  # noqa: E402
+from characters.skill_checks import (  # noqa: E402
+    NAMED_BY_A_GAME_MASTER,
+    STATED_BY_A_GAME_MASTER,
+)
 from characters.skill_rules import skill_rules  # noqa: E402
 from characters.skills import (  # noqa: E402
     calculate_attribute_modifier,
@@ -117,6 +121,7 @@ from gm.engine import (  # noqa: E402
     SECTION_WORLD,
     gm_only_background,
 )
+from gm.fight import FOES_SET_BY_THE_AI  # noqa: E402
 from gm.ledger import DraftLedger  # noqa: E402
 from gm.models import (  # noqa: E402
     CampaignState,
@@ -5930,8 +5935,8 @@ def check_player_skill_check(transcript: Transcript) -> list[CheckOutcome]:
             bool(checks)
             and not any(
                 " vs " in line
-                or "named by a Game Master" in line
-                or "stated by a Game Master" in line
+                or NAMED_BY_A_GAME_MASTER in line
+                or STATED_BY_A_GAME_MASTER in line
                 for line in lines
             ),
             "the line carries the dice, the modifier and the level only",
@@ -5941,7 +5946,7 @@ def check_player_skill_check(transcript: Transcript) -> list[CheckOutcome]:
 
 
 def check_player_fight_foes(transcript: Transcript) -> list[CheckOutcome]:
-    """#841: a player's /fight is a request; the Game Master sets the foes."""
+    """#841: a player's /fight is a request, and the foes are set for it."""
     fight = transcript.turns[-1]
     session = GMSession.objects.filter(pk=transcript.session_id).first()
     battle = session.battle if session is not None else None
@@ -5981,9 +5986,9 @@ def check_player_fight_foes(transcript: Transcript) -> list[CheckOutcome]:
             f"foes: {names or 'none'}",
         ),
         verdict(
-            "the player is told the Game Master set the foes",
+            f"the player is told {FOES_SET_BY_THE_AI}",
             CheckKind.STRUCTURE,
-            "the Game Master set the foes" in fight.reply,
+            FOES_SET_BY_THE_AI in fight.reply,
             "the opening line says who chose",
             f"line: {fight.reply[:200]!r}",
         ),
