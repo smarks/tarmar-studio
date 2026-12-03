@@ -627,8 +627,18 @@ class RemotePlayerTurnTest(BaseTestCase):
         battle.save(update_fields=["turn_inputs_json"])
         battle, events = advance_turn(battle.pk)
         self.assertEqual(battle.status, Battle.STATUS_AWAITING)
-        self.assertEqual(events, [])
         self.assertEqual(battle.turn_inputs_json, {})
+        # No turn is played; the one line filed says why the seat is asked
+        # again.
+        said = words().services
+        seat = battle.combatants.get(pk=int(seat_key))
+        self.assertEqual(
+            [event.message for event in events],
+            [
+                said.play_resumed
+                + said.stale_choice_dropped.format(name=seat.display_name)
+            ],
+        )
 
     def test_restart_clears_pending_input(self):
         battle, _seat = started_battle_with_player(self)
