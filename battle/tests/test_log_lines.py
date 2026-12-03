@@ -1,74 +1,257 @@
-"""A decision reads as play in the battle log (tarmar-studio #205).
+"""The battle log reads as play (tarmar-studio #205).
 
 The engine's decision message is the AI's working ("Forecast — A chooses
 ATTACK (j): ... P(hit) 0.450 ... = 2.408"). The log leads with a line of play
-built from the decision's payload, in the configured words, and keeps the
-working beneath it for the scoring switch. Run under the fixed words
-(``rulings_words``), so each test proves which sentence was chosen and what
-filled it, not the shipped file's wording.
+built from the decision's payload, in the configured line for the option
+chosen, and keeps the working beneath it for the scoring switch. A phase
+banner shows its name, with the engine's detail behind the same switch, and a
+banner for a phase in which nothing happened is not shown.
+
+Run under fixed words (``rulings_words``), with a fixed line for every
+option, so each test proves which sentence was chosen and what filled it, not
+the shipped file's wording; only the shipped table's keys are checked.
 """
 
+import tomllib
+from dataclasses import replace
+from pathlib import Path
+from string import Formatter
 from types import SimpleNamespace
+from unittest import mock
 
+from django.conf import settings
 from django.template.loader import render_to_string
+from django.test import SimpleTestCase, override_settings
 
-from battle.log_lines import decision_play_line, with_play_lines
+from battle.log_lines import (
+    PHASE_DETAIL_SEPARATOR,
+    chosen_option,
+    chosen_option_names,
+    decision_play_line,
+    readable_log,
+)
 from battle.models import BattleEvent
+from battle.persistence import CLASSIC_PROFILE
 from battle.services import advance_turn, create_battle
 from battle.views import event_turns
 from common.test_helpers import BaseTestCase
+from common.wording import fixed_sentence
 
-from .rulings_words import with_fixed_words
+from .rulings_words import FIXED_WORDS
 
 NAMES = {7: "Ravan", 9: "Ulfa"}
 
+#: The shipped line for each option.
+SHIPPED_OPTIONS = tomllib.loads(
+    (Path(settings.BASE_DIR) / "config" / "battle-rulings.toml").read_text(
+        encoding="utf-8"
+    )
+)["battle_log"]["options"]
 
-@with_fixed_words
+
+def option_line(option: str) -> str:
+    """The fixed line for ``option``: its key, then the placeholders its shipped
+    line uses, "battle_log.options.ATTACK {name} {target}"; so the shipped
+    choice of what each line names meets real decisions, in fixed words."""
+    used = frozenset(
+        placeholder
+        for _text, placeholder, _spec, _conversion in Formatter().parse(
+            SHIPPED_OPTIONS[option]
+        )
+        if placeholder
+    )
+    return fixed_sentence(f"battle_log.options.{option}", used)
+
+
+#: The fixed words, with a fixed line for every option an engine can choose.
+OPTION_WORDS = replace(
+    FIXED_WORDS,
+    battle_log=replace(
+        FIXED_WORDS.battle_log,
+        options={option: option_line(option) for option in SHIPPED_OPTIONS},
+    ),
+)
+
+with_option_words = override_settings(BATTLE_RULINGS_WORDING=OPTION_WORDS)
+
+
+def needing_only_a_name(option: str) -> object:
+    """Words in which ``option``'s line uses only ``{name}``."""
+    lines = dict(OPTION_WORDS.battle_log.options)
+    lines[option] = f"battle_log.options.{option} {{name}}"
+    return replace(
+        OPTION_WORDS, battle_log=replace(OPTION_WORDS.battle_log, options=lines)
+    )
+
+
+class ShippedOptionLinesTest(SimpleTestCase):
+    def test_every_option_either_profile_can_choose_has_a_line_and_no_other(self):
+        """An option an engine adds later fails here until it has a line."""
+        self.assertEqual(set(SHIPPED_OPTIONS), set(chosen_option_names()))
+
+    def test_both_profiles_options_are_among_them(self):
+        names = chosen_option_names()
+        # One the classic catalog alone has, one the Tarmar letters alone
+        # have, and the Tarmar engine's keyed actions.
+        for option in ("HALF MOVE", "ATTEMPT HTH", "COUNTER SPELL", "ANCHOR"):
+            with self.subTest(option=option):
+                self.assertIn(option, names)
+
+
+class ChosenOptionTest(SimpleTestCase):
+    def test_every_option_reads_as_itself(self):
+        names = chosen_option_names()
+        for option in names:
+            with self.subTest(option=option):
+                self.assertEqual(chosen_option(option, names).key, option)
+
+    def test_an_engines_decorations_are_read_past(self):
+        names = chosen_option_names()
+        for printed, key, named in (
+            ("CAST SPELL (PUSH 2 MANA)", "CAST SPELL", ""),
+            ("CAST SPELL (TRUE CAST)", "CAST SPELL", ""),
+            ("MOVE (YIELD: MOVE IN FINAL MOVEMENT)", "MOVE", ""),
+            ("MOVE (SPRINT) (YIELD: MOVE IN FINAL MOVEMENT)", "MOVE (SPRINT)", ""),
+            ("CAST SPELL Glimmerfall", "CAST SPELL", "Glimmerfall"),
+            ("Anchor Ravan's Glimmerfall", "ANCHOR", "Ravan's Glimmerfall"),
+            ("CRAFT WORKING Bright Ward (PUSH 1 MANA)", "CRAFT WORKING", "Bright Ward"),
+            ("ATTEMPT HTH", "ATTEMPT HTH", ""),
+            ("CHANGE WEAPONS", "CHANGE WEAPONS", ""),
+        ):
+            with self.subTest(printed=printed):
+                read = chosen_option(printed, names)
+                self.assertEqual((read.key, read.named), (key, named))
+
+    def test_a_name_no_key_begins_is_no_option(self):
+        self.assertIsNone(chosen_option("JUGGLE", chosen_option_names()).key)
+        self.assertIsNone(chosen_option("MOVEMENT", {"MOVE"}).key)
+
+
+@with_option_words
 class DecisionPlayLineTest(BaseTestCase):
-    def test_an_aimed_option_names_its_target(self) -> None:
+    def test_an_option_reads_in_its_own_line_with_its_target(self):
         self.assertEqual(
             decision_play_line("Ulfa", {"name": "ATTACK", "target_id": 7}, NAMES),
-            "battle_log.decision_aimed Ulfa ATTACK Ravan",
+            "battle_log.options.ATTACK Ulfa Ravan",
         )
 
-    def test_an_option_aimed_at_nobody_reads_without_a_target(self) -> None:
+    def test_a_classic_target_is_its_combatants_pk_as_text(self):
+        self.assertEqual(
+            decision_play_line("Ulfa", {"name": "ATTACK", "target_id": "7"}, NAMES),
+            "battle_log.options.ATTACK Ulfa Ravan",
+        )
+
+    def test_a_line_that_needs_no_target_is_used_without_one(self):
+        with override_settings(BATTLE_RULINGS_WORDING=needing_only_a_name("DODGE")):
+            for chosen in (
+                {"name": "DODGE", "target_id": 7},
+                {"name": "DODGE", "target_id": None},
+            ):
+                with self.subTest(chosen=chosen):
+                    self.assertEqual(
+                        decision_play_line("Ulfa", chosen, NAMES),
+                        "battle_log.options.DODGE Ulfa",
+                    )
+
+    def test_a_line_whose_target_is_missing_falls_back_to_the_option_in_lower_case(
+        self,
+    ):
         for chosen in (
-            {"name": "DODGE", "target_id": None},
-            {"name": "DODGE"},
+            {"name": "ATTACK", "target_id": None},
+            {"name": "ATTACK", "target_id": 404},
+            {"name": "ATTACK", "target_id": "not-a-pk"},
+            # JSON's true is no figure, though Python counts it as 1.
+            {"name": "ATTACK", "target_id": True},
         ):
             with self.subTest(chosen=chosen):
                 self.assertEqual(
                     decision_play_line("Ulfa", chosen, NAMES),
-                    "battle_log.decision Ulfa DODGE",
+                    "battle_log.decision Ulfa attack",
                 )
 
-    def test_a_target_this_battle_does_not_hold_is_left_out(self) -> None:
+    def test_an_option_with_no_line_falls_back_to_the_generic_one(self):
         self.assertEqual(
-            decision_play_line("Ulfa", {"name": "ATTACK", "target_id": 404}, NAMES),
-            "battle_log.decision Ulfa ATTACK",
+            decision_play_line("Ulfa", {"name": "JUGGLE", "target_id": 7}, NAMES),
+            "battle_log.decision_aimed Ulfa juggle Ravan",
+        )
+        self.assertEqual(
+            decision_play_line("Ulfa", {"name": "JUGGLE"}, NAMES),
+            "battle_log.decision Ulfa juggle",
         )
 
-    def test_a_real_turns_decisions_name_their_figures(self) -> None:
+    def test_a_classic_cast_names_the_spell_its_name_carries(self):
+        self.assertEqual(
+            decision_play_line(
+                "Ulfa",
+                {"name": "CAST SPELL Glimmerfall", "target_id": "7", "spell_key": "g"},
+                NAMES,
+            ),
+            "battle_log.options.CAST SPELL Ulfa Glimmerfall Ravan",
+        )
+
+    def test_a_tarmar_cast_names_its_spell_from_the_loaded_canon(self):
+        spell = SimpleNamespace(name="Glimmerfall")
+        with mock.patch("battle.log_lines.loaded_spell", return_value=spell) as found:
+            line = decision_play_line(
+                "Ulfa",
+                {"name": "CAST SPELL (PUSH 1 MANA)", "target_id": 7, "spell_key": "g"},
+                NAMES,
+            )
+        found.assert_called_once_with("g")
+        self.assertEqual(line, "battle_log.options.CAST SPELL Ulfa Glimmerfall Ravan")
+
+    def test_a_spell_the_canon_no_longer_holds_falls_back_and_says_so(self):
+        with (
+            mock.patch("battle.log_lines.loaded_spell", side_effect=KeyError("g")),
+            self.assertLogs("battle.log_lines", level="WARNING"),
+        ):
+            line = decision_play_line(
+                "Ulfa", {"name": "CAST SPELL", "target_id": 7, "spell_key": "g"}, NAMES
+            )
+        self.assertEqual(line, "battle_log.decision_aimed Ulfa cast spell Ravan")
+
+    def test_a_real_tarmar_turns_decisions_read_in_their_options_lines(self):
         game_master = self.create_dm()
         battle = create_battle(game_master, name="Duel", count=2, seed=7)
-        advance_turn(battle.pk)
+        self.assert_each_decision_reads_in_its_line(battle)
+
+    def test_a_real_classic_turns_decisions_name_their_targets(self):
+        game_master = self.create_dm()
+        battle = create_battle(
+            game_master, name="Duel", count=2, seed=7, rules_profile=CLASSIC_PROFILE
+        )
+        self.assert_each_decision_reads_in_its_line(battle)
+
+    def assert_each_decision_reads_in_its_line(self, battle) -> None:
+        """Three turns of ``battle``: every decision names its option's line,
+        its figure and, where the option is aimed at one of the battle's
+        figures, that figure; in one query."""
+        for _turn in range(3):
+            advance_turn(battle.pk)
         names = dict(battle.combatants.values_list("pk", "display_name"))
         events = list(BattleEvent.objects.filter(battle=battle))
 
         with self.assertNumQueries(1):
-            with_play_lines(events)
+            shown = readable_log(events)
 
-        decisions = [event for event in events if event.event_type == "decision"]
+        decisions = [event for event in shown if event.event_type == "decision"]
         self.assertTrue(decisions)
+        aimed = 0
         for event in decisions:
             chosen = event.payload["chosen"]
-            expected = (
-                f"battle_log.decision_aimed {event.actor} {chosen['name']} "
-                f"{names[chosen['target_id']]}"
-                if chosen.get("target_id") in names
-                else f"battle_log.decision {event.actor} {chosen['name']}"
-            )
-            self.assertEqual(event.play_line, expected)
+            option = chosen_option(chosen["name"], chosen_option_names()).key
+            with self.subTest(sequence=event.sequence, option=option):
+                self.assertIsNotNone(option)
+                self.assertTrue(
+                    event.play_line.startswith(f"battle_log.options.{option} "),
+                    event.play_line,
+                )
+                self.assertIn(event.actor, event.play_line)
+                target = chosen.get("target_id")
+                if target is not None and "{target}" in SHIPPED_OPTIONS[option]:
+                    self.assertIn(names[int(target)], event.play_line)
+                    aimed += 1
+        self.assertTrue(aimed)
         # The log's grouping gives each decision its line, for the page and
         # the endpoints alike.
         fresh = list(BattleEvent.objects.filter(battle=battle))
@@ -78,27 +261,129 @@ class DecisionPlayLineTest(BaseTestCase):
             [event.play_line for event in decisions],
         )
 
-    def test_a_log_without_decisions_asks_nothing(self) -> None:
-        phase = BattleEvent(event_type="phase", turn=1)
-        with self.assertNumQueries(0):
-            self.assertEqual(with_play_lines([phase]), [phase])
+
+def logged(
+    sequence: int, event_type: str, *, phase: int, turn: int = 1, message: str = ""
+) -> BattleEvent:
+    """An event as the log reads one, never saved."""
+    return BattleEvent(
+        sequence=sequence,
+        event_type=event_type,
+        phase=phase,
+        turn=turn,
+        message=message,
+        payload={},
+        actor="",
+        battle_id=1,
+    )
+
+
+class PhaseBannerTest(SimpleTestCase):
+    def banner(self, sequence, phase, *, turn=1, detail="a detail"):
+        name = f"Phase {phase}: Stage {phase}"
+        message = f"{name}{PHASE_DETAIL_SEPARATOR}{detail}" if detail else name
+        return logged(sequence, "phase", phase=phase, turn=turn, message=message)
+
+    def test_a_banner_shows_its_name_and_keeps_its_detail_for_the_switch(self):
+        banner = self.banner(1, 5, detail="in some order, high to low")
+        (shown, _line) = readable_log([banner, logged(2, "info", phase=5)])
+
+        self.assertEqual(shown.play_line, "Phase 5: Stage 5")
+        self.assertEqual(
+            shown.working_tail, f"{PHASE_DETAIL_SEPARATOR}in some order, high to low"
+        )
+        html = " ".join(
+            render_to_string("battle/_event.html", {"event": shown}).split()
+        )
+        self.assertIn(
+            'Phase 5: Stage 5<span class="event-working"> — in some order, high to'
+            " low</span>",
+            html,
+        )
+
+    def test_a_banner_without_detail_has_nothing_behind_the_switch(self):
+        banner = self.banner(1, 6, detail="")
+        (shown, _line) = readable_log([banner, logged(2, "info", phase=6)])
+
+        self.assertEqual(shown.working_tail, "")
+        html = render_to_string("battle/_event.html", {"event": shown})
+        self.assertNotIn("event-working", html)
+
+    def test_a_phase_in_which_nothing_happened_is_not_shown(self):
+        events = [
+            self.banner(1, 1),
+            logged(2, "roll", phase=1),
+            self.banner(3, 2),  # nothing before the next banner
+            self.banner(4, 3),
+            logged(5, "roll", phase=3),
+            self.banner(6, 6),  # nothing before the turn ends
+            self.banner(7, 1, turn=2),
+            logged(8, "roll", phase=1, turn=2),
+        ]
+
+        shown = readable_log(events)
+
+        self.assertEqual([event.sequence for event in shown], [1, 2, 4, 5, 7, 8])
+
+    def test_a_line_filed_between_turns_does_not_fill_the_last_phase(self):
+        """A Game Master's ruling lands in the turn's group with phase 0, after
+        the turn was drawn; the banner is left out on a reload as it was live."""
+        events = [
+            self.banner(1, 5),
+            logged(2, "roll", phase=5),
+            self.banner(3, 6),
+            logged(4, "status", phase=0),
+        ]
+
+        shown = readable_log(events)
+
+        self.assertEqual([event.sequence for event in shown], [1, 2, 4])
+
+
+class RealPhaseBannerTest(BaseTestCase):
+    def test_the_engines_banners_read_as_their_name_and_only_where_play_was(self):
+        battle = create_battle(self.create_dm(), name="Duel", count=2, seed=7)
+        for _turn in range(2):
+            advance_turn(battle.pk)
+        events = list(BattleEvent.objects.filter(battle=battle))
+        banners = [event for event in events if event.event_type == "phase"]
+        self.assertTrue(
+            any(PHASE_DETAIL_SEPARATOR in banner.message for banner in banners)
+        )
+
+        shown = readable_log(events)
+
+        kept = [event for event in shown if event.event_type == "phase"]
+        self.assertTrue(kept)
+        self.assertLess(len(kept), len(banners))
+        for banner in kept:
+            with self.subTest(sequence=banner.sequence):
+                # The separator is where the engine puts it: after the name.
+                self.assertEqual(
+                    banner.play_line,
+                    f"Phase {banner.phase}: {banner.payload['phase_name']}",
+                )
+                self.assertNotIn(PHASE_DETAIL_SEPARATOR, banner.play_line)
+                self.assertEqual(
+                    f"{banner.play_line}{banner.working_tail}", banner.message
+                )
 
 
 class DecisionMarkupTest(BaseTestCase):
-    def test_the_line_of_play_leads_and_the_working_follows_escaped(self) -> None:
+    def test_the_line_of_play_leads_and_the_working_follows_escaped(self):
         event = SimpleNamespace(
             turn=1,
             sequence=3,
             event_type="decision",
             message="Forecast — <i>A</i> chooses ATTACK (j): P(hit) 0.450",
-            play_line="<b>A</b> chooses ATTACK against B",
+            play_line="<b>A</b> attacks B",
             payload={"candidates": []},
         )
         html = " ".join(
             render_to_string("battle/_event.html", {"event": event}).split()
         )
         self.assertIn(
-            '<span class="event-play">&lt;b&gt;A&lt;/b&gt; chooses ATTACK against B'
+            '<span class="event-play">&lt;b&gt;A&lt;/b&gt; attacks B'
             '</span> <details class="event-working"> <summary>Forecast — '
             "&lt;i&gt;A&lt;/i&gt; chooses ATTACK (j): P(hit) 0.450</summary>",
             html,

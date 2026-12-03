@@ -78,7 +78,7 @@ from .magic_fixtures import (
     RUNAWAY_RULES,
     seated_rules,
 )
-from .rulings_words import with_fixed_words
+from .rulings_words import rulings_text, with_fixed_words
 from .test_turn_menu import (
     boxed_in_board,
     figure,
@@ -674,16 +674,7 @@ class MovingTheWordsChangedNoLineTest(BaseTestCase):
                 Path(settings.BATTLE_RULINGS_WORDING_FILE).read_text(encoding="utf-8")
             )
             merged = Path(scratch) / "rulings.toml"
-            merged.write_text(
-                "\n".join(
-                    f"[{name}]\n"
-                    + "\n".join(
-                        f"{key} = {json.dumps(text)}" for key, text in keys.items()
-                    )
-                    for name, keys in {**shipped, **raw}.items()
-                ),
-                encoding="utf-8",
-            )
+            merged.write_text(rulings_text({**shipped, **raw}), encoding="utf-8")
             load_rulings_wording(merged)
 
 

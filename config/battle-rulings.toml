@@ -487,15 +487,62 @@ thrown_spell = "Thrown"
 creation_spell = "Creation"
 special_spell = "Special"
 
-# The battle log's own words (tarmar-studio #205). A decision reads as play:
-# {name} chose {option}, the option's name as the turn menu shows it, aimed at
-# {target} where it names one. The AI's working (its odds and scoring) sits
-# behind the [turn_panel] show_scoring switch, off until a reader asks.
+# The battle log's own words (tarmar-studio #205). A decision reads as play,
+# in the line [battle_log.options] gives the option chosen. The AI's working
+# (its odds and scoring), and a phase's detail ("adjusted-DEX order, high to
+# low"), sit behind the [turn_panel] show_scoring switch, off until a reader
+# asks.
 [battle_log]
+# For an option [battle_log.options] does not name, or whose line needs a
+# {target} or a {spell} the decision does not carry: {option} is the engine's
+# name for it, in lower case.
 decision = "{name} chooses {option}"
 decision_aimed = "{name} chooses {option} against {target}"
 # The log's switch for the dice lines; on until a reader turns it off.
 dice_switch = "Show every die roll"
+
+# One line per option either rules profile can choose, keyed by the engine's
+# name for it (the key must match exactly). {name} is the figure choosing,
+# {target} the figure the option is aimed at, {spell} the spell or working
+# cast, crafted or anchored. A line that uses {target} or {spell} is used only
+# when the decision carries it; otherwise the line above stands in.
+[battle_log.options]
+"ANCHOR" = "{name} anchors {spell}"
+"ATTACK" = "{name} attacks {target}"
+"ATTEMPT HTH" = "{name} tries to grapple {target}"
+"CAST SPELL" = "{name} casts {spell} on {target}"
+"CHANGE WEAPON" = "{name} changes weapon"
+"CHANGE WEAPONS" = "{name} changes weapons"
+"CHARGE ATTACK" = "{name} charges {target}"
+"COUNTER SPELL" = "{name} counters a spell by {target}"
+"CRAFT WORKING" = "{name} crafts {spell}"
+"CRAWL" = "{name} crawls"
+"DEFEND" = "{name} defends"
+"DISENGAGE" = "{name} pulls back from {target}"
+"DO NOTHING" = "{name} holds where they are"
+"DODGE" = "{name} dodges"
+"DRAW DAGGER" = "{name} draws a dagger"
+"DROP" = "{name} drops prone"
+"GO PRONE" = "{name} drops prone"
+"HALF MOVE" = "{name} makes a half move toward {target}"
+"HOLD STILL" = "{name} holds still in {target}'s grip"
+"HTH ATTACK" = "{name} strikes {target} hand-to-hand"
+"KNEEL" = "{name} kneels"
+"MAINTAIN" = "{name} keeps hold of {target}"
+"MISSILE ATTACK" = "{name} shoots at {target}"
+"MOVE" = "{name} moves toward {target}"
+"MOVE (SPRINT)" = "{name} sprints toward {target}"
+"ONE LAST SHOT" = "{name} takes one last shot at {target}"
+"PASS" = "{name} waits to act last"
+"PICK UP WEAPON" = "{name} picks up a weapon"
+"READY WEAPON" = "{name} readies a weapon"
+"RELEASE" = "{name} lets go of {target}"
+"SHIFT AND ATTACK" = "{name} shifts and attacks {target}"
+"SHIFT AND DEFEND" = "{name} shifts and defends"
+"SQUEEZE" = "{name} squeezes {target}"
+"STAND UP" = "{name} stands up"
+"STRIKE BACK" = "{name} strikes back at {target}"
+"STRUGGLE FREE" = "{name} struggles to break free of {target}"
 
 # The battle's own lines that are not a ruling (issue #136): the battle log's
 # lines and the notes a fight's roster and seats carry. A cast option's cost is

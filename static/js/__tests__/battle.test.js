@@ -4382,6 +4382,32 @@ describe('initScoringToggle (#205)', () => {
         expect(window.localStorage.getItem('battle.showScoring')).toBeNull();
     });
 
+    test('a phase banner\'s detail is behind the same switch, its name is not', () => {
+        // The banner as battle/_event.html draws it, under battle.css.
+        const css = require('fs').readFileSync(
+            require('path').join(__dirname, '..', '..', 'css', 'battle.css'), 'utf8'
+        );
+        document.body.innerHTML = `
+            <style>${css}</style>
+            <input type="checkbox" id="battle-log-scoring">
+            <div id="battle-log" class="scoring-hidden">
+                <li class="battle-event event-phase">Phase 5: Stage<span
+                    class="event-working"> — in some order</span></li>
+            </div>`;
+        const log = document.getElementById('battle-log');
+        const detail = log.querySelector('.event-phase .event-working');
+        battle.initScoringToggle(log);
+        expect(window.getComputedStyle(detail).display).toBe('none');
+        expect(window.getComputedStyle(log.querySelector('.event-phase')).display)
+            .not.toBe('none');
+
+        const toggle = document.getElementById('battle-log-scoring');
+        toggle.checked = true;
+        toggle.dispatchEvent(new Event('change'));
+        expect(window.getComputedStyle(detail).display).not.toBe('none');
+        expect(log.textContent).toContain('— in some order');
+    });
+
     test('a page without the checkbox is left alone', () => {
         document.body.innerHTML = '<div id="battle-log" class="scoring-hidden"></div>';
         const log = document.getElementById('battle-log');

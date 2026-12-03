@@ -32,13 +32,14 @@ from battle.views import (
 from common.test_helpers import BaseTestCase
 
 
-def make_event(sequence, event_type="phase", message="", payload=None, turn=1):
+def make_event(sequence, event_type="info", message="", payload=None, turn=1, phase=1):
     return SimpleNamespace(
         turn=turn,
         sequence=sequence,
         event_type=event_type,
         message=message,
         payload=payload or {},
+        phase=phase,
     )
 
 
@@ -203,9 +204,10 @@ class TurnGroupPartialTest(SimpleTestCase):
     def test_a_turn_renders_its_heading_and_its_events_in_order(self):
         turns = rendered_turns(
             [
-                make_event(1, message="Phase 1: Initiative", turn=3),
+                make_event(1, "phase", "Phase 1: Initiative", turn=3),
                 make_event(2, "roll", "A initiative 1d6: [4] = 4", turn=3),
-                make_event(3, message="Phase 1: Initiative", turn=4),
+                make_event(3, "phase", "Phase 1: Initiative", turn=4),
+                make_event(4, "roll", "B initiative 1d6: [2] = 2", turn=4),
             ]
         )
         self.assertEqual([turn["turn"] for turn in turns], [3, 4])
@@ -243,7 +245,15 @@ class EndpointsReturnThePagesMarkupTest(BaseTestCase):
         self.assertEqual([turn["turn"] for turn in data["turns_html"]], [1])
         sent = squash(data["turns_html"][0]["html"])
         self.assertIn('<details class="event-working">', sent)
-        self.assertEqual(sent.count('class="battle-event'), len(data["events"]))
+        # Every event is drawn but the banner of a phase that logged nothing
+        # (#205); the endpoint still sends every event as data.
+        drawn = {int(sequence) for sequence in re.findall(r'id="event-(\d+)"', sent)}
+        self.assertEqual(sent.count('class="battle-event'), len(drawn))
+        left_out = [event for event in data["events"] if event["sequence"] not in drawn]
+        self.assertTrue(drawn)
+        self.assertTrue(
+            all(event["event_type"] == "phase" for event in left_out), left_out
+        )
         self.assertIn(sent, self.page_log())
 
     def test_the_poll_returns_only_turns_after_the_marker(self):

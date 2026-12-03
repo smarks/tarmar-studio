@@ -127,11 +127,15 @@ test.describe('The 0.9.5 menu keys', () => {
         const moved = lines.findIndex((line) => new RegExp(
             `${sprinter} sprints \\d+ hex\\(es\\) toward`
         ).test(line));
-        const finalMovement = lines.findIndex((line) => line.startsWith('Phase 4'));
+        // The phase the move is logged in: the last banner before it. A
+        // phase that logs nothing shows no banner (#205), so Final Movement
+        // may have none to come before.
+        const movedIn = lines.slice(0, moved).reverse()
+            .find((line) => line.startsWith('Phase '));
         expect(decision).toBeGreaterThanOrEqual(0);
-        // Initial Movement: before Phase 4 begins.
+        // Initial Movement, Phase 3: not left for Final Movement.
         expect(moved).toBeGreaterThan(decision);
-        expect(moved).toBeLessThan(finalMovement);
+        expect(movedIn).toMatch(/^Phase 3\b/);
         expect(logHas(lines, `${sprinter} spends 6 fatigue sprinting`)).toBe(true);
     });
 

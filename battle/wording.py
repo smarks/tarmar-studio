@@ -29,7 +29,7 @@ from pathlib import Path
 from django.conf import settings
 
 from common.prose_list import listed_in_words
-from common.wording import load_wording, sentence
+from common.wording import load_wording, sentence, sentences
 
 
 @dataclass(frozen=True)
@@ -476,13 +476,21 @@ class CastStageWords:
 @dataclass(frozen=True)
 class BattleLogWords:
     """The battle log's own words (tarmar-studio #205): the line a decision
-    reads as in play, ahead of the AI's working, and the log's switches."""
+    reads as in play, ahead of the AI's working, and the log's switches.
+
+    ``options`` holds the line for each option an engine can choose, keyed by
+    the option's name (:func:`battle.log_lines.chosen_option_names`);
+    ``decision`` and ``decision_aimed`` are the fallback for an option it
+    does not name, or one whose line needs a target or a spell the decision
+    does not carry.
+    """
 
     decision: str = sentence("name", "option", required=("name", "option"))
     decision_aimed: str = sentence(
         "name", "option", "target", required=("name", "option")
     )
     dice_switch: str = sentence()
+    options: dict[str, str] = sentences("name", "target", "spell", required=("name",))
 
 
 @dataclass(frozen=True)

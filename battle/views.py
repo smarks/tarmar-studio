@@ -93,7 +93,7 @@ from .adaptation import NO_MODELLED_ATTACK_NOTE, beast_attack
 from .figure_rulings import FigureRuling
 from .generation import ARCHETYPES
 from .limits import charge_guest_creation, guest_creation_blocker
-from .log_lines import with_play_lines
+from .log_lines import readable_log
 from .magic_rules import magic_rules
 from .models import SEED_RANGE, Battle, BattleCombatant, BattleDraft, BattleEvent
 from .persistence import (
@@ -1072,13 +1072,15 @@ def event_turns(events) -> list[dict]:
     """Events grouped by turn, in the order given: ``[{turn, events}, ...]``.
 
     The one grouping the battle page's log and the endpoints' turn fragments
-    are both rendered from (#504). Each decision carries the line it reads as
-    in play (:func:`battle.log_lines.with_play_lines`, tarmar-studio #205).
+    are both rendered from (#504). The events are the log's as a player reads
+    them (:func:`battle.log_lines.readable_log`, tarmar-studio #205): each
+    decision and phase banner carries the line it reads as, and a banner for
+    a phase in which nothing happened is left out.
     """
     return [
         {"turn": turn, "events": list(turn_events)}
         for turn, turn_events in groupby(
-            with_play_lines(list(events)), key=lambda event: event.turn
+            readable_log(list(events)), key=lambda event: event.turn
         )
     ]
 

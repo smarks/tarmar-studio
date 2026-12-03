@@ -13,6 +13,10 @@ A decision leads with the line it reads as in play (event.play_line,
 battle.log_lines, tarmar-studio #205); the engine's own message, the AI's
 working, and the scored candidates follow in .event-working, which the log's
 scoring switch shows (battle.js, SCORING_PREFERENCE_KEY; hidden until asked).
+A phase banner shows its name (event.play_line) and keeps the engine's detail
+("— adjusted-DEX order, high to low", event.working_tail) behind the same
+switch; battle.log_lines leaves out a banner for a phase in which nothing
+happened.
 {% endcomment %}
 {% load battle_rulings %}
 <li id="event-{{ event.sequence }}"
@@ -33,6 +37,8 @@ scoring switch shows (battle.js, SCORING_PREFERENCE_KEY; hidden until asked).
     {% for reason in event.payload.withheld %}
     <span class="event-withheld">{{ reason }}</span>
     {% endfor %}
+    {% elif event.event_type == "phase" %}
+    {{ event.play_line }}{% if event.working_tail %}<span class="event-working">{{ event.working_tail }}</span>{% endif %}
     {% elif event.event_type == "death" %}
     {{ event.message }}
     {% if event.payload.fatal_chain %}

@@ -15,7 +15,21 @@
 
 const { test, expect, createBattleViaSetup } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
-const { battleLineParts, rulingWords } = require('./rulings');
+const { rulingWords } = require('./rulings');
+
+/**
+ * Whether ``text`` reads as one of the configured option lines, whatever fills
+ * its {names}.
+ * @param {string} text
+ * @param {Object<string, string>} optionLines ``[battle_log.options]``
+ * @returns {boolean}
+ */
+function readsAsAnOptionLine(text, optionLines) {
+    const escape = (part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return Object.values(optionLines).some((line) => new RegExp(
+        `^${line.split(/\{[a-z]+\}/).map(escape).join('.+')}$`
+    ).test(text.trim()));
+}
 
 // One more than the server's window, so a battle that reaches it has
 // something to hold back.
@@ -34,20 +48,25 @@ test.describe('The battle event log', () => {
             await expect(adminPage.locator('.turn-group[data-turn="1"]'))
                 .toBeVisible();
 
-            // A decision opens on who chose what, in the configured words; the
-            // engine's forecast and the scored options are not on screen.
+            // A decision opens on what its figure did, in its option's
+            // configured line; the engine's forecast and the scored options
+            // are not on screen.
             const decision = adminPage.locator('.event-decision').first();
             const play = decision.locator('.event-play');
             await expect(play).toBeVisible();
-            for (const part of battleLineParts('battle_log', 'decision')) {
-                await expect(play).toContainText(part);
-            }
+            const optionLines = rulingWords().battle_log.options;
+            expect(readsAsAnOptionLine(await play.innerText(), optionLines))
+                .toBe(true);
             await expect(play).not.toContainText('P(hit)');
             const working = decision.locator('.event-working');
             await expect(working).toBeHidden();
             const log = adminPage.locator('#battle-log');
             expect(await log.innerText()).not.toContain('P(hit)');
             expect(await log.innerText()).not.toContain('Forecast —');
+            // A phase banner reads as its name; how the phase orders its
+            // figures is the engine's working too.
+            await expect(log.locator('.event-phase').first()).toBeVisible();
+            expect(await log.innerText()).not.toContain('order, high to low');
 
             // The switch is a permanent control, unchecked by default, in the
             // turn menu's own words; a Game Master reads the odds through it.
@@ -57,6 +76,7 @@ test.describe('The battle event log', () => {
                 .toContainText(rulingWords().turn_panel.show_scoring);
             await toggle.check();
             await expect(working).toBeVisible();
+            expect(await log.innerText()).toContain('order, high to low');
             await expect(working.locator('summary')).toContainText('Forecast —');
             await working.locator('summary').click();
             await expect(working.locator('ul li').first()).toContainText('score');
@@ -65,10 +85,10 @@ test.describe('The battle event log', () => {
             // hides the working again without dropping it from the page.
             await adminPage.reload();
             await expect(toggle).toBeChecked();
-            await expect(adminPage.locator('.event-working').first()).toBeVisible();
+            await expect(adminPage.locator('.event-decision .event-working').first()).toBeVisible();
             await toggle.uncheck();
-            await expect(adminPage.locator('.event-working').first()).toBeHidden();
-            await expect(adminPage.locator('.event-working').first())
+            await expect(adminPage.locator('.event-decision .event-working').first()).toBeHidden();
+            await expect(adminPage.locator('.event-decision .event-working').first())
                 .toContainText('Forecast —');
         });
 

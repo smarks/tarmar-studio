@@ -540,8 +540,9 @@
 }
 
 /* A decision reads as play first (tarmar-studio #205); the AI's working is
-   beneath it, on screen only while the scoring switch is on. Like the dice,
-   it stays in the DOM either way. */
+   beneath it, and a phase banner's detail after its name, on screen only
+   while the scoring switch is on. Like the dice, it stays in the DOM either
+   way. */
 .event-play {
     display: block;
 }

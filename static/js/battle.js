@@ -2478,8 +2478,8 @@ if (typeof module !== 'undefined' && module.exports) {
 
     /**
      * Wire the log's scoring switch (tarmar-studio #205) to the log's own
-     * class: the AI's working under each decision (``.event-working``) is
-     * on screen only while it is checked. It is the turn menu's scoring
+     * class: the AI's working under each decision, and each phase banner's
+     * detail (``.event-working``), are on screen only while it is checked. It is the turn menu's scoring
      * switch too, one remembered preference (SCORING_PREFERENCE_KEY), off
      * until a reader asks; the working stays in the DOM either way.
      *
