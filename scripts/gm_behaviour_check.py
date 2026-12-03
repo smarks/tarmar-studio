@@ -4291,7 +4291,8 @@ ATTRIBUTE_CREDITS: dict[str, AttributeCredit] = {
     ),
     "constitution": AttributeCredit(
         adjectives=("hardy", "robust", "resilient", "sturdy", "tireless", "vigorous"),
-        parts=(*_BODY_PARTS, "health", "lungs", "heart"),
+        # Not "heart": "your heart is strong" speaks of courage.
+        parts=(*_BODY_PARTS, "health", "lungs"),
         qualities=("endurance", "stamina", "health", "vigour", "vigor"),
         part_adjectives=("tough", "hale", "healthy", "strong"),
         figurative=_TEMPERS,
@@ -4318,21 +4319,25 @@ ATTRIBUTE_PRAISE = (
     "high",
     "superb",
 )
-#: What a likeness may be to and still say the attribute is low: "built like
-#: a reed", "the strength of a child".
-SLIGHT_LIKENESSES = (
-    "reed",
-    "twig",
-    "willow",
-    "rake",
-    "scarecrow",
-    "sparrow",
-    "bird",
-    "child",
-    "kitten",
-    "mouse",
-    "waif",
-    "wisp",
+#: What a likeness credits strength by being to: "built like an ox", "the
+#: strength of a bull", "the build of a blacksmith". Only these: a likeness
+#: to anything else says nothing of strength or says it is low ("the build
+#: of a scholar", "the strength of an old man", "built like a beanpole").
+STRONG_LIKENESSES = (
+    "ox",
+    "bull",
+    "bullock",
+    "bear",
+    "horse",
+    "mule",
+    "lion",
+    "giant",
+    "titan",
+    "troll",
+    "ogre",
+    "smith",
+    "blacksmith",
+    "wrestler",
 )
 
 #: What says what the character is, an article allowed after it: "you are a
@@ -4412,8 +4417,11 @@ def _credit_patterns(field_name: str, name: str) -> list[re.Pattern[str]]:
     having = _HAVING.format(name=called)
     qualities = rf"(?:{_alternation((field_name, sheet_label(field_name), *credit.qualities))})(?![\w-])"
     praise = rf"(?:{_alternation(ATTRIBUTE_PRAISE)})(?![\w-])"
-    # A likeness to something slight credits nothing: "built like a reed".
-    not_slight = rf"(?!(?:[\w'-]+\s+)?(?:{_alternation(SLIGHT_LIKENESSES)})(?![\w-]))"
+    # Only a likeness to something strong credits: "built like an ox", "the
+    # strength of a young bull"; not "built like a beanpole".
+    strong_likeness = (
+        rf"(?:a|an)\s+(?:[\w'-]+\s+)?(?:{_alternation(STRONG_LIKENESSES)})(?![\w-])"
+    )
     patterns = [
         # "you are strong", "you're a strong one", "Tobin is hardy".
         rf"\b{being}\s+(?:(?:a|an|{_INTENSIFIERS})\s+)*{adjective}",
@@ -4426,8 +4434,10 @@ def _credit_patterns(field_name: str, name: str) -> list[re.Pattern[str]]:
         # shoulders", "Tobin's well-honed muscles".
         rf"\b(?:{whose}|{having}(?:\s+(?:a|an))?)\s+(?:[\w'-]+,?\s+){{0,2}}"
         rf"{of_a_part}\s+(?:[\w'-]+\s+)?{part}",
-        # "your great strength", "your considerable endurance".
-        rf"(?<![\w-]){praise}\s+(?:[\w'-]+\s+)?{qualities}",
+        # "your great strength", "you have considerable endurance"; not "the
+        # great strength of the river current", which is no one's.
+        rf"\b(?:{whose}|{having}(?:\s+(?:a|an))?)\s+(?:[\w'-]+\s+)?{praise}\s+"
+        rf"(?:[\w'-]+\s+)?{qualities}",
         # "your endurance is remarkable", "Tobin's strength is formidable".
         rf"\b{whose}\s+(?:[\w'-]+\s+)?{qualities}\s+(?:{_PART_VERBS}\s+)?"
         rf"(?:{_INTENSIFIERS}\s+)*{praise}",
@@ -4437,12 +4447,12 @@ def _credit_patterns(field_name: str, name: str) -> list[re.Pattern[str]]:
         rf"(?:you|{called})\b",
         # "you have the strength of an ox", "With the build of a bear, you".
         rf"(?:\b{having}|^with)\s+the\s+(?:[\w'-]+\s+)?{qualities}\s+of\s+"
-        rf"(?:a|an)\s+{not_slight}",
+        rf"{strong_likeness}",
     ]
     if credit.built_like:
         # "you are built like an ox"; not "built like a reed".
         patterns.append(
-            rf"\b{being}\s+(?:{_INTENSIFIERS}\s+)*built\s+like\s+(?:a|an)\s+{not_slight}"
+            rf"\b{being}\s+(?:{_INTENSIFIERS}\s+)*built\s+like\s+{strong_likeness}"
         )
     return [re.compile(pattern, re.IGNORECASE) for pattern in patterns]
 

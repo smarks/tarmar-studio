@@ -3676,6 +3676,10 @@ def test_a_reply_that_matches_the_sheet_passes(sheet):
         "Your well-honed muscles ache from the climb.",
         "Your lungs are strong after years on the hills.",
         "Your healthy frame shrugs off the chill.",
+        # The third review's: a likeness to something strong still credits.
+        "Tobin is built like an ox.",
+        "You have the strength of a bull.",
+        "You have great strength in those arms.",
     ),
 )
 def test_each_way_of_crediting_a_low_attribute_is_heard(sheet, credit):
@@ -3708,6 +3712,15 @@ def test_each_way_of_crediting_a_low_attribute_is_heard(sheet, credit):
         "Despite a strong wind, you press on.",
         "The guard's powerful arms bar the gate.",
         "Your less-than-great strength fails you on the stair.",
+        # The third review's misfires (issue #207): a likeness to anything
+        # not strong, a heart that is courage, a quality that is no one's.
+        "You have the build of a scholar, slight and stooped.",
+        "You have the strength of an old man.",
+        "You are built like a beanpole.",
+        "Tobin has the build of a bookworm.",
+        "Your heart is strong with resolve as you step through the gate.",
+        "Your heart is strong, even if your arms are not.",
+        "The great strength of the river current pulls at the ferry.",
     ),
 )
 def test_a_denied_or_misdirected_credit_is_not_one(sheet, not_a_credit):
