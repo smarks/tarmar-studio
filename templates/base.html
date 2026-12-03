@@ -25,6 +25,13 @@
     these names. No `defer`, for the same reason.
     {% endcomment %}
     <script src="{% static 'js/api.js' %}"></script>
+    {% comment %}
+    Marks a page whose scripts run, before anything in the body paints, so a
+    stylesheet can lay out what a script will wire without showing the
+    unwired layout first (the Game Master page's folded tools, issue #206).
+    A page without JavaScript never gets the mark.
+    {% endcomment %}
+    <script nonce="{{ csp_nonce }}">document.documentElement.setAttribute('data-scripts', 'on');</script>
     <link rel="stylesheet" href="{% static 'css/base.css' %}">
     {% if theme.stylesheet %}<link rel="stylesheet" href="{% static theme.stylesheet %}">{% endif %}
     {% comment %}

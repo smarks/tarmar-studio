@@ -43,6 +43,10 @@ const TURN_POLL_MS = typeof CHAT_CONFIG.turnPollMs === 'number' ? CHAT_CONFIG.tu
 const SESSION_LIST_ID = 'session-list';
 const SESSION_MENU_ID = 'mobile-session-select';
 const SESSION_ITEM_CLASS = 'session-item';
+/** The session's name row, which the phone's tools fold, and the lines that
+ * say what the session is, which stay (issue #206). */
+const SESSION_HEADER_ID = 'gm-session-header';
+const SESSION_INFO_ID = 'gm-session-info';
 
 // Assistant message content comes from the Ollama model, which is
 // influenceable via prompt injection in user-supplied text (issue #141).
@@ -172,8 +176,43 @@ document.querySelectorAll('[data-markdown]').forEach(el => {
   el.innerHTML = renderMarkdown(el.textContent);
 });
 
+/** Where scrollToBottom last put the transcript, to tell its scroll events
+ * from the reader's. */
+let endScrolledTo = null;
+
 function scrollToBottom() {
   messagesEl.scrollTop = messagesEl.scrollHeight;
+  endScrolledTo = messagesEl.scrollTop;
+}
+
+/** How near the end, in pixels, still counts as reading the latest turn. */
+const TRANSCRIPT_END_SLACK_PX = 2;
+
+/** Whether the transcript is scrolled to its latest turn now. */
+function transcriptAtEnd() {
+  return Boolean(messagesEl)
+    && messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight
+      <= TRANSCRIPT_END_SLACK_PX;
+}
+
+// A reader at the latest turn stays there when the transcript's box changes
+// size under them (issue #206): the page lands at the end while it is still
+// loading, and the footer parsed after this script, a phone's keyboard or the
+// session's tools opening each shrink the box afterwards, which left the
+// latest turn below the fold. A reader who scrolled up is left where they are.
+// A scroll event of scrollToBottom's own can arrive after the box has shrunk,
+// when the transcript no longer reads as at its end, so it is not the
+// reader's say: the browser sends scroll events before it reports a resize.
+let readerAtEnd = true;
+if (messagesEl) {
+  messagesEl.addEventListener('scroll', () => {
+    if (messagesEl.scrollTop === endScrolledTo) return;
+    endScrolledTo = null;
+    readerAtEnd = transcriptAtEnd();
+  });
+  if (typeof ResizeObserver === 'function') {
+    new ResizeObserver(() => { if (readerAtEnd) scrollToBottom(); }).observe(messagesEl);
+  }
 }
 
 function setStreaming(active) {
@@ -653,8 +692,20 @@ function showNewSessionInRail(id, details) {
     input.autocomplete = 'off';
     input.dataset.sessionId = String(id);
     field.append(input);
-    placeholder.replaceWith(label, field);
+    // The field goes into the header the tools fold (issue #206); the line it
+    // replaces sat apart from them, and its box goes with it once empty.
+    const header = document.getElementById(SESSION_HEADER_ID);
+    if (header) header.append(label, field);
+    else placeholder.before(label, field);
+    removeSessionInfoLine(placeholder);
   }
+}
+
+/** Take a line from the session's info, and the box with it once empty. */
+function removeSessionInfoLine(line) {
+  const info = line.parentElement;
+  line.remove();
+  if (info && info.id === SESSION_INFO_ID && !info.children.length) info.remove();
 }
 
 /**
@@ -1894,7 +1945,7 @@ function removeDeletedSession(id) {
     return;
   }
   const continued = document.getElementById('gm-session-continued');
-  if (continued && continued.dataset.continuedFrom === key) continued.remove();
+  if (continued && continued.dataset.continuedFrom === key) removeSessionInfoLine(continued);
   document.querySelectorAll(
     `.${SESSION_ITEM_CLASS}[data-id="${key}"], #${SESSION_MENU_ID} option[value="${key}"]`,
   ).forEach((element) => element.remove());
@@ -1999,11 +2050,13 @@ function railText(part, id) {
 
 // --- The session's tools on a phone (issue #206) ----------------------------
 // The session search, the mode's description, the session's name and the
-// command bar fold behind the mode strip's Tools control, so the conversation
-// takes most of a phone's screen. The page's data-session-tools says which
-// way they are, and chat.css folds them only on a small screen, so on a
-// desktop this changes nothing anyone sees. The control is hidden in the
-// markup and shown here, so without JavaScript nothing folds.
+// command bar fold behind the mode strip's "Session tools" control, so the
+// conversation takes most of a phone's screen. They fold from the first
+// paint: base.html marks a page whose scripts run, and chat.css folds on that
+// mark on a small screen unless the page's data-session-tools says open, so on
+// a desktop this changes nothing anyone sees and without JavaScript nothing
+// folds. Here the control opens and closes them, and they stay open, or open,
+// while anything in them shows an error, which folded would go unseen.
 
 /** The page element that carries the state, and the control. */
 const SESSION_TOOLS_PAGE_SELECTOR = '.chat-page';
@@ -2011,12 +2064,35 @@ const SESSION_TOOLS_TOGGLE_ID = 'gm-tools-toggle';
 const SESSION_TOOLS_ATTRIBUTE = 'data-session-tools';
 const SESSION_TOOLS_OPEN = 'open';
 const SESSION_TOOLS_CLOSED = 'closed';
-/** How near the end, in pixels, still counts as reading the latest turn. */
-const TRANSCRIPT_END_SLACK_PX = 2;
+/**
+ * An error inside the tools: a field's failed save (autosave.js marks its
+ * container and api.js writes the message), or a session search that did not
+ * reach the server (picker.js marks its status line, on a page that has it).
+ */
+const SESSION_TOOLS_ERROR_SELECTOR = [
+  '[data-field].error',
+  '.autosave-error',
+  ...(window.picker ? [`[${window.picker.FAILED_ATTRIBUTE}]`] : []),
+].join(', ');
+/** The elements the control folds: the ones its aria-controls names. */
+function sessionToolsRegions(toggle) {
+  return (toggle.getAttribute('aria-controls') || '')
+    .split(/\s+/)
+    .map((id) => id && document.getElementById(id))
+    .filter(Boolean);
+}
+
+/** Whether anything the control folds is showing an error. */
+function sessionToolsShowError(toggle) {
+  return sessionToolsRegions(toggle).some((region) =>
+    region.matches(SESSION_TOOLS_ERROR_SELECTOR)
+    || Boolean(region.querySelector(SESSION_TOOLS_ERROR_SELECTOR)));
+}
 
 /**
  * Open or close the session's tools, keeping the latest turn in view when the
- * reader was at it (the transcript's height changes under them).
+ * reader was at it (the transcript's height changes under them). They do not
+ * close while something in them shows an error.
  * @param {boolean} open
  * @returns {boolean} Whether the page has the control at all.
  */
@@ -2024,11 +2100,10 @@ function setSessionToolsOpen(open) {
   const page = document.querySelector(SESSION_TOOLS_PAGE_SELECTOR);
   const toggle = document.getElementById(SESSION_TOOLS_TOGGLE_ID);
   if (!page || !toggle) return false;
-  const atEnd = messagesEl
-    && messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight
-      <= TRANSCRIPT_END_SLACK_PX;
-  page.setAttribute(SESSION_TOOLS_ATTRIBUTE, open ? SESSION_TOOLS_OPEN : SESSION_TOOLS_CLOSED);
-  toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+  const opened = open || sessionToolsShowError(toggle);
+  const atEnd = transcriptAtEnd();
+  page.setAttribute(SESSION_TOOLS_ATTRIBUTE, opened ? SESSION_TOOLS_OPEN : SESSION_TOOLS_CLOSED);
+  toggle.setAttribute('aria-expanded', opened ? 'true' : 'false');
   if (atEnd) scrollToBottom();
   return true;
 }
@@ -2039,12 +2114,20 @@ function sessionToolsOpen() {
   return Boolean(page) && page.getAttribute(SESSION_TOOLS_ATTRIBUTE) !== SESSION_TOOLS_CLOSED;
 }
 
-/** Fold the tools, show the control, and let it open and close them. */
+/**
+ * Fold the tools, let the control open and close them, and open them when an
+ * error appears in them while they are folded.
+ */
 function wireSessionTools() {
   const toggle = document.getElementById(SESSION_TOOLS_TOGGLE_ID);
   if (!setSessionToolsOpen(false)) return;
-  toggle.hidden = false;
   toggle.addEventListener('click', () => setSessionToolsOpen(!sessionToolsOpen()));
+  const observer = new MutationObserver(() => {
+    if (!sessionToolsOpen() && sessionToolsShowError(toggle)) setSessionToolsOpen(true);
+  });
+  sessionToolsRegions(toggle).forEach((region) => observer.observe(region, {
+    subtree: true, childList: true, attributes: true,
+  }));
 }
 
 function wirePageControls() {

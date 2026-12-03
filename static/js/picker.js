@@ -42,6 +42,12 @@ if (typeof module !== 'undefined' && module.exports) {
     const SEARCH_BOX = '[data-picker-search]';
     const PICKER_BODY = '[data-picker-body]';
     const PAGER_BUTTON = '[data-picker-page]';
+    /**
+     * Marks a status line that reports a failed search, so a page that folds
+     * the picker away can tell an error is showing in it (issue #206). The
+     * next answer replaces the line, and the mark goes with it.
+     */
+    const FAILED_ATTRIBUTE = 'data-picker-failed';
 
     /**
      * Ask a picker's endpoint for one page of results and show it.
@@ -137,6 +143,7 @@ if (typeof module !== 'undefined' && module.exports) {
         if (!status) return;
         status.textContent = `The search did not reach the server (${error.message}); `
             + 'type again to retry.';
+        status.setAttribute(FAILED_ATTRIBUTE, '');
     }
 
     /**
@@ -213,6 +220,7 @@ if (typeof module !== 'undefined' && module.exports) {
 
     const api = {
         initPickers, initPicker, loadPage, shownPage, SEARCH_DELAY_MS, PAINTED_EVENT,
+        FAILED_ATTRIBUTE,
     };
     if (typeof module !== 'undefined' && module.exports) {
         module.exports = api;

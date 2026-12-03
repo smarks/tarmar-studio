@@ -398,10 +398,12 @@ describe('deleting another session', () => {
 
     test('drops the line saying the open session continues the deleted one', async () => {
         setUpPage({
-            extra: '<p class="session-continued" id="gm-session-continued" data-continued-from="99">Continues the campaign of The road</p>',
+            extra: '<div class="chat-session-info" id="gm-session-info"><p class="session-continued" id="gm-session-continued" data-continued-from="99">Continues the campaign of The road</p></div>',
         });
         await chatModule.deleteSession(99, 'The road');
         expect(document.getElementById('gm-session-continued')).toBeNull();
+        // Its box goes with it, so no empty band is left above the transcript.
+        expect(document.getElementById('gm-session-info')).toBeNull();
     });
 
     test('keeps that line when it names another session', async () => {
@@ -2329,7 +2331,10 @@ describe('showNewSessionInRail (issue #62)', () => {
                 <option value="3">Older</option>
             </select>
             <ul id="session-list"><li class="session-item" data-id="3"><a href="?session=3">Older</a></li></ul>
-            <p class="session-name-none">A new session takes its name from your first message</p>
+            <div class="chat-session-header" id="gm-session-header"></div>
+            <div class="chat-session-info" id="gm-session-info">
+                <p class="session-name-none">A new session takes its name from your first message</p>
+            </div>
         `);
         global.marked = require('../marked.min.js').marked;
         global.DOMPurify = require('../dompurify.min.js');
@@ -2386,6 +2391,17 @@ describe('showNewSessionInRail (issue #62)', () => {
         const field = document.getElementById('session-name');
         expect(field.value).toBe('Fresh start');
         expect(field.dataset.sessionId).toBe('9');
+    });
+
+    test('puts the name field in the header the phone folds, and drops the emptied info box', () => {
+        // The header folds with the session's tools; the line it replaces
+        // sat apart from them (issue #206).
+        showNewSessionInRail(9, { name: 'Fresh start', rowHtml: SERVER_ROW });
+
+        const header = document.getElementById('gm-session-header');
+        expect(header.querySelector('#session-name')).not.toBeNull();
+        expect(header.querySelector('label[for="session-name"]')).not.toBeNull();
+        expect(document.getElementById('gm-session-info')).toBeNull();
     });
 
     test('puts the server\'s option into the small-screen menu, after its prompt', () => {
