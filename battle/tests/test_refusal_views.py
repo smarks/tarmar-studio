@@ -29,6 +29,7 @@ from battle.models import Battle, BattleDraft
 from battle.refusal_words import refusal_words
 from battle.refusals import BattleRefusal
 from battle.services import advance_turn, create_battle
+from battle.tests.choice_bodies import pause_answered
 from common.helpers import SCRIPT_CALLER_HEADERS
 from common.refusal_words import refusal_words as common_refusal_words
 from common.test_helpers import BaseTestCase, logged_exception
@@ -357,8 +358,7 @@ class BattleViewRefusalTest(BaseTestCase):
         pending = battle.pending_input_json
         option = pending["candidates"][0]
         choice = {
-            "combatant_id": pending["combatant_id"],
-            "turn": pending["turn"],
+            **pause_answered(pending),
             "letter": option["letter"],
             "target_id": option.get("target_id"),
             "spell_key": option.get("spell_key") or "",

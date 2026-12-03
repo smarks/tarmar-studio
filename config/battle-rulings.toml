@@ -505,6 +505,19 @@ pools_taken = "The Game Master took the pools from the character records: {pools
 figure_pools = "{name} Fatigue {fatigue_was}→{fatigue}, Body {body_was}→{body}, Mana {mana_was}→{mana}"
 # Added to figure_pools where either side owes mana.
 figure_owed = ", owed {owed_was}→{owed}"
+# Added to a line that changes the board or a ruling mid-turn (pools_taken,
+# leaves_fight, and the Game Master's rulings above) where a seat had already
+# chosen this turn (#154, #169): those choices were made against the old board
+# and rulings, so each seat is asked again.
+choices_cleared = ". The choices already made this turn were cleared: each seat chooses again as things now stand"
+# Added instead to a control change mid-turn that kept some choices: the
+# seats acting before the first figure whose controller changed chose on a
+# turn it does not alter. {names} are the seats whose choices were cleared.
+later_choices_cleared = ". The choices {names} made this turn were cleared: the change alters the turn they were made on"
+# Added for the seat the battle parks on when the turn, run again, no longer
+# offers its stored choice on its menu, so it is asked again; not the
+# change's doing. Only that one seat can be dropped so.
+stale_choice_dropped = ". {name} chose an option no longer on their menu, and is asked again"
 # A restart.
 stays_dead = "{names} stays dead: the record says so, and a restart does not bring anyone back. A Game Master revives a character on its sheet"
 stay_dead = "{names} stay dead: the record says so, and a restart does not bring anyone back. A Game Master revives a character on its sheet"

@@ -108,7 +108,9 @@ from .services import (
     BARE_HANDED_KEY,
     MAX_COMBATANTS,
     MAX_TEAM_NAME,
+    MENU_TOKEN_KEY,
     MIN_COMBATANTS,
+    NO_MENU_SENT,
     StalePools,
     add_draft_entry,
     add_draft_team,
@@ -1245,6 +1247,10 @@ def pending_payload(battle, actor: Actor) -> dict | None:
     payload = {
         "combatant_id": seat.pk,
         "turn": pending.get("turn"),
+        # The menu's token (#215 review), sent back with the choice, so one
+        # made on a menu since rebuilt for the same figure and turn is
+        # refused. Empty for a pause stored before the token existed.
+        MENU_TOKEN_KEY: pending.get(MENU_TOKEN_KEY, ""),
         "display_name": seat.display_name,
         "player": control.seat_holder_label(seat),
         "is_you": is_you,
@@ -2707,6 +2713,14 @@ def battle_act(request, pk):
             true_cast=true_cast,
             destination=destination,
             as_ai=as_ai,
+            # The menu the page composed the choice on (#215 review). A body
+            # without one comes from a tab still running a battle.js from
+            # before the token, which a pause carrying a token refuses and
+            # asks to be reloaded. A pause stored before the token is held to
+            # the figure and turn alone. The service, which scripts and tests
+            # call with no menu, stays lenient; this is decided there, under
+            # the battle's lock.
+            menu=str(data[MENU_TOKEN_KEY]) if MENU_TOKEN_KEY in data else NO_MENU_SENT,
         )
     except StalePools as stale:
         # The choice resumes the turn, which a record-writing fight whose

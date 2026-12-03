@@ -264,15 +264,21 @@ class SetAgreementTest(BaseTestCase):
                 partners, [other for other in self.ids if other != combatant_id]
             )
 
-    def test_a_change_while_a_move_is_awaited_clears_the_pause(self):
+    def test_a_change_while_a_move_is_awaited_asks_it_again_at_once(self):
         battle, _seat = started_battle_with_player(self)
         battle, _events = advance_turn(battle.pk)
         self.assertEqual(battle.status, Battle.STATUS_AWAITING)
+        awaited = battle.pending_input_json["combatant_id"]
+        turn = battle.turn_number
         battle, _event = set_hth_agreement(
             battle.pk, self.game_master(), agreed=True, whole_battle=True
         )
-        self.assertEqual(battle.status, Battle.STATUS_PAUSED)
-        self.assertEqual(battle.pending_input_json, {})
+        # A fresh menu under the ruling, with no Advance between (#215) and
+        # no turn played to build it.
+        self.assertEqual(battle.status, Battle.STATUS_AWAITING)
+        self.assertEqual(battle.pending_input_json["combatant_id"], awaited)
+        self.assertTrue(battle.pending_input_json["candidates"])
+        self.assertEqual(battle.turn_number, turn)
 
     def test_the_admin_cannot_change_it(self):
         self.assertIn("hth_agreement_json", BattleAdmin.readonly_fields)

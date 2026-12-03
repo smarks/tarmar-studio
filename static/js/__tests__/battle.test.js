@@ -2170,9 +2170,9 @@ describe('a submitted choice names its pause (#644)', () => {
         }
     });
 
-    test('handing the choice to the AI names the figure it is for', async () => {
+    test('handing the choice to the AI names the figure and the menu it is for', async () => {
         mountAwaitingPage({
-            combatant_id: 4, turn: 3, display_name: 'Duel 2 Archer',
+            combatant_id: 4, turn: 3, menu: 'menu-on-show', display_name: 'Duel 2 Archer',
             player: 'playeruser', is_you: false, candidates: [],
         }, 'data-is-dm="true"');
         battle.initBattlePage();
@@ -2190,7 +2190,7 @@ describe('a submitted choice names its pause (#644)', () => {
         await new Promise((resolve) => { setTimeout(resolve, 0); });
 
         const sent = JSON.parse(global.fetch.mock.calls[0][1].body);
-        expect(sent).toEqual({ combatant_id: 4, turn: 3, ai: true });
+        expect(sent).toEqual({ combatant_id: 4, turn: 3, menu: 'menu-on-show', ai: true });
     });
 
     test('a refused submission leaves the arena holding the reason', async () => {
@@ -4739,6 +4739,65 @@ describe('the poll follows the pause, and only forwards (#9)', () => {
             expect(panel.querySelector('.turn-prompt').textContent)
                 .toContain('Duel 2 Mage');
             expect(panel.querySelector('.turn-waiting')).toBeNull();
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+
+    test('a menu rebuilt in place for the same figure is redrawn, unselected, and answered by its token (#215)', async () => {
+        // A Game Master's ruling asks the awaited figure again at once: the
+        // same figure and turn, another menu. The option selected on the old
+        // menu must not carry over to whatever sits at its place now.
+        jest.useFakeTimers();
+        try {
+            const before = Object.assign(pauseFor(1, 'Duel 1 Archer', true), {
+                menu: 'menu-before',
+                candidates: [
+                    { letter: 'D', name: 'DODGE', target_id: null },
+                    { letter: 'K', name: 'DEFEND', target_id: null },
+                ],
+            });
+            const panel = mountAwaitingPage(before);
+            panel.querySelectorAll('.turn-option')[1].click();
+            expect(panel.querySelectorAll('.turn-option')[1]
+                .getAttribute('aria-pressed')).toBe('true');
+            const rebuilt = Object.assign(pauseFor(1, 'Duel 1 Archer', true), {
+                menu: 'menu-after',
+                candidates: [
+                    { letter: 'A', name: 'ATTACK', target_id: 2 },
+                    { letter: 'D', name: 'DODGE', target_id: null },
+                ],
+            });
+            global.fetch = jest.fn().mockResolvedValue({
+                ok: true,
+                json: async () => Object.assign(stillAwaiting(rebuilt), {
+                    view: Object.assign(sampleState([figureA, figureB]), { next_sequence: 5 }),
+                }),
+            });
+
+            await jest.advanceTimersByTimeAsync(2100);
+
+            const options = Array.from(panel.querySelectorAll('.turn-option'));
+            expect(options.map((option) => option.getAttribute('aria-pressed')))
+                .toEqual(['false', 'false']);
+            // The new options, not the old ones relabelled.
+            expect(options.map((option) => option.querySelector('.turn-option-name').textContent))
+                .toEqual(['ATTACK', 'DODGE']);
+            expect(panel.querySelector('.turn-confirm').disabled).toBe(true);
+
+            // A choice from the redrawn menu names that menu, not the old one.
+            global.fetch = jest.fn().mockResolvedValue({
+                ok: true, status: 200,
+                json: async () => stillAwaiting(rebuilt),
+            });
+            options[1].click();
+            panel.querySelector('.turn-confirm').click();
+            await jest.advanceTimersByTimeAsync(0);
+            const acted = global.fetch.mock.calls.find(([url]) => String(url).includes('/act/'));
+            expect(JSON.parse(acted[1].body)).toEqual({
+                combatant_id: 1, turn: 1, menu: 'menu-after',
+                letter: 'D', target_id: null, spell_key: '',
+            });
         } finally {
             jest.useRealTimers();
         }

@@ -77,6 +77,13 @@ no_input_pending = "No player input is pending"
 stale_choice = "That choice was made for {chosen_name} on turn {chosen_turn}, but the battle is waiting on {awaited_name}'s turn {awaited_turn}. The menu has moved on — choose again."
 # {chosen_name} above, when the figure the choice named is not in the battle.
 stale_choice_unknown_figure = "another combatant"
+# A choice sent from a menu a Game Master's ruling or a change of who decides
+# has since rebuilt, for the same figure and turn (#215 review).
+stale_menu = "That choice was made on {name}'s menu before it changed. Choose again from the menu as it now stands."
+# A choice sent with no menu at all, against a pause that names its menu: it
+# comes only from a page loaded before the update that added the menu's name,
+# which cannot send one however often it chooses (#215 review).
+page_from_before_update = "This page is from before an update. Reload it, then choose."
 hand_choice_to_ai_denied = "Only the player sitting in this seat, or a Game Master, can hand its choice to the AI; whoever runs the battle decides for a figure nobody sits in"
 no_pending_menu = "No pending menu to choose from"
 not_your_combatant = "That is not your combatant"

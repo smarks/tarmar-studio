@@ -39,6 +39,7 @@ from battle.models import Battle
 from battle.persistence import CLASSIC_PROFILE
 from battle.policy import Candidate
 from battle.services import advance_turn, create_battle
+from battle.tests.choice_bodies import pause_answered
 from battle.tests.fixed_refusals import with_fixed_refusals
 from battle.tests.test_persistence import classic_game
 from common.test_helpers import BaseTestCase, create_character
@@ -597,10 +598,7 @@ class AnOptionTheRulesRefuseIsRefusedWhenChosenTest(BaseTestCase):
         pending = self.battle.pending_input_json
         return self.client.post(
             reverse("battle:act", args=[self.battle.pk]),
-            json.dumps(
-                {"combatant_id": pending["combatant_id"], "turn": pending["turn"]}
-                | choice
-            ),
+            json.dumps(pause_answered(pending) | choice),
             content_type="application/json",
         )
 
