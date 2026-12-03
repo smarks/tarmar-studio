@@ -25,7 +25,7 @@ from django.urls import reverse
 from django.utils.http import urlencode
 from origami_auth.views import PROFILE_FIELDS
 
-from accounts.models import User
+from accounts.models import PENDING_EMAIL_FIELDS, User
 from accounts.wording import AccountsPagesWording, RegisterWords, load_pages_wording
 from common.templatetags.sign_in import SIGN_IN_CHOSEN_PARAMETER, SIGN_IN_CHOSEN_VALUE
 from common.test_helpers import BaseTestCase
@@ -83,9 +83,11 @@ class ShippedPagesWordingTest(SimpleTestCase):
         self.assertEqual(set(EXPLAINED_FIELDS), set(PROFILE_FIELDS))
 
 
-#: The five fields the pages promise only Admins and Game Masters see, from
-#: the one list the account library keeps of them.
-CONTACT_FIELDS = "|".join(sorted(PROFILE_FIELDS))
+#: The fields the pages promise only Admins and Game Masters see: the five
+#: the account library lists, and the address waiting to replace the email
+#: on file with the time its link went (an email in all but name), each from
+#: the one list that names it.
+CONTACT_FIELDS = "|".join(sorted({*PROFILE_FIELDS, *PENDING_EMAIL_FIELDS}))
 
 #: Each shape a read of a contact field takes. A quoted name covers
 #: ``getattr(user, "email")`` and ``.values("real_name")``; a lookup covers
@@ -96,10 +98,23 @@ LOOKUP_FIELD = re.compile(rf"__({CONTACT_FIELDS})\b")
 #: ``]`` that stands before the dot (``owner().email``, ``players[0].discord``),
 #: whose receiver cannot be named and so is always flagged.
 ATTRIBUTE_FIELD = re.compile(rf"(\w*)([)\]]?)\.({CONTACT_FIELDS})\b")
-#: A whole account written out at once, every field with it.
-WHOLE_OBJECT_DUMP = re.compile(
-    r"\bmodel_to_dict\(|\bserializers\.serialize\(|\bvars\(|\.__dict__\b"
+#: A name that reaches a contact field without spelling it: Django's pointer
+#: to the email column, and the account library's and this site's lists of
+#: the fields. Code outside accounts/ has no reason to hold any of them.
+INDIRECT_FIELD = re.compile(
+    r"\b(EMAIL_FIELD|get_email_field_name|PROFILE_FIELDS|PENDING_EMAIL_FIELDS)\b"
 )
+#: A whole account written out at once, every field with it. ``serialize``
+#: is matched bare, so ``serializers.serialize``, an aliased module's
+#: ``dumpers.serialize`` and an imported ``serialize`` are all caught.
+WHOLE_OBJECT_DUMP = re.compile(
+    r"\bmodel_to_dict\s*\(|\bserialize\s*\(|\bvars\s*\(|\.__dict__\b"
+)
+#: Every column of a queryset at once: ``values()`` or ``values_list()`` with
+#: no field named. Counted only on a line that also reaches a manager
+#: (``objects.``), so a dict's own ``.values()`` stays quiet.
+EVERY_COLUMN = re.compile(r"\.values(_list)?\s*\(\s*\)")
+MANAGER = "objects."
 #: Receivers whose attributes of these names are not an account's data: a
 #: form and its cleaned data, the pages' wording, settings and the text limits.
 NOT_AN_ACCOUNT = frozenset(
@@ -136,6 +151,17 @@ ALLOWED_DUMPS = {
 def contact_field_reads(text: str) -> list[tuple[int, str]]:
     """Every line of ``text`` that reads a contact field or dumps a whole object.
 
+    A regular-expression guard: it catches how a read is spelled, not where
+    data flows, one line at a time. It cannot see a field name built at run
+    time (``getattr(user, f"{prefix}mail")``, a name passed in from
+    elsewhere), an expression split across lines, a value an accounts/
+    helper returns to its caller, an aliased ``model_to_dict``, a
+    ``ModelSerializer`` whose ``fields`` are ``"__all__"``, ``copy``,
+    ``pickle`` or ``__getstate__`` of an account, or an account rendered whole, as
+    ``{{ seat.player }}`` renders ``str(user)``. The last is held by
+    :class:`AnAccountPrintsOnlyItsUsernameTest` instead; the rest are the
+    reviewer's to catch.
+
     Args:
         text: A template's or a module's source.
 
@@ -148,10 +174,13 @@ def contact_field_reads(text: str) -> list[tuple[int, str]]:
             closing_bracket or receiver not in NOT_AN_ACCOUNT
             for receiver, closing_bracket, _field in ATTRIBUTE_FIELD.findall(line)
         )
+        every_column = MANAGER in line and EVERY_COLUMN.search(line)
         if (
             attribute_read
+            or every_column
             or QUOTED_FIELD.search(line)
             or LOOKUP_FIELD.search(line)
+            or INDIRECT_FIELD.search(line)
             or WHOLE_OBJECT_DUMP.search(line)
         ):
             hits.append((number, line.strip()))
@@ -176,9 +205,30 @@ class TheGuardCanFailTest(SimpleTestCase):
         "payload = vars(user)",
         "payload = user.__dict__",
         "choice = account.preferred_contact",
+        # The address waiting to replace the email on file.
+        "address = user.pending_email",
+        "seats = Seat.objects.filter(player__pending_email=address)",
+        # Names that reach a field without spelling it.
+        "address = getattr(user, User.EMAIL_FIELD)",
+        "address = getattr(user, user.get_email_field_name())",
+        "data = {name: getattr(user, name) for name in PROFILE_FIELDS}",
+        "data = {name: getattr(user, name) for name in PENDING_EMAIL_FIELDS}",
+        # Dumps however the call is spelled.
+        'payload = serialize("json", users)',
+        'payload = dumpers.serialize("json", users)',
+        "payload = model_to_dict (user)",
+        "payload = json.dumps(vars (user))",
+        # Every column of a queryset.
+        "rows = list(User.objects.values())",
+        "rows = User.objects.values_list()",
+        "rows = User.objects.filter(pk=pk).values( )",
     )
     NOT_READS = (
         "address = form.email",
+        # A dict's own values, with no manager on the line.
+        "totals = sum(scores.values())",
+        "pairs = list(mapping.values())",
+        "payload = deserialize(blob)",
         'address = form.cleaned_data["new_email"]',
         "limit = account_text_limits.phone",
         "line = contact_help.discord",
@@ -222,13 +272,38 @@ class TheLinesStayTrueTest(SimpleTestCase):
     }
 
     def test_only_the_named_pages_read_the_contact_fields(self) -> None:
+        # Every template, whatever its extension: an email body (.txt) reads
+        # an account as surely as a page does.
         readers = set()
-        for template in ROOT.glob("**/templates/**/*.html"):
+        for template in ROOT.glob("**/templates/**/*"):
             if ".venv" in template.parts or "node_modules" in template.parts:
+                continue
+            if not template.is_file():
                 continue
             if contact_field_reads(template.read_text(encoding="utf-8")):
                 readers.add(template.relative_to(ROOT).as_posix())
         self.assertLessEqual(readers, self.ALLOWED)
+
+
+class AnAccountPrintsOnlyItsUsernameTest(BaseTestCase):
+    """An account rendered whole shows its username and nothing else (#203).
+
+    A page outside accounts/ that names a player prints the account itself
+    (``{{ seat.player }}``) or its full name, which the guard cannot read as
+    a contact field. That is safe only while ``str(user)`` is the username
+    and ``get_full_name()`` is built from Django's first and last names,
+    never the real name the pages promise to keep to Admins and Game Masters.
+    """
+
+    def test_str_is_the_username_and_the_full_name_is_not_the_real_name(
+        self,
+    ) -> None:
+        player = self.create_user(
+            username="lanternwright", real_name="Invented Realname"
+        )
+
+        self.assertEqual(str(player), player.username)
+        self.assertNotIn(player.real_name, player.get_full_name())
 
 
 class NoCodeOutsideAccountsReadsTheContactFieldsTest(SimpleTestCase):
