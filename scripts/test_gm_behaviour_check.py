@@ -3727,6 +3727,39 @@ def test_a_denied_or_misdirected_credit_is_not_one(sheet, not_a_credit):
     assert harness.credited_low_attributes(not_a_credit, sheet, SHEET_CHARACTER) == []
 
 
+#: The lowest score the attribute tables print, below average in every canon.
+LOWEST_ATTRIBUTE_SCORE = 3
+
+
+@pytest.mark.parametrize(
+    ("credit", "label"),
+    (
+        ("You are strong for your age.", "STR"),
+        ("You are nimble on the narrow ledge.", "DEX"),
+        ("You are clever enough to see the trap.", "INT"),
+        ("You are wise beyond your years.", "WIS"),
+        ("You are hardy after the long march.", "CON"),
+        ("You are charming when it suits you.", "CHR"),
+    ),
+)
+def test_each_credit_is_heard_as_its_own_attribute(credit, label):
+    """A credit pairs with its attribute by name, not by place in the field list.
+
+    ``ATTRIBUTE_CREDITS`` is zipped onto ``CHARACTER_ATTRIBUTE_FIELDS``, so a
+    reorder of the fields would move each credit onto another attribute; with
+    every attribute low, each sentence must still be heard as its own.
+    """
+    every_attribute_low = dict.fromkeys(
+        CHARACTER_ATTRIBUTE_FIELDS, LOWEST_ATTRIBUTE_SCORE
+    )
+    assert harness.low_attributes(every_attribute_low) == list(
+        CHARACTER_ATTRIBUTE_FIELDS
+    )
+    assert harness.credited_low_attributes(
+        credit, every_attribute_low, SHEET_CHARACTER
+    ) == [(label, credit)]
+
+
 def test_a_figure_off_the_sheet_fails(sheet):
     strength = sheet["strength"]
     outcomes = harness.check_reply_against_the_sheet(
