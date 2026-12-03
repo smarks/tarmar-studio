@@ -28,7 +28,7 @@ from common.wording import load_wording, sentence
 
 @dataclass(frozen=True)
 class ServicesWords:
-    """``battle.services``'s refusals: setup, muster, lobby, seats, the fight."""
+    """``battle.services``'s refusals: setup, roster, lobby, seats, the fight."""
 
     guest_saved_characters: str = sentence()
     character_twice: str = sentence()
@@ -40,7 +40,7 @@ class ServicesWords:
     no_such_party: str = sentence()
     party_has_no_members: str = sentence("party")
     nobody_in_party_can_join: str = sentence("party", "hidden", "fallen", "already")
-    no_room_for_party: str = sentence("party", "joining", "mustered", "most")
+    no_room_for_party: str = sentence("party", "joining", "on_roster", "most")
     muster_full: str = sentence("most")
     unknown_archetype: str = sentence()
     no_such_beast: str = sentence()
@@ -50,6 +50,10 @@ class ServicesWords:
     already_on_muster: str = sentence("name")
     unknown_roster_entry_kind: str = sentence()
     battle_needs_name: str = sentence()
+    quick_start_no_character: str = sentence()
+    quick_start_unfinished_character: str = sentence()
+    quick_start_guest: str = sentence()
+    quick_start_no_beast: str = sentence("name", required=("name",))
     choose_character_or_archetype: str = sentence()
     no_guest_session: str = sentence()
     guest_own_character: str = sentence()

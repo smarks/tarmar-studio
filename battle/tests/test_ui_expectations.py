@@ -45,7 +45,7 @@ class NavigationTest(LobbyViewTestMixin):
 class LobbyRefusalTest(LobbyViewTestMixin):
     """Item 2: a refused lobby post comes back as the page, with the reason."""
 
-    def test_a_refused_ready_re_renders_the_muster(self):
+    def test_a_refused_ready_re_renders_the_seats(self):
         battle = self.open_battle(seats=2)
         seat = self.open_seat(battle)
         self.login_as(self.player)
@@ -59,11 +59,11 @@ class LobbyRefusalTest(LobbyViewTestMixin):
         self.assertContains(
             response, escape(refusal_words().services.not_your_seat), status_code=400
         )
-        # The muster is still there: the reason joined the page rather than
+        # The seats are still there: the reason joined the page rather than
         # replacing it.
-        self.assertContains(response, "Muster", status_code=400)
+        self.assertContains(response, words().lobby.heading, status_code=400)
 
-    def test_a_refused_release_re_renders_the_muster(self):
+    def test_a_refused_release_re_renders_the_seats(self):
         battle = self.open_battle()
         seat = self.open_seat(battle)
         self.login_as(self.player)
@@ -75,7 +75,7 @@ class LobbyRefusalTest(LobbyViewTestMixin):
             escape(refusal_words().services.not_an_occupied_seat),
             status_code=400,
         )
-        self.assertContains(response, "Muster", status_code=400)
+        self.assertContains(response, words().lobby.heading, status_code=400)
 
     def test_an_xhr_caller_still_gets_json(self):
         battle = self.open_battle()

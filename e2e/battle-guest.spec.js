@@ -14,6 +14,7 @@
  */
 
 const { refusal } = require('./refusals');
+const { battleWord } = require('./rulings');
 const { test, expect } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { startCoverage, stopCoverage } = require('./coverage');
@@ -52,7 +53,7 @@ test.describe('Guest arena', () => {
         // The arena opens on arrival — no gate form anywhere on the way.
         await page.goto('/tarmar/battles/');
         await expect(page.locator('input[name="passphrase"]')).toHaveCount(0);
-        await expect(page.locator('h1')).toHaveText('Battle Royale Simulator');
+        await expect(page.locator('h1')).toHaveText(battleWord('battle_list', 'heading'));
         await expect(page.locator('.guest-standing-title')).toHaveText(
             'You are playing as a guest'
         );

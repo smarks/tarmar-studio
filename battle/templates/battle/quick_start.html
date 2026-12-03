@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% load static %}
+{% load sign_in %}
+
+{% block title %}{{ quick_words.heading }}{% endblock %}
+
+{% comment %}
+The quick start (tarmar-studio #202): a newcomer's first fight in a click or
+two. The player picks one of their own finished characters; the server picks
+one catalog beast of about its strength, rolls the seed, and starts the
+battle on the rules this door proposes (battle.services.quick_start). The
+full setup stays one button away.
+
+State-driven, per the house rules: a guest, or a player with no finished
+character, reads the refusal the start would give, with the way out of it; a
+refused start shows its reason on the page, and it stays. The words are
+configuration (battle.wording [quick_start], battle.refusal_words).
+{% endcomment %}
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'css/battle.css' %}">
+{% endblock %}
+
+{% block main_attrs %}class="battle-page"{% endblock %}
+
+{% block content %}
+<section class="quick-start" aria-labelledby="quick-start-heading">
+    <h1 id="quick-start-heading">{{ quick_words.heading }}</h1>
+    <p class="quick-start-lede">{{ lede }}</p>
+
+    {% if error %}
+    <p class="setup-error" role="alert">{{ error }}</p>
+    {% endif %}
+
+    {% if refusal %}
+    <p class="quick-start-refusal">{{ refusal }}</p>
+    <p class="quick-start-actions">
+        {% if is_guest %}
+        <a class="battle-button battle-button-primary" href="{% sign_in_url %}">{{ quick_words.sign_in }}</a>
+        {% elif offers_own_characters %}
+        <a class="battle-button battle-button-primary"
+           href="{% url 'characters:list' %}">{{ quick_words.your_characters }}</a>
+        <a class="battle-button battle-button-outline"
+           href="{% url 'characters:create' %}">{{ quick_words.create_character }}</a>
+        {% else %}
+        <a class="battle-button battle-button-primary"
+           href="{% url 'characters:create' %}">{{ quick_words.create_character }}</a>
+        {% endif %}
+    </p>
+    {% else %}
+    <form method="post" action="{% url 'battle:quick-start' %}" class="quick-start-form">
+        {% csrf_token %}
+        <label class="quick-start-field">
+            <span>{{ quick_words.character_label }}</span>
+            <select name="{{ character_field }}">
+                {% for character in characters %}
+                <option value="{{ character.pk }}">{{ character.name }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <button type="submit" class="battle-button battle-button-primary" id="quick-start-begin">
+            {{ quick_words.begin }}
+        </button>
+    </form>
+    {% endif %}
+
+    <div class="quick-start-full-setup">
+        <p>{{ quick_words.full_setup_note }}</p>
+        <form method="post" action="{% url 'battle:setup-create' %}">
+            {% csrf_token %}
+            <button type="submit" class="battle-button battle-button-outline">
+                {{ quick_words.full_setup }}
+            </button>
+        </form>
+    </div>
+</section>
+{% endblock %}

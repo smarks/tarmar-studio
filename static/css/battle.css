@@ -1288,6 +1288,29 @@
     margin: 0;
 }
 
+/* What a battle is, under the heading (tarmar-studio #200). */
+.battle-list-intro {
+    flex: 1 1 22rem;
+    min-width: 0;
+}
+
+.battle-list-lede {
+    margin: 0.4rem 0 0;
+    max-width: 44rem;
+}
+
+/* The quick start beside the full setup (tarmar-studio #202). */
+.battle-list-ways-in {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem;
+}
+
+.battle-list-ways-in form {
+    margin: 0;
+}
+
 .battle-drafts {
     margin-bottom: 2rem;
 }
@@ -2187,4 +2210,47 @@
     display: block;
     font-size: 0.8rem;
     color: var(--colour-ink-muted);
+}
+
+/* The quick start (tarmar-studio #202): one character against one beast. */
+.quick-start {
+    max-width: 40rem;
+}
+
+.quick-start-lede,
+.quick-start-refusal {
+    margin: 0.4rem 0 1.2rem;
+}
+
+.quick-start-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 0.8rem;
+    margin-bottom: 1.5rem;
+}
+
+.quick-start-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    flex: 1 1 14rem;
+    min-width: 0;
+}
+
+.quick-start-field select {
+    max-width: 100%;
+}
+
+.quick-start-actions {
+    margin-bottom: 1.5rem;
+}
+
+.quick-start-full-setup {
+    border-top: 1px solid var(--colour-border-breadcrumb-link);
+    padding-top: 1rem;
+}
+
+.quick-start-full-setup form {
+    margin: 0;
 }

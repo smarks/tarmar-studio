@@ -23,6 +23,23 @@ print('RULING_WORDS', json.dumps(dataclasses.asdict(words())))
 }
 
 /**
+ * One configured battle sentence (config/battle-rulings.toml), filled by the
+ * server the way the page fills it, so a spec never types the wording.
+ * @param {string} table The sentence's table, e.g. ``battle_list``.
+ * @param {string} key The sentence's key in it.
+ * @param {Object<string, string|number>} [fields] What fills its ``{names}``.
+ * @returns {string}
+ */
+function battleWord(table, key, fields = {}) {
+    return readDjangoJson(`
+import json
+from battle.wording import words
+sentence = getattr(getattr(words(), ${JSON.stringify(table)}), ${JSON.stringify(key)})
+print('BATTLE_WORD', json.dumps(sentence.format(**json.loads(${JSON.stringify(JSON.stringify(fields))}))))
+`, 'BATTLE_WORD');
+}
+
+/**
  * The log line the server writes when a Game Master marks or lifts the
  * whole battle hand-to-hand by agreement.
  * @param {{agreed: boolean, username: string}} change
@@ -176,6 +193,6 @@ module.exports = {
     chosenBy,
     ownManualLine,
     battleLineParts,
-    rulingWords, hthWholeBattleLogLine, magicBoundsLogLine, offeredBounds, boundKeys,
+    rulingWords, battleWord, hthWholeBattleLogLine, magicBoundsLogLine, offeredBounds, boundKeys,
     magicBoundsFields, pastByRuling,
 };

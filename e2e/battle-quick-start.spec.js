@@ -1,0 +1,166 @@
+/**
+ * A newcomer's first fight (tarmar-studio #200, #202).
+ *
+ * The battle list now says what a battle is, and offers a quick start: pick
+ * one of your characters, and the site finds a single beast of about its
+ * strength, rolls the seed and starts the fight under the default rules. This
+ * walks a brand-new player with one finished character from the list,
+ * through the quick start, to a turn of their own played on the board, at
+ * desktop width and at a phone's 375 — a few clicks, no setup page.
+ *
+ * Every sentence a spec checks is read from configuration
+ * (config/battle-rulings.toml), never typed here.
+ */
+
+const { test, expect, loginAs, escaped } = require('./fixtures');
+const { uniqueName } = require('./unique-name');
+const { readDjangoShell, runDjangoShell } = require('./django');
+const { specAccount, deleteSpecAccountsScript } = require('./accounts');
+const { battleWord, rulingWords } = require('./rulings');
+const { menuWords, sentencePattern, menuLine } = require('./turn-menu');
+
+const VIEWPORTS = [
+    { label: 'desktop', size: { width: 1280, height: 800 } },
+    { label: 'phone', size: { width: 375, height: 812 } },
+];
+
+/** The newcomer for one viewport's test, named for the worker and repeat. */
+const newcomerFor = (label, testInfo) =>
+    specAccount(`quickstart-${label}`, 'quickstart-pass-202', testInfo);
+
+/**
+ * A brand-new player account holding one finished character and nothing
+ * else: no battles, no parties.
+ * @param {{username: string, password: string}} account
+ * @param {string} characterName
+ */
+function seedNewcomer(account, characterName) {
+    const seeded = readDjangoShell(`
+from django.contrib.auth import get_user_model
+from battle.models import Battle
+from common.test_helpers import create_character
+User = get_user_model()
+stale = User.objects.filter(username=${JSON.stringify(account.username)})
+Battle.objects.filter(created_by__in=stale).delete()
+stale.delete()
+user = User.objects.create_user(username=${JSON.stringify(account.username)}, password=${JSON.stringify(account.password)})
+create_character(user, name=${JSON.stringify(characterName)})
+print('NEWCOMER', user.pk)
+`);
+    expect(seeded, `no newcomer seeded: ${seeded}`).toMatch(/NEWCOMER \d+/);
+}
+
+/**
+ * Whether the page scrolls sideways: a phone-width page must not.
+ * @param {import('@playwright/test').Page} page
+ * @returns {Promise<boolean>}
+ */
+function scrollsSideways(page) {
+    return page.evaluate(
+        () => document.documentElement.scrollWidth > window.innerWidth
+    );
+}
+
+/**
+ * Whether ``locator``'s box runs past either side of the viewport.
+ * @param {import('@playwright/test').Locator} locator
+ * @returns {Promise<boolean>}
+ */
+async function spillsSideways(locator) {
+    const box = await locator.boundingBox();
+    const { width } = locator.page().viewportSize();
+    return box.x < 0 || box.x + box.width > width;
+}
+
+test.describe('Quick start', () => {
+    test.afterAll(({}, testInfo) => {
+        runDjangoShell(deleteSpecAccountsScript(
+            VIEWPORTS.map(({ label }) => newcomerFor(label, testInfo))
+        ));
+    });
+
+    for (const { label, size } of VIEWPORTS) {
+        test(`a newcomer goes from the list to a turn of their own (${label})`, async ({ page }, testInfo) => {
+            test.setTimeout(90000);
+            const account = newcomerFor(label, testInfo);
+            const characterName = uniqueName('Quick Starter');
+            seedNewcomer(account, characterName);
+            await page.setViewportSize(size);
+            await loginAs(page, account);
+
+            // The list says what a battle is before anything else.
+            await page.goto('/tarmar/battles/');
+            await expect(page.locator('h1')).toHaveText(battleWord('battle_list', 'heading'));
+            await expect(page.locator('.battle-list-lede')).toHaveText(
+                battleWord('battle_list', 'lede', { ai: battleWord('control', 'ai_owner') })
+            );
+            // The list's table of battles is wider than a phone whenever
+            // there are battles on it, which is older than this page's
+            // heading; what this page added stays on the screen.
+            for (const added of ['.battle-list-intro', '.battle-list-ways-in']) {
+                expect(await spillsSideways(page.locator(added)), added).toBe(false);
+            }
+
+            // Click one: the quick start.
+            const quickStart = page.locator('#quick-start-link');
+            await expect(quickStart).toHaveText(battleWord('battle_list', 'quick_start_link'));
+            await quickStart.click();
+            await page.waitForURL(/\/tarmar\/battles\/quick-start\/$/);
+            await expect(page.locator('h1')).toHaveText(battleWord('quick_start', 'heading'));
+            // The newcomer's one character is already chosen, and the full
+            // setup is one button away.
+            await expect(page.locator('select[name="character_id"] option:checked'))
+                .toHaveText(characterName);
+            await expect(page.locator('.quick-start-full-setup button')).toHaveText(
+                battleWord('quick_start', 'full_setup')
+            );
+            expect(await scrollsSideways(page)).toBe(false);
+
+            // Click two: the fight starts, against one beast.
+            await page.locator('#quick-start-begin').click();
+            await page.waitForURL(/\/tarmar\/battles\/\d+\/$/);
+            await expect(page.locator('h1')).toHaveText(menuLine(
+                rulingWords().quick_start.battle_name,
+                { character: escaped(characterName) },
+            ));
+
+            // Click three: Advance runs the beast's side and stops at the
+            // newcomer's own figure, whose menu they are offered.
+            await page.click('#advance-turn');
+            const panel = page.locator('#turn-panel');
+            await expect(panel).toBeVisible();
+            await expect(panel).toContainText(new RegExp(sentencePattern(menuWords().panel.your_move)));
+            expect(await scrollsSideways(page)).toBe(false);
+
+            // Clicks four and five: an action, confirmed; the turn commits.
+            await panel.locator('.turn-option').first().click();
+            await panel.locator('.turn-confirm').click();
+            await expect(page.locator('.turn-group[data-turn="1"]')).toBeVisible();
+            await expect(page.locator('#battle-turn')).toHaveText('1');
+        });
+    }
+
+    test('an empty list says what to do next, signed in and as a guest', async ({ page, browser }, testInfo) => {
+        // A signed-in player sees every site battle, so the run's other
+        // battles keep the All list from being empty; the newcomer's own
+        // Deleted list is empty by construction.
+        const account = newcomerFor('desktop', testInfo);
+        seedNewcomer(account, uniqueName('Quick Starter'));
+        await loginAs(page, account);
+        await page.goto('/tarmar/battles/?show=deleted');
+        await expect(page.locator('.battle-list-empty')).toHaveText(
+            battleWord('battle_list', 'empty_deleted')
+        );
+
+        // A visitor with no account and no guest battles: the guest's empty
+        // list, and no quick start, which brings a saved character.
+        const guest = await browser.newContext();
+        const guestPage = await guest.newPage();
+        await guestPage.goto('/tarmar/battles/');
+        await expect(guestPage.locator('.battle-list-empty')).toHaveText(
+            battleWord('battle_list', 'empty_guest')
+        );
+        await expect(guestPage.locator('#quick-start-link')).toHaveCount(0);
+        await guest.close();
+    });
+});

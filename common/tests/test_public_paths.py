@@ -11,6 +11,7 @@ Every request here goes through a client that has NOT answered the gate.
 
 from django.test import Client, TestCase
 
+from battle.wording import words
 from common.gate import DEV_GATE_PASSPHRASE
 from common.middleware import PublicPathPassphraseMiddleware
 from common.public_paths import is_public_path
@@ -83,7 +84,7 @@ class GateEnforcementTest(TestCase):
     def test_the_arena_opens_with_no_passphrase(self):
         response = self.client.get("/tarmar/battles/")
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Battle Royale Simulator")
+        self.assertContains(response, f"<h1>{words().battle_list.heading}</h1>")
         self.assertNotContains(response, "Speak, friend, and enter.")
 
     def test_the_sign_in_page_opens_with_no_passphrase(self):

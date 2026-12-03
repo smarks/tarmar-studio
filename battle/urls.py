@@ -10,6 +10,7 @@ from .views import (
     battle_delete,
     battle_hth_agreement,
     battle_magic_bounds,
+    battle_quick_start,
     battle_rename,
     battle_resnapshot,
     battle_restart,
@@ -43,6 +44,8 @@ urlpatterns = [
     path("", BattleListView.as_view(), name="list"),
     # The staged setup flow (#270/#271): a draft with its own page replaces
     # the old inline creation form.
+    # One of your characters against one beast, begun (tarmar-studio #202).
+    path("quick-start/", battle_quick_start, name="quick-start"),
     path("setup/", battle_setup_create, name="setup-create"),
     path("setup/<int:pk>/", battle_setup, name="setup"),
     path("setup/<int:pk>/update/", battle_setup_update, name="setup-update"),

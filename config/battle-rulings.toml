@@ -632,3 +632,78 @@ battle_default = "Control: the battle's default is now {mode} — combatants wit
 follows_again = "Control: {name} follows the battle again ({mode}) — decided by {decided_by}"
 played_by_hand = "Control: {name} is now played by hand — decided by {decided_by}"
 hands_to_ai = "Control: {name} now hands its decisions to {ai}"
+
+# The battle list (tarmar-studio #200): the heading and the line that tell a
+# newcomer what a battle is, and what the list says when it is empty. The
+# full setup's list of who fights is the roster (it was called the muster).
+[battle_list]
+heading = "Battles"
+lede = "A battle is a turn-by-turn fight on a hex arena, under the game's rules: your characters, a party or beasts, each played by you or by {ai}."
+# {ai} in both ledes is [control] ai_owner, the name a fight gives whoever
+# plays a figure nobody plays by hand.
+# The button that opens the quick start page.
+quick_start_link = "Quick start"
+# A draft's size on the list; {count} is how many are on its roster.
+draft_count = "{count} on the roster"
+empty = "No battles yet. Quick start, above, puts one of your characters against a single beast; New battle sets up any fight, starting with who is on its roster."
+empty_guest = "No battles here yet. New battle, above, sets up a fight, starting with who is on its roster — and a battle you start as a guest is listed here for you while it runs."
+# Under a status filter (Open lobbies, Under way, Finished) with nothing in it.
+empty_filtered = "No battles in this state right now. All battles, above, shows the rest."
+# Under the Deleted filter, with nothing deleted.
+empty_deleted = "No deleted battles. Deleting one puts it here, with its log, until you restore it."
+
+# The full setup page's words about its roster (tarmar-studio #200).
+[battle_setup]
+lede = "Set the terms, choose who fights, and begin. Everything on this page is saved as you go — leave for the character editor and it will be waiting when you come back."
+# {name} in discard_draft for a draft nobody has named.
+unnamed_draft = "this unnamed draft"
+discard_draft = "Discard {name}? The draft and its roster are thrown away for good."
+roster_stage = "The roster"
+roster_heading = "Roster"
+roster_empty = "Nobody is on the roster yet. Add fighters, saved characters, beasts, or open seats from the left — each appears here as a line."
+strike_entry = "Strike {name} from the roster?"
+# Why Begin is disabled: {fewest} is the smallest battle, {total} the roster's size.
+roster_too_small_one = "Add at least {fewest} to the roster — it holds {total} entry so far"
+roster_too_small = "Add at least {fewest} to the roster — it holds {total} entries so far"
+opens_as_lobby = "The roster holds open seats, so this opens as a lobby — the fight begins once the seats are settled."
+# The same note when the roster holds no open seats.
+begins_at_once = "The roster holds no open seats, so the battle begins at once."
+# How full the roster is; {count} entries of {most} a battle holds.
+capacity = "{count} of {most} places filled"
+# What stops the battle beginning while an entry's character has died or
+# gone since it joined the roster.
+strike_unavailable = "Strike the unavailable entries first"
+# A party brought in as a team; {count} is how many joined.
+party_joined_one = "{team} joins as a team — {count} member on the roster"
+party_joined = "{team} joins as a team — {count} members on the roster"
+# {notice} is party_joined, {skipped} the skipped_ lines below, joined.
+party_skipped = "{notice} ({skipped} — skipped)"
+skipped_hidden = "{count} not visible to you"
+skipped_fallen = "{count} dead or gone"
+skipped_already = "{count} already on the roster"
+
+# The lobby's panel, where players claim the open seats (tarmar-studio #200).
+[lobby]
+heading = "Seats"
+
+# The quick start (tarmar-studio #202): one of the player's own characters
+# against one catalog beast of about its strength, on the default rules and a
+# rolled seed. The player plays the character; the beast is the AI's.
+[quick_start]
+heading = "Quick start"
+# {profile} is the rules the fight is played under.
+lede = "Pick one of your characters. The site finds a single beast of about its strength, rolls the dice for the fight and starts it under the {profile} rules: you play your character, and {ai} plays the beast."
+character_label = "Your character"
+begin = "Start the fight"
+# Beside the refusal for a player with no finished character.
+create_character = "Create a character"
+# The link to the player's own characters, for one who has only unfinished
+# or dead ones.
+your_characters = "Your characters"
+# Beside the guest's refusal.
+sign_in = "Sign in"
+full_setup_note = "To choose the rules, the seed, several fighters, beasts, parties or teams, set the battle up yourself."
+full_setup = "Set up a battle"
+# The battle's name on the list.
+battle_name = "{character} against {beast}"
+
