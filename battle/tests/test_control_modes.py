@@ -536,10 +536,11 @@ class HandOffMidTurnTest(BaseTestCase):
             )
         )
 
-    def test_the_line_names_only_the_choices_cleared(self):
+    def test_the_line_names_each_cleared_choice_with_its_own_cause(self):
         """A stored choice the replayed menu no longer offers is dropped
-        before the changed figure is reached: the line names that seat
-        alone, not every choice of the turn (#215 review)."""
+        before the changed figure is reached: the line gives that seat its
+        own cause, not the change's, and claims no other choice was cleared
+        (#215 review)."""
         first, second, third = self.three_seats()
         self.battle = self.choose_first_option()
         stored = dict(self.battle.turn_inputs_json)
@@ -556,8 +557,9 @@ class HandOffMidTurnTest(BaseTestCase):
         self.assertEqual(battle.pending_input_json["combatant_id"], second)
         line = self.last_line(battle)
         self.assertTrue(
-            says(line, words().services.later_choices_cleared, middle.display_name)
+            says(line, words().services.stale_choices_dropped, middle.display_name)
         )
+        self.assertFalse(says(line, words().services.later_choices_cleared))
         self.assertFalse(says(line, words().services.choices_cleared))
 
     def test_one_run_of_the_turn_settles_the_choices_and_the_next_seat(self):

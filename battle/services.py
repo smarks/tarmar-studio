@@ -2564,9 +2564,10 @@ def _clear_seated_choices(
     A person whose move was awaited gets a fresh menu at once (#215),
     without the Game Master pressing Advance again: the same run of the turn
     that settles which choices stand finds who it now stops for. The log
-    line, ``message``, names what was cleared: every choice in the
-    configured ``choices_cleared``, some in ``later_choices_cleared``, and
-    nothing when nothing was. The caller saves the battle
+    line, ``message``, names what was cleared and why: every choice in the
+    configured ``choices_cleared``, those the change reaches in
+    ``later_choices_cleared``, one whose replayed menu no longer offers it in
+    ``stale_choices_dropped``, and nothing when nothing was. The caller saves the battle
     (:data:`SEATED_CHOICE_FIELDS`).
 
     Args:
@@ -2586,28 +2587,42 @@ def _clear_seated_choices(
         run = _dry_run_turn(
             battle, stored if changed is not None else {}, changed=changed or ()
         )
-    battle.turn_inputs_json = dict(run.kept) if run is not None else {}
+    kept = dict(run.kept) if run is not None else {}
+    battle.turn_inputs_json = kept
     if was_awaiting:
         battle.pending_input_json = {}
         battle.status = Battle.STATUS_PAUSED
         if run is not None and run.needed is not None:
             _park_on_awaited_seat(battle, run.needed)
-    # A choice the menu no longer offers is dropped as the battle parks, so
-    # what was cleared is read once it has.
-    cleared = [seat for seat in stored if seat not in battle.turn_inputs_json]
+    # Two reasons a choice goes, said apart: the change alters the turn it
+    # was made on, or the battle parked on a seat whose stored choice its
+    # replayed menu no longer offers (only by tampering or a bug).
+    by_the_change = [seat for seat in stored if seat not in kept]
+    stale = [seat for seat in kept if seat not in battle.turn_inputs_json]
     said = ""
-    if cleared and battle.turn_inputs_json:
-        names = dict(
-            battle.combatants.filter(pk__in=cleared).values_list("pk", "display_name")
-        )
-        said = words().services.later_choices_cleared.format(
-            names=in_prose([names[int(seat)] for seat in cleared if int(seat) in names])
-        )
-    elif cleared:
+    if by_the_change and len(by_the_change) == len(stored):
         said = words().services.choices_cleared
+    elif by_the_change:
+        said = words().services.later_choices_cleared.format(
+            names=_seat_names(battle, by_the_change)
+        )
+    if stale:
+        said += words().services.stale_choices_dropped.format(
+            names=_seat_names(battle, stale)
+        )
     # The run read the board before this line was filed: the line moves
     # only the log's numbering, which no decision or menu reads.
     return _control_event(battle, message + said, payload)
+
+
+def _seat_names(battle: Battle, seats: list[str]) -> str:
+    """The figures ``seats`` (stored-choice keys) name, in prose, in order."""
+    names = dict(
+        battle.combatants.filter(pk__in=[int(seat) for seat in seats]).values_list(
+            "pk", "display_name"
+        )
+    )
+    return in_prose([names[int(seat)] for seat in seats if int(seat) in names])
 
 
 @dataclass(frozen=True)

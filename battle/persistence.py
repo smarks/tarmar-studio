@@ -104,7 +104,7 @@ def tarmar_state(snapshot: dict) -> BattleState:
     (tarmar-studio #215 review): the state's lists (a figure's ``hth_with``,
     ``active_spells``, ``weapon_skills``) would otherwise be the snapshot's
     own, so a turn run on the state and thrown away (the dry run of
-    :func:`battle.services._ask_the_next_seat`) or a ruling filled onto it for
+    :func:`battle.services._dry_run_turn`) or a ruling filled onto it for
     a page would write into ``battle.state_json``, and the next save of the
     battle would keep it.
 
