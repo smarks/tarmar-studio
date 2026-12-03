@@ -24,7 +24,7 @@ from django.template.loader import render_to_string
 from django.test import SimpleTestCase, override_settings
 from tarmar_engine.classic.narrative import narrate_turn
 
-from battle import turn_menu
+from battle import log_lines, turn_menu
 from battle.engine.state import BattleState, RunawayState
 from battle.log_lines import (
     PHASE_DETAIL_SEPARATOR,
@@ -142,6 +142,12 @@ class ChosenOptionTest(SimpleTestCase):
 
 @with_option_words
 class DecisionPlayLineTest(BaseTestCase):
+    def setUp(self):
+        super().setUp()
+        # Each test meets the warnings as a fresh process would.
+        log_lines.REPORTED_WARNINGS.clear()
+        self.addCleanup(log_lines.REPORTED_WARNINGS.clear)
+
     def test_an_option_reads_in_its_own_line_with_its_target(self):
         self.assertEqual(
             decision_play_line("Ulfa", {"name": "MOVE", "target_id": 7}, NAMES),
@@ -232,6 +238,12 @@ class DecisionPlayLineTest(BaseTestCase):
             decision_play_line("Ulfa", {"name": "Juggle Three Knives"}, NAMES)
         self.assertEqual(len(logged_lines.output), 1)
         self.assertIn("'Juggle Three Knives'", logged_lines.output[0])
+        # The next render of the log reads the same decision again, silently;
+        # another option still says so.
+        with self.assertNoLogs("battle.log_lines", level="WARNING"):
+            decision_play_line("Ulfa", {"name": "Juggle Three Knives"}, NAMES)
+        with self.assertLogs("battle.log_lines", level="WARNING"):
+            decision_play_line("Ulfa", {"name": "Juggle Four Knives"}, NAMES)
 
     def test_an_option_with_a_line_logs_nothing(self):
         with self.assertNoLogs("battle.log_lines", level="WARNING"):
@@ -277,6 +289,13 @@ class DecisionPlayLineTest(BaseTestCase):
                 "Ulfa", {"name": "CAST SPELL", "target_id": 7, "spell_key": "g"}, NAMES
             )
         self.assertEqual(line, "battle_log.decision_aimed Ulfa cast spell Ravan")
+        with (
+            mock.patch("battle.log_lines.loaded_spell", side_effect=KeyError("g")),
+            self.assertNoLogs("battle.log_lines", level="WARNING"),
+        ):
+            decision_play_line(
+                "Ulfa", {"name": "CAST SPELL", "target_id": 7, "spell_key": "g"}, NAMES
+            )
 
     def test_a_real_tarmar_turns_decisions_read_in_their_options_lines(self):
         game_master = self.create_dm()

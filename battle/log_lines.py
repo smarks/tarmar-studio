@@ -46,6 +46,12 @@ from .wording import words
 
 logger = logging.getLogger(__name__)
 
+#: The warnings this process has already logged, each as its message and the
+#: value it names. Every full render of a log reads every decision again (the
+#: battle page, the GM chat's Battle tab, the whole-log view), so a gap in the
+#: words is reported once per process, not once per render.
+REPORTED_WARNINGS: set[tuple[str, str]] = set()
+
 #: The event type of a figure's decision, as both rules profiles write it.
 DECISION_EVENT = "decision"
 #: The event type of a phase's banner (the Tarmar engine's ``begin_phase``).
@@ -154,6 +160,19 @@ def _combatant_id(target_id: object) -> int | None:
     return None
 
 
+def _warn_once(message: str, value: str) -> None:
+    """Log ``message`` about ``value`` unless this process already has.
+
+    Args:
+        message: The warning, with one ``%r`` for ``value``.
+        value: What it names: an option's printed name, a spell's key.
+    """
+    if (message, value) in REPORTED_WARNINGS:
+        return
+    REPORTED_WARNINGS.add((message, value))
+    logger.warning(message, value)
+
+
 def _spell_name(named: str, spell_key: str) -> str | None:
     """The spell a decision casts, crafts or anchors, or None.
 
@@ -169,7 +188,7 @@ def _spell_name(named: str, spell_key: str) -> str | None:
     try:
         return loaded_spell(spell_key).name
     except KeyError:
-        logger.warning(
+        _warn_once(
             "The battle log names no spell for key %r: the loaded canon does "
             "not hold it",
             spell_key,
@@ -201,7 +220,7 @@ def decision_play_line(
     target = names.get(target_pk) if target_pk is not None else None
     option = chosen_option(printed, said.options)
     if option.key is None:
-        logger.warning(
+        _warn_once(
             "The battle log has no line for option %r: [battle_log.options] "
             "names none it begins with, so the generic line stands in",
             printed,
@@ -273,9 +292,8 @@ def readable_log(events: Sequence[BattleEvent]) -> list[BattleEvent]:
     engine's detail after it ("" when it has none). A banner for a phase in
     which nothing happened is left out, and so is the classic engine's turn
     marker, which repeats the next turn's heading. The names of the figures
-    aimed at are
-    read once, from the battle of the first decision: every caller hands
-    over one battle's events.
+    aimed at are read once, from the battle of the first decision: every
+    caller hands over one battle's events.
 
     Args:
         events: One battle's events, in log order.
