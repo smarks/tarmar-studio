@@ -192,17 +192,43 @@ class EmptySeatRulingsTest(SeatRulingsTestCase):
 #: ``_drop_seat_rulings`` resets on the seat itself.
 SEAT_OWN_RULING = "control_mode"
 
-#: Every ``Battle`` JSON field that holds no Game Master ruling for one
-#: figure, and why. Each other JSON field on ``Battle`` is a ruling and must
-#: be the ``battle_field`` of an entry in ``SEAT_RULINGS``.
+#: Every ``Battle`` field that holds no Game Master ruling for one figure,
+#: and why, relations into ``Battle`` included. Each other field on
+#: ``Battle`` is a ruling and must be the ``battle_field`` of an entry in
+#: ``SEAT_RULINGS``.
 BATTLE_FIELDS_WITHOUT_SEAT_RULINGS: dict[str, str] = {
+    "id": "the battle itself",
+    "name": "the battle's title",
+    "seed": "the dice seed for the whole battle",
+    "rules_profile": "the rules the whole battle runs under",
+    "status": "where the whole battle stands",
+    "auto_start": "the lobby's start rule, for the whole battle",
+    "control_mode": (
+        "the battle's default answer to who decides; a seat's own answer is "
+        "the seat's control_mode"
+    ),
+    "foes_belong_to_game_master": "who commands the side nobody sits in",
+    "writes_to_records": "whether the whole fight writes to the records",
+    "turn_number": "the turn count, for the whole battle",
+    "turns_without_progress": "the stalemate count, for the whole battle",
+    "created_by": "who made the battle",
+    "guest_key": "the guest who made the battle",
+    "is_deleted": "the battle's soft delete",
+    "deleted_at": "when the battle was soft-deleted",
+    "created_at": "when the battle was made",
+    "updated_at": "when the battle was last saved",
+    "gm_sessions": "the Games Master sessions that put the battle on the board",
+    "combatants": "the seats and fighters, filed field by field on the seat side",
+    "events": (
+        "the battle's log; an entry about a ruling is history, not the ruling "
+        "a turn reads"
+    ),
     "pending_input_json": (
         "the choice a turn in play is paused on; a seat changes hands only "
         "in the lobby, before the first turn"
     ),
     "turn_inputs_json": (
-        "the players' own choices for the turn in play, not a Game Master's "
-        "ruling; a seat changes hands only in the lobby"
+        "empty while the lobby is open, and a seat changes hands only in the lobby"
     ),
     "state_json": (
         "the engine state, built from the seats' snapshots when the lobby "
@@ -233,18 +259,19 @@ SEAT_FIELDS_WITHOUT_RULINGS: dict[str, str] = {
 }
 
 
-def battle_json_fields() -> list[str]:
-    """The name of every JSON field on ``Battle``."""
-    return [
-        field.name
-        for field in Battle._meta.get_fields()
-        if isinstance(field, models.JSONField)
-    ]
+def field_names(model: type[models.Model]) -> list[str]:
+    """The name of every field on ``model``, relations into it included."""
+    return [field.name for field in model._meta.get_fields()]
+
+
+def battle_fields() -> list[str]:
+    """The name of every field on ``Battle``, relations into it included."""
+    return field_names(Battle)
 
 
 def seat_fields() -> list[str]:
     """The name of every field on ``BattleCombatant``, relations included."""
-    return [field.name for field in BattleCombatant._meta.get_fields()]
+    return field_names(BattleCombatant)
 
 
 @dataclass(frozen=True)
@@ -255,8 +282,7 @@ class FieldFiling:
         ruling_fields: The ``Battle`` fields the rulings in
             ``SEAT_RULINGS`` are stored in.
         seat_rulings: The seat fields that are a ruling.
-        battle_fields_without_rulings: The ``Battle`` JSON fields that hold
-            none.
+        battle_fields_without_rulings: The ``Battle`` fields that hold none.
         seat_fields_without_rulings: The seat fields that hold none.
     """
 
@@ -281,7 +307,7 @@ class FieldFiling:
         """Every field filed nowhere, and every filed name that is no field.
 
         Args:
-            battle_fields: The ``Battle`` JSON fields.
+            battle_fields: The ``Battle`` fields.
             seat_fields: The ``BattleCombatant`` fields.
 
         Returns:
@@ -305,12 +331,19 @@ class EveryFigureRulingIsDroppedTest(SimpleTestCase):
 
     def assert_unfiled(self, filing: FieldFiling, name: str) -> None:
         """``filing`` leaves ``name`` unfiled."""
-        self.assertIn(name, filing.unfiled(battle_json_fields(), seat_fields()))
+        self.assertIn(name, filing.unfiled(battle_fields(), seat_fields()))
 
     def test_every_field_is_filed(self):
         self.assertEqual(
-            FieldFiling.as_filed().unfiled(battle_json_fields(), seat_fields()), []
+            FieldFiling.as_filed().unfiled(battle_fields(), seat_fields()), []
         )
+
+    def test_the_walk_sees_every_relation_into_a_battle(self):
+        """A ruling kept as rows that point at the battle shows up in the
+        walk as a relation into it, so it too is unfiled until filed."""
+        relations = {relation.name for relation in Battle._meta.related_objects}
+        self.assertTrue(relations)
+        self.assertLessEqual(relations, set(battle_fields()))
 
     def test_a_ruling_left_out_of_the_list_is_unfiled(self):
         for left_out in SEAT_RULINGS:
@@ -349,7 +382,7 @@ class EveryFigureRulingIsDroppedTest(SimpleTestCase):
 
     def test_a_new_field_is_unfiled_until_someone_files_it(self):
         unfiled = FieldFiling.as_filed().unfiled(
-            [*battle_json_fields(), "invented_ruling_json"],
+            [*battle_fields(), "invented_ruling_json"],
             [*seat_fields(), "invented_column"],
         )
         self.assertEqual(
