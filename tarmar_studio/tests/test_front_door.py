@@ -43,9 +43,14 @@ class FrontDoorLandingTest(BaseTestCase):
         chain = [url for url, status in response.redirect_chain]
         self.assertEqual(chain, ["/tarmar/battles/"])
         self.assertEqual(response.status_code, 200)
-        # The arena's own name is its theme's, in the header; the list's
-        # heading is the configured one every host shares (#200).
-        self.assertContains(response, CLASSIC_ARENA_THEME.site_name)
+        # The arena's own name is its theme's, in the header's logo (the
+        # footer's attribution names it too, so the logo is what is checked);
+        # the list's heading is the configured one every host shares (#200).
+        self.assertContains(
+            response,
+            f'<span class="logo-name">{CLASSIC_ARENA_THEME.site_name}</span>',
+            html=True,
+        )
         self.assertContains(
             response, f"<h1>{words().battle_list.heading}</h1>", html=True
         )
