@@ -36,6 +36,11 @@ configuration (battle.wording [quick_start], battle.refusal_words).
     <p class="quick-start-actions">
         {% if is_guest %}
         <a class="battle-button battle-button-primary" href="{% sign_in_url %}">{{ quick_words.sign_in }}</a>
+        {% elif offers_own_characters %}
+        <a class="battle-button battle-button-primary"
+           href="{% url 'characters:list' %}">{{ quick_words.your_characters }}</a>
+        <a class="battle-button battle-button-outline"
+           href="{% url 'characters:create' %}">{{ quick_words.create_character }}</a>
         {% else %}
         <a class="battle-button battle-button-primary"
            href="{% url 'characters:create' %}">{{ quick_words.create_character }}</a>

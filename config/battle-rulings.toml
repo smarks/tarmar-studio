@@ -566,7 +566,9 @@ hands_to_ai = "Control: {name} now hands its decisions to {ai}"
 # full setup's list of who fights is the roster (it was called the muster).
 [battle_list]
 heading = "Battles"
-lede = "A battle is a turn-by-turn fight on a hex arena, under the game's rules: your characters, a party or beasts, each played by you or by the AI-Game Master."
+lede = "A battle is a turn-by-turn fight on a hex arena, under the game's rules: your characters, a party or beasts, each played by you or by {ai}."
+# {ai} in both ledes is [control] ai_owner, the name a fight gives whoever
+# plays a figure nobody plays by hand.
 # The button that opens the quick start page.
 quick_start_link = "Quick start"
 # A draft's size on the list; {count} is how many are on its roster.
@@ -592,6 +594,13 @@ strike_entry = "Strike {name} from the roster?"
 roster_too_small_one = "Add at least {fewest} to the roster — it holds {total} entry so far"
 roster_too_small = "Add at least {fewest} to the roster — it holds {total} entries so far"
 opens_as_lobby = "The roster holds open seats, so this opens as a lobby — the fight begins once the seats are settled."
+# The same note when the roster holds no open seats.
+begins_at_once = "The roster holds no open seats, so the battle begins at once."
+# How full the roster is; {count} entries of {most} a battle holds.
+capacity = "{count} of {most} places filled"
+# What stops the battle beginning while an entry's character has died or
+# gone since it joined the roster.
+strike_unavailable = "Strike the unavailable entries first"
 # A party brought in as a team; {count} is how many joined.
 party_joined_one = "{team} joins as a team — {count} member on the roster"
 party_joined = "{team} joins as a team — {count} members on the roster"
@@ -611,11 +620,14 @@ heading = "Seats"
 [quick_start]
 heading = "Quick start"
 # {profile} is the rules the fight is played under.
-lede = "Pick one of your characters. The site finds a single beast of about its strength, rolls the dice for the fight and starts it under the {profile} rules: you play your character, and the AI-Game Master plays the beast."
+lede = "Pick one of your characters. The site finds a single beast of about its strength, rolls the dice for the fight and starts it under the {profile} rules: you play your character, and {ai} plays the beast."
 character_label = "Your character"
 begin = "Start the fight"
 # Beside the refusal for a player with no finished character.
 create_character = "Create a character"
+# The link to the player's own characters, for one who has only unfinished
+# or dead ones.
+your_characters = "Your characters"
 # Beside the guest's refusal.
 sign_in = "Sign in"
 full_setup_note = "To choose the rules, the seed, several fighters, beasts, parties or teams, set the battle up yourself."

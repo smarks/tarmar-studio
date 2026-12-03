@@ -297,7 +297,7 @@ class SetupRosterEndpointsTest(BaseTestCase):
         character.save()
         response = self.client.get(reverse("battle:setup", args=[self.draft.pk]))
         self.assertContains(response, "Unavailable character")
-        self.assertContains(response, "Strike the unavailable entries first")
+        self.assertContains(response, escape(words().battle_setup.strike_unavailable))
 
 
 class SetupStartTest(BaseTestCase):

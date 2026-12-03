@@ -20,18 +20,23 @@ from django.utils.html import escape, strip_tags
 
 from battle import control
 from battle.adaptation import beast_attack
-from battle.models import Battle, BattleDraft
+from battle.generation import ARCHETYPES
+from battle.models import Battle, BattleDraft, BattleEvent
 from battle.persistence import CLASSIC_PROFILE, TARMAR_PROFILE
 from battle.refusal_words import refusal_words
 from battle.services import (
+    MAX_COMBATANTS,
     BattleRefusal,
     add_draft_entry,
     create_battle,
     quick_start,
     quick_start_beast,
+    start_draft,
 )
 from battle.wording import words
 from bestiary.generation import DIFFICULTY_BANDS, band_for_strength
+from bestiary.models import Beast
+from characters.skills import get_aging_penalties_for_age
 from common.test_helpers import BaseTestCase, create_character
 
 #: The word #200 retired from what a player reads.
@@ -42,6 +47,17 @@ READ_ATTRIBUTES = re.compile(
     r'(?:data-confirm|aria-label|title|placeholder|alt)="([^"]*)"'
 )
 SCRIPT = re.compile(r"<script\b.*?</script>", re.DOTALL)
+#: The payload key every change-of-control log line carries.
+CONTROL_PAYLOAD_KEY = "control_mode"
+
+
+def control_lines(battle: Battle) -> list[BattleEvent]:
+    """The battle's log lines that record a change of who decides."""
+    return [
+        event
+        for event in BattleEvent.objects.filter(battle=battle)
+        if CONTROL_PAYLOAD_KEY in (event.payload or {})
+    ]
 
 
 def read_text(html: str) -> str:
@@ -82,6 +98,34 @@ class SuitableBeastTest(BaseTestCase):
         character = create_character(self.player, strength=0)
         beast = quick_start_beast(character, random.Random(3))
         self.assertEqual(band_for_strength(beast.strength), band_for_strength(0))
+
+    def test_an_aged_character_meets_a_beast_of_the_strength_it_has_left(self):
+        """Aging takes strength away; the beast is matched to what is left,
+        not to the strength the record began with. The age is the schedule's
+        first to take enough strength to move the record's band, read from the
+        rules rather than typed here."""
+        left = 8
+        age = next(
+            age
+            for age in range(1, 1000)
+            if (totals := get_aging_penalties_for_age(age))
+            and band_for_strength(left + abs(totals["strength"]))
+            != band_for_strength(left)
+        )
+        aged = create_character(self.player, age=age)
+        drop = aged.strength - aged.effective_strength
+        aged.strength = left + drop
+        aged.save()
+        aged.refresh_from_db()
+        self.assertEqual(aged.effective_strength, left)
+        self.assertNotEqual(band_for_strength(aged.strength), band_for_strength(left))
+        for seed in range(6):
+            with self.subTest(seed=seed):
+                beast = quick_start_beast(aged, random.Random(seed))
+                self.assertEqual(
+                    band_for_strength(beast.strength), band_for_strength(left)
+                )
+                self.assertLessEqual(beast.strength, left)
 
     def test_each_strength_falls_in_one_band(self):
         self.assertEqual(band_for_strength(9), "easy")
@@ -125,6 +169,38 @@ class QuickStartServiceTest(BaseTestCase):
         )
         self.assertFalse(BattleDraft.objects.filter(created_by=self.player).exists())
 
+    def test_the_log_does_not_open_with_a_change_of_control(self):
+        """The figure is played by hand from its creation, so nothing in the
+        log says its mode changed."""
+        battle = self.start()
+        self.assertEqual(control_lines(battle), [])
+
+    def test_the_full_setup_writes_no_change_of_control_either(self):
+        draft = BattleDraft.objects.create(created_by=self.player, name="Setup")
+        add_draft_entry(
+            draft, self.player, kind="character", character_id=self.character.pk
+        )
+        add_draft_entry(draft, self.player, kind="fighter", archetype=ARCHETYPES[0])
+        battle = start_draft(draft)
+        self.assertEqual(control_lines(battle), [])
+        self.assertTrue(
+            all(
+                figure.control_mode == control.INHERIT
+                for figure in battle.combatants.all()
+            )
+        )
+
+    def test_a_hand_played_character_must_be_on_the_roster(self):
+        other = create_character(self.player, name="Elsewhere")
+        with self.assertRaises(ValueError):
+            create_battle(
+                self.player,
+                name="Odd",
+                count=1,
+                character_ids=(self.character.pk,),
+                hand_played_character_ids=(other.pk,),
+            )
+
     def test_the_rules_are_the_ones_the_door_proposes(self):
         battle = quick_start(
             self.player, character_id=self.character.pk, rules_profile=CLASSIC_PROFILE
@@ -142,7 +218,7 @@ class QuickStartServiceTest(BaseTestCase):
     def test_an_unfinished_character_is_refused(self):
         unfinished = create_character(self.player, name="Half", fatigue_roll=None)
         with self.assertRaisesMessage(
-            BattleRefusal, refusal_words().services.quick_start_no_character
+            BattleRefusal, refusal_words().services.quick_start_unfinished_character
         ):
             self.start(character_id=unfinished.pk)
         self.assertFalse(Battle.objects.exists())
@@ -150,7 +226,7 @@ class QuickStartServiceTest(BaseTestCase):
     def test_a_dead_character_is_refused(self):
         fallen = create_character(self.player, name="Fallen", is_alive=False)
         with self.assertRaisesMessage(
-            BattleRefusal, refusal_words().services.quick_start_no_character
+            BattleRefusal, refusal_words().services.quick_start_unfinished_character
         ):
             self.start(character_id=fallen.pk)
 
@@ -210,15 +286,57 @@ class QuickStartPageTest(BaseTestCase):
             fetch_redirect_response=False,
         )
 
-    def test_a_player_with_no_finished_character_is_sent_to_make_one(self):
-        create_character(self.player, name="Half", fatigue_roll=None)
+    def test_a_player_with_no_character_is_sent_to_make_one(self):
         self.login_as(self.player)
         page = self.client.get(self.url)
         self.assertContains(
             page, escape(refusal_words().services.quick_start_no_character)
         )
         self.assertContains(page, reverse("characters:create"))
+        self.assertNotContains(page, escape(words().quick_start.your_characters))
         self.assertNotContains(page, 'name="character_id"')
+
+    def test_a_player_with_only_unready_characters_is_sent_to_finish_one(self):
+        """Their characters are unfinished or dead: finish one, or create a
+        new one, with a link to the ones they have."""
+        create_character(self.player, name="Half", fatigue_roll=None)
+        create_character(self.player, name="Fallen", is_alive=False)
+        self.login_as(self.player)
+        page = self.client.get(self.url)
+        self.assertContains(
+            page, escape(refusal_words().services.quick_start_unfinished_character)
+        )
+        self.assertNotContains(
+            page, escape(refusal_words().services.quick_start_no_character)
+        )
+        self.assertContains(page, f'href="{reverse("characters:list")}"')
+        self.assertContains(page, escape(words().quick_start.your_characters))
+        self.assertContains(page, reverse("characters:create"))
+        self.assertNotContains(page, 'name="character_id"')
+
+    def test_no_beast_to_match_is_refused_with_the_form_kept(self):
+        """Nothing in the band can fight: the reason stays on the page, the
+        form with it, and nothing is left half-built."""
+        character = create_character(self.player, name="Aldwin")
+        Beast.objects.update(movement=0)
+        self.login_as(self.player)
+        response = self.client.post(self.url, {"character_id": character.pk})
+        self.assertContains(
+            response,
+            escape(refusal_words().services.quick_start_no_beast.format(name="Aldwin")),
+            status_code=400,
+        )
+        self.assertContains(response, 'name="character_id"', status_code=400)
+        self.assertFalse(Battle.objects.exists())
+        self.assertFalse(BattleDraft.objects.exists())
+
+    def test_the_lede_names_the_ai_as_the_fight_does(self):
+        self.login_as(self.player)
+        page = self.client.get(self.url)
+        (lede,) = re.findall(
+            r'<p class="quick-start-lede">(.*?)</p>', page.content.decode(), re.DOTALL
+        )
+        self.assertIn(escape(words().control.ai_owner), lede)
 
     def test_a_guest_is_told_to_sign_in(self):
         page = self.client.get(self.url)
@@ -260,7 +378,9 @@ class BattleListSaysWhatABattleIsTest(BaseTestCase):
         page = self.client.get(reverse("battle:list"))
         list_words = words().battle_list
         self.assertContains(page, f"<h1>{list_words.heading}</h1>", html=True)
-        self.assertContains(page, escape(list_words.lede))
+        self.assertContains(
+            page, escape(list_words.lede.format(ai=words().control.ai_owner))
+        )
         self.assertContains(page, escape(list_words.empty))
         self.assertContains(page, reverse("battle:quick-start"))
 
@@ -312,6 +432,22 @@ class RosterNotMusterTest(BaseTestCase):
         page = self.client.get(reverse("battle:detail", args=[battle.pk]))
         self.assertContains(page, escape(words().lobby.heading))
         self.assert_reads_plainly(page)
+
+    def test_the_setup_says_how_full_the_roster_is_and_when_it_begins(self):
+        self.client.post(reverse("battle:setup-create"))
+        draft = BattleDraft.objects.get()
+        add_draft_entry(
+            draft, self.player, kind="character", character_id=self.character.pk
+        )
+        add_draft_entry(draft, self.player, kind="fighter", archetype=ARCHETYPES[0])
+        page = self.client.get(reverse("battle:setup", args=[draft.pk]))
+        setup_words = words().battle_setup
+        self.assertContains(
+            page,
+            f'aria-label="{escape(setup_words.capacity.format(count=2, most=MAX_COMBATANTS))}"',
+        )
+        self.assertContains(page, '<span class="setup-capacity-count">2</span>')
+        self.assertContains(page, escape(setup_words.begins_at_once))
 
     def test_a_too_small_roster_says_how_small(self):
         self.client.post(reverse("battle:setup-create"))

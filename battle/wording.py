@@ -537,7 +537,9 @@ class BattleListWords:
     newcomer, and what the list says when it is empty."""
 
     heading: str = sentence()
-    lede: str = sentence()
+    #: {ai} is [control] ai_owner, the one name of whoever plays a figure
+    #: nobody plays by hand.
+    lede: str = sentence("ai")
     quick_start_link: str = sentence()
     draft_count: str = sentence("count", required=("count",))
     empty: str = sentence()
@@ -561,6 +563,9 @@ class BattleSetupWords:
     roster_too_small_one: str = sentence("fewest", "total")
     roster_too_small: str = sentence("fewest", "total")
     opens_as_lobby: str = sentence()
+    begins_at_once: str = sentence()
+    capacity: str = sentence("count", "most", required=("count", "most"))
+    strike_unavailable: str = sentence()
     party_joined_one: str = sentence("team", "count")
     party_joined: str = sentence("team", "count")
     party_skipped: str = sentence("notice", "skipped", required=("notice",))
@@ -582,10 +587,11 @@ class QuickStartWords:
     characters against one beast of about its strength."""
 
     heading: str = sentence()
-    lede: str = sentence("profile")
+    lede: str = sentence("profile", "ai")
     character_label: str = sentence()
     begin: str = sentence()
     create_character: str = sentence()
+    your_characters: str = sentence()
     sign_in: str = sentence()
     full_setup_note: str = sentence()
     full_setup: str = sentence()

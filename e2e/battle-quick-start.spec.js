@@ -92,7 +92,7 @@ test.describe('Quick start', () => {
             await page.goto('/tarmar/battles/');
             await expect(page.locator('h1')).toHaveText(battleWord('battle_list', 'heading'));
             await expect(page.locator('.battle-list-lede')).toHaveText(
-                battleWord('battle_list', 'lede')
+                battleWord('battle_list', 'lede', { ai: battleWord('control', 'ai_owner') })
             );
             // The list's table of battles is wider than a phone whenever
             // there are battles on it, which is older than this page's

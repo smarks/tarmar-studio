@@ -51,6 +51,7 @@ class ServicesWords:
     unknown_roster_entry_kind: str = sentence()
     battle_needs_name: str = sentence()
     quick_start_no_character: str = sentence()
+    quick_start_unfinished_character: str = sentence()
     quick_start_guest: str = sentence()
     quick_start_no_beast: str = sentence("name", required=("name",))
     choose_character_or_archetype: str = sentence()

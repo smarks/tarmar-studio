@@ -740,6 +740,7 @@ def create_battle(
     beast_difficulty: str = "",
     random_beast_specs: tuple[tuple[str, str], ...] = (),
     character_ids: tuple[int, ...] = (),
+    hand_played_character_ids: tuple[int, ...] = (),
     player_seats: int = 0,
     auto_start: bool = False,
     rules_profile: str = TARMAR_PROFILE,
@@ -778,6 +779,14 @@ def create_battle(
     and another player's public character, seated by someone who is not a
     Game Master, fights only as a copy (``is_saved_character`` false) so no
     path can write to a record that is not theirs.
+
+    ``hand_played_character_ids``, a subset of ``character_ids``, are the
+    saved characters whose figures begin played by hand (#308) rather than
+    inheriting the battle's mode (#202 review). The mode is the figure's from
+    its creation, so the log opens with no change of control. Only the
+    battle's maker passes it, and the maker decides for every figure nobody
+    is seated in (:func:`battle.access.decides_for`), so it grants nothing a
+    later :func:`set_combatant_control_mode` would refuse.
 
     ``keep_generated`` False rolls the generated fighters without saving a
     ``Character`` row for them, as a guest's are (#305): a Games Master
@@ -845,6 +854,12 @@ def create_battle(
             )
         )
     picked_characters = [seatable[pk] for pk in character_ids]
+    hand_played = frozenset(hand_played_character_ids)
+    if not hand_played <= set(character_ids):
+        raise ValueError(
+            "hand_played_character_ids names characters not in character_ids: "
+            f"{sorted(hand_played - set(character_ids))}"
+        )
     if seed is None:
         seed = random.randrange(SEED_RANGE)
     roster_rng = random.Random(seed)
@@ -935,6 +950,9 @@ def create_battle(
             is_saved_character=game_master
             or (user is not None and character.user_id == user.pk),
             team=_team_at(character_teams, picked_index),
+            control_mode=(
+                control.MANUAL if character.pk in hand_played else control.INHERIT
+            ),
         )
         position = positions[count + picked_index]
         facing = hexes.direction_towards(position, (0, 0))
@@ -1332,8 +1350,13 @@ def draft_create_kwargs(draft: BattleDraft) -> dict:
 
 
 @holds_draft
-def start_draft(draft: BattleDraft) -> Battle:
+def start_draft(
+    draft: BattleDraft, *, hand_played_character_ids: tuple[int, ...] = ()
+) -> Battle:
     """Create the battle a draft describes, then retire the draft.
+
+    ``hand_played_character_ids`` is :func:`create_battle`'s: the quick
+    start's own character begins played by hand (#202).
 
     Held (:func:`holds_draft`): a second press of "Begin the battle" waits
     for the first, then finds the draft gone and builds nothing (#832).
@@ -1350,7 +1373,10 @@ def start_draft(draft: BattleDraft) -> Battle:
     if not draft.name.strip():
         raise DraftFieldError(refusal_words().services.battle_needs_name, field="name")
     battle = create_battle(
-        draft.created_by, guest_key=draft.guest_key, **draft_create_kwargs(draft)
+        draft.created_by,
+        guest_key=draft.guest_key,
+        hand_played_character_ids=hand_played_character_ids,
+        **draft_create_kwargs(draft),
     )
     draft.delete()
     return battle
@@ -1365,7 +1391,7 @@ def quick_start_beast(character: Character, rng: random.Random) -> Beast:
     A first fight's foe: a beast that fights on its own -- it moves, and its
     catalog attack is modelled rather than stood in for (:func:`battle.
     adaptation.beast_attack`) -- from the difficulty band the character's
-    strength falls in (:func:`bestiary.generation.band_for_strength`), no
+    effective strength (after aging) falls in (:func:`bestiary.generation.band_for_strength`), no
     stronger than the character and at least half as strong. When that
     leaves nobody, any such beast in the band.
 
@@ -1379,7 +1405,8 @@ def quick_start_beast(character: Character, rng: random.Random) -> Beast:
     Raises:
         BattleRefusal: no beast in the character's band fights on its own.
     """
-    strength = character.strength or 0
+    # The strength the character fights with: aging takes its toll first.
+    strength = character.effective_strength or 0
     band = in_band(catalog_queryset(), band_for_strength(strength)).order_by("pk")
     fighters = [
         beast
@@ -1395,6 +1422,30 @@ def quick_start_beast(character: Character, rng: random.Random) -> Beast:
             refusal_words().services.quick_start_no_beast.format(name=character.name)
         )
     return rng.choice(choices)
+
+
+def quick_start_missing_character(user, character_id: int | None = None) -> str:
+    """Why ``user`` has no character a quick start can bring (#202 review).
+
+    A player whose own characters are all unfinished or dead is told to
+    finish one, not to create one they already have; a player with none is
+    told to create one. With ``character_id``, the question is about that
+    one character: the player's own but not able to fight, or not theirs.
+
+    Args:
+        user: The signed-in player.
+        character_id: The character a start asked for, if any.
+
+    Returns:
+        The refusal's sentence.
+    """
+    own = characters_visible_to(user).filter(user=user)
+    if character_id is not None:
+        own = own.filter(pk=character_id)
+    sentences = refusal_words().services
+    if own.exists():
+        return sentences.quick_start_unfinished_character
+    return sentences.quick_start_no_character
 
 
 def quick_start(user, *, character_id: int, rules_profile: str) -> Battle:
@@ -1425,7 +1476,7 @@ def quick_start(user, *, character_id: int, rules_profile: str) -> Battle:
         raise BattleRefusal(refusal_words().services.quick_start_guest)
     character = claimable_characters(user).filter(pk=character_id).first()
     if character is None:
-        raise BattleRefusal(refusal_words().services.quick_start_no_character)
+        raise BattleRefusal(quick_start_missing_character(user, character_id))
     seed = random.randrange(SEED_RANGE)
     beast = quick_start_beast(character, random.Random(seed))
     name = words().quick_start.battle_name.format(
@@ -1442,12 +1493,7 @@ def quick_start(user, *, character_id: int, rules_profile: str) -> Battle:
         )
         add_draft_entry(draft, user, kind="character", character_id=character.pk)
         add_draft_entry(draft, user, kind="beast", slug=beast.slug)
-        battle = start_draft(draft)
-        figure = battle.combatants.get(character=character)
-        if decides_for(Actor.for_user_or_guest(user, ""), battle, figure):
-            battle, _figure, _event = set_combatant_control_mode(
-                battle.pk, figure.pk, control.MANUAL
-            )
+        battle = start_draft(draft, hand_played_character_ids=(character.pk,))
     return battle
 
 

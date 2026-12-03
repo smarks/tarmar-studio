@@ -48,6 +48,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.html import conditional_escape, format_html
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.text import capfirst
 from django.views.decorators.http import require_GET, require_POST
@@ -121,6 +122,7 @@ from .services import (
     held_by_another,
     import_party_into_draft,
     quick_start,
+    quick_start_missing_character,
     record_player_action,
     release_seat,
     remove_draft_entry,
@@ -370,6 +372,9 @@ class BattleListView(
         context["guest_keep_note"] = refusal_words().guest_notes.keep
         # What a battle is, and the empty list's words (tarmar-studio #200).
         context["list_words"] = words().battle_list
+        context["list_lede"] = words().battle_list.lede.format(
+            ai=words().control.ai_owner
+        )
         context["setup_words"] = words().battle_setup
         # Why the New battle button is disabled, when it is. Rendered from
         # the same sentence the create endpoint refuses on, so the page
@@ -641,7 +646,7 @@ def _setup_context(
         )
         blockers.append(too_small.format(fewest=MIN_COMBATANTS, total=total))
     if any(row["stale"] for row in rows):
-        blockers.append("Strike the unavailable entries first")
+        blockers.append(setup_words.strike_unavailable)
     setup_url = reverse("battle:setup", args=[draft.pk])
     return {
         "setup_words": setup_words,
@@ -670,6 +675,14 @@ def _setup_context(
         "guest_notes": refusal_words().guest_notes,
         "notice": notice,
         "muster_total": total,
+        # The count is styled on its own, so the sentence is filled with
+        # its markup; the sentence itself is escaped first.
+        "capacity_html": format_html(
+            conditional_escape(setup_words.capacity),
+            count=format_html(CAPACITY_COUNT_MARKUP, total),
+            most=MAX_COMBATANTS,
+        ),
+        "capacity_label": setup_words.capacity.format(count=total, most=MAX_COMBATANTS),
         "min_combatants": MIN_COMBATANTS,
         "max_combatants": MAX_COMBATANTS,
         # The two text inputs' maxlength, the server's own (issue #938).
@@ -696,6 +709,8 @@ def _setup_context(
 
 
 SETUP_TEMPLATE = "battle/battle_setup.html"
+#: The roster's count inside its capacity sentence, styled on its own.
+CAPACITY_COUNT_MARKUP = '<span class="setup-capacity-count">{}</span>'
 
 # Where a setup action leaves the notice it wants shown on the page it
 # redirects to (issue #339, item 20). Keyed by draft, so two drafts open in
@@ -757,17 +772,23 @@ def _quick_start_page(request, *, error: str = "", status: int = 200):
     if actor.user is None:
         refusal = services_refusals.quick_start_guest
     elif not characters:
-        refusal = services_refusals.quick_start_no_character
+        refusal = quick_start_missing_character(actor.user)
     else:
         refusal = ""
     profile = storable_profile(request_theme(request).default_rules_profile)
     quick_words = words().quick_start
     context = {
         "quick_words": quick_words,
-        "lede": quick_words.lede.format(profile=dict(PROFILE_CHOICES)[profile]),
+        "lede": quick_words.lede.format(
+            profile=dict(PROFILE_CHOICES)[profile], ai=words().control.ai_owner
+        ),
         "characters": characters,
         "character_field": QUICK_START_CHARACTER_FIELD,
         "refusal": refusal,
+        # Unfinished or dead characters of their own: finish one first.
+        "offers_own_characters": (
+            refusal == services_refusals.quick_start_unfinished_character
+        ),
         "is_guest": actor.is_guest,
         "error": error,
     }

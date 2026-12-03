@@ -365,13 +365,10 @@ whole flow works before any JavaScript runs.
         <div class="setup-ledger">
             <div class="setup-ledger-head">
                 <h3 class="setup-source-title">{{ setup_words.roster_heading }}</h3>
-                <p class="setup-capacity">
-                    <span class="setup-capacity-count">{{ muster_total }}</span>
-                    of {{ max_combatants }} places filled
-                </p>
+                <p class="setup-capacity">{{ capacity_html }}</p>
                 <div class="setup-capacity-bar"
                      role="img"
-                     aria-label="{{ muster_total }} of {{ max_combatants }} places filled">
+                     aria-label="{{ capacity_label }}">
                     <span style="width: {% widthratio muster_total max_combatants 100 %}%"></span>
                 </div>
             </div>
@@ -464,7 +461,7 @@ whole flow works before any JavaScript runs.
         {% if has_open_seats %}
         {{ setup_words.opens_as_lobby }}
         {% else %}
-        No open seats on the roll, so the battle begins at once.
+        {{ setup_words.begins_at_once }}
         {% endif %}
     </p>
     {% endif %}

@@ -36,6 +36,8 @@ battle_needs_name = "A battle needs a name"
 # The quick start (tarmar-studio #202): one of the player's own characters
 # against one beast. The page shows the first two with a way out of them.
 quick_start_no_character = "Quick start brings one of your finished characters, and you have none yet. Create a character, then come back."
+# A player whose own characters are all unfinished or dead.
+quick_start_unfinished_character = "Quick start brings one of your finished, living characters, and none of yours is ready to fight. Finish one of your characters, or create a new one."
 quick_start_guest = "Quick start brings one of your saved characters, and saving a character needs an account. Sign in, or set up a battle with generated fighters."
 # {name} is the character.
 quick_start_no_beast = "No catalog beast suits {name} for a quick start. Set up the battle yourself to choose the foe."
