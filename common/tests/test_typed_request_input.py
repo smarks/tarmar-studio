@@ -23,6 +23,7 @@ from common.helpers import (
     parse_json_text,
     whole_number,
 )
+from common.refusal_words import refusal_words as common_refusal_words
 from common.test_helpers import BaseTestCase, mark_gate_passed
 from gm.models import GMReviewRequest, GMSession
 from parties.refusal_words import refusal_words as parties_words
@@ -82,7 +83,8 @@ class ParseJsonTextTest(SimpleTestCase):
 
 
 class ParseJsonBodyTest(SimpleTestCase):
-    """``_parse_json_body`` answers 400 "Invalid JSON" to every bad body."""
+    """``_parse_json_body`` answers 400 in the configured ``invalid_json`` sentence
+    to every bad body."""
 
     def body(self, raw: bytes):
         request = RequestFactory().post("/", data=raw, content_type="application/json")
@@ -103,7 +105,10 @@ class ParseJsonBodyTest(SimpleTestCase):
                 self.assertEqual(data, {})
                 assert error is not None
                 self.assertEqual(error.status_code, 400)
-                self.assertEqual(json.loads(error.content), {"error": "Invalid JSON"})
+                self.assertEqual(
+                    json.loads(error.content),
+                    {"error": common_refusal_words().requests.invalid_json},
+                )
 
 
 class WholeNumberTest(SimpleTestCase):
