@@ -2,7 +2,7 @@
 
 import json
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from decimal import Decimal
 from unittest.mock import patch
@@ -1190,12 +1190,18 @@ class PlanWrittenIntoTheNarrationTest(ExecutorTestCase):
     this, it also meant the actions never ran and the turn recorded nothing.
     """
 
-    def play_two(self, raw_plan: str, narration: str, then: str = "Done."):
-        """A turn whose narration carries a plan, and the reply that follows."""
+    def play_two(
+        self, raw_plan: str, narration: str | Callable[[], str], then: str = "Done."
+    ):
+        """A turn whose narration carries a plan, and the reply that follows.
+
+        ``narration`` may be a callable, written when it is asked for, to
+        name a character the first plan started by the id it was given.
+        """
         turn = GMTurnRecord.objects.create(
             user=self.user, session=self.session, outcome="running", mode=self.mode
         )
-        model = FakeModel([raw_plan, narration, then])
+        model = FakeModel(_Deferred(raw_plan, narration, then))
         engine = TurnEngine(
             model,
             events.DatabaseSink(turn.pk),
@@ -1270,6 +1276,107 @@ class PlanWrittenIntoTheNarrationTest(ExecutorTestCase):
             CampaignState.objects.get(session=self.session).place, "Farport"
         )
         self.assertTrue(engine.followed_up)
+
+    def echo_setting(self):
+        """A character to award and a supply to spend, for an echoed plan."""
+        gorn = create_character(self.user, name="Gorn")
+        self.session.characters.add(gorn)
+        SupplyItem.objects.create(session=self.session, name="lamp oil", amount="2")
+        return gorn
+
+    def test_an_echo_of_the_plan_runs_nothing_twice(self):
+        """A narration that repeats the plan just run awards nothing again.
+
+        The echo closes no thread, so nothing made it unreadable: read as a
+        second plan, it awarded the XP a second time and tried to spend the
+        oil again (issue #229).
+        """
+        gorn = self.echo_setting()
+        first = plan(
+            {"action": "award_xp", "character_id": gorn.pk, "xp": 50},
+            {"action": "adjust_supplies", "item": "lamp oil", "spent": True},
+        )
+
+        outcome, _yielded, model, _engine = self.play_two(
+            first, "The oil is spent, and Gorn learned from it.\n" + first
+        )
+
+        self.assertEqual(len(model.requests), 2, "the echo is not a plan to run")
+        self.assertEqual(
+            [action.action for action in outcome.actions],
+            ["award_xp", "adjust_supplies"],
+        )
+        self.assertTrue(
+            all(result.ran for result in outcome.results),
+            [result.error for result in outcome.results],
+        )
+        gorn.refresh_from_db()
+        self.assertEqual(gorn.total_xp, 50, "awarded once")
+
+    def test_an_echo_naming_a_started_character_by_id_runs_nothing_twice(self):
+        """The echo names the character by the id the first plan gave them.
+
+        The first plan started Gorn and named them by name; the results it
+        reported gave Gorn's id, and the echo used that. Compared as written,
+        the two awards differed, and the XP was awarded twice (issue #229
+        review).
+        """
+
+        def echo() -> str:
+            gorn = self.session.attached_characters().get(name="Gorn")
+            return "Gorn stands, and learns.\n" + plan(
+                {"action": "award_xp", "character_id": gorn.pk, "xp": 50}
+            )
+
+        outcome, _yielded, model, _engine = self.play_two(
+            plan(
+                {"action": "roll_attributes", "new_character": {"name": "Gorn"}},
+                {"action": "award_xp", "new_character_ref": "Gorn", "xp": 50},
+            ),
+            echo,
+        )
+
+        self.assertEqual(len(model.requests), 2, "the echo is not a plan to run")
+        self.assertEqual(
+            [action.action for action in outcome.actions],
+            ["roll_attributes", "award_xp"],
+        )
+        self.assertTrue(
+            all(result.ran for result in outcome.results),
+            [result.error for result in outcome.results],
+        )
+        gorn = self.session.attached_characters().get(name="Gorn")
+        self.assertEqual(gorn.total_xp, 50, "awarded once")
+
+    def test_an_echo_with_a_new_action_runs_only_the_new_one(self):
+        """A real follow-up beside the echo still runs (#603), once."""
+        gorn = self.echo_setting()
+        award = {"action": "award_xp", "character_id": gorn.pk, "xp": 50}
+        moving = {"action": "move_party", "place": "the lamplit stair"}
+
+        outcome, _yielded, model, _engine = self.play_two(
+            plan(award), "Gorn earned it. Onward.\n" + plan(award, moving)
+        )
+
+        self.assertEqual(len(model.requests), 3, "plan, narrate, narrate again")
+        self.assertEqual(
+            [action.action for action in outcome.actions], ["award_xp", "move_party"]
+        )
+        gorn.refresh_from_db()
+        self.assertEqual(gorn.total_xp, 50, "awarded once")
+        self.assertEqual(
+            CampaignState.objects.get(session=self.session).place, "the lamplit stair"
+        )
+        # Kept in the turn's record, beside what the follow-up ran.
+        followed = [
+            payload
+            for payload in GMEvent.objects.filter(kind=events.PLAN).values_list(
+                "payload", flat=True
+            )
+            if payload.get("from") == "narration"
+        ]
+        self.assertEqual(len(followed), 1)
+        self.assertIn("(award_xp)", " ".join(followed[0]["set_aside"]))
 
     def test_a_leak_that_is_not_a_plan_is_dropped(self):
         _outcome, _yielded, model, _engine = self.play_two(

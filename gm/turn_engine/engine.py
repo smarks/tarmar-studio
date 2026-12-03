@@ -50,7 +50,7 @@ from .narration import (
     with_open_choices,
     with_record_figure,
 )
-from .plan import PlannedAction, PlanReading, read_plan
+from .plan import PlannedAction, PlanReading, read_plan, without_repeats
 from .policy import TurnPolicy
 from .state import CampaignBlock, RosterLine, state_block
 
@@ -105,6 +105,8 @@ class ActionResult:
         error: Why it did not run; ``""`` when it ran.
         procedure: The chip frame the page shows for a character change.
         rolls: The dice-line frames for dice it rolled.
+        started_id: The id of the character it started, which its
+            ``result`` tells the model; ``None`` when it started none.
     """
 
     result: str
@@ -113,6 +115,7 @@ class ActionResult:
     error: str = ""
     procedure: dict[str, Any] | None = None
     rolls: tuple[dict[str, Any], ...] = ()
+    started_id: int | None = None
 
 
 class Executor(Protocol):
@@ -202,6 +205,23 @@ class TurnOutcome:
 
 def _prompt_hash(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
+
+
+def _started_ids(
+    actions: Sequence[PlannedAction], results: Sequence[ActionResult]
+) -> dict[str, int]:
+    """The id each character ``actions`` started was given, by every name
+    the plan called them (casefolded), as ``results`` told the model.
+
+    A name given twice goes to the later character, as the executor
+    resolved a ``new_character_ref`` to it; this is for those references
+    only, since a start's own result says which character it made."""
+    started: dict[str, int] = {}
+    for action, result in zip(actions, results, strict=True):
+        if action.new_character is not None and result.started_id is not None:
+            for key in action.new_character.keys:
+                started[key] = result.started_id
+    return started
 
 
 def _plan_payload(reading: PlanReading) -> dict[str, Any]:
@@ -546,6 +566,8 @@ class TurnEngine:
         request: TurnRequest,
         lines: Sequence[RosterLine],
         campaign: CampaignBlock,
+        earlier: Sequence[PlannedAction],
+        earlier_results: Sequence[ActionResult],
     ) -> tuple[PlannedAction, ...]:
         """The actions the narration asked for, when it wrote a plan (#603).
 
@@ -570,6 +592,13 @@ class TurnEngine:
             campaign: The campaign as it stands after the first plan ran, so
                 a thread it opened can be closed and one it closed is not
                 offered again (issue #834).
+            earlier: The actions the first plan held. The narration most
+                often echoes them, and an echoed action must not run a
+                second time (issue #229); one the first plan did not hold
+                is a follow-up, and runs.
+            earlier_results: What each of ``earlier`` did, in order: the
+                ids of the characters it started, which the echo names
+                them by.
         """
         if not self.narration_leaked_a_plan or self.followed_up:
             return ()
@@ -598,6 +627,17 @@ class TurnEngine:
         )
         if not reading.ok or not reading.actions:
             logger.info("GM narration carried a plan that did not read; dropped")
+            return ()
+        reading = without_repeats(
+            reading,
+            [
+                (action, result.started_id)
+                for action, result in zip(earlier, earlier_results, strict=True)
+            ],
+            _started_ids(earlier, earlier_results),
+        )
+        if not reading.actions:
+            logger.info("GM narration repeated the turn's plan; nothing run again")
             return ()
         self._emit(
             TurnEvent(events.PLAN, {**_plan_payload(reading), "from": "narration"})
@@ -646,6 +686,8 @@ class TurnEngine:
                 request,
                 self.executor.roster(),
                 self.executor.campaign(),
+                outcome.actions,
+                outcome.results,
             )
             if followup:
                 outcome.actions = (*outcome.actions, *followup)

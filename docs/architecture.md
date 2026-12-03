@@ -1688,7 +1688,11 @@ together.
   fired.
 - Related: **issue #603**, `PlanLeakFilter` withholds a plan that leaks into the
   narration stream; `TurnEngine._leaked_plan` re-reads it, runs it once, and
-  narrates again.
+  narrates again. An action identical to one the turn's first plan held is
+  an echo and is dropped (`plan.without_repeats`, issue #229), so a
+  narration that repeats its plan awards, spends and rolls nothing twice. A
+  character the first plan started is compared by the id its results gave
+  them (`ActionResult.started_id`), which is how the echo names them.
 
 ### The ledger
 
