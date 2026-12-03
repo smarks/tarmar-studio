@@ -11,6 +11,8 @@ stored before.
 from __future__ import annotations
 
 import json
+from contextlib import redirect_stdout
+from io import StringIO
 
 from django.contrib.admin.sites import site as admin_site
 from django.db import connection
@@ -31,6 +33,7 @@ from accounts.models import (
     User,
     settled_preferred_contact,
 )
+from accounts.wording import pages_words
 from common.test_helpers import TEST_PASSWORD, BaseTestCase
 
 #: The methods, by name: each is also the column that holds it.
@@ -108,6 +111,14 @@ class SavingSettlesTheChoiceTest(BaseTestCase):
 
 
 class OpeningAProfileWritesNothingTest(BaseTestCase):
+    """The server side of opening a profile: the view itself writes nothing.
+
+    A guard, not the test of #238: the view never wrote, and these passed
+    before the fix. The write was the page script's, which the Jest tests
+    (static/js/__tests__/preferred-contact.test.js) and the Playwright spec
+    (e2e/profile-view-writes-nothing.spec.js) pin.
+    """
+
     def setUp(self) -> None:
         super().setUp()
         self.account = self.create_user(email=EMAIL)
@@ -130,13 +141,16 @@ class OpeningAProfileWritesNothingTest(BaseTestCase):
 class ProfileFieldSavesTest(BaseTestCase):
     """The profile's autosave path, for the holder and for a manager."""
 
-    def post_field(self, url: str, field: str, value: str) -> None:
+    def post_field(
+        self, url: str, field: str, value: str, expect_status: int = 200
+    ) -> dict[str, object]:
         response = self.client.post(
             url,
             json.dumps({"field": field, "value": value}),
             content_type="application/json",
         )
-        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.status_code, expect_status, response.content)
+        return response.json()
 
     def test_adding_a_second_method_keeps_the_one_preferred(self) -> None:
         account = self.create_user(email=EMAIL)
@@ -152,12 +166,52 @@ class ProfileFieldSavesTest(BaseTestCase):
         self.post_field(OWN_UPDATE_URL, PHONE_METHOD, "")
         self.assertEqual(stored_preference(account), EMAIL_METHOD)
 
-    def test_a_choice_naming_an_empty_method_is_not_stored(self) -> None:
+    def test_a_choice_naming_an_empty_method_is_refused(self) -> None:
+        # The page shows a refused pick going back, rather than a pick the
+        # server answered 200 to and stored otherwise (#238 review).
         account = self.create_user(
             email=EMAIL, phone=PHONE, preferred_contact=PHONE_METHOD
         )
         self.login_as(account)
-        self.post_field(OWN_UPDATE_URL, PREFERRED_CONTACT_FIELD, DISCORD_METHOD)
+        answer = self.post_field(
+            OWN_UPDATE_URL, PREFERRED_CONTACT_FIELD, DISCORD_METHOD, expect_status=400
+        )
+        self.assertEqual(
+            answer["error"], pages_words().profile.preference_not_filled_in
+        )
+        self.assertEqual(stored_preference(account), PHONE_METHOD)
+
+    def test_a_manager_choosing_an_empty_method_is_refused(self) -> None:
+        account = self.create_user(phone=PHONE)
+        self.login_as(self.create_admin())
+        with self.assertNoLogs(AUDIT_LOGGER):
+            self.post_field(
+                update_url(account),
+                PREFERRED_CONTACT_FIELD,
+                DISCORD_METHOD,
+                expect_status=400,
+            )
+        self.assertEqual(stored_preference(account), PHONE_METHOD)
+
+    def test_a_manager_choice_for_an_account_that_does_not_exist_is_forbidden(
+        self,
+    ) -> None:
+        # The library's answer, the same as for any field, so the refusal
+        # above says nothing about who exists.
+        self.login_as(self.create_admin())
+        response = self.client.post(
+            reverse("user_profile_update_field", args=[999999]),
+            json.dumps({"field": PREFERRED_CONTACT_FIELD, "value": DISCORD_METHOD}),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 403)
+
+    def test_choosing_no_preference_among_several_is_stored(self) -> None:
+        account = self.create_user(
+            email=EMAIL, phone=PHONE, preferred_contact=PHONE_METHOD
+        )
+        self.login_as(account)
+        self.post_field(OWN_UPDATE_URL, PREFERRED_CONTACT_FIELD, "")
         self.assertEqual(stored_preference(account), "")
 
     def test_a_choice_among_several_methods_is_stored(self) -> None:
@@ -197,8 +251,8 @@ class RegistrationTest(TestCase):
             reverse("register"),
             {
                 "username": "one_way",
-                "password1": "LanternBridge42x",
-                "password2": "LanternBridge42x",
+                "password1": TEST_PASSWORD,
+                "password2": TEST_PASSWORD,
                 DISCORD_METHOD: DISCORD,
             },
         )
@@ -277,7 +331,11 @@ class MigrationSettlesStoredRowsTest(TransactionTestCase):
                 username=username, preferred_contact=chosen, **methods
             )
 
-        after = self.migrate_to(self.AFTER)
+        printed = StringIO()
+        with redirect_stdout(printed):
+            after = self.migrate_to(self.AFTER)
+        # Three of the four differ from their settled choice.
+        self.assertIn("3 of 4 accounts", printed.getvalue())
         user_now = after.apps.get_model("accounts", "User")
         for username, (_methods, _chosen, settled) in rows.items():
             with self.subTest(username=username):

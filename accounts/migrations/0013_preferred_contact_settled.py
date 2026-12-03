@@ -6,41 +6,64 @@ written by whoever opened its profile, an Admin only looking included. The
 preference is now settled when a contact column is saved (``User.save``) and
 the page writes nothing, so a row stored before that is settled here once:
 one method makes it that method, and a preference naming a method no longer
-filled in is cleared.
+filled in is cleared. It prints how many rows it changed.
 
 Rows touched: each account whose stored preference differs from its settled
-one. Not reversed: the old values were the page's to correct, not a choice
-anyone made.
+one; 1 of 4 in production when this was written. Not reversed: the old values
+were the page's to correct, not a choice anyone made.
 """
 
 from django.db import migrations
 from django.db.backends.base.schema import BaseDatabaseSchemaEditor
 from django.db.migrations.state import StateApps
 
-from accounts.models import (
-    PREFERRED_CONTACT_FIELD,
-    filled_contact_methods,
-    settled_preferred_contact,
-)
+# Frozen as of this migration, not imported: a migration is a dated record, so
+# the declare-once rule gives way to spelling the rule as it stood here.
+CONTACT_METHODS = ("email", "phone", "discord")
+PREFERENCE = "preferred_contact"
+
+
+def settled(account: object) -> str:
+    """The preference ``account`` holds by the rule of 2026-12-03.
+
+    Args:
+        account: A historical user.
+
+    Returns:
+        Its one filled method, its choice while that names a filled method,
+        or ``""``.
+    """
+    filled = [
+        method
+        for method in CONTACT_METHODS
+        if str(getattr(account, method) or "").strip()
+    ]
+    chosen = getattr(account, PREFERENCE)
+    if len(filled) == 1:
+        return filled[0]
+    return chosen if chosen in filled else ""
 
 
 def settle_preferred_contacts(
     apps: StateApps, schema_editor: BaseDatabaseSchemaEditor
 ) -> None:
-    """Store each account's settled preferred contact.
+    """Store each account's settled preferred contact, and say how many changed.
 
     Args:
         apps: The historical app registry.
         schema_editor: Unused; part of RunPython's signature.
     """
     user_model = apps.get_model("accounts", "User")
+    accounts = 0
+    changed = 0
     for account in user_model.objects.iterator():
-        settled = settled_preferred_contact(
-            filled_contact_methods(account), account.preferred_contact
-        )
-        if settled != account.preferred_contact:
-            account.preferred_contact = settled
-            account.save(update_fields=[PREFERRED_CONTACT_FIELD])
+        accounts += 1
+        preference = settled(account)
+        if preference != getattr(account, PREFERENCE):
+            setattr(account, PREFERENCE, preference)
+            account.save(update_fields=[PREFERENCE])
+            changed += 1
+    print(f"  Settled the preferred contact of {changed} of {accounts} accounts.")
 
 
 class Migration(migrations.Migration):

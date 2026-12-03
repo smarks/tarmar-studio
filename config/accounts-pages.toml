@@ -1,6 +1,7 @@
-# The words the sign-up and sign-in pages show a visitor: what each optional
-# sign-up field is for and who sees it (#203), and the line the login page
-# shows when a members-only page sent the visitor there (#204).
+# The words the sign-up, sign-in and profile pages show a visitor: what each
+# optional sign-up field is for and who sees it (#203), the line the login
+# page shows when a members-only page sent the visitor there (#204), and the
+# profile's refusals (#238).
 #
 # Read once at startup (accounts.wording.load_pages_wording); a missing key or
 # an unknown key stops the server there rather than on a page.
@@ -30,3 +31,9 @@ preferred_contact = "Which of the above you would rather an Admin or Game Master
 # Keep it true for a page only an Admin or Game Master may open: the visitor
 # is sent back to it, which is not the same as being let in.
 members_only = "The page you were opening needs an account. Log in, or register if you do not have one yet, and then you will be sent back to the page you asked for."
+
+[profile]
+# Under the Preferred Contact select, when a save names a method the account
+# has no value for, as when a Discord name was refused and Discord is then
+# picked (#238). The select goes back to the choice the server holds.
+preference_not_filled_in = "Fill that in above and save it before choosing it as the preferred contact."
