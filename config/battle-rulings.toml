@@ -589,6 +589,10 @@ later_choices_cleared = ". The choices {names} made this turn were cleared: the 
 # offers its stored choice on its menu, so it is asked again; not the
 # change's doing. Only that one seat can be dropped so.
 stale_choice_dropped = ". {name} chose an option no longer on their menu, and is asked again"
+# The line that opens stale_choice_dropped when play resumes with no change
+# of control or ruling, and the turn's stored choice is no longer on the
+# seat's menu: one stored before an update that stopped offering the option.
+play_resumed = "Play resumed"
 # A restart.
 stays_dead = "{names} stays dead: the record says so, and a restart does not bring anyone back. A Game Master revives a character on its sheet"
 stay_dead = "{names} stay dead: the record says so, and a restart does not bring anyone back. A Game Master revives a character on its sheet"

@@ -512,6 +512,7 @@ class ServicesWords:
     choices_cleared: str = sentence()
     later_choices_cleared: str = sentence("names", required=("names",))
     stale_choice_dropped: str = sentence("name", required=("name",))
+    play_resumed: str = sentence()
     stays_dead: str = sentence("names", required=("names",))
     stay_dead: str = sentence("names", required=("names",))
     stays_off: str = sentence("names", required=("names",))

@@ -11,6 +11,9 @@ sentence is its own key followed by what filled it, so the tests prove which
 sentence was chosen and what filled it, never the shipped wording.
 """
 
+import json
+
+from django.urls import reverse
 from hexarena.hex import Hex
 from tarmar_engine.classic import policy as classic_policy
 from tarmar_engine.classic.arena import Arena
@@ -26,16 +29,20 @@ from tarmar_engine.classic.data import (
     SMALL_BOW,
     SPEAR,
 )
-from tarmar_engine.classic.figure import Figure, create_human, create_wizard
+from tarmar_engine.classic.figure import Figure, Posture, create_human, create_wizard
 from tarmar_engine.classic.monsters import create_monster
 from tarmar_engine.classic.options import Option as ClassicOption
 from tarmar_engine.classic.state import GameState
 
-from battle import turn_menu
-from battle.persistence import CLASSIC_PROFILE
+from battle import control, turn_menu
+from battle.models import Battle
+from battle.persistence import CLASSIC_PROFILE, dump_state
 from battle.policy import Candidate
+from battle.services import advance_turn, create_battle
+from battle.tests.choice_bodies import pause_answered
 from battle.tests.test_persistence import classic_game
-from common.test_helpers import BaseTestCase
+from battle.wording import words
+from common.test_helpers import BaseTestCase, create_character
 
 from .rulings_words import with_fixed_words
 
@@ -575,3 +582,102 @@ class ClassicMenuIsDescribedTest(BaseTestCase):
         cast = casts[0]
         self.assertEqual(cast["plain"], "turn_menu.cast_at Blue Magic Fist")
         self.assertRegex(cast["cost"], r"^classic_menu\.cast_cost \d+$")
+
+
+class AStoredMoveNoLongerOfferedIsAskedAgainTest(BaseTestCase):
+    """A classic seat's choice stored before tarmar-engine #73 can name a move
+    the menu no longer offers: a CRAWL that cannot get nearer, for a downed
+    figure beside its foe. Resuming the battle drops that choice, asks the
+    seat again from the menu as it now stands, and says why in the log, in
+    the words a control change uses for the same case, rather than failing
+    the turn."""
+
+    def test_resuming_drops_the_stale_crawl_and_asks_again(self):
+        game_master = self.create_dm()
+        battle = create_battle(
+            game_master,
+            name="Stale crawl",
+            count=1,
+            seed=3,
+            rules_profile=CLASSIC_PROFILE,
+            character_ids=(
+                create_character(self.create_user("player"), name="Aldwin").pk,
+            ),
+            control_mode=control.MANUAL,
+        )
+        seat = battle.combatants.get(is_saved_character=True)
+        foe = battle.combatants.exclude(pk=seat.pk).get()
+        # Only the seat waits on a person; the AI plays the foe.
+        battle.combatants.filter(pk=foe.pk).update(control_mode=control.AUTOMATIC)
+        # The #73 board: the seat down, beside its foe, and both facing.
+        state = GameState.from_dict(battle.state_json)
+        by_uid = {figure.uid: figure for figure in state.figures}
+        downed, standing = by_uid[str(seat.pk)], by_uid[str(foe.pk)]
+        foe_at = standing.position
+        assert foe_at is not None
+        # Any hex beside the foe: neighbors are on the board.
+        seat_at = state.arena.neighbors(foe_at)[0]
+        downed.position = seat_at
+        downed.posture = Posture.PRONE
+        downed.facing = facing_toward(state.arena, seat_at, foe_at)
+        standing.facing = facing_toward(state.arena, foe_at, seat_at)
+        battle.state_json = dump_state(state)
+        battle.save(update_fields=["state_json"])
+        # The crawl is a legal option there, but not one the menu offers.
+        self.assertIn(ClassicOption.CRAWL, state.legal_options(downed))
+        battle, _events = advance_turn(battle.pk)
+        self.assertEqual(battle.status, Battle.STATUS_AWAITING)
+        self.assertEqual(battle.pending_input_json["combatant_id"], seat.pk)
+        offered = [one["letter"] for one in battle.pending_input_json["candidates"]]
+        self.assertNotIn(ClassicOption.CRAWL.value, offered)
+        # The choice an earlier menu took: a crawl, with no hex picked.
+        stale = {
+            "letter": ClassicOption.CRAWL.value,
+            "target_id": foe.pk,
+            "spell_key": "",
+            "destination": None,
+        }
+        Battle.objects.filter(pk=battle.pk).update(
+            turn_inputs_json={str(seat.pk): stale}
+        )
+        turn = battle.turn_number
+
+        battle, events = advance_turn(battle.pk)
+
+        self.assertEqual(battle.status, Battle.STATUS_AWAITING)
+        self.assertEqual(battle.turn_number, turn)
+        self.assertEqual(battle.pending_input_json["combatant_id"], seat.pk)
+        self.assertEqual(battle.turn_inputs_json, {})
+        said = words().services
+        self.assertEqual(
+            [event.message for event in events],
+            [
+                said.play_resumed
+                + said.stale_choice_dropped.format(name=seat.display_name)
+            ],
+        )
+        self.assertEqual(
+            battle.events.order_by("-pk").first().payload, {"stale_choice": seat.pk}
+        )
+
+        # Asked again, the seat's choice from the menu as it stands plays.
+        stand_up = next(
+            one
+            for one in battle.pending_input_json["candidates"]
+            if one["letter"] == ClassicOption.STAND_UP.value
+        )
+        self.login_as(game_master)
+        response = self.client.post(
+            reverse("battle:act", args=[battle.pk]),
+            json.dumps(
+                pause_answered(battle.pending_input_json)
+                | {
+                    "letter": stand_up["letter"],
+                    "target_id": stand_up.get("target_id"),
+                    "spell_key": "",
+                }
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(Battle.objects.get(pk=battle.pk).turn_number, turn + 1)

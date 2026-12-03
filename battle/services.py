@@ -2409,8 +2409,9 @@ class PlayerInputNeeded(Exception):
         super().__init__(f"Combatant {combatant_id} awaits a player choice")
         self.combatant_id = combatant_id
         self.candidates = candidates
-        # A recorded choice no longer matching the replayed menu (only
-        # possible via tampering or a bug) is dropped and re-asked.
+        # A recorded choice no longer matching the replayed menu (by
+        # tampering, a bug, or an update that stopped offering the option)
+        # is dropped and re-asked.
         self.stale = stale
 
 
@@ -2963,6 +2964,39 @@ def _park_on_awaited_seat(battle: Battle, needed: PlayerInputNeeded) -> None:
         inputs = dict(battle.turn_inputs_json or {})
         inputs.pop(str(needed.combatant_id), None)
         battle.turn_inputs_json = inputs
+
+
+def _explain_stale_choice(
+    battle: Battle, needed: PlayerInputNeeded
+) -> BattleEvent | None:
+    """Log why a seat whose stored choice went stale is asked again.
+
+    A turn that resumes, with no change of control or ruling to say so, can
+    find a seat's stored choice no longer on the menu the turn now builds
+    for it: a choice stored before an update that stopped offering the
+    option (a classic move that cannot get nearer, tarmar-engine #73).
+    :func:`_park_on_awaited_seat` has dropped it; this says so, in the words
+    a control change uses for the same case (``stale_choice_dropped``). The
+    caller saves the battle.
+
+    Args:
+        battle: The battle, locked by the caller and parked on the seat.
+        needed: Where the run stopped.
+
+    Returns:
+        The log line, or None when no stored choice went stale.
+    """
+    if not needed.stale:
+        return None
+    said = words().services
+    return _control_event(
+        battle,
+        said.play_resumed
+        + said.stale_choice_dropped.format(
+            name=_seat_names(battle, [str(needed.combatant_id)])
+        ),
+        {"stale_choice": needed.combatant_id},
+    )
 
 
 def _ruling_game_master(battle: Battle, actor: Actor, refusal: str) -> User:
@@ -3794,8 +3828,9 @@ def advance_turn(battle_id: int) -> tuple[Battle, list[BattleEvent]]:
         with transaction.atomic():
             battle = Battle.objects.select_for_update().get(pk=battle_id)
             _park_on_awaited_seat(battle, needed)
+            explained = _explain_stale_choice(battle, needed)
             battle.save()
-        return battle, []
+        return battle, [explained] if explained is not None else []
     # A battle that has already ended advances no further and returns no
     # events, so this is the turn that ended it, committed (issue #785).
     if events and battle.status in (Battle.STATUS_FINISHED, Battle.STATUS_STALEMATE):
