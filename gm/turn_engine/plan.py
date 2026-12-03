@@ -384,6 +384,46 @@ class PlanReading:
         return not self.errors
 
 
+def _unrefused(action: PlannedAction) -> PlannedAction:
+    """``action`` as the plan asked for it, before any refusal was weighed."""
+    return replace(action, refusal="", refusal_reason="")
+
+
+def without_repeats(
+    reading: PlanReading, earlier: Collection[PlannedAction]
+) -> PlanReading:
+    """``reading`` less every action the turn already planned (issue #229).
+
+    A narration that carries a plan is most often echoing the plan that
+    just ran (#603): read as a second plan, its actions ran again, so XP
+    was awarded twice and supplies spent twice. An action identical to one
+    this turn already planned is dropped, and noted in ``set_aside``; one it
+    did not plan is a real follow-up and stays. The refusals are left out of
+    the comparison: they are weighed again for each reading, and an echo of
+    a refused action would only be refused a second time.
+
+    Args:
+        reading: The plan the narration carried, read.
+        earlier: Every action this turn planned before it, refused ones
+            included.
+
+    Returns:
+        The reading with the repeats taken out.
+    """
+    planned = {_unrefused(action) for action in earlier}
+    kept: list[PlannedAction] = []
+    set_aside = list(reading.set_aside)
+    for index, action in enumerate(reading.actions, start=1):
+        if _unrefused(action) in planned:
+            set_aside.append(
+                f"action {index} ({action.action}): the same as an action "
+                "this turn already planned; dropped"
+            )
+        else:
+            kept.append(action)
+    return replace(reading, actions=tuple(kept), set_aside=tuple(set_aside))
+
+
 def _json_object(raw: str) -> tuple[Any, str]:
     """The JSON the reply holds, or ``(None, error)``."""
     text = raw.strip()

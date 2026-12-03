@@ -1269,6 +1269,72 @@ class PlanWrittenIntoTheNarrationTest(ExecutorTestCase):
         )
         self.assertTrue(engine.followed_up)
 
+    def echo_setting(self):
+        """A character to award and a supply to spend, for an echoed plan."""
+        gorn = create_character(self.user, name="Gorn")
+        self.session.characters.add(gorn)
+        SupplyItem.objects.create(session=self.session, name="lamp oil", amount="2")
+        return gorn
+
+    def test_an_echo_of_the_plan_runs_nothing_twice(self):
+        """A narration that repeats the plan just run awards nothing again.
+
+        The echo closes no thread, so nothing made it unreadable: read as a
+        second plan, it awarded the XP a second time and tried to spend the
+        oil again (issue #229).
+        """
+        gorn = self.echo_setting()
+        first = plan(
+            {"action": "award_xp", "character_id": gorn.pk, "xp": 50},
+            {"action": "adjust_supplies", "item": "lamp oil", "spent": True},
+        )
+
+        outcome, _yielded, model, _engine = self.play_two(
+            first, "The oil is spent, and Gorn learned from it.\n" + first
+        )
+
+        self.assertEqual(len(model.requests), 2, "the echo is not a plan to run")
+        self.assertEqual(
+            [action.action for action in outcome.actions],
+            ["award_xp", "adjust_supplies"],
+        )
+        self.assertTrue(
+            all(result.ran for result in outcome.results),
+            [result.error for result in outcome.results],
+        )
+        gorn.refresh_from_db()
+        self.assertEqual(gorn.total_xp, 50, "awarded once")
+
+    def test_an_echo_with_a_new_action_runs_only_the_new_one(self):
+        """A real follow-up beside the echo still runs (#603), once."""
+        gorn = self.echo_setting()
+        award = {"action": "award_xp", "character_id": gorn.pk, "xp": 50}
+        moving = {"action": "move_party", "place": "the lamplit stair"}
+
+        outcome, _yielded, model, _engine = self.play_two(
+            plan(award), "Gorn earned it. Onward.\n" + plan(award, moving)
+        )
+
+        self.assertEqual(len(model.requests), 3, "plan, narrate, narrate again")
+        self.assertEqual(
+            [action.action for action in outcome.actions], ["award_xp", "move_party"]
+        )
+        gorn.refresh_from_db()
+        self.assertEqual(gorn.total_xp, 50, "awarded once")
+        self.assertEqual(
+            CampaignState.objects.get(session=self.session).place, "the lamplit stair"
+        )
+        # Kept in the turn's record, beside what the follow-up ran.
+        followed = [
+            payload
+            for payload in GMEvent.objects.filter(kind=events.PLAN).values_list(
+                "payload", flat=True
+            )
+            if payload.get("from") == "narration"
+        ]
+        self.assertEqual(len(followed), 1)
+        self.assertIn("(award_xp)", " ".join(followed[0]["set_aside"]))
+
     def test_a_leak_that_is_not_a_plan_is_dropped(self):
         _outcome, _yielded, model, _engine = self.play_two(
             plan(), 'Here is a thought.\n{"actions": "not a list"}'

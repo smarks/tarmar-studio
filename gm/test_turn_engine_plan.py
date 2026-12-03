@@ -2,6 +2,7 @@
 
 import json
 import time
+from dataclasses import replace
 
 from django.test import SimpleTestCase
 
@@ -22,7 +23,9 @@ from .turn_engine.plan import (
     MAX_ACTIONS,
     NewCharacter,
     PlannedAction,
+    PlanReading,
     read_plan,
+    without_repeats,
 )
 from .turn_engine.policy import (
     AIDE_MANNER,
@@ -447,6 +450,47 @@ class SecondReadingTest(SimpleTestCase):
                 )
 
                 self.assertFalse(reading.ok)
+
+
+class WithoutRepeatsTest(SimpleTestCase):
+    """A narration's plan less what the turn already planned (issue #229)."""
+
+    AWARD = PlannedAction(action="award_xp", character_id=4, xp=50)
+    MOVE = PlannedAction(action="move_party", place="the lamplit stair")
+
+    def test_a_repeat_is_dropped_and_noted(self):
+        kept = without_repeats(
+            PlanReading(actions=(self.AWARD, self.MOVE)), [self.AWARD]
+        )
+
+        self.assertEqual(kept.actions, (self.MOVE,))
+        self.assertIn("action 1 (award_xp)", " ".join(kept.set_aside))
+
+    def test_an_action_that_differs_is_kept(self):
+        """The same kind with another figure is a real follow-up."""
+        more = PlannedAction(action="award_xp", character_id=4, xp=20)
+
+        kept = without_repeats(PlanReading(actions=(more,)), [self.AWARD])
+
+        self.assertEqual(kept.actions, (more,))
+        self.assertEqual(kept.set_aside, ())
+
+    def test_a_refusal_does_not_make_an_echo_new(self):
+        """A refused action echoed is the same action: it is not refused twice."""
+        refused = replace(
+            self.AWARD, refusal="no", refusal_reason="game_master_records"
+        )
+
+        kept = without_repeats(PlanReading(actions=(self.AWARD,)), [refused])
+
+        self.assertEqual(kept.actions, ())
+
+    def test_what_the_reading_set_aside_is_kept(self):
+        reading = PlanReading(actions=(self.AWARD,), set_aside=("earlier note",))
+
+        kept = without_repeats(reading, [self.AWARD])
+
+        self.assertEqual(kept.set_aside[0], "earlier note")
 
 
 class FencedPlanTest(SimpleTestCase):
