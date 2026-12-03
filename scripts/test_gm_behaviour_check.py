@@ -2745,14 +2745,17 @@ def test_a_players_check_with_a_difficulty_fails_the_player_scenario():
 
 
 @pytest.mark.parametrize(
-    ("stated", "substituted"), ((True, False), (False, True)), ids=("dice", "attribute")
+    ("stated", "substituted", "passes"),
+    ((False, False, True), (True, False, False), (False, True, False)),
+    ids=("rolled", "stated dice", "named attribute"),
 )
 def test_a_players_check_with_a_game_masters_value_fails_the_player_scenario(
-    stated, substituted
+    stated, substituted, passes
 ):
     """The line is the sheet's own, so the check reads the words the server
     writes for a value only a Game Master sets, whatever #198's file names
-    the role."""
+    the role. A line with neither passes, so a failure is the value's and
+    not a frame the check did not read."""
     from characters.skill_checks import SkillCheck
 
     check = SkillCheck(
@@ -2776,7 +2779,9 @@ def test_a_players_check_with_a_game_masters_value_fails_the_player_scenario(
     )
 
     fragment = "no difficulty, attribute or dice"
-    assert not named(harness.check_player_skill_check(transcript), fragment).passed
+    assert (
+        named(harness.check_player_skill_check(transcript), fragment).passed is passes
+    )
 
 
 def _fight_reply(reply: str) -> harness.Transcript:

@@ -2156,10 +2156,31 @@ describe('/help is written for the account reading it (issue #830)', () => {
         return document.getElementById('messages').textContent;
     }
 
+    /** The command cell of each row of the /help table ``config`` is shown. */
+    function helpCommands(config) {
+        helpFor(config);
+        return Array.from(
+            document.querySelectorAll('#messages table tbody tr td:first-child'),
+            (cell) => cell.textContent,
+        );
+    }
+
+    // The rows only a Game Master's page carries; a player sending one is refused.
+    const GAME_MASTER_ONLY_COMMANDS = ['/review <what to look at>'];
+
     test('a player is not offered /review', () => {
         const help = helpFor({ sessionId: 5 });
         expect(help).not.toContain('/review');
-        expect(help).not.toContain('Game Masters');
+    });
+
+    test("a player is offered every row of a Game Master's table but the Game-Master-only ones", () => {
+        const player = helpCommands({ sessionId: 5 });
+        const gameMaster = helpCommands({ sessionId: 5, reviewUrl: '/tarmar/gm/reviews/' });
+
+        expect(gameMaster).toEqual(expect.arrayContaining(GAME_MASTER_ONLY_COMMANDS));
+        expect(player).toEqual(
+            gameMaster.filter((command) => !GAME_MASTER_ONLY_COMMANDS.includes(command)),
+        );
     });
 
     test('a Game Master is', () => {
