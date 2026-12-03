@@ -460,7 +460,7 @@ class WithoutRepeatsTest(SimpleTestCase):
 
     def test_a_repeat_is_dropped_and_noted(self):
         kept = without_repeats(
-            PlanReading(actions=(self.AWARD, self.MOVE)), [self.AWARD], {}
+            PlanReading(actions=(self.AWARD, self.MOVE)), [(self.AWARD, None)], {}
         )
 
         self.assertEqual(kept.actions, (self.MOVE,))
@@ -470,7 +470,7 @@ class WithoutRepeatsTest(SimpleTestCase):
         """The same kind with another figure is a real follow-up."""
         more = PlannedAction(action="award_xp", character_id=4, xp=20)
 
-        kept = without_repeats(PlanReading(actions=(more,)), [self.AWARD], {})
+        kept = without_repeats(PlanReading(actions=(more,)), [(self.AWARD, None)], {})
 
         self.assertEqual(kept.actions, (more,))
         self.assertEqual(kept.set_aside, ())
@@ -481,14 +481,16 @@ class WithoutRepeatsTest(SimpleTestCase):
             self.AWARD, refusal="no", refusal_reason="game_master_records"
         )
 
-        kept = without_repeats(PlanReading(actions=(self.AWARD,)), [refused], {})
+        kept = without_repeats(
+            PlanReading(actions=(self.AWARD,)), [(refused, None)], {}
+        )
 
         self.assertEqual(kept.actions, ())
 
     def test_what_the_reading_set_aside_is_kept(self):
         reading = PlanReading(actions=(self.AWARD,), set_aside=("earlier note",))
 
-        kept = without_repeats(reading, [self.AWARD], {})
+        kept = without_repeats(reading, [(self.AWARD, None)], {})
 
         self.assertEqual(kept.set_aside[0], "earlier note")
 
@@ -496,8 +498,8 @@ class WithoutRepeatsTest(SimpleTestCase):
         """An echo names by id the character the plan named by name."""
         started = NewCharacter(name="Gorn", label="the smith")
         first = (
-            PlannedAction(action="roll_attributes", new_character=started),
-            PlannedAction(action="award_xp", new_character_ref="Gorn", xp=50),
+            (PlannedAction(action="roll_attributes", new_character=started), 12),
+            (PlannedAction(action="award_xp", new_character_ref="Gorn", xp=50), None),
         )
         echo = (
             PlannedAction(action="roll_attributes", character_id=12),
@@ -511,12 +513,43 @@ class WithoutRepeatsTest(SimpleTestCase):
         self.assertEqual(kept.actions, ())
 
     def test_another_character_by_id_is_not_a_repeat(self):
-        first = (PlannedAction(action="award_xp", new_character_ref="Gorn", xp=50),)
+        first = (
+            (PlannedAction(action="award_xp", new_character_ref="Gorn", xp=50), None),
+        )
         other = PlannedAction(action="award_xp", character_id=13, xp=50)
 
         kept = without_repeats(PlanReading(actions=(other,)), first, {"gorn": 12})
 
         self.assertEqual(kept.actions, (other,))
+
+    def test_a_start_keeps_its_own_id_when_its_label_is_another_s_name(self):
+        """One character's label is another's name, and the other way about.
+
+        Looked up by name, "ann" went to the later character, so Ann's own
+        start was compared under Smithy's id and an echo of it by Ann's id
+        ran again (issue #229 review). A start takes the id its own result
+        gave; a reference resolves last-wins, as the executor ran it.
+        """
+        ann = NewCharacter(name="Ann", label="smith")
+        smithy = NewCharacter(name="Smithy", label="ann")
+        first = (
+            (PlannedAction(action="roll_attributes", new_character=ann), 21),
+            (PlannedAction(action="roll_attributes", new_character=smithy), 22),
+            (PlannedAction(action="award_xp", new_character_ref="Ann", xp=50), None),
+        )
+        names = {"ann": 22, "smith": 21, "smithy": 22}
+        ann_start = PlannedAction(action="roll_attributes", character_id=21)
+        smithy_start = PlannedAction(action="roll_attributes", character_id=22)
+        award_to_ref = PlannedAction(action="award_xp", character_id=22, xp=50)
+        award_to_ann = PlannedAction(action="award_xp", character_id=21, xp=50)
+
+        kept = without_repeats(
+            PlanReading(actions=(ann_start, smithy_start, award_to_ref, award_to_ann)),
+            first,
+            names,
+        )
+
+        self.assertEqual(kept.actions, (award_to_ann,))
 
 
 class FencedPlanTest(SimpleTestCase):

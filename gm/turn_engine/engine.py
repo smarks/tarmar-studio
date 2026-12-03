@@ -211,7 +211,11 @@ def _started_ids(
     actions: Sequence[PlannedAction], results: Sequence[ActionResult]
 ) -> dict[str, int]:
     """The id each character ``actions`` started was given, by every name
-    the plan called them (casefolded), as ``results`` told the model."""
+    the plan called them (casefolded), as ``results`` told the model.
+
+    A name given twice goes to the later character, as the executor
+    resolved a ``new_character_ref`` to it; this is for those references
+    only, since a start's own result says which character it made."""
     started: dict[str, int] = {}
     for action, result in zip(actions, results, strict=True):
         if action.new_character is not None and result.started_id is not None:
@@ -625,7 +629,12 @@ class TurnEngine:
             logger.info("GM narration carried a plan that did not read; dropped")
             return ()
         reading = without_repeats(
-            reading, earlier, _started_ids(earlier, earlier_results)
+            reading,
+            [
+                (action, result.started_id)
+                for action, result in zip(earlier, earlier_results, strict=True)
+            ],
+            _started_ids(earlier, earlier_results),
         )
         if not reading.actions:
             logger.info("GM narration repeated the turn's plan; nothing run again")

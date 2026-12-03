@@ -2,7 +2,7 @@
 
 import json
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from decimal import Decimal
 from unittest.mock import patch
@@ -1188,7 +1188,9 @@ class PlanWrittenIntoTheNarrationTest(ExecutorTestCase):
     this, it also meant the actions never ran and the turn recorded nothing.
     """
 
-    def play_two(self, raw_plan: str, narration, then: str = "Done."):
+    def play_two(
+        self, raw_plan: str, narration: str | Callable[[], str], then: str = "Done."
+    ):
         """A turn whose narration carries a plan, and the reply that follows.
 
         ``narration`` may be a callable, written when it is asked for, to

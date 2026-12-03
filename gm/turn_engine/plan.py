@@ -21,7 +21,7 @@ action runs.
 import json
 import math
 import re
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import Any, TypeIs
@@ -389,20 +389,35 @@ def _unrefused(action: PlannedAction) -> PlannedAction:
     return replace(action, refusal="", refusal_reason="")
 
 
-def _by_id(action: PlannedAction, started: Mapping[str, int]) -> PlannedAction:
+def _by_id(
+    action: PlannedAction, started_id: int | None, started: Mapping[str, int]
+) -> PlannedAction:
     """``action`` naming a character this turn started by the id it was given.
 
     A plan names a character it starts by name, in ``new_character`` and
     then ``new_character_ref``; once it has run, the roster lists that
     character by id, and a narration echoing the plan names them so.
+
+    The action that started a character takes the id from its own result,
+    never from the names: one character's label may be another's name, and
+    looked up by name the start would take the other's id, so an echo of it
+    by its real id ran again (issue #229 review). A ``new_character_ref``
+    is looked up by name, the last character a name was given to winning,
+    as the executor resolved it when it ran.
+
+    Args:
+        action: An action this turn planned.
+        started_id: The id of the character ``action`` started, if it
+            started one.
+        started: The id each started character was given, by every name the
+            plan called them (casefolded).
     """
-    if action.new_character_ref:
-        called = action.new_character_ref
-    elif action.new_character is not None:
-        called = action.new_character.called
+    if action.new_character is not None:
+        character_id = started_id
+    elif action.new_character_ref:
+        character_id = started.get(action.new_character_ref.casefold())
     else:
         return action
-    character_id = started.get(called.casefold())
     if character_id is None:
         return action
     return replace(
@@ -412,7 +427,7 @@ def _by_id(action: PlannedAction, started: Mapping[str, int]) -> PlannedAction:
 
 def without_repeats(
     reading: PlanReading,
-    earlier: Collection[PlannedAction],
+    earlier: Sequence[tuple[PlannedAction, int | None]],
     started: Mapping[str, int],
 ) -> PlanReading:
     """``reading`` less every action the turn already planned (issue #229).
@@ -430,7 +445,8 @@ def without_repeats(
     Args:
         reading: The plan the narration carried, read.
         earlier: Every action this turn planned before it, refused ones
-            included.
+            included, each with the id of the character it started, if it
+            started one.
         started: The id each character the earlier plan started was given,
             by every name the plan called them (casefolded), as the results
             the model saw reported it.
@@ -438,7 +454,10 @@ def without_repeats(
     Returns:
         The reading with the repeats taken out.
     """
-    planned = {_unrefused(_by_id(action, started)) for action in earlier}
+    planned = {
+        _unrefused(_by_id(action, started_id, started))
+        for action, started_id in earlier
+    }
     kept: list[PlannedAction] = []
     set_aside = list(reading.set_aside)
     for index, action in enumerate(reading.actions, start=1):
