@@ -557,7 +557,7 @@ class HandOffMidTurnTest(BaseTestCase):
         self.assertEqual(battle.pending_input_json["combatant_id"], second)
         line = self.last_line(battle)
         self.assertTrue(
-            says(line, words().services.stale_choices_dropped, middle.display_name)
+            says(line, words().services.stale_choice_dropped, middle.display_name)
         )
         self.assertFalse(says(line, words().services.later_choices_cleared))
         self.assertFalse(says(line, words().services.choices_cleared))

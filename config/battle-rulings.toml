@@ -514,9 +514,10 @@ choices_cleared = ". The choices already made this turn were cleared: each seat 
 # seats acting before the first figure whose controller changed chose on a
 # turn it does not alter. {names} are the seats whose choices were cleared.
 later_choices_cleared = ". The choices {names} made this turn were cleared: the change alters the turn they were made on"
-# Added for a seat whose stored choice the turn, run again, no longer offers
-# on its menu, so it is asked again; not the change's doing.
-stale_choices_dropped = ". {names} chose an option their menu no longer offers, and choose again"
+# Added for the seat the battle parks on when the turn, run again, no longer
+# offers its stored choice on its menu, so it is asked again; not the
+# change's doing. Only that one seat can be dropped so.
+stale_choice_dropped = ". {name} chose an option no longer on their menu, and is asked again"
 # A restart.
 stays_dead = "{names} stays dead: the record says so, and a restart does not bring anyone back. A Game Master revives a character on its sheet"
 stay_dead = "{names} stay dead: the record says so, and a restart does not bring anyone back. A Game Master revives a character on its sheet"

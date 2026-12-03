@@ -2567,7 +2567,7 @@ def _clear_seated_choices(
     line, ``message``, names what was cleared and why: every choice in the
     configured ``choices_cleared``, those the change reaches in
     ``later_choices_cleared``, one whose replayed menu no longer offers it in
-    ``stale_choices_dropped``, and nothing when nothing was. The caller saves the battle
+    ``stale_choice_dropped``, and nothing when nothing was. The caller saves the battle
     (:data:`SEATED_CHOICE_FIELDS`).
 
     Args:
@@ -2598,6 +2598,7 @@ def _clear_seated_choices(
     # was made on, or the battle parked on a seat whose stored choice its
     # replayed menu no longer offers (only by tampering or a bug).
     by_the_change = [seat for seat in stored if seat not in kept]
+    # Only the seat the battle parks on can be dropped for a stale menu.
     stale = [seat for seat in kept if seat not in battle.turn_inputs_json]
     said = ""
     if by_the_change and len(by_the_change) == len(stored):
@@ -2607,8 +2608,8 @@ def _clear_seated_choices(
             names=_seat_names(battle, by_the_change)
         )
     if stale:
-        said += words().services.stale_choices_dropped.format(
-            names=_seat_names(battle, stale)
+        said += words().services.stale_choice_dropped.format(
+            name=_seat_names(battle, stale)
         )
     # The run read the board before this line was filed: the line moves
     # only the log's numbering, which no decision or menu reads.
