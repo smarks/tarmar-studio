@@ -6,11 +6,11 @@ written by whoever opened its profile, an Admin only looking included. The
 preference is now settled when a contact column is saved (``User.save``) and
 the page writes nothing, so a row stored before that is settled here once:
 one method makes it that method, and a preference naming a method no longer
-filled in is cleared. It prints how many rows it changed.
+filled in is cleared. It prints how many rows it changed, when it changed any.
 
 Rows touched: each account whose stored preference differs from its settled
-one; 1 of 4 in production when this was written. Not reversed: the old values
-were the page's to correct, not a choice anyone made.
+one. Not reversed: the old values were the page's to correct, not a choice
+anyone made.
 """
 
 from django.db import migrations
@@ -47,23 +47,23 @@ def settled(account: object) -> str:
 def settle_preferred_contacts(
     apps: StateApps, schema_editor: BaseDatabaseSchemaEditor
 ) -> None:
-    """Store each account's settled preferred contact, and say how many changed.
+    """Store each account's settled preferred contact; say how many, if any.
 
     Args:
         apps: The historical app registry.
         schema_editor: Unused; part of RunPython's signature.
     """
     user_model = apps.get_model("accounts", "User")
-    accounts = 0
     changed = 0
     for account in user_model.objects.iterator():
-        accounts += 1
         preference = settled(account)
         if preference != getattr(account, PREFERENCE):
             setattr(account, PREFERENCE, preference)
             account.save(update_fields=[PREFERENCE])
             changed += 1
-    print(f"  Settled the preferred contact of {changed} of {accounts} accounts.")
+    # Quiet when nothing changed, as on every test database and gate run.
+    if changed:
+        print(f"  Settled the preferred contact of {changed} accounts.")
 
 
 class Migration(migrations.Migration):
