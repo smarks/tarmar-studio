@@ -533,13 +533,13 @@
   {
    "letter": "m",
    "target_id": 2,
-   "plain": "Change to the Dagger",
+   "plain": "Change weapons",
    "cost": "the Dagger is dropped"
   },
   {
    "letter": "m",
    "target_id": null,
-   "plain": "Change to the Dagger",
+   "plain": "Change weapons",
    "cost": "the Dagger is dropped"
   },
   {
@@ -3447,8 +3447,8 @@
   {
    "letter": "change_weapons",
    "target_id": "f1",
-   "plain": "Change to the Broadsword",
-   "cost": "the Broadsword is dropped"
+   "plain": "Sling the Broadsword and fight bare-handed",
+   "cost": ""
   },
   {
    "letter": "disengage",
@@ -3509,14 +3509,14 @@
   {
    "letter": "change_weapons",
    "target_id": "f1",
-   "plain": "Change to the Broadsword",
-   "cost": "the Broadsword is dropped"
+   "plain": "Sling the Broadsword and fight bare-handed",
+   "cost": ""
   },
   {
    "letter": "change_weapons",
    "target_id": null,
-   "plain": "Change to the Broadsword",
-   "cost": "the Broadsword is dropped"
+   "plain": "Sling the Broadsword and fight bare-handed",
+   "cost": ""
   },
   {
    "letter": "disengage",
@@ -3602,18 +3602,6 @@
    "letter": "dodge",
    "target_id": null,
    "plain": "Dodge while moving up to 5 hexes: missiles and thrown weapons roll 4d6 to hit you, not 3d6",
-   "cost": ""
-  },
-  {
-   "letter": "ready_weapon",
-   "target_id": "f1",
-   "plain": "Ready another weapon",
-   "cost": ""
-  },
-  {
-   "letter": "ready_weapon",
-   "target_id": null,
-   "plain": "Ready another weapon",
    "cost": ""
   },
   {
@@ -3732,37 +3720,37 @@
    "letter": "change_weapons",
    "target_id": "f1",
    "plain": "Change to the Dagger",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword is slung"
   },
   {
    "letter": "change_weapons",
    "target_id": null,
    "plain": "Change to the Dagger",
+   "cost": "the Broadsword is slung"
+  },
+  {
+   "letter": "disengage",
+   "target_id": "f1",
+   "plain": "Step away from the enemies engaging you",
+   "cost": ""
+  },
+  {
+   "letter": "disengage",
+   "target_id": null,
+   "plain": "Step away from the enemies engaging you",
+   "cost": ""
+  },
+  {
+   "letter": "pick_up",
+   "target_id": "f1",
+   "plain": "Pick up the Dagger",
    "cost": "the Broadsword is dropped"
   },
   {
-   "letter": "disengage",
-   "target_id": "f1",
-   "plain": "Step away from the enemies engaging you",
-   "cost": ""
-  },
-  {
-   "letter": "disengage",
-   "target_id": null,
-   "plain": "Step away from the enemies engaging you",
-   "cost": ""
-  },
-  {
-   "letter": "pick_up",
-   "target_id": "f1",
-   "plain": "Pick up the Dagger",
-   "cost": ""
-  },
-  {
    "letter": "pick_up",
    "target_id": null,
    "plain": "Pick up the Dagger",
-   "cost": ""
+   "cost": "the Broadsword is dropped"
   },
   {
    "letter": "do_nothing",
@@ -3811,8 +3799,8 @@
   {
    "letter": "change_weapons",
    "target_id": "f1",
-   "plain": "Change to the Broadsword",
-   "cost": "the Broadsword is dropped"
+   "plain": "Sling the Broadsword and fight bare-handed",
+   "cost": ""
   },
   {
    "letter": "disengage",
@@ -3885,18 +3873,6 @@
  ],
  "classic archer boxed in": [
   {
-   "letter": "move",
-   "target_id": "f1",
-   "plain": "Stand where you are, since no move of up to 10 hexes gets nearer to Blue",
-   "cost": ""
-  },
-  {
-   "letter": "half_move",
-   "target_id": "f1",
-   "plain": "Stand where you are, since no move of up to 5 hexes gets nearer to Blue",
-   "cost": ""
-  },
-  {
    "letter": "charge_attack",
    "target_id": "f1",
    "plain": "Charge Blue: no attack, since no move of up to 5 hexes gets nearer to Blue, with no foe in reach of bare hands",
@@ -3906,12 +3882,6 @@
    "letter": "dodge",
    "target_id": "f1",
    "plain": "Dodge standing, since no move of up to 5 hexes gets nearer to Blue: missiles and thrown weapons roll 4d6 to hit you, not 3d6",
-   "cost": ""
-  },
-  {
-   "letter": "ready_weapon",
-   "target_id": "f1",
-   "plain": "Ready another weapon",
    "cost": ""
   },
   {
@@ -3953,12 +3923,6 @@
    "cost": ""
   },
   {
-   "letter": "ready_weapon",
-   "target_id": "f1",
-   "plain": "Ready another weapon",
-   "cost": ""
-  },
-  {
    "letter": "do_nothing",
    "target_id": "f1",
    "plain": "Hold where you are and do nothing this turn",
@@ -3994,12 +3958,6 @@
    "letter": "dodge",
    "target_id": "f1",
    "plain": "Dodge while moving up to 5 hexes toward Blue: missiles and thrown weapons roll 4d6 to hit you, not 3d6",
-   "cost": ""
-  },
-  {
-   "letter": "ready_weapon",
-   "target_id": "f1",
-   "plain": "Ready another weapon",
    "cost": ""
   },
   {
@@ -4043,7 +4001,7 @@
   {
    "letter": "ready_weapon",
    "target_id": "f1",
-   "plain": "Ready the Broadsword",
+   "plain": "Sling the Broadsword and fight bare-handed",
    "cost": ""
   },
   {
@@ -4087,7 +4045,7 @@
   {
    "letter": "ready_weapon",
    "target_id": "f1",
-   "plain": "Ready the Broadsword",
+   "plain": "Sling the Broadsword and fight bare-handed",
    "cost": ""
   },
   {
@@ -4131,7 +4089,7 @@
   {
    "letter": "ready_weapon",
    "target_id": "f1",
-   "plain": "Ready the Halberd",
+   "plain": "Sling the Halberd and fight bare-handed",
    "cost": ""
   },
   {
@@ -4175,7 +4133,7 @@
   {
    "letter": "ready_weapon",
    "target_id": "f1",
-   "plain": "Ready the Broadsword",
+   "plain": "Sling the Broadsword and fight bare-handed",
    "cost": ""
   },
   {
@@ -4219,7 +4177,7 @@
   {
    "letter": "ready_weapon",
    "target_id": "f1",
-   "plain": "Ready the Spear",
+   "plain": "Sling the Spear and fight bare-handed",
    "cost": ""
   },
   {
@@ -4263,7 +4221,7 @@
   {
    "letter": "ready_weapon",
    "target_id": "f1",
-   "plain": "Ready the Spear",
+   "plain": "Sling the Spear and fight bare-handed",
    "cost": ""
   },
   {
@@ -4307,7 +4265,7 @@
   {
    "letter": "ready_weapon",
    "target_id": "f2",
-   "plain": "Ready the Broadsword",
+   "plain": "Sling the Broadsword and fight bare-handed",
    "cost": ""
   },
   {
@@ -4349,12 +4307,6 @@
    "cost": ""
   },
   {
-   "letter": "ready_weapon",
-   "target_id": "f1",
-   "plain": "Ready another weapon",
-   "cost": ""
-  },
-  {
    "letter": "do_nothing",
    "target_id": "f1",
    "plain": "Hold where you are and do nothing this turn",
@@ -4393,12 +4345,6 @@
    "cost": ""
   },
   {
-   "letter": "ready_weapon",
-   "target_id": "f2",
-   "plain": "Ready another weapon",
-   "cost": ""
-  },
-  {
    "letter": "do_nothing",
    "target_id": "f2",
    "plain": "Hold where you are and do nothing this turn",
@@ -4422,12 +4368,6 @@
    "letter": "shift_attack",
    "target_id": "f1",
    "plain": "Shift a hex and grapple Blue: move into their hex and fight hand to hand",
-   "cost": ""
-  },
-  {
-   "letter": "change_weapons",
-   "target_id": "f1",
-   "plain": "Change weapons, then grapple Blue: move into their hex and fight hand to hand",
    "cost": ""
   },
   {
@@ -4469,12 +4409,6 @@
    "cost": ""
   },
   {
-   "letter": "change_weapons",
-   "target_id": "f1",
-   "plain": "Change weapons",
-   "cost": ""
-  },
-  {
    "letter": "disengage",
    "target_id": "f1",
    "plain": "Step away from the enemies engaging you",
@@ -4503,7 +4437,7 @@
   {
    "letter": "change_weapons",
    "target_id": "f1",
-   "plain": "Change to the Small bow: it cannot be carried out here",
+   "plain": "Sling the Small bow and fight bare-handed",
    "cost": ""
   },
   {
@@ -4547,7 +4481,7 @@
   {
    "letter": "ready_weapon",
    "target_id": "f1",
-   "plain": "Ready the Light crossbow",
+   "plain": "Sling the Light crossbow and fight bare-handed",
    "cost": ""
   },
   {
@@ -4603,7 +4537,7 @@
   {
    "letter": "ready_weapon",
    "target_id": "f1",
-   "plain": "Ready the Light crossbow",
+   "plain": "Sling the Light crossbow and fight bare-handed",
    "cost": ""
   },
   {
@@ -4660,12 +4594,6 @@
    "letter": "dodge",
    "target_id": "f1",
    "plain": "Dodge while moving up to 5 hexes toward Blue: missiles and thrown weapons roll 4d6 to hit you, not 3d6",
-   "cost": ""
-  },
-  {
-   "letter": "ready_weapon",
-   "target_id": "f1",
-   "plain": "Ready another weapon",
    "cost": ""
   },
   {

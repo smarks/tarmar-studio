@@ -20,6 +20,16 @@ strike's "about 2 a hit" reads "about 3", the engine's expected damage for a
 strike in close now counting a natural 20's extra damage roll as every other
 attack's did.
 
+Recaptured for tarmar-engine 0.9.25 with #170. The engine's menus offer only
+options that play: a classic MOVE or HALF MOVE that cannot get nearer is not
+offered (#73), nor a READY WEAPON or CHANGE WEAPONS with nothing to take up,
+and a switch with nothing else to take up re-slings the weapon in hand, read
+by the frozen words' new ``sling_weapon`` (#68, #69); the "every letter"
+boards' forced Tarmar m rows read "Change weapons", the engine no longer
+taking up the twin of the weapon in hand. The classic CHANGE WEAPONS cost
+says the weapon put away is slung, by the new ``slung`` (#170), and a classic
+PICK UP's that the weapon in hand is dropped, as the engine does.
+
 The shipped file is Spencer's to reword, so this test reads the frozen copy,
 never the shipped tables, and goes on passing when he does. The boards seat
 invented magic rules and real catalog weapons, so the lines are the same
