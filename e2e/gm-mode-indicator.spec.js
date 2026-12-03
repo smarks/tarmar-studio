@@ -11,7 +11,7 @@
  * The seeded 'admin' is an admin and a DM; 'testuser' has neither role.
  */
 
-const { test, expect, loginAs, TEST_USER, TEST_ADMIN } = require('./fixtures');
+const { test, expect, loginAs, TEST_USER, TEST_ADMIN, untilAnswered, POSTS } = require('./fixtures');
 const { readDjangoShell } = require('./django');
 
 /** Leave a mark on the page that a reload would wipe. */
@@ -108,7 +108,7 @@ print('SESSION', session.pk)
         await page.goto(`/tarmar/gm/?session=${sessionId}`);
         await markThePage(page);
 
-        await page.locator('#gm-mode-select').selectOption('play');
+        await untilAnswered(page, POSTS.mode, () => page.locator('#gm-mode-select').selectOption('play'));
 
         await expect(page.locator('#gm-mode-indicator .gm-mode-name')).toHaveText('Game Master');
         await expect(page.locator('#user-input')).toHaveAttribute('placeholder', 'What do you do?');

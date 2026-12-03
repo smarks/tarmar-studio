@@ -12,6 +12,8 @@
 const {
     test, expect, TEST_USER, loginAs, submitPassphrase, createNamedCharacter,
     createBattleViaSetup, battleRowOnList,
+    untilAnswered,
+    POSTS,
 } = require('./fixtures');
 const { uniqueName, uniqueStamp } = require('./unique-name');
 const { startCoverage, stopCoverage } = require('./coverage');
@@ -32,10 +34,10 @@ test.describe('Battle setup', () => {
 
         // The terms autosave onto the draft as fields blur.
         await adminPage.fill('input[name="name"]', battleName);
-        await adminPage.locator('input[name="name"]').blur();
+        await untilAnswered(adminPage, POSTS.setupUpdate, () => adminPage.locator('input[name="name"]').blur());
         await expect(adminPage.locator('[data-field="name"]')).toHaveClass(/saved/);
         await adminPage.fill('input[name="seed"]', '4207');
-        await adminPage.locator('input[name="seed"]').blur();
+        await untilAnswered(adminPage, POSTS.setupUpdate, () => adminPage.locator('input[name="seed"]').blur());
         await expect(adminPage.locator('[data-field="seed"]')).toHaveClass(/saved/);
 
         // Muster a fighter, a beast, and the saved character; the ledger
@@ -98,7 +100,7 @@ test.describe('Battle setup', () => {
         await adminPage.waitForURL(/\/tarmar\/characters\/\d+\/\?next=/);
         const characterName = uniqueName('E2E Fresh');
         await adminPage.fill('#id_name', characterName);
-        await adminPage.locator('#id_name').blur();
+        await untilAnswered(adminPage, POSTS.fieldSave, () => adminPage.locator('#id_name').blur());
         await expect(adminPage.locator('.name-field')).toHaveClass(/saved/);
         await adminPage.click('#setup-return-link');
 

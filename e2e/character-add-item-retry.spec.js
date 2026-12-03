@@ -11,6 +11,8 @@
 
 const {
     test, expect, loginAs, createNamedCharacter, TEST_USER, postAsGameMaster, characterIdFromUrl,
+    untilAnswered,
+    POSTS,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 
@@ -33,7 +35,7 @@ test('a refused add leaves the picker as it was, and the retry is one click', as
 
     await page.selectOption('#equipment-category', 'weapons');
     await page.selectOption('#equipment-item', 'dagger');
-    await page.locator('#add-equipment-btn').click();
+    await untilAnswered(page, POSTS.equipmentAdd, () => page.locator('#add-equipment-btn').click());
     await expect(page.locator('.notice')).toContainText('Try that again');
 
     // The choice is still there and the button is still offering it.
@@ -41,7 +43,7 @@ test('a refused add leaves the picker as it was, and the retry is one click', as
     await expect(page.locator('#add-equipment-btn')).toBeEnabled();
 
     await page.unroute('**/equipment/add/');
-    await page.locator('#add-equipment-btn').click();
+    await untilAnswered(page, POSTS.equipmentAdd, () => page.locator('#add-equipment-btn').click());
     await expect(page.locator('.equipment-row')).toHaveCount(1);
     // The selects are reset by a success, so there is nothing left to add.
     await expect(page.locator('#add-equipment-btn')).toBeDisabled();

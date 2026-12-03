@@ -17,7 +17,7 @@ const {
     test, expect, createBattleViaSetup, escaped,
     advanceTurn,
     untilAnswered,
-    ACT_PATH,
+    POSTS,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { menuWords, sentencePattern } = require('./turn-menu');
@@ -96,7 +96,7 @@ test.describe('Taking a turn from the keyboard', () => {
                 // panel, and the text read then waited for a prompt that
                 // never came back, for as long as the wait allowed.
                 await untilAnswered(
-                    adminPage, ACT_PATH, () => adminPage.keyboard.press('Enter')
+                    adminPage, POSTS.act, () => adminPage.keyboard.press('Enter')
                 );
                 const nextFigure = panel.locator('.turn-prompt strong')
                     .filter({ hasNotText: exactly(awaited) });

@@ -12,7 +12,7 @@
  */
 
 const { refusal } = require('./refusals');
-const { test, expect, loginAs, TEST_USER, chooseToAttach, advanceTurn, confirmTurn } = require('./fixtures');
+const { test, expect, loginAs, TEST_USER, chooseToAttach, advanceTurn, confirmTurn, untilAnswered, POSTS } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { battleLine } = require('./rulings');
 const { runDjangoShell, readDjangoShell } = require('./django');
@@ -110,7 +110,7 @@ test.describe('GM panel — Battle tab', () => {
 
         // The slash command from the chat input.
         await page.fill('#user-input', '/fight two gray wolves');
-        await page.press('#user-input', 'Enter');
+        await untilAnswered(page, POSTS.fight, () => page.press('#user-input', 'Enter'));
 
         // The board is drawn on the same session with the Battle tab up.
         const board = page.locator('#gm-battle');
@@ -180,7 +180,7 @@ test.describe('GM panel — Battle tab', () => {
         await markThePage(page);
 
         await page.fill('#user-input', '/fight two gray wolves');
-        await page.press('#user-input', 'Enter');
+        await untilAnswered(page, POSTS.fight, () => page.press('#user-input', 'Enter'));
 
         // The board, as the server renders it, in the tab.
         await expect(page.locator('#gm-battle')).toBeVisible();
@@ -225,7 +225,7 @@ test.describe('GM panel — Battle tab', () => {
         await expect(sheet.locator('.gm-sheet-condition')).toContainText('survival save each turn');
 
         await page.fill('#user-input', '/fight a gray wolf');
-        await page.press('#user-input', 'Enter');
+        await untilAnswered(page, POSTS.fight, () => page.press('#user-input', 'Enter'));
         await expect(page.locator('#gm-battle')).toBeVisible();
         // The session's foes are the Game Master's, and so is the restart.
         await expect(page.locator('#restart-battle')).toHaveCount(0);
@@ -260,7 +260,7 @@ test.describe('GM panel — Battle tab', () => {
         await page.fill('#user-input', 'We look around slowly');
         await page.press('#user-input', 'Enter');
         await expect(page.locator('.message.assistant').last()).toContainText('considers it');
-        await page.click('#gm-fight-button');
+        await untilAnswered(page, POSTS.fight, () => page.click('#gm-fight-button'));
 
         const error = page.locator('#gm-panel-battle-error');
         await expect(error).toBeVisible();

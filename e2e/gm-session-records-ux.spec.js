@@ -15,7 +15,7 @@
  * are a Game Master's, whose typed foes are built as typed.
  */
 
-const { test, expect, loginAs, TEST_USER, TEST_ADMIN, chooseToAttach, advanceTurn } = require('./fixtures');
+const { test, expect, loginAs, TEST_USER, TEST_ADMIN, chooseToAttach, advanceTurn, untilAnswered, POSTS } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { runDjangoShell, readDjangoShell } = require('./django');
 const { refusal, refusalFixedParts } = require('./refusals');
@@ -130,7 +130,7 @@ test.describe('GM session — a fight on the board', () => {
         await page.waitForURL(/\/tarmar\/gm\/\?session=\d+$/);
 
         await page.fill('#user-input', '/fight a gray wolf');
-        await page.press('#user-input', 'Enter');
+        await untilAnswered(page, POSTS.fight, () => page.press('#user-input', 'Enter'));
         await expect(page.locator('#gm-battle')).toBeVisible();
 
         // Named from its sides, and on one line however narrow the pane.
@@ -209,7 +209,7 @@ run_actions(session, {'action': 'record_npc', 'name': 'Brannoc', 'where': 'the w
         await campaign.locator('#gm-add-ruling summary').click();
         await campaign.locator('#gm-add-ruling input[name="topic"]').fill('critical hits');
         await campaign.locator('#gm-add-ruling textarea[name="text"]').fill('a natural 20 just crits');
-        await campaign.locator('#gm-add-ruling button[type="submit"]').click();
+        await untilAnswered(campaign, POSTS.ruling, () => campaign.locator('#gm-add-ruling button[type="submit"]').click());
         const rulings = page.locator('#gm-table-rulings li');
         await expect(rulings).toHaveCount(1);
         await expect(rulings.first()).toContainText('critical hits: a natural 20 just crits');
@@ -223,7 +223,7 @@ run_actions(session, {'action': 'record_npc', 'name': 'Brannoc', 'where': 'the w
         await expect(brannoc).toContainText('at the wrong shrine');
         await brannoc.locator('summary', { hasText: 'Correct' }).click();
         await brannoc.locator('input[name="where"]').fill('the shrine of Qasha');
-        await brannoc.locator('button[type="submit"]').click();
+        await untilAnswered(brannoc, POSTS.entity, () => brannoc.locator('button[type="submit"]').click());
         const corrected = page.locator('#gm-panel-campaign li[data-entity-id]', { hasText: 'Brannoc' });
         await expect(corrected).toContainText('at the shrine of Qasha');
         await expect(corrected).toContainText('person');
@@ -231,12 +231,12 @@ run_actions(session, {'action': 'record_npc', 'name': 'Brannoc', 'where': 'the w
         // A thread, opened with its number shown, then closed.
         await campaign.locator('#gm-open-thread summary').click();
         await campaign.locator('#gm-open-thread textarea[name="text"]').fill('who took the iron box');
-        await campaign.locator('#gm-open-thread button[type="submit"]').click();
+        await untilAnswered(campaign, POSTS.thread, () => campaign.locator('#gm-open-thread button[type="submit"]').click());
         const thread = page.locator('#gm-panel-campaign li[data-thread-id]', { hasText: 'who took the iron box' });
         await expect(thread.locator('.gm-thread-number')).toHaveText(/^thread \d+$/);
         await thread.locator('summary', { hasText: 'Resolve' }).click();
         await thread.locator('input[name="resolution"]').fill('Brannoc had it');
-        await thread.getByRole('button', { name: 'Close the thread' }).click();
+        await untilAnswered(thread, POSTS.thread, () => thread.getByRole('button', { name: 'Close the thread' }).click());
         await expect(page.locator('#gm-panel-campaign .gm-campaign-resolved')).toContainText('1 resolved');
         await expect(page.locator('#gm-panel-campaign-error')).toBeHidden();
     });
@@ -281,7 +281,7 @@ session.save()
 
         await recap.locator('summary').click();
         await recap.locator('textarea[name="text"]').fill('The party went down into the crypt and found four empty rooms.\n\nNothing stirred.');
-        await recap.locator('button[type="submit"]').click();
+        await untilAnswered(recap, POSTS.recap, () => recap.locator('button[type="submit"]').click());
         // Its paragraphs kept (review of #791).
         await expect(page.locator('#gm-fold-recap-text')).toHaveText('The party went down into the crypt and found four empty rooms.\n\nNothing stirred.');
         await expect(page.locator('#gm-fold-recap-status')).toContainText(`Set by hand by ${TEST_ADMIN.username}`);

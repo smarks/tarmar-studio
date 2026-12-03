@@ -18,6 +18,8 @@
 
 const {
     test, expect, loginAs, createCharacter, TEST_USER, TEST_ADMIN, TEST_WATCHER,
+    untilAnswered,
+    POSTS,
 } = require('./fixtures');
 const { uniqueName, uniqueStamp } = require('./unique-name');
 const { runDjangoShell } = require('./django');
@@ -254,7 +256,7 @@ test.describe('the sheet takes the character to the Game Master (#828)', () => {
             body: JSON.stringify({ error: 'Character is dead' }),
         }));
 
-        await page.getByRole('button', { name: 'Play with the Game Master' }).click();
+        await untilAnswered(page, POSTS.attach, () => page.getByRole('button', { name: 'Play with the Game Master' }).click());
 
         const refusal = page.locator('.play-with-gm-error');
         await expect(refusal).toHaveText('The Game Master could not take this character: Character is dead.');

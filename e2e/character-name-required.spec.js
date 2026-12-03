@@ -13,7 +13,7 @@ test('an emptied name is restored and the page says a character needs a name', a
     const original = await nameInput.inputValue();
 
     await nameInput.fill('');
-    await nameInput.blur();
+    await nameInput.blur(); // no answer awaited: the page refuses a blank name unsent
 
     await expect(nameInput).toHaveValue(original);
     const field = page.locator('.name-field');

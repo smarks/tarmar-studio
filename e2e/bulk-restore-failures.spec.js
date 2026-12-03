@@ -6,7 +6,7 @@
  * keeps a notice on screen instead of reloading.
  */
 
-const { test, expect } = require('./fixtures');
+const { test, expect, untilAnswered, POSTS } = require('./fixtures');
 const { uniqueStamp } = require('./unique-name');
 const { readDjangoShell } = require('./django');
 
@@ -47,7 +47,7 @@ print('OWNER', owner.pk)
 
         const urlBefore = page.url();
         await page.click('#restore-selected-btn');
-        await page.locator('.notice-confirm button', { hasText: 'Restore' }).click();
+        await untilAnswered(page, POSTS.restore, () => page.locator('.notice-confirm button', { hasText: 'Restore' }).click());
 
         await expect(page.locator('.notice-error')).toContainText('1 of 2 character(s) could not be restored');
         expect(page.url()).toBe(urlBefore);

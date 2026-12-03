@@ -13,7 +13,7 @@
  * repeat and the moment, so a run with --repeat-each finds only its own.
  */
 
-const { test, expect, submitPassphrase, loginAs } = require('./fixtures');
+const { test, expect, submitPassphrase, loginAs, untilAnswered, POSTS } = require('./fixtures');
 const { readDjangoJson, runDjangoShell } = require('./django');
 const { startCoverage, stopCoverage } = require('./coverage');
 const { uniqueStamp } = require('./unique-name');
@@ -116,7 +116,7 @@ users.delete()
         await page.goto(`/tarmar/battles/${run.held}/`);
         const sable = card(page, `Sable ${run.stamp}`);
         await expectFitsItsCard(page, sable, RETURN_LABEL);
-        await sable.getByRole('button', { name: RETURN_LABEL }).click();
+        await untilAnswered(sable, POSTS.seatReturn, () => sable.getByRole('button', { name: RETURN_LABEL }).click());
         await expect(sable.getByRole('button', { name: RETURN_LABEL })).toHaveCount(0);
 
         // Back with its owner, the Game Master's take fits its card too.

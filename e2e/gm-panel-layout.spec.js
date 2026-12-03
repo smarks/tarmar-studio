@@ -9,7 +9,7 @@
  * gm-panel-battle.spec.js), so the Battle pane has a real board to pop out.
  */
 
-const { test, expect, loginAs, TEST_USER, chooseToAttach } = require('./fixtures');
+const { test, expect, loginAs, TEST_USER, chooseToAttach, untilAnswered, POSTS } = require('./fixtures');
 
 /** The panel's rendered width, in CSS pixels. */
 async function panelWidth(page) {
@@ -202,7 +202,7 @@ test.describe('GM panel — pop-out', () => {
 
         // Take the fight to the board, then send it to its own page.
         await page.fill('#user-input', '/fight two gray wolves');
-        await page.press('#user-input', 'Enter');
+        await untilAnswered(page, POSTS.fight, () => page.press('#user-input', 'Enter'));
         await expect(page.locator('#gm-battle')).toBeVisible();
         const battlePane = page.locator('.gm-pane[data-pane="battle"]');
         const [battleWindow] = await Promise.all([

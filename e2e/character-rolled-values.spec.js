@@ -17,6 +17,8 @@
 
 const {
     test, expect, loginAs, logout, createCharacter, TEST_USER, TEST_ADMIN,
+    untilAnswered,
+    POSTS,
 } = require('./fixtures');
 const { runDjangoShell, readDjangoShell } = require('./django');
 const { loadedCharacterRules } = require('./character-rules');
@@ -150,11 +152,11 @@ test.describe('Rolled and awarded values (#748, #749, #752)', () => {
         );
         await page.reload();
 
-        await page.locator('#roll-wealth-btn').click();
+        await untilAnswered(page, POSTS.roll, () => page.locator('#roll-wealth-btn').click());
         await expect(page.locator('#roll-wealth-btn')).toHaveCount(0);
         const coin = await page.locator('[data-readonly-field="starting_coin"]').textContent();
         await expect(page.locator('#dice-log')).toContainText('Wealth: d100=');
-        await page.locator('#roll-provenance-btn').click();
+        await untilAnswered(page, POSTS.roll, () => page.locator('#roll-provenance-btn').click());
         await expect(page.locator('#roll-provenance-btn')).toHaveCount(0);
 
         await logout(page);
@@ -163,7 +165,7 @@ test.describe('Rolled and awarded values (#748, #749, #752)', () => {
         const wealth = page.locator('[data-field="wealth_level"] select');
         for (const level of ['Subsistence', 'Merchant', 'Moderate', 'Merchant']) {
             if (await wealth.inputValue() === level) continue;
-            await wealth.selectOption(level);
+            await untilAnswered(wealth, POSTS.fieldSave, () => wealth.selectOption(level));
             await expect(page.locator('[data-field="wealth_level"]')).toHaveClass(/saved/);
         }
         await page.reload();
@@ -185,7 +187,7 @@ test.describe('Rolled and awarded values (#748, #749, #752)', () => {
         await page.reload();
         await expect(page.locator('#point-buy-note')).toBeVisible();
 
-        await page.locator('#roll-attributes-btn').click();
+        await untilAnswered(page, POSTS.roll, () => page.locator('#roll-attributes-btn').click());
         await expect(page.locator('#roll-attributes-btn')).toHaveCount(0);
         for (const field of ['strength', 'dexterity', 'charisma']) {
             await expect(page.locator(`[data-readonly-field="${field}"]`), field).toHaveText(/^\d+$/);
@@ -195,7 +197,7 @@ test.describe('Rolled and awarded values (#748, #749, #752)', () => {
             `charisma: ${loadedCharacterRules().attribute_dice}`
         );
 
-        await page.locator('#roll-appearance-btn').click();
+        await untilAnswered(page, POSTS.roll, () => page.locator('#roll-appearance-btn').click());
         await expect(page.locator('#roll-appearance-btn')).toHaveCount(0);
         await expect(page.locator('#dice-log')).toContainText('Appearance: 1d6');
     });
@@ -219,7 +221,7 @@ test.describe('Rolled and awarded values (#748, #749, #752)', () => {
         await expect(strength).toHaveAttribute('min', '3');
         await expect(strength).toHaveAttribute('max', '18');
         await strength.fill('15');
-        await strength.blur();
+        await untilAnswered(strength, POSTS.fieldSave, () => strength.blur());
 
         // Bought, the cell locks in place with the reason, and a buyer may
         // no longer roll the rest (#748 review): no reload needed.
@@ -249,7 +251,7 @@ test.describe('Rolled and awarded values (#748, #749, #752)', () => {
 
         const charisma = page.locator('[data-field="charisma"] input');
         await charisma.fill('10');
-        await charisma.blur();
+        await untilAnswered(charisma, POSTS.fieldSave, () => charisma.blur());
 
         await expect(page.locator('[data-readonly-field="charisma"]')).toHaveText('10');
         await expect(roll).toBeHidden();
@@ -271,7 +273,7 @@ test.describe('Rolled and awarded values (#748, #749, #752)', () => {
 
         const charisma = page.locator('[data-field="charisma"] input');
         await charisma.fill('12');
-        await charisma.blur();
+        await untilAnswered(charisma, POSTS.fieldSave, () => charisma.blur());
         await expect(page.locator('[data-field="charisma"]')).toHaveClass(/saved/);
 
         await roll.click();
@@ -302,8 +304,12 @@ test.describe('Rolled and awarded values (#748, #749, #752)', () => {
         await expect(dialog).toHaveCount(0);
 
         await reroll.click();
-        await page.locator('.notice-confirm').getByRole('button', { name: 'Roll again' }).click();
-        await page.waitForLoadState('load');
+        // The answer reloads the page: wait for that load, not the one the
+        // page had already finished (F1).
+        await Promise.all([
+            page.waitForEvent('load'),
+            page.locator('.notice-confirm').getByRole('button', { name: 'Roll again' }).click(),
+        ]);
         await expect(page.locator('.history-table')).toContainText('appearance_roll');
         const row = page.locator('.history-table tr', { hasText: 'appearance_roll' }).first();
         await expect(row).toContainText(before);
@@ -321,7 +327,7 @@ test.describe('Rolled and awarded values (#748, #749, #752)', () => {
         await expect(page.locator('[data-locked-field="height_roll"]')).toHaveCount(0);
         const input = page.locator('[data-field="height_roll"] input');
         await input.fill('6.6.3');
-        await input.blur();
+        await untilAnswered(input, POSTS.fieldSave, () => input.blur());
         await expect(page.locator('[data-field="height_roll"]')).toHaveClass(/saved/);
         const stored = readDjangoShell(
             `from characters.models import Character; print(Character.objects.get(pk=${id}).height_roll)`
@@ -351,7 +357,7 @@ test.describe('Rolled and awarded values (#748, #749, #752)', () => {
         await page.goto(`/tarmar/characters/${id}/`);
         const toHit = page.locator('.equipment-row').first().locator('[data-field="to_hit_mod"]');
         await toHit.fill('1');
-        await toHit.blur();
+        await untilAnswered(toHit, POSTS.equipmentUpdate, () => toHit.blur());
         await expect(page.locator('#weapon-to-hit')).toHaveText('+1');
 
         await logout(page);

@@ -19,6 +19,8 @@
 
 const {
     test, expect, loginAs, createCharacter, submitPassphrase, TEST_USER, TEST_ADMIN,
+    untilAnswered,
+    POSTS,
 } = require('./fixtures');
 const { startCoverage } = require('./coverage');
 const { refusal } = require('./refusals');
@@ -113,7 +115,7 @@ function originSelect(page) {
 async function chooseOrigin(page, origin) {
     const select = originSelect(page);
     expect(await select.inputValue(), `the Origin is already ${origin}`).not.toBe(origin);
-    await select.selectOption(origin);
+    await untilAnswered(select, POSTS.fieldSave, () => select.selectOption(origin));
     await expect(page.locator('[data-field="location"]')).toHaveClass(/saved/);
     await expect(page.locator('#literacy-check')).toHaveText(CHECKS[origin]);
 }
@@ -186,7 +188,7 @@ test.describe('Literacy row (#740, #741)', () => {
         await expect(originSelect(page)).toBeEnabled();
         await expect(page.locator('#origin-fixed-note')).toBeHidden();
 
-        await page.locator('#roll-literacy-btn').click();
+        await untilAnswered(page, POSTS.rollLiteracy, () => page.locator('#roll-literacy-btn').click());
 
         await expect(result).toHaveText(/^(Literate|Illiterate) \(rolled \d+ [≤>] \d+/);
         const roll = Number((await result.textContent()).match(/rolled (\d+)/)[1]);
@@ -281,7 +283,7 @@ test.describe('Literacy row (#740, #741)', () => {
             await expect(ruling).toBeVisible();
             await expect(ruling).toHaveValue('');
 
-            await ruling.selectOption('illiterate');
+            await untilAnswered(ruling, POSTS.ruleLiteracy, () => ruling.selectOption('illiterate'));
 
             const gmResult = gameMaster.locator('#literacy-result');
             await expect(gmResult).toHaveText("Illiterate (Game Master's ruling)");
@@ -297,7 +299,7 @@ test.describe('Literacy row (#740, #741)', () => {
             await chooseOrigin(gameMaster, NO_CHECK_ORIGIN);
             await expect(gmResult).toHaveText('Roll cleared; the Game Master decides');
             await expect(ruling).toBeVisible();
-            await ruling.selectOption('literate');
+            await untilAnswered(ruling, POSTS.ruleLiteracy, () => ruling.selectOption('literate'));
             await expect(gmResult).toHaveText("Literate (Game Master's ruling)");
         } finally {
             await context.close();
@@ -327,7 +329,7 @@ test.describe('Literacy row (#740, #741)', () => {
         const rolled = originForPercentile(SEEDED_LOCATION_FACE);
         expect(CHECKED_ORIGINS, `face ${SEEDED_LOCATION_FACE} is ${rolled}, which has no check to roll`).toContain(rolled);
         expect((await page.locator('#location .physical-table td').first().innerText()).startsWith(rolled)).toBe(true);
-        await page.locator('#roll-literacy-btn').click();
+        await untilAnswered(page, POSTS.rollLiteracy, () => page.locator('#roll-literacy-btn').click());
         await expect(page.locator('#literacy-result')).toHaveText(/^(Literate|Illiterate) \(rolled/);
         await expect(page.locator('#origin-fixed-note')).toHaveCount(0);
         await expect(page.locator('[data-locked-field="location"]')).toHaveText(rolledOriginFixed());

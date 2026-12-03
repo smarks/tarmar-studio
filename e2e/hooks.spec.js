@@ -6,7 +6,7 @@
  * for a logged-out reader, no DM role needed.
  */
 
-const { test, expect, createCharacter, searchPicker } = require('./fixtures');
+const { test, expect, createCharacter, searchPicker, untilAnswered, POSTS } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 
 test.describe('Hook generator', () => {
@@ -16,7 +16,7 @@ test.describe('Hook generator', () => {
         const name = uniqueName('Hookbait');
         const nameInput = adminPage.locator('[data-field="name"] input');
         await nameInput.fill(name);
-        await nameInput.blur();
+        await untilAnswered(nameInput, POSTS.fieldSave, () => nameInput.blur());
 
         // Form a party and seat the character.
         await adminPage.goto('/tarmar/parties/');

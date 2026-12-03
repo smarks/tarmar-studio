@@ -7,7 +7,7 @@
  * cannot be exported until it is complete.
  */
 
-const { test, expect, loginAs, TEST_USER, TEST_ADMIN } = require('./fixtures');
+const { test, expect, loginAs, TEST_USER, TEST_ADMIN, untilAnswered, POSTS } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { readDjangoShell } = require('./django');
 const { loadedEquipment } = require('./equipment-rules');
@@ -100,7 +100,7 @@ test.describe('Incomplete characters (#571)', () => {
         await expect(page.locator('#fatigue-roll')).toHaveText('—');
         await expect(page.locator('#fatigue')).toHaveText('—');
 
-        await page.locator('#roll-fatigue-btn').click();
+        await untilAnswered(page, POSTS.rollFatigue, () => page.locator('#roll-fatigue-btn').click());
 
         // The server rolled the dice; the page only wrote them out.
         await expect(page.locator('#fatigue-roll')).not.toHaveText('—');
@@ -133,7 +133,7 @@ test.describe('Incomplete characters (#571)', () => {
         await expect(page.locator('#injury-unknown')).toContainText('Recorded once');
 
         await page.fill('[data-field="constitution"] input', '12');
-        await page.locator('[data-field="constitution"] input').blur();
+        await untilAnswered(page, POSTS.fieldSave, () => page.locator('[data-field="constitution"] input').blur());
         await expect(page.locator('[data-field="constitution"]')).toHaveClass(/saved/);
 
         // No reload: the table replaces the sentence the moment the record is whole.

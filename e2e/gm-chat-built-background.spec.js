@@ -18,6 +18,8 @@
 
 const {
     test, expect, loginAs, createCharacter, TEST_USER,
+    untilAnswered,
+    POSTS,
 } = require('./fixtures');
 const { uniqueStamp } = require('./unique-name');
 const { refusal } = require('./refusals');
@@ -199,7 +201,7 @@ test.describe('Character sheet — the Origin and its skill (issue #754)', () =>
         const skills = page.locator('#skills-list');
         await expect(skills).toContainText('Street Smarts');
 
-        await page.locator('[data-field="location"] select').selectOption('Rural');
+        await untilAnswered(page, POSTS.fieldSave, () => page.locator('[data-field="location"] select').selectOption('Rural'));
 
         await expect(skills).toContainText('Survival');
         await expect(skills).not.toContainText('Street Smarts');
@@ -221,7 +223,7 @@ test.describe('Character sheet — the Origin and its skill (issue #754)', () =>
         await page.reload();
         await expect(page.locator('#origin-not-rolled')).toBeVisible();
 
-        await page.locator('#roll-origin-btn').click();
+        await untilAnswered(page, POSTS.roll, () => page.locator('#roll-origin-btn').click());
 
         await expect(page.locator('#roll-origin-btn')).toHaveCount(0);
         await expect(page.locator('#origin-not-rolled')).toBeHidden();

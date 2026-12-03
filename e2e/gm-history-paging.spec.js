@@ -13,7 +13,7 @@
  * turns the control loaded.
  */
 
-const { test, expect, loginAs, TEST_USER, TEST_ADMIN } = require('./fixtures');
+const { test, expect, loginAs, TEST_USER, TEST_ADMIN, untilAnswered, POSTS } = require('./fixtures');
 const { uniqueStamp } = require('./unique-name');
 const { readDjangoShell } = require('./django');
 const { refusalFixedParts } = require('./refusals');
@@ -122,9 +122,9 @@ test.describe('GM page — a long session, a page at a time (#972)', () => {
         await expect(names.first()).toHaveText('Settled matter 1');
 
         // A thread on the page that was loaded, not on the one the tab opened with.
-        await resolved.locator('li[data-thread-id]')
+        await untilAnswered(resolved, POSTS.thread, () => resolved.locator('li[data-thread-id]')
             .filter({ has: page.getByText('Settled matter 1', { exact: true }) })
-            .getByRole('button', { name: 'Reopen' }).click();
+            .getByRole('button', { name: 'Reopen' }).click());
 
         // The change is saved and shown: the thread is open again, so it has
         // left the resolved list. Every other thread loaded stays, the

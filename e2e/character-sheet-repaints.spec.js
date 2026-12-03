@@ -13,6 +13,8 @@
 
 const {
     test, expect, loginAs, TEST_USER, TEST_ADMIN, escaped,
+    untilAnswered,
+    POSTS,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { readDjangoShell } = require('./django');
@@ -83,7 +85,7 @@ async function expectTheServersLoadAndGaits(page, characterId) {
 async function saveCell(page, field, value) {
     const input = page.locator(`[data-field="${field}"] input`);
     await input.fill(String(value));
-    await input.blur();
+    await untilAnswered(input, POSTS.fieldSave, () => input.blur());
     await expect(page.locator(`[data-field="${field}"]`)).toHaveClass(/saved/);
 }
 
@@ -120,7 +122,7 @@ test.describe('The sheet repaints without a reload', () => {
         // The attack the completion unlocked resolves, and its line joins
         // Recent attacks on the same page (#792).
         await expect(page.locator('.no-combat-log')).toBeVisible();
-        await page.locator('#attack-resolve-btn').click();
+        await untilAnswered(page, POSTS.attack, () => page.locator('#attack-resolve-btn').click());
         await expect(page.locator('#attack-result')).toBeVisible();
         await expect(page.locator('.combat-log-entry').first()).toContainText('Dagger');
         await expect(page.locator('.no-combat-log')).toBeHidden();
@@ -170,7 +172,7 @@ test.describe('The sheet repaints without a reload', () => {
 
         await page.locator('#equipment-item').selectOption(heaviest.id);
         await page.locator('#add-free').check();
-        await page.locator('#add-equipment-btn').click();
+        await untilAnswered(page, POSTS.equipmentAdd, () => page.locator('#add-equipment-btn').click());
         await expect(page.locator('.equipment-row .item-name')).toContainText(heaviest.name);
         const sheet = await expectTheServersLoadAndGaits(page, characterId);
         // The load is the item's loaded weight, and it costs movement.
@@ -211,13 +213,13 @@ test.describe('The sheet repaints without a reload', () => {
 
         const name = page.locator('.skill-row .skill-name').first();
         await name.fill('Herb Lore');
-        await name.blur();
+        await untilAnswered(name, POSTS.renameSkill, () => name.blur());
         await expect(name).toHaveClass(/saved/);
 
         await expect(page.locator('#skill-check-skill option[value="herb lore"]')).toHaveCount(1);
         await expect(page.locator('#skill-check-skill option[value="herbalism"]')).toHaveCount(0);
         await page.locator('#skill-check-skill').selectOption('herb lore');
-        await page.locator('#skill-check-btn').click();
+        await untilAnswered(page, POSTS.skillCheck, () => page.locator('#skill-check-btn').click());
         await expect(page.locator('#skill-check-result')).toContainText('herb lore');
     });
 
@@ -229,7 +231,7 @@ test.describe('The sheet repaints without a reload', () => {
 
         await page.locator('#equipment-category').selectOption('gear');
         await page.locator('#equipment-item').selectOption('backpack');
-        await page.locator('#add-equipment-btn').click();
+        await untilAnswered(page, POSTS.equipmentAdd, () => page.locator('#add-equipment-btn').click());
 
         await expect(page.locator('.equipment-row .item-name')).toContainText('Backpack');
         await expect(page.locator('.notice')).toHaveCount(0);
@@ -265,7 +267,7 @@ test.describe('The sheet repaints without a reload', () => {
         }));
 
         await page.locator('#new-skill-name').fill('Herbalism');
-        await page.locator('#add-skill-btn').click();
+        await untilAnswered(page, POSTS.allocateSkill, () => page.locator('#add-skill-btn').click());
         await expect(page.locator('.notice .notice-text').first()).toContainText('No free skill points');
         await expect(page.locator('#new-skill-name')).toHaveValue('Herbalism');
     });
@@ -285,16 +287,16 @@ test.describe('The sheet repaints without a reload', () => {
         await expect(page.locator('#attack-weapon option:checked')).toContainText('in hand');
 
         const daggerRow = page.locator('.equipment-row[data-index="1"]');
-        await daggerRow.locator('input[name="held-weapons"]').check();
+        await untilAnswered(daggerRow, POSTS.equipmentUpdate, () => daggerRow.locator('input[name="held-weapons"]').check());
         await expect(page.locator('#weapon-to-hit')).toHaveText('+1');
         await expect(page.locator('#attack-weapon')).toHaveValue('1');
 
         const towerRow = page.locator('.equipment-row[data-index="3"]');
-        await towerRow.locator('input[name="held-shield"]').check();
+        await untilAnswered(towerRow, POSTS.equipmentUpdate, () => towerRow.locator('input[name="held-shield"]').check());
         await expect(page.locator('#armor-stops')).toHaveText('3');
 
         // Dropping the shield in use with the pack leaves no shield at all.
-        await page.locator('.equipment-row[data-index="3"] [data-field="in_pack"]').check();
+        await untilAnswered(page, POSTS.equipmentUpdate, () => page.locator('.equipment-row[data-index="3"] [data-field="in_pack"]').check());
         await expect(page.locator('#armor-stops')).toHaveText('1');
     });
 
@@ -305,7 +307,7 @@ test.describe('The sheet repaints without a reload', () => {
 
         await page.locator('#equipment-category').selectOption('weapons');
         await page.locator('#equipment-item').selectOption('dagger');
-        await page.locator('#add-equipment-btn').click();
+        await untilAnswered(page, POSTS.equipmentAdd, () => page.locator('#add-equipment-btn').click());
 
         await expect(page.locator('.notice .notice-text').first()).toContainText(refusal('characters', 'purse', 'wealth_first'));
         await expect(page.locator('.equipment-row')).toHaveCount(0);
@@ -319,7 +321,7 @@ test.describe('The sheet repaints without a reload', () => {
 
         const input = page.locator('[data-field="height_roll"] input');
         await input.fill('tall');
-        await input.blur();
+        await untilAnswered(input, POSTS.fieldSave, () => input.blur());
         await expect(page.locator('[data-field="height_roll"]')).toHaveClass(/error/);
         await expect(page.locator('[data-field="height_roll"] .autosave-error')).toContainText('die faces 1 to 6');
         await expect(page.locator('#height_display')).toHaveText(before);
@@ -336,13 +338,13 @@ test.describe('The sheet repaints without a reload', () => {
 
         const notes = page.locator('.equipment-row[data-index="2"] [data-field="notes"]');
         await notes.fill('lit');
-        await notes.blur();
+        await untilAnswered(notes, POSTS.equipmentUpdate, () => notes.blur());
         await expect(page.locator('.equipment-row[data-index="2"] .item-notes')).toHaveClass(/saved/);
         await expect(select).toHaveValue('1');
 
         // Readying the dagger changes the hand, and the panel follows it.
         await select.selectOption('0');
-        await page.locator('.equipment-row[data-index="1"] input[name="held-weapons"]').check();
+        await untilAnswered(page, POSTS.equipmentUpdate, () => page.locator('.equipment-row[data-index="1"] input[name="held-weapons"]').check());
         await expect(select).toHaveValue('1');
     });
 
@@ -367,7 +369,7 @@ test.describe('The sheet repaints without a reload', () => {
         const renamed = uniqueName('Secondname');
 
         await page.locator('#id_name').fill(renamed);
-        await page.locator('#id_name').blur();
+        await untilAnswered(page, POSTS.fieldSave, () => page.locator('#id_name').blur());
         await expect(page.locator('[data-field="name"]')).toHaveClass(/saved/);
 
         await expect(page.locator('.breadcrumb [aria-current="page"]')).toHaveText(renamed);
@@ -382,12 +384,12 @@ test.describe('The sheet repaints without a reload', () => {
         const stops = String(item('chainmail').stops);
         await expect(page.locator('#armor-stops')).toHaveText(stops);
 
-        await page.locator('.equipment-row[data-index="0"] [data-field="in_pack"]').check();
+        await untilAnswered(page, POSTS.equipmentUpdate, () => page.locator('.equipment-row[data-index="0"] [data-field="in_pack"]').check());
         await expect(page.locator('#armor-stops')).toHaveText('0');
         await expect(page.locator('.equipment-row[data-index="0"] [data-field="equipped"]')).not.toBeChecked();
 
         // Putting it back on takes it out of the pack again.
-        await page.locator('.equipment-row[data-index="0"] [data-field="equipped"]').check();
+        await untilAnswered(page, POSTS.equipmentUpdate, () => page.locator('.equipment-row[data-index="0"] [data-field="equipped"]').check());
         await expect(page.locator('#armor-stops')).toHaveText(stops);
         await expect(page.locator('.equipment-row[data-index="0"] [data-field="in_pack"]')).not.toBeChecked();
     });
@@ -410,7 +412,7 @@ test.describe('The sheet repaints without a reload', () => {
 
         await pinDice(page, '**/add-years/', 3);
         await page.locator('#track-select').selectOption('campaigner');
-        await page.locator('#roll-years-btn').click();
+        await untilAnswered(page, POSTS.addYears, () => page.locator('#roll-years-btn').click());
 
         const deathCard = page.locator('#workbench-card .death-card');
         await expect(deathCard).toBeVisible();
@@ -487,14 +489,14 @@ print('CHARACTER', character.pk)
         await page.goto(`/tarmar/characters/${characterId}/`);
 
         await page.locator('#new-skill-name').fill('Brawling');
-        await page.locator('#add-skill-btn').click();
+        await untilAnswered(page, POSTS.allocateSkill, () => page.locator('#add-skill-btn').click());
         await expect(page.locator('.notice .notice-text').first()).toContainText('skills glossary names');
         await expect(page.locator('#free-points')).toHaveText('1');
         await expect(page.locator('.skill-row[data-skill="brawling"]')).toHaveCount(0);
 
         // A skill the glossary names is taken.
         await page.locator('#new-skill-name').fill('Perception');
-        await page.locator('#add-skill-btn').click();
+        await untilAnswered(page, POSTS.allocateSkill, () => page.locator('#add-skill-btn').click());
         await expect(page.locator('.skill-row[data-skill="perception"]')).toHaveCount(1);
         await expect(page.locator('#free-points')).toHaveText('0');
     });
@@ -507,7 +509,7 @@ print('CHARACTER', character.pk)
 
         const name = page.locator('.skill-row[data-skill="street smarts"] .skill-name');
         await name.fill('Survival');
-        await name.blur();
+        await untilAnswered(name, POSTS.renameSkill, () => name.blur());
         await expect(page.locator('.skill-row[data-skill="survival"]')).toHaveCount(1);
 
         const latest = page.locator('#recent-changes-rows tr').first();

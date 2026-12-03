@@ -26,6 +26,8 @@ const {
     test, expect, loginAs, createNamedCharacter, TEST_USER, TEST_ADMIN,
     TEST_WATCHER, postAsGameMaster, characterIdFromUrl, createBattleViaSetup,
     advanceTurn,
+    untilAnswered,
+    POSTS,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { readDjangoShell } = require('./django');
@@ -291,7 +293,7 @@ test.describe('a keyboard user can see where the focus is', () => {
         expect(given.status).toBe(200);
         await page.selectOption('#equipment-category', 'gear');
         await page.selectOption('#equipment-item', 'candle');
-        await page.locator('#add-equipment-btn').click();
+        await untilAnswered(page, POSTS.equipmentAdd, () => page.locator('#add-equipment-btn').click());
         await expect(page.locator('.equipment-row')).toHaveCount(1);
 
         await expectFocusVisible(page, '.equipment-row .item-notes input');
@@ -446,7 +448,7 @@ print('DONE')
 
         // Refused: the name another figure already has.
         await page.locator('.combatant-rename-input').fill(otherName);
-        await page.keyboard.press('Enter');
+        await untilAnswered(page, POSTS.battleRename, () => page.keyboard.press('Enter'));
         await expect(down.locator('.roster-rename-note')).toContainText(
             refusal('battle', 'services', 'name_taken')
         );

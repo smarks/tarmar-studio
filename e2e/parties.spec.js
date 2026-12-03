@@ -6,7 +6,7 @@
  * manages nothing about B's party except their own character's seat).
  */
 
-const { test, expect, loginAs, logout, createCharacter, TEST_USER, TEST_WATCHER, searchPicker } = require('./fixtures');
+const { test, expect, loginAs, logout, createCharacter, TEST_USER, TEST_WATCHER, searchPicker, untilAnswered, POSTS } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 
 test.describe('Parties', () => {
@@ -17,8 +17,8 @@ test.describe('Parties', () => {
         const name = uniqueName('Band Member');
         const nameInput = page.locator('[data-field="name"] input');
         await nameInput.fill(name);
-        await nameInput.blur();
-        await page.locator('#visibility-toggle').check();
+        await untilAnswered(nameInput, POSTS.fieldSave, () => nameInput.blur());
+        await untilAnswered(page, POSTS.setVisibility, () => page.locator('#visibility-toggle').check());
         await expect(page.locator('#visibility-badge')).toHaveText('Public');
         await logout(page);
 
@@ -81,15 +81,15 @@ test.describe('Parties', () => {
         await expect(page.locator('.party-form button, .party-form form')).toHaveCount(0);
         const renamed = `${partyName} Renamed`;
         await page.fill('#party-name', renamed);
-        await page.locator('#party-name').blur();
+        await untilAnswered(page, POSTS.fieldSave, () => page.locator('#party-name').blur());
         await expect(page.locator('[data-field="name"]')).toHaveClass(/saved/);
         await page.fill('#party-description', 'Line one.\nLine two.');
-        await page.locator('#party-description').blur();
+        await untilAnswered(page, POSTS.fieldSave, () => page.locator('#party-description').blur());
         await expect(page.locator('[data-field="description"]')).toHaveClass(/saved/);
 
         // A blank name is refused beside the field and put back.
         await page.fill('#party-name', '');
-        await page.locator('#party-name').blur();
+        await page.locator('#party-name').blur(); // no answer awaited: refused unsent
         await expect(page.locator('[data-field="name"]')).toHaveClass(/error/);
         await expect(page.locator('#party-name')).toHaveValue(renamed);
 

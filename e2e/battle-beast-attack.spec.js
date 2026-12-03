@@ -14,7 +14,7 @@
  * keeps its catalog attack and one that does not.
  */
 
-const { test, expect } = require('./fixtures');
+const { test, expect, untilAnswered, POSTS } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 
 // Shipped catalog rows. The snapping turtle's source entry carries no
@@ -54,7 +54,7 @@ test.describe('A beast with no modelled attack', () => {
 
         // March, and read the same two figures off the arena's roster.
         await adminPage.fill('input[name="name"]', uniqueName('E2E Beast attack'));
-        await adminPage.locator('input[name="name"]').blur();
+        await untilAnswered(adminPage, POSTS.setupUpdate, () => adminPage.locator('input[name="name"]').blur());
         await adminPage.click('.setup-begin');
         await adminPage.waitForURL(/\/tarmar\/battles\/\d+\/$/);
 

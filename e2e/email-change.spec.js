@@ -15,7 +15,7 @@
  * is told, and the link sent to the new one confirms it.
  */
 
-const { test, expect, loginAs, TEST_ADMIN } = require('./fixtures');
+const { test, expect, loginAs, TEST_ADMIN, untilAnswered, POSTS } = require('./fixtures');
 const { uniqueStamp } = require('./unique-name');
 const { readDjangoShell, runDjangoShell } = require('./django');
 const { missingMailMessage, takeMessageTo } = require('./mail');
@@ -131,14 +131,14 @@ print('ACCOUNT', get_user_model().objects.create_user(
 
         // A malformed address is refused inline and the field put back.
         await page.fill('#id_email', 'not-an-address');
-        await page.click('#email-set-button');
+        await untilAnswered(page, POSTS.fieldSave, () => page.click('#email-set-button'));
         await expect(page.locator('#profile-email .autosave-error')).toHaveText(
             'Enter a valid email address.',
         );
         await expect(page.locator('#id_email')).toHaveValue(oldEmail);
 
         await page.fill('#id_email', newEmail);
-        await page.click('#email-set-button');
+        await untilAnswered(page, POSTS.fieldSave, () => page.click('#email-set-button'));
         await expect(page.locator('#email-status')).toHaveText(
             'Not confirmed yet, so a password-reset link will not be sent to it.',
         );

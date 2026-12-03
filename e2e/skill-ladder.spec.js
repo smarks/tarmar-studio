@@ -24,6 +24,8 @@
 
 const {
     test, expect, loginAs, seedCharacterFromExport, submitPassphrase, TEST_USER, TEST_ADMIN,
+    untilAnswered,
+    POSTS,
 } = require('./fixtures');
 const { startCoverage } = require('./coverage');
 const { refusal } = require('./refusals');
@@ -133,7 +135,7 @@ test.describe('Skill level ladder', () => {
 
         // 21st point: level VI, which the old client-side ladder could not
         // render (it stopped at V and showed "V (+6)").
-        await swordRow.locator('.allocate-btn').click();
+        await untilAnswered(swordRow, POSTS.allocateSkill, () => swordRow.locator('.allocate-btn').click());
         await expect(swordRow.locator('.skill-level')).toHaveText('Level VI');
         await expect(swordRow.locator('.skill-points')).toHaveText('(21 pts)');
         await expect(page.locator('#free-points')).toHaveText('1');
@@ -141,7 +143,7 @@ test.describe('Skill level ladder', () => {
 
         // 6th Arcane point: level II on the doubled schedule, where the same
         // 6 points would be level III in any other skill.
-        await arcaneRow.locator('.allocate-btn').click();
+        await untilAnswered(arcaneRow, POSTS.allocateSkill, () => arcaneRow.locator('.allocate-btn').click());
         await expect(arcaneRow.locator('.skill-level')).toHaveText('Level II');
         await expect(arcaneRow.locator('.skill-points')).toHaveText('(6 pts)');
         await expect(page.locator('#free-points')).toHaveText('0');
@@ -170,7 +172,7 @@ test.describe('Skill level ladder', () => {
 
         const row = page.locator(`.skill-row[data-skill="${arcane.name}"]`);
         await expect(row.locator('.skill-level')).toHaveText(levelText(points, arcane.multiplier));
-        await row.locator('.allocate-btn').click();
+        await untilAnswered(row, POSTS.allocateSkill, () => row.locator('.allocate-btn').click());
         await expect(row.locator('.skill-level')).toHaveText(levelText(points + 1, arcane.multiplier));
         await expect(row.locator('.skill-level')).toHaveText('Level II');
         await expect(row.locator('.skill-points')).toHaveText(`(${points + 1} pts)`);
@@ -197,7 +199,7 @@ test.describe('Skill level ladder', () => {
         await expect(page.locator('#skill-name-suggestions option').first()).toBeAttached();
         await expect(suggested).toHaveCount(0);
         await page.locator('#new-skill-name').fill(invited);
-        await page.locator('#add-skill-btn').click();
+        await untilAnswered(page, POSTS.allocateSkill, () => page.locator('#add-skill-btn').click());
         await expect(page.locator('.notice .notice-text').first()).toHaveText(
             refusal('characters', 'services', 'game_master_started_skill', { skill: invited })
         );
@@ -214,7 +216,7 @@ test.describe('Skill level ladder', () => {
             await loginAs(gameMaster, TEST_ADMIN);
             await gameMaster.goto(`/tarmar/characters/${characterId}/`);
             await gameMaster.locator('#new-skill-name').fill(invited);
-            await gameMaster.locator('#add-skill-btn').click();
+            await untilAnswered(gameMaster, POSTS.allocateSkill, () => gameMaster.locator('#add-skill-btn').click());
             const started = gameMaster.locator(`.skill-row[data-skill="${invited}"]`);
             await expect(started.locator('.skill-points')).toHaveText('(1 pts)');
             await expect(gameMaster.locator('#recent-changes-rows')).toContainText(
@@ -228,7 +230,7 @@ test.describe('Skill level ladder', () => {
         await page.reload();
         await expect(row.locator('.skill-points')).toHaveText('(1 pts)');
         await expect(page.locator('#free-points')).toHaveText('1');
-        await row.locator('.allocate-btn').click();
+        await untilAnswered(row, POSTS.allocateSkill, () => row.locator('.allocate-btn').click());
         await expect(row.locator('.skill-points')).toHaveText('(2 pts)');
         await expect(page.locator('#free-points')).toHaveText('0');
         await expect(suggested).toHaveCount(1);

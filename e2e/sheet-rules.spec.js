@@ -7,6 +7,8 @@
 
 const {
     test, expect, loginAs, seedCharacterFromExport, TEST_USER, TEST_ADMIN,
+    untilAnswered,
+    POSTS,
 } = require('./fixtures');
 
 /** A made character with the given skills, XP and free points. */
@@ -53,7 +55,7 @@ test.describe('The sheet holds a rename and an XP award to the rules', () => {
         // Into Arcane: the points would buy another rule. Refused, and put back.
         await skillName.click();
         await skillName.fill('Arcane');
-        await skillName.press('Enter');
+        await untilAnswered(skillName, POSTS.renameSkill, () => skillName.press('Enter'));
         await expect(skillName).toHaveClass(/error/);
         await expect(skillRow.locator('.autosave-error')).toContainText('only a Game Master');
         await expect(skillName).toHaveText(/^Maker Skill$/i);
@@ -61,7 +63,7 @@ test.describe('The sheet holds a rename and an XP award to the rules', () => {
         // The Maker Skill's craft is the player's to name: saved.
         await skillName.click();
         await skillName.fill('Maker Skill (Smith)');
-        await skillName.press('Enter');
+        await untilAnswered(skillName, POSTS.renameSkill, () => skillName.press('Enter'));
         await expect(skillName).toHaveClass(/saved/);
         await expect(skillName).toHaveText(/^Maker Skill \(smith\)$/i);
     });
@@ -75,7 +77,7 @@ test.describe('The sheet holds a rename and an XP award to the rules', () => {
         const levelBefore = await level.textContent();
         const xp = page.locator('.editable-field[data-field="total_xp"] input');
         await xp.fill('3000');
-        await xp.blur();
+        await untilAnswered(xp, POSTS.fieldSave, () => xp.blur());
         await expect(page.locator('.editable-field[data-field="total_xp"]')).toHaveClass(/saved/);
 
         // prior-experience.md: "at 3,000 XP you would have earned 2 skill
@@ -99,10 +101,10 @@ test.describe('The sheet holds a rename and an XP award to the rules', () => {
         );
         const row = page.locator('.skill-row').first();
         await expect(page.locator('#free-points')).toHaveText('0');
-        await row.locator('.allocate-btn').click();
+        await untilAnswered(row, POSTS.allocateSkill, () => row.locator('.allocate-btn').click());
         await expect(page.locator('.skill-row').first().locator('.skill-points')).toHaveText('(2 pts)');
         // The control stays for a Game Master at no free points: a second grant.
-        await page.locator('.skill-row').first().locator('.allocate-btn').click();
+        await untilAnswered(page, POSTS.allocateSkill, () => page.locator('.skill-row').first().locator('.allocate-btn').click());
         await expect(page.locator('.skill-row').first().locator('.skill-points')).toHaveText('(3 pts)');
     });
 });

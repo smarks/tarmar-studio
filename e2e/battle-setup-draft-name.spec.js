@@ -6,7 +6,7 @@
  * fresh one. Only an unnamed draft is a "New battle" now.
  */
 
-const { test, expect } = require('./fixtures');
+const { test, expect, untilAnswered, POSTS } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 
 test('a named draft is called by its name when the setup page is reopened', async ({ adminPage: page }) => {
@@ -18,10 +18,8 @@ test('a named draft is called by its name when the setup page is reopened', asyn
 
     const nameInput = page.locator('input[name="name"]');
     await nameInput.fill(battleName);
-    await Promise.all([
-        page.waitForResponse((response) => response.url().includes('/update/') && response.ok()),
-        nameInput.blur(),
-    ]);
+    const saved = await untilAnswered(nameInput, POSTS.setupUpdate, () => nameInput.blur());
+    expect(saved.ok()).toBe(true);
 
     await page.reload();
 

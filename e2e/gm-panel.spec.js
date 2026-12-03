@@ -33,6 +33,8 @@ async function sessionWith(page, name) {
 
 const {
     test, expect, loginAs, TEST_USER, chooseToAttach, searchPicker,
+    untilAnswered,
+    POSTS,
 } = require('./fixtures');
 const { battleLine } = require('./rulings');
 
@@ -80,7 +82,7 @@ test.describe('GM panel — Characters tab', () => {
 
         const sessionUrl = page.url();
         await markThePage(page);
-        await sheet.locator('.gm-sheet-detach').click();
+        await untilAnswered(sheet, POSTS.detach, () => sheet.locator('.gm-sheet-detach').click());
         await expect(page.locator('.gm-sheet')).toHaveCount(0);
         await expect(page.locator('#gm-sheets-empty')).toBeVisible();
         // Nobody bare-handed is attached now: the warning is repainted away
@@ -93,7 +95,7 @@ test.describe('GM panel — Characters tab', () => {
 
         // Attached again to the session the page is on: in place as well.
         await page.selectOption('#gm-character-select', { label: 'Aldwin the Bold' });
-        await page.click('#gm-character-attach');
+        await untilAnswered(page, POSTS.attach, () => page.click('#gm-character-attach'));
         await expect(page.locator('.gm-sheet .gm-sheet-name')).toHaveText('Aldwin the Bold');
         await expect(unarmed).toContainText(
             battleLine('services', 'unarmed_one', { names: 'Aldwin the Bold' })
@@ -116,7 +118,7 @@ test.describe('GM panel — Characters tab', () => {
 
         await rail.locator(`.session-item[data-id="${gone}"] .session-delete-btn`).click();
         const question = page.locator('.notice-confirm');
-        await question.locator('button:has-text("Delete")').click();
+        await untilAnswered(question, POSTS.sessionDelete, () => question.locator('button:has-text("Delete")').click());
 
         await expect(rail.locator(`.session-item[data-id="${gone}"]`)).toHaveCount(0);
         await expect(page.locator(`#mobile-session-select option[value="${gone}"]`)).toHaveCount(0);

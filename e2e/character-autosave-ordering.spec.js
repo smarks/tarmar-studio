@@ -35,9 +35,9 @@ test('a second save waits for the first, and the field ends on the later value',
     // player's height is one d6 face, since #748.
     const field = page.locator('[data-field="name"] input');
     await field.fill('Twice 111');
-    await field.blur();
+    await field.blur(); // no answer awaited: the route holds this save's answer
     await field.fill('Twice 222');
-    await field.blur();
+    await field.blur(); // no answer awaited: it queues behind the held one
 
     // The second save is held behind the first rather than racing it.
     await expect.poll(() => bodies.length).toBe(1);

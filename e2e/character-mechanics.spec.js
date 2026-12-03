@@ -35,6 +35,8 @@
 const {
     test, expect, loginAs, TEST_USER, TEST_ADMIN, createBattleViaSetup, postAsGameMaster,
     characterIdFromUrl, seedCharacterFromExport, submitPassphrase,
+    untilAnswered,
+    POSTS,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { startCoverage } = require('./coverage');
@@ -224,7 +226,7 @@ test.describe('Sheet mechanics', () => {
         await importCharacter(page, uniqueName('Tier'));
 
         await expect(page.locator('#attack-skill')).toHaveCount(0);
-        await page.locator('#attack-resolve-btn').click();
+        await untilAnswered(page, POSTS.attack, () => page.locator('#attack-resolve-btn').click());
         // Knowledge V is on the sheet and adds nothing; the Weapon skill is
         // not tied yet, so the swing is untrained.
         await expect(breakdownValue(page, 'Skill')).toHaveText('untrained');
@@ -238,7 +240,7 @@ test.describe('Sheet mechanics', () => {
         await expect(page.locator('.skill-row[data-skill="weapon (saber)"]')).toBeVisible();
         await expect(page.locator('.weapon-skill-tie')).toHaveCount(0);
 
-        await page.locator('#attack-resolve-btn').click();
+        await untilAnswered(page, POSTS.attack, () => page.locator('#attack-resolve-btn').click());
         await expect(breakdownValue(page, 'Skill')).toHaveText(
             'weapon (saber) level 3 (full: the weapon it was taken for)'
         );
@@ -253,7 +255,7 @@ test.describe('Sheet mechanics', () => {
         // it, nor the attribute override (the #756 review).
         await expect(page.locator('#skill-check-difficulty')).toHaveCount(0);
         await expect(page.locator('select[name="attribute"]')).toHaveCount(0);
-        await page.locator('#skill-check-btn').click();
+        await untilAnswered(page, POSTS.skillCheck, () => page.locator('#skill-check-btn').click());
         const result = page.locator('#skill-check-result');
         await expect(result).toBeVisible();
         // DEX 16 is +3 and Stealth II is +2; no difficulty, so no outcome,
@@ -286,7 +288,7 @@ test.describe('Sheet mechanics', () => {
         await page.locator('#skill-check-skill').selectOption(skill);
         // A difficulty no total reaches: only the natural makes it a success.
         await page.locator('#skill-check-difficulty').fill(String(check.max_difficulty));
-        await page.locator('#skill-check-btn').click();
+        await untilAnswered(page, POSTS.skillCheck, () => page.locator('#skill-check-btn').click());
         const result = page.locator('#skill-check-result');
         await expect(result).toContainText(`${skill}: ${check.dice} [`);
         await expect(result).toContainText(`= ${check.natural_success} `);
@@ -313,7 +315,7 @@ test.describe('Sheet mechanics', () => {
         );
         await page.reload();
         await page.locator('#skill-check-skill').selectOption('literacy');
-        await page.locator('#skill-check-btn').click();
+        await untilAnswered(page, POSTS.skillCheck, () => page.locator('#skill-check-btn').click());
         const result = page.locator('#skill-check-result');
         await expect(result).toBeVisible();
         const note = gameMasterCallNote('not known to read');
@@ -336,7 +338,7 @@ test.describe('Sheet mechanics', () => {
 
         await page.locator('#equipment-category').selectOption('weapons');
         await page.locator('#equipment-item').selectOption('broadsword');
-        await page.locator('#add-equipment-btn').click();
+        await untilAnswered(page, POSTS.equipmentAdd, () => page.locator('#add-equipment-btn').click());
         const afterSword = await expectPurse(page, purse - sword);
         await expect(page.locator('#equipment-purse')).toHaveText(afterSword);
 
@@ -344,11 +346,11 @@ test.describe('Sheet mechanics', () => {
         // nothing that costs more than that tenth is.
         await page.locator('#equipment-category').selectOption('armor');
         await page.locator('#equipment-item').selectOption('chainmail');
-        await page.locator('#add-equipment-btn').click();
+        await untilAnswered(page, POSTS.equipmentAdd, () => page.locator('#add-equipment-btn').click());
         await expect(page.locator('#equipment-purse')).toHaveText(await expectPurse(page, leftOver));
         await page.locator('#equipment-category').selectOption('armor');
         await page.locator('#equipment-item').selectOption('chainmail');
-        await page.locator('#add-equipment-btn').click();
+        await untilAnswered(page, POSTS.equipmentAdd, () => page.locator('#add-equipment-btn').click());
         await expect(page.locator('.notice .notice-text').first()).toContainText(
             refusalFixedParts('characters', 'purse', 'not_enough')[0]
         );
@@ -356,7 +358,7 @@ test.describe('Sheet mechanics', () => {
         // Removing an item returns nothing (the #757 review ruling).
         const swordRow = page.locator('.equipment-row', { hasText: 'Broadsword' });
         await swordRow.locator('.remove-btn').click();
-        await page.locator('.notice-confirm button:has-text("Remove")').click();
+        await untilAnswered(page, POSTS.equipmentRemove, () => page.locator('.notice-confirm button:has-text("Remove")').click());
         await expect(page.locator('.equipment-row', { hasText: 'Broadsword' })).toHaveCount(0);
         await page.reload();
         await expectPurse(page, leftOver);
@@ -440,7 +442,7 @@ test.describe('Sheet mechanics', () => {
         await expect(page.locator('#cast-spell-select option')).toHaveAttribute('value', known);
         await expect(page.locator('#cast-spell input[name="total"]')).toHaveCount(0);
         await pinDice(page, '**/cast-spell/', STORY_CAST_SEED);
-        await page.locator('#cast-spell-btn').click();
+        await untilAnswered(page, POSTS.castSpell, () => page.locator('#cast-spell-btn').click());
         const result = page.locator('#cast-spell-result');
         await expect(result).toBeVisible();
         const playerCast = lastStoryCast(characterId);
@@ -465,7 +467,7 @@ test.describe('Sheet mechanics', () => {
             await expect(gameMaster.locator(`#cast-spell-select option[value="${neverCast}"]`)).toHaveCount(0);
             await gameMaster.locator('#cast-spell-select').selectOption(offRecord);
             await gameMaster.locator('#cast-spell-total').fill('10');
-            await gameMaster.locator('#cast-spell-btn').click();
+            await untilAnswered(gameMaster, POSTS.castSpell, () => gameMaster.locator('#cast-spell-btn').click());
             const gameMasterResult = gameMaster.locator('#cast-spell-result');
             await expect(gameMasterResult).toBeVisible();
             const gameMasterCast = lastStoryCast(characterId);

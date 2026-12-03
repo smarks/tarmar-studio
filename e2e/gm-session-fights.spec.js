@@ -26,7 +26,7 @@
  */
 
 const { refusal } = require('./refusals');
-const { test, expect, loginAs, submitPassphrase, chooseToAttach, advanceTurn, confirmTurn } = require('./fixtures');
+const { test, expect, loginAs, submitPassphrase, chooseToAttach, advanceTurn, confirmTurn, untilAnswered, POSTS } = require('./fixtures');
 const { readDjangoShell, runDjangoShell } = require('./django');
 const { battleLine, rulingWords } = require('./rulings');
 const { uniqueStamp } = require('./unique-name');
@@ -103,7 +103,7 @@ async function attachAndFight(page, names, foes) {
         await chooseToAttach(page, name);
         const sessionUrl = new URL(page.url()).searchParams.has('session') ? page.url() : null;
         if (sessionUrl) {
-            await page.click('#gm-character-attach');
+            await untilAnswered(page, POSTS.attach, () => page.click('#gm-character-attach'));
         } else {
             await Promise.all([
                 page.waitForEvent('load'),
@@ -114,7 +114,7 @@ async function attachAndFight(page, names, foes) {
         await expect(page).toHaveURL(sessionUrl || /\/tarmar\/gm\/\?session=\d+$/);
     }
     await page.fill('#user-input', `/fight ${foes}`);
-    await page.press('#user-input', 'Enter');
+    await untilAnswered(page, POSTS.fight, () => page.press('#user-input', 'Enter'));
     await expect(page.locator('#gm-battle')).toBeVisible();
 }
 
@@ -159,7 +159,7 @@ users.delete()
         const aldwin = card(page, aldwinName);
         await expect(aldwin.locator('.combatant-controller'))
             .toHaveText(battleLine('control', 'manual_line', { owner: run.player.username }));
-        await aldwin.getByRole('button', { name: 'Take this seat (owner absent)' }).click();
+        await untilAnswered(aldwin, POSTS.seatTake, () => aldwin.getByRole('button', { name: 'Take this seat (owner absent)' }).click());
         await expect(aldwin.locator('.combatant-controller')).toHaveText(ownManualLine);
         await expect(page.locator('#battle-log'))
             .toContainText(battleLine('services', 'seat_taken', {
@@ -176,7 +176,7 @@ users.delete()
             const mine = card(player, aldwinName);
             // The player is offered no take, only the way back.
             await expect(mine.getByRole('button', { name: 'Take this seat (owner absent)' })).toHaveCount(0);
-            await mine.getByRole('button', { name: 'Give the seat back to its owner' }).click();
+            await untilAnswered(mine, POSTS.seatReturn, () => mine.getByRole('button', { name: 'Give the seat back to its owner' }).click());
             await expect(mine.locator('.combatant-controller')).toHaveText(ownManualLine);
             await expect(player.locator('#battle-log'))
                 .toContainText(battleLine('services', 'seat_returned', {
@@ -227,7 +227,7 @@ users.delete()
 
         // The form posts again: with Dain dead there is nobody to fight.
         await page.fill('#gm-fight-foes', 'a gray wolf');
-        await page.click('#gm-fight-start');
+        await untilAnswered(page, POSTS.fight, () => page.click('#gm-fight-start'));
         await expect(page.locator('#gm-panel-battle-error'))
             .toHaveText(refusal('gm', 'fight', 'attach_living_character'));
     });
@@ -248,7 +248,7 @@ users.delete()
         const words = rulingWords().hth_agreement;
         const ruling = page.locator('#battle-hth-agreement');
         await expect(ruling.locator('.agreement-line')).toHaveText(words.none_marked);
-        await ruling.getByRole('button', { name: words.mark_whole_battle }).click();
+        await untilAnswered(ruling, POSTS.hthAgreement, () => ruling.getByRole('button', { name: words.mark_whole_battle }).click());
 
         await expect(ruling.locator('.agreement-line')).toHaveText(words.whole_battle_line);
         await expect(ruling.getByRole('button', { name: words.lift_whole_battle })).toBeVisible();
@@ -280,7 +280,7 @@ mira = create_character(master, name=name('Restart Mira'), equipment=${DAGGER})`
         await expect(card(page, dainName)).toHaveClass(/is-down/);
 
         await page.click('#restart-battle');
-        await page.click('#restart-confirm');
+        await untilAnswered(page, POSTS.restart, () => page.click('#restart-confirm'));
         await expect(page.locator('#battle-turn')).toHaveText('0');
         await expect(card(page, dainName)).toHaveClass(/is-down/);
         await expect(card(page, miraName)).not.toHaveClass(/is-down/);
@@ -327,9 +327,9 @@ dain.save()`);
         const luck = page.locator('.gm-luck-form');
         await expect(luck.locator('.gm-luck-count')).toHaveText('Luck +1: 0 of 1 used this session');
         await luck.locator('.gm-luck-roll').fill('the climb');
-        await luck.getByRole('button', { name: 'Spend Luck' }).click();
+        await untilAnswered(luck, POSTS.luck, () => luck.getByRole('button', { name: 'Spend Luck' }).click());
         await expect(page.locator('.gm-luck-count')).toHaveText('Luck +1: 1 of 1 used this session');
-        await page.locator('.gm-luck-form').getByRole('button', { name: 'Spend Luck' }).click();
+        await untilAnswered(page, POSTS.luck, () => page.locator('.gm-luck-form').getByRole('button', { name: 'Spend Luck' }).click());
         await expect(page.locator('#gm-panel-characters-error')).toContainText(
             refusal('gm', 'luck', 'luck_spent', { name: wrenName, level: 1 })
         );
@@ -351,7 +351,7 @@ tam = create_character(player, name=name('Bare Tam'), equipment=[])`);
             .toContainText(battleLine('services', 'unarmed_one', { names: wrenName }));
         await page.locator('#equipment-category').selectOption('weapons');
         await page.locator('#equipment-item').selectOption('dagger');
-        await page.locator('#add-equipment-btn').click();
+        await untilAnswered(page, POSTS.equipmentAdd, () => page.locator('#add-equipment-btn').click());
         await expect(page.locator('.equipment-row', { hasText: 'Dagger' })).toBeVisible();
         await expect(page.locator('#gear-step')).toHaveCount(0);
 
@@ -381,14 +381,14 @@ scribe.save()`);
         await expect(check.locator('#skill-check-skill option[value="literacy"]'))
             .toContainText('not known to read');
         await check.locator('#skill-check-skill').selectOption('literacy');
-        await check.locator('#skill-check-btn').click();
+        await untilAnswered(check, POSTS.skillCheck, () => check.locator('#skill-check-btn').click());
         await expect(check.locator('.mechanics-error')).toContainText('cannot read');
 
         await check.locator('#skill-check-skill').selectOption('stealth');
-        await check.locator('#skill-check-btn').click();
+        await untilAnswered(check, POSTS.skillCheck, () => check.locator('#skill-check-btn').click());
         await expect(page.locator('#skill-check-result')).toContainText('-2 injured = ');
 
-        await page.locator('#attack-resolve-btn').click();
+        await untilAnswered(page, POSTS.attack, () => page.locator('#attack-resolve-btn').click());
         await expect(
             page.locator('#attack-breakdown li:has(.attack-label:text-is("To hit")) .attack-value').first()
         ).toContainText('-2 injured');

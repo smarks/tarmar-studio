@@ -8,7 +8,7 @@
  * transient UI).
  */
 
-const { test, expect, createBattleViaSetup, advanceTurn } = require('./fixtures');
+const { test, expect, createBattleViaSetup, advanceTurn, untilAnswered, POSTS } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { readDjangoShell } = require('./django');
 const { menuWords, sentencePattern } = require('./turn-menu');
@@ -162,7 +162,7 @@ test.describe('Battle simulator', () => {
 
         // Confirming clears the log and puts the battle back at turn 0.
         await adminPage.click('#restart-battle');
-        await adminPage.click('#restart-confirm');
+        await untilAnswered(adminPage, POSTS.restart, () => adminPage.click('#restart-confirm'));
         await expect(adminPage.locator('#battle-turn')).toHaveText('0');
         await expect(adminPage.locator('#battle-status')).toHaveText('Setup');
         await expect(adminPage.locator('.turn-group')).toHaveCount(0);
@@ -221,7 +221,7 @@ test.describe('Battle simulator', () => {
         await firstName.click();
         const editor = adminPage.locator('.combatant-rename-input');
         await editor.fill('Torin Blackbriar');
-        await editor.press('Enter');
+        await untilAnswered(editor, POSTS.battleRename, () => editor.press('Enter'));
 
         await expect(
             adminPage.locator('.combatant-card .combatant-name').first()
@@ -282,7 +282,7 @@ print('NAME', BattleCombatant.objects.get(pk=${combatantId}).display_name)
         expect(midway).toContain('NAME Shell Renamed');
 
         await adminPage.keyboard.type('ackbriar');
-        await adminPage.keyboard.press('Enter');
+        await untilAnswered(adminPage, POSTS.battleRename, () => adminPage.keyboard.press('Enter'));
         await expect(adminPage.locator(`#battle-roster [data-combatant="${combatantId}"] .combatant-name`))
             .toHaveText('Torin Blackbriar');
         await expect(adminPage.locator('.rename-changed-note')).toHaveCount(0);
