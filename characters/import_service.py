@@ -42,6 +42,7 @@ from dataclasses import dataclass, field, replace
 from django.core.exceptions import ValidationError
 
 from accounts.models import User
+from battle.wording import words as battle_words
 from character_export.export_utils import (
     EXPORTABLE_FIELDS,
 )
@@ -673,10 +674,24 @@ def player_import_notice(
 
 
 def _listed(items: Sequence[str]) -> str:
-    """``items`` joined for the notice: "a", "a; and b", "a; b; and c"."""
+    """``items`` joined for the notice: "a", "a; and b", "a; b; and c".
+
+    The notice's items may hold commas of their own, so a semicolon separates
+    them, and it stands before the word for the last even between two. That
+    differs from :func:`common.prose_list.listed_in_words`, so the format is
+    kept here; the word is the configured ``common.and_word`` that the battle
+    page's lists use (issue #213).
+
+    Args:
+        items: The items, in the order to name them; at least one.
+
+    Returns:
+        The joined items.
+    """
     if len(items) == 1:
         return items[0]
-    return f"{'; '.join(items[:-1])}; and {items[-1]}"
+    and_word = battle_words().common.and_word
+    return f"{'; '.join(items[:-1])}; {and_word} {items[-1]}"
 
 
 def _clean(character: Character, *, owned: bool = True) -> None:
