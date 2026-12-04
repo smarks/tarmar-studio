@@ -30,6 +30,19 @@ REPOSITORY_PATH = SCRIPTS_DIR / "ci-runner" / "repository.sh"
 REPOSITORY_ROOT = SCRIPTS_DIR.parent
 WORKFLOW_PATH = REPOSITORY_ROOT / ".github" / "workflows" / "ci.yml"
 PACKAGE_LOCK_PATH = REPOSITORY_ROOT / "package-lock.json"
+DEPLOY_GUIDE_PATH = REPOSITORY_ROOT / "DEPLOY.md"
+RUNNER_IMAGE_WORKFLOW_PATH = (
+    REPOSITORY_ROOT / ".github" / "workflows" / "runner-image.yml"
+)
+# WeasyPrint's system libraries, listed once (issue #218), inside the image's
+# build context so the Dockerfile can copy it in.
+WEASYPRINT_PACKAGES_PATH = RUNNER_DIR / "weasyprint-apt-packages.txt"
+WEASYPRINT_PACKAGES_RELATIVE = WEASYPRINT_PACKAGES_PATH.relative_to(
+    REPOSITORY_ROOT
+).as_posix()
+# Where the Dockerfile copies the list, and how it and CI install from it.
+WEASYPRINT_PACKAGES_IN_IMAGE = f"/tmp/{WEASYPRINT_PACKAGES_PATH.name}"
+APT_INSTALL_FROM = "apt-get install -y --no-install-recommends < "
 
 # Every word the unit's `docker run` may carry, in order. Anything added, a
 # mount, --network host, --cap-add, --privileged, a second --security-opt,
@@ -215,6 +228,77 @@ def test_the_image_installs_the_libraries_for_the_locked_playwright():
     lock = json.loads(PACKAGE_LOCK_PATH.read_text())
     locked = lock["packages"]["node_modules/@playwright/test"]["version"]
     assert dockerfile_argument("PLAYWRIGHT_VERSION") == locked
+
+
+def weasyprint_packages() -> list[str]:
+    """The packages the WeasyPrint list names."""
+    return WEASYPRINT_PACKAGES_PATH.read_text().split()
+
+
+def ci_test_job_step(name: str) -> tuple[int, dict]:
+    """The ci.yml test job's step called ``name``, with its position."""
+    steps = yaml.safe_load(WORKFLOW_PATH.read_text())["jobs"]["test"]["steps"]
+    return next(
+        (index, step) for index, step in enumerate(steps) if step.get("name") == name
+    )
+
+
+def test_the_weasyprint_list_holds_its_libraries_with_harfbuzz_subset():
+    """WeasyPrint 70 warns without libharfbuzz-subset0 that a later release
+    will require it (issue #218)."""
+    packages = weasyprint_packages()
+    assert "libharfbuzz-subset0" in packages
+    assert {"libpango-1.0-0", "libpangoft2-1.0-0"} <= set(packages)
+    assert len(packages) == len(set(packages))
+
+
+def test_the_image_installs_from_the_list_and_names_none_of_it_itself():
+    dockerfile = DOCKERFILE_PATH.read_text()
+    assert (
+        f"COPY {WEASYPRINT_PACKAGES_PATH.name} {WEASYPRINT_PACKAGES_IN_IMAGE}"
+        in dockerfile
+    )
+    assert f"xargs {APT_INSTALL_FROM}{WEASYPRINT_PACKAGES_IN_IMAGE}" in dockerfile
+    for package in weasyprint_packages():
+        assert package not in dockerfile, package
+
+
+def test_a_change_to_the_list_rebuilds_the_image_on_its_pull_request():
+    workflow = yaml.safe_load(RUNNER_IMAGE_WORKFLOW_PATH.read_text())
+    # PyYAML reads the bare key `on` as True.
+    paths = workflow[True]["pull_request"]["paths"]
+    runner_folder = RUNNER_DIR.relative_to(REPOSITORY_ROOT).as_posix()
+    assert f"{runner_folder}/**" in paths
+    assert WEASYPRINT_PACKAGES_PATH.parent == RUNNER_DIR
+
+
+def test_hosted_ci_installs_the_list_from_ubuntus_index_and_datahorde_never_asks():
+    """GitHub's image lacks libharfbuzz-subset0; its third-party apt sources
+    once failed a build (2026-09-09); the container has no root."""
+    _index, step = ci_test_job_step("Install WeasyPrint's system libraries")
+    assert step["if"] == "runner.environment == 'github-hosted'"
+    script = step["run"]
+    assert f"packages={WEASYPRINT_PACKAGES_RELATIVE}\n" in script
+    assert f'{APT_INSTALL_FROM}"$packages"' in script
+    assert "apt-get update -o Dir::Etc::sourcelist=/dev/null" in script
+    assert "-o Dir::Etc::sourceparts=" in script
+    assert "apt-get update\n" not in script
+
+
+def test_ci_fails_in_both_modes_when_weasyprint_lacks_a_library():
+    install_index, _install = ci_test_job_step("Install WeasyPrint's system libraries")
+    sync_index, _sync = ci_test_job_step("Sync Python dependencies")
+    pytest_index, _pytest = ci_test_job_step("Pytest")
+    guard_index, guard = ci_test_job_step("WeasyPrint loads every library it asks for")
+    assert "if" not in guard
+    assert guard["run"] == (
+        'uv run python -W error::DeprecationWarning -c "import weasyprint"'
+    )
+    assert sync_index < install_index < guard_index < pytest_index
+
+
+def test_the_deploy_guide_names_the_list_for_a_new_host():
+    assert WEASYPRINT_PACKAGES_RELATIVE in DEPLOY_GUIDE_PATH.read_text()
 
 
 def test_the_browser_lands_where_ci_caches_it():
