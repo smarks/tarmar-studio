@@ -60,7 +60,8 @@ describe('initAutosave', () => {
                 'Content-Type': 'application/json',
                 'X-CSRFToken': 'test-token'
             },
-            body: JSON.stringify({ field: 'name', value: 'New Name' })
+            body: JSON.stringify({ field: 'name', value: 'New Name' }),
+            signal: expect.any(AbortSignal)
         });
     });
 
@@ -550,5 +551,383 @@ describe('two saves of the same field (issue #660)', () => {
 
         expect(fetch).toHaveBeenCalledTimes(2);
         expect(document.querySelector('[data-field="name"]').classList.contains('saved')).toBe(true);
+    });
+});
+
+describe('one queue for the page (issue #241)', () => {
+    beforeEach(() => {
+        fetch.mockReset();
+        document.body.innerHTML = `
+            <div data-field="discord">
+                <input class="autosave" type="text" value="">
+            </div>
+            <div data-field="preferred_contact">
+                <select class="autosave">
+                    <option value="" selected>---</option>
+                    <option value="discord">Discord</option>
+                </select>
+            </div>
+        `;
+    });
+
+    /** Let every settled promise run its callbacks. */
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+    /**
+     * A fetch whose answers are held until the test lets each one go.
+     * @returns {function(number, object, boolean=): void} release(index, body, ok)
+     */
+    function heldFetch() {
+        const answers = [];
+        fetch.mockImplementation(() => new Promise((resolve) => { answers.push(resolve); }));
+        return (index, body, ok = true) => answers[index]({ ok, json: () => Promise.resolve(body) });
+    }
+
+    test('a save of another field waits for the one in flight', async () => {
+        const release = heldFetch();
+        initAutosave({ updateUrl: '/update/' });
+        const discord = document.querySelector('[data-field="discord"] input');
+        const select = document.querySelector('[data-field="preferred_contact"] select');
+
+        discord.value = 'quickpicker';
+        discord.dispatchEvent(new Event('blur'));
+        select.value = 'discord';
+        select.dispatchEvent(new Event('change'));
+        await settle();
+
+        // The pick used to go at once, beside the Discord save it depends on,
+        // so the server could read the account before Discord was on it.
+        expect(fetch).toHaveBeenCalledTimes(1);
+        expect(JSON.parse(fetch.mock.calls[0][1].body).field).toBe('discord');
+
+        release(0, { success: true });
+        await settle();
+
+        expect(fetch).toHaveBeenCalledTimes(2);
+        expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ field: 'preferred_contact', value: 'discord' });
+    });
+
+    test('a refused save does not hold back the next field', async () => {
+        const release = heldFetch();
+        initAutosave({ updateUrl: '/update/' });
+        const discord = document.querySelector('[data-field="discord"] input');
+        const select = document.querySelector('[data-field="preferred_contact"] select');
+
+        discord.value = 'x';
+        discord.dispatchEvent(new Event('blur'));
+        select.value = 'discord';
+        select.dispatchEvent(new Event('change'));
+        release(0, { success: false, error: 'Too short' }, false);
+        await settle();
+
+        expect(fetch).toHaveBeenCalledTimes(2);
+        expect(document.querySelector('[data-field="discord"]').textContent).toContain('Too short');
+    });
+
+    test('a save that never reaches the server does not hold back the next field', async () => {
+        fetch
+            .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+            .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ success: true }) });
+        initAutosave({ updateUrl: '/update/' });
+        const discord = document.querySelector('[data-field="discord"] input');
+        const select = document.querySelector('[data-field="preferred_contact"] select');
+
+        discord.value = 'quickpicker';
+        discord.dispatchEvent(new Event('blur'));
+        select.value = 'discord';
+        select.dispatchEvent(new Event('change'));
+        await settle();
+
+        expect(fetch).toHaveBeenCalledTimes(2);
+        expect(document.querySelector('[data-field="discord"]').textContent).toContain(FIELD_NETWORK_ERROR);
+        expect(document.querySelector('[data-field="preferred_contact"]').classList.contains('saved')).toBe(true);
+    });
+
+    test('a save waiting behind another field shows as saving until it is answered', async () => {
+        const release = heldFetch();
+        initAutosave({ updateUrl: '/update/' });
+        const discord = document.querySelector('[data-field="discord"] input');
+        const select = document.querySelector('[data-field="preferred_contact"] select');
+        const pickCell = document.querySelector('[data-field="preferred_contact"]');
+
+        discord.value = 'quickpicker';
+        discord.dispatchEvent(new Event('blur'));
+        select.value = 'discord';
+        select.dispatchEvent(new Event('change'));
+
+        // Not sent yet, and it says so rather than looking settled.
+        expect(fetch).toHaveBeenCalledTimes(1);
+        expect(pickCell.classList.contains('saving')).toBe(true);
+
+        release(0, { success: true });
+        await settle();
+        release(1, { success: true });
+        await settle();
+        expect(pickCell.classList.contains('saving')).toBe(false);
+        expect(pickCell.classList.contains('saved')).toBe(true);
+    });
+
+    test('each save is sent with a signal that gives up on it after a time', () => {
+        heldFetch();
+        const timeout = jest.spyOn(AbortSignal, 'timeout');
+        initAutosave({ updateUrl: '/update/' });
+        const select = document.querySelector('[data-field="preferred_contact"] select');
+
+        select.value = 'discord';
+        select.dispatchEvent(new Event('change'));
+
+        expect(timeout).toHaveBeenCalledTimes(1);
+        expect(fetch.mock.calls[0][1].signal).toBe(timeout.mock.results[0].value);
+        timeout.mockRestore();
+    });
+
+    test('a browser without AbortSignal.timeout still sends the save, without a limit', async () => {
+        // Safari before 16. The call used to throw inside send(), so the save
+        // never went and the field stayed marked as saving.
+        fetch.mockResolvedValue({ ok: true, json: () => Promise.resolve({ success: true }) });
+        const timeout = Object.getOwnPropertyDescriptor(AbortSignal, 'timeout');
+        Object.defineProperty(AbortSignal, 'timeout', { value: undefined, configurable: true, writable: true });
+        try {
+            initAutosave({ updateUrl: '/update/' });
+            const select = document.querySelector('[data-field="preferred_contact"] select');
+
+            select.value = 'discord';
+            select.dispatchEvent(new Event('change'));
+            await settle();
+
+            expect(fetch).toHaveBeenCalledTimes(1);
+            expect(fetch.mock.calls[0][1].signal).toBeUndefined();
+            expect(document.querySelector('[data-field="preferred_contact"]').classList.contains('saved')).toBe(true);
+        } finally {
+            Object.defineProperty(AbortSignal, 'timeout', timeout);
+        }
+    });
+
+    test('a save that times out keeps what was typed and is sent again on the next blur', async () => {
+        // A worker can outlast the client's limit and keep the save, so
+        // putting the old value back could leave the page disagreeing with
+        // the row (#660). The field keeps the value and says the save got no
+        // answer.
+        fetch
+            .mockRejectedValueOnce(new DOMException('signal timed out', 'TimeoutError'))
+            .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ success: true }) });
+        initAutosave({ updateUrl: '/update/' });
+        const discord = document.querySelector('[data-field="discord"] input');
+        const cell = document.querySelector('[data-field="discord"]');
+        const heardInput = jest.fn();
+        discord.addEventListener('input', heardInput);
+
+        discord.value = 'slow_name';
+        discord.dispatchEvent(new Event('blur'));
+        await settle();
+
+        expect(discord.value).toBe('slow_name');
+        expect(heardInput).not.toHaveBeenCalled();
+        expect(cell.classList.contains('error')).toBe(true);
+        expect(cell.classList.contains('saving')).toBe(false);
+        expect(cell.textContent).toContain('no answer in time');
+        expect(cell.textContent).not.toContain(FIELD_NETWORK_ERROR);
+
+        discord.dispatchEvent(new Event('blur'));
+        await settle();
+
+        expect(fetch).toHaveBeenCalledTimes(2);
+        expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ field: 'discord', value: 'slow_name' });
+        expect(cell.classList.contains('saved')).toBe(true);
+    });
+
+    test('a page with nothing in flight posts at once', () => {
+        heldFetch();
+        initAutosave({ updateUrl: '/update/' });
+        const select = document.querySelector('[data-field="preferred_contact"] select');
+
+        select.value = 'discord';
+        select.dispatchEvent(new Event('change'));
+
+        expect(fetch).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('a revert tells the field (issue #241)', () => {
+    beforeEach(() => {
+        fetch.mockReset();
+        document.body.innerHTML = `
+            <div data-field="discord">
+                <input class="autosave" type="text" value="old_name">
+            </div>
+            <div data-field="active">
+                <input class="autosave" type="checkbox" checked>
+            </div>
+        `;
+    });
+
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+    /**
+     * Record the value the field holds each time it hears `input`.
+     * @param {HTMLInputElement} input
+     * @returns {string[]}
+     */
+    function heard(input) {
+        const values = [];
+        input.addEventListener('input', () => {
+            values.push(input.type === 'checkbox' ? String(input.checked) : input.value);
+        });
+        return values;
+    }
+
+    test('a refused save puts the value back, fires input, and keeps the message', async () => {
+        fetch.mockResolvedValue({
+            ok: false,
+            json: () => Promise.resolve({ success: false, error: 'Not a Discord name' }),
+        });
+        initAutosave({ updateUrl: '/update/' });
+        const input = document.querySelector('[data-field="discord"] input');
+        const values = heard(input);
+
+        input.value = 'x';
+        input.dispatchEvent(new Event('blur'));
+        await settle();
+
+        expect(input.value).toBe('old_name');
+        // Heard once, after the value went back, so a listener reads the
+        // value the server holds.
+        expect(values).toEqual(['old_name']);
+        const container = document.querySelector('[data-field="discord"]');
+        expect(container.classList.contains('error')).toBe(true);
+        expect(container.textContent).toContain('Not a Discord name');
+    });
+
+    test('a save that never reaches the server fires input as it reverts', async () => {
+        fetch.mockRejectedValue(new TypeError('Failed to fetch'));
+        initAutosave({ updateUrl: '/update/' });
+        const input = document.querySelector('[data-field="discord"] input');
+        const values = heard(input);
+
+        input.value = 'new_name';
+        input.dispatchEvent(new Event('blur'));
+        await settle();
+
+        expect(values).toEqual(['old_name']);
+        expect(document.querySelector('[data-field="discord"]').textContent).toContain(FIELD_NETWORK_ERROR);
+    });
+
+    test("a validator's refusal fires input as it reverts, and keeps its message", () => {
+        initAutosave({ updateUrl: '/update/', validate: () => 'Say something' });
+        const input = document.querySelector('[data-field="discord"] input');
+        const values = heard(input);
+
+        input.value = 'new_name';
+        input.dispatchEvent(new Event('blur'));
+
+        expect(values).toEqual(['old_name']);
+        expect(fetch).not.toHaveBeenCalled();
+        expect(document.querySelector('[data-field="discord"]').textContent).toContain('Say something');
+    });
+
+    test('a refused checkbox fires input and never change, which would save it again', async () => {
+        fetch.mockResolvedValue({
+            ok: false,
+            json: () => Promise.resolve({ success: false, error: 'No' }),
+        });
+        initAutosave({ updateUrl: '/update/' });
+        const box = document.querySelector('[data-field="active"] input');
+        const values = heard(box);
+
+        box.checked = false;
+        box.dispatchEvent(new Event('change'));
+        await settle();
+
+        expect(box.checked).toBe(true);
+        expect(values).toEqual(['true']);
+        expect(fetch).toHaveBeenCalledTimes(1);
+    });
+
+    test('a refusal leaves alone a value typed since, whose save is still to go', async () => {
+        const answers = [];
+        fetch.mockImplementation(() => new Promise((resolve) => { answers.push(resolve); }));
+        initAutosave({ updateUrl: '/update/' });
+        const input = document.querySelector('[data-field="discord"] input');
+        const values = heard(input);
+
+        input.value = 'x';
+        input.dispatchEvent(new Event('blur'));
+        input.value = 'newer_name';
+        input.dispatchEvent(new Event('blur'));
+        answers[0]({ ok: false, json: () => Promise.resolve({ success: false, error: 'Too short' }) });
+        await settle();
+
+        // Putting back old_name here would leave the page showing it while
+        // newer_name was saved behind it.
+        expect(input.value).toBe('newer_name');
+        expect(values).toEqual([]);
+
+        answers[1]({ ok: true, json: () => Promise.resolve({ success: true }) });
+        await settle();
+        expect(input.value).toBe('newer_name');
+        expect(document.querySelector('[data-field="discord"]').classList.contains('saved')).toBe(true);
+    });
+
+    test('a refusal leaves alone a correction the player is still typing', async () => {
+        // From review: the name's save is slow, the Discord save waits behind
+        // it, and the player goes back to Discord to fix it before either is
+        // answered. The refusal used to write the old name over the fix.
+        document.body.insertAdjacentHTML('beforeend', `
+            <div data-field="name"><input class="autosave" type="text" value="a0"></div>
+        `);
+        const answers = [];
+        fetch.mockImplementation(() => new Promise((resolve) => { answers.push(resolve); }));
+        initAutosave({ updateUrl: '/update/' });
+        const name = document.querySelector('[data-field="name"] input');
+        const discord = document.querySelector('[data-field="discord"] input');
+        const values = heard(discord);
+
+        name.value = 'a1';
+        name.dispatchEvent(new Event('blur'));
+        discord.value = 'bad';
+        discord.dispatchEvent(new Event('blur'));
+        await settle();
+        discord.dispatchEvent(new Event('focus'));
+        discord.value = 'fixed-in-progress';
+        answers[0]({ ok: true, json: () => Promise.resolve({ success: true }) });
+        await settle();
+        answers[1]({ ok: false, json: () => Promise.resolve({ success: false, error: 'No' }) });
+        await settle();
+
+        expect(discord.value).toBe('fixed-in-progress');
+        expect(values).toEqual([]);
+        expect(document.querySelector('[data-field="discord"]').textContent).toContain('No');
+    });
+
+    describe('a refusal of the value the field already holds fires nothing', () => {
+        beforeEach(() => {
+            document.body.insertAdjacentHTML('beforeend', `
+                <div data-field="role">
+                    <select class="autosave">
+                        <option value="player" selected>Player</option>
+                        <option value="dm">DM</option>
+                    </select>
+                </div>
+            `);
+            fetch.mockResolvedValue({
+                ok: false,
+                json: () => Promise.resolve({ success: false, error: 'No' }),
+            });
+        });
+
+        test.each([
+            ['a text field', 'discord', 'input', 'old_name'],
+            ['a select', 'role', 'select', 'player'],
+            ['a checkbox', 'active', 'input', true],
+        ])('%s', async (_kind, field, tag, held) => {
+            const { saveField } = initAutosave({ updateUrl: '/update/' });
+            const control = document.querySelector(`[data-field="${field}"] ${tag}`);
+            const values = heard(control);
+
+            await saveField(field, held);
+
+            expect(values).toEqual([]);
+            expect(document.querySelector(`[data-field="${field}"]`).textContent).toContain('No');
+        });
     });
 });

@@ -150,3 +150,86 @@ test('the sign-up page, which passes no callback, paints without one', () => {
     expect(select.value).toBe(PHONE_METHOD);
     expect(fetch).not.toHaveBeenCalled();
 });
+
+describe('the select and the contact saves it depends on (issue #241)', () => {
+    const DISCORD_METHOD = 'discord';
+
+    /** Hold every answer until the test lets it go. */
+    function heldFetch() {
+        const answers = [];
+        fetch.mockImplementation(() => new Promise((resolve) => { answers.push(resolve); }));
+        return answers;
+    }
+
+    test('a pick made while its method is saving is sent after that save', async () => {
+        const answers = heldFetch();
+        const { select } = mountProfile({ email: 'two@example.test', stored: EMAIL_METHOD });
+        const discord = document.getElementById('id_discord');
+        startProfile();
+
+        typeInto(discord, 'quickpicker');
+        expect(select.disabled).toBe(false);
+        await leave(discord);
+        await pick(select, DISCORD_METHOD);
+
+        expect(posted()).toEqual([{ field: DISCORD_METHOD, value: 'quickpicker' }]);
+
+        answers[0]({ ok: true, json: () => Promise.resolve({ success: true }) });
+        await new Promise((resolve) => setTimeout(resolve, 0));
+
+        expect(posted()).toEqual([
+            { field: DISCORD_METHOD, value: 'quickpicker' },
+            { field: PREFERRED, value: DISCORD_METHOD },
+        ]);
+    });
+
+    test('a refused Discord name takes Discord back out of the select', async () => {
+        // An account with no method: typing a Discord name sets the disabled
+        // select to Discord. The refusal used to put the name back without a
+        // word to the select, which went on showing Discord.
+        fetch.mockResolvedValue({
+            ok: false,
+            json: () => Promise.resolve({ success: false, error: 'Not a Discord name' }),
+        });
+        const { select } = mountProfile();
+        const discord = document.getElementById('id_discord');
+        const discordOption = select.querySelector(`option[value="${DISCORD_METHOD}"]`);
+        startProfile();
+
+        typeInto(discord, 'x');
+        expect(select.value).toBe(DISCORD_METHOD);
+        await leave(discord);
+
+        expect(discord.value).toBe('');
+        expect(select.value).toBe('');
+        expect(select.disabled).toBe(true);
+        expect(discordOption.style.display).toBe('none');
+        expect(document.querySelector('[data-field="discord"]').textContent).toContain('Not a Discord name');
+    });
+
+    test('a pick queued behind a refused Discord name is refused and lands on what is filled in', async () => {
+        const answers = heldFetch();
+        const { phone, select } = mountProfile({ phone: PHONE, stored: PHONE_METHOD });
+        const discord = document.getElementById('id_discord');
+        startProfile();
+
+        typeInto(discord, 'x');
+        await leave(discord);
+        await pick(select, DISCORD_METHOD);
+        answers[0]({ ok: false, json: () => Promise.resolve({ success: false, error: 'Not a Discord name' }) });
+        await new Promise((resolve) => setTimeout(resolve, 0));
+
+        // Discord went back to empty, so the select is back to the phone, the
+        // one method left; the pick still goes, and the server refuses it.
+        expect(select.value).toBe(PHONE_METHOD);
+        expect(select.disabled).toBe(true);
+        expect(posted()[1]).toEqual({ field: PREFERRED, value: DISCORD_METHOD });
+
+        answers[1]({ ok: false, json: () => Promise.resolve({ success: false, error: 'Fill it in first' }) });
+        await new Promise((resolve) => setTimeout(resolve, 0));
+
+        expect(select.value).toBe(PHONE_METHOD);
+        expect(document.querySelector(`[data-field="${PREFERRED}"]`).textContent).toContain('Fill it in first');
+        expect(phone.value).toBe(PHONE);
+    });
+});
