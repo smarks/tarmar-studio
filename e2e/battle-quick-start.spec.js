@@ -14,6 +14,7 @@
 
 const {
     test, expect, loginAs, submitPassphrase, escaped, advanceTurn, confirmTurn,
+    scrollsSideways,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { readDjangoShell, runDjangoShell } = require('./django');
@@ -66,17 +67,6 @@ Battle.objects.create(name=${JSON.stringify(battleName)}, seed=1, created_by=use
 print('BATTLE SEEDED')
 `);
     expect(seeded, `no battle seeded: ${seeded}`).toContain('BATTLE SEEDED');
-}
-
-/**
- * Whether the page scrolls sideways: a phone-width page must not.
- * @param {import('@playwright/test').Page} page
- * @returns {Promise<boolean>}
- */
-function scrollsSideways(page) {
-    return page.evaluate(
-        () => document.documentElement.scrollWidth > window.innerWidth
-    );
 }
 
 /**
