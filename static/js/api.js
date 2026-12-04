@@ -556,6 +556,63 @@
         go(url) { root.location.assign(url); },
     };
 
+    // The polls pages have started through startPagePoll. Each runs until the
+    // page goes or reloads from it, and nothing else on a page stops one. The
+    // Jest suites outlive the page: they wire page after page into one jsdom,
+    // and a poll left running there fetches with a later test's mock (#25).
+    // stopPagePolls is for them.
+    const pagePolls = new Set();
+
+    /**
+     * Run `poll` every `intervalMs` until it reloads the page or is stopped.
+     * @param {Function} poll - one tick; may be async
+     * @param {number} intervalMs - the page's own cadence
+     * @returns {number} the poll's id, for the calls below
+     */
+    function startPagePoll(poll, intervalMs) {
+        const id = setInterval(poll, intervalMs);
+        pagePolls.add(id);
+        return id;
+    }
+
+    /** Stop the one poll `id` names. @param {number} id */
+    function stopPagePoll(id) {
+        clearInterval(id);
+        pagePolls.delete(id);
+    }
+
+    /**
+     * Whether the poll `id` names still runs. A tick whose answer arrives
+     * after its poll stopped drops it: the poll's work is already done.
+     * @param {number} id
+     * @returns {boolean}
+     */
+    function pollRunning(id) {
+        return pagePolls.has(id);
+    }
+
+    /**
+     * Stop the poll `id` names, then reload the page for the server's render.
+     *
+     * The page being left runs until the new one's response arrives, its poll
+     * included, and a reload asked for while another is under way aborts it
+     * and starts over. A poll that asked again on every tick kept any page
+     * slower to answer than the poll's interval from ever arriving: on a
+     * loaded machine a player stayed in the lobby of a battle that had
+     * started (#210). So a poll reloads once, and stops.
+     * @param {number} id
+     */
+    function reloadFromPoll(id) {
+        stopPagePoll(id);
+        pageNavigation.reload();
+    }
+
+    /** Stop every poll started through startPagePoll. */
+    function stopPagePolls() {
+        for (const id of pagePolls) { clearInterval(id); }
+        pagePolls.clear();
+    }
+
     root.csrfToken = csrfToken;
     root.showFieldError = showFieldError;
     root.clearFieldError = clearFieldError;
@@ -581,6 +638,11 @@
     root.filledWords = filledWords;
     root.appendFilledWords = appendFilledWords;
     root.pageNavigation = pageNavigation;
+    root.startPagePoll = startPagePoll;
+    root.stopPagePoll = stopPagePoll;
+    root.pollRunning = pollRunning;
+    root.reloadFromPoll = reloadFromPoll;
+    root.stopPagePolls = stopPagePolls;
     root.roleName = roleName;
 
     // Export for testing (Node.js environment)
@@ -589,7 +651,8 @@
             csrfToken, SCRIPT_CALLER_HEADERS, postWithCsrf, postJson, postForSuccess, bindCommitKeys, readCaret, putCaret, elementByFocusKey, formatSigned,
             requestHeld, holdRequest, paintHeldControl, setRenderedDisabled, submitButtonsOf,
             uiNotify, uiConfirm, uiPrompt, paintNameChrome, pageNavigation, filledWords, appendFilledWords,
-            showFieldError, clearFieldError, FIELD_NETWORK_ERROR, roleName
+            showFieldError, clearFieldError, FIELD_NETWORK_ERROR, roleName,
+            startPagePoll, stopPagePoll, pollRunning, reloadFromPoll, stopPagePolls
         };
     }
 })(typeof globalThis !== 'undefined' ? globalThis : window);
