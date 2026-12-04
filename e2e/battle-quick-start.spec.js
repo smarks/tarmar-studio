@@ -13,7 +13,7 @@
  */
 
 const {
-    test, expect, loginAs, escaped, advanceTurn, confirmTurn,
+    test, expect, loginAs, submitPassphrase, escaped, advanceTurn, confirmTurn,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { readDjangoShell, runDjangoShell } = require('./django');
@@ -197,5 +197,66 @@ test.describe('Quick start', () => {
         );
         await expect(guestPage.locator('#quick-start-link')).toHaveCount(0);
         await guest.close();
+    });
+});
+
+/** A Game Master account for one test, named for the worker and repeat. */
+const gameMasterFor = (testInfo) =>
+    specAccount('quickstart-master', 'quickstart-master-pass-237', testInfo);
+
+/**
+ * A Game Master account, made afresh with the DM role.
+ * @param {{username: string, password: string}} account
+ */
+function seedGameMaster(account) {
+    runDjangoShell(`
+from django.contrib.auth import get_user_model
+User = get_user_model()
+user, _created = User.objects.get_or_create(username=${JSON.stringify(account.username)})
+user.set_password(${JSON.stringify(account.password)})
+user.is_dm = True
+user.save()
+`);
+}
+
+test.describe('A quick start seats its player (#237)', () => {
+    test.afterAll(({}, testInfo) => {
+        runDjangoShell(deleteSpecAccountsScript([
+            newcomerFor('seated', testInfo), gameMasterFor(testInfo),
+        ]));
+    });
+
+    test('a Game Master opening the battle reads the player\'s name on their card', async ({ page, browser }, testInfo) => {
+        // Quick start left the player's character unseated, and a Game
+        // Master's account commands every unseated figure, so his view of
+        // the player's card read "played by you". The player now sits in it.
+        test.setTimeout(60000);
+        const player = newcomerFor('seated', testInfo);
+        const gameMaster = gameMasterFor(testInfo);
+        const characterName = uniqueName('Seated Starter');
+        seedNewcomer(player, characterName);
+        seedGameMaster(gameMaster);
+
+        await loginAs(page, player);
+        await page.goto('/tarmar/battles/quick-start/');
+        await page.locator('#quick-start-begin').click();
+        await page.waitForURL(/\/tarmar\/battles\/\d+\/$/);
+        const battlePath = new URL(page.url()).pathname;
+        const theirCard = (onPage) => onPage
+            .locator('.combatant-card', { hasText: characterName })
+            .locator('.combatant-controller');
+        const playedBy = (owner) => battleWord('control', 'manual_line', { owner });
+        // The player's own card says they play it.
+        await expect(theirCard(page)).toHaveText(
+            playedBy(battleWord('control', 'you'))
+        );
+
+        const masterContext = await browser.newContext();
+        const masterPage = await masterContext.newPage();
+        await submitPassphrase(masterPage);
+        await loginAs(masterPage, gameMaster);
+        await masterPage.goto(battlePath);
+        await expect(theirCard(masterPage)).toHaveText(playedBy(player.username));
+        await masterContext.close();
     });
 });
