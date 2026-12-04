@@ -270,11 +270,14 @@ score_guide = "Higher is better. A score from {average_low} to {average_high} is
 visibility_note_roll = "This applies to the character you roll here. The points form below asks for its own answer."
 visibility_note_point_buy = "This applies to the character you build from points here. The roll above asks for its own answer."
 
-# characters.magic's words for learning a spell. The school (issue #18, the
-# canon's school_gates_a_new_spell ruling): a player learns a new spell only
-# from their own school, rolled and chosen first. The ladder (Spencer's
-# rulings on tarmar-studio #191 and #208): an Elemental spell is learned tier
-# by tier in its element, and a Counter rung by rung on the Counter ladder.
+# characters.magic's words (and the school and spell checks of
+# characters.models): learning a spell, choosing a school, granting mana and
+# casting off the board. The school (issue #18, the canon's
+# school_gates_a_new_spell ruling): a player learns a new spell only from
+# their own school, rolled and chosen first. The ladder (Spencer's rulings on
+# tarmar-studio #191 and #208): an Elemental spell is learned tier by tier in
+# its element, and a Counter rung by rung on the Counter ladder. Every other
+# sentence below was written in the code until tarmar-studio #194.
 # {spell}: the spell asked for; {spell_school}: its school; {school}: the
 # character's school ("unchosen" when none is); {rung_below}: the spell one
 # rung down the same ladder, which the character does not hold.
@@ -297,6 +300,149 @@ never_cast = "{spell} is learned and never cast"
 # What a list of known spells prints for such a spell in place of a mana cost
 # and a casting roll, on the sheet and in the export; the row names the spell.
 never_cast_cell = "learned, never cast"
+
+# The word a character's school is called until one is chosen: in the school
+# history line, and in the Game Master's note on a spell of no chosen school.
+unchosen = "unchosen"
+
+# Choosing a school of magic (issue #18). {school}: the school asked for;
+# {held}: the school the character holds; {roll}: the school roll; {label}:
+# the label of the row it landed on; {schools}: the schools that row opens,
+# listed with commas.
+# What anyone choosing the school the character already holds is told.
+school_already_held = "The school of magic is already {school}"
+# What a player choosing a school before the roll is told.
+school_roll_first = "Roll the school of magic first; the roll opens the list a school is chosen from"
+# What a player choosing again after choosing is told.
+school_already_chosen = "The {held} school is chosen; only a Game Master can change it"
+# What a player naming a school the roll did not open is told.
+school_not_opened = "The school roll ({roll}, {label}) opens {schools}; only a Game Master can set another school"
+# The history line of a school choice; {held} is "unchosen" before the first.
+school_change_line = "school of magic {held} → {school}"
+# End the history line when a Game Master chooses a school, inside the line's
+# parentheses: with no roll to open a list, and outside the list a roll opened.
+game_master_school_no_roll = "Game Master's choice, with no school roll"
+game_master_school_outside_roll = "Game Master's choice, outside the {label} schools the roll opened"
+# Why the loaded canon offers no school to hold, and why it does not offer
+# {school}; {schools} lists the ones it names, with commas. Read as well by
+# the record's own check of a school.
+no_schools_named = "The canon names no schools of magic, so a character holds none"
+not_a_named_school = "{school} is not a school of magic the canon names ({schools})"
+# The record's check of a school roll: {top} is the highest the d100 gives,
+# {value} the roll that was given.
+school_roll_range = "The school roll is a d100 roll, 1 to {top}; {value} was given"
+
+# Learning a spell (issue #774). {spell_key}: the key that was asked for;
+# {spell}: the spell's name; {points}: the points asked for; {free}: the free
+# skill points the character has; {max_points}: the most a spell holds.
+# What anyone naming a spell the catalog does not hold is told, on the sheet
+# and in the record's own check of its spells.
+unknown_spell = "Unknown spell: {spell_key}"
+# What a player investing no points is told.
+invest_at_least_one = "Invest at least one skill point"
+# What anyone investing past the most a spell holds is told.
+spell_points_at_most = "A spell holds at most {max_points} points"
+# What a player short of free skill points is told.
+not_enough_free_points = "Not enough free skill points: {spell} needs {points}, {free} unallocated"
+# The history line of a learning. {held}: the points before; {points}: the
+# points after; {mastery}: the mastery level those points buy. A Game Master's
+# notes, in parentheses, follow it.
+learn_line = "{spell}: {held} → {points} points, mastery {mastery}"
+# The record's check of its spells: it is not a table, a spell's points are not
+# a whole number, or are outside 0 to {max_points}.
+spells_not_a_table = "Spells must be an object mapping spell to points"
+spell_points_not_whole = "Points for {spell_key} must be a whole number"
+spell_points_out_of_range = "Points for {spell_key} must be between 0 and {max_points}"
+
+# Granting mana (issue #774). {limit}: the most one grant moves; {before}: the
+# Mana Pool before; {after}: what the grant would make it; {spent}: the mana
+# already spent from it.
+# What a player asking for a grant is told.
+grant_game_master_only = "Only a Game Master can grant mana"
+# What a Game Master granting nothing, or too much at once, is told.
+grant_out_of_range = "Grant between -{limit} and {limit} mana, not 0"
+# What a Game Master making the Pool negative or past the most it holds is told.
+pool_cannot_go = "The Mana Pool holds {before}; it cannot go to {after}"
+# What a Game Master lowering the Pool below the mana spent from it is told.
+pool_below_spent = "The Mana Pool holds {before} with {spent} spent; it cannot go to {after}, below the mana spent"
+# The history line of a grant.
+grant_line = "Mana Pool {before} → {after} (Game Master grant)"
+
+# Casting off the board (issue #18). {spell}: the spell's name; {cost}: its
+# cost in mana; {pool}: the mana in the Pool; {name}: the character's name.
+# Why nobody casts here for a character fighting on a live board.
+cast_on_the_board = "{name} is fighting on the board, which casts on its own turns; cast there"
+# What a player casting a spell the record does not hold is told.
+spell_not_castable = "{spell} is not a spell this character can cast; learn it first"
+# What a player stating the casting total is told.
+stated_dice_game_master_only = "Only a Game Master can state the dice"
+# What a player whose Pool holds less than the cost is told.
+pool_short = "{spell} costs {cost} mana and the Pool holds {pool}"
+# What the history line names a Game Master's call as, inside "(Game Master's
+# call: ...)", joined with commas: casting for an unconscious caster; for a
+# spell the record does not hold; with a total he stated; and with {short}
+# mana the Pool did not hold, not spent.
+cast_call_unconscious = "unconscious"
+cast_call_not_on_the_record = "{spell} is not on the record"
+cast_call_dice_stated = "the dice stated"
+cast_call_past_the_pool = "{short} mana past the Pool, not spent"
+# The cast's history line is these pieces in order: the line, the tier, the mana,
+# the Runaway and the roll to hit, each only when it applies. {attribute}: the
+# attribute rolled under; {score}: its effective score; {penalty}: the injury
+# table's -1 or -2, signed (with the injured form only); {against}: one of the
+# first two sentences; {dice}: the dice as printed; {ceiling}: the highest total
+# that succeeds; {tier}: the success tier's label; {spent}: the mana spent;
+# {refund}: the mana a tier gave back; {left}: the mana left in the Pool; {hit}:
+# the roll to hit, below.
+cast_against = "{attribute} {score}"
+cast_against_injured = "{attribute} {score} {penalty} injured"
+cast_line_succeeded = "casts {spell}: {dice} ≤ {ceiling} ({against}): cast"
+cast_line_failed = "casts {spell}: {dice} > {ceiling} ({against}): fails"
+cast_tier = ", {tier}"
+cast_mana_spent = "; {spent} mana spent, {left} left"
+cast_mana_spent_after_refund = "; {spent} mana spent after {refund} back, {left} left"
+# Added when the total starts a Runaway.
+cast_runaway = "; a Runaway starts, which the Game Master runs"
+# Added when the spell must hit and the cast succeeded.
+cast_hit = "; {hit}"
+# The roll to hit (casting-spells.md). {rolled_by} is the next sentence when a
+# Game Master stated the casting total, and nothing otherwise; {dice}: the
+# dice as printed; {target}: the highest total that hits.
+hit_landed = "to hit{rolled_by}, {dice} ≤ {target} (DEX): hits"
+hit_missed = "to hit{rolled_by}, {dice} > {target} (DEX): misses"
+hit_rolled_by_the_server = " rolled by the server"
+# The lines the dice log keeps of a cast and its roll to hit. {dice}: the dice
+# as printed.
+dice_log_cast = "{spell} cast: {dice}"
+dice_log_to_hit = "{spell} to hit: {dice}"
+
+# characters.skill_checks' refusals that every roll off the board shares: a
+# skill check, an attribute check and a spell cast (tarmar-studio #194).
+# {name}: the character's name; {attribute}: the attribute's name, capitalised;
+# {dice}: the check's dice; {minimum} and {maximum}: the lowest and highest
+# total they make; {total}: the total a Game Master stated.
+[skill_checks]
+# Why a dead character rolls nothing.
+dead = "{name} is dead and makes no rolls"
+# Why a character at 0 or below in a pool rolls nothing but the survival save.
+unconscious = "{name} is unconscious (a pool at 0 or below) and makes no rolls until healed above 0; only the survival save is rolled"
+# Why a roll under an attribute nobody has recorded is refused.
+attribute_not_recorded = "{attribute} is not recorded yet"
+# Why a Game Master's stated total is refused when the dice cannot make it.
+stated_total_range = "A {dice} total is between {minimum} and {maximum}"
+# How a roll's line writes dice whose total a Game Master stated rather than
+# rolled: {dice} is the dice, {total} the total he stated. A player sets
+# neither this nor the next, which the behaviour check reads off a player's
+# line (#843); the sheet's script writes this sentence too, so it is sent
+# to it with the page.
+stated_dice = "{dice} stated by a Game Master = {total}"
+# What a skill check's line says of the attribute a Game Master named for the
+# skill's own, inside the line's parentheses: {attribute} is the attribute's
+# short name.
+named_by = "{attribute} named by a Game Master"
+# What an attribute check's line says of the modifier a Game Master set on the
+# target: {modifier} is the modifier, signed (+2, -1). A player sets none.
+modifier_set_by = "{modifier} modifier set by a Game Master"
 
 # What the character sheet says about its own records (issue #157).
 [sheet]

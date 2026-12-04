@@ -170,7 +170,12 @@ class PlayerClimbsTheLadderTest(LadderTestCase):
         # The whole line: a player's raise carries no Game Master's note.
         self.assertEqual(
             line,
-            f"{top_rung.name}: 1 → 2 points, mastery {format_skill_level(2)}",
+            refusal_words().magic.learn_line.format(
+                spell=top_rung.name,
+                held=1,
+                points=2,
+                mastery=format_skill_level(2),
+            ),
         )
 
     def test_a_spell_on_no_ladder_has_no_ladder_refusal(self):

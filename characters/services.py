@@ -3385,10 +3385,6 @@ SURVIVAL_SAVE_ON_THE_BOARD = (
     "is fighting on the board, which rolls the survival save each turn itself"
 )
 
-#: Why nobody casts off the board for a fighting character (issue #18), after
-#: the character's name: the board's own turns cast.
-CAST_ON_THE_BOARD = "is fighting on the board, which casts on its own turns; cast there"
-
 #: The history field a survival save is kept under.
 SURVIVAL_SAVE_FIELD = "survival save"
 

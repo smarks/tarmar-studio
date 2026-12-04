@@ -120,7 +120,9 @@ class ChooseSchoolTest(SchoolTestCase):
         self.assertEqual(schools_to_choose(self.character, is_game_master=False), ())
         with self.assertRaises(CharacterChangeError) as refused:
             choose_school(self.character, "Elemental", is_game_master=False)
-        self.assertIn("Roll the school of magic first", str(refused.exception))
+        self.assertEqual(
+            str(refused.exception), refusal_words().magic.school_roll_first
+        )
         self.roll(90)
         self.assertEqual(
             schools_to_choose(self.character, is_game_master=False),
@@ -128,9 +130,19 @@ class ChooseSchoolTest(SchoolTestCase):
         )
         with self.assertRaises(CharacterChangeError) as refused:
             choose_school(self.character, "Elemental", is_game_master=False)
-        self.assertIn("opens Passage, Control, Sky", str(refused.exception))
+        self.assertEqual(
+            str(refused.exception),
+            refusal_words().magic.school_not_opened.format(
+                roll=90, label="Rarer", schools="Passage, Control, Sky"
+            ),
+        )
         line = choose_school(self.character, "Control", is_game_master=False)
-        self.assertEqual(line, "school of magic unchosen → Control")
+        self.assertEqual(
+            line,
+            refusal_words().magic.school_change_line.format(
+                held=refusal_words().magic.unchosen, school="Control"
+            ),
+        )
         self.assertEqual(schools_to_choose(self.character, is_game_master=False), ())
         with self.assertRaises(CharacterChangeError):
             choose_school(self.character, "Passage", is_game_master=False)
@@ -140,10 +152,12 @@ class ChooseSchoolTest(SchoolTestCase):
         self.roll(90)
         line = choose_school(self.character, "Elemental", is_game_master=True)
         self.assertEqual(self.character.magic_school, "Elemental")
-        self.assertIn("outside the Rarer schools the roll opened", line)
+        outside_roll = refusal_words().magic.game_master_school_outside_roll
+        self.assertTrue(line.endswith(f" ({outside_roll.format(label='Rarer')})"))
         unrolled = create_character(self.owner, name="Unrolled")
         line = choose_school(unrolled, "Mending", is_game_master=True)
-        self.assertIn("with no school roll", line)
+        no_roll = refusal_words().magic.game_master_school_no_roll
+        self.assertTrue(line.endswith(f" ({no_roll})"))
         self.assertNotIn("Mending", schools_to_choose(unrolled, is_game_master=True))
 
     def test_a_school_the_table_does_not_name_is_refused_for_everyone(self):

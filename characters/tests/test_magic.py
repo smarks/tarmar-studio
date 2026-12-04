@@ -97,8 +97,7 @@ class ManaTest(BaseTestCase):
             grant_mana(character, -3, is_game_master=True)
         self.assertEqual(
             str(refused.exception),
-            "The Mana Pool holds 6 with 4 spent; it cannot go to 3, below the "
-            "mana spent",
+            refusal_words().magic.pool_below_spent.format(before=6, spent=4, after=3),
         )
         self.assertEqual(character.free_spell_points, 6)
         grant_mana(character, -2, is_game_master=True)

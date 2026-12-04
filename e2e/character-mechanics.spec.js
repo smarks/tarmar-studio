@@ -573,8 +573,11 @@ test.describe('Sheet mechanics', () => {
         await expect(page.locator(`.known-spell[data-spell="${pastTheRung.key}"]`)).toBeVisible();
         await expect(page.locator('#free-points')).toHaveText('0');
         const note = refusal('characters', 'magic', 'game_master_past_the_rung', { rung_below: pastTheRung.below });
-        await expect(page.locator('#recent-changes-rows')).toContainText(`${pastTheRung.name}: 0 → 1 points`);
-        await expect(page.locator('#recent-changes-rows')).toContainText(`(${note})`);
+        // One point is level I (characters.skills.format_skill_level).
+        const taughtLine = refusal('characters', 'magic', 'learn_line', {
+            spell: pastTheRung.name, held: 0, points: 1, mastery: 'I',
+        });
+        await expect(page.locator('#recent-changes-rows')).toContainText(`${taughtLine} (${note})`);
     });
 
     test('#208: a Protection player learns Counter 1, then Counter 2, and a player of another school cannot', async ({ page, browser }) => {

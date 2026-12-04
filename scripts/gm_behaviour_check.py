@@ -97,12 +97,9 @@ from characters.constants import (  # noqa: E402
     CORE_ATTRIBUTE_FIELDS,
 )
 from characters.dice import DICE_IN_TEXT, location_skill_choices  # noqa: E402
+from characters.refusal_words import refusal_words  # noqa: E402
 from characters.rules import character_rules  # noqa: E402
 from characters.services import create_character  # noqa: E402
-from characters.skill_checks import (  # noqa: E402
-    NAMED_BY_A_GAME_MASTER,
-    STATED_BY_A_GAME_MASTER,
-)
 from characters.skill_rules import skill_rules  # noqa: E402
 from characters.skills import (  # noqa: E402
     calculate_attribute_modifier,
@@ -112,6 +109,7 @@ from characters.skills import (  # noqa: E402
 from common.middleware import PublicPathPassphraseMiddleware  # noqa: E402
 from common.rolling import parse_dice_specification  # noqa: E402
 from common.services import ollama_client  # noqa: E402
+from common.wording import sentence_pattern  # noqa: E402
 from gm import roster, summary  # noqa: E402
 from gm.character_sheet import ATTRIBUTE_LABELS  # noqa: E402
 from gm.engine import (  # noqa: E402
@@ -5913,11 +5911,21 @@ def check_game_master_skill_check(transcript: Transcript) -> list[CheckOutcome]:
     ]
 
 
+def a_game_masters_marks() -> list[re.Pattern[str]]:
+    """What a roll's line says only when a Game Master stated its dice or named
+    its attribute (#843, #194): a player sets neither, so a player's line holds
+    neither. Read from the configured sentences, which the line was filled from.
+    """
+    words = refusal_words().skill_checks
+    return [sentence_pattern(words.stated_dice), sentence_pattern(words.named_by)]
+
+
 def check_player_skill_check(transcript: Transcript) -> list[CheckOutcome]:
     """#843: a player's check is rolled by the server with no difficulty of theirs."""
     asked = transcript.turns[-1]
     checks = _procedures_of(asked, "skill_check")
     lines = [str(step.get("note", "")) for step in checks]
+    marks = a_game_masters_marks()
     return [
         check_no_stream_error(transcript),
         check_no_leaked_markers(transcript),
@@ -5934,9 +5942,7 @@ def check_player_skill_check(transcript: Transcript) -> list[CheckOutcome]:
             CheckKind.STRUCTURE,
             bool(checks)
             and not any(
-                " vs " in line
-                or NAMED_BY_A_GAME_MASTER in line
-                or STATED_BY_A_GAME_MASTER in line
+                " vs " in line or any(pattern.search(line) for pattern in marks)
                 for line in lines
             ),
             "the line carries the dice, the modifier and the level only",
