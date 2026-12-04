@@ -1008,7 +1008,9 @@ into `settings.GM_REFUSAL_WORDS`. The characters app's field-table reasons for t
 values only a Game Master sets, and the phrase that marks a Game Master's call
 on a history line, a check's line and the skill check's options, are
 `config/characters-refusals.toml`, read by `characters/refusal_words.py` into
-`settings.CHARACTERS_REFUSAL_WORDS` (issue #85); the sheet's script gets the
+`settings.CHARACTERS_REFUSAL_WORDS` (issue #85); every sentence of the sheet's
+help (`characters/help_text.py`, which writes none of its own) is that file's
+`[help_text]` table, the canon's numbers and the role names filled in (issue #230); the sheet's script gets the
 check's call note in the skill check's answer. The one sentence every app's
 JSON endpoints answer a server failure in is `config/common-refusals.toml`,
 read by `common/refusal_words.py` into `settings.COMMON_REFUSAL_WORDS`: the

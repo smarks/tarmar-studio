@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import os
 import tomllib
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, fields
 from functools import cache
 from pathlib import Path
@@ -138,3 +139,33 @@ def role_names_file() -> Path:
 def role_names() -> RoleNames:
     """The configured names, read once per process from :func:`role_names_file`."""
     return load_role_names(role_names_file())
+
+
+#: The role each placeholder a configured sentence may use stands for:
+#: ``{game_master}`` is the person running the table, ``{dm}`` the same person
+#: informally, ``{ai_game_master}`` the AI. These are role names, not
+#: usernames. Declared once, so a sentence's allowed names and the names code
+#: fills in cannot drift apart.
+_PLACEHOLDER_ROLES: dict[str, Callable[[RoleNames], str]] = {
+    "ai_game_master": lambda names: names.ai.formal,
+    "dm": lambda names: names.human.informal,
+    "game_master": lambda names: names.human.formal,
+}
+
+#: The placeholder names a configured sentence may use to name a role.
+ROLE_PLACEHOLDERS = tuple(_PLACEHOLDER_ROLES)
+
+
+def role_placeholders(names: RoleNames) -> dict[str, str]:
+    """Each role placeholder with the name it stands for, to fill a sentence.
+
+    Args:
+        names: The configured role names.
+
+    Returns:
+        ``{placeholder: name}`` for every name in :data:`ROLE_PLACEHOLDERS`.
+    """
+    return {
+        placeholder: name_of(names)
+        for placeholder, name_of in _PLACEHOLDER_ROLES.items()
+    }
