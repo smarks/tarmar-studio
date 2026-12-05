@@ -971,6 +971,9 @@ def mechanics_context(character: Character, is_game_master: bool) -> dict:
             "grantManaUrl": reverse("characters:grant_mana", args=[character.pk]),
             "chooseSchoolUrl": reverse("characters:choose_school", args=[character.pk]),
             "castSpellUrl": reverse("characters:cast_spell", args=[character.pk]),
+            # How a stated roll's line writes its dice (#194): the script fills
+            # it, so the wording is the one the history line holds.
+            "statedDice": refusal_words().skill_checks.stated_dice,
         },
     }
 

@@ -12,6 +12,7 @@ from django.test import SimpleTestCase, override_settings
 from battle import control, wording
 from battle.tests.rulings_words import rulings_text, with_fixed_words
 from common.tests.refusal_scan import literal_refusals, literal_returns
+from common.wording import sentence_pattern
 
 ROOT = Path(settings.BASE_DIR)
 SHIPPED = ROOT / "config" / "battle-rulings.toml"
@@ -238,6 +239,23 @@ class NoPlaceholderSentenceTest(SimpleTestCase):
             path.write_text('[common]\nplain = "a plain sentence"\n')
             loaded = load_wording(path, Wording, "WORDS_FILE")
             self.assertEqual(loaded.common.plain, "a plain sentence")
+
+
+class SentencePatternTest(SimpleTestCase):
+    """``sentence_pattern`` finds a configured sentence in a line it was filled
+    into (the behaviour check reads a Game Master's marks off a player's roll,
+    tarmar-studio #194)."""
+
+    def test_the_names_match_any_text_and_the_words_match_themselves(self):
+        pattern = sentence_pattern("{dice} stated by a Game Master = {total}")
+        self.assertTrue(pattern.search("check: 3d6 stated by a Game Master = 13 > 12"))
+        self.assertIsNone(pattern.search("check: 3d6 [4, 4, 4] = 12"))
+        self.assertIsNone(pattern.search("3d6 stated by a player = 13"))
+
+    def test_punctuation_in_a_sentence_is_matched_as_written(self):
+        pattern = sentence_pattern("{attribute} (named. by a Game Master)")
+        self.assertTrue(pattern.search("INT (named. by a Game Master)"))
+        self.assertIsNone(pattern.search("INT (named, by a Game Master)"))
 
 
 class BattleLinesAreConfigurationTest(SimpleTestCase):

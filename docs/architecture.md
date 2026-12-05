@@ -1010,8 +1010,15 @@ on a history line, a check's line and the skill check's options, are
 `config/characters-refusals.toml`, read by `characters/refusal_words.py` into
 `settings.CHARACTERS_REFUSAL_WORDS` (issue #85); every sentence of the sheet's
 help (`characters/help_text.py`, which writes none of its own) is that file's
-`[help_text]` table, the canon's numbers and the role names filled in (issue #230); the sheet's script gets the
-check's call note in the skill check's answer. The one sentence every app's
+`[help_text]` table, the canon's numbers and the role names filled in (issue
+#230); the sheet's script gets the check's call note in the skill check's
+answer. The words of choosing a school, learning a spell, granting mana and
+casting off the board are its `[magic]` table, and the refusals and marks every
+roll off the board shares (a dead or unconscious character, an unrecorded
+attribute, a stated total the dice cannot make, the dice a Game Master stated,
+the attribute he named, the modifier he set) its `[skill_checks]` table
+(tarmar-studio #194); `characters/tests/test_magic_words.py` fails when
+`characters/magic.py` writes a word of its own. The one sentence every app's
 JSON endpoints answer a server failure in is `config/common-refusals.toml`,
 read by `common/refusal_words.py` into `settings.COMMON_REFUSAL_WORDS`: the
 endpoints of `battle`, `characters`, `gm` (its views, records and Luck),

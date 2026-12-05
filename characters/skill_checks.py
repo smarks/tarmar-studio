@@ -36,7 +36,7 @@ from .dice import (
     roll_dice_logged,
 )
 from .models import Character
-from .refusal_words import game_master_call_note
+from .refusal_words import game_master_call_note, refusal_words
 from .rules import DiceRollRules, character_rules, game_master_origins_in_words
 from .services import CharacterChangeError, append_dice_log
 from .skill_rules import skill_rules
@@ -49,12 +49,6 @@ from .skills import (
     split_specialised_skill,
 )
 from .weapon_skill import is_weapon_skill
-
-#: How a roll's line marks dice whose total a Game Master stated rather than
-#: rolled, and the attribute a Game Master named for a skill's own. A player
-#: sets neither, which the behaviour check reads off a player's line (#843).
-STATED_BY_A_GAME_MASTER = f"stated by a {GAME_MASTER}"
-NAMED_BY_A_GAME_MASTER = f"named by a {GAME_MASTER}"
 
 #: The Literacy skill's stored name.
 LITERACY_SKILL = "literacy"
@@ -104,14 +98,12 @@ def unconscious_refusal(character: Character) -> str | None:
     one roll left is the survival save. The dead roll nothing at all. The
     -1/-2 bands above 0 are :func:`injury_penalty`'s.
     """
+    words = refusal_words().skill_checks
     if not character.is_alive:
-        return f"{character.name} is dead and makes no rolls"
+        return words.dead.format(name=character.name)
     condition = character.condition
     if condition is not None and not condition.conscious:
-        return (
-            f"{character.name} is unconscious (a pool at 0 or below) and makes "
-            "no rolls until healed above 0; only the survival save is rolled"
-        )
+        return words.unconscious.format(name=character.name)
     return None
 
 
@@ -177,7 +169,9 @@ def attribute_not_recorded(attribute: str) -> str:
         attribute: A field of
             :data:`characters.constants.CHARACTER_ATTRIBUTE_FIELDS`.
     """
-    return f"{attribute.title()} is not recorded yet"
+    return refusal_words().skill_checks.attribute_not_recorded.format(
+        attribute=attribute.title()
+    )
 
 
 def effective_score(character: Character, attribute: str) -> int | None:
@@ -245,7 +239,9 @@ class SkillCheck:
         dice = (
             f"{self.dice} {list(self.faces)} = {self.dice_total}"
             if not self.stated
-            else f"{self.dice} {STATED_BY_A_GAME_MASTER} = {self.dice_total}"
+            else refusal_words().skill_checks.stated_dice.format(
+                dice=self.dice, total=self.dice_total
+            )
         )
         attribute = self.attribute[:3].upper()
         text = (
@@ -257,7 +253,8 @@ class SkillCheck:
             text += f" {self.injury_penalty:+d} injured"
         text += f" = {self.total}"
         if self.substituted:
-            text += f" ({attribute} {NAMED_BY_A_GAME_MASTER})"
+            named_by = refusal_words().skill_checks.named_by.format(attribute=attribute)
+            text += f" ({named_by})"
         if self.difficulty is not None:
             text += f" vs {self.difficulty}"
         if self.outcome:
@@ -464,7 +461,9 @@ def check_stated_total(roll: DiceRollRules, stated_total: int) -> None:
     """
     if not roll.minimum <= stated_total <= roll.maximum:
         raise CharacterChangeError(
-            f"A {roll.dice} total is between {roll.minimum} and {roll.maximum}"
+            refusal_words().skill_checks.stated_total_range.format(
+                dice=roll.dice, minimum=roll.minimum, maximum=roll.maximum
+            )
         )
 
 
@@ -517,7 +516,10 @@ class AttributeCheck:
             f"{self.attribute[:3].upper()} {self.attribute_score}"
             + (f" {self.injury_penalty:+d} injured" if self.injury_penalty else "")
             + (
-                f" {self.modifier:+d} modifier set by a {GAME_MASTER}"
+                " "
+                + refusal_words().skill_checks.modifier_set_by.format(
+                    modifier=f"{self.modifier:+d}"
+                )
                 if self.modifier
                 else ""
             )
@@ -601,7 +603,9 @@ def attribute_check(
     if stated_total is not None:
         check_stated_total(rules, stated_total)
         dice_total = stated_total
-        dice = f"{rules.dice} {STATED_BY_A_GAME_MASTER} = {stated_total}"
+        dice = refusal_words().skill_checks.stated_dice.format(
+            dice=rules.dice, total=stated_total
+        )
     else:
         dice_total, dice = roll_dice_logged(rules.dice, roller)
         append_dice_log(
