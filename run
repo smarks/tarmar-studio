@@ -56,16 +56,24 @@ NPM_COMMANDS = {
 }
 
 
+def hold_through_ctrl_c(signal_number: int, frame: object) -> None:
+    """Signal handler that does nothing: the wrapper outlasts Ctrl-C."""
+
+
 def run_to_the_end(command: list[str], env: dict[str, str]) -> int:
     """Run ``command`` and wait for it, through Ctrl-C.
 
     Ctrl-C reaches the child, which handles it; the wrapper waits for the
     child to finish instead of handing the prompt back while the child is
     still cleaning up (./run ship removes its worktrees on the way out). The
-    child is started before SIGINT is ignored here, so it keeps the default.
+    wrapper is protected before the child exists, so a Ctrl-C at any moment
+    reaches the child and never ends the wrapper. The protection is a handler
+    that does nothing, not SIG_IGN: exec resets a handled signal to its
+    default, so the child keeps the default SIGINT action, where an ignored
+    signal would stay ignored in it.
     """
+    signal.signal(signal.SIGINT, hold_through_ctrl_c)
     process = subprocess.Popen(command, env=env)
-    signal.signal(signal.SIGINT, signal.SIG_IGN)
     return process.wait()
 
 
