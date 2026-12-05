@@ -13,7 +13,7 @@ No Django here: ``gm.engine``'s import chain, which the terminal CLI runs
 without the site's settings, reaches sentences that use these.
 """
 
-from common.role_names import role_names
+from common.role_names import role_names, role_placeholders
 
 _NAMES = role_names()
 
@@ -26,3 +26,7 @@ DMS: str = _NAMES.human.informal_plural
 #: The AI, formally and informally.
 AI_GAME_MASTER: str = _NAMES.ai.formal
 AI_DM: str = _NAMES.ai.informal
+
+#: Each role placeholder (``{game_master}``, ``{dm}``, ``{ai_game_master}``)
+#: with its name, built once, for the configured sentences that name a role.
+ROLE_PLACEHOLDER_VALUES: dict[str, str] = role_placeholders(_NAMES)

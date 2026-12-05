@@ -22,6 +22,7 @@ from django.urls import reverse
 
 from characters import services
 from characters.constants import unnamed_character
+from characters.help_text import GOVERNS_KEY_SUFFIX, WRITTEN_KEY_SUFFIX
 from characters.purse import PurseError, format_purse, given_by_game_master, move_coin
 from characters.refusal_words import load_refusal_words
 from characters.services import CharacterChangeError
@@ -31,7 +32,12 @@ from characters.tests.test_skill_checks import FacesRoller
 from characters.views.characters import skill_check_options_context
 from characters.views.mechanics import GAME_MASTER_CALL_NOTE
 from common.test_helpers import BaseTestCase, create_character
-from common.tests.refusal_scan import fixed_words, literal_refusals, literal_returns
+from common.tests.refusal_scan import (
+    fixed_words,
+    literal_refusals,
+    literal_returns,
+    literal_words,
+)
 
 ROOT = Path(settings.BASE_DIR)
 
@@ -113,6 +119,19 @@ class NothingWrittenInCodeTest(SimpleTestCase):
         self.assertEqual(
             literal_refusals(
                 ROOT / "characters/views/access.py", {"_json_error", "Http404"}
+            ),
+            [],
+        )
+
+    def test_the_sheets_help_writes_no_sentence_of_its_own(self):
+        """Every sentence of ``characters/help_text.py`` is configuration: the
+        module fills the rules' numbers and the role names into it (#230).
+        Any string literal with a letter is a finding, whichever function or
+        call it sits in; only the two key suffixes are structure."""
+        self.assertEqual(
+            literal_words(
+                ROOT / "characters/help_text.py",
+                frozenset({GOVERNS_KEY_SUFFIX, WRITTEN_KEY_SUFFIX}),
             ),
             [],
         )

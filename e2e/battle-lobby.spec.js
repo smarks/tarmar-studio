@@ -142,4 +142,69 @@ test.describe('Battle lobby and remote play', () => {
         await stopCoverage(playerPage, `${testInfo.title} (player context)`);
         await playerContext.close();
     });
+
+    // Issue #210: the player's lobby reloads when the battle starts, and the
+    // page it leaves keeps running until the started page's response
+    // arrives. Its poll used to ask for the reload again on every tick, and
+    // each reload aborts the one before it, so a started page slower to
+    // answer than one poll (a loaded machine) never arrived and the player
+    // stayed in the lobby.
+    // Holding the player's page load for longer than two polls makes that
+    // window certain instead of a matter of load.
+    test('a started page slower than the poll still takes the player out of the lobby', async ({ adminPage, browser }, testInfo) => {
+        test.setTimeout(60000);
+        const battleName = uniqueName('E2E Slow Start');
+        await createBattleViaSetup(adminPage, {
+            name: battleName, fighters: 1, seed: 42, playerSeats: 1,
+        });
+        await expect(adminPage.locator('#battle-status')).toHaveText('Lobby');
+        const battlePath = new URL(adminPage.url()).pathname;
+
+        const playerContext = await browser.newContext();
+        const playerPage = await playerContext.newPage();
+        await startCoverage(playerPage);
+        await submitPassphrase(playerPage);
+        await loginAs(playerPage, TEST_USER);
+        await playerPage.goto(battlePath);
+        await playerPage.click('summary:has-text("Claim this seat")');
+        await playerPage.selectOption('select[name="archetype"]', 'archer');
+        await playerPage.click('button:has-text("Join with a generated fighter")');
+        await playerPage.click('button:has-text("I\'m ready")');
+        await expect(playerPage.locator('.lobby-ready-chip.is-ready')).toBeVisible();
+        await expect(playerPage.locator('#battle-status')).toHaveText('Lobby');
+
+        // From here every load of the battle page is held for two and a half
+        // polls, and every poll sent while one is held is counted.
+        const pollInterval = await playerPage.evaluate(
+            () => window.battlePage.POLL_INTERVAL_MS
+        );
+        const statePath = `${battlePath}state/`;
+        let loadsHeld = 0;
+        let pageLoads = 0;
+        let pollsWhileHeld = 0;
+        playerPage.on('request', (request) => {
+            if (loadsHeld > 0 && new URL(request.url()).pathname === statePath) {
+                pollsWhileHeld += 1;
+            }
+        });
+        await playerPage.route((url) => url.pathname === battlePath, async (route) => {
+            pageLoads += 1;
+            loadsHeld += 1;
+            await new Promise((resolve) => { setTimeout(resolve, pollInterval * 2.5); });
+            loadsHeld -= 1;
+            await route.continue();
+        });
+
+        await expect(adminPage.locator('.lobby-ready-chip.is-ready'))
+            .toBeVisible({ timeout: 15000 });
+        await adminPage.click('.battle-start-form button[type="submit"]');
+        await expect(adminPage.locator('#battle-arena')).toBeVisible({ timeout: 15000 });
+
+        await expect(playerPage.locator('#battle-arena')).toBeVisible({ timeout: 15000 });
+        expect(pageLoads).toBe(1);
+        expect(pollsWhileHeld).toBe(0);
+
+        await stopCoverage(playerPage, `${testInfo.title} (player context)`);
+        await playerContext.close();
+    });
 });

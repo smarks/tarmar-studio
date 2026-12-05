@@ -74,12 +74,16 @@ ollama_is_answering() {
     "$CURL_BIN" -fsS -m 5 "${OLLAMA_LOCAL_URL}/api/version" >/dev/null 2>&1
 }
 
+# Ask first, then judge the deadline. SECONDS counts whole seconds, so it can
+# tick over between setting the deadline and a check made before the first
+# question; with a one-second timeout that check found the deadline already
+# past, and the script gave up without asking Ollama once (issue #183).
 wait_for_ollama() {
     local deadline=$((SECONDS + READINESS_TIMEOUT_SECONDS))
     local have_kickstarted=0
-    while [ "$SECONDS" -lt "$deadline" ]; do
-        if ollama_is_answering; then
-            return 0
+    until ollama_is_answering; do
+        if [ "$SECONDS" -ge "$deadline" ]; then
+            return 1
         fi
         # Ollama is a separate agent, and if it failed to load there is nobody
         # else to notice. Give it half a minute to come up on its own, then
@@ -91,7 +95,7 @@ wait_for_ollama() {
         fi
         sleep 5
     done
-    return 1
+    return 0
 }
 
 publish_address_to_deploy_host() {
