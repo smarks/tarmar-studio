@@ -483,8 +483,13 @@ th {
     font-size: 0.75rem;
     color: var(--colour-ink-faint);
 }
-/* Wide tables scroll horizontally instead of breaking the page. */
+/* Wide tables scroll horizontally instead of breaking the page. The wrapper
+   is positioned, so it is the containing block of what is placed inside the
+   table: a .sr-only span is absolute, and with no positioned ancestor the one
+   in a last column hung off the page's right edge and made the window scroll
+   sideways (issues #62, #233). */
 .table-wrap {
+    position: relative;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
 }
