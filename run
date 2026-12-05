@@ -57,7 +57,7 @@ NPM_COMMANDS = {
 
 
 # What a shell reports for a command that Ctrl-C ended (128 plus SIGINT).
-CTRL_C_STATUS = 130
+CTRL_C_STATUS = 128 + signal.SIGINT
 
 # The Ctrl-C presses the wrapper has seen, so a sequence of commands can stop
 # after the one a press reached instead of starting the next.

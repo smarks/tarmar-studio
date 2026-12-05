@@ -14,6 +14,8 @@ wrapper's process group is killed when its test ends.
 """
 
 import contextlib
+import importlib.machinery
+import importlib.util
 import json
 import os
 import select
@@ -23,6 +25,7 @@ import sys
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
@@ -31,8 +34,21 @@ WAIT_TIMEOUT_SECONDS = 10
 # What a child says when it is ready for Ctrl-C, and what it writes when it ran.
 READY_LINE = "ready"
 WRITTEN_MARKER = "yes"
-# What a shell reports for a command that Ctrl-C ended; ``./run`` names it too.
-CTRL_C_STATUS = 130
+
+
+def load_run() -> ModuleType:
+    """``./run`` loaded as a module; its ``__main__`` guard keeps that inert."""
+    loader = importlib.machinery.SourceFileLoader("run_wrapper", str(RUN_SCRIPT))
+    spec = importlib.util.spec_from_loader("run_wrapper", loader)
+    assert spec is not None
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+# What a shell reports for a command that Ctrl-C ended: read from ``./run``,
+# which names it once.
+CTRL_C_STATUS = load_run().CTRL_C_STATUS
 
 LOAD_RUN = (
     "import importlib.machinery, importlib.util, json, os, signal, sys\n"
