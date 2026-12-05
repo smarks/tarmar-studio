@@ -2367,30 +2367,12 @@ if (typeof module !== 'undefined' && module.exports) {
         log.appendChild(fragment.content);
     }
 
-    /** Poll cadence for lobby seats and awaited player turns. */
-    const POLL_INTERVAL_MS = 2000;
-
-    // The polls this script has started. Each runs until the page goes, and
-    // nothing on the page stops one. The Jest suites outlive the page: they
-    // wire page after page into one jsdom, and a poll left running there
-    // fetches with a later test's mock (#25). stopPagePolls is for them.
-    const pagePolls = new Set();
-
     /**
-     * Run `poll` every POLL_INTERVAL_MS until stopPagePolls or stopPagePoll.
-     * @returns {number} the poll's id, for stopPagePoll
+     * Poll cadence for lobby seats and awaited player turns. The polls run
+     * on api.js's startPagePoll, and one that reloads the page does it once,
+     * through reloadFromPoll (#210).
      */
-    function startPagePoll(poll) {
-        const id = setInterval(poll, POLL_INTERVAL_MS);
-        pagePolls.add(id);
-        return id;
-    }
-
-    /** Stop the one poll `id` names. */
-    function stopPagePoll(id) {
-        clearInterval(id);
-        pagePolls.delete(id);
-    }
+    const POLL_INTERVAL_MS = 2000;
 
     /**
      * What an arena's poll announces, on the arena, when the battle has gone
@@ -2400,12 +2382,6 @@ if (typeof module !== 'undefined' && module.exports) {
      * where nothing cancels it reloads for the server's clean slate.
      */
     const REWOUND_EVENT = 'battle-rewound';
-
-    /** Stop every poll this script has started. */
-    function stopPagePolls() {
-        for (const id of pagePolls) { clearInterval(id); }
-        pagePolls.clear();
-    }
 
     /** Wire the page up. No-op on pages without the battle detail markup. */
     /**
@@ -3055,6 +3031,8 @@ if (typeof module !== 'undefined' && module.exports) {
                 stopPagePoll(pollId);
                 return;
             }
+            // A reload is already under way (#210).
+            if (!pollRunning(pollId)) { return; }
             // Something newer was applied while this was in flight: drop
             // it, and let the next tick ask again.
             if (appliedCount !== appliedWhenAsked) { return; }
@@ -3063,7 +3041,7 @@ if (typeof module !== 'undefined' && module.exports) {
                 const rewound = new CustomEvent(
                     REWOUND_EVENT, { bubbles: true, cancelable: true }
                 );
-                if (arena.dispatchEvent(rewound)) { pageNavigation.reload(); }
+                if (arena.dispatchEvent(rewound)) { reloadFromPoll(pollId); }
                 return;
             }
             const changed = data.status !== currentStatus
@@ -3116,7 +3094,7 @@ if (typeof module !== 'undefined' && module.exports) {
         // this one's poll (#89).
         let pollId = null;
         if (panel && panel.dataset.stateUrl) {
-            pollId = startPagePoll(pollOnce);
+            pollId = startPagePoll(pollOnce, POLL_INTERVAL_MS);
         }
 
         if (button) {
@@ -3217,7 +3195,7 @@ if (typeof module !== 'undefined' && module.exports) {
         const seatsScript = document.getElementById('battle-seats');
         if (!lobby || !seatsScript || !lobby.dataset.stateUrl) { return; }
         let baseline = JSON.stringify(JSON.parse(seatsScript.textContent));
-        startPagePoll(async () => {
+        const lobbyPollId = startPagePoll(async () => {
             if (lobbyEditing(lobby, document.activeElement)) { return; }
             let response;
             try {
@@ -3227,11 +3205,13 @@ if (typeof module !== 'undefined' && module.exports) {
             }
             if (!response.ok) { return; }
             const data = await response.json();
+            // An earlier tick's answer has already reloaded the page (#210).
+            if (!pollRunning(lobbyPollId)) { return; }
             if (data.status !== 'lobby'
                     || JSON.stringify(data.seats) !== baseline) {
-                pageNavigation.reload();
+                reloadFromPoll(lobbyPollId);
             }
-        });
+        }, POLL_INTERVAL_MS);
     }
 
     if (typeof document !== 'undefined') {
@@ -3270,9 +3250,9 @@ if (typeof module !== 'undefined' && module.exports) {
             initScoringToggle,
             initBattlePage,
             initLobbyPage,
-            stopPagePolls,
+            POLL_INTERVAL_MS,
             REWOUND_EVENT,
         };
     }
-    root.battlePage = { initBattlePage, initLobbyPage, REWOUND_EVENT };
+    root.battlePage = { initBattlePage, initLobbyPage, REWOUND_EVENT, POLL_INTERVAL_MS };
 }(typeof window !== 'undefined' ? window : globalThis));
