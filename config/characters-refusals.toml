@@ -115,7 +115,9 @@ not_found = "Character not found"
 # the record stores it; {points}: the points the file gives it.
 game_master_kept_skill = "import kept {skill} ({points} points): a skill only a Game Master may start, kept because a Game Master imported it"
 
-# characters.help_text's configured words (tarmar-studio #208).
+# characters.help_text's configured words: every sentence of the character
+# sheet's help (tarmar-studio #230, #208, #201). The help fills the canon's
+# numbers and the role names into them; it writes no sentence of its own.
 [help_text]
 # Ends the help beside the free skill points when the canon names skills only
 # a Game Master starts. {skills}: those skills, by name.
@@ -145,6 +147,98 @@ fatigue_counts_best_of = "It feeds Fatigue and Body when it is the best of {attr
 skill_modifier = "Skills using {attribute} add its modifier to their {dice} roll, trained or not."
 attribute_check = "A check on {attribute} alone is {dice} ≤ its score."
 any_attribute = "an attribute"
+
+# Every other entry of the sheet's help, in whole (#230). A key ending _help
+# is one entry as written, named for its help key without the ending
+# ("body_help" is the help beside Body). Each may name the roles: {game_master},
+# {dm}, {ai_game_master}. These are role names (common.role_names), filled from
+# config/role-names.toml; they are not usernames, which is what
+# {game_master} is in config/battle-rulings.toml. The numbers the entries state
+# ("3d6 ≤ CON", the injury bands, the cost ladder 1, 3, 6, ...) are no rules
+# file's, so they stay in the words.
+body_help = "Hit-point pool that absorbs physical damage. 2/3 of Fatigue, rounded up. At zero Body you are unconscious; dying starts once you pass minus half your starting Body (see Injury Thresholds)."
+injury_thresholds_help = "Breakpoints for either pool as it drops: -1 to all rolls at or below half its starting value, -2 from 5 down to 1, unconscious at 0, a survival save (3d6 ≤ CON) every turn past minus half, and penalized saves past minus the full starting value. Whichever pool is worse governs. The line above the table shows where your pools stand now."
+survival_save_help = "Roll 3d6 each turn against CON. Past minus your full starting pool the roll is penalized by how far past that mark you are, so at -35 with a starting 30 you need 3d6 ≤ CON - 5. Saves continue every turn until you are healed above the threshold or you fail one and die."
+physical_help = "Composite of bodily prowess. Half the sum of effective STR, DEX, and CON, rounded up."
+mental_help = "Composite of mental acuity. Half the sum of effective WIS, INT, and CHA, rounded up."
+appearance_help = "Roll 1d6: 1 is pretty, 6 is ugly, 2-5 unremarkable. A 1 or 6 stands as rolled — ask the {game_master} to further qualify what it means."
+provenance_class_help = "Social class and title from the Provenance roll (Nobility, Merchant, or Commoner, plus a rolled detail). Descriptive only — the app wires no starting equipment, coin, or roll modifiers to it; see the Provenance rules page."
+free_spell_points_help = "The Mana Pool: the Magic track's Spell Point results, plus any mana a {game_master} grants. Skill points do not convert into it. Spells are learned by putting skill points into them (level I casts the spell); casting costs mana equal to the spell's level and rolls 3d6 ≤ INT or WIS."
+experience_term_help = "Years of past life lived before play. Each year picks a track (Merchant, Laborer, Magic, etc.), rolls a skill and a survival check, and grants XP."
+total_xp_help = "Lifetime experience. Drives your level. Earned in play and prior experience; only a {game_master} can change it by hand."
+armor_stops_help = "Damage reduction subtracted from each hit before it touches your Body. Summed across your worn armor and the shield in use: one shield, carried outside the pack, and none beside a two-handed weapon."
+armor_dex_penalty_help = "Negative modifier applied to all DEX checks. Summed across your worn armor and the shield in use (one shield, carried outside the pack). Heavier gear = larger penalty."
+weapon_to_hit_help = "The to-hit modifier of the weapon in hand: the one you ready in the equipment list, else the first carried outside the pack. A swing gets its own weapon's modifier, never a sum of several."
+dex_combat_mod_help = "Your aim: floor((combat DEX - 10) / 2), added to every attack d20. Combat DEX is your DEX after aging penalties and after the Armor DEX Penalty of your worn armor and shield, so heavy gear drags your aim down as well as protecting you."
+dodge_modifier_help = "What you add to an attacker's Target Number when someone swings at you — the same combat DEX modifier as your DEX Combat Mod (aging and armor included), floored at zero, so a clumsy or heavily armored character never makes themselves easier to hit."
+attack_resolution_help = "Rolls one d20 attack on the server and shows the whole breakdown: Target Number (weapon class vs the defender's armor, plus shield and dodge), your to-hit total, the roll, and damage after stops. A natural 20 rolls to confirm a severe critical; a natural 1 rolls the fumble subtable. The four '{dm} supplies' fields describe your target — ask the {game_master} for them. The skill added is decided from the weapon: a Weapon skill gives its full level with the weapon it was taken for and half with another of the same class; Archery covers bows and crossbows. The to-hit and damage modifiers used are the selected weapon's own, not the inventory-wide sums the tiles above show."
+
+# The entries that state numbers the canon's rules files hold: the numbers are
+# filled in from the loaded rules, and the words around them are these.
+# Fatigue's help. {formula}: the canon's sum ("CON + WIS + INT + ... fatigue roll").
+fatigue = "Total stamina pool. Spent for spells, special maneuvers, and exhaustion. Formula: {formula}."
+# What the roll is called in that sum, as its last term.
+fatigue_roll_term = "fatigue roll"
+# The Fatigue roll's help. {dice}: the canon's dice; the roles by name.
+fatigue_roll = "The {dice} roll folded into Fatigue. Rolled once, by the server: roll it here, or in an {ai_game_master} session. Only a {game_master} can have it rolled again."
+# Wealth's help. {coins}: each level and its starting coin, from the canon.
+wealth_level = "Lifestyle tier you can sustain between adventures — rolled separately from Provenance. Sets starting coin: {coins}."
+# The origin's help is these sentences in order, the ones the canon leaves
+# nothing for left out. The first.
+location_intro = "Where your character grew up."
+# What each origin grants. {grants}: one origin_grant for each origin that
+# grants a skill, separated by semicolons.
+origin_grants = "{grants}."
+# One origin's grant. {origin}: the origin; {skills}: the skill it grants, or
+# its skills with the word for "or" between them.
+origin_grant = "{origin} grants {skills}"
+# The same, for an origin that grants a choice of skills. {grant}: the origin_grant.
+origin_grant_choice = "{grant} — your choice, rename the granted skill to switch"
+# What changing the origin does to the granted skill's points: when the grant
+# is one point, then {points} of them, spelled out.
+grant_moves_one = "the one point the old origin gave is taken back, points you bought stay, and the new origin's point is added"
+grant_moves_many = "the {points} points the old origin gave are taken back, points you bought stay, and the new origin's {points} are added"
+# The rules of the origin and the literacy check. {moves}: grant_moves_one or
+# grant_moves_many; {dice}: the canon's literacy dice; {hardest_origin}:
+# hardest_origin, or nothing when no one origin is hardest.
+location_rules = "Changing the origin moves the grant: {moves}. Roll or choose the origin before rolling literacy; a rolled origin is final, and only a {game_master} can change it. The literacy check is the check to read at all, not the Literacy skill, and the origin's number is a penalty on it — added to the {dice} roll, equivalently taken off INT{hardest_origin}. Roll it once with Roll literacy; a {game_master} may roll it again. Once it is rolled only a {game_master} can change the origin, and doing so rolls literacy again against the new one."
+# Ends the clause above when exactly one origin has the largest penalty.
+# {origin}: that origin.
+hardest_origin = ", so the {origin} origin makes letters hardest to come by"
+# Ends the origin's help when the canon leaves some origin to the Game Master.
+# {origins}: those origins, named as the canon names them.
+game_master_origin = "{origins} has no check to roll: the {game_master} rules whether the character can read, and that ruling fixes the origin the way a roll does."
+# The free skill points' help. {arcane_cost}: arcane_cost, or nothing when
+# Arcane costs the plain ladder.
+free_skill_points = "Unspent points from earned experience. Allocate via the + button on any skill. There is no maximum level: each level costs one point more than the last (1, 3, 6, 10, 15, 21, ... points in total){arcane_cost}."
+# {skill}: the skill, by name; {multiple}: cost_double, cost_triple or cost_times.
+arcane_cost = ", and {skill} costs {multiple} all the way up"
+cost_double = "double"
+cost_triple = "triple"
+# Any other multiple. {multiplier}: the number.
+cost_times = "{multiplier}×"
+# The skill check's help. {dice}: the canon's dice; {success} and {failure}:
+# the naturals that always succeed and always fail; {checks}: the sentences
+# that say how an attribute counts in checks, the same as each attribute's.
+skill_check = "Roll {dice} + the governing attribute's modifier + your skill level against the difficulty the {game_master} sets. A natural {success} always succeeds, a natural {failure} always fails. {checks}"
+# Encumbrance's help. {levels}: each level as encumbrance_level, separated by
+# commas, the first capitalised.
+encumbrance = "Carry-weight tier based on STR. {levels}. Each tier applies movement penalties and restricts faster gaits."
+# One level. {level}: its name; {bound}: what it carries up to.
+encumbrance_level = "{level} ({bound})"
+# The bound of a level: the last, past every multiple; one times STR; any other
+# multiple, where {multiplier} is the number.
+load_bound_above = "above"
+load_bound_strength = "≤STR"
+load_bound_multiple = "≤{multiplier}×STR"
+# Movement's help. {distances}: each gait as movement_distance, separated by
+# commas; {caps}: each cap as movement_cap, each after a semicolon, or nothing.
+movement = "Hexes moved per gait: base distance ({distances}) plus your movement modifier (CON + STR + DEX modifiers), minus any encumbrance movement penalty. A struck-through gait is forbidden by encumbrance or worn armor{caps}."
+# {gait}: the gait; {distance}: its base distance in hexes.
+movement_distance = "{gait} {distance}"
+# A level that caps the slowest gait. {level}: the level; {gait}: the slowest
+# gait; {hexes}: the cap.
+movement_cap = "{level} caps {gait} at {hexes} hex regardless of the formula"
 
 # The Create a Character page's guidance for a newcomer (tarmar-studio #199,
 # #201). Agree with the public rules pages (Characters > Attributes): say

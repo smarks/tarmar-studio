@@ -893,6 +893,14 @@ class Character(models.Model):
     rolled_fields = models.JSONField(
         default=list, db_default=[], blank=True, validators=[validate_rolled_fields]
     )
+    # The pools (CurrentCondition.pools) the last survival save off the board
+    # was rolled against, or "": what holds a player to one save for each
+    # state of the pools (issue #839 review). Written by the save
+    # (services.apply_survival_save, issue #228) and cleared once the pools
+    # move off those (services.release_survival_save); carried over only by
+    # a Game Master's import. Before #228 this was read out of the history,
+    # whose cap dropped it after 50 other changes.
+    last_survival_save_pools = models.TextField(blank=True, default="", db_default="")
 
     # Skills data
     skills = models.JSONField(

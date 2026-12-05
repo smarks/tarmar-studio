@@ -293,10 +293,21 @@ class GoldenSeedsStillFinishTest(BaseTestCase):
         # which said the bleeding is "GM-adjudicated" and now says it is "for
         # the Game Master to adjudicate". Nobody here enters hand-to-hand, so
         # the new break-away pricing (engine #64) never comes up.
+        #
+        # Re-pinned for tarmar-engine v0.9.27. No decision and no die
+        # changed: Yaria still wins at 37, in the same 824 lines. Three lines
+        # changed wording only, the three DISENGAGE forecasts v0.9.10 began
+        # naming a hex for: each now names the step by compass point (engine
+        # #92). Turn 28's read "Step away toward (1, 4)" and now reads "Step
+        # away to the south-east"; turns 33 and 37 are the same change. No
+        # other line changed, so the rest of the release (engine #85, #86,
+        # #87, #90) moves no choice and no forecast in this seed: Dorra had a
+        # hex to step to each time she disengaged, nobody casts, and nobody
+        # enters hand-to-hand.
         self.assertEqual(battle.turn_number, 37)
         self.assertEqual(
             stream_hash(battle),
-            "449034448bac671f368909f6986ca8f5e88ed9794a6e98bfbe79268d992de03a",
+            "fed7faf73e5be5a49ea70accd1fb86a35433255b95018706fc168eed39f09b48",
         )
 
     def test_classic_golden_seed_unchanged(self):

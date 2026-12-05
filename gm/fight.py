@@ -1099,6 +1099,12 @@ def start_fight(
             keep_generated=False,
             beast_slugs=beast_slugs,
             character_ids=tuple(character.pk for character in party),
+            # Each character is seated to its owner (issue #853): in a Game
+            # Master's session a party of his players' characters is played
+            # by the players, and he takes a seat only for an owner who is
+            # absent, through battle.services.take_seat, which the battle
+            # log records.
+            seated_character_ids=tuple(character.pk for character in party),
             character_teams=(PARTY_TEAM,) * len(party),
             beast_teams=(FOE_TEAM,) * len(beast_slugs),
             control_mode=control.AUTOMATIC,
@@ -1107,14 +1113,6 @@ def start_fight(
             writes_to_records=True,
         )
         _label_foes_on_the_board(battle, foes)
-        # Each character is seated to its owner (issue #853): in a Game
-        # Master's session a party of his players' characters is played by
-        # the players, and he takes a seat only for an owner who is absent,
-        # through battle.services.take_seat, which the battle log records.
-        for character in party:
-            battle.combatants.filter(character_id=character.pk).update(
-                player_id=character.user_id, control_mode=control.MANUAL
-            )
         # The foes are the Game Master's side, not the player's (#762,
         # coordinator's ruling under the standing rule; Spencer may
         # overrule). The player made the battle, so without this they could

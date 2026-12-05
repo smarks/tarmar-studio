@@ -6,24 +6,32 @@ user closes it) and needs no JavaScript.
 
 Keep entries short: a few short sentences. The wiki has the full rules.
 
-Every sentence that states a number a canon rules file holds is built from the
-loaded rules when the help is first asked for (issue #68), never at import.
-What is said of the skills only a Game Master starts is configured wording
-(``config/characters-refusals.toml``, tarmar-studio #208), filled with the
-canon's list.
-Each core attribute's help is configured wording too, in the same file's
-``[help_text]`` table (tarmar-studio #201): what the Attributes rules page says
-it governs, then its part in Fatigue, how it counts in checks and, for INT,
-the literacy check, each filled from the loaded rules. The checks sentences
-are the skill check's help's too, so the rule is stated once.
-Left as written, because no rules file holds them: the injury bands and the
-survival save, the casting dice, Body's 2/3, Physical and Mental's halves, the
-Appearance roll, the skill cost ladder (1, 3, 6, ...), and the aim and dodge
-formulas, which are the engine's (stages 6 and 7).
+Every sentence of every entry is configured wording, in the ``[help_text]``
+table of ``config/characters-refusals.toml`` (tarmar-studio #230, #208, #201),
+and this module writes none: it fills the loaded rules' numbers and the role
+names into the sentences. The numbers a canon rules file holds are built from
+the loaded rules when the help is first asked for (issue #68), never at
+import. The entries that state no number a rules file holds (the injury bands
+and the survival save, the casting dice, Body's 2/3, Physical and Mental's
+halves, the Appearance roll, the skill cost ladder (1, 3, 6, ...), and the aim
+and dodge formulas, which are the engine's, stages 6 and 7) are the keys
+ending ``_help``, each filled with the role names only. What is said of the
+skills only a Game Master starts is filled with the canon's list. Each core
+attribute's help is what the Attributes rules page says it governs, then its
+part in Fatigue, how it counts in checks and, for INT, the literacy check,
+each filled from the loaded rules; the checks sentences are the skill check's
+help's too, so the rule is stated once. The words that join a list ("and",
+"or") are the battle page's (``common.and_word`` and ``common.or_word`` in
+``config/battle-rulings.toml``).
+
+The words are Django settings and are read only when the help is first asked
+for: this module is imported where there are none (the command-line Games
+Master), so nothing here may read them while it imports.
 """
 
 import functools
 from collections.abc import Mapping
+from dataclasses import fields
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
@@ -37,7 +45,8 @@ from characters.rules import (
 from characters.skill_rules import skill_rules
 from characters.skills import ARCANE_SKILL_NAME
 from common.number_words import number_in_words
-from common.roles import AI_GAME_MASTER, DM, GAME_MASTER
+from common.prose_list import listed_in_words
+from common.roles import ROLE_PLACEHOLDER_VALUES
 from reference.rules_file import derived_from_rules
 
 if TYPE_CHECKING:
@@ -45,123 +54,42 @@ if TYPE_CHECKING:
     # Django settings (the command-line Games Master).
     from characters.refusal_words import HelpTextWords
 
-#: What a skill cost multiple is called in prose; any other multiple is "N×".
-_COST_MULTIPLE_WORDS = {2: "double", 3: "triple"}
-
-
-#: The entries that state no number a rules file holds, as written.
-_WRITTEN_HELP: Mapping[str, str] = MappingProxyType(
-    {
-        # Derived
-        "body": (
-            "Hit-point pool that absorbs physical damage. 2/3 of Fatigue, rounded up. "
-            "At zero Body you are unconscious; dying starts once you pass minus half "
-            "your starting Body (see Injury Thresholds)."
-        ),
-        "injury_thresholds": (
-            "Breakpoints for either pool as it drops: -1 to all rolls at or below "
-            "half its starting value, -2 from 5 down to 1, unconscious at 0, a "
-            "survival save (3d6 ≤ CON) every turn past minus half, and penalized "
-            "saves past minus the full starting value. Whichever pool is worse "
-            "governs. The line above the table shows where your pools stand now."
-        ),
-        "survival_save": (
-            "Roll 3d6 each turn against CON. Past minus your full starting pool the "
-            "roll is penalized by how far past that mark you are, so at -35 with a "
-            "starting 30 you need 3d6 ≤ CON - 5. Saves continue every turn until "
-            "you are healed above the threshold or you fail one and die."
-        ),
-        "physical": (
-            "Composite of bodily prowess. Half the sum of effective STR, DEX, and "
-            "CON, rounded up."
-        ),
-        "mental": (
-            "Composite of mental acuity. Half the sum of effective WIS, INT, and "
-            "CHA, rounded up."
-        ),
-        # Physical
-        "appearance": (
-            "Roll 1d6: 1 is pretty, 6 is ugly, 2-5 unremarkable. A 1 or 6 stands "
-            f"as rolled — ask the {GAME_MASTER} to further qualify what it means."
-        ),
-        # Provenance / wealth
-        "provenance_class": (
-            "Social class and title from the Provenance roll (Nobility, Merchant, "
-            "or Commoner, plus a rolled detail). Descriptive only — the app wires "
-            "no starting equipment, coin, or roll modifiers to it; see the "
-            "Provenance rules page."
-        ),
-        # Skills / experience
-        "free_spell_points": (
-            "The Mana Pool: the Magic track's Spell Point results, plus any mana a "
-            f"{GAME_MASTER} grants. Skill points do not convert into it. Spells are "
-            "learned by putting skill points into them (level I casts the spell); "
-            "casting costs mana equal to the spell's level and rolls 3d6 ≤ INT or "
-            "WIS."
-        ),
-        "experience_term": (
-            "Years of past life lived before play. Each year picks a track (Merchant, "
-            "Laborer, Magic, etc.), rolls a skill and a survival check, and grants XP."
-        ),
-        "total_xp": (
-            "Lifetime experience. Drives your level. Earned in play and prior "
-            f"experience; only a {GAME_MASTER} can change it by hand."
-        ),
-        # Combat / equipment
-        "armor_stops": (
-            "Damage reduction subtracted from each hit before it touches your Body. "
-            "Summed across your worn armor and the shield in use: one shield, "
-            "carried outside the pack, and none beside a two-handed weapon."
-        ),
-        "armor_dex_penalty": (
-            "Negative modifier applied to all DEX checks. Summed across your "
-            "worn armor and the shield in use (one shield, carried outside the "
-            "pack). Heavier gear = larger penalty."
-        ),
-        "weapon_to_hit": (
-            "The to-hit modifier of the weapon in hand: the one you ready in the "
-            "equipment list, else the first carried outside the pack. A swing "
-            "gets its own weapon's modifier, never a sum of several."
-        ),
-        "dex_combat_mod": (
-            "Your aim: floor((combat DEX - 10) / 2), added to every attack d20. "
-            "Combat DEX is your DEX after aging penalties and after the Armor DEX "
-            "Penalty of your worn armor and shield, so heavy gear drags your aim "
-            "down as well as protecting you."
-        ),
-        "dodge_modifier": (
-            "What you add to an attacker's Target Number when someone swings at "
-            "you — the same combat DEX modifier as your DEX Combat Mod (aging and "
-            "armor included), floored at zero, so a clumsy or heavily armored "
-            "character never makes themselves easier to hit."
-        ),
-        "attack_resolution": (
-            "Rolls one d20 attack on the server and shows the whole breakdown: "
-            "Target Number (weapon class vs the defender's armor, plus shield and "
-            "dodge), your to-hit total, the roll, and damage after stops. A natural "
-            "20 rolls to confirm a severe critical; a natural 1 rolls the fumble "
-            f"subtable. The four '{DM} supplies' fields describe your target — ask the "
-            f"{GAME_MASTER} for them. The skill added is decided from the weapon: a Weapon skill "
-            "gives its full level with the weapon it was taken for and half with "
-            "another of the same class; Archery covers bows and crossbows. The "
-            "to-hit and damage "
-            "modifiers used are the selected weapon's own, not the inventory-wide "
-            "sums the tiles above show."
-        ),
-    }
-)
-
+#: What ends the ``[help_text]`` key of an entry that states no number a rules
+#: file holds: ``body_help`` is the help beside Body, whole.
+WRITTEN_KEY_SUFFIX = "_help"
 
 #: What ends the ``[help_text]`` key that says what an attribute governs:
 #: ``strength_governs`` for STR, and so on for each field name.
 GOVERNS_KEY_SUFFIX = "_governs"
 
 
-def _in_a_series(names: tuple[str, ...]) -> str:
-    """Names as prose lists them: "DEX and STR", "DEX, STR and CON"."""
-    if len(names) < 2:
-        return "".join(names)
-    return f"{', '.join(names[:-1])} and {names[-1]}"
+def _said(sentence: str, **values: object) -> str:
+    """A configured sentence with its ``{names}`` filled.
+
+    Every sentence may name the roles, so each is filled with them whether it
+    does or not; a name a sentence leaves out is simply unused.
+
+    Args:
+        sentence: The configured sentence.
+        **values: What fills the sentence's other names.
+    """
+    return sentence.format(**ROLE_PLACEHOLDER_VALUES, **values)
+
+
+def _written_help(words: "HelpTextWords") -> Mapping[str, str]:
+    """The entries that state no number a rules file holds: each ``*_help``
+    key of the configured words, under its name without the ending.
+
+    Args:
+        words: The configured help words.
+    """
+    return {
+        word_field.name.removesuffix(WRITTEN_KEY_SUFFIX): _said(
+            getattr(words, word_field.name)
+        )
+        for word_field in fields(words)
+        if word_field.name.endswith(WRITTEN_KEY_SUFFIX)
+    }
 
 
 def _governed_by_a_skill(field_name: str) -> bool:
@@ -201,13 +129,14 @@ def _checks_help(words: "HelpTextWords", attribute: str, *, governed: bool) -> s
     return f"{skill_modifier} {attribute_check}"
 
 
-def _fatigue_part(words: "HelpTextWords", short_name: str) -> str:
+def _fatigue_part(words: "HelpTextWords", short_name: str, and_word: str) -> str:
     """Whether the attribute counts toward Fatigue, from the canon's sum, in
     the configured words; "" when it does not.
 
     Args:
         words: The configured help words.
         short_name: The attribute as the rules file names it ("CON").
+        and_word: The word before the last of a list ("and").
     """
     fatigue = character_rules().fatigue_roll
     # A best_of of one is added plainly, as the formula writes it.
@@ -215,13 +144,15 @@ def _fatigue_part(words: "HelpTextWords", short_name: str) -> str:
         return f" {words.fatigue_counts}"
     if short_name in fatigue.best_of:
         best_of = words.fatigue_counts_best_of.format(
-            attributes=_in_a_series(fatigue.best_of)
+            attributes=listed_in_words(fatigue.best_of, and_word=and_word)
         )
         return f" {best_of}"
     return ""
 
 
-def _attribute_help(words: "HelpTextWords", field_name: str, short_name: str) -> str:
+def _attribute_help(
+    words: "HelpTextWords", field_name: str, short_name: str, and_word: str
+) -> str:
     """One core attribute's help (tarmar-studio #201): what it governs, the
     literacy check for INT, its part in Fatigue and how it counts in checks.
 
@@ -229,6 +160,7 @@ def _attribute_help(words: "HelpTextWords", field_name: str, short_name: str) ->
         words: The configured help words.
         field_name: The attribute's field name ("constitution").
         short_name: The attribute as the rules file names it ("CON").
+        and_word: The word before the last of a list ("and").
     """
     governs = getattr(words, f"{field_name}{GOVERNS_KEY_SUFFIX}")
     literacy = ""
@@ -236,83 +168,71 @@ def _attribute_help(words: "HelpTextWords", field_name: str, short_name: str) ->
         check = character_rules().literacy_roll.check_text(0)
         literacy = f" {words.literacy_check.format(check=check)}"
     checks = _checks_help(words, short_name, governed=_governed_by_a_skill(field_name))
-    return f"{governs}{literacy}{_fatigue_part(words, short_name)} {checks}"
+    fatigue_part = _fatigue_part(words, short_name, and_word)
+    return f"{governs}{literacy}{fatigue_part} {checks}"
 
 
-def _fatigue_help() -> str:
+def _fatigue_help(words: "HelpTextWords") -> str:
     """Fatigue's help, with the canon's sum."""
-    return (
-        "Total stamina pool. Spent for spells, special maneuvers, and exhaustion. "
-        f"Formula: {character_rules().fatigue_roll.formula('fatigue roll')}."
-    )
+    formula = character_rules().fatigue_roll.formula(words.fatigue_roll_term)
+    return _said(words.fatigue, formula=formula)
 
 
-def _fatigue_roll_help() -> str:
+def _fatigue_roll_help(words: "HelpTextWords") -> str:
     """The Fatigue roll's help, with the canon's dice."""
-    return (
-        f"The {character_rules().fatigue_roll.dice} roll folded into Fatigue. "
-        f"Rolled once, by the server: roll it here, or in an {AI_GAME_MASTER} "
-        f"session. Only a {GAME_MASTER} can have it rolled again."
-    )
+    return _said(words.fatigue_roll, dice=character_rules().fatigue_roll.dice)
 
 
-def _wealth_level_help() -> str:
+def _wealth_level_help(words: "HelpTextWords") -> str:
     """Wealth's help, with each level's starting coin from the canon."""
     coins = ", ".join(
         f"{row.label} {row.coin_text}" for row in character_rules().wealth.rows
     )
-    return (
-        "Lifestyle tier you can sustain between adventures — rolled separately "
-        f"from Provenance. Sets starting coin: {coins}."
-    )
+    return _said(words.wealth_level, coins=coins)
 
 
-def _origin_grant_moves() -> str:
+def _origin_grant_moves(words: "HelpTextWords") -> str:
     """What changing the origin does to its granted skill's points."""
     points = character_rules().location.skill_points
     if points == 1:
-        return (
-            "the one point the old origin gave is taken back, points you bought "
-            "stay, and the new origin's point is added"
-        )
-    spelled = number_in_words(points)
-    return (
-        f"the {spelled} points the old origin gave are taken back, points you "
-        f"bought stay, and the new origin's {spelled} are added"
-    )
+        return words.grant_moves_one
+    return _said(words.grant_moves_many, points=number_in_words(points))
 
 
-def _origin_grants() -> str:
+def _origin_grants(words: "HelpTextWords", or_word: str) -> str:
     """What each origin grants, read off the canon's location table (#151).
 
     "City grants Street Smarts; Village grants Street Smarts or Survival —
     your choice, rename the granted skill to switch; Rural grants Survival."
     on the public pages; "" when no origin grants a skill.
+
+    Args:
+        words: The configured help words.
+        or_word: The word between a grant's skills ("or").
     """
     grants = []
     for row in character_rules().location.rows:
         if not row.skills:
             continue
-        grant = f"{row.label} grants {' or '.join(row.skills)}"
+        grant = _said(
+            words.origin_grant, origin=row.label, skills=f" {or_word} ".join(row.skills)
+        )
         if len(row.skills) > 1:
-            grant += " — your choice, rename the granted skill to switch"
+            grant = _said(words.origin_grant_choice, grant=grant)
         grants.append(grant)
-    return f" {'; '.join(grants)}." if grants else ""
+    return _said(words.origin_grants, grants="; ".join(grants)) if grants else ""
 
 
-def _game_master_origin_help() -> str:
+def _game_master_origin_help(words: "HelpTextWords") -> str:
     """What happens at an origin the rules leave to the Game Master, named as
     the canon's location table names it (#151); "" when it has none."""
     origins = game_master_origins_in_words(character_rules())
     if not origins:
         return ""
-    return (
-        f" {origins} has no check to roll: the {GAME_MASTER} rules whether the "
-        "character can read, and that ruling fixes the origin the way a roll does."
-    )
+    return _said(words.game_master_origin, origins=origins)
 
 
-def _hardest_origin_help() -> str:
+def _hardest_origin_help(words: "HelpTextWords") -> str:
     """Which origin makes letters hardest to come by, read off the canon's
     location table: the one row with the largest literacy penalty (#151).
 
@@ -331,26 +251,31 @@ def _hardest_origin_help() -> str:
     hardest = [row.label for row in checked if row.literacy_modifier == largest]
     if len(hardest) != 1:
         return ""
-    return f", so the {hardest[0]} origin makes letters hardest to come by"
+    return _said(words.hardest_origin, origin=hardest[0])
 
 
-def _location_help() -> str:
+def _location_help(words: "HelpTextWords", or_word: str) -> str:
     """The origin's help, with what each origin grants, the grant's points,
     the literacy dice and the origin left to the Game Master, all from the
-    loaded canon."""
-    return (
-        f"Where your character grew up.{_origin_grants()} Changing the origin "
-        f"moves the grant: {_origin_grant_moves()}. Roll or choose the origin "
-        "before rolling literacy; a rolled origin is final, and only a "
-        f"{GAME_MASTER} can change it. The literacy check is "
-        "the check to read at all, not the Literacy skill, and the origin's "
-        "number is a penalty on it — added to the "
-        f"{character_rules().literacy_roll.dice} roll, equivalently taken "
-        f"off INT{_hardest_origin_help()}. Roll "
-        f"it once with Roll literacy; a {GAME_MASTER} may roll it again. Once "
-        f"it is rolled only a {GAME_MASTER} can change the origin, and doing so "
-        f"rolls literacy again against the new one.{_game_master_origin_help()}"
+    loaded canon.
+
+    Args:
+        words: The configured help words.
+        or_word: The word between a grant's skills ("or").
+    """
+    rules = _said(
+        words.location_rules,
+        moves=_origin_grant_moves(words),
+        dice=character_rules().literacy_roll.dice,
+        hardest_origin=_hardest_origin_help(words),
     )
+    parts = (
+        words.location_intro,
+        _origin_grants(words, or_word),
+        rules,
+        _game_master_origin_help(words),
+    )
+    return " ".join(part for part in parts if part)
 
 
 def _game_master_started_help(game_master_started_words: str) -> str:
@@ -365,31 +290,41 @@ def _game_master_started_help(game_master_started_words: str) -> str:
     if not started:
         return ""
     skills = ", ".join(skill_name.title() for skill_name in started)
-    return f" {game_master_started_words.format(skills=skills)}"
+    return game_master_started_words.format(skills=skills)
 
 
-def _free_skill_points_help(game_master_started_words: str) -> str:
+def _multiple_in_words(words: "HelpTextWords", multiple: int) -> str:
+    """A skill cost multiple as prose: the configured "double" and "triple",
+    and "N×" for any other.
+
+    Args:
+        words: The configured help words.
+        multiple: The multiple, over one.
+    """
+    named = {2: words.cost_double, 3: words.cost_triple}
+    return named.get(multiple) or _said(words.cost_times, multiplier=multiple)
+
+
+def _free_skill_points_help(words: "HelpTextWords") -> str:
     """Free points' help, with Arcane's cost multiple and the skills only a
     Game Master starts, both from the canon.
 
     Args:
-        game_master_started_words: The configured sentence for those skills.
+        words: The configured help words.
     """
     multiple = skill_rules().skill_cost.multiplier_for(ARCANE_SKILL_NAME)
-    arcane = (
+    arcane_cost = (
         ""
         if multiple == 1
-        else (
-            ", and Arcane costs "
-            f"{_COST_MULTIPLE_WORDS.get(multiple, f'{multiple}×')} all the way up"
+        else _said(
+            words.arcane_cost,
+            skill=ARCANE_SKILL_NAME.title(),
+            multiple=_multiple_in_words(words, multiple),
         )
     )
-    return (
-        "Unspent points from earned experience. Allocate via the + button on "
-        "any skill. There is no maximum level: each level costs one point more "
-        f"than the last (1, 3, 6, 10, 15, 21, ... points in total){arcane}."
-        f"{_game_master_started_help(game_master_started_words)}"
-    )
+    entry = _said(words.free_skill_points, arcane_cost=arcane_cost)
+    started = _game_master_started_help(words.game_master_started_skills)
+    return " ".join(part for part in (entry, started) if part)
 
 
 def _skill_check_help(words: "HelpTextWords") -> str:
@@ -400,109 +335,124 @@ def _skill_check_help(words: "HelpTextWords") -> str:
         words: The configured help words.
     """
     check = skill_rules().skill_check
-    return (
-        f"Roll {check.dice} + the governing attribute's modifier + your skill "
-        f"level against the difficulty the {GAME_MASTER} sets. A natural "
-        f"{check.natural_success} always succeeds, a natural "
-        f"{check.natural_failure} always fails. "
-        f"{_checks_help(words, words.any_attribute, governed=True)}"
+    return _said(
+        words.skill_check,
+        dice=check.dice,
+        success=check.natural_success,
+        failure=check.natural_failure,
+        checks=_checks_help(words, words.any_attribute, governed=True),
     )
 
 
-def _load_bound(multiplier: float | None) -> str:
+def _load_bound(words: "HelpTextWords", multiplier: float | None) -> str:
     """A load level's top: "≤STR", "≤1.5×STR", or "above" for the last."""
     if multiplier is None:
-        return "above"
+        return words.load_bound_above
     if multiplier == 1:
-        return "≤STR"
-    return f"≤{multiplier:g}×STR"
+        return words.load_bound_strength
+    return _said(words.load_bound_multiple, multiplier=f"{multiplier:g}")
 
 
-def _encumbrance_help() -> str:
-    """Encumbrance's help, with every level and its multiple of STR."""
-    levels = ", ".join(
-        f"{level.key} ({_load_bound(level.max_multiplier)})"
-        for level in equipment_rules().encumbrance.levels
-    )
-    return (
-        f"Carry-weight tier based on STR. {levels[:1].upper()}{levels[1:]}. Each "
-        "tier applies movement penalties and restricts faster gaits."
-    )
+def _encumbrance_help(words: "HelpTextWords") -> str:
+    """Encumbrance's help, with every level and its multiple of STR; the
+    first level's name starts the list, so it is capitalised."""
+    level_texts = []
+    for position, level in enumerate(equipment_rules().encumbrance.levels):
+        name = level.key if position else f"{level.key[:1].upper()}{level.key[1:]}"
+        level_texts.append(
+            _said(
+                words.encumbrance_level,
+                level=name,
+                bound=_load_bound(words, level.max_multiplier),
+            )
+        )
+    return _said(words.encumbrance, levels=", ".join(level_texts))
 
 
-def _movement_help() -> str:
+def _movement_help(words: "HelpTextWords") -> str:
     """Movement's help, with each gait's base distance and any Walk cap."""
     rules = equipment_rules()
     gaits = rules.gaits
     distances = ", ".join(
-        f"{gait.title()} {gaits.base_distances[gait]}" for gait in gaits.order
+        _said(
+            words.movement_distance,
+            gait=gait.title(),
+            distance=gaits.base_distances[gait],
+        )
+        for gait in gaits.order
     )
     caps = "".join(
-        f"; {level.key.title()} caps {gaits.slowest.title()} at "
-        f"{level.walk_limit} hex regardless of the formula"
+        "; "
+        + _said(
+            words.movement_cap,
+            level=level.key.title(),
+            gait=gaits.slowest.title(),
+            hexes=level.walk_limit,
+        )
         for level in rules.encumbrance.levels
         if level.walk_limit is not None
     )
-    return (
-        f"Hexes moved per gait: base distance ({distances}) "
-        "plus your movement modifier (CON + STR + DEX modifiers), minus any "
-        "encumbrance movement penalty. A struck-through gait is forbidden by "
-        f"encumbrance or worn armor{caps}."
-    )
+    return _said(words.movement, distances=distances, caps=caps)
 
 
-def _build_help(words: "HelpTextWords") -> Mapping[str, str]:
+def _build_help(
+    words: "HelpTextWords", and_word: str, or_word: str
+) -> Mapping[str, str]:
     """Every help entry by key: the written entries and the ones built from
     the loaded rules together.
 
     Args:
         words: The configured help words.
+        and_word: The word before the last of a list ("and").
+        or_word: The word between a grant's skills ("or").
     """
     return MappingProxyType(
         {
-            **_WRITTEN_HELP,
+            **_written_help(words),
             **{
-                field_name: _attribute_help(words, field_name, short_name)
+                field_name: _attribute_help(words, field_name, short_name, and_word)
                 for field_name, short_name in CORE_ATTRIBUTE_FIELDS
             },
-            "fatigue": _fatigue_help(),
-            "fatigue_roll": _fatigue_roll_help(),
-            "wealth_level": _wealth_level_help(),
-            "location": _location_help(),
-            "free_skill_points": _free_skill_points_help(
-                words.game_master_started_skills
-            ),
+            "fatigue": _fatigue_help(words),
+            "fatigue_roll": _fatigue_roll_help(words),
+            "wealth_level": _wealth_level_help(words),
+            "location": _location_help(words, or_word),
+            "free_skill_points": _free_skill_points_help(words),
             "skill_check": _skill_check_help(words),
-            "encumbrance": _encumbrance_help(),
-            "movement": _movement_help(),
+            "encumbrance": _encumbrance_help(words),
+            "movement": _movement_help(words),
         }
     )
 
 
 @derived_from_rules
 @functools.cache
-def _help_by_wording() -> "dict[HelpTextWords, Mapping[str, str]]":
-    """The help already built from the loaded rules, by the configured
-    words it was built with; :func:`help_text` fills it.
+def _help_by_wording() -> "dict[tuple[HelpTextWords, str, str], Mapping[str, str]]":
+    """The help already built from the loaded rules, by the words it was
+    built with; :func:`help_text` fills it.
 
     Cached, so the sheet renders the same text for the life of the process,
     and cleared with the other values derived from the rules when a canon is
-    seated (issue #68). Keyed by the configured words, which are settings and
-    not rules, so help built under other words is never served for these.
+    seated (issue #68). Keyed by the configured words and the two list words,
+    which are settings and not rules, so help built under other words is
+    never served for these.
     """
     return {}
 
 
 def help_text() -> Mapping[str, str]:
-    """Every help entry by key, built from the loaded rules on first use, with
+    """Every help entry by key, built from the loaded rules on first use, in
     the configured words of ``config/characters-refusals.toml``'s
-    ``[help_text]`` table (tarmar-studio #208, #201)."""
+    ``[help_text]`` table (tarmar-studio #230, #208, #201) and the list words
+    of ``config/battle-rulings.toml``."""
     # Imported here: the words are Django settings, and this module is
     # imported where there are none (the command-line Games Master).
+    from battle.wording import words as battle_words
     from characters.refusal_words import refusal_words
 
-    words = refusal_words().help_text
+    list_words = battle_words().common
+    wording = (refusal_words().help_text, list_words.and_word, list_words.or_word)
     built = _help_by_wording()
-    if words not in built:
-        built[words] = _build_help(words)
-    return built[words]
+    if wording not in built:
+        built[wording] = _build_help(*wording)
+    return built[wording]

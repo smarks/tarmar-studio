@@ -24,9 +24,15 @@
 
     {% if contact_help %}<p class="account-note" id="contact-fields-who-sees">{{ contact_help.who_sees }}</p>{% endif %}
 
+    {% comment %}Read-only where the account outranks the viewer (a Game
+    Master on an Admin, an Admin on a superuser): origami-auth refuses every
+    save from this page there, so it offers none (accounts.views.
+    may_edit_account).{% endcomment %}
+    {% if not can_edit_profile %}<p class="account-note" id="profile-read-only">{{ outranked_note }}</p>{% endif %}
+
     <div class="field" data-field="real_name">
         <label for="id_real_name">Real Name</label>
-        <input type="text" name="real_name" id="id_real_name" maxlength="{{ account_text_limits.real_name }}" value="{{ profile_user.real_name }}" class="autosave"{% if contact_help %} aria-describedby="id_real_name-help"{% endif %}>
+        <input type="text" name="real_name" id="id_real_name" maxlength="{{ account_text_limits.real_name }}" value="{{ profile_user.real_name }}"{% if can_edit_profile %} class="autosave"{% else %} readonly{% endif %}{% if contact_help %} aria-describedby="id_real_name-help"{% endif %}>
         {% if contact_help %}{% include "accounts/partials/field_help.html" with field_id="id_real_name" text=contact_help.real_name %}{% endif %}
     </div>
 
@@ -59,19 +65,23 @@
 
     <div class="field" data-field="phone">
         <label for="id_phone">Phone</label>
-        <input type="tel" name="phone" id="id_phone" maxlength="{{ account_text_limits.phone }}" value="{{ profile_user.phone }}" class="autosave"{% if contact_help %} aria-describedby="id_phone-help"{% endif %}>
+        <input type="tel" name="phone" id="id_phone" maxlength="{{ account_text_limits.phone }}" value="{{ profile_user.phone }}"{% if can_edit_profile %} class="autosave"{% else %} readonly{% endif %}{% if contact_help %} aria-describedby="id_phone-help"{% endif %}>
         {% if contact_help %}{% include "accounts/partials/field_help.html" with field_id="id_phone" text=contact_help.phone %}{% endif %}
     </div>
 
     <div class="field" data-field="discord">
         <label for="id_discord">Discord</label>
-        <input type="text" name="discord" id="id_discord" maxlength="{{ account_text_limits.discord }}" value="{{ profile_user.discord }}" class="autosave"{% if contact_help %} aria-describedby="id_discord-help"{% endif %}>
+        <input type="text" name="discord" id="id_discord" maxlength="{{ account_text_limits.discord }}" value="{{ profile_user.discord }}"{% if can_edit_profile %} class="autosave"{% else %} readonly{% endif %}{% if contact_help %} aria-describedby="id_discord-help"{% endif %}>
         {% if contact_help %}{% include "accounts/partials/field_help.html" with field_id="id_discord" text=contact_help.discord %}{% endif %}
     </div>
 
     <div class="field" data-field="preferred_contact">
         <label for="id_preferred_contact">Preferred Contact</label>
+        {% if can_edit_profile %}
         {% include "accounts/partials/contact_select.html" with selected=profile_user.preferred_contact autosave=True %}
+        {% else %}
+        {% include "accounts/partials/contact_select.html" with selected=profile_user.preferred_contact read_only=True %}
+        {% endif %}
     </div>
 
     <div class="section-header">Roles</div>
@@ -98,6 +108,7 @@
 {% endblock %}
 
 {% block extra_js %}
+{% if can_edit_profile %}
 <script src="{% static 'js/autosave.js' %}"></script>
 <script src="{% static 'accounts/js/preferred_contact.js' %}"></script>
 {% if admin_sets_email %}<script src="{% static 'js/admin-email.js' %}"></script>{% endif %}
@@ -114,4 +125,5 @@
     initAdminEmail({ saveField, updateOriginalValue });
     {% endif %}
 </script>
+{% endif %}
 {% endblock %}

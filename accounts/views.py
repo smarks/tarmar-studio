@@ -5,11 +5,12 @@ profile-update and delete endpoints) now lives in the shared ``origami-auth``
 library. These thin subclasses keep tarmar-studio's own templates, redirect
 targets, and nav ``active_page`` values. The studio-only landing/home/about
 pages stay local, and the two function-based endpoints are wrapped rather than
-re-exported: the library draws its permission line at ``can_manage_users`` for
-deletion, which leaves the Admin role reachable by accounts that cannot grant
-it (issues #632 and #651). The guards live here, in front of the library's
-views, because origami-auth is a separate repository on its own release
-schedule and this site is the one that can be left with no Admin.
+re-exported: the studio writes the address and settles the preferred contact
+itself, audits refused deletions, and keeps the site from losing its last
+Admin (issues #632 and #651). Who may write to which account is the library's
+rule (``origami_auth.views.may_manage_target``), read here through
+:func:`may_edit_account` so the pages and the studio's own paths draw no line
+of their own.
 """
 
 from dataclasses import dataclass
@@ -702,6 +703,34 @@ class EmailConfirmView(TemplateView):
         )
 
 
+def may_edit_account(viewer: User, account: User) -> bool:
+    """Whether ``viewer`` may write to ``account`` from its profile or the list.
+
+    One's own account, always: it is written through the own-profile path,
+    open to every account. Another's, only for a manager
+    (``can_manage_users``) whom origami-auth's rank lets manage it
+    (:func:`origami_auth.views.may_manage_target`: a Game Master manages
+    neither an Admin nor a superuser, an Admin not a superuser). That is the
+    rule the library's edit and delete endpoints enforce, so the profile's
+    inputs, the users list's Delete buttons and the studio's own write paths
+    all read it here rather than drawing a line of their own.
+
+    Args:
+        viewer: The signed-in account.
+        account: The account it would edit or delete.
+
+    Returns:
+        True when the control a page draws for ``account`` would be accepted:
+        for one's own account that is the own-profile path, since the
+        ``/profile/<id>/`` path refuses a non-manager even their own id, and
+        a delete of one's own account is refused by the library and offered
+        by no page.
+    """
+    if account.pk == viewer.pk:
+        return True
+    return viewer.can_manage_users and auth_views.may_manage_target(viewer, account)
+
+
 class ProfileView(
     AccountTextLimitsMixin,
     ContactFieldHelpMixin,
@@ -713,20 +742,30 @@ class ProfileView(
     breadcrumb_label = "Profile"
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
-        """The library's context, plus whether the address can be set here.
+        """The library's context, plus what the viewer may change here.
 
         Args:
             **kwargs: Passed to the library's view.
 
         Returns:
-            The context, with ``admin_sets_email`` True when an Admin is
-            looking at another account (issue #954, :func:`_admin_sets_email`),
-            and ``contact_help`` only on the viewer's own profile (#203).
+            The context, with ``can_edit_profile`` False where the account
+            outranks the viewer (:func:`may_edit_account`), so the page shows
+            it read-only under ``outranked_note``; ``can_edit_roles`` and
+            ``admin_sets_email`` (an Admin looking at another account, issue
+            #954, :func:`_admin_sets_email`) only where it is True; and
+            ``contact_help`` only on the viewer's own profile (#203).
         """
         context = super().get_context_data(**kwargs)
         viewer = cast(User, self.request.user)
-        someone_else = context["profile_user"].pk != viewer.pk
-        context["admin_sets_email"] = viewer.is_role_admin and someone_else
+        profile_user = context["profile_user"]
+        someone_else = profile_user.pk != viewer.pk
+        can_edit_profile = may_edit_account(viewer, profile_user)
+        context["can_edit_profile"] = can_edit_profile
+        context["outranked_note"] = pages_words().profile.outranked
+        context["can_edit_roles"] = context["can_edit_roles"] and can_edit_profile
+        context["admin_sets_email"] = (
+            viewer.is_role_admin and someone_else and can_edit_profile
+        )
         # The lines under each field speak to the account holder ("seen only by
         # you ..."), so an Admin or Game Master looking at another account's
         # profile does not get them (#203).
@@ -901,38 +940,36 @@ def _another_role_admin_exists(besides_pk: int | None) -> bool:
 @require_POST
 @internal_errors_logged(json_only=True)
 def delete_user(request: HttpRequest, user_id: int) -> HttpResponse:
-    """Delete a user, refusing anyone but a role admin an Admin account.
+    """Delete a user, refusing an account that outranks the caller, on record.
 
-    Issue #632, live in production: the library checks ``can_manage_users``,
-    which is ``is_role_admin or is_dm``. A DM can therefore neither tick nor
-    untick anybody's Admin box, but could delete the account that owns it —
-    and on a site with one role admin, which is this one's normal shape,
-    nothing in the app can appoint a replacement afterwards. Deleting an
-    account must not be a way around the check that editing it enforces, so
-    the role line is drawn here as well, and a refusal is audited: an attempt
-    to remove the site's only Admin is worth a record whether or not it
-    succeeded.
+    Issue #632, live in production: the library used to check only
+    ``can_manage_users``, which is ``is_role_admin or is_dm``, so a DM who
+    could not tick anybody's Admin box could delete the account that owns it,
+    and on a site with one role admin nothing in the app could appoint a
+    replacement afterwards. origami-auth now ranks the target itself
+    (:func:`origami_auth.views.may_manage_target`, which also keeps an Admin
+    off a superuser), and this guard asks the same rule through
+    :func:`may_edit_account` rather than drawing its own line. It stays for
+    the audit: an attempt to remove an account above the caller's is worth a
+    record whether or not it succeeded, and the library logs only deletions.
 
     Args:
         request: The POST from the users list.
         user_id: The account to delete.
 
     Returns:
-        The library's response, or a 403 when the target holds the Admin role
-        and the caller does not.
+        The library's response, or a 403 when the target outranks the caller.
     """
     if not request.user.can_manage_users:
         return _permission_denied()
 
+    actor = cast(User, request.user)
     target_user = User.objects.filter(pk=user_id).first()
-    if (
-        target_user is not None
-        and target_user.is_role_admin
-        and not request.user.is_role_admin
-    ):
+    if target_user is not None and not may_edit_account(actor, target_user):
         audit_logger.info(
-            "USER_DELETE_REFUSED: user=%s tried to delete role admin user=%s (pk=%s)",
-            request.user.username,
+            "USER_DELETE_REFUSED: user=%s tried to delete user=%s (pk=%s), "
+            "which outranks them",
+            actor.username,
             target_user.username,
             target_user.pk,
         )
@@ -965,7 +1002,8 @@ def _admin_sets_email(
     else on the account changes.
 
     The caller has already been checked: signed in, holding the Admin role,
-    and naming an account other than their own.
+    and naming an account other than their own that their rank covers
+    (:func:`may_edit_account`; an Admin does not set a superuser's address).
 
     Args:
         request: The AJAX POST from another account's profile page.
@@ -1011,7 +1049,7 @@ def _admin_sets_email(
 
 
 def _set_preferred_contact(
-    request: HttpRequest, user_id: int | None, value: object
+    request: HttpRequest, user_id: int | None, target_user: User, value: object
 ) -> HttpResponse:
     """Refuse a preferred contact naming a method the account has not filled in.
 
@@ -1021,24 +1059,20 @@ def _set_preferred_contact(
     a pick is refused here, so the select goes back as any refused field does.
     A blank pick, and every other check, is the library's.
 
-    The caller's right to edit another account was checked before the body
-    was read; an account that does not exist is the library's 403, so this
-    says nothing about who exists.
+    The caller's right to edit the account, and its existence, were checked
+    before the body was read (:func:`profile_update_field`).
 
     Args:
         request: The AJAX POST from a profile page.
         user_id: The account being edited, or None for the caller's own.
+        target_user: That account.
         value: The posted preference, unchecked.
 
     Returns:
         A 400 naming why, or the library's response.
     """
-    target_user = (
-        request.user if user_id is None else User.objects.filter(pk=user_id).first()
-    )
     if (
-        target_user is not None
-        and isinstance(value, str)
+        isinstance(value, str)
         and value
         and value in CONTACT_METHOD_FIELDS
         and value not in filled_contact_methods(target_user)
@@ -1094,10 +1128,14 @@ def profile_update_field(
     A preferred contact naming a method the account has not filled in is
     refused (#238, :func:`_set_preferred_contact`).
 
-    Every request that is not an admin's role write is handed straight to the
-    library, which owns the permission ladder — including the lookup that
-    answers 403 rather than 404 for an unknown user, so this wrapper cannot
-    become a way to enumerate accounts.
+    Another account is written to only where :func:`may_edit_account` allows,
+    the library's own rank (#311): the address and the preferred contact are
+    written or refused here, so without the check an Admin could set a
+    superuser's address, and the confirmation link would go to whoever chose
+    it. An account that does not exist gets the same 403, as in the library,
+    so nobody who cannot open the users list learns who exists. Every request
+    that is not an admin's role write is then handed to the library, which
+    applies its own ladder again.
 
     Args:
         request: The AJAX POST from a profile page.
@@ -1107,11 +1145,19 @@ def profile_update_field(
         The library's response, or a 400 naming the reason the write was
         refused.
     """
-    # Another account's profile is a manager's to edit, and that is decided
-    # before the body is read (#182): the library answers the same 403 later,
-    # for a well-formed body, so nothing about who may do what changes here.
-    if user_id is not None and not request.user.can_manage_users:
-        return _permission_denied()
+    # Another account's profile is a manager's to edit, and only one the
+    # manager's rank covers; that is decided before the body is read (#182).
+    # The library answers the same 403 later, for a well-formed body, so
+    # nothing about who may do what changes here.
+    actor = cast(User, request.user)
+    target_user = actor
+    if user_id is not None:
+        if not actor.can_manage_users:
+            return _permission_denied()
+        found_user = User.objects.filter(pk=user_id).first()
+        if found_user is None or not may_edit_account(actor, found_user):
+            return _permission_denied()
+        target_user = found_user
     data, parse_error = _parse_json_body(request)
     if parse_error:
         return parse_error
@@ -1126,24 +1172,13 @@ def profile_update_field(
         # (issue #931). It changes on its own page, with the password and a
         # link to the new address, except when an Admin sets another
         # account's, which lands unconfirmed (#954). Everyone else gets the
-        # same answer for every target, before any lookup, so it says nothing
-        # about who exists.
-        if (
-            user_id is not None
-            and request.user.is_role_admin
-            and user_id != request.user.pk
-        ):
+        # same answer for every target they may edit.
+        if user_id is not None and actor.is_role_admin and user_id != actor.pk:
             return _admin_sets_email(request, user_id, data.get("value"))
         return _json_error(EMAIL_FIELD_REFUSAL)
     if field == PREFERRED_CONTACT_FIELD:
-        return _set_preferred_contact(request, user_id, data.get("value"))
-    if field not in ROLE_FIELDS or not request.user.is_role_admin:
-        return auth_views.profile_update_field(request, user_id)
-
-    target_user = (
-        request.user if user_id is None else User.objects.filter(pk=user_id).first()
-    )
-    if target_user is None:
+        return _set_preferred_contact(request, user_id, target_user, data.get("value"))
+    if field not in ROLE_FIELDS or not actor.is_role_admin:
         return auth_views.profile_update_field(request, user_id)
 
     new_value = data.get("value") in ROLE_VALUES_MEANING_TRUE

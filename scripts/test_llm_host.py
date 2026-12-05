@@ -391,6 +391,30 @@ def test_an_unreadable_model_name_stops_the_run_and_says_so(tmp_path: Path) -> N
     assert result.returncode == 1
 
 
+def test_ollama_is_asked_even_when_the_deadline_is_already_past(
+    tmp_path: Path,
+) -> None:
+    """Issue #183: the wait gave up without asking Ollama once.
+
+    SECONDS counts whole seconds, so under load it could tick over between
+    the wait setting its deadline and first checking it, and with these
+    tests' one-second timeout the check then found the deadline past. A
+    timeout of 0 puts the first check in that state every time.
+    """
+    result, _ = run_readiness_script(
+        tmp_path,
+        ssh_body=MODEL_ANSWERING_SSH,
+        curl_body=ANSWERING_CURL,
+        READINESS_TIMEOUT_SECONDS="0",
+        STAND_IN_APP_MODEL="the-default-model",
+        STAND_IN_RESIDENT_MODEL="the-default-model",
+    )
+
+    assert "Ollama did not answer" not in result.stdout
+    assert "the-default-model already resident; nothing to warm" in result.stdout
+    assert result.returncode == 0
+
+
 def test_a_failing_lookup_is_never_read_as_a_model_name(tmp_path: Path) -> None:
     """A line printed before a non-zero exit is not the model's name."""
     result, recorded = run_readiness_script(
