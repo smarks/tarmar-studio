@@ -34,6 +34,8 @@ WAIT_TIMEOUT_SECONDS = 10
 # What a child says when it is ready for Ctrl-C, and what it writes when it ran.
 READY_LINE = "ready"
 WRITTEN_MARKER = "yes"
+# A shell reports a command that a signal ended as this plus the signal's number.
+SHELL_SIGNAL_STATUS_OFFSET = 128
 
 
 def load_run() -> ModuleType:
@@ -137,6 +139,11 @@ def read_line(driver: subprocess.Popen[str]) -> str:
             break
         line += byte
     return line.decode().strip()
+
+
+def test_an_interrupted_run_reports_the_status_a_shell_gives_for_ctrl_c() -> None:
+    # Not success, and the shell's convention for a command ended by SIGINT.
+    assert CTRL_C_STATUS == SHELL_SIGNAL_STATUS_OFFSET + signal.SIGINT
 
 
 def test_the_wrapper_outlasts_a_child_that_cleans_up_after_ctrl_c(
