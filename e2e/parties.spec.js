@@ -77,7 +77,13 @@ test.describe('Parties', () => {
         const partyUrl = new URL(page.url()).pathname;
 
         // Item 17: the edit page has no Save button; each field saves itself.
+        // The edit page loaded, its autosave running, before a field is
+        // filled (issue #282): a click waits only for the page to start
+        // arriving, and the detail page has no .party-form for the next
+        // line to find wanting.
         await page.click('a:has-text("Edit name")');
+        await page.waitForURL(`**${partyUrl}edit/`);
+        await expect(page.locator('.party-autosave-note')).toBeVisible();
         await expect(page.locator('.party-form button, .party-form form')).toHaveCount(0);
         const renamed = `${partyName} Renamed`;
         await page.fill('#party-name', renamed);

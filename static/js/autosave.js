@@ -47,16 +47,42 @@ function initAutosave(options) {
     const buildBody = options.buildBody || ((field, value) => ({ field, value }));
     const originalValues = {};
 
-    // Store original values
+    /**
+     * The value a field showed as the server rendered it, whatever it holds
+     * now: a checkbox's `checked` attribute, a textarea's text, an input's
+     * `value` attribute as the browser cleans it for its type (a number
+     * field shows "" for a value that is no number, a text field drops line
+     * breaks), and a select's option marked `selected`. A select with none
+     * marked shows its first option that is not disabled, as the browser
+     * picks it; with several marked, the last, as the parser leaves it.
+     *
+     * @param {HTMLInputElement|HTMLSelectElement|HTMLTextAreaElement} input
+     * @returns {boolean|string}
+     */
+    function renderedValue(input) {
+        if (input.type === 'checkbox') return input.defaultChecked;
+        if (input.tagName === 'TEXTAREA') return input.defaultValue;
+        if (input.tagName !== 'SELECT') {
+            const probe = document.createElement('input');
+            probe.type = input.type;
+            probe.value = input.defaultValue;
+            return probe.value;
+        }
+        const choices = Array.from(input.options);
+        const marked = choices.filter(choice => choice.defaultSelected).pop();
+        const shown = marked || choices.find(choice => !choice.disabled);
+        return shown ? shown.value : '';
+    }
+
+    // Each field starts from the value the server rendered, not from what it
+    // holds when this runs (issue #282). A player can type, tick or pick
+    // before the script has loaded; read from the field, that edit became
+    // the "original", so leaving the field saw no change and nothing was
+    // posted, and nothing said so.
     document.querySelectorAll('.autosave').forEach(input => {
         const container = input.closest('[data-field]');
         if (!container) return;
-        const field = container.dataset.field;
-        if (input.type === 'checkbox') {
-            originalValues[field] = input.checked;
-        } else {
-            originalValues[field] = input.value;
-        }
+        originalValues[container.dataset.field] = renderedValue(input);
     });
 
     // Every save this page makes is sent one at a time, in the order the
@@ -244,6 +270,35 @@ function initAutosave(options) {
         showError(container, message);
     }
 
+    // Save what the field shows if it differs from what the server holds:
+    // a checkbox's tick, a select's pick, a text field's trimmed value,
+    // which is validated first.
+    function commitChange(input, container, field) {
+        if (input.type === 'checkbox') {
+            if (input.checked !== originalValues[field]) saveField(field, input.checked);
+            return;
+        }
+        if (input.tagName === 'SELECT') {
+            if (input.value !== originalValues[field]) saveField(field, input.value);
+            return;
+        }
+        const currentValue = input.value.trim();
+        if (currentValue === originalValues[field]) return;
+        const verdict = validate ? validate(field, currentValue, input) : true;
+        if (verdict !== true) {
+            // Refused before saving: put the value back and say why,
+            // in the field's own error slot (issue #339, item 23). It
+            // used to revert with no word at all.
+            revertField(container, field);
+            markRefused(
+                container,
+                typeof verdict === 'string' && verdict ? verdict : INVALID_VALUE_MESSAGE,
+            );
+        } else {
+            saveField(field, currentValue);
+        }
+    }
+
     // Attach event listeners
     document.querySelectorAll('.autosave').forEach(input => {
         const container = input.closest('[data-field]');
@@ -261,37 +316,31 @@ function initAutosave(options) {
             });
         } else if (isSelect) {
             // Select elements save on change
-            input.addEventListener('change', function() {
-                const currentValue = this.value;
-                if (currentValue !== originalValues[field]) {
-                    saveField(field, currentValue);
-                }
-            });
+            input.addEventListener('change', () => commitChange(input, container, field));
         } else {
             // Text/number inputs save on blur
-            input.addEventListener('blur', function() {
-                const currentValue = this.value.trim();
-                if (currentValue !== originalValues[field]) {
-                    const verdict = validate ? validate(field, currentValue, this) : true;
-                    if (verdict !== true) {
-                        // Refused before saving: put the value back and say why,
-                        // in the field's own error slot (issue #339, item 23). It
-                        // used to revert with no word at all.
-                        revertField(container, field);
-                        markRefused(
-                            container,
-                            typeof verdict === 'string' && verdict ? verdict : INVALID_VALUE_MESSAGE,
-                        );
-                    } else {
-                        saveField(field, currentValue);
-                    }
-                }
-            });
+            input.addEventListener('blur', () => commitChange(input, container, field));
 
             // Save on Enter key -- except in a textarea, where Enter is a new
             // line (the party description, issue #339 item 17).
             bindCommitKeys(input);
         }
+    });
+
+    // An edit made before this ran has had no listener to hear it (issue
+    // #282). In the field the player is still in, leaving it sends the edit,
+    // as any other. A field already left, or ticked or picked, would wait
+    // for an event that has come and gone, so it is sent now. Only a field
+    // that holds other than the server rendered is sent: a page nobody has
+    // touched writes nothing as it opens (issue #238), not even a value the
+    // server stored with spaces around it, which a blur would send trimmed.
+    document.querySelectorAll('.autosave').forEach(input => {
+        const container = input.closest('[data-field]');
+        if (!container || input === document.activeElement) return;
+        const field = container.dataset.field;
+        const shown = input.type === 'checkbox' ? input.checked : input.value;
+        if (shown === originalValues[field]) return;
+        commitChange(input, container, field);
     });
 
     // Return helpers for external use
