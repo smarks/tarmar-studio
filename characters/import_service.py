@@ -592,9 +592,9 @@ def _describe(name: str, value: object) -> str:
 
 #: What the notice does not name as dropped: the equipment, named item by
 #: item instead; the dice log and the records kept beside it (issue #157),
-#: records of rolls and not values; the death cause, which the death names;
-#: and the background flags, which the provenance and wealth they stand for
-#: name.
+#: and the pools of the last survival save (issue #228), records of rolls and
+#: not values; the death cause, which the death names; and the background
+#: flags, which the provenance and wealth they stand for name.
 _NOT_NAMED = frozenset(
     {
         "equipment",
@@ -602,6 +602,7 @@ _NOT_NAMED = frozenset(
         "dice_log_lines_dropped",
         "scores_bought",
         "rolled_fields",
+        "last_survival_save_pools",
         "death_cause",
         "provenance_recorded",
         "location_recorded",
@@ -1045,9 +1046,16 @@ def _held_to_sheet_bounds(character: Character) -> None:
 
 
 def _clean_to_sheet(character: Character) -> None:
-    """The model's own validation, then the sheet's bounds (issue #940)."""
+    """The model's own validation, then the sheet's bounds (issue #940).
+
+    Last, a survival save the file records against pools other than the
+    ones it brings in is let go (``services.release_survival_save``, issue
+    #228), as a change on the sheet lets it go: only a Game Master's import
+    keeps the record at all.
+    """
     _clean(character)
     _held_to_sheet_bounds(character)
+    services.release_survival_save(character)
 
 
 def save_imported_character(user: User, imported: ImportedCharacter) -> Character:
