@@ -88,10 +88,13 @@ class LoginWords:
 
 @dataclass(frozen=True)
 class ProfileWords:
-    """What the profile says when it refuses a save (#238)."""
+    """What the profile says when it refuses a save (#238) or offers none."""
 
     #: A preferred contact naming a method the account has not filled in.
     preference_not_filled_in: str = sentence()
+    #: Above the fields of an account that outranks the viewer, shown
+    #: read-only because every save from it would be refused.
+    outranked: str = sentence()
 
 
 @dataclass(frozen=True)

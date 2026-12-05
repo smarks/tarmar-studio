@@ -7,6 +7,8 @@ accounts/js/preferred_contact.js enables it once a contact method is filled in.
 
 selected marks the stored choice; leave it out and no option is marked.
 autosave adds the class autosave.js listens for.
+read_only leaves out the hint below, for a profile the viewer may not change:
+no script wakes the select there, so the hint would promise what never comes.
 Where the page has contact_help (the sign-up page, a player's own profile), the
 line saying what the field is for and who sees it (#203) follows the rule, and
 the select names both.
@@ -16,11 +18,11 @@ disabled with nothing explaining it, so the reader had no way to learn that
 filling in a second contact method was what would wake it (#716, low finding).
 It is rendered from the template rather than written by the script, so it is
 there before any JavaScript runs and stays there afterwards.
-{% endcomment %}<select name="preferred_contact" id="id_preferred_contact" disabled aria-describedby="{% if contact_help %}id_preferred_contact-help {% endif %}preferred-contact-rule"{% if autosave %} class="autosave"{% endif %}>
+{% endcomment %}<select name="preferred_contact" id="id_preferred_contact" disabled{% if contact_help or not read_only %} aria-describedby="{% if contact_help %}id_preferred_contact-help{% if not read_only %} {% endif %}{% endif %}{% if not read_only %}preferred-contact-rule{% endif %}"{% endif %}{% if autosave %} class="autosave"{% endif %}>
             {% contact_choices_with_empty as choices %}
             {% for value, label in choices %}
             <option value="{{ value }}"{% if selected is not None and selected == value %} selected{% endif %}>{{ label }}</option>
             {% endfor %}
         </select>
-<span class="field-hint" id="preferred-contact-rule">Pick this once you have filled in an email, a phone number or a Discord name above.</span>
+{% if not read_only %}<span class="field-hint" id="preferred-contact-rule">Pick this once you have filled in an email, a phone number or a Discord name above.</span>{% endif %}
 {% if contact_help %}{% include "accounts/partials/field_help.html" with field_id="id_preferred_contact" text=contact_help.preferred_contact %}{% endif %}
