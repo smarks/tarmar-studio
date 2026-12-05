@@ -196,6 +196,17 @@ class NewCharacter:
         """How the character is named before it has an id."""
         return self.name or self.label
 
+    def restates(self, earlier: "NewCharacter") -> bool:
+        """Whether this start names ``earlier`` again (issue #232).
+
+        The same name, and the same label when this one gives a label,
+        casefolded. A narration echoing its plan may leave the label out; a
+        label it gives that differs is another character.
+        """
+        return self.name.casefold() == earlier.name.casefold() and (
+            not self.label or self.label.casefold() == earlier.label.casefold()
+        )
+
 
 def started_twice_error(started: NewCharacter, said: str, earlier: NewCharacter) -> str:
     """Why a plan may not start a character called what another already is.
@@ -448,6 +459,10 @@ def _by_id(
     it on. For actions built without the reader, the last character a name
     was given to wins, as the executor resolves it.
 
+    A narration's plan that starts one of those characters again by name is
+    rewritten the same way, with the references it makes to them (issue
+    #232): see :class:`_Repeats`.
+
     Args:
         action: An action this turn planned.
         started_id: The id of the character ``action`` started, if it
@@ -468,50 +483,78 @@ def _by_id(
     )
 
 
-def without_repeats(
-    reading: PlanReading,
-    earlier: Sequence[tuple[PlannedAction, int | None]],
-    started: Mapping[str, int],
-) -> PlanReading:
-    """``reading`` less every action the turn already planned (issue #229).
+class _Repeats:
+    """Which of a narration's actions this turn already planned (#229, #232).
 
     A narration that carries a plan is most often echoing the plan that
     just ran (#603): read as a second plan, its actions ran again, so XP
-    was awarded twice and supplies spent twice. An action identical to one
-    this turn already planned is dropped, and noted in ``set_aside``; one it
-    did not plan is a real follow-up and stays. A character the earlier
-    plan started is compared by the id it was given, which is how the echo
-    names them. The refusals are left out of the comparison, since they
-    are weighed again for each reading: an echo of a refused action is the
-    same action, and is dropped like any other repeat.
+    was awarded twice and supplies spent twice (#229). Read strictly, an
+    echo also failed the checks that send a first plan back: a start of a
+    character the turn had started was a second character of a held name,
+    an action refused for a reason that cannot change was refused again,
+    and either made the whole narrated plan an error, so a real follow-up
+    beside the echo was lost with it (#232). So an action identical to one
+    this turn already planned is dropped before any check, and noted in
+    ``set_aside``; one it did not plan is a real follow-up, read and
+    checked like any other.
 
-    Args:
-        reading: The plan the narration carried, read.
-        earlier: Every action this turn planned before it, refused ones
-            included, each with the id of the character it started, if it
-            started one.
-        started: The id each character the earlier plan started was given,
-            by every name the plan called them (casefolded), as the results
-            the model saw reported it.
-
-    Returns:
-        The reading with the repeats taken out.
+    A character the earlier plan started is compared by the id it was
+    given, which is how an echo names them once the results reported it.
+    An echo may instead start them again by name, and name them again in
+    its later actions: such a start is compared by that id when it names
+    the same character (:meth:`NewCharacter.restates`), and the echo's
+    references to it name the character by that id, so a repeat among them
+    is dropped too and a real follow-up runs on the character the turn
+    already started. The refusals are left out of the comparison: an echo
+    of a refused action is the same action, dropped, never run.
     """
-    planned = {
-        _unrefused(_by_id(action, started_id, started))
-        for action, started_id in earlier
-    }
-    kept: list[PlannedAction] = []
-    set_aside = list(reading.set_aside)
-    for index, action in enumerate(reading.actions, start=1):
-        if _unrefused(action) in planned:
-            set_aside.append(
-                f"action {index} ({action.action}): the same as an action "
-                "this turn already planned; dropped"
-            )
-        else:
-            kept.append(action)
-    return replace(reading, actions=tuple(kept), set_aside=tuple(set_aside))
+
+    def __init__(self, earlier: Sequence[tuple[PlannedAction, int | None]]) -> None:
+        """Take what this turn planned.
+
+        Args:
+            earlier: Every action this turn planned before the narration's
+                plan, refused ones included, each with the id of the
+                character it started, if it started one.
+        """
+        started: dict[str, int] = {}
+        for action, started_id in earlier:
+            if action.new_character is not None and started_id is not None:
+                for key in action.new_character.keys:
+                    started[key] = started_id
+        self.planned = frozenset(
+            _unrefused(_by_id(action, started_id, started))
+            for action, started_id in earlier
+        )
+        self.starts = tuple(
+            (action.new_character, started_id)
+            for action, started_id in earlier
+            if action.new_character is not None and started_id is not None
+        )
+        #: The narration's own starts found to be echoes, by the name the
+        #: reader wrote its references to them in, to the id they were given.
+        self.echoed: dict[str, int] = {}
+
+    def by_id(self, action: PlannedAction) -> PlannedAction:
+        """``action`` naming by id the characters this turn started.
+
+        A start is rewritten only when it echoes one that ran, and its name
+        is remembered, so that the narration's later references to it are
+        rewritten too. Called once for each action, in the plan's order.
+        """
+        new = action.new_character
+        if new is None:
+            return _by_id(action, None, self.echoed)
+        for started, started_id in self.starts:
+            named = _by_id(action, started_id, {})
+            if new.restates(started) and named in self:
+                self.echoed[new.called.casefold()] = started_id
+                return named
+        return action
+
+    def __contains__(self, action: PlannedAction) -> bool:
+        """Whether ``action``, named by id, is one this turn planned."""
+        return _unrefused(action) in self.planned
 
 
 def _json_object(raw: str) -> tuple[Any, str]:
@@ -1191,6 +1234,7 @@ def read_plan(
     thread_ids: Collection[int] = (),
     closed_thread_ids: Collection[int] = (),
     held_names: Mapping[str, int] | None = None,
+    earlier: Sequence[tuple[PlannedAction, int | None]] | None = None,
     second_reading: bool = False,
 ) -> PlanReading:
     """Read a planning reply into checked actions.
@@ -1226,6 +1270,12 @@ def read_plan(
         held_names: The session's characters by name, casefolded, to their
             ids. A ``new_character`` with one of these names is an action
             error, so the model is asked again and told the id (issue #856).
+        earlier: For a plan the narration carried, every action this turn
+            planned before it, refused ones included, each with the id of the
+            character it started, if it started one. An action identical to
+            one of them is dropped before any check and noted in
+            ``set_aside``, so an echo neither runs twice nor makes the plan
+            an error (:class:`_Repeats`, issues #229, #232).
         second_reading: Whether this is the reply to the re-ask, after which
             the model is not asked again.
 
@@ -1248,6 +1298,7 @@ def read_plan(
     if len(entries) > MAX_ACTIONS:
         return PlanReading(errors=(f"a plan holds at most {MAX_ACTIONS} actions",))
     started: dict[str, NewCharacter] = {}
+    repeats = _Repeats(earlier) if earlier is not None else None
     actions: list[PlannedAction] = []
     errors: list[str] = []
     set_aside: list[str] = []
@@ -1262,6 +1313,14 @@ def read_plan(
             if name in ACTION_NAMES:
                 actions.append(_unreadable(name, policy))
             continue
+        if repeats is not None:
+            action = repeats.by_id(action)
+            if action in repeats:
+                set_aside.append(
+                    f"action {index} ({action.action}): the same as an action "
+                    "this turn already planned; dropped"
+                )
+                continue
         if action.action == "resolve_thread" and action.thread_id in closed_thread_ids:
             # Already closed: what it asks for holds, so it is dropped with
             # no refusal for the chat or the next turn to read (issue #222).
