@@ -21,6 +21,7 @@ not load base.css, so no column is inherited there.
 """
 
 import re
+import time
 
 from django.test import SimpleTestCase
 
@@ -33,19 +34,29 @@ from common.tests.css_source import (
 
 # A <form ...> tag, whose template tags may contain a ">" of their own.
 FORM_OPENING = re.compile(r"<form\b", re.IGNORECASE)
+# A "{{" closes only at the first "}}" and a "{%" only at the first "%}", as
+# Django reads them, and no other piece starts with "{{" or "{%". Each piece
+# of a tag can then be read only one way, so a tag that never closes fails in
+# time linear in its length. A tag piece that could end at either closer, or
+# run past one, gave each run of tags many readings, and an unclosed tag full
+# of them took exponential time to fail.
+TEMPLATE_VARIABLE_PIECE = r"\{\{(?:[^}]|\}(?!\}))*\}\}"
+TEMPLATE_STATEMENT_PIECE = r"\{%(?:[^%]|%(?!\}))*%\}"
 FORM_TAG = re.compile(
-    r"<form\b(?:\{[{%].*?[}%]\}|[^>{]|\{(?![{%]))*>", re.IGNORECASE | re.DOTALL
+    rf"<form\b(?:{TEMPLATE_VARIABLE_PIECE}|{TEMPLATE_STATEMENT_PIECE}"
+    r"|[^>{]|\{(?![{%]))*>",
+    re.IGNORECASE | re.DOTALL,
 )
 # Not preceded by a word character or a hyphen, so "data-class" and "subclass"
 # are not the class attribute; a "}" before it (a closing template tag) is fine.
 CLASS_ATTRIBUTE = re.compile(r'(?<![\w-])class="([^"]*)"')
 ID_ATTRIBUTE = re.compile(r'(?<![\w-])id="([^"]*)"')
-TEMPLATE_VARIABLE = re.compile(r"\{\{.*?\}\}", re.DOTALL)
+TEMPLATE_VARIABLE = re.compile(TEMPLATE_VARIABLE_PIECE)
 # A class or id that is only a template variable: "{{ form_class }}".
 BARE_TEMPLATE_VARIABLE = re.compile(r"(?<!\S)\{\{\s*(\w+)\s*\}\}(?!\S)")
 INCLUDE_TAG = re.compile(r"\{%\s*include\b[^%]*%\}", re.DOTALL)
 INCLUDE_LITERAL = re.compile(r'\b(\w+)="([^"{}]*)"')
-TEMPLATE_STATEMENT = re.compile(r"\{%.*?%\}", re.DOTALL)
+TEMPLATE_STATEMENT = re.compile(TEMPLATE_STATEMENT_PIECE)
 UNKNOWN_NAME = "\0"
 
 FLEX_DISPLAY = re.compile(r"(?<![\w-])display:\s*(inline-)?flex\b")
@@ -320,6 +331,21 @@ class FormTagReadingTest(SimpleTestCase):
 
         self.assertEqual(form_tags(text), [text])
         self.assertEqual(names_on_form_tag(text), ({"row-form"}, set()))
+
+    def test_a_template_variable_ends_only_at_its_own_closer(self):
+        # Django ends "{{" at "}}", so the "%}" and the ">" are inside it.
+        text = '<form {{ a %} > b }} class="row-form">'
+
+        self.assertEqual(form_tags(text), [text])
+
+    def test_a_tag_that_never_closes_is_given_up_on_quickly(self):
+        # Each "{%}}{{%" could once be split between variables and statements
+        # in many ways, and the pattern tried them all before failing.
+        text = "<form " + "{%}}{{%" * 5000
+
+        started = time.perf_counter()
+        self.assertEqual(form_tags(text), [])
+        self.assertLess(time.perf_counter() - started, 0.5)
 
     def test_a_tag_over_several_lines_is_read_whole(self):
         text = '<form\n  method="post"\n  class="a b"\n  id="c">'
