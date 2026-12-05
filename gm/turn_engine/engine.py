@@ -213,9 +213,11 @@ def _started_ids(
     """The id each character ``actions`` started was given, by every name
     the plan called them (casefolded), as ``results`` told the model.
 
-    A name given twice goes to the later character, as the executor
-    resolved a ``new_character_ref`` to it; this is for those references
-    only, since a start's own result says which character it made."""
+    The reader gives each name in a plan to one character only (issue
+    #231); for actions built without it, a name given twice goes to the
+    later character, as the executor resolved a ``new_character_ref`` to
+    it. This is for those references only, since a start's own result says
+    which character it made."""
     started: dict[str, int] = {}
     for action, result in zip(actions, results, strict=True):
         if action.new_character is not None and result.started_id is not None:

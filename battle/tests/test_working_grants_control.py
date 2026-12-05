@@ -32,6 +32,7 @@ from battle.views import (
     working_grants_panel,
 )
 from common.helpers import SCRIPT_CALLER_HEADERS
+from common.refusal_words import refusal_words as common_refusal_words
 from common.test_helpers import BaseTestCase, forms_of_class, inner_markup_of
 
 from . import true_magic_play as play
@@ -358,7 +359,10 @@ class GrantEndpointTest(GrantControlTestCase):
             )
             self.assertEqual(not_an_object.status_code, 400)
             # The body is refused before any field of it is read.
-            self.assertEqual(not_an_object.json(), {"error": "Invalid JSON"})
+            self.assertEqual(
+                not_an_object.json(),
+                {"error": common_refusal_words().requests.invalid_json},
+            )
 
     def test_each_refusal_of_the_ruling_is_shown_to_the_game_master(self) -> None:
         """What ``set_working_granted`` refuses, the script reads as the

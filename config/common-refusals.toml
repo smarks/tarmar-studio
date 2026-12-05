@@ -29,6 +29,9 @@ not_whole_number = "Seed must be a whole number, not “{text}”."
 # A request naming a character by anything but its number: the battle setup's
 # muster and seats, and a party's Add Members.
 numeric_character_id = "A numeric character_id is required"
+# A JSON endpoint whose body cannot be parsed (malformed, not UTF-8, nested too
+# deep) or is not a JSON object (issues #767, #212).
+invalid_json = "Invalid JSON"
 
 [gate]
 # The 429 page an address meets at the passphrase gate once it has spent its
