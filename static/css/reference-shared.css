@@ -34,6 +34,7 @@
 .search-form {
     margin-bottom: 1rem;
     display: flex;
+    flex-direction: row;
     gap: 0.5rem;
 }
 .search-form input[type="search"] {

@@ -425,8 +425,20 @@ function escaped(text) {
     return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+/**
+ * Whether the page scrolls sideways: a phone-width page must not.
+ * @param {import('@playwright/test').Page} page
+ * @returns {Promise<boolean>}
+ */
+function scrollsSideways(page) {
+    return page.evaluate(
+        () => document.documentElement.scrollWidth > window.innerWidth
+    );
+}
+
 module.exports = {
     DEFAULT_CANON,
+    scrollsSideways,
     escaped,
     loadedCanon,
     ARENA_ORIGIN,

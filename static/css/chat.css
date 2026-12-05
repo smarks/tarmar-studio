@@ -777,6 +777,7 @@ body.gm-panel-resizing, body.gm-panel-resizing-rows { user-select: none; }
    (issue #701); this used to strip it and leave the stop invisible. */
 .gm-panel-picker {
     display: flex;
+    flex-direction: row;
     gap: 0.5rem;
     margin-bottom: 0.75rem;
 }

@@ -7,23 +7,10 @@ classes in ``{% block main_attrs %}`` now; these tests keep it that way.
 """
 
 import re
-from pathlib import Path
 
 from django.test import SimpleTestCase
 
-ROOT = Path(__file__).resolve().parents[2]
-CSS_DIRECTORY = ROOT / "static" / "css"
-TEMPLATE_ROOTS = [ROOT / "templates", *ROOT.glob("*/templates")]
-
-
-def _without_comments(css: str) -> str:
-    return re.sub(r"/\*.*?\*/", "", css, flags=re.DOTALL)
-
-
-def _rules(css: str):
-    for match in re.finditer(r"([^{}]+)\{([^{}]*)\}", _without_comments(css)):
-        for selector in match.group(1).split(","):
-            yield " ".join(selector.split()), match.group(2)
+from common.tests.css_source import CSS_DIRECTORY, ROOT, TEMPLATE_ROOTS, rules
 
 
 class PageWidthUtilitiesTest(SimpleTestCase):
@@ -34,7 +21,7 @@ class PageWidthUtilitiesTest(SimpleTestCase):
             with self.subTest(sheet=sheet.name):
                 offenders = [
                     selector
-                    for selector, body in _rules(sheet.read_text())
+                    for selector, body in rules(sheet.read_text())
                     if "max-width" in body
                     and re.search(r"(^|\s)(main|\.[\w-]+-main)$", selector)
                 ]

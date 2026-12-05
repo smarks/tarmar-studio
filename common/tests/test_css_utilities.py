@@ -8,22 +8,20 @@ keep the single definitions single.
 """
 
 import re
-from pathlib import Path
 
 from django.test import SimpleTestCase
 
-ROOT = Path(__file__).resolve().parents[2]
-CSS_DIRECTORY = ROOT / "static" / "css"
-TEMPLATE_ROOTS = [ROOT / "templates", *ROOT.glob("*/templates")]
-
-
-def _without_comments(css: str) -> str:
-    return re.sub(r"/\*.*?\*/", "", css, flags=re.DOTALL)
+from common.tests.css_source import (
+    CSS_DIRECTORY,
+    ROOT,
+    TEMPLATE_ROOTS,
+    without_comments,
+)
 
 
 def _sheets() -> dict[str, str]:
     return {
-        sheet.name: _without_comments(sheet.read_text())
+        sheet.name: without_comments(sheet.read_text())
         for sheet in sorted(CSS_DIRECTORY.glob("*.css"))
     }
 

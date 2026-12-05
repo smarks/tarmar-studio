@@ -1905,6 +1905,7 @@
 
 .muster-team-form {
     display: flex;
+    flex-direction: row;
     align-items: center;
     gap: 0.3rem;
 }
@@ -2032,6 +2033,7 @@
 .battle-working-grants-panel .working-grant,
 .battle-working-grants-panel .working-grant-form {
     display: flex;
+    flex-direction: row;
     flex-wrap: wrap;
     align-items: center;
     gap: 0.5rem;
@@ -2116,6 +2118,7 @@
 
 .control-combatant-form {
     display: flex;
+    flex-direction: row;
     gap: 0.4rem;
     align-items: center;
 }
