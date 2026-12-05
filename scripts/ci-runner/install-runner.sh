@@ -252,13 +252,21 @@ postgres_refuses_the_runner() {
 # does not keep the account out of staff: macOS adds every local account to
 # staff through localaccounts, so the home check in step 0 is what keeps the
 # developer's home shut (issue #946).
+runner_group_is_new=false
 if present dscl . -read "/Groups/${RUNNER_GROUP}" >/dev/null 2>&1; then
     log "group ${RUNNER_GROUP} exists"
 else
     log "creating group ${RUNNER_GROUP}"
     act dseditgroup -o create -r "$RUNNER_FULL_NAME" "$RUNNER_GROUP"
+    runner_group_is_new=true
 fi
-if [ "$DRY_RUN" = true ] && ! dscl . -read "/Groups/${RUNNER_GROUP}" >/dev/null 2>&1; then
+# A dry run that only planned the group has no gid to read, so it names one.
+# It does not ask the directory a second time: that made a --fresh plan read
+# this Mac's groups after all, and under heavy load the read failed with
+# eDSInvalidReference and ended the dry run (issue #193). A real run reads
+# the gid and stops if it cannot: an account made with the wrong primary
+# group is worse than no account.
+if [ "$DRY_RUN" = true ] && [ "$runner_group_is_new" = true ]; then
     runner_gid="<gid of ${RUNNER_GROUP}>"
 else
     runner_gid="$(dscl . -read "/Groups/${RUNNER_GROUP}" PrimaryGroupID | awk '{print $2}')"
@@ -365,7 +373,11 @@ fi
 # current. A Playwright upgrade means running this again.
 SOURCE_BROWSERS="${INVOKING_HOME}/Library/Caches/ms-playwright"
 TARGET_BROWSERS="${RUNNER_HOME}/Library/Caches/ms-playwright"
-if present test -n "$(ls -A "$TARGET_BROWSERS" 2>/dev/null)"; then
+# A function, so --fresh skips the listing as well as its answer.
+runner_has_browsers() {
+    [ -n "$(ls -A "$TARGET_BROWSERS" 2>/dev/null)" ]
+}
+if present runner_has_browsers; then
     log "Playwright browsers present at ${TARGET_BROWSERS}"
 elif [ -d "$SOURCE_BROWSERS" ] || [ "$DRY_RUN" = true ]; then
     if [ ! -d "$SOURCE_BROWSERS" ]; then

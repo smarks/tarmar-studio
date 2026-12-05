@@ -15,6 +15,7 @@ job that never starts.
 """
 
 import json
+import os
 import plistlib
 import re
 import shlex
@@ -65,22 +66,107 @@ def workflow() -> dict:
     return yaml.safe_load(WORKFLOW_PATH.read_text())
 
 
-@pytest.fixture(scope="module")
-def dry_run_output() -> str:
-    """The installer's whole plan, printed rather than done, as an ordinary user.
+# The commands the installer uses to look at or change the Mac: the directory
+# service, launchd, Postgres, GitHub, and each change a real run makes. In
+# these tests each is a stand-in that records being reached and fails, so no
+# run consults the machine. Under heavy parallel load the real dscl answered a
+# dry run's read with eDSInvalidReference and failed the run (issue #193); the
+# stand-ins record a call even when the installer throws its output away, as
+# it does with dscl's. stat and grep are left out on purpose: the preflight
+# runs them on the home folder and pg_hba.conf, which hermetic_dry_run_plan
+# points at files under tmp_path, and the home-mode tests need the real stat.
+HOST_COMMANDS = (
+    "dscl",
+    "dseditgroup",
+    "sysadminctl",
+    "launchctl",
+    "sudo",
+    "psql",
+    "gh",
+    "uname",
+    "openssl",
+    "curl",
+    "shasum",
+    "ls",
+    "install",
+    "chown",
+    "cp",
+    "rm",
+    "tar",
+)
+# A dry run has no sudo caller and asks ``id -un`` for one; the stand-in for
+# id answers that question with this name and records any other.
+STAND_IN_USER = "developer"
+STAND_IN_LOG_ENV = "STAND_IN_LOG"
+RECORDING_STAND_IN = f"""#!/bin/bash
+echo "${{0##*/}} $*" >> "${STAND_IN_LOG_ENV}"
+echo "stand-in for ${{0##*/}} reached: the installer touched the machine" >&2
+exit 97
+"""
+ID_STAND_IN = f"""#!/bin/bash
+if [ "$*" = "-un" ]; then
+    echo {STAND_IN_USER}
+    exit 0
+fi
+{RECORDING_STAND_IN.removeprefix("#!/bin/bash")}"""
 
-    ``--fresh`` plans as if nothing were installed, so the same lines print on
-    a machine where the runner already exists; without it every "already
-    there" step is skipped and the plan depends on the host.
+
+def stand_in(path: Path, body: str) -> None:
+    """Write an executable stand-in for a command."""
+    path.write_text(body)
+    path.chmod(0o755)
+
+
+def run_installer_without_the_machine(
+    work_dir: Path, installer: Path, *arguments: str
+) -> subprocess.CompletedProcess[str]:
+    """Run ``installer`` with every command in HOST_COMMANDS stood in.
+
+    Args:
+        work_dir: A throwaway directory for the stand-ins and their log.
+        installer: The installer to run, the real one or a patched copy.
+        *arguments: Its command-line arguments.
+
+    Returns:
+        The finished process, once it has been checked that no stand-in but
+        ``id -un`` was reached.
     """
+    stand_ins = work_dir / "stand-ins"
+    stand_ins.mkdir()
+    for command in HOST_COMMANDS:
+        stand_in(stand_ins / command, RECORDING_STAND_IN)
+    stand_in(stand_ins / "id", ID_STAND_IN)
+    reached_log = work_dir / "reached-the-machine.log"
+    # Without SUDO_USER, as a developer's dry run is: the caller comes from id.
+    environment = {
+        name: value for name, value in os.environ.items() if name != "SUDO_USER"
+    }
+    environment["PATH"] = f"{stand_ins}{os.pathsep}{environment['PATH']}"
+    environment[STAND_IN_LOG_ENV] = str(reached_log)
     completed = subprocess.run(
-        ["bash", str(INSTALLER_PATH), "--dry-run", "--fresh"],
+        ["bash", str(installer), *arguments],
         capture_output=True,
         text=True,
         check=False,
+        env=environment,
     )
-    assert completed.returncode == 0, completed.stderr
-    return completed.stdout
+    reached = reached_log.read_text() if reached_log.exists() else ""
+    assert not reached, f"the installer reached the machine:\n{reached}"
+    return completed
+
+
+@pytest.fixture(scope="module")
+def dry_run_output(tmp_path_factory: pytest.TempPathFactory) -> str:
+    """The installer's whole plan, printed rather than done, as an ordinary user.
+
+    The plan is hermetic: it comes from hermetic_dry_run_plan, so the home
+    folder, pg_hba.conf and the installer's own directory (where it looks for
+    the daemon's plist) are under a temporary directory, and every command in
+    HOST_COMMANDS is stood in. ``--fresh`` plans as if nothing were installed;
+    without it every "already there" step would be skipped and the plan would
+    depend on the host.
+    """
+    return hermetic_dry_run_plan(tmp_path_factory.mktemp("dry-run"))
 
 
 @pytest.mark.parametrize("script_path", [INSTALLER_PATH, PROTECT_PATH])
@@ -94,12 +180,12 @@ def test_the_sourced_repository_file_parses():
     subprocess.run(["bash", "-n", str(REPOSITORY_PATH)], check=True)
 
 
-def test_installer_refuses_outright_because_the_mac_runner_path_is_retired():
+def test_installer_refuses_outright_because_the_mac_runner_path_is_retired(
+    tmp_path: Path,
+):
     # No --dry-run: it must stop before touching anything, whatever the
     # repository's settings, and say where the self-hosted runner went.
-    completed = subprocess.run(
-        ["bash", str(INSTALLER_PATH)], capture_output=True, text=True, check=False
-    )
+    completed = run_installer_without_the_machine(tmp_path, INSTALLER_PATH)
     assert completed.returncode == 1
     assert "retired on 2026-10-10" in completed.stderr
     assert "datahorde" in completed.stderr
@@ -160,6 +246,8 @@ def hermetic_dry_run_plan(
     pg_hba.conf. Both are pointed at files under ``tmp_path``, each defaulting
     to the state the preflight accepts, so a test that varies one is never
     failed by how the machine running it happens to be set up (issue #171).
+    Every other command that would look at the machine is stood in
+    (issue #193).
     """
     hba_file = tmp_path / "pg_hba.conf"
     hba_file.write_text(hba_text)
@@ -181,15 +269,22 @@ def hermetic_dry_run_plan(
             INSTALLER_HOME_LINE, f'INVOKING_HOME="{home_folder}"'
         )
     )
-    completed = subprocess.run(
-        ["bash", str(patched), "--dry-run", "--fresh"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    home_folder.chmod(0o700)
+    try:
+        completed = run_installer_without_the_machine(
+            tmp_path, patched, "--dry-run", "--fresh"
+        )
+    finally:
+        home_folder.chmod(0o700)
     assert completed.returncode == 0, completed.stderr
     return completed.stdout
+
+
+def test_the_stand_ins_catch_a_call_whose_output_is_thrown_away(tmp_path: Path):
+    # Without --fresh the plan asks dscl whether the group exists and sends
+    # the answer to /dev/null, the shape of the read that failed under load
+    # (issue #193). The stand-in records it all the same.
+    with pytest.raises(AssertionError, match="dscl . -read /Groups/"):
+        run_installer_without_the_machine(tmp_path, INSTALLER_PATH, "--dry-run")
 
 
 def test_installer_sees_a_trusting_postgres(tmp_path: Path):
@@ -424,16 +519,15 @@ def opt_in_check_with_stand_in_gh(tmp_path: Path, stand_in_body: str):
     """Run require_self_hosted_runner_opt_in as register-from-mac.sh does, under
     its shell options and through a shell function, against a stand-in gh, and
     return the finished process."""
-    stand_in = tmp_path / "gh"
-    stand_in.write_text(f"#!/bin/bash\n{stand_in_body}\n")
-    stand_in.chmod(0o755)
+    stand_in_gh = tmp_path / "gh"
+    stand_in(stand_in_gh, f"#!/bin/bash\n{stand_in_body}\n")
     return subprocess.run(
         [
             "bash",
             "-c",
             "set -euo pipefail; "
             f'source "{REPOSITORY_PATH}"; '
-            f'wrapped_gh() {{ "{stand_in}" "$@"; }}; '
+            f'wrapped_gh() {{ "{stand_in_gh}" "$@"; }}; '
             "require_self_hosted_runner_opt_in wrapped_gh; "
             'echo "went on"',
         ],
