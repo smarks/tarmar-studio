@@ -2,6 +2,7 @@
 
 import json
 import time
+from collections.abc import Sequence
 from dataclasses import replace
 
 from django.test import SimpleTestCase
@@ -25,15 +26,16 @@ from .turn_engine.plan import (
     PlannedAction,
     PlanReading,
     read_plan,
-    without_repeats,
 )
 from .turn_engine.policy import (
     AIDE_MANNER,
     AIDE_PLANNING_GUIDANCE,
     REASON_ACTION_UNREADABLE,
+    REASON_GAME_MASTER_RECORDS,
     REASON_PLAYER_STATED_SCORES,
     TurnPolicy,
     _check_words,
+    refusal_text,
 )
 
 GAME_MASTER = TurnPolicy.for_turn(MODE_AIDE, is_game_master=True)
@@ -452,27 +454,42 @@ class SecondReadingTest(SimpleTestCase):
                 self.assertFalse(reading.ok)
 
 
-class WithoutRepeatsTest(SimpleTestCase):
+def read_narrated(
+    *actions: dict,
+    earlier: Sequence[tuple[PlannedAction, int | None]],
+    policy: TurnPolicy = GAME_MASTER,
+    **context,
+) -> PlanReading:
+    """A plan the narration carried, read after ``earlier`` ran this turn."""
+    return read_plan(
+        plan(*actions),
+        roster_ids={4, 12, 13, 21, 22, 41},
+        policy=policy,
+        earlier=earlier,
+        **context,
+    )
+
+
+class RepeatsTest(SimpleTestCase):
     """A narration's plan less what the turn already planned (issue #229)."""
 
     AWARD = PlannedAction(action="award_xp", character_id=4, xp=50)
-    MOVE = PlannedAction(action="move_party", place="the lamplit stair")
+    AWARDING = {"action": "award_xp", "character_id": 4, "xp": 50}
+    MOVING = {"action": "move_party", "place": "the lamplit stair"}
 
     def test_a_repeat_is_dropped_and_noted(self):
-        kept = without_repeats(
-            PlanReading(actions=(self.AWARD, self.MOVE)), [(self.AWARD, None)], {}
-        )
+        kept = read_narrated(self.AWARDING, self.MOVING, earlier=[(self.AWARD, None)])
 
-        self.assertEqual(kept.actions, (self.MOVE,))
+        self.assertEqual([action.action for action in kept.actions], ["move_party"])
         self.assertIn("action 1 (award_xp)", " ".join(kept.set_aside))
 
     def test_an_action_that_differs_is_kept(self):
         """The same kind with another figure is a real follow-up."""
-        more = PlannedAction(action="award_xp", character_id=4, xp=20)
+        more = {**self.AWARDING, "xp": 20}
 
-        kept = without_repeats(PlanReading(actions=(more,)), [(self.AWARD, None)], {})
+        kept = read_narrated(more, earlier=[(self.AWARD, None)])
 
-        self.assertEqual(kept.actions, (more,))
+        self.assertEqual(kept.actions, (replace(self.AWARD, xp=20),))
         self.assertEqual(kept.set_aside, ())
 
     def test_a_refusal_does_not_make_an_echo_new(self):
@@ -481,18 +498,19 @@ class WithoutRepeatsTest(SimpleTestCase):
             self.AWARD, refusal="no", refusal_reason="game_master_records"
         )
 
-        kept = without_repeats(
-            PlanReading(actions=(self.AWARD,)), [(refused, None)], {}
-        )
+        kept = read_narrated(self.AWARDING, earlier=[(refused, None)])
 
         self.assertEqual(kept.actions, ())
 
-    def test_what_the_reading_set_aside_is_kept(self):
-        reading = PlanReading(actions=(self.AWARD,), set_aside=("earlier note",))
+    def test_a_repeat_is_noted_beside_what_else_the_reading_set_aside(self):
+        closing = {"action": "resolve_thread", "thread_id": 3}
 
-        kept = without_repeats(reading, [(self.AWARD, None)], {})
+        kept = read_narrated(
+            closing, self.AWARDING, earlier=[(self.AWARD, None)], closed_thread_ids={3}
+        )
 
-        self.assertEqual(kept.set_aside[0], "earlier note")
+        self.assertEqual(kept.actions, ())
+        self.assertEqual(len(kept.set_aside), 2)
 
     def test_a_started_character_is_compared_by_the_id_it_was_given(self):
         """An echo names by id the character the plan named by name."""
@@ -501,24 +519,30 @@ class WithoutRepeatsTest(SimpleTestCase):
             (PlannedAction(action="roll_attributes", new_character=started), 12),
             (PlannedAction(action="award_xp", new_character_ref="Gorn", xp=50), None),
         )
-        echo = (
-            PlannedAction(action="roll_attributes", character_id=12),
-            PlannedAction(action="award_xp", character_id=12, xp=50),
-        )
 
-        kept = without_repeats(
-            PlanReading(actions=echo), first, {"gorn": 12, "the smith": 12}
+        kept = read_narrated(
+            {"action": "roll_attributes", "character_id": 12},
+            {"action": "award_xp", "character_id": 12, "xp": 50},
+            earlier=first,
         )
 
         self.assertEqual(kept.actions, ())
 
     def test_another_character_by_id_is_not_a_repeat(self):
         first = (
+            (
+                PlannedAction(
+                    action="roll_attributes", new_character=NewCharacter(name="Gorn")
+                ),
+                12,
+            ),
             (PlannedAction(action="award_xp", new_character_ref="Gorn", xp=50), None),
         )
         other = PlannedAction(action="award_xp", character_id=13, xp=50)
 
-        kept = without_repeats(PlanReading(actions=(other,)), first, {"gorn": 12})
+        kept = read_narrated(
+            {"action": "award_xp", "character_id": 13, "xp": 50}, earlier=first
+        )
 
         self.assertEqual(kept.actions, (other,))
 
@@ -537,19 +561,195 @@ class WithoutRepeatsTest(SimpleTestCase):
             (PlannedAction(action="roll_attributes", new_character=smithy), 22),
             (PlannedAction(action="award_xp", new_character_ref="Ann", xp=50), None),
         )
-        names = {"ann": 22, "smith": 21, "smithy": 22}
-        ann_start = PlannedAction(action="roll_attributes", character_id=21)
-        smithy_start = PlannedAction(action="roll_attributes", character_id=22)
-        award_to_ref = PlannedAction(action="award_xp", character_id=22, xp=50)
-        award_to_ann = PlannedAction(action="award_xp", character_id=21, xp=50)
 
-        kept = without_repeats(
-            PlanReading(actions=(ann_start, smithy_start, award_to_ref, award_to_ann)),
-            first,
-            names,
+        kept = read_narrated(
+            {"action": "roll_attributes", "character_id": 21},
+            {"action": "roll_attributes", "character_id": 22},
+            {"action": "award_xp", "character_id": 22, "xp": 50},
+            {"action": "award_xp", "character_id": 21, "xp": 50},
+            earlier=first,
         )
 
-        self.assertEqual(kept.actions, (award_to_ann,))
+        self.assertEqual(
+            kept.actions, (PlannedAction(action="award_xp", character_id=21, xp=50),)
+        )
+
+    def test_a_first_plan_is_compared_with_nothing(self):
+        """Without ``earlier``, nothing is a repeat."""
+        reading = read_plan(plan(self.AWARDING), roster_ids={4}, policy=GAME_MASTER)
+
+        self.assertEqual(reading.actions, (self.AWARD,))
+
+
+class EchoedStartTest(SimpleTestCase):
+    """A narration's plan that starts a character the turn started (#232).
+
+    Read strictly, the repeated start was a second character of a name the
+    session holds: a plan error, so the whole narrated plan was dropped and
+    a real follow-up beside the echo with it.
+    """
+
+    GORN = {"name": "Gorn", "label": "the smith"}
+    START = {"action": "roll_attributes", "new_character": GORN}
+    AWARD = {"action": "award_xp", "new_character_ref": "Gorn", "xp": 50}
+    #: What the turn's first plan ran: Gorn was given id 12.
+    EARLIER = (
+        (
+            PlannedAction(action="roll_attributes", new_character=NewCharacter(**GORN)),
+            12,
+        ),
+        (PlannedAction(action="award_xp", new_character_ref="Gorn", xp=50), None),
+    )
+
+    def read(self, *actions: dict) -> PlanReading:
+        """The narrated plan, read as the engine reads it."""
+        return read_narrated(*actions, earlier=self.EARLIER, held_names={"gorn": 12})
+
+    def test_the_echo_goes_and_a_follow_up_runs_on_the_started_character(self):
+        more = {"action": "award_xp", "new_character_ref": "the smith", "xp": 20}
+
+        kept = self.read(self.START, self.AWARD, more)
+
+        self.assertTrue(kept.ok, kept.errors)
+        self.assertEqual(
+            kept.actions, (PlannedAction(action="award_xp", character_id=12, xp=20),)
+        )
+        self.assertEqual(len(kept.set_aside), 2)
+        self.assertIn("action 1 (roll_attributes)", kept.set_aside[0])
+        self.assertIn("action 2 (award_xp)", kept.set_aside[1])
+
+    def test_the_echo_may_leave_the_label_out(self):
+        start = {"action": "roll_attributes", "new_character": {"name": "GORN"}}
+
+        kept = self.read(start, self.AWARD)
+
+        self.assertTrue(kept.ok, kept.errors)
+        self.assertEqual(kept.actions, ())
+
+    def test_another_label_is_another_character_and_refused(self):
+        start = {
+            "action": "roll_attributes",
+            "new_character": {"name": "Gorn", "label": "the brother"},
+        }
+
+        reading = self.read(start)
+
+        self.assertFalse(reading.ok)
+        self.assertIn("already a character in this session, id 12", reading.errors[0])
+
+    def test_a_start_that_does_more_than_the_one_that_ran_is_refused(self):
+        """Recording scores for Gorn is not the roll that ran: no echo."""
+        start = {"action": "record_attributes", "new_character": self.GORN, "all": 10}
+
+        reading = self.read(start)
+
+        self.assertFalse(reading.ok)
+        self.assertIn("already a character in this session", reading.errors[0])
+
+    def test_a_first_plan_is_read_as_before(self):
+        """With nothing planned earlier, a held name is still an error."""
+        reading = read_plan(
+            plan(self.START),
+            roster_ids={12},
+            policy=GAME_MASTER,
+            held_names={"gorn": 12},
+        )
+
+        self.assertFalse(reading.ok)
+
+
+class EchoThatFailedACheckTest(SimpleTestCase):
+    """An echo of an action that would send a first plan back (#232 review).
+
+    Each check :func:`read_plan` asks the model again for turned the echo of
+    an action the turn already planned into a plan error, and the whole
+    narrated plan was dropped with the real follow-up beside it. The echo
+    is now dropped as a repeat before any check, never run; an action that
+    is not an echo is held to the check as before.
+    """
+
+    MOVING = {"action": "move_party", "place": "the lamplit stair"}
+
+    def assert_only_the_follow_up_is_kept(self, reading: PlanReading) -> None:
+        self.assertTrue(reading.ok, reading.errors)
+        self.assertEqual([action.action for action in reading.actions], ["move_party"])
+        self.assertIn("action 1", " ".join(reading.set_aside))
+
+    def test_an_action_refused_for_good_this_turn(self):
+        """The reviewer's probe: a player's award, refused, then echoed."""
+        reason = refusal_text(REASON_GAME_MASTER_RECORDS)
+        awarding = {"action": "award_xp", "character_id": 41, "xp": 50}
+        refused = PlannedAction(
+            action="award_xp",
+            character_id=41,
+            xp=50,
+            refusal=reason,
+            refusal_reason=REASON_GAME_MASTER_RECORDS,
+        )
+        settled = {"award_xp": reason}
+
+        echoed = read_narrated(
+            awarding,
+            self.MOVING,
+            earlier=[(refused, None)],
+            policy=PLAYER,
+            settled=settled,
+        )
+        another = read_narrated(
+            {**awarding, "xp": 20},
+            self.MOVING,
+            earlier=[(refused, None)],
+            policy=PLAYER,
+            settled=settled,
+        )
+
+        self.assert_only_the_follow_up_is_kept(echoed)
+        self.assertFalse(
+            another.ok, "a new award is still refused, for a reason that cannot change"
+        )
+        self.assertIn(reason, " ".join(another.errors))
+
+    def test_a_players_check_carrying_an_override(self):
+        """Left to the service on the first plan's second reading, then echoed."""
+        for entry, other in (
+            (
+                {"action": "skill_check", "skill": "stealth", "difficulty": 2},
+                {"difficulty": 3},
+            ),
+            (
+                {"action": "attribute_check", "attribute": "wisdom", "total": 9},
+                {"total": 10},
+            ),
+        ):
+            with self.subTest(action=entry["action"]):
+                entry = {**entry, "character_id": 41}
+                (first,) = read_plan(
+                    plan(entry), roster_ids={41}, policy=PLAYER, second_reading=True
+                ).actions
+
+                echoed = read_narrated(
+                    entry, self.MOVING, earlier=[(first, None)], policy=PLAYER
+                )
+                another = read_narrated(
+                    {**entry, **other}, earlier=[(first, None)], policy=PLAYER
+                )
+
+                self.assert_only_the_follow_up_is_kept(echoed)
+                self.assertFalse(another.ok)
+
+    def test_a_close_of_the_thread_the_first_plan_closed(self):
+        """The thread is no longer open, and the engine reads the narration
+        with no closed threads, so a close of it is an unknown thread."""
+        closing = {"action": "resolve_thread", "thread_id": 3}
+        first = PlannedAction(action="resolve_thread", thread_id=3)
+
+        echoed = read_narrated(closing, self.MOVING, earlier=[(first, None)])
+        another = read_narrated(
+            {"action": "resolve_thread", "thread_id": 4}, earlier=[(first, None)]
+        )
+
+        self.assert_only_the_follow_up_is_kept(echoed)
+        self.assertFalse(another.ok)
 
 
 class FencedPlanTest(SimpleTestCase):

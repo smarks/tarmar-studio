@@ -18,7 +18,7 @@ from characters.help_text import help_text
 from characters.rules import character_rules
 from characters.skill_rules import SkillCostRules
 from characters.skills import aging_escalation_note
-from characters.tests.fixed_refusals import with_fixed_refusals
+from characters.tests.fixed_refusals import FIXED_REFUSALS, with_fixed_refusals
 from characters.tests.rules_fixtures import (
     DEFAULT_CHARACTER_RULES,
     DEFAULT_SKILL_RULES,
@@ -37,6 +37,38 @@ from common.roles import AI_GAME_MASTER, DM, GAME_MASTER
 from common.test_helpers import BaseTestCase, create_character
 from gm.character_schema import character_fields
 from gm.ledger import DraftLedger, draft_defaults
+
+FIXED_HELP_WORDS = FIXED_REFUSALS.help_text
+
+
+def fixed_help(key: str, **values: str) -> str:
+    """``[help_text]``'s ``key`` under the fixed words, filled as the help
+    fills it: with the role names and ``values``.
+
+    Args:
+        key: The sentence's key.
+        **values: What fills the sentence's other names.
+    """
+    return getattr(FIXED_HELP_WORDS, key).format(
+        ai_game_master=AI_GAME_MASTER, dm=DM, game_master=GAME_MASTER, **values
+    )
+
+
+def fixed_level(level: str, bound: str) -> str:
+    """One encumbrance level as the help lists it, under the fixed words."""
+    return fixed_help("encumbrance_level", level=level, bound=bound)
+
+
+def fixed_distance(gait: str, distance: int) -> str:
+    """One gait's base distance as the movement help lists it."""
+    return fixed_help("movement_distance", gait=gait, distance=str(distance))
+
+
+#: The fixed words' "how an attribute counts in checks", for ``any_attribute``.
+FIXED_ANY_ATTRIBUTE_CHECKS = (
+    "help_text.skill_modifier help_text.any_attribute 2d6 "
+    "help_text.attribute_check help_text.any_attribute 3d6"
+)
 
 #: Each built help entry under the default canon and the fixed words
 #: (``characters/tests/fixed_refusals.py``), as it read before #68 but for
@@ -72,55 +104,105 @@ DEFAULT_HELP = {
         "help_text.charisma_governs help_text.skill_modifier CHR 2d6 "
         "help_text.attribute_check CHR 3d6"
     ),
-    "fatigue": (
-        "Total stamina pool. Spent for spells, special maneuvers, and exhaustion. "
-        "Formula: CON + WIS + INT + max(DEX, STR) + fatigue roll."
+    "fatigue": fixed_help(
+        "fatigue",
+        formula="CON + WIS + INT + max(DEX, STR) + help_text.fatigue_roll_term",
     ),
-    "fatigue_roll": (
-        "The 2d6 roll folded into Fatigue. Rolled once, by the server: roll it "
-        f"here, or in an {AI_GAME_MASTER} session. Only a {GAME_MASTER} can have it "
-        "rolled again."
-    ),
-    "wealth_level": (
-        "Lifestyle tier you can sustain between adventures — rolled separately "
-        "from Provenance. Sets starting coin: Subsistence 10, Moderate 100, "
-        f"Merchant 100 + d100, Rich by {DM}."
+    "fatigue_roll": fixed_help("fatigue_roll", dice="2d6"),
+    "wealth_level": fixed_help(
+        "wealth_level",
+        coins=f"Subsistence 10, Moderate 100, Merchant 100 + d100, Rich by {DM}",
     ),
     "free_skill_points": (
-        "Unspent points from earned experience. Allocate via the + button on "
-        "any skill. There is no maximum level: each level costs one point more "
-        "than the last (1, 3, 6, 10, 15, 21, ... points in total), and Arcane "
-        "costs double all the way up. "
+        fixed_help(
+            "free_skill_points",
+            arcane_cost=fixed_help(
+                "arcane_cost", skill="Arcane", multiple="help_text.cost_double"
+            ),
+        )
         # The configured sentence for the skills only a Game Master starts
         # (tarmar-studio #208), under the fixed words, with the canon's skill.
-        "help_text.game_master_started_skills Arcane"
+        + " help_text.game_master_started_skills Arcane"
     ),
-    "skill_check": (
-        "Roll 2d6 + the governing attribute's modifier + your skill level against "
-        f"the difficulty the {GAME_MASTER} sets. A natural 12 always succeeds, a natural 2 "
-        "always fails. help_text.skill_modifier help_text.any_attribute 2d6 "
-        "help_text.attribute_check help_text.any_attribute 3d6"
+    "skill_check": fixed_help(
+        "skill_check",
+        dice="2d6",
+        success="12",
+        failure="2",
+        checks=FIXED_ANY_ATTRIBUTE_CHECKS,
     ),
-    "encumbrance": (
-        "Carry-weight tier based on STR. Unencumbered (≤STR), light (≤1.5×STR), "
-        "medium (≤2×STR), heavy (≤2.5×STR), overloaded (above). Each tier "
-        "applies movement penalties and restricts faster gaits."
+    "encumbrance": fixed_help(
+        "encumbrance",
+        levels=", ".join(
+            [
+                fixed_level("Unencumbered", "help_text.load_bound_strength"),
+                fixed_level(
+                    "light", fixed_help("load_bound_multiple", multiplier="1.5")
+                ),
+                fixed_level(
+                    "medium", fixed_help("load_bound_multiple", multiplier="2")
+                ),
+                fixed_level(
+                    "heavy", fixed_help("load_bound_multiple", multiplier="2.5")
+                ),
+                fixed_level("overloaded", "help_text.load_bound_above"),
+            ]
+        ),
     ),
-    "movement": (
-        "Hexes moved per gait: base distance (Sprint 18, Run 12, Jog 7, Walk 4) "
-        "plus your movement modifier (CON + STR + DEX modifiers), minus any "
-        "encumbrance movement penalty. A struck-through gait is forbidden by "
-        "encumbrance or worn armor; Overloaded caps Walk at 1 hex regardless "
-        "of the formula."
+    "movement": fixed_help(
+        "movement",
+        distances=", ".join(
+            [
+                fixed_distance("Sprint", 18),
+                fixed_distance("Run", 12),
+                fixed_distance("Jog", 7),
+                fixed_distance("Walk", 4),
+            ]
+        ),
+        caps="; "
+        + fixed_help("movement_cap", level="Overloaded", gait="Walk", hexes="1"),
+    ),
+    # The origin's sentences in order, each under the fixed words, with the
+    # canon's origins and their grants.
+    "location": " ".join(
+        [
+            "help_text.location_intro",
+            fixed_help(
+                "origin_grants",
+                grants="; ".join(
+                    [
+                        fixed_help(
+                            "origin_grant", origin="City", skills="Street Smarts"
+                        ),
+                        fixed_help(
+                            "origin_grant_choice",
+                            grant=fixed_help(
+                                "origin_grant",
+                                origin="Village",
+                                skills="Street Smarts or Survival",
+                            ),
+                        ),
+                        fixed_help("origin_grant", origin="Rural", skills="Survival"),
+                    ]
+                ),
+            ),
+            fixed_help(
+                "location_rules",
+                moves="help_text.grant_moves_one",
+                dice="3d6",
+                hardest_origin=fixed_help("hardest_origin", origin="Rural"),
+            ),
+            fixed_help("game_master_origin", origins="Consult GM"),
+        ]
     ),
 }
 
-#: The location entry's two built clauses under the default canon.
+#: The origin entry's clauses built from the canon, under the fixed words, for
+#: the tests that change one number of it: the grant's one point, and the
+#: dice the origin's penalty is added to.
 DEFAULT_LOCATION_CLAUSES = (
-    "Changing the origin moves the grant: the one point the old origin gave "
-    "is taken back, points you bought stay, and the new origin's point is "
-    "added.",
-    "added to the 3d6 roll, equivalently taken off INT",
+    "help_text.grant_moves_one",
+    "help_text.location_rules AI-Game Master 3d6",
 )
 
 #: Each refusal and reason built from the rules, under the default canon.
@@ -282,21 +364,49 @@ class InventedRulesTest(SimpleTestCase):
             "help_text.literacy_check 2d10 ≤ INT help_text.attribute_check INT 2d8",
             "constitution": "help_text.constitution_governs "
             "help_text.fatigue_counts help_text.attribute_check CON 2d8",
-            "fatigue": "Formula: CON + fatigue roll.",
-            "fatigue_roll": "The 1d8+1 roll folded into Fatigue.",
-            "wealth_level": "Sets starting coin: Poor 5, Comfortable 50 + 2d6, "
-            f"Wealthy by {DM}.",
-            "location": "the two points the old origin gave are taken back, "
-            "points you bought stay, and the new origin's two are added. ",
-            "skill_check": "Roll 3d4 + the governing attribute's modifier + your "
-            f"skill level against the difficulty the {GAME_MASTER} sets. A natural 11 always "
-            "succeeds, a natural 3 always fails. help_text.skill_modifier "
-            "help_text.any_attribute 3d4 help_text.attribute_check "
-            "help_text.any_attribute 2d8",
-            "encumbrance": "Carry-weight tier based on STR. Free (≤STR), laden "
-            "(≤3.5×STR), crushed (above). Each tier",
-            "movement": "base distance (Dash 9, Trot 5, Amble 0) plus your "
-            "movement modifier",
+            "fatigue": fixed_help(
+                "fatigue", formula="CON + help_text.fatigue_roll_term"
+            ),
+            "fatigue_roll": fixed_help("fatigue_roll", dice="1d8+1"),
+            "wealth_level": fixed_help(
+                "wealth_level", coins=f"Poor 5, Comfortable 50 + 2d6, Wealthy by {DM}"
+            ),
+            "location": fixed_help("grant_moves_many", points="two"),
+            "skill_check": fixed_help(
+                "skill_check",
+                dice="3d4",
+                success="11",
+                failure="3",
+                checks=(
+                    "help_text.skill_modifier help_text.any_attribute 3d4 "
+                    "help_text.attribute_check help_text.any_attribute 2d8"
+                ),
+            ),
+            "encumbrance": fixed_help(
+                "encumbrance",
+                levels=", ".join(
+                    [
+                        fixed_level("Free", "help_text.load_bound_strength"),
+                        fixed_level(
+                            "laden",
+                            fixed_help("load_bound_multiple", multiplier="3.5"),
+                        ),
+                        fixed_level("crushed", "help_text.load_bound_above"),
+                    ]
+                ),
+            ),
+            "movement": fixed_help(
+                "movement",
+                distances=", ".join(
+                    [
+                        fixed_distance("Dash", 9),
+                        fixed_distance("Trot", 5),
+                        fixed_distance("Amble", 0),
+                    ]
+                ),
+                caps="; "
+                + fixed_help("movement_cap", level="Crushed", gait="Amble", hexes="2"),
+            ),
         }
         for key, sentence in expected.items():
             with self.subTest(key=key):
@@ -305,33 +415,32 @@ class InventedRulesTest(SimpleTestCase):
         for key in ("strength", "dexterity", "intelligence", "wisdom", "charisma"):
             with self.subTest(key=key):
                 self.assertNotIn("help_text.fatigue_counts", help_text()[key])
-        self.assertIn("added to the 2d10 roll", help_text()["location"])
         self.assertIn(
-            "worn armor; Crushed caps Amble at 2 hex regardless of the formula.",
-            help_text()["movement"],
+            "help_text.location_rules AI-Game Master 2d10", help_text()["location"]
         )
         # The invented skill rules charge Sorcery, not Arcane, a multiple.
-        self.assertIn("... points in total).", help_text()["free_skill_points"])
+        self.assertNotIn("help_text.arcane_cost", help_text()["free_skill_points"])
         self.assertNotIn("Arcane", help_text()["free_skill_points"])
 
     @with_fixed_refusals
     def test_the_help_names_the_skills_only_a_game_master_starts(self) -> None:
         # tarmar-studio #208: the canon's list, in the configured sentence.
-        self.assertTrue(
-            help_text()["free_skill_points"].endswith(
-                "... points in total). "
-                "help_text.game_master_started_skills Sorcery, Fate"
-            ),
+        self.assertEqual(
             help_text()["free_skill_points"],
+            fixed_help("free_skill_points", arcane_cost="")
+            + " help_text.game_master_started_skills Sorcery, Fate",
         )
 
+    @with_fixed_refusals
     def test_a_canon_that_leaves_no_skill_to_a_game_master_says_nothing(self) -> None:
         nobody_invited = replace(INVENTED_SKILL_RULES, game_master_started=())
         with seated_skill_rules(nobody_invited):
-            self.assertTrue(
-                help_text()["free_skill_points"].endswith("... points in total).")
+            self.assertEqual(
+                help_text()["free_skill_points"],
+                fixed_help("free_skill_points", arcane_cost=""),
             )
 
+    @with_fixed_refusals
     def test_an_arcane_multiple_is_named(self) -> None:
         # The default rules, the ones that govern Arcane, at other multiples.
         tripled = replace(
@@ -339,7 +448,9 @@ class InventedRulesTest(SimpleTestCase):
         )
         with seated_skill_rules(tripled):
             self.assertIn(
-                "and Arcane costs triple all the way up.",
+                fixed_help(
+                    "arcane_cost", skill="Arcane", multiple="help_text.cost_triple"
+                ),
                 help_text()["free_skill_points"],
             )
         times_five = replace(
@@ -347,9 +458,15 @@ class InventedRulesTest(SimpleTestCase):
         )
         with seated_skill_rules(times_five):
             self.assertIn(
-                "and Arcane costs 5× all the way up.", help_text()["free_skill_points"]
+                fixed_help(
+                    "arcane_cost",
+                    skill="Arcane",
+                    multiple=fixed_help("cost_times", multiplier="5"),
+                ),
+                help_text()["free_skill_points"],
             )
 
+    @with_fixed_refusals
     def test_one_grant_point_reads_in_the_singular(self) -> None:
         one_point = replace(
             INVENTED_CHARACTER_RULES,

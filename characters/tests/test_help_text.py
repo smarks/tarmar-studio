@@ -1,23 +1,26 @@
 """Tests for inline help icons on the character edit page (issue #7) and on
 the creation page (tarmar-studio #199, #201)."""
 
+from dataclasses import fields
 from html.parser import HTMLParser
 
 from django.test import TestCase
 from django.urls import reverse
 from django.utils.html import escape
 
+from battle.tests.rulings_words import with_fixed_words
 from characters.constants import CORE_ATTRIBUTE_FIELDS
-from characters.help_text import GOVERNS_KEY_SUFFIX, help_text
+from characters.help_text import GOVERNS_KEY_SUFFIX, WRITTEN_KEY_SUFFIX, help_text
 from characters.models import Character
-from characters.refusal_words import refusal_words
+from characters.refusal_words import HelpTextWords, refusal_words
 from characters.rules import character_rules
 from characters.skill_rules import skill_rules
 from characters.templatetags.character_help import help_for
 from characters.templatetags.dice_display import signed
-from characters.tests.fixed_refusals import with_fixed_refusals
+from characters.tests.fixed_refusals import FIXED_REFUSALS, with_fixed_refusals
 from common.number_words import number_in_words
-from common.roles import GAME_MASTER
+from common.role_names import ROLE_PLACEHOLDERS
+from common.roles import GAME_MASTER, ROLE_PLACEHOLDER_VALUES
 from common.rolling import parse_dice_specification
 from common.test_helpers import BaseTestCase
 
@@ -543,20 +546,19 @@ class CoreAttributeHelpFollowsTheRulesTest(TestCase):
 
     @with_fixed_refusals
     def test_the_skill_check_help_states_the_same_rule(self):
-        """The skill check's help ends with the very sentences the attributes'
+        """The skill check's help carries the very sentences the attributes'
         help uses, so the untrained rule is stated once (#201)."""
         words = refusal_words().help_text
         rules = skill_rules()
-        self.assertTrue(
-            help_text()["skill_check"].endswith(
-                words.skill_modifier.format(
-                    attribute=words.any_attribute, dice=rules.skill_check.dice
-                )
-                + " "
-                + words.attribute_check.format(
-                    attribute=words.any_attribute, dice=rules.attribute_check.dice
-                )
+        self.assertIn(
+            words.skill_modifier.format(
+                attribute=words.any_attribute, dice=rules.skill_check.dice
             )
+            + " "
+            + words.attribute_check.format(
+                attribute=words.any_attribute, dice=rules.attribute_check.dice
+            ),
+            help_text()["skill_check"],
         )
 
     @with_fixed_refusals
@@ -570,3 +572,98 @@ class CoreAttributeHelpFollowsTheRulesTest(TestCase):
             if field_name != "intelligence":
                 with self.subTest(attribute=field_name):
                     self.assertNotIn(check, help_text()[field_name])
+
+
+#: The entries that state no number a rules file holds: each is one configured
+#: sentence, under the key ``<entry>_help`` (tarmar-studio #230).
+WRITTEN_HELP_KEYS = frozenset(
+    {
+        "body",
+        "injury_thresholds",
+        "survival_save",
+        "physical",
+        "mental",
+        "appearance",
+        "provenance_class",
+        "free_spell_points",
+        "experience_term",
+        "total_xp",
+        "armor_stops",
+        "armor_dex_penalty",
+        "weapon_to_hit",
+        "dex_combat_mod",
+        "dodge_modifier",
+        "attack_resolution",
+    }
+)
+
+#: The entries built from the loaded rules: the six core attributes and these.
+BUILT_HELP_KEYS = frozenset(
+    {
+        "fatigue",
+        "fatigue_roll",
+        "wealth_level",
+        "location",
+        "free_skill_points",
+        "skill_check",
+        "encumbrance",
+        "movement",
+    }
+    | {field_name for field_name, _label in CORE_ATTRIBUTE_FIELDS}
+)
+
+#: Every entry the sheet's help has, by key.
+HELP_KEYS = WRITTEN_HELP_KEYS | BUILT_HELP_KEYS
+
+
+class HelpIsConfiguredWordsTest(TestCase):
+    """Every sentence of the sheet's help is in
+    ``config/characters-refusals.toml``, and code only fills it (#230)."""
+
+    def test_the_sheet_has_every_entry_it_had(self):
+        self.assertEqual(frozenset(help_text()), HELP_KEYS)
+
+    def test_no_entry_is_left_with_a_name_unfilled(self):
+        for key, text in help_text().items():
+            with self.subTest(key=key):
+                self.assertNotIn("{", text)
+                self.assertNotIn("}", text)
+
+    def test_each_written_entry_may_name_the_roles_and_nothing_else(self):
+        written = [
+            word_field
+            for word_field in fields(HelpTextWords)
+            if word_field.name.endswith(WRITTEN_KEY_SUFFIX)
+        ]
+        self.assertEqual(
+            {
+                word_field.name.removesuffix(WRITTEN_KEY_SUFFIX)
+                for word_field in written
+            },
+            WRITTEN_HELP_KEYS,
+        )
+        for word_field in written:
+            with self.subTest(entry=word_field.name):
+                self.assertEqual(
+                    word_field.metadata["placeholders"], frozenset(ROLE_PLACEHOLDERS)
+                )
+
+    @with_fixed_refusals
+    def test_a_written_entry_is_filled_with_the_roles(self):
+        """An entry's role placeholders become the configured role names."""
+        self.assertEqual(
+            help_text()["appearance"],
+            FIXED_REFUSALS.help_text.appearance_help.format(**ROLE_PLACEHOLDER_VALUES),
+        )
+
+    @with_fixed_refusals
+    @with_fixed_words
+    def test_a_list_in_the_help_is_joined_by_the_battle_pages_words(self):
+        """The "and" before the last attribute of Fatigue's best-of list and
+        the "or" between an origin's skills are the configured words that the
+        battle page's lists use, not words written here (#230)."""
+        self.assertIn(
+            "help_text.fatigue_counts_best_of DEX common.and_word STR",
+            help_text()["strength"],
+        )
+        self.assertIn("Street Smarts common.or_word Survival", help_text()["location"])
