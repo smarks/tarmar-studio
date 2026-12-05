@@ -124,6 +124,12 @@ class ImportServiceWords:
     )
 
 
+#: The names the help entries fill the engine's dice under (issue #168):
+#: ``characters.help_text`` fills them, the entries below may use them.
+SURVIVAL_SAVE_DICE_NAME = "survival_save_dice"
+CASTING_DICE_NAME = "casting_dice"
+
+
 @dataclass(frozen=True)
 class HelpTextWords:
     """``characters.help_text``'s configured words: every sentence of the
@@ -133,7 +139,10 @@ class HelpTextWords:
     ``characters.help_text.GOVERNS_KEY_SUFFIX`` names. The entries that
     state no number a rules file holds, each in whole, under the keys
     ``<entry>_help`` (``characters.help_text.WRITTEN_KEY_SUFFIX``). The rest
-    are the sentences the loaded rules' numbers are filled into."""
+    are the sentences the loaded rules' numbers are filled into. The
+    entries that name the survival save's or the casting roll's dice take
+    them from the engine (:data:`SURVIVAL_SAVE_DICE_NAME`,
+    :data:`CASTING_DICE_NAME`)."""
 
     game_master_started_skills: str = sentence("skills", required=("skills",))
     strength_governs: str = sentence()
@@ -149,13 +158,13 @@ class HelpTextWords:
     attribute_check: str = sentence("attribute", "dice", required=("attribute",))
     any_attribute: str = sentence()
     body_help: str = sentence(*ROLE_PLACEHOLDERS)
-    injury_thresholds_help: str = sentence(*ROLE_PLACEHOLDERS)
-    survival_save_help: str = sentence(*ROLE_PLACEHOLDERS)
+    injury_thresholds_help: str = sentence(*ROLE_PLACEHOLDERS, SURVIVAL_SAVE_DICE_NAME)
+    survival_save_help: str = sentence(*ROLE_PLACEHOLDERS, SURVIVAL_SAVE_DICE_NAME)
     physical_help: str = sentence(*ROLE_PLACEHOLDERS)
     mental_help: str = sentence(*ROLE_PLACEHOLDERS)
     appearance_help: str = sentence(*ROLE_PLACEHOLDERS)
     provenance_class_help: str = sentence(*ROLE_PLACEHOLDERS)
-    free_spell_points_help: str = sentence(*ROLE_PLACEHOLDERS)
+    free_spell_points_help: str = sentence(*ROLE_PLACEHOLDERS, CASTING_DICE_NAME)
     experience_term_help: str = sentence(*ROLE_PLACEHOLDERS)
     total_xp_help: str = sentence(*ROLE_PLACEHOLDERS)
     armor_stops_help: str = sentence(*ROLE_PLACEHOLDERS)

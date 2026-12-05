@@ -451,7 +451,7 @@ class CastStageWords:
     mana_short: str = sentence("level", "mana")
     mana_borrowable: str = sentence("level", "mana", "shortfall")
     mana_chance: str = sentence(
-        "chance", "attribute", "floor", "aim", required=("floor", "aim")
+        "chance", "dice", "attribute", "floor", "aim", required=("floor", "aim")
     )
     under_fumble_floor: str = sentence("floor")
     dex_to_land: str = sentence()

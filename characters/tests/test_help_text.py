@@ -1,8 +1,11 @@
 """Tests for inline help icons on the character edit page (issue #7) and on
 the creation page (tarmar-studio #199, #201)."""
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import fields
 from html.parser import HTMLParser
+from unittest.mock import patch
 
 from django.test import TestCase
 from django.urls import reverse
@@ -10,9 +13,19 @@ from django.utils.html import escape
 
 from battle.tests.rulings_words import with_fixed_words
 from characters.constants import CORE_ATTRIBUTE_FIELDS
-from characters.help_text import GOVERNS_KEY_SUFFIX, WRITTEN_KEY_SUFFIX, help_text
+from characters.help_text import (
+    GOVERNS_KEY_SUFFIX,
+    WRITTEN_KEY_SUFFIX,
+    _written_help,
+    help_text,
+)
 from characters.models import Character
-from characters.refusal_words import HelpTextWords, refusal_words
+from characters.refusal_words import (
+    CASTING_DICE_NAME,
+    SURVIVAL_SAVE_DICE_NAME,
+    HelpTextWords,
+    refusal_words,
+)
 from characters.rules import character_rules
 from characters.skill_rules import skill_rules
 from characters.templatetags.character_help import help_for
@@ -612,6 +625,26 @@ BUILT_HELP_KEYS = frozenset(
     | {field_name for field_name, _label in CORE_ATTRIBUTE_FIELDS}
 )
 
+#: The engine's dice each written entry may name, by its configured key (#168).
+WRITTEN_ENTRY_DICE = {
+    "injury_thresholds_help": frozenset({SURVIVAL_SAVE_DICE_NAME}),
+    "survival_save_help": frozenset({SURVIVAL_SAVE_DICE_NAME}),
+    "free_spell_points_help": frozenset({CASTING_DICE_NAME}),
+}
+
+
+@contextmanager
+def engine_dice_patched() -> Iterator[None]:
+    """The engine's survival save dice as 2d6 and casting dice as 4d6 in
+    ``characters.help_text``, so an entry that names them shows it read them
+    (#168)."""
+    with (
+        patch("characters.help_text.SURVIVAL_SAVE_DICE", "2d6"),
+        patch("characters.help_text.CASTING_DICE", "4d6"),
+    ):
+        yield
+
+
 #: Every entry the sheet's help has, by key.
 HELP_KEYS = WRITTEN_HELP_KEYS | BUILT_HELP_KEYS
 
@@ -629,7 +662,9 @@ class HelpIsConfiguredWordsTest(TestCase):
                 self.assertNotIn("{", text)
                 self.assertNotIn("}", text)
 
-    def test_each_written_entry_may_name_the_roles_and_nothing_else(self):
+    def test_each_written_entry_may_name_the_roles_and_its_dice_and_nothing_else(
+        self,
+    ):
         written = [
             word_field
             for word_field in fields(HelpTextWords)
@@ -645,8 +680,43 @@ class HelpIsConfiguredWordsTest(TestCase):
         for word_field in written:
             with self.subTest(entry=word_field.name):
                 self.assertEqual(
-                    word_field.metadata["placeholders"], frozenset(ROLE_PLACEHOLDERS)
+                    word_field.metadata["placeholders"],
+                    frozenset(ROLE_PLACEHOLDERS)
+                    | WRITTEN_ENTRY_DICE.get(word_field.name, frozenset()),
                 )
+
+    @with_fixed_refusals
+    def test_a_written_entry_names_the_engines_dice(self):
+        """The survival save's and the casting roll's dice are filled from
+        the engine's constants (#168)."""
+        dice = {SURVIVAL_SAVE_DICE_NAME: "2d6", CASTING_DICE_NAME: "4d6"}
+        words = FIXED_REFUSALS.help_text
+        with engine_dice_patched():
+            written = _written_help(words)
+        for key, sentence, rolled in (
+            ("injury_thresholds", words.injury_thresholds_help, "2d6"),
+            ("survival_save", words.survival_save_help, "2d6"),
+            ("free_spell_points", words.free_spell_points_help, "4d6"),
+        ):
+            with self.subTest(entry=key):
+                self.assertEqual(
+                    written[key], sentence.format(**ROLE_PLACEHOLDER_VALUES, **dice)
+                )
+                self.assertIn(rolled, written[key])
+
+    def test_the_shipped_entries_say_the_dice_through_the_engine(self):
+        """The shipped words name the dice by their names, not as typed
+        dice, so the help follows the engine's constants (#168)."""
+        with engine_dice_patched():
+            written = _written_help(refusal_words().help_text)
+        for key, rolled in (
+            ("injury_thresholds", "2d6"),
+            ("survival_save", "2d6"),
+            ("free_spell_points", "4d6"),
+        ):
+            with self.subTest(entry=key):
+                self.assertIn(rolled, written[key])
+                self.assertNotIn("3d6", written[key])
 
     @with_fixed_refusals
     def test_a_written_entry_is_filled_with_the_roles(self):

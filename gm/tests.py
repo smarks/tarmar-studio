@@ -2018,6 +2018,78 @@ class PromptMatchesTheRulesPagesTest(SimpleTestCase):
         self.assertIn("D&D saving throws and ability checks", self.prompt)
         self.assertIn("survival save each turn (3d6 ≤ CON)", self.prompt)
 
+    def test_the_survival_save_sentences_say_the_engines_dice(self):
+        # Issue #168: the injury table's two survival-save sentences say the
+        # dice the engine rolls the save on, read from its constant, so a
+        # change to the constant changes the prompt with it.
+        from tarmar_engine.engine import SURVIVAL_SAVE_DICE
+
+        from gm import engine
+
+        for dice in (SURVIVAL_SAVE_DICE, "4d6"):
+            with self.subTest(dice=dice):
+                with patch.object(engine, "SURVIVAL_SAVE_DICE", dice):
+                    core = engine.section_core.__wrapped__()
+                self.assertIn(
+                    f"- Negative 1/2 of starting value: survival save each turn "
+                    f"({dice} ≤ CON)\n",
+                    core,
+                )
+                self.assertIn(
+                    f"(at −35 on a starting 30, roll {dice} ≤ CON − 5)\n", core
+                )
+        self.assertIn(
+            f"survival save each turn ({SURVIVAL_SAVE_DICE} ≤ CON)", self.prompt
+        )
+
+    def test_the_roll_under_sentence_says_the_engines_save_and_spell_dice(self):
+        # Issue #168: the combat section's "saves" are the survival save and
+        # the blocked retreat's save, and its spells the casting roll, each
+        # on the engine's own dice; the dice are said once only when every
+        # roll agrees, and a roll on other dice is named apart.
+        from tarmar_engine.profile import TARMAR
+
+        from gm import engine
+
+        self.assertIn(
+            "attribute checks, saves, and spells still roll 3d6 ≤ attribute.",
+            self.prompt,
+        )
+        retreat = TARMAR.retreat
+        for patched, sentence in (
+            (
+                patch.object(engine, "SURVIVAL_SAVE_DICE", "4d6"),
+                "attribute checks, blocked-retreat saves, and spells roll 3d6 ≤ "
+                "attribute; survival saves 4d6 ≤ attribute.",
+            ),
+            (
+                patch.object(retreat, "blocked_save_dice", "2d6"),
+                "attribute checks, survival saves, and spells roll 3d6 ≤ "
+                "attribute; blocked-retreat saves 2d6 ≤ attribute.",
+            ),
+            (
+                patch.object(engine, "CASTING_DICE", "4d6"),
+                "attribute checks and saves roll 3d6 ≤ attribute; spells 4d6 ≤ "
+                "attribute.",
+            ),
+        ):
+            with self.subTest(sentence=sentence), patched:
+                self.assertEqual(engine._render_roll_under_fragment(), sentence)
+
+    def test_the_forced_retreat_says_the_blocked_saves_dice(self):
+        # Issue #168: the blocked retreat's save is the engine's Tarmar
+        # profile's dice, said from them.
+        from tarmar_engine.profile import TARMAR
+
+        from gm import engine
+
+        self.assertIn(
+            "No retreat hex = the enemy rolls 3d6 ≤ DEX or falls.", self.prompt
+        )
+        with patch.object(TARMAR.retreat, "blocked_save_dice", "2d6"):
+            combat = engine.section_combat.__wrapped__()
+        self.assertIn("No retreat hex = the enemy rolls 2d6 ≤ DEX or falls.", combat)
+
     def test_the_aging_schedule_is_the_pages(self):
         from gm import rules_lookup
 

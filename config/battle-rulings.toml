@@ -469,7 +469,8 @@ mana_borrowable = "needs {level} mana, {mana} left: borrow the {shortfall} it la
 # the less_ sentences below, for a hurt or off-balance caster), {floor} is
 # under_fumble_floor where the canon's fumble floor lowers the chance, and
 # {aim} dex_to_land for a spell aimed at a figure; each is empty otherwise.
-mana_chance = "{chance} on 3d6 ≤ {attribute}{floor}{aim}"
+# {dice} is the engine's casting dice ("3d6").
+mana_chance = "{chance} on {dice} ≤ {attribute}{floor}{aim}"
 under_fumble_floor = ", under the fumble floor {floor}"
 dex_to_land = ", then a DEX roll to land it"
 # The {attribute} above for a caster the roll takes something off (#153): the
