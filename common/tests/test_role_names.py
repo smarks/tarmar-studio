@@ -28,7 +28,14 @@ from django.template.loader import render_to_string
 from django.test import SimpleTestCase, override_settings
 from django.urls import reverse
 
-from common.role_names import RoleName, RoleNames, RoleNamesError, load_role_names
+from common.role_names import (
+    ROLE_PLACEHOLDERS,
+    RoleName,
+    RoleNames,
+    RoleNamesError,
+    load_role_names,
+    role_placeholders,
+)
 from common.test_helpers import BaseTestCase, tracked_text_files
 from gm.retrieval import EXCLUDED_CORPUS_DIRS
 from reference.paths import CANON_NON_PAGE_NAMES, DEFAULT_CANON_DIR
@@ -380,6 +387,38 @@ MADE_UP = RoleNames(
         informal_plural="Bot-TKs",
     ),
 )
+
+
+class RolePlaceholdersTest(SimpleTestCase):
+    """Each placeholder a configured sentence may use names the right role
+    (tarmar-studio #230)."""
+
+    def test_each_placeholder_stands_for_its_own_name(self):
+        """Every field holds a name of its own, so a placeholder pointed at the
+        wrong role or the wrong form (formal, informal) shows here."""
+        names = RoleNames(
+            human=RoleName(
+                formal="human formal",
+                formal_plural="human formal plural",
+                informal="human informal",
+                informal_plural="human informal plural",
+            ),
+            ai=RoleName(
+                formal="ai formal",
+                formal_plural="ai formal plural",
+                informal="ai informal",
+                informal_plural="ai informal plural",
+            ),
+        )
+        self.assertEqual(
+            role_placeholders(names),
+            {
+                "ai_game_master": "ai formal",
+                "dm": "human informal",
+                "game_master": "human formal",
+            },
+        )
+        self.assertEqual(set(role_placeholders(names)), set(ROLE_PLACEHOLDERS))
 
 
 class RoleNamesLoaderTest(SimpleTestCase):
