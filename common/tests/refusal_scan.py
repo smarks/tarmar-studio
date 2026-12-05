@@ -126,3 +126,80 @@ def literal_returns(module: Path, functions: set[str]) -> list[str]:
         and node.value is not None
         and fixed_words(node.value, constants)
     ]
+
+
+def _skipped_nodes(tree: ast.Module) -> set[int]:
+    """The ids of the nodes :func:`literal_words` does not read: docstrings,
+    dict keys, subscripts, annotations and format specs, none of which is a sentence."""
+    skipped: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Module | ast.FunctionDef | ast.ClassDef):
+            first = node.body[0] if node.body else None
+            if isinstance(first, ast.Expr):
+                skipped.add(id(first.value))
+        if isinstance(node, ast.Dict):
+            skipped.update(id(key) for key in node.keys if key is not None)
+        if isinstance(node, ast.Subscript):
+            skipped.update(id(inner) for inner in ast.walk(node.slice))
+        if isinstance(node, ast.arg) and node.annotation is not None:
+            skipped.update(id(inner) for inner in ast.walk(node.annotation))
+        if isinstance(node, ast.FunctionDef) and node.returns is not None:
+            skipped.update(id(inner) for inner in ast.walk(node.returns))
+        if isinstance(node, ast.AnnAssign):
+            skipped.update(id(inner) for inner in ast.walk(node.annotation))
+        if isinstance(node, ast.FormattedValue) and node.format_spec is not None:
+            skipped.update(id(inner) for inner in ast.walk(node.format_spec))
+    return skipped
+
+
+def literal_words(
+    module: Path,
+    structure: frozenset[str] = frozenset(),
+    functions: frozenset[str] | None = None,
+) -> list[str]:
+    """Each string literal in ``module`` that holds a letter, for a module that
+    must write no sentence at all (tarmar-studio #230).
+
+    Unlike :func:`literal_refusals`, which reads the arguments of named calls,
+    this reads every literal, so a sentence built in any function, handed to
+    any call or joined to another is found. What it does not count as words:
+    docstrings, dict keys, subscripts (``row["name"]``), annotations, f-string
+    format specs (``:g``), any string with no letter in it (joiners of
+    punctuation and spaces such as ``", "`` and ``"; "``), and the values
+    named in ``structure``.
+
+    Args:
+        module: The source file.
+        structure: The literals that are program structure, not words (a
+            key's suffix), and are skipped.
+        functions: The names of the functions to read, nested ones included;
+            ``None`` reads the whole module.
+
+    Returns:
+        ``"<file>:<line>"`` for each one; empty when the module's words all
+        come from configuration.
+    """
+    tree = ast.parse(module.read_text(encoding="utf-8"))
+    skipped = _skipped_nodes(tree)
+    scanned: list[ast.AST] = (
+        [tree]
+        if functions is None
+        else [
+            node
+            for node in ast.walk(tree)
+            if isinstance(node, ast.FunctionDef) and node.name in functions
+        ]
+    )
+    return sorted(
+        {
+            f"{module.name}:{node.lineno}"
+            for root in scanned
+            for node in ast.walk(root)
+            if isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and id(node) not in skipped
+            and node.value not in structure
+            and any(character.isalpha() for character in node.value)
+        },
+        key=lambda found: int(found.rsplit(":", 1)[1]),
+    )

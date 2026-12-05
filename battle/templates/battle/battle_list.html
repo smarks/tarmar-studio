@@ -135,7 +135,15 @@ button, and any drafts still on the DM's desk.
     Watch on a finished battle is the full replay.
     {% endcomment %}
     {% if battles %}
-    <table>
+    {% comment %}
+    A table of seven columns is 470px wide, so on a phone it carried the whole
+    page sideways (#233). It takes the site's two phone layouts, as the users
+    and character lists do: table-stack turns each row into a labelled card
+    below 600px (base.css), and the table-wrap around it scrolls the table
+    inside itself in between, should a long battle name widen it.
+    {% endcomment %}
+    <div class="table-wrap scroll-cue">
+    <table class="battle-table table-stack">
         <thead>
             <tr>
                 <th>Name</th>
@@ -151,13 +159,13 @@ button, and any drafts still on the DM's desk.
         <tbody>
             {% for battle in battles %}
             <tr>
-                <td><a href="{% url 'battle:detail' battle.pk %}">{{ battle.name }}</a></td>
-                <td>
-                    {{ battle.get_status_display }}{% if battle.status == "lobby" %}
-                    <span class="battle-starting-soon">starting soon</span>{% endif %}
+                <td class="cell-name" data-label="Name"><a href="{% url 'battle:detail' battle.pk %}">{{ battle.name }}</a></td>
+                <td data-label="Status">
+                    <span>{{ battle.get_status_display }}{% if battle.status == "lobby" %}
+                    <span class="battle-starting-soon">starting soon</span>{% endif %}</span>
                 </td>
-                <td>{{ battle.get_rules_profile_display }}</td>
-                <td>
+                <td data-label="Rules">{{ battle.get_rules_profile_display }}</td>
+                <td data-label="Players">
                     {% if battle.status == "lobby" %}
                     {{ battle.seat_claimed }} of {{ battle.seat_total }} seat{{ battle.seat_total|pluralize }} claimed
                     {% elif battle.seat_claimed %}
@@ -166,9 +174,9 @@ button, and any drafts still on the DM's desk.
                     AI only
                     {% endif %}
                 </td>
-                <td>{{ battle.turn_number }}</td>
-                <td>{% local_time battle.created_at "Y-m-d H:i" %}</td>
-                <td class="battle-row-actions">
+                <td data-label="Turn">{{ battle.turn_number }}</td>
+                <td data-label="Created">{% local_time battle.created_at "Y-m-d H:i" %}</td>
+                <td class="cell-actions battle-row-actions">
                     {% comment %}
                     The verb this viewer has a right to (#339, item 6). It
                     asked ``user.can_manage_users`` alone, so a player or a
@@ -206,6 +214,7 @@ button, and any drafts still on the DM's desk.
             {% endfor %}
         </tbody>
     </table>
+    </div>
     {% include "_pagination.html" with pagination_label="Battle list pages" qs=list_query %}
     {% elif show == "deleted" %}
     <p class="battle-list-empty">{{ list_words.empty_deleted }}</p>

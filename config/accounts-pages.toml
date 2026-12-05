@@ -1,7 +1,8 @@
 # The words the sign-up, sign-in and profile pages show a visitor: what each
 # optional sign-up field is for and who sees it (#203), the line the login
 # page shows when a members-only page sent the visitor there (#204), and the
-# profile's refusals (#238).
+# profile's refusals (#238) and its line above an account the viewer may not
+# change.
 #
 # Read once at startup (accounts.wording.load_pages_wording); a missing key or
 # an unknown key stops the server there rather than on a page.
@@ -37,3 +38,7 @@ members_only = "The page you were opening needs an account. Log in, or register 
 # has no value for, as when a Discord name was refused and Discord is then
 # picked (#238). The select goes back to the choice the server holds.
 preference_not_filled_in = "Fill that in above and save it before choosing it as the preferred contact."
+# Above the fields of another account that ranks above the viewer (a Game
+# Master looking at an Admin, an Admin at a superuser): the page shows them
+# read-only, because the site refuses every change from it.
+outranked = "This account ranks above yours, so you can see its details here but not change them."

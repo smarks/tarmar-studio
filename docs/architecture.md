@@ -1008,7 +1008,9 @@ into `settings.GM_REFUSAL_WORDS`. The characters app's field-table reasons for t
 values only a Game Master sets, and the phrase that marks a Game Master's call
 on a history line, a check's line and the skill check's options, are
 `config/characters-refusals.toml`, read by `characters/refusal_words.py` into
-`settings.CHARACTERS_REFUSAL_WORDS` (issue #85); the sheet's script gets the
+`settings.CHARACTERS_REFUSAL_WORDS` (issue #85); every sentence of the sheet's
+help (`characters/help_text.py`, which writes none of its own) is that file's
+`[help_text]` table, the canon's numbers and the role names filled in (issue #230); the sheet's script gets the
 check's call note in the skill check's answer. The one sentence every app's
 JSON endpoints answer a server failure in is `config/common-refusals.toml`,
 read by `common/refusal_words.py` into `settings.COMMON_REFUSAL_WORDS`: the
@@ -1017,7 +1019,10 @@ endpoints of `battle`, `characters`, `gm` (its views, records and Luck),
 a script caller in it and logs the error with its traceback (issues #113,
 #139). The same file holds the refusals every app gives alike: a free-text
 field past its length (`characters.constants.too_long`), a seed that is not a
-number, a character named by anything but its number (issue #136). The
+number, a character named by anything but its number (issue #136), and a
+request body that cannot be parsed (malformed, not UTF-8, nested too deeply) or
+is not a JSON object, which `common/helpers.py::_parse_json_body` answers with
+400 (`[requests] invalid_json`, issue #212). The
 characters file also holds the purse's lines and refusals, the point-buy note
 and the unnamed character's name; the parties app's refusals are
 `config/parties-refusals.toml` (`parties/refusal_words.py`,
