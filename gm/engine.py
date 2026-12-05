@@ -37,6 +37,7 @@ from pathlib import Path
 from types import MappingProxyType
 
 from tarmar_engine.combat_math import with_article
+from tarmar_engine.engine import SURVIVAL_SAVE_DICE
 from tarmar_engine.magic import (
     CastingEnding,
     CastingFailureRules,
@@ -56,6 +57,7 @@ from tarmar_engine.magic import (
     WorkingEffect,
     spell_effect_kind,
 )
+from tarmar_engine.profile import TARMAR
 from tarmar_engine.spells import SPELLS
 
 from battle.engine.state import BARE_HANDED_DAMAGE_TABLE
@@ -243,18 +245,47 @@ def _render_roll_under_fragment() -> str:
     """The roll-under checks beside the attack roll, in the combat section (#68).
 
     The attribute check's dice are the canon's ``attribute_check``
-    (``skill-rules.json``); the saves' and spells' are the engine's
-    (:data:`battle.magic_rules.CASTING_DICE`, on which the engine rolls the
-    survival save too), not yet a canon's (stages 6 and 7 of rules-as-data).
-    When the two agree they are said once: "attribute checks, saves, and
-    spells still roll 3d6 ≤ attribute."
+    (``skill-rules.json``). The rest are the engine's, not yet a canon's
+    (stages 6 and 7 of rules-as-data): the saves' are the survival save's
+    (:data:`tarmar_engine.engine.SURVIVAL_SAVE_DICE`) and the blocked
+    retreat's (the Tarmar profile's ``retreat.blocked_save_dice``), the
+    spells' :data:`tarmar_engine.engine.CASTING_DICE` (issue #168). Rolls on
+    the same dice are said together, and when every one agrees they are said
+    once: "attribute checks, saves, and spells still roll 3d6 ≤ attribute."
     """
-    dice = skill_rules().attribute_check.dice
-    if dice == CASTING_DICE:
-        return f"attribute checks, saves, and spells still roll {dice} ≤ attribute."
+    retreat_dice = TARMAR.retreat.blocked_save_dice
+    saves: tuple[tuple[str, str], ...] = (
+        (("saves", SURVIVAL_SAVE_DICE),)
+        if SURVIVAL_SAVE_DICE == retreat_dice
+        else (
+            ("survival saves", SURVIVAL_SAVE_DICE),
+            ("blocked-retreat saves", retreat_dice),
+        )
+    )
+    rolls = (
+        ("attribute checks", skill_rules().attribute_check.dice),
+        *saves,
+        ("spells", CASTING_DICE),
+    )
+    names_by_dice: dict[str, list[str]] = {}
+    for name, dice in rolls:
+        names_by_dice.setdefault(dice, []).append(name)
+    phrases = [
+        (listed_in_words(names, and_word=PROMPT_AND_WORD, serial_comma=True), dice)
+        for dice, names in names_by_dice.items()
+    ]
+    if len(phrases) == 1:
+        ((names, dice),) = phrases
+        return f"{names} still roll {dice} ≤ attribute."
+    (first_names, first_dice), *rest = phrases
     return (
-        f"attribute checks roll {dice} ≤ attribute; saves and spells "
-        f"{CASTING_DICE} ≤ attribute."
+        "; ".join(
+            [
+                f"{first_names} roll {first_dice} ≤ attribute",
+                *(f"{names} {dice} ≤ attribute" for names, dice in rest),
+            ]
+        )
+        + "."
     )
 
 
@@ -466,10 +497,11 @@ def section_core() -> str:
         "- Down to 1/2 (but above 5): −1 to all rolls\n"
         "- Between 1 and 5: −2 to all rolls\n"
         "- 0: unconscious\n"
-        "- Negative 1/2 of starting value: survival save each turn (3d6 ≤ CON)\n"
+        "- Negative 1/2 of starting value: survival save each turn "
+        f"({SURVIVAL_SAVE_DICE} ≤ CON)\n"
         "- Negative full starting value: saves continue, penalised by how far "
         "past that threshold the pool has gone (at −35 on a starting 30, roll "
-        "3d6 ≤ CON − 5)\n"
+        f"{SURVIVAL_SAVE_DICE} ≤ CON − 5)\n"
         "Saves continue each turn until the character is healed above the "
         "threshold or fails one and dies."
     )
@@ -839,7 +871,8 @@ def section_combat() -> str:
         "### Forced Retreat\n"
         "If you dealt physical hits and took none: push the enemy back 1 hex in "
         "any direction, then choose to advance into the vacated hex or stand "
-        "still. No retreat hex = the enemy rolls 3d6 ≤ DEX or falls."
+        "still. No retreat hex = the enemy rolls "
+        f"{TARMAR.retreat.blocked_save_dice} ≤ DEX or falls."
     )
 
 

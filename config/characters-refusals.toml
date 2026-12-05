@@ -154,16 +154,18 @@ any_attribute = "an attribute"
 # {dm}, {ai_game_master}. These are role names (common.role_names), filled from
 # config/role-names.toml; they are not usernames, which is what
 # {game_master} is in config/battle-rulings.toml. The numbers the entries state
-# ("3d6 ≤ CON", the injury bands, the cost ladder 1, 3, 6, ...) are no rules
-# file's, so they stay in the words.
+# (the injury bands, the cost ladder 1, 3, 6, ...) are no rules file's, so they
+# stay in the words. The dice are the engine's, filled in where an entry names
+# them (#168): {survival_save_dice} in injury_thresholds_help and
+# survival_save_help, {casting_dice} in free_spell_points_help.
 body_help = "Hit-point pool that absorbs physical damage. 2/3 of Fatigue, rounded up. At zero Body you are unconscious; dying starts once you pass minus half your starting Body (see Injury Thresholds)."
-injury_thresholds_help = "Breakpoints for either pool as it drops: -1 to all rolls at or below half its starting value, -2 from 5 down to 1, unconscious at 0, a survival save (3d6 ≤ CON) every turn past minus half, and penalized saves past minus the full starting value. Whichever pool is worse governs. The line above the table shows where your pools stand now."
-survival_save_help = "Roll 3d6 each turn against CON. Past minus your full starting pool the roll is penalized by how far past that mark you are, so at -35 with a starting 30 you need 3d6 ≤ CON - 5. Saves continue every turn until you are healed above the threshold or you fail one and die."
+injury_thresholds_help = "Breakpoints for either pool as it drops: -1 to all rolls at or below half its starting value, -2 from 5 down to 1, unconscious at 0, a survival save ({survival_save_dice} ≤ CON) every turn past minus half, and penalized saves past minus the full starting value. Whichever pool is worse governs. The line above the table shows where your pools stand now."
+survival_save_help = "Roll {survival_save_dice} each turn against CON. Past minus your full starting pool the roll is penalized by how far past that mark you are, so at -35 with a starting 30 you need {survival_save_dice} ≤ CON - 5. Saves continue every turn until you are healed above the threshold or you fail one and die."
 physical_help = "Composite of bodily prowess. Half the sum of effective STR, DEX, and CON, rounded up."
 mental_help = "Composite of mental acuity. Half the sum of effective WIS, INT, and CHA, rounded up."
 appearance_help = "Roll 1d6: 1 is pretty, 6 is ugly, 2-5 unremarkable. A 1 or 6 stands as rolled — ask the {game_master} to further qualify what it means."
 provenance_class_help = "Social class and title from the Provenance roll (Nobility, Merchant, or Commoner, plus a rolled detail). Descriptive only — the app wires no starting equipment, coin, or roll modifiers to it; see the Provenance rules page."
-free_spell_points_help = "The Mana Pool: the Magic track's Spell Point results, plus any mana a {game_master} grants. Skill points do not convert into it. Spells are learned by putting skill points into them (level I casts the spell); casting costs mana equal to the spell's level and rolls 3d6 ≤ INT or WIS."
+free_spell_points_help = "The Mana Pool: the Magic track's Spell Point results, plus any mana a {game_master} grants. Skill points do not convert into it. Spells are learned by putting skill points into them (level I casts the spell); casting costs mana equal to the spell's level and rolls {casting_dice} ≤ INT or WIS."
 experience_term_help = "Years of past life lived before play. Each year picks a track (Merchant, Laborer, Magic, etc.), rolls a skill and a survival check, and grants XP."
 total_xp_help = "Lifetime experience. Drives your level. Earned in play and prior experience; only a {game_master} can change it by hand."
 armor_stops_help = "Damage reduction subtracted from each hit before it touches your Body. Summed across your worn armor and the shield in use: one shield, carried outside the pack, and none beside a two-handed weapon."

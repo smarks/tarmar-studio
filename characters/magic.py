@@ -546,9 +546,9 @@ def grant_mana(character: Character, amount: int, *, is_game_master: bool) -> st
 
 
 #: The casting roll as a roll whose totals a stated total is held to, on the
-#: dice ``battle.magic_rules`` states once (``CASTING_DICE``, issue #48): the
-#: drift test holds them to casting-spells.md and the dice-fidelity test to
-#: the board's own casting roll.
+#: engine's dice, which ``battle.magic_rules`` imports (``CASTING_DICE``,
+#: issues #48 and #168): the drift test holds them to casting-spells.md and
+#: the dice-fidelity test to the board's own casting roll.
 CASTING_ROLL = DiceRollRules(CASTING_DICE)
 
 #: The dice of the DEX roll a spell that must hit adds. casting-spells.md
