@@ -83,12 +83,14 @@
      *   sent as JSON; a FormData is passed through untouched so the browser
      *   can set its own multipart Content-Type (with the boundary) — setting
      *   one here would corrupt the upload.
-     * @param {{scripted?: boolean}} [how] - ``scripted`` adds
-     *   SCRIPT_CALLER_HEADERS, for an endpoint that also serves a form post
-     *   and must know a bodyless post came from script (issue #139).
+     * @param {{scripted?: boolean, signal?: AbortSignal}} [how] - ``scripted``
+     *   adds SCRIPT_CALLER_HEADERS, for an endpoint that also serves a form
+     *   post and must know a bodyless post came from script (issue #139).
+     *   ``signal`` is handed to fetch, so the caller can give up on a post
+     *   that does not answer (autosave.js's queue, issue #241).
      * @returns {Promise<Response>}
      */
-    async function postWithCsrf(url, csrfToken, body = null, { scripted = false } = {}) {
+    async function postWithCsrf(url, csrfToken, body = null, { scripted = false, signal } = {}) {
         const options = {
             method: 'POST',
             headers: {
@@ -96,6 +98,9 @@
                 ...(scripted ? SCRIPT_CALLER_HEADERS : {})
             }
         };
+        if (signal) {
+            options.signal = signal;
+        }
         if (body !== null) {
             if (typeof FormData !== 'undefined' && body instanceof FormData) {
                 options.body = body;
@@ -165,11 +170,12 @@
      *
      * @param {string} url - The endpoint URL
      * @param {object} body - Sent as JSON.
+     * @param {{signal?: AbortSignal}} [how] - Handed to postWithCsrf.
      * @returns {Promise<{succeeded: boolean, data: object}>} Rejects on a
-     *   network failure or an unreadable reply.
+     *   network failure, an unreadable reply, or ``signal`` aborting.
      */
-    async function postForSuccess(url, body) {
-        const response = await postWithCsrf(url, csrfToken(), body);
+    async function postForSuccess(url, body, { signal } = {}) {
+        const response = await postWithCsrf(url, csrfToken(), body, { signal });
         const data = await response.json();
         const succeeded = data.success === true
             || (data.success === undefined && response.ok);
