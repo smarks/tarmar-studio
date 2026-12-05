@@ -15,6 +15,7 @@ from dataclasses import replace
 from unittest.mock import patch
 
 from django.test import SimpleTestCase
+from tarmar_engine.engine import PHASES
 from tarmar_engine.magic import (
     BorrowingRules,
     CastingFailureRules,
@@ -66,6 +67,7 @@ from reference.paths import (
     DEFAULT_CANON_DIR,
     DEFAULT_MAGIC_PROMPT_FILE,
 )
+from reference.rules_file import forget_values_derived_from_rules
 
 from . import engine
 from .engine import MODE_PLAY
@@ -1425,3 +1427,109 @@ class SchoolsLineFollowsTheTableTest(SimpleTestCase):
         self.assert_the_line_states_the_table(
             engine.load_magic_section(DEFAULT_MAGIC_PROMPT_FILE), table
         )
+
+
+#: The engine's constants the prompt states (#167), each unlike the engine's
+#: own value, by its name in :mod:`gm.engine`.
+INVENTED_ENGINE_NUMBERS: dict[str, int] = {
+    "SIDE_HEX_BONUS": 3,
+    "REAR_HEX_BONUS": 5,
+    "HTH_TO_HIT_BONUS": 7,
+    "DEFEND_DODGE_TN_BONUS": 9,
+    "SPRINT_FATIGUE_COST": 8,
+    "RUN_FATIGUE_COST": 2,
+    "WALK_SLOW_MAX": 1,
+    "SEVERE_INJURY_BAND_TOP": 6,
+}
+
+
+class EngineNumbersTest(SimpleTestCase):
+    """#167: the numbers the engine holds are the engine's, not typed copies.
+
+    Each constant is swapped for an invented value; a sentence that typed the
+    engine's number would still state the old one.
+    """
+
+    def setUp(self) -> None:
+        self.addCleanup(forget_values_derived_from_rules)
+        self.enterContext(seated_character_rules())
+        self.enterContext(seated_skill_rules())
+        self.enterContext(seated_equipment_catalog())
+        self.enterContext(seated_equipment_rules())
+        self.enterContext(seated_rules(DEFAULT_MAGIC_RULES))
+        for name, value in INVENTED_ENGINE_NUMBERS.items():
+            self.enterContext(patch.object(engine, name, value))
+        self.enterContext(
+            patch.object(
+                engine,
+                "thrown_range_penalty",
+                lambda distance_hexes: -3 * distance_hexes,
+            )
+        )
+        self.enterContext(
+            patch.object(engine, "PHASES", ((1, "Initiative"), (2, "Actions")))
+        )
+        # Four hexes a megahex, and the penalty falls by 1 every 3 megahexes.
+        self.enterContext(patch.object(engine, "HEXES_PER_MEGAHEX_STEP", 4))
+        self.enterContext(
+            patch.object(
+                engine,
+                "missile_range_penalty",
+                lambda distance_hexes: -(distance_hexes // 4 // 3),
+            )
+        )
+        forget_values_derived_from_rules()
+
+    def test_the_combat_section_states_the_engines_numbers(self) -> None:
+        combat = engine.section_combat()
+        for sentence in (
+            "### Turn Sequence (2 phases)\n1. Initiative: 1d6 + adjDEX per "
+            "combatant, rerolled every turn, acting in descending total (ties: "
+            "higher adjDEX)\n2. Actions: adjusted DEX order (high to low)\n\n"
+            "### Attack Rolls",
+            "Side hex +3; rear hex +5; pole weapon",
+            "hand-to-hand +7 for both.",
+            "Thrown weapons −3 per hex of range.",
+            "Missiles: 0-2 megahexes 0, 3-5 −1, 6-8 −2, 9-11 −3, then −1 per "
+            "further 3 megahexes. (Armour",
+            "Sprint 18+mod hexes (8 Fatigue/turn, no action); Run 12+mod (2 "
+            "Fatigue/turn, no action);",
+            "Slow walk up to 1 hex (may cast,",
+            "adds +9 to your own Target Number",
+            "both then get +7 to hit.",
+        ):
+            with self.subTest(sentence=sentence):
+                self.assertIn(sentence, combat)
+
+    def test_the_core_section_states_the_injury_bands_edge(self) -> None:
+        self.assertIn(
+            "- Down to 1/2 (but above 6): −1 to all rolls\n"
+            "- Between 1 and 6: −2 to all rolls\n",
+            engine.section_core(),
+        )
+
+    def test_missile_bands_with_no_single_slope_stop_the_build(self) -> None:
+        def steepening(distance_hexes: int) -> int:
+            megahexes = distance_hexes // 4
+            return -(megahexes // 2) if megahexes < 10 else -megahexes
+
+        for penalty in (steepening, lambda _distance_hexes: 0):
+            with self.subTest(penalty=penalty):
+                with patch.object(engine, "missile_range_penalty", penalty):
+                    forget_values_derived_from_rules()
+                    with self.assertRaises(ValueError):
+                        engine.section_combat()
+
+    def test_a_phase_with_no_duty_stops_the_build(self) -> None:
+        with patch.object(engine, "PHASES", ((1, "Parley"),)):
+            forget_values_derived_from_rules()
+            with self.assertRaises(KeyError):
+                engine.section_combat()
+
+
+class PhaseDutiesTest(SimpleTestCase):
+    """#167: the turn sequence's duties are the engine's phases, no more."""
+
+    def test_every_engine_phase_and_no_other_has_a_duty(self) -> None:
+        """A phase the engine drops must not leave its duty behind here."""
+        self.assertEqual(set(engine._PHASE_DUTIES), {name for _number, name in PHASES})

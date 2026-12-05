@@ -373,6 +373,9 @@ h1 {
     margin-bottom: 1.5rem;
     font-weight: 500;
 }
+/* Every form is a column. A sheet that makes one form flex for a row writes
+   flex-direction: row on it; common/tests/test_form_direction.py fails on a
+   flex form that does not say which way it runs (#236). */
 form {
     display: flex;
     flex-direction: column;

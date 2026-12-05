@@ -93,8 +93,9 @@ beforeEach(() => {
 });
 
 // A wired page polls until the page goes; this file's jsdom outlives every
-// page, so each test's page stops its polls when the test ends (#25).
-afterEach(() => battle.stopPagePolls());
+// page, so each test's page stops its polls when the test ends (#25). The
+// polls are api.js's, which battle.js requires.
+afterEach(() => stopPagePolls());
 
 describe('geometry helpers', () => {
     test('axialToPixel maps the origin to (0, 0)', () => {
@@ -5046,7 +5047,7 @@ describe('stopping the page polls (#25)', () => {
             await jest.advanceTimersByTimeAsync(2100);
             expect(global.fetch).toHaveBeenCalledTimes(1);
 
-            battle.stopPagePolls();
+            stopPagePolls();
             await jest.advanceTimersByTimeAsync(6100);
             expect(global.fetch).toHaveBeenCalledTimes(1);
         } finally {
@@ -5068,9 +5069,91 @@ describe('stopping the page polls (#25)', () => {
             await jest.advanceTimersByTimeAsync(2100);
             expect(global.fetch).toHaveBeenCalledTimes(1);
 
-            battle.stopPagePolls();
+            stopPagePolls();
             await jest.advanceTimersByTimeAsync(6100);
             expect(global.fetch).toHaveBeenCalledTimes(1);
+            expect(pageNavigation.reload).not.toHaveBeenCalled();
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+});
+
+/*
+ * A reload takes as long as the server needs to answer, and the page being
+ * left runs until the new one's response arrives, its poll included. A
+ * second reload aborts the first, so a poll that asked again on every tick
+ * kept a page slower to answer than one poll from ever arriving: the player
+ * stayed in the lobby of a battle that had started (#210). A poll that
+ * reloads asks once.
+ */
+describe('a poll that reloads asks once (#210)', () => {
+    /** Just past `count` of the lobby's polls. */
+    function polls(count) {
+        return count * battle.POLL_INTERVAL_MS + 100;
+    }
+
+    function mountLobby() {
+        document.body.innerHTML = `
+            <div id="battle-lobby" data-state-url="/tarmar/battles/1/state/"></div>
+            <script id="battle-seats" type="application/json">[]</script>
+        `;
+    }
+
+    const started = { ok: true, json: async () => ({ status: 'setup', seats: [] }) };
+
+    test('the lobby stops polling once the start has sent it to the battle', async () => {
+        jest.useFakeTimers();
+        try {
+            mountLobby();
+            global.fetch = jest.fn().mockResolvedValue(started);
+            battle.initLobbyPage();
+
+            await jest.advanceTimersByTimeAsync(polls(1));
+            expect(pageNavigation.reload).toHaveBeenCalledTimes(1);
+
+            // The started page is slow to arrive: the lobby asks nothing more.
+            await jest.advanceTimersByTimeAsync(polls(3));
+            expect(global.fetch).toHaveBeenCalledTimes(1);
+            expect(pageNavigation.reload).toHaveBeenCalledTimes(1);
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+
+    test('an answer that lands after the lobby reloaded asks for nothing', async () => {
+        jest.useFakeTimers();
+        try {
+            mountLobby();
+            const answers = [];
+            global.fetch = jest.fn(() => new Promise((resolve) => { answers.push(resolve); }));
+            battle.initLobbyPage();
+
+            // Two ticks' requests are out at once, as under a slow server.
+            await jest.advanceTimersByTimeAsync(polls(2));
+            expect(answers).toHaveLength(2);
+            answers[0](started);
+            await jest.advanceTimersByTimeAsync(0);
+            answers[1](started);
+            await jest.advanceTimersByTimeAsync(0);
+
+            expect(pageNavigation.reload).toHaveBeenCalledTimes(1);
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+
+    test('the lobby keeps polling while nothing has changed', async () => {
+        jest.useFakeTimers();
+        try {
+            mountLobby();
+            global.fetch = jest.fn().mockResolvedValue({
+                ok: true, json: async () => ({ status: 'lobby', seats: [] }),
+            });
+            battle.initLobbyPage();
+
+            await jest.advanceTimersByTimeAsync(polls(3));
+            expect(global.fetch).toHaveBeenCalledTimes(3);
             expect(pageNavigation.reload).not.toHaveBeenCalled();
         } finally {
             jest.useRealTimers();
@@ -5268,6 +5351,59 @@ describe('a battle that went back under the page (#89)', () => {
 
             expect(heard).toHaveBeenCalledTimes(1);
             expect(heard.mock.calls[0][0].target.id).toBe('battle-arena');
+            expect(pageNavigation.reload).toHaveBeenCalledTimes(1);
+            document.removeEventListener(battle.REWOUND_EVENT, heard);
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+
+    test('a page reloading for the rewind polls no more while it waits (#210)', async () => {
+        jest.useFakeTimers();
+        try {
+            document.body.innerHTML = '<main id="page"></main>';
+            mountArenaOnTurnThree(document.getElementById('page'));
+            answerRestarted();
+            const tick = battle.POLL_INTERVAL_MS;
+
+            await jest.advanceTimersByTimeAsync(tick + 100);
+            expect(pageNavigation.reload).toHaveBeenCalledTimes(1);
+
+            // The fresh page is slow to arrive: a second reload would abort it.
+            await jest.advanceTimersByTimeAsync(3 * tick + 100);
+            expect(global.fetch).toHaveBeenCalledTimes(1);
+            expect(pageNavigation.reload).toHaveBeenCalledTimes(1);
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+
+    test('a second rewound answer that lands after the reload asks for nothing (#210)', async () => {
+        jest.useFakeTimers();
+        try {
+            document.body.innerHTML = '<main id="page"></main>';
+            mountArenaOnTurnThree(document.getElementById('page'));
+            const answers = [];
+            global.fetch = jest.fn(() => new Promise((resolve) => { answers.push(resolve); }));
+            const heard = jest.fn();
+            document.addEventListener(battle.REWOUND_EVENT, heard);
+            const restarted = {
+                ok: true,
+                json: async () => ({
+                    status: 'paused', turn: 0, view: sampleState([sampleCombatant()]),
+                    events: [], seats: [], pending: null,
+                }),
+            };
+
+            // Two ticks' requests are out at once, as under a slow server.
+            await jest.advanceTimersByTimeAsync(2 * battle.POLL_INTERVAL_MS + 100);
+            expect(answers).toHaveLength(2);
+            answers[0](restarted);
+            await jest.advanceTimersByTimeAsync(0);
+            answers[1](restarted);
+            await jest.advanceTimersByTimeAsync(0);
+
+            expect(heard).toHaveBeenCalledTimes(1);
             expect(pageNavigation.reload).toHaveBeenCalledTimes(1);
             document.removeEventListener(battle.REWOUND_EVENT, heard);
         } finally {

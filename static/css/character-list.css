@@ -29,7 +29,7 @@
     align-items: center;
     gap: 0.5rem;
 }
-.import-form.open { display: flex; flex-wrap: wrap; }
+.import-form.open { display: flex; flex-direction: row; flex-wrap: wrap; }
 .import-error {
     color: var(--colour-critical-ink);
     background: var(--colour-critical-surface);

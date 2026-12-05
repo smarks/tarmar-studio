@@ -14,6 +14,13 @@
  * an audit line naming it. It posts nothing now; the preference is posted
  * only when it is picked, and a pick of a method not filled in on the server
  * is refused (the third test, an Admin on an account with no methods).
+ *
+ * A pick waits for the contact saves before it (issue #241). The page sent
+ * them side by side, so a player who typed a Discord name and picked Discord
+ * at once could have the pick read before the name was saved, and refused.
+ * The fourth test holds the Discord save back to make that happen on demand.
+ * A refused contact save also tells the select, which used to go on offering
+ * the method the server had just refused (the third test).
  */
 
 const {
@@ -33,6 +40,13 @@ const PHONE_METHOD = 'phone';
 const DISCORD_METHOD = 'discord';
 /** A Discord name its validator refuses: two characters at least. */
 const REFUSED_DISCORD = 'x';
+/** A Discord name its validator takes. */
+const ACCEPTED_DISCORD = 'quick_picker';
+/**
+ * How long a held contact save waits for a pick that is not coming: a pick
+ * sent without waiting for it is answered well inside this.
+ */
+const PICK_GRACE_MS = 2000;
 
 /**
  * Make an account with only an email, or with no contact method at all, then
@@ -98,6 +112,26 @@ function recordFieldSaves(page) {
         }
     });
     return fields;
+}
+
+/**
+ * Hold the page's save of ``field`` back from the server until the promise
+ * ``release`` returns settles (it is called when that save is sent), and
+ * record the order in which field saves are let through to the server.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} field
+ * @param {() => Promise<unknown>} release
+ * @returns {Promise<string[]>} the fields, filled in as they are let through
+ */
+async function holdSaveOf(page, field, release) {
+    const arrivals = [];
+    await page.route(`**${POSTS.fieldSave}`, async (route) => {
+        const saved = route.request().postDataJSON().field;
+        if (saved === field) await release();
+        arrivals.push(saved);
+        await route.continue();
+    });
+    return arrivals;
 }
 
 /**
@@ -210,18 +244,76 @@ test('an Admin typing the first method posts no preference, and a pick of an emp
         expect(saves).toEqual([PHONE_METHOD]);
         expect(storedContact(username)).toEqual({ preferred: PHONE_METHOD, phone: PHONE });
 
-        // A Discord name the server refuses leaves Discord empty there, so
-        // picking it is refused too, and the select goes back.
+        // A Discord name the server refuses, picked before its save is
+        // answered. The pick waits for that save (#241); the refusal puts the
+        // name back and takes Discord out of the select, which is left on the
+        // one method filled in; the pick, sent after, is refused as well.
+        let releaseDiscord;
+        const discordReleased = new Promise((resolve) => { releaseDiscord = resolve; });
+        const arrivals = await holdSaveOf(page, DISCORD_METHOD, () => discordReleased);
         await discord.fill(REFUSED_DISCORD);
-        await untilAnswered(discord, POSTS.fieldSave, () => discord.blur(), {
-            expectStatus: 400, requestMatches: requestSavingField(DISCORD_METHOD),
-        });
-        await untilAnswered(select, POSTS.fieldSave, () => select.selectOption(DISCORD_METHOD), {
+        await expect(select).toBeEnabled();
+        // holdSaveOf holds this save until releaseDiscord. The pick is sent
+        // only once this save is answered, so the wait on the pick below
+        // covers it; `arrivals` checks the order.
+        // no answer awaited: the route is holding it back on purpose
+        await discord.blur();
+        await select.selectOption(DISCORD_METHOD);
+        await untilAnswered(select, POSTS.fieldSave, async () => releaseDiscord(), {
             expectStatus: 400, requestMatches: requestSavingField(PREFERRED),
         });
+        expect(arrivals).toEqual([DISCORD_METHOD, PREFERRED]);
+        await expect(discord).toHaveValue('');
+        await expect(page.locator(`[data-field="${DISCORD_METHOD}"] .autosave-error`)).toBeVisible();
         await expect(page.locator(`[data-field="${PREFERRED}"] .autosave-error`)).toHaveText(refusal);
         await expect(select).toHaveValue(PHONE_METHOD);
+        await expect(select).toBeDisabled();
+        await expect(select.locator(`option[value="${DISCORD_METHOD}"]`)).toHaveCSS('display', 'none');
         expect(storedContact(username).preferred).toBe(PHONE_METHOD);
+    } finally {
+        deleteAccount(username);
+    }
+});
+
+test('a pick made just after typing its method waits for that save (#241)', async ({ page }) => {
+    const username = `e2e_pquick_${uniqueStamp()}`;
+    makeAccount(username, EMAIL_METHOD);
+    const select = page.locator(SELECT);
+    const discord = page.locator('#id_discord');
+    try {
+        await loginAs(page, { username, password: PASSWORD });
+        await page.goto(PROFILE_PATH);
+        await expect(select).toBeDisabled();
+
+        // The Discord save is held until the pick has been answered, or for
+        // PICK_GRACE_MS when the pick is waiting behind it. A pick sent
+        // without waiting reaches the server first and is refused, since the
+        // account has no Discord name yet.
+        const pickAnswered = page.waitForResponse((response) => (
+            new URL(response.url()).pathname.endsWith(POSTS.fieldSave)
+            && requestSavingField(PREFERRED)(response.request())
+        )).catch(() => {});
+        const grace = () => new Promise((resolve) => setTimeout(resolve, PICK_GRACE_MS));
+        const arrivals = await holdSaveOf(
+            page, DISCORD_METHOD, () => Promise.race([pickAnswered, grace()]),
+        );
+
+        await discord.fill(ACCEPTED_DISCORD);
+        await expect(select).toBeEnabled();
+        // holdSaveOf holds this save until the pick is answered or the grace
+        // runs out; the wait on the pick covers it.
+        // no answer awaited: the route is holding it back on purpose
+        await discord.blur();
+        await untilAnswered(select, POSTS.fieldSave, () => select.selectOption(DISCORD_METHOD), {
+            requestMatches: requestSavingField(PREFERRED),
+        });
+
+        expect(arrivals).toEqual([DISCORD_METHOD, PREFERRED]);
+        await expect(page.locator(`[data-field="${PREFERRED}"]`)).toHaveClass(/saved/);
+        await expect(page.locator(`[data-field="${PREFERRED}"] .autosave-error`)).toHaveCount(0);
+        expect(storedContact(username).preferred).toBe(DISCORD_METHOD);
+        await page.reload();
+        await expect(select).toHaveValue(DISCORD_METHOD);
     } finally {
         deleteAccount(username);
     }

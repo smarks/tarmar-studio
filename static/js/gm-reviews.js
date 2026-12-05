@@ -8,6 +8,12 @@
  * pattern (battle.js initLobbyPage). Nothing is drawn in place, and nothing
  * appears or disappears on a timer.
  */
+// startPagePoll and its companions come from api.js, which base.html loads in
+// <head>; Node/Jest has no shared script scope, so require it there.
+if (typeof module !== 'undefined' && module.exports) {
+    require('./api.js');
+}
+
 (function (root) {
     'use strict';
 
@@ -59,16 +65,18 @@
     /**
      * Start watching, if there is anything to watch.
      *
+     * The poll is api.js's startPagePoll, and it reloads through
+     * reloadFromPoll: once, after which an answer still on its way does
+     * nothing (#210). A second reload would abort the first.
+     *
      * @param {Object} [options]
      * @param {Document} [options.doc]
      * @param {Function} [options.fetchImpl]
-     * @param {Function} [options.schedule] - setInterval's shape
-     * @returns {Function|null} one poll, for tests; null when nothing is open
+     * @returns {number|null} the poll's id; null when nothing is open
      */
     function initReviewsPage(options = {}) {
         const doc = options.doc || document;
         const fetchImpl = options.fetchImpl || ((url) => fetch(url));
-        const schedule = options.schedule || ((callback, delay) => setInterval(callback, delay));
 
         const page = doc.getElementById('gm-reviews');
         const openScript = doc.getElementById('gm-reviews-open');
@@ -77,9 +85,7 @@
         if (Object.keys(baseline).length === 0) { return null; }
         const url = statusesQuery(page.dataset.statusesUrl, baseline);
 
-        let reloading = false;
-        async function poll() {
-            if (reloading) { return; }
+        const pollId = startPagePoll(async () => {
             let response;
             try {
                 response = await fetchImpl(url);
@@ -88,13 +94,13 @@
             }
             if (!response.ok) { return; }
             const data = await response.json();
+            // An earlier tick's answer has already reloaded the page.
+            if (!pollRunning(pollId)) { return; }
             if (statusesChanged(baseline, data.reviews)) {
-                reloading = true;
-                pageNavigation.reload();
+                reloadFromPoll(pollId);
             }
-        }
-        schedule(poll, POLL_INTERVAL_MS);
-        return poll;
+        }, POLL_INTERVAL_MS);
+        return pollId;
     }
 
     if (typeof document !== 'undefined' && document.getElementById('gm-reviews')) {

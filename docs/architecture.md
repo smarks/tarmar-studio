@@ -1718,10 +1718,20 @@ together.
 - Related: **issue #603**, `PlanLeakFilter` withholds a plan that leaks into the
   narration stream; `TurnEngine._leaked_plan` re-reads it, runs it once, and
   narrates again. An action identical to one the turn's first plan held is
-  an echo and is dropped (`plan.without_repeats`, issue #229), so a
-  narration that repeats its plan awards, spends and rolls nothing twice. A
+  an echo, dropped before any check and noted in the plan's `set_aside`
+  (`read_plan(earlier=...)`, issues #229 and #232): a narration that repeats
+  its plan awards, spends and rolls nothing twice, and an echo of an action
+  the first reading would send back (a start of a held name, an action
+  refused for a reason that cannot change, a player's check with an
+  override, a close of a thread just closed) no longer makes the narrated
+  plan an error that loses a real follow-up beside it. A refused action echoed is dropped, never run. A
   character the first plan started is compared by the id its results gave
-  them (`ActionResult.started_id`), which is how the echo names them.
+  them (`ActionResult.started_id`), which is how the echo names them; an echo
+  that starts such a character again by name (the same action, the same name,
+  and the same label if it gives one) is compared by that id, and its
+  references to that name go to the id, so a follow-up runs on the character
+  the turn started. Anything else is read and checked like a first plan: a
+  start of a held name that is not the one that ran is still an error.
 
 ### The ledger
 
