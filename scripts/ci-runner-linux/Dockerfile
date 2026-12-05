@@ -36,16 +36,19 @@ ARG RUNNER_UID=64001
 
 ENV DEBIAN_FRONTEND=noninteractive
 
-# git for actions/checkout; the pango and harfbuzz libraries for weasyprint;
-# nodejs and npm only so install-deps can run at build time (the job brings its
-# own Node with actions/setup-node).
+# git for actions/checkout; weasyprint's libraries from
+# weasyprint-apt-packages.txt, the one list GitHub-hosted CI and the deploy
+# host install too (issue #218); nodejs and npm only so install-deps can run at
+# build time (the job brings its own Node with actions/setup-node).
+COPY weasyprint-apt-packages.txt /tmp/weasyprint-apt-packages.txt
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         ca-certificates curl git jq tar gzip xz-utils unzip \
-        libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-dejavu-core \
+        fonts-dejavu-core \
         nodejs npm \
+    && xargs apt-get install -y --no-install-recommends < /tmp/weasyprint-apt-packages.txt \
     && npx --yes "playwright@${PLAYWRIGHT_VERSION}" install-deps chromium \
-    && rm -rf /var/lib/apt/lists/* /root/.npm
+    && rm -rf /var/lib/apt/lists/* /root/.npm /tmp/weasyprint-apt-packages.txt
 
 RUN curl -fsSL -o gh.tar.gz \
         "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_amd64.tar.gz" \

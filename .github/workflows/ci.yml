@@ -67,6 +67,33 @@ jobs:
       - name: Sync Python dependencies
         run: uv sync --locked --group cli
 
+      # WeasyPrint's system libraries (issue #218), from the one list the
+      # datahorde image installs from and DEPLOY.md installs on a new host.
+      # GitHub's Ubuntu 24.04 image has Pango but not libharfbuzz-subset0,
+      # which WeasyPrint 70 warns a later release will require. Only Ubuntu's
+      # own index is updated: the image's third-party apt sources once failed
+      # a hosted build before any of our code ran (2026-09-09). On datahorde
+      # the image already holds the libraries and the job has no root.
+      - name: Install WeasyPrint's system libraries
+        if: runner.environment == 'github-hosted'
+        run: |
+          packages=scripts/ci-runner-linux/weasyprint-apt-packages.txt
+          ubuntu_sources=/etc/apt/sources.list.d/ubuntu.sources
+          test -f "$ubuntu_sources" || { echo "no $ubuntu_sources on this image" >&2; exit 1; }
+          only_ubuntu=$(mktemp -d)
+          cp "$ubuntu_sources" "$only_ubuntu/"
+          echo "Updating the package index from $ubuntu_sources alone:"
+          cat "$ubuntu_sources"
+          sudo apt-get update -o Dir::Etc::sourcelist=/dev/null -o Dir::Etc::sourceparts="$only_ubuntu"
+          echo "Installing from $packages: $(tr '\n' ' ' < "$packages")"
+          xargs sudo apt-get install -y --no-install-recommends < "$packages"
+
+      # In both modes: a library WeasyPrint asks for and cannot find is a
+      # warning on import, and the PDF tests skip where it will not import at
+      # all. -W error makes either one fail here (issue #218).
+      - name: WeasyPrint loads every library it asks for
+        run: uv run python -W error::DeprecationWarning -c "import weasyprint"
+
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
