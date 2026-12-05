@@ -289,7 +289,7 @@ def _character_fields(
             maximum=rules.literacy_roll.maximum,
             nullable=True,
         ),
-        # A Game Master's ruling at "Consult GM", which has no check (#743):
+        # A Game Master's ruling at "Consult DM", which has no check (#743):
         # kept by his import, dropped by a player's and at any other origin.
         SchemaField(
             "literacy_ruling",

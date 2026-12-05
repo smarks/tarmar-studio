@@ -483,7 +483,7 @@ def _render_origin_choices(rules: CharacterRules) -> str:
 
 
 def _render_game_master_origin_sentence(rules: CharacterRules) -> str:
-    """ "An Origin of Consult GM has no check: the Game Master decides. ", from
+    """ "An Origin of Consult DM has no check: the Game Master decides. ", from
     the canon's location rows with no literacy check; "" when it has none
     (#128).
 

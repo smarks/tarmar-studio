@@ -804,23 +804,23 @@ class Character(models.Model):
     )
     # Whether literacy has ever been rolled for this character (#741). The
     # player's Origin lock and their one roll hang on this, not on a roll being
-    # stored now: a Game Master who moves a rolled character to "Consult GM"
+    # stored now: a Game Master who moves a rolled character to "Consult DM"
     # clears the stored roll, and that must not hand the player a fresh origin
     # and a second roll. Set by the roll, never cleared.
     literacy_rolled = models.BooleanField(default=False, db_default=False)
     # The Game Master's ruling on whether the character can read, for an
-    # origin of "Consult GM", which publishes no check to roll (issue #743):
+    # origin of "Consult DM", which publishes no check to roll (issue #743):
     # True literate, False illiterate, None not ruled. Kept apart from the
     # roll so the sheet can say which it was. Set only through
     # services.rule_literacy, which a Game Master alone may call, and only at
-    # "Consult GM"; withdrawn when a Game Master moves the Origin to one with
+    # "Consult DM"; withdrawn when a Game Master moves the Origin to one with
     # a check (services.apply_origin_to_literacy). A ruling fixes a player's
     # Origin as a roll does (services.can_change_origin).
     literacy_ruling = models.BooleanField(null=True, blank=True, default=None)
-    # What the Game Master rules an origin of "Consult GM" is (issue #801):
+    # What the Game Master rules an origin of "Consult DM" is (issue #801):
     # location.md's 100 row defers to him, and the Origin field holds only the
     # table's four rows. Free text, the Game Master's alone, and only while
-    # the Origin is "Consult GM" (services.change_field); withdrawn, with a
+    # the Origin is "Consult DM" (services.change_field); withdrawn, with a
     # history line, when a Game Master moves the Origin to a row of the table.
     origin_ruling = models.CharField(
         max_length=200, blank=True, default="", db_default=""
@@ -859,7 +859,7 @@ class Character(models.Model):
 
     # Wealth: a label of the canon's wealth table (issue #66), as above.
     wealth_level = models.CharField(max_length=20, default=default_wealth_level)
-    # Null when the wealth table gives no number: Rich is "Consult GM"
+    # Null when the wealth table gives no number: Rich is "Consult DM"
     # (wealth.md), so its coin waits for a Game Master to set it rather than
     # reading as 0 (issue #749). The default is the default wealth row's coin.
     starting_coin = models.PositiveIntegerField(
@@ -1710,9 +1710,9 @@ class Character(models.Model):
 
     @property
     def starting_coin_known(self) -> bool:
-        """False while a Rich character's starting coin is "Consult GM".
+        """False while a Rich character's starting coin is "Consult DM".
 
-        wealth.md's Rich row reads "Consult GM"; the sheet batch (#749)
+        wealth.md's Rich row reads "Consult DM"; the sheet batch (#749)
         stores that as a null ``starting_coin`` until a Game Master records
         one.
         """
@@ -1725,7 +1725,7 @@ class Character(models.Model):
         Starting coin (wealth.md) plus what prior experience paid ("Earn
         money based on skill level", prior-experience.md) plus every coin
         movement since: purchases and Game Master grants. A starting coin
-        that is still "Consult GM" counts as none (coordinator's ruling on the
+        that is still "Consult DM" counts as none (coordinator's ruling on the
         #757 review): the character has only what prior experience paid and
         what a Game Master gives until one is recorded.
         """
@@ -1790,7 +1790,7 @@ class Character(models.Model):
         City 0, Village 2, Rural 4 (see
         reference/content/public-rules/characters/location.md). The number is a
         penalty: added to the 3d6 roll, equivalently subtracted from INT.
-        Returns None for "Consult GM", for which the rules publish no effects.
+        Returns None for "Consult DM", for which the rules publish no effects.
 
         Derived from the current location rather than stored, so a GM who edits
         the origin on the sheet gets the matching check without a second edit.
@@ -1800,7 +1800,7 @@ class Character(models.Model):
     @property
     def origin_defers_to_game_master(self) -> bool:
         """Whether the rules leave this origin to the Game Master: the row with
-        no literacy check (``literacy_modifier`` null; "Consult GM" on the
+        no literacy check (``literacy_modifier`` null; "Consult DM" on the
         public pages), where he rules on literacy (#743) and may say what the
         origin is (#801). The one reading of that row, so no code names it by
         its label (issue #66); an origin the table does not have reads the
@@ -1819,7 +1819,7 @@ class Character(models.Model):
         modifier = self.location_literacy_modifier
         if modifier is None:
             # The origin the rules leave to the Game Master, by its own label
-            # ("Consult GM" on the public pages), never a typed one (#128).
+            # ("Consult DM" on the public pages), never a typed one (#128).
             return self.location
         return character_rules().literacy_roll.check_text(modifier)
 
@@ -1834,7 +1834,7 @@ class Character(models.Model):
         aged INT would let a character forget how to read.
 
         Returns:
-            The threshold, or None when the origin is "Consult GM" (the rules
+            The threshold, or None when the origin is "Consult DM" (the rules
             publish no check for it) or INT is not recorded yet.
         """
         modifier = self.location_literacy_modifier
@@ -1845,7 +1845,7 @@ class Character(models.Model):
     @property
     def is_literate(self) -> bool | None:
         """Whether the character can read: the roll against the check (#741),
-        or at "Consult GM" the Game Master's ruling (#743).
+        or at "Consult DM" the Game Master's ruling (#743).
 
         The ruling on #772 (coordinator's, under the standing rule; Spencer
         may overrule). location.md: "This is the check to be literate at all,
@@ -1864,15 +1864,15 @@ class Character(models.Model):
         made, and a Game Master who changes it -- on the sheet or through the
         Games Master's plan, both of which go through
         ``services.change_field`` -- has the check rolled again against the
-        new origin, or cleared for "Consult GM". So no roll is read against an
+        new origin, or cleared for "Consult DM". So no roll is read against an
         origin it was not rolled for.
 
-        "Consult GM" has no check, so there the answer is the Game Master's
+        "Consult DM" has no check, so there the answer is the Game Master's
         ruling, which is None until he makes one.
 
         Returns:
             None until the roll is made, and while the threshold is unknown;
-            at "Consult GM", None until the Game Master rules.
+            at "Consult DM", None until the Game Master rules.
         """
         if self.origin_defers_to_game_master:
             return self.literacy_ruling
@@ -1889,8 +1889,8 @@ class Character(models.Model):
         "Literate (rolled 9 ≤ 12 − 2)", "Illiterate (rolled 14 > 12 − 2)", or
         against a City check with no penalty "Literate (rolled 9 ≤ 12)".
         "Not rolled" while no roll is stored, except "Roll cleared; the Game
-        Master decides" at a "Consult GM" origin once literacy was rolled, and
-        "Rolled 9" alone when INT is not recorded. At "Consult GM" a Game
+        Master decides" at a "Consult DM" origin once literacy was rolled, and
+        "Rolled 9" alone when INT is not recorded. At "Consult DM" a Game
         Master's ruling reads with where it came from, "Literate (Game
         Master's ruling)" (#743). The one rendering: the editor's repaint sets
         this text as the server sends it.
@@ -1900,7 +1900,7 @@ class Character(models.Model):
             return f"{outcome} ({GAME_MASTER}'s ruling)"
         if self.literacy_roll is None:
             # Rolled once, then cleared by a Game Master's move to "Consult
-            # GM", which publishes no check (#741). Anywhere else a missing
+            # DM", which publishes no check (#741). Anywhere else a missing
             # roll reads as not rolled, though the flag still holds the lock.
             if self.literacy_rolled and self.origin_defers_to_game_master:
                 return f"Roll cleared; the {GAME_MASTER} decides"
@@ -1937,7 +1937,7 @@ class Character(models.Model):
             else f"{self.starting_coin} starting coin"
         )
         # A level the table gives no coin (wealth.md's Rich row is "Consult
-        # GM") has only a Game Master to set it (FIELD_RULES), so its figure
+        # DM") has only a Game Master to set it (FIELD_RULES), so its figure
         # is his (#801).
         if not wealth_gives_coin(self.wealth_level) and self.starting_coin is not None:
             coin = f"{coin} ({GAME_MASTER}'s figure)"
@@ -2539,7 +2539,7 @@ class Character(models.Model):
 CHARACTER_FIELDS = {
     "name",
     # A player's people and the Game Master's Dragonborn secret (#810), and
-    # his ruling at a "Consult GM" origin (#801).
+    # his ruling at a "Consult DM" origin (#801).
     "people",
     "is_dragonborn",
     "origin_ruling",
@@ -2563,7 +2563,7 @@ def character_has_field(name: str) -> bool:
 
 
 #: The cells the sheetrules batch's fields bring (#801, #810): the Game
-#: Master's ruling on a "Consult GM" origin, the character's people, and the
+#: Master's ruling on a "Consult DM" origin, the character's people, and the
 #: Game Master's secret that a character is Dragonborn. Named here, additive,
 #: and joined to CHARACTER_FIELDS only where the model carries the field, so
 #: this holds with and without that batch's migration 0022.
@@ -2609,7 +2609,7 @@ CHARACTER_INT_FIELD_MAX = {
 }
 CHARACTER_INT_FIELDS = set(CHARACTER_INT_FIELD_MAX)
 # Integer fields whose empty value means something: a Rich character's coin is
-# "Consult GM" until a Game Master sets it (issue #749), so it exports as null
+# "Consult DM" until a Game Master sets it (issue #749), so it exports as null
 # and must import as null.
 CHARACTER_NULLABLE_INT_FIELDS = {"starting_coin"}
 # Minimum values for CHARACTER_INT_FIELDS, keyed per-field like

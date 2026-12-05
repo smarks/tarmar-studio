@@ -25,24 +25,25 @@ The file is a JSON object::
                  "inches_per_extra_six": int, "minimum_inches": int},
       "weight": {"stones_by_face": [int x 6], "pounds_per_stone": int,
                  "strength_divisor": int},
-      "social_class": [{"up_to": int, "label": str}, ...],
-      "nobility": [{"up_to": int, "label": str}, ...],
-      "merchant": [{"up_to": int, "label": str}, ...],
-      "commoner": [{"up_to": int, "label": str}, ...],
+      "social_class": [{"up_to": int, "label": str,
+                        "former_labels": [str, ...]}, ...],
+      "nobility": [{"up_to": int, "label": str, ...}, ...],
+      "merchant": [{"up_to": int, "label": str, ...}, ...],
+      "commoner": [{"up_to": int, "label": str, ...}, ...],
       "location": {
         "skill_points": int,
-        "rows": [{"up_to": int, "label": str, "skills": [str, ...],
-                  "literacy_modifier": int | null}, ...]
+        "rows": [{"up_to": int, "label": str, "former_labels": [str, ...],
+                  "skills": [str, ...], "literacy_modifier": int | null}, ...]
       },
-      "wealth": [{"up_to": int, "label": str,
+      "wealth": [{"up_to": int, "label": str, "former_labels": [str, ...],
                   "coin": int | {"base": int, "dice": str} | null}, ...],
       "defaults": {"social_class": str, "provenance_detail": str,
                    "location": str, "wealth": str},
       "rulings": [{"key": str, "reading": str, ...}]
     }
 
-Every field but ``rulings`` is required, and the reading is the strict one
-every canon rules file shares (``reference.rules_file``): an unknown key, a
+Every field but ``rulings`` and a row's ``former_labels`` is required, and
+the reading is the strict one every canon rules file shares (``reference.rules_file``): an unknown key, a
 repeated key, a boolean where an integer goes, an empty string, or a name
 repeated in a list is refused, naming the file and the field.
 
@@ -69,7 +70,12 @@ What the values mean, and what else is refused:
 - ``social_class``, ``nobility``, ``merchant``, ``commoner``, ``location``
   and ``wealth`` are percentile tables: a d100 roll takes the first row whose
   ``up_to`` it does not pass. Rows rise strictly, the first ``up_to`` is at
-  least 1 and the last is 100, and no label repeats. ``social_class``'s
+  least 1 and the last is 100, and no label repeats. A row's optional
+  ``former_labels`` are the labels it carried before the canon renamed it
+  (issue #234, "Consult GM" to "Consult DM"). The rename's migration moves
+  the records stored under one, and a file exported under one still imports,
+  read as the row's label now (:meth:`PercentileTable.current_label`). A former label may not be
+  any row's label or another row's former label. ``social_class``'s
   labels are exactly ``nobility``, ``merchant`` and ``commoner``, the tables
   its result is rolled on next.
 - ``location``: each origin's ``skills`` are those its grant may be held in,
@@ -91,8 +97,8 @@ origins left to the Game Master and the ones with a check from
 :attr:`LocationTable.checked_origins`, which the Games Master's prompt and
 refusals (issue #128) and the sheet's help and refusals (issue #151) name
 them through; what each origin grants from its row. A comment or docstring
-that quotes a row ("Consult GM", "Village") quotes the public pages' canon as
-an example. A Rich character's "Consult GM" coin is wealth.md's phrase for a
+that quotes a row ("Consult DM", "Village") quotes the public pages' canon as
+an example. A Rich character's "Consult DM" coin is wealth.md's phrase for a
 coin the table leaves null, not a row's label.
 
 Dice are ``NdS`` or ``NdS±M`` in ``common.rolling``'s standard form (no
@@ -102,7 +108,7 @@ highest totals each roll can give are derived from its dice, not stored.
 
 import functools
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import pairwise
 from pathlib import Path
 from typing import Any
@@ -174,6 +180,11 @@ HEIGHT_FIELDS = ("base_inches_by_face", *HEIGHT_INTEGER_FIELDS)
 WEIGHT_INTEGER_FIELDS = ("pounds_per_stone", "strength_divisor")
 WEIGHT_FIELDS = ("stones_by_face", *WEIGHT_INTEGER_FIELDS)
 TABLE_ROW_FIELDS = ("up_to", "label")
+#: The labels a row carried before the canon renamed it (issue #234): read
+#: from old records and files, never shown, so the role-name guard skips them.
+FORMER_LABELS_FIELD = "former_labels"
+#: The fields any table row may carry as well.
+TABLE_ROW_OPTIONAL_FIELDS = (FORMER_LABELS_FIELD,)
 LOCATION_FIELDS = ("skill_points", "rows")
 LOCATION_ROW_FIELDS = (*TABLE_ROW_FIELDS, "skills", "literacy_modifier")
 WEALTH_ROW_FIELDS = (*TABLE_ROW_FIELDS, "coin")
@@ -515,10 +526,13 @@ class TableRow:
     Attributes:
         up_to: The highest d100 roll that lands on this row.
         label: What the row gives.
+        former_labels: Labels the row carried before the canon renamed it,
+            which a file exported then still holds (issue #234).
     """
 
     up_to: int
     label: str
+    former_labels: tuple[str, ...] = field(default=(), kw_only=True)
 
 
 @dataclass(frozen=True)
@@ -552,6 +566,13 @@ class PercentileTable[Row: TableRow]:
             )
         if problem := repeats_problem("label", self.labels):
             raise ValueError(problem)
+        former_labels = [label for row in self.rows for label in row.former_labels]
+        if problem := repeats_problem("former label", former_labels):
+            raise ValueError(problem)
+        if still_used := sorted(set(former_labels) & set(self.labels)):
+            raise ValueError(
+                f"names {still_used} as a former label and a row's label too"
+            )
 
     @property
     def labels(self) -> tuple[str, ...]:
@@ -591,6 +612,24 @@ class PercentileTable[Row: TableRow]:
             if row.label == label:
                 return row
         return None
+
+    def current_label(self, label: str) -> str:
+        """``label`` as the table names its row now (issue #234).
+
+        A label a row carried before the canon renamed it gives the row's
+        label; any other label, a row's or not, comes back as it is, for the
+        caller's own check to hold.
+
+        Args:
+            label: A label as a record or an exported file holds it.
+
+        Returns:
+            The renamed row's label, or ``label`` itself.
+        """
+        for row in self.rows:
+            if label in row.former_labels:
+                return row.label
+        return label
 
 
 @dataclass(frozen=True)
@@ -672,7 +711,7 @@ class LocationTable(PercentileTable[LocationRow]):
         """The origins the rules leave to the Game Master, in table order.
 
         The rows with no literacy check (``literacy_modifier`` null; "Consult
-        GM" on the public pages), read off that field and never off a label
+        DM" on the public pages), read off that field and never off a label
         (issues #66, #128). Empty when every origin has a check.
         """
         return tuple(row.label for row in self.rows if row.literacy_modifier is None)
@@ -680,7 +719,7 @@ class LocationTable(PercentileTable[LocationRow]):
 
 def game_master_origins_in_words(rules: "CharacterRules") -> str:
     """The origins the rules leave to the Game Master, as the model is told
-    them: "Consult GM", or "" when every origin has a check (#128).
+    them: "Consult DM", or "" when every origin has a check (#128).
 
     Here rather than in ``gm.engine`` so the character app's refusals name
     the origin without depending on the prompt module.
@@ -961,10 +1000,23 @@ class _CharacterRulesFileReader(RulesFileReader):
 
     def table_row(self, value: Any, field_path: str) -> TableRow:
         """One row of a label table."""
-        fields = self.json_object(value, field_path, TABLE_ROW_FIELDS)
+        fields = self.json_object(
+            value, field_path, TABLE_ROW_FIELDS, TABLE_ROW_OPTIONAL_FIELDS
+        )
         return TableRow(
             up_to=self.integer(fields["up_to"], f"{field_path}.up_to"),
             label=self.text(fields["label"], f"{field_path}.label"),
+            former_labels=self.former_labels(fields, field_path),
+        )
+
+    def former_labels(
+        self, fields: Mapping[str, Any], field_path: str
+    ) -> tuple[str, ...]:
+        """A row's ``former_labels``, empty when it carries none (#234)."""
+        if FORMER_LABELS_FIELD not in fields:
+            return ()
+        return self.text_list(
+            fields[FORMER_LABELS_FIELD], f"{field_path}.{FORMER_LABELS_FIELD}"
         )
 
     def roll_table(self, value: Any, field_path: str) -> RollTable:
@@ -975,10 +1027,13 @@ class _CharacterRulesFileReader(RulesFileReader):
 
     def location_row(self, value: Any, field_path: str) -> LocationRow:
         """One row of ``location.rows``."""
-        fields = self.json_object(value, field_path, LOCATION_ROW_FIELDS)
+        fields = self.json_object(
+            value, field_path, LOCATION_ROW_FIELDS, TABLE_ROW_OPTIONAL_FIELDS
+        )
         return LocationRow(
             up_to=self.integer(fields["up_to"], f"{field_path}.up_to"),
             label=self.text(fields["label"], f"{field_path}.label"),
+            former_labels=self.former_labels(fields, field_path),
             skills=self.text_list(fields["skills"], f"{field_path}.skills"),
             literacy_modifier=self.optional_integer(
                 fields["literacy_modifier"], f"{field_path}.literacy_modifier"
@@ -1015,12 +1070,17 @@ class _CharacterRulesFileReader(RulesFileReader):
 
     def wealth_row(self, value: Any, field_path: str) -> WealthRow:
         """One row of ``wealth``."""
-        fields = self.json_object(value, field_path, WEALTH_ROW_FIELDS)
+        fields = self.json_object(
+            value, field_path, WEALTH_ROW_FIELDS, TABLE_ROW_OPTIONAL_FIELDS
+        )
         up_to = self.integer(fields["up_to"], f"{field_path}.up_to")
         label = self.text(fields["label"], f"{field_path}.label")
+        former_labels = self.former_labels(fields, field_path)
         coin = self.coin(fields["coin"], f"{field_path}.coin")
         with self.wrapped_value_errors(field_path):
-            return WealthRow(up_to=up_to, label=label, coin=coin)
+            return WealthRow(
+                up_to=up_to, label=label, former_labels=former_labels, coin=coin
+            )
 
     def wealth(self, value: Any, field_path: str) -> WealthTable:
         """``wealth``."""

@@ -54,8 +54,8 @@ class LiteracyReadingTest(BaseTestCase):
                 self.character.location = location
                 self.assertEqual(self.character.literacy_threshold, threshold)
 
-    def test_consult_gm_and_an_unrecorded_int_have_no_threshold(self):
-        self.character.location = "Consult GM"
+    def test_consult_dm_and_an_unrecorded_int_have_no_threshold(self):
+        self.character.location = "Consult DM"
         self.assertIsNone(self.character.literacy_threshold)
         self.character.location = "City"
         self.character.intelligence = None
@@ -85,7 +85,7 @@ class LiteracyReadingTest(BaseTestCase):
 
     def test_a_roll_with_no_check_to_read_it_against_reads_as_the_roll(self):
         self.character.literacy_roll = 9
-        self.character.location = "Consult GM"
+        self.character.location = "Consult DM"
         self.assertIsNone(self.character.is_literate)
         self.assertEqual(self.character.literacy_result, "Rolled 9")
 
@@ -126,13 +126,13 @@ class LiteracyServiceTest(BaseTestCase):
         self.assertEqual(self.character.literacy_roll, int(total))
         self.assertEqual(self.character.history[-1]["field"], "literacy_roll")
 
-    def test_consult_gm_publishes_no_modifier_so_there_is_nothing_to_roll(self):
-        self.character.location = "Consult GM"
+    def test_consult_dm_publishes_no_modifier_so_there_is_nothing_to_roll(self):
+        self.character.location = "Consult DM"
         self.character.save()
 
         for is_game_master in (False, True):
             with self.subTest(is_game_master=is_game_master):
-                with self.assertRaisesMessage(CharacterChangeError, "Consult GM"):
+                with self.assertRaisesMessage(CharacterChangeError, "Consult DM"):
                     services.roll_literacy(
                         self.character.pk, is_game_master=is_game_master
                     )
@@ -252,22 +252,22 @@ class OriginChangeAfterTheRollTest(BaseTestCase):
         self.assertIn("rerolled because Origin changed from Village to City", str(last))
         self.assertIn("12 > 10, illiterate", result.note)
 
-    def test_a_new_origin_of_consult_gm_clears_the_roll(self):
+    def test_a_new_origin_of_consult_dm_clears_the_roll(self):
         self.roll(VILLAGE_THRESHOLD)
 
         result = services.update_field(
-            self.character.pk, "location", "Consult GM", is_game_master=True
+            self.character.pk, "location", "Consult DM", is_game_master=True
         )
 
         self.character.refresh_from_db()
         self.assertIsNone(self.character.literacy_roll)
-        self.assertEqual(self.character.location_literacy_check, "Consult GM")
+        self.assertEqual(self.character.location_literacy_check, "Consult DM")
         self.assertEqual(
             self.character.literacy_result, "Roll cleared; the Game Master decides"
         )
         self.assertIn(
             "literacy roll 8 cleared because Origin changed from Village to "
-            "Consult GM, which publishes no check",
+            "Consult DM, which publishes no check",
             result.note,
         )
 
@@ -330,11 +330,11 @@ class OriginChangeAfterTheRollTest(BaseTestCase):
         self.assertEqual(self.character.history[-1]["field"], "literacy_roll")
 
     def test_a_cleared_roll_keeps_the_player_held_to_it(self):
-        """Clearing the roll for Consult GM must not hand the player a fresh
+        """Clearing the roll for Consult DM must not hand the player a fresh
         origin and a second roll."""
         self.roll(VILLAGE_THRESHOLD + 1)
         services.update_field(
-            self.character.pk, "location", "Consult GM", is_game_master=True
+            self.character.pk, "location", "Consult DM", is_game_master=True
         )
         self.character.refresh_from_db()
 
@@ -360,9 +360,9 @@ class OriginChangeAfterTheRollTest(BaseTestCase):
         with self.assertRaisesMessage(CharacterChangeError, "only a Game Master"):
             services.roll_literacy(self.character.pk)
 
-    def test_a_flag_with_no_roll_away_from_consult_gm_reads_not_rolled(self):
+    def test_a_flag_with_no_roll_away_from_consult_dm_reads_not_rolled(self):
         """An import can carry the flag and no roll at any origin; only a
-        Consult GM origin says the Game Master cleared it. The lock holds
+        Consult DM origin says the Game Master cleared it. The lock holds
         either way."""
         self.character.location = "City"
         self.character.literacy_rolled = True
@@ -378,20 +378,20 @@ class OriginChangeAfterTheRollTest(BaseTestCase):
 
     def test_no_stored_roll_to_clear_writes_no_literacy_line(self):
         """Rolled once but holding no roll (an import can arrive so): moving
-        to Consult GM has nothing to clear and says nothing about it."""
+        to Consult DM has nothing to clear and says nothing about it."""
         self.character.literacy_rolled = True
         self.character.save()
 
         result = services.update_field(
-            self.character.pk, "location", "Consult GM", is_game_master=True
+            self.character.pk, "location", "Consult DM", is_game_master=True
         )
 
-        self.assertEqual(result.note, "location set to Consult GM")
+        self.assertEqual(result.note, "location set to Consult DM")
 
-    def test_a_game_master_moving_off_consult_gm_rolls_it_again(self):
+    def test_a_game_master_moving_off_consult_dm_rolls_it_again(self):
         self.roll(VILLAGE_THRESHOLD)
         services.update_field(
-            self.character.pk, "location", "Consult GM", is_game_master=True
+            self.character.pk, "location", "Consult DM", is_game_master=True
         )
 
         with rolled(10):
@@ -402,7 +402,7 @@ class OriginChangeAfterTheRollTest(BaseTestCase):
         self.character.refresh_from_db()
         self.assertEqual(self.character.literacy_roll, 10)
         self.assertEqual(self.character.literacy_result, "Literate (rolled 10 ≤ 10)")
-        self.assertIn("from Consult GM to City", result.note)
+        self.assertIn("from Consult DM to City", result.note)
 
     def test_an_import_carrying_a_roll_keeps_the_lock(self):
         payload = json.loads(generate_character_json(self.character))
@@ -466,12 +466,12 @@ class LiteracyEndpointsTest(BaseTestCase):
             },
         )
 
-    def test_consult_gm_answers_with_no_modifier_and_no_control(self):
+    def test_consult_dm_answers_with_no_modifier_and_no_control(self):
         data = self.post_json(
-            self.update_url, {"field": "location", "value": "Consult GM"}
+            self.update_url, {"field": "location", "value": "Consult DM"}
         ).json()
 
-        self.assertEqual(data["location_literacy_check"], "Consult GM")
+        self.assertEqual(data["location_literacy_check"], "Consult DM")
         self.assertIsNone(data["location_literacy_modifier"])
         self.assertFalse(data["can_roll_literacy"])
 
@@ -614,14 +614,14 @@ class LiteracyEndpointsTest(BaseTestCase):
         self.assertEqual(again.status_code, 200)
         self.assertTrue(again.json()["can_roll_literacy"])
 
-    def test_consult_gm_refuses_the_roll_and_hides_the_control(self):
-        self.character.location = "Consult GM"
+    def test_consult_dm_refuses_the_roll_and_hides_the_control(self):
+        self.character.location = "Consult DM"
         self.character.save()
 
         response = self.post_json(self.roll_url, {})
 
         self.assertEqual(response.status_code, 400)
-        self.assertIn("Consult GM", response.json()["error"])
+        self.assertIn("Consult DM", response.json()["error"])
         self.assertRegex(self.page(), r'<button[^>]*id="roll-literacy-btn"[^>]*hidden')
 
     def test_a_stranger_cannot_roll_it(self):
@@ -708,9 +708,9 @@ class LiteracyExportTest(BaseTestCase):
 
 
 class LiteracyRulingTest(BaseTestCase):
-    """A Game Master's ruling on literacy at a Consult GM origin (issue #743).
+    """A Game Master's ruling on literacy at a Consult DM origin (issue #743).
 
-    "Consult GM" publishes no literacy check, so there is nothing to roll and
+    "Consult DM" publishes no literacy check, so there is nothing to roll and
     the table decides. The decision is a record, kept apart from a roll and
     shown with where it came from.
     """
@@ -718,7 +718,7 @@ class LiteracyRulingTest(BaseTestCase):
     def setUp(self):
         super().setUp()
         self.character = create_character(
-            self.create_user("ruling-owner"), location="Consult GM"
+            self.create_user("ruling-owner"), location="Consult DM"
         )
 
     def rule(self, literate: bool | None, *, is_game_master: bool = True):
@@ -738,7 +738,7 @@ class LiteracyRulingTest(BaseTestCase):
         )
         self.assertEqual(
             self.character.literacy_summary,
-            "Consult GM, Literate (Game Master's ruling)",
+            "Consult DM, Literate (Game Master's ruling)",
         )
         self.assertIn("ruled literate by the Game Master", result.note)
         self.assertEqual(self.character.history[-1]["field"], "literacy_ruling")
@@ -794,7 +794,7 @@ class LiteracyRulingTest(BaseTestCase):
         ):
             services.update_field(self.character.pk, "location", "City")
 
-    def test_a_game_master_moving_off_consult_gm_rolls_where_the_ruling_was(self):
+    def test_a_game_master_moving_off_consult_dm_rolls_where_the_ruling_was(self):
         """Spencer's ruling on #741: a Game Master's Origin change rolls the
         check again and the player's lock survives. Withdrawing the ruling
         and rolling nothing unlocked the Origin: the player moved to City and
@@ -819,7 +819,7 @@ class LiteracyRulingTest(BaseTestCase):
         )
         self.assertIn(
             "the Game Master's ruling (literate) withdrawn because Origin changed "
-            "from Consult GM to Rural, which has a check to roll",
+            "from Consult DM to Rural, which has a check to roll",
             result.note,
         )
         # The Rural origin's skill is granted with the move (#754).
@@ -829,7 +829,7 @@ class LiteracyRulingTest(BaseTestCase):
         )
 
     def test_a_ruling_imported_at_an_origin_with_a_check_is_dropped(self):
-        """A ruling belongs to Consult GM; a file putting one on a City
+        """A ruling belongs to Consult DM; a file putting one on a City
         character would read as literate with no roll and lock the Origin."""
         payload = json.loads(generate_character_json(self.character))
         payload["data"].update(location="City", literacy_ruling=True)
@@ -844,24 +844,24 @@ class LiteracyRulingTest(BaseTestCase):
 
         markdown = generate_character_markdown(self.character)
         self.assertIn(
-            "- **Literacy:** Consult GM, Literate (Game Master's ruling)", markdown
+            "- **Literacy:** Consult DM, Literate (Game Master's ruling)", markdown
         )
         payload = json.loads(generate_character_json(self.character))
         self.assertIs(payload["data"]["literacy_ruling"], True)
         self.assertEqual(
             CharacterSheet.from_character(self.character).literacy,
-            "Consult GM, Literate (Game Master's ruling)",
+            "Consult DM, Literate (Game Master's ruling)",
         )
 
 
 class LiteracyRulingEndpointTest(BaseTestCase):
-    """The editor's ruling control, for a Game Master at Consult GM (#743)."""
+    """The editor's ruling control, for a Game Master at Consult DM (#743)."""
 
     def setUp(self):
         super().setUp()
         self.owner = self.create_user("ruling-page-owner")
         self.character = create_character(
-            self.owner, name="Unlettered", location="Consult GM"
+            self.owner, name="Unlettered", location="Consult DM"
         )
         self.edit_url = f"/tarmar/characters/{self.character.pk}/"
         self.rule_url = f"/tarmar/characters/{self.character.pk}/rule-literacy/"
@@ -877,7 +877,7 @@ class LiteracyRulingEndpointTest(BaseTestCase):
         self.assertEqual(
             {key: data[key] for key in LITERACY_RESPONSE_KEYS},
             {
-                "location_literacy_check": "Consult GM",
+                "location_literacy_check": "Consult DM",
                 "location_literacy_modifier": None,
                 "literacy_roll": None,
                 "is_literate": False,
@@ -918,7 +918,7 @@ class LiteracyRulingEndpointTest(BaseTestCase):
             self.client.get(self.edit_url).content.decode(),
         )
 
-    def test_the_control_is_hidden_away_from_consult_gm(self):
+    def test_the_control_is_hidden_away_from_consult_dm(self):
         self.character.location = "Village"
         self.character.save()
         self.login_as(self.create_dm("ruling-dm-village"))

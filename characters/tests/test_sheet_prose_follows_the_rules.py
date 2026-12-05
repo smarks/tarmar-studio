@@ -192,7 +192,7 @@ DEFAULT_HELP = {
                 dice="3d6",
                 hardest_origin=fixed_help("hardest_origin", origin="Rural"),
             ),
-            fixed_help("game_master_origin", origins="Consult GM"),
+            fixed_help("game_master_origin", origins="Consult DM"),
         ]
     ),
 }

@@ -330,10 +330,10 @@ class DiceRollingTest(TestCase):
             location, log = roll_location_logged()
             self.assertEqual(location, "Rural")
 
-        # Test Consult GM (100)
+        # Test Consult DM (100)
         with patch("characters.dice.roll_d100", return_value=100):
             location, log = roll_location_logged()
-            self.assertEqual(location, "Consult GM")
+            self.assertEqual(location, "Consult DM")
 
     def test_roll_wealth_logged(self):
         """roll_wealth_logged should return valid wealth levels and starting coin."""
@@ -364,7 +364,7 @@ class DiceRollingTest(TestCase):
         with patch("characters.dice.roll_d100", return_value=100):
             wealth_level, starting_coin, log = roll_wealth_logged()
             self.assertEqual(wealth_level, "Rich")
-            # "Consult GM": no number for a Game Master to overwrite (#749).
+            # "Consult DM": no number for a Game Master to overwrite (#749).
             self.assertIsNone(starting_coin)
 
 

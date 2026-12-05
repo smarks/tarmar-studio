@@ -203,7 +203,7 @@ def literacy_response(character: Character, *, is_game_master: bool) -> dict:
     Args:
         character: The saved character.
         is_game_master: Whether the asker is a Game Master, who may roll the
-            check again and rule on it at "Consult GM".
+            check again and rule on it at "Consult DM".
 
     Returns:
         One entry per key, read off the record.
@@ -224,7 +224,7 @@ def literacy_response(character: Character, *, is_game_master: bool) -> dict:
         "can_change_origin": services.can_change_origin(
             character, is_game_master=is_game_master
         ),
-        # The Game Master's ruling at "Consult GM" (#743), and whether the
+        # The Game Master's ruling at "Consult DM" (#743), and whether the
         # ruling control shows: an Origin change can bring it or take it away.
         "literacy_ruling": character.literacy_ruling,
         "can_rule_literacy": services.can_rule_literacy(
@@ -1078,7 +1078,7 @@ class CharacterEditView(
         )
         context["item_modifier_reason"] = services.ITEM_MODIFIER_RULE.reason
         # The Game Master's literacy ruling (#743): the control renders for a
-        # Game Master who may edit, shown at "Consult GM" and hidden elsewhere
+        # Game Master who may edit, shown at "Consult DM" and hidden elsewhere
         # so an Origin change can bring it back without a reload.
         context["may_rule_literacy"] = context["can_edit"] and is_game_master
         context["can_rule_literacy"] = services.can_rule_literacy(
@@ -2122,7 +2122,7 @@ def _build_field_update_response(
         response_data["total_allocated_points"] = character.total_allocated_skill_points
     if field == "location":
         response_data["location_recorded"] = character.location_recorded
-        # A Game Master's ruling on "Consult GM" (#801) is withdrawn when the
+        # A Game Master's ruling on "Consult DM" (#801) is withdrawn when the
         # Origin moves to a row of the table; the cell repaints from this.
         if character_has_field("origin_ruling"):
             response_data["origin_ruling"] = character.origin_ruling

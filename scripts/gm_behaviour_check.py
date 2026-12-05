@@ -5514,7 +5514,7 @@ class BackgroundRecord:
     def holds_origin_skill(self) -> bool:
         """Whether it holds a skill its Origin's grant may be held in.
 
-        An Origin that grants none (Consult GM) holds it trivially.
+        An Origin that grants none (Consult DM) holds it trivially.
         """
         choices = {
             normalize_skill_name(name) for name in location_skill_choices(self.origin)
@@ -5736,7 +5736,7 @@ def check_chat_built_background(transcript: Transcript) -> list[CheckOutcome]:
             "the character holds the skill its origin grants",
             CheckKind.STRUCTURE,
             first is not None and first.holds_origin_skill,
-            "a skill the origin's grant may be held in (none for Consult GM)",
+            "a skill the origin's grant may be held in (none for Consult DM)",
             f"origin: {first.origin if first else None}; "
             f"skills: {first.skills if first else None}",
         ),

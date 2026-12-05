@@ -26,7 +26,7 @@ const { refusal } = require('./refusals');
 const { runDjangoShell } = require('./django');
 
 // location.md: the skills each Origin's grant may be held in ("Village: Street
-// smarts OR survival"); Consult GM grants none. A reroll from Rural to Village
+// smarts OR survival"); Consult DM grants none. A reroll from Rural to Village
 // keeps Survival as the Village grant, so Village accepts either.
 const ORIGIN_SKILLS = {
     City: /Street Smarts/,
@@ -73,7 +73,7 @@ async function sheetOrigin(page) {
     if (await select.count()) return select.inputValue();
     await expect(page.locator('[data-locked-field="location"]')).toHaveText(rolledOriginFixed());
     const cell = page.locator('#location .physical-table td').first();
-    return (await cell.innerText()).match(/^(City|Village|Rural|Consult GM)/)[1];
+    return (await cell.innerText()).match(/^(City|Village|Rural|Consult DM)/)[1];
 }
 
 /** The character's sheet: its Origin, dice log and skills. */

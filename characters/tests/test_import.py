@@ -1,6 +1,7 @@
 """End-to-end tests for character export → import round-trip (issue #26)."""
 
 import json
+from dataclasses import replace
 
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -18,13 +19,46 @@ from characters.import_service import (
     IMPORT_NOTICE_KEY,
     PLAYER_KEPT_FIELDS,
     _listed,
+    _with_current_labels,
     fresh_player_fields,
     player_import_notice,
 )
 from characters.models import NEEDS_ATTRIBUTES, NEEDS_FATIGUE_ROLL, Character
 from characters.refusal_words import refusal_words
-from characters.rules import character_rules
+from characters.rules import (
+    RollTable,
+    TableRow,
+    WealthRow,
+    WealthTable,
+    character_rules,
+)
 from common.test_helpers import BaseTestCase
+
+from .rules_fixtures import seated_character_rules
+from .test_rules import INVENTED_CHARACTER_RULES
+
+#: :data:`INVENTED_CHARACTER_RULES` with a row of the social class, detail and
+#: wealth tables renamed, each keeping its old label (issue #234).
+RENAMED_ROWS_RULES = replace(
+    INVENTED_CHARACTER_RULES,
+    social_class=RollTable(
+        rows=(
+            TableRow(20, "nobility"),
+            TableRow(50, "merchant"),
+            TableRow(100, "commoner", former_labels=("peasant",)),
+        )
+    ),
+    commoner=RollTable(
+        rows=(TableRow(60, "Farmer"), TableRow(100, "Smith", former_labels=("Smithy",)))
+    ),
+    wealth=WealthTable(
+        rows=(
+            WealthRow(30, "Poor", 5),
+            WealthRow(90, "Comfortable", 50),
+            WealthRow(100, "Wealthy", None, former_labels=("Rich",)),
+        )
+    ),
+)
 
 
 def _build_payload(name="Imported Hero", overrides=None):
@@ -841,7 +875,7 @@ class ImportServiceTest(BaseTestCase):
         # sheet's own rule, in its words (issue #66).
         for field, value, rows in (
             ("provenance_class", "royalty", "nobility, merchant, commoner"),
-            ("location", "Underwater Volcano", "City, Village, Rural, Consult GM"),
+            ("location", "Underwater Volcano", "City, Village, Rural, Consult DM"),
             ("wealth_level", "Comfortable", "Subsistence, Moderate, Merchant, Rich"),
         ):
             with self.subTest(field=field):
@@ -858,6 +892,59 @@ class ImportServiceTest(BaseTestCase):
     def test_validate_rejects_a_non_object(self):
         with self.assertRaises(self.import_service.CharacterImportError):
             self.import_service.validate_import_payload(["not", "an", "object"])
+
+    def test_an_origin_exported_before_its_rename_imports_under_the_new_label(self):
+        """Issue #234: a file exported while the origin was "Consult GM" still
+        imports, as the row the canon now calls "Consult DM", and keeps what
+        belongs to that row (a Game Master's literacy ruling)."""
+        character = self._save(
+            {"location": "Consult GM", "literacy_roll": None, "literacy_ruling": True}
+        )
+
+        character.refresh_from_db()
+        self.assertEqual(character.location, "Consult DM")
+        self.assertIs(character.literacy_ruling, True)
+
+
+class ImportReadsRenamedRowsTest(SimpleTestCase):
+    """A file holding a row's former label imports as the row's label now
+    (issue #234), on each table a character's background is held to."""
+
+    def setUp(self) -> None:
+        self.enterContext(seated_character_rules(RENAMED_ROWS_RULES))
+
+    def test_a_renamed_social_class_is_read_as_its_label_now(self) -> None:
+        self.assertEqual(
+            _with_current_labels({"provenance_class": "peasant"}),
+            {"provenance_class": "commoner"},
+        )
+
+    def test_a_renamed_wealth_level_is_read_as_its_label_now(self) -> None:
+        self.assertEqual(
+            _with_current_labels({"wealth_level": "Rich"}), {"wealth_level": "Wealthy"}
+        )
+
+    def test_a_renamed_detail_is_read_on_its_classs_table(self) -> None:
+        """The detail is read on the table of the class as renamed, so a file
+        holding both old labels comes back whole."""
+        self.assertEqual(
+            _with_current_labels(
+                {"provenance_class": "peasant", "provenance_detail": "Smithy"}
+            ),
+            {"provenance_class": "commoner", "provenance_detail": "Smith"},
+        )
+        # On another class's table the old label is not that table's, and is
+        # left for the sheet's rule to refuse.
+        self.assertEqual(
+            _with_current_labels(
+                {"provenance_class": "merchant", "provenance_detail": "Smithy"}
+            ),
+            {"provenance_class": "merchant", "provenance_detail": "Smithy"},
+        )
+
+    def test_other_values_are_left_as_they_are(self) -> None:
+        fields = {"provenance_class": "royalty", "wealth_level": 7, "name": "Rich"}
+        self.assertEqual(_with_current_labels(fields), fields)
 
 
 class PlayerImportArrivesUnrolledTest(BaseTestCase):
@@ -1022,7 +1109,7 @@ class PlayerImportArrivesUnrolledTest(BaseTestCase):
 
     def test_aging_and_a_ruling_are_named_too(self):
         stated = {
-            "location": "Consult GM",
+            "location": "Consult DM",
             "aging_str_penalty": -2,
             "literacy_ruling": True,
         }
@@ -1032,7 +1119,7 @@ class PlayerImportArrivesUnrolledTest(BaseTestCase):
 
         self.assertIn("the aging penalty on STR (-2)", notice)
         self.assertIn("the Game Master's literacy ruling (literate)", notice)
-        self.assertEqual(fresh["skills"], {}, "Consult GM grants no skill")
+        self.assertEqual(fresh["skills"], {}, "Consult DM grants no skill")
 
     def _post(self, importer, body: bytes):
         self.logout()
@@ -1150,7 +1237,7 @@ class PlayerImportArrivesUnrolledTest(BaseTestCase):
     def test_a_game_masters_ruling_in_the_file_is_dropped(self):
         _data, character = self._import(
             self.create_user("ruled-player"),
-            {"location": "Consult GM", "literacy_roll": None, "literacy_ruling": True},
+            {"location": "Consult DM", "literacy_roll": None, "literacy_ruling": True},
         )
 
         self.assertIsNone(character.literacy_ruling)
@@ -1242,7 +1329,7 @@ class PlayerImportArrivesUnrolledTest(BaseTestCase):
     def test_a_game_masters_ruling_survives_his_import(self):
         _data, character = self._import(
             self.create_dm("ruling-dm"),
-            {"location": "Consult GM", "literacy_roll": None, "literacy_ruling": False},
+            {"location": "Consult DM", "literacy_roll": None, "literacy_ruling": False},
         )
 
         self.assertIs(character.literacy_ruling, False)

@@ -1,6 +1,6 @@
 """The sheet's rules batch of 2026-09-29: renames, XP, grants, literacy,
 aged scores, the modifier table, prior experience in play, chosen skill
-parts, the Consult GM rulings and a character's people.
+parts, the Consult DM rulings and a character's people.
 
 Issues #768, #769, #770, #772, #773, #801, #803, #806, #808, #810.
 """
@@ -816,7 +816,7 @@ class ChosenPartTest(BaseTestCase):
 
 
 class ConsultGameMasterTest(BaseTestCase):
-    """#801: the Game Master's word at a Consult GM row, with its provenance."""
+    """#801: the Game Master's word at a Consult DM row, with its provenance."""
 
     def test_the_rulings_are_the_game_masters(self):
         self.assertIs(FIELD_RULES["origin_ruling"].author, FieldAuthor.GAME_MASTER)
@@ -825,14 +825,14 @@ class ConsultGameMasterTest(BaseTestCase):
 
     def test_the_summary_says_whose_word_it_is(self):
         character = Character(
-            location="Consult GM",
+            location="Consult DM",
             origin_ruling="raised in a Kanu enclave",
             wealth_level="Rich",
             starting_coin=900,
         )
         summary = character.background_summary
         self.assertIn(
-            "origin Consult GM (raised in a Kanu enclave, the Game Master's ruling)",
+            "origin Consult DM (raised in a Kanu enclave, the Game Master's ruling)",
             summary,
         )
         self.assertIn("900 starting coin (Game Master's figure)", summary)
@@ -840,14 +840,14 @@ class ConsultGameMasterTest(BaseTestCase):
     def test_moving_the_origin_withdraws_the_ruling(self):
         character = create_character(
             self.create_user("consult"),
-            location="Consult GM",
+            location="Consult DM",
             origin_ruling="the far isles",
         )
         result = services.update_field(
             character.pk,
             "location",
             "City",
-            actor=self.create_dm("consult-gm"),
+            actor=self.create_dm("consult-dm"),
             is_game_master=True,
         )
         self.assertEqual(result.character.origin_ruling, "")
@@ -858,15 +858,15 @@ class OriginRollDropsTheRulingTest(BaseTestCase):
     def test_a_game_masters_origin_roll_withdraws_it(self):
         character = create_character(
             self.create_user("roller"),
-            location="Consult GM",
+            location="Consult DM",
             origin_ruling="the far isles",
         )
         game_master = self.create_dm("roller-gm")
-        for _attempt in range(20):  # a roll of 100 is Consult GM again
+        for _attempt in range(20):  # a roll of 100 is Consult DM again
             result = services.roll_on_sheet(
                 character.pk, "origin", actor=game_master, is_game_master=True
             )
-            if result.character.location != "Consult GM":
+            if result.character.location != "Consult DM":
                 break
         self.assertEqual(result.character.origin_ruling, "")
 
