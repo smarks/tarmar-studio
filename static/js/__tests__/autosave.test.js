@@ -931,3 +931,247 @@ describe('a revert tells the field (issue #241)', () => {
         });
     });
 });
+
+describe('an edit made before the script ran (issue #282)', () => {
+    const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+    const sentBodies = () => fetch.mock.calls.map(([, request]) => JSON.parse(request.body));
+
+    // How the page was reached, as the browser's navigation entry says;
+    // jsdom keeps none, so each test says it.
+    const reachedBy = (type) => {
+        performance.getEntriesByType = jest.fn(
+            (kind) => (kind === 'navigation' && type ? [{ type }] : []),
+        );
+    };
+
+    beforeEach(() => {
+        reachedBy('navigate');
+        fetch.mockClear();
+        fetch.mockResolvedValue({ json: () => Promise.resolve({ success: true }) });
+        document.body.innerHTML = `
+            <div data-field="name">
+                <input class="autosave" type="text" value="Original Name">
+            </div>
+            <div data-field="notes">
+                <textarea class="autosave">Old notes</textarea>
+            </div>
+            <div data-field="active">
+                <input class="autosave" type="checkbox" checked>
+            </div>
+            <div data-field="role">
+                <select class="autosave">
+                    <option value="player" selected>Player</option>
+                    <option value="dm">DM</option>
+                </select>
+            </div>
+            <div data-field="rank">
+                <select class="autosave">
+                    <option value="" disabled>Choose</option>
+                    <option value="low">Low</option>
+                    <option value="high">High</option>
+                </select>
+            </div>
+        `;
+    });
+
+    afterEach(() => {
+        if (document.activeElement) document.activeElement.blur();
+        delete performance.getEntriesByType;
+    });
+
+    test('a field typed in and still focused is sent when it is left', async () => {
+        const nameInput = document.querySelector('[data-field="name"] input');
+        nameInput.focus();
+        nameInput.value = 'Typed Early';
+
+        initAutosave({ updateUrl: '/update/' });
+        await settle();
+        expect(fetch).not.toHaveBeenCalled();
+
+        nameInput.dispatchEvent(new Event('blur'));
+        await settle();
+        expect(sentBodies()).toEqual([{ field: 'name', value: 'Typed Early' }]);
+    });
+
+    test('a field typed in and already left is sent as the script starts', async () => {
+        document.querySelector('[data-field="notes"] textarea').value = 'New notes';
+
+        initAutosave({ updateUrl: '/update/' });
+        await settle();
+
+        expect(sentBodies()).toEqual([{ field: 'notes', value: 'New notes' }]);
+    });
+
+    test('a tick and a pick made early are sent as the script starts', async () => {
+        document.querySelector('[data-field="active"] input').checked = false;
+        document.querySelector('[data-field="role"] select').value = 'dm';
+
+        initAutosave({ updateUrl: '/update/' });
+        await settle();
+
+        expect(sentBodies()).toEqual([
+            { field: 'active', value: false },
+            { field: 'role', value: 'dm' },
+        ]);
+    });
+
+    test('fields left as the server rendered them send nothing, then or on leaving', async () => {
+        initAutosave({ updateUrl: '/update/' });
+        await settle();
+        document.querySelectorAll('.autosave').forEach(control => {
+            control.dispatchEvent(new Event('blur'));
+            control.dispatchEvent(new Event('change'));
+        });
+        await settle();
+
+        // The checkbox saves on every change, as it always has; nothing else
+        // goes, the select with no option marked included.
+        expect(sentBodies()).toEqual([{ field: 'active', value: true }]);
+    });
+
+    test('a select with no option marked starts from the first it can show', async () => {
+        const rank = document.querySelector('[data-field="rank"] select');
+        expect(rank.value).toBe('low');
+
+        initAutosave({ updateUrl: '/update/' });
+        rank.value = 'high';
+        rank.dispatchEvent(new Event('change'));
+        await settle();
+
+        expect(sentBodies()).toEqual([{ field: 'rank', value: 'high' }]);
+    });
+
+    test('a pick and a tick made early in a control that keeps the focus are sent as the script starts', async () => {
+        const select = document.querySelector('[data-field="role"] select');
+        select.focus();
+        select.value = 'dm';
+        initAutosave({ updateUrl: '/update/' });
+        await settle();
+        expect(sentBodies()).toEqual([{ field: 'role', value: 'dm' }]);
+
+        fetch.mockClear();
+        document.body.innerHTML = `
+            <div data-field="active"><input class="autosave" type="checkbox" checked></div>
+        `;
+        const box = document.querySelector('[data-field="active"] input');
+        box.focus();
+        box.checked = false;
+        initAutosave({ updateUrl: '/update/' });
+        await settle();
+        expect(sentBodies()).toEqual([{ field: 'active', value: false }]);
+    });
+
+    test('a phone number typed early and left is sent as the script starts', async () => {
+        document.body.innerHTML = `
+            <div data-field="phone"><input class="autosave" type="tel" value="555-0100"></div>
+        `;
+        document.querySelector('[data-field="phone"] input').value = '555-0199';
+
+        initAutosave({ updateUrl: '/update/' });
+        await settle();
+
+        expect(sentBodies()).toEqual([{ field: 'phone', value: '555-0199' }]);
+    });
+
+    test.each([
+        ['a reload', 'reload'],
+        ['a step back or forward through history', 'back_forward'],
+        ['a browser that does not say', undefined],
+    ])('on %s, what the fields hold as the script starts is not sent', async (_how, type) => {
+        reachedBy(type);
+        const nameInput = document.querySelector('[data-field="name"] input');
+        nameInput.value = 'Put Back By The Browser';
+        document.querySelector('[data-field="active"] input').checked = false;
+        document.querySelector('[data-field="role"] select').value = 'dm';
+
+        initAutosave({ updateUrl: '/update/' });
+        await settle();
+        expect(fetch).not.toHaveBeenCalled();
+
+        // Leaving the field sends it, as it would send a value typed there.
+        nameInput.dispatchEvent(new Event('blur'));
+        await settle();
+        expect(sentBodies()).toEqual([{ field: 'name', value: 'Put Back By The Browser' }]);
+    });
+
+    test.each([
+        [
+            'a one-line select with none marked: the first option it can show',
+            `<optgroup label="Closed" disabled><option value="shut">Shut</option></optgroup>
+             <option value="off" disabled>Off</option>
+             <option value="open">Open</option>
+             <option value="later">Later</option>`,
+            '',
+            'open',
+        ],
+        [
+            'a one-line select with two marked: the last',
+            `<option value="a" selected>A</option><option value="b" selected>B</option>`,
+            '',
+            'b',
+        ],
+        [
+            'a list box with none marked: none',
+            `<option value="a">A</option><option value="b">B</option>`,
+            ' size="3"',
+            '',
+        ],
+        [
+            'a multiple select: its first marked',
+            `<option value="a">A</option><option value="b" selected>B</option>
+             <option value="c" selected>C</option>`,
+            ' multiple',
+            'b',
+        ],
+    ])('%s', async (_shape, options, attributes, expected) => {
+        document.body.innerHTML = `
+            <div data-field="pick"><select class="autosave"${attributes}>${options}</select></div>
+        `;
+        const select = document.querySelector('select');
+        // The browser's own reading of the same markup.
+        expect(select.value).toBe(expected);
+
+        initAutosave({ updateUrl: '/update/' });
+        await settle();
+        expect(fetch).not.toHaveBeenCalled();
+
+        // Picking something else is a change from what the server rendered.
+        const other = Array.from(select.options).find(
+            (option) => option.value !== expected && !option.disabled && !option.closest('optgroup'),
+        );
+        select.value = other.value;
+        select.dispatchEvent(new Event('change'));
+        await settle();
+        expect(sentBodies()).toEqual([{ field: 'pick', value: other.value }]);
+    });
+
+    test('a page nobody touched writes nothing as it opens, whatever the browser cleaned', async () => {
+        document.body.innerHTML = `
+            <div data-field="name">
+                <input class="autosave" type="text" value="  Spaced Name  ">
+            </div>
+            <div data-field="wealth">
+                <input class="autosave" type="number" value="1,000">
+            </div>
+        `;
+        expect(document.querySelector('[data-field="wealth"] input').value).toBe('');
+
+        initAutosave({ updateUrl: '/update/' });
+        await settle();
+
+        expect(fetch).not.toHaveBeenCalled();
+    });
+
+    test('a refusal of an early edit puts back what the server rendered', async () => {
+        fetch.mockResolvedValue({ ok: true, json: () => Promise.resolve({ success: false }) });
+        const nameInput = document.querySelector('[data-field="name"] input');
+        nameInput.focus();
+        nameInput.value = 'Typed Early';
+
+        initAutosave({ updateUrl: '/update/' });
+        nameInput.dispatchEvent(new Event('blur'));
+        await settle();
+
+        expect(nameInput.value).toBe('Original Name');
+    });
+});
