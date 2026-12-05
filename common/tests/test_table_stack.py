@@ -44,9 +44,20 @@ class TableStackTest(SimpleTestCase):
         for template, table_class in (
             ("accounts/templates/accounts/users_list.html", "users-table"),
             ("characters/templates/characters/character_list.html", "character-table"),
+            ("battle/templates/battle/battle_list.html", "battle-table"),
         ):
             with self.subTest(template=template):
                 self.assertIn(
                     f'<table class="{table_class} table-stack">',
                     (ROOT / template).read_text(),
                 )
+
+    def test_a_table_wrapper_is_positioned(self):
+        # An unpositioned scroller is not the containing block of a .sr-only
+        # span (absolute) in its last column, which then hangs off the page's
+        # right edge and widens the document (#62, #233).
+        base = _without_comments((CSS_DIRECTORY / "base.css").read_text())
+        rule = re.search(r"\.table-wrap\s*\{([^}]*)\}", base)
+
+        assert rule is not None, "base.css defines no .table-wrap rule"
+        self.assertIn("position: relative", rule.group(1))
