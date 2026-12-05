@@ -9,6 +9,7 @@ from unittest.mock import patch
 from django.urls import reverse
 
 from characters.models import Character
+from common.refusal_words import refusal_words as common_refusal_words
 from common.roles import DM
 from common.test_helpers import BaseTestCase, create_character
 
@@ -763,7 +764,7 @@ class CharacterViewsTest(BaseTestCase):
         )
         self.assertEqual(response.status_code, 400)
         data = response.json()
-        self.assertIn("Invalid JSON", data["error"])
+        self.assertIn(common_refusal_words().requests.invalid_json, data["error"])
 
     def test_character_update_invalid_number(self):
         """Non-numeric value for integer field returns error."""

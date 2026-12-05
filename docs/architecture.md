@@ -1017,7 +1017,10 @@ endpoints of `battle`, `characters`, `gm` (its views, records and Luck),
 a script caller in it and logs the error with its traceback (issues #113,
 #139). The same file holds the refusals every app gives alike: a free-text
 field past its length (`characters.constants.too_long`), a seed that is not a
-number, a character named by anything but its number (issue #136). The
+number, a character named by anything but its number (issue #136), and a
+request body that cannot be parsed (malformed, not UTF-8, nested too deeply) or
+is not a JSON object, which `common/helpers.py::_parse_json_body` answers with
+400 (`[requests] invalid_json`, issue #212). The
 characters file also holds the purse's lines and refusals, the point-buy note
 and the unnamed character's name; the parties app's refusals are
 `config/parties-refusals.toml` (`parties/refusal_words.py`,
