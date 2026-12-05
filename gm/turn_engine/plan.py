@@ -181,13 +181,53 @@ class NewCharacter:
 
     @property
     def keys(self) -> set[str]:
-        """The references a later action in the same plan may use for it."""
+        """The references a later action in the same plan may use for it.
+
+        Its name and its label, casefolded. Within one plan each reference
+        names exactly one character: the reader refuses a start whose name
+        or label is already a name or a label of a character the plan
+        started earlier (issues #856, #231), so a reference never has to
+        choose between two characters, by primary name or by order.
+        """
         return {key.casefold() for key in (self.name, self.label) if key}
 
     @property
     def called(self) -> str:
         """How the character is named before it has an id."""
         return self.name or self.label
+
+
+def started_twice_error(started: NewCharacter, said: str, earlier: NewCharacter) -> str:
+    """Why a plan may not start a character called what another already is.
+
+    One character started twice in one plan would be two records with the
+    later actions' work split between them (issue #856). A start whose name
+    or label is only another character's label or name is the same fault
+    (issue #231): a plan started ``{"name": "Ann", "label": "smith"}`` and
+    then ``{"name": "Smithy", "label": "ann"}``, and a later
+    ``"new_character_ref": "Ann"`` went to Smithy, with the rolls, XP and
+    gear meant for Ann.
+
+    Args:
+        started: The character the action would start.
+        said: Its name or label, as the plan wrote it, that the earlier
+            character already holds.
+        earlier: The character the plan started first under that name.
+
+    Returns:
+        The error, as the re-ask lists it after the action's place.
+    """
+    called = earlier.called
+    held = (
+        f"{called} is already started earlier in this plan"
+        if started.called.casefold() == called.casefold()
+        else f'"{said}" already names {called}, started earlier in this plan'
+    )
+    return (
+        f'{held}; name {called} again with "new_character_ref": "{called}", '
+        "or give a second character a name and a label that no other "
+        "character in this plan has"
+    )
 
 
 @dataclass(frozen=True)
@@ -403,8 +443,10 @@ def _by_id(
     never from the names: one character's label may be another's name, and
     looked up by name the start would take the other's id, so an echo of it
     by its real id ran again (issue #229 review). A ``new_character_ref``
-    is looked up by name, the last character a name was given to winning,
-    as the executor resolved it when it ran.
+    is looked up by name: the reader gives each name in a plan to one
+    character only (issue #231), so that is the character the executor ran
+    it on. For actions built without the reader, the last character a name
+    was given to wins, as the executor resolves it.
 
     Args:
         action: An action this turn planned.
@@ -656,17 +698,18 @@ class _ActionReader:
                 name=name.strip(),
                 label=label.strip()[: SessionCharacter.MAX_LABEL_CHARS],
             )
-            if started.called.casefold() in self.started:
-                # One character, started twice in one plan, would be two
-                # records with the later actions' work split between them
-                # (issue #856).
-                self.fail(
-                    f"{started.called} is already started earlier in this plan; "
-                    'name them again with "new_character_ref": '
-                    f'"{started.called}", or give a second character a name of '
-                    "its own"
-                )
-                return
+            # Its name and its label each name it alone in this plan: either
+            # already held by an earlier start would send a later reference
+            # to one of two characters (issues #856, #231). One error is
+            # enough: the name is reported when both clash.
+            for said in (started.name, started.label):
+                if said and said.casefold() in self.started:
+                    self.fail(
+                        started_twice_error(
+                            started, said, self.started[said.casefold()]
+                        )
+                    )
+                    return
             for key in started.keys:
                 self.started[key] = started
             self.fields["new_character"] = started

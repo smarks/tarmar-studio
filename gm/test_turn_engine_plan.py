@@ -1076,6 +1076,118 @@ class NamingACharacterThePlanStartedTest(SimpleTestCase):
         self.assertIn("new_character_ref", " ".join(reading.errors))
 
 
+class ANameNamesOneCharacterTest(SimpleTestCase):
+    """A reference in a plan names exactly one character it started (#231).
+
+    The duplicate check of #856 compared a new character's primary name with
+    the names already started, and nothing else. A plan could start
+    ``{"name": "Ann", "label": "smith"}`` and then ``{"name": "Smithy",
+    "label": "ann"}``, and a later ``"new_character_ref": "Ann"`` went to
+    Smithy, last one winning, with the work meant for Ann.
+    """
+
+    ANN = {"name": "Ann", "label": "smith"}
+
+    @staticmethod
+    def _start(new_character: dict) -> dict:
+        return {"action": "roll_attributes", "new_character": new_character}
+
+    @staticmethod
+    def _award(reference: str) -> dict:
+        return {"action": "award_xp", "new_character_ref": reference, "xp": 50}
+
+    def _read(self, *actions: dict, second_reading: bool = False) -> PlanReading:
+        return read_plan(
+            plan(*actions),
+            roster_ids=set(),
+            policy=GAME_MASTER,
+            second_reading=second_reading,
+        )
+
+    def test_a_label_that_is_an_earlier_name_is_sent_back(self):
+        """The issue's probe: Smithy's label is Ann's name."""
+        reading = self._read(
+            self._start(self.ANN),
+            self._start({"name": "Smithy", "label": "ann"}),
+            self._award("Ann"),
+        )
+
+        self.assertFalse(reading.ok)
+        (error,) = reading.errors
+        self.assertTrue(error.startswith("action 2 (roll_attributes): "), error)
+        self.assertIn('"ann" already names Ann, started earlier in this plan', error)
+        self.assertIn('"new_character_ref": "Ann"', error)
+
+    def test_a_name_that_is_an_earlier_label_is_sent_back(self):
+        """The crossing the other way: the second's name is Ann's label."""
+        reading = self._read(
+            self._start(self.ANN),
+            self._start({"name": "Smith", "label": "the brother"}),
+        )
+
+        self.assertFalse(reading.ok)
+        self.assertIn('"Smith" already names Ann', " ".join(reading.errors))
+
+    def test_a_label_that_is_an_earlier_label_is_sent_back(self):
+        reading = self._read(
+            self._start({"name": "Ann", "label": "the twin"}),
+            self._start({"name": "Bob", "label": "The Twin"}),
+        )
+
+        self.assertFalse(reading.ok)
+        self.assertIn('"The Twin" already names Ann', " ".join(reading.errors))
+
+    def test_the_same_name_twice_is_still_sent_back(self):
+        """#856's case, compared as before: casefolded."""
+        reading = self._read(
+            self._start({"name": "Wren"}), self._start({"name": "wren"})
+        )
+
+        self.assertFalse(reading.ok)
+        self.assertIn(
+            "Wren is already started earlier in this plan", " ".join(reading.errors)
+        )
+
+    def test_on_the_second_reading_the_crossing_start_alone_is_lost(self):
+        """#222: the clashing start is refused; Ann keeps her reference."""
+        reading = self._read(
+            self._start(self.ANN),
+            self._start({"name": "Smithy", "label": "ann"}),
+            self._award("ann"),
+            second_reading=True,
+        )
+
+        self.assertTrue(reading.ok, reading.errors)
+        ann_start, smithy_start, award = reading.actions
+        self.assertFalse(ann_start.refused)
+        self.assertEqual(smithy_start.refusal_reason, REASON_ACTION_UNREADABLE)
+        self.assertEqual(award.new_character_ref, "Ann")
+
+    def test_distinct_names_and_labels_read_and_resolve(self):
+        """The unchanged case: each reference goes to its own character."""
+        reading = self._read(
+            self._start(self.ANN),
+            self._start({"name": "Smithy", "label": "the farrier"}),
+            self._award("Ann"),
+            self._award("the farrier"),
+            self._award("SMITH"),
+        )
+
+        self.assertTrue(reading.ok, reading.errors)
+        self.assertEqual(
+            [action.new_character_ref for action in reading.actions[2:]],
+            ["Ann", "Smithy", "Ann"],
+        )
+
+    def test_a_label_that_repeats_its_own_name_is_one_character(self):
+        reading = self._read(
+            self._start({"name": "Ann", "label": "ANN"}), self._award("ann")
+        )
+
+        self.assertTrue(reading.ok, reading.errors)
+        self.assertEqual(reading.actions[1].new_character_ref, "Ann")
+
+
 class OptionalFieldsTest(SimpleTestCase):
     """A field the model has nothing to say about must not cost the plan (#648).
 

@@ -25,6 +25,7 @@ from origami_common.helpers import (
 )
 
 from common.json_text import parse_json_text
+from common.refusal_words import refusal_words
 from common.theme import Theme, theme_for_host
 
 __all__ = [
@@ -82,18 +83,20 @@ def _parse_json_body(request: HttpRequest) -> tuple[dict, JsonResponse | None]:
     ``(data, None)`` on success or ``({}, error_response)`` on failure, an
     empty dict rather than None on error so callers (which always check the
     error first) get a non-Optional ``data``. Unlike it, every body a user
-    can send that is not a JSON object answers 400 "Invalid JSON" (issue
-    #767); see :func:`parse_json_text`.
+    can send that is not a JSON object answers 400 in the one sentence
+    ``[requests] invalid_json`` of ``config/common-refusals.toml`` (issues
+    #767, #212); see :func:`parse_json_text`.
 
     Args:
         request: The request whose body to read.
     """
+    invalid_json = refusal_words().requests.invalid_json
     try:
         data = parse_json_text(request.body)
     except ValueError:
-        return {}, _json_error("Invalid JSON")
+        return {}, _json_error(invalid_json)
     if not isinstance(data, dict):
-        return {}, _json_error("Invalid JSON")
+        return {}, _json_error(invalid_json)
     return data, None
 
 
