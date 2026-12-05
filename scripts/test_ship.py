@@ -17,7 +17,7 @@ import sys
 import termios
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -735,12 +735,45 @@ def test_cleanup_stops_what_the_workspace_left_running(tmp_path: Path) -> None:
             process.wait()
 
 
+# A shell that ignores SIGTERM and stays alive until it is itself killed. Its
+# sleep ignores SIGTERM too (it inherits the trap). The shell loops on ``wait``
+# so that the sleep dying first, which ends a lone ``wait``, does not let the
+# shell exit by itself with status 0: only SIGKILL ends it (issue #281). The
+# loop starts no process of its own, so nothing is left behind to find.
+STUBBORN_SHELL = "trap '' TERM; sleep 300 & while :; do wait; done"
+KILL_GAP_SECONDS = 0.2
+
+
+@pytest.mark.parametrize("shell_killed_first", [True, False], ids=["shell", "sleep"])
 def test_cleanup_kills_what_will_not_stop_when_asked(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, shell_killed_first: bool
 ) -> None:
     workspace, app, _ = make_workspace(tmp_path)
     monkeypatch.setattr(ship, "STOP_GRACE_SECONDS", 0.5)
-    stubborn = start_detached(["bash", "-c", "trap '' TERM; sleep 300 & wait"], cwd=app)
+    stubborn = start_detached(["bash", "-c", STUBBORN_SHELL], cwd=app)
+    signal_each = ship.signal_each
+
+    def kill_in_the_order_under_test(
+        process_ids: Iterable[int], signal_number: int
+    ) -> set[int]:
+        # ship signals a set, so the order the two are killed in is not fixed;
+        # the test fixes it, to cover both.
+        if signal_number != signal.SIGKILL:
+            return signal_each(process_ids, signal_number)
+        ordered = sorted(
+            process_ids,
+            key=lambda process_id: (process_id == stubborn.pid) != shell_killed_first,
+        )
+        refused: set[int] = set()
+        for process_id in ordered:
+            refused |= signal_each([process_id], signal_number)
+            # Long enough for the other to notice the first one's death, as it
+            # does when the machine is busy; without it the second kill
+            # usually lands before the shell has reacted.
+            time.sleep(KILL_GAP_SECONDS)
+        return refused
+
+    monkeypatch.setattr(ship, "signal_each", kill_in_the_order_under_test)
     try:
         # The sleep starts after the trap is set, and inherits it.
         deadline = time.monotonic() + 10
