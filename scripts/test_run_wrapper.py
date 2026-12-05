@@ -14,6 +14,7 @@ wrapper's process group is killed when its test ends.
 """
 
 import contextlib
+import json
 import os
 import select
 import signal
@@ -26,10 +27,15 @@ from pathlib import Path
 import pytest
 
 RUN_SCRIPT = Path(__file__).resolve().parent.parent / "run"
-READ_TIMEOUT_SECONDS = 10
+WAIT_TIMEOUT_SECONDS = 10
+# What a child says when it is ready for Ctrl-C, and what it writes when it ran.
+READY_LINE = "ready"
+WRITTEN_MARKER = "yes"
+# What a shell reports for a command that Ctrl-C ended; ``./run`` names it too.
+CTRL_C_STATUS = 130
 
 LOAD_RUN = (
-    "import importlib.machinery, importlib.util, os, signal, sys\n"
+    "import importlib.machinery, importlib.util, json, os, signal, sys\n"
     f"loader = importlib.machinery.SourceFileLoader('run_wrapper', {str(RUN_SCRIPT)!r})\n"
     "spec = importlib.util.spec_from_loader('run_wrapper', loader)\n"
     "module = importlib.util.module_from_spec(spec)\n"
@@ -46,17 +52,19 @@ CTRL_C_BEFORE_THE_CHILD_EXISTS = (
     "module.subprocess.Popen = popen_after_ctrl_c\n"
 )
 
-# A child that cleans up slowly after Ctrl-C, and says when it is ready for one.
-SLOW_CLEANUP_CHILD = (
-    "import signal, sys, time\n"
-    "def stop(number, frame):\n"
-    "    time.sleep(1)\n"
-    "    open({done!r}, 'w').write('yes')\n"
-    "    sys.exit(0)\n"
-    "signal.signal(signal.SIGINT, stop)\n"
-    "print('ready', flush=True)\n"
-    "time.sleep(30)\n"
-)
+
+def slow_cleanup_child(done: Path) -> str:
+    """Child source: says it is ready, and on Ctrl-C takes a second to clean up."""
+    return (
+        "import signal, sys, time\n"
+        "def stop(number, frame):\n"
+        "    time.sleep(1)\n"
+        f"    open({str(done)!r}, 'w').write({WRITTEN_MARKER!r})\n"
+        "    sys.exit(0)\n"
+        "signal.signal(signal.SIGINT, stop)\n"
+        f"print({READY_LINE!r}, flush=True)\n"
+        "time.sleep(30)\n"
+    )
 
 
 @pytest.fixture
@@ -85,6 +93,8 @@ def start_driver() -> Iterator[Callable[[str], subprocess.Popen[str]]]:
         with contextlib.suppress(ProcessLookupError):
             os.killpg(driver.pid, signal.SIGKILL)
         driver.wait()
+        if driver.stdout is not None:
+            driver.stdout.close()
 
 
 def wrapping(child: str, *, before_the_child: str = "") -> str:
@@ -99,13 +109,13 @@ def read_line(driver: subprocess.Popen[str]) -> str:
     """The next line the driver prints, failing the test if none comes in time."""
     assert driver.stdout is not None
     descriptor = driver.stdout.fileno()
-    deadline = time.monotonic() + READ_TIMEOUT_SECONDS
+    deadline = time.monotonic() + WAIT_TIMEOUT_SECONDS
     line = b""
     while not line.endswith(b"\n"):
         ready, _, _ = select.select(
             [descriptor], [], [], max(deadline - time.monotonic(), 0)
         )
-        assert ready, f"no line within {READ_TIMEOUT_SECONDS} s; read {line!r}"
+        assert ready, f"no line within {WAIT_TIMEOUT_SECONDS} s; read {line!r}"
         byte = os.read(descriptor, 1)
         if not byte:
             break
@@ -117,18 +127,18 @@ def test_the_wrapper_outlasts_a_child_that_cleans_up_after_ctrl_c(
     tmp_path: Path, start_driver: Callable[[str], subprocess.Popen[str]]
 ) -> None:
     done = tmp_path / "cleaned-up"
-    wrapper = start_driver(wrapping(SLOW_CLEANUP_CHILD.format(done=str(done))))
+    wrapper = start_driver(wrapping(slow_cleanup_child(done)))
     # The child exists, so the wrapper's guard was in place before it: Ctrl-C
     # the moment it says so, with no delay for the wrapper to get ready.
-    assert read_line(wrapper) == "ready"
+    assert read_line(wrapper) == READY_LINE
 
     # Ctrl-C goes to the whole foreground group. os.killpg rather than
     # `kill -INT -<pid>`, which Linux's kill reads as an option and ignores.
     os.killpg(wrapper.pid, signal.SIGINT)
-    returncode = wrapper.wait(timeout=READ_TIMEOUT_SECONDS)
+    returncode = wrapper.wait(timeout=WAIT_TIMEOUT_SECONDS)
 
     # The wrapper returned only after the child had finished its cleanup.
-    assert done.read_text() == "yes"
+    assert done.read_text() == WRITTEN_MARKER
     assert returncode == 0
 
 
@@ -136,16 +146,16 @@ def test_a_ctrl_c_before_the_child_exists_does_not_end_the_wrapper(
     tmp_path: Path, start_driver: Callable[[str], subprocess.Popen[str]]
 ) -> None:
     ran = tmp_path / "ran"
-    child = f"open({str(ran)!r}, 'w').write('yes')\n"
+    child = writes(ran)
     wrapper = start_driver(
         wrapping(child, before_the_child=CTRL_C_BEFORE_THE_CHILD_EXISTS)
     )
 
-    returncode = wrapper.wait(timeout=READ_TIMEOUT_SECONDS)
+    returncode = wrapper.wait(timeout=WAIT_TIMEOUT_SECONDS)
 
     # The signal arrived with no child to take it, and the wrapper went on to
     # start the child and wait for it.
-    assert ran.read_text() == "yes"
+    assert ran.read_text() == WRITTEN_MARKER
     assert returncode == 0
 
 
@@ -162,28 +172,54 @@ def test_the_child_keeps_the_default_ctrl_c_action(
     wrapper = start_driver(wrapping(child))
 
     reported = read_line(wrapper)
-    returncode = wrapper.wait(timeout=READ_TIMEOUT_SECONDS)
+    returncode = wrapper.wait(timeout=WAIT_TIMEOUT_SECONDS)
 
     assert reported == "True"
     assert returncode == 0
 
 
-def source_for_test_all(children: list[str]) -> str:
-    """Driver source for ``./run test:all`` with ``children`` as its three steps."""
+def source_for_test_all(
+    children: list[str], *arguments: str, after_each_step: str = ""
+) -> str:
+    """Driver source for ``./run test:all`` with ``children`` as its three steps.
+
+    The driver prints, as JSON on its last line, the commands ``./run`` asked
+    to start, which stand in for nothing: each is swapped for the next child.
+
+    Args:
+        children: Python source for each step in turn.
+        arguments: Extra arguments given after ``test:all``.
+        after_each_step: Source for a function body that runs in the wrapper
+            after each step returns, with ``status`` as the step's status.
+    """
     return (
-        "sys.argv = ['run', 'test:all']\n"
+        f"sys.argv = ['run', 'test:all', *{list(arguments)!r}]\n"
         f"children = iter({children!r})\n"
+        "asked = []\n"
         "real_popen = module.subprocess.Popen\n"
-        "module.subprocess.Popen = lambda command, env: real_popen(\n"
-        "    [sys.executable, '-c', next(children)], env=env\n"
-        ")\n"
-        "module.main()\n"
+        "def popen_of_the_next_child(command, env):\n"
+        "    asked.append(command)\n"
+        "    return real_popen([sys.executable, '-c', next(children)], env=env)\n"
+        "module.subprocess.Popen = popen_of_the_next_child\n"
+        "real_run_to_the_end = module.run_to_the_end\n"
+        "def run_then_react(command, env):\n"
+        "    status = real_run_to_the_end(command, env)\n"
+        f"{after_each_step}"
+        "    return status\n"
+        "module.run_to_the_end = run_then_react\n"
+        "try:\n"
+        "    module.main()\n"
+        "finally:\n"
+        "    print(json.dumps(asked), flush=True)\n"
     )
 
 
 def writes(marker: Path, status: int = 0) -> str:
     """Child source that records that it ran, then exits with ``status``."""
-    return f"open({str(marker)!r}, 'w').write('yes')\nraise SystemExit({status})\n"
+    return (
+        f"open({str(marker)!r}, 'w').write({WRITTEN_MARKER!r})\n"
+        f"raise SystemExit({status})\n"
+    )
 
 
 def test_test_all_runs_every_step_and_reports_the_highest_status(
@@ -191,13 +227,19 @@ def test_test_all_runs_every_step_and_reports_the_highest_status(
 ) -> None:
     markers = [tmp_path / name for name in ("first", "second", "third")]
     steps = [writes(markers[0], 1), writes(markers[1], 0), writes(markers[2], 3)]
-    wrapper = start_driver(source_for_test_all(steps))
+    wrapper = start_driver(source_for_test_all(steps, "-k", "named"))
 
-    returncode = wrapper.wait(timeout=READ_TIMEOUT_SECONDS)
+    returncode = wrapper.wait(timeout=WAIT_TIMEOUT_SECONDS)
 
     # A failing step does not stop the ones after it, as before.
     assert [marker.exists() for marker in markers] == [True, True, True]
     assert returncode == 3
+    # The steps are the three ./run names, the arguments going to the first.
+    assert json.loads(read_line(wrapper)) == [
+        ["uv", "run", "pytest", "-k", "named"],
+        ["npm", "test"],
+        ["npm", "run", "test:e2e"],
+    ]
 
 
 def test_a_ctrl_c_in_test_all_lets_the_step_finish_and_starts_no_more(
@@ -205,19 +247,36 @@ def test_a_ctrl_c_in_test_all_lets_the_step_finish_and_starts_no_more(
 ) -> None:
     done = tmp_path / "cleaned-up"
     later = [tmp_path / "second", tmp_path / "third"]
-    steps = [
-        SLOW_CLEANUP_CHILD.format(done=str(done)),
-        writes(later[0]),
-        writes(later[1]),
-    ]
+    steps = [slow_cleanup_child(done), writes(later[0]), writes(later[1])]
     wrapper = start_driver(source_for_test_all(steps))
-    assert read_line(wrapper) == "ready"
+    assert read_line(wrapper) == READY_LINE
 
     os.killpg(wrapper.pid, signal.SIGINT)
-    returncode = wrapper.wait(timeout=READ_TIMEOUT_SECONDS)
+    returncode = wrapper.wait(timeout=WAIT_TIMEOUT_SECONDS)
 
     # The step's cleanup finished before the wrapper went; the Ctrl-C was not
-    # taken as the end of one step and the start of the next.
-    assert done.read_text() == "yes"
+    # taken as the end of one step and the start of the next, and the status is
+    # not a success, since two steps never ran.
+    assert done.read_text() == WRITTEN_MARKER
     assert [marker.exists() for marker in later] == [False, False]
-    assert returncode == 0
+    assert returncode == CTRL_C_STATUS
+
+
+def test_a_ctrl_c_between_steps_starts_no_more(
+    tmp_path: Path, start_driver: Callable[[str], subprocess.Popen[str]]
+) -> None:
+    markers = [tmp_path / name for name in ("first", "second", "third")]
+    steps = [writes(marker) for marker in markers]
+    # The press lands in the wrapper after the first step has returned and
+    # before the second is started.
+    press_after_the_first = (
+        "    if len(asked) == 1:\n        os.kill(os.getpid(), signal.SIGINT)\n"
+    )
+    wrapper = start_driver(
+        source_for_test_all(steps, after_each_step=press_after_the_first)
+    )
+
+    returncode = wrapper.wait(timeout=WAIT_TIMEOUT_SECONDS)
+
+    assert [marker.exists() for marker in markers] == [True, False, False]
+    assert returncode == CTRL_C_STATUS

@@ -56,6 +56,9 @@ NPM_COMMANDS = {
 }
 
 
+# What a shell reports for a command that Ctrl-C ended (128 plus SIGINT).
+CTRL_C_STATUS = 130
+
 # The Ctrl-C presses the wrapper has seen, so a sequence of commands can stop
 # after the one a press reached instead of starting the next.
 CTRL_C_PRESSES: list[int] = []
@@ -74,9 +77,11 @@ def run_to_the_end(command: list[str], env: dict[str, str]) -> int:
     still cleaning up (./run ship removes its worktrees on the way out). The
     wrapper is protected before the child exists, so a Ctrl-C never ends it,
     whenever it comes. The child gets the terminal's Ctrl-C as the rest of the
-    foreground group does, except in the instant between its creation and its
-    exec, when it still holds the wrapper's handler and a Ctrl-C is lost to
-    it; the wrapper goes on waiting, and a second Ctrl-C reaches the child.
+    foreground group does. In the instant between its creation and its exec
+    it still holds the wrapper's handler where Python forks it, and a Ctrl-C
+    is lost to it (the wrapper goes on waiting, and a second Ctrl-C reaches
+    the child); where Python creates it with vfork (Linux), its handlers are
+    reset to default first, and a Ctrl-C then ends it like any other process.
     The protection is a handler, not SIG_IGN: exec resets a handled signal to
     its default, so the child keeps the default SIGINT action, where an
     ignored signal would stay ignored in it.
@@ -89,14 +94,16 @@ def run_to_the_end(command: list[str], env: dict[str, str]) -> int:
 def run_each_to_the_end(commands: list[list[str]], env: dict[str, str]) -> int:
     """Run each command in turn through Ctrl-C, and return the highest status.
 
-    Every command runs, whether or not an earlier one failed. A Ctrl-C ends
-    the sequence after the command it reached, so it does not start the next.
+    Every command runs, whether or not an earlier one failed. A Ctrl-C stops
+    the sequence before the next command starts, whether it came during the
+    one before or between the two, and the status is then CTRL_C_STATUS or
+    higher, never a success with commands left unrun.
     """
     statuses = []
     for command in commands:
-        statuses.append(run_to_the_end(command, env))
         if CTRL_C_PRESSES:
-            break
+            return max([*statuses, CTRL_C_STATUS])
+        statuses.append(run_to_the_end(command, env))
     return max(statuses)
 
 
