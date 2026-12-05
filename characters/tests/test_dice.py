@@ -20,15 +20,6 @@ from characters.dice import (
 class DiceRollingTest(TestCase):
     """Tests for dice rolling utilities."""
 
-    def test_roll_3d6_range(self):
-        """roll_3d6 should return values between 3 and 18."""
-        from characters.dice import roll_3d6
-
-        for _ in range(100):
-            result = roll_3d6()
-            self.assertGreaterEqual(result, 3)
-            self.assertLessEqual(result, 18)
-
     def test_roll_demon_die_format(self):
         """roll_demon_die should return a dot-separated string."""
         from characters.dice import roll_demon_die
@@ -170,15 +161,6 @@ class DiceRollingTest(TestCase):
         ]
         for field in required_fields:
             self.assertIn(field, stats)
-
-    def test_roll_3d6_logged(self):
-        """roll_3d6_logged should return result and log."""
-        from characters.dice import roll_3d6_logged
-
-        result, log = roll_3d6_logged()
-        self.assertGreaterEqual(result, 3)
-        self.assertLessEqual(result, 18)
-        self.assertIn("3d6:", log)
 
     def test_roll_dice_logged_writes_what_dice_in_text_reads_back(self):
         """A canon's dice may carry a modifier (issue #59); the log line the

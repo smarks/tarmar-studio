@@ -4,6 +4,7 @@ import html as html_lib
 import json
 
 import bleach
+from tarmar_engine.engine import SURVIVAL_SAVE_DICE
 
 from battle.magic_rules import CASTING_DICE
 from characters.constants import CHARACTER_ATTRIBUTE_FIELDS, CHARACTER_EXPORT_FORMAT
@@ -303,7 +304,8 @@ def generate_character_markdown(character) -> str:
     )
     lines.append("")
     lines.append(
-        "The -2 band runs from 5 down to 1. Survival save is 3d6 <= "
+        "The -2 band runs from 5 down to 1. Survival save is "
+        f"{SURVIVAL_SAVE_DICE} <= "
         f"{fatigue_thresholds['survival_save_target']} (CON), penalized past the "
         "last row by how far past it you are. Whichever pool is worse governs."
     )

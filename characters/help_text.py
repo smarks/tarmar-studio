@@ -15,7 +15,8 @@ import. The entries that state no number a rules file holds (the injury bands
 and the survival save, the casting dice, Body's 2/3, Physical and Mental's
 halves, the Appearance roll, the skill cost ladder (1, 3, 6, ...), and the aim
 and dodge formulas, which are the engine's, stages 6 and 7) are the keys
-ending ``_help``, each filled with the role names only. What is said of the
+ending ``_help``, each filled with the role names and the engine's survival
+save and casting dice (issue #168) only. What is said of the
 skills only a Game Master starts is filled with the canon's list. Each core
 attribute's help is what the Attributes rules page says it governs, then its
 part in Fatigue, how it counts in checks and, for INT, the literacy check,
@@ -34,6 +35,8 @@ from collections.abc import Mapping
 from dataclasses import fields
 from types import MappingProxyType
 from typing import TYPE_CHECKING
+
+from tarmar_engine.engine import CASTING_DICE, SURVIVAL_SAVE_DICE
 
 from characters.constants import CORE_ATTRIBUTE_FIELDS
 from characters.equipment_rules import equipment_rules
@@ -78,14 +81,24 @@ def _said(sentence: str, **values: object) -> str:
 
 def _written_help(words: "HelpTextWords") -> Mapping[str, str]:
     """The entries that state no number a rules file holds: each ``*_help``
-    key of the configured words, under its name without the ending.
+    key of the configured words, under its name without the ending, with the
+    engine's survival save and casting dice filled in where it names them
+    (issue #168).
 
     Args:
         words: The configured help words.
     """
+    # Imported here: the words' module reads Django settings, and this module
+    # is imported where there are none (the command-line Games Master).
+    from characters.refusal_words import CASTING_DICE_NAME, SURVIVAL_SAVE_DICE_NAME
+
+    dice = {
+        SURVIVAL_SAVE_DICE_NAME: SURVIVAL_SAVE_DICE,
+        CASTING_DICE_NAME: CASTING_DICE,
+    }
     return {
         word_field.name.removesuffix(WRITTEN_KEY_SUFFIX): _said(
-            getattr(words, word_field.name)
+            getattr(words, word_field.name), **dice
         )
         for word_field in fields(words)
         if word_field.name.endswith(WRITTEN_KEY_SUFFIX)

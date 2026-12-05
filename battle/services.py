@@ -88,7 +88,7 @@ from .generation import (
     generate_character,
     stat_roller_for_slot,
 )
-from .magic_rules import loaded_spell, magic_rules
+from .magic_rules import CASTING_DICE, loaded_spell, magic_rules
 from .models import SEED_RANGE, Battle, BattleCombatant, BattleDraft, BattleEvent
 from .persistence import (
     CLASSIC_PROFILE,
@@ -4106,7 +4106,11 @@ def _cast_chance_note(rules: MagicRules, actor: CombatantState, spell: Spell) ->
     else:
         rolled_under = spell.attribute
     return stage.mana_chance.format(
-        chance=f"{chance:.0%}", attribute=rolled_under, floor=floor, aim=aim
+        chance=f"{chance:.0%}",
+        dice=CASTING_DICE,
+        attribute=rolled_under,
+        floor=floor,
+        aim=aim,
     )
 
 

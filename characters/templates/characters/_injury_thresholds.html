@@ -69,7 +69,7 @@ the same way (`character`, for a character with a Mana Pool).
                 data-roll-kind="survival_save" data-roll-url="{% url 'characters:roll_survival_save' character.pk %}"
                 data-confirm="Roll {{ character.name }}'s survival save? A failure is death, which only a {% role_name "human" "formal" %} can undo."
                 data-confirm-label="Roll the save">
-            Roll the survival save (3d6 &le; {{ condition.survival_save_target|add:condition.survival_save_penalty }})
+            Roll the survival save ({{ condition.survival_save_dice }} &le; {{ condition.survival_save_target|add:condition.survival_save_penalty }})
         </button>
         {% endif %}
     </p>
@@ -121,7 +121,7 @@ the same way (`character`, for a character with a Mana Pool).
     </tbody>
 </table>
 <p class="injury-note">
-    The &minus;2 band runs from 5 down to 1. Survival save is 3d6 &le;
+    The &minus;2 band runs from 5 down to 1. Survival save is {{ condition.survival_save_dice }} &le;
     <span id="injury-fatigue-survival_save_target">{{ thresholds.fatigue.survival_save_target }}</span>
     (CON), penalized past the last row by how far past it you are.
     Whichever pool is worse governs.
