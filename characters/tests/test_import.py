@@ -4,7 +4,10 @@ import json
 
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import SimpleTestCase
 
+from battle.tests.rulings_words import with_fixed_words
+from battle.wording import words as battle_words
 from character_export.export_utils import (
     EXPORTABLE_FIELDS,
     generate_character_json,
@@ -14,6 +17,7 @@ from characters.dice import location_effects
 from characters.import_service import (
     IMPORT_NOTICE_KEY,
     PLAYER_KEPT_FIELDS,
+    _listed,
     fresh_player_fields,
     player_import_notice,
 )
@@ -1249,6 +1253,24 @@ class PlayerImportArrivesUnrolledTest(BaseTestCase):
         payload = json.loads(generate_character_json(character))
 
         self.assertNotIn("import_notice", payload["data"])
+
+
+class ImportNoticeListTest(SimpleTestCase):
+    """The notice's list is joined by the configured ``common.and_word`` (#213)."""
+
+    @with_fixed_words
+    def test_the_word_before_the_last_item_is_the_configured_one(self):
+        self.assertEqual(_listed(["a"]), "a")
+        self.assertEqual(_listed(["a", "b"]), "a; common.and_word b")
+        self.assertEqual(_listed(["a", "b", "c"]), "a; b; common.and_word c")
+
+    def test_the_shipped_file_gives_the_notice_the_format_it_had(self):
+        """Whatever word the file holds, the format is the one the notice
+        always had; no test pins the word itself, which is Spencer's to edit."""
+        and_word = battle_words().common.and_word
+        self.assertEqual(_listed(["a"]), "a")
+        self.assertEqual(_listed(["a", "b"]), f"a; {and_word} b")
+        self.assertEqual(_listed(["a", "b", "c"]), f"a; b; {and_word} c")
 
 
 class ImportNoticeOnTheSheetTest(BaseTestCase):

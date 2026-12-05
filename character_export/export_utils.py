@@ -129,6 +129,11 @@ EXPORTABLE_FIELDS = (
     # here.
     "fatigue_damage",
     "body_damage",
+    # The pools the last survival save was rolled against (issue #228), so a
+    # Game Master's import of a dying character holds a player to that save
+    # as the wounds come with it. A player's import starts it fresh, with
+    # the wounds.
+    "last_survival_save_pools",
     # Mana spent and not yet restored, for the same reason, and mana
     # borrowed and not yet paid back (tarmar-engine #28).
     "mana_spent",

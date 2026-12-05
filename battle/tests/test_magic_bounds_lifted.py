@@ -85,7 +85,14 @@ def menu(state: BattleState, combatant_id: int = 1) -> list[Candidate]:
 
 
 def counter_state() -> BattleState:
-    """A defender mage (5 mana) facing an enemy caster."""
+    """A defender mage (5 mana) facing an enemy caster.
+
+    The caster has Fire Missile at the wizard's recorded level, so the
+    invented Channel (twice the level) fits it and its own menu offers the
+    cast. Since tarmar-engine v0.9.27 (engine #87) a counter names only a
+    caster whose own turn can meet one; with no recorded level its Channel
+    was 0, it could cast nothing, and the menu offered no counter at all.
+    """
     return BattleState(
         arena_radius=6,
         combatants=[
@@ -98,6 +105,9 @@ def counter_state() -> BattleState:
                 mana=6,
                 max_mana=6,
                 spells=["fire_missile"],
+                spell_skill_levels={
+                    "fire_missile": WIZARD_SPELL_LEVELS["fire_missile"]
+                },
             ),
         ],
     )

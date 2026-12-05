@@ -5,6 +5,7 @@ most of its imports inline inside test methods.
 """
 
 from characters.models import Character
+from common.refusal_words import refusal_words as common_refusal_words
 from common.test_helpers import BaseTestCase
 
 
@@ -240,7 +241,9 @@ class BulkDeleteCharactersTest(BaseTestCase):
             content_type="application/json",
         )
         self.assertEqual(response.status_code, 400)
-        self.assertIn("Invalid JSON", response.json()["error"])
+        self.assertIn(
+            common_refusal_words().requests.invalid_json, response.json()["error"]
+        )
 
     def test_bulk_delete_ignores_ids_that_are_not_primary_keys(self):
         """Issue #641: a non-integer member raised ValueError, so a 500.

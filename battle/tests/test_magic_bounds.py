@@ -34,6 +34,7 @@ from battle.services import (
 from battle.views import MAGIC_BOUNDS_PANEL_ID
 from battle.wording import game_master_name, words
 from common.helpers import SCRIPT_CALLER_HEADERS
+from common.refusal_words import refusal_words as common_refusal_words
 from common.test_helpers import BaseTestCase, forms_of_class
 from reference.paths import DEFAULT_CANON_DIR
 
@@ -605,7 +606,10 @@ class MagicBoundsEndpointTest(CanonImposesTestCase):
             )
             self.assertEqual(not_an_object.status_code, 400)
             # The body is refused before any field of it is read.
-            self.assertEqual(not_an_object.json(), {"error": "Invalid JSON"})
+            self.assertEqual(
+                not_an_object.json(),
+                {"error": common_refusal_words().requests.invalid_json},
+            )
 
     def test_a_player_is_refused_and_reads_only_the_record(self):
         player = self.create_player()

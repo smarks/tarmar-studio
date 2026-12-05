@@ -38,12 +38,12 @@
             <td class="cell-actions">
                 {% comment %}
                 No button where the endpoint would refuse: not on your own row,
-                and not on an Admin's unless you hold the Admin role yourself
-                (issue #632).
+                and not on an account that outranks you, by the library's own
+                rule (issue #632; accounts.views.may_edit_account).
                 {% endcomment %}
-                {% if u.pk != request.user.pk %}{% if request.user.is_role_admin or not u.is_role_admin %}
+                {% if u.pk != request.user.pk and request.user|may_edit_account:u %}
                 <button class="delete-btn-outline" data-user-id="{{ u.pk }}" data-username="{{ u.username }}" data-delete-url="{% url 'delete_user' u.pk %}">Delete</button>
-                {% endif %}{% endif %}
+                {% endif %}
             </td>
         </tr>
         {% empty %}

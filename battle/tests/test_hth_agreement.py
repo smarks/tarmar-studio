@@ -18,6 +18,7 @@ from battle.policy import choose_option
 from battle.services import advance_turn, create_battle, set_hth_agreement
 from battle.wording import game_master_name, words
 from common.helpers import SCRIPT_CALLER_HEADERS
+from common.refusal_words import refusal_words as common_refusal_words
 from common.test_helpers import BaseTestCase
 
 from .rulings_words import with_fixed_words
@@ -348,7 +349,10 @@ class AgreementEndpointTest(BaseTestCase):
         )
         self.assertEqual(not_an_object.status_code, 400)
         # The body is refused before any field of it is read.
-        self.assertEqual(not_an_object.json(), {"error": "Invalid JSON"})
+        self.assertEqual(
+            not_an_object.json(),
+            {"error": common_refusal_words().requests.invalid_json},
+        )
         # The service's own refusal comes back in the caller's shape.
         same_figure = self.post_json(
             self.url,

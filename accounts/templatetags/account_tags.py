@@ -2,8 +2,23 @@ from django import template
 from django.conf import settings
 
 from accounts.models import User
+from accounts.views import may_edit_account as may_edit_account_rule
 
 register = template.Library()
+
+
+@register.filter
+def may_edit_account(viewer: User, account: User) -> bool:
+    """Whether ``viewer`` may edit or delete ``account``, for a template.
+
+    Args:
+        viewer: The signed-in account.
+        account: The account a control would write to.
+
+    Returns:
+        :func:`accounts.views.may_edit_account`'s answer.
+    """
+    return may_edit_account_rule(viewer, account)
 
 
 @register.simple_tag

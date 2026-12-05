@@ -42,6 +42,7 @@ from dataclasses import dataclass, field, replace
 from django.core.exceptions import ValidationError
 
 from accounts.models import User
+from battle.wording import words as battle_words
 from character_export.export_utils import (
     EXPORTABLE_FIELDS,
 )
@@ -591,9 +592,9 @@ def _describe(name: str, value: object) -> str:
 
 #: What the notice does not name as dropped: the equipment, named item by
 #: item instead; the dice log and the records kept beside it (issue #157),
-#: records of rolls and not values; the death cause, which the death names;
-#: and the background flags, which the provenance and wealth they stand for
-#: name.
+#: and the pools of the last survival save (issue #228), records of rolls and
+#: not values; the death cause, which the death names; and the background
+#: flags, which the provenance and wealth they stand for name.
 _NOT_NAMED = frozenset(
     {
         "equipment",
@@ -601,6 +602,7 @@ _NOT_NAMED = frozenset(
         "dice_log_lines_dropped",
         "scores_bought",
         "rolled_fields",
+        "last_survival_save_pools",
         "death_cause",
         "provenance_recorded",
         "location_recorded",
@@ -673,10 +675,24 @@ def player_import_notice(
 
 
 def _listed(items: Sequence[str]) -> str:
-    """``items`` joined for the notice: "a", "a; and b", "a; b; and c"."""
+    """``items`` joined for the notice: "a", "a; and b", "a; b; and c".
+
+    The notice's items may hold commas of their own, so a semicolon separates
+    them, and it stands before the word for the last even between two. That
+    differs from :func:`common.prose_list.listed_in_words`, so the format is
+    kept here; the word is the configured ``common.and_word`` that the battle
+    page's lists use (issue #213).
+
+    Args:
+        items: The items, in the order to name them; at least one.
+
+    Returns:
+        The joined items.
+    """
     if len(items) == 1:
         return items[0]
-    return f"{'; '.join(items[:-1])}; and {items[-1]}"
+    and_word = battle_words().common.and_word
+    return f"{'; '.join(items[:-1])}; {and_word} {items[-1]}"
 
 
 def _clean(character: Character, *, owned: bool = True) -> None:
@@ -1030,9 +1046,16 @@ def _held_to_sheet_bounds(character: Character) -> None:
 
 
 def _clean_to_sheet(character: Character) -> None:
-    """The model's own validation, then the sheet's bounds (issue #940)."""
+    """The model's own validation, then the sheet's bounds (issue #940).
+
+    Last, a survival save the file records against pools other than the
+    ones it brings in is let go (``services.release_survival_save``, issue
+    #228), as a change on the sheet lets it go: only a Game Master's import
+    keeps the record at all.
+    """
     _clean(character)
     _held_to_sheet_bounds(character)
+    services.release_survival_save(character)
 
 
 def save_imported_character(user: User, imported: ImportedCharacter) -> Character:
