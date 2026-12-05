@@ -12,6 +12,7 @@ from django.test import TestCase
 from characters.models import Character
 from characters.refusal_words import refusal_words
 from characters.rules import character_rules
+from common.refusal_words import refusal_words as common_refusal_words
 from common.test_helpers import BaseTestCase
 
 
@@ -1558,7 +1559,9 @@ class SkillsViewsTest(BaseTestCase):
             content_type="application/json",
         )
         self.assertEqual(response.status_code, 400)
-        self.assertIn("Invalid JSON", response.json()["error"])
+        self.assertIn(
+            common_refusal_words().requests.invalid_json, response.json()["error"]
+        )
 
     def test_add_experience_term_json_array_body(self):
         """A well-formed JSON array (not an object) body returns 400, not a 500.
@@ -1574,7 +1577,9 @@ class SkillsViewsTest(BaseTestCase):
             content_type="application/json",
         )
         self.assertEqual(response.status_code, 400)
-        self.assertIn("Invalid JSON", response.json()["error"])
+        self.assertIn(
+            common_refusal_words().requests.invalid_json, response.json()["error"]
+        )
 
     def test_add_experience_term_missing_character_is_json_404(self):
         """A pk with no character answers JSON, not Django's 404 page.
@@ -1850,7 +1855,9 @@ class SkillsViewsTest(BaseTestCase):
             content_type="application/json",
         )
         self.assertEqual(response.status_code, 400)
-        self.assertIn("Invalid JSON", response.json()["error"])
+        self.assertIn(
+            common_refusal_words().requests.invalid_json, response.json()["error"]
+        )
 
     def test_allocate_skill_point_requires_ownership(self):
         """Users can only allocate points to their own characters."""
@@ -2043,7 +2050,9 @@ class SkillsViewsTest(BaseTestCase):
             content_type="application/json",
         )
         self.assertEqual(response.status_code, 400)
-        self.assertIn("Invalid JSON", response.json()["error"])
+        self.assertIn(
+            common_refusal_words().requests.invalid_json, response.json()["error"]
+        )
 
 
 class NormalizeSkillNamePatternsTest(TestCase):

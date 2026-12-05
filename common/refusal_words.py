@@ -51,6 +51,7 @@ class RequestsWords:
     """A malformed request more than one app refuses alike (issue #136)."""
 
     numeric_character_id: str = sentence()
+    invalid_json: str = sentence()
 
 
 @dataclass(frozen=True)
