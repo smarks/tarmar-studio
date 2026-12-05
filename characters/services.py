@@ -37,6 +37,7 @@ from django.db.models import Q
 
 from accounts.models import User
 from battle.magic_rules import magic_schools
+from battle.wording import words as battle_words
 from common.roles import AI_GAME_MASTER, DM, GAME_MASTER
 
 from .constants import (
@@ -959,7 +960,9 @@ def apply_fatigue_roll(character: Character, value: int | None = None) -> str:
             FATIGUE_LOG_LABEL, dice_log_text(fatigue_roll.dice, rolls, total)
         ),
     )
-    faces = " and ".join(str(face) for face in rolls)
+    # The word between the faces is the configured one, as in every list the
+    # battle page prints (``common.and_word``, issue #213).
+    faces = f" {battle_words().common.and_word} ".join(str(face) for face in rolls)
     return f"Fatigue roll ({fatigue_roll.dice}) rolled {faces} = {total}"
 
 
