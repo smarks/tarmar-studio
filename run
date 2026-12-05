@@ -56,8 +56,14 @@ NPM_COMMANDS = {
 }
 
 
+# The Ctrl-C presses the wrapper has seen, so a sequence of commands can stop
+# after the one a press reached instead of starting the next.
+CTRL_C_PRESSES: list[int] = []
+
+
 def hold_through_ctrl_c(signal_number: int, frame: object) -> None:
-    """Signal handler that does nothing: the wrapper outlasts Ctrl-C."""
+    """Signal handler that records a Ctrl-C and does nothing else."""
+    CTRL_C_PRESSES.append(signal_number)
 
 
 def run_to_the_end(command: list[str], env: dict[str, str]) -> int:
@@ -66,15 +72,32 @@ def run_to_the_end(command: list[str], env: dict[str, str]) -> int:
     Ctrl-C reaches the child, which handles it; the wrapper waits for the
     child to finish instead of handing the prompt back while the child is
     still cleaning up (./run ship removes its worktrees on the way out). The
-    wrapper is protected before the child exists, so a Ctrl-C at any moment
-    reaches the child and never ends the wrapper. The protection is a handler
-    that does nothing, not SIG_IGN: exec resets a handled signal to its
-    default, so the child keeps the default SIGINT action, where an ignored
-    signal would stay ignored in it.
+    wrapper is protected before the child exists, so a Ctrl-C never ends it,
+    whenever it comes. The child gets the terminal's Ctrl-C as the rest of the
+    foreground group does, except in the instant between its creation and its
+    exec, when it still holds the wrapper's handler and a Ctrl-C is lost to
+    it; the wrapper goes on waiting, and a second Ctrl-C reaches the child.
+    The protection is a handler, not SIG_IGN: exec resets a handled signal to
+    its default, so the child keeps the default SIGINT action, where an
+    ignored signal would stay ignored in it.
     """
     signal.signal(signal.SIGINT, hold_through_ctrl_c)
     process = subprocess.Popen(command, env=env)
     return process.wait()
+
+
+def run_each_to_the_end(commands: list[list[str]], env: dict[str, str]) -> int:
+    """Run each command in turn through Ctrl-C, and return the highest status.
+
+    Every command runs, whether or not an earlier one failed. A Ctrl-C ends
+    the sequence after the command it reached, so it does not start the next.
+    """
+    statuses = []
+    for command in commands:
+        statuses.append(run_to_the_end(command, env))
+        if CTRL_C_PRESSES:
+            break
+    return max(statuses)
 
 
 def main():
@@ -97,10 +120,16 @@ def main():
 
     # Handle special test:all command
     if command_name == "test:all":
-        result1 = subprocess.run(["uv", "run", "pytest", *extra_args], env=env)
-        result2 = subprocess.run(["npm", "test"], env=env)
-        result3 = subprocess.run(["npm", "run", "test:e2e"], env=env)
-        sys.exit(max(result1.returncode, result2.returncode, result3.returncode))
+        sys.exit(
+            run_each_to_the_end(
+                [
+                    ["uv", "run", "pytest", *extra_args],
+                    ["npm", "test"],
+                    ["npm", "run", "test:e2e"],
+                ],
+                env,
+            )
+        )
 
     # Handle NPM commands
     if command_name in NPM_COMMANDS:
