@@ -26,6 +26,7 @@ from pathlib import Path
 
 from django.conf import settings
 
+from common.role_names import ROLE_PLACEHOLDERS
 from common.wording import load_wording, sentence
 
 
@@ -125,11 +126,14 @@ class ImportServiceWords:
 
 @dataclass(frozen=True)
 class HelpTextWords:
-    """``characters.help_text``'s configured words: what the help beside the
-    free skill points says of the skills only a Game Master starts
-    (tarmar-studio #208), and each core attribute's help (#201), whose
-    ``<field>_governs`` keys ``characters.help_text.GOVERNS_KEY_SUFFIX``
-    names."""
+    """``characters.help_text``'s configured words: every sentence of the
+    sheet's help (tarmar-studio #230). What the help beside the free skill
+    points says of the skills only a Game Master starts (#208), and each core
+    attribute's help (#201), whose ``<field>_governs`` keys
+    ``characters.help_text.GOVERNS_KEY_SUFFIX`` names. The entries that
+    state no number a rules file holds, each in whole, under the keys
+    ``<entry>_help`` (``characters.help_text.WRITTEN_KEY_SUFFIX``). The rest
+    are the sentences the loaded rules' numbers are filled into."""
 
     game_master_started_skills: str = sentence("skills", required=("skills",))
     strength_governs: str = sentence()
@@ -144,6 +148,66 @@ class HelpTextWords:
     skill_modifier: str = sentence("attribute", "dice", required=("attribute",))
     attribute_check: str = sentence("attribute", "dice", required=("attribute",))
     any_attribute: str = sentence()
+    body_help: str = sentence(*ROLE_PLACEHOLDERS)
+    injury_thresholds_help: str = sentence(*ROLE_PLACEHOLDERS)
+    survival_save_help: str = sentence(*ROLE_PLACEHOLDERS)
+    physical_help: str = sentence(*ROLE_PLACEHOLDERS)
+    mental_help: str = sentence(*ROLE_PLACEHOLDERS)
+    appearance_help: str = sentence(*ROLE_PLACEHOLDERS)
+    provenance_class_help: str = sentence(*ROLE_PLACEHOLDERS)
+    free_spell_points_help: str = sentence(*ROLE_PLACEHOLDERS)
+    experience_term_help: str = sentence(*ROLE_PLACEHOLDERS)
+    total_xp_help: str = sentence(*ROLE_PLACEHOLDERS)
+    armor_stops_help: str = sentence(*ROLE_PLACEHOLDERS)
+    armor_dex_penalty_help: str = sentence(*ROLE_PLACEHOLDERS)
+    weapon_to_hit_help: str = sentence(*ROLE_PLACEHOLDERS)
+    dex_combat_mod_help: str = sentence(*ROLE_PLACEHOLDERS)
+    dodge_modifier_help: str = sentence(*ROLE_PLACEHOLDERS)
+    attack_resolution_help: str = sentence(*ROLE_PLACEHOLDERS)
+    fatigue: str = sentence("formula", required=("formula",))
+    fatigue_roll_term: str = sentence()
+    fatigue_roll: str = sentence("dice", *ROLE_PLACEHOLDERS, required=("dice",))
+    wealth_level: str = sentence("coins", required=("coins",))
+    location_intro: str = sentence()
+    origin_grants: str = sentence("grants", required=("grants",))
+    origin_grant: str = sentence("origin", "skills", required=("origin", "skills"))
+    origin_grant_choice: str = sentence("grant", required=("grant",))
+    grant_moves_one: str = sentence()
+    grant_moves_many: str = sentence("points", required=("points",))
+    location_rules: str = sentence(
+        "moves",
+        "dice",
+        "hardest_origin",
+        *ROLE_PLACEHOLDERS,
+        required=("moves", "dice"),
+    )
+    hardest_origin: str = sentence("origin", required=("origin",))
+    game_master_origin: str = sentence(
+        "origins", *ROLE_PLACEHOLDERS, required=("origins",)
+    )
+    free_skill_points: str = sentence("arcane_cost")
+    arcane_cost: str = sentence("skill", "multiple", required=("multiple",))
+    cost_double: str = sentence()
+    cost_triple: str = sentence()
+    cost_times: str = sentence("multiplier", required=("multiplier",))
+    skill_check: str = sentence(
+        "dice",
+        "success",
+        "failure",
+        "checks",
+        *ROLE_PLACEHOLDERS,
+        required=("dice", "checks"),
+    )
+    encumbrance: str = sentence("levels", required=("levels",))
+    encumbrance_level: str = sentence("level", "bound", required=("level", "bound"))
+    load_bound_above: str = sentence()
+    load_bound_strength: str = sentence()
+    load_bound_multiple: str = sentence("multiplier", required=("multiplier",))
+    movement: str = sentence("distances", "caps", required=("distances",))
+    movement_distance: str = sentence("gait", "distance", required=("gait", "distance"))
+    movement_cap: str = sentence(
+        "level", "gait", "hexes", required=("level", "gait", "hexes")
+    )
 
 
 @dataclass(frozen=True)

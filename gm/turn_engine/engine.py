@@ -50,7 +50,7 @@ from .narration import (
     with_open_choices,
     with_record_figure,
 )
-from .plan import PlannedAction, PlanReading, read_plan, without_repeats
+from .plan import PlannedAction, PlanReading, read_plan
 from .policy import TurnPolicy
 from .state import CampaignBlock, RosterLine, state_block
 
@@ -205,25 +205,6 @@ class TurnOutcome:
 
 def _prompt_hash(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
-
-
-def _started_ids(
-    actions: Sequence[PlannedAction], results: Sequence[ActionResult]
-) -> dict[str, int]:
-    """The id each character ``actions`` started was given, by every name
-    the plan called them (casefolded), as ``results`` told the model.
-
-    The reader gives each name in a plan to one character only (issue
-    #231); for actions built without it, a name given twice goes to the
-    later character, as the executor resolved a ``new_character_ref`` to
-    it. This is for those references only, since a start's own result says
-    which character it made."""
-    started: dict[str, int] = {}
-    for action, result in zip(actions, results, strict=True):
-        if action.new_character is not None and result.started_id is not None:
-            for key in action.new_character.keys:
-                started[key] = result.started_id
-    return started
 
 
 def _plan_payload(reading: PlanReading) -> dict[str, Any]:
@@ -494,11 +475,12 @@ class TurnEngine:
         campaign: CampaignBlock,
         settled: Mapping[str, str],
         *,
+        earlier: Sequence[tuple[PlannedAction, int | None]] | None = None,
         second_reading: bool = False,
     ) -> PlanReading:
         """Read a plan against the session's characters and threads as they
         stand: who it may name (#856) and which threads it may close (#627,
-        #222). ``second_reading`` is :func:`read_plan`'s."""
+        #222). ``earlier`` and ``second_reading`` are :func:`read_plan`'s."""
         roster_ids, held_names = _roster_keys(lines)
         return read_plan(
             reply,
@@ -508,6 +490,7 @@ class TurnEngine:
             thread_ids=campaign.open_thread_ids,
             closed_thread_ids=campaign.closed_thread_ids,
             held_names=held_names,
+            earlier=earlier,
             second_reading=second_reading,
         )
 
@@ -615,31 +598,30 @@ class TurnEngine:
                 len(leaked),
             )
             return ()
-        # Read strictly, as a first reading with no closed threads: a
-        # narration most often echoes the plan that just ran, and its close
-        # of the thread that plan closed is what makes the echo no plan.
-        # Dropping only the close would run the rest again -- the XP, the
-        # coin, the supplies, a second roll (issue #222 review).
+        # A narration most often echoes the plan that just ran: each action
+        # identical to one the first plan held is dropped before any check,
+        # so nothing runs twice and an echo makes no error that would lose
+        # a real follow-up beside it (issues #229, #232). The rest is read
+        # strictly, as a first reading with no closed threads: a close of a
+        # thread the first plan closed, written differently, is a restated
+        # plan rather than a follow-up, and makes it no plan (issue #222
+        # review).
         reading = self._read_plan(
             leaked,
             request,
             lines,
             replace(campaign, closed_thread_ids=()),
             self.executor.settled(),
-        )
-        if not reading.ok or not reading.actions:
-            logger.info("GM narration carried a plan that did not read; dropped")
-            return ()
-        reading = without_repeats(
-            reading,
-            [
+            earlier=[
                 (action, result.started_id)
                 for action, result in zip(earlier, earlier_results, strict=True)
             ],
-            _started_ids(earlier, earlier_results),
         )
+        if not reading.ok:
+            logger.info("GM narration carried a plan that did not read; dropped")
+            return ()
         if not reading.actions:
-            logger.info("GM narration repeated the turn's plan; nothing run again")
+            logger.info("GM narration's plan held nothing new; nothing run")
             return ()
         self._emit(
             TurnEvent(events.PLAN, {**_plan_payload(reading), "from": "narration"})

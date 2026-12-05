@@ -1181,14 +1181,8 @@ class CampaignStateTest(ExecutorTestCase):
         self.assertIn("the well beneath Farport", planning)
 
 
-class PlanWrittenIntoTheNarrationTest(ExecutorTestCase):
-    """A plan the model writes while narrating still runs (issue #603).
-
-    The model sometimes answers with the plan it wanted to run next instead
-    of planning it -- most often after seeing results it wants to act on.
-    Suppressing the text keeps the machinery off the player's screen; before
-    this, it also meant the actions never ran and the turn recorded nothing.
-    """
+class NarratedPlanTestCase(ExecutorTestCase):
+    """A turn whose narration carries a plan, and what that plan did."""
 
     def play_two(
         self, raw_plan: str, narration: str | Callable[[], str], then: str = "Done."
@@ -1223,6 +1217,26 @@ class PlanWrittenIntoTheNarrationTest(ExecutorTestCase):
                 yielded.append(next(generator))
             except StopIteration as stop:
                 return stop.value, yielded, model, engine
+
+    def narration_plans(self) -> list[dict]:
+        """The payloads of the plans this turn's narration carried."""
+        return [
+            payload
+            for payload in GMEvent.objects.filter(kind=events.PLAN).values_list(
+                "payload", flat=True
+            )
+            if payload.get("from") == "narration"
+        ]
+
+
+class PlanWrittenIntoTheNarrationTest(NarratedPlanTestCase):
+    """A plan the model writes while narrating still runs (issue #603).
+
+    The model sometimes answers with the plan it wanted to run next instead
+    of planning it -- most often after seeing results it wants to act on.
+    Suppressing the text keeps the machinery off the player's screen; before
+    this, it also meant the actions never ran and the turn recorded nothing.
+    """
 
     def test_the_actions_in_it_run(self):
         outcome, _yielded, _model, _engine = self.play_two(
@@ -1276,6 +1290,15 @@ class PlanWrittenIntoTheNarrationTest(ExecutorTestCase):
             CampaignState.objects.get(session=self.session).place, "Farport"
         )
         self.assertTrue(engine.followed_up)
+
+    #: A first plan that starts Gorn by name and names them again by name.
+    STARTS_GORN = (
+        {
+            "action": "roll_attributes",
+            "new_character": {"name": "Gorn", "label": "the smith"},
+        },
+        {"action": "award_xp", "new_character_ref": "Gorn", "xp": 50},
+    )
 
     def echo_setting(self):
         """A character to award and a supply to spend, for an echoed plan."""
@@ -1368,15 +1391,86 @@ class PlanWrittenIntoTheNarrationTest(ExecutorTestCase):
             CampaignState.objects.get(session=self.session).place, "the lamplit stair"
         )
         # Kept in the turn's record, beside what the follow-up ran.
-        followed = [
-            payload
-            for payload in GMEvent.objects.filter(kind=events.PLAN).values_list(
-                "payload", flat=True
-            )
-            if payload.get("from") == "narration"
-        ]
-        self.assertEqual(len(followed), 1)
-        self.assertIn("(award_xp)", " ".join(followed[0]["set_aside"]))
+        (followed,) = self.narration_plans()
+        self.assertIn("(award_xp)", " ".join(followed["set_aside"]))
+
+    def test_an_echo_restarting_a_character_keeps_its_follow_up(self):
+        """The echo starts Gorn again by name; what is new beside it runs.
+
+        Read strictly, the repeated start was a second character of a held
+        name, which made the whole narrated plan an error: the award meant
+        as a follow-up and the move were lost with it (issue #232).
+        """
+        moving = {"action": "move_party", "place": "the lamplit stair"}
+        more = {"action": "award_xp", "new_character_ref": "Gorn", "xp": 20}
+
+        outcome, _yielded, model, _engine = self.play_two(
+            plan(*self.STARTS_GORN),
+            "Gorn stands, and learns.\n" + plan(*self.STARTS_GORN, more, moving),
+        )
+
+        self.assertEqual(len(model.requests), 3, "plan, narrate, narrate again")
+        self.assertEqual(
+            [action.action for action in outcome.actions],
+            ["roll_attributes", "award_xp", "award_xp", "move_party"],
+        )
+        self.assertTrue(
+            all(result.ran for result in outcome.results),
+            [result.error for result in outcome.results],
+        )
+        gorn = self.session.attached_characters().get()
+        self.assertEqual(gorn.name, "Gorn", "started once")
+        self.assertEqual(gorn.total_xp, 70, "50 once, and the follow-up's 20")
+        self.assertEqual(outcome.actions[2].character_id, gorn.pk)
+        self.assertEqual(
+            CampaignState.objects.get(session=self.session).place, "the lamplit stair"
+        )
+        (followed,) = self.narration_plans()
+        set_aside = " ".join(followed["set_aside"])
+        self.assertIn("action 1 (roll_attributes): the same as an action", set_aside)
+        self.assertIn("action 2 (award_xp): the same as an action", set_aside)
+
+    def test_an_echo_restarting_a_character_alone_runs_nothing(self):
+        """The label left out, it is still the echo of the start that ran."""
+        echo = (
+            {"action": "roll_attributes", "new_character": {"name": "gorn"}},
+            self.STARTS_GORN[1],
+        )
+
+        outcome, _yielded, model, _engine = self.play_two(
+            plan(*self.STARTS_GORN), "Gorn stands.\n" + plan(*echo)
+        )
+
+        self.assertEqual(len(model.requests), 2, "the echo is not a plan to run")
+        self.assertEqual(
+            [action.action for action in outcome.actions],
+            ["roll_attributes", "award_xp"],
+        )
+        gorn = self.session.attached_characters().get()
+        self.assertEqual(gorn.total_xp, 50, "awarded once")
+        self.assertEqual(self.narration_plans(), [])
+
+    def test_a_second_character_of_a_started_name_is_still_refused(self):
+        """A start of Gorn that is not the one that ran is no echo.
+
+        Another label makes them another character, and the session already
+        holds a Gorn: the narrated plan is an error, as before, and nothing
+        in it runs (issue #856).
+        """
+        brother = {
+            "action": "roll_attributes",
+            "new_character": {"name": "Gorn", "label": "the brother"},
+        }
+        moving = {"action": "move_party", "place": "the lamplit stair"}
+
+        outcome, _yielded, model, _engine = self.play_two(
+            plan(*self.STARTS_GORN), "Another Gorn.\n" + plan(brother, moving)
+        )
+
+        self.assertEqual(len(model.requests), 2, "no follow-up narration")
+        self.assertEqual(len(outcome.actions), 2)
+        self.assertEqual(self.session.attached_characters().count(), 1)
+        self.assertFalse(CampaignState.objects.filter(session=self.session).exists())
 
     def test_a_leak_that_is_not_a_plan_is_dropped(self):
         _outcome, _yielded, model, _engine = self.play_two(
@@ -1401,6 +1495,45 @@ class PlanWrittenIntoTheNarrationTest(ExecutorTestCase):
         )
 
         self.assertFalse(StoryThread.objects.filter(session=self.session).exists())
+
+
+class PlayersNarratedEchoTest(NarratedPlanTestCase):
+    """A player's narration echoing a settled refusal (#232 review).
+
+    The first plan's award was refused: a player does not award XP. The
+    refusal is recorded as the action runs, so it is settled by the time
+    the narration is read, and the echo of the award was sent back as an
+    action already refused: the whole narrated plan was dropped, and the
+    move beside the echo never ran.
+    """
+
+    game_master = False
+    mode = MODE_PLAY
+
+    def test_the_echo_is_dropped_and_the_follow_up_runs(self):
+        gorn = create_character(self.user, name="Gorn")
+        self.session.characters.add(gorn)
+        award = {"action": "award_xp", "character_id": gorn.pk, "xp": 50}
+        moving = {"action": "move_party", "place": "the lamplit stair"}
+
+        outcome, _yielded, model, _engine = self.play_two(
+            plan(award), "Gorn learned from it. Onward.\n" + plan(award, moving)
+        )
+
+        self.assertEqual(len(model.requests), 3, "plan, narrate, narrate again")
+        self.assertEqual(
+            [action.action for action in outcome.actions], ["award_xp", "move_party"]
+        )
+        refused, moved = outcome.results
+        self.assertFalse(refused.ran, "a player does not award XP")
+        self.assertTrue(moved.ran, moved.error)
+        gorn.refresh_from_db()
+        self.assertEqual(gorn.total_xp, 0)
+        self.assertEqual(
+            CampaignState.objects.get(session=self.session).place, "the lamplit stair"
+        )
+        (followed,) = self.narration_plans()
+        self.assertIn("action 1 (award_xp)", " ".join(followed["set_aside"]))
 
 
 class _Deferred(Sequence):
