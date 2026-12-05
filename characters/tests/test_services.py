@@ -4,6 +4,8 @@ from unittest.mock import patch
 
 from django.core.exceptions import PermissionDenied
 
+from battle.tests.rulings_words import with_fixed_words
+from battle.wording import words as battle_words
 from characters import services
 from characters.dice import DICE_IN_TEXT
 from characters.models import Character
@@ -155,7 +157,19 @@ class LockedCallsTest(BaseTestCase):
         result = services.roll_fatigue(self.character.pk, is_game_master=True)
 
         self.assertEqual(result.character.fatigue_roll, 7)
-        self.assertEqual(result.note, "Fatigue roll (2d6) rolled 3 and 4 = 7")
+        and_word = battle_words().common.and_word
+        self.assertEqual(result.note, f"Fatigue roll (2d6) rolled 3 {and_word} 4 = 7")
+
+    @with_fixed_words
+    @patch("characters.services.roll_expression", return_value=([3, 4, 5], 12))
+    def test_the_word_between_the_faces_is_the_configured_one(self, _roll):
+        """The note reads ``common.and_word``, not a word written in code (#213)."""
+        result = services.roll_fatigue(self.character.pk, is_game_master=True)
+
+        self.assertEqual(
+            result.note,
+            "Fatigue roll (2d6) rolled 3 common.and_word 4 common.and_word 5 = 12",
+        )
 
     def test_a_stated_fatigue_roll_is_recorded(self):
         result = services.roll_fatigue(self.character.pk, value=9, is_game_master=True)
