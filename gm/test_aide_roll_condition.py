@@ -18,7 +18,8 @@ import json
 import math
 from unittest.mock import patch
 
-from characters.models import Character
+from characters import services
+from characters.models import MAX_HISTORY_ENTRIES, Character
 from characters.services import SURVIVAL_SAVE_ALREADY_ROLLED, SURVIVAL_SAVE_FIELD
 from common.roles import AI_GAME_MASTER, GAME_MASTER
 from common.rolling import RollRecord
@@ -196,6 +197,34 @@ class PlayersRollTest(ExecutorTestCase):
         self.dain.refresh_from_db()
         self.assertTrue(self.dain.is_alive)
         self.assertEqual(self.dain.history[-1]["field"], SURVIVAL_SAVE_FIELD)
+
+    def test_the_chat_save_holds_a_player_past_the_history_cap(self):
+        """#228: the chat's save records its pools where 50 other changes to
+        the sheet cannot push them out, so the next chat save is refused."""
+        dying(self.dain)
+        with patch(
+            "characters.services.roll_3d6_logged",
+            return_value=(9, "3d6: [3, 3, 3] = 9"),
+        ):
+            outcome, *_rest = self.play(
+                plan({"action": "survival_save", "character_id": self.dain.pk})
+            )
+        self.assertTrue(outcome.results[0].ran, outcome.results[0].error)
+        self.dain.refresh_from_db()
+        condition = self.dain.condition
+        assert condition is not None
+        self.assertEqual(self.dain.last_survival_save_pools, condition.pools)
+        for index in range(MAX_HISTORY_ENTRIES + 1):
+            services.rename(self.dain.pk, f"Dain {index}", actor=self.user)
+        self.dain.refresh_from_db()
+        self.assertNotIn(
+            SURVIVAL_SAVE_FIELD, [entry["field"] for entry in self.dain.history]
+        )
+        outcome, *_rest = self.play(
+            plan({"action": "survival_save", "character_id": self.dain.pk})
+        )
+        self.assertFalse(outcome.results[0].ran)
+        self.assertEqual(outcome.results[0].error, SURVIVAL_SAVE_ALREADY_ROLLED)
 
 
 class GameMastersRollTest(ExecutorTestCase):

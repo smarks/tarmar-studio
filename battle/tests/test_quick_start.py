@@ -22,6 +22,7 @@ from django.urls import reverse
 from django.utils.html import escape
 
 from battle import control
+from battle.access import Actor, decides_for, plays
 from battle.adaptation import beast_attack
 from battle.generation import ARCHETYPES
 from battle.models import Battle, BattleDraft, BattleEvent
@@ -31,11 +32,13 @@ from battle.services import (
     MAX_COMBATANTS,
     BattleRefusal,
     add_draft_entry,
+    advance_turn,
     create_battle,
     quick_start,
     quick_start_beast,
     start_draft,
 )
+from battle.views import pending_payload, seat_summaries
 from battle.wording import words
 from bestiary.generation import DIFFICULTY_BANDS, band_for_strength
 from bestiary.models import Beast
@@ -227,6 +230,7 @@ class QuickStartServiceTest(BaseTestCase):
         (beast,) = [figure for figure in figures if figure.beast is not None]
         self.assertEqual(battle.control_mode, control.AUTOMATIC)
         self.assertEqual(mine.control_mode, control.MANUAL)
+        self.assertEqual(mine.player, self.player)
         self.assertEqual(beast.control_mode, control.INHERIT)
         self.assertEqual(
             battle.name,
@@ -257,7 +261,7 @@ class QuickStartServiceTest(BaseTestCase):
             )
         )
 
-    def test_a_hand_played_character_must_be_on_the_roster(self):
+    def test_a_seated_character_must_be_on_the_roster(self):
         other = create_character(self.player, name="Elsewhere")
         with self.assertRaises(ValueError):
             create_battle(
@@ -265,7 +269,7 @@ class QuickStartServiceTest(BaseTestCase):
                 name="Odd",
                 count=1,
                 character_ids=(self.character.pk,),
-                hand_played_character_ids=(other.pk,),
+                seated_character_ids=(other.pk,),
             )
 
     def test_the_rules_are_the_ones_the_door_proposes(self):
@@ -329,6 +333,101 @@ class QuickStartServiceTest(BaseTestCase):
             sorted(by_hand.combatants.values_list("display_name", flat=True)),
             sorted(battle.combatants.values_list("display_name", flat=True)),
         )
+
+
+class QuickStartSeatsThePlayerTest(BaseTestCase):
+    """The player sits in their own quick-start character (#237).
+
+    Quick start put the character on the roster unseated, so
+    ``battle.access.plays`` answered for it through ``commands_foes``, which
+    is true for any Game Master account: a Game Master opening a player's
+    quick-start battle read "Manual — played by you" on the player's card,
+    and the page treated him as the one who plays it. The player now sits in
+    the character, as a lobby claim seats them, and the seat rules answer:
+    the player plays it, the card names them to everyone else, and a Game
+    Master keeps the override through ``decides_for``.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.player = self.create_player(username="quickseat237")
+        self.game_master = self.create_dm(username="quickmaster237")
+        self.bystander = self.create_user(username="quickwatcher237")
+        self.character = create_character(self.player, name="Wren Ashby")
+        self.battle = quick_start(
+            self.player, character_id=self.character.pk, rules_profile=TARMAR_PROFILE
+        )
+        self.figure = self.battle.combatants.get(character=self.character)
+        self.beast = self.battle.combatants.get(beast__isnull=False)
+
+    @staticmethod
+    def actor(user) -> Actor:
+        return Actor.for_user_or_guest(user, "")
+
+    def summary(self, user, combatant) -> dict:
+        (seat,) = [
+            seat
+            for seat in seat_summaries(self.battle, self.actor(user))
+            if seat["combatant_id"] == combatant.pk
+        ]
+        return seat
+
+    def test_the_player_holds_the_seat_of_their_own_character(self):
+        self.assertEqual(self.figure.player, self.player)
+        self.assertEqual(self.figure.guest_key, "")
+        self.assertFalse(self.figure.is_open_seat)
+        self.assertEqual(self.figure.control_mode, control.MANUAL)
+        self.assertIsNone(self.beast.player)
+
+    def test_the_player_plays_it_and_a_game_master_decides_for_it(self):
+        """Held to the seat for a player; the Game Master overrides."""
+        for user, plays_it, acts_for in (
+            (self.player, True, True),
+            (self.game_master, False, True),
+            (self.bystander, False, False),
+        ):
+            with self.subTest(user=user.username):
+                actor = self.actor(user)
+                self.assertEqual(plays(actor, self.battle, self.figure), plays_it)
+                self.assertEqual(decides_for(actor, self.battle, self.figure), acts_for)
+
+    def test_the_beast_is_still_the_runner_s_and_the_game_master_s(self):
+        for user in (self.player, self.game_master):
+            with self.subTest(user=user.username):
+                actor = self.actor(user)
+                self.assertTrue(plays(actor, self.battle, self.beast))
+                self.assertTrue(decides_for(actor, self.battle, self.beast))
+
+    def test_a_game_master_s_card_names_the_player(self):
+        said = words().control
+        named = said.manual_line.format(owner=self.player.username)
+
+        theirs = self.summary(self.game_master, self.figure)
+        mine = self.summary(self.player, self.figure)
+
+        self.assertFalse(theirs["you_decide"])
+        self.assertFalse(theirs["is_you"])
+        self.assertEqual(theirs["player"], self.player.username)
+        self.assertEqual(theirs["control_line"], named)
+        self.assertTrue(theirs["can_set_control"], "the Game Master's override")
+        self.assertTrue(mine["you_decide"])
+        self.assertTrue(mine["is_you"])
+
+    def test_a_game_master_advancing_waits_on_the_player(self):
+        """Who is asked for the move when the Game Master advances."""
+        battle, _events = advance_turn(self.battle.pk)
+        self.assertEqual(battle.status, Battle.STATUS_AWAITING)
+        self.assertEqual(battle.pending_input_json["combatant_id"], self.figure.pk)
+
+        asked = pending_payload(battle, self.actor(self.player))
+        overriding = pending_payload(battle, self.actor(self.game_master))
+        assert asked and overriding
+
+        self.assertTrue(asked["is_you"])
+        self.assertTrue(asked["candidates"])
+        self.assertFalse(overriding["is_you"])
+        self.assertEqual(overriding["player"], self.player.username)
+        self.assertTrue(overriding["candidates"], "the Game Master may act for it")
 
 
 class QuickStartPageTest(BaseTestCase):

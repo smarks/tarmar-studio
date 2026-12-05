@@ -13,7 +13,8 @@
  * - #854: a Game Master's restart leaves a character dead on the record dead
  *   on the board, and the log says why.
  * - #839: a dying character's survival save is rolled from the sheet, once
- *   for these wounds.
+ *   for these wounds; #228: still once after more changes than the history
+ *   keeps.
  * - #861: Luck is spent once per session per level from the Characters tab.
  * - #844: a character with no weapon is named on the sheet and in the Battle
  *   tab, and buying one clears the sheet's line without a reload.
@@ -308,6 +309,21 @@ dain.save()`);
         await expect(page.locator('#dice-log')).toContainText('Survival save at Fatigue');
         await expect(page.locator('#recent-changes')).toContainText('survival save, 3d6');
         // CON 18: this save always holds, and the next waits on the pools.
+        await expect(page.locator('#roll-survival-save-btn')).toHaveCount(0);
+        await expect(page.locator('#survival-save-refused'))
+            .toContainText('The survival save for these wounds is already rolled');
+
+        // #228: more ordinary changes than the history keeps push the save's
+        // entry out of it; the save is still the one for these wounds.
+        runDjangoShell(`
+from characters import services
+from characters.models import MAX_HISTORY_ENTRIES, Character
+from characters.services import SURVIVAL_SAVE_FIELD
+dain = Character.objects.get(pk=${ids.dain})
+for index in range(MAX_HISTORY_ENTRIES + 1):
+    services.rename(dain.pk, ${JSON.stringify(run.named('Save Dain'))} + f' {index}', actor=dain.user)
+assert not any(entry['field'] == SURVIVAL_SAVE_FIELD for entry in Character.objects.get(pk=dain.pk).history)`);
+        await page.reload();
         await expect(page.locator('#roll-survival-save-btn')).toHaveCount(0);
         await expect(page.locator('#survival-save-refused'))
             .toContainText('The survival save for these wounds is already rolled');
