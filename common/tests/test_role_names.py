@@ -28,6 +28,7 @@ from django.template.loader import render_to_string
 from django.test import SimpleTestCase, override_settings
 from django.urls import reverse
 
+from characters.rules import FORMER_LABELS_FIELD
 from common.role_names import (
     ROLE_PLACEHOLDERS,
     RoleName,
@@ -38,7 +39,7 @@ from common.role_names import (
 )
 from common.test_helpers import BaseTestCase, tracked_text_files
 from gm.retrieval import EXCLUDED_CORPUS_DIRS
-from reference.paths import CANON_NON_PAGE_NAMES, DEFAULT_CANON_DIR
+from reference.paths import CANON_NON_PAGE_NAMES, DEFAULT_CANON_DIR, DM_RULES_DIR
 from reference.rules_file import RULINGS_FIELD
 
 ROOT = Path(settings.BASE_DIR)
@@ -138,15 +139,15 @@ TEMPLATE_COMMENT = re.compile(
 #: The only role spellings a reference page may keep that role-names.toml
 #: does not declare, each for a reason outside this repository, and each
 #: checked to still be there, so a fixed one is dropped from the list.
-KEPT_SPELLINGS: dict[str, tuple[str, ...]] = {
-    # A stored value, not a name the page chose: the location table's last
-    # origin is the canon's "Consult GM", which characters store and the
-    # sheet matches on. Its rename belongs to the canon and has an issue of
-    # its own; until then the page shows the value the record holds.
-    "reference/content/public-rules/characters/location.md": ("Consult GM",),
-    # The same value where the default canon declares it.
-    "reference/default_canon/character-rules.json": ("Consult GM",),
-}
+#: None is kept now: the location table's "Consult GM" was the last, until
+#: the canons renamed the row (issue #234).
+KEPT_SPELLINGS: dict[str, tuple[str, ...]] = {}
+
+#: Keys of a canon rules file whose strings no page shows: the ``rulings``
+#: record, which reference.rules_file checks for shape and nothing reads, and
+#: a row's former labels, kept only to read records and files written under
+#: the old name (issue #234).
+UNSHOWN_RULES_KEYS = frozenset({RULINGS_FIELD, FORMER_LABELS_FIELD})
 
 
 def reference_pages() -> Iterator[tuple[Path, str]]:
@@ -169,11 +170,11 @@ def reference_pages() -> Iterator[tuple[Path, str]]:
             yield path, text
 
 
-def _string_values(table: object, skip: str = "") -> Iterator[str]:
-    """Every string in parsed TOML or JSON, but under a key named ``skip``."""
+def _string_values(table: object, skip: frozenset[str] = frozenset()) -> Iterator[str]:
+    """Every string in parsed TOML or JSON, but under a key named in ``skip``."""
     if isinstance(table, dict):
         for key, value in table.items():
-            if key != skip:
+            if key not in skip:
                 yield from _string_values(value, skip)
     elif isinstance(table, list):
         for value in table:
@@ -595,13 +596,13 @@ class NoPageSpellsARoleNameTest(SimpleTestCase):
 
     def test_the_default_canons_rules_use_only_the_configured_names(self):
         """The default canon's rules files hold what pages show (nav titles,
-        table labels). Every string counts except the ``rulings`` record,
-        which reference.rules_file checks for shape and nothing reads."""
+        table labels). Every string counts but those under
+        :data:`UNSHOWN_RULES_KEYS`."""
         allowed = configured_names()
         stray = [
             f"{_relative(path)}: {word!r} in {value!r}"
             for path, text in tracked_text_files("reference/default_canon/*.json")
-            for value in _string_values(json.loads(text), skip=RULINGS_FIELD)
+            for value in _string_values(json.loads(text), skip=UNSHOWN_RULES_KEYS)
             for word in ROLE_WORDS.findall(
                 _without(value, KEPT_SPELLINGS.get(_relative(path), ()))
             )
@@ -619,6 +620,84 @@ class NoPageSpellsARoleNameTest(SimpleTestCase):
             if phrase not in (ROOT / name).read_text(encoding="utf-8")
         ]
         self.assertEqual(gone, [], "\n".join(gone))
+
+
+def loaded_canon_strays(canon_dir: Path) -> list[str]:
+    """Each role spelling role-names.toml does not declare in what a canon
+    shows: its pages' lines and its JSON files' strings, but its non-pages
+    (``CANON_NON_PAGE_NAMES``), hidden files and :data:`UNSHOWN_RULES_KEYS`.
+
+    Args:
+        canon_dir: The canon directory, which this repository need not track.
+
+    Returns:
+        One line per stray spelling, naming the file and the text.
+    """
+    allowed = configured_names()
+    stray: list[str] = []
+    for path in sorted(canon_dir.rglob("*")):
+        parts = path.relative_to(canon_dir).parts
+        if (
+            not path.is_file()
+            or path.suffix not in {".md", ".json"}
+            or CANON_NON_PAGE_NAMES.intersection(parts)
+            or any(part.startswith(".") for part in parts)
+        ):
+            continue
+        text = path.read_text(encoding="utf-8")
+        values = (
+            text.splitlines()
+            if path.suffix == ".md"
+            else list(_string_values(json.loads(text), skip=UNSHOWN_RULES_KEYS))
+        )
+        stray.extend(
+            f"{'/'.join(parts)}: {word!r} in {value.strip()[:100]!r}"
+            for value in values
+            for word in ROLE_WORDS.findall(value)
+            if word not in allowed
+        )
+    return stray
+
+
+class LoadedCanonRoleNamesTest(SimpleTestCase):
+    """The canon the site loads is held to the configured names too (#234).
+
+    A private canon (``TARMAR_CANON_DIR``) lives outside this repository, so
+    the guards above, which read the tracked default canon, never saw it: its
+    origin label stayed "Consult GM" after the site had settled on "DM". Under
+    the default canon this has nothing to add and skips.
+    """
+
+    def test_the_loaded_canon_shows_only_the_configured_names(self) -> None:
+        if DM_RULES_DIR.resolve() == DEFAULT_CANON_DIR.resolve():
+            self.skipTest("the default canon is loaded; the guards above read it")
+        stray = loaded_canon_strays(DM_RULES_DIR)
+        self.assertEqual(stray, [], "\n".join(stray))
+
+    def test_a_stray_in_a_canon_page_or_rules_file_is_found(self) -> None:
+        """The reader finds a label and a page line, and passes over the
+        rulings, a former label, the prompt text and the author's notes."""
+        with tempfile.TemporaryDirectory() as scratch:
+            canon_dir = Path(scratch)
+            (canon_dir / "gm-prompt").mkdir()
+            (canon_dir / "author").mkdir()
+            (canon_dir / "page.md").write_text("Ask the GM.\nAsk the DM.\n")
+            (canon_dir / "gm-prompt" / "world.md").write_text("The GM knows.\n")
+            (canon_dir / "author" / "notes.md").write_text("The GM knows.\n")
+            rules = {
+                "location": {
+                    "rows": [{"label": "Consult GM"}, {"former_labels": ["Ask GM"]}]
+                },
+                RULINGS_FIELD: [{"reading": "left to the GM"}],
+            }
+            (canon_dir / "rules.json").write_text(json.dumps(rules))
+            self.assertEqual(
+                loaded_canon_strays(canon_dir),
+                [
+                    "page.md: 'GM' in 'Ask the GM.'",
+                    "rules.json: 'GM' in 'Consult GM'",
+                ],
+            )
 
 
 class GuardFindsWhatItShouldTest(SimpleTestCase):

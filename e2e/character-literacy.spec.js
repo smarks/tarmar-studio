@@ -9,7 +9,7 @@
  *
  * Spencer's rulings on #741: once literacy is rolled a player may no longer
  * change the Origin, and a Game Master who does has literacy rolled again
- * against the new origin (cleared, for Consult GM, which has no check; the
+ * against the new origin (cleared, for Consult DM, which has no check; the
  * player stays held to the roll they had).
  *
  * Spencer's ruling on #970: a rolled Origin is fixed for a player outright, so
@@ -161,11 +161,11 @@ test.describe('Literacy row (#740, #741)', () => {
         await page.evaluate(() => { window.__noReload = 1; });
 
         // Every other origin, then back to the one creation rolled, so each
-        // step is a real change and Consult GM is always among them.
+        // step is a real change and Consult DM is always among them.
         const sequence = [...ORIGINS.filter((origin) => origin !== rolledOrigin), rolledOrigin];
         for (const origin of sequence) {
             await chooseOrigin(page, origin);
-            // Consult GM has no check to roll, so the control hides; any
+            // Consult DM has no check to roll, so the control hides; any
             // other origin has one, so it is back.
             if (origin === NO_CHECK_ORIGIN) {
                 await expect(page.locator('#roll-literacy-btn')).toBeHidden();
@@ -264,7 +264,7 @@ test.describe('Literacy row (#740, #741)', () => {
         await expect(page.locator('#roll-literacy-btn')).toBeHidden();
     });
 
-    test('a Game Master rules at Consult GM and the ruling fixes the player\'s Origin (#743)', async ({ page, browser }) => {
+    test('a Game Master rules at Consult DM and the ruling fixes the player\'s Origin (#743)', async ({ page, browser }) => {
         await loginAs(page, TEST_USER);
         const characterId = await createWithChosenOrigin(page);
         if (await originSelect(page).inputValue() !== NO_CHECK_ORIGIN) {
@@ -293,7 +293,7 @@ test.describe('Literacy row (#740, #741)', () => {
             await expect(gmResult).toHaveText("Illiterate (Game Master's ruling)");
             await expect(ruling).toHaveValue('illiterate');
 
-            // Away from Consult GM the control hides and the check is rolled
+            // Away from Consult DM the control hides and the check is rolled
             // where the ruling was, as any Game Master's Origin change rolls it.
             await chooseOrigin(gameMaster, CHECKED_ORIGINS[0]);
             await expect(ruling).toBeHidden();

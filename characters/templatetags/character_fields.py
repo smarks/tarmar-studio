@@ -247,7 +247,7 @@ def editable_number(context, character, field, can_edit, label="", empty="—"):
     :param can_edit: Whether this viewer may edit the character.
     :param label: The cell's heading; becomes the input's accessible name.
     :param empty: What an unset value reads as (a Rich character's coin is
-        "Consult GM", issue #749).
+        "Consult DM", issue #749).
     """
     return {
         "field": field,

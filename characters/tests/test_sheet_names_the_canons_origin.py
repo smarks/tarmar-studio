@@ -4,8 +4,8 @@
 #128 made the Games Master's prompt, schema and refusals read the origin the
 rules leave to the Game Master (the location row with no literacy check) off
 the canon's table. The sheet still typed it: the Origin's help named "Consult
-GM" and every origin's grant, and the refusal a player's ruling on the origin
-gets named "Consult GM". Both now read the rows, so a canon that names them
+DM" and every origin's grant, and the refusal a player's ruling on the origin
+gets named "Consult DM". Both now read the rows, so a canon that names them
 otherwise is named as it says, and one that leaves no origin to the Game
 Master says nothing of one.
 """
@@ -67,7 +67,7 @@ class OriginHelpTest(SimpleTestCase):
         )
         self.assertTrue(
             text.endswith(
-                "rolls literacy again against the new one. Consult GM has no check "
+                "rolls literacy again against the new one. Consult DM has no check "
                 "to roll: the Game Master rules whether the character can read, "
                 "and that ruling fixes the origin the way a roll does."
             ),
@@ -77,7 +77,7 @@ class OriginHelpTest(SimpleTestCase):
             "taken off INT, so the Rural origin makes letters hardest to come by. ",
             text,
         )
-        self.assertEqual(reason, origin_ruling_refusal("Consult GM"))
+        self.assertEqual(reason, origin_ruling_refusal("Consult DM"))
 
     def test_the_canons_own_rows(self):
         with seated_character_rules(INVENTED_CHARACTER_RULES):
@@ -94,7 +94,7 @@ class OriginHelpTest(SimpleTestCase):
         self.assertIn("taken off INT. Roll it once", text)
         for words in (text, reason):
             with self.subTest(words=words[:40]):
-                for row in ("Consult GM", "City", "Village", "Rural"):
+                for row in ("Consult DM", "City", "Village", "Rural"):
                     self.assertNotIn(row, words)
 
     def test_a_canon_that_leaves_no_origin_to_the_game_master(self):

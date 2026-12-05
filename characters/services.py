@@ -293,7 +293,7 @@ FIELD_RULES: Mapping[str, FieldRule] = MappingProxyType(
         "appearance_roll": _game_master(_said(lambda said: said.field_appearance_roll)),
         "fatigue_roll": _game_master(_fatigue_roll_reason),
         "literacy_roll": _game_master(_literacy_roll_reason),
-        # The Game Master's word at "Consult GM", which has no check (#743).
+        # The Game Master's word at "Consult DM", which has no check (#743).
         "literacy_ruling": _game_master(
             _said(lambda said: said.literacy_ruling_game_master_only)
         ),
@@ -981,7 +981,7 @@ def can_roll_literacy(character: Character, *, is_game_master: bool) -> bool:
 
     The rule is quoted on :func:`apply_literacy_roll`, which enforces the same
     limits; this answers the question for the page, which offers the
-    control only when the server would take it. "Consult GM" publishes no
+    control only when the server would take it. "Consult DM" publishes no
     modifier, so there is no check to roll against, and nobody rolls it until
     the origin is one that has one. Otherwise a player rolls once, and only
     against an Origin somebody rolled or chose (#754), and a Game Master may
@@ -1021,8 +1021,8 @@ def can_change_origin(character: Character, *, is_game_master: bool) -> bool:
     same Game Master who may roll the check again (``can_manage_users``).
     Before any roll the Origin is as editable as it always was. "Rolled"
     means ever rolled (``Character.literacy_rolled``): a roll a Game Master
-    cleared by moving the character to "Consult GM" keeps the lock. A Game
-    Master's ruling at "Consult GM" (#743) locks it too: otherwise a player
+    cleared by moving the character to "Consult DM" keeps the lock. A Game
+    Master's ruling at "Consult DM" (#743) locks it too: otherwise a player
     ruled illiterate could move to an origin with a check and roll it.
     """
     decided = character.literacy_rolled or character.literacy_ruling is not None
@@ -1032,7 +1032,7 @@ def can_change_origin(character: Character, *, is_game_master: bool) -> bool:
 def can_rule_literacy(character: Character, *, is_game_master: bool) -> bool:
     """Whether this asker may record a literacy ruling now (issue #743).
 
-    A Game Master, at an origin of "Consult GM": the one origin the rules
+    A Game Master, at an origin of "Consult DM": the one origin the rules
     publish no check for, so the one where there is nothing to roll and the
     table decides. Everywhere else literacy is rolled.
     """
@@ -1046,7 +1046,7 @@ def apply_literacy_ruling(
 
     Spencer's house rule: players are held to the rules and a Game Master
     overrides. Here the rules have nothing to hold anyone to -- location.md
-    publishes no modifier for "Consult GM" -- so the Game Master's word is
+    publishes no modifier for "Consult DM" -- so the Game Master's word is
     the record, stored as a ruling rather than as a roll, and shown as one.
 
     Args:
@@ -1097,7 +1097,7 @@ def apply_literacy_roll(character: Character, *, is_game_master: bool = False) -
         is_game_master: Whether a Game Master asked, who may roll again.
 
     Raises:
-        CharacterChangeError: The origin is "Consult GM", which publishes no
+        CharacterChangeError: The origin is "Consult DM", which publishes no
             check; a player whose Origin nobody has rolled or chosen
             (:data:`LITERACY_BEFORE_ORIGIN_REASON`); or a player asking for
             dice already rolled.
@@ -2332,9 +2332,9 @@ def apply_origin_to_literacy(
     whose literacy has been decided, literacy is rolled again against the new
     origin's check, through :func:`apply_literacy_roll`, and the player's
     Origin lock survives. "Decided" is a roll ever made, or a Game Master's
-    ruling at "Consult GM" (#743): a ruling belongs to "Consult GM", so a move
+    ruling at "Consult DM" (#743): a ruling belongs to "Consult DM", so a move
     to an origin with a check withdraws it and rolls the check. A new origin
-    of "Consult GM" publishes no check, so there is nothing to roll: a stored
+    of "Consult DM" publishes no check, so there is nothing to roll: a stored
     roll is cleared and the Game Master decides, while ``literacy_rolled``
     stays set so the player is still held to the roll they had. Nothing
     happens before any roll or ruling, or when the origin did not actually
@@ -2513,9 +2513,9 @@ def follow_origin(
 
 
 def withdraw_origin_ruling(character: Character) -> list[tuple[str, object, str]]:
-    """Drop the Game Master's origin ruling off "Consult GM" (issue #801).
+    """Drop the Game Master's origin ruling off "Consult DM" (issue #801).
 
-    The ruling says what a Consult GM origin is, so it belongs to that row,
+    The ruling says what a Consult DM origin is, so it belongs to that row,
     as the literacy ruling does (#743); an Origin moved to a row of the
     table, chosen or rolled, withdraws it.
 
@@ -2664,7 +2664,7 @@ def apply_wealth_to_coin(character: Character) -> str:
     level; a Game Master may reroll it explicitly
     (:func:`apply_starting_coin_roll`) or type it. So the first recorded level
     sets the coin from the wealth table (a Merchant's d100 into the dice log,
-    a Rich character's "Consult GM" as no number), and any later change keeps
+    a Rich character's "Consult DM" as no number), and any later change keeps
     the coin as it is.
 
     Args:
@@ -2712,7 +2712,7 @@ def apply_wealth_roll(character: Character, *, is_game_master: bool = False) -> 
     """Roll the wealth table, and the coin with it, once (issue #749).
 
     wealth.md: "Roll percentile dice (or choose if you don't want to be
-    rich)"; Merchant coin is 100 + percentile dice and Rich is "Consult GM".
+    rich)"; Merchant coin is 100 + percentile dice and Rich is "Consult DM".
     Spencer's ruling: a player rolls wealth and cannot choose it; the coin is
     rolled with it and never again by re-selecting; a Game Master may roll
     again.
@@ -2900,7 +2900,7 @@ def apply_starting_coin_roll(
 
     Raises:
         CharacterChangeError: A player, or a level whose coin the table does
-            not give (Rich, "Consult GM"), which a Game Master types instead.
+            not give (Rich, "Consult DM"), which a Game Master types instead.
     """
     if not is_game_master:
         raise CharacterChangeError(

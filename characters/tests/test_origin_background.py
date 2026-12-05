@@ -174,12 +174,12 @@ class OriginSkillFollowsTheOriginTest(BaseTestCase):
 
         self.assertEqual(character.skills, {"street smarts": 1})
 
-    def test_consult_gm_takes_the_grant_back_and_gives_none(self):
+    def test_consult_dm_takes_the_grant_back_and_gives_none(self):
         character = granted(
             self.player, "Rural", {"survival": 1, "sword": 2}, "survival"
         )
 
-        self.move(character, "Consult GM", is_game_master=True)
+        self.move(character, "Consult DM", is_game_master=True)
         self.assertEqual(character.skills, {"sword": 2})
         self.assertEqual(character.origin_skill, "")
         self.move(character, "City", is_game_master=True)
@@ -207,13 +207,13 @@ class OriginSkillFollowsTheOriginTest(BaseTestCase):
         self.assertIn("survival 1 granted by the Rural origin", skill_lines[1])
 
     def test_a_player_may_choose_the_origin_left_to_the_game_master(self):
-        """location.md: "Roll percentile dice or choose", and Consult GM is a
+        """location.md: "Roll percentile dice or choose", and Consult DM is a
         row of the table under both shipping canons, so a player's
         set_background may name it while nobody has rolled or chosen the
         Origin (the #128 review). It grants no skill, and leaves literacy to
         the Game Master's ruling."""
         (origin,) = character_rules().location.game_master_origins
-        self.assertEqual(origin, "Consult GM")
+        self.assertEqual(origin, "Consult DM")
         character = create_character(self.player, location_recorded=False)
 
         services.set_background(
@@ -676,7 +676,7 @@ class ImportedGrantTest(BaseTestCase):
             "survival",
         )
         self.assertEqual(services.held_origin_skill("City", {"survival": 1}), "")
-        self.assertEqual(services.held_origin_skill("Consult GM", {"survival": 1}), "")
+        self.assertEqual(services.held_origin_skill("Consult DM", {"survival": 1}), "")
         self.assertEqual(services.held_origin_skill("City", None), "")
 
 

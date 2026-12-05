@@ -1044,9 +1044,11 @@ a role with the builtin `{% role_name "ai" "formal" %}` tag, scripts with
 api.js's `roleName('ai', 'formal')` from base.html's `role-names` block, and
 Python sentences with the constants in `common/roles.py`. The wording files and
 the reference pages under `reference/content/` may spell the names, but only
-ones the file declares. The exceptions are listed in the test: the location
-table's "Consult GM", a stored origin value the canon owns, and two pages
-tarmar-engine vendors as spec snapshots.
+ones the file declares. The one exception is listed in the test: a canon
+table row's `former_labels`, the labels it carried before a rename (the location table's
+"Consult GM", now "Consult DM", issue #234), which only old records and
+exported files hold: a migration moved the stored ones, and an import reads
+a former label as the row's label now.
 `common/tests/test_role_names.py` fails when a template, a script or a sentence
 built in Python spells one; model prompts keep their own words, and are
 listed there by name.

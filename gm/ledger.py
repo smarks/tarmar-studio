@@ -55,7 +55,7 @@ DRAFT_FIELDS: tuple[str, ...] = (
     "origin_skill",
     # The literacy check's record (issues #741, #742, #743): the roll, whether
     # one was ever made, which the Origin lock hangs on, and a Game Master's
-    # ruling at "Consult GM".
+    # ruling at "Consult DM".
     "literacy_roll",
     "literacy_rolled",
     "literacy_ruling",

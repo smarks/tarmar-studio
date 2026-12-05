@@ -149,7 +149,7 @@ function pageHtml(config) {
                 <option value="City">City</option>
                 <option value="Village" selected>Village</option>
                 <option value="Rural">Rural</option>
-                <option value="Consult GM">Consult GM</option>
+                <option value="Consult DM">Consult DM</option>
             </select>
         </div>
         <span class="formula" id="origin-fixed-note" hidden>The Origin is fixed once literacy is rolled; only a Game Master can change it.</span>
@@ -2719,10 +2719,10 @@ describe('the literacy row (#740, #741)', () => {
         ]);
     });
 
-    /** The row as a Game Master sees it at a Consult GM origin (#743). */
-    function consultGm(overrides = {}) {
+    /** The row as a Game Master sees it at a Consult DM origin (#743). */
+    function consultDm(overrides = {}) {
         return literacy({
-            location_literacy_check: 'Consult GM',
+            location_literacy_check: 'Consult DM',
             location_literacy_modifier: null,
             can_roll_literacy: false,
             can_rule_literacy: true,
@@ -2730,14 +2730,14 @@ describe('the literacy row (#740, #741)', () => {
         });
     }
 
-    test('Consult GM shows a Game Master the ruling control with the ruling in it (#743)', async () => {
+    test('Consult DM shows a Game Master the ruling control with the ruling in it (#743)', async () => {
         await loadPage();
         routeFetch([
-            jsonResponse({ success: true, ...consultGm({ literacy_ruling: true }) }),
+            jsonResponse({ success: true, ...consultDm({ literacy_ruling: true }) }),
             jsonResponse({ success: true, ...literacy() }),
         ]);
 
-        await chooseOrigin('Consult GM');
+        await chooseOrigin('Consult DM');
         expect(document.getElementById('literacy-ruling-control').hidden).toBe(false);
         expect(document.getElementById('literacy-ruling-select').value).toBe('literate');
 
@@ -2749,18 +2749,18 @@ describe('the literacy row (#740, #741)', () => {
     test('choosing a ruling posts it and paints the outcome with its provenance', async () => {
         await loadPage();
         routeFetch([
-            jsonResponse({ success: true, ...consultGm() }),
+            jsonResponse({ success: true, ...consultDm() }),
             jsonResponse({
                 success: true,
                 note: 'ruled illiterate by the Game Master',
-                ...consultGm({
+                ...consultDm({
                     literacy_ruling: false,
                     is_literate: false,
                     literacy_result: "Illiterate (Game Master's ruling)",
                 }),
             }),
         ]);
-        await chooseOrigin('Consult GM');
+        await chooseOrigin('Consult DM');
 
         const select = document.getElementById('literacy-ruling-select');
         select.value = 'illiterate';
@@ -2779,10 +2779,10 @@ describe('the literacy row (#740, #741)', () => {
     test('withdrawing the ruling posts null', async () => {
         await loadPage();
         routeFetch([
-            jsonResponse({ success: true, ...consultGm({ literacy_ruling: true }) }),
-            jsonResponse({ success: true, note: 'withdrawn', ...consultGm() }),
+            jsonResponse({ success: true, ...consultDm({ literacy_ruling: true }) }),
+            jsonResponse({ success: true, note: 'withdrawn', ...consultDm() }),
         ]);
-        await chooseOrigin('Consult GM');
+        await chooseOrigin('Consult DM');
 
         const select = document.getElementById('literacy-ruling-select');
         select.value = '';
@@ -2799,10 +2799,10 @@ describe('the literacy row (#740, #741)', () => {
     test('a refused ruling says why and puts the select back', async () => {
         await loadPage();
         routeFetch([
-            jsonResponse({ success: true, ...consultGm({ literacy_ruling: true }) }),
+            jsonResponse({ success: true, ...consultDm({ literacy_ruling: true }) }),
             jsonResponse({ error: 'Only a Game Master rules on literacy' }, { ok: false }),
         ]);
-        await chooseOrigin('Consult GM');
+        await chooseOrigin('Consult DM');
 
         const select = document.getElementById('literacy-ruling-select');
         select.value = 'illiterate';
@@ -2830,13 +2830,13 @@ describe('the literacy row (#740, #741)', () => {
         expect(pageNavigation.reload).not.toHaveBeenCalled();
     });
 
-    test('Consult GM hides the control, and another origin brings it back', async () => {
+    test('Consult DM hides the control, and another origin brings it back', async () => {
         await loadPage();
         routeFetch([
             jsonResponse({
                 success: true,
                 ...literacy({
-                    location_literacy_check: 'Consult GM',
+                    location_literacy_check: 'Consult DM',
                     location_literacy_modifier: null,
                     can_roll_literacy: false,
                 }),
@@ -2844,8 +2844,8 @@ describe('the literacy row (#740, #741)', () => {
             jsonResponse({ success: true, ...literacy() }),
         ]);
 
-        await chooseOrigin('Consult GM');
-        expect(document.getElementById('literacy-check').textContent).toBe('Consult GM');
+        await chooseOrigin('Consult DM');
+        expect(document.getElementById('literacy-check').textContent).toBe('Consult DM');
         expect(document.getElementById('roll-literacy-btn').hidden).toBe(true);
 
         await chooseOrigin('Rural');
@@ -2856,11 +2856,11 @@ describe('the literacy row (#740, #741)', () => {
         // The page never names the origin: the response's null modifier says
         // the rules leave this one to the Game Master. So an origin of another
         // canon's name shows the row when the server says it has no check, and
-        // "Consult GM" hides it when the server gives it one.
+        // "Consult DM" hides it when the server gives it one.
         await loadPage();
         document.querySelector('[data-field="location"] select').add(new Option('Ask the GM'));
         routeFetch([
-            jsonResponse({ success: true, ...consultGm() }),
+            jsonResponse({ success: true, ...consultDm() }),
             jsonResponse({ success: true, ...literacy() }),
         ]);
         const rulingRow = document.getElementById('origin-ruling-row');
@@ -2869,7 +2869,7 @@ describe('the literacy row (#740, #741)', () => {
         await chooseOrigin('Ask the GM');
         expect(rulingRow.hidden).toBe(false);
 
-        await chooseOrigin('Consult GM');
+        await chooseOrigin('Consult DM');
         expect(rulingRow.hidden).toBe(true);
     });
 
@@ -3172,7 +3172,7 @@ describe('autosave wiring', () => {
 
 
 describe("a player's sheet: rolled and awarded values (issues #748, #749, #752)", () => {
-    test('a read-only value repaints as text, an unset coin as Consult GM', async () => {
+    test('a read-only value repaints as text, an unset coin as Consult DM', async () => {
         await loadPage();
         document.querySelector('[data-field="total_xp"]').outerHTML =
             '<span class="value" data-readonly-field="total_xp">1500</span>';
@@ -3180,11 +3180,11 @@ describe("a player's sheet: rolled and awarded values (issues #748, #749, #752)"
             '<span class="value" data-readonly-field="starting_coin">100</span>';
 
         characterEdit.paintFieldInput('total_xp', 2500);
-        characterEdit.paintFieldInput('starting_coin', null, 'Consult GM');
+        characterEdit.paintFieldInput('starting_coin', null, 'Consult DM');
 
         expect(document.querySelector('[data-readonly-field="total_xp"]').textContent).toBe('2500');
         expect(document.querySelector('[data-readonly-field="starting_coin"]').textContent)
-            .toBe('Consult GM');
+            .toBe('Consult DM');
     });
 
     test('a player sees an item\'s modifiers as text with who set them, and no inputs', async () => {

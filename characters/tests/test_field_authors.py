@@ -622,7 +622,7 @@ class SheetRollTest(BaseTestCase):
         page = self.client.get(reverse("characters:edit", args=[character.pk]))
         self.assertContains(page, f'data-readonly-field="starting_coin">Consult {DM}<')
 
-    def test_an_unset_rich_coin_exports_as_consult_gm(self):
+    def test_an_unset_rich_coin_exports_as_consult_dm(self):
         rich = create_character(self.player, wealth_level="Rich", starting_coin=None)
 
         markdown = generate_character_markdown(rich)

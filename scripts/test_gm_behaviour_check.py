@@ -1107,7 +1107,7 @@ def test_the_shared_check_skips_a_conversation_that_makes_no_character():
 
 def test_a_village_survival_holds_the_village_grant():
     assert _record("Village", ["survival"]).holds_origin_skill
-    assert _record("Consult GM").holds_origin_skill
+    assert _record("Consult DM").holds_origin_skill
     assert not _record("City", ["survival"]).holds_origin_skill
 
 

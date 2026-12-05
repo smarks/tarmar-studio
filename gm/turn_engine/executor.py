@@ -559,12 +559,12 @@ class RecordsExecutor:
             )
         elif name == "roll_literacy":
             # The sheet's own service (#742): a player rolls once and a Game
-            # Master may roll again, and "Consult GM" has no check to roll.
+            # Master may roll again, and "Consult DM" has no check to roll.
             changed = services.roll_literacy(
                 character_id, is_game_master=is_game_master, **common
             )
         elif name == "rule_literacy":
-            # The Game Master's ruling at "Consult GM" (#743), through the
+            # The Game Master's ruling at "Consult DM" (#743), through the
             # sheet's own service, which refuses a player and an origin with
             # a check to roll whatever the plan says.
             changed = services.rule_literacy(

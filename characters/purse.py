@@ -55,8 +55,8 @@ def format_coin(amount: Decimal) -> str:
 def format_purse(character: Character) -> str:
     """The purse as the sheet, the export and the responses print it.
 
-    ``"300 gp"``; while a Rich character's starting coin is "Consult GM"
-    (wealth.md), ``"Consult GM"``, or ``"50 gp + Consult GM"`` once coin
+    ``"300 gp"``; while a Rich character's starting coin is "Consult DM"
+    (wealth.md), ``"Consult DM"``, or ``"50 gp + Consult DM"`` once coin
     has been given meanwhile.
     """
     words = refusal_words().purse
@@ -85,7 +85,7 @@ def move_coin(character: Character, amount: Decimal, *, reason: str) -> str:
     Game Master alike; a Game Master who wants the character to have it
     grants the coin first, or gives the item free.
 
-    A Rich character's starting coin is "Consult GM" (wealth.md): until a
+    A Rich character's starting coin is "Consult DM" (wealth.md): until a
     Game Master records it, it counts as no coin at all, so such a character
     buys only with what prior experience paid or a Game Master gives.
 

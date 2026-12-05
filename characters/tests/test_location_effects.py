@@ -71,11 +71,11 @@ class LocationEffectsTableTest(SimpleTestCase):
         self.assertIn("Survival", log)
         self.assertIn("Literacy check INT - 4", log)
 
-    def test_consult_gm_grants_nothing(self):
-        skills, log = location_effects("Consult GM")
+    def test_consult_dm_grants_nothing(self):
+        skills, log = location_effects("Consult DM")
 
         self.assertEqual(skills, {})
-        self.assertIn("Consult GM", log)
+        self.assertIn("Consult DM", log)
 
     def test_granted_skill_names_are_stored_normalized(self):
         """Grants must use the same keys the skills system already writes."""
@@ -153,8 +153,8 @@ class LocationGrantOnCreationTest(BaseTestCase):
             character.skills, {"survival": character_rules().location.skill_points}
         )
 
-    def test_consult_gm_character_gets_no_skill(self):
-        with fixed_location("Consult GM"):
+    def test_consult_dm_character_gets_no_skill(self):
+        with fixed_location("Consult DM"):
             character = self._create({"method": "roll"})
 
         self.assertEqual(character.skills, {})
@@ -268,7 +268,7 @@ class LiteracyCheckDisplayTest(BaseTestCase):
         )
 
     def test_modifier_per_origin(self):
-        expected = {"City": 0, "Village": 2, "Rural": 4, "Consult GM": None}
+        expected = {"City": 0, "Village": 2, "Rural": 4, "Consult DM": None}
         for location, modifier in expected.items():
             self.character.location = location
             self.assertEqual(self.character.location_literacy_modifier, modifier)
@@ -278,7 +278,7 @@ class LiteracyCheckDisplayTest(BaseTestCase):
             "City": "3d6 ≤ INT",
             "Village": "3d6 ≤ INT − 2",
             "Rural": "3d6 ≤ INT − 4",
-            "Consult GM": "Consult GM",
+            "Consult DM": "Consult DM",
         }
         for location, text in expected.items():
             self.character.location = location
