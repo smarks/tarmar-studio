@@ -895,7 +895,7 @@ class CharacterViewsTest(BaseTestCase):
         )
 
     def test_a_first_rich_wealth_leaves_the_coin_to_the_game_master(self):
-        """wealth.md gives Rich "Consult GM", not 0 (issue #749)."""
+        """wealth.md gives Rich "Consult DM", not 0 (issue #749)."""
         self.login_as(self.create_dm("rich-gm"))
         character = create_character(self.user, wealth_recorded=False)
 

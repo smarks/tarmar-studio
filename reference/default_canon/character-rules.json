@@ -70,7 +70,8 @@
       },
       {
         "up_to": 100,
-        "label": "Consult GM",
+        "label": "Consult DM",
+        "former_labels": ["Consult GM"],
         "skills": [],
         "literacy_modifier": null
       }

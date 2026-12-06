@@ -339,9 +339,9 @@ class GameMasterCoinTest(BaseTestCase):
 
 
 class ConsultGameMasterPurseTest(BaseTestCase):
-    """wealth.md's Rich row is "Consult GM": #749 stores that as a null
+    """wealth.md's Rich row is "Consult DM": #749 stores that as a null
     starting coin. It counts as no coin (the #757 review ruling),
-    and the purse says "Consult GM"."""
+    and the purse says "Consult DM"."""
 
     def setUp(self):
         super().setUp()
@@ -350,7 +350,7 @@ class ConsultGameMasterPurseTest(BaseTestCase):
             self.owner, name="Rich", money_earned=0, starting_coin=None
         )
 
-    def test_the_purse_reads_consult_gm_and_holds_nothing(self):
+    def test_the_purse_reads_consult_dm_and_holds_nothing(self):
         self.assertEqual(self.character.purse, Decimal(0))
         self.assertEqual(format_purse(self.character), refusal_words().purse.consult_gm)
 
@@ -375,7 +375,7 @@ class ConsultGameMasterPurseTest(BaseTestCase):
         self.character.starting_coin = 200
         self.assertEqual(format_purse(self.character), held("240"))
 
-    def test_the_sheet_says_consult_gm(self):
+    def test_the_sheet_says_consult_dm(self):
         self.login_as(self.owner)
         page = self.client.get(reverse("characters:edit", args=[self.character.pk]))
         self.assertContains(
@@ -383,7 +383,7 @@ class ConsultGameMasterPurseTest(BaseTestCase):
             f'<strong id="purse">{escape(refusal_words().purse.consult_gm)}</strong>',
         )
 
-    def test_the_markdown_export_says_consult_gm(self):
+    def test_the_markdown_export_says_consult_dm(self):
         from character_export.export_utils import generate_character_markdown
 
         markdown = generate_character_markdown(self.character)

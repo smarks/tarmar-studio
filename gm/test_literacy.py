@@ -80,13 +80,13 @@ class LiteracyLedgerTest(TestCase):
         self.assertEqual(ledger.literacy, "3d6 ≤ INT − 2, Literate (rolled 7 ≤ 11 − 2)")
 
     def test_a_game_masters_ruling_reads_with_its_provenance(self):
-        """A session character ruled at Consult GM (#743) shows the ruling,
+        """A session character ruled at Consult DM (#743) shows the ruling,
         not "Not rolled": the snapshot carries the ruling field."""
         ledger = DraftLedger.from_draft(
-            {**draft_defaults(), "location": "Consult GM", "literacy_ruling": False}
+            {**draft_defaults(), "location": "Consult DM", "literacy_ruling": False}
         )
         self.assertEqual(
-            ledger.literacy, "Consult GM, Illiterate (Game Master's ruling)"
+            ledger.literacy, "Consult DM, Illiterate (Game Master's ruling)"
         )
 
     def test_an_unrolled_check_is_left_out_of_the_state_block(self):
@@ -203,9 +203,9 @@ class GameMasterLiteracyRollTest(ExecutorTestCase):
         )
         self.assertEqual(character.history[-1]["field"], "literacy_roll")
 
-    def test_consult_gm_is_refused_with_the_services_reason(self):
+    def test_consult_dm_is_refused_with_the_services_reason(self):
         character = add_character(
-            self.session, {**recorded("Gorn", score=10), "location": "Consult GM"}
+            self.session, {**recorded("Gorn", score=10), "location": "Consult DM"}
         )
 
         outcome, *_rest = self.play(
@@ -243,7 +243,7 @@ class PlayerLiteracyRollTest(ExecutorTestCase):
 
 
 class LiteracyRulingPlanTest(SimpleTestCase):
-    """``rule_literacy``: the Game Master's ruling at Consult GM (issue #743)."""
+    """``rule_literacy``: the Game Master's ruling at Consult DM (issue #743)."""
 
     def read(self, entry: dict, *, is_game_master: bool):
         return read_plan(
@@ -297,7 +297,7 @@ class GameMasterLiteracyRulingTest(ExecutorTestCase):
 
     def test_the_ruling_is_recorded_with_its_provenance(self):
         character = add_character(
-            self.session, {**recorded("Gorn", score=10), "location": "Consult GM"}
+            self.session, {**recorded("Gorn", score=10), "location": "Consult DM"}
         )
 
         outcome, _yielded, model, _turn = self.play(
@@ -314,7 +314,7 @@ class GameMasterLiteracyRulingTest(ExecutorTestCase):
         character.refresh_from_db()
         self.assertIs(character.literacy_ruling, True)
         self.assertIn(
-            "literacy: Consult GM, Literate (Game Master's ruling)",
+            "literacy: Consult DM, Literate (Game Master's ruling)",
             model.requests[1][-1]["content"],
         )
 
@@ -343,7 +343,7 @@ class PlayerLiteracyRulingTest(ExecutorTestCase):
 
     def test_the_ruling_is_refused_and_the_record_is_untouched(self):
         character = add_character(
-            self.session, {**recorded("Gorn", score=10), "location": "Consult GM"}
+            self.session, {**recorded("Gorn", score=10), "location": "Consult DM"}
         )
 
         outcome, *_rest = self.play(
@@ -410,7 +410,7 @@ class OriginLeftToTheGameMasterWordsTest(SimpleTestCase):
         self.assertTrue(description.startswith("Only for an Origin of Ask the GM: "))
         for text in (refusal, again, extraction, description):
             with self.subTest(text=text[:40]):
-                self.assertNotIn("Consult GM", text)
+                self.assertNotIn("Consult DM", text)
 
     def test_a_canon_that_leaves_no_origin_to_the_game_master(self) -> None:
         with seated_character_rules(NO_ORIGIN_LEFT_TO_THE_GAME_MASTER):
@@ -445,22 +445,22 @@ class OriginLeftToTheGameMasterOnTheRecordTest(SimpleTestCase):
     check (the #128 review)."""
 
     def test_under_the_loaded_canon_the_words_are_unchanged(self) -> None:
-        """Both shipping canons call the row Consult GM: byte for byte what
+        """Both shipping canons call the row Consult DM: byte for byte what
         the typed strings said."""
         (origin,) = character_rules().location.game_master_origins
-        self.assertEqual(origin, "Consult GM")
+        self.assertEqual(origin, "Consult DM")
         self.assertEqual(Character(location=origin).location_literacy_check, origin)
         self.assertEqual(
             literacy_unsettled_reason(),
             "This character's literacy check has not been rolled (or, at Consult "
-            "GM, ruled), so nothing says they can read; only a Game Master can "
+            "DM, ruled), so nothing says they can read; only a Game Master can "
             "call for a Literacy check until it is",
         )
         (checked, *_rest) = character_rules().location.checked_origins
         with self.assertRaisesMessage(
             CharacterChangeError,
             f"The {checked} origin has a literacy check to roll; a Game Master's "
-            "ruling is for an origin of Consult GM",
+            "ruling is for an origin of Consult DM",
         ):
             apply_literacy_ruling(
                 Character(location=checked), True, is_game_master=True
@@ -483,7 +483,7 @@ class OriginLeftToTheGameMasterOnTheRecordTest(SimpleTestCase):
         )
         for text in (check, reason, str(refused.exception)):
             with self.subTest(text=text):
-                self.assertNotIn("Consult GM", text)
+                self.assertNotIn("Consult DM", text)
 
     def test_a_canon_that_leaves_no_origin_to_the_game_master(self) -> None:
         with seated_character_rules(NO_ORIGIN_LEFT_TO_THE_GAME_MASTER):

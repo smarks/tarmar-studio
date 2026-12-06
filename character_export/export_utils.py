@@ -72,7 +72,7 @@ EXPORTABLE_FIELDS = (
     # records, so they round-trip, and an import keeps the player's lock.
     "literacy_roll",
     "literacy_rolled",
-    # A Game Master's ruling at "Consult GM" (issue #743), which a Game
+    # A Game Master's ruling at "Consult DM" (issue #743), which a Game
     # Master's import keeps and a player's drops (issue #744).
     "literacy_ruling",
     # Whether the background was rolled (issue #749): kept by a Game Master's

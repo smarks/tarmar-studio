@@ -440,7 +440,7 @@ def roll_literacy_logged(roller: Roller | None = None) -> tuple[int, str]:
 
 # Location effects come from the canon's ``location`` table: each origin's
 # skills (the one granted first), the points the grant starts at, and the
-# modifier on the INT check to be literate. "Consult GM" grants no skill and
+# modifier on the INT check to be literate. "Consult DM" grants no skill and
 # carries no published literacy modifier.
 #
 # Village reads "Street smarts OR survival (choose)". The location is rolled
@@ -474,7 +474,7 @@ def location_literacy_modifier(location: str) -> int | None:
 
     Returns:
         The modifier, or ``None`` where the table publishes none ("Consult
-        GM", or a label the table does not have).
+        DM", or a label the table does not have).
     """
     row = character_rules().location.row_labelled(location)
     return row.literacy_modifier if row is not None else None
@@ -482,7 +482,7 @@ def location_literacy_modifier(location: str) -> int | None:
 
 def roll_location_logged(roller: Roller | None = None) -> tuple[str, str]:
     """
-    Roll location (City, Village, Rural, or Consult GM).
+    Roll location (City, Village, Rural, or Consult DM).
 
     Args:
         roller: Roll through this roller instead of the module default.
@@ -503,7 +503,7 @@ def location_effects(location: str) -> tuple[dict[str, int], str]:
 
     Returns:
         ``(skills, log_entry)`` where ``skills`` maps the normalized skill name
-        to its starting points (empty for "Consult GM"), and ``log_entry``
+        to its starting points (empty for "Consult DM"), and ``log_entry``
         records both the grant and the literacy-check modifier for the dice log.
     """
     location_table = character_rules().location
@@ -541,7 +541,7 @@ def wealth_gives_coin(wealth_level: str) -> bool:
     """Whether the wealth table gives this level a coin figure (issue #749).
 
     Every level but the one whose coin is ``null`` in the canon does; on the
-    public pages that is Rich, "Consult GM".
+    public pages that is Rich, "Consult DM".
     """
     row = character_rules().wealth.row_labelled(wealth_level)
     return row is not None and row.coin is not None
@@ -554,7 +554,7 @@ def starting_coin_for_wealth(
 
     The canon's ``wealth`` table gives each level a fixed coin, a base plus
     dice (on the public pages, Merchant's 100 + d100), or ``null`` for the
-    Game Master to set (Rich, "Consult GM", which gives ``None``). Single
+    Game Master to set (Rich, "Consult DM", which gives ``None``). Single
     source for this rule (the character roller, the wealth roll on the sheet
     and a Game Master's first wealth setting).
 

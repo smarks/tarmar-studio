@@ -352,6 +352,61 @@ class CharacterRulesFileTest(SimpleTestCase):
             "must be an object",
         )
 
+    def test_a_renamed_row_carries_its_former_labels(self) -> None:
+        """A row may list the labels it carried before a rename (issue #234),
+        on every kind of table, and the table reads one as the row's label."""
+        rules = invented_rules()
+        rules["location"]["rows"][1]["former_labels"] = ["Ask the Referee"]
+        rules["wealth"][2]["former_labels"] = ["Rich", "Opulent"]
+        rules["commoner"][1]["former_labels"] = ["Blacksmith"]
+        loaded = self.load(rules)
+        self.assertEqual(loaded.location.rows[1].former_labels, ("Ask the Referee",))
+        self.assertEqual(loaded.location.rows[0].former_labels, ())
+        self.assertEqual(loaded.location.current_label("Ask the Referee"), "Ask the GM")
+        self.assertEqual(loaded.wealth.current_label("Opulent"), "Wealthy")
+        self.assertEqual(loaded.commoner.current_label("Blacksmith"), "Smith")
+        # A row's label, or a label no row ever carried, comes back as it is.
+        self.assertEqual(loaded.location.current_label("Port"), "Port")
+        self.assertEqual(loaded.location.current_label("Atlantis"), "Atlantis")
+        # The labels the table offers are the current ones only.
+        self.assertEqual(loaded.location.labels, ("Port", "Ask the GM"))
+
+    def test_a_former_label_that_is_still_in_use_is_refused(self) -> None:
+        cases: tuple[tuple[Callable[[dict[str, Any]], Any], str, str], ...] = (
+            (
+                lambda rules: rules["location"]["rows"][1].update(
+                    former_labels=["Port"]
+                ),
+                "location:",
+                "names ['Port'] as a former label and a row's label too",
+            ),
+            (
+                lambda rules: (
+                    rules["wealth"][0].update(former_labels=["Rich"]),
+                    rules["wealth"][2].update(former_labels=["Rich"]),
+                ),
+                "wealth:",
+                "repeats the former label ['Rich']",
+            ),
+            (
+                lambda rules: rules["commoner"][0].update(
+                    former_labels=["Serf", "Serf"]
+                ),
+                "commoner[0].former_labels",
+                "repeats the entry ['Serf']",
+            ),
+            (
+                lambda rules: rules["location"]["rows"][0].update(
+                    former_labels="Harbour"
+                ),
+                "location.rows[0].former_labels",
+                "must be a list",
+            ),
+        )
+        for change, field_path, problem in cases:
+            with self.subTest(problem=problem):
+                self.assert_changed_refused(change, field_path, problem)
+
     def test_each_refusal_of_the_rules_names_its_block(self) -> None:
         cases: tuple[tuple[Callable[[dict[str, Any]], Any], str, str], ...] = (
             (

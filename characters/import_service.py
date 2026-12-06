@@ -71,6 +71,7 @@ from .models import (
     Character,
 )
 from .refusal_words import refusal_words
+from .rules import SOCIAL_CLASS_DETAIL_TABLES, character_rules
 from .skill_rules import skill_rules
 from .skills import (
     MAX_SKILL_POINTS,
@@ -373,6 +374,41 @@ def _validate_skills(skills: dict) -> None:
             )
 
 
+def _with_current_labels(fields: dict) -> dict:
+    """``fields`` with each canon-table label a row was renamed from read as
+    the row's label now (issue #234).
+
+    A file exported before a canon renamed a row holds the old label (an
+    origin of "Consult GM", which both canons now call "Consult DM"). The
+    canon lists it in the row's ``former_labels``, so the file imports as the
+    character it was rather than being refused. Any other value is left for
+    the sheet's own rule to hold.
+
+    Args:
+        fields: The file's exportable fields.
+
+    Returns:
+        A copy of ``fields`` with the renamed labels replaced.
+    """
+    rules = character_rules()
+    current = dict(fields)
+    for field_name, table_name in CHARACTER_TABLE_FIELDS.items():
+        value = current.get(field_name)
+        if isinstance(value, str):
+            current[field_name] = getattr(rules, table_name).current_label(value)
+    social_class = current.get("provenance_class")
+    detail = current.get("provenance_detail")
+    if (
+        isinstance(social_class, str)
+        and social_class in SOCIAL_CLASS_DETAIL_TABLES
+        and isinstance(detail, str)
+    ):
+        current["provenance_detail"] = rules.detail_table(social_class).current_label(
+            detail
+        )
+    return current
+
+
 def validate_import_payload(payload: object) -> ImportedCharacter:
     """Check a ``tarmar-character`` payload and coerce its fields.
 
@@ -403,7 +439,9 @@ def validate_import_payload(payload: object) -> ImportedCharacter:
     except ValidationError as validation_error:
         raise CharacterImportError(validation_error.messages[0]) from None
 
-    fields = {key: data[key] for key in EXPORTABLE_FIELDS if key in data}
+    fields = _with_current_labels(
+        {key: data[key] for key in EXPORTABLE_FIELDS if key in data}
+    )
     # A file exported before issue #157 holds the point-buy hold and the
     # one-roll record only as dice-log lines: read them off its log, as
     # migration 0031 did for the characters stored then, so a Game Master's
@@ -422,7 +460,7 @@ def validate_import_payload(payload: object) -> ImportedCharacter:
     # Origin and their one roll.
     if fields.get("literacy_roll") is not None:
         fields["literacy_rolled"] = True
-    # A ruling belongs to "Consult GM", the one origin with no check (#743);
+    # A ruling belongs to "Consult DM", the one origin with no check (#743);
     # at any other origin the check is rolled, so a ruling there is dropped,
     # whoever imports it.
     location = fields.get(

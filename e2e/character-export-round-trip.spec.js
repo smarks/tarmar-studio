@@ -131,6 +131,19 @@ test.describe('Character export round trip', () => {
         await expect(page.locator('#incomplete-marks')).toHaveCount(0);
     });
 
+    test('a file exported while the origin was "Consult GM" imports as "Consult DM" (#234)', async ({ page }) => {
+        await loginAs(page, TEST_ADMIN);
+        await createCharacter(page);
+
+        await exportAndImport(page, (payload) => {
+            payload.data.location = 'Consult GM';
+        });
+
+        const origin = page.locator('[data-field="location"]').getByRole('combobox', { name: 'Origin' });
+        await expect(origin).toHaveValue('Consult DM');
+        await expect(page.locator('#literacy-check')).toHaveText('Consult DM');
+    });
+
     test('a player\'s own rolled height chain comes back, and a blank one is rolled (#941)', async ({ page }) => {
         await loginAs(page, TEST_USER);
         await createCharacter(page);

@@ -795,7 +795,7 @@ class LocationEffectsRuleTest(SimpleTestCase):
         """Map each origin to the effects line printed under Location Effects.
 
         The origin pattern allows spaces so a multi-word origin (a future
-        "Consult GM" entry, say) is picked up rather than silently skipped.
+        "Consult DM" entry, say) is picked up rather than silently skipped.
         """
         return {
             match.group(1): match.group(2).strip()

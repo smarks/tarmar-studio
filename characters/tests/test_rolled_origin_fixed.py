@@ -271,7 +271,7 @@ class RolledWhereverItIsRolledTest(BaseTestCase):
         self.assertFalse(_origin_select(page))
         refused = self.post_json(
             reverse("characters:update_field", args=[character.pk]),
-            {"field": "location", "value": "Consult GM"},
+            {"field": "location", "value": "Consult DM"},
         )
         self.assertEqual(refused.status_code, 400)
         self.assertEqual(refused.json()["error"], fixed())

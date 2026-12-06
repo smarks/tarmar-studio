@@ -118,9 +118,9 @@ class PointBuyCreationTest(BaseTestCase):
         self.assertTrue(character.provenance_detail)
         self.assertTrue(character.location)
         self.assertTrue(character.wealth_level)
-        # Coin follows the wealth table, whatever the roll gave. Rich is "consult
-        # GM" and legitimately starts at 0, so this can't assert a positive purse
-        # without failing on roughly one run in twenty.
+        # Coin follows the wealth table, whatever the roll gave. Rich is "Consult
+        # DM" and has no coin until a Game Master sets it, so this can't assert a
+        # positive purse without failing on roughly one run in twenty.
         if character.wealth_level == "Merchant":
             self.assertGreater(character.starting_coin, 100)  # 100 + d100
         else:

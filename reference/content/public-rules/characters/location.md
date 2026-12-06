@@ -7,7 +7,7 @@ Roll percentile dice or choose:
 | 01-20      | City       |
 | 21-70      | Village    |
 | 71-99      | Rural      |
-| 100        | Consult GM |
+| 100        | Consult DM |
 
 A roll of 100 is the Game Master's to decide: where the character is from,
 what that gives them, and whether they can read. The sheet records the Game

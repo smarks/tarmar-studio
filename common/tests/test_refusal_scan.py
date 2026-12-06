@@ -59,7 +59,7 @@ class LiteralReturnsTest(SimpleTestCase):
     def test_a_conditional_expression_is_read_on_both_branches(self):
         """``a if c else "words"`` hides a literal from a scan that reads only
         the whole expression (#136): ``control.py``'s guest and ``purse.py``'s
-        Consult GM were missed that way."""
+        Consult DM were missed that way."""
         with tempfile.TemporaryDirectory() as scratch:
             module = Path(scratch) / "returning.py"
             module.write_text(RETURNING)

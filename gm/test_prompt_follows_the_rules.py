@@ -88,12 +88,16 @@ from .turn_engine.policy import TurnPolicy
 #: ``section_magic`` is not here: it is the loaded canon's ``magic.md`` around
 #: the subsections built from the rules (#48, #127), so its text depends on
 #: which canon is loaded. Its built bodies are pinned as text instead, below.
+#: ``section_character_creation`` and ``section_plan_schema`` changed in #234
+#: by the canon's origin label alone, "Consult GM" to "Consult DM": with the
+#: old label put back, they hash to the values pinned before (db4206fb... and
+#: 5b1d3595...).
 DEFAULT_SECTION_HASHES: dict[Callable[[], str], str] = {
     engine.section_core: (
         "ad05e5ac1ffb07566b07d9ffb66fdaadb3ca1fd0ecb721a4b961bc7e4d15c50e"
     ),
     engine.section_character_creation: (
-        "db4206fb59b14f980abee3e499b4a0a2dc01b10d9d74691cccf3191e72d84932"
+        "092d60e285794d1a4d3ae9b0d3972d83f0327f88956a4c88df4398530dbd8cb9"
     ),
     engine.section_combat: (
         "b8d941a4ff496f645cba171e2d411b066a0be2e83b5cc024e1faa685376e5367"
@@ -102,7 +106,7 @@ DEFAULT_SECTION_HASHES: dict[Callable[[], str], str] = {
         "1a60945721413e392fc7958d32bf4ca0644bd722ce59b348660b8f94e806fa5f"
     ),
     engine.section_plan_schema: (
-        "5b1d359559bb186d5d330e32e79c16ec65bf8fcdb920bf1eef66ec431620dcf4"
+        "6079ce1926fe063cb347da2bba480195067841c2d2fe1f67bbb9c636f39105ad"
     ),
     engine.section_dm_authority: (
         "a5db0207d8e5a666d5c34d9b82aaff6993d29539f3a467fefc8f6e6f54d2ce0b"
@@ -668,7 +672,7 @@ class InventedRulesTest(SimpleTestCase):
         )
         for prompt in (engine.system_prompt(), engine.dm_system_prompt()):
             with self.subTest(prompt=prompt[:40]):
-                self.assertNotIn("Consult GM", prompt)
+                self.assertNotIn("Consult DM", prompt)
 
     def test_origins_left_to_the_game_master_are_named_together(self) -> None:
         two = replace(
