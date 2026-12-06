@@ -46,7 +46,6 @@ from battle.magic_rules import (
     magic_rules,
     magic_schools,
 )
-from common.roles import GAME_MASTER
 from common.rolling import Roller
 
 from .constants import CORE_ATTRIBUTE_FIELDS
@@ -55,13 +54,11 @@ from .models import CHARACTER_INT_FIELD_MAX, Character, magic_school_refusal
 from .refusal_words import game_master_call_note, refusal_words
 from .rules import DiceRollRules
 from .services import (
-    CAST_ON_THE_BOARD,
     CharacterChangeError,
     append_dice_log,
     seated_in_a_live_fight,
 )
 from .skill_checks import (
-    STATED_BY_A_GAME_MASTER,
     attribute_not_recorded,
     check_stated_total,
     effective_score,
@@ -115,6 +112,11 @@ class SpellLoadout:
 
     spells: tuple[str, ...]
     mana: int
+
+
+def _parenthesised(note: str) -> str:
+    """``note`` as it ends a history line: after a space, in parentheses."""
+    return f" ({note})"
 
 
 def learnable_spells() -> list[Spell]:
@@ -326,34 +328,31 @@ def choose_school(character: Character, school: str, *, is_game_master: bool) ->
     """
     if refusal := magic_school_refusal(school):
         raise CharacterChangeError(refusal)
+    words = refusal_words().magic
     held = character.magic_school
     if school == held:
-        raise CharacterChangeError(f"The school of magic is already {school}")
+        raise CharacterChangeError(words.school_already_held.format(school=school))
     opened = rolled_school_row(character)
     if not is_game_master:
         if opened is None:
-            raise CharacterChangeError(
-                "Roll the school of magic first; the roll opens the list a "
-                "school is chosen from"
-            )
+            raise CharacterChangeError(words.school_roll_first)
         if held:
-            raise CharacterChangeError(
-                f"The {held} school is chosen; only a {GAME_MASTER} can change it"
-            )
+            raise CharacterChangeError(words.school_already_chosen.format(held=held))
         if school not in opened.schools:
             raise CharacterChangeError(
-                f"The school roll ({character.magic_school_roll}, {opened.label}) opens "
-                f"{', '.join(opened.schools)}; only a {GAME_MASTER} can set another "
-                "school"
+                words.school_not_opened.format(
+                    roll=character.magic_school_roll,
+                    label=opened.label,
+                    schools=", ".join(opened.schools),
+                )
             )
     character.magic_school = school
-    line = f"school of magic {held or 'unchosen'} → {school}"
+    line = words.school_change_line.format(held=held or words.unchosen, school=school)
     if opened is None and is_game_master:
-        return f"{line} ({GAME_MASTER}'s choice, with no school roll)"
+        return line + _parenthesised(words.game_master_school_no_roll)
     if opened is not None and school not in opened.schools:
-        return (
-            f"{line} ({GAME_MASTER}'s choice, outside the {opened.label} schools the "
-            "roll opened)"
+        return line + _parenthesised(
+            words.game_master_school_outside_roll.format(label=opened.label)
         )
     return line
 
@@ -466,43 +465,49 @@ def learn_spell(
             without the free points, learning outside their school or above a
             rung they do not hold.
     """
+    words = refusal_words().magic
     spell = SPELLS.get(spell_key)
     if spell is None:
-        raise CharacterChangeError(f"Unknown spell: {spell_key}")
+        raise CharacterChangeError(words.unknown_spell.format(spell_key=spell_key))
     if points < 1:
-        raise CharacterChangeError("Invest at least one skill point")
+        raise CharacterChangeError(words.invest_at_least_one)
     spells = dict(character.spells or {})
     held = spell_points(character, spell_key)
     if held + points > MAX_SKILL_POINTS:
-        raise CharacterChangeError(f"A spell holds at most {MAX_SKILL_POINTS} points")
+        raise CharacterChangeError(
+            words.spell_points_at_most.format(max_points=MAX_SKILL_POINTS)
+        )
     free = character.free_skill_points
     game_master_notes = ""
     if is_game_master:
-        words = refusal_words().magic
         if held == 0 and school_refusal(character, spell) is not None:
-            school = character.magic_school or "unchosen"
-            outside = words.game_master_outside_school.format(school=school)
-            game_master_notes += f" ({outside})"
-        if (rung_below := rung_not_held(character, spell)) is not None:
-            past_the_rung = words.game_master_past_the_rung.format(
-                rung_below=rung_below.name
+            school = character.magic_school or words.unchosen
+            game_master_notes += _parenthesised(
+                words.game_master_outside_school.format(school=school)
             )
-            game_master_notes += f" ({past_the_rung})"
+        if (rung_below := rung_not_held(character, spell)) is not None:
+            game_master_notes += _parenthesised(
+                words.game_master_past_the_rung.format(rung_below=rung_below.name)
+            )
     else:
         if refusal := learning_refusal(character, spell):
             raise CharacterChangeError(refusal)
         if points > free:
             raise CharacterChangeError(
-                f"Not enough free skill points: {spell.name} needs {points}, "
-                f"{free} unallocated"
+                words.not_enough_free_points.format(
+                    spell=spell.name, points=points, free=free
+                )
             )
         character.free_skill_points = free - points
     spells[spell_key] = held + points
     character.spells = spells
-    return (
-        f"{spell.name}: {held} → {held + points} points, mastery "
-        f"{format_skill_level(held + points)}{game_master_notes}"
+    line = words.learn_line.format(
+        spell=spell.name,
+        held=held,
+        points=held + points,
+        mastery=format_skill_level(held + points),
     )
+    return line + game_master_notes
 
 
 def grant_mana(character: Character, amount: int, *, is_game_master: bool) -> str:
@@ -524,31 +529,33 @@ def grant_mana(character: Character, amount: int, *, is_game_master: bool) -> st
         CharacterChangeError: A player asked, the amount is out of range, or
             it would lower the Pool below the mana spent.
     """
+    words = refusal_words().magic
     if not is_game_master:
-        raise CharacterChangeError(f"Only a {GAME_MASTER} can grant mana")
+        raise CharacterChangeError(words.grant_game_master_only)
     if amount == 0 or abs(amount) > MAX_MANA_GRANT:
         raise CharacterChangeError(
-            f"Grant between -{MAX_MANA_GRANT} and {MAX_MANA_GRANT} mana, not 0"
+            words.grant_out_of_range.format(limit=MAX_MANA_GRANT)
         )
     before = character.free_spell_points
     after = before + amount
     if not 0 <= after <= MAX_MANA_POOL:
         raise CharacterChangeError(
-            f"The Mana Pool holds {before}; it cannot go to {after}"
+            words.pool_cannot_go.format(before=before, after=after)
         )
     if amount < 0 and after < character.mana_spent:
         raise CharacterChangeError(
-            f"The Mana Pool holds {before} with {character.mana_spent} spent; it "
-            f"cannot go to {after}, below the mana spent"
+            words.pool_below_spent.format(
+                before=before, spent=character.mana_spent, after=after
+            )
         )
     character.free_spell_points = after
-    return f"Mana Pool {before} → {after} ({GAME_MASTER} grant)"
+    return words.grant_line.format(before=before, after=after)
 
 
 #: The casting roll as a roll whose totals a stated total is held to, on the
-#: dice ``battle.magic_rules`` states once (``CASTING_DICE``, issue #48): the
-#: drift test holds them to casting-spells.md and the dice-fidelity test to
-#: the board's own casting roll.
+#: engine's dice, which ``battle.magic_rules`` imports (``CASTING_DICE``,
+#: issues #48 and #168): the drift test holds them to casting-spells.md and
+#: the dice-fidelity test to the board's own casting roll.
 CASTING_ROLL = DiceRollRules(CASTING_DICE)
 
 #: The dice of the DEX roll a spell that must hit adds. casting-spells.md
@@ -556,11 +563,6 @@ CASTING_ROLL = DiceRollRules(CASTING_DICE)
 #: roll") and gives it no dice; the engine reads it as the rules' standard
 #: attribute check, 3d6 ≤ DEX (``tarmar_engine.spells``), and so does this.
 AIM_DICE = "3d6"
-
-#: The refusals a cast off the board gives (issue #18), each written once.
-SPELL_NOT_CASTABLE = "{spell} is not a spell this character can cast; learn it first"
-STATED_CASTING_DICE_GAME_MASTER_ONLY = f"Only a {GAME_MASTER} can state the dice"
-POOL_SHORT = "{spell} costs {cost} mana and the Pool holds {pool}"
 
 #: The attribute field each spell's short attribute name reads.
 _ATTRIBUTE_FIELD_BY_SHORT_NAME = {
@@ -617,26 +619,37 @@ class StoryCast:
 
     @property
     def line(self) -> str:
-        """The history line: the dice, the ceiling, the outcome and the mana."""
-        against = f"{self.attribute} {self.attribute_score}" + (
-            f" {self.injury_penalty:+d} injured" if self.injury_penalty else ""
+        """The history line: the dice, the ceiling, the outcome and the mana,
+        in the words of ``config/characters-refusals.toml``."""
+        words = refusal_words().magic
+        against = (
+            words.cast_against_injured if self.injury_penalty else words.cast_against
+        ).format(
+            attribute=self.attribute,
+            score=self.attribute_score,
+            penalty=f"{self.injury_penalty:+d}",
         )
-        comparison = "≤" if self.succeeded else ">"
-        outcome = "cast" if self.succeeded else "fails"
-        text = (
-            f"casts {self.spell_name}: {self.dice} {comparison} {self.ceiling} "
-            f"({against}): {outcome}"
+        line = words.cast_line_succeeded if self.succeeded else words.cast_line_failed
+        text = line.format(
+            spell=self.spell_name,
+            dice=self.dice,
+            ceiling=self.ceiling,
+            against=against,
         )
         if self.tier:
-            text += f", {self.tier}"
-        text += f"; {self.mana_spent} mana spent"
-        if self.mana_refund:
-            text += f" after {self.mana_refund} back"
-        text += f", {self.mana_left} left"
+            text += words.cast_tier.format(tier=self.tier)
+        mana = (
+            words.cast_mana_spent_after_refund
+            if self.mana_refund
+            else words.cast_mana_spent
+        )
+        text += mana.format(
+            spent=self.mana_spent, refund=self.mana_refund, left=self.mana_left
+        )
         if self.runaway:
-            text += f"; a Runaway starts, which the {GAME_MASTER} runs"
+            text += words.cast_runaway
         if self.hit:
-            text += f"; {self.hit}"
+            text += words.cast_hit.format(hit=self.hit)
         return text + game_master_call_note(self.game_master_call)
 
 
@@ -712,9 +725,10 @@ def cast_in_story(
     Raises:
         CharacterChangeError: Any refusal above.
     """
+    words = refusal_words().magic
     spell = SPELLS.get(spell_key)
     if spell is None:
-        raise CharacterChangeError(f"Unknown spell: {spell_key}")
+        raise CharacterChangeError(words.unknown_spell.format(spell_key=spell_key))
     if never_cast := never_cast_words(spell):
         raise CharacterChangeError(never_cast)
     overridden: list[str] = []
@@ -722,18 +736,20 @@ def cast_in_story(
     if unconscious is not None:
         if not is_game_master or not character.is_alive:
             raise CharacterChangeError(unconscious)
-        overridden.append("unconscious")
+        overridden.append(words.cast_call_unconscious)
     if seated_in_a_live_fight(character):
-        raise CharacterChangeError(f"{character.name} {CAST_ON_THE_BOARD}")
+        raise CharacterChangeError(words.cast_on_the_board.format(name=character.name))
     if not get_skill_level(spell_points(character, spell.key)):
         if not is_game_master:
-            raise CharacterChangeError(SPELL_NOT_CASTABLE.format(spell=spell.name))
-        overridden.append(f"{spell.name} is not on the record")
+            raise CharacterChangeError(
+                words.spell_not_castable.format(spell=spell.name)
+            )
+        overridden.append(words.cast_call_not_on_the_record.format(spell=spell.name))
     if stated_total is not None:
         if not is_game_master:
-            raise CharacterChangeError(STATED_CASTING_DICE_GAME_MASTER_ONLY)
+            raise CharacterChangeError(words.stated_dice_game_master_only)
         check_stated_total(CASTING_ROLL, stated_total)
-        overridden.append("the dice stated")
+        overridden.append(words.cast_call_dice_stated)
     attribute_field = _ATTRIBUTE_FIELD_BY_SHORT_NAME[spell.attribute]
     score = effective_score(character, attribute_field)
     if score is None:
@@ -748,18 +764,22 @@ def cast_in_story(
     if pool < cost:
         if not is_game_master:
             raise CharacterChangeError(
-                POOL_SHORT.format(spell=spell.name, cost=cost, pool=pool)
+                words.pool_short.format(spell=spell.name, cost=cost, pool=pool)
             )
-        overridden.append(f"{cost - pool} mana past the Pool, not spent")
+        overridden.append(words.cast_call_past_the_pool.format(short=cost - pool))
     if stated_total is not None:
         total = stated_total
-        dice = f"{CASTING_DICE} {STATED_BY_A_GAME_MASTER} = {stated_total}"
+        dice = refusal_words().skill_checks.stated_dice.format(
+            dice=CASTING_DICE, total=stated_total
+        )
     else:
         total, dice = roll_dice_logged(CASTING_DICE, roller)
         # The dice log keeps the dice the server rolled, as the sheet's
         # creation and background rolls and the survival save do; a total
         # stated from the table is in the history only.
-        append_dice_log(character, f"{spell.name} cast: {dice}")
+        append_dice_log(
+            character, words.dice_log_cast.format(spell=spell.name, dice=dice)
+        )
     injured = injury_penalty(character)
     ceiling = loaded_casting_success_ceiling(score + injured)
     succeeded = total <= ceiling
@@ -782,7 +802,9 @@ def cast_in_story(
         hit, aim_dice = _hit_roll(
             aim_dexterity + injured, roller, server_rolled=stated_total is not None
         )
-        append_dice_log(character, f"{spell.name} to hit: {aim_dice}")
+        append_dice_log(
+            character, words.dice_log_to_hit.format(spell=spell.name, dice=aim_dice)
+        )
     return StoryCast(
         spell=spell.key,
         spell_name=spell.name,
@@ -829,10 +851,7 @@ def _hit_roll(
         as the dice log keeps them.
     """
     total, dice = roll_dice_logged(AIM_DICE, roller)
-    landed = total <= target
-    rolled_by = " rolled by the server" if server_rolled else ""
-    line = (
-        f"to hit{rolled_by}, {dice} {'≤' if landed else '>'} {target} (DEX): "
-        f"{'hits' if landed else 'misses'}"
-    )
-    return line, dice
+    words = refusal_words().magic
+    line = words.hit_landed if total <= target else words.hit_missed
+    rolled_by = words.hit_rolled_by_the_server if server_rolled else ""
+    return line.format(rolled_by=rolled_by, dice=dice, target=target), dice

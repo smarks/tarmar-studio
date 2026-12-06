@@ -13,6 +13,8 @@ const CONFIG = {
     skillCheckUrl: '/tarmar/characters/7/skill-check/',
     coinUrl: '/tarmar/characters/7/coin/',
     castSpellUrl: '/tarmar/characters/7/cast-spell/',
+    // The sentence the page sends: the server's words, filled by the script.
+    statedDice: '{dice} stated by the table = {total}',
 };
 
 /** A check shaped like the endpoint's, with numbers the module must not redo. */
@@ -160,7 +162,7 @@ test('names a natural and a stated roll', async () => {
     document.getElementById('roll').click();
     await flush();
     expect(document.getElementById('check-result').textContent).toContain(
-        `2d6 stated by a ${TEST_ROLE_NAMES.human.formal} = 2`
+        '2d6 stated by the table = 2'
     );
     expect(document.getElementById('check-result').textContent).toContain('(natural 2)');
 });

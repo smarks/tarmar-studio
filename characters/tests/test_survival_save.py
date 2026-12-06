@@ -7,6 +7,7 @@ Ruling: a survival save is rolled once, by code, and recorded.
 """
 
 import math
+from unittest.mock import patch
 
 from django.urls import reverse
 
@@ -64,6 +65,18 @@ class SurvivalSaveTest(BaseTestCase):
         self.assertEqual((line["old"], line["new"]), (pools, result.note))
         self.assertEqual(line["by"], "alice")
         self.assertFalse(character.is_played)
+
+    def test_the_save_rolls_the_engines_survival_dice(self) -> None:
+        # Issue #168: the sheet rolls the dice the engine's constant names,
+        # the same the board's phase 6 rolls, not dice of its own.
+        with patch.object(services, "SURVIVAL_SAVE_DICE", "2d6"):
+            result = roll_survival_save(
+                self.character.pk, actor=self.player, roller=FacesRoller(4, 4)
+            )
+        self.assertEqual(
+            result.note,
+            "survival save, 2d6: [4, 4] = 8 ≤ 12 (CON 12): survives this turn",
+        )
 
     def test_a_failed_save_is_death_on_the_record(self) -> None:
         result = roll_survival_save(
@@ -233,6 +246,12 @@ class SurvivalSaveEndpointTest(BaseTestCase):
         html = self.client.get(self.sheet_url).content.decode()
         self.assertIn(SAVE_BUTTON, html)
         self.assertIn("Roll the survival save (3d6 &le; 12)", html)
+        # The button names the engine's dice (issue #168).
+        with patch("characters.models.SURVIVAL_SAVE_DICE", "2d6"):
+            html = self.client.get(self.sheet_url).content.decode()
+        self.assertIn("Roll the survival save (2d6 &le; 12)", html)
+        # So does the note under the injury table.
+        self.assertIn("Survival save is 2d6 &le;", html)
         # A public character's sheet is readable by anyone signed in; its
         # save is not theirs to roll.
         self.character.is_public = True

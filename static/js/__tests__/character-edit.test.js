@@ -3166,6 +3166,8 @@ describe('autosave wiring', () => {
             method: 'POST',
             headers: { 'X-CSRFToken': 'test-token', 'Content-Type': 'application/json' },
             body: JSON.stringify({ field: 'name', value: 'Renamed' }),
+            // The queue gives up on a save that does not answer (#241).
+            signal: expect.any(AbortSignal),
         });
     });
 });

@@ -7,6 +7,11 @@ the board's own ceiling (``battle.magic_rules.loaded_casting_success_ceiling``).
 
 Most tests seat invented magic rules (``battle.tests.magic_fixtures``), so the
 totals they pin hold under any canon; the last class reads the loaded canon's.
+
+The cast's words are the ``[magic]`` table of ``config/characters-refusals.toml``
+(tarmar-studio #194), Spencer's to edit, so the classes that read them run under
+the fixed words (``characters.tests.fixed_refusals``): each sentence is its own
+key, so a line that reaches the player proves which key it was built from.
 """
 
 import re
@@ -61,6 +66,12 @@ CAST_KEYS = sorted(key for key, spell in SPELLS.items() if not spell.generic_cou
 LIVE_FIGHT = "characters.magic.seated_in_a_live_fight"
 
 
+def magic_words():
+    """The configured words of ``characters.magic`` (``[magic]`` in
+    ``config/characters-refusals.toml``), which Spencer may reword."""
+    return refusal_words().magic
+
+
 def faces_for(total: int) -> FacesRoller:
     """A roller whose every roll lands on casting faces summing to ``total``."""
     return FacesRoller(*casting_faces(total))
@@ -90,6 +101,7 @@ class StoryCastTestCase(BaseTestCase):
         )
 
 
+@with_fixed_refusals
 class CastingRollTest(StoryCastTestCase):
     def test_a_success_spends_the_spells_level_and_rolls_to_hit(self):
         cast = self.cast(total=9)
@@ -99,14 +111,26 @@ class CastingRollTest(StoryCastTestCase):
             (cast.mana_spent, cast.mana_left), (BOLT.level, 6 - BOLT.level)
         )
         self.assertEqual(self.caster.mana_spent, BOLT.level)
-        self.assertIn(
-            f"casts {BOLT.name}: 3d6: [6, 2, 1] = 9 ≤ 11 (INT 14): cast; "
-            f"{BOLT.level} mana spent, {6 - BOLT.level} left",
-            cast.line,
-        )
+        words = magic_words()
+        against = words.cast_against.format(attribute="INT", score=14)
         # "Magic requiring hitting a target needs an additional DEX roll."
-        self.assertEqual(cast.hit, "to hit, 3d6: [6, 2, 1] = 9 ≤ 12 (DEX): hits")
-        self.assertIn(cast.hit, cast.line)
+        self.assertEqual(
+            cast.hit,
+            words.hit_landed.format(rolled_by="", dice="3d6: [6, 2, 1] = 9", target=12),
+        )
+        self.assertEqual(
+            cast.line,
+            words.cast_line_succeeded.format(
+                spell=BOLT.name,
+                dice="3d6: [6, 2, 1] = 9",
+                ceiling=11,
+                against=against,
+            )
+            + words.cast_mana_spent.format(
+                spent=BOLT.level, refund=0, left=6 - BOLT.level
+            )
+            + words.cast_hit.format(hit=cast.hit),
+        )
 
     def test_the_aim_is_the_boards_dex_with_worn_armour(self):
         # The board aims under combat_dexterity_without_modifiers: worn
@@ -119,16 +143,29 @@ class CastingRollTest(StoryCastTestCase):
             {"item_id": "chainmail", "quantity": 1, "in_pack": False, "equipped": True}
         ]
         cast = self.cast(total=12 + penalty)
-        self.assertTrue(cast.hit.endswith(f"≤ {12 + penalty} (DEX): hits"), cast.hit)
+        self.assertEqual(
+            cast.hit,
+            magic_words().hit_landed.format(
+                rolled_by="", dice=cast.dice, target=12 + penalty
+            ),
+        )
         cast = self.cast(total=12 + penalty + 1)
-        self.assertIn(f"> {12 + penalty} (DEX): misses", cast.hit)
+        self.assertEqual(
+            cast.hit,
+            magic_words().hit_missed.format(
+                rolled_by="", dice=cast.dice, target=12 + penalty
+            ),
+        )
 
     def test_the_injury_table_lowers_the_aim_too(self):
         fatigue = self.caster.fatigue
         assert fatigue is not None, "the caster's Fatigue pool is known"
         self.caster.fatigue_damage = fatigue - 3
         cast = self.cast(total=11)
-        self.assertIn("> 10 (DEX): misses", cast.hit)
+        self.assertEqual(
+            cast.hit,
+            magic_words().hit_missed.format(rolled_by="", dice=cast.dice, target=10),
+        )
 
     def test_a_spell_that_need_not_hit_rolls_no_dex(self):
         self.assertEqual(self.cast(HEAL, total=6).hit, "")
@@ -144,7 +181,17 @@ class CastingRollTest(StoryCastTestCase):
         cast = self.cast(total=10)
         self.assertFalse(cast.succeeded)
         self.assertEqual((cast.mana_spent, self.caster.mana_spent), (0, 0))
-        self.assertIn("= 10 > 8 (INT 8): fails; 0 mana spent, 6 left", cast.line)
+        words = magic_words()
+        self.assertEqual(
+            cast.line,
+            words.cast_line_failed.format(
+                spell=BOLT.name,
+                dice=cast.dice,
+                ceiling=8,
+                against=words.cast_against.format(attribute="INT", score=8),
+            )
+            + words.cast_mana_spent.format(spent=0, refund=0, left=6),
+        )
         self.assertEqual(cast.hit, "")
 
     def test_the_fumble_floor_fails_a_total_under_the_attribute_and_spends(self):
@@ -160,15 +207,21 @@ class CastingRollTest(StoryCastTestCase):
         cast = self.cast(total=13)
         self.assertTrue(cast.runaway)
         self.assertEqual(cast.mana_spent, BOLT.level)
-        self.assertIn("a Runaway starts, which the Game Master runs", cast.line)
+        self.assertIn(magic_words().cast_runaway, cast.line)
 
     def test_a_success_tier_gives_mana_back(self):
         cast = self.cast(total=4)
         self.assertEqual(cast.tier, "Bright cast")
         self.assertEqual((cast.mana_refund, cast.mana_spent), (1, BOLT.level - 1))
         self.assertEqual(self.caster.mana_spent, BOLT.level - 1)
-        self.assertIn(", Bright cast;", cast.line)
-        self.assertIn(f"{BOLT.level - 1} mana spent after 1 back", cast.line)
+        words = magic_words()
+        self.assertIn(words.cast_tier.format(tier="Bright cast"), cast.line)
+        self.assertIn(
+            words.cast_mana_spent_after_refund.format(
+                spent=BOLT.level - 1, refund=1, left=6 - BOLT.level + 1
+            ),
+            cast.line,
+        )
 
     def test_the_injury_table_lowers_the_attribute(self):
         fatigue = self.caster.fatigue
@@ -181,9 +234,15 @@ class CastingRollTest(StoryCastTestCase):
         cast = self.cast(total=11)
         self.assertEqual(cast.ceiling, 10)
         self.assertFalse(cast.succeeded)
-        self.assertIn("(INT 12 -2 injured)", cast.line)
+        self.assertIn(
+            magic_words().cast_against_injured.format(
+                attribute="INT", score=12, penalty="-2"
+            ),
+            cast.line,
+        )
 
 
+@with_fixed_refusals
 class PlayerHeldToTheRulesTest(StoryCastTestCase):
     def assert_refused(self, reason, **cast_options):
         spent_before = self.caster.mana_spent
@@ -193,39 +252,68 @@ class PlayerHeldToTheRulesTest(StoryCastTestCase):
         self.assertEqual(self.caster.mana_spent, spent_before)
 
     def test_a_spell_not_on_the_record_is_refused(self):
-        self.assert_refused("learn it first", spell=SPELLS["fire_ball"])
+        self.assert_refused(
+            magic_words().spell_not_castable.format(spell=SPELLS["fire_ball"].name),
+            spell=SPELLS["fire_ball"],
+        )
         self.caster.spells = {BOLT.key: 0}
-        self.assert_refused("learn it first")
+        self.assert_refused(magic_words().spell_not_castable.format(spell=BOLT.name))
 
     def test_the_pool_must_hold_the_whole_cost(self):
         self.caster.mana_spent = 6 - BOLT.level + 1
-        self.assert_refused(f"costs {BOLT.level} mana and the Pool holds")
+        self.assert_refused(
+            magic_words().pool_short.format(
+                spell=BOLT.name, cost=BOLT.level, pool=BOLT.level - 1
+            )
+        )
 
     def test_only_a_game_master_states_the_dice(self):
-        self.assert_refused("Only a Game Master can state the dice", stated_total=5)
+        self.assert_refused(magic_words().stated_dice_game_master_only, stated_total=5)
 
     def test_an_unconscious_caster_casts_nothing(self):
         self.caster.fatigue_damage = self.caster.fatigue
-        self.assert_refused("is unconscious")
+        self.assert_refused(
+            refusal_words().skill_checks.unconscious.format(name=self.caster.name)
+        )
 
     def test_a_dead_caster_casts_nothing_even_for_a_game_master(self):
         self.caster.is_alive = False
-        self.assert_refused("is dead", is_game_master=True)
+        self.assert_refused(
+            refusal_words().skill_checks.dead.format(name=self.caster.name),
+            is_game_master=True,
+        )
 
     def test_nobody_casts_here_for_a_character_on_a_live_board(self):
         with patch(LIVE_FIGHT, return_value=True):
-            self.assert_refused("is fighting on the board", is_game_master=True)
+            self.assert_refused(
+                magic_words().cast_on_the_board.format(name=self.caster.name),
+                is_game_master=True,
+            )
 
     def test_a_spell_that_must_hit_needs_dex_before_anything_is_rolled(self):
         self.caster.dexterity = None
-        self.assert_refused("Dexterity is not recorded yet", is_game_master=True)
+        self.assert_refused(
+            refusal_words().skill_checks.attribute_not_recorded.format(
+                attribute="Dexterity"
+            ),
+            is_game_master=True,
+        )
         self.assertEqual(self.cast(HEAL, total=6).mana_spent, HEAL.level)
 
     def test_an_unknown_spell_and_an_unrecorded_attribute_are_refused(self):
-        with self.assertRaises(CharacterChangeError):
+        with self.assertRaises(CharacterChangeError) as refused:
             cast_in_story(self.caster, "wish", is_game_master=True)
+        self.assertEqual(
+            str(refused.exception),
+            magic_words().unknown_spell.format(spell_key="wish"),
+        )
         self.caster.intelligence = None
-        self.assert_refused("Intelligence is not recorded yet", is_game_master=True)
+        self.assert_refused(
+            refusal_words().skill_checks.attribute_not_recorded.format(
+                attribute="Intelligence"
+            ),
+            is_game_master=True,
+        )
 
     @with_fixed_refusals
     def test_nobody_casts_a_counter_even_one_on_the_record(self):
@@ -244,14 +332,16 @@ class PlayerHeldToTheRulesTest(StoryCastTestCase):
                 self.assertEqual(self.caster.dice_log, "")
 
 
+@with_fixed_refusals
 class GameMasterOverridesTest(StoryCastTestCase):
     def test_a_game_master_casts_a_spell_off_the_record_and_it_is_named(self):
         cast = self.cast(SPELLS["fire_ball"], total=9, is_game_master=True)
         self.assertTrue(cast.succeeded)
-        self.assertIn("Fire Ball is not on the record", cast.game_master_call)
-        self.assertIn(
-            game_master_call_note("Fire Ball is not on the record"), cast.line
+        off_the_record = magic_words().cast_call_not_on_the_record.format(
+            spell="Fire Ball"
         )
+        self.assertIn(off_the_record, cast.game_master_call)
+        self.assertIn(game_master_call_note(off_the_record), cast.line)
 
     def test_past_the_pool_spends_only_what_is_there(self):
         self.caster.mana_spent = 5
@@ -259,14 +349,20 @@ class GameMasterOverridesTest(StoryCastTestCase):
         self.assertEqual((cast.mana_spent, self.caster.mana_spent), (1, 6))
         self.assertEqual(cast.mana_left, 0)
         self.assertIn(
-            f"{BOLT.level - 1} mana past the Pool, not spent", cast.game_master_call
+            magic_words().cast_call_past_the_pool.format(short=BOLT.level - 1),
+            cast.game_master_call,
         )
 
     def test_a_stated_total_is_judged_as_a_rolled_one(self):
         cast = self.cast(is_game_master=True, stated_total=13, roller=None)
-        self.assertEqual(cast.dice, f"{CASTING_DICE} stated by a Game Master = 13")
+        self.assertEqual(
+            cast.dice,
+            refusal_words().skill_checks.stated_dice.format(
+                dice=CASTING_DICE, total=13
+            ),
+        )
         self.assertTrue(cast.runaway)
-        self.assertIn("the dice stated", cast.game_master_call)
+        self.assertIn(magic_words().cast_call_dice_stated, cast.game_master_call)
         lowest, highest = dice_total_range(CASTING_DICE)
         for total in (lowest - 1, highest + 1):
             with self.subTest(total=total), self.assertRaises(CharacterChangeError):
@@ -281,12 +377,19 @@ class GameMasterOverridesTest(StoryCastTestCase):
 
     def test_the_aim_after_a_stated_total_says_the_server_rolled_it(self):
         cast = self.cast(is_game_master=True, stated_total=9)
-        self.assertTrue(cast.hit.startswith("to hit rolled by the server, 3d6: "))
+        self.assertEqual(
+            cast.hit,
+            magic_words().hit_landed.format(
+                rolled_by=magic_words().hit_rolled_by_the_server,
+                dice="3d6: [6, 2, 1] = 9",
+                target=12,
+            ),
+        )
 
     def test_a_game_master_calls_a_cast_for_an_unconscious_caster(self):
         self.caster.fatigue_damage = self.caster.fatigue
         cast = self.cast(total=9, is_game_master=True)
-        self.assertIn("unconscious", cast.game_master_call)
+        self.assertIn(magic_words().cast_call_unconscious, cast.game_master_call)
 
     def test_an_ordinary_game_master_cast_names_no_call(self):
         self.assertEqual(self.cast(total=9, is_game_master=True).game_master_call, "")
@@ -326,6 +429,7 @@ class LoadedCanonCeilingTest(BaseTestCase):
         self.assertTrue(under.succeeded)
 
 
+@with_fixed_refusals
 class CastEndpointTest(BaseTestCase):
     """The sheet's cast control: one locked change, saved whole or not at all."""
 
@@ -363,7 +467,12 @@ class CastEndpointTest(BaseTestCase):
         entry = self.caster.history[-1]
         self.assertEqual(entry["field"], CAST_HISTORY_FIELD)
         self.assertEqual(entry["new"], data["cast"]["line"])
-        self.assertIn(f"{HEAL.name} cast: 3d6: [4, 1, 1] = 6", self.caster.dice_log)
+        self.assertIn(
+            magic_words().dice_log_cast.format(
+                spell=HEAL.name, dice="3d6: [4, 1, 1] = 6"
+            ),
+            self.caster.dice_log,
+        )
         self.assertIn(data["cast"]["line"], data["recent_changes_html"])
 
     def test_a_refused_cast_writes_nothing(self):
@@ -385,9 +494,12 @@ class CastEndpointTest(BaseTestCase):
         self.assertEqual(response.status_code, 200, response.content)
         cast = response.json()["cast"]
         self.assertTrue(cast["runaway"])
-        self.assertIn("Fire Ball is not on the record", cast["game_master_call"])
+        self.assertIn(
+            magic_words().cast_call_not_on_the_record.format(spell="Fire Ball"),
+            cast["game_master_call"],
+        )
         self.caster.refresh_from_db()
-        self.assertNotIn("Fire Ball cast", self.caster.dice_log)
+        self.assertNotIn("Fire Ball", self.caster.dice_log)
 
     def test_another_players_character_is_refused(self):
         self.login_as(self.create_user("stranger"))
@@ -401,8 +513,15 @@ class CastEndpointTest(BaseTestCase):
         self.assertEqual(response.status_code, 200, response.content)
         self.caster.refresh_from_db()
         log_lines = self.caster.dice_log.splitlines()
-        self.assertIn(f"{BOLT.name} cast: 3d6: [6, 2, 1] = 9", log_lines)
-        self.assertIn(f"{BOLT.name} to hit: 3d6: [6, 2, 1] = 9", log_lines)
+        words = magic_words()
+        self.assertIn(
+            words.dice_log_cast.format(spell=BOLT.name, dice="3d6: [6, 2, 1] = 9"),
+            log_lines,
+        )
+        self.assertIn(
+            words.dice_log_to_hit.format(spell=BOLT.name, dice="3d6: [6, 2, 1] = 9"),
+            log_lines,
+        )
 
     def test_a_stated_total_logs_only_the_aim_the_server_rolled(self):
         self.login_as(self.create_dm())
@@ -410,21 +529,33 @@ class CastEndpointTest(BaseTestCase):
         self.assertEqual(response.status_code, 200, response.content)
         self.caster.refresh_from_db()
         log_lines = self.caster.dice_log.splitlines()
-        self.assertIn(f"{BOLT.name} to hit: 3d6: [6, 2, 1] = 9", log_lines)
-        self.assertFalse(
-            [line for line in log_lines if line.startswith(f"{BOLT.name} cast:")]
+        words = magic_words()
+        self.assertIn(
+            words.dice_log_to_hit.format(spell=BOLT.name, dice="3d6: [6, 2, 1] = 9"),
+            log_lines,
         )
+        self.assertNotIn(
+            words.dice_log_cast.format(spell=BOLT.name, dice="3d6: [6, 2, 1] = 9"),
+            log_lines,
+        )
+        self.assertEqual(len(log_lines), 1)
         entry = self.caster.history[-1]
         self.assertEqual(entry["field"], CAST_HISTORY_FIELD)
-        self.assertIn(f"{CASTING_DICE} stated by a Game Master = 9", entry["new"])
-        self.assertIn("to hit rolled by the server", entry["new"])
+        self.assertIn(
+            refusal_words().skill_checks.stated_dice.format(dice=CASTING_DICE, total=9),
+            entry["new"],
+        )
+        self.assertIn(words.hit_rolled_by_the_server.strip(), entry["new"])
 
     def test_a_character_on_a_live_board_is_refused_and_nothing_is_written(self):
         self.login_as(self.owner)
         with patch(LIVE_FIGHT, return_value=True):
             response = self.post({"spell": HEAL.key})
         self.assertEqual(response.status_code, 400)
-        self.assertIn("is fighting on the board", response.json()["error"])
+        self.assertEqual(
+            response.json()["error"],
+            magic_words().cast_on_the_board.format(name=self.caster.name),
+        )
         self.caster.refresh_from_db()
         self.assertEqual((self.caster.mana_spent, self.caster.dice_log), (0, ""))
         self.assertFalse(self.caster.history)

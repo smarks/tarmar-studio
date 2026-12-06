@@ -34,6 +34,7 @@ from typing import Any
 
 from django.db import transaction
 from django.db.models import Q
+from tarmar_engine.engine import SURVIVAL_SAVE_DICE
 
 from accounts.models import User
 from battle.magic_rules import magic_schools
@@ -58,11 +59,11 @@ from .dice import (
     location_effects,
     location_skill_choices,
     point_buy_log_line,
-    roll_3d6_logged,
     roll_attribute_logged,
     roll_d6_logged,
     roll_d100,
     roll_demon_die_logged,
+    roll_dice_logged,
     roll_expression,
     roll_literacy_logged,
     roll_location_logged,
@@ -3385,10 +3386,6 @@ SURVIVAL_SAVE_ON_THE_BOARD = (
     "is fighting on the board, which rolls the survival save each turn itself"
 )
 
-#: Why nobody casts off the board for a fighting character (issue #18), after
-#: the character's name: the board's own turns cast.
-CAST_ON_THE_BOARD = "is fighting on the board, which casts on its own turns; cast there"
-
 #: The history field a survival save is kept under.
 SURVIVAL_SAVE_FIELD = "survival save"
 
@@ -3509,7 +3506,7 @@ def apply_survival_save(
     assert condition is not None and condition.survival_save_target is not None
     penalty = condition.survival_save_penalty or 0
     target = condition.survival_save_target + penalty
-    total, log = roll_3d6_logged(roller)
+    total, log = roll_dice_logged(SURVIVAL_SAVE_DICE, roller)
     against = f"CON {condition.survival_save_target}" + (
         f" {penalty}" if penalty else ""
     )

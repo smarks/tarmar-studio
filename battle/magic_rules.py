@@ -145,6 +145,11 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, TypedDict
 
+# The dice the engine makes a casting roll on, ``tarmar_engine.engine``'s
+# (issue #168): the loader holds the canon's casting totals to their range,
+# and ``gm.engine`` states them in the prompt (issue #48). Imported here so
+# the studio's callers read them from this module, as they always have.
+from tarmar_engine.engine import CASTING_DICE
 from tarmar_engine.magic import (
     BorrowingRules,
     CastingEnding,
@@ -175,13 +180,6 @@ from characters.rules import PercentileTable, TableRow
 from common.rolling import dice_total_range
 from reference.paths import MAGIC_RULES_FILE
 from reference.rules_file import RulesFileError, RulesFileReader, repeats_problem
-
-#: The dice the engine makes a casting roll on. ``tarmar_engine`` rolls them
-#: inline and exports no constant, so this is the studio's one statement of
-#: them: the loader holds the canon's casting totals to their range, and
-#: ``gm.engine`` states them in the prompt, where the survival save, rolled on
-#: the same dice, is said beside them (issue #48).
-CASTING_DICE = "3d6"
 
 TIER_FIELDS = ("key", "label", "natural_totals", "effect_bonus", "mana_refund")
 #: The fields every failure band carries, the Control Roll's and the Debt

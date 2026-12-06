@@ -124,6 +124,12 @@ class ImportServiceWords:
     )
 
 
+#: The names the help entries fill the engine's dice under (issue #168):
+#: ``characters.help_text`` fills them, the entries below may use them.
+SURVIVAL_SAVE_DICE_NAME = "survival_save_dice"
+CASTING_DICE_NAME = "casting_dice"
+
+
 @dataclass(frozen=True)
 class HelpTextWords:
     """``characters.help_text``'s configured words: every sentence of the
@@ -133,7 +139,10 @@ class HelpTextWords:
     ``characters.help_text.GOVERNS_KEY_SUFFIX`` names. The entries that
     state no number a rules file holds, each in whole, under the keys
     ``<entry>_help`` (``characters.help_text.WRITTEN_KEY_SUFFIX``). The rest
-    are the sentences the loaded rules' numbers are filled into."""
+    are the sentences the loaded rules' numbers are filled into. The
+    entries that name the survival save's or the casting roll's dice take
+    them from the engine (:data:`SURVIVAL_SAVE_DICE_NAME`,
+    :data:`CASTING_DICE_NAME`)."""
 
     game_master_started_skills: str = sentence("skills", required=("skills",))
     strength_governs: str = sentence()
@@ -149,13 +158,13 @@ class HelpTextWords:
     attribute_check: str = sentence("attribute", "dice", required=("attribute",))
     any_attribute: str = sentence()
     body_help: str = sentence(*ROLE_PLACEHOLDERS)
-    injury_thresholds_help: str = sentence(*ROLE_PLACEHOLDERS)
-    survival_save_help: str = sentence(*ROLE_PLACEHOLDERS)
+    injury_thresholds_help: str = sentence(*ROLE_PLACEHOLDERS, SURVIVAL_SAVE_DICE_NAME)
+    survival_save_help: str = sentence(*ROLE_PLACEHOLDERS, SURVIVAL_SAVE_DICE_NAME)
     physical_help: str = sentence(*ROLE_PLACEHOLDERS)
     mental_help: str = sentence(*ROLE_PLACEHOLDERS)
     appearance_help: str = sentence(*ROLE_PLACEHOLDERS)
     provenance_class_help: str = sentence(*ROLE_PLACEHOLDERS)
-    free_spell_points_help: str = sentence(*ROLE_PLACEHOLDERS)
+    free_spell_points_help: str = sentence(*ROLE_PLACEHOLDERS, CASTING_DICE_NAME)
     experience_term_help: str = sentence(*ROLE_PLACEHOLDERS)
     total_xp_help: str = sentence(*ROLE_PLACEHOLDERS)
     armor_stops_help: str = sentence(*ROLE_PLACEHOLDERS)
@@ -237,12 +246,18 @@ class CreatePageWords:
 
 @dataclass(frozen=True)
 class MagicWords:
-    """``characters.magic``'s words for learning a spell: why a player may not
-    learn one outside their school (issue #18) or above a rung they do not
-    hold, an element's (tarmar-studio#191) or the Counter ladder's (#208), and
-    how a Game Master teaching one past either is recorded; and why nobody
+    """``characters.magic``'s words, and the school and spell checks of
+    ``characters.models`` that it shares.
+
+    Learning a spell: why a player may not learn one outside their school
+    (issue #18) or above a rung they do not hold, an element's
+    (tarmar-studio#191) or the Counter ladder's (#208), how a Game Master
+    teaching one past either is recorded, and the history line of a learning
+    (tarmar-studio#194). Choosing a school, granting mana and casting off the
+    board: each refusal and each history line they write (#194). And why nobody
     casts a spell that is learned and never cast (#208), with what a list of
-    known spells prints for one in place of a cost and a roll."""
+    known spells prints for one in place of a cost and a roll.
+    """
 
     school_first: str = sentence()
     outside_school: str = sentence(
@@ -253,6 +268,88 @@ class MagicWords:
     game_master_past_the_rung: str = sentence("rung_below", required=("rung_below",))
     never_cast: str = sentence("spell", required=("spell",))
     never_cast_cell: str = sentence()
+    unchosen: str = sentence()
+    school_already_held: str = sentence("school", required=("school",))
+    school_roll_first: str = sentence()
+    school_already_chosen: str = sentence("held", required=("held",))
+    school_not_opened: str = sentence("roll", "label", "schools", required=("schools",))
+    school_change_line: str = sentence("held", "school", required=("school",))
+    game_master_school_no_roll: str = sentence()
+    game_master_school_outside_roll: str = sentence("label")
+    no_schools_named: str = sentence()
+    not_a_named_school: str = sentence("school", "schools", required=("school",))
+    school_roll_range: str = sentence("top", "value", required=("value",))
+    unknown_spell: str = sentence("spell_key", required=("spell_key",))
+    invest_at_least_one: str = sentence()
+    spell_points_at_most: str = sentence("max_points", required=("max_points",))
+    not_enough_free_points: str = sentence(
+        "spell", "points", "free", required=("points", "free")
+    )
+    learn_line: str = sentence(
+        "spell", "held", "points", "mastery", required=("spell", "points")
+    )
+    spells_not_a_table: str = sentence()
+    spell_points_not_whole: str = sentence("spell_key", required=("spell_key",))
+    spell_points_out_of_range: str = sentence(
+        "spell_key", "max_points", required=("spell_key",)
+    )
+    grant_game_master_only: str = sentence()
+    grant_out_of_range: str = sentence("limit", required=("limit",))
+    pool_cannot_go: str = sentence("before", "after", required=("after",))
+    pool_below_spent: str = sentence("before", "spent", "after", required=("after",))
+    grant_line: str = sentence("before", "after", required=("before", "after"))
+    cast_on_the_board: str = sentence("name", required=("name",))
+    spell_not_castable: str = sentence("spell", required=("spell",))
+    stated_dice_game_master_only: str = sentence()
+    pool_short: str = sentence("spell", "cost", "pool", required=("cost", "pool"))
+    cast_call_unconscious: str = sentence()
+    cast_call_not_on_the_record: str = sentence("spell", required=("spell",))
+    cast_call_dice_stated: str = sentence()
+    cast_call_past_the_pool: str = sentence("short", required=("short",))
+    cast_against: str = sentence("attribute", "score", required=("attribute", "score"))
+    cast_against_injured: str = sentence(
+        "attribute", "score", "penalty", required=("attribute", "score", "penalty")
+    )
+    cast_line_succeeded: str = sentence(
+        "spell", "dice", "ceiling", "against", required=("dice", "ceiling", "against")
+    )
+    cast_line_failed: str = sentence(
+        "spell", "dice", "ceiling", "against", required=("dice", "ceiling", "against")
+    )
+    cast_tier: str = sentence("tier", required=("tier",))
+    cast_mana_spent: str = sentence("spent", "left", required=("spent", "left"))
+    cast_mana_spent_after_refund: str = sentence(
+        "spent", "refund", "left", required=("spent", "refund", "left")
+    )
+    cast_runaway: str = sentence()
+    cast_hit: str = sentence("hit", required=("hit",))
+    hit_landed: str = sentence(
+        "rolled_by", "dice", "target", required=("rolled_by", "dice", "target")
+    )
+    hit_missed: str = sentence(
+        "rolled_by", "dice", "target", required=("rolled_by", "dice", "target")
+    )
+    hit_rolled_by_the_server: str = sentence()
+    dice_log_cast: str = sentence("spell", "dice", required=("dice",))
+    dice_log_to_hit: str = sentence("spell", "dice", required=("dice",))
+
+
+@dataclass(frozen=True)
+class SkillChecksWords:
+    """``characters.skill_checks``' refusals that every roll off the board
+    shares, a cast included (tarmar-studio #194): why a dead or unconscious
+    character rolls nothing, why a roll under an unrecorded attribute is
+    refused, and why a stated total the dice cannot make is."""
+
+    dead: str = sentence("name", required=("name",))
+    unconscious: str = sentence("name", required=("name",))
+    attribute_not_recorded: str = sentence("attribute", required=("attribute",))
+    stated_total_range: str = sentence(
+        "dice", "minimum", "maximum", required=("dice", "minimum", "maximum")
+    )
+    stated_dice: str = sentence("dice", "total", required=("dice", "total"))
+    named_by: str = sentence("attribute", required=("attribute",))
+    modifier_set_by: str = sentence("modifier", required=("modifier",))
 
 
 @dataclass(frozen=True)
@@ -292,6 +389,7 @@ class CharactersRefusalWords:
     help_text: HelpTextWords
     create_page: CreatePageWords
     magic: MagicWords
+    skill_checks: SkillChecksWords
     sheet: SheetWords
     attack: AttackWords
     models: ModelsWords

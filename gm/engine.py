@@ -12,12 +12,11 @@ which are built from the canon's ``magic-rules.json``, as are the core
 section's Anchor rolls and the push's payoff (issue #150).
 Left as code, for stages 6 and 7 or because no rules file holds them yet:
 
-- the engine's own numbers: initiative 1d6, crits and fumbles, the matrix, the
-  survival save 3d6 ≤ CON, the injury bands, the casting dice 3d6 ≤ INT or
-  WIS, the megahex of 7, hand-to-hand's 4d6 ≤ DEX, the defender dodge's
+- the engine's own numbers that it holds no constant for: initiative 1d6, the
+  injury bands' −1 and −2, the megahex of 7, hand-to-hand's 4d6 ≤ DEX, and the
+  defender dodge's
   ``max(0, floor((DEX−10)/2))`` in the Target Number formula (the engine's
-  ``dodge_modifier``, which ``characters.combat`` re-exports), and the saves'
-  and spells' 3d6 beside the attribute check in the combat section;
+  ``dodge_modifier``, which ``characters.combat`` re-exports);
 - Movement Speeds' base distances (18, 12, 7, 4), which the canon's
   ``gaits.base_distances`` holds but whose per-gait prose it does not;
 - what the tracks yield (:data:`TRACK_YIELDS_SENTENCE`), prose about the
@@ -27,6 +26,15 @@ Left as code, for stages 6 and 7 or because no rules file holds them yet:
 - the plan format's illustrative values (a provenance, a difficulty, a skill,
   an item; its Location and Wealth are the canon's rows since issue #128),
   and the quoted examples in the outcomes and authority sections.
+
+Of the engine's own numbers, those ``tarmar_engine`` holds as constants or
+computes are read from it, not typed (issue #167): the phases, the side,
+rear, hand-to-hand and Defend/Dodge bonuses, the thrown and missile range
+penalties, the Run and Sprint Fatigue, the slow walk's reach, the injury
+bands' edge and the survival save's dice (issue #168). The crits, fumbles
+and matrix are ``characters.combat``'s, and the casting dice, in the not-D&D
+section and beside the attribute check, are
+:data:`battle.magic_rules.CASTING_DICE`.
 """
 
 import functools
@@ -37,6 +45,16 @@ from pathlib import Path
 from types import MappingProxyType
 
 from tarmar_engine.combat_math import with_article
+from tarmar_engine.engine import PHASES, SURVIVAL_SAVE_DICE, WALK_SLOW_MAX
+from tarmar_engine.hexes import (
+    DEFEND_DODGE_TN_BONUS,
+    HEXES_PER_MEGAHEX_STEP,
+    HTH_TO_HIT_BONUS,
+    REAR_HEX_BONUS,
+    SIDE_HEX_BONUS,
+    missile_range_penalty,
+    thrown_range_penalty,
+)
 from tarmar_engine.magic import (
     CastingEnding,
     CastingFailureRules,
@@ -56,6 +74,9 @@ from tarmar_engine.magic import (
     WorkingEffect,
     spell_effect_kind,
 )
+from tarmar_engine.movement import RUN_FATIGUE_COST, SPRINT_FATIGUE_COST
+from tarmar_engine.profile import TARMAR
+from tarmar_engine.reactions import SEVERE_INJURY_BAND_TOP
 from tarmar_engine.spells import SPELLS
 
 from battle.engine.state import BARE_HANDED_DAMAGE_TABLE
@@ -243,18 +264,47 @@ def _render_roll_under_fragment() -> str:
     """The roll-under checks beside the attack roll, in the combat section (#68).
 
     The attribute check's dice are the canon's ``attribute_check``
-    (``skill-rules.json``); the saves' and spells' are the engine's
-    (:data:`battle.magic_rules.CASTING_DICE`, on which the engine rolls the
-    survival save too), not yet a canon's (stages 6 and 7 of rules-as-data).
-    When the two agree they are said once: "attribute checks, saves, and
-    spells still roll 3d6 ≤ attribute."
+    (``skill-rules.json``). The rest are the engine's, not yet a canon's
+    (stages 6 and 7 of rules-as-data): the saves' are the survival save's
+    (:data:`tarmar_engine.engine.SURVIVAL_SAVE_DICE`) and the blocked
+    retreat's (the Tarmar profile's ``retreat.blocked_save_dice``), the
+    spells' :data:`tarmar_engine.engine.CASTING_DICE` (issue #168). Rolls on
+    the same dice are said together, and when every one agrees they are said
+    once: "attribute checks, saves, and spells still roll 3d6 ≤ attribute."
     """
-    dice = skill_rules().attribute_check.dice
-    if dice == CASTING_DICE:
-        return f"attribute checks, saves, and spells still roll {dice} ≤ attribute."
+    retreat_dice = TARMAR.retreat.blocked_save_dice
+    saves: tuple[tuple[str, str], ...] = (
+        (("saves", SURVIVAL_SAVE_DICE),)
+        if SURVIVAL_SAVE_DICE == retreat_dice
+        else (
+            ("survival saves", SURVIVAL_SAVE_DICE),
+            ("blocked-retreat saves", retreat_dice),
+        )
+    )
+    rolls = (
+        ("attribute checks", skill_rules().attribute_check.dice),
+        *saves,
+        ("spells", CASTING_DICE),
+    )
+    names_by_dice: dict[str, list[str]] = {}
+    for name, dice in rolls:
+        names_by_dice.setdefault(dice, []).append(name)
+    phrases = [
+        (listed_in_words(names, and_word=PROMPT_AND_WORD, serial_comma=True), dice)
+        for dice, names in names_by_dice.items()
+    ]
+    if len(phrases) == 1:
+        ((names, dice),) = phrases
+        return f"{names} still roll {dice} ≤ attribute."
+    (first_names, first_dice), *rest = phrases
     return (
-        f"attribute checks roll {dice} ≤ attribute; saves and spells "
-        f"{CASTING_DICE} ≤ attribute."
+        "; ".join(
+            [
+                f"{first_names} roll {first_dice} ≤ attribute",
+                *(f"{names} {dice} ≤ attribute" for names, dice in rest),
+            ]
+        )
+        + "."
     )
 
 
@@ -371,7 +421,7 @@ SECTION_NOT_DND = (
     "- NO skill proficiencies — anyone can attempt anything, skill level "
     "adjusts difficulty\n"
     "- NO cantrips, no D&D spell levels — Tarmar spells cost mana equal to "
-    "spell level and are cast with 3d6 ≤ INT or WIS\n"
+    f"spell level and are cast with {CASTING_DICE} ≤ INT or WIS\n"
     "Use ONLY the Tarmar mechanics described below."
 )
 
@@ -463,13 +513,14 @@ def section_core() -> str:
         "- Physical = ceil((STR + DEX + CON) / 2) and Mental = ceil((WIS + INT + "
         "CHR) / 2) are sheet read-outs, not pools.\n\n"
         "### Injury Thresholds (apply to Fatigue and Body, whichever is worse)\n"
-        "- Down to 1/2 (but above 5): −1 to all rolls\n"
-        "- Between 1 and 5: −2 to all rolls\n"
+        f"- Down to 1/2 (but above {SEVERE_INJURY_BAND_TOP}): −1 to all rolls\n"
+        f"- Between 1 and {SEVERE_INJURY_BAND_TOP}: −2 to all rolls\n"
         "- 0: unconscious\n"
-        "- Negative 1/2 of starting value: survival save each turn (3d6 ≤ CON)\n"
+        "- Negative 1/2 of starting value: survival save each turn "
+        f"({SURVIVAL_SAVE_DICE} ≤ CON)\n"
         "- Negative full starting value: saves continue, penalised by how far "
         "past that threshold the pool has gone (at −35 on a starting 30, roll "
-        "3d6 ≤ CON − 5)\n"
+        f"{SURVIVAL_SAVE_DICE} ≤ CON − 5)\n"
         "Saves continue each turn until the character is healed above the "
         "threshold or fails one and dies."
     )
@@ -742,6 +793,143 @@ def _render_encumbrance_fragment() -> str:
     return " ".join(sentences)
 
 
+#: What each of the engine's phases does, by the name
+#: :data:`tarmar_engine.engine.PHASES` gives it (#167). A phase the engine
+#: adds or renames has no entry here and fails the prompt's build.
+_PHASE_DUTIES: Mapping[str, str] = MappingProxyType(
+    {
+        "Initiative": "1d6 + adjDEX per combatant, rerolled every turn, acting in "
+        "descending total (ties: higher adjDEX)",
+        "Renew Spells": "DEX+INT+WIS order, pay mana for continuing spells; "
+        "unrenewed spells end at once",
+        "Initial Movement": "initiative order; move or yield; movement stops on "
+        "engagement",
+        "Final Movement": "those who yielded now move",
+        "Actions": "adjusted DEX order (high to low)",
+        "Forced Retreat": "those who dealt physical hits and took none push "
+        "enemies back",
+    }
+)
+
+
+def _render_turn_sequence_fragment() -> str:
+    """The turn sequence, phase by phase, from the engine's phases (#167).
+
+    :data:`tarmar_engine.engine.PHASES` numbers and names the phases the
+    engine runs; :data:`_PHASE_DUTIES` says what each does.
+
+    Raises:
+        KeyError: A phase of the engine's has no entry in
+            :data:`_PHASE_DUTIES`.
+    """
+    phases = "\n".join(
+        f"{number}. {name}: {_PHASE_DUTIES[name]}" for number, name in PHASES
+    )
+    return f"### Turn Sequence ({len(PHASES)} phases)\n{phases}\n\n"
+
+
+def _hexes(count: int) -> str:
+    """A count of hexes: "1 hex", "2 hexes".
+
+    Args:
+        count: How many hexes.
+    """
+    return f"{count} hex" if count == 1 else f"{count} hexes"
+
+
+#: How many missile range bands the prompt names before the slope the rest
+#: follow: "0-2 megahexes 0, 3-4 −1, 5-6 −2, 7-8 −3, then −1 per further 2
+#: megahexes" (#167).
+_MISSILE_BANDS_NAMED = 4
+
+#: The farthest megahex a missile range band is followed to. A band still
+#: open there never ends, and the prompt cannot state it.
+_MISSILE_BAND_SEARCH_LIMIT = 100
+
+
+def _missile_penalty(megahexes: int) -> int:
+    """The engine's missile penalty at a range of ``megahexes`` (#167).
+
+    Args:
+        megahexes: The range in megahexes.
+    """
+    return missile_range_penalty(megahexes * HEXES_PER_MEGAHEX_STEP)
+
+
+def _missile_bands(count: int) -> list[tuple[int, int, int]]:
+    """The first ``count`` missile range bands, nearest first (#167).
+
+    A band is the run of megahexes that share one penalty, from
+    :func:`tarmar_engine.hexes.missile_range_penalty`.
+
+    Args:
+        count: How many bands.
+
+    Returns:
+        Each band's nearest and farthest megahex and its penalty.
+
+    Raises:
+        ValueError: A band runs past :data:`_MISSILE_BAND_SEARCH_LIMIT`.
+    """
+    bands: list[tuple[int, int, int]] = []
+    low = 0
+    while len(bands) < count:
+        penalty = _missile_penalty(low)
+        high = low
+        while _missile_penalty(high + 1) == penalty:
+            high += 1
+            if high > _MISSILE_BAND_SEARCH_LIMIT:
+                raise ValueError(
+                    f"the missile penalty {penalty} from {low} megahexes has no "
+                    f"end within {_MISSILE_BAND_SEARCH_LIMIT} megahexes"
+                )
+        bands.append((low, high, penalty))
+        low = high + 1
+    return bands
+
+
+def _band_shape(band: tuple[int, int, int], previous_penalty: int) -> tuple[int, int]:
+    """A band's width in megahexes and its change of penalty from the last."""
+    low, high, penalty = band
+    return high - low + 1, penalty - previous_penalty
+
+
+def _render_missile_range_fragment() -> str:
+    """The missile range bands, from the engine's penalty function (#167).
+
+    Names the first :data:`_MISSILE_BANDS_NAMED` bands, then the slope the
+    rest follow, read off the next band and held to by the one after it:
+    "Missiles: 0-2 megahexes 0, 3-4 −1, 5-6 −2, 7-8 −3, then −1 per further
+    2 megahexes."
+
+    Raises:
+        ValueError: The two bands after the named ones differ in width or in
+            change of penalty, so no single slope describes the rest.
+    """
+    bands = _missile_bands(_MISSILE_BANDS_NAMED + 2)
+    named, (next_band, band_after) = bands[:-2], bands[-2:]
+    width, step = _band_shape(next_band, named[-1][2])
+    if _band_shape(band_after, next_band[2]) != (width, step):
+        raise ValueError(
+            f"the missile range bands past {named[-1][1]} megahexes follow no "
+            "single slope"
+        )
+    first_low, first_high, first_penalty = named[0]
+    spans = [
+        f"{_span_text(first_low, first_high)} megahexes "
+        f"{rules_lookup.signed(first_penalty)}",
+        *(
+            f"{_span_text(low, high)} {rules_lookup.signed(penalty)}"
+            for low, high, penalty in named[1:]
+        ),
+    ]
+    further = "megahex" if width == 1 else f"{width} megahexes"
+    return (
+        f"Missiles: {', '.join(spans)}, then {rules_lookup.signed(step)} per "
+        f"further {further}."
+    )
+
+
 @derived_from_rules
 @functools.cache
 def section_combat() -> str:
@@ -750,8 +938,11 @@ def section_combat() -> str:
     The skill check's dice, the shields' Target Number bonuses and the
     encumbrance levels are the loaded canon's ``skill-rules.json``,
     ``equipment.json`` and ``equipment-rules.json`` (issue #68), which no
-    module may read while it imports. Cached, so every prompt holds the same
-    string for the life of the process.
+    module may read while it imports. The phases, the side, rear,
+    hand-to-hand and Defend/Dodge bonuses, the thrown and missile range
+    penalties, the Run and Sprint Fatigue and the slow walk's reach are the
+    engine's (issue #167). Cached, so every prompt holds the same string for
+    the life of the process.
     """
     return (
         "## Combat System\n"
@@ -762,17 +953,7 @@ def section_combat() -> str:
         "in front; prone or crawling figures count every hex as rear. A one-hex "
         "figure is engaged when it stands in an armed enemy's front hex, and "
         "figures stop moving the moment they are engaged.\n\n"
-        "### Turn Sequence (6 phases)\n"
-        "1. Initiative: 1d6 + adjDEX per combatant, rerolled every turn, acting "
-        "in descending total (ties: higher adjDEX)\n"
-        "2. Renew Spells: DEX+INT+WIS order, pay mana for continuing spells; "
-        "unrenewed spells end at once\n"
-        "3. Initial Movement: initiative order; move or yield; movement stops on "
-        "engagement\n"
-        "4. Final Movement: those who yielded now move\n"
-        "5. Actions: adjusted DEX order (high to low)\n"
-        "6. Forced Retreat: those who dealt physical hits and took none push "
-        "enemies back\n\n"
+        f"{_render_turn_sequence_fragment()}"
         "### Attack Rolls (d20 roll-over)\n"
         "Attacks are d20 ROLL-OVER: roll d20 + to-hit bonus; HIT if it reaches "
         "the target's Target Number (TN). (Only combat attacks use d20 — skill "
@@ -805,28 +986,36 @@ def section_combat() -> str:
         "armour: a Heavy Striking/Heavy Thrusting weapon vs Heavy armour ignores "
         "HALF the stops. Armour both raises TN (matrix) AND stops damage.\n\n"
         "### Situational Modifiers (cumulative; add to the attacker's d20)\n"
-        "Side hex +2; rear hex +4; pole weapon vs charging opponent +2; crossbow "
-        "fired prone +1; waiting for an opening +1 (one turn) or +2 (two or "
-        "more); hand-to-hand +4 for both. Target invisible −6; target in a "
+        f"Side hex {rules_lookup.signed(SIDE_HEX_BONUS)}; rear hex "
+        f"{rules_lookup.signed(REAR_HEX_BONUS)}; pole weapon vs charging "
+        "opponent +2; crossbow fired prone +1; waiting for an opening +1 (one "
+        "turn) or +2 (two or more); hand-to-hand "
+        f"{rules_lookup.signed(HTH_TO_HIT_BONUS)} for both. Target invisible "
+        "−6; target in a "
         "shadow hex −4; one-hex target in flight −4; giant snake −3; multi-hex "
         "target in flight −1. Attacker in shadow or firing through it −6; "
         "two-weapon fighting −4 on both; sweeping blow across all three front "
         "hexes −4; standing in fire, on a body, or moving over broken ground −2. "
-        "Thrown weapons −1 per hex of range. Missiles: 0-2 megahexes 0, 3-4 −1, "
-        "5-6 −2, 7-8 −3, then −1 per further 2 megahexes. (Armour is NOT a flat "
+        "Thrown weapons "
+        f"{rules_lookup.signed(thrown_range_penalty(1))} per hex of range. "
+        f"{_render_missile_range_fragment()} (Armour is NOT a flat "
         "modifier — it sets the base TN via the matrix.)\n\n"
         "### Movement Speeds\n"
         "Movement modifier = CON mod + STR mod + DEX mod. Sprint 18+mod hexes "
-        "(6 Fatigue/turn, no action); Run 12+mod (1 Fatigue/turn, no action); "
+        f"({SPRINT_FATIGUE_COST} Fatigue/turn, no action); Run 12+mod "
+        f"({RUN_FATIGUE_COST} Fatigue/turn, no action); "
         "Jog 7+mod (free in combat; may charge, dodge, drop); Walk 4+mod (may "
-        "ready a weapon); Slow walk up to 2 hexes (may cast, fire a missile, "
+        f"ready a weapon); Slow walk up to {_hexes(WALK_SLOW_MAX)} (may cast, "
+        "fire a missile, "
         "disbelieve); Stand still (stand up, pick up a weapon). Dropping a pack "
         "is free at the start of movement; picking it up takes a full turn.\n\n"
         "### Encumbrance (weight carried vs STR, in lbs)\n"
         f"{_render_encumbrance_fragment()}\n\n"
         "### Defending, Dodging, Disengaging, Hand-to-Hand\n"
         "Spending the action to Dodge (disengaged, vs missiles and thrown) or "
-        "Defend (engaged, vs melee) adds +4 to your own Target Number for the "
+        "Defend (engaged, vs melee) adds "
+        f"{rules_lookup.signed(DEFEND_DODGE_TN_BONUS)} to your own Target Number "
+        "for the "
         "rest of the turn. Disengaging from an engaged enemy: shift one hex or "
         "stand still during movement, or move one hex instead of attacking; a "
         "faster enemy (higher adjDEX) still strikes, a slower one attacks at a "
@@ -834,12 +1023,14 @@ def section_combat() -> str:
         "DEX to stand and step to an adjacent empty hex. A figure may enter an "
         "enemy's hex for hand-to-hand if the enemy has a back to the wall, is "
         "down, prone or kneeling, has the lower movement modifier, is attacked "
-        "from the rear, or agrees; both then get +4 to hit. "
+        "from the rear, or agrees; both then get "
+        f"{rules_lookup.signed(HTH_TO_HIT_BONUS)} to hit. "
         f"{_render_bare_handed_fragment()}\n\n"
         "### Forced Retreat\n"
         "If you dealt physical hits and took none: push the enemy back 1 hex in "
         "any direction, then choose to advance into the vacated hex or stand "
-        "still. No retreat hex = the enemy rolls 3d6 ≤ DEX or falls."
+        "still. No retreat hex = the enemy rolls "
+        f"{TARMAR.retreat.blocked_save_dice} ≤ DEX or falls."
     )
 
 

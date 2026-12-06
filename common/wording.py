@@ -25,6 +25,7 @@ reads the settings.
 
 from __future__ import annotations
 
+import re
 import string
 import tomllib
 from collections.abc import Iterable
@@ -193,6 +194,29 @@ def load_wording[Wording](
             name: _table(f"{setting} {path} [{name}]", raw.get(name), words_type)
             for name, words_type in tables.items()
         }
+    )
+
+
+def sentence_pattern(sentence: str) -> re.Pattern[str]:
+    """A pattern that finds ``sentence`` in a line once its names are filled.
+
+    For a check that reads a configured phrase off a line it was filled into
+    (the behaviour check looking for a Game Master's marks on a player's roll),
+    where the line holds the values, not the ``{names}``.
+
+    Args:
+        sentence: A configured sentence, e.g. ``"{dice} stated by a Game Master"``.
+
+    Returns:
+        A pattern in which each ``{name}`` matches any text.
+    """
+    return re.compile(
+        "".join(
+            re.escape(literal) + (".+?" if field_name is not None else "")
+            for literal, field_name, _spec, _conversion in string.Formatter().parse(
+                sentence
+            )
+        )
     )
 
 

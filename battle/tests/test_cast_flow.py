@@ -37,6 +37,7 @@ from battle.classic_adaptation import (
     classic_state,
 )
 from battle.engine.state import BattleState
+from battle.magic_rules import CASTING_DICE
 from battle.models import Battle, BattleCombatant, BattleEvent
 from battle.services import (
     advance_turn,
@@ -82,8 +83,11 @@ def chance_note(
     chance: float, attribute: str, *, floor: str = "", aim: str = ""
 ) -> str:
     """A Tarmar row's chance under the fixed words: the sentence's key, then
-    what fills it, in the order of its names (aim, attribute, chance, floor)."""
-    return f"cast_stage.mana_chance {aim} {attribute} {chance:.0%} {floor}"
+    what fills it, in the order of its names (aim, attribute, chance, dice,
+    floor); the dice are the engine's casting dice (#168)."""
+    return (
+        f"cast_stage.mana_chance {aim} {attribute} {chance:.0%} {CASTING_DICE} {floor}"
+    )
 
 
 def wizard_state(**overrides):
@@ -198,6 +202,15 @@ class CasterMagicTest(SimpleTestCase):
         self.assertEqual(
             by_key["heal"]["note"], chance_note(policy.three_d6_at_most(12), "WIS")
         )
+
+    def test_the_casting_chance_names_the_engines_casting_dice(self):
+        # Issue #168: the chance is "on" the dice the engine casts with, read
+        # from its constant, not typed into the sentence.
+        with patch("battle.services.CASTING_DICE", "4d6"):
+            magic = caster_magic(wizard_state(), 1)
+        assert magic is not None
+        heal = next(spell for spell in magic["spells"] if spell["key"] == "heal")
+        self.assertIn(" 4d6 ", heal["note"])
 
     def test_a_hurt_off_balance_caster_is_shown_the_roll_it_makes(self):
         """#153: the odds are under the attribute less the injury band and the
@@ -964,7 +977,7 @@ class CastStageWordsAreReadFromTheConfigurationTest(SimpleTestCase):
         "note": (
             r"cast_stage\.mana_chance (?:cast_stage\.dex_to_land)? "
             r"(?:INT|WIS|cast_stage\.less_\w+ (?:INT|WIS)(?: \d+){1,2}) "
-            r"\d+% (?:cast_stage\.under_fumble_floor \d+)?",
+            r"\d+% \d+d\d+ (?:cast_stage\.under_fumble_floor \d+)?",
             r"cast_stage\.strength_chance \d+% \d+ (?:cast_stage\.before_range)?",
         ),
         "reason": (

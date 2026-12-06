@@ -58,37 +58,71 @@ test('statusesQuery names the watched reviews', () => {
 });
 
 describe('initReviewsPage', () => {
-    test('does not poll when no review is open', () => {
+    /** Just past `count` of the page's polls. */
+    function polls(count) {
+        return count * POLL_INTERVAL_MS + 100;
+    }
+
+    beforeEach(() => { jest.useFakeTimers(); });
+    afterEach(() => {
+        stopPagePolls();
+        jest.useRealTimers();
+    });
+
+    test('does not poll when no review is open', async () => {
         renderPage({ rows: [[2, 'done']], openIds: [] });
-        const schedule = jest.fn();
-        expect(initReviewsPage({ schedule })).toBeNull();
-        expect(schedule).not.toHaveBeenCalled();
+        const fetchImpl = answer({});
+        expect(initReviewsPage({ fetchImpl })).toBeNull();
+        await jest.advanceTimersByTimeAsync(polls(2));
+        expect(fetchImpl).not.toHaveBeenCalled();
     });
 
     test('does nothing off the reviews page', () => {
         document.body.innerHTML = '<p>elsewhere</p>';
-        expect(initReviewsPage({ schedule: jest.fn() })).toBeNull();
+        expect(initReviewsPage({ fetchImpl: answer({}) })).toBeNull();
     });
 
     test('polls the watched reviews on the interval and leaves an unchanged page alone', async () => {
         renderPage({ rows: [[3, 'pending'], [2, 'done']], openIds: [3] });
-        const schedule = jest.fn();
         const fetchImpl = answer({ 3: 'pending' });
 
-        const poll = initReviewsPage({ schedule, fetchImpl });
-        expect(schedule).toHaveBeenCalledWith(poll, POLL_INTERVAL_MS);
-        await poll();
+        initReviewsPage({ fetchImpl });
+        await jest.advanceTimersByTimeAsync(polls(1) - 200);
+        expect(fetchImpl).not.toHaveBeenCalled();
+        await jest.advanceTimersByTimeAsync(polls(2));
 
+        expect(fetchImpl).toHaveBeenCalledTimes(3);
         expect(fetchImpl).toHaveBeenCalledWith('/tarmar/gm/reviews/statuses/?ids=3');
         expect(pageNavigation.reload).not.toHaveBeenCalled();
     });
 
-    test('reloads once when a watched review changes', async () => {
+    test('reloads once when a watched review changes, and polls no more', async () => {
         renderPage({ rows: [[3, 'pending']], openIds: [3] });
-        const poll = initReviewsPage({ schedule: jest.fn(), fetchImpl: answer({ 3: 'claimed' }) });
+        const fetchImpl = answer({ 3: 'claimed' });
+        const pollId = initReviewsPage({ fetchImpl });
 
-        await poll();
-        await poll();
+        await jest.advanceTimersByTimeAsync(polls(3));
+
+        expect(pageNavigation.reload).toHaveBeenCalledTimes(1);
+        expect(fetchImpl).toHaveBeenCalledTimes(1);
+        expect(pollRunning(pollId)).toBe(false);
+    });
+
+    // #210: a reload aborts one already under way, so the second of two
+    // answers outstanding at once must not ask again.
+    test('an answer that lands after the page reloaded asks for nothing', async () => {
+        renderPage({ rows: [[3, 'pending']], openIds: [3] });
+        const answers = [];
+        const fetchImpl = jest.fn(() => new Promise((resolve) => { answers.push(resolve); }));
+        initReviewsPage({ fetchImpl });
+
+        await jest.advanceTimersByTimeAsync(polls(2));
+        expect(answers).toHaveLength(2);
+        const claimed = { ok: true, json: async () => ({ reviews: { 3: 'claimed' } }) };
+        answers[0](claimed);
+        await jest.advanceTimersByTimeAsync(0);
+        answers[1](claimed);
+        await jest.advanceTimersByTimeAsync(0);
 
         expect(pageNavigation.reload).toHaveBeenCalledTimes(1);
     });
@@ -96,12 +130,14 @@ describe('initReviewsPage', () => {
     test('a failed request or refused answer leaves the page as it is', async () => {
         renderPage({ rows: [[3, 'pending']], openIds: [3] });
         const failing = jest.fn().mockRejectedValue(new Error('offline'));
-        const poll = initReviewsPage({ schedule: jest.fn(), fetchImpl: failing });
-        await poll();
+        const failingId = initReviewsPage({ fetchImpl: failing });
+        await jest.advanceTimersByTimeAsync(polls(1));
+        stopPagePoll(failingId);
 
-        const refused = initReviewsPage({ schedule: jest.fn(), fetchImpl: answer({}, false) });
-        await refused();
+        initReviewsPage({ fetchImpl: answer({}, false) });
+        await jest.advanceTimersByTimeAsync(polls(1));
 
+        expect(failing).toHaveBeenCalledTimes(1);
         expect(pageNavigation.reload).not.toHaveBeenCalled();
     });
 });

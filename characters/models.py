@@ -10,6 +10,7 @@ from django.db import models
 from django.utils import timezone
 from django.utils.functional import cached_property
 from django.utils.text import capfirst
+from tarmar_engine.engine import SURVIVAL_SAVE_DICE
 
 from battle.magic_rules import magic_schools
 from common.helpers import column_length, whole_number
@@ -183,7 +184,9 @@ def validate_magic_school_roll(value: int) -> None:
     """
     if not 1 <= value <= PERCENTILE_TOP:
         raise ValidationError(
-            f"The school roll is a d100 roll, 1 to {PERCENTILE_TOP}; {value} was given"
+            refusal_words().magic.school_roll_range.format(
+                top=PERCENTILE_TOP, value=value
+            )
         )
 
 
@@ -200,12 +203,12 @@ def magic_school_refusal(school: str) -> str | None:
         The refusal when the loaded canon names no schools, or not this one.
     """
     table = magic_schools()
+    words = refusal_words().magic
     if table is None:
-        return "The canon names no schools of magic, so a character holds none"
+        return words.no_schools_named
     if school not in table.schools:
-        return (
-            f"{school} is not a school of magic the canon names "
-            f"({', '.join(table.schools)})"
+        return words.not_a_named_school.format(
+            school=school, schools=", ".join(table.schools)
         )
     return None
 
@@ -332,16 +335,19 @@ def validate_spells(value):
 
     from .skills import MAX_SKILL_POINTS
 
+    words = refusal_words().magic
     if not isinstance(value, dict):
-        raise ValidationError("Spells must be an object mapping spell to points")
+        raise ValidationError(words.spells_not_a_table)
     for key, points in value.items():
         if key not in SPELLS:
-            raise ValidationError(f"Unknown spell: {key}")
+            raise ValidationError(words.unknown_spell.format(spell_key=key))
         if isinstance(points, bool) or not isinstance(points, int):
-            raise ValidationError(f"Points for {key} must be a whole number")
+            raise ValidationError(words.spell_points_not_whole.format(spell_key=key))
         if not 0 <= points <= MAX_SKILL_POINTS:
             raise ValidationError(
-                f"Points for {key} must be between 0 and {MAX_SKILL_POINTS}"
+                words.spell_points_out_of_range.format(
+                    spell_key=key, max_points=MAX_SKILL_POINTS
+                )
             )
 
 
@@ -515,7 +521,8 @@ class CurrentCondition:
             unconscious, when the character takes no rolls for it to touch).
         survival_save_penalty: ``None`` when no survival save is due, else
             its penalty (0 while unpenalized).
-        survival_save_target: The CON the save rolls 3d6 against.
+        survival_save_target: The CON the save rolls
+            :data:`~tarmar_engine.engine.SURVIVAL_SAVE_DICE` against.
         alive: The character is not dead. The dead have pools on the record
             (what killed them) but no band: they read "dead", not
             "unconscious; survival save each turn".
@@ -561,6 +568,11 @@ class CurrentCondition:
         )
 
     @property
+    def survival_save_dice(self) -> str:
+        """The dice a survival save throws, the engine's (issue #168)."""
+        return SURVIVAL_SAVE_DICE
+
+    @property
     def unhurt(self) -> bool:
         """Both pools at their starting values."""
         return self.fatigue >= self.fatigue_maximum and self.body >= self.body_maximum
@@ -590,7 +602,8 @@ class CurrentCondition:
             )
             return (
                 "unconscious; survival save each turn "
-                f"(3d6 ≤ CON {self.survival_save_target}{penalty})"
+                f"({self.survival_save_dice} ≤ CON {self.survival_save_target}"
+                f"{penalty})"
             )
         if not self.conscious:
             return "unconscious"

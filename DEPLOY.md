@@ -402,6 +402,28 @@ Run as `sam` (the script uses `sudo` for the root-owned pieces, as `deploy.sh` d
 ./setup-blue-green.sh
 ```
 
+#### System packages
+
+Character PDF export (`character_export/views.py`) renders with WeasyPrint,
+which loads Pango and HarfBuzz from the system. `setup-blue-green.sh` does not
+install them. The packages are listed once, in
+`scripts/ci-runner-linux/weasyprint-apt-packages.txt`. The list sits in the CI
+runner's folder because that folder is the datahorde runner image's Docker
+build context, and a Dockerfile can copy in only what its context holds; the
+image installs from the list, GitHub-hosted CI installs from it, and so does a
+new host:
+
+```bash
+xargs sudo apt-get install -y --no-install-recommends < scripts/ci-runner-linux/weasyprint-apt-packages.txt
+```
+
+`libharfbuzz-subset0` joined the list on 2026-12-03, when it was installed on
+datahorde (issue #218): WeasyPrint 70 warns without it that a later release
+will require it. CI's "WeasyPrint loads every library it asks for" step fails
+when that warning appears. Before upgrading WeasyPrint on the host, check that
+`python -W error::DeprecationWarning -c "import weasyprint"` passes in the
+live venv.
+
 ### Deploy
 
 From the Mac, after merging:
