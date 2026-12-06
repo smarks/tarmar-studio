@@ -10,6 +10,7 @@ from django.db import models
 from django.utils import timezone
 from django.utils.functional import cached_property
 from django.utils.text import capfirst
+from tarmar_engine.engine import SURVIVAL_SAVE_DICE
 
 from battle.magic_rules import magic_schools
 from common.helpers import column_length, whole_number
@@ -520,7 +521,8 @@ class CurrentCondition:
             unconscious, when the character takes no rolls for it to touch).
         survival_save_penalty: ``None`` when no survival save is due, else
             its penalty (0 while unpenalized).
-        survival_save_target: The CON the save rolls 3d6 against.
+        survival_save_target: The CON the save rolls
+            :data:`~tarmar_engine.engine.SURVIVAL_SAVE_DICE` against.
         alive: The character is not dead. The dead have pools on the record
             (what killed them) but no band: they read "dead", not
             "unconscious; survival save each turn".
@@ -566,6 +568,11 @@ class CurrentCondition:
         )
 
     @property
+    def survival_save_dice(self) -> str:
+        """The dice a survival save throws, the engine's (issue #168)."""
+        return SURVIVAL_SAVE_DICE
+
+    @property
     def unhurt(self) -> bool:
         """Both pools at their starting values."""
         return self.fatigue >= self.fatigue_maximum and self.body >= self.body_maximum
@@ -595,7 +602,8 @@ class CurrentCondition:
             )
             return (
                 "unconscious; survival save each turn "
-                f"(3d6 ≤ CON {self.survival_save_target}{penalty})"
+                f"({self.survival_save_dice} ≤ CON {self.survival_save_target}"
+                f"{penalty})"
             )
         if not self.conscious:
             return "unconscious"

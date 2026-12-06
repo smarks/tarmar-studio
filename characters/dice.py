@@ -72,20 +72,6 @@ def roll_d100(roller: Roller | None = None) -> int:
     return (roller or _DEFAULT_ROLLER).roll("1d100", purpose="d100").total
 
 
-def roll_3d6():
-    """Roll 3d6 and return the sum (3-18)."""
-    return _DEFAULT_ROLLER.roll("3d6", purpose="3d6").total
-
-
-def roll_3d6_logged(roller: Roller | None = None) -> tuple[int, str]:
-    """Roll 3d6 and return (result, log_entry).
-
-    Args:
-        roller: Roll through this roller instead of the module default.
-    """
-    return roll_dice_logged("3d6", roller)
-
-
 def roll_dice_faces(
     specification: str, roller: Roller | None = None
 ) -> tuple[tuple[int, ...], int]:

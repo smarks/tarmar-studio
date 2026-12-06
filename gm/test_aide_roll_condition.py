@@ -178,7 +178,7 @@ class PlayersRollTest(ExecutorTestCase):
     def test_a_player_rolls_one_survival_save_for_each_state_of_the_wounds(self):
         dying(self.dain)
         with patch(
-            "characters.services.roll_3d6_logged",
+            "characters.services.roll_dice_logged",
             return_value=(9, "3d6: [3, 3, 3] = 9"),
         ):
             outcome, *_rest = self.play(
@@ -203,7 +203,7 @@ class PlayersRollTest(ExecutorTestCase):
         the sheet cannot push them out, so the next chat save is refused."""
         dying(self.dain)
         with patch(
-            "characters.services.roll_3d6_logged",
+            "characters.services.roll_dice_logged",
             return_value=(9, "3d6: [3, 3, 3] = 9"),
         ):
             outcome, *_rest = self.play(
@@ -275,12 +275,12 @@ class GameMastersRollTest(ExecutorTestCase):
     def test_a_game_master_may_call_another_save_and_a_failure_is_a_death(self):
         dying(self.dain)
         with patch(
-            "characters.services.roll_3d6_logged",
+            "characters.services.roll_dice_logged",
             return_value=(9, "3d6: [3, 3, 3] = 9"),
         ):
             self.play(plan({"action": "survival_save", "character_id": self.dain.pk}))
         with patch(
-            "characters.services.roll_3d6_logged",
+            "characters.services.roll_dice_logged",
             return_value=(17, "3d6: [6, 6, 5] = 17"),
         ):
             outcome, *_rest = self.play(

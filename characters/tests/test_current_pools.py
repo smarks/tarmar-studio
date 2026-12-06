@@ -8,6 +8,7 @@ penalized past -59 and -40.
 """
 
 import json
+from unittest.mock import patch
 
 from character_export.export_utils import (
     EXPORTABLE_FIELDS,
@@ -82,6 +83,12 @@ class CurrentPoolsModelTest(BaseTestCase):
         self.assertEqual(
             condition.state, "unconscious; survival save each turn (3d6 ≤ CON 15 -5)"
         )
+        # The state names the engine's dice (issue #168).
+        with patch("characters.models.SURVIVAL_SAVE_DICE", "2d6"):
+            self.assertEqual(
+                condition.state,
+                "unconscious; survival save each turn (2d6 ≤ CON 15 -5)",
+            )
 
     def test_the_dead_read_dead_whatever_their_pools(self):
         self.character.is_alive = False

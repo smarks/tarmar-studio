@@ -146,6 +146,12 @@ class GenerateCharacterMarkdownTest(TestCase):
         self.assertIn("| Saves penalized at or below | -60 | -40 |", md)
         self.assertIn("3d6 <= 15 (CON)", md)
 
+    def test_the_survival_save_is_the_engines_dice(self):
+        """The export names the dice the engine rolls the save on (#168)."""
+        with mock.patch("character_export.export_utils.SURVIVAL_SAVE_DICE", "2d6"):
+            md = generate_character_markdown(self.character)
+        self.assertIn("Survival save is 2d6 <= 15 (CON)", md)
+
     def test_injury_thresholds_dash_when_there_is_no_minus_one_band(self):
         """Tiny pools have no -1 range, so that row prints dashes."""
         tiny = Character.objects.create(
