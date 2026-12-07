@@ -294,15 +294,16 @@ class AttackResolutionTest(SimpleTestCase):
         return state, events
 
     def test_plain_hit_applies_post_armour_damage(self):
-        # d20 = 18 (hit), damage 2d6 = [4, 4] = 8 minus 2 stops = 6.
+        # d20 = 18 (hit), damage 2d6 = [4, 4] = 8, the attacker's STR 12 adds
+        # +1 (attack-rolls.md, STR and Damage; #293) = 9, minus 2 stops = 7.
         state, events = self._attack(
             [[18], [4, 4]], defender_overrides={"stops": 2, "armour_tier": "Light"}
         )
         defender = state.by_id(2)
-        self.assertEqual(defender.fatigue, defender.max_fatigue - 6)
+        self.assertEqual(defender.fatigue, defender.max_fatigue - 7)
         damage_event = events_of_type(events, "damage")[0]
-        self.assertEqual(damage_event["payload"]["net"], 6)
-        self.assertEqual(damage_event["payload"]["raw"], 8)
+        self.assertEqual(damage_event["payload"]["net"], 7)
+        self.assertEqual(damage_event["payload"]["raw"], 9)
         # The chain names the attack roll and the damage roll.
         roll_sequences = [event["sequence"] for event in events_of_type(events, "roll")]
         self.assertEqual(damage_event["payload"]["chain"], roll_sequences)
@@ -319,14 +320,16 @@ class AttackResolutionTest(SimpleTestCase):
         purposes = [event["payload"]["purpose"] for event in rolls]
         self.assertEqual(purposes, ["attack", "confirm", "damage", "damage"])
         defender = state.by_id(2)
-        self.assertEqual(defender.fatigue, defender.max_fatigue - 13)
+        # 8 + 5, and STR 12's +1 once (#293).
+        self.assertEqual(defender.fatigue, defender.max_fatigue - 14)
         self.assertEqual(defender.body, defender.max_body)  # not severe
 
     def test_confirmed_severe_critical_reaches_body_and_bleeds(self):
         # Nat 20, confirm 19 (hits): three damage rolls, body damage, bleeding.
         state, events = self._attack([[20], [19], [4, 4], [2, 3], [6, 1]])
         defender = state.by_id(2)
-        total = 8 + 5 + 7
+        # The three rolls, and STR 12's +1 once (#293).
+        total = 8 + 5 + 7 + 1
         self.assertEqual(defender.fatigue, defender.max_fatigue - total)
         self.assertEqual(defender.body, defender.max_body - total)
         bleeding = [

@@ -125,8 +125,8 @@ game_master_started_skills = "By invitation only: {skills}. A Game Master starts
 # Each core attribute's help on the sheet and the creation page (#201): what
 # the public Attributes rules page says it governs. Say nothing the rules
 # pages do not.
-strength_governs = "Physical power: the weapons you can wield, what you can carry, and the damage you deal."
-dexterity_governs = "Agility: when you act, your aim and dodge, footing and movement; armor lowers it."
+strength_governs = "Physical power: the weapons you can wield, what you can carry, the bonus your armed blows add to damage (not a crossbow's), and your bare-handed damage."
+dexterity_governs = "Agility: when you act, your aim and dodge, a dagger's or rapier's damage when it beats STR, footing and movement; armor lowers it."
 intelligence_governs = "Smarts: perception, learning skills, spell casting and resisting certain effects."
 wisdom_governs = "Judgment: insight, awareness, persuasion, learning and some spells."
 constitution_governs = "Health and endurance: the damage you can take and your saves when dying."
@@ -171,9 +171,10 @@ total_xp_help = "Lifetime experience. Drives your level. Earned in play and prio
 armor_stops_help = "Damage reduction subtracted from each hit before it touches your Body. Summed across your worn armor and the shield in use: one shield, carried outside the pack, and none beside a two-handed weapon."
 armor_dex_penalty_help = "Negative modifier applied to all DEX checks. Summed across your worn armor and the shield in use (one shield, carried outside the pack). Heavier gear = larger penalty."
 weapon_to_hit_help = "The to-hit modifier of the weapon in hand: the one you ready in the equipment list, else the first carried outside the pack. A swing gets its own weapon's modifier, never a sum of several."
-dex_combat_mod_help = "Your aim: floor((combat DEX - 10) / 2), added to every attack d20. Combat DEX is your DEX after aging penalties and after the Armor DEX Penalty of your worn armor and shield, so heavy gear drags your aim down as well as protecting you."
+strength_damage_help = "What a blow with the weapon in hand adds to its damage: your STR on the attribute ladder (STR 6 → −1, 8–11 → +0, 14 → +2, 18 → +4), added once, even on a critical. A dagger or rapier adds the larger of your STR and combat DEX values; a crossbow adds nothing. With no weapon in hand it is +0, since bare hands roll their own damage by STR."
+dex_combat_mod_help = "Your aim: combat DEX on the attribute ladder (DEX 6 → −1, 8–11 → +0, 14 → +2, 18 → +4), added to every attack d20 and to your initiative roll. Combat DEX is your DEX after aging penalties and after the Armor DEX Penalty of your worn armor and shield, so heavy gear drags your aim down as well as protecting you."
 dodge_modifier_help = "What you add to an attacker's Target Number when someone swings at you — the same combat DEX modifier as your DEX Combat Mod (aging and armor included), floored at zero, so a clumsy or heavily armored character never makes themselves easier to hit."
-attack_resolution_help = "Rolls one d20 attack on the server and shows the whole breakdown: Target Number (weapon class vs the defender's armor, plus shield and dodge), your to-hit total, the roll, and damage after stops. A natural 20 rolls to confirm a severe critical; a natural 1 rolls the fumble subtable. The four '{dm} supplies' fields describe your target — ask the {game_master} for them. The skill added is decided from the weapon: a Weapon skill gives its full level with the weapon it was taken for and half with another of the same class; Archery covers bows and crossbows. The to-hit and damage modifiers used are the selected weapon's own, not the inventory-wide sums the tiles above show."
+attack_resolution_help = "Rolls one d20 attack on the server and shows the whole breakdown: Target Number (weapon class vs the defender's armor, plus shield and dodge), your to-hit total, the roll, and damage after stops. A natural 20 rolls to confirm a severe critical; a natural 1 rolls the fumble subtable. The four '{dm} supplies' fields describe your target — ask the {game_master} for them. The skill added is decided from the weapon: a Weapon skill gives its full level with the weapon it was taken for and half with another of the same class; Archery covers bows and crossbows. The to-hit and damage modifiers used are the selected weapon's own, not the inventory-wide sums the tiles above show. Damage also adds your STR on the attribute ladder, once, even on a critical: a dagger or rapier adds the larger of your STR and combat DEX values, and a crossbow adds nothing."
 
 # The entries that state numbers the canon's rules files hold: the numbers are
 # filled in from the loaded rules, and the words around them are these.
@@ -459,6 +460,15 @@ dice_log_dropped = "The dice log keeps the latest {kept} lines, so this is not e
 [attack]
 # The weapon's damage is not dice the panel can roll.
 damage_not_rollable = "This weapon's damage is the Game Master's to adjudicate, so it cannot be resolved here."
+# The words the panel's damage line and the dice log name a blow's attribute
+# bonus by (issue #293): STR for most weapons, finesse when a dagger or rapier
+# took the larger combat DEX value instead.
+strength_damage_term = "STR"
+finesse_damage_term = "finesse"
+# The word the damage line names the weapon's own damage modifier by.
+weapon_damage_term = "weapon"
+# The line under the sheet's STR Damage tile.
+strength_damage_detail = "Added once to each blow's damage"
 
 # characters.models' words (issue #157): why a one-roll record is refused,
 # which a Game Master importing a file that states a bad one reads.

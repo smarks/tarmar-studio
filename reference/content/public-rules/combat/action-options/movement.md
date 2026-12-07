@@ -6,7 +6,10 @@
 
 ![Megahex diagram](/static/images/megahex.png)
 
-**Movement Modifier:** CON modifier + STR modifier + DEX modifier
+**Movement Modifier:** CON modifier + STR modifier + DEX modifier, each read
+from the modifier table on [Attributes](../../../characters/attributes#determining-core-attributes)
+(8–13 is +0), not from the combat
+[attribute ladder](../attack-rolls#the-attribute-ladder).
 
 | Speed       | Distance (hexes) | Fatigue Cost                 | Available Actions               |
 | ----------- | ---------------- | ---------------------------- | ------------------------------- |
@@ -17,7 +20,7 @@
 | Walk (slow) | Up to 2 hex      | None                         | Cast Spell, Missile, Disbelieve |
 | Stand Still | 0                | None                         | Stand Up, Pick Up Weapon        |
 
-*Example: A character with CON 14 (+1), STR 10 (0), DEX 12 (0) has a movement modifier of +1. They walk 5, jog 8, run 13, sprint 19.*
+*Example: A character with CON 14 (+1), STR 10 (0), DEX 12 (0 on the Attributes table, though +1 on the combat ladder) has a movement modifier of +1. They walk 5, jog 8, run 13, sprint 19.*
 
 ## Encumbrance
 

@@ -146,7 +146,14 @@ class EngineRollSpecTest(SimpleTestCase):
         self.assertEqual(attack["payload"]["target_number"], expected.target_number)
         damage = roll_events(events)[1]
         self.assertEqual(damage["payload"]["purpose"], "damage")
-        self.assertEqual(damage["payload"]["specification"], attacker.weapon.damage)
+        # The blow's dice: the weapon's, with the attacker's STR bonus folded
+        # in (attack-rolls.md, STR and Damage; #293): the broadsword's 2d6
+        # and STR 12's +1.
+        self.assertEqual(
+            damage["payload"]["specification"],
+            combat_math.blow_damage_expression(attacker, attacker.weapon),
+        )
+        self.assertEqual(damage["payload"]["specification"], "2d6+1")
 
     def test_confirm_rolls_a_second_d20_at_the_same_tn_and_bonus(self):
         # attack-rolls.md: "roll a second d20 to-hit against the same TN ...

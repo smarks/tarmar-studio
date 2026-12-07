@@ -21,9 +21,10 @@ const {
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const {
-    loadedEquipment, group, item, targetNumber: serverTargetNumber,
+    blowDamage, loadedEquipment, group, item, targetNumber: serverTargetNumber,
 } = require('./equipment-rules');
 const { attackLogLine } = require('./dice-log');
+const { PINNED_DICE_HEADER } = require('./dice');
 
 // A saber behind a backpack, so the panel's weapon select
 // has to filter the non-weapon out AND the surviving option's value has to be
@@ -77,9 +78,10 @@ const ATTACK_CHARACTER = {
  * Give the player ATTACK_CHARACTER and land on its edit page. Seeded rather
  * than imported: a player's import keeps no rolled or earned value (#744).
  * @param {import('@playwright/test').Page} page
+ * @returns {Promise<string>} The character's id.
  */
 async function importAttackCharacter(page) {
-    await seedCharacterFromExport(page, TEST_USER, ATTACK_CHARACTER);
+    return seedCharacterFromExport(page, TEST_USER, ATTACK_CHARACTER);
 }
 
 /** The breakdown row whose label is `label`, as its value text. */
@@ -223,7 +225,7 @@ test.describe('Attack Resolution panel', () => {
             && /^\d+d\d+([+-]\d+)?$/.test(weapon.damage || ''));
         expect(missile, 'the loaded catalog sells no rollable Missile weapon').toBeDefined();
         await loginAs(page, TEST_USER);
-        await seedCharacterFromExport(page, TEST_USER, {
+        const characterId = await seedCharacterFromExport(page, TEST_USER, {
             ...ATTACK_CHARACTER,
             data: {
                 ...ATTACK_CHARACTER.data,
@@ -239,8 +241,9 @@ test.describe('Attack Resolution panel', () => {
         const weaponSelect = page.locator('#attack-weapon');
         const missileOption = weaponSelect.locator(`option[data-item-id="${missile.id}"]`);
         // The first weapon carried is the one in hand, which its option says.
+        // The damage is a blow's, the archer's STR bonus folded in (#293).
         await expect(missileOption).toContainText(
-            `${missile.name} (${missile.weapon_class}, ${missile.damage})`
+            `${missile.name} (${missile.weapon_class}, ${blowDamage(characterId, missile.id).expression})`
         );
         await weaponSelect.selectOption(await missileOption.getAttribute('value'));
         await untilAnswered(page, POSTS.attack, () => page.locator('#attack-resolve-btn').click());
@@ -254,7 +257,7 @@ test.describe('Attack Resolution panel', () => {
 
     test('equipment edits refresh the weapon list and show saved or refused states (#339 items 22, 24)', async ({ page }) => {
         await loginAs(page, TEST_USER);
-        await importAttackCharacter(page);
+        const characterId = await importAttackCharacter(page);
         const weaponSelect = page.locator('#attack-weapon');
         await expect(weaponSelect.locator('option')).toHaveCount(1);
 
@@ -264,8 +267,9 @@ test.describe('Attack Resolution panel', () => {
         await untilAnswered(page, POSTS.equipmentAdd, () => page.locator('#add-equipment-btn').click());
         await expect(weaponSelect.locator('option')).toHaveCount(2);
         const dagger = item('dagger');
+        // The damage is a blow's, the finesse bonus folded in (#293).
         await expect(weaponSelect.locator('option[data-item-id="dagger"]')).toHaveText(
-            `${dagger.name} (${dagger.weapon_class}, ${dagger.damage})`
+            `${dagger.name} (${dagger.weapon_class}, ${blowDamage(characterId, 'dagger').expression})`
         );
 
         // Item 22: a row field that saves says so on the field itself.
@@ -299,4 +303,76 @@ test.describe('Attack Resolution panel', () => {
         await expect(weaponSelect.locator('option')).toHaveCount(1);
         await expect(weaponSelect.locator('option')).toHaveAttribute('data-item-id', 'dagger');
     });
+
+    // A blow adds the wielder's STR on the attribute ladder; a Piercing weapon
+    // the larger of STR and combat DEX, which the breakdown calls finesse
+    // (#293). Each case's bonus is the rule's (attack-rolls.md, STR and
+    // Damage): STR 14 is +2; the rapier's wielder wears no armour, so its
+    // combat DEX is 18, +4, over STR 8's +0. The server must agree, the page
+    // has to show it, and the rolled total has to carry it.
+    const BLOW_CASES = [
+        { weapon: 'broadsword', strength: 14, dexterity: 12, finesse: false, bonus: 2 },
+        { weapon: 'rapier', strength: 8, dexterity: 18, finesse: true, bonus: 4 },
+    ];
+    // The breakdown's damage line, as attack-panel.js writes it.
+    const DAMAGE_DICE_LINE = /^\[([\d, ]*)\] × (\d+) roll\(s\) ([+-]\d+) weapon ([+-]\d+) (\S+) = (-?\d+)$/;
+    // Enough seeds that some swing lands under any canon's Target Number;
+    // each request gets the next one, so the run is the same every time.
+    const MOST_SWINGS = 40;
+
+    for (const blowCase of BLOW_CASES) {
+        test(`a STR ${blowCase.strength} / DEX ${blowCase.dexterity} ${blowCase.weapon} adds its ${blowCase.finesse ? 'finesse' : 'STR'} bonus to the damage (#293)`, async ({ page }) => {
+            await loginAs(page, TEST_USER);
+            const characterId = await seedCharacterFromExport(page, TEST_USER, {
+                ...ATTACK_CHARACTER,
+                data: {
+                    ...ATTACK_CHARACTER.data,
+                    name: uniqueName('Blow'),
+                    strength: blowCase.strength,
+                    dexterity: blowCase.dexterity,
+                    equipment: [{ item_id: blowCase.weapon, quantity: 1 }],
+                },
+            });
+            const blow = blowDamage(characterId, blowCase.weapon);
+            expect(blow.finesse).toBe(blowCase.finesse);
+            expect(blow.term).toBe(blowCase.finesse ? blow.finesse_term : blow.strength_term);
+            expect(blow.bonus).toBe(blowCase.bonus);
+            const signedBonus = `+${blow.bonus}`;
+
+            // The sheet states the bonus, and the select the blow's damage.
+            await expect(page.locator('#strength-damage-bonus')).toHaveText(signedBonus);
+            const weapon = item(blowCase.weapon);
+            await expect(page.locator(`#attack-weapon option[data-item-id="${blowCase.weapon}"]`)).toContainText(
+                `${weapon.name} (${weapon.weapon_class}, ${blow.expression})`
+            );
+
+            // Swing until one lands, each swing on the next pinned seed.
+            let seed = 0;
+            await page.route(`**${POSTS.attack}`, (route) => {
+                seed += 1;
+                return route.continue({
+                    headers: { ...route.request().headers(), [PINNED_DICE_HEADER]: String(seed) },
+                });
+            });
+            const situational = page.locator('#attack-situational');
+            await situational.fill(await situational.getAttribute('max'));
+            const damageDice = breakdownValue(page, 'Damage dice');
+            for (let swing = 0; swing < MOST_SWINGS; swing += 1) {
+                await untilAnswered(page, POSTS.attack, () => page.locator('#attack-resolve-btn').click());
+                await expect(page.locator('#attack-result')).toBeVisible();
+                if (await damageDice.count()) break;
+            }
+            await expect(damageDice, `no swing of ${MOST_SWINGS} landed`).toBeVisible();
+
+            // The line names the bonus with the server's word, and its total
+            // is the dice, the expression's modifier, the weapon's and the bonus.
+            const match = (await damageDice.textContent()).trim().match(DAMAGE_DICE_LINE);
+            expect(match, 'the damage line keeps its shape').not.toBeNull();
+            const [, faces, , weaponMod, bonus, term, total] = match;
+            expect(bonus).toBe(signedBonus);
+            expect(term).toBe(blow.term);
+            const diceSum = faces.split(',').map(Number).reduce((sum, face) => sum + face, 0);
+            expect(Number(total)).toBe(diceSum + blow.modifier + Number(weaponMod) + blow.bonus);
+        });
+    }
 });

@@ -7,7 +7,7 @@ No HTTP and no ``random``: the endpoint tests cover the request layer, and this
 file covers the arithmetic.
 """
 
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 
 from characters import attack, combat
 from characters.equipment_rules import equipment_rules
@@ -28,6 +28,11 @@ CHARACTER_DEFAULTS = {
     "weight_roll": "3",
     "fatigue_roll": 7,
 }
+
+#: What CHARACTER_DEFAULTS' STR 12 adds to a blow with a saber or great hammer:
+#: +1 on the attribute ladder, once however many times the dice roll
+#: (attack-rolls.md, STR and Damage; issue #293).
+STR_12_DAMAGE_BONUS = 1
 
 
 class ScriptedRoller:
@@ -329,7 +334,7 @@ class AttackArithmeticTest(AttackServiceTestBase):
         self.assertEqual(result["attack_roll"]["outcome"], "hit")
         self.assertEqual(result["damage"]["multiplier"], 1)
         self.assertEqual(roller.damage_rolls, 1)
-        self.assertEqual(result["damage"]["raw_total"], 5)
+        self.assertEqual(result["damage"]["raw_total"], 5 + STR_12_DAMAGE_BONUS)
         # A plain hit applies to Fatigue first (attack-rolls.md, Damage and
         # Armour): only a severe critical reaches Body. This used to assert
         # ``assertTrue`` here, pinning the #293 bug where every damaging hit
@@ -348,14 +353,15 @@ class AttackArithmeticTest(AttackServiceTestBase):
     def test_stops_come_off_the_summed_total_once(self):
         roller = ScriptedRoller(d20s=[20, 20], damage=5)
         result = self.resolve(roller, armour_tier="Medium", defender_stops=3)
-        # Severe crit: three rolls of 5 = 15 raw, minus 3 stops once = 12.
+        # Severe crit: three rolls of 5 = 15, the STR bonus once = 16 raw,
+        # minus 3 stops once = 13.
         self.assertEqual(
             result["damage"]["multiplier"], combat.SEVERE_CRIT_DAMAGE_ROLLS
         )
         self.assertEqual(roller.damage_rolls, 3)
-        self.assertEqual(result["damage"]["raw_total"], 15)
+        self.assertEqual(result["damage"]["raw_total"], 15 + STR_12_DAMAGE_BONUS)
         self.assertEqual(result["damage"]["applied_stops"], 3)
-        self.assertEqual(result["damage"]["final"], 12)
+        self.assertEqual(result["damage"]["final"], 12 + STR_12_DAMAGE_BONUS)
 
     def test_the_hybrid_bypass_halves_stops_for_a_heavy_weapon_vs_heavy_armour(self):
         # Great Hammer is Heavy Striking; index 1.
@@ -367,7 +373,8 @@ class AttackArithmeticTest(AttackServiceTestBase):
         )
         self.assertTrue(result["damage"]["hybrid_bypass"])
         self.assertEqual(result["damage"]["applied_stops"], 2)
-        self.assertEqual(result["damage"]["final"], 4)
+        # 6 + the STR bonus, less half of 5 stops.
+        self.assertEqual(result["damage"]["final"], 4 + STR_12_DAMAGE_BONUS)
 
     def test_no_hybrid_bypass_for_a_light_weapon(self):
         result = self.resolve(
@@ -383,7 +390,7 @@ class AttackArithmeticTest(AttackServiceTestBase):
         result = self.resolve(
             ScriptedRoller(d20s=[20, 20], damage=5), armour_tier="None"
         )
-        self.assertEqual(result["damage"]["raw_total"], 15 + 2)
+        self.assertEqual(result["damage"]["raw_total"], 15 + 2 + STR_12_DAMAGE_BONUS)
 
 
 class CriticalDamageModifierTest(AttackServiceTestBase):
@@ -400,8 +407,9 @@ class CriticalDamageModifierTest(AttackServiceTestBase):
         result = self.resolve(roller, armour_tier="Heavy")
         self.assertEqual(result["damage"]["multiplier"], combat.CRIT_DAMAGE_ROLLS)
         # First roll 2d6-2 = 6 - 2; second is the dice alone, 6. Was 4 + 4 = 8.
+        # The STR bonus comes once, after the dice.
         self.assertEqual(roller.expressions, ["2d6-2", "2d6"])
-        self.assertEqual(result["damage"]["raw_total"], 10)
+        self.assertEqual(result["damage"]["raw_total"], 10 + STR_12_DAMAGE_BONUS)
         self.assertEqual(result["damage"]["rolls"], [3, 3, 3, 3])
 
     def test_a_severe_critical_counts_the_expressions_modifier_once(self):
@@ -411,28 +419,29 @@ class CriticalDamageModifierTest(AttackServiceTestBase):
             result["damage"]["multiplier"], combat.SEVERE_CRIT_DAMAGE_ROLLS
         )
         self.assertEqual(roller.expressions, ["2d6-2", "2d6", "2d6"])
-        # 4 + 6 + 6, where the old loop made it 4 + 4 + 4 = 12.
-        self.assertEqual(result["damage"]["raw_total"], 16)
+        # 4 + 6 + 6, where the old loop made it 4 + 4 + 4 = 12; then the STR
+        # bonus once.
+        self.assertEqual(result["damage"]["raw_total"], 16 + STR_12_DAMAGE_BONUS)
 
     def test_a_positive_modifier_is_not_multiplied_either(self):
         # The great hammer is 2d6+2: a critical is 8 + 6, not 8 + 8.
         roller = FacesRoller(d20s=[20, 2], face=3)
         result = self.resolve(roller, weapon_index=1, armour_tier="Heavy")
         self.assertEqual(roller.expressions, ["2d6+2", "2d6"])
-        self.assertEqual(result["damage"]["raw_total"], 14)
+        self.assertEqual(result["damage"]["raw_total"], 14 + STR_12_DAMAGE_BONUS)
 
     def test_the_items_own_modifier_is_still_added_once_beside_it(self):
         self.character.equipment[0]["damage_mod"] = 2
         self.character.save()
         roller = FacesRoller(d20s=[20, 20], face=3)
         result = self.resolve(roller, armour_tier="None")
-        self.assertEqual(result["damage"]["raw_total"], 16 + 2)
+        self.assertEqual(result["damage"]["raw_total"], 16 + 2 + STR_12_DAMAGE_BONUS)
 
     def test_a_plain_hit_rolls_the_whole_expression_once(self):
         roller = FacesRoller(d20s=[19], face=3)
         result = self.resolve(roller, armour_tier="None")
         self.assertEqual(roller.expressions, ["2d6-2"])
-        self.assertEqual(result["damage"]["raw_total"], 4)
+        self.assertEqual(result["damage"]["raw_total"], 4 + STR_12_DAMAGE_BONUS)
 
     def test_the_dice_log_says_the_later_rolls_are_dice_only(self):
         roller = FacesRoller(d20s=[20, 2], face=3)
@@ -443,6 +452,120 @@ class CriticalDamageModifierTest(AttackServiceTestBase):
         self.assertEqual(len(damage_lines), 2)
         self.assertNotIn("dice only", damage_lines[0])
         self.assertIn("dice only: the modifier counts once", damage_lines[1])
+
+
+class StrengthDamageBonusTest(AttackServiceTestBase):
+    """An armed blow adds its wielder's STR bonus once (issue #293).
+
+    attack-rolls.md, STR and Damage: STR on the attribute ladder for most
+    weapons, the larger of STR and combat DEX for a Piercing one, nothing for
+    a crossbow. The sheet's numbers come through
+    :func:`characters.attack.blow_damage_bonus`, which reads
+    ``tarmar_rules.weapon_damage_bonus``.
+    """
+
+    def swing(self, item_id, *, strength, dexterity=10, armour=(), d20s=(19,)):
+        """Resolve one swing with ``item_id`` in hand, every damage die a 3."""
+        self.character.strength = strength
+        self.character.dexterity = dexterity
+        self.character.equipment = [
+            {"item_id": item_id, "quantity": 1},
+            *({"item_id": suit, "quantity": 1, "equipped": True} for suit in armour),
+        ]
+        self.character.save()
+        return self.resolve(FacesRoller(d20s=list(d20s), face=3))
+
+    def test_a_striking_blow_adds_strength_on_the_ladder(self):
+        # A saber, 2d6-2, every die a 3: 4 before the bonus.
+        for strength, bonus in ((6, -1), (8, 0), (12, 1), (18, 4)):
+            with self.subTest(strength=strength):
+                result = self.swing("saber", strength=strength)
+                self.assertEqual(result["damage"]["strength_bonus"], bonus)
+                self.assertEqual(result["damage"]["strength_bonus_term"], "STR")
+                self.assertEqual(result["damage"]["raw_total"], 4 + bonus)
+                # The weapon's own modifier is named by the configured word.
+                self.assertEqual(
+                    result["damage"]["weapon_mod_term"],
+                    refusal_words().attack.weapon_damage_term,
+                )
+
+    def test_a_crossbow_adds_nothing(self):
+        result = self.swing("light_crossbow", strength=18)
+        self.assertEqual(result["damage"]["strength_bonus"], 0)
+        self.assertEqual(result["damage"]["raw_total"], 6)
+
+    def test_finesse_takes_combat_dex_when_it_beats_strength(self):
+        # A rapier, 1d6, the die a 3. STR 8 is +0; DEX 18 is +4.
+        result = self.swing("rapier", strength=8, dexterity=18)
+        self.assertEqual(result["damage"]["strength_bonus"], 4)
+        words = refusal_words().attack
+        self.assertEqual(
+            result["damage"]["strength_bonus_term"], words.finesse_damage_term
+        )
+        self.assertEqual(result["damage"]["raw_total"], 3 + 4)
+
+    def test_finesse_reads_dex_after_the_armours_penalty(self):
+        # Chainmail's -3 takes DEX 18 to combat DEX 15, +2 on the ladder.
+        result = self.swing("rapier", strength=8, dexterity=18, armour=("chainmail",))
+        self.assertEqual(self.character.combat_dexterity, 15)
+        self.assertEqual(result["damage"]["strength_bonus"], 2)
+        self.assertEqual(result["damage"]["raw_total"], 3 + 2)
+
+    def test_finesse_keeps_strength_when_strength_is_larger(self):
+        # STR 16 is +3; DEX 12 is +1: a dagger takes the STR value.
+        result = self.swing("dagger", strength=16, dexterity=12)
+        self.assertEqual(result["damage"]["strength_bonus"], 3)
+        self.assertEqual(result["damage"]["strength_bonus_term"], "STR")
+        # 1d6-1 with the die a 3 is 2, then +3.
+        self.assertEqual(result["damage"]["raw_total"], 2 + 3)
+
+    def test_a_critical_adds_the_bonus_once(self):
+        # A severe critical on a saber: 4 + 6 + 6, then STR 18's +4 once.
+        result = self.swing("saber", strength=18, d20s=(20, 20))
+        self.assertEqual(
+            result["damage"]["multiplier"], combat.SEVERE_CRIT_DAMAGE_ROLLS
+        )
+        self.assertEqual(result["damage"]["raw_total"], 16 + 4)
+        self.assertIn("STR damage bonus: +4", result["dice_log"])
+
+    def test_a_bonus_of_nothing_is_not_logged(self):
+        result = self.swing("saber", strength=10)
+        self.assertFalse(
+            [line for line in result["dice_log"] if "damage bonus" in line]
+        )
+
+
+#: The default canon's items by id, as ``characters.equipment.get_item`` gives
+#: them.
+DEFAULT_ITEMS = DEFAULT_EQUIPMENT_CATALOG.item_dicts()
+
+
+class BlowDamageBonusTest(SimpleTestCase):
+    """:func:`characters.attack.blow_damage_bonus`'s own "never" (issue #293)."""
+
+    def bonus(self, item_id, *, strength=18, combat_dexterity=18):
+        item_data = None if item_id is None else DEFAULT_ITEMS[item_id]
+        return attack.blow_damage_bonus(
+            item_data, strength=strength, combat_dexterity=combat_dexterity
+        )
+
+    def test_bare_hands_add_nothing(self):
+        # No catalog weapon in hand: bare hands roll their own STR table.
+        self.assertEqual(self.bonus(None), attack.NO_BLOW_DAMAGE_BONUS)
+
+    def test_a_weapon_whose_damage_is_not_a_roll_adds_nothing(self):
+        for item_id in ("cestus", "club"):
+            with self.subTest(item_id=item_id):
+                self.assertEqual(self.bonus(item_id), attack.NO_BLOW_DAMAGE_BONUS)
+
+    def test_an_item_that_is_not_a_weapon_adds_nothing(self):
+        self.assertEqual(self.bonus("backpack"), attack.NO_BLOW_DAMAGE_BONUS)
+
+    def test_the_expression_folds_the_bonus_into_the_modifier(self):
+        saber = DEFAULT_ITEMS["saber"]
+        self.assertEqual(attack.blow_damage_expression(saber, 0), "2d6-2")
+        self.assertEqual(attack.blow_damage_expression(saber, 2), "2d6")
+        self.assertEqual(attack.blow_damage_expression(saber, 4), "2d6+2")
 
 
 class AttackNaturalsTest(AttackServiceTestBase):

@@ -272,9 +272,11 @@ class EveryTargetTest(BaseTestCase):
                     else ("tarmar_menu.odds", "")
                 )
                 self.assertIn(f"{odds} ", strike.plain)
+                # The broadsword's 2d6 with STR 13's +1 folded in (#293).
+                self.assertEqual(strike.forecast.damage_expression, "2d6+1")
                 self.assertTrue(
                     strike.plain.endswith(
-                        f" 2d6 {strike.forecast.winning_faces} 20{armour}"
+                        f" 2d6+1 {strike.forecast.winning_faces} 20{armour}"
                     ),
                     strike.plain,
                 )
@@ -335,7 +337,8 @@ class MenuEntryTest(BaseTestCase):
             strike["plain"],
             r"^turn_menu\.with_odds turn_menu\.attack Gray Wolf turn_menu\.the_weapon "
             r"Broadsword tarmar_menu\.odds_armoured "
-            r"(turn_menu\.about \d+|turn_menu\.under_one) 2d6 \d+ 20 1$",
+            # The broadsword's 2d6 with STR 13's +1 folded in (#293).
+            r"(turn_menu\.about \d+|turn_menu\.under_one) 2d6\+1 \d+ 20 1$",
         )
         self.assertEqual(strike["cost"], "")
         # The score and its working are still there for the page to show.
@@ -579,6 +582,11 @@ class AiStandInTakesTheAiPickTest(BaseTestCase):
         )
         state = BattleState.from_dict(self.battle.state_json)
         archer, near, far = state.combatants
+        # The seed rolls the archer STR 3, which since #293 takes -3 off every
+        # arrow (1d6-4) and leaves the far shot scoring under the AI's own
+        # pick, so the situation below no longer arose. STR 10 adds nothing,
+        # and the shot reads the small bow's own 1d6-1.
+        archer.strength = 10
         archer.position = (0, 0)
         near.position = (0, 3)
         far.position = (5, 0)

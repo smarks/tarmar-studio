@@ -28,6 +28,11 @@ Players can roll 3d6 to determine each attribute **OR** divide **65 points** bet
 | 17        | +4       |
 | 18        | +5       |
 
+This table serves skill checks, survival rolls and the movement modifier.
+Combat reads STR and DEX on its own
+[attribute ladder](../../combat/action-options/attack-rolls#the-attribute-ladder),
+where 8–11 is +0.
+
 **House ruling (provisional)** — coordinator's ruling under the standing
 rule; Spencer may overrule. A score can leave 3–18 after creation: a Laborer's +1 STR, DEX or CON raises it
 (to at most 30), a Game Master may set one, and aging lowers it. The table stops at 3
@@ -36,11 +41,12 @@ takes +5**, the modifier of the nearest row.
 
 ## Attribute Descriptions
 
-**Strength (STR)** governs how heavy a weapon you can wield. Strength has bearing on physical tasks, determines how much damage you do in physical attacks, and governs what weapons you can use successfully.
+**Strength (STR)** governs how heavy a weapon you can wield. Strength has bearing on physical tasks, adds its bonus on the combat [attribute ladder](../../combat/action-options/attack-rolls#the-attribute-ladder) to the damage of armed blows (not crossbows) and sets bare-handed damage, and governs what weapons you can use successfully.
 
 **Dexterity (DEX)** governs how agile a character is:
-- The order in which figures act each turn after movement
-- How likely a figure is to hit an enemy with a physical attack
+- The order in which figures act, and their initiative roll
+- How likely a figure is to hit an enemy with a physical attack, and to dodge one
+- How hard a dagger or rapier strikes, when DEX's ladder value beats STR's (finesse)
 - How likely a figure is to avoid falling and similar mishaps
 - Contributes to movement modifier (along with CON and STR)
 - Certain talents require a minimum DEX before they can be learned

@@ -22,7 +22,8 @@ range cuts both ways.
 An unarmed strike (HTH option `t`, bare hands) uses the normal
 [Attack Roll](../attack-rolls): `d20 + to-hit bonus ≥ Target Number`.
 
-- **To-hit bonus:** your DEX combat modifier, the HTH +4, and any
+- **To-hit bonus:** your DEX combat modifier (the
+  [attribute ladder](../attack-rolls#the-attribute-ladder)), the HTH +4, and any
   situational modifiers — same formula as any other attack. No Weapon
   skill applies; there is no bare-hands entry in the skill catalog; if you
   drew a dagger first (option `u`), use its own Weapon skill instead.
@@ -35,7 +36,10 @@ An unarmed strike (HTH option `t`, bare hands) uses the normal
   STR](../special-combat-situations#bare-handed-damage-by-str) table, then
   subtract the target's armour `stops` exactly as in the normal damage
   formula. Against a Striking TN of 13–18, most unarmed strikes land; against
-  Heavy armour's stops, most of them do nothing.
+  Heavy armour's stops, most of them do nothing. The table already reads
+  your STR, so a bare-handed strike adds no
+  [STR bonus](../attack-rolls#str-and-damage); a drawn dagger rolls its own
+  damage and adds its finesse bonus like any Piercing weapon.
 - **Naturals:** the usual [Natural Rolls](../attack-rolls#natural-rolls)
   apply — a natural 20 still confirms for a severe crit, a natural 1 still
   fumbles. Read "weapon takes stress" on the fumble table as "you jam or

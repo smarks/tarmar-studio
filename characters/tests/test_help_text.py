@@ -604,6 +604,7 @@ WRITTEN_HELP_KEYS = frozenset(
         "armor_stops",
         "armor_dex_penalty",
         "weapon_to_hit",
+        "strength_damage",
         "dex_combat_mod",
         "dodge_modifier",
         "attack_resolution",

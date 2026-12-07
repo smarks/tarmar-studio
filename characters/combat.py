@@ -23,7 +23,9 @@ the attack panel reads to *show* the rule — used to be the second local
 item; #240 milestone 2 folded the duplicate onto ``tarmar_engine.resolution``
 and they are re-exported from there.)
 
-Everything else — the matrix, modifiers, ``skill_bonus`` and the same-class
+Everything else — the matrix, modifiers (the shared STR/DEX ladder
+``attribute_bonus`` that ``dex_modifier``, ``dodge_modifier`` and
+``weapon_damage_bonus`` read, tarmar-rules#4), ``skill_bonus`` and the same-class
 transfer, ``resolve_attack`` with the §7 naturals, :data:`FUMBLE_TABLE` and
 :func:`fumble_result`, and every constant — is imported from the package.
 The drift-guard tests (``test_combat.py``,
@@ -49,6 +51,7 @@ from tarmar_rules import (
     ARMOUR_TIERS,
     CRIT_DAMAGE_ROLLS,
     DIE_FACES,
+    FINESSE_CLASSES,
     FUMBLE_DIE_SIDES,
     FUMBLE_TABLE,
     HEAVY_CLASSES,
@@ -56,6 +59,7 @@ from tarmar_rules import (
     SAME_CLASS_LEVEL_DIVISOR,
     SEVERE_CRIT_DAMAGE_ROLLS,
     SKILL_BONUS_PER_LEVEL,
+    attribute_bonus,
     dex_modifier,
     dodge_modifier,
     hit_probability,
@@ -64,6 +68,7 @@ from tarmar_rules import (
     skill_bonus,
     strength_fit_penalty,
     target_number,
+    weapon_damage_bonus,
 )
 from tarmar_rules import fumble_table_lookup as fumble_result
 from tarmar_rules import weapon_skill_bonus as _package_weapon_skill_bonus
@@ -75,6 +80,7 @@ __all__ = [
     "ARMOUR_TIERS",
     "CRIT_DAMAGE_ROLLS",
     "DIE_FACES",
+    "FINESSE_CLASSES",
     "FUMBLE_DIE_SIDES",
     "FUMBLE_TABLE",
     "HEAVY_CLASSES",
@@ -83,6 +89,7 @@ __all__ = [
     "SEVERE_CRIT_DAMAGE_ROLLS",
     "SKILL_BONUS_PER_LEVEL",
     "applied_armour_stops",
+    "attribute_bonus",
     "damage_after_armour",
     "dex_modifier",
     "dodge_modifier",
@@ -96,6 +103,7 @@ __all__ = [
     "target_number",
     "to_hit_bonus",
     "validate_catalog_classes",
+    "weapon_damage_bonus",
     "weapon_skill_bonus",
 ]
 

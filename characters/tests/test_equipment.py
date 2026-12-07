@@ -432,7 +432,9 @@ class EquipmentViewsTest(BaseTestCase):
                     "item_id": "saber",
                     "name": "Saber",
                     "weapon_class": "Striking",
-                    "damage": "2d6-2",
+                    # The saber's 2d6-2 with STR 15's +2 folded in: the
+                    # damage a blow rolls (issue #293).
+                    "damage": "2d6",
                     # Added for #846: the only weapon carried is in hand.
                     "in_hand": True,
                 }

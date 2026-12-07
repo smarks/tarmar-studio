@@ -293,6 +293,14 @@ class GenerateCharacterMarkdownTest(TestCase):
         self.assertIn("**Armor Stops:**", md)
         self.assertIn("**Weapon To-Hit Mod:**", md)
 
+    def test_prints_the_strength_damage_bonus_of_the_weapon_in_hand(self):
+        """The bonus a blow with the weapon in hand adds (issue #293)."""
+        self.character.equipment = [{"item_id": "broadsword", "quantity": 1}]
+        self.character.save()
+        md = generate_character_markdown(self.character)
+        # STR 16 is +3 on the attribute ladder.
+        self.assertIn("- **STR Damage Bonus (weapon in hand):** +3", md)
+
     def test_includes_experience_log(self):
         """Verify markdown includes experience log.
 

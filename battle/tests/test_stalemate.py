@@ -304,10 +304,21 @@ class GoldenSeedsStillFinishTest(BaseTestCase):
         # #87, #90) moves no choice and no forecast in this seed: Dorra had a
         # hex to step to each time she disengaged, nobody casts, and nobody
         # enters hand-to-hand.
-        self.assertEqual(battle.turn_number, 37)
+        #
+        # Re-pinned for tarmar-engine v0.9.28 (#293, the shared STR/DEX
+        # ladder and STR on weapon damage; 37 turns -> 23, 824 lines -> 529).
+        # Yaria Hawkridge still wins. The first changed line is turn 1's
+        # initiative: DEX on the ladder lifts Ulfan Ashvale's -2 to -1 and
+        # Harar Redfen's -1 to 0. The first damage that differs is the same
+        # turn's: Yaria's saber, 2d6-2, rolls 2d6 with her STR bonus of +2
+        # and deals 4 where it dealt 2. Every choice is as it was
+        # until turn 7, the first changed decision: Harar Redfen strikes
+        # Dorra Redfen in close (HTH ATTACK, t) where he struck her with
+        # ATTACK (j). Harder blows end the fight 14 turns sooner.
+        self.assertEqual(battle.turn_number, 23)
         self.assertEqual(
             stream_hash(battle),
-            "fed7faf73e5be5a49ea70accd1fb86a35433255b95018706fc168eed39f09b48",
+            "1c9ebf04ba7b048e9bcda233108912415d3541f4369d9cb448bb01cd736e2747",
         )
 
     def test_classic_golden_seed_unchanged(self):

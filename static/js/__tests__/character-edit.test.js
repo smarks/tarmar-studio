@@ -223,6 +223,7 @@ function pageHtml(config) {
             <div class="value" id="weapon-to-hit">+0</div>
             <div class="value" id="weapon-damage">+0</div>
             <div class="value" id="weapon-critical">+0</div>
+            <div class="value" id="strength-damage-bonus">+0</div>
         </div>
 
         <div class="encumbrance-bar" id="encumbrance-bar">
@@ -667,6 +668,7 @@ describe('updateEquipmentDisplay', () => {
         weapon_to_hit_mod: 1,
         weapon_damage_mod: 0,
         weapon_critical_mod: -1,
+        weapon_strength_damage_bonus: 2,
         pack_dropped: true,
         equipment: [{ item_id: 'dagger' }],
     };
@@ -747,6 +749,27 @@ describe('updateEquipmentDisplay', () => {
         expect(document.getElementById('dex-combat-mod').textContent).toBe('\u2014');
         expect(document.getElementById('dex-combat-mod').className).toBe('value');
         expect(document.getElementById('dodge-modifier').textContent).toBe('\u2014');
+    });
+
+    test('restates the STR damage bonus of the weapon in hand (#293)', async () => {
+        characterEdit.updateEquipmentDisplay(RESPONSE);
+        await flush();
+
+        expect(document.getElementById('strength-damage-bonus').textContent).toBe('+2');
+        expect(document.getElementById('strength-damage-bonus').className).toBe('value positive');
+
+        characterEdit.updateEquipmentDisplay({ ...RESPONSE, weapon_strength_damage_bonus: -1 });
+        await flush();
+        expect(document.getElementById('strength-damage-bonus').textContent).toBe('-1');
+        expect(document.getElementById('strength-damage-bonus').className).toBe('value negative');
+    });
+
+    test('an unknown STR damage bonus is an em dash (#293)', async () => {
+        characterEdit.updateEquipmentDisplay({ ...RESPONSE, weapon_strength_damage_bonus: null });
+        await flush();
+
+        expect(document.getElementById('strength-damage-bonus').textContent).toBe('\u2014');
+        expect(document.getElementById('strength-damage-bonus').className).toBe('value');
     });
 
     test('a response carrying neither leaves both tiles as they were', async () => {
@@ -3409,6 +3432,27 @@ describe('the sheet repaints what a change moves (issues #763-#766, #792, #797, 
         expect(document.getElementById('movement-modifier').textContent).toBe('+2');
         expect(document.querySelector('#gait-walk .gait-value').textContent).toBe('7');
         expect(document.querySelector('#gait-run .gait-value').textContent).toBe('n/a');
+    });
+
+    test('an STR edit restates the blow damage on the tile and the weapon select (#293)', async () => {
+        await loadPage();
+        routeFetch([jsonResponse({
+            success: true, physical: 16,
+            weapon_strength_damage_bonus: 2,
+            attack_weapons: [
+                { index: 0, item_id: 'broadsword', name: 'Broadsword', weapon_class: 'Striking', damage: '2d6+2' },
+            ],
+            attack_gm_adjudicated_weapons: [],
+        })]);
+        const input = document.querySelector('[data-field="strength"] input');
+        input.value = '14';
+        input.dispatchEvent(new Event('blur'));
+        await flush();
+
+        expect(document.getElementById('strength-damage-bonus').textContent).toBe('+2');
+        const options = [...document.querySelectorAll('#attack-weapon option')];
+        expect(options.map((option) => option.textContent)).toEqual(['Broadsword (Striking, 2d6+2)']);
+        expect(document.getElementById('attack-form').hidden).toBe(false);
     });
 
     test('an incomplete character\'s null values paint as the page renders them (#766)', async () => {

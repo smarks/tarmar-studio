@@ -89,8 +89,13 @@ if (typeof module !== 'undefined' && module.exports) {
                 (attack.fumble.effect ? ' (' + attack.fumble.effect + ')' : '')]);
         }
         if (damage.multiplier > 0) {
+            // The weapon's modifier and the wielder's STR (or finesse) bonus,
+            // each added once however many times the dice were rolled; the
+            // server names both (issue #293).
             rows.push(['Damage dice', '[' + damage.rolls.join(', ') + '] × ' + damage.multiplier +
-                ' roll(s) ' + signed(damage.weapon_mod) + ' = ' + damage.raw_total]);
+                ' roll(s) ' + signed(damage.weapon_mod) + ' ' + damage.weapon_mod_term + ' ' +
+                signed(damage.strength_bonus) + ' ' + damage.strength_bonus_term +
+                ' = ' + damage.raw_total]);
             rows.push(['Armour', damage.applied_stops + ' of ' + damage.stops + ' stops applied' +
                 (damage.hybrid_bypass ? ' (hybrid bypass)' : '')]);
             rows.push(['Damage through', String(damage.final)]);

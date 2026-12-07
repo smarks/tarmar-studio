@@ -706,6 +706,12 @@ runs.
                 <div class="detail">Damage modifier</div>
             </div>
             <div class="combat-stat-card">
+                {% include "characters/_help_heading.html" with level=4 label="STR Damage" key="strength_damage" %}
+                {# What a blow with the weapon in hand adds from STR, or finesse (issue #293); "—" while STR or DEX is unrecorded (issue #630). #}
+                <div class="value {% if character.weapon_strength_damage_bonus > 0 %}positive{% elif character.weapon_strength_damage_bonus < 0 %}negative{% endif %}" id="strength-damage-bonus">{% if character.weapon_strength_damage_bonus is None %}—{% else %}{{ character.weapon_strength_damage_bonus|signed }}{% endif %}</div>
+                <div class="detail">{{ strength_damage_detail }}</div>
+            </div>
+            <div class="combat-stat-card">
                 <h4>Weapon Critical</h4>
                 <div class="value {% if character.weapon_critical_mod > 0 %}positive{% elif character.weapon_critical_mod < 0 %}negative{% endif %}" id="weapon-critical">{{ character.weapon_critical_mod|signed }}</div>
                 <div class="detail">Critical modifier</div>
@@ -716,7 +722,7 @@ runs.
         engine has no place for a weapon's). The tiles have no weapon in hand to
         read the weapon in hand (#846). Said here, persistently, for everyone who can
         see the tiles above.{% endcomment %}
-        <p class="formula" id="item-modifier-note">{{ item_modifier_reason }} The three weapon tiles above read the weapon in hand, and the Attack panel offers it first; the battle board reads no modifiers, only each item's own numbers. One weapon is in hand and one shield in use at a time: the one you ready, else the first carried outside the pack.</p>
+        <p class="formula" id="item-modifier-note">{{ item_modifier_reason }} The weapon tiles above read the weapon in hand, and the Attack panel offers it first; the battle board reads no modifiers, only each item's own numbers. One weapon is in hand and one shield in use at a time: the one you ready, else the first carried outside the pack.</p>
 
         <!-- Encumbrance Bar -->
         <div class="encumbrance-bar" id="encumbrance-bar">

@@ -35,14 +35,14 @@ dependencies = [
     # workflow fails a mismatched tag push), then update the @vX.Y.Z here in a
     # tarmar-studio commit that CI tests. (Pattern documented in melee's
     # requirements.txt for hexarena/tarmar-rules/origami-auth.)
-    "tarmar-rules @ git+https://github.com/smarks/tarmar-rules.git@v0.3.0",
+    "tarmar-rules @ git+https://github.com/smarks/tarmar-rules.git@v0.4.0",
     # Shared Tarmar turn engine (six-phase battle loop, actions, combat math,
     # spells, utility AI policy), seeded from this repo's battle/engine in
     # #240 milestone 1 — battle/engine/*, battle/spells.py and
     # battle/policy.py are thin re-exports of it. Same tag-pin rules as
     # hexarena/tarmar-rules above. Local dev:
     # uv pip install -e ../tarmar-engine
-    "tarmar-engine @ git+https://github.com/smarks/tarmar-engine.git@v0.9.27",
+    "tarmar-engine @ git+https://github.com/smarks/tarmar-engine.git@v0.9.28",
     "weasyprint>=70.0",
     "whitenoise>=6.11.0",
 ]

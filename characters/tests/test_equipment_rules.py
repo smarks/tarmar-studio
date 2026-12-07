@@ -30,7 +30,7 @@ from characters.checks import (
     check_equipment_catalog,
     check_equipment_rules,
 )
-from characters.combat import validate_catalog_classes
+from characters.combat import dodge_modifier, validate_catalog_classes
 from characters.equipment import ITEM_CATEGORIES
 from characters.equipment_rules import (
     CATALOG_GROUPS,
@@ -1040,10 +1040,12 @@ class CatalogClassesTest(SimpleTestCase):
 class DefaultDodgeBoundsTest(SimpleTestCase):
     """The default canon's dodge bounds follow the ruling's derivation.
 
-    attack-rolls.md gives the defender's DEX-dodge as
-    ``floor((effective DEX − 10) / 2)`` with a minimum and no maximum. The
-    ruling ``defender_dodge_bounds`` reads the page's minimum as the least,
-    and the formula at the canon's attribute ceiling as the most; this pins
+    attack-rolls.md gives the defender's DEX-dodge as the defender's
+    effective DEX on the attribute ladder, with a minimum and no maximum
+    (tarmar-rules#4). The ruling ``defender_dodge_bounds`` reads the page's
+    minimum as the least, and the dodge at the canon's attribute ceiling
+    (``characters.combat.dodge_modifier``, the rules package's ladder) as
+    the most; this pins
     both to the page and to the default character rules rather than to the
     numbers (issue #75). The Tarmar canon's are its own expectations'
     (``TarmarEquipmentFilesTest``).
@@ -1054,8 +1056,8 @@ class DefaultDodgeBoundsTest(SimpleTestCase):
     ) -> None:
         text = ATTACK_ROLLS_PAGE.read_text(encoding="utf-8")
         match = re.search(
-            r"\*\*Defender's DEX-dodge\*\* = `floor\(\(defender effective DEX "
-            r"− 10\) / 2\)`, minimum (\d+)\.",
+            r"\*\*Defender's DEX-dodge\*\* = the defender's effective DEX on "
+            r"the\s+\[attribute ladder\]\(#the-attribute-ladder\), minimum (\d+)\.",
             text,
         )
         assert match is not None, "attack-rolls.md lost its DEX-dodge line"
@@ -1063,7 +1065,7 @@ class DefaultDodgeBoundsTest(SimpleTestCase):
         self.assertEqual(
             DEFAULT_EQUIPMENT_RULES.defender_dodge,
             DefenderDodgeRules(
-                minimum=int(match.group(1)), maximum=(ceiling - 10) // 2
+                minimum=int(match.group(1)), maximum=dodge_modifier(ceiling)
             ),
         )
 

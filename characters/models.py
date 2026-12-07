@@ -2511,6 +2511,33 @@ class Character(models.Model):
         return self._sum_weapon_mod("critical_mod")
 
     @property
+    def weapon_strength_damage_bonus(self) -> int | None:
+        """What a blow with the weapon in hand adds to its damage from STR.
+
+        attack-rolls.md, STR and Damage (issue #293): STR on the attribute
+        ladder, a dagger's or rapier's the larger of STR and combat DEX, a
+        crossbow's nothing; bare hands (no weapon in hand) and a weapon whose
+        damage is not a roll add nothing either. The Attack panel adds the
+        same number, through the same :func:`characters.attack.blow_damage_bonus`.
+        None when STR or DEX is not recorded (issue #630).
+        """
+        from .attack import blow_damage_bonus
+
+        strength = self.effective_strength
+        combat_dexterity = self.combat_dexterity
+        if strength is None or combat_dexterity is None:
+            return None
+        index = self.weapon_in_hand_index
+        item_data = (
+            None
+            if index is None
+            else self._catalog_entry((self.equipment or [])[index])
+        )
+        return blow_damage_bonus(
+            item_data, strength=strength, combat_dexterity=combat_dexterity
+        ).value
+
+    @property
     def lightest_load_limit(self) -> str | None:
         """The most the lightest level carries, as the sheet prints it.
 

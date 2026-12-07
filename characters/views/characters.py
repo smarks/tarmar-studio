@@ -869,6 +869,10 @@ def attack_weapon_choices(character) -> tuple[list[dict], list[str]]:
     attack_weapons = []
     gm_adjudicated = []
     in_hand = character.weapon_in_hand_index
+    # Each option prints the damage a blow with it rolls, the wielder's STR
+    # (or finesse) bonus folded in (issue #293), once both are recorded.
+    strength = character.effective_strength
+    combat_dexterity = character.combat_dexterity
     for index, item in enumerate(character.equipment or []):
         item_data = get_item(item.get("item_id", ""))
         if not item_data or item_data.get("category") != "weapons":
@@ -889,7 +893,18 @@ def attack_weapon_choices(character) -> tuple[list[dict], list[str]]:
                 "item_id": item.get("item_id", ""),
                 "name": item_data.get("name", item.get("item_id", "")),
                 "weapon_class": item_data["weapon_class"],
-                "damage": item_data.get("damage", ""),
+                "damage": (
+                    item_data["damage"]
+                    if strength is None or combat_dexterity is None
+                    else attack.blow_damage_expression(
+                        item_data,
+                        attack.blow_damage_bonus(
+                            item_data,
+                            strength=strength,
+                            combat_dexterity=combat_dexterity,
+                        ).value,
+                    )
+                ),
                 # The panel offers the weapon in hand first (issue #846).
                 "in_hand": index == in_hand,
             }
@@ -1303,6 +1318,8 @@ class CharacterEditView(
             ],
             # Newest first: stored oldest-first like history, reversed for display.
             "combat_log_entries": list(reversed(self.object.combat_log or [])),
+            # The line under the STR Damage tile, the attack words' (#293).
+            "strength_damage_detail": refusal_words().attack.strength_damage_detail,
         }
 
 
@@ -1958,9 +1975,14 @@ def movement_response(character: Character) -> dict:
     all send it, and the page paints it with one painter (issues #163, #634,
     #763). ``lightest_load_limit`` is the carrying capacity the bar prints
     beside the load: the lightest level's limit, a multiple of effective STR
-    (issue #75).
+    (issue #75). The Attack panel's weapon options print each blow's damage
+    with the STR (or finesse) bonus in it, which STR, DEX and armour move, so
+    they ride here too (issue #293).
     """
+    attack_weapons, gm_adjudicated = attack_weapon_choices(character)
     return {
+        "attack_weapons": attack_weapons,
+        "attack_gm_adjudicated_weapons": gm_adjudicated,
         "carried_weight": character.carried_weight,
         "pack_weight": character.pack_weight,
         "lightest_load_limit": character.lightest_load_limit,
@@ -1983,6 +2005,8 @@ def movement_response(character: Character) -> dict:
         "weapon_to_hit_mod": character.weapon_to_hit_mod,
         "weapon_damage_mod": character.weapon_damage_mod,
         "weapon_critical_mod": character.weapon_critical_mod,
+        # STR, DEX, armour and the weapon in hand all move it (issue #293).
+        "weapon_strength_damage_bonus": character.weapon_strength_damage_bonus,
     }
 
 

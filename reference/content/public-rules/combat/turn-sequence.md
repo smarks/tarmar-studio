@@ -9,7 +9,8 @@
 | 5     | **Actions**          | adjDEX (high→low)          | Execute chosen action                                      |
 | 6     | **Forced Retreat**   | —                          | Those who dealt physical hits (damage past the armour) and took none may push enemies back |
 
-Each combatant rolls their own initiative: 1d6 plus their adjDEX modifier,
+Each combatant rolls their own initiative: 1d6 plus their adjDEX on the
+[attribute ladder](../action-options/attack-rolls#the-attribute-ladder),
 rerolled every turn. Phases 3 and 4 run in descending order of that total;
 a tie goes to the higher adjDEX, and any tie still standing keeps a stable
 order. This supersedes the older side-based roll in which the winner chose

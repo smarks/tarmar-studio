@@ -197,8 +197,10 @@ class SheetAttackDiceLogTest(BaseTestCase):
             lines[-2:],
             [
                 f"{self.label(weapon, ATTACK_TO_HIT_PART)}: 1d20: [12] = 12",
+                # The roll's own total: the STR bonus and the item's own
+                # modifier are added after it, once (issue #293).
                 f"{self.label(weapon, 'damage')}: {expression}: [{damage}] = "
-                f"{attack['damage']['raw_total']}",
+                f"{attack['damage']['raw_total'] - attack['damage']['strength_bonus'] - attack['damage']['weapon_mod']}",
             ],
         )
         self.assertEqual(response.json()["dice_log"], self.character.dice_log)

@@ -170,6 +170,7 @@ class HelpTextWords:
     armor_stops_help: str = sentence(*ROLE_PLACEHOLDERS)
     armor_dex_penalty_help: str = sentence(*ROLE_PLACEHOLDERS)
     weapon_to_hit_help: str = sentence(*ROLE_PLACEHOLDERS)
+    strength_damage_help: str = sentence(*ROLE_PLACEHOLDERS)
     dex_combat_mod_help: str = sentence(*ROLE_PLACEHOLDERS)
     dodge_modifier_help: str = sentence(*ROLE_PLACEHOLDERS)
     attack_resolution_help: str = sentence(*ROLE_PLACEHOLDERS)
@@ -361,9 +362,15 @@ class SheetWords:
 
 @dataclass(frozen=True)
 class AttackWords:
-    """``characters.attack``'s refusals of a weapon it cannot resolve."""
+    """``characters.attack``'s refusals of a weapon it cannot resolve, the
+    words its breakdown names a blow's STR (or finesse) bonus and the weapon's
+    own damage modifier by, and the line under the sheet's STR Damage tile."""
 
     damage_not_rollable: str = sentence()
+    strength_damage_term: str = sentence()
+    finesse_damage_term: str = sentence()
+    weapon_damage_term: str = sentence()
+    strength_damage_detail: str = sentence()
 
 
 @dataclass(frozen=True)
