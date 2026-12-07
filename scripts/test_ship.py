@@ -113,10 +113,10 @@ def stand_in(
 
     real_run_quietly = ship.run_quietly
 
-    def gh_is_logged_in(command, *, cwd=None):
+    def gh_is_logged_in(command, **options):
         if command[:3] == ["gh", "auth", "status"]:
             return ""
-        return real_run_quietly(command, cwd=cwd)
+        return real_run_quietly(command, **options)
 
     monkeypatch.setattr(ship, "run_quietly", gh_is_logged_in)
     monkeypatch.setattr(ship, "run_step", record_step)
@@ -735,6 +735,101 @@ def test_cleanup_stops_what_the_workspace_left_running(tmp_path: Path) -> None:
             process.wait()
 
 
+def test_cleanup_lists_every_process_once_and_then_asks_after_what_it_found(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Issue #296: listing every process takes seconds on a busy machine, and
+    # the cleanup listed them again at each look while it waited, and once
+    # more for its report.
+    workspace, app, _ = make_workspace(tmp_path)
+    listings: list[Iterable[int] | None] = []
+    for reader in ("processes_from_proc", "processes_from_ps"):
+        real_reader = getattr(ship, reader)
+
+        def counting(
+            among: Iterable[int] | None = None, real_reader: Any = real_reader
+        ) -> dict[int, ship.RunningProcess]:
+            listings.append(among)
+            return real_reader(among)
+
+        monkeypatch.setattr(ship, reader, counting)
+    running_in_workspace = start_detached(["sleep", "300"], cwd=app)
+    try:
+        ship.stop_processes_in(workspace)
+
+        assert running_in_workspace.wait(timeout=5) == -signal.SIGTERM
+        assert listings[0] is None
+        assert listings[1:] and all(
+            among is not None and set(among) == {running_in_workspace.pid}
+            for among in listings[1:]
+        )
+    finally:
+        running_in_workspace.kill()
+        running_in_workspace.wait()
+
+
+def test_asking_after_some_processes_leaves_out_those_that_ended(
+    tmp_path: Path,
+) -> None:
+    # ps exits with 1 when no process asked about is running; that is an
+    # answer, not a failure.
+    _workspace, app, _ = make_workspace(tmp_path)
+    running = start_detached(["sleep", "300"], cwd=app)
+    ended = start_detached(["true"], cwd=app)
+    ended.wait()
+    try:
+        assert list(ship.running_processes([running.pid, ended.pid])) == [running.pid]
+        assert ship.running_processes([ended.pid]) == {}
+        assert ship.running_processes([]) == {}
+    finally:
+        running.kill()
+        running.wait()
+
+
+def test_a_found_process_ps_still_lists_is_waited_for_and_reported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Found by its working directory alone, which lsof no longer reports: ps
+    # still lists it, so it has not ended. Ship waits for it and names it,
+    # rather than taking lsof's silence for its end.
+    workspace, app, _ = make_workspace(tmp_path)
+    lsof_answers = iter([f"p5000100\nfcwd\nn{app}\n"])
+
+    def listing(command: Sequence[str], **_: Any) -> str:
+        if command[0] == "lsof":
+            return next(lsof_answers, "")
+        return "5000100 1 S ?? sleep 300\n"
+
+    monkeypatch.setattr(ship, "run_quietly", listing)
+    monkeypatch.setattr(ship.os, "getsid", lambda process_id: 7)
+    monkeypatch.setattr(ship, "PROC", tmp_path / "no-proc")
+    monkeypatch.setattr(ship, "STOP_GRACE_SECONDS", 0.1)
+    monkeypatch.setattr(ship, "STOP_GIVE_UP_SECONDS", 0.3)
+
+    with pytest.raises(ship.ShipError, match=r"still running: 5000100 sleep 300$"):
+        ship.stop_processes_in(workspace)
+
+
+@pytest.mark.parametrize(
+    ("script", "silent_one_is_ok", "answer"),
+    [
+        ("echo listed; exit 1", True, "listed"),
+        ("echo listed; exit 1", False, None),
+        ("echo listed; echo broken >&2; exit 1", True, None),
+        ("echo listed; exit 2", True, None),
+    ],
+)
+def test_only_a_silent_exit_of_one_is_taken_as_an_answer(
+    script: str, silent_one_is_ok: bool, answer: str | None
+) -> None:
+    command = ["sh", "-c", script]
+    if answer is None:
+        with pytest.raises(ship.ShipError, match="failed"):
+            ship.run_quietly(command, silent_one_is_ok=silent_one_is_ok)
+    else:
+        assert ship.run_quietly(command, silent_one_is_ok=silent_one_is_ok) == answer
+
+
 # A shell that ignores SIGTERM and stays alive until it is itself killed. Its
 # sleep ignores SIGTERM too (it inherits the trap). The shell loops on ``wait``
 # so that the sleep dying first, which ends a lone ``wait``, does not let the
@@ -1095,7 +1190,7 @@ import ship
 from pathlib import Path
 workspace = Path({str(workspace)!r})
 install_script = subprocess.Popen(["sleep", "300"], cwd=workspace / "app")
-seen = ship.processes_in(workspace)[install_script.pid]
+seen = ship.running_processes([install_script.pid])[install_script.pid]
 try:
     ship.stop_processes_in(workspace)
     reported = ""
@@ -1151,9 +1246,7 @@ def test_a_session_ship_may_not_read_is_not_taken_for_its_own(
         "lsof": f"p5000100\nfcwd\nn{app}\np5000101\nfcwd\nn{app}\n",
         "ps": "5000100 1 Ss ttys009 -zsh\n5000101 1 S ?? sleep 300\n",
     }
-    monkeypatch.setattr(
-        ship, "run_quietly", lambda command, *, cwd=None: listings[command[0]]
-    )
+    monkeypatch.setattr(ship, "run_quietly", lambda command, **_: listings[command[0]])
     real_getsid = os.getsid
 
     def getsid(process_id: int) -> int:
@@ -1178,9 +1271,7 @@ def ps_listing_processes(
 ) -> dict[int, ship.RunningProcess]:
     """What ``processes_from_ps`` makes of a ``ps`` listing, every session 7."""
     listings = {"lsof": lsof, "ps": ps}
-    monkeypatch.setattr(
-        ship, "run_quietly", lambda command, *, cwd=None: listings[command[0]]
-    )
+    monkeypatch.setattr(ship, "run_quietly", lambda command, **_: listings[command[0]])
     monkeypatch.setattr(ship.os, "getsid", lambda process_id: 7)
     monkeypatch.setattr(ship, "PROC", tmp_path / "no-proc")
     return ship.processes_from_ps()
@@ -1260,7 +1351,7 @@ def test_a_remainder_after_a_zombie_is_dropped_and_names_no_process(
     assert running == {
         5000100: ship.RunningProcess("sleep 300", "", 1, False, session_id=7)
     }
-    monkeypatch.setattr(ship, "processes_from_ps", lambda: running)
+    monkeypatch.setattr(ship, "processes_from_ps", lambda among=None: running)
     assert ship.processes_in(workspace) == {}
 
 
@@ -1273,5 +1364,5 @@ def test_a_workspace_path_after_the_newline_still_marks_the_process(
         tmp_path,
         ps=f"5000100 1 S ?? python -c print\n{app}/manage.py runserver\n",
     )
-    monkeypatch.setattr(ship, "processes_from_ps", lambda: running)
+    monkeypatch.setattr(ship, "processes_from_ps", lambda among=None: running)
     assert list(ship.processes_in(workspace)) == [5000100]
