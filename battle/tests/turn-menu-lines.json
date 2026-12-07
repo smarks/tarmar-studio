@@ -2707,13 +2707,13 @@
   {
    "letter": "j",
    "target_id": 3,
-   "plain": "Attack Dire Wolf with the Broadsword: 10 in 20 to hit, 2d6+1 (about 8 a hit)",
+   "plain": "Attack Dire Wolf with the Broadsword: 10 in 20 to hit, 2d6+1 (about 9 a hit)",
    "cost": ""
   },
   {
    "letter": "j",
    "target_id": 2,
-   "plain": "Attack Gray Wolf with the Broadsword: 9 in 20 to hit, 2d6+1 less 1 armour (about 7 a hit)",
+   "plain": "Attack Gray Wolf with the Broadsword: 9 in 20 to hit, 2d6+1 less 1 armour (about 8 a hit)",
    "cost": ""
   },
   {
@@ -2739,7 +2739,7 @@
   {
    "letter": "b",
    "target_id": 2,
-   "plain": "Charge Far: jog up to 7 hexes and attack with the Broadsword: 10 in 20 to hit, 2d6+1 (about 8 a hit)",
+   "plain": "Charge Far: jog up to 7 hexes and attack with the Broadsword: 10 in 20 to hit, 2d6+1 (about 9 a hit)",
    "cost": ""
   },
   {
@@ -2775,7 +2775,7 @@
   {
    "letter": "b_yield",
    "target_id": 2,
-   "plain": "Charge Far: jog up to 7 hexes and attack with the Broadsword: 10 in 20 to hit, 2d6+1 (about 8 a hit), moving in Final Movement instead",
+   "plain": "Charge Far: jog up to 7 hexes and attack with the Broadsword: 10 in 20 to hit, 2d6+1 (about 9 a hit), moving in Final Movement instead",
    "cost": ""
   },
   {
@@ -2801,7 +2801,7 @@
   {
    "letter": "f",
    "target_id": 2,
-   "plain": "Shoot Near with the Longbow: 3 in 20 to hit, 1d6+3 less 6 armour (about 1 a hit)",
+   "plain": "Shoot Near with the Longbow: 3 in 20 to hit, 1d6+3 less 6 armour (about 2 a hit)",
    "cost": ""
   },
   {
@@ -2859,7 +2859,7 @@
   {
    "letter": "b",
    "target_id": 2,
-   "plain": "Charge Foe: jog up to 7 hexes and attack with the Broadsword: 10 in 20 to hit, 2d6+1 (about 8 a hit)",
+   "plain": "Charge Foe: jog up to 7 hexes and attack with the Broadsword: 10 in 20 to hit, 2d6+1 (about 9 a hit)",
    "cost": ""
   },
   {
@@ -2883,7 +2883,7 @@
   {
    "letter": "b_yield",
    "target_id": 2,
-   "plain": "Charge Foe: jog up to 7 hexes and attack with the Broadsword: 10 in 20 to hit, 2d6+1 (about 8 a hit), moving in Final Movement instead",
+   "plain": "Charge Foe: jog up to 7 hexes and attack with the Broadsword: 10 in 20 to hit, 2d6+1 (about 9 a hit), moving in Final Movement instead",
    "cost": ""
   },
   {
@@ -2929,7 +2929,7 @@
   {
    "letter": "j",
    "target_id": 2,
-   "plain": "Attack Plate with the Dagger: 1 in 20 to hit, 1d6 less 6 armour (under 1 a hit)",
+   "plain": "Attack Plate with the Dagger: 1 in 20 to hit, 1d6 less 6 armour (about 2 a hit)",
    "cost": ""
   },
   {
@@ -3011,7 +3011,7 @@
   {
    "letter": "b",
    "target_id": 2,
-   "plain": "Charge Bowman: jog up to 7 hexes and attack with the Broadsword: 10 in 20 to hit, 2d6+1 (about 8 a hit)",
+   "plain": "Charge Bowman: jog up to 7 hexes and attack with the Broadsword: 10 in 20 to hit, 2d6+1 (about 9 a hit)",
    "cost": ""
   },
   {
@@ -3047,7 +3047,7 @@
   {
    "letter": "b_yield",
    "target_id": 2,
-   "plain": "Charge Bowman: jog up to 7 hexes and attack with the Broadsword: 10 in 20 to hit, 2d6+1 (about 8 a hit), moving in Final Movement instead",
+   "plain": "Charge Bowman: jog up to 7 hexes and attack with the Broadsword: 10 in 20 to hit, 2d6+1 (about 9 a hit), moving in Final Movement instead",
    "cost": ""
   },
   {
@@ -3067,7 +3067,7 @@
   {
    "letter": "b",
    "target_id": 3,
-   "plain": "Charge Far: jog up to 7 hexes and attack with the Broadsword: 10 in 20 to hit, 2d6+1 (about 8 a hit)",
+   "plain": "Charge Far: jog up to 7 hexes and attack with the Broadsword: 10 in 20 to hit, 2d6+1 (about 9 a hit)",
    "cost": ""
   },
   {
@@ -3091,7 +3091,7 @@
   {
    "letter": "b_yield",
    "target_id": 3,
-   "plain": "Charge Far: jog up to 7 hexes and attack with the Broadsword: 10 in 20 to hit, 2d6+1 (about 8 a hit), moving in Final Movement instead",
+   "plain": "Charge Far: jog up to 7 hexes and attack with the Broadsword: 10 in 20 to hit, 2d6+1 (about 9 a hit), moving in Final Movement instead",
    "cost": ""
   },
   {
@@ -3155,7 +3155,7 @@
   {
    "letter": "b",
    "target_id": 2,
-   "plain": "Charge Foe: jog up to 7 hexes and attack with the Broadsword: 10 in 20 to hit, 2d6+1 (about 8 a hit)",
+   "plain": "Charge Foe: jog up to 7 hexes and attack with the Broadsword: 10 in 20 to hit, 2d6+1 (about 9 a hit)",
    "cost": ""
   },
   {
@@ -3185,7 +3185,7 @@
   {
    "letter": "b_yield",
    "target_id": 2,
-   "plain": "Charge Foe: jog up to 7 hexes and attack with the Broadsword: 10 in 20 to hit, 2d6+1 (about 8 a hit), moving in Final Movement instead",
+   "plain": "Charge Foe: jog up to 7 hexes and attack with the Broadsword: 10 in 20 to hit, 2d6+1 (about 9 a hit), moving in Final Movement instead",
    "cost": ""
   },
   {
@@ -3261,7 +3261,7 @@
   {
    "letter": "b",
    "target_id": 2,
-   "plain": "Charge Foe: jog up to 7 hexes and attack with the Broadsword: 10 in 20 to hit, 2d6+1 (about 8 a hit)",
+   "plain": "Charge Foe: jog up to 7 hexes and attack with the Broadsword: 10 in 20 to hit, 2d6+1 (about 9 a hit)",
    "cost": ""
   },
   {
@@ -3291,7 +3291,7 @@
   {
    "letter": "b_yield",
    "target_id": 2,
-   "plain": "Charge Foe: jog up to 7 hexes and attack with the Broadsword: 10 in 20 to hit, 2d6+1 (about 8 a hit), moving in Final Movement instead",
+   "plain": "Charge Foe: jog up to 7 hexes and attack with the Broadsword: 10 in 20 to hit, 2d6+1 (about 9 a hit), moving in Final Movement instead",
    "cost": ""
   },
   {

@@ -1,6 +1,7 @@
 """Attack arithmetic: arcs, ranges, defend/dodge, spell effects, expectations."""
 
 from django.test import SimpleTestCase
+from tarmar_engine.resolution import hit_probability
 
 from battle.engine import combat_math
 from battle.engine.state import BattleState, WeaponState
@@ -265,12 +266,26 @@ class ExpectedDamageTest(SimpleTestCase):
         plated = make_combatant(2, armour_tier="Heavy", stops=5)
         # Hybrid rule: Heavy Striking vs Heavy armour applies stops // 2 = 2.
         # The smasher's STR 12 adds +1 to every blow (#293), so the blow is
-        # 2d6+3: one roll expects 10 - 2 = 8, the 1-in-20 crit path adds
-        # (15 - 8) / 20: the crit's dice doubled and its +3 counted once
-        # (#824; this pinned 16).
+        # 2d6+3: one roll expects 10 - 2 = 8, a critical 15 (its dice doubled
+        # and its +3 counted once, #824) and a severe critical 22 (the dice
+        # three times).
+        #
+        # Since tarmar-engine 0.9.29 the expectation is of a hit, at the
+        # attack's own chance to hit, which the caller passes. The swing here
+        # is d20 +1 against TN 17: five faces in twenty, 16 to 20. A natural
+        # 20 always hits, so it is one of those five hits, not one in twenty
+        # of them, and its confirm roll, made at the same 5 in 20, turns the
+        # critical severe. Four hits in five deal 8 and the fifth 0.75 x 15 +
+        # 0.25 x 22 = 16.75: 9.75 a hit. (Before, 8 + (15 - 8) / 20 = 8.35:
+        # the 20 counted as one hit in twenty and the severe critical left
+        # out, engine #65.)
+        numbers = combat_math.attack_numbers(smasher, plated)
+        self.assertEqual((numbers.target_number, numbers.bonus), (17, 1))
+        hit_chance = hit_probability(numbers.target_number, numbers.bonus)
+        self.assertEqual(hit_chance, 5 / 20)
         self.assertAlmostEqual(
-            combat_math.expected_attack_damage(smasher, plated),
-            8.0 + 7.0 / 20,
+            combat_math.expected_attack_damage(smasher, plated, hit_chance),
+            (4 * 8.0 + (0.75 * 15.0 + 0.25 * 22.0)) / 5,
         )
 
 
