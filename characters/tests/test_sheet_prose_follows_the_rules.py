@@ -10,6 +10,7 @@ sentence fails here rather than agreeing with the default canon by chance.
 import json
 import re
 from dataclasses import replace
+from unittest.mock import patch
 
 from django.test import SimpleTestCase
 
@@ -34,7 +35,7 @@ from characters.views.characters import (
     survival_naturals_note,
 )
 from common.roles import AI_GAME_MASTER, DM, GAME_MASTER
-from common.test_helpers import BaseTestCase, create_character
+from common.test_helpers import BaseTestCase, create_character, main_of
 from gm.character_schema import character_fields
 from gm.ledger import DraftLedger, draft_defaults
 
@@ -547,6 +548,10 @@ class InventedRulesTest(SimpleTestCase):
                 self.assertEqual(draft_defaults()["starting_coin"], expected)
 
 
+# A commit id the footer prints with a dice expression in it, as 3d6713c1 had.
+DICE_IN_A_COMMIT_ID = "3d6713c1" + "0" * 32
+
+
 class SheetPagesTest(BaseTestCase):
     """The creation page and the sheet print the seated rules' numbers."""
 
@@ -573,16 +578,26 @@ class SheetPagesTest(BaseTestCase):
     def test_the_creation_page_rolls_the_canons_dice(self) -> None:
         # The skill rules are seated too: the attributes' help states their
         # check dice (tarmar-studio #201), so a default 3d6 left anywhere on
-        # the page would be a number typed into a sentence.
-        with seated_skill_rules(INVENTED_SKILL_RULES):
+        # the page would be a number typed into a sentence. The running
+        # commit's id is one holding 3d6, which the footer prints: the search
+        # reads the page's content, not its footer (#302).
+        with (
+            seated_skill_rules(INVENTED_SKILL_RULES),
+            patch(
+                "common.context_processors._get_git_info",
+                return_value={"sha": DICE_IN_A_COMMIT_ID, "date": "2026-12-07"},
+            ),
+        ):
             body = self.client.get("/tarmar/characters/create/").content.decode()
-        self.assertIn("<h2>Roll 4d4</h2>", body)
-        self.assertIn("<p>Roll 4d4 for each of the six core attributes", body)
-        self.assertNotIn("3d6", body)
+        self.assertIn(f"Version: {DICE_IN_A_COMMIT_ID[:7]}", body)
+        content = main_of(body)
+        self.assertIn("<h2>Roll 4d4</h2>", content)
+        self.assertIn("<p>Roll 4d4 for each of the six core attributes", content)
+        self.assertNotIn("3d6", content)
         # The dice in plain words, and what makes a good score, from the
         # invented attribute roll and modifier table (#201).
-        self.assertIn("create_page.roll_dice_explained four 4d4 16 4 4", body)
-        self.assertIn("create_page.score_guide 4 4 +2 6 -2 2", body)
+        self.assertIn("create_page.roll_dice_explained four 4d4 16 4 4", content)
+        self.assertIn("create_page.score_guide 4 4 +2 6 -2 2", content)
 
     def test_the_sheet_states_the_canons_numbers(self) -> None:
         character = create_character(

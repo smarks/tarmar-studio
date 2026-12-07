@@ -19,7 +19,7 @@ from django.urls import reverse
 from accounts.views import player_journal
 from battle.models import Battle, BattleCombatant
 from common.roles import AI_GAME_MASTER
-from common.test_helpers import BaseTestCase, create_character
+from common.test_helpers import BaseTestCase, create_character, main_of
 from gm.models import GMSession
 
 HOME_URL = "/tarmar/"
@@ -41,19 +41,6 @@ def menu_of(html: str) -> str:
     """
     start = html.index('<nav class="menu" id="menu">')
     return html[start : html.index("</nav>", start)]
-
-
-def main_of(html: str) -> str:
-    """The page's ``<main>`` element, without the header and menu around it.
-
-    Args:
-        html: A rendered page.
-
-    Returns:
-        The ``<main>`` element's markup.
-    """
-    start = html.index("<main ")
-    return html[start : html.index("</main>", start)]
 
 
 class JournalPageAccessTest(BaseTestCase):

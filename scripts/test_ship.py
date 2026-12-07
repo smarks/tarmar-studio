@@ -17,7 +17,7 @@ import sys
 import termios
 import threading
 import time
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -828,6 +828,93 @@ def test_only_a_silent_exit_of_one_is_taken_as_an_answer(
             ship.run_quietly(command, silent_one_is_ok=silent_one_is_ok)
     else:
         assert ship.run_quietly(command, silent_one_is_ok=silent_one_is_ok) == answer
+
+
+def test_a_look_slower_than_the_whole_wait_still_ends_in_the_kill(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Issue #301: on a busy machine one look took longer than the whole
+    # wait, and the wait gave up on the clock before it had killed anything.
+    monkeypatch.setattr(ship, "STOP_GRACE_SECONDS", 0.05)
+    monkeypatch.setattr(ship, "STOP_GIVE_UP_SECONDS", 0.1)
+    killed: list[bool] = []
+
+    def is_gone() -> bool:
+        if not killed:
+            time.sleep(0.2)
+        return bool(killed)
+
+    assert ship.wait_until_gone(is_gone, lambda: killed.append(True))
+    assert killed == [True]
+
+
+def test_cleanup_kills_what_ignores_the_stop_when_its_first_look_is_slow(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # What #301's ship met: the first look at the found processes outlasted
+    # the wait, and they were reported still running, never killed.
+    workspace, app, _ = make_workspace(tmp_path)
+    ready = app / "ready"
+    stubborn = start_detached(
+        [
+            sys.executable,
+            "-c",
+            "import pathlib, signal, time; "
+            "signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+            f"pathlib.Path({str(ready)!r}).touch(); time.sleep(300)",
+        ],
+        cwd=app,
+    )
+    monkeypatch.setattr(ship, "STOP_GRACE_SECONDS", 0.5)
+    monkeypatch.setattr(ship, "STOP_GIVE_UP_SECONDS", 1)
+    real_running_processes = ship.running_processes
+    looks: list[Collection[int] | None] = []
+
+    def slow_first_look(
+        among: Collection[int] | None = None,
+    ) -> dict[int, ship.RunningProcess]:
+        if among is not None and not looks:
+            time.sleep(1.5)
+        if among is not None:
+            looks.append(among)
+        return real_running_processes(among)
+
+    try:
+        deadline = time.monotonic() + 10
+        while not ready.exists():
+            assert time.monotonic() < deadline, "the process never ignored SIGTERM"
+            time.sleep(0.05)
+        monkeypatch.setattr(ship, "running_processes", slow_first_look)
+
+        ship.stop_processes_in(workspace)
+
+        assert stubborn.wait(timeout=5) == -signal.SIGKILL
+    finally:
+        stubborn.kill()
+        stubborn.wait()
+
+
+def test_a_killed_process_its_parent_has_not_reaped_counts_as_gone(
+    tmp_path: Path,
+) -> None:
+    # A zombie (killed, not yet waited for by its parent, this test) runs
+    # nothing and cannot be killed again: the cleanup does not wait on it.
+    workspace, app, _ = make_workspace(tmp_path)
+    child = start_detached(["sleep", "300"], cwd=app)
+    try:
+        assert list(ship.processes_in(workspace)) == [child.pid]
+        os.kill(child.pid, signal.SIGKILL)
+        deadline = time.monotonic() + 10
+        while ship.running_processes([child.pid]):
+            assert time.monotonic() < deadline, "the zombie is still taken as running"
+            time.sleep(0.05)
+        # Still in the process table, unreaped: signal 0 reaches a zombie.
+        os.kill(child.pid, 0)
+        ship.stop_processes_in(workspace)
+        assert ship.processes_in(workspace) == {}
+    finally:
+        child.kill()
+        child.wait()
 
 
 # A shell that ignores SIGTERM and stays alive until it is itself killed. Its

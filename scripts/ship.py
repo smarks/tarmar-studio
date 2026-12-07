@@ -369,22 +369,26 @@ def stop_process_group(process: subprocess.Popen[str]) -> None:
 def wait_until_gone(is_gone: Callable[[], bool], kill: Callable[[], None]) -> bool:
     """Wait for something asked to stop, killing it if it takes too long.
 
-    STOP_GRACE_SECONDS to finish, then ``kill``; past STOP_GIVE_UP_SECONDS,
-    give up (an exited process not yet reaped cannot be killed, so this must
-    not spin).
+    STOP_GRACE_SECONDS to finish, then ``kill``, then up to the rest of
+    STOP_GIVE_UP_SECONDS to go before giving up (an exited process not yet
+    reaped cannot be killed, so this must not spin). The kill always comes
+    before the giving up: on a busy machine one look can take longer than
+    the whole wait, and a wait that gave up on the clock alone left what it
+    never killed running (issue #301).
 
     Returns:
         Whether ``is_gone`` came true.
     """
     started = time.monotonic()
-    killed = False
+    killed_at: float | None = None
     while not is_gone():
-        waited = time.monotonic() - started
-        if waited > STOP_GIVE_UP_SECONDS:
+        now = time.monotonic()
+        if killed_at is None:
+            if now - started > STOP_GRACE_SECONDS:
+                kill()
+                killed_at = time.monotonic()
+        elif now - killed_at > STOP_GIVE_UP_SECONDS - STOP_GRACE_SECONDS:
             return False
-        if waited > STOP_GRACE_SECONDS and not killed:
-            kill()
-            killed = True
         time.sleep(0.1)
     return True
 
