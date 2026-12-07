@@ -180,6 +180,45 @@ print("TARGET " + json.dumps({
 `, 'TARGET');
 }
 
+/**
+ * What a blow with ``weaponId`` adds to its damage for character
+ * ``characterId`` as stored now (issue #293): the bonus, whether finesse chose
+ * DEX, the word the breakdown names it by, the catalog expression's own
+ * modifier, the expression with the bonus folded in, and both configured
+ * words, so a spec can say which one it expected.
+ * @param {string | number} characterId
+ * @param {string} weaponId
+ * @returns {{bonus: number, finesse: boolean, term: string, modifier: number,
+ *   expression: string, strength_term: string, finesse_term: string}}
+ */
+function blowDamage(characterId, weaponId) {
+    return readDjangoJson(`
+import json
+from characters.attack import blow_damage_bonus, blow_damage_expression, blow_damage_term
+from characters.dice import parse_dice_expression
+from characters.equipment import get_item
+from characters.models import Character
+from characters.refusal_words import refusal_words
+character = Character.objects.get(pk=${Number(characterId)})
+item_data = get_item(${JSON.stringify(weaponId)})
+bonus = blow_damage_bonus(
+    item_data,
+    strength=character.effective_strength,
+    combat_dexterity=character.combat_dexterity,
+)
+words = refusal_words().attack
+print("BLOW " + json.dumps({
+    "bonus": bonus.value,
+    "finesse": bonus.finesse,
+    "term": blow_damage_term(bonus),
+    "modifier": parse_dice_expression(item_data["damage"])[2],
+    "expression": blow_damage_expression(item_data, bonus.value),
+    "strength_term": words.strength_damage_term,
+    "finesse_term": words.finesse_damage_term,
+}))
+`, 'BLOW');
+}
+
 module.exports = {
-    loadedEquipment, group, item, movementCostingLoad, sheetValues, targetNumber,
+    blowDamage, loadedEquipment, group, item, movementCostingLoad, sheetValues, targetNumber,
 };

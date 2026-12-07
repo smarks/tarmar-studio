@@ -999,7 +999,8 @@ class MovementGaitRuleTest(SimpleTestCase):
         """The doc's worked example must reproduce exactly via the model."""
         text = MOVEMENT_RULES.read_text(encoding="utf-8")
         match = re.search(
-            r"CON 14 \(\+1\), STR 10 \(0\), DEX 12 \(0\) has a movement modifier "
+            r"CON 14 \(\+1\), STR 10 \(0\), DEX 12 \(0 on the Attributes table, "
+            r"though \+1 on the combat ladder\) has a movement modifier "
             r"of \+1\. They walk (\d+), jog (\d+), run (\d+), sprint (\d+)\.",
             text,
         )
@@ -1010,6 +1011,8 @@ class MovementGaitRuleTest(SimpleTestCase):
         with seated_equipment_catalog(), seated_equipment_rules():
             character = Character(constitution=14, strength=10, dexterity=12)
             self.assertEqual(character.movement_modifier, 1)
+            # The example's "+1 on the combat ladder" (tarmar-rules#4).
+            self.assertEqual(character.dex_modifier, 1)
             self.assertEqual(
                 character.gait_distances,
                 {"sprint": sprint, "run": run, "jog": jog, "walk": walk},

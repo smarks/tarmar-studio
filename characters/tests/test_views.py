@@ -7,8 +7,10 @@ most of its imports inline inside test methods.
 from unittest.mock import patch
 
 from django.urls import reverse
+from django.utils.html import escape
 
 from characters.models import Character
+from characters.refusal_words import refusal_words as characters_refusal_words
 from common.refusal_words import refusal_words as common_refusal_words
 from common.roles import DM
 from common.test_helpers import BaseTestCase, create_character
@@ -581,6 +583,50 @@ class CharacterViewsTest(BaseTestCase):
         data = response.json()
         self.assertEqual(data["dex_modifier"], 4)
         self.assertEqual(data["dodge_modifier"], 4)
+
+    def test_editing_str_or_dex_restates_the_blow_damage(self):
+        """Issue #293: STR moves the STR Damage tile and the damage each
+        Attack option prints, and DEX moves a rapier's (finesse); both are
+        restated without a reload, as the DEX tiles are (#634)."""
+        self.login_as(self.create_dm("update-gm"))
+        character = Character.objects.create(
+            user=self.user,
+            name="Fencer",
+            strength=10,
+            dexterity=10,
+            intelligence=10,
+            wisdom=10,
+            constitution=10,
+            charisma=10,
+            fatigue_roll=7,
+            equipment=[
+                {"item_id": "broadsword", "quantity": 1},
+                {"item_id": "rapier", "quantity": 1},
+            ],
+        )
+        url = f"/tarmar/characters/{character.pk}/update-field/"
+
+        data = self.post_json(url, {"field": "strength", "value": 16}).json()
+        # The broadsword, in hand: STR 16 is +3 on the ladder.
+        self.assertEqual(data["weapon_strength_damage_bonus"], 3)
+        self.assertEqual(
+            [weapon["damage"] for weapon in data["attack_weapons"]], ["2d6+3", "1d6+3"]
+        )
+
+        data = self.post_json(url, {"field": "dexterity", "value": 20}).json()
+        # DEX 20 is +5: the rapier takes it over STR's +3; the broadsword not.
+        self.assertEqual(data["weapon_strength_damage_bonus"], 3)
+        self.assertEqual(
+            [weapon["damage"] for weapon in data["attack_weapons"]], ["2d6+3", "1d6+5"]
+        )
+        # A reload renders the same numbers the repaint sent.
+        page = self.client.get(reverse("characters:edit", args=[character.pk]))
+        self.assertContains(page, 'id="strength-damage-bonus">+3<')
+        self.assertContains(page, "Rapier (Piercing, 1d6+5)")
+        # The tile's line is the configured one (characters-refusals.toml).
+        self.assertContains(
+            page, escape(characters_refusal_words().attack.strength_damage_detail)
+        )
 
     def test_character_update_charisma_recalculates_mental(self):
         """Updating charisma returns the recalculated Mental attribute."""

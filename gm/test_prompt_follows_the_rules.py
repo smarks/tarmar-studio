@@ -91,16 +91,20 @@ from .turn_engine.policy import TurnPolicy
 #: ``section_character_creation`` and ``section_plan_schema`` changed in #234
 #: by the canon's origin label alone, "Consult GM" to "Consult DM": with the
 #: old label put back, they hash to the values pinned before (db4206fb... and
-#: 5b1d3595...).
+#: 5b1d3595...). ``section_core`` and ``section_combat`` changed in #293 by
+#: the shared STR/DEX ladder alone: STR's and DEX's lines in the core, and in
+#: the combat section the ladder's bands, the to-hit and dodge lines read off
+#: it, and the STR bonus in the damage line (before: ad05e5ac... and
+#: b8d941a4...).
 DEFAULT_SECTION_HASHES: dict[Callable[[], str], str] = {
     engine.section_core: (
-        "ad05e5ac1ffb07566b07d9ffb66fdaadb3ca1fd0ecb721a4b961bc7e4d15c50e"
+        "2cea56ec9584a4cda1b4e30c7ca7c618f257432acf4e3026280e36768a88228b"
     ),
     engine.section_character_creation: (
         "092d60e285794d1a4d3ae9b0d3972d83f0327f88956a4c88df4398530dbd8cb9"
     ),
     engine.section_combat: (
-        "b8d941a4ff496f645cba171e2d411b066a0be2e83b5cc024e1faa685376e5367"
+        "b0aeff89799eaa5e36fcfa05ccb321a5baf46c34c8e2f30306e7399ace24fa3e"
     ),
     engine.section_equipment: (
         "1a60945721413e392fc7958d32bf4ca0644bd722ce59b348660b8f94e806fa5f"
@@ -1537,3 +1541,19 @@ class PhaseDutiesTest(SimpleTestCase):
     def test_every_engine_phase_and_no_other_has_a_duty(self) -> None:
         """A phase the engine drops must not leave its duty behind here."""
         self.assertEqual(set(engine._PHASE_DUTIES), {name for _number, name in PHASES})
+
+
+class AttributeLadderFollowsTheRulesTest(SimpleTestCase):
+    """The combat section's attribute ladder is the rules package's (#293)."""
+
+    def test_the_ladder_reads_the_shared_bands(self) -> None:
+        self.assertIn(
+            "0-1=−4, 2-3=−3, 4-5=−2, 6-7=−1, 8-11=0, 12-13=+1, 14-15=+2, "
+            "16-17=+3, 18-19=+4, 20-21=+5,",
+            engine._render_attribute_ladder_fragment(),
+        )
+
+    def test_the_ladder_is_built_from_attribute_bonus(self) -> None:
+        with patch.object(engine, "attribute_bonus", lambda score: score // 10):
+            fragment = engine._render_attribute_ladder_fragment()
+        self.assertIn("0-9=0, 10-19=+1, 20-21=+2,", fragment)

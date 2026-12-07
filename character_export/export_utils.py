@@ -436,6 +436,11 @@ def generate_character_markdown(character) -> str:
     lines.append(f"- **Armor DEX Penalty:** {character.armor_dex_penalty}")
     lines.append(f"- **Weapon To-Hit Mod:** {character.weapon_to_hit_mod}")
     lines.append(f"- **Weapon Damage Mod:** {character.weapon_damage_mod}")
+    # What a blow with the weapon in hand adds from STR, or finesse (#293).
+    lines.append(
+        f"- **STR Damage Bonus (weapon in hand):** "
+        f"{character.weapon_strength_damage_bonus:+d}"
+    )
     lines.append(f"- **Weapon Critical Mod:** {character.weapon_critical_mod}")
     lines.append("")
 

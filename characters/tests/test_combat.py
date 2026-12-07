@@ -34,7 +34,13 @@ class ModifierTests(SimpleTestCase):
         self.assertEqual(combat.dex_modifier(10), 0)
         self.assertEqual(combat.dex_modifier(14), 2)
         self.assertEqual(combat.dex_modifier(18), 4)
-        self.assertEqual(combat.dex_modifier(9), -1)  # floor((9-10)/2) == -1
+        # The shared ladder (tarmar-rules#4): 8 and 9 are +0, and below 8 it
+        # is (DEX - 8) // 2, flooring toward negative: 7 -> -1, 6 -> -1, 5 -> -2.
+        self.assertEqual(combat.dex_modifier(9), 0)
+        self.assertEqual(combat.dex_modifier(8), 0)
+        self.assertEqual(combat.dex_modifier(7), -1)
+        self.assertEqual(combat.dex_modifier(6), -1)
+        self.assertEqual(combat.dex_modifier(5), -2)
 
     def test_dodge_modifier_floors_at_zero(self):
         self.assertEqual(combat.dodge_modifier(8), 0)
@@ -322,7 +328,9 @@ class ModelPropertyTests(SimpleTestCase):
         self.assertEqual(character.dodge_modifier, 3)
 
     def test_dodge_floors_at_zero_for_low_dex(self):
-        character = Character(dexterity=8, aging_dex_penalty=0)
+        # DEX 6 is -1 on the ladder (tarmar-rules#4; DEX 8 is now +0, so it
+        # no longer shows the floor); dodge holds at 0.
+        character = Character(dexterity=6, aging_dex_penalty=0)
         self.assertEqual(character.dex_modifier, -1)
         self.assertEqual(character.dodge_modifier, 0)
 
@@ -361,7 +369,8 @@ class ModelPropertyTests(SimpleTestCase):
         self.assertEqual(character.effective_dexterity, 2)
         self.assertEqual(character.armor_dex_penalty, -3)
         self.assertEqual(character.combat_dexterity, 0)
-        self.assertEqual(character.dex_modifier, -5)
+        # Combat DEX 0 on the ladder: (0 - 8) // 2 = -4 (tarmar-rules#4).
+        self.assertEqual(character.dex_modifier, -4)
         self.assertEqual(character.dodge_modifier, 0)
 
 

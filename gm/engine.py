@@ -13,10 +13,10 @@ section's Anchor rolls and the push's payoff (issue #150).
 Left as code, for stages 6 and 7 or because no rules file holds them yet:
 
 - the engine's own numbers that it holds no constant for: initiative 1d6, the
-  injury bands' −1 and −2, the megahex of 7, hand-to-hand's 4d6 ≤ DEX, and the
-  defender dodge's
-  ``max(0, floor((DEX−10)/2))`` in the Target Number formula (the engine's
-  ``dodge_modifier``, which ``characters.combat`` re-exports);
+  injury bands' −1 and −2, the megahex of 7, and hand-to-hand's 4d6 ≤ DEX (the
+  STR/DEX attribute ladder the to-hit, dodge and STR damage bonus read is
+  built from ``tarmar_rules.attribute_bonus``, which ``characters.combat``
+  re-exports, by :func:`_render_attribute_ladder_fragment`; tarmar-rules#4);
 - Movement Speeds' base distances (18, 12, 7, 4), which the canon's
   ``gaits.base_distances`` holds but whose per-gait prose it does not;
 - what the tracks yield (:data:`TRACK_YIELDS_SENTENCE`), prose about the
@@ -87,6 +87,7 @@ from characters.combat import (
     FUMBLE_TABLE,
     MATRIX,
     SEVERE_CRIT_DAMAGE_ROLLS,
+    attribute_bonus,
 )
 from characters.constants import CHARACTER_ATTRIBUTE_FIELDS
 from characters.dice import format_height, roll_expression, roll_expression_record
@@ -202,6 +203,42 @@ def _span_text(low: int, high: int) -> str:
         high: Its highest.
     """
     return str(low) if low == high else f"{low}-{high}"
+
+
+#: The scores the prompt's attribute ladder prints, 0 through 21: every band
+#: the attack-rolls.md table shows, the top one (20-21) whole.
+_LADDER_PROMPT_SCORES = range(22)
+
+
+def _render_attribute_ladder_fragment() -> str:
+    """The combat attribute ladder, from the function the code uses (#293).
+
+    Built from :func:`tarmar_rules.attribute_bonus` (re-exported by
+    :mod:`characters.combat`), the one definition the to-hit bonus, the
+    defender's dodge, initiative and the STR damage bonus all read, so the
+    prompt states what the sheet and the board compute. Banded as
+    attack-rolls.md's ladder table bands it.
+    """
+    bands: list[str] = []
+    scores = list(_LADDER_PROMPT_SCORES)
+    start = 0
+    while start < len(scores):
+        bonus = attribute_bonus(scores[start])
+        end = start
+        while end + 1 < len(scores) and attribute_bonus(scores[end + 1]) == bonus:
+            end += 1
+        bands.append(
+            f"{_span_text(scores[start], scores[end])}={rules_lookup.signed(bonus)}"
+        )
+        start = end + 1
+    return (
+        "Attribute ladder (STR and DEX in combat; skill checks, survival rolls "
+        "and movement use the modifier table under Attributes): "
+        + ", ".join(bands)
+        + ", rising 1 every 2 points above that. It gives the DEX to-hit "
+        "bonus, the defender's dodge, the initiative modifier and the STR "
+        "damage bonus.\n"
+    )
 
 
 def _render_modifier_fragment() -> str:
@@ -491,8 +528,10 @@ def section_core() -> str:
         f"{_render_modifier_fragment()}\n"
         "Play uses aged scores everywhere; only the literacy check and the "
         "weight from STR use the base score.\n"
-        "STR governs weapon requirements and physical damage; DEX governs "
-        "to-hit, action order, and avoiding falls; INT governs perception, "
+        "STR governs weapon requirements, the STR bonus armed blows add to "
+        "damage, and bare-handed damage; DEX governs to-hit, dodge, "
+        "initiative, action order, a dagger's or rapier's damage when its "
+        "ladder value beats STR's, and avoiding falls; INT governs perception, "
         "learning, and most casting rolls; WIS governs insight, judgment, "
         "persuasion, and some casting rolls; CHR governs influence, morale, and "
         "leadership; CON governs endurance, the pools, and survival saves."
@@ -964,8 +1003,9 @@ def section_combat() -> str:
         + "Natural 1 = auto-miss + fumble — roll 1d6: "
         + _render_fumble_fragment(FUMBLE_TABLE)
         + ".\n"
-        "To-hit bonus = DEX combat mod floor((DEX−10)/2) + weapon skill + STR-fit "
-        "penalty + situational mods.\n"
+        + _render_attribute_ladder_fragment()
+        + "To-hit bonus = DEX combat mod (combat DEX on the ladder) + weapon "
+        "skill + STR-fit penalty + situational mods.\n"
         "Weapon skill: taken for ONE specific weapon and worth +1 per skill level "
         "with it, with NO cap on level or bonus (level 3 = +3, level 8 = +8). With "
         "another weapon of the SAME class, it is worth half the level rounded down "
@@ -975,14 +1015,20 @@ def section_combat() -> str:
         "STR-fit: you MAY wield a weapon under its STR requirement, but take −1 to "
         "hit per point of STR shortfall.\n"
         "TN = base (weapon-class × armour-tier matrix below) + shield "
-        f"({_render_shield_bonus_fragment()}) + defender dodge max(0, "
-        "floor((DEX−10)/2)).\n"
+        f"({_render_shield_bonus_fragment()}) + defender dodge (the "
+        "defender's combat DEX on the ladder, minimum 0).\n"
         + _render_matrix_fragment(MATRIX, ARMOUR_TIERS)
         + "Classes: Piercing=dagger/rapier; Striking=most 1H swords, axes, "
         "maces; Thrusting=spears/trident; Heavy Striking=2H swords, great "
         "hammer, battle axe; Heavy Thrusting=halberd/pike/lance; Missile split "
         "bow vs crossbow; Flexible=whip/net/lasso/bola.\n"
-        "Damage on a hit = weapon dice + damage mod − armour stops (min 0). HYBRID "
+        "Damage on a hit = weapon dice + damage mod + STR bonus − armour stops "
+        "(min 0). STR bonus = STR on the ladder, a penalty for a weak arm; a "
+        "Piercing weapon (dagger, rapier) adds the larger of the STR and "
+        "combat DEX values instead; a crossbow adds nothing; bare hands add "
+        "no bonus (they roll their own STR table), and neither do a beast's "
+        "natural attacks. On a critical the damage mod and the STR bonus are added "
+        "once; only the dice repeat. HYBRID "
         "armour: a Heavy Striking/Heavy Thrusting weapon vs Heavy armour ignores "
         "HALF the stops. Armour both raises TN (matrix) AND stops damage.\n\n"
         "### Situational Modifiers (cumulative; add to the attacker's d20)\n"

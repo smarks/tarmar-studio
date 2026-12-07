@@ -263,12 +263,14 @@ class ExpectedDamageTest(SimpleTestCase):
             ),
         )
         plated = make_combatant(2, armour_tier="Heavy", stops=5)
-        # Hybrid rule: Heavy Striking vs Heavy armour applies stops // 2 = 2;
-        # one roll expects 7, the 1-in-20 crit path adds (14 - 7) / 20: the
-        # crit's dice doubled and its +2 counted once (#824; this pinned 16).
+        # Hybrid rule: Heavy Striking vs Heavy armour applies stops // 2 = 2.
+        # The smasher's STR 12 adds +1 to every blow (#293), so the blow is
+        # 2d6+3: one roll expects 10 - 2 = 8, the 1-in-20 crit path adds
+        # (15 - 8) / 20: the crit's dice doubled and its +3 counted once
+        # (#824; this pinned 16).
         self.assertAlmostEqual(
             combat_math.expected_attack_damage(smasher, plated),
-            7.0 + 7.0 / 20,
+            8.0 + 7.0 / 20,
         )
 
 

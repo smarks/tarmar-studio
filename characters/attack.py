@@ -25,8 +25,12 @@ panel may resolve a swing with another weapon the player picks, so the swing
 reads the weapon swung.
 """
 
+from collections.abc import Mapping
+from dataclasses import dataclass
 from types import ModuleType
-from typing import Protocol
+from typing import Any, Protocol
+
+from tarmar_engine.dice import with_added_modifier
 
 from common.helpers import whole_number
 
@@ -46,7 +50,7 @@ from .weapon_skill import resolve_weapon_skill
 MAX_SITUATIONAL = 20
 
 
-def damage_is_rollable(item_data: dict) -> bool:
+def damage_is_rollable(item_data: Mapping[str, Any]) -> bool:
     """Is this catalog weapon's ``damage`` an expression ``dice`` can roll?
 
     Five catalog weapons carry a ``weapon_class`` but no rollable damage: club
@@ -68,6 +72,81 @@ def damage_is_rollable(item_data: dict) -> bool:
     except ValueError:
         return False
     return True
+
+
+@dataclass(frozen=True)
+class BlowDamageBonus:
+    """What one armed blow adds to its damage from its wielder (issue #293).
+
+    Attributes:
+        value: The bonus, added once to the blow's damage; negative for a
+            weak arm.
+        finesse: True when a finesse weapon took the combat DEX value because
+            it beat the STR value, so the breakdown can name it.
+    """
+
+    value: int
+    finesse: bool
+
+
+NO_BLOW_DAMAGE_BONUS = BlowDamageBonus(value=0, finesse=False)
+
+
+def blow_damage_bonus(
+    item_data: Mapping[str, Any] | None, *, strength: int, combat_dexterity: int
+) -> BlowDamageBonus:
+    """The STR (or finesse) bonus a blow with this catalog weapon adds.
+
+    attack-rolls.md, STR and Damage (tarmar-rules#4): an armed blow adds the
+    wielder's STR on the attribute ladder; a Piercing weapon the larger of
+    the STR and combat DEX values; a crossbow nothing. Those three cases are
+    ``tarmar_rules.weapon_damage_bonus``'s, so the ladder is never restated
+    here. What this adds is the sheet's own "never": nothing for anything
+    that is not a catalog weapon with a matrix class (bare hands, a custom
+    item), and nothing for a weapon whose damage is not a roll (the cestus's
+    "by STR", the club's "varies"). A beast never swings on a sheet; the
+    battle board leaves its natural attacks out through the engine's
+    ``blow_damage_bonus``.
+
+    Args:
+        item_data: The weapon's catalog entry, or None for no catalog item.
+        strength: The wielder's effective STR.
+        combat_dexterity: The wielder's combat DEX, armour penalty included:
+            the DEX the sheet's to-hit reads.
+
+    Returns:
+        The bonus and whether finesse chose DEX.
+    """
+    if not item_data or item_data.get("category") != "weapons":
+        return NO_BLOW_DAMAGE_BONUS
+    weapon_class = item_data.get("weapon_class")
+    if weapon_class not in combat.MATRIX or not damage_is_rollable(item_data):
+        return NO_BLOW_DAMAGE_BONUS
+    value = combat.weapon_damage_bonus(
+        strength=strength, dexterity=combat_dexterity, weapon_class=weapon_class
+    )
+    # Finesse chose DEX when the rule's own answer is more than STR alone
+    # would give; the comparison itself stays in tarmar_rules.
+    finesse = weapon_class in combat.FINESSE_CLASSES and value > combat.attribute_bonus(
+        strength
+    )
+    return BlowDamageBonus(value=value, finesse=finesse)
+
+
+def blow_damage_expression(item_data: Mapping[str, Any], bonus: int) -> str:
+    """The weapon's catalog damage with ``bonus`` folded in (``2d6+1``).
+
+    The engine's own :func:`tarmar_engine.dice.with_added_modifier`, so the
+    sheet spells a blow's damage the way the battle board's forecasts do.
+    The weapon must have rollable damage (:func:`damage_is_rollable`).
+    """
+    return with_added_modifier(str(item_data["damage"]), bonus)
+
+
+def blow_damage_term(bonus: BlowDamageBonus) -> str:
+    """The word that names the bonus in the breakdown: STR, or finesse."""
+    words = refusal_words().attack
+    return words.finesse_damage_term if bonus.finesse else words.strength_damage_term
 
 
 class AttackValidationError(ValueError):
@@ -171,7 +250,7 @@ def _validated_shield(params):
     return shield_item_id, get_shield_bonus(shield_item_id)
 
 
-def _roll_damage(roller, expression, multiplier, damage_mod):
+def _roll_damage(roller, expression, multiplier, damage_mod, strength_bonus, term):
     """Roll ``expression``'s dice ``multiplier`` times, adding its modifiers once.
 
     attack-rolls.md: a critical rolls "the weapon's damage **dice** twice" (a
@@ -182,7 +261,9 @@ def _roll_damage(roller, expression, multiplier, damage_mod):
     swing on the battle board (#824, the severe case read the same way:
     coordinator's ruling under the standing rule, Spencer may overrule), so the
     sheet and the board agree. The item's own ``damage_mod`` is likewise added
-    once.
+    once, and so is ``strength_bonus``, the wielder's STR (or finesse) bonus
+    (:func:`blow_damage_bonus`; attack-rolls.md: "On a critical the STR bonus,
+    like ``damage_mod``, is added once"), logged under ``term``.
 
     Returns ``(rolls, raw_total, log_lines, rolled)``. ``rolls`` is the flat
     list of individual dice across every repetition, so the panel can show
@@ -212,9 +293,11 @@ def _roll_damage(roller, expression, multiplier, damage_mod):
         log_lines.append(f"{label} {log}{note}")
         rolled.append((label, log))
     if multiplier:
-        raw_total += damage_mod
+        raw_total += damage_mod + strength_bonus
         if damage_mod:
             log_lines.append(f"weapon damage modifier: {damage_mod:+d}")
+        if strength_bonus:
+            log_lines.append(f"{term} damage bonus: {strength_bonus:+d}")
     return rolls, max(0, raw_total), log_lines, rolled
 
 
@@ -352,8 +435,19 @@ def resolve(character, params, roller: AttackRoller | ModuleType = dice) -> dict
     multiplier = outcome["damage_multiplier"]
     # Guaranteed parseable: _selected_weapon refused anything else.
     damage_expression = item_data["damage"]
+    strength_bonus = blow_damage_bonus(
+        item_data,
+        strength=character.effective_strength,
+        combat_dexterity=character.combat_dexterity,
+    )
+    strength_bonus_term = blow_damage_term(strength_bonus)
     damage_rolls, raw_total, damage_log, damage_dice = _roll_damage(
-        roller, damage_expression, multiplier, weapon_damage_mod
+        roller,
+        damage_expression,
+        multiplier,
+        weapon_damage_mod,
+        strength_bonus.value,
+        strength_bonus_term,
     )
     dice_log.extend(damage_log)
     applied_stops = combat.applied_armour_stops(
@@ -432,6 +526,11 @@ def resolve(character, params, roller: AttackRoller | ModuleType = dice) -> dict
             "multiplier": multiplier,
             "raw_total": raw_total,
             "weapon_mod": weapon_damage_mod,
+            "weapon_mod_term": refusal_words().attack.weapon_damage_term,
+            # The wielder's STR (or finesse) bonus, added once (issue #293),
+            # with the word the panel names it by.
+            "strength_bonus": strength_bonus.value,
+            "strength_bonus_term": strength_bonus_term,
             "stops": defender_stops,
             "applied_stops": applied_stops,
             "hybrid_bypass": combat.hybrid_bypass_applies(weapon_class, armour_tier),

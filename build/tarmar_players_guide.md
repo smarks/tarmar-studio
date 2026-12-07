@@ -734,6 +734,11 @@ Players can roll 3d6 to determine each attribute **OR** divide **65 points** bet
 | 17        | +4       |
 | 18        | +5       |
 
+This table serves skill checks, survival rolls and the movement modifier.
+Combat reads STR and DEX on its own
+[attribute ladder](../../combat/action-options/attack-rolls#the-attribute-ladder),
+where 8–11 is +0.
+
 **House ruling (provisional)** — coordinator's ruling under the standing
 rule; Spencer may overrule. A score can leave 3–18 after creation: a Laborer's +1 STR, DEX or CON raises it
 (to at most 30), a Game Master may set one, and aging lowers it. The table stops at 3
@@ -742,11 +747,12 @@ takes +5**, the modifier of the nearest row.
 
 ### Attribute Descriptions
 
-**Strength (STR)** governs how heavy a weapon you can wield. Strength has bearing on physical tasks, determines how much damage you do in physical attacks, and governs what weapons you can use successfully.
+**Strength (STR)** governs how heavy a weapon you can wield. Strength has bearing on physical tasks, adds its bonus on the combat [attribute ladder](../../combat/action-options/attack-rolls#the-attribute-ladder) to the damage of armed blows (not crossbows) and sets bare-handed damage, and governs what weapons you can use successfully.
 
 **Dexterity (DEX)** governs how agile a character is:
-- The order in which figures act each turn after movement
-- How likely a figure is to hit an enemy with a physical attack
+- The order in which figures act, and their initiative roll
+- How likely a figure is to hit an enemy with a physical attack, and to dodge one
+- How hard a dagger or rapier strikes, when DEX's ladder value beats STR's (finesse)
 - How likely a figure is to avoid falling and similar mishaps
 - Contributes to movement modifier (along with CON and STR)
 - Certain talents require a minimum DEX before they can be learned
@@ -1704,7 +1710,8 @@ A turn represents approximately **five seconds** of action. Nothing happens simu
 | 5     | **Actions**          | adjDEX (high→low)          | Execute chosen action                                      |
 | 6     | **Forced Retreat**   | —                          | Those who dealt physical hits (damage past the armour) and took none may push enemies back |
 
-Each combatant rolls their own initiative: 1d6 plus their adjDEX modifier,
+Each combatant rolls their own initiative: 1d6 plus their adjDEX on the
+[attribute ladder](../action-options/attack-rolls#the-attribute-ladder),
 rerolled every turn. Phases 3 and 4 run in descending order of that total;
 a tie goes to the higher adjDEX, and any tie still standing keeps a stable
 order. This supersedes the older side-based roll in which the winner chose
@@ -1769,7 +1776,10 @@ instead.
 
 *(image: Megahex diagram)*
 
-**Movement Modifier:** CON modifier + STR modifier + DEX modifier
+**Movement Modifier:** CON modifier + STR modifier + DEX modifier, each read
+from the modifier table on [Attributes](../../../characters/attributes#determining-core-attributes)
+(8–13 is +0), not from the combat
+[attribute ladder](../attack-rolls#the-attribute-ladder).
 
 | Speed       | Distance (hexes) | Fatigue Cost                 | Available Actions               |
 | ----------- | ---------------- | ---------------------------- | ------------------------------- |
@@ -1780,7 +1790,7 @@ instead.
 | Walk (slow) | Up to 2 hex      | None                         | Cast Spell, Missile, Disbelieve |
 | Stand Still | 0                | None                         | Stand Up, Pick Up Weapon        |
 
-*Example: A character with CON 14 (+1), STR 10 (0), DEX 12 (0) has a movement modifier of +1. They walk 5, jog 8, run 13, sprint 19.*
+*Example: A character with CON 14 (+1), STR 10 (0), DEX 12 (0 on the Attributes table, though +1 on the combat ladder) has a movement modifier of +1. They walk 5, jog 8, run 13, sprint 19.*
 
 ### Encumbrance
 
@@ -1841,13 +1851,40 @@ Add these together:
 
 | Source | Value |
 | ------ | ----- |
-| DEX combat modifier | `floor((effective DEX − 10) / 2)` — DEX 10 → +0, 14 → +2, 18 → +4 |
+| DEX combat modifier | your effective DEX on the [attribute ladder](#the-attribute-ladder) — DEX 6 → −1, 8–11 → +0, 14 → +2, 18 → +4 |
 | Weapon skill | **+1 per skill level** with the weapon the skill was taken for, and **half your level (rounded down)** with another weapon of the same class (see below; Unusual weapons transfer nothing) |
 | Under-strength penalty | −1 per point your effective STR is below the weapon's `str_req` (see below) |
 | Situational modifiers | flanking, position, range, footing (see [[dex-adjustments]]) |
 
 Effective DEX already has your armour's DEX penalty baked in, so heavy armour
 drags down your aim as well as protecting you.
+
+#### The Attribute Ladder
+
+In combat, STR and DEX share one ladder. DEX reads it for your aim (above),
+your dodge and your initiative; STR reads it for the damage of your blows
+(see [STR and Damage](#str-and-damage)).
+
+| Score | Bonus |
+| ----- | ----- |
+| 0–1   | −4    |
+| 2–3   | −3    |
+| 4–5   | −2    |
+| 6–7   | −1    |
+| 8–11  | +0    |
+| 12–13 | +1    |
+| 14–15 | +2    |
+| 16–17 | +3    |
+| 18–19 | +4    |
+| 20–21 | +5    |
+
+Above 21 it keeps climbing, +1 for every 2 points. As a formula: from 10 up,
+`(score − 10) ÷ 2`; at 8 and 9, +0; below 8, `(score − 8) ÷ 2`; each
+division rounded down, toward the lower number, so 7 gives −1 and 5 gives −2.
+
+The ladder is for combat alone. Skill checks and the movement modifier still
+use the modifier table on [Attributes](../../../characters/attributes#determining-core-attributes),
+where 8–13 is +0.
 
 #### Weapon Skill
 
@@ -1882,7 +1919,9 @@ penalty equal to the shortfall: **−1 per point under**.
 
 Examples: STR 12 with a weapon needing 12 → no penalty. STR 12 with one needing
 14 → **−2 to hit**. STR 10 with one needing 15 → **−5 to hit**. Strength buys
-*access*, not accuracy — exceeding the requirement gives no bonus.
+*access*, not accuracy — exceeding the requirement gives no to-hit bonus.
+What STR adds is damage, on the attribute ladder: see
+[STR and Damage](#str-and-damage).
 
 ### Target Number
 
@@ -1896,7 +1935,8 @@ The base difficulty comes entirely from **how your weapon's attack motion fares
 against the defender's armour** — not from DEX. DEX only feeds your aim (above)
 and the defender's dodge.
 
-- **Defender's DEX-dodge** = `floor((defender effective DEX − 10) / 2)`, minimum 0.
+- **Defender's DEX-dodge** = the defender's effective DEX on the
+  [attribute ladder](#the-attribute-ladder), minimum 0.
 - **Shield bonus** (added to TN): small/spike shield +1, large shield +2,
   tower shield +3, main-gauche +1 (parry).
 
@@ -1957,8 +1997,26 @@ Armour does **two jobs**: it raises the TN (above), *and* on a hit its `stops`
 still subtract from damage.
 
 ```
-damage = weapon dice + damage_mod − stops   (floored at 0)
+damage = weapon dice + damage_mod + STR bonus − stops   (floored at 0)
 ```
+
+#### STR and Damage
+
+An armed blow adds your **STR bonus**: your effective STR on the
+[attribute ladder](#the-attribute-ladder). Melee weapons, thrown weapons,
+bows and slings all take it, and a weak arm takes it as a penalty: STR 6
+gives −1, STR 16 gives +3.
+
+- **Finesse:** a **Piercing** weapon (dagger, rapier) adds the larger of your
+  STR and DEX ladder values instead. The DEX is your effective DEX, with your
+  armour's DEX penalty in it.
+- **Crossbows** add nothing: the mechanism, not the arm, drives the bolt.
+- **No STR bonus** for bare hands, which have their own
+  [Bare-Handed Damage table](../special-combat-situations#bare-handed-damage-by-str);
+  for a weapon whose damage is not a roll, such as the Cestus ("by STR") or
+  the Club ("varies"); or for a beast's natural attacks.
+- **On a critical** the STR bonus, like `damage_mod`, is added once: the
+  extra rolls are the weapon's dice alone.
 
 **Exception (plate-cracking):** a **Heavy Striking** or **Heavy Thrusting** weapon
 that beats a **Heavy**-armour target on the matrix ignores **half** the armour's
@@ -2121,7 +2179,8 @@ range cuts both ways.
 An unarmed strike (HTH option `t`, bare hands) uses the normal
 [Attack Roll](../attack-rolls): `d20 + to-hit bonus ≥ Target Number`.
 
-- **To-hit bonus:** your DEX combat modifier, the HTH +4, and any
+- **To-hit bonus:** your DEX combat modifier (the
+  [attribute ladder](../attack-rolls#the-attribute-ladder)), the HTH +4, and any
   situational modifiers — same formula as any other attack. No Weapon
   skill applies; there is no bare-hands entry in the skill catalog; if you
   drew a dagger first (option `u`), use its own Weapon skill instead.
@@ -2134,7 +2193,10 @@ An unarmed strike (HTH option `t`, bare hands) uses the normal
   STR](../special-combat-situations#bare-handed-damage-by-str) table, then
   subtract the target's armour `stops` exactly as in the normal damage
   formula. Against a Striking TN of 13–18, most unarmed strikes land; against
-  Heavy armour's stops, most of them do nothing.
+  Heavy armour's stops, most of them do nothing. The table already reads
+  your STR, so a bare-handed strike adds no
+  [STR bonus](../attack-rolls#str-and-damage); a drawn dagger rolls its own
+  damage and adds its finesse bonus like any Piercing weapon.
 - **Naturals:** the usual [Natural Rolls](../attack-rolls#natural-rolls)
   apply — a natural 20 still confirms for a severe crit, a natural 1 still
   fumbles. Read "weapon takes stress" on the fumble table as "you jam or

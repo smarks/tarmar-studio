@@ -33,7 +33,7 @@
     },
     {
       "key": "defender_dodge_bounds",
-      "reading": "attack-rolls.md gives the defender's DEX-dodge as floor((effective DEX - 10) / 2), minimum 0, with no maximum. Ruled: the dodge the Game Master gives a defender on the attack panel runs from 0 to 10. 10 is the page's formula floor((DEX − 10) / 2) at the canon's attribute ceiling (30); whether a defender's Dodge/Defend +4 is entered here, and so whether the ceiling should be 14, is for Spencer.",
+      "reading": "attack-rolls.md gives the defender's DEX-dodge as the defender's effective DEX on the attribute ladder, minimum 0, with no maximum: max(0, the ladder value of combat DEX), where the ladder is (DEX − 10) // 2 from 10 up, 0 at 8 and 9, and (DEX − 8) // 2 below 8 (tarmar-rules#4). Ruled: the dodge the Game Master gives a defender on the attack panel runs from 0 to 10. 10 is the ladder at the canon's attribute ceiling (30), (30 − 10) // 2; whether a defender's Dodge/Defend +4 is entered here, and so whether the ceiling should be 14, is for Spencer.",
       "page": "public-rules/combat/action-options/attack-rolls.md",
       "for_spencer": true
     }

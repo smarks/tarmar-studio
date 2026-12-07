@@ -65,6 +65,7 @@ from __future__ import annotations
 from . import workings
 from .classic_adaptation import classic_team
 from .engine import hexes
+from .engine.combat_math import blow_damage_expression
 from .engine.state import BattleState, CombatantState
 from .magic_rules import loaded_spell, magic_rules
 from .persistence import CLASSIC_PROFILE, TARMAR_PROFILE
@@ -201,7 +202,10 @@ def _tarmar_detail(combatant: CombatantState) -> dict:
     weapon = combatant.weapon
     attack = [
         _row("Weapon", weapon.name),
-        _row("Damage", weapon.damage),
+        # The dice a blow rolls, the wielder's STR (or finesse) bonus folded
+        # in, as the engine rolls and forecasts it (issue #293); bare hands
+        # and a beast's natural attacks take none.
+        _row("Damage", blow_damage_expression(combatant, weapon)),
         _row("Class", weapon.weapon_class),
         _row("Skill", f"level {combatant.weapon_skill_level}"),
         _row("To hit", _signed(combatant.dex_bonus), "on every attack roll"),

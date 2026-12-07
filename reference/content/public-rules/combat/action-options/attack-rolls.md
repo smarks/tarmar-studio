@@ -19,13 +19,40 @@ Add these together:
 
 | Source | Value |
 | ------ | ----- |
-| DEX combat modifier | `floor((effective DEX − 10) / 2)` — DEX 10 → +0, 14 → +2, 18 → +4 |
+| DEX combat modifier | your effective DEX on the [attribute ladder](#the-attribute-ladder) — DEX 6 → −1, 8–11 → +0, 14 → +2, 18 → +4 |
 | Weapon skill | **+1 per skill level** with the weapon the skill was taken for, and **half your level (rounded down)** with another weapon of the same class (see below; Unusual weapons transfer nothing) |
 | Under-strength penalty | −1 per point your effective STR is below the weapon's `str_req` (see below) |
 | Situational modifiers | flanking, position, range, footing (see [[dex-adjustments]]) |
 
 Effective DEX already has your armour's DEX penalty baked in, so heavy armour
 drags down your aim as well as protecting you.
+
+### The Attribute Ladder
+
+In combat, STR and DEX share one ladder. DEX reads it for your aim (above),
+your dodge and your initiative; STR reads it for the damage of your blows
+(see [STR and Damage](#str-and-damage)).
+
+| Score | Bonus |
+| ----- | ----- |
+| 0–1   | −4    |
+| 2–3   | −3    |
+| 4–5   | −2    |
+| 6–7   | −1    |
+| 8–11  | +0    |
+| 12–13 | +1    |
+| 14–15 | +2    |
+| 16–17 | +3    |
+| 18–19 | +4    |
+| 20–21 | +5    |
+
+Above 21 it keeps climbing, +1 for every 2 points. As a formula: from 10 up,
+`(score − 10) ÷ 2`; at 8 and 9, +0; below 8, `(score − 8) ÷ 2`; each
+division rounded down, toward the lower number, so 7 gives −1 and 5 gives −2.
+
+The ladder is for combat alone. Skill checks and the movement modifier still
+use the modifier table on [Attributes](../../../characters/attributes#determining-core-attributes),
+where 8–13 is +0.
 
 ### Weapon Skill
 
@@ -60,7 +87,9 @@ penalty equal to the shortfall: **−1 per point under**.
 
 Examples: STR 12 with a weapon needing 12 → no penalty. STR 12 with one needing
 14 → **−2 to hit**. STR 10 with one needing 15 → **−5 to hit**. Strength buys
-*access*, not accuracy — exceeding the requirement gives no bonus.
+*access*, not accuracy — exceeding the requirement gives no to-hit bonus.
+What STR adds is damage, on the attribute ladder: see
+[STR and Damage](#str-and-damage).
 
 ## Target Number
 
@@ -74,7 +103,8 @@ The base difficulty comes entirely from **how your weapon's attack motion fares
 against the defender's armour** — not from DEX. DEX only feeds your aim (above)
 and the defender's dodge.
 
-- **Defender's DEX-dodge** = `floor((defender effective DEX − 10) / 2)`, minimum 0.
+- **Defender's DEX-dodge** = the defender's effective DEX on the
+  [attribute ladder](#the-attribute-ladder), minimum 0.
 - **Shield bonus** (added to TN): small/spike shield +1, large shield +2,
   tower shield +3, main-gauche +1 (parry).
 
@@ -135,8 +165,26 @@ Armour does **two jobs**: it raises the TN (above), *and* on a hit its `stops`
 still subtract from damage.
 
 ```
-damage = weapon dice + damage_mod − stops   (floored at 0)
+damage = weapon dice + damage_mod + STR bonus − stops   (floored at 0)
 ```
+
+### STR and Damage
+
+An armed blow adds your **STR bonus**: your effective STR on the
+[attribute ladder](#the-attribute-ladder). Melee weapons, thrown weapons,
+bows and slings all take it, and a weak arm takes it as a penalty: STR 6
+gives −1, STR 16 gives +3.
+
+- **Finesse:** a **Piercing** weapon (dagger, rapier) adds the larger of your
+  STR and DEX ladder values instead. The DEX is your effective DEX, with your
+  armour's DEX penalty in it.
+- **Crossbows** add nothing: the mechanism, not the arm, drives the bolt.
+- **No STR bonus** for bare hands, which have their own
+  [Bare-Handed Damage table](../special-combat-situations#bare-handed-damage-by-str);
+  for a weapon whose damage is not a roll, such as the Cestus ("by STR") or
+  the Club ("varies"); or for a beast's natural attacks.
+- **On a critical** the STR bonus, like `damage_mod`, is added once: the
+  extra rolls are the weapon's dice alone.
 
 **Exception (plate-cracking):** a **Heavy Striking** or **Heavy Thrusting** weapon
 that beats a **Heavy**-armour target on the matrix ignores **half** the armour's

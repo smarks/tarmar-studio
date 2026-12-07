@@ -127,6 +127,35 @@ class TarmarDetailShapeTest(BaseTestCase):
         # tarmar_rules.dex_modifier(16) — the bonus every to-hit roll adds.
         self.assertEqual(rows["To hit"], "+3")
 
+    def test_the_damage_row_folds_in_the_wielders_strength_bonus(self):
+        """The row reads the dice a blow rolls, as the engine rolls them (#293)."""
+        broadsword = WeaponState(
+            item_id="broadsword",
+            name="Broadsword",
+            weapon_class="Striking",
+            damage="2d6",
+        )
+        for strength, damage in ((6, "2d6-1"), (10, "2d6"), (14, "2d6+2")):
+            with self.subTest(strength=strength):
+                detail = self.detail_of(
+                    tarmar_combatant(strength=strength, weapon=broadsword)
+                )
+                self.assertEqual(rows_of(detail, "Attack")["Damage"], damage)
+
+    def test_bare_hands_and_a_beasts_bite_take_no_strength_bonus(self):
+        """Bare hands roll their own STR table; a beast's attack adds nothing."""
+        bare_hands = WeaponState(name="Bare hands", damage="1d6-1")
+        bite = WeaponState(name="Bite", weapon_class="Piercing", damage="1d6+1")
+        for combatant in (
+            tarmar_combatant(strength=18, weapon=bare_hands),
+            tarmar_combatant(strength=18, dexterity=18, weapon=bite, is_beast=True),
+        ):
+            with self.subTest(weapon=combatant.weapon.name):
+                detail = self.detail_of(combatant)
+                self.assertEqual(
+                    rows_of(detail, "Attack")["Damage"], combatant.weapon.damage
+                )
+
     def test_a_thrown_weapon_says_so_and_a_melee_one_says_melee(self):
         thrown = self.detail_of(
             tarmar_combatant(weapon=WeaponState(name="Javelin", is_thrown=True))

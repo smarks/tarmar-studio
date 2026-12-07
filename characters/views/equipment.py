@@ -55,7 +55,6 @@ from ..purse import (
 from .access import ChangeRefused, answer_change, edit_right_first, may_edit
 from .characters import (
     _log_character_event,
-    attack_weapon_choices,
     movement_response,
     sheet_repaint,
 )
@@ -112,10 +111,10 @@ def _note_purchase_before_wealth(
 def _get_equipment_response(character: Character) -> dict:
     """Build standard equipment response with encumbrance data.
 
-    It also carries the Attack Resolution panel's weapon choices, so an
-    equipment change refreshes that select without a reload (issue #339,
-    item 24); and the encumbrance, movement and combat tiles
-    (:func:`~characters.views.characters.movement_response`).
+    It also carries the encumbrance, movement and combat tiles and the
+    Attack Resolution panel's weapon choices
+    (:func:`~characters.views.characters.movement_response`), so an equipment
+    change refreshes that select without a reload (issue #339, item 24).
 
     What any change moves elsewhere on the sheet (:func:`sheet_repaint`,
     issue #792) is not in it: the view adds that once, at the top of its
@@ -126,10 +125,7 @@ def _get_equipment_response(character: Character) -> dict:
     Args:
         character: The saved character.
     """
-    attack_weapons, gm_adjudicated = attack_weapon_choices(character)
     return {
-        "attack_weapons": attack_weapons,
-        "attack_gm_adjudicated_weapons": gm_adjudicated,
         "success": True,
         "equipment": character.equipment,
         "pack_dropped": character.pack_dropped,

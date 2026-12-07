@@ -38,7 +38,9 @@ function attackPayload(overrides = {}) {
         },
         confirm: null,
         damage: {
-            rolls: [4, 3], multiplier: 1, raw_total: 7, weapon_mod: 0,
+            rolls: [4, 3], multiplier: 1, raw_total: 7, weapon_mod: 0, weapon_mod_term: 'weapon',
+            // A STR 10 wielder's bonus: +0 on the attribute ladder (issue #293).
+            strength_bonus: 0, strength_bonus_term: 'STR',
             stops: 3, applied_stops: 3, hybrid_bypass: false, final: 4,
         },
         fumble: null,
@@ -222,10 +224,51 @@ describe('rendering', () => {
         await loadPanel();
         await resolve();
         const rows = breakdown();
-        expect(rows['Damage dice']).toBe('[4, 3] × 1 roll(s) +0 = 7');
+        // The weapon's modifier and the STR bonus are named terms (issue #293).
+        expect(rows['Damage dice']).toBe('[4, 3] × 1 roll(s) +0 weapon +0 STR = 7');
         expect(rows['Armour']).toBe('3 of 3 stops applied');
         expect(rows['Damage through']).toBe('4');
         expect(rows['Reaches Body']).toBe('no');
+    });
+
+    test('names the STR bonus the server added to the damage', async () => {
+        const payload = attackPayload();
+        payload.damage.strength_bonus = 2;
+        payload.damage.raw_total = 9;
+        await loadPanel({ response: jsonResponse({ success: true, attack: payload }) });
+        await resolve();
+        expect(breakdown()['Damage dice']).toBe('[4, 3] × 1 roll(s) +0 weapon +2 STR = 9');
+    });
+
+    test('names a finesse bonus by the word the server sends', async () => {
+        /* A rapier in a STR 8, DEX 18 hand adds DEX's +4; the server says
+           so with its term, and the panel prints it rather than deciding. */
+        const payload = attackPayload();
+        payload.damage.strength_bonus = 4;
+        payload.damage.strength_bonus_term = 'finesse';
+        payload.damage.raw_total = 11;
+        await loadPanel({ response: jsonResponse({ success: true, attack: payload }) });
+        await resolve();
+        expect(breakdown()['Damage dice']).toBe('[4, 3] × 1 roll(s) +0 weapon +4 finesse = 11');
+    });
+
+    test('names the weapon\'s modifier by the word the server sends', async () => {
+        /* The word is configuration (config/characters-refusals.toml), so the
+           panel prints whatever the payload carries. */
+        const payload = attackPayload();
+        payload.damage.weapon_mod_term = 'blade';
+        await loadPanel({ response: jsonResponse({ success: true, attack: payload }) });
+        await resolve();
+        expect(breakdown()['Damage dice']).toBe('[4, 3] × 1 roll(s) +0 blade +0 STR = 7');
+    });
+
+    test('a weak arm shows its STR bonus as a penalty', async () => {
+        const payload = attackPayload();
+        payload.damage.strength_bonus = -1;
+        payload.damage.raw_total = 6;
+        await loadPanel({ response: jsonResponse({ success: true, attack: payload }) });
+        await resolve();
+        expect(breakdown()['Damage dice']).toBe('[4, 3] × 1 roll(s) +0 weapon -1 STR = 6');
     });
 
     test('names the hybrid bypass when the server flags it', async () => {
@@ -288,7 +331,7 @@ describe('rendering', () => {
     test('a miss shows no damage rows at all', async () => {
         const payload = attackPayload();
         payload.attack_roll = { die: 3, log: '1d20: [3] = 3', total: 8, outcome: 'miss', hit: false, critical: false, fumble: false };
-        payload.damage = { rolls: [], multiplier: 0, raw_total: 0, weapon_mod: 0, stops: 3, applied_stops: 3, hybrid_bypass: false, final: 0 };
+        payload.damage = { rolls: [], multiplier: 0, raw_total: 0, weapon_mod: 0, weapon_mod_term: 'weapon', strength_bonus: 0, strength_bonus_term: 'STR', stops: 3, applied_stops: 3, hybrid_bypass: false, final: 0 };
         payload.reaches_body = false;
         await loadPanel({ response: jsonResponse({ success: true, attack: payload }) });
         await resolve();

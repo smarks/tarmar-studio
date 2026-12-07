@@ -189,6 +189,8 @@ const autosave = initAutosave({
         // move the encumbrance bar and the Movement row (issue #763).
         paintCombatDexTiles(data);
         paintMovement(data);
+        // STR and DEX move the damage each weapon option prints (issue #293).
+        refreshAttackWeapons(data);
         // Changing the Origin or INT moves the literacy row (issue #740).
         paintLiteracyRow(data);
         // Changing the Origin moves the skill it grants (issue #754).
@@ -1288,6 +1290,8 @@ function paintMovement(data) {
     paintModifierTile('weapon-to-hit', data.weapon_to_hit_mod, formatSigned);
     paintModifierTile('weapon-damage', data.weapon_damage_mod, formatSigned);
     paintModifierTile('weapon-critical', data.weapon_critical_mod, formatSigned);
+    // STR, DEX, armour and the weapon in hand move it (issue #293).
+    paintModifierTile('strength-damage-bonus', data.weapon_strength_damage_bonus, formatSigned);
     paintCombatDexTiles(data);
 }
 

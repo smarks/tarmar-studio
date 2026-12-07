@@ -618,7 +618,7 @@ flowchart TD
     cdex["combat_dexterity"]
     eff --> cdex
     armor --> cdex
-    tohit["combat.dex_modifier / dodge_modifier"]
+    tohit["combat.dex_modifier / dodge_modifier<br/>the shared STR/DEX attribute ladder"]
     cdex --> tohit
 ```
 

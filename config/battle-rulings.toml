@@ -63,8 +63,10 @@ under_one = "under 1"
 about = "about {damage}"
 
 [tarmar_menu]
-# The chance to hit on the d20 ({sides}) and what a hit does; {average} is
-# turn_menu.under_one or turn_menu.about.
+# The chance to hit on the d20 ({sides}) and what a hit does; {dice} is the
+# engine's forecast of the blow's damage, the wielder's STR (or finesse)
+# bonus folded in ("2d6+1", issue #293); {average} is turn_menu.under_one or
+# turn_menu.about.
 odds = "{faces} in {sides} to hit, {dice} ({average} a hit)"
 odds_armoured = "{faces} in {sides} to hit, {dice} less {stops} armour ({average} a hit)"
 # {gait} is the engine's: run, sprint or jog.

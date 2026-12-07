@@ -30,6 +30,12 @@ taking up the twin of the weapon in hand. The classic CHANGE WEAPONS cost
 says the weapon put away is slung, by the new ``slung`` (#170), and a classic
 PICK UP's that the weapon in hand is dropped, as the engine does.
 
+Recaptured for tarmar-engine 0.9.28 with #293: twenty Tarmar lines name the
+blow's damage with the wielder's STR (or finesse) bonus folded in (the
+broadsword's 2d6 reads 2d6+1, the longbow's 1d6+2 reads 1d6+3, the dagger's
+1d6-1 reads 1d6), and their "about N a hit" rises with it. No other line,
+option or cost changed.
+
 The shipped file is Spencer's to reword, so this test reads the frozen copy,
 never the shipped tables, and goes on passing when he does. The boards seat
 invented magic rules and real catalog weapons, so the lines are the same
