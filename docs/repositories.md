@@ -84,9 +84,9 @@ All are under `github.com/smarks`.
 |---|---|---|---|
 | `tarmar-studio` | public | The application: the Django apps (characters, battle, Games Master, reference), templates, static files, migrations. Also `deploy.sh`, the gate (`scripts/gate.py`), `./run ship`, the CI and Deploy workflows, the Mac Studio's Ollama agents (`scripts/llm-host/`) and the CI runners (`scripts/ci-runner*/`) | `deploy.sh` checks the gated commit out into the idle colour on datahorde (`~/dev/tarmar-studio-blue` or `-green`), migrates, and switches nginx to it |
 | `tarmar-canon` | private | The Tarmar canon: the world, GM tools, magic mechanics and author notes the Games Master and the reference pages read | `deploy.sh` clones or fast-forwards it to `/home/sam/dev/tarmar-canon` on datahorde; both colours read it through `TARMAR_CANON_DIR` |
-| `tarmar-engine` | public | The turn engine: the six-phase battle loop, actions, combat math, spells, the AI policy | A Python dependency pinned to a tag (`v0.9.11`), installed by `uv sync` |
-| `tarmar-rules` | public | The d20 combat-resolution core: the weapon-against-armour matrix, modifiers, criticals | A Python dependency pinned to a tag (`v0.3.0`) |
-| `hexarena` | public | Hex-grid primitives: coordinates, dice, pathfinding, layout | A Python dependency pinned to a tag (`v0.2.0`) |
+| `tarmar-engine` | public | The turn engine: the six-phase battle loop, actions, combat math, spells, the AI policy | A Python dependency pinned to a release tag, the one its line in `pyproject.toml`'s `dependencies` names, installed by `uv sync` |
+| `tarmar-rules` | public | The d20 combat-resolution core: the weapon-against-armour matrix, modifiers, criticals | A Python dependency pinned to a release tag, named on its `pyproject.toml` line |
+| `hexarena` | public | Hex-grid primitives: coordinates, dice, pathfinding, layout | A Python dependency pinned to a release tag, named on its `pyproject.toml` line |
 | `speak-friend` | public | The passphrase gate in front of the site | A Python dependency, its commit fixed by `uv.lock` |
 | `origami-common` | public | Shared Django web utilities | A Python dependency, its commit fixed by `uv.lock` |
 | `origami-auth` | public | The login app: register, log in, log out, profile | A Python dependency, its commit fixed by `uv.lock` |
