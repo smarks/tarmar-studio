@@ -598,6 +598,78 @@ def test_an_interrupted_gate_is_stopped_with_everything_it_started(
         os.killpg(group, 0)
 
 
+class GateStandIn:
+    """Stands in for the gate's process in stop_process_group.
+
+    Its group is the fake process group of the test: ``running`` says whether
+    the gate itself has yet to exit, and ``outlasts_the_stop`` whether it is
+    still there when the half minute it gets to stop is up.
+    """
+
+    pid = 5000300
+
+    def __init__(self, *, running: bool, outlasts_the_stop: bool) -> None:
+        self.running = running
+        self.outlasts_the_stop = outlasts_the_stop
+
+    def poll(self) -> int | None:
+        return None if self.running else 0
+
+    def wait(self, timeout: float | None = None) -> int:
+        if timeout is not None and self.outlasts_the_stop:
+            raise subprocess.TimeoutExpired("gate", timeout)
+        self.running = False
+        return 0
+
+
+@pytest.mark.parametrize(
+    ("gate_running", "outlasts_the_stop", "gone_by", "reached_the_group"),
+    [
+        (True, False, signal.SIGTERM, []),
+        (True, True, signal.SIGKILL, [signal.SIGTERM]),
+        (False, False, signal.SIGKILL, []),
+    ],
+    ids=["the-stop", "the-kill-after-the-stop", "the-kill-of-what-it-left"],
+)
+def test_a_group_that_ends_before_the_signal_reaches_it_counts_as_stopped(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    gate_running: bool,
+    outlasts_the_stop: bool,
+    gone_by: int,
+    reached_the_group: list[int],
+) -> None:
+    # Issue #303: every process in the group exits between ship's last look
+    # and the signal, which then finds no group and raised ProcessLookupError,
+    # turning a clean stop into a failed ship.
+    monkeypatch.setattr(ship, "STOP_GRACE_SECONDS", 0.05)
+    monkeypatch.setattr(ship, "STOP_GIVE_UP_SECONDS", 1)
+    group = 5000301
+    group_left = [True]
+    sent: list[int] = []
+
+    def killpg(process_group: int, signal_number: int) -> None:
+        assert process_group == group
+        if signal_number == gone_by:
+            group_left[0] = False
+        if not group_left[0]:
+            raise ProcessLookupError(3, "No such process")
+        if signal_number != 0:
+            sent.append(signal_number)
+
+    monkeypatch.setattr(ship.os, "getpgid", lambda process_id: group)
+    monkeypatch.setattr(ship.os, "killpg", killpg)
+    gate_process: Any = GateStandIn(
+        running=gate_running, outlasts_the_stop=outlasts_the_stop
+    )
+
+    ship.stop_process_group(gate_process)
+
+    assert not group_left[0]
+    assert sent == reached_the_group
+    assert "still there" not in capsys.readouterr().out
+
+
 def test_the_outcomes_ship_reads_are_what_deploy_sh_prints() -> None:
     # Copies of deploy.sh's own words; a rewording there must fail here.
     deploy_script = (ship.REPOSITORY_ROOT / "deploy.sh").read_text()
@@ -735,12 +807,13 @@ def test_cleanup_stops_what_the_workspace_left_running(tmp_path: Path) -> None:
             process.wait()
 
 
-def test_cleanup_lists_every_process_once_and_then_asks_after_what_it_found(
+def test_cleanup_lists_every_process_only_before_and_after_its_wait(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Issue #296: listing every process takes seconds on a busy machine, and
-    # the cleanup listed them again at each look while it waited, and once
-    # more for its report.
+    # the cleanup listed them again at each look while it waited. While it
+    # waits it asks only after what it found; the one listing after the wait
+    # looks for anything started meanwhile (issue #298) and serves the report.
     workspace, app, _ = make_workspace(tmp_path)
     listings: list[Iterable[int] | None] = []
     for reader in ("processes_from_proc", "processes_from_ps"):
@@ -759,9 +832,10 @@ def test_cleanup_lists_every_process_once_and_then_asks_after_what_it_found(
 
         assert running_in_workspace.wait(timeout=5) == -signal.SIGTERM
         assert listings[0] is None
-        assert listings[1:] and all(
+        assert listings[-1] is None
+        assert listings[1:-1] and all(
             among is not None and set(among) == {running_in_workspace.pid}
-            for among in listings[1:]
+            for among in listings[1:-1]
         )
     finally:
         running_in_workspace.kill()
@@ -808,6 +882,113 @@ def test_a_found_process_ps_still_lists_is_waited_for_and_reported(
 
     with pytest.raises(ship.ShipError, match=r"still running: 5000100 sleep 300$"):
         ship.stop_processes_in(workspace)
+
+
+def in_the_workspace(app: Path, command: str, **fields: Any) -> ship.RunningProcess:
+    """A process as ship would list it, running in ``app``."""
+    return ship.RunningProcess(
+        command=command,
+        working_directory=str(app),
+        parent_process_id=1,
+        has_terminal=fields.get("has_terminal", False),
+        session_id=fields.get("session_id"),
+    )
+
+
+def machine_listing(
+    monkeypatch: pytest.MonkeyPatch,
+    running: dict[int, ship.RunningProcess],
+    on_stop: dict[int, Any],
+) -> list[tuple[set[int], int]]:
+    """Stand in for the machine: ``running`` is what is listed now.
+
+    A process sent a signal ends then and there, after calling its entry in
+    ``on_stop``, if any, which may start others. Returns the signals sent, as
+    (process ids, signal) in order.
+    """
+    sent: list[tuple[set[int], int]] = []
+
+    def running_processes(
+        among: Collection[int] | None = None,
+    ) -> dict[int, ship.RunningProcess]:
+        if among is None:
+            return dict(running)
+        return {
+            process_id: running[process_id]
+            for process_id in among
+            if process_id in running
+        }
+
+    def signal_each(process_ids: Iterable[int], signal_number: int) -> set[int]:
+        process_ids = set(process_ids)
+        sent.append((process_ids, signal_number))
+        for process_id in sorted(process_ids):
+            running.pop(process_id, None)
+            if process_id in on_stop:
+                on_stop[process_id]()
+        return set()
+
+    monkeypatch.setattr(ship, "running_processes", running_processes)
+    monkeypatch.setattr(ship, "signal_each", signal_each)
+    return sent
+
+
+def test_cleanup_stops_what_starts_in_the_workspace_while_it_waits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Issue #298: the cleanup waited on only what its first listing found, so
+    # a child started in the workspace by a process shutting down was neither
+    # stopped nor reported.
+    workspace, app, _ = make_workspace(tmp_path)
+    running = {5000400: in_the_workspace(app, "server")}
+
+    def start_a_child() -> None:
+        running[5000401] = in_the_workspace(app, "child of the server")
+
+    sent = machine_listing(monkeypatch, running, {5000400: start_a_child})
+
+    ship.stop_processes_in(workspace)
+
+    assert sent == [({5000400}, signal.SIGTERM), ({5000401}, signal.SIGTERM)]
+    assert running == {}
+    assert "stopping 5000401" in capsys.readouterr().out
+
+
+def test_cleanup_stops_looking_after_its_sweeps_and_reports_what_is_left(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Someone's supervisor, in their terminal, restarts its worker each time
+    # ship stops it: ship must end, and name what is still there.
+    workspace, app, _ = make_workspace(tmp_path)
+    supervisor = 5000500
+    running = {
+        supervisor: in_the_workspace(
+            app, "supervisor", has_terminal=True, session_id=None
+        ),
+        5000501: in_the_workspace(app, "worker 1"),
+    }
+    on_stop: dict[int, Any] = {}
+
+    def restart_after(worker: int) -> None:
+        def restart() -> None:
+            running[worker + 1] = in_the_workspace(app, f"worker {worker - 5000499}")
+            on_stop[worker + 1] = lambda: restart_after(worker + 1)
+
+        restart()
+
+    on_stop[5000501] = lambda: restart_after(5000501)
+    sent = machine_listing(monkeypatch, running, on_stop)
+
+    last_worker = 5000501 + ship.STOP_SWEEPS
+    with pytest.raises(
+        ship.ShipError,
+        match=rf"still running: {supervisor} supervisor \(it has a terminal\); "
+        rf"{last_worker} worker {ship.STOP_SWEEPS + 1}$",
+    ):
+        ship.stop_processes_in(workspace)
+    assert [process_ids for process_ids, _ in sent] == [
+        {5000501 + sweep} for sweep in range(ship.STOP_SWEEPS)
+    ]
 
 
 @pytest.mark.parametrize(

@@ -75,6 +75,9 @@ POLL_RETRY_SECONDS = 10
 # ship waits for it in all before reporting it and going on.
 STOP_GRACE_SECONDS = 10
 STOP_GIVE_UP_SECONDS = 30
+# How many times ship stops what it finds in its workspace and looks again for
+# what started there meanwhile, before reporting whatever is still there.
+STOP_SWEEPS = 3
 # Where Linux lists its processes; macOS has none, and ship asks ps and lsof.
 PROC = Path("/proc")
 # One row of ``ps -o pid=,ppid=,stat=,tty=,command=``. A line that does not
@@ -342,6 +345,19 @@ def group_is_gone(group: int) -> bool:
     return False
 
 
+def signal_group(group: int, signal_number: int) -> None:
+    """Send ``signal_number`` to process group ``group``; a group gone is passed over.
+
+    Every process in the group can exit between ship's last look and the
+    signal. A group that has already gone is stopped, which is what the
+    signal was for (issue #303).
+    """
+    try:
+        os.killpg(group, signal_number)
+    except ProcessLookupError:
+        return
+
+
 def stop_process_group(process: subprocess.Popen[str]) -> None:
     """Stop ``process`` and everything it started, giving it a chance to tidy up.
 
@@ -351,14 +367,14 @@ def stop_process_group(process: subprocess.Popen[str]) -> None:
     """
     group = os.getpgid(process.pid)
     if process.poll() is None:
-        os.killpg(group, signal.SIGTERM)
+        signal_group(group, signal.SIGTERM)
         try:
             process.wait(timeout=30)
         except subprocess.TimeoutExpired:
-            os.killpg(group, signal.SIGKILL)
+            signal_group(group, signal.SIGKILL)
             process.wait()
     if not wait_until_gone(
-        lambda: group_is_gone(group), lambda: os.killpg(group, signal.SIGKILL)
+        lambda: group_is_gone(group), lambda: signal_group(group, signal.SIGKILL)
     ):
         announce(
             f"process group {group} is still there after {STOP_GIVE_UP_SECONDS} s; "
@@ -580,15 +596,19 @@ def running_processes(
     return processes_from_ps(among)
 
 
-def processes_in(workspace: Path) -> dict[int, RunningProcess]:
+def processes_in(
+    workspace: Path, running: dict[int, RunningProcess] | None = None
+) -> dict[int, RunningProcess]:
     """Every live process running from inside ``workspace``, but ship's own line.
 
     A process is inside when its working directory, or a path on its command
     line, is the workspace or under it. Ship's process and its ancestors are
-    left out.
+    left out. Read from ``running``, a listing of every live process, when
+    given; else the machine is listed.
     """
     inside = workspace_pattern(workspace)
-    running = running_processes()
+    if running is None:
+        running = running_processes()
     ancestors = this_process_and_its_ancestors(running)
     return {
         process_id: process
@@ -615,24 +635,18 @@ def signal_each(process_ids: Iterable[int], signal_number: int) -> set[int]:
     return refused
 
 
-def stop_processes_in(workspace: Path) -> None:
-    """Stop every process still running from inside ``workspace``.
+def stop_found_processes(
+    workspace: Path, found: dict[int, RunningProcess], ship_session: int
+) -> tuple[set[int], set[int]]:
+    """Ask ``found`` to stop, kill what does not, and wait for them to go.
 
-    Stopping the gate's process group is not enough: Playwright starts each
-    webServer (the dev server) detached, in a process group of its own, and
-    stops it itself, so when Playwright is killed first the server outlives
-    the ship, reparented to launchd (issue #31). Anything still running from
-    the workspace is asked to stop, then killed; a process with a terminal
-    in another session (someone's shell, cd'd into the workspace) is left
-    alone and reported.
+    A process with a terminal in a session other than ``ship_session`` is
+    left alone. Each process is announced, as stopped or left.
 
-    Raises:
-        ShipError: some are still running, named with their command lines.
+    Returns:
+        The processes this user is not allowed to signal, and those left
+        alone for their terminals.
     """
-    found = processes_in(workspace)
-    if not found:
-        return
-    ship_session = os.getsid(0)
     held_by_other_terminals = {
         process_id
         for process_id, process in found.items()
@@ -664,7 +678,57 @@ def stop_processes_in(workspace: Path) -> None:
         )
 
     wait_until_gone(stoppable_are_gone, kill_the_rest)
-    survivors = still_running()
+    return refused, held_by_other_terminals
+
+
+def stop_processes_in(workspace: Path) -> None:
+    """Stop every process still running from inside ``workspace``.
+
+    Stopping the gate's process group is not enough: Playwright starts each
+    webServer (the dev server) detached, in a process group of its own, and
+    stops it itself, so when Playwright is killed first the server outlives
+    the ship, reparented to launchd (issue #31). Anything still running from
+    the workspace is asked to stop, then killed; a process with a terminal
+    in another session (someone's shell, cd'd into the workspace) is left
+    alone and reported.
+
+    After each wait the machine is listed again, since a process can start
+    inside the workspace while ship waits (one started by a process that is
+    shutting down), and anything new is stopped in turn (issue #298). That
+    is done up to STOP_SWEEPS times; whatever started after the last is
+    reported with the rest that are still running.
+
+    Raises:
+        ShipError: some are still running, named with their command lines.
+    """
+    ship_session = os.getsid(0)
+    handled: set[int] = set()
+    refused: set[int] = set()
+    held_by_other_terminals: set[int] = set()
+    running = running_processes()
+    inside = processes_in(workspace, running)
+    for _ in range(STOP_SWEEPS):
+        found = {
+            process_id: process
+            for process_id, process in inside.items()
+            if process_id not in handled
+        }
+        if not found:
+            break
+        handled.update(found)
+        refused_now, held_now = stop_found_processes(workspace, found, ship_session)
+        refused |= refused_now
+        held_by_other_terminals |= held_now
+        running = running_processes()
+        inside = processes_in(workspace, running)
+    # A handled process still listed is still running, even when nothing in
+    # the listing names the workspace any more (lsof no longer reporting its
+    # working directory, say).
+    survivors = {
+        process_id: process
+        for process_id, process in running.items()
+        if process_id in handled or process_id in inside
+    }
     if survivors:
         raise ShipError(
             "still running: "
