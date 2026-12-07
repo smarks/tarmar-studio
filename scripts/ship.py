@@ -44,7 +44,7 @@ import sys
 import tempfile
 import textwrap
 import time
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from pathlib import Path
 
 import gate
@@ -129,8 +129,14 @@ def announce(message: str) -> None:
     print(f"[ship] {message}", flush=True)
 
 
-def run_quietly(command: Sequence[str], *, cwd: Path | None = None) -> str:
+def run_quietly(
+    command: Sequence[str], *, cwd: Path | None = None, silent_one_is_ok: bool = False
+) -> str:
     """Run ``command`` and return its stdout, stripped.
+
+    ``silent_one_is_ok`` takes an exit status of 1 with nothing on stderr as
+    success: how ps says that none of the processes named with -p is
+    running.
 
     Raises:
         ShipError: the command failed or is not installed.
@@ -142,6 +148,8 @@ def run_quietly(command: Sequence[str], *, cwd: Path | None = None) -> str:
     except FileNotFoundError as failure:
         raise ShipError(f"{command[0]} is not installed") from failure
     except subprocess.CalledProcessError as failure:
+        if silent_one_is_ok and failure.returncode == 1 and not failure.stderr.strip():
+            return failure.stdout.strip()
         raise ShipError(
             f"{' '.join(command)} failed: {(failure.stderr or failure.stdout).strip()}"
         ) from failure
@@ -399,14 +407,22 @@ class RunningProcess:
     session_id: int | None
 
 
-def processes_from_proc() -> dict[int, RunningProcess]:
+def processes_from_proc(
+    among: Collection[int] | None = None,
+) -> dict[int, RunningProcess]:
     """Every live process, read from /proc (Linux, where ps may not be installed).
 
-    An exited process not yet reaped (a zombie) is left out: it runs nothing
-    and cannot be stopped.
+    With ``among``, only those of these processes still running. An exited
+    process not yet reaped (a zombie) is left out: it runs nothing and cannot
+    be stopped.
     """
     processes: dict[int, RunningProcess] = {}
-    for entry in PROC.iterdir():
+    entries = (
+        PROC.iterdir()
+        if among is None
+        else (PROC / str(process_id) for process_id in among)
+    )
+    for entry in entries:
         if not entry.name.isdigit():
             continue
         try:
@@ -434,21 +450,34 @@ def processes_from_proc() -> dict[int, RunningProcess]:
     return processes
 
 
-def processes_from_ps() -> dict[int, RunningProcess]:
+def processes_from_ps(
+    among: Collection[int] | None = None,
+) -> dict[int, RunningProcess]:
     """Every live process, from ps, with this user's working directories from lsof.
 
-    For macOS, which has no /proc. Zombies are left out, as from /proc. A
-    command line holding a newline spans several of ps's lines; the later
-    ones are joined to it with a space, so a workspace path after the
-    newline still counts.
+    For macOS, which has no /proc. With ``among``, only those of these
+    processes still running, from ps alone: their working directories are
+    not read, since lsof saying nothing of a process does not mean it has
+    ended. Zombies are left out, as from /proc. A command line holding a
+    newline spans several of ps's lines; the later ones are joined to it
+    with a space, so a workspace path after the newline still counts.
 
     Raises:
         ShipError: ps or lsof failed.
     """
+    if among is not None and not among:
+        return {}
+    # Only the processes asked about (-p), when there are some: listing every
+    # one takes seconds on a busy machine (issue #296).
+    selection = ["-A"] if among is None else ["-p", ",".join(map(str, sorted(among)))]
     directories: dict[int, str] = {}
     process_id = 0
-    lsof_fields = run_quietly(
-        ["lsof", "-a", "-d", "cwd", "-u", str(os.getuid()), "-F", "pn", "-w"]
+    lsof_fields = (
+        run_quietly(
+            ["lsof", "-a", "-d", "cwd", "-u", str(os.getuid()), "-F", "pn", "-w"]
+        )
+        if among is None
+        else ""
     )
     for line in lsof_fields.splitlines():
         if line.startswith("p"):
@@ -456,7 +485,10 @@ def processes_from_ps() -> dict[int, RunningProcess]:
         elif line.startswith("n"):
             directories[process_id] = line[1:]
     processes: dict[int, RunningProcess] = {}
-    listing = run_quietly(["ps", "-A", "-ww", "-o", "pid=,ppid=,stat=,tty=,command="])
+    listing = run_quietly(
+        ["ps", *selection, "-ww", "-o", "pid=,ppid=,stat=,tty=,command="],
+        silent_one_is_ok=among is not None,
+    )
     last_process_id: int | None = None
     listed_process_ids: set[int] = set()
     for line in listing.splitlines():
@@ -532,6 +564,18 @@ def this_process_and_its_ancestors(running: dict[int, RunningProcess]) -> set[in
     return chain
 
 
+def running_processes(
+    among: Collection[int] | None = None,
+) -> dict[int, RunningProcess]:
+    """Every live process, or with ``among`` only those of these still running.
+
+    From /proc where there is one, else from ps and lsof.
+    """
+    if (PROC / "self" / "cwd").exists():
+        return processes_from_proc(among)
+    return processes_from_ps(among)
+
+
 def processes_in(workspace: Path) -> dict[int, RunningProcess]:
     """Every live process running from inside ``workspace``, but ship's own line.
 
@@ -540,11 +584,7 @@ def processes_in(workspace: Path) -> dict[int, RunningProcess]:
     left out.
     """
     inside = workspace_pattern(workspace)
-    running = (
-        processes_from_proc()
-        if (PROC / "self" / "cwd").exists()
-        else processes_from_ps()
-    )
+    running = running_processes()
     ancestors = this_process_and_its_ancestors(running)
     return {
         process_id: process
@@ -602,11 +642,12 @@ def stop_processes_in(workspace: Path) -> None:
     refused = signal_each(found.keys() - held_by_other_terminals, signal.SIGTERM)
 
     def still_running() -> dict[int, RunningProcess]:
-        return {
-            process_id: process
-            for process_id, process in processes_in(workspace).items()
-            if process_id in found
-        }
+        # Only what was found, by process id: listing every process again at
+        # each look takes seconds apiece on a busy machine (issue #296). A
+        # found process ps (or /proc) still lists is still running, wherever
+        # it now is; process ids are not handed out again within the half
+        # minute this waits.
+        return running_processes(found)
 
     def stoppable_are_gone() -> bool:
         return still_running().keys() <= refused | held_by_other_terminals
