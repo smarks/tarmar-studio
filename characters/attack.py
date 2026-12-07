@@ -292,7 +292,13 @@ def _roll_damage(roller, expression, multiplier, damage_mod, strength_bonus, ter
         )
         rolls.extend(repetition_rolls)
         raw_total += repetition_total
-        label = f"damage {repetition + 1}/{multiplier}" if multiplier > 1 else "damage"
+        label = (
+            dice.ATTACK_REPEATED_DAMAGE_PART.format(
+                repetition=repetition + 1, rolls=multiplier
+            )
+            if multiplier > 1
+            else dice.ATTACK_DAMAGE_PART
+        )
         line = (
             words.damage_dice_only
             if repetition and expression_modifier

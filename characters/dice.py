@@ -323,8 +323,7 @@ FATIGUE_LOG_LABEL = "Fatigue"
 #: The labels of the sheet's other rolls the dice log keeps (issue #147),
 #: each a shape :meth:`str.format` fills: the literacy roll, a skill check
 #: (``skill``), an attribute check (``attribute``) and each die of a sheet
-#: attack (``weapon``, and ``part``: one of the parts below, or the damage
-#: roll's own label).
+#: attack (``weapon``, and ``part``: one of the parts below).
 LITERACY_LOG_LABEL = "Literacy"
 SKILL_CHECK_LOG_LABEL = "Skill check ({skill})"
 ATTRIBUTE_CHECK_LOG_LABEL = "Attribute check ({attribute})"
@@ -332,6 +331,10 @@ ATTACK_LOG_LABEL = "Attack with {weapon}, {part}"
 ATTACK_TO_HIT_PART = "to hit"
 ATTACK_CONFIRM_PART = "confirm"
 ATTACK_FUMBLE_PART = "fumble"
+#: The damage roll's part; a critical rolls the damage dice more than once,
+#: each roll named by its place (``repetition``) among them all (``rolls``).
+ATTACK_DAMAGE_PART = "damage"
+ATTACK_REPEATED_DAMAGE_PART = ATTACK_DAMAGE_PART + " {repetition}/{rolls}"
 
 #: The dice-log words a bought score is recorded with (issue #748): at
 #: creation under the attribute's short label ("STR: point-buy = 14") and on
