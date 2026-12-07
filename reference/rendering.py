@@ -12,6 +12,7 @@ from typing import Any
 
 import bleach
 import markdown
+from markdown.extensions.toc import slugify
 
 #: Every heading level. A reference page's headings carry ids (issue #294).
 HEADING_TAGS: tuple[str, ...] = ("h1", "h2", "h3", "h4", "h5", "h6")
@@ -53,15 +54,37 @@ ALLOWED_ATTRIBUTES = {
     **{heading: ["id"] for heading in HEADING_TAGS},
 }
 
+#: The markdown extension every renderer here uses for tables.
+TABLES_EXTENSION = "tables"
+
 #: The markdown extension that gives each heading an id: the slug of its
 #: text, ``## STR and Damage`` becoming ``id="str-and-damage"``, which is the
 #: form the rules pages' section links are written in (issue #294).
 HEADING_ID_EXTENSION = "toc"
+#: What joins the words of a heading's id.
+HEADING_ID_SEPARATOR = "-"
 #: Only the ids are wanted: an empty marker stops the extension replacing a
-#: ``[TOC]`` paragraph with a table of contents.
+#: ``[TOC]`` paragraph with a table of contents. The slug function and its
+#: separator are named, not left to the extension's defaults, so
+#: :func:`heading_id` is the same function by construction.
 HEADING_ID_EXTENSION_CONFIG: dict[str, dict[str, Any]] = {
-    HEADING_ID_EXTENSION: {"marker": ""}
+    HEADING_ID_EXTENSION: {
+        "marker": "",
+        "slugify": slugify,
+        "separator": HEADING_ID_SEPARATOR,
+    }
 }
+
+
+def heading_id(heading_text: str) -> str:
+    """The id :func:`render_reference_markdown` gives a heading of this text.
+
+    For a link built outside the page, such as the hook generator's link to
+    its hook's section. The text is the heading's as it reads, with no
+    inline markdown; a second heading with the same text on one page gets a
+    numbered id, which this cannot know.
+    """
+    return slugify(heading_text, HEADING_ID_SEPARATOR)
 
 
 def render_reference_markdown(markdown_text: str) -> str:
@@ -73,7 +96,7 @@ def render_reference_markdown(markdown_text: str) -> str:
     return bleach.clean(
         markdown.markdown(
             markdown_text,
-            extensions=["tables", HEADING_ID_EXTENSION],
+            extensions=[TABLES_EXTENSION, HEADING_ID_EXTENSION],
             extension_configs=HEADING_ID_EXTENSION_CONFIG,
         ),
         tags=ALLOWED_TAGS,
@@ -254,7 +277,7 @@ def visible_text_of_markdown(markdown_text: str) -> str:
         The visible text, whitespace collapsed.
     """
     parser = _VisibleTextParser()
-    parser.feed(markdown.markdown(markdown_text, extensions=["tables"]))
+    parser.feed(markdown.markdown(markdown_text, extensions=[TABLES_EXTENSION]))
     parser.close()
     return " ".join("".join(parser.parts).split())
 
@@ -279,7 +302,7 @@ def render_model_markdown(markdown_text: str) -> str:
     # strip=True takes a disallowed tag out rather than showing it escaped,
     # so an image's address is not even printed as text.
     return bleach.clean(
-        markdown.markdown(markdown_text, extensions=["tables"]),
+        markdown.markdown(markdown_text, extensions=[TABLES_EXTENSION]),
         tags=MODEL_ALLOWED_TAGS,
         attributes=MODEL_ALLOWED_ATTRIBUTES,
         protocols=ALLOWED_PROTOCOLS,

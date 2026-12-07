@@ -27,6 +27,7 @@ from functools import lru_cache
 
 from reference.markdown_tables import split_table_row
 from reference.paths import GM_TOOLS_DIR
+from reference.rendering import heading_id
 
 HOOKS_MARKDOWN_PATH = GM_TOOLS_DIR / "low-experience-hooks.md"
 
@@ -47,7 +48,8 @@ class HookEntry:
 
     Attributes:
         title: The ``###`` heading text, e.g. ``"The Miller's Missing Ledger"``.
-        anchor: The heading's URL fragment, matching the index table's link.
+        anchor: The id the reference page gives the heading, which the
+            index table links and the generator links (``heading_id``).
         section: The ``##`` grouping the hook sits under, e.g.
             ``"Jobs & Debts"``.
         hook_type: The Type column from the index table, e.g. ``"Job"``.
@@ -75,12 +77,6 @@ class HookEntry:
         if len(self.levels) == 1:
             return str(self.levels[0])
         return f"{self.levels[0]}–{self.levels[-1]}"
-
-
-def _heading_anchor(title: str) -> str:
-    """The URL fragment a markdown heading renders with (GitHub-style)."""
-    kept = re.sub(r"[^\w\s-]", "", title.lower())
-    return re.sub(r"\s+", "-", kept.strip())
 
 
 def _parse_level_band(band_text: str, title: str) -> tuple[int, ...]:
@@ -139,7 +135,7 @@ def parse_hooks(markdown_text: str) -> tuple[HookEntry, ...]:
             sections.append(
                 {
                     "title": title,
-                    "anchor": _heading_anchor(title),
+                    "anchor": heading_id(title),
                     "section": section_heading,
                     "region": None,
                     "levels": None,

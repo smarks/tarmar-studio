@@ -160,30 +160,59 @@ def test_every_link_in_the_public_rules_opens_a_page_a_player_can_open():
     assert broken == []
 
 
+def section_link_failures(
+    links: list[tuple[str, str, LinkTarget]], openable: set[str]
+) -> list[str]:
+    """Why each section link in ``links`` does not land on its section.
+
+    Only pages a player can open are rendered: a section link to any other
+    page has no heading to land on, and says so.
+    """
+    heading_ids = {
+        target.page_path: rendered_page(target.page_path).heading_ids
+        for _page, _href, target in links
+        if target.page_path in openable
+    }
+    failures: list[str] = []
+    for page, href, target in links:
+        if target.page_path is None or target.page_path not in heading_ids:
+            failures.append(
+                f"{page}: {href} -> {target.url} opens no page a player can open"
+            )
+        elif target.fragment not in heading_ids[target.page_path]:
+            failures.append(
+                f"{page}: {href} -> no heading #{target.fragment} on {target.page_path}"
+            )
+    return failures
+
+
+def test_a_section_link_to_a_missing_page_is_reported_as_one():
+    page = "public-rules/characters/derived-pools"
+    href = "../combat/action-options/attack-rolls#natural-rolls"
+    target = target_of(page, href)
+    assert target is not None
+
+    failures = section_link_failures([(page, href, target)], pages_a_player_can_open())
+
+    assert failures == [
+        f"{page}: {href} -> {target.url} opens no page a player can open"
+    ]
+
+
 def test_every_section_link_in_the_public_rules_names_a_heading_on_its_page():
     links = [
         (page, href, target)
         for page, href, target in every_rules_link()
-        if target.fragment and target.page_path is not None
+        if target.fragment
     ]
-    heading_ids = {
-        target_page: rendered_page(target_page).heading_ids
-        for target_page in {target.page_path for _page, _href, target in links}
-        if target_page is not None
-    }
 
-    missing = [
-        f"{page}: {href} -> no heading #{target.fragment} on {target.page_path}"
-        for page, href, target in links
-        if target.page_path is not None
-        and target.fragment not in heading_ids[target.page_path]
-    ]
+    failures = section_link_failures(links, pages_a_player_can_open())
 
     assert links, "the sweep found no section links to check"
     assert any(page == target.page_path for page, _href, target in links), (
         "the sweep found no same-page section links to check"
     )
-    assert missing == []
+    assert failures == []
 
 
 def test_reference_headings_carry_the_slug_of_their_text():
