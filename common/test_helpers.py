@@ -339,6 +339,23 @@ def inner_markup_of(page: str, element_id: str) -> str:
     return "".join(collector.parts)
 
 
+def main_of(html: str) -> str:
+    """The page's ``<main>`` element, without the header, menu and footer.
+
+    A search for what a page must not say belongs here: the footer prints the
+    running commit's id and date, which can hold a short string such as a
+    dice expression (tarmar-studio #302).
+
+    Args:
+        html: A rendered page.
+
+    Returns:
+        The ``<main>`` element's markup.
+    """
+    start = html.index("<main ")
+    return html[start : html.index("</main>", start)]
+
+
 def forms_of_class(page: str, form_class: str) -> list[str]:
     """Each of a page's forms of one class, from its opening tag to its
     closing one.
