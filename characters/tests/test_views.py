@@ -625,7 +625,7 @@ class CharacterViewsTest(BaseTestCase):
         self.assertContains(page, "Rapier (Piercing, 1d6+5)")
         # The tile's line is the configured one (characters-refusals.toml).
         self.assertContains(
-            page, escape(characters_refusal_words().attack.strength_damage_detail)
+            page, escape(characters_refusal_words().combat_tiles.strength_damage_detail)
         )
 
     def test_character_update_charisma_recalculates_mental(self):

@@ -11,14 +11,17 @@ lands on the wrong endpoint.
 
 import json
 import re
+from dataclasses import asdict, fields
 from html.parser import HTMLParser
 from pathlib import Path
 from unittest import mock
 
 from django.conf import settings
+from django.utils.html import escape
 
 from characters.constants import CHARACTER_TEXT_LIMITS
 from characters.models import Character, character_field_options
+from characters.refusal_words import refusal_words as characters_refusal_words
 from characters.skill_rules import skill_rules
 from characters.skills import (
     DEFAULT_RUN_YEARS,
@@ -279,10 +282,28 @@ class CharacterEditConfigBlockTest(BaseTestCase):
 
 
 # The Attack Resolution panel's own block (issue #101). Deliberately separate
-# from the one above: attack-panel.js is a separate module, and folding its two
+# from the one above: attack-panel.js is a separate module, and folding its
 # keys into the character-edit block would weaken that block's set-equality
-# assertion into "the keys some module on this page reads".
-ATTACK_PANEL_EXPECTED_KEYS = {"attackUrl", "maxCombatLogEntries"}
+# assertion into "the keys some module on this page reads". ``words`` is the
+# breakdown's configured wording (issue #297).
+ATTACK_PANEL_EXPECTED_KEYS = {"attackUrl", "maxCombatLogEntries", "words"}
+ATTACK_PANEL_SCRIPT = Path(settings.BASE_DIR) / "static" / "js" / "attack-panel.js"
+#: The breakdown words attack-panel.js's Jest tests draw the panel in.
+JEST_BREAKDOWN_WORDS = (
+    Path(settings.BASE_DIR)
+    / "static"
+    / "js"
+    / "__tests__"
+    / "fixtures"
+    / "attack-breakdown-words.json"
+)
+SHEET_TEMPLATE = (
+    Path(settings.BASE_DIR)
+    / "characters"
+    / "templates"
+    / "characters"
+    / "character_edit.html"
+)
 
 
 class AttackPanelConfigBlockTest(BaseTestCase):
@@ -323,6 +344,54 @@ class AttackPanelConfigBlockTest(BaseTestCase):
         )
         # The token comes from base.html's meta tag now, not this block.
         self.assertIn('<meta name="csrf-token" content="', self.html)
+
+    def test_the_breakdown_is_written_in_the_configured_words(self):
+        """Issue #297: the rows attack-panel.js prints are configuration."""
+        self.assertEqual(
+            self._config()["words"],
+            asdict(characters_refusal_words().attack_breakdown),
+        )
+
+    def test_the_jest_fixture_is_the_configured_breakdown_words(self):
+        """A key added, dropped or reworded in the TOML fails here, not as a
+        Jest suite drawing the panel in words the page no longer has."""
+        self.assertEqual(
+            json.loads(JEST_BREAKDOWN_WORDS.read_text(encoding="utf-8")),
+            asdict(characters_refusal_words().attack_breakdown),
+        )
+
+    def test_the_script_reads_every_breakdown_word(self):
+        script = ATTACK_PANEL_SCRIPT.read_text(encoding="utf-8")
+        unread = [
+            word_field.name
+            for word_field in fields(characters_refusal_words().attack_breakdown)
+            if f"WORDS.{word_field.name}" not in script
+        ]
+        self.assertEqual(unread, [])
+
+    def test_the_panel_and_the_tiles_print_every_configured_word(self):
+        """Issue #297: the panel's labels and the combat tiles' titles and
+        lines are configuration, each key drawn by the sheet."""
+        template = SHEET_TEMPLATE.read_text(encoding="utf-8")
+        words = characters_refusal_words()
+        unprinted = [
+            f"{context_name}.{word_field.name}"
+            for context_name, table in (
+                ("attack_panel_words", words.attack_panel),
+                ("combat_tile_words", words.combat_tiles),
+            )
+            for word_field in fields(table)
+            if f"{context_name}.{word_field.name}" not in template
+        ]
+        self.assertEqual(unprinted, [])
+        for word_field in fields(words.combat_tiles):
+            self.assertContains(
+                self.response, escape(getattr(words.combat_tiles, word_field.name))
+            )
+        for name in ("heading", "weapon_label", "resolve_button", "no_attacks"):
+            self.assertContains(
+                self.response, escape(getattr(words.attack_panel, name))
+            )
 
     def test_config_block_precedes_the_script_that_reads_it(self):
         self.assertLess(

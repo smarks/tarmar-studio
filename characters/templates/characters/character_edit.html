@@ -5,6 +5,7 @@
 {% load dice_display %}
 {% load gm_play %}
 {% load local_time %}
+{% load wording %}
 
 {% block title %}{{ character.name }}{% endblock %}
 
@@ -675,46 +676,46 @@ runs.
         <!-- Combat Stats -->
         <div class="combat-stats" id="combat-stats">
             <div class="combat-stat-card">
-                {% include "characters/_help_heading.html" with level=4 label="Armor Stops" key="armor_stops" %}
+                {% include "characters/_help_heading.html" with level=4 label=combat_tile_words.armor_stops_title key="armor_stops" %}
                 <div class="value" id="armor-stops">{{ character.armor_stops }}</div>
-                <div class="detail">Damage reduction</div>
+                <div class="detail">{{ combat_tile_words.armor_stops_detail }}</div>
             </div>
             <div class="combat-stat-card">
-                {% include "characters/_help_heading.html" with level=4 label="Armor DEX Penalty" key="armor_dex_penalty" %}
+                {% include "characters/_help_heading.html" with level=4 label=combat_tile_words.armor_dex_penalty_title key="armor_dex_penalty" %}
                 <div class="value {% if character.armor_dex_penalty < 0 %}negative{% endif %}" id="armor-dex-penalty">{{ character.armor_dex_penalty }}</div>
-                <div class="detail">Applied to DEX checks</div>
+                <div class="detail">{{ combat_tile_words.armor_dex_penalty_detail }}</div>
             </div>
             <div class="combat-stat-card">
-                {% include "characters/_help_heading.html" with level=4 label="DEX Combat Mod" key="dex_combat_mod" %}
+                {% include "characters/_help_heading.html" with level=4 label=combat_tile_words.dex_combat_mod_title key="dex_combat_mod" %}
                 {# "—" rather than a number for a character whose DEX nobody has recorded (issue #630). #}
                 <div class="value {% if character.dex_modifier > 0 %}positive{% elif character.dex_modifier < 0 %}negative{% endif %}" id="dex-combat-mod">{% if character.dex_modifier is None %}—{% else %}{{ character.dex_modifier|signed }}{% endif %}</div>
-                <div class="detail">Added to your attack d20</div>
+                <div class="detail">{{ combat_tile_words.dex_combat_mod_detail }}</div>
             </div>
             <div class="combat-stat-card">
-                {% include "characters/_help_heading.html" with level=4 label="Dodge" key="dodge_modifier" %}
+                {% include "characters/_help_heading.html" with level=4 label=combat_tile_words.dodge_title key="dodge_modifier" %}
                 <div class="value {% if character.dodge_modifier > 0 %}positive{% endif %}" id="dodge-modifier">{% if character.dodge_modifier is None %}—{% else %}+{{ character.dodge_modifier }}{% endif %}</div>
-                <div class="detail">Added to an attacker's Target Number</div>
+                <div class="detail">{{ combat_tile_words.dodge_detail }}</div>
             </div>
             <div class="combat-stat-card">
-                {% include "characters/_help_heading.html" with level=4 label="Weapon To-Hit" key="weapon_to_hit" %}
+                {% include "characters/_help_heading.html" with level=4 label=combat_tile_words.weapon_to_hit_title key="weapon_to_hit" %}
                 <div class="value {% if character.weapon_to_hit_mod > 0 %}positive{% elif character.weapon_to_hit_mod < 0 %}negative{% endif %}" id="weapon-to-hit">{{ character.weapon_to_hit_mod|signed }}</div>
-                <div class="detail">Attack modifier</div>
+                <div class="detail">{{ combat_tile_words.weapon_to_hit_detail }}</div>
             </div>
             <div class="combat-stat-card">
-                <h4>Weapon Damage</h4>
+                <h4>{{ combat_tile_words.weapon_damage_title }}</h4>
                 <div class="value {% if character.weapon_damage_mod > 0 %}positive{% elif character.weapon_damage_mod < 0 %}negative{% endif %}" id="weapon-damage">{{ character.weapon_damage_mod|signed }}</div>
-                <div class="detail">Damage modifier</div>
+                <div class="detail">{{ combat_tile_words.weapon_damage_detail }}</div>
             </div>
             <div class="combat-stat-card">
-                {% include "characters/_help_heading.html" with level=4 label="STR Damage" key="strength_damage" %}
+                {% include "characters/_help_heading.html" with level=4 label=combat_tile_words.strength_damage_title key="strength_damage" %}
                 {# What a blow with the weapon in hand adds from STR, or finesse (issue #293); "—" while STR or DEX is unrecorded (issue #630). #}
                 <div class="value {% if character.weapon_strength_damage_bonus > 0 %}positive{% elif character.weapon_strength_damage_bonus < 0 %}negative{% endif %}" id="strength-damage-bonus">{% if character.weapon_strength_damage_bonus is None %}—{% else %}{{ character.weapon_strength_damage_bonus|signed }}{% endif %}</div>
-                <div class="detail">{{ strength_damage_detail }}</div>
+                <div class="detail">{{ combat_tile_words.strength_damage_detail }}</div>
             </div>
             <div class="combat-stat-card">
-                <h4>Weapon Critical</h4>
+                <h4>{{ combat_tile_words.weapon_critical_title }}</h4>
                 <div class="value {% if character.weapon_critical_mod > 0 %}positive{% elif character.weapon_critical_mod < 0 %}negative{% endif %}" id="weapon-critical">{{ character.weapon_critical_mod|signed }}</div>
-                <div class="detail">Critical modifier</div>
+                <div class="detail">{{ combat_tile_words.weapon_critical_detail }}</div>
             </div>
         </div>
         {% comment %}Item modifiers (issue #752): the rules give equipment none, so they
@@ -832,7 +833,7 @@ runs.
     <!-- Attack Resolution (issue #101). Every number below the form is the
          server's; attack-panel.js formats the response and computes nothing. -->
     <div class="stats-section" id="attack-panel">
-        {% include "characters/_help_heading.html" with level=2 label="Attack Resolution" key="attack_resolution" %}
+        {% include "characters/_help_heading.html" with level=2 label=attack_panel_words.heading key="attack_resolution" %}{% role_name "human" "informal" as attack_panel_dm %}{% role_name "human" "formal" as attack_panel_game_master %}
 
         {% if can_edit %}
         {% comment %}A character whose attributes or Fatigue roll nobody has recorded
@@ -842,7 +843,7 @@ runs.
            form that cannot be used. Both halves are rendered and one is hidden, so
            the response that completes the character swaps them (issue #764).{% endcomment %}
         <p class="attack-incomplete" id="attack-incomplete"{% if character.is_complete %} hidden{% endif %}>
-            Attacks are resolved once this character is complete
+            {{ attack_panel_words.incomplete }}
             (<span class="incomplete-marks-list">{% include "characters/_incomplete_marks.html" %}</span>).
         </p>
         <div id="attack-ready"{% if not character.is_complete %} hidden{% endif %}>
@@ -852,7 +853,7 @@ runs.
            item 24), so adding a weapon never needs a reload.{% endcomment %}
         <div class="attack-form" id="attack-form"{% if not attack_weapons %} hidden{% endif %}>
             <div class="attack-field">
-                <label for="attack-weapon">Weapon</label>
+                <label for="attack-weapon">{{ attack_panel_words.weapon_label }}</label>
                 <select id="attack-weapon">
                     {% for weapon in attack_weapons %}
                     <option value="{{ weapon.index }}" data-item-id="{{ weapon.item_id }}"{% if weapon.in_hand %} selected{% endif %}>{{ weapon.name }} ({{ weapon.weapon_class }}, {{ weapon.damage }}){% if weapon.in_hand %} — in hand{% endif %}</option>
@@ -863,7 +864,7 @@ runs.
                the record's to say (issue #753), the same resolver the battle
                board seats a fighter with. The breakdown names it.{% endcomment %}
             <div class="attack-field">
-                <label for="attack-armour-tier">Defender armour <span class="gm-supplied">({% role_name "human" "informal" %} supplies)</span></label>
+                <label for="attack-armour-tier">{{ attack_panel_words.armour_tier_label }} <span class="gm-supplied">{% filled attack_panel_words.supplied_by dm=attack_panel_dm %}</span></label>
                 <select id="attack-armour-tier">
                     {% for tier in attack_armour_tiers %}
                     <option value="{{ tier }}">{{ tier }}</option>
@@ -871,27 +872,27 @@ runs.
                 </select>
             </div>
             <div class="attack-field">
-                <label for="attack-stops">Defender stops <span class="gm-supplied">({% role_name "human" "informal" %} supplies)</span></label>
+                <label for="attack-stops">{{ attack_panel_words.stops_label }} <span class="gm-supplied">{% filled attack_panel_words.supplied_by dm=attack_panel_dm %}</span></label>
                 <input type="number" id="attack-stops" value="0" min="0" max="{{ number_limits.armor_stops }}">
             </div>
             <div class="attack-field">
-                <label for="attack-shield">Defender shield <span class="gm-supplied">({% role_name "human" "informal" %} supplies)</span></label>
+                <label for="attack-shield">{{ attack_panel_words.shield_label }} <span class="gm-supplied">{% filled attack_panel_words.supplied_by dm=attack_panel_dm %}</span></label>
                 <select id="attack-shield">
-                    <option value="">None</option>
+                    <option value="">{{ attack_panel_words.no_shield }}</option>
                     {% for shield in attack_shields %}
                     <option value="{{ shield.item_id }}">{{ shield.name }}</option>
                     {% endfor %}
                 </select>
             </div>
             <div class="attack-field">
-                <label for="attack-dodge">Defender dodge <span class="gm-supplied">({% role_name "human" "informal" %} supplies)</span></label>
+                <label for="attack-dodge">{{ attack_panel_words.dodge_label }} <span class="gm-supplied">{% filled attack_panel_words.supplied_by dm=attack_panel_dm %}</span></label>
                 <input type="number" id="attack-dodge" value="{{ number_limits.defender_dodge_minimum }}" min="{{ number_limits.defender_dodge_minimum }}" max="{{ number_limits.defender_dodge_maximum }}">
             </div>
             <div class="attack-field">
-                <label for="attack-situational">Situational</label>
+                <label for="attack-situational">{{ attack_panel_words.situational_label }}</label>
                 <input type="number" id="attack-situational" value="0" min="-{{ number_limits.situational }}" max="{{ number_limits.situational }}">
             </div>
-            <button type="button" id="attack-resolve-btn" class="button">Resolve Attack</button>
+            <button type="button" id="attack-resolve-btn" class="button">{{ attack_panel_words.resolve_button }}</button>
         </div>
 
         <!-- Filled by attack-panel.js from the endpoint's response. Stays put
@@ -901,7 +902,7 @@ runs.
             <ul class="attack-breakdown" id="attack-breakdown"></ul>
             <ol class="attack-dice-log" id="attack-dice-log"></ol>
         </div>
-        <p class="no-weapons" id="attack-no-weapons"{% if attack_weapons %} hidden{% endif %}>No weapon here can be resolved. Add a catalog weapon above to attack with it.</p>
+        <p class="no-weapons" id="attack-no-weapons"{% if attack_weapons %} hidden{% endif %}>{{ attack_panel_words.no_weapons }}</p>
         </div>
         {% endif %}
 
@@ -911,14 +912,14 @@ runs.
         above rather than offered and then refused, and named here so a player
         holding one is told why instead of hunting for it.
         {% endcomment %}
-        <p class="attack-footnote" id="attack-gm-adjudicated"{% if not attack_gm_adjudicated_weapons %} hidden{% endif %}>Not listed: <span id="attack-gm-adjudicated-names">{% for name in attack_gm_adjudicated_weapons %}{{ name }}{% if not forloop.last %}, {% endif %}{% endfor %}</span> — damage varies, the {% role_name "human" "formal" %} adjudicates.</p>
+        <p class="attack-footnote" id="attack-gm-adjudicated"{% if not attack_gm_adjudicated_weapons %} hidden{% endif %}>{{ attack_panel_words.not_listed }} <span id="attack-gm-adjudicated-names">{% for name in attack_gm_adjudicated_weapons %}{{ name }}{% if not forloop.last %}, {% endif %}{% endfor %}</span> {% filled attack_panel_words.not_listed_reason game_master=attack_panel_game_master %}</p>
 
         <!-- Server-rendered combat log, newest first. This is the state-driven
              half: the result above is this page's copy of the last response,
              but the log below survives a reload because the endpoint persisted
              it to character.combat_log. -->
         <div class="combat-log" id="combat-log">
-            <h3>Recent attacks</h3>
+            <h3>{{ attack_panel_words.recent_attacks }}</h3>
             {% comment %}The list is always rendered, the empty line hidden once there
             is an entry: a resolved attack adds its line without a reload (issue
             #792).{% endcomment %}
@@ -927,7 +928,7 @@ runs.
                 {% include "characters/_combat_log_entry.html" %}
                 {% endfor %}
             </ul>
-            <p class="no-combat-log"{% if combat_log_entries %} hidden{% endif %}>No attacks resolved yet.</p>
+            <p class="no-combat-log"{% if combat_log_entries %} hidden{% endif %}>{{ attack_panel_words.no_attacks }}</p>
         </div>
     </div>
 
@@ -1040,8 +1041,9 @@ The Attack Resolution panel gets its own block rather than extra keys on the
 one above (issue #101). That block's contract test asserts set-equality with
 the keys character-edit.js dereferences; folding another module's config into
 it would make that assertion mean something weaker. attack-panel.js needs two
-values, because every option it could otherwise have been handed is rendered
-as server-side <option> markup instead.
+values and the words its breakdown is written in (issue #297), because every
+option it could otherwise have been handed is rendered as server-side
+<option> markup instead.
 {% endcomment %}
 {{ mechanics_config|json_script:"mechanics-config" }}
 <script src="{% static 'js/mechanics.js' %}"></script>

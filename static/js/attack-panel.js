@@ -12,8 +12,12 @@
  * rows follow (issues #146, #154). If a number is not in the payload, the fix
  * is to add it server-side, not to derive it here.
  *
- * postWithCsrf/csrfToken/uiNotify come from api.js, which base.html loads in
- * <head>.
+ * Its words are configuration (config/characters-refusals.toml's
+ * [attack_breakdown], issue #297), handed over in the config block: each row's
+ * label, and a sentence per line whose {names} this fills.
+ *
+ * postWithCsrf/csrfToken/uiNotify/filledWords/roleName come from api.js,
+ * which base.html loads in <head>.
  * Node/Jest has no shared script scope, so require it there.
  */
 if (typeof module !== 'undefined' && module.exports) {
@@ -28,6 +32,7 @@ if (typeof module !== 'undefined' && module.exports) {
     if (!configBlock || !form) return;
 
     const CONFIG = JSON.parse(configBlock.textContent);
+    const WORDS = CONFIG.words;
     const resultBox = document.getElementById('attack-result');
     const outcomeHeading = document.getElementById('attack-outcome');
     const breakdownList = document.getElementById('attack-breakdown');
@@ -64,46 +69,76 @@ if (typeof module !== 'undefined' && module.exports) {
         const damage = attack.damage;
         const skill = attack.skill || {};
         const skillText = skill.name
-            ? skill.name + ' level ' + skill.level + ' (' + skill.rule + ')'
-            : 'untrained';
+            ? filledWords(WORDS.skill_line, { skill: skill.name, level: skill.level, rule: skill.rule })
+            : WORDS.untrained;
         const rows = [
-            ['Skill', skillText],
-            ['Target Number', targetNumber.base + ' base + ' + targetNumber.shield_bonus +
-                ' shield + ' + targetNumber.defender_dodge + ' dodge = ' + targetNumber.total],
-            ['To hit', signed(toHit.dex_modifier) + ' DEX ' + signed(toHit.skill_bonus) +
-                ' skill ' + signed(toHit.strength_fit_penalty) + ' strength ' +
-                signed(toHit.weapon_mod) + ' weapon ' + signed(toHit.situational) +
-                ' situational' +
+            [WORDS.skill_label, skillText],
+            [WORDS.target_number_label, filledWords(WORDS.target_number_line, {
+                base: targetNumber.base,
+                shield: targetNumber.shield_bonus,
+                dodge: targetNumber.defender_dodge,
+                total: targetNumber.total
+            })],
+            [WORDS.to_hit_label, filledWords(WORDS.to_hit_line, {
+                dex: signed(toHit.dex_modifier),
+                skill: signed(toHit.skill_bonus),
+                strength: signed(toHit.strength_fit_penalty),
+                weapon: signed(toHit.weapon_mod),
+                situational: signed(toHit.situational),
                 // The injury table's -1/-2 (issue #840), named only when it bites.
-                (toHit.injury_penalty ? ' ' + signed(toHit.injury_penalty) + ' injured' : '') +
-                ' = ' + signed(toHit.total)],
-            ['Attack roll', 'd20 ' + attack.attack_roll.die + ' ' + signed(toHit.total) +
-                ' = ' + attack.attack_roll.total + ' vs ' + targetNumber.total]
+                injured: toHit.injury_penalty
+                    ? ' ' + filledWords(WORDS.to_hit_injured, { injury: signed(toHit.injury_penalty) })
+                    : '',
+                total: signed(toHit.total)
+            })],
+            [WORDS.attack_roll_label, filledWords(WORDS.attack_roll_line, {
+                die: attack.attack_roll.die,
+                modifier: signed(toHit.total),
+                total: attack.attack_roll.total,
+                target: targetNumber.total
+            })]
         ];
         if (attack.confirm) {
-            rows.push(['Confirmation', 'd20 ' + attack.confirm.die + ' = ' + attack.confirm.total +
-                (attack.confirm.hit ? ' — confirmed' : ' — not confirmed')]);
+            const confirmLine = attack.confirm.hit ? WORDS.confirmed_line : WORDS.not_confirmed_line;
+            rows.push([WORDS.confirmation_label, filledWords(confirmLine, {
+                die: attack.confirm.die,
+                total: attack.confirm.total
+            })]);
         }
         if (attack.fumble) {
-            rows.push(['Fumble', 'd6 ' + attack.fumble.die + ' — ' + attack.fumble.label +
-                (attack.fumble.effect ? ' (' + attack.fumble.effect + ')' : '')]);
+            rows.push([WORDS.fumble_label, filledWords(
+                attack.fumble.effect ? WORDS.fumble_effect_line : WORDS.fumble_line,
+                { die: attack.fumble.die, result: attack.fumble.label, effect: attack.fumble.effect }
+            )]);
         }
         if (damage.multiplier > 0) {
             // The weapon's modifier and the wielder's STR (or finesse) bonus,
             // each added once however many times the dice were rolled; the
             // server names both (issue #293).
-            rows.push(['Damage dice', '[' + damage.rolls.join(', ') + '] × ' + damage.multiplier +
-                ' roll(s) ' + signed(damage.weapon_mod) + ' ' + damage.weapon_mod_term + ' ' +
-                signed(damage.strength_bonus) + ' ' + damage.strength_bonus_term +
-                ' = ' + damage.raw_total]);
-            rows.push(['Armour', damage.applied_stops + ' of ' + damage.stops + ' stops applied' +
-                (damage.hybrid_bypass ? ' (hybrid bypass)' : '')]);
-            rows.push(['Damage through', String(damage.final)]);
+            rows.push([WORDS.damage_dice_label, filledWords(WORDS.damage_dice_line, {
+                rolls: damage.rolls.join(', '),
+                multiplier: damage.multiplier,
+                weapon_modifier: signed(damage.weapon_mod),
+                weapon_term: damage.weapon_mod_term,
+                strength_bonus: signed(damage.strength_bonus),
+                strength_term: damage.strength_bonus_term,
+                total: damage.raw_total
+            })]);
+            rows.push([WORDS.armour_label, filledWords(
+                damage.hybrid_bypass ? WORDS.armour_hybrid_line : WORDS.armour_line,
+                { applied: damage.applied_stops, stops: damage.stops }
+            )]);
+            rows.push([WORDS.damage_through_label, String(damage.final)]);
         }
-        if (attack.severe) rows.push(['Severe', 'Confirmed severe critical']);
-        if (attack.bleeding) rows.push(['Bleeding', `Reported for the ${roleName('human', 'informal')} to adjudicate`]);
+        if (attack.severe) rows.push([WORDS.severe_label, WORDS.severe_line]);
+        if (attack.bleeding) {
+            rows.push([WORDS.bleeding_label, filledWords(WORDS.bleeding_line, {
+                dm: roleName('human', 'informal')
+            })]);
+        }
         if (damage.multiplier > 0) {
-            rows.push(['Reaches Body', attack.reaches_body ? 'yes' : 'no']);
+            rows.push([WORDS.reaches_body_label,
+                attack.reaches_body ? WORDS.reaches_body_yes : WORDS.reaches_body_no]);
         }
         return rows;
     }
@@ -166,7 +201,7 @@ if (typeof module !== 'undefined' && module.exports) {
             const response = await postWithCsrf(CONFIG.attackUrl, csrfToken(), attackParams());
             const data = await response.json();
             if (!response.ok || !data.success) {
-                uiNotify(data.error || 'Could not resolve the attack.');
+                uiNotify(data.error || WORDS.resolve_failed);
                 return;
             }
             renderAttack(data.attack);
@@ -175,7 +210,7 @@ if (typeof module !== 'undefined' && module.exports) {
             // character-edit.js's painter, when the sheet has loaded it.
             if (typeof paintSheet === 'function') paintSheet(data);
         } catch (error) {
-            uiNotify('Could not resolve the attack: ' + error.message);
+            uiNotify(filledWords(WORDS.resolve_failed_because, { error: error.message }));
         } finally {
             resolveButton.disabled = false;
         }

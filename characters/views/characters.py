@@ -1286,6 +1286,8 @@ class CharacterEditView(
             ),
         }
         context.update(self._attack_panel_context())
+        # Each combat tile's title and the line under it (#293, #297).
+        context["combat_tile_words"] = refusal_words().combat_tiles
         return context
 
     def _attack_panel_context(self) -> dict:
@@ -1296,7 +1298,8 @@ class CharacterEditView(
         index, so it can only ever mean what the server thinks it means, and
         the shield's bonus and the armour tiers come from the catalog and
         ``combat.ARMOUR_TIERS`` rather than from anything the page could
-        retype. attack-panel.js reads only a URL and a token.
+        retype. attack-panel.js reads a URL, a token and the words its
+        breakdown is written in (issue #297).
 
         The weapon list comes from :func:`attack_weapon_choices`, which the
         equipment endpoints also return, so adding or removing a weapon
@@ -1308,7 +1311,9 @@ class CharacterEditView(
                 "attackUrl": reverse("characters:attack", args=[self.object.pk]),
                 # The live log keeps as many lines as the record (#792).
                 "maxCombatLogEntries": MAX_COMBAT_LOG_ENTRIES,
+                "words": dataclasses.asdict(refusal_words().attack_breakdown),
             },
+            "attack_panel_words": refusal_words().attack_panel,
             "attack_weapons": attack_weapons,
             "attack_gm_adjudicated_weapons": gm_adjudicated,
             "attack_armour_tiers": ARMOUR_TIERS,
@@ -1318,8 +1323,6 @@ class CharacterEditView(
             ],
             # Newest first: stored oldest-first like history, reversed for display.
             "combat_log_entries": list(reversed(self.object.combat_log or [])),
-            # The line under the STR Damage tile, the attack words' (#293).
-            "strength_damage_detail": refusal_words().attack.strength_damage_detail,
         }
 
 

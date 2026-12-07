@@ -12,6 +12,9 @@
 
 const CONFIG = {
     attackUrl: '/tarmar/characters/7/attack/',
+    // The repo's words, config/characters-refusals.toml's [attack_breakdown]
+    // (issue #297); characters/tests/test_edit_page_config.py holds the two equal.
+    words: require('./fixtures/attack-breakdown-words.json'),
 };
 
 /** A resolved-attack payload shaped like the endpoint's. */
