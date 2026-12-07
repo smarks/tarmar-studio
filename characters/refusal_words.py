@@ -362,14 +362,59 @@ class SheetWords:
 
 @dataclass(frozen=True)
 class AttackWords:
-    """``characters.attack``'s refusals of a weapon it cannot resolve, and the
-    words its breakdown names a blow's STR (or finesse) bonus and the weapon's
-    own damage modifier by."""
+    """``characters.attack``'s refusals of a request it cannot resolve, and
+    the words its breakdown names a blow's STR (or finesse) bonus and the
+    weapon's own damage modifier by."""
 
     damage_not_rollable: str = sentence()
     strength_damage_term: str = sentence()
     finesse_damage_term: str = sentence()
     weapon_damage_term: str = sentence()
+    invalid_weapon_index: str = sentence()
+    custom_item: str = sentence()
+    not_a_weapon: str = sentence()
+    no_combat_class: str = sentence()
+    unknown_armour_tier: str = sentence("tier")
+    unknown_shield: str = sentence()
+    unknown_named_shield: str = sentence("shield")
+    invalid_number: str = sentence("field", required=("field",))
+    out_of_range: str = sentence(
+        "field", "minimum", "maximum", required=("field", "minimum", "maximum")
+    )
+    situational_modifier: str = sentence()
+
+
+@dataclass(frozen=True)
+class AttackDiceLogWords:
+    """The dice lines ``characters.attack`` writes under a resolved attack
+    (#297): each line's {names} are the numbers the swing threw."""
+
+    attack: str = sentence(
+        "dice",
+        "face",
+        "modifier",
+        "injured",
+        "total",
+        "target",
+        "outcome",
+        required=("face", "injured", "total", "outcome"),
+    )
+    injured: str = sentence("penalty", required=("penalty",))
+    confirm: str = sentence(
+        "dice",
+        "face",
+        "modifier",
+        "total",
+        "target",
+        "verdict",
+        required=("face", "verdict"),
+    )
+    fumble: str = sentence("dice", "face", "result", required=("face", "result"))
+    damage: str = sentence("label", "roll", required=("roll",))
+    damage_dice_only: str = sentence("label", "roll", required=("roll",))
+    weapon_modifier: str = sentence("modifier", required=("modifier",))
+    strength_bonus: str = sentence("term", "bonus", required=("bonus",))
+    armour: str = sentence("raw_total", "applied", "final", required=("final",))
 
 
 @dataclass(frozen=True)
@@ -435,8 +480,11 @@ class AttackBreakdownWords:
         "die", "modifier", "total", "target", required=("die", "total")
     )
     confirmation_label: str = sentence()
-    confirmed_line: str = sentence("die", "total", required=("die",))
-    not_confirmed_line: str = sentence("die", "total", required=("die",))
+    confirmation_line: str = sentence(
+        "die", "total", "verdict", required=("die", "verdict")
+    )
+    confirmed: str = sentence()
+    not_confirmed: str = sentence()
     fumble_label: str = sentence()
     fumble_line: str = sentence("die", "result", required=("result",))
     fumble_effect_line: str = sentence(
@@ -517,6 +565,7 @@ class CharactersRefusalWords:
     skill_checks: SkillChecksWords
     sheet: SheetWords
     attack: AttackWords
+    attack_dice_log: AttackDiceLogWords
     attack_panel: AttackPanelWords
     attack_breakdown: AttackBreakdownWords
     combat_tiles: CombatTileWords

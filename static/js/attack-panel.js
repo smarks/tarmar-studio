@@ -99,10 +99,10 @@ if (typeof module !== 'undefined' && module.exports) {
             })]
         ];
         if (attack.confirm) {
-            const confirmLine = attack.confirm.hit ? WORDS.confirmed_line : WORDS.not_confirmed_line;
-            rows.push([WORDS.confirmation_label, filledWords(confirmLine, {
+            rows.push([WORDS.confirmation_label, filledWords(WORDS.confirmation_line, {
                 die: attack.confirm.die,
-                total: attack.confirm.total
+                total: attack.confirm.total,
+                verdict: attack.confirm.hit ? WORDS.confirmed : WORDS.not_confirmed
             })]);
         }
         if (attack.fumble) {

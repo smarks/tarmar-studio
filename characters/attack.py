@@ -174,9 +174,15 @@ def _bounded_int(params, key, minimum, maximum, label, default=0):
         try:
             value = whole_number(raw)
         except ValueError:
-            raise AttackValidationError(f"Invalid {label}") from None
+            raise AttackValidationError(
+                refusal_words().attack.invalid_number.format(field=label)
+            ) from None
     if not minimum <= value <= maximum:
-        raise AttackValidationError(f"{label} must be between {minimum} and {maximum}")
+        raise AttackValidationError(
+            refusal_words().attack.out_of_range.format(
+                field=label, minimum=minimum, maximum=maximum
+            )
+        )
     return value
 
 
@@ -191,13 +197,14 @@ def _selected_weapon(character, weapon_index):
             catalog entry and therefore no class, so they are refused here with
             a message rather than crashing on a ``MATRIX`` KeyError later.
     """
+    words = refusal_words().attack
     equipment = character.equipment or []
     try:
         index = whole_number(weapon_index)
     except ValueError:
-        raise AttackValidationError("Invalid weapon index") from None
+        raise AttackValidationError(words.invalid_weapon_index) from None
     if index < 0 or index >= len(equipment):
-        raise AttackValidationError("Invalid weapon index") from None
+        raise AttackValidationError(words.invalid_weapon_index) from None
 
     item = equipment[index]
     item_data = get_item(item.get("item_id", ""))
@@ -205,28 +212,26 @@ def _selected_weapon(character, weapon_index):
         # A custom item: no catalog entry, therefore no weapon class, therefore
         # no row in the §6 matrix. Refused here with a message rather than
         # allowed through to a KeyError deeper in.
-        raise AttackValidationError(
-            "A custom item has no combat class, so it has no Target Number"
-        )
+        raise AttackValidationError(words.custom_item)
     if item_data.get("category") != "weapons":
-        raise AttackValidationError("That item is not a weapon")
+        raise AttackValidationError(words.not_a_weapon)
     weapon_class = item_data.get("weapon_class")
     if not weapon_class or weapon_class not in combat.MATRIX:
-        raise AttackValidationError(
-            "That weapon has no combat class, so it has no Target Number"
-        )
+        raise AttackValidationError(words.no_combat_class)
     # Defence in depth: the panel does not offer these, but a hand-rolled
     # request could still name one, and letting it through would raise a plain
     # ValueError out of the dice parser — a 500, not a 400.
     if not damage_is_rollable(item_data):
-        raise AttackValidationError(refusal_words().attack.damage_not_rollable)
+        raise AttackValidationError(words.damage_not_rollable)
     return index, item, item_data, weapon_class
 
 
 def _validated_armour_tier(params):
     tier = params.get("armour_tier") or "None"
     if tier not in combat.ARMOUR_TIERS:
-        raise AttackValidationError(f"Unknown armour tier: {tier}")
+        raise AttackValidationError(
+            refusal_words().attack.unknown_armour_tier.format(tier=tier)
+        )
     return tier
 
 
@@ -241,12 +246,14 @@ def _validated_shield(params):
         return "", 0
     # A catalog id is text; a list here was an unhashable dict key (#767).
     if not isinstance(shield_item_id, str):
-        raise AttackValidationError("Unknown shield")
+        raise AttackValidationError(refusal_words().attack.unknown_shield)
     # The catalog's singular "shield" — the JSON's top-level *group* is
     # "shields" but each item's own category is not.
     shield_data = get_item(shield_item_id)
     if shield_data is None or shield_data.get("category") != "shield":
-        raise AttackValidationError(f"Unknown shield: {shield_item_id}")
+        raise AttackValidationError(
+            refusal_words().attack.unknown_named_shield.format(shield=shield_item_id)
+        )
     return shield_item_id, get_shield_bonus(shield_item_id)
 
 
@@ -271,6 +278,7 @@ def _roll_damage(roller, expression, multiplier, damage_mod, strength_bonus, ter
     ``(label, dice)``, the dice in the dice log's shape, for the character's
     dice log (issue #147). A multiplier of 0 (a miss) rolls nothing.
     """
+    words = refusal_words().attack_dice_log
     rolls: list[int] = []
     raw_total = 0
     log_lines: list[str] = []
@@ -285,19 +293,21 @@ def _roll_damage(roller, expression, multiplier, damage_mod, strength_bonus, ter
         rolls.extend(repetition_rolls)
         raw_total += repetition_total
         label = f"damage {repetition + 1}/{multiplier}" if multiplier > 1 else "damage"
-        note = (
-            " (dice only: the modifier counts once)"
+        line = (
+            words.damage_dice_only
             if repetition and expression_modifier
-            else ""
+            else words.damage
         )
-        log_lines.append(f"{label} {log}{note}")
+        log_lines.append(line.format(label=label, roll=log))
         rolled.append((label, log))
     if multiplier:
         raw_total += damage_mod + strength_bonus
         if damage_mod:
-            log_lines.append(f"weapon damage modifier: {damage_mod:+d}")
+            log_lines.append(words.weapon_modifier.format(modifier=f"{damage_mod:+d}"))
         if strength_bonus:
-            log_lines.append(f"{term} damage bonus: {strength_bonus:+d}")
+            log_lines.append(
+                words.strength_bonus.format(term=term, bonus=f"{strength_bonus:+d}")
+            )
     return rolls, max(0, raw_total), log_lines, rolled
 
 
@@ -350,8 +360,10 @@ def resolve(character, params, roller: AttackRoller | ModuleType = dice) -> dict
     weapon_skill = resolve_weapon_skill(character.skills, attack_weapon_id)
     armour_tier = _validated_armour_tier(params)
     shield_item_id, shield_bonus = _validated_shield(params)
+    # The defender's fields go by the panel's labels for them (#297).
+    panel_words = refusal_words().attack_panel
     defender_stops = _bounded_int(
-        params, "defender_stops", 0, MAX_ARMOR_STOPS, "Defender stops"
+        params, "defender_stops", 0, MAX_ARMOR_STOPS, panel_words.stops_label
     )
     dodge_bounds = equipment_rules().defender_dodge
     defender_dodge = _bounded_int(
@@ -359,11 +371,15 @@ def resolve(character, params, roller: AttackRoller | ModuleType = dice) -> dict
         "defender_dodge",
         dodge_bounds.minimum,
         dodge_bounds.maximum,
-        "Defender dodge",
+        panel_words.dodge_label,
         default=dodge_bounds.minimum,
     )
     situational = _bounded_int(
-        params, "situational", -MAX_SITUATIONAL, MAX_SITUATIONAL, "Situational modifier"
+        params,
+        "situational",
+        -MAX_SITUATIONAL,
+        MAX_SITUATIONAL,
+        refusal_words().attack.situational_modifier,
     )
 
     # --- The two numbers the d20 is measured against ---------------------
@@ -409,27 +425,47 @@ def resolve(character, params, roller: AttackRoller | ModuleType = dice) -> dict
     )
 
     # The panel's lines read each die as its face ("attack 1d20: 17 +5 = 22
-    # vs TN 19 -> hit"); the character's dice log keeps the roller's own
-    # record of it (below, issue #147).
-    d20_face = f"{dice.D20_DICE}: {{face}}"
-    injured_note = f" (includes {injured:+d} injured)" if injured else ""
+    # vs TN 19 -> hit"), in the words of [attack_dice_log] (#297); the
+    # character's dice log keeps the roller's own record of it (below, #147).
+    log_words = refusal_words().attack_dice_log
+    injured_note = (
+        " " + log_words.injured.format(penalty=f"{injured:+d}") if injured else ""
+    )
     dice_log = [
-        f"attack {d20_face.format(face=attack_die)} {total_bonus:+d}{injured_note} "
-        f"= {outcome['total']} vs TN {total_target_number} -> {outcome['outcome']}"
+        log_words.attack.format(
+            dice=dice.D20_DICE,
+            face=attack_die,
+            modifier=f"{total_bonus:+d}",
+            injured=injured_note,
+            total=outcome["total"],
+            target=total_target_number,
+            outcome=outcome["outcome"],
+        )
     ]
     confirm = None
     if outcome["confirm"] is not None:
         confirm = dict(outcome["confirm"], log=confirm_log)
+        verdicts = refusal_words().attack_breakdown
         dice_log.append(
-            f"confirm {d20_face.format(face=confirm_die)} {total_bonus:+d} "
-            f"= {confirm['total']} "
-            f"vs TN {total_target_number} -> "
-            f"{'confirmed' if confirm['hit'] else 'not confirmed'}"
+            log_words.confirm.format(
+                dice=dice.D20_DICE,
+                face=confirm_die,
+                modifier=f"{total_bonus:+d}",
+                total=confirm["total"],
+                target=total_target_number,
+                verdict=verdicts.confirmed
+                if confirm["hit"]
+                else verdicts.not_confirmed,
+            )
         )
     fumble = None
     if outcome["fumble_detail"] is not None:
         fumble = dict(outcome["fumble_detail"], log=fumble_log)
-        dice_log.append(f"fumble {dice.D6_DICE}: {fumble_die} -> {fumble['label']}")
+        dice_log.append(
+            log_words.fumble.format(
+                dice=dice.D6_DICE, face=fumble_die, result=fumble["label"]
+            )
+        )
 
     # --- Damage -----------------------------------------------------------
     multiplier = outcome["damage_multiplier"]
@@ -457,7 +493,11 @@ def resolve(character, params, roller: AttackRoller | ModuleType = dice) -> dict
         raw_total, defender_stops, weapon_class, armour_tier
     )
     if multiplier:
-        dice_log.append(f"armour: {raw_total} - {applied_stops} stops = {final_damage}")
+        dice_log.append(
+            log_words.armour.format(
+                raw_total=raw_total, applied=applied_stops, final=final_damage
+            )
+        )
 
     # Every die the swing threw, in the character's dice log (issue #147), as
     # the sheet's other rolls keep theirs, each as the roller logged it; the

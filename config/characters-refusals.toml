@@ -467,6 +467,47 @@ strength_damage_term = "STR"
 finesse_damage_term = "finesse"
 # The word the damage line names the weapon's own damage modifier by.
 weapon_damage_term = "weapon"
+# Why the endpoint refuses what a request names (issue #297). The panel offers
+# none of these, so a hand-built request or a stale page reads them.
+invalid_weapon_index = "Invalid weapon index"
+custom_item = "A custom item has no combat class, so it has no Target Number"
+not_a_weapon = "That item is not a weapon"
+no_combat_class = "That weapon has no combat class, so it has no Target Number"
+# {tier}: the armour tier the request named.
+unknown_armour_tier = "Unknown armour tier: {tier}"
+unknown_shield = "Unknown shield"
+# {shield}: the shield the request named.
+unknown_named_shield = "Unknown shield: {shield}"
+# A defender's stops or dodge, or the situational modifier, that is not a
+# whole number, or is outside its band: {field} is the field's name (the
+# defender's go by [attack_panel]'s labels), {minimum} and {maximum} the band.
+invalid_number = "Invalid {field}"
+out_of_range = "{field} must be between {minimum} and {maximum}"
+# The situational modifier's name in those two.
+situational_modifier = "Situational modifier"
+
+# The dice lines under a resolved attack in the panel, which the server
+# writes (issue #297). {dice} is the die thrown (1d20, 1d6) and {face} what it
+# showed; a {modifier} or {bonus} is signed (+2, -1).
+[attack_dice_log]
+# {target}: the Target Number; {outcome}: the attack's result. {injured} is
+# injured after a space, or nothing when injuries cost the roll nothing.
+attack = "attack {dice}: {face} {modifier}{injured} = {total} vs TN {target} -> {outcome}"
+injured = "(includes {penalty} injured)"
+# {verdict}: [attack_breakdown]'s confirmed or not_confirmed.
+confirm = "confirm {dice}: {face} {modifier} = {total} vs TN {target} -> {verdict}"
+# {result}: the fumble table's result.
+fumble = "fumble {dice}: {face} -> {result}"
+# One roll of the damage dice: {label} names it as the character's dice log
+# does ("damage", "damage 2/3"), {roll} is the roll. A critical's later rolls
+# throw the dice alone, so the weapon's modifier counts once.
+damage = "{label} {roll}"
+damage_dice_only = "{label} {roll} (dice only: the modifier counts once)"
+weapon_modifier = "weapon damage modifier: {modifier}"
+# {term}: [attack]'s strength_damage_term or finesse_damage_term.
+strength_bonus = "{term} damage bonus: {bonus}"
+# {raw_total}: the damage rolled; {applied}: the stops that applied.
+armour = "armour: {raw_total} - {applied} stops = {final}"
 
 # The sheet's Attack Resolution panel (issue #297): its heading, the form's
 # labels and the sentences around it. {dm} and {game_master} are the role
@@ -527,8 +568,11 @@ attack_roll_label = "Attack roll"
 # {die} the d20's face, {modifier} the to-hit total, {target} the Target Number.
 attack_roll_line = "d20 {die} {modifier} = {total} vs {target}"
 confirmation_label = "Confirmation"
-confirmed_line = "d20 {die} = {total} — confirmed"
-not_confirmed_line = "d20 {die} = {total} — not confirmed"
+# {verdict}: confirmed or not_confirmed, the words the dice log's confirm line
+# ([attack_dice_log]) gives too.
+confirmation_line = "d20 {die} = {total} — {verdict}"
+confirmed = "confirmed"
+not_confirmed = "not confirmed"
 fumble_label = "Fumble"
 # {result} the fumble table's result; {effect} what it does, when the table
 # prints one.
