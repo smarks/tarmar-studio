@@ -1,0 +1,10 @@
+gate: pass
+commit: a1b4956838bf2eebe3c43952f70d7671af9e3ed1
+recorded: 2026-12-07T05:01:44Z
+host: wintermute.local
+canon: tarmar
+canon-dir: /Users/sam/dev/claude/tarmar-canon/7-dodge-ruling-wording
+canon-commit: 694f0f26218d9c7bd9d44fc0a62a926ca8a6d4c7
+e2e-port: 8484
+default-canon-e2e-port: 8485
+steps: ruff, ruff format, pyright, makemigrations, build_guides, pytest (Tarmar canon), jest (Tarmar canon), playwright (Tarmar canon), pytest (default canon), jest (default canon), playwright (default canon)
