@@ -856,6 +856,11 @@ def survival_naturals_note() -> str:
     return f"{death[:1].upper()}{death[1:]}; {survival}."
 
 
+#: The context name the Attack Resolution panel's words go by: the sheet's
+#: and the Recent attacks line's, which the attack endpoint renders too.
+ATTACK_PANEL_WORDS_CONTEXT = "attack_panel_words"
+
+
 def attack_weapon_choices(character) -> tuple[list[dict], list[str]]:
     """The Attack Resolution panel's weapons, from the character's saved sheet.
 
@@ -1284,6 +1289,10 @@ class CharacterEditView(
             "setVisibilityUrl": reverse(
                 "characters:set_visibility", args=[self.object.pk]
             ),
+            # The Weapon select's choices, which an equipment change rewrites
+            # in the template's words (#297).
+            "weaponChoice": refusal_words().attack_panel.weapon_choice,
+            "weaponChoiceInHand": refusal_words().attack_panel.weapon_choice_in_hand,
         }
         context.update(self._attack_panel_context())
         # Each combat tile's title and the line under it (#293, #297).
@@ -1313,7 +1322,7 @@ class CharacterEditView(
                 "maxCombatLogEntries": MAX_COMBAT_LOG_ENTRIES,
                 "words": dataclasses.asdict(refusal_words().attack_breakdown),
             },
-            "attack_panel_words": refusal_words().attack_panel,
+            ATTACK_PANEL_WORDS_CONTEXT: refusal_words().attack_panel,
             "attack_weapons": attack_weapons,
             "attack_gm_adjudicated_weapons": gm_adjudicated,
             "attack_armour_tiers": ARMOUR_TIERS,

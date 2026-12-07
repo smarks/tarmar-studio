@@ -34,7 +34,15 @@ const CATALOG = {
     },
 };
 
+// The Attack Resolution panel's words, config/characters-refusals.toml's
+// [attack_panel] (issue #297); characters/tests/test_edit_page_config.py holds
+// the two equal.
+const PANEL_WORDS = require('./fixtures/attack-panel-words.json');
+
 const CONFIG_DEFAULTS = {
+    // The Weapon select's choices, as the server configures them (#297).
+    weaponChoice: PANEL_WORDS.weapon_choice,
+    weaponChoiceInHand: PANEL_WORDS.weapon_choice_in_hand,
     updateFieldUrl: '/tarmar/characters/7/update-field/',
     addYearsUrl: '/tarmar/characters/7/add-years/',
     trackLabels: { civil_service: 'Civil Service', merchant: 'Merchant', hunter_gatherer: 'Hunter/Gatherer' },

@@ -473,6 +473,11 @@ weapon_damage_term = "weapon"
 # names (config/role-names.toml), filled in by the page.
 [attack_panel]
 heading = "Attack Resolution"
+# A weapon in the Weapon select, as the sheet writes it and as an equipment
+# change rewrites it: {name}, {weapon_class} and {damage} are the weapon's.
+# The second is the weapon in hand.
+weapon_choice = "{name} ({weapon_class}, {damage})"
+weapon_choice_in_hand = "{name} ({weapon_class}, {damage}) — in hand"
 # Shown instead of the form while an attribute or the Fatigue roll is
 # unrecorded; the marks of what is missing follow it in parentheses.
 incomplete = "Attacks are resolved once this character is complete"
@@ -495,6 +500,11 @@ not_listed = "Not listed:"
 not_listed_reason = "— damage varies, the {game_master} adjudicates."
 recent_attacks = "Recent attacks"
 no_attacks = "No attacks resolved yet."
+# A line of Recent attacks, after the weapon and the outcome: {die} the d20's
+# face, {total} the attack total, {target_number} what it had to reach,
+# {armour_tier} the defender's armour; then the damage that got through.
+log_roll = "d20 {die} = {total} vs TN {target_number} ({armour_tier})"
+log_damage = "{damage} damage"
 
 # The breakdown the Attack Resolution panel prints for a resolved attack
 # (issue #297), each row a label and a line. Every number in a line is the

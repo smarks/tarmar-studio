@@ -856,7 +856,7 @@ runs.
                 <label for="attack-weapon">{{ attack_panel_words.weapon_label }}</label>
                 <select id="attack-weapon">
                     {% for weapon in attack_weapons %}
-                    <option value="{{ weapon.index }}" data-item-id="{{ weapon.item_id }}"{% if weapon.in_hand %} selected{% endif %}>{{ weapon.name }} ({{ weapon.weapon_class }}, {{ weapon.damage }}){% if weapon.in_hand %} — in hand{% endif %}</option>
+                    <option value="{{ weapon.index }}" data-item-id="{{ weapon.item_id }}"{% if weapon.in_hand %} selected{% endif %}>{% if weapon.in_hand %}{% filled attack_panel_words.weapon_choice_in_hand name=weapon.name weapon_class=weapon.weapon_class damage=weapon.damage %}{% else %}{% filled attack_panel_words.weapon_choice name=weapon.name weapon_class=weapon.weapon_class damage=weapon.damage %}{% endif %}</option>
                     {% endfor %}
                 </select>
             </div>

@@ -288,6 +288,16 @@ class PointControlsAndLogsTest(SheetTestCase):
         ).json()
         self.assertIn('class="combat-log-entry"', data["combat_log_entry_html"])
         self.assertIn("Saber", data["combat_log_entry_html"])
+        # The line is the one a reload renders, in the configured words on
+        # both paths (#297).
+        page = self.client.get(self.url("edit")).content.decode()
+        self.assertIn(data["combat_log_entry_html"].strip(), page)
+        self.character.refresh_from_db()
+        entry = self.character.combat_log[-1]
+        self.assertIn(
+            characters_words().attack_panel.log_damage.format(damage=entry["damage"]),
+            data["combat_log_entry_html"],
+        )
 
     def test_the_empty_logs_render_hidden_for_the_first_line_to_show(self):
         fresh = create_character(self.owner, name="Fresh", history=[], dice_log="")

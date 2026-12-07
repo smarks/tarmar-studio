@@ -23,8 +23,9 @@ from common.helpers import (
 from .. import attack
 from ..equipment_service import validate_equipment_index
 from ..models import DICE_LOG_FIELDS, MAX_COMBAT_LOG_ENTRIES
+from ..refusal_words import refusal_words
 from .access import edit_denied, edit_right_first, locked_character_or_404
-from .characters import _log_character_event, sheet_repaint
+from .characters import ATTACK_PANEL_WORDS_CONTEXT, _log_character_event, sheet_repaint
 
 
 @login_required
@@ -102,7 +103,12 @@ def character_resolve_attack(request, pk):
             "attack": result,
             # The log line a reload would show, for Recent attacks (issue #792).
             "combat_log_entry_html": render_to_string(
-                "characters/_combat_log_entry.html", {"entry": entry}
+                "characters/_combat_log_entry.html",
+                {
+                    "entry": entry,
+                    # The line's words, as the page renders it (#297).
+                    ATTACK_PANEL_WORDS_CONTEXT: refusal_words().attack_panel,
+                },
             ),
             # The dice log the swing added to, and the rest of the sheet a
             # change repaints (issue #147).

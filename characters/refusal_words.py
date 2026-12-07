@@ -374,9 +374,16 @@ class AttackWords:
 
 @dataclass(frozen=True)
 class AttackPanelWords:
-    """The sheet's Attack Resolution panel as the template draws it (#297)."""
+    """The sheet's Attack Resolution panel as the template draws it (#297):
+    its labels and sentences, the Weapon select's choices (which
+    character-edit.js rewrites after an equipment change) and the lines of
+    Recent attacks (which the attack endpoint renders as well)."""
 
     heading: str = sentence()
+    weapon_choice: str = sentence("name", "weapon_class", "damage", required=("name",))
+    weapon_choice_in_hand: str = sentence(
+        "name", "weapon_class", "damage", required=("name",)
+    )
     incomplete: str = sentence()
     weapon_label: str = sentence()
     armour_tier_label: str = sentence()
@@ -392,6 +399,10 @@ class AttackPanelWords:
     not_listed_reason: str = sentence("game_master")
     recent_attacks: str = sentence()
     no_attacks: str = sentence()
+    log_roll: str = sentence(
+        "die", "total", "target_number", "armour_tier", required=("total",)
+    )
+    log_damage: str = sentence("damage", required=("damage",))
 
 
 @dataclass(frozen=True)
