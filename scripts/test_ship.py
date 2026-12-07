@@ -598,6 +598,63 @@ def test_an_interrupted_gate_is_stopped_with_everything_it_started(
         os.killpg(group, 0)
 
 
+def wait_until_unreaped(process: subprocess.Popen[Any]) -> None:
+    """Wait until ``process`` has exited and is left unreaped (a zombie)."""
+    proc_stat = Path("/proc") / str(process.pid) / "stat"
+    deadline = time.monotonic() + 10
+    while True:
+        if proc_stat.parent.parent.joinpath("self").exists():
+            state = proc_stat.read_text().rpartition(")")[2].split()[0]
+        else:
+            state = subprocess.run(
+                ["ps", "-o", "stat=", "-p", str(process.pid)],
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout.strip()
+        if state.startswith("Z"):
+            return
+        assert time.monotonic() < deadline, f"{process.pid} never exited: {state}"
+        time.sleep(0.01)
+
+
+def test_a_gate_that_exits_just_before_its_stop_counts_as_stopped(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Issue #303 on macOS: the gate exits after ship's look and before the
+    # stop, left unreaped and alone in its group, and the kernel refuses the
+    # signal to that group with EPERM rather than ESRCH.
+    process = subprocess.Popen(["true"], start_new_session=True, text=True)
+    real_poll = process.poll
+    looks: list[int | None] = []
+
+    def poll_that_looked_too_soon() -> int | None:
+        # The first look is ship's, before the gate exited.
+        looks.append(None if not looks else real_poll())
+        return looks[-1]
+
+    monkeypatch.setattr(process, "poll", poll_that_looked_too_soon)
+    try:
+        wait_until_unreaped(process)
+
+        ship.stop_process_group(process)
+
+        assert process.returncode == 0
+        assert "still there" not in capsys.readouterr().out
+    finally:
+        process.wait()
+
+
+def test_a_group_left_with_only_its_unreaped_leader_is_gone() -> None:
+    process = subprocess.Popen(["true"], start_new_session=True, text=True)
+    try:
+        wait_until_unreaped(process)
+
+        assert ship.group_is_gone(process)
+    finally:
+        process.wait()
+
+
 class GateStandIn:
     """Stands in for the gate's process in stop_process_group.
 
@@ -644,7 +701,7 @@ def test_a_group_that_ends_before_the_signal_reaches_it_counts_as_stopped(
     # turning a clean stop into a failed ship.
     monkeypatch.setattr(ship, "STOP_GRACE_SECONDS", 0.05)
     monkeypatch.setattr(ship, "STOP_GIVE_UP_SECONDS", 1)
-    group = 5000301
+    group = GateStandIn.pid
     group_left = [True]
     sent: list[int] = []
 
@@ -657,7 +714,6 @@ def test_a_group_that_ends_before_the_signal_reaches_it_counts_as_stopped(
         if signal_number != 0:
             sent.append(signal_number)
 
-    monkeypatch.setattr(ship.os, "getpgid", lambda process_id: group)
     monkeypatch.setattr(ship.os, "killpg", killpg)
     gate_process: Any = GateStandIn(
         running=gate_running, outlasts_the_stop=outlasts_the_stop
@@ -884,14 +940,20 @@ def test_a_found_process_ps_still_lists_is_waited_for_and_reported(
         ship.stop_processes_in(workspace)
 
 
-def in_the_workspace(app: Path, command: str, **fields: Any) -> ship.RunningProcess:
+def in_the_workspace(
+    app: Path,
+    command: str,
+    *,
+    has_terminal: bool = False,
+    session_id: int | None = None,
+) -> ship.RunningProcess:
     """A process as ship would list it, running in ``app``."""
     return ship.RunningProcess(
         command=command,
         working_directory=str(app),
         parent_process_id=1,
-        has_terminal=fields.get("has_terminal", False),
-        session_id=fields.get("session_id"),
+        has_terminal=has_terminal,
+        session_id=session_id,
     )
 
 
@@ -960,34 +1022,32 @@ def test_cleanup_stops_looking_after_its_sweeps_and_reports_what_is_left(
     # Someone's supervisor, in their terminal, restarts its worker each time
     # ship stops it: ship must end, and name what is still there.
     workspace, app, _ = make_workspace(tmp_path)
+    # Worker n runs as process supervisor + n.
     supervisor = 5000500
     running = {
         supervisor: in_the_workspace(
             app, "supervisor", has_terminal=True, session_id=None
-        ),
-        5000501: in_the_workspace(app, "worker 1"),
+        )
     }
     on_stop: dict[int, Any] = {}
 
-    def restart_after(worker: int) -> None:
-        def restart() -> None:
-            running[worker + 1] = in_the_workspace(app, f"worker {worker - 5000499}")
-            on_stop[worker + 1] = lambda: restart_after(worker + 1)
+    def start_worker(number: int) -> None:
+        """Start worker ``number``; stopping it starts the next."""
+        running[supervisor + number] = in_the_workspace(app, f"worker {number}")
+        on_stop[supervisor + number] = lambda: start_worker(number + 1)
 
-        restart()
-
-    on_stop[5000501] = lambda: restart_after(5000501)
+    start_worker(1)
     sent = machine_listing(monkeypatch, running, on_stop)
 
-    last_worker = 5000501 + ship.STOP_SWEEPS
+    last_worker = ship.STOP_SWEEPS + 1
     with pytest.raises(
         ship.ShipError,
         match=rf"still running: {supervisor} supervisor \(it has a terminal\); "
-        rf"{last_worker} worker {ship.STOP_SWEEPS + 1}$",
+        rf"{supervisor + last_worker} worker {last_worker}$",
     ):
         ship.stop_processes_in(workspace)
     assert [process_ids for process_ids, _ in sent] == [
-        {5000501 + sweep} for sweep in range(ship.STOP_SWEEPS)
+        {supervisor + worker} for worker in range(1, last_worker)
     ]
 
 

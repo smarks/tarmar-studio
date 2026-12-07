@@ -334,10 +334,35 @@ def run_gate(app: Path, environment: dict[str, str], *, deploy: bool) -> str:
     return run_id or find_deploy_run(started_for, app)
 
 
-def group_is_gone(group: int) -> bool:
-    """Whether no process is left in process group ``group``."""
+def signal_led_group(process: subprocess.Popen[str], signal_number: int) -> None:
+    """Send ``signal_number`` to the process group ``process`` leads.
+
+    macOS refuses (EPERM) a signal to a group whose only member is an exited
+    process its parent has not reaped, which ``process`` is when it ends
+    between ship's last look and the signal. So a refusal reaps ``process``
+    and tries once more; refused again, the group holds a process this user
+    may not signal.
+
+    Raises:
+        ProcessLookupError: no process is left in the group.
+        PermissionError: the group holds a process this user may not signal.
+    """
     try:
-        os.killpg(group, 0)
+        os.killpg(process.pid, signal_number)
+    except PermissionError:
+        process.poll()
+        os.killpg(process.pid, signal_number)
+
+
+def group_is_gone(process: subprocess.Popen[str]) -> bool:
+    """Whether no process is left in the process group ``process`` leads.
+
+    ``process`` is reaped first if it has exited: an exited process not yet
+    reaped keeps its group from reading as gone.
+    """
+    process.poll()
+    try:
+        signal_led_group(process, 0)
     except ProcessLookupError:
         return True
     except PermissionError:
@@ -345,15 +370,15 @@ def group_is_gone(group: int) -> bool:
     return False
 
 
-def signal_group(group: int, signal_number: int) -> None:
-    """Send ``signal_number`` to process group ``group``; a group gone is passed over.
+def signal_group(process: subprocess.Popen[str], signal_number: int) -> None:
+    """Signal the group ``process`` leads; a group already gone is passed over.
 
     Every process in the group can exit between ship's last look and the
     signal. A group that has already gone is stopped, which is what the
     signal was for (issue #303).
     """
     try:
-        os.killpg(group, signal_number)
+        signal_led_group(process, signal_number)
     except ProcessLookupError:
         return
 
@@ -361,24 +386,27 @@ def signal_group(group: int, signal_number: int) -> None:
 def stop_process_group(process: subprocess.Popen[str]) -> None:
     """Stop ``process`` and everything it started, giving it a chance to tidy up.
 
+    ``process`` must lead its own process group (started with
+    ``start_new_session=True``, as the gate is), so the group's id is its
+    process id: asking the system for it fails once ``process`` has exited.
+
     Waits for the whole group, not just ``process``: the gate's children
     (Playwright, a dev server) can still be finishing after it exits, and the
     cleanup that follows must not delete files under them.
     """
-    group = os.getpgid(process.pid)
     if process.poll() is None:
-        signal_group(group, signal.SIGTERM)
+        signal_group(process, signal.SIGTERM)
         try:
             process.wait(timeout=30)
         except subprocess.TimeoutExpired:
-            signal_group(group, signal.SIGKILL)
+            signal_group(process, signal.SIGKILL)
             process.wait()
     if not wait_until_gone(
-        lambda: group_is_gone(group), lambda: signal_group(group, signal.SIGKILL)
+        lambda: group_is_gone(process), lambda: signal_group(process, signal.SIGKILL)
     ):
         announce(
-            f"process group {group} is still there after {STOP_GIVE_UP_SECONDS} s; "
-            "going on"
+            f"process group {process.pid} is still there after "
+            f"{STOP_GIVE_UP_SECONDS} s; going on"
         )
 
 
@@ -663,8 +691,12 @@ def stop_found_processes(
         # Only what was found, by process id: listing every process again at
         # each look takes seconds apiece on a busy machine (issue #296). A
         # found process ps (or /proc) still lists is still running, wherever
-        # it now is; process ids are not handed out again within the half
-        # minute this waits.
+        # it now is: a process id is handed out again only after the system
+        # has gone through the rest, tens of thousands of processes, which
+        # does not happen in the few minutes the cleanup takes at most
+        # (STOP_SWEEPS waits of up to STOP_GIVE_UP_SECONDS). The command line
+        # is not compared as well: a process may rewrite its own, and would
+        # then be taken for gone and never killed.
         return running_processes(found)
 
     def stoppable_are_gone() -> bool:
