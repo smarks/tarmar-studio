@@ -1366,8 +1366,11 @@ function refreshAttackWeapons(data, options = {}) {
             const option = document.createElement('option');
             option.value = String(weapon.index);
             option.dataset.itemId = weapon.item_id;
-            option.textContent = `${weapon.name} (${weapon.weapon_class}, ${weapon.damage})`
-                + (weapon.in_hand ? ' — in hand' : '');
+            // The template's words for a choice (#297), from the config.
+            option.textContent = filledWords(
+                weapon.in_hand ? CHARACTER_EDIT_CONFIG.weaponChoiceInHand : CHARACTER_EDIT_CONFIG.weaponChoice,
+                { name: weapon.name, weapon_class: weapon.weapon_class, damage: weapon.damage }
+            );
             option.selected = followHand
                 ? Boolean(weapon.in_hand)
                 : `${option.value}:${weapon.item_id}` === previousKey;

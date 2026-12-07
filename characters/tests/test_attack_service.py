@@ -7,12 +7,16 @@ No HTTP and no ``random``: the endpoint tests cover the request layer, and this
 file covers the arithmetic.
 """
 
+from dataclasses import fields
+from unittest import mock
+
 from django.test import SimpleTestCase, TestCase
 
 from characters import attack, combat
 from characters.equipment_rules import equipment_rules
 from characters.models import Character
 from characters.refusal_words import refusal_words
+from characters.tests.fixed_refusals import FIXED_REFUSALS, with_fixed_refusals
 from characters.tests.rules_fixtures import DEFAULT_EQUIPMENT_CATALOG
 from common.test_helpers import TEST_PASSWORD
 
@@ -671,3 +675,59 @@ class AttackDefaultRollerTest(AttackServiceTestBase):
             self.character, {"weapon_index": 0, "armour_tier": "None"}
         )
         self.assertIn(result["attack_roll"]["die"], range(1, combat.DIE_FACES + 1))
+
+
+@with_fixed_refusals
+class AttackWordsAreConfiguredTest(AttackServiceTestBase):
+    """Issue #297: every dice line under a resolved attack, and every refusal
+    of a request, is written in config/characters-refusals.toml's words. Under
+    the fixed words each sentence reads as its own table and key."""
+
+    def test_every_dice_line_is_a_configured_sentence(self):
+        equipment = list(self.character.equipment)
+        equipment[0] = {**equipment[0], "damage_mod": 2}
+        self.character.equipment = equipment
+        self.character.strength = 18
+        with mock.patch.object(attack, "injury_penalty", return_value=-1):
+            # A confirmed severe critical: three damage rolls, the later two
+            # the dice alone; then a fumble.
+            severe = self.resolve(FacesRoller(d20s=[20, 18], face=4))["dice_log"]
+            fumble = self.resolve(FacesRoller(d20s=[1], d6s=[6], face=4))["dice_log"]
+        lines = severe + fumble
+        self.assertTrue(
+            all(line.startswith("attack_dice_log.") for line in lines), lines
+        )
+        used = {
+            key.name
+            for key in fields(FIXED_REFUSALS.attack_dice_log)
+            if any(f"attack_dice_log.{key.name} " in line for line in lines)
+        }
+        self.assertEqual(
+            used, {key.name for key in fields(FIXED_REFUSALS.attack_dice_log)}
+        )
+        # The confirm line's verdict is the word the panel's breakdown says.
+        self.assertIn(FIXED_REFUSALS.attack_breakdown.confirmed, severe[1])
+
+    def test_every_refusal_of_a_request_is_a_configured_sentence(self):
+        bad_requests = [
+            {"weapon_index": "x"},
+            {"weapon_index": 99},
+            {"weapon_index": 2},
+            {"weapon_index": 3},
+            {"weapon_index": 5},
+            {"armour_tier": "Mithril"},
+            {"shield_item_id": ["x"]},
+            {"shield_item_id": "barrel_lid"},
+            {"defender_stops": "abc"},
+            {"defender_dodge": 99},
+            {"situational": "z"},
+        ]
+        for params in bad_requests:
+            with self.subTest(params=params):
+                with self.assertRaises(attack.AttackValidationError) as caught:
+                    self.resolve(FacesRoller(d20s=[17]), **params)
+                self.assertTrue(str(caught.exception).startswith("attack."))
+        with self.assertRaises(attack.AttackValidationError) as caught:
+            self.resolve(FacesRoller(d20s=[17]), defender_stops=999)
+        # The defender's fields go by the panel's labels.
+        self.assertIn(FIXED_REFUSALS.attack_panel.stops_label, str(caught.exception))

@@ -11,14 +11,17 @@ lands on the wrong endpoint.
 
 import json
 import re
+from dataclasses import asdict, fields
 from html.parser import HTMLParser
 from pathlib import Path
 from unittest import mock
 
 from django.conf import settings
+from django.utils.html import escape
 
 from characters.constants import CHARACTER_TEXT_LIMITS
 from characters.models import Character, character_field_options
+from characters.refusal_words import refusal_words as characters_refusal_words
 from characters.skill_rules import skill_rules
 from characters.skills import (
     DEFAULT_RUN_YEARS,
@@ -94,6 +97,9 @@ EXPECTED_KEYS = {
     "setPoolsUrl",
     "canEdit",
     "setVisibilityUrl",
+    # The Weapon select's choices, in the panel's configured words (#297).
+    "weaponChoice",
+    "weaponChoiceInHand",
 }
 
 
@@ -279,10 +285,45 @@ class CharacterEditConfigBlockTest(BaseTestCase):
 
 
 # The Attack Resolution panel's own block (issue #101). Deliberately separate
-# from the one above: attack-panel.js is a separate module, and folding its two
+# from the one above: attack-panel.js is a separate module, and folding its
 # keys into the character-edit block would weaken that block's set-equality
-# assertion into "the keys some module on this page reads".
-ATTACK_PANEL_EXPECTED_KEYS = {"attackUrl", "maxCombatLogEntries"}
+# assertion into "the keys some module on this page reads". ``words`` is the
+# breakdown's configured wording (issue #297).
+ATTACK_PANEL_EXPECTED_KEYS = {"attackUrl", "maxCombatLogEntries", "words"}
+ATTACK_PANEL_SCRIPT = Path(settings.BASE_DIR) / "static" / "js" / "attack-panel.js"
+#: The breakdown words attack-panel.js's Jest tests draw the panel in.
+JEST_BREAKDOWN_WORDS = (
+    Path(settings.BASE_DIR)
+    / "static"
+    / "js"
+    / "__tests__"
+    / "fixtures"
+    / "attack-breakdown-words.json"
+)
+#: The panel words character-edit.js's Jest tests draw the Weapon select in.
+JEST_PANEL_WORDS = (
+    Path(settings.BASE_DIR)
+    / "static"
+    / "js"
+    / "__tests__"
+    / "fixtures"
+    / "attack-panel-words.json"
+)
+SHEET_TEMPLATES_DIR = (
+    Path(settings.BASE_DIR) / "characters" / "templates" / "characters"
+)
+#: The templates that print the panel's and the tiles' words: the sheet, and
+#: the Recent attacks line the attack endpoint renders too.
+SHEET_TEMPLATES = (
+    SHEET_TEMPLATES_DIR / "character_edit.html",
+    SHEET_TEMPLATES_DIR / "_combat_log_entry.html",
+)
+
+
+def reads_word(source: str, prefix: str, name: str) -> bool:
+    """Whether ``source`` names ``prefix.name`` whole: ``resolve_failed`` is
+    not read by a script that reads only ``resolve_failed_because``."""
+    return re.search(rf"\b{re.escape(prefix)}\.{re.escape(name)}\b", source) is not None
 
 
 class AttackPanelConfigBlockTest(BaseTestCase):
@@ -323,6 +364,88 @@ class AttackPanelConfigBlockTest(BaseTestCase):
         )
         # The token comes from base.html's meta tag now, not this block.
         self.assertIn('<meta name="csrf-token" content="', self.html)
+
+    def test_the_breakdown_is_written_in_the_configured_words(self):
+        """Issue #297: the rows attack-panel.js prints are configuration."""
+        self.assertEqual(
+            self._config()["words"],
+            asdict(characters_refusal_words().attack_breakdown),
+        )
+
+    def test_the_jest_fixture_is_the_configured_breakdown_words(self):
+        """A key added, dropped or reworded in the TOML fails here, not as a
+        Jest suite drawing the panel in words the page no longer has."""
+        self.assertEqual(
+            json.loads(JEST_BREAKDOWN_WORDS.read_text(encoding="utf-8")),
+            asdict(characters_refusal_words().attack_breakdown),
+        )
+
+    def test_the_script_reads_every_breakdown_word(self):
+        script = ATTACK_PANEL_SCRIPT.read_text(encoding="utf-8")
+        unread = [
+            word_field.name
+            for word_field in fields(characters_refusal_words().attack_breakdown)
+            if not reads_word(script, "WORDS", word_field.name)
+        ]
+        self.assertEqual(unread, [])
+
+    def test_the_panel_and_the_tiles_print_every_configured_word(self):
+        """Issue #297: the panel's labels and the combat tiles' titles and
+        lines are configuration, each key drawn by the sheet."""
+        template = "\n".join(
+            path.read_text(encoding="utf-8") for path in SHEET_TEMPLATES
+        )
+        words = characters_refusal_words()
+        unprinted = [
+            f"{context_name}.{word_field.name}"
+            for context_name, table in (
+                ("attack_panel_words", words.attack_panel),
+                ("combat_tile_words", words.combat_tiles),
+            )
+            for word_field in fields(table)
+            if not reads_word(template, context_name, word_field.name)
+        ]
+        self.assertEqual(unprinted, [])
+        for word_field in fields(words.combat_tiles):
+            self.assertContains(
+                self.response, escape(getattr(words.combat_tiles, word_field.name))
+            )
+        for name in ("heading", "weapon_label", "resolve_button", "no_attacks"):
+            self.assertContains(
+                self.response, escape(getattr(words.attack_panel, name))
+            )
+
+    def test_the_weapon_choices_are_the_configured_words(self):
+        """Issue #297: the sheet writes the Weapon select, and character-edit.js
+        rewrites it after an equipment change, in the same configured words."""
+        words = characters_refusal_words().attack_panel
+        weapon = self.response.context["attack_weapons"][0]
+        self.assertTrue(weapon["in_hand"])
+        self.assertContains(
+            self.response,
+            escape(
+                words.weapon_choice_in_hand.format(
+                    name=weapon["name"],
+                    weapon_class=weapon["weapon_class"],
+                    damage=weapon["damage"],
+                )
+            ),
+        )
+        match = re.search(
+            r'<script id="character-edit-config" type="application/json">(.*?)</script>',
+            self.html,
+            re.DOTALL,
+        )
+        assert match is not None
+        edit_config = json.loads(match.group(1))
+        self.assertEqual(edit_config["weaponChoice"], words.weapon_choice)
+        self.assertEqual(edit_config["weaponChoiceInHand"], words.weapon_choice_in_hand)
+
+    def test_the_jest_fixture_is_the_configured_panel_words(self):
+        self.assertEqual(
+            json.loads(JEST_PANEL_WORDS.read_text(encoding="utf-8")),
+            asdict(characters_refusal_words().attack_panel),
+        )
 
     def test_config_block_precedes_the_script_that_reads_it(self):
         self.assertLess(

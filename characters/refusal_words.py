@@ -362,15 +362,181 @@ class SheetWords:
 
 @dataclass(frozen=True)
 class AttackWords:
-    """``characters.attack``'s refusals of a weapon it cannot resolve, the
-    words its breakdown names a blow's STR (or finesse) bonus and the weapon's
-    own damage modifier by, and the line under the sheet's STR Damage tile."""
+    """``characters.attack``'s refusals of a request it cannot resolve, and
+    the words its breakdown names a blow's STR (or finesse) bonus and the
+    weapon's own damage modifier by."""
 
     damage_not_rollable: str = sentence()
     strength_damage_term: str = sentence()
     finesse_damage_term: str = sentence()
     weapon_damage_term: str = sentence()
+    invalid_weapon_index: str = sentence()
+    custom_item: str = sentence()
+    not_a_weapon: str = sentence()
+    no_combat_class: str = sentence()
+    unknown_armour_tier: str = sentence("tier")
+    unknown_shield: str = sentence()
+    unknown_named_shield: str = sentence("shield")
+    invalid_number: str = sentence("field", required=("field",))
+    out_of_range: str = sentence(
+        "field", "minimum", "maximum", required=("field", "minimum", "maximum")
+    )
+    situational_modifier: str = sentence()
+
+
+@dataclass(frozen=True)
+class AttackDiceLogWords:
+    """The dice lines ``characters.attack`` writes under a resolved attack
+    (#297): each line's {names} are the numbers the swing threw."""
+
+    attack: str = sentence(
+        "dice",
+        "face",
+        "modifier",
+        "injured",
+        "total",
+        "target",
+        "outcome",
+        required=("face", "injured", "total", "outcome"),
+    )
+    injured: str = sentence("penalty", required=("penalty",))
+    confirm: str = sentence(
+        "dice",
+        "face",
+        "modifier",
+        "total",
+        "target",
+        "verdict",
+        required=("face", "verdict"),
+    )
+    fumble: str = sentence("dice", "face", "result", required=("face", "result"))
+    damage: str = sentence("label", "roll", required=("roll",))
+    damage_dice_only: str = sentence("label", "roll", required=("roll",))
+    weapon_modifier: str = sentence("modifier", required=("modifier",))
+    strength_bonus: str = sentence("term", "bonus", required=("bonus",))
+    armour: str = sentence("raw_total", "applied", "final", required=("final",))
+
+
+@dataclass(frozen=True)
+class AttackPanelWords:
+    """The sheet's Attack Resolution panel as the template draws it (#297):
+    its labels and sentences, the Weapon select's choices (which
+    character-edit.js rewrites after an equipment change) and the lines of
+    Recent attacks (which the attack endpoint renders as well)."""
+
+    heading: str = sentence()
+    weapon_choice: str = sentence("name", "weapon_class", "damage", required=("name",))
+    weapon_choice_in_hand: str = sentence(
+        "name", "weapon_class", "damage", required=("name",)
+    )
+    incomplete: str = sentence()
+    weapon_label: str = sentence()
+    armour_tier_label: str = sentence()
+    stops_label: str = sentence()
+    shield_label: str = sentence()
+    dodge_label: str = sentence()
+    supplied_by: str = sentence("dm")
+    no_shield: str = sentence()
+    situational_label: str = sentence()
+    resolve_button: str = sentence()
+    no_weapons: str = sentence()
+    not_listed: str = sentence()
+    not_listed_reason: str = sentence("game_master")
+    recent_attacks: str = sentence()
+    no_attacks: str = sentence()
+    log_roll: str = sentence(
+        "die", "total", "target_number", "armour_tier", required=("total",)
+    )
+    log_damage: str = sentence("damage", required=("damage",))
+
+
+@dataclass(frozen=True)
+class AttackBreakdownWords:
+    """The rows attack-panel.js prints for a resolved attack, and what it
+    says when one fails (#297). The script fills each ``{name}``; a line's
+    total is required, since a breakdown without it says nothing."""
+
+    skill_label: str = sentence()
+    skill_line: str = sentence("skill", "level", "rule", required=("skill",))
+    untrained: str = sentence()
+    target_number_label: str = sentence()
+    target_number_line: str = sentence(
+        "base", "shield", "dodge", "total", required=("total",)
+    )
+    to_hit_label: str = sentence()
+    to_hit_line: str = sentence(
+        "dex",
+        "skill",
+        "strength",
+        "weapon",
+        "situational",
+        "injured",
+        "total",
+        required=("injured", "total"),
+    )
+    to_hit_injured: str = sentence("injury", required=("injury",))
+    attack_roll_label: str = sentence()
+    attack_roll_line: str = sentence(
+        "die", "modifier", "total", "target", required=("die", "total")
+    )
+    confirmation_label: str = sentence()
+    confirmation_line: str = sentence(
+        "die", "total", "verdict", required=("die", "verdict")
+    )
+    confirmed: str = sentence()
+    not_confirmed: str = sentence()
+    fumble_label: str = sentence()
+    fumble_line: str = sentence("die", "result", required=("result",))
+    fumble_effect_line: str = sentence(
+        "die", "result", "effect", required=("result", "effect")
+    )
+    damage_dice_label: str = sentence()
+    damage_dice_line: str = sentence(
+        "rolls",
+        "multiplier",
+        "weapon_modifier",
+        "weapon_term",
+        "strength_bonus",
+        "strength_term",
+        "total",
+        required=("rolls", "total"),
+    )
+    armour_label: str = sentence()
+    armour_line: str = sentence("applied", "stops", required=("applied",))
+    armour_hybrid_line: str = sentence("applied", "stops", required=("applied",))
+    damage_through_label: str = sentence()
+    severe_label: str = sentence()
+    severe_line: str = sentence()
+    bleeding_label: str = sentence()
+    bleeding_line: str = sentence("dm")
+    reaches_body_label: str = sentence()
+    reaches_body_yes: str = sentence()
+    reaches_body_no: str = sentence()
+    resolve_failed: str = sentence()
+    resolve_failed_because: str = sentence("error", required=("error",))
+
+
+@dataclass(frozen=True)
+class CombatTileWords:
+    """Each of the sheet's combat tiles' title and the line under its
+    number (#297; the STR Damage tile's line, #293)."""
+
+    armor_stops_title: str = sentence()
+    armor_stops_detail: str = sentence()
+    armor_dex_penalty_title: str = sentence()
+    armor_dex_penalty_detail: str = sentence()
+    dex_combat_mod_title: str = sentence()
+    dex_combat_mod_detail: str = sentence()
+    dodge_title: str = sentence()
+    dodge_detail: str = sentence()
+    weapon_to_hit_title: str = sentence()
+    weapon_to_hit_detail: str = sentence()
+    weapon_damage_title: str = sentence()
+    weapon_damage_detail: str = sentence()
+    strength_damage_title: str = sentence()
     strength_damage_detail: str = sentence()
+    weapon_critical_title: str = sentence()
+    weapon_critical_detail: str = sentence()
 
 
 @dataclass(frozen=True)
@@ -399,6 +565,10 @@ class CharactersRefusalWords:
     skill_checks: SkillChecksWords
     sheet: SheetWords
     attack: AttackWords
+    attack_dice_log: AttackDiceLogWords
+    attack_panel: AttackPanelWords
+    attack_breakdown: AttackBreakdownWords
+    combat_tiles: CombatTileWords
     models: ModelsWords
 
 

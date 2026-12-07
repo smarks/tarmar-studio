@@ -467,8 +467,157 @@ strength_damage_term = "STR"
 finesse_damage_term = "finesse"
 # The word the damage line names the weapon's own damage modifier by.
 weapon_damage_term = "weapon"
-# The line under the sheet's STR Damage tile.
+# Why the endpoint refuses what a request names (issue #297). The panel offers
+# none of these, so a hand-built request or a stale page reads them.
+invalid_weapon_index = "Invalid weapon index"
+custom_item = "A custom item has no combat class, so it has no Target Number"
+not_a_weapon = "That item is not a weapon"
+no_combat_class = "That weapon has no combat class, so it has no Target Number"
+# {tier}: the armour tier the request named.
+unknown_armour_tier = "Unknown armour tier: {tier}"
+unknown_shield = "Unknown shield"
+# {shield}: the shield the request named.
+unknown_named_shield = "Unknown shield: {shield}"
+# A defender's stops or dodge, or the situational modifier, that is not a
+# whole number, or is outside its band: {field} is the field's name (the
+# defender's go by [attack_panel]'s labels), {minimum} and {maximum} the band.
+invalid_number = "Invalid {field}"
+out_of_range = "{field} must be between {minimum} and {maximum}"
+# The situational modifier's name in those two.
+situational_modifier = "Situational modifier"
+
+# The dice lines under a resolved attack in the panel, which the server
+# writes (issue #297). {dice} is the die thrown (1d20, 1d6) and {face} what it
+# showed; a {modifier} or {bonus} is signed (+2, -1).
+[attack_dice_log]
+# {target}: the Target Number; {outcome}: the attack's result. {injured} is
+# injured after a space, or nothing when injuries cost the roll nothing.
+attack = "attack {dice}: {face} {modifier}{injured} = {total} vs TN {target} -> {outcome}"
+injured = "(includes {penalty} injured)"
+# {verdict}: [attack_breakdown]'s confirmed or not_confirmed.
+confirm = "confirm {dice}: {face} {modifier} = {total} vs TN {target} -> {verdict}"
+# {result}: the fumble table's result.
+fumble = "fumble {dice}: {face} -> {result}"
+# One roll of the damage dice: {label} names it as the character's dice log
+# does ("damage", "damage 2/3"), {roll} is the roll. A critical's later rolls
+# throw the dice alone, so the weapon's modifier counts once.
+damage = "{label} {roll}"
+damage_dice_only = "{label} {roll} (dice only: the modifier counts once)"
+weapon_modifier = "weapon damage modifier: {modifier}"
+# {term}: [attack]'s strength_damage_term or finesse_damage_term.
+strength_bonus = "{term} damage bonus: {bonus}"
+# {raw_total}: the damage rolled; {applied}: the stops that applied.
+armour = "armour: {raw_total} - {applied} stops = {final}"
+
+# The sheet's Attack Resolution panel (issue #297): its heading, the form's
+# labels and the sentences around it. {dm} and {game_master} are the role
+# names (config/role-names.toml), filled in by the page.
+[attack_panel]
+heading = "Attack Resolution"
+# A weapon in the Weapon select, as the sheet writes it and as an equipment
+# change rewrites it: {name}, {weapon_class} and {damage} are the weapon's.
+# The second is the weapon in hand.
+weapon_choice = "{name} ({weapon_class}, {damage})"
+weapon_choice_in_hand = "{name} ({weapon_class}, {damage}) — in hand"
+# Shown instead of the form while an attribute or the Fatigue roll is
+# unrecorded; the marks of what is missing follow it in parentheses.
+incomplete = "Attacks are resolved once this character is complete"
+weapon_label = "Weapon"
+armour_tier_label = "Defender armour"
+stops_label = "Defender stops"
+shield_label = "Defender shield"
+dodge_label = "Defender dodge"
+# After each defender field: the human running the table supplies it.
+supplied_by = "({dm} supplies)"
+# The shield select's first choice: the defender has no shield.
+no_shield = "None"
+situational_label = "Situational"
+resolve_button = "Resolve Attack"
+# Shown when the character carries no weapon the panel can resolve.
+no_weapons = "No weapon here can be resolved. Add a catalog weapon above to attack with it."
+# The footnote naming the weapons whose damage is not dice: not_listed, then
+# their names, then not_listed_reason.
+not_listed = "Not listed:"
+not_listed_reason = "— damage varies, the {game_master} adjudicates."
+recent_attacks = "Recent attacks"
+no_attacks = "No attacks resolved yet."
+# A line of Recent attacks, after the weapon and the outcome: {die} the d20's
+# face, {total} the attack total, {target_number} what it had to reach,
+# {armour_tier} the defender's armour; then the damage that got through.
+log_roll = "d20 {die} = {total} vs TN {target_number} ({armour_tier})"
+log_damage = "{damage} damage"
+
+# The breakdown the Attack Resolution panel prints for a resolved attack
+# (issue #297), each row a label and a line. Every number in a line is the
+# server's; a signed one is written +2 or -1.
+[attack_breakdown]
+skill_label = "Skill"
+# The skill the server applied: {skill} its name, {level} its level, {rule}
+# the rule that chose it.
+skill_line = "{skill} level {level} ({rule})"
+# The skill line when no skill applied.
+untrained = "untrained"
+target_number_label = "Target Number"
+target_number_line = "{base} base + {shield} shield + {dodge} dodge = {total}"
+to_hit_label = "To hit"
+# Each term signed. {injured} is to_hit_injured after a space, or nothing
+# when the character's injuries cost no to-hit (issue #840).
+to_hit_line = "{dex} DEX {skill} skill {strength} strength {weapon} weapon {situational} situational{injured} = {total}"
+to_hit_injured = "{injury} injured"
+attack_roll_label = "Attack roll"
+# {die} the d20's face, {modifier} the to-hit total, {target} the Target Number.
+attack_roll_line = "d20 {die} {modifier} = {total} vs {target}"
+confirmation_label = "Confirmation"
+# {verdict}: confirmed or not_confirmed, the words the dice log's confirm line
+# ([attack_dice_log]) gives too.
+confirmation_line = "d20 {die} = {total} — {verdict}"
+confirmed = "confirmed"
+not_confirmed = "not confirmed"
+fumble_label = "Fumble"
+# {result} the fumble table's result; {effect} what it does, when the table
+# prints one.
+fumble_line = "d6 {die} — {result}"
+fumble_effect_line = "d6 {die} — {result} ({effect})"
+damage_dice_label = "Damage dice"
+# {rolls} the dice rolled, {multiplier} how many times; the weapon's modifier
+# and the STR (or finesse) bonus, each with the word [attack] names it by.
+damage_dice_line = "[{rolls}] × {multiplier} roll(s) {weapon_modifier} {weapon_term} {strength_bonus} {strength_term} = {total}"
+armour_label = "Armour"
+armour_line = "{applied} of {stops} stops applied"
+armour_hybrid_line = "{applied} of {stops} stops applied (hybrid bypass)"
+damage_through_label = "Damage through"
+severe_label = "Severe"
+severe_line = "Confirmed severe critical"
+bleeding_label = "Bleeding"
+bleeding_line = "Reported for the {dm} to adjudicate"
+reaches_body_label = "Reaches Body"
+reaches_body_yes = "yes"
+reaches_body_no = "no"
+# When the server refuses the attack and gives no reason, and when the
+# request never reached it: {error} is what went wrong.
+resolve_failed = "Could not resolve the attack."
+resolve_failed_because = "Could not resolve the attack: {error}"
+
+# The sheet's combat tiles (issue #297): each tile's title and the line under
+# its number.
+[combat_tiles]
+armor_stops_title = "Armor Stops"
+armor_stops_detail = "Damage reduction"
+armor_dex_penalty_title = "Armor DEX Penalty"
+armor_dex_penalty_detail = "Applied to DEX checks"
+dex_combat_mod_title = "DEX Combat Mod"
+dex_combat_mod_detail = "Added to your attack d20"
+dodge_title = "Dodge"
+dodge_detail = "Added to an attacker's Target Number"
+weapon_to_hit_title = "Weapon To-Hit"
+weapon_to_hit_detail = "Attack modifier"
+weapon_damage_title = "Weapon Damage"
+weapon_damage_detail = "Damage modifier"
+strength_damage_title = "STR Damage"
+# What a blow with the weapon in hand adds from STR, or finesse (issue #293).
 strength_damage_detail = "Added once to each blow's damage"
+weapon_critical_title = "Weapon Critical"
+weapon_critical_detail = "Critical modifier"
 
 # characters.models' words (issue #157): why a one-roll record is refused,
 # which a Game Master importing a file that states a bad one reads.

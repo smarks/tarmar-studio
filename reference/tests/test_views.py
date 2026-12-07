@@ -74,6 +74,15 @@ class ReferenceViewTest(BaseTestCase):
         self.assertContains(response, "Campaigner")
         self.assertNotContains(response, "Content not found")
 
+    def test_reference_section_links_land_on_headings_with_ids(self):
+        """A page's headings carry the ids its section links name (issue #294)."""
+        response = self.client.get(
+            "/tarmar/reference/public-rules/combat/action-options/attack-rolls/"
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'id="natural-rolls"')
+        self.assertContains(response, 'id="the-attribute-ladder"')
+
     def test_reference_fourth_level_nav_visible(self):
         """Fourth level navigation items are visible (e.g., Prior Experience children)."""
         response = self.client.get(

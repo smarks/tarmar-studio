@@ -7,16 +7,31 @@ index-table type, and that every published level is rollable — so an edit
 there fails here instead of silently changing output.
 """
 
+import re
+
 from django.test import SimpleTestCase
 
 from reference.paths import page_markdown_file
+from reference.rendering import render_reference_markdown
 from ruins.hook_generation import EXPECTED_HOOK_LEVELS, eligible_hooks
 from ruins.hooks import HOOKS_MARKDOWN_PATH, load_hooks, parse_hooks
 
 REFERENCE_URL_PREFIX = "/tarmar/reference/"
+# The id attribute of a rendered heading.
+HEADING_ID_PATTERN = re.compile(r'<h[1-6] id="([^"]+)"')
+
+
+def rendered_heading_ids(markdown_text: str) -> set[str]:
+    """The heading ids the reference page renders ``markdown_text`` with."""
+    return set(HEADING_ID_PATTERN.findall(render_reference_markdown(markdown_text)))
 
 
 class DriftGuardTests(SimpleTestCase):
+    def test_every_hook_anchor_is_a_heading_id_on_the_page(self):
+        markdown_text = HOOKS_MARKDOWN_PATH.read_text(encoding="utf-8")
+        anchors = {hook.anchor for hook in parse_hooks(markdown_text)}
+        self.assertLessEqual(anchors, rendered_heading_ids(markdown_text))
+
     def test_markdown_bands_union_to_exactly_the_expected_levels(self):
         hooks = parse_hooks(HOOKS_MARKDOWN_PATH.read_text(encoding="utf-8"))
         published: set[int] = set()
@@ -165,6 +180,44 @@ class ParserTests(SimpleTestCase):
         )
         with self.assertRaisesMessage(ValueError, "no section"):
             parse_hooks(broken)
+
+    def test_each_hook_links_the_id_its_heading_renders_with(self):
+        # The generator links its hook as page#anchor; the anchor must be the
+        # id the reference page gives the heading, accents and dashes
+        # included, or the link opens the top of the page.
+        accented_and_dashed = """\
+| Hook | Region | Type |
+| ---- | ------ | ---- |
+| [Le Café des Âmes](#le-cafe-des-ames) | Anywhere | Mystery |
+| [Night - Watch](#night-watch) | Anywhere | Job |
+
+## Hooks
+
+### Le Café des Âmes
+
+**Region:** anywhere
+
+**Levels:** 1
+
+A song.
+
+### Night - Watch
+
+**Region:** anywhere
+
+**Levels:** 1
+
+A bell.
+"""
+        hooks = parse_hooks(accented_and_dashed)
+
+        self.assertEqual(
+            [hook.anchor for hook in hooks], ["le-cafe-des-ames", "night-watch"]
+        )
+        self.assertLessEqual(
+            {hook.anchor for hook in hooks},
+            rendered_heading_ids(accented_and_dashed),
+        )
 
     def test_duplicate_anchor_is_refused(self):
         broken = SYNTHETIC + (

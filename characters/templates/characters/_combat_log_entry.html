@@ -1,10 +1,12 @@
-{% comment %}One line of the Recent attacks log. A partial because a resolved attack
-adds a line without a reload, and the attack response sends it (issue #792).{% endcomment %}
+{% load wording %}{% comment %}One line of the Recent attacks log. A partial because a resolved attack
+adds a line without a reload, and the attack response sends it (issue #792);
+both pass attack_panel_words, whose log_roll and log_damage it is written in
+(issue #297).{% endcomment %}
 <li class="combat-log-entry">
     <span class="combat-log-weapon">{{ entry.weapon }}</span>
     <span class="combat-log-outcome {{ entry.outcome|slugify }}">{{ entry.outcome }}</span>
-    <span class="combat-log-roll">d20 {{ entry.die }} = {{ entry.total }} vs TN {{ entry.target_number }} ({{ entry.armour_tier }})</span>
-    <span class="combat-log-damage">{{ entry.damage }} damage</span>
+    <span class="combat-log-roll">{% filled attack_panel_words.log_roll die=entry.die total=entry.total target_number=entry.target_number armour_tier=entry.armour_tier %}</span>
+    <span class="combat-log-damage">{% filled attack_panel_words.log_damage damage=entry.damage %}</span>
     {% if entry.fumble %}<span class="combat-log-fumble">{{ entry.fumble }}</span>{% endif %}
     <span class="combat-log-by">{{ entry.by }}</span>
 </li>

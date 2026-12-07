@@ -13,7 +13,6 @@ Every read is bounded, so a child that never speaks fails its test, and every
 wrapper's process group is killed when its test ends.
 """
 
-import contextlib
 import importlib.machinery
 import importlib.util
 import json
@@ -28,6 +27,7 @@ from pathlib import Path
 from types import ModuleType
 
 import pytest
+import ship
 
 RUN_SCRIPT = Path(__file__).resolve().parent.parent / "run"
 WAIT_TIMEOUT_SECONDS = 10
@@ -108,8 +108,9 @@ def start_driver() -> Iterator[Callable[[str], subprocess.Popen[str]]]:
     yield start
 
     for driver in started:
-        with contextlib.suppress(ProcessLookupError):
-            os.killpg(driver.pid, signal.SIGKILL)
+        # Reaps an exited driver whose group macOS would otherwise refuse to
+        # signal, and passes over a group already gone.
+        ship.signal_group(driver, signal.SIGKILL)
         driver.wait()
         if driver.stdout is not None:
             driver.stdout.close()

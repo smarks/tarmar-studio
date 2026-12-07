@@ -1,0 +1,22 @@
+{
+    "heading": "Attack Resolution",
+    "weapon_choice": "{name} ({weapon_class}, {damage})",
+    "weapon_choice_in_hand": "{name} ({weapon_class}, {damage}) — in hand",
+    "incomplete": "Attacks are resolved once this character is complete",
+    "weapon_label": "Weapon",
+    "armour_tier_label": "Defender armour",
+    "stops_label": "Defender stops",
+    "shield_label": "Defender shield",
+    "dodge_label": "Defender dodge",
+    "supplied_by": "({dm} supplies)",
+    "no_shield": "None",
+    "situational_label": "Situational",
+    "resolve_button": "Resolve Attack",
+    "no_weapons": "No weapon here can be resolved. Add a catalog weapon above to attack with it.",
+    "not_listed": "Not listed:",
+    "not_listed_reason": "— damage varies, the {game_master} adjudicates.",
+    "recent_attacks": "Recent attacks",
+    "no_attacks": "No attacks resolved yet.",
+    "log_roll": "d20 {die} = {total} vs TN {target_number} ({armour_tier})",
+    "log_damage": "{damage} damage"
+}
