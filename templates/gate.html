@@ -69,9 +69,145 @@
            not a repaint. */
         [data-theme="classic-arena"] .attribution { color: #666; font-size: 0.7rem; margin-top: 2rem; max-width: 32rem; }
     </style>
+    {% if theme.door_picture %}
+    {% comment %} The pictured door (issue #312): the picture above a card, on the host
+       whose theme carries one (Theme.door_picture). A second block, written
+       only for that door, so a plain door's page is what it was.
+
+       The body is exactly one screen tall (the small viewport height where a
+       browser knows it, so a phone's own bars are counted), and only the
+       picture may shrink: it gives up whatever the card needs, whatever the
+       card is holding. A picture squeezed smaller than a thumbnail is a
+       smudge, so below that size it is not drawn at all and the card has the
+       screen; the container query asks the picture's own box, which is the
+       one thing that knows how much room was left. Only a card taller than
+       the screen scrolls. The two empty flex items centre the pair while
+       there is room and take nothing once there is none, so an overflow runs
+       off the bottom, where it can be scrolled to, and never off the top.
+
+       The field and the button are 44px tall for a thumb, and the field's
+       text is 16px so a phone does not zoom in on focus. The address in the
+       help line is as tall to the touch: it stays inline, where padding
+       above and below widens what a thumb can hit and moves no line.
+
+       The picture's shape is said once, as --picture-shape, from the size
+       its tag carries (Theme.door_picture), and its full width and the
+       page's margin once each, so no rule repeats a number another holds.
+
+       A phone on its side is too short for the picture above the card, so
+       there the card is wider, which is fewer lines, and where the screen
+       is wide enough for the two the picture stands beside it. An upright
+       phone whose keyboard has shrunk the page is short as well, and far
+       too narrow for that: it keeps the picture above, or leaves it out. {% endcomment %}
+    <style>
+        .pictured-door {
+            --door-margin: 1.25rem;
+            --picture-shape: calc({{ theme.door_picture.width }} / {{ theme.door_picture.height }});
+            --picture-full-width: 600px;
+            height: 100vh;
+            height: 100svh;
+            justify-content: flex-start;
+            padding: var(--door-margin);
+        }
+        .pictured-door::before, .pictured-door::after { content: ""; flex: 1 0 0; }
+        .door-picture {
+            container: door-picture / size;
+            display: flex;
+            justify-content: center;
+            flex: 0 1 calc(var(--picture-full-width) / var(--picture-shape));
+            width: 100%;
+            min-height: 0;
+            max-height: calc((100vw - 2 * var(--door-margin)) / var(--picture-shape));
+        }
+        .door-picture img {
+            display: block;
+            height: 100%;
+            width: auto;
+            max-width: 100%;
+            object-fit: cover;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
+        }
+        .door-card {
+            flex: none;
+            width: min(100%, 22.5rem);
+            margin-top: 0.85rem;
+            padding: 0.8rem 0.8rem 1.2rem;
+            border: 1px solid #eee;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+        }
+        .door-mark { display: block; margin: 0 auto; }
+        .pictured-door h1 { font-size: 1.5rem; margin-bottom: 0.3rem; }
+        .pictured-door .about { color: #555; font-size: 0.85rem; line-height: 1.45; margin-bottom: 0.85rem; }
+        .pictured-door .prompt { font-size: 1.05rem; margin-bottom: 0.7rem; }
+        .pictured-door form { justify-content: center; }
+        .pictured-door input { flex: 0 1 240px; min-width: 0; min-height: 44px; }
+        .pictured-door button { min-height: 44px; }
+        .pictured-door .error { margin-top: 0.85rem; }
+        .pictured-door .hint, .pictured-door .help { margin-top: 0.35rem; line-height: 1.45; font-size: 0.9rem; }
+        .pictured-door .help { color: #595959; }
+        .pictured-door .help a { padding: 1rem 0; color: #333; overflow-wrap: anywhere; }
+        @media (max-width: 600px) {
+            .pictured-door { --door-margin: 0.75rem; }
+            .door-card { margin-top: 0.6rem; padding: 0.6rem 1rem 0.9rem; }
+            .pictured-door .about { margin-bottom: 0.65rem; }
+        }
+        @media (orientation: landscape) and (max-height: 500px) {
+            /* A short, wide screen: a wider card is fewer lines, and its own
+               spacing gives way with the page's margin. */
+            .pictured-door { --door-margin: 0.5rem; }
+            .door-card { width: min(100%, 30rem); padding: 0.5rem 1rem 0.7rem; }
+            .pictured-door .about { margin-bottom: 0.45rem; }
+            .pictured-door .prompt { margin-bottom: 0.5rem; }
+            .pictured-door .error { margin-top: 0.6rem; }
+        }
+        @media (orientation: landscape) and (max-height: 500px) and (min-width: 620px) {
+            /* Wide enough for that card and a picture worth drawing beside
+               it (30rem, 6rem, and the space round them): the two stand side
+               by side. */
+            .pictured-door {
+                flex-direction: row;
+                align-items: flex-start;
+                justify-content: center;
+                gap: 0.85rem;
+            }
+            .pictured-door::before, .pictured-door::after { content: none; }
+            /* Auto margins centre each of the two while it is shorter than
+               the screen and let it start at the top once it is not. */
+            .door-picture {
+                flex: 1 1 0;
+                width: auto;
+                min-width: 0;
+                max-height: none;
+                aspect-ratio: var(--picture-shape);
+                max-width: min(var(--picture-full-width), calc((100vh - 2 * var(--door-margin)) * var(--picture-shape)));
+                max-width: min(var(--picture-full-width), calc((100svh - 2 * var(--door-margin)) * var(--picture-shape)));
+                margin: auto 0;
+            }
+            .door-picture img { width: 100%; height: 100%; }
+            .door-card { flex: 0 1 30rem; width: auto; margin: auto 0; }
+        }
+        /* Last, so that no rule above can draw a picture this one takes away:
+           squeezed below a thumbnail, upright or beside the card, the picture
+           is not drawn and the card has the room. */
+        @container door-picture (height < 4rem) or (width < 6rem) {
+            .door-picture img { display: none; }
+        }
+    </style>
+    {% endif %}
 </head>
-<body>
+<body{% if theme.door_picture %} class="pictured-door"{% endif %}>
+    {% if theme.door_picture %}
+    {% comment %} The picture is decoration: the card under it names the site and says
+       what it is, so its alt is empty and a screen reader starts at the name. {% endcomment %}
+    <div class="door-picture"><img src="{% static theme.door_picture.path %}" alt="" width="{{ theme.door_picture.width }}" height="{{ theme.door_picture.height }}"></div>
+    <main class="door-card">
+    {% if theme.logo %}<img class="door-mark" src="{% static theme.logo.path %}" alt="" width="{{ theme.logo.width }}" height="{{ theme.logo.height }}">{% endif %}
+    {% endif %}
     <h1>{{ theme.site_name }}</h1>
+    {% comment %} What the site is: [gate] about in config/common-refusals.toml. {% endcomment %}
+    {% if theme.door_picture %}<p class="about">{{ gate_words.about }}</p>{% endif %}
     <p class="prompt">{% if theme.tagline %}{{ theme.tagline }} &mdash; s{% else %}S{% endif %}peak, friend, and enter.</p>
     <form method="post" action="{{ gate_path }}">
         {% csrf_token %}
@@ -90,16 +226,23 @@
        settings.GATE_HINT_AFTER_WRONG_GUESSES (issue #55; the evidence is in
        common/gate.py). {% endcomment %}
     {% if request.gate_hint %}<p class="hint">{{ request.gate_hint }}</p>{% endif %}
+    {% comment %} Where to write, for a visitor the hints have not helped (issue #312).
+       The limiter sets it beside the hint and only on a pictured door, so it
+       never shows before the hint does. {% endcomment %}
+    {% if request.gate_help_line %}<p class="help">{{ request.gate_help_line }}</p>{% endif %}
     {% endif %}
-    {% if user.is_authenticated %}
+    {% if not theme.door_picture and user.is_authenticated %}
     {% comment %} Signing in and passing the gate are two different doors, and a visitor
        who has opened only the first used to be shown this page with nothing
-       said and nowhere to go (issue #694). {% endcomment %}
+       said and nowhere to go (issue #694). The pictured door says nothing of
+       it (issue #312): a signed-in visitor is shown the same door as anyone
+       else and has only to give the word. {% endcomment %}
     <p class="signed-in">
         Signed in as <strong>{{ user.username }}</strong>. This site also asks for a
         passphrase before its work-in-progress pages.
         <a href="{% url 'battle:list' %}">The battles need no passphrase &mdash; go there instead.</a>
     </p>
     {% endif %}
+    {% if theme.door_picture %}</main>{% endif %}
 </body>
 </html>

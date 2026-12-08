@@ -91,6 +91,7 @@ from common.rate_limit import (
     too_many_attempts,
 )
 from common.templatetags.sign_in import SIGN_IN_CHOSEN_PARAMETER, SIGN_IN_CHOSEN_VALUE
+from common.theme import TARMAR_PICTURE
 from gm.models import GMSession
 
 
@@ -859,6 +860,25 @@ class HomeView(ActivePageMixin, TemplateView):
 
     template_name = "accounts/home.html"
     active_page = "home"
+
+    def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
+        """Add the picture the page opens with.
+
+        ``common.theme.TARMAR_PICTURE``, which Tarmar Studio's door also
+        carries (issue #312), so its file and size are declared once. It is
+        named here and not read from the request's theme: this page shows the
+        picture on every host that serves it, the arena's included, and that
+        theme has no door picture.
+
+        Args:
+            **kwargs: The URL's keyword arguments, passed through.
+
+        Returns:
+            The template context with ``picture`` set.
+        """
+        context = super().get_context_data(**kwargs)
+        context["picture"] = TARMAR_PICTURE
+        return context
 
 
 class JournalView(LoginRequiredMixin, BreadcrumbMixin, ActivePageMixin, TemplateView):

@@ -151,6 +151,23 @@ from `settings.GATE_HINTS`, which `load_gate_hints` reads at startup from
 `config/gate-hints.txt` (the `GATE_HINTS_FILE` environment variable names
 another file). The hints are configuration, not code (issues #55, #77).
 
+Which door a host shows is its theme's `door_picture` (`common/theme.py`,
+issue #312). Tarmar Studio has the pictured door: the picture above a card
+that holds the mark, the name, the lines saying what the site is, the riddle
+and the field, and a signed-in visitor is shown the same door as anyone else.
+A static image a page draws at a stated size is a `Picture` (path, width,
+height), declared once: `TARMAR_PICTURE` is the picture on that door and at
+the top of the home page, which `HomeView` hands its template because the
+arena host serves that page too and its theme has no door picture; and
+`Theme.logo` is a `Picture` as well, so the header and the door's card draw
+the mark at one size.
+Wherever the limiter attaches a hint it also attaches that door's line naming
+where to write (`common/gate.py::gate_help_line`; `request.gate_help_line`
+beside the hint, `help_line` on the 429), so the hint's threshold is the only
+one. The arena host keeps the plain door, with the note that acknowledges a
+signed-in visitor (issue #694) and no such line. What the pictured door says
+of its own is `[gate]` in `config/common-refusals.toml`.
+
 ---
 
 ## 2. Application map

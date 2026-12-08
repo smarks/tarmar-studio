@@ -1,6 +1,7 @@
 """Project middleware."""
 
 from collections.abc import Callable, Sequence
+from typing import NamedTuple
 
 from django.conf import settings
 from django.contrib.auth import get_user
@@ -9,6 +10,7 @@ from django.http import HttpRequest, HttpResponse, HttpResponseBadRequest
 from django.middleware.csrf import CsrfViewMiddleware
 from django.shortcuts import render
 from django.utils.functional import SimpleLazyObject
+from django.utils.safestring import SafeString
 from speak_friend.middleware import PassphraseMiddleware
 
 from common.gate import (
@@ -19,9 +21,10 @@ from common.gate import (
     GATE_MIDDLEWARE,
     GATE_PATH,
     choose_gate_hint,
+    gate_help_line,
     normalize_passphrase,
 )
-from common.helpers import client_ip
+from common.helpers import client_ip, request_theme
 from common.public_paths import is_public_path
 from common.rate_limit import (
     GUESS_MAX_ATTEMPTS,
@@ -257,6 +260,37 @@ def require_gate_middleware_order(middleware: Sequence[str]) -> None:
         )
 
 
+class DoorHelp(NamedTuple):
+    """What a door tells a visitor who has guessed wrong enough times.
+
+    Attributes:
+        hint: One of ``settings.GATE_HINTS`` (issues #55, #77).
+        help_line: The line under it naming where to write (issue #312), or
+            ``""`` on a plain door, which has none.
+    """
+
+    hint: str
+    help_line: SafeString | str
+
+
+def door_help(request: HttpRequest) -> DoorHelp:
+    """Draw the hint, and the help line that goes with it on this host's door.
+
+    The one place the two are put together, so the refusal and the lockout
+    cannot carry one without deciding the other. Only the pictured door has
+    a help line (``Theme.door_picture``); a plain door is the page as it was.
+    A hint is drawn afresh on every call (issue #77).
+
+    Args:
+        request: The request whose hostname selects the door.
+
+    Returns:
+        The hint, and ``common.gate.gate_help_line()`` or ``""``.
+    """
+    pictured = request_theme(request).door_picture is not None
+    return DoorHelp(choose_gate_hint(), gate_help_line() if pictured else "")
+
+
 class GateRateLimitMiddleware:
     """Admit, then count, the POSTs to the passphrase gate (issues #161, #175).
 
@@ -312,6 +346,13 @@ class GateRateLimitMiddleware:
     reads the counter, so a reload shows no hint until the next wrong guess.
     The 429 for a spent budget carries the hint too, since by then the count
     is past the threshold by definition.
+
+    Wherever a hint goes, the pictured door's line naming where to write goes
+    with it (issue #312): ``request.gate_help_line`` beside
+    ``request.gate_hint``, and ``help_line`` beside ``hint`` on the 429. Both
+    come from one call to :func:`door_help`, in the same two places and
+    nowhere else, so the hint's threshold is the only one; the help line is
+    empty on a plain door.
     """
 
     MAX_ATTEMPTS = GUESS_MAX_ATTEMPTS
@@ -330,12 +371,14 @@ class GateRateLimitMiddleware:
                 # A count at MAX_ATTEMPTS is already past
                 # settings.GATE_HINT_AFTER_WRONG_GUESSES, so the hint goes on
                 # the 429 without a second look at the threshold (issue #55).
+                help_offered = door_help(request)
                 return too_many_attempts(
                     refusal_words().gate.lockout_message,
                     window_seconds=self.WINDOW_SECONDS,
                     headline=refusal_words().gate.lockout_headline,
                     request=request,
-                    hint=choose_gate_hint(),
+                    hint=help_offered.hint,
+                    help_line=help_offered.help_line,
                 )
             submitted = normalize_passphrase(request.POST.get("passphrase", ""))
             expected = normalize_passphrase(
@@ -344,7 +387,7 @@ class GateRateLimitMiddleware:
             if submitted != expected:
                 wrong_guesses_this_window = charge(cache_key, self.WINDOW_SECONDS)
                 if wrong_guesses_this_window >= settings.GATE_HINT_AFTER_WRONG_GUESSES:
-                    request.gate_hint = choose_gate_hint()
+                    request.gate_hint, request.gate_help_line = door_help(request)
         return self.get_response(request)
 
 

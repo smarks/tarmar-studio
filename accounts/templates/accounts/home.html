@@ -9,7 +9,7 @@
 {% endblock %}
 
 {% block content %}
-<a href="{% url 'reference:view' 'introduction' %}"><img src="{% static 'accounts/tarmar01.jpeg' %}" alt="Tarmar" class="hero-image" width="1050" height="700"></a>
+<a href="{% url 'reference:view' 'introduction' %}"><img src="{% static picture.path %}" alt="Tarmar" class="hero-image" width="{{ picture.width }}" height="{{ picture.height }}"></a>
 <nav class="home-nav">
     <a href="{% url 'reference:view' 'introduction' %}">Introduction</a>
     <a href="{% url 'reference:view' 'the-world-of-tarmar' %}">The World</a>

@@ -47,7 +47,7 @@
 </head>
 <body>
     <header>
-        <div class="logo"><a href="{% url 'landing' %}">{% if theme.logo %}<img src="{% static theme.logo %}" alt="{{ theme.site_name }}" width="52" height="32"> {% endif %}<span class="logo-name">{{ theme.site_name }}</span>{% if theme.tagline %}<span class="logo-tagline">{{ theme.tagline }}</span>{% endif %}</a></div>
+        <div class="logo"><a href="{% url 'landing' %}">{% if theme.logo %}<img src="{% static theme.logo.path %}" alt="{{ theme.site_name }}" width="{{ theme.logo.width }}" height="{{ theme.logo.height }}"> {% endif %}<span class="logo-name">{{ theme.site_name }}</span>{% if theme.tagline %}<span class="logo-tagline">{{ theme.tagline }}</span>{% endif %}</a></div>
         {% if user.is_authenticated %}
         {% comment %}
         Who is signed in, beside the hamburger (issue #200). "Signed in

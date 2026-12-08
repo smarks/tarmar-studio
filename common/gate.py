@@ -23,6 +23,7 @@ change with it.
 
 import random
 from pathlib import Path
+from urllib.parse import quote
 
 # settings.py imports this module while it is itself still loading, so the
 # settings object must not be read at import time here. ``django.conf.settings``
@@ -31,8 +32,11 @@ from pathlib import Path
 # has long finished. That is what makes this import safe in both directions.
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
+from django.utils.html import escape, format_html
+from django.utils.safestring import SafeString
 
 from common.config_text import config_lines
+from common.refusal_words import refusal_words
 
 
 def normalize_passphrase(value: str) -> str:
@@ -137,3 +141,30 @@ def choose_gate_hint() -> str:
         One hint, chosen uniformly from ``settings.GATE_HINTS``.
     """
     return random.choice(settings.GATE_HINTS)
+
+
+def gate_help_line() -> SafeString:
+    """The line telling a visitor who cannot get in where to write (issue #312).
+
+    Spencer, of the door: "if after three tries they still can't get in,
+    prompt them to send an email". The sentence and the address are
+    configuration (``[gate]`` in ``config/common-refusals.toml``); this joins
+    them, with the address drawn as a link that opens an email to it. The
+    sentence is escaped before the link goes in, so whatever the file says
+    reaches the page as text. It says nothing of the passphrase: the hints
+    stay the only help with the riddle.
+
+    When the line shows is not decided here. It rides wherever a hint does
+    (``common.middleware.GateRateLimitMiddleware``), so the one threshold,
+    ``settings.GATE_HINT_AFTER_WRONG_GUESSES``, governs both.
+
+    Returns:
+        The line as HTML, safe to print as it is.
+    """
+    words = refusal_words().gate
+    link = format_html(
+        '<a href="mailto:{}">{}</a>',
+        quote(words.help_address, safe="@"),
+        words.help_address,
+    )
+    return format_html(str(escape(words.help_line)), address=link)
