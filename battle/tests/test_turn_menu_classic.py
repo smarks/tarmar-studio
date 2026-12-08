@@ -12,6 +12,7 @@ sentence was chosen and what filled it, never the shipped wording.
 """
 
 import json
+from dataclasses import replace
 
 from django.urls import reverse
 from hexarena.hex import Hex
@@ -22,9 +23,11 @@ from tarmar_engine.classic.data import (
     CHAINMAIL,
     DAGGER,
     HALBERD,
+    HALF_PLATE,
     LEATHER,
     LIGHT_CROSSBOW,
     MAIN_GAUCHE,
+    PLATE,
     SABER,
     SMALL_BOW,
     SPEAR,
@@ -159,6 +162,74 @@ class ClassicMenuIsDescribedTest(BaseTestCase):
             r" classic_menu\.odds_damage_armoured (turn_menu\.about \d+|"
             r"turn_menu\.under_one) 2d6 classic_menu\.odds \d+ 3d6 \d+ 1$",
         )
+
+    def test_a_blow_only_a_double_or_triple_gets_through_says_so(self):
+        """Issue #307, in the classic profile: a dagger's 1d6-1 tops out at
+        the 5 hits plate stops, so its plain hit does nothing and every
+        point of its average is a double's or a triple's. The line says so,
+        as a Tarmar blow only a natural 20's critical gets through does."""
+        red = armed("Red", "red", Hex(4, 4), DAGGER)
+        blue = create_human("Blue", 13, 11, "blue", armor=PLATE)
+        blue.position = Hex(4, 5)
+        game = GameState(Arena(cols=9, rows=15), [red, blue])
+        forecast = game.attack_forecast(red, blue, ClassicOption.ATTACK)
+        self.assertEqual(forecast.armour_stops, 5)
+        self.assertGreater(forecast.expected_damage, 0)
+        # The engine's own average of a hit that is always plain: nothing.
+        self.assertEqual(
+            game.rules.expected_hit_damage(
+                blue,
+                DAGGER,
+                zone=forecast.zone,
+                hit_multipliers={turn_menu.CLASSIC_PLAIN_HIT: 1.0},
+            ),
+            0,
+        )
+        attack = self.entry(self.menu_for(game, red), "attack")
+        self.assertEqual(
+            attack["plain"],
+            "turn_menu.with_odds turn_menu.attack Blue turn_menu.the_weapon "
+            "Dagger classic_menu.odds_damage_armoured_special_only "
+            "turn_menu.under_one 1d6-1 classic_menu.odds "
+            f"{round(100 * forecast.hit_chance)} 3d6 {forecast.needed} 5",
+        )
+
+    def test_a_blow_whose_plain_hit_gets_through_names_no_special_roll(self):
+        """One hit less of armour and the dagger's six gets a point through
+        on a plain hit: the line reads as it did (#307)."""
+        red = armed("Red", "red", Hex(4, 4), DAGGER)
+        blue = create_human("Blue", 13, 11, "blue", armor=HALF_PLATE)
+        blue.position = Hex(4, 5)
+        game = GameState(Arena(cols=9, rows=15), [red, blue])
+        forecast = game.attack_forecast(red, blue, ClassicOption.ATTACK)
+        self.assertEqual(forecast.armour_stops, 4)
+        attack = self.entry(self.menu_for(game, red), "attack")
+        self.assertEqual(
+            attack["plain"],
+            "turn_menu.with_odds turn_menu.attack Blue turn_menu.the_weapon "
+            "Dagger classic_menu.odds_damage_armoured turn_menu.under_one "
+            f"1d6-1 classic_menu.odds {round(100 * forecast.hit_chance)} 3d6 "
+            f"{forecast.needed} 4",
+        )
+
+    def test_a_blow_nothing_gets_through_names_no_special_roll(self):
+        """The two cases the rule leaves alone, on the dagger's own forecast
+        altered: a blow worth nothing even doubled or tripled has no average
+        to account for, and with no armour nothing stops a plain hit."""
+        red = armed("Red", "red", Hex(4, 4), DAGGER)
+        blue = create_human("Blue", 13, 11, "blue", armor=PLATE)
+        blue.position = Hex(4, 5)
+        game = GameState(Arena(cols=9, rows=15), [red, blue])
+        forecast = game.attack_forecast(red, blue, ClassicOption.ATTACK)
+        for hopeless in (
+            replace(forecast, expected_damage=0.0),
+            replace(forecast, armour_stops=0),
+        ):
+            with self.subTest(forecast=hopeless):
+                self.assertFalse(
+                    turn_menu._only_a_special_roll_hurts(game, blue, hopeless)
+                )
+        self.assertTrue(turn_menu._only_a_special_roll_hurts(game, blue, forecast))
 
     def test_a_defending_target_is_read_as_four_dice(self):
         game = classic_game()

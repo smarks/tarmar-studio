@@ -12,6 +12,7 @@
 const { test, expect, createBattleViaSetup, advanceTurn, confirmTurn } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { readDjangoShell } = require('./django');
+const { awaited } = require('./battle-turn');
 
 /**
  * Lay a copy of a Broadsword in every figure's own hex, through the
@@ -58,9 +59,7 @@ test.describe('Weapons lying on the field', () => {
         await expect(lying.nth(1)).toHaveAttribute('aria-label', 'Lying here: Broadsword');
 
         await advanceTurn(page);
-        await expect(page.locator('#advance-turn')).toHaveText(/^Waiting on .+'s move$/);
-        const first = (await page.locator('#advance-turn').textContent())
-            .replace('Waiting on ', '').replace("'s move", '').trim();
+        const first = await awaited(page, '');
         const panel = page.locator('#turn-panel');
         const pickUp = panel.locator('.turn-option').filter({
             has: page.locator('.turn-option-name', { hasText: /^PICK UP WEAPON$/ }),

@@ -2929,7 +2929,7 @@
   {
    "letter": "j",
    "target_id": 2,
-   "plain": "Attack Plate with the Dagger: 1 in 20 to hit, 1d6 less 6 armour (about 2 a hit)",
+   "plain": "Attack Plate with the Dagger: 1 in 20 to hit, 1d6 less 6 armour (about 2 a hit, only on a natural 20)",
    "cost": ""
   },
   {

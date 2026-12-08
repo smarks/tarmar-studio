@@ -60,6 +60,15 @@ ground or to an enemy you may fight in close" where they read "Run up to 12
 hexes toward the nearest enemy", and cost their Fatigue only if the figure
 moves. A figure with a weapon in hand reads as it did.
 
+Recaptured for #307, one line, with the frozen words' new
+``odds_natural_only``, ``odds_armoured_natural_only`` and
+``odds_damage_armoured_special_only``. A blow whose ordinary hits the armour
+stops entirely says its average comes only on a natural 20: the dagger's
+"1d6 less 6 armour (about 2 a hit)" reads "(about 2 a hit, only on a natural
+20)". The longbow's 1d6+3 less 6 armour, whose five or six gets through on
+any hit, reads as it did, and no captured classic blow is one only a double
+or a triple gets through.
+
 The shipped file is Spencer's to reword, so this test reads the frozen copy,
 never the shipped tables, and goes on passing when he does. The boards seat
 invented magic rules and real catalog weapons, so the lines are the same

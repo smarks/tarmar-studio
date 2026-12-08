@@ -104,6 +104,15 @@ def _true_magic() -> TrueMagicWords:
 #: (issue #57). A CHARGE says its reach instead.
 STANDING_MOVERS: frozenset[str] = frozenset({"a", "sprint", "c"})
 
+#: The winning faces of a d20 attack that only a natural 20 lands: the 20
+#: always hits (``tarmar_rules.combat.hit_probability``), so a forecast with
+#: one winning face has no ordinary hit (issue #307).
+LONE_WINNING_FACE = 1
+
+#: The damage multiplier of a classic hit that is neither a double nor a
+#: triple (``AttackForecast.hit_multipliers``: "1 plain, 2 double, 3 triple").
+CLASSIC_PLAIN_HIT = 1
+
 
 def _odds(forecast: Forecast | None) -> str:
     """ "2 in 20 to hit, 1d6-1 less 1 armour (about 2 a hit)", from a forecast.
@@ -112,7 +121,9 @@ def _odds(forecast: Forecast | None) -> str:
     tarmar-engine #22), the figures its rationale is written from, so the
     plain line and the score line a player can open never disagree. Empty
     for an option with no d20 forecast (DEFEND, DISENGAGE, a grapple, a
-    charge that falls short).
+    charge that falls short). A blow whose average is all a natural 20's
+    says so: "1 in 20 to hit, 1d6 less 6 armour (about 2 a hit, only on a
+    natural 20)" (:func:`_only_a_natural_twenty_hurts`, issue #307).
     """
     if forecast is None or forecast.winning_faces is None:
         return ""
@@ -123,9 +134,34 @@ def _odds(forecast: Forecast | None) -> str:
         "dice": forecast.damage_expression,
         "average": _average_hit(forecast.expected_damage),
     }
+    natural_only = _only_a_natural_twenty_hurts(forecast)
     if not forecast.armour_stops:
-        return tarmar.odds.format(**figures)
-    return tarmar.odds_armoured.format(stops=forecast.armour_stops, **figures)
+        sentence = tarmar.odds_natural_only if natural_only else tarmar.odds
+        return sentence.format(**figures)
+    sentence = (
+        tarmar.odds_armoured_natural_only if natural_only else tarmar.odds_armoured
+    )
+    return sentence.format(stops=forecast.armour_stops, **figures)
+
+
+def _only_a_natural_twenty_hurts(forecast: Forecast) -> bool:
+    """Does every point of a d20 forecast's average come from a natural 20?
+
+    It does when no ordinary hit deals damage: the armour stops a hit's one
+    damage roll entirely, by the engine's own expectation of that roll past
+    the stops (``combat_math.expected_damage``, which its forecast is built
+    from), or the die's one winning face is the natural 20, which always
+    hits. Either way every hit that hurts is a critical, whose dice are
+    rolled twice or three times, so the dice the line names cannot make the
+    average beside them, and the line says where the average comes from
+    (issue #307). A blow nothing gets through, critical or not, has no
+    average to account for.
+    """
+    if not forecast.expected_damage:
+        return False
+    return forecast.winning_faces == LONE_WINNING_FACE or not (
+        combat_math.expected_damage(forecast.damage_expression, forecast.armour_stops)
+    )
 
 
 def _average_hit(expected_damage: float) -> str:
@@ -983,12 +1019,16 @@ class _ClassicBlow:
             option leaves the figure (``GameState.attack_forecast`` on the
             rehearsal), its facing bonus and a pole's charge die included;
             None for a grapple, no blow, or an option that does not strike.
+        only_a_special_roll_hurts: Whether every point of that forecast's
+            average comes from a roll that doubles or triples the damage
+            (:func:`_only_a_special_roll_hurts`); False with no forecast.
     """
 
     path: list[Hex]
     struck: Figure | None
     grapples: bool
     forecast: AttackForecast | None
+    only_a_special_roll_hurts: bool = False
 
 
 def _classic_rehearsed_blow(
@@ -1060,7 +1100,14 @@ def _classic_rehearsed_blow(
     struck = _classic_figure(game, blow.target.uid)
     if struck is None:
         raise LookupError(f"{blow.target.name} is missing from the game")
-    return _ClassicBlow(list(plan.path), struck, grapples, forecast)
+    return _ClassicBlow(
+        list(plan.path),
+        struck,
+        grapples,
+        forecast,
+        only_a_special_roll_hurts=forecast is not None
+        and _only_a_special_roll_hurts(rehearsal, blow.target, forecast),
+    )
 
 
 def _classic_roll(dice_count: int) -> str:
@@ -1099,7 +1146,42 @@ def _classic_forecast(
     return game.attack_forecast(figure, target, option)
 
 
-def _classic_strike(forecast: AttackForecast | None) -> str:
+def _only_a_special_roll_hurts(
+    game: GameState, target: Figure, forecast: AttackForecast
+) -> bool:
+    """Does every point of a classic forecast's average come from a roll that
+    doubles or triples the damage?
+
+    It does when the armour stops a plain hit entirely: the engine's own
+    expectation of the blow (``Ruleset.expected_hit_damage``, which the
+    forecast's average is), asked of a hit that is always plain, is nothing.
+    The dice the line names then cannot make the average beside them, so
+    the line says where the average comes from, as a Tarmar blow's does
+    (:func:`_only_a_natural_twenty_hurts`, issue #307). A blow nothing gets
+    through has no average to account for, and with no armour there is
+    nothing to stop a plain hit: a double or a triple multiplies what the
+    plain hit deals, so they are worth nothing whenever it is.
+
+    Args:
+        game: The game the forecast was asked of.
+        target: The figure the blow strikes, in that game.
+        forecast: The blow's forecast.
+    """
+    if not forecast.armour_stops or not forecast.expected_damage:
+        return False
+    return not game.rules.expected_hit_damage(
+        target,
+        forecast.weapon,
+        zone=forecast.zone,
+        hit_multipliers={CLASSIC_PLAIN_HIT: 1.0},
+        extra_dice=forecast.extra_dice,
+        blunted=game.practice,
+    )
+
+
+def _classic_strike(
+    forecast: AttackForecast | None, *, only_a_special_roll_hurts: bool = False
+) -> str:
     """ "10 or less on 3d6 to hit (about 50%), 2d6 less 2 armour (about 5 a
     hit)", or "" with no forecast.
 
@@ -1108,7 +1190,9 @@ def _classic_strike(forecast: AttackForecast | None) -> str:
     against a defender or a dodger); the chance through the engine's own
     table of special totals; the weapon's dice and a pole's extra charge
     dice; the stops of armour, shield, protection and a ready main-gauche's
-    parry (#131); and what a hit takes off on average.
+    parry (#131); and what a hit takes off on average. With
+    ``only_a_special_roll_hurts`` the line says that average comes only from
+    a roll that doubles or triples the damage (issue #307).
     """
     if forecast is None:
         return ""
@@ -1133,7 +1217,12 @@ def _classic_strike(forecast: AttackForecast | None) -> str:
         )
     average = _average_hit(forecast.expected_damage)
     if forecast.armour_stops:
-        return classic.odds_damage_armoured.format(
+        sentence = (
+            classic.odds_damage_armoured_special_only
+            if only_a_special_roll_hurts
+            else classic.odds_damage_armoured
+        )
+        return sentence.format(
             odds=odds, damage=damage, stops=forecast.armour_stops, average=average
         )
     return classic.odds_damage.format(odds=odds, damage=damage, average=average)
@@ -1375,7 +1464,10 @@ def _classic_strike_line(
         if option == ClassicOption.SHIFT_ATTACK:
             return classic.shift_grapple.format(struck=struck.name, grapple=grapple)
         return classic.hth_attack.format(aimed=struck.name, grapple=grapple)
-    odds = _classic_strike(rehearsed.forecast)
+    odds = _classic_strike(
+        rehearsed.forecast,
+        only_a_special_roll_hurts=rehearsed.only_a_special_roll_hurts,
+    )
     if charging and struck is not None and struck is not target:
         return _joined_odds(
             classic.charge_another.format(

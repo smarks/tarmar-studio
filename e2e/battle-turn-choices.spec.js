@@ -16,7 +16,7 @@ const { test, expect, createBattleViaSetup, escaped, advanceTurn, confirmTurn } 
 const { uniqueName } = require('./unique-name');
 const { chosenBy } = require('./rulings');
 const { readDjangoShell } = require('./django');
-const { menuWords, menuLine, sentencePattern } = require('./turn-menu');
+const { menuWords, menuLine, sentencePattern, tarmarOdds } = require('./turn-menu');
 
 /**
  * Stand the first figure between the other two, facing each other, and hand
@@ -72,12 +72,12 @@ test.describe('Choosing a turn by hand', () => {
         await expect(attacks).toHaveCount(2);
         // The configured words: an attack at the foe with the weapon in
         // hand, and its odds.
-        const { shared, tarmar } = menuWords();
+        const { shared } = menuWords();
         const attackLine = (foe) => menuLine(shared.with_odds, {
             line: sentencePattern(shared.attack, {
                 aimed: escaped(foe), weapon: sentencePattern(shared.the_weapon),
             }),
-            odds: `(?:${sentencePattern(tarmar.odds)}|${sentencePattern(tarmar.odds_armoured)})`,
+            odds: tarmarOdds(),
         });
         for (const foe of foes) {
             const aimed = attacks.filter({

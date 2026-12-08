@@ -21,7 +21,8 @@ from pathlib import Path
 
 from django.conf import settings
 from django.test import SimpleTestCase
-from tarmar_engine import movement
+from tarmar_engine import combat_math, movement
+from tarmar_engine.resolution import DIE_FACES
 
 from battle import control, turn_menu
 from battle.engine import hexes
@@ -50,6 +51,28 @@ from .rulings_words import with_fixed_words
 
 #: A close strike made bare-handed, under the fixed words.
 BARE_HANDED_CLOSE_STRIKE = "tarmar_menu.close_strike Foe turn_menu.bare_hands"
+
+
+def d20_forecast(damage_expression: str, armour_stops: int, faces: int) -> Forecast:
+    """The engine's forecast of a blow ``faces`` of the d20's faces land: the
+    figures :func:`turn_menu._odds` reads, with the expected damage of a hit
+    the engine's own (``combat_math.expected_landed_damage``), at the three
+    decimals a forecast holds. The Target Number is the one a bare d20 hits
+    on that many faces."""
+    return Forecast(
+        hit_chance=faces / DIE_FACES,
+        damage_expression=damage_expression,
+        armour_stops=armour_stops,
+        expected_damage=round(
+            combat_math.expected_landed_damage(
+                damage_expression, armour_stops, faces / DIE_FACES
+            ),
+            3,
+        ),
+        target_number=DIE_FACES + 1 - faces,
+        bonus=0,
+        winning_faces=faces,
+    )
 
 
 def figure(combatant_id: int, name: str, position: tuple[int, int], **fields):
@@ -757,27 +780,82 @@ class PlainLineTest(BaseTestCase):
 
     def test_the_odds_read_under_one_when_a_hit_barely_hurts(self):
         # Read from the engine's forecast fields (tarmar-engine #22), not its
-        # prose. The figure is the engine's own for this blow: at 5 faces in
-        # 20 a 1d6-1 less 5 armour lands only as a critical, and is worth
-        # 0.462 a hit (0.078 while a natural 20 counted for one hit in
-        # twenty, before tarmar-engine 0.9.29). Still under one.
-        forecast = Forecast(
-            hit_chance=0.25,
-            damage_expression="1d6-1",
-            armour_stops=5,
-            expected_damage=0.462,
-            target_number=16,
-            bonus=0,
-            winning_faces=5,
-        )
+        # prose. A 1d6-1 less 4 armour gets a point through on a six, so an
+        # ordinary hit is worth a sixth of a point, and at 19 faces in 20 the
+        # natural 20's criticals lift a hit to 0.44: under one.
+        forecast = d20_forecast("1d6-1", 4, 19)
+        self.assertEqual(forecast.expected_damage, 0.44)
         self.assertEqual(
             turn_menu._odds(forecast),
-            "tarmar_menu.odds_armoured turn_menu.under_one 1d6-1 5 20 5",
+            "tarmar_menu.odds_armoured turn_menu.under_one 1d6-1 19 20 4",
         )
-        unarmoured = replace(forecast, armour_stops=0)
+        # The same blow with its penalty in the dice and no armour.
+        unarmoured = d20_forecast("1d6-5", 0, 19)
+        self.assertEqual(unarmoured.expected_damage, forecast.expected_damage)
         self.assertEqual(
             turn_menu._odds(unarmoured),
-            "tarmar_menu.odds turn_menu.under_one 1d6-1 5 20",
+            "tarmar_menu.odds turn_menu.under_one 1d6-5 19 20",
+        )
+
+    def test_a_blow_only_a_critical_gets_through_says_so(self):
+        """Issue #307: the dagger's "1d6 less 6 armour" can never pass 0, yet
+        its line read "about 2 a hit". No ordinary hit gets through, so every
+        point of the average is a natural 20's critical, and the line says
+        so."""
+        # The dagger through plate: one face in 20, and that face a critical
+        # worth 1.706.
+        dagger = d20_forecast("1d6", 6, 1)
+        self.assertEqual(dagger.expected_damage, 1.706)
+        self.assertEqual(
+            turn_menu._odds(dagger),
+            "tarmar_menu.odds_armoured_natural_only turn_menu.about 2 1d6 1 20 6",
+        )
+        # Five faces land, and the armour stops all but the 20's critical:
+        # 0.462 a hit, under one, and still only on the 20.
+        stopped = d20_forecast("1d6-1", 5, 5)
+        self.assertEqual(stopped.expected_damage, 0.462)
+        self.assertEqual(
+            turn_menu._odds(stopped),
+            "tarmar_menu.odds_armoured_natural_only turn_menu.under_one 1d6-1 5 20 5",
+        )
+        # The same with the penalty in the dice and no armour to name.
+        self.assertEqual(
+            turn_menu._odds(d20_forecast("1d6-6", 0, 5)),
+            "tarmar_menu.odds_natural_only turn_menu.under_one 1d6-6 5 20",
+        )
+
+    def test_a_blow_only_a_natural_twenty_lands_says_so(self):
+        """With one winning face every hit is a natural 20, a critical: a
+        broadsword's 2d6+1 tops out at 13 and its line reads "about 15 a
+        hit" (issue #307)."""
+        self.assertEqual(
+            turn_menu._odds(d20_forecast("2d6+1", 0, 1)),
+            "tarmar_menu.odds_natural_only turn_menu.about 15 2d6+1 1 20",
+        )
+        self.assertEqual(
+            turn_menu._odds(d20_forecast("2d6+1", 1, 1)),
+            "tarmar_menu.odds_armoured_natural_only turn_menu.about 14 2d6+1 1 20 1",
+        )
+
+    def test_a_blow_whose_ordinary_hits_get_through_reads_as_it_did(self):
+        """The longbow's 1d6+3 less 6 armour at 3 in 20: a third of its hits
+        are natural 20s, which lift the average to 2.183, but a five or a six
+        gets through on any hit, so the line names no natural 20 (#307)."""
+        longbow = d20_forecast("1d6+3", 6, 3)
+        self.assertEqual(longbow.expected_damage, 2.183)
+        self.assertEqual(
+            turn_menu._odds(longbow),
+            "tarmar_menu.odds_armoured turn_menu.about 2 1d6+3 3 20 6",
+        )
+
+    def test_a_blow_nothing_gets_through_names_no_natural_twenty(self):
+        """Armour that stops a severe critical's three rolls too leaves no
+        average to account for."""
+        hopeless = d20_forecast("1d6", 18, 5)
+        self.assertEqual(hopeless.expected_damage, 0)
+        self.assertEqual(
+            turn_menu._odds(hopeless),
+            "tarmar_menu.odds_armoured turn_menu.under_one 1d6 5 20 18",
         )
 
     def test_a_cast_forecast_carries_no_d20_odds(self):

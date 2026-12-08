@@ -78,6 +78,10 @@ class TarmarMenuWords:
 
     odds: str = sentence("faces", "sides", "dice", "average")
     odds_armoured: str = sentence("faces", "sides", "dice", "stops", "average")
+    odds_natural_only: str = sentence("faces", "sides", "dice", "average")
+    odds_armoured_natural_only: str = sentence(
+        "faces", "sides", "dice", "stops", "average"
+    )
     clear_gait: str = sentence("gait")
     nearest_enemy: str = sentence()
     weapon_on_the_ground: str = sentence()
@@ -148,6 +152,9 @@ class ClassicMenuWords:
     odds: str = sentence("needed", "dice", "chance")
     odds_damage: str = sentence("odds", "damage", "average", required=("odds",))
     odds_damage_armoured: str = sentence(
+        "odds", "damage", "stops", "average", required=("odds",)
+    )
+    odds_damage_armoured_special_only: str = sentence(
         "odds", "damage", "stops", "average", required=("odds",)
     )
     charge_dice: str = sentence("damage", "extra", required=("damage",))

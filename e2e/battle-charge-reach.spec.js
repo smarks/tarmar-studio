@@ -15,7 +15,7 @@
 const { test, expect, createBattleViaSetup, escaped, advanceTurn, confirmTurn } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { readDjangoShell } = require('./django');
-const { menuWords, menuLine, sentencePattern } = require('./turn-menu');
+const { menuWords, menuLine, sentencePattern, tarmarOdds } = require('./turn-menu');
 
 /**
  * Put the battle's first figure at the centre, the second three hexes off
@@ -116,7 +116,7 @@ test.describe('The CHARGE rows', () => {
         await expect(charges.locator('.turn-option-plain')).toHaveText(
             menuLine(shared.with_odds, {
                 line: sentencePattern(tarmar.charge, { aimed: escaped(far), hexes: '\\d+' }),
-                odds: `(?:${sentencePattern(tarmar.odds)}|${sentencePattern(tarmar.odds_armoured)})`,
+                odds: tarmarOdds(),
             })
         );
         await expect(charges.filter({ hasText: near })).toHaveCount(0);
