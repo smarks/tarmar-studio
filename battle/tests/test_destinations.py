@@ -299,9 +299,10 @@ class DisarmedFigureKeepsItsOwnMoveTest(BaseTestCase):
 @with_fixed_words
 class DisarmedFigureMenuLineTest(BaseTestCase):
     """The MOVE and DODGE of a figure with no weapon in hand say where they
-    go: to the weapon on the ground, or nowhere (tarmar-engine #115). The
+    go: toward a weapon on the ground, or nowhere (tarmar-engine #115). The
     lines read "toward the nearest enemy" and a bare "Dodge" while the
-    engine made for the Broadsword."""
+    engine made for the Broadsword. They name no weapon: the engine says
+    which only in its rationale, shown beneath the line."""
 
     def board(self, *, sword: bool) -> tuple[BattleState, dict[str, tuple[str, str]]]:
         chooser = figure(
@@ -324,9 +325,9 @@ class DisarmedFigureMenuLineTest(BaseTestCase):
         menu = turn_menu.player_menu(profiles.TARMAR_PROFILE, state, chooser)
         return state, {entry.letter: (entry.plain, entry.cost) for entry in menu}
 
-    def test_the_lines_name_the_weapon_on_the_ground(self):
+    def test_the_lines_say_a_weapon_on_the_ground(self):
         _state, lines = self.board(sword=True)
-        made_for = "tarmar_menu.weapon_on_the_ground Broadsword"
+        made_for = "tarmar_menu.weapon_on_the_ground"
         self.assertEqual(
             lines["a"], (f"tarmar_menu.run {made_for} 10", "tarmar_menu.fatigue 1")
         )
@@ -350,7 +351,7 @@ class DisarmedFigureMenuLineTest(BaseTestCase):
         )
         self.assertEqual(lines["c"], ("tarmar_menu.dodge tarmar_menu.dodge_guards", ""))
 
-    def test_an_armed_figures_line_names_no_weapon_on_the_ground(self):
+    def test_an_armed_figures_line_is_not_read_as_going_for_a_weapon(self):
         """Only the move of a figure with no weapon in hand is the engine's
         own hex; a hex on any other candidate is not read as a weapon."""
         state, _lines = self.board(sword=True)

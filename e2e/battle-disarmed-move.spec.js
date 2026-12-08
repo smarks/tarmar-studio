@@ -8,13 +8,15 @@
  * hex in its place, which is no hex when none was picked, so the figure
  * stood where it was while the menu read "toward the nearest enemy". Here a
  * Game Master plays a disarmed figure by hand, picks MOVE and no hex, reads
- * a line that names the Broadsword, and sees the figure run to it.
+ * a line that says it runs toward a weapon on the ground, and sees the
+ * figure run to the Broadsword.
  */
 
 const { test, expect, createBattleViaSetup, escaped, advanceTurn, confirmTurn } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { readDjangoJson } = require('./django');
 const { menuWords, sentencePattern, menuLine } = require('./turn-menu');
+const { awaited } = require('./battle-turn');
 
 /** The hex the engine's own move makes for: beside the Broadsword. */
 const PICK_UP_FROM = '(-3, 0)';
@@ -53,23 +55,6 @@ print("BOARD", json.dumps({"disarmed": disarmed.name, "foe": foe.name}))
 `, 'BOARD');
 }
 
-/**
- * The awaited figure's name, once the turn waits on someone other than
- * ``previous``.
- *
- * @param {import('@playwright/test').Page} page
- * @param {string} previous - the figure that has just chosen, or ''
- * @returns {Promise<string>}
- */
-async function awaited(page, previous) {
-    const button = page.locator('#advance-turn');
-    if (previous) {
-        await expect(button).not.toHaveText(`Waiting on ${previous}'s move`);
-    }
-    await expect(button).toHaveText(/^Waiting on .+'s move$/);
-    return (await button.textContent()).replace('Waiting on ', '').replace("'s move", '').trim();
-}
-
 test.describe('A figure with no weapon in hand', () => {
     test('runs for the weapon on the ground when MOVE is picked with no hex', async ({ adminPage: page }) => {
         await createBattleViaSetup(page, {
@@ -88,7 +73,9 @@ test.describe('A figure with no weapon in hand', () => {
             has: page.locator('.turn-option-name', { hasText: new RegExp(`^${escaped(name)}$`) }),
         });
         const { tarmar } = menuWords();
-        const broadsword = sentencePattern(tarmar.weapon_on_the_ground, { weapon: 'Broadsword' });
+        // The lines name no weapon: the engine's own working, shown beneath
+        // each option, says which it makes for.
+        const aWeapon = sentencePattern(tarmar.weapon_on_the_ground);
 
         let previous = '';
         for (let chooser = 0; chooser < 2; chooser += 1) {
@@ -96,9 +83,9 @@ test.describe('A figure with no weapon in hand', () => {
             if (figure === disarmed) {
                 // The lines say where the engine's own move goes.
                 await expect(row('MOVE').locator('.turn-option-plain'))
-                    .toHaveText(menuLine(tarmar.run, { hexes: '\\d+', aimed: broadsword }));
+                    .toHaveText(menuLine(tarmar.run, { hexes: '\\d+', aimed: aWeapon }));
                 await expect(row('DODGE').locator('.turn-option-plain'))
-                    .toHaveText(new RegExp(`${broadsword}$`));
+                    .toHaveText(new RegExp(`${aWeapon}$`));
                 // MOVE, and no hex picked on the board.
                 await row('MOVE').click();
                 await expect(page.locator('#battle-arena .arena-destination').first()).toBeVisible();

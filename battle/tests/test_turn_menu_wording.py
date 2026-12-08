@@ -51,7 +51,8 @@ line, option or cost changed.
 Recaptured again for tarmar-engine 0.9.29, two lines, with the frozen words'
 new ``weapon_on_the_ground`` and ``nothing_to_run_to``. The MOVE of a figure
 with no weapon in hand no longer closes on the nearest enemy: it makes for a
-weapon lying on the ground, and with neither that nor an enemy it may fight
+weapon lying on the ground ("toward a weapon on the ground", naming none,
+on no captured board), and with neither that nor an enemy it may fight
 in close it goes nowhere (engine #115). The "every letter bare-handed"
 board's forced MOVE and its yielded copy name no enemy and no hex, so they
 read "Stand where you are, since no run gets you nearer to a weapon on the
