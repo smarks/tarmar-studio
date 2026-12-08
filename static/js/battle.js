@@ -920,13 +920,15 @@ if (typeof module !== 'undefined' && module.exports) {
                 controller.textContent = seat.is_you
                     ? 'Played by you'
                     : `Played by ${seat.player}`;
-            } else if (seat.you_decide
-                    && seat.effective_control_mode === 'manual') {
-                // "You" only where being asked is actually true: whoever
-                // runs the battle *would* decide for an automatic figure
-                // if it went manual, which is not the same as playing it.
-                // The server's words for it (issue #136); a payload from
-                // before them shows the line it carries.
+            } else if (seat.is_you || (seat.you_decide
+                    && seat.effective_control_mode === 'manual')) {
+                // "You" only where it is true: the seat you sit in, which
+                // the AI may be playing for you (#252), or a figure you are
+                // asked about by hand. Whoever runs the battle *would*
+                // decide for an automatic figure if it went manual, which
+                // is not the same as playing it. The server's words for it
+                // (issue #136); a payload from before them shows the line
+                // it carries.
                 controller.textContent = seat.own_control_line || seat.control_line;
             } else {
                 controller.textContent = seat.control_line;

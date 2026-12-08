@@ -1105,6 +1105,10 @@ def start_fight(
             # absent, through battle.services.take_seat, which the battle
             # log records.
             seated_character_ids=tuple(character.pk for character in party),
+            # And each is played by hand by whoever sits in it: the session's
+            # fight waits on its players (#853). Seating no longer implies it
+            # (#252), so the fight asks for it.
+            manual_character_ids=tuple(character.pk for character in party),
             character_teams=(PARTY_TEAM,) * len(party),
             beast_teams=(FOE_TEAM,) * len(beast_slugs),
             control_mode=control.AUTOMATIC,
