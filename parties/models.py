@@ -20,13 +20,21 @@ no longer visible to — the party owner included — sees it name-only (see
 beyond the character's name goes through ``characters_visible_to``.
 """
 
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
 from django.conf import settings
 from django.db import models
+from django.db.models import Count, QuerySet
 from django.urls import reverse
 
 from common.helpers import is_owner_or_manager
 
 from .refusal_words import refusal_words
+
+if TYPE_CHECKING:
+    from accounts.models import User
 
 
 class Party(models.Model):
@@ -186,6 +194,53 @@ def live_parties():
     party list, to restore it.
     """
     return Party.objects.filter(is_deleted=False)
+
+
+def listed_parties() -> QuerySet[Party]:
+    """The live parties as a list shows them, newest first.
+
+    Each carries ``member_count``, the number of rows on its roster: every
+    membership, the ones a reader sees name-only included, as the roster
+    itself shows them. The party list and the journal's box (issue #312) both
+    read this, so the two count a roster alike and order parties alike. The pk
+    breaks a tie in ``created_at``, so a row stays on one page (issue #950).
+
+    Returns:
+        :func:`live_parties`, annotated and ordered.
+    """
+    return (
+        live_parties()
+        .annotate(member_count=Count("memberships"))
+        .order_by("-created_at", "-pk")
+    )
+
+
+def parties_joined_by(user: User) -> QuerySet[Party]:
+    """The live parties whose roster holds a character of ``user``'s (#312).
+
+    What the journal lists as the player's parties. A party is the player's
+    by its roster, not by who formed it or what role the reader holds, so a
+    Game Master's journal lists the parties their own characters are in, as a
+    player's does. Which parties anyone may open is the same for every
+    signed-in account: every party not disbanded. :func:`live_parties` states
+    it for this list and the party list, and the party pages apply the same
+    test to the one party they fetch, so nothing listed here fails to open
+    for its reader, and a disbanded party is not here.
+
+    The membership counts whatever became of the character since: one that
+    went private or was deleted keeps its roster row (the module's ruling),
+    and its owner still withdraws it from the party's page, so the party
+    stays among theirs.
+
+    Args:
+        user: The signed-in account.
+
+    Returns:
+        :func:`listed_parties`, narrowed to those parties. One query, with
+        nothing read per party.
+    """
+    own_memberships = PartyMembership.objects.filter(character__user=user)
+    return listed_parties().filter(pk__in=own_memberships.values("party_id"))
 
 
 def disbanded_refusal(party: Party) -> str:

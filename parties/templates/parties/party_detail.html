@@ -59,7 +59,7 @@
                 {% if membership.character.user == user %}yours{% else %}{{ membership.character.user.username }}'s{% endif %}
                 — level {{ membership.character.level }}
             </span>
-            <span class="status-badge {% if membership.character.is_public %}visibility-public{% else %}visibility-private{% endif %}">{{ membership.character.is_public|yesno:"Public,Private" }}</span>
+            {% include "characters/_visibility_badge.html" with character=membership.character %}
             {% else %}
             <strong>{{ membership.character.name }}</strong>
             <span class="party-member-detail">Sheet not visible to you</span>

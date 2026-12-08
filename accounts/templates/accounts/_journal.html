@@ -1,40 +1,71 @@
+{% load account_tags %}
 {% load gm_play %}
 {% load local_time %}
 {% comment %}
-What belongs to the signed-in player (issues #827, #924, #952): their
-characters, their latest Game Master sessions and their battles, read from the
-database on every visit. Rendered by the journal page (accounts/journal.html)
-from the ``journal`` that accounts.views.player_journal builds; the front page
-carries none of it, signed in or out.
+What belongs to the signed-in player (issues #827, #924, #952, #312), read
+from the database on every visit: their characters first, each on a card, with
+the way to create another beside the heading; under them their latest Game
+Master sessions, the parties their characters are in, and their battles.
+Rendered by the journal page (accounts/journal.html) from the ``journal`` that
+accounts.views.player_journal builds; the front page carries none of it,
+signed in or out.
+
+Every word of it is configuration, the [journal] table of
+config/accounts-pages.toml: ``journal_words`` as the file has them, and
+``journal_lines`` (accounts.views.journal_lines) for the sentences that are
+filled first. Nothing is spelt out here.
+
+The buttons stand in .path-actions, whose rules in base.css make a button
+44px tall for a thumb on every page that offers a way on.
 {% endcomment %}
 <section class="journal" id="journal" aria-labelledby="journal-heading">
-    <h1 id="journal-heading">Your journal</h1>
-    <div class="journal-parts">
-        <section class="journal-part" aria-labelledby="your-characters-heading">
-            <h2 id="your-characters-heading">Characters</h2>
+    <h1 id="journal-heading">{{ journal_words.heading }}</h1>
+    <section class="journal-lead" aria-labelledby="your-characters-heading">
+        <div class="journal-lead-head">
+            <h2 id="your-characters-heading">{{ journal_words.characters_heading }}</h2>
             {% if journal.characters %}
-            <ul class="journal-list">
-                {% for character in journal.characters %}
-                <li class="journal-character">
-                    <span class="journal-name">
-                        <a href="{% url 'characters:edit' character.pk %}">{{ character.name }}</a>
-                        <span class="status-badge {{ character.status_css_class }}">{{ character.status }}</span>
-                    </span>
-                    {% play_with_game_master character request.user choose_session=False %}
-                </li>
-                {% endfor %}
-            </ul>
-            <p class="journal-more">
-                <a href="{% url 'characters:list' %}">All {{ journal.character_count }} character{{ journal.character_count|pluralize }}</a>
-                <a href="{% url 'characters:create' %}">Create another</a>
-            </p>
-            {% else %}
-            <p class="journal-empty">You have no characters yet. Everything starts with one.</p>
-            <a href="{% url 'characters:create' %}" class="button" id="journal-first-character">Create your first character</a>
+            <div class="path-actions">
+                <a href="{% url 'characters:create' %}" class="button" id="journal-create-character">{{ journal_words.create_character }}</a>
+            </div>
             {% endif %}
-        </section>
+        </div>
+        {% if journal.characters %}
+        <ul class="journal-characters">
+            {% for character in journal.characters %}
+            <li class="journal-character">
+                <div class="journal-character-head">
+                    <a href="{% url 'characters:edit' character.pk %}">{{ character.name }}</a>
+                    <span class="status-badge {{ character.status_css_class }}">{{ character.status }}</span>
+                    {% if not character.is_complete %}{% include "characters/_incomplete_marks.html" %}{% endif %}
+                    {% include "characters/_visibility_badge.html" %}
+                </div>
+                <dl class="journal-character-attributes">
+                    {% for sheet_label, score in character.core_attribute_scores %}
+                    <div><dt>{{ sheet_label }}</dt><dd>{{ score|default_if_none:"—" }}</dd></div>
+                    {% endfor %}
+                </dl>
+                <div class="journal-character-foot path-actions">
+                    <span class="journal-when">{{ journal_words.created }} {% local_time character.created_at "M d, Y" style="date" %}</span>
+                    {% play_with_game_master character request.user choose_session=False %}
+                </div>
+            </li>
+            {% endfor %}
+        </ul>
+        <p class="journal-more">
+            <a href="{% url 'characters:list' %}">{{ journal_lines.all_characters }}</a>
+        </p>
+        {% else %}
+        <div class="journal-empty-lead">
+            <p>{{ journal_words.no_characters }}</p>
+            <div class="path-actions">
+                <a href="{% url 'characters:create' %}" class="button" id="journal-first-character">{{ journal_words.first_character }}</a>
+            </div>
+        </div>
+        {% endif %}
+    </section>
+    <div class="journal-parts">
         <section class="journal-part" aria-labelledby="your-sessions-heading">
-            <h2 id="your-sessions-heading">{% role_name "ai" "formal" %} sessions</h2>
+            <h2 id="your-sessions-heading">{{ journal_lines.sessions_heading }}</h2>
             {% if journal.sessions %}
             <ul class="journal-list">
                 {% for session in journal.sessions %}
@@ -44,13 +75,29 @@ carries none of it, signed in or out.
                 </li>
                 {% endfor %}
             </ul>
-            <p class="journal-more"><a href="{% url 'gm:chat' %}">Every session</a></p>
+            <p class="journal-more"><a href="{% url 'gm:chat' %}">{{ journal_words.every_session }}</a></p>
             {% else %}
-            <p class="journal-empty">No {% role_name "ai" "formal" %} sessions yet. <a href="{% url 'gm:chat' %}">Sit down with the {% role_name "ai" "formal" %}</a>.</p>
+            <p class="journal-empty">{{ journal_lines.no_sessions }}</p>
+            {% endif %}
+        </section>
+        <section class="journal-part" id="journal-parties" aria-labelledby="your-parties-heading">
+            <h2 id="your-parties-heading">{{ journal_words.parties_heading }}</h2>
+            {% if journal.parties %}
+            <ul class="journal-list">
+                {% for party in journal.parties %}
+                <li>
+                    <a href="{% url 'parties:detail' party.pk %}">{{ party.name }}</a>
+                    <span class="journal-when">{{ party.member_count|party_members_line }}</span>
+                </li>
+                {% endfor %}
+            </ul>
+            <p class="journal-more"><a href="{% url 'parties:list' %}">{{ journal_words.every_party }}</a></p>
+            {% else %}
+            <p class="journal-empty">{{ journal_lines.no_parties }}</p>
             {% endif %}
         </section>
         <section class="journal-part" aria-labelledby="your-battles-heading">
-            <h2 id="your-battles-heading">Battles</h2>
+            <h2 id="your-battles-heading">{{ journal_words.battles_heading }}</h2>
             {% if journal.battles %}
             <ul class="journal-list">
                 {% for battle in journal.battles %}
@@ -60,9 +107,9 @@ carries none of it, signed in or out.
                 </li>
                 {% endfor %}
             </ul>
-            <p class="journal-more"><a href="{% url 'battle:list' %}">Every battle</a></p>
+            <p class="journal-more"><a href="{% url 'battle:list' %}">{{ journal_words.every_battle }}</a></p>
             {% else %}
-            <p class="journal-empty">No battles yet. <a href="{% url 'battle:list' %}">Find or start one</a>.</p>
+            <p class="journal-empty">{{ journal_lines.no_battles }}</p>
             {% endif %}
         </section>
     </div>

@@ -3,7 +3,8 @@
 # page shows when a members-only page sent the visitor there (#204), and the
 # profile's refusals (#238) and its line above an account the viewer may not
 # change. After them, every word of the home page (#312): the invitation to
-# play, the page's own lines, and its guide to the site.
+# play, the page's own lines, every word of the journal, and the guide to the
+# site.
 #
 # Read once at startup (accounts.wording.load_pages_wording); a missing key or
 # an unknown key stops the server there rather than on a page.
@@ -84,6 +85,52 @@ also_in_menu = "Also in the menu: {about} (no account) and {parties} (needs one)
 about_link = "About"
 parties_link = "Parties"
 full_guide = "Full guide → Get Started"
+
+[journal]
+# Every word of a player's journal (#312). First its heading, which is also
+# the page's title and its step in the trail above it.
+heading = "Your journal"
+# The player's characters, which lead the page: their heading and the button
+# beside it, which opens the creation page.
+characters_heading = "Your characters"
+create_character = "Create a character"
+# Before the date on a character's card.
+created = "Created"
+# Under the cards, the link to the whole list. {count} is how many characters
+# the player has: one sentence for one, the other for any other number.
+all_characters_one = "All {count} character"
+all_characters = "All {count} characters"
+# In place of the cards for a player with no character yet: one line, and the
+# button under it, which opens the creation page.
+no_characters = "You have no characters yet. Everything starts with one."
+first_character = "Create your first character"
+# The player's latest sessions. These three lines may name a role as
+# {game_master}, {dm} or {ai_game_master}. every_session is the link under the
+# list.
+sessions_heading = "{ai_game_master} sessions"
+every_session = "Every session"
+# In place of the list for a player with no session yet. {sit_down} is
+# sit_down, drawn as a link to the sessions' page.
+no_sessions = "No {ai_game_master} sessions yet. {sit_down}."
+sit_down = "Sit down with the {ai_game_master}"
+# The parties the player's characters are in. A party's line counts its
+# roster: {count} is the number of members.
+parties_heading = "Parties"
+party_members_one = "{count} member"
+party_members = "{count} members"
+# Under that list, the link to the party list.
+every_party = "Every party"
+# In place of the list for a player none of whose characters is in a party.
+# {every_party} is see_every_party, drawn as a link to the party list.
+no_parties = "None of your characters is in a party yet. {every_party}."
+see_every_party = "See every party"
+# The battles the player made or holds a seat in, and the link under them.
+battles_heading = "Battles"
+every_battle = "Every battle"
+# In place of the list for a player with no battle yet. {find_battle} is
+# find_battle, drawn as a link to the battle list.
+no_battles = "No battles yet. {find_battle}."
+find_battle = "Find or start one"
 
 [guide_names]
 # What the guide calls each part of the site, in the order it lists them.

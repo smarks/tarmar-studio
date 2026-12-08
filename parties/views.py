@@ -19,7 +19,6 @@ party -- a soft delete -- and restore it from the party list (item 18).
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import PermissionDenied
-from django.db.models import Count
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -43,6 +42,7 @@ from .models import (
     addable_characters,
     can_manage_party,
     can_remove_membership,
+    listed_parties,
     manageable_parties,
 )
 from .pickers import addable_picker
@@ -69,14 +69,7 @@ class PartyListView(BreadcrumbMixin, PartyAccessMixin, ListView):
     paginate_by = PAGE_SIZE
 
     def get_queryset(self):
-        return (
-            Party.objects.filter(is_deleted=False)
-            .select_related("owner")
-            .annotate(member_count=Count("memberships"))
-            # The pk breaks a tie in created_at, so a row stays on one page
-            # (issue #950).
-            .order_by("-created_at", "-pk")
-        )
+        return listed_parties().select_related("owner")
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)

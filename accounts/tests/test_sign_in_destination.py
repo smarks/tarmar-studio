@@ -13,18 +13,17 @@ answered the passphrase keeps the ordinary landing -- the player's journal
 since issue #952.
 """
 
-from django.test import TestCase, override_settings
+from django.test import TestCase
 from django.test.client import Client
 
 from accounts.models import User
 from common.middleware import GATE_SESSION_FLAG
-from common.theme import CLASSIC_ARENA_THEME
+from common.test_helpers import ARENA_HOST, with_arena_host
 
 LOGIN_URL = "/tarmar/accounts/login/"
 REGISTER_URL = "/tarmar/accounts/register/"
 BATTLES_URL = "/tarmar/battles/"
 PASSWORD = "gate-trap-password-1"
-ARENA_HOST = "melee.example.com"
 
 
 class SignInDestinationTest(TestCase):
@@ -79,10 +78,7 @@ class SignInDestinationTest(TestCase):
         )
 
 
-@override_settings(
-    ALLOWED_HOSTS=["testserver", ARENA_HOST],
-    THEME_HOSTS={ARENA_HOST: CLASSIC_ARENA_THEME.key},
-)
+@with_arena_host
 class GateAcknowledgesASignedInVisitorTest(TestCase):
     """Reaching the gate signed in should say so, not stare back (issue #694).
 

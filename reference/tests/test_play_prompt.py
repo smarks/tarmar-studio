@@ -23,9 +23,14 @@ from django.test import override_settings
 from django.urls import reverse
 from django.utils.html import escape
 
-from accounts.tests.test_home_page import ARENA_HOST, with_arena_host
 from accounts.wording import AccountsPagesWording, pages_words
-from common.test_helpers import TEST_PASSWORD, BaseTestCase, main_of
+from common.test_helpers import (
+    ARENA_HOST,
+    TEST_PASSWORD,
+    BaseTestCase,
+    main_of,
+    with_arena_host,
+)
 from common.theme import CLASSIC_ARENA_THEME, TARMAR_THEME
 from common.wording import fixed_wording
 from reference.nav import (

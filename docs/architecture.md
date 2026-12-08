@@ -184,6 +184,26 @@ of them. Every word of the page is in `config/accounts-pages.toml`; the
 Battles row says what the battle list says
 (`battle.wording.battle_list_lede`).
 
+The second path ends at the journal (`accounts.views.JournalView`,
+`/tarmar/journal/`), where a sign-in on the studio host lands. Since #312 the
+player's characters lead it: each on a card with its status, whether it is
+public, its six scores (`Character.core_attribute_scores`), its created date
+and the Play button, with a button beside the heading that opens the creation
+page. Under them stand the player's latest sessions, the parties their
+characters are in, and their battles. The parties come from
+`parties/models.py::parties_joined_by`, which narrows `listed_parties`, the
+query the party list reads, to the parties whose roster holds a character of
+the reader's: one query, with each party's roster counted in it. Which parties
+anyone may open is the same for every signed-in account whatever its role,
+every party not disbanded: `live_parties` states it for the lists, and the
+party pages apply the same test to the party they fetch. So the box lists
+nothing its reader cannot open, and a Game Master's journal lists their own
+characters' parties, as a player's does. Every word of the page is `[journal]` in
+`config/accounts-pages.toml`; `accounts/views.py::journal_lines` fills the
+sentences that count something, name a role or end on a link, and the
+templates spell nothing out, which a unit test holds them to. The page's
+buttons stand in `.path-actions`, as the home page's do.
+
 The first path leads into the reference, and every page the reference serves
 to a visitor who is not signed in ends with the same invitation
 (`ReferenceView._invitation`, issue #312): the home page's partial and its
@@ -260,6 +280,11 @@ graph TD
 
     accounts --> common
     accounts --> origami
+    accounts --> characters
+    accounts --> gm
+    accounts --> parties
+    accounts --> battle
+    accounts --> reference
     common --> origami
     common --> engine_pkg
     characters --> common
@@ -292,9 +317,12 @@ graph TD
 
 Notes on the edges, each checkable:
 
-- `characters`, `accounts` and `common` import nothing from `battle`,
-  `parties`, `ruins` or `encounters` at module level. The rules engine does not
-  know the arena exists.
+- `characters` and `common` import nothing from `battle`, `parties`, `ruins`
+  or `encounters` at module level. The rules engine does not know the arena
+  exists. `accounts` reads the other apps for two pages only: the journal
+  (`accounts/views.py::player_journal` lists the player's characters,
+  sessions, parties and battles, each through its own app's query) and the
+  home page's guide (`reference.nav`, `battle.wording`).
 - `gm` is the widest consumer: `gm/fight.py` and `gm/views.py` import
   `battle.profiles`, `battle.models`, `battle.services.create_battle`,
   `battle.access.is_dm` and `battle.views.arena_context`; `gm/roster.py` and

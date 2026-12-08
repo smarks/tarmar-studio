@@ -45,8 +45,14 @@ from accounts.wording import (
 )
 from battle.wording import battle_list_lede
 from common.roles import ROLE_PLACEHOLDER_VALUES
-from common.test_helpers import BaseTestCase, main_of, menu_of
-from common.theme import CLASSIC_ARENA_THEME, TARMAR_THEME
+from common.test_helpers import (
+    ARENA_HOST,
+    BaseTestCase,
+    main_of,
+    menu_of,
+    with_arena_host,
+)
+from common.theme import TARMAR_THEME
 from common.wording import fixed_wording
 from reference.nav import (
     GET_STARTED_PAGE,
@@ -56,11 +62,6 @@ from reference.nav import (
 )
 
 HOME_URL = "/tarmar/"
-ARENA_HOST = "melee.example.com"
-with_arena_host = override_settings(
-    ALLOWED_HOSTS=["testserver", ARENA_HOST],
-    THEME_HOSTS={ARENA_HOST: CLASSIC_ARENA_THEME.key},
-)
 
 #: The title the reference gives each page it publishes to a player, by path.
 REFERENCE_TITLES = process_nav_items(REFERENCE_NAV, is_dm=False)[1]

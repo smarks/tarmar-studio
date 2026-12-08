@@ -23,36 +23,13 @@ const { GUIDE_ROWS } = require('./home-guide');
 const {
     CURIOUS_PATH, CURIOUS_BUTTON, LOG_IN_BUTTON, CREATE_ACCOUNT_BUTTON,
 } = require('./play-invitation');
-const { specAccount, deleteSpecAccountsScript } = require('./accounts');
-const { runDjangoShell, readDjangoJson } = require('./django');
+const { createLongNamedPlayer, deleteSpecAccountsScript } = require('./accounts');
+const { runDjangoShell } = require('./django');
 
 const HOME_URL = '/tarmar/';
 
 const PLAY_PATH = '#path-play';
 const PATH_BUTTONS = '.home-path .path-actions .button';
-
-/**
- * A player whose name is as long as an account's can be, with no space to
- * break at. The sign-up form takes fewer characters, so the account is made
- * in the Django shell, the name padded out to the column's own length.
- * @param {import('@playwright/test').TestInfo} testInfo
- * @returns {{username: string, password: string}}
- */
-function createLongNamedPlayer(testInfo) {
-    const seed = specAccount('longname', 'longname-pass-312', testInfo);
-    const { username } = readDjangoJson(`
-import json
-from django.contrib.auth import get_user_model
-User = get_user_model()
-longest = User._meta.get_field('username').max_length
-username = ${JSON.stringify(seed.username)}.ljust(longest, 'w')
-user, _created = User.objects.get_or_create(username=username)
-user.set_password(${JSON.stringify(seed.password)})
-user.save()
-print('LONG_NAMED_PLAYER', json.dumps({'username': username}))
-`, 'LONG_NAMED_PLAYER');
-    return { username, password: seed.password };
-}
 
 /**
  * Both paths end, buttons and all, on the first screen.

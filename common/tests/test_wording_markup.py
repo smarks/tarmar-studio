@@ -5,13 +5,14 @@ its ``{names}`` stand, and ``link_markup`` builds the link that usually goes
 there: the door's line naming where to write, the home page's line about the
 menu. What reaches the page as markup has to be only what the code built, so
 the sentence, the link's words and its address are each escaped, and a link
-may open only a path of this site, a web page or a letter.
+may open only a path of this site, a web page or a letter. ``counted`` picks
+the sentence for one of a thing or for any other number.
 """
 
 from django.test import SimpleTestCase
 from django.utils.safestring import SafeString, mark_safe
 
-from common.wording import fill_with_markup, link_markup
+from common.wording import counted, fill_with_markup, link_markup
 
 
 class LinkMarkupTest(SimpleTestCase):
@@ -105,3 +106,20 @@ class FillWithMarkupTest(SimpleTestCase):
         line = fill_with_markup("Hello, {name}.", name="{name} {0} {other}")
 
         self.assertEqual(line, "Hello, {name} {0} {other}.")
+
+
+class CountedTest(SimpleTestCase):
+    """The sentence that counts a thing: one for one, another for the rest."""
+
+    ONE = "{count} member"
+    MANY = "{count} members"
+
+    def test_exactly_one_takes_the_sentence_for_one(self) -> None:
+        self.assertEqual(counted(self.ONE, self.MANY, 1), "1 member")
+
+    def test_every_other_number_takes_the_other_none_included(self) -> None:
+        for count, line in ((0, "0 members"), (2, "2 members"), (21, "21 members")):
+            self.assertEqual(counted(self.ONE, self.MANY, count), line)
+
+    def test_a_sentence_need_not_say_the_number(self) -> None:
+        self.assertEqual(counted("A lone member", self.MANY, 1), "A lone member")

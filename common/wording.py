@@ -277,6 +277,24 @@ def fill_with_markup(sentence: str, **markup: str) -> SafeString:
     return format_html(str(escape(sentence)), **markup)
 
 
+def counted(one: str, many: str, count: int) -> str:
+    """The sentence that counts ``count`` of a thing, filled.
+
+    A wording file says a count twice, so each reads as a sentence: once for
+    exactly one (``party_members_one``) and once for any other number
+    (``party_members``).
+
+    Args:
+        one: The sentence for exactly one. It may use ``{count}``.
+        many: The sentence for any other number, none included.
+        count: How many there are.
+
+    Returns:
+        The sentence chosen, with ``{count}`` filled.
+    """
+    return (one if count == 1 else many).format(count=count)
+
+
 def fixed_wording[Wording](wording_type: type[Wording]) -> Wording:
     """Every sentence of ``wording_type`` as ``"<table>.<key> {name} ..."``.
 

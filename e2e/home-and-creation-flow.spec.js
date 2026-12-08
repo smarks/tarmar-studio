@@ -9,6 +9,8 @@
  *   It now lists their characters, sessions and battles -- on a page of their
  *   own since #924, the journal since #952, reached from the site menu and
  *   where a sign-in lands, so the front page stays the same for everyone.
+ *   Since #312 the characters lead it, each on a card (journal-page.spec.js
+ *   holds that layout to a phone).
  * - #828: the sheet had no way to take the character to the Game Master. It
  *   now attaches the character to a new or chosen session and opens it.
  *
@@ -120,8 +122,10 @@ test.describe('the journal shows the player what is theirs (#827, #924, #952)', 
         // The fixture's own sign-in, by the menu's Login link with no next.
         await loginAs(page, TEST_WATCHER);
         await expect(page).toHaveURL(new RegExp(`${JOURNAL_URL}$`));
-        await expect(page.locator('#journal-heading')).toHaveText('Your journal');
-        await expect(page).toHaveTitle('Your journal');
+        // The page's words are configuration (issue #312), so the heading is
+        // found by its id; the title says what it says.
+        await expect(page.locator('#journal-heading')).toBeVisible();
+        await expect(page).toHaveTitle(await page.locator('#journal-heading').innerText());
 
         await page.goto('/');
         await expect(page).toHaveURL(new RegExp(`${HOME_URL}$`));
@@ -141,7 +145,7 @@ test.describe('the journal shows the player what is theirs (#827, #924, #952)', 
         await loginAs(page, TEST_WATCHER);
         await page.goto(OLD_TABLE_URL);
         await expect(page).toHaveURL(new RegExp(`${JOURNAL_URL}$`));
-        await expect(page.locator('#journal-heading')).toHaveText('Your journal');
+        await expect(page.locator('#journal-heading')).toBeVisible();
     });
 
     test('the front page carries no journal; the menu leads to it', async ({ page }) => {
@@ -156,7 +160,7 @@ test.describe('the journal shows the player what is theirs (#827, #924, #952)', 
         await page.click('#menuToggle');
         await page.locator('#menu a', { hasText: 'Journal' }).click();
         await expect(page).toHaveURL(new RegExp(`${JOURNAL_URL}$`));
-        await expect(page.locator('#journal-heading')).toHaveText('Your journal');
+        await expect(page.locator('#journal-heading')).toBeVisible();
         await expect(page.locator('.home-paths')).toHaveCount(0);
         await expect(page.locator('.site-guide')).toHaveCount(0);
     });
@@ -164,7 +168,7 @@ test.describe('the journal shows the player what is theirs (#827, #924, #952)', 
     test('a player with no characters is offered a first one', async ({ page }, testInfo) => {
         await loginAs(page, TEST_WATCHER);
         await atEveryWidth(page, JOURNAL_URL, 'journal-empty', testInfo, async () => {
-            await expect(page.locator('#journal-heading')).toHaveText('Your journal');
+            await expect(page.locator('#journal-heading')).toBeVisible();
             await expect(page.locator('#journal-first-character')).toBeVisible();
         });
 
@@ -175,7 +179,7 @@ test.describe('the journal shows the player what is theirs (#827, #924, #952)', 
     test('a player finds their character and plays it from the journal', async ({ page }, testInfo) => {
         test.setTimeout(90000);
         await loginAs(page, TEST_USER);
-        // Long enough to wrap at 390px, where the button must keep its column.
+        // Long enough to wrap at 390px, where the card must hold it.
         const name = uniqueName('Home of the Northern Marches');
         await createCharacter(page, name);
         const sheetPath = new URL(page.url()).pathname;
@@ -185,13 +189,17 @@ test.describe('the journal shows the player what is theirs (#827, #924, #952)', 
             const link = row.locator(`a[href="${sheetPath}"]`);
             const play = row.getByRole('button', { name: `Play ${name} with the ${ROLE_NAMES.ai.formal}` });
             await expect(link).toHaveText(name);
-            await expect(row.locator('.status-badge')).toHaveText('Ready');
+            await expect(row.locator('.status-badge')).toHaveText(['Ready', 'Private']);
             await expect(play).toBeVisible();
-            // The button sits beside the name, never on a line of its own.
+            // Since issue #312 each character has a card: the button stands
+            // at its foot, under the name and inside the card's own edges.
             const linkBox = await link.boundingBox();
             const playBox = await play.boundingBox();
-            expect(playBox.x).toBeGreaterThan(linkBox.x + 20);
-            expect(playBox.y).toBeLessThan(linkBox.y + linkBox.height);
+            const cardBox = await row.boundingBox();
+            expect(playBox.y).toBeGreaterThanOrEqual(linkBox.y + linkBox.height);
+            expect(playBox.x).toBeGreaterThanOrEqual(cardBox.x);
+            expect(playBox.x + playBox.width).toBeLessThanOrEqual(cardBox.x + cardBox.width);
+            expect(playBox.y + playBox.height).toBeLessThanOrEqual(cardBox.y + cardBox.height);
         });
 
         await page.goto(JOURNAL_URL);

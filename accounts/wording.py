@@ -3,9 +3,9 @@
 Content, not code (the house rule of 2026-10-17, issue #77): the headings of
 the sections this site adds to the admin's account pages live in
 ``config/accounts-admin.toml``, and the words the sign-up, sign-in and profile
-pages show a visitor (#203, #204), with every word of the home page (#312),
-in ``config/accounts-pages.toml``; Spencer edits both with no Python.
-settings.py reads each once at startup, into
+pages show a visitor (#203, #204), with every word of the home page and of
+the journal (#312), in ``config/accounts-pages.toml``; Spencer edits both
+with no Python. settings.py reads each once at startup, into
 ``settings.ACCOUNTS_ADMIN_WORDING`` through :func:`load_admin_wording` and
 ``settings.ACCOUNTS_PAGES_WORDING`` through :func:`load_pages_wording`;
 :func:`common.wording.load_wording` checks them there, so a missing key stops
@@ -146,6 +146,53 @@ class HomeWords:
 
 
 @dataclass(frozen=True)
+class JournalWords:
+    """Every word of a player's journal (issue #312).
+
+    Its heading, then its four parts in the order the page sets them: the
+    characters, the sessions, the parties and the battles. A line that counts
+    has one sentence for one and another for any other number; a line that
+    stands in for an empty list names the link it ends on, whose words are a
+    sentence of their own. The sessions' lines may name a role, as
+    ``{game_master}``, ``{dm}`` or ``{ai_game_master}``.
+    """
+
+    #: The page's title, its heading and its step in the trail.
+    heading: str = sentence()
+
+    characters_heading: str = sentence()
+    create_character: str = sentence()
+    #: Before the date on a character's card.
+    created: str = sentence()
+    #: Under the cards, the link to the whole list: {count} characters.
+    all_characters_one: str = sentence("count")
+    all_characters: str = sentence("count")
+    no_characters: str = sentence()
+    first_character: str = sentence()
+
+    sessions_heading: str = sentence(*ROLE_PLACEHOLDERS)
+    every_session: str = sentence()
+    #: {sit_down} is ``sit_down``, drawn as a link to the sessions' page.
+    no_sessions: str = sentence("sit_down", *ROLE_PLACEHOLDERS, required=("sit_down",))
+    sit_down: str = sentence(*ROLE_PLACEHOLDERS)
+
+    parties_heading: str = sentence()
+    #: A party's roster, counted: {count} members.
+    party_members_one: str = sentence("count")
+    party_members: str = sentence("count")
+    every_party: str = sentence()
+    #: {every_party} is ``see_every_party``, drawn as a link to the party list.
+    no_parties: str = sentence("every_party", required=("every_party",))
+    see_every_party: str = sentence()
+
+    battles_heading: str = sentence()
+    every_battle: str = sentence()
+    #: {find_battle} is ``find_battle``, drawn as a link to the battle list.
+    no_battles: str = sentence("find_battle", required=("find_battle",))
+    find_battle: str = sentence()
+
+
+@dataclass(frozen=True)
 class GuideNameWords:
     """What the guide to the site calls each part, one field per row.
 
@@ -210,6 +257,7 @@ class AccountsPagesWording:
     profile: ProfileWords
     invitation: InvitationWords
     home: HomeWords
+    journal: JournalWords
     guide_names: GuideNameWords
     guide_lines: GuideLineWords
     guide_accounts: GuideAccountWords

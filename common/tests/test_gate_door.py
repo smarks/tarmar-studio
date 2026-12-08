@@ -33,8 +33,8 @@ from common.gate import DEV_GATE_PASSPHRASE, GATE_PATH, gate_help_line
 from common.middleware import GateRateLimitMiddleware, door_help
 from common.public_paths import LOGIN_PATH
 from common.refusal_words import CommonRefusalWords, load_refusal_words, refusal_words
-from common.test_helpers import mark_gate_passed
-from common.theme import CLASSIC_ARENA_THEME, TARMAR_THEME, THEMES
+from common.test_helpers import ARENA_HOST, mark_gate_passed, with_arena_host
+from common.theme import TARMAR_THEME, THEMES
 from common.wording import fixed_wording
 
 if TYPE_CHECKING:
@@ -43,7 +43,6 @@ if TYPE_CHECKING:
 
 GATED_PAGE = "/tarmar/"
 WRONG_PASSPHRASE = "gandalf"
-ARENA_HOST = "melee.example.com"
 #: One hint, so the tests know which sentence to find the help line under.
 TEST_GATE_HINTS = ("Read the door again.",)
 TEST_HINT_THRESHOLD = 3
@@ -62,10 +61,6 @@ FIRST_SUBMIT_BUTTON = re.compile(
 #: the height a phone shows with its own bars up.
 LOCKOUT_PHONE_STYLES = "min-height: 100svh"
 
-with_arena_host = override_settings(
-    ALLOWED_HOSTS=["testserver", ARENA_HOST],
-    THEME_HOSTS={ARENA_HOST: CLASSIC_ARENA_THEME.key},
-)
 with_test_hints = override_settings(
     GATE_HINTS=TEST_GATE_HINTS, GATE_HINT_AFTER_WRONG_GUESSES=TEST_HINT_THRESHOLD
 )
