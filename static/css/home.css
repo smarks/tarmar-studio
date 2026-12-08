@@ -53,21 +53,11 @@ main.home-page {
     margin-bottom: 1.1rem;
     overflow-wrap: anywhere;
 }
-.path-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.6rem;
+/* The buttons themselves are base.css's (.path-actions), shared with the
+   invitation at the foot of a reference page. Here they sit at the bottom of
+   their box. */
+.home-path .path-actions {
     margin-top: auto;
-}
-/* 44px tall for a thumb. The gap spaces the buttons, so .button's own margin,
-   which would push the first one off the sentence's left edge, is dropped. */
-.path-actions .button {
-    display: inline-flex;
-    align-items: center;
-    min-height: 44px;
-    margin: 0;
-    padding: 0.6rem 1.2rem;
-    font-size: 1.05rem;
 }
 
 /* The guide: a row for each part of the site, as name, line and what account
@@ -176,10 +166,6 @@ main.home-page {
         font-size: 1.02rem;
         line-height: 1.35;
         margin-bottom: 0.4rem;
-    }
-    .path-actions .button {
-        padding: 0.5rem 1rem;
-        font-size: 1rem;
     }
     .site-guide {
         padding: 1.1rem 1.25rem 0.75rem;

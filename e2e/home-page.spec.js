@@ -12,21 +12,22 @@
  *
  * The page's words are configuration, so nothing here is found by its text:
  * the paths by their ids, the guide's rows by their data-guide keys, and the
- * invitation's two buttons by their classes.
+ * invitation's two buttons by their classes (./play-invitation).
  */
 
 const { test, expect, loginAs, scrollsSideways, TEST_WATCHER } = require('./fixtures');
 const {
-    PHONE_SCREEN, SMALL_PHONE_SCREEN, inEitherFont, expectTouchTarget,
+    PHONE_SCREEN, SMALL_PHONE_SCREEN, LAPTOP_SCREEN, inEitherFont, expectTouchTarget,
 } = require('./phone-layout');
 const { GUIDE_ROWS } = require('./home-guide');
+const {
+    CURIOUS_PATH, CURIOUS_BUTTON, LOG_IN_BUTTON, CREATE_ACCOUNT_BUTTON,
+} = require('./play-invitation');
 const { specAccount, deleteSpecAccountsScript } = require('./accounts');
 const { runDjangoShell, readDjangoJson } = require('./django');
 
 const HOME_URL = '/tarmar/';
-const LAPTOP_SCREEN = { width: 1280, height: 800 };
 
-const CURIOUS_PATH = '#path-curious';
 const PLAY_PATH = '#path-play';
 const PATH_BUTTONS = '.home-path .path-actions .button';
 
@@ -90,8 +91,8 @@ test.describe('the home page for a visitor who is not signed in', () => {
         await page.setViewportSize(PHONE_SCREEN);
         await page.goto(HOME_URL);
 
-        await expect(page.locator(`${PLAY_PATH} .invitation-log-in`)).toBeVisible();
-        await expect(page.locator(`${PLAY_PATH} .invitation-create-account`)).toBeVisible();
+        await expect(page.locator(`${PLAY_PATH} ${LOG_IN_BUTTON}`)).toBeVisible();
+        await expect(page.locator(`${PLAY_PATH} ${CREATE_ACCOUNT_BUTTON}`)).toBeVisible();
         await inEitherFont(page, async (font) => {
             await expectBothPathsOnTheFirstScreen(page, `signed out${font}`);
             expect(await scrollsSideways(page), `the home page scrolls sideways${font}`).toBe(false);
@@ -138,8 +139,8 @@ test.describe('the home page for a visitor who is not signed in', () => {
 
     test('the curious path opens the Introduction', async ({ page }) => {
         await page.goto(HOME_URL);
-        const introduction = await page.locator(`${CURIOUS_PATH} .button`).getAttribute('href');
-        await page.locator(`${CURIOUS_PATH} .button`).click();
+        const introduction = await page.locator(CURIOUS_BUTTON).getAttribute('href');
+        await page.locator(CURIOUS_BUTTON).click();
         await page.waitForURL(url => url.pathname === introduction);
         expect(new URL(page.url()).pathname).toBe(introduction);
         // The reference answers a page it does not have with a 200 and no
@@ -151,11 +152,11 @@ test.describe('the home page for a visitor who is not signed in', () => {
 
     test('the play path leads to the login page and to the sign-up page', async ({ page }) => {
         await page.goto(HOME_URL);
-        await page.locator(`${PLAY_PATH} .invitation-log-in`).click();
+        await page.locator(`${PLAY_PATH} ${LOG_IN_BUTTON}`).click();
         await expect(page).toHaveURL(/\/tarmar\/accounts\/login\/$/);
 
         await page.goto(HOME_URL);
-        await page.locator(`${PLAY_PATH} .invitation-create-account`).click();
+        await page.locator(`${PLAY_PATH} ${CREATE_ACCOUNT_BUTTON}`).click();
         await expect(page).toHaveURL(/\/tarmar\/accounts\/register\/$/);
     });
 });
@@ -167,8 +168,8 @@ test.describe('the home page for a visitor who is signed in', () => {
         await page.goto(HOME_URL);
 
         // No invitation: the one button on the second path is the journal's.
-        await expect(page.locator(`${PLAY_PATH} .invitation-log-in`)).toHaveCount(0);
-        await expect(page.locator(`${PLAY_PATH} .invitation-create-account`)).toHaveCount(0);
+        await expect(page.locator(`${PLAY_PATH} ${LOG_IN_BUTTON}`)).toHaveCount(0);
+        await expect(page.locator(`${PLAY_PATH} ${CREATE_ACCOUNT_BUTTON}`)).toHaveCount(0);
         const journalButton = page.locator(`${PLAY_PATH} .button`);
         await expect(journalButton).toHaveCount(1);
         await inEitherFont(page, async (font) => {

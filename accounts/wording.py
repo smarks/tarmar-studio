@@ -105,12 +105,15 @@ class InvitationWords:
 
     One sentence and the labels of the two buttons under it, declared once
     for every page that extends the invitation to a visitor who is not signed
-    in. The home page is the first.
+    in: the home page, and every page of the reference, at its foot.
     """
 
     play: str = sentence()
     log_in: str = sentence()
     create_account: str = sentence()
+    #: The name a screen reader gives the box the invitation stands in at
+    #: the foot of a reference page.
+    box_label: str = sentence()
 
 
 @dataclass(frozen=True)

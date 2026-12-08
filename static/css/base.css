@@ -606,6 +606,30 @@ th {
 .button:hover, a.button:hover {
     background: var(--colour-ink-secondary);
 }
+/* The buttons under a sentence that offers a way on (issue #312): the home
+   page's two paths, and the invitation to play wherever a page extends it
+   (accounts/partials/play_invitation.html). They wrap when they must and are
+   44px tall for a thumb. The gap spaces them, so .button's own margin, which
+   would push the first one off the sentence's left edge, is dropped. */
+.path-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+}
+.path-actions .button {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    margin: 0;
+    padding: 0.6rem 1.2rem;
+    font-size: 1.05rem;
+}
+@media (max-width: 600px) {
+    .path-actions .button {
+        padding: 0.5rem 1rem;
+        font-size: 1rem;
+    }
+}
 /* A submitting .button is a size larger than a link .button: the size the
    bare submit rule used to impose, now declared by the family (#477). */
 .button[type="submit"] {

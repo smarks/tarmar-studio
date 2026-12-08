@@ -184,6 +184,20 @@ of them. Every word of the page is in `config/accounts-pages.toml`; the
 Battles row says what the battle list says
 (`battle.wording.battle_list_lede`).
 
+The first path leads into the reference, and every page the reference serves
+to a visitor who is not signed in ends with the same invitation
+(`ReferenceView._invitation`, issue #312): the home page's partial and its
+`[invitation]` words, in a box at the foot of the article
+(`reference/reference.html`), so the two pages cannot say different things.
+Its buttons carry no `next`, so a sign-in from there lands where every plain
+sign-in does (`signed_in_landing_url`): on the studio host the journal, where
+characters are made, and on the arena host, which serves the reference too,
+the battle list. A signed-in visitor gets no box; nor does a visitor
+refused a Game Master's page or told a page is not there, under which it would
+read as the way to that page; nor the search page, which is passed through and
+not read to its foot. The buttons' rules (`.path-actions`) are in `base.css`,
+shared by both pages.
+
 ---
 
 ## 2. Application map

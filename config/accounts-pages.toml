@@ -46,11 +46,15 @@ outranked = "This account ranks above yours, so you can see its details here but
 
 [invitation]
 # The invitation to play, in Spencer's words, and the two buttons under it
-# (#312). Shown on the home page to a visitor who is not signed in. Declared
-# once here for every page that extends it, so they all say one thing.
+# (#312). Shown to a visitor who is not signed in: on the home page, and at
+# the foot of every page of the reference. Declared once here for every page
+# that extends it, so they all say one thing.
 play = "If you're here to play, please log in or create an account so that you can create characters and play."
 log_in = "Log in"
 create_account = "Create an account"
+# What a screen reader calls the box the invitation stands in at the foot of
+# a reference page. It is not printed on the page.
+box_label = "Play"
 
 [home]
 # The home page (#312). Its heading, then three lines saying what the game is:

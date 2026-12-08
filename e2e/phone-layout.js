@@ -15,6 +15,8 @@ const { expect } = require('./fixtures');
 const PHONE_SCREEN = { width: 390, height: 664 };
 /** The same of the smallest phone still in use. */
 const SMALL_PHONE_SCREEN = { width: 320, height: 568 };
+/** A laptop, for what a spec holds a page to once there is room. */
+const LAPTOP_SCREEN = { width: 1280, height: 800 };
 /** The least a control may measure, top to bottom, for a thumb to hit it. */
 const TOUCH_TARGET_HEIGHT = 44;
 /** A wide typeface forced on the whole page: Verdana where there is one, DejaVu Sans where not. */
@@ -52,6 +54,7 @@ async function expectTouchTarget(control, name) {
 module.exports = {
     PHONE_SCREEN,
     SMALL_PHONE_SCREEN,
+    LAPTOP_SCREEN,
     inEitherFont,
     expectTouchTarget,
 };
