@@ -45,7 +45,7 @@ test.describe('The sheet states the loaded canon\'s numbers (#68)', () => {
         const rules = loadedCharacterRules();
         await loginAs(page, TEST_USER);
         await createCharacter(page, 'Prose Rollwright');
-        const id = Number(characterIdFromUrl(page));
+        const id = characterIdFromUrl(page);
         // Nothing recorded yet, as a character started in a Games Master
         // session is: the point buy and every roll are open.
         runDjangoShell(
@@ -106,7 +106,7 @@ test.describe('The sheet states the loaded canon\'s numbers (#68)', () => {
         const survival = loadedSkillRules().survival_roll;
         await loginAs(page, TEST_USER);
         await createCharacter(page, 'Prose Agewright');
-        const id = Number(characterIdFromUrl(page));
+        const id = characterIdFromUrl(page);
         runDjangoShell(
             'from characters.models import Character; '
             + `Character.objects.filter(pk=${id}).update(age=${aging.horizon_age})`

@@ -27,14 +27,15 @@ function sessionIdFrom(output) {
  * would send them.
  *
  * @param {string} fullResponse - the reply's whole text
- * @param {object} [notices] - the done frame's notices, when the turn has any
+ * @param {object} [doneFields] - what else the done frame carries, such as
+ *     the turn's ``notices`` or the ``session_id`` it was saved to
  * @returns {string}
  */
-function sseBody(fullResponse, notices) {
+function sseBody(fullResponse, doneFields = {}) {
     return [
         `data: ${JSON.stringify({ token: fullResponse })}`,
         '',
-        `data: ${JSON.stringify({ done: true, full_response: fullResponse, notices })}`,
+        `data: ${JSON.stringify({ done: true, full_response: fullResponse, ...doneFields })}`,
         '',
         '',
     ].join('\n');

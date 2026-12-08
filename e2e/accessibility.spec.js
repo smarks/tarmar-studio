@@ -33,7 +33,7 @@ const { uniqueName } = require('./unique-name');
 const { readDjangoShell } = require('./django');
 const { violations, describe } = require('./axe');
 const { battleIdFromUrl } = require('./battle-turn');
-const { sessionIdFrom } = require('./gm-session');
+const { sessionIdFrom, sseBody } = require('./gm-session');
 
 //: The three widths the review walked, and the three this must hold at.
 const VIEWPORTS = [
@@ -246,13 +246,7 @@ test.describe('a keyboard user can see where the focus is', () => {
             await route.fulfill({
                 status: 200,
                 contentType: 'text/event-stream',
-                body: [
-                    `data: ${JSON.stringify({ token: reply })}`,
-                    '',
-                    `data: ${JSON.stringify({ done: true, full_response: reply })}`,
-                    '',
-                    '',
-                ].join('\n'),
+                body: sseBody(reply),
             });
         });
         await page.fill('#user-input', 'I approach the gate.');

@@ -180,7 +180,7 @@ test.describe('Character sheet — the Origin and its skill (issue #754)', () =>
     test('changing the Origin moves its skill in the list, with no reload', async ({ page }) => {
         await loginAs(page, TEST_USER);
         await createCharacter(page);
-        const id = Number(characterIdFromUrl(page));
+        const id = characterIdFromUrl(page);
         // A City character holding the City's point, before literacy is
         // rolled, whose player chose the Origin: no roll in the dice log or on
         // the record (Character.rolled_fields, issue #157). This
@@ -210,7 +210,7 @@ test.describe('Character sheet — the Origin and its skill (issue #754)', () =>
     test('an Origin nobody rolled is marked, and its player rolls it once', async ({ page }) => {
         await loginAs(page, TEST_USER);
         await createCharacter(page);
-        const id = Number(characterIdFromUrl(page));
+        const id = characterIdFromUrl(page);
         // A character a session started before #754, as migration 0021 left it.
         runDjangoShell(
             'from characters.models import Character; '

@@ -79,7 +79,7 @@ const ATTACK_CHARACTER = {
  * Give the player ATTACK_CHARACTER and land on its edit page. Seeded rather
  * than imported: a player's import keeps no rolled or earned value (#744).
  * @param {import('@playwright/test').Page} page
- * @returns {Promise<string>} The character's id.
+ * @returns {Promise<number>} The character's id.
  */
 async function importAttackCharacter(page) {
     return seedCharacterFromExport(page, TEST_USER, ATTACK_CHARACTER);

@@ -29,7 +29,7 @@ const { test, expect, TEST_USER, advanceTurn, confirmTurn } = require('./fixture
 const { uniqueName } = require('./unique-name');
 const { stopCoverage } = require('./coverage');
 const { rulingWords, chosenBy } = require('./rulings');
-const { filled } = require('./turn-menu');
+const { filledSentence } = require('./turn-menu');
 const { openTheWizardsStage } = require('./wizard-stage');
 const { violations, describe } = require('./axe');
 const {
@@ -80,12 +80,12 @@ test.describe('Crafting a working', () => {
         // the menu offers, none pressed and the confirm refused until one is.
         const control = playerPage.locator('#turn-panel .turn-cast-stage .turn-craft');
         await expect(control.locator('.turn-craft-label')).toHaveText(
-            filled(panel.craft_label, { skill: facts.skillLabel, tier_cap: facts.tierCap })
+            filledSentence(panel.craft_label, { skill: facts.skillLabel, tier_cap: facts.tierCap })
         );
         const tier = control.locator(`.turn-craft-tier[data-working="${working.key}"]`);
         await expect(tier).toHaveAttribute('aria-pressed', 'false');
         await expect(tier.locator('.turn-spell-name')).toHaveText(
-            filled(panel.craft_tier, { tier: working.tier })
+            filledSentence(panel.craft_tier, { tier: working.tier })
         );
         await expect(confirm).toBeDisabled();
         await tier.click();
@@ -105,13 +105,13 @@ test.describe('Crafting a working', () => {
         })).toHaveCount(1);
         const events = playerPage.locator('.battle-event');
         await expect(events.filter({
-            hasText: filled(log.craft_begun, {
+            hasText: filledSentence(log.craft_begun, {
                 name: mageName, working: working.name, turn: 1, turns: working.turns,
             }),
         })).toHaveCount(1);
         const mageCard = playerPage.locator('.combatant-card', { hasText: mageName });
         const standing = mageCard.locator('.combatant-crafting');
-        await expect(standing).toHaveText(filled(said.card_naming, {
+        await expect(standing).toHaveText(filledSentence(said.card_naming, {
             working: working.name, target: foeName, done: 1, turns: working.turns,
         }));
 
@@ -122,7 +122,7 @@ test.describe('Crafting a working', () => {
             await expect(continuation).toHaveCount(1, { timeout: 15000 });
             await expect(continuation).toHaveAttribute('data-working', working.key);
             await expect(continuation.locator('.turn-option-plain')).toHaveText(
-                filled(said.craft_continue, {
+                filledSentence(said.craft_continue, {
                     working: working.name, turn, turns: working.turns,
                 })
             );
@@ -136,7 +136,7 @@ test.describe('Crafting a working', () => {
             await confirmTurn(confirm);
             await expect(playerPage.locator('#battle-turn')).toHaveText(String(turn));
             await expect(events.filter({
-                hasText: filled(log.craft_continued, {
+                hasText: filledSentence(log.craft_continued, {
                     name: mageName, working: working.name, turn, turns: working.turns,
                 }),
             })).toHaveCount(1);
@@ -145,13 +145,13 @@ test.describe('Crafting a working', () => {
         // The last turn ends with the working going off, its drain, and the
         // mage felled by it; the craft no longer stands.
         await expect(events.filter({
-            hasText: filled(log.completed, { name: mageName, working: working.name }),
+            hasText: filledSentence(log.completed, { name: mageName, working: working.name }),
         })).toHaveCount(1);
         await expect(events.filter({
-            hasText: filled(log.drain, { name: mageName }),
+            hasText: filledSentence(log.drain, { name: mageName }),
         })).toHaveCount(1);
         await expect(events.filter({
-            hasText: filled(log.drain_collapse, { name: mageName }),
+            hasText: filledSentence(log.drain_collapse, { name: mageName }),
         })).toHaveCount(1);
         await expect(mageCard).toHaveClass(/is-down/);
         await expect(standing).toHaveCount(0);
@@ -190,21 +190,21 @@ test.describe('Crafting a working', () => {
         await expect(playerPage.locator('.event-roll', { hasText: 'concentration' }))
             .toContainText(`= ${roll.natural}`);
         await expect(playerPage.locator('.battle-event').filter({
-            hasText: filled(log.craft_kept, {
+            hasText: filledSentence(log.craft_kept, {
                 name: mageName, working: working.name,
                 natural: roll.natural, target: roll.target,
             }),
         })).toHaveCount(1);
         const standing = playerPage.locator('.combatant-card', { hasText: mageName })
             .locator('.combatant-crafting');
-        await expect(standing).toHaveText(filled(said.card_naming, {
+        await expect(standing).toHaveText(filledSentence(said.card_naming, {
             working: working.name, done: 1, turns: working.turns,
         }));
 
         // The next turn offers the craft's continuation.
         await advanceTurn(adminPage);
         await expect(playerPage.locator('#turn-panel .turn-option-craft .turn-option-plain'))
-            .toHaveText(filled(said.craft_continue, {
+            .toHaveText(filledSentence(said.craft_continue, {
                 working: working.name, turn: 2, turns: working.turns,
             }), { timeout: 15000 });
 

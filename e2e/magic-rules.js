@@ -66,7 +66,7 @@ print("SPELLS " + json.dumps([
 /**
  * What the record holds after a cast in the story (issue #18): the newest
  * history line under the cast's field and the Mana in hand.
- * @param {string | number} characterId
+ * @param {number} characterId
  * @returns {{line: string, current_mana: number}}
  */
 function lastStoryCast(characterId) {
@@ -74,7 +74,7 @@ function lastStoryCast(characterId) {
 import json
 from characters.models import Character
 from characters.views.mechanics import CAST_HISTORY_FIELD
-character = Character.objects.get(pk=${Number(characterId)})
+character = Character.objects.get(pk=${characterId})
 lines = [entry["new"] for entry in character.history if entry["field"] == CAST_HISTORY_FIELD]
 print("CAST " + json.dumps({"line": lines[-1], "current_mana": character.current_mana}))
 `, 'CAST');

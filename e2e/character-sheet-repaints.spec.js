@@ -28,8 +28,10 @@ const { markThePage, stillTheSamePage } = require('./page-mark');
 /**
  * Seed a character for the test user and return its id.
  * @param {string} name
- * @param {string} fields - Python keyword arguments, single-quoted strings
- *   only (the script goes through `manage.py shell -c "..."`).
+ * @param {string} fields - Python keyword arguments, spliced into the
+ *   seeding script as written (it reaches Django as one argument, through no
+ *   shell, so any quote is safe).
+ * @returns {number}
  */
 function seedCharacter(name, fields) {
     const output = readDjangoShell(`
@@ -43,7 +45,7 @@ print('CHARACTER', Character.objects.create(user=user, **values).pk)
 `.trim().replace(/\n/g, '; '));
     const match = output.match(/CHARACTER (\d+)/);
     expect(match, `no character id in: ${output}`).not.toBeNull();
-    return match[1];
+    return Number(match[1]);
 }
 
 /**
@@ -53,7 +55,7 @@ print('CHARACTER', Character.objects.create(user=user, **values).pk)
  * capacity. The page is held to the server; that the server follows the
  * loaded rules is the Python tests' business.
  * @param {import('@playwright/test').Page} page
- * @param {string} characterId
+ * @param {number} characterId
  * @returns {Promise<object>} the server's values (``sheetValues``)
  */
 async function expectTheServersLoadAndGaits(page, characterId) {

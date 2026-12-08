@@ -56,7 +56,7 @@ test('a bad body at another player\'s character is 403, at your own 400', async 
         // The page's own character, made as every spec makes one, so it is
         // the signed-in player's.
         await createCharacter(page);
-        const mine = Number(characterIdFromUrl(page));
+        const mine = characterIdFromUrl(page);
 
         expect(await postRaw(page, `/tarmar/characters/${theirs}/update-field/`, '{not json')).toBe(403);
         expect(await postRaw(page, `/tarmar/characters/${mine}/update-field/`, '{not json')).toBe(400);

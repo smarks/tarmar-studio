@@ -10,7 +10,7 @@
 const { test, expect, escaped, confirmTurn } = require('./fixtures');
 const { menuWords, menuLine } = require('./turn-menu');
 const {
-    awaited, firstManualTurn, optionRow, secondFigureHolds,
+    firstManualTurn, optionRow, secondFigureHolds,
 } = require('./battle-turn');
 
 test.describe('The hex picker', () => {
@@ -36,7 +36,6 @@ test.describe('The hex picker', () => {
             .toHaveText(menuLine(menuWords().panel.moving_to, { hex: escaped(`(${q}, ${r})`) }));
 
         await confirmTurn(panel.locator('.turn-confirm'));
-        await awaited(adminPage, mover);
         await expect(arena.locator('.arena-destination')).toHaveCount(0);
         // The second duelist holds its ground so the turn commits.
         await secondFigureHolds(adminPage, mover);

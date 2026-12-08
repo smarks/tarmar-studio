@@ -69,7 +69,7 @@ test.describe('Rolled and awarded values (#748, #749, #752)', () => {
         const rules = loadedCharacterRules();
         await loginAs(page, TEST_USER);
         await createCharacter(page);
-        const id = Number(characterIdFromUrl(page));
+        const id = characterIdFromUrl(page);
 
         for (const field of ['strength', 'intelligence', 'appearance_roll', 'provenance_class',
             'provenance_detail', 'wealth_level', 'starting_coin', 'total_xp']) {
@@ -137,7 +137,7 @@ test.describe('Rolled and awarded values (#748, #749, #752)', () => {
     test('a player rolls wealth once; a Game Master re-selects without rerolling the coin', async ({ page }) => {
         await loginAs(page, TEST_USER);
         await createCharacter(page);
-        const id = Number(characterIdFromUrl(page));
+        const id = characterIdFromUrl(page);
         // A character nobody rolled a background for, as one started in a
         // Games Master session is.
         runDjangoShell(
@@ -171,7 +171,7 @@ test.describe('Rolled and awarded values (#748, #749, #752)', () => {
     test('a player rolls the missing scores and the appearance, once each', async ({ page }) => {
         await loginAs(page, TEST_USER);
         await createCharacter(page);
-        const id = Number(characterIdFromUrl(page));
+        const id = characterIdFromUrl(page);
         // A character started in a Games Master session: scores and
         // appearance not recorded yet (#571).
         runDjangoShell(
@@ -200,7 +200,7 @@ test.describe('Rolled and awarded values (#748, #749, #752)', () => {
     test('a bought score locks in place and closes the roll for the rest', async ({ page }) => {
         await loginAs(page, TEST_USER);
         await createCharacter(page);
-        const id = Number(characterIdFromUrl(page));
+        const id = characterIdFromUrl(page);
         runDjangoShell(
             'from characters.models import Character; '
             + `Character.objects.filter(pk=${id}).update(strength=None, dexterity=None, `
@@ -231,7 +231,7 @@ test.describe('Rolled and awarded values (#748, #749, #752)', () => {
     test('a player who buys the sixth score loses the roll control without a reload', async ({ page }) => {
         await loginAs(page, TEST_USER);
         await createCharacter(page);
-        const id = Number(characterIdFromUrl(page));
+        const id = characterIdFromUrl(page);
         // Five scores a Game Master recorded, one missing: the player may roll
         // it or buy it, and the five count toward the 65 (#748 review).
         runDjangoShell(
@@ -256,7 +256,7 @@ test.describe('Rolled and awarded values (#748, #749, #752)', () => {
     test('a Game Master who types the last score is asked before Roll replaces all six', async ({ page }) => {
         await loginAs(page, TEST_ADMIN);
         await createCharacter(page);
-        const id = Number(characterIdFromUrl(page));
+        const id = characterIdFromUrl(page);
         runDjangoShell(
             'from characters.models import Character; '
             + `Character.objects.filter(pk=${id}).update(charisma=None)`
@@ -286,7 +286,7 @@ test.describe('Rolled and awarded values (#748, #749, #752)', () => {
         const before = 'a scar across one eye';
         runDjangoShell(
             'from characters.models import Character; '
-            + `Character.objects.filter(pk=${Number(characterIdFromUrl(page))}).update(appearance_roll=${JSON.stringify(before)})`
+            + `Character.objects.filter(pk=${characterIdFromUrl(page)}).update(appearance_roll=${JSON.stringify(before)})`
         );
         await page.reload();
         const reroll = page.locator('#roll-appearance-btn');
@@ -313,7 +313,7 @@ test.describe('Rolled and awarded values (#748, #749, #752)', () => {
     test("a player's rolled height is fixed; a Game Master changes it on the sheet (#948)", async ({ page }) => {
         await loginAs(page, TEST_USER);
         await createCharacter(page);
-        const id = Number(characterIdFromUrl(page));
+        const id = characterIdFromUrl(page);
         await expect(page.locator('[data-locked-field="height_roll"]')).toBeVisible();
 
         await logout(page);
@@ -330,7 +330,7 @@ test.describe('Rolled and awarded values (#748, #749, #752)', () => {
     test('only a Game Master grants an item modifier, and the grant names them', async ({ page }) => {
         await loginAs(page, TEST_USER);
         await createCharacter(page);
-        const id = Number(characterIdFromUrl(page));
+        const id = characterIdFromUrl(page);
         runDjangoShell(
             'from characters.models import Character; '
             + `Character.objects.filter(pk=${id}).update(equipment=[{"item_id": "broadsword", "quantity": 1}])`

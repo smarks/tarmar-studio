@@ -103,7 +103,7 @@ print("TRUE_MAGIC " + json.dumps(facts))
  * @param {{username: string}} account
  * @param {string} name
  * @param {ReturnType<typeof trueMagicFacts>} facts
- * @returns {Promise<string>} the character's id
+ * @returns {Promise<number>} the character's id
  */
 async function seedATrueMage(page, account, name, facts) {
     return seedCharacterFromExport(page, account, {

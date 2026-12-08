@@ -10,7 +10,7 @@
 
 const { test, expect, loginAs, TEST_ADMIN, untilAnswered, POSTS } = require('./fixtures');
 const { readDjangoShell } = require('./django');
-const { sessionIdFrom } = require('./gm-session');
+const { sessionIdFrom, sseBody } = require('./gm-session');
 
 const SEED = `
 from django.contrib.auth import get_user_model
@@ -29,13 +29,7 @@ test('Transcript and Send to Claude work on a session started from a fresh page'
     await page.route('**/tarmar/gm/stream/', (route) => route.fulfill({
         status: 200,
         contentType: 'text/event-stream',
-        body: [
-            `data: ${JSON.stringify({ token: 'Both twins are built.' })}`,
-            '',
-            `data: ${JSON.stringify({ done: true, full_response: 'Both twins are built.', session_id: sessionId })}`,
-            '',
-            '',
-        ].join('\n'),
+        body: sseBody('Both twins are built.', { session_id: sessionId }),
     }));
 
     await page.fill('#user-input', 'Build the twins.');

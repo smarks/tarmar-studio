@@ -20,7 +20,7 @@ test.describe('GM chat — years described but not played', () => {
         await page.route('**/tarmar/gm/stream/', (route) => route.fulfill({
             status: 200,
             contentType: 'text/event-stream',
-            body: sseBody("I will now run Twain's 5 years as a campaigner.", [NOTICE]),
+            body: sseBody("I will now run Twain's 5 years as a campaigner.", { notices: [NOTICE] }),
         }));
 
         await page.fill('#user-input', 'Give Twain 5 years as a campaigner');

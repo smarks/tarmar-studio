@@ -16,9 +16,9 @@ const { loadedEquipment } = require('./equipment-rules');
  * Seed an incomplete character.
  * @param {string} name
  * @param {{equipment?: string, fields?: string}} [options] - Both are Python
- *   source, written with single quotes: the script reaches Django through
- *   `manage.py shell -c "..."`, where a double quote would close the shell's
- *   own string. `fields` replaces the default "nothing recorded" attributes.
+ *   source, spliced into the seeding script as written (it reaches Django as
+ *   one argument, through no shell, so any quote is safe). `fields` replaces
+ *   the default "nothing recorded" attributes.
  */
 function seedIncompleteCharacter(name, {
     equipment = '[]',

@@ -132,7 +132,7 @@ print("LOAD " + json.dumps({
  * is stored now: the load, the level's wording, the penalty, the restriction
  * label, the movement modifier, each gait's readout, the carrying capacity and
  * the purse.
- * @param {string | number} characterId
+ * @param {number} characterId
  * @returns {object}
  */
 function sheetValues(characterId) {
@@ -140,7 +140,7 @@ function sheetValues(characterId) {
 import json
 from characters.models import Character
 from characters.purse import format_purse
-character = Character.objects.get(pk=${Number(characterId)})
+character = Character.objects.get(pk=${characterId})
 print("SHEET " + json.dumps({
     "carried_weight": character.carried_weight,
     "encumbrance_label": character.encumbrance_label,
@@ -186,7 +186,7 @@ print("TARGET " + json.dumps({
  * DEX, the word the breakdown names it by, the catalog expression's own
  * modifier, the expression with the bonus folded in, and both configured
  * words, so a spec can say which one it expected.
- * @param {string | number} characterId
+ * @param {number} characterId
  * @param {string} weaponId
  * @returns {{bonus: number, finesse: boolean, term: string, modifier: number,
  *   expression: string, strength_term: string, finesse_term: string}}
@@ -199,7 +199,7 @@ from characters.dice import parse_dice_expression
 from characters.equipment import get_item
 from characters.models import Character
 from characters.refusal_words import refusal_words
-character = Character.objects.get(pk=${Number(characterId)})
+character = Character.objects.get(pk=${characterId})
 item_data = get_item(${JSON.stringify(weaponId)})
 bonus = blow_damage_bonus(
     item_data,

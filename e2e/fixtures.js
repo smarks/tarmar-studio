@@ -157,7 +157,7 @@ async function logout(page) {
  * @param {import('@playwright/test').Page} page
  * @param {{username: string}} account
  * @param {object} payload - A tarmar-character export document.
- * @returns {Promise<string>} The new character's id.
+ * @returns {Promise<number>} The new character's id.
  */
 async function seedCharacterFromExport(page, account, payload) {
     const output = readDjangoShell(`
@@ -172,7 +172,7 @@ print('CHARACTER', services.create_character(user, imported.name, imported.field
     const match = output.match(/CHARACTER (\d+)/);
     expect(match, `no character id in: ${output}`).not.toBeNull();
     await page.goto(`/tarmar/characters/${match[1]}/`);
-    return match[1];
+    return Number(match[1]);
 }
 
 /**
@@ -367,9 +367,13 @@ async function postAsGameMaster(browser, path, body) {
     }
 }
 
-/** The character id in the current page's /characters/<id>/ URL. */
+/**
+ * The character id in the current page's /characters/<id>/ URL.
+ * @param {import('@playwright/test').Page} page
+ * @returns {number}
+ */
 function characterIdFromUrl(page) {
-    return page.url().match(/\/characters\/(\d+)\//)[1];
+    return Number(page.url().match(/\/characters\/(\d+)\//)[1]);
 }
 
 /**

@@ -15,7 +15,7 @@
 const { test, expect, loginAs, TEST_USER } = require('./fixtures');
 const { uniqueStamp } = require('./unique-name');
 const { readDjangoShell } = require('./django');
-const { sessionIdFrom } = require('./gm-session');
+const { sessionIdFrom, sendAndAwaitSavedReply } = require('./gm-session');
 
 /**
  * A player's session with an injured character, a dying one and a dead one.
@@ -42,12 +42,6 @@ print('SESSION', session.pk)
     return sessionIdFrom(output);
 }
 
-async function send(page, message) {
-    await page.fill('#user-input', message);
-    await page.click('#send-btn');
-    await expect(page.locator('.message.assistant').last()).toContainText('nothing stirs', { timeout: 30000 });
-}
-
 test.describe('GM chat — rolls and the character\'s wounds', () => {
     test('an injured check counts the penalty and a dying character rolls one save', async ({ page }) => {
         const stamp = uniqueStamp();
@@ -57,28 +51,28 @@ test.describe('GM chat — rolls and the character\'s wounds', () => {
 
         // Planned "over", which once took the point off a roll-under total:
         // the server reads no direction, so the line is the dice alone.
-        await send(page, `Hurt${stamp} tests her nerve`);
+        await sendAndAwaitSavedReply(page, `Hurt${stamp} tests her nerve`);
         await expect(page.locator('.chat-messages .dice-roll').last())
             .toHaveText(/rolls 3d6 for a test of nerve: \[.+\] = \d+$/);
 
-        await send(page, `Hurt${stamp} makes a constitution check`);
+        await sendAndAwaitSavedReply(page, `Hurt${stamp} makes a constitution check`);
         await expect(page.locator('.chat-messages .dice-roll').last())
             .toContainText(/constitution check, 3d6: \[.+\] = \d+ (≤|>) 11 \(CON 12 -1 injured\): (passes|fails)/);
 
-        await send(page, `Roll Dying${stamp}'s survival save`);
+        await sendAndAwaitSavedReply(page, `Roll Dying${stamp}'s survival save`);
         await expect(page.locator('.chat-messages .dice-roll').last())
             .toContainText(`Dying${stamp}: survival save, 3d6: [`);
 
         // A player's second save against the same wounds is refused, unless
         // the first one killed them, which is also the end of the saves: the
         // dead are refused every change until revived (#932).
-        await send(page, `Roll Dying${stamp}'s survival save`);
+        await sendAndAwaitSavedReply(page, `Roll Dying${stamp}'s survival save`);
         await expect(page.locator('.chat-messages .dice-roll').last())
             .toContainText(/Not done: rolling a survival save.*(already rolled|is dead; a Game Master must bring them back to life first)/i);
 
         // The dead are refused every change until revived (#932), whatever
         // the dice did above: a character seeded dead takes no save.
-        await send(page, `Roll Dead${stamp}'s survival save`);
+        await sendAndAwaitSavedReply(page, `Roll Dead${stamp}'s survival save`);
         await expect(page.locator('.chat-messages .dice-roll').last())
             .toContainText(`Dead${stamp} is dead; a Game Master must bring them back to life first`);
     });

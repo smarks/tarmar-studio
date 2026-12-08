@@ -79,7 +79,7 @@ function anotherOrigin(origin, among = CHECKED_ORIGINS) {
  * player's until literacy is rolled or ruled (#741).
  *
  * @param {import('@playwright/test').Page} page
- * @returns {Promise<string>} The character's id.
+ * @returns {Promise<number>} The character's id.
  */
 async function createWithChosenOrigin(page) {
     await createCharacter(page);
@@ -123,14 +123,14 @@ async function chooseOrigin(page, origin) {
  * The literacy roll the server saved for a character, and the words it reads
  * the row in (``Character.literacy_result``). The spec holds the page to the
  * server's own answer and works out neither the pass mark nor the wording.
- * @param {string} characterId
+ * @param {number} characterId
  * @returns {{roll: number | null, result: string}}
  */
 function savedLiteracy(characterId) {
     return readDjangoJson(`
 import json
 from characters.models import Character
-character = Character.objects.get(pk=${Number(characterId)})
+character = Character.objects.get(pk=${characterId})
 print("LITERACY " + json.dumps({"roll": character.literacy_roll, "result": character.literacy_result}))
 `, 'LITERACY');
 }
@@ -138,7 +138,7 @@ print("LITERACY " + json.dumps({"roll": character.literacy_roll, "result": chara
 /**
  * Hold the row to the server's saved answer for a roll the page showed.
  * @param {import('@playwright/test').Locator} row - The sheet's literacy result
- * @param {string} characterId
+ * @param {number} characterId
  * @param {number} shownRoll - The roll the row printed
  */
 async function expectRowToMatchServer(row, characterId, shownRoll) {

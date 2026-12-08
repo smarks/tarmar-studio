@@ -89,7 +89,7 @@ function menuLine(sentence, fills = {}) {
  * @param {Object<string, string|number>} fills - the text, not a pattern
  * @returns {RegExp}
  */
-function filled(sentence, fills) {
+function filledSentence(sentence, fills) {
     const patterns = Object.fromEntries(
         Object.entries(fills).map(([name, value]) => [name, escaped(String(value))])
     );
@@ -149,4 +149,4 @@ function classicOdds(fills = {}) {
     return anyOdds(menuWords().classic, CLASSIC_ODDS_KEY, fills);
 }
 
-module.exports = { menuWords, sentencePattern, menuLine, filled, tarmarOdds, classicOdds };
+module.exports = { menuWords, sentencePattern, menuLine, filledSentence, tarmarOdds, classicOdds };
