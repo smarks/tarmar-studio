@@ -26,6 +26,7 @@ const { uniqueName } = require('./unique-name');
 const { menuWords, sentencePattern } = require('./turn-menu');
 const { readDjangoJson, runDjangoShell } = require('./django');
 const { battleLine } = require('./rulings');
+const { battleIdFromUrl } = require('./battle-turn');
 
 /**
  * Lay both classic figures down side by side, facing each other: a CRAWL is
@@ -132,9 +133,7 @@ test.describe('A turn choice names the pause it was made for', () => {
                 controlMode: 'manual',
                 rulesProfile: 'classic-melee',
             });
-            const battleId = Number(
-                new URL(adminPage.url()).pathname.match(/battles\/(\d+)\//)[1]
-            );
+            const battleId = battleIdFromUrl(adminPage);
             downedSideBySide(battleId);
             await adminPage.reload();
             await advanceTurn(adminPage);

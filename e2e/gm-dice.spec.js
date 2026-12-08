@@ -8,22 +8,9 @@
  * visible chip a /roll produces.
  */
 
-const { execSync } = require('child_process');
 const { test, expect, loginAs, TEST_USER } = require('./fixtures');
-
-function djangoShell(script) {
-    return execSync(`uv run python manage.py shell -c "${script.replace(/"/g, '\\"')}"`, {
-        cwd: process.cwd(),
-        encoding: 'utf8',
-        env: { ...process.env, DEBUG: 'true' },
-    });
-}
-
-function sessionIdFrom(output) {
-    const match = output.match(/SESSION (\d+)/);
-    expect(match, `no session id in: ${output}`).not.toBeNull();
-    return match[1];
-}
+const { sessionIdFrom } = require('./gm-session');
+const { readDjangoShell } = require('./django');
 
 // One played turn: the player speaks, the GM asks for 2d6, the server rolls
 // it (faces pinned at 4 and 3), and the GM answers from the result. The
@@ -46,7 +33,7 @@ print('SESSION', GMSession.objects.create(user=user, name='Dice E2E', history=hi
 
 test.describe('GM chat — dice the GM rolled', () => {
     test('a reloaded session shows the real faces, not the block written for the model', async ({ page }) => {
-        const sessionId = sessionIdFrom(djangoShell(SEED_ROLL));
+        const sessionId = sessionIdFrom(readDjangoShell(SEED_ROLL));
 
         await loginAs(page, TEST_USER);
         await page.goto(`/tarmar/gm/?session=${sessionId}`);

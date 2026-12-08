@@ -17,6 +17,7 @@ const {
 const { startCoverage } = require('./coverage');
 const { pinDice } = require('./dice');
 const { runDjangoShell } = require('./django');
+const { battleIdFromUrl } = require('./battle-turn');
 
 /** The battle's seed: the opponent and every roll of the turn. */
 const BATTLE_SEED = 11;
@@ -97,7 +98,7 @@ async function openTheWizardsStage(
         name: battleName, fighters, characterNames, seed: BATTLE_SEED, playerSeats: 1,
     });
     await expect(adminPage.locator('#battle-status')).toHaveText('Lobby');
-    const battleId = Number(new URL(adminPage.url()).pathname.match(/battles\/(\d+)\//)[1]);
+    const battleId = battleIdFromUrl(adminPage);
 
     const playerContext = await browser.newContext();
     const page = await playerContext.newPage();

@@ -17,6 +17,7 @@ const { test, expect, submitPassphrase, loginAs, untilAnswered, POSTS } = requir
 const { readDjangoJson, runDjangoShell } = require('./django');
 const { startCoverage, stopCoverage } = require('./coverage');
 const { uniqueStamp } = require('./unique-name');
+const { rosterCard } = require('./battle-turn');
 
 const WORKER = Number(process.env.TEST_PARALLEL_INDEX || 0);
 const ACCOUNT_PREFIX = `seat60-p${WORKER}-`;
@@ -62,10 +63,6 @@ print("seeded " + json.dumps({"own": own.pk, "held": held.pk}))
     return { master, owner, stamp, ...seeded };
 }
 
-function card(page, name) {
-    return page.locator('#battle-roster .combatant-card', { hasText: name });
-}
-
 /**
  * The hand-off button sits wholly inside its card at each width.
  * @param {import('@playwright/test').Page} page
@@ -107,14 +104,14 @@ users.delete()
 
         // The newcomer's own battle: nobody else sits in Wren's seat.
         await page.goto(`/tarmar/battles/${run.own}/`);
-        const wren = card(page, `Wren ${run.stamp}`);
+        const wren = rosterCard(page, `Wren ${run.stamp}`);
         await expect(wren).toBeVisible();
         await expect(wren.locator('.seat-hand-off')).toHaveCount(0);
 
         // The Game Master's battle: he holds Sable's seat, so the owner may
         // take it back, and the button stays inside the card.
         await page.goto(`/tarmar/battles/${run.held}/`);
-        const sable = card(page, `Sable ${run.stamp}`);
+        const sable = rosterCard(page, `Sable ${run.stamp}`);
         await expectFitsItsCard(page, sable, RETURN_LABEL);
         await untilAnswered(sable, POSTS.seatReturn, () => sable.getByRole('button', { name: RETURN_LABEL }).click());
         await expect(sable.getByRole('button', { name: RETURN_LABEL })).toHaveCount(0);
@@ -127,7 +124,7 @@ users.delete()
             await submitPassphrase(master);
             await loginAs(master, run.master);
             await master.goto(`/tarmar/battles/${run.held}/`);
-            await expectFitsItsCard(master, card(master, `Sable ${run.stamp}`), TAKE_LABEL);
+            await expectFitsItsCard(master, rosterCard(master, `Sable ${run.stamp}`), TAKE_LABEL);
             await stopCoverage(master, `${testInfo.title} (Game Master context)`);
         } finally {
             await context.close();

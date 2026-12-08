@@ -14,7 +14,7 @@ const { test, expect, createBattleViaSetup, escaped, advanceTurn, confirmTurn } 
 const { uniqueName } = require('./unique-name');
 const { readDjangoShell } = require('./django');
 const { menuWords, menuLine, sentencePattern } = require('./turn-menu');
-const { awaited } = require('./battle-turn');
+const { awaited, battleIdFromUrl, optionRow } = require('./battle-turn');
 
 /**
  * Put the battle's first figure in the middle of the arena, ring it with six
@@ -64,15 +64,13 @@ test.describe('The DODGE line', () => {
             seed: 42,
             controlMode: 'manual',
         });
-        const battleId = Number(new URL(page.url()).pathname.match(/battles\/(\d+)\//)[1]);
+        const battleId = battleIdFromUrl(page);
         const { boxed, open, gait } = boxInAnArcher(battleId);
         await page.reload();
         await advanceTurn(page);
 
         const panel = page.locator('#turn-panel');
-        const dodgeRow = panel.locator('.turn-option').filter({
-            has: page.locator('.turn-option-name', { hasText: /^DODGE$/ }),
-        });
+        const dodgeRow = optionRow(page, 'DODGE');
         // The configured words: the boxed archer dodges standing, since no
         // clear jog gets nearer to the other, and the open one jogs toward it.
         const { shared, tarmar } = menuWords();

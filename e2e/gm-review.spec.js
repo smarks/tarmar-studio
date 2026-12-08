@@ -12,14 +12,8 @@ const { execSync } = require('child_process');
 const { test, expect, loginAs, TEST_USER, TEST_ADMIN, untilAnswered, POSTS } = require('./fixtures');
 const { uniqueStamp } = require('./unique-name');
 const { ROLE_NAMES } = require('./role-names');
-
-function djangoShell(script) {
-    return execSync(`uv run python manage.py shell -c "${script.replace(/"/g, '\\"')}"`, {
-        cwd: process.cwd(),
-        encoding: 'utf8',
-        env: { ...process.env, DEBUG: 'true' },
-    });
-}
+const { sessionIdFrom } = require('./gm-session');
+const { readDjangoShell } = require('./django');
 
 function manage(args, input) {
     return execSync(`uv run python manage.py ${args}`, {
@@ -28,12 +22,6 @@ function manage(args, input) {
         input,
         env: { ...process.env, DEBUG: 'true' },
     });
-}
-
-function sessionIdFrom(output) {
-    const match = output.match(/SESSION (\d+)/);
-    expect(match, `no session id in: ${output}`).not.toBeNull();
-    return match[1];
 }
 
 const seedFor = (username) => `
@@ -48,7 +36,7 @@ print('SESSION', session.pk)
 
 test.describe('GM chat — send to Claude', () => {
     test('a Game Master sends the session, and the review page shows the findings once they land', async ({ page }) => {
-        const sessionId = sessionIdFrom(djangoShell(seedFor(TEST_ADMIN.username)));
+        const sessionId = sessionIdFrom(readDjangoShell(seedFor(TEST_ADMIN.username)));
         await loginAs(page, TEST_ADMIN);
         await page.goto(`/tarmar/gm/?session=${sessionId}`);
 
@@ -76,7 +64,7 @@ test.describe('GM chat — send to Claude', () => {
     });
 
     test('a player is not offered the button', async ({ page }) => {
-        const sessionId = sessionIdFrom(djangoShell(seedFor(TEST_USER.username)));
+        const sessionId = sessionIdFrom(readDjangoShell(seedFor(TEST_USER.username)));
         await loginAs(page, TEST_USER);
         await page.goto(`/tarmar/gm/?session=${sessionId}`);
 
@@ -102,7 +90,7 @@ print('REVIEWS', pending.pk, done.pk, session.pk)
 test.describe('GM reviews list', () => {
     test('lists a waiting and a finished review, and a row opens its review', async ({ page }) => {
         const tag = `t${uniqueStamp()}`;
-        const output = djangoShell(seedReviewsFor(TEST_ADMIN.username, tag));
+        const output = readDjangoShell(seedReviewsFor(TEST_ADMIN.username, tag));
         const [, pendingId, doneId, sessionId] = output.match(/REVIEWS (\d+) (\d+) (\d+)/);
         await loginAs(page, TEST_ADMIN);
 
@@ -135,7 +123,7 @@ test.describe('GM reviews list', () => {
 
     test('a waiting review\'s row updates itself once Claude claims it', async ({ page }) => {
         const tag = `w${uniqueStamp()}`;
-        const output = djangoShell(seedReviewsFor(TEST_ADMIN.username, tag));
+        const output = readDjangoShell(seedReviewsFor(TEST_ADMIN.username, tag));
         const [, pendingId] = output.match(/REVIEWS (\d+) (\d+) (\d+)/);
         await page.clock.install();
         await loginAs(page, TEST_ADMIN);

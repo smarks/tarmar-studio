@@ -8,16 +8,9 @@
  * session it names is real, so the transcript and review requests are real.
  */
 
-const { execSync } = require('child_process');
 const { test, expect, loginAs, TEST_ADMIN, untilAnswered, POSTS } = require('./fixtures');
-
-function djangoShell(script) {
-    return execSync(`uv run python manage.py shell -c "${script.replace(/"/g, '\\"')}"`, {
-        cwd: process.cwd(),
-        encoding: 'utf8',
-        env: { ...process.env, DEBUG: 'true' },
-    });
-}
+const { readDjangoShell } = require('./django');
+const { sessionIdFrom } = require('./gm-session');
 
 const SEED = `
 from django.contrib.auth import get_user_model
@@ -30,7 +23,7 @@ print('SESSION', session.pk)
 `.trim().replace(/\n/g, '; ');
 
 test('Transcript and Send to Claude work on a session started from a fresh page', async ({ page }) => {
-    const sessionId = Number(djangoShell(SEED).match(/SESSION (\d+)/)[1]);
+    const sessionId = Number(sessionIdFrom(readDjangoShell(SEED)));
     await loginAs(page, TEST_ADMIN);
     await page.goto('/tarmar/gm/');
     await page.route('**/tarmar/gm/stream/', (route) => route.fulfill({

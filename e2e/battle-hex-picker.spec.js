@@ -7,40 +7,11 @@
  * sent with the choice, and the engine moves the figure there.
  */
 
-const { test, expect, createBattleViaSetup, escaped, advanceTurn, confirmTurn } = require('./fixtures');
-const { uniqueName } = require('./unique-name');
+const { test, expect, escaped, confirmTurn } = require('./fixtures');
 const { menuWords, menuLine } = require('./turn-menu');
-const { awaited } = require('./battle-turn');
-
-/**
- * Start a two-duelist battle played by hand and stop at the first figure.
- *
- * @param {import('@playwright/test').Page} page - a Game Master's page
- * @param {string} label - names the battle
- * @returns {Promise<string>} the awaited figure's name
- */
-async function firstManualTurn(page, label) {
-    await createBattleViaSetup(page, {
-        name: uniqueName(`E2E ${label}`),
-        fighters: ['unarmoured duelist', 'unarmoured duelist'],
-        seed: 42,
-        controlMode: 'manual',
-    });
-    await advanceTurn(page);
-    return awaited(page, '');
-}
-
-/**
- * The turn-panel option with this exact name.
- *
- * @param {import('@playwright/test').Page} page
- * @param {string} name
- */
-function option(page, name) {
-    return page.locator('#turn-panel .turn-option').filter({
-        has: page.locator('.turn-option-name', { hasText: new RegExp(`^${escaped(name)}$`) }),
-    });
-}
+const {
+    awaited, firstManualTurn, optionRow, secondFigureHolds,
+} = require('./battle-turn');
 
 test.describe('The hex picker', () => {
     test('a player picks the hex a MOVE runs to', async ({ adminPage }) => {
@@ -48,7 +19,7 @@ test.describe('The hex picker', () => {
         const arena = adminPage.locator('#battle-arena');
         await expect(arena.locator('.arena-destination')).toHaveCount(0);
 
-        await option(adminPage, 'MOVE').click();
+        await optionRow(adminPage, 'MOVE').click();
         const hexes = arena.locator('.arena-destination');
         await expect(hexes.first()).toBeVisible();
         expect(await hexes.count()).toBeGreaterThan(6);
@@ -65,14 +36,10 @@ test.describe('The hex picker', () => {
             .toHaveText(menuLine(menuWords().panel.moving_to, { hex: escaped(`(${q}, ${r})`) }));
 
         await confirmTurn(panel.locator('.turn-confirm'));
-        await expect(adminPage.locator('#advance-turn')).not.toHaveText(`Waiting on ${mover}'s move`);
+        await awaited(adminPage, mover);
         await expect(arena.locator('.arena-destination')).toHaveCount(0);
         // The second duelist holds its ground so the turn commits.
-        const names = panel.locator('.turn-option-name');
-        await expect(names.first()).toBeVisible();
-        const offered = (await names.allTextContents()).map((name) => name.trim());
-        await option(adminPage, offered.includes('DODGE') ? 'DODGE' : 'DEFEND').click();
-        await confirmTurn(panel.locator('.turn-confirm'));
+        await secondFigureHolds(adminPage, mover);
 
         const turnOne = adminPage.locator('.turn-group[data-turn="1"]');
         await expect(turnOne).toBeVisible();
@@ -90,16 +57,16 @@ test.describe('The hex picker', () => {
         await firstManualTurn(adminPage, 'HexUnpicked');
         const arena = adminPage.locator('#battle-arena');
         const panel = adminPage.locator('#turn-panel');
-        await option(adminPage, 'MOVE').click();
+        await optionRow(adminPage, 'MOVE').click();
         await arena.locator('.arena-destination').first().click();
         await expect(arena.locator('.is-chosen')).toHaveCount(1);
         await panel.locator('.turn-destination-clear').click();
         await expect(arena.locator('.is-chosen')).toHaveCount(0);
         await expect(panel.locator('.turn-destination-clear')).toHaveCount(0);
         // DODGE jogs to a hex too; a CHARGE goes at its target and takes none.
-        await option(adminPage, 'DODGE').click();
+        await optionRow(adminPage, 'DODGE').click();
         await expect(arena.locator('.arena-destination').first()).toBeVisible();
-        await option(adminPage, 'CHARGE ATTACK').click();
+        await optionRow(adminPage, 'CHARGE ATTACK').click();
         await expect(arena.locator('.arena-destination')).toHaveCount(0);
     });
 });

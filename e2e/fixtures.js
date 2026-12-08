@@ -373,6 +373,19 @@ function characterIdFromUrl(page) {
 }
 
 /**
+ * The sheet's attack breakdown row whose label is ``label``, as its value
+ * text.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} label
+ * @returns {import('@playwright/test').Locator}
+ */
+function breakdownValue(page, label) {
+    return page
+        .locator(`#attack-breakdown li:has(.attack-label:text-is("${label}")) .attack-value`)
+        .first();
+}
+
+/**
  * Type into a searchable picker (issue #864) and wait for the server's
  * answer to land, so what the spec does next acts on the rows that match
  * rather than on the page the search is about to replace.
@@ -465,6 +478,7 @@ module.exports = {
     submitPassphrase,
     postAsGameMaster,
     characterIdFromUrl,
+    breakdownValue,
     searchPicker,
     chooseToAttach,
     watchForCspViolations,

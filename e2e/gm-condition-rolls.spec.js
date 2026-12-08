@@ -15,6 +15,7 @@
 const { test, expect, loginAs, TEST_USER } = require('./fixtures');
 const { uniqueStamp } = require('./unique-name');
 const { readDjangoShell } = require('./django');
+const { sessionIdFrom } = require('./gm-session');
 
 /**
  * A player's session with an injured character, a dying one and a dead one.
@@ -38,9 +39,7 @@ dead = create_character(user, name=${JSON.stringify(`Dead${stamp}`)}, is_alive=F
 session.characters.add(hurt, dying, dead)
 print('SESSION', session.pk)
 `);
-    const match = output.match(/SESSION (\d+)/);
-    expect(match, `no id in: ${output}`).not.toBeNull();
-    return match[1];
+    return sessionIdFrom(output);
 }
 
 async function send(page, message) {

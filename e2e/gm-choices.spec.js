@@ -9,20 +9,10 @@
 
 const { test, expect, TEST_USER } = require('./fixtures');
 const { runDjangoShell } = require('./django');
+const { sseBody } = require('./gm-session');
 
 const CHOICE_REPLY = 'The guard blocks the gate.\n\n1. **Bribe** the guard\n2. Sneak past\n3. Draw steel';
 const PLAIN_REPLY = 'The gate is shut. What do you do?';
-
-/** One SSE token frame and a done frame, as gm_stream would send them. */
-function sseBody(fullResponse) {
-    return [
-        `data: ${JSON.stringify({ token: fullResponse })}`,
-        '',
-        `data: ${JSON.stringify({ done: true, full_response: fullResponse })}`,
-        '',
-        '',
-    ].join('\n');
-}
 
 /**
  * Answer every gm/stream POST with `fullResponse`, recording the bodies the

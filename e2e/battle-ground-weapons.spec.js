@@ -12,7 +12,7 @@
 const { test, expect, createBattleViaSetup, advanceTurn, confirmTurn } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { readDjangoShell } = require('./django');
-const { awaited } = require('./battle-turn');
+const { awaited, battleIdFromUrl, optionRow } = require('./battle-turn');
 
 /**
  * Lay a copy of a Broadsword in every figure's own hex, through the
@@ -49,7 +49,7 @@ test.describe('Weapons lying on the field', () => {
             seed: 42,
             controlMode: 'manual',
         });
-        const battleId = Number(new URL(page.url()).pathname.match(/battles\/(\d+)\//)[1]);
+        const battleId = battleIdFromUrl(page);
         layBroadswords(battleId);
         await page.reload();
 
@@ -61,17 +61,13 @@ test.describe('Weapons lying on the field', () => {
         await advanceTurn(page);
         const first = await awaited(page, '');
         const panel = page.locator('#turn-panel');
-        const pickUp = panel.locator('.turn-option').filter({
-            has: page.locator('.turn-option-name', { hasText: /^PICK UP WEAPON$/ }),
-        });
+        const pickUp = optionRow(page, 'PICK UP WEAPON');
         await expect(pickUp).toHaveCount(1);
         await pickUp.click();
         await confirmTurn(panel.locator('.turn-confirm'));
 
-        await expect(page.locator('#advance-turn')).not.toHaveText(`Waiting on ${first}'s move`);
-        const dodge = panel.locator('.turn-option').filter({
-            has: page.locator('.turn-option-name', { hasText: /^DODGE$/ }),
-        });
+        await awaited(page, first);
+        const dodge = optionRow(page, 'DODGE');
         await dodge.click();
         await confirmTurn(panel.locator('.turn-confirm'));
 

@@ -13,6 +13,7 @@ const { uniqueName } = require('./unique-name');
 const { readDjangoShell } = require('./django');
 const { menuWords, sentencePattern } = require('./turn-menu');
 const { battleWord } = require('./rulings');
+const { battleIdFromUrl } = require('./battle-turn');
 
 test.describe('Battle simulator', () => {
     test('create, advance two turns, see rolls and decisions, survive reload', async ({ adminPage }) => {
@@ -250,7 +251,7 @@ test.describe('Battle simulator', () => {
         await createBattleViaSetup(adminPage, {
             name: uniqueName('E2E Rename poll'), fighters: 3, seed: 7, controlMode: 'manual',
         });
-        const battleId = new URL(adminPage.url()).pathname.match(/battles\/(\d+)\//)[1];
+        const battleId = battleIdFromUrl(adminPage);
         await advanceTurn(adminPage);
         await expect(adminPage.locator('#turn-panel')).toContainText(new RegExp(sentencePattern(menuWords().panel.your_move)));
 

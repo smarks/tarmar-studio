@@ -27,24 +27,10 @@ const { test, expect, TEST_USER, TEST_ADMIN, escaped } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { stopCoverage } = require('./coverage');
 const { rulingWords } = require('./rulings');
-const { sentencePattern } = require('./turn-menu');
+const { filled } = require('./turn-menu');
 const { openTheWizardsStage } = require('./wizard-stage');
 const { violations, describe } = require('./axe');
 const { trueMagicFacts, seedATrueMage, claimWithCharacter } = require('./true-magic');
-
-/**
- * Text that is ``sentence`` filled, each named field by the text given for
- * it and any other by anything.
- * @param {string} sentence
- * @param {Object<string, string>} fills
- * @returns {RegExp}
- */
-function filled(sentence, fills) {
-    const patterns = Object.fromEntries(
-        Object.entries(fills).map(([name, value]) => [name, escaped(String(value))])
-    );
-    return new RegExp(sentencePattern(sentence, patterns));
-}
 
 /**
  * Submit one of the grant panel's forms by pressing ``button``, and return

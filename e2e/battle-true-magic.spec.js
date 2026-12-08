@@ -25,11 +25,11 @@
  * controls a turn panel shows only in play.
  */
 
-const { test, expect, TEST_USER, escaped, advanceTurn, confirmTurn } = require('./fixtures');
+const { test, expect, TEST_USER, advanceTurn, confirmTurn } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { stopCoverage } = require('./coverage');
 const { rulingWords, chosenBy } = require('./rulings');
-const { sentencePattern } = require('./turn-menu');
+const { filled } = require('./turn-menu');
 const { openTheWizardsStage } = require('./wizard-stage');
 const { violations, describe } = require('./axe');
 const {
@@ -40,20 +40,6 @@ const {
 const NO_TRUE_MAGIC = 'the loaded canon has no True Magic, so no figure crafts a working';
 /** Why they skip under one whose damaging workings the mage crafts in one turn. */
 const NO_LONG_CRAFT = 'no damaging working the mage may craft takes more than one turn, so no craft stands from turn to turn';
-
-/**
- * A line of the page that is ``sentence`` filled, each named field by the
- * text given for it and any other by anything.
- * @param {string} sentence - a configured sentence
- * @param {Object<string, string|number>} fills
- * @returns {RegExp}
- */
-function filled(sentence, fills) {
-    const patterns = Object.fromEntries(
-        Object.entries(fills).map(([name, value]) => [name, escaped(String(value))])
-    );
-    return new RegExp(sentencePattern(sentence, patterns));
-}
 
 test.describe('Crafting a working', () => {
     /** The player's page, closed after each test. */

@@ -9,22 +9,9 @@
  * and the verdict, and that the result sentence kept with it stays unread.
  */
 
-const { execSync } = require('child_process');
 const { test, expect, loginAs, TEST_USER } = require('./fixtures');
-
-function djangoShell(script) {
-    return execSync(`uv run python manage.py shell -c "${script.replace(/"/g, '\\"')}"`, {
-        cwd: process.cwd(),
-        encoding: 'utf8',
-        env: { ...process.env, DEBUG: 'true' },
-    });
-}
-
-function sessionIdFrom(output) {
-    const match = output.match(/SESSION (\d+)/);
-    expect(match, `no session id in: ${output}`).not.toBeNull();
-    return match[1];
-}
+const { sessionIdFrom } = require('./gm-session');
+const { readDjangoShell } = require('./django');
 
 // One played turn: the player buys a first campaigner year, the server runs
 // it with the survival dice pinned at three sixes, and the GM narrates the
@@ -55,7 +42,7 @@ print('SESSION', session.pk)
 
 test.describe('GM chat — procedures the server ran', () => {
     test('a reloaded session shows the survival the code computed, not a verdict in prose', async ({ page }) => {
-        const sessionId = sessionIdFrom(djangoShell(SEED_PROCEDURE));
+        const sessionId = sessionIdFrom(readDjangoShell(SEED_PROCEDURE));
 
         await loginAs(page, TEST_USER);
         await page.goto(`/tarmar/gm/?session=${sessionId}`);

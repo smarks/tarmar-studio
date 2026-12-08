@@ -8,20 +8,11 @@
  */
 
 const { test, expect } = require('./fixtures');
+const { sseBody } = require('./gm-session');
 
 const NOTICE = 'No years of experience were played this turn: nothing was run on the server, '
     + 'so the character has none of the years, XP, coin or skills a reply may describe. '
     + 'Ask again for the years to be played.';
-
-function sseBody(fullResponse, notices) {
-    return [
-        `data: ${JSON.stringify({ token: fullResponse })}`,
-        '',
-        `data: ${JSON.stringify({ done: true, full_response: fullResponse, notices })}`,
-        '',
-        '',
-    ].join('\n');
-}
 
 test.describe('GM chat — years described but not played', () => {
     test('the reply carries a notice that stays', async ({ authenticatedPage: page }) => {

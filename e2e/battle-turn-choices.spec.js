@@ -17,6 +17,7 @@ const { uniqueName } = require('./unique-name');
 const { chosenBy } = require('./rulings');
 const { readDjangoShell } = require('./django');
 const { menuWords, menuLine, sentencePattern, tarmarOdds } = require('./turn-menu');
+const { battleIdFromUrl, optionRow } = require('./battle-turn');
 
 /**
  * Stand the first figure between the other two, facing each other, and hand
@@ -59,16 +60,14 @@ test.describe('Choosing a turn by hand', () => {
             seed: 42,
             controlMode: 'manual',
         });
-        const battleId = Number(new URL(page.url()).pathname.match(/battles\/(\d+)\//)[1]);
+        const battleId = battleIdFromUrl(page);
         const { chooser, foes } = standBetween(battleId);
         await page.reload();
 
         await advanceTurn(page);
         await expect(page.locator('#advance-turn')).toHaveText(`Waiting on ${chooser}'s move`);
         const panel = page.locator('#turn-panel');
-        const attacks = panel.locator('.turn-option').filter({
-            has: page.locator('.turn-option-name', { hasText: /^ATTACK$/ }),
-        });
+        const attacks = optionRow(page, 'ATTACK');
         await expect(attacks).toHaveCount(2);
         // The configured words: an attack at the foe with the weapon in
         // hand, and its odds.

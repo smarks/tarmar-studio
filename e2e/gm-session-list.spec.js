@@ -9,6 +9,7 @@
 
 const { test, expect, loginAs, TEST_USER } = require('./fixtures');
 const { readDjangoShell } = require('./django');
+const { sessionIdFrom } = require('./gm-session');
 
 const SEED_SESSION = `
 from django.contrib.auth import get_user_model
@@ -22,9 +23,7 @@ print('SESSION', session.pk)
 
 test.describe('GM chat — session list (#339 item 12)', () => {
     test('the sidebar lists the session; the unused JSON list is gone', async ({ page }) => {
-        const match = readDjangoShell(SEED_SESSION).match(/SESSION (\d+)/);
-        expect(match).not.toBeNull();
-        const sessionId = match[1];
+        const sessionId = sessionIdFrom(readDjangoShell(SEED_SESSION));
         await loginAs(page, TEST_USER);
         await page.goto('/tarmar/gm/');
 

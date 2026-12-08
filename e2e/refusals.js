@@ -71,4 +71,13 @@ print('CALL_NOTE', json.dumps(game_master_call_note(${JSON.stringify(call)})))
 `, 'CALL_NOTE');
 }
 
-module.exports = { refusal, refusalFixedParts, gameMasterCallNote };
+/**
+ * The configured reason a rolled Origin is final, which a player's sheet
+ * prints beside it and a refused change answers with (#970, #85).
+ * @returns {string}
+ */
+function rolledOriginFixed() {
+    return refusal('characters', 'services', 'roll_fixed_origin');
+}
+
+module.exports = { refusal, refusalFixedParts, gameMasterCallNote, rolledOriginFixed };

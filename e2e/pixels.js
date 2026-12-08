@@ -12,6 +12,9 @@
  * The most a colour channel may differ, in levels of 255, before two pixels
  * count as different. Measured noise between two screenshots of an unchanged
  * clip is at most one level; anything a reader can see is tens of levels.
+ * Kept at 2 so a near-white left on the wrong ground still shows: the page's
+ * #fff on the sheet's #fafafa is 5 levels, and a tolerance above 4 passes it
+ * (scroll-cue.spec.js).
  */
 const NOISE_LEVELS = 2;
 
@@ -44,4 +47,16 @@ async function differingRows(page, first, second) {
     }, { encoded: [first.toString('base64'), second.toString('base64')], noise: NOISE_LEVELS });
 }
 
-module.exports = { NOISE_LEVELS, differingRows };
+/**
+ * Whether two screenshots of one clip differ by more than rendering noise
+ * anywhere.
+ * @param {import('@playwright/test').Page} page - Decodes the images: a browser already can.
+ * @param {Buffer} first - A PNG.
+ * @param {Buffer} second - A PNG of the same clip.
+ * @returns {Promise<boolean>}
+ */
+async function pixelsDiffer(page, first, second) {
+    return (await differingRows(page, first, second)).length > 0;
+}
+
+module.exports = { NOISE_LEVELS, differingRows, pixelsDiffer };

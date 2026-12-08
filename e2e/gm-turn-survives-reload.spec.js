@@ -16,6 +16,8 @@
 const { test, expect, loginAs } = require('./fixtures');
 const { runDjangoShell, readDjangoShell } = require('./django');
 const { specAccount, deleteSpecAccountsScript } = require('./accounts');
+const { sessionIdFrom } = require('./gm-session');
+const { markThePage, stillTheSamePage } = require('./page-mark');
 
 /** This worker's and this repeat's own account (issue #889). */
 let KEEPER;
@@ -88,7 +90,7 @@ session = GMSession.objects.create(
 )
 print('SESSION', session.pk)
 `);
-        const sessionId = output.match(/SESSION (\d+)/)[1];
+        const sessionId = sessionIdFrom(output);
         await loginAs(page, KEEPER);
         await page.goto(`/tarmar/gm/?session=${sessionId}`);
         await page.fill('#user-input', 'I search the crypt slowly');
@@ -98,7 +100,7 @@ print('SESSION', session.pk)
         // The page comes back while the turn runs; from here on it must not
         // load again: the reply is put in place, not reloaded into view.
         await page.reload();
-        await page.evaluate(() => { window.issue89NotReloaded = true; });
+        await markThePage(page);
         const running = page.locator('#gm-turn-running');
         await expect(running).toBeVisible();
 
@@ -107,7 +109,7 @@ print('SESSION', session.pk)
         await expect(messages).toContainText('The torch catches.');
         await expect(running).toBeHidden();
         await expect(page.locator('#send-btn')).toBeEnabled();
-        expect(await page.evaluate(() => window.issue89NotReloaded === true)).toBe(true);
+        expect(await stillTheSamePage(page)).toBe(true);
         expect(new URL(page.url()).searchParams.get('session')).toBe(sessionId);
     });
 

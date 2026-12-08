@@ -15,6 +15,7 @@ const { test, expect, loginAs, TEST_ADMIN, TEST_USER } = require('./fixtures');
 const { uniqueStamp } = require('./unique-name');
 const { readDjangoShell } = require('./django');
 const { loadedSkillRules } = require('./skill-rules');
+const { sendAndAwaitSavedReply } = require('./gm-session');
 
 /** A session of ``account`` holding one complete character of theirs. */
 function seedSession(name, account = TEST_ADMIN, mode = 'aide') {
@@ -31,21 +32,6 @@ print('SESSION', session.pk, 'CHARACTER', character.pk)
     const match = output.match(/SESSION (\d+) CHARACTER (\d+)/);
     expect(match, `no ids in: ${output}`).not.toBeNull();
     return { sessionId: match[1], characterId: match[2] };
-}
-
-/**
- * Send ``message`` and wait for this turn's own reply, then for the turn to be
- * saved: ``.last()`` alone would match the previous turn's reply.
- */
-async function send(page, message) {
-    const replies = page.locator('.message.assistant');
-    const before = await replies.count();
-    await page.fill('#user-input', message);
-    await page.click('#send-btn');
-    await expect(replies.nth(before)).toContainText('nothing stirs', { timeout: 30000 });
-    // Send comes back only once the stream has closed, after the done frame
-    // the server sends once the turn is saved (issue #910).
-    await expect(page.locator('#send-btn')).toBeEnabled({ timeout: 30000 });
 }
 
 /**
@@ -79,7 +65,7 @@ test.describe('GM chat — a Game Master records deaths, XP, coin and skill chec
         const checks = page.locator('.chat-messages .dice-roll', { hasText: 'wisdom check, ' });
 
         // The dice's highest total and the widest modifier are taken.
-        await send(page, `${name} makes a wisdom check at ${check.maximum} with ${check.modifier_limit}`);
+        await sendAndAwaitSavedReply(page, `${name} makes a wisdom check at ${check.maximum} with ${check.modifier_limit}`);
         await expect(checks).toHaveCount(1);
         await expect(checks.last()).toContainText(
             `wisdom check, ${refusal('characters', 'skill_checks', 'stated_dice', {
@@ -101,13 +87,13 @@ test.describe('GM chat — a Game Master records deaths, XP, coin and skill chec
             [check.minimum - 1, 0, totalRefusal],
             [check.minimum, check.modifier_limit + 1, modifierRefusal],
         ]) {
-            await send(page, `${name} makes a wisdom check at ${total} with ${modifier}`);
+            await sendAndAwaitSavedReply(page, `${name} makes a wisdom check at ${total} with ${modifier}`);
             expect(latestPlanRefusals(sessionId), `${total} with ${modifier}`).toContain(refusal);
             await expect(checks).toHaveCount(1);
         }
         // The lowest total but one, which no refused message used, with the
         // widest modifier the other way, is taken.
-        await send(page, `${name} makes a wisdom check at ${check.minimum + 1} with -${check.modifier_limit}`);
+        await sendAndAwaitSavedReply(page, `${name} makes a wisdom check at ${check.minimum + 1} with -${check.modifier_limit}`);
         expect(latestPlanRefusals(sessionId)).toBe('');
         await expect(checks).toHaveCount(2);
         await expect(checks.last()).toContainText(
@@ -124,22 +110,22 @@ test.describe('GM chat — a Game Master records deaths, XP, coin and skill chec
         await loginAs(page, TEST_ADMIN);
         await page.goto(`/tarmar/gm/?session=${sessionId}`);
 
-        await send(page, `Award 500 xp to ${name}`);
+        await sendAndAwaitSavedReply(page, `Award 500 xp to ${name}`);
         await expect(page.locator('.chat-messages .dice-roll').last()).toContainText('awarded 500 XP');
 
-        await send(page, `Give ${name} 30 gold`);
+        await sendAndAwaitSavedReply(page, `Give ${name} 30 gold`);
         const received = page.locator('.chat-messages .dice-roll').last();
         await expect(received).toContainText('30');
         for (const part of refusalFixedParts('characters', 'purse', 'received')) {
             await expect(received).toContainText(part);
         }
 
-        await send(page, `Check ${name}'s stealth against 12`);
+        await sendAndAwaitSavedReply(page, `Check ${name}'s stealth against 12`);
         const check = page.locator('.chat-messages .dice-roll').last();
         await expect(check).toContainText('stealth check: 2d6');
         await expect(check).toContainText('vs 12');
 
-        await send(page, `${name} fell from the tower`);
+        await sendAndAwaitSavedReply(page, `${name} fell from the tower`);
         await expect(page.locator('.chat-messages .dice-roll').last()).toContainText('marked dead: fell from the tower');
         await page.screenshot({ path: testInfo.outputPath('game-master-records.png'), fullPage: true });
 
@@ -169,7 +155,7 @@ print('RECORD', c.total_xp, format_coin(c.purse), c.is_alive, c.death_cause)
         await loginAs(page, TEST_USER);
         await page.goto(`/tarmar/gm/?session=${sessionId}`);
 
-        await send(page, `Award 500 xp to ${name}`);
+        await sendAndAwaitSavedReply(page, `Award 500 xp to ${name}`);
         const refused = page.locator('.chat-messages .dice-roll').last();
         await expect(refused).toContainText('Not done: awarding XP');
         await expect(refused).toContainText(
@@ -191,7 +177,7 @@ test.describe('GM chat — a refused name on a first message (issue #908)', () =
         // raised, and the page showed an error instead of the turn.
         await loginAs(page, TEST_ADMIN);
         await page.goto('/tarmar/gm/');
-        await send(page, 'Make the twins in brackets, all 18s');
+        await sendAndAwaitSavedReply(page, 'Make the twins in brackets, all 18s');
         await expect(page.locator('.chat-messages .dice-roll').last())
             .toContainText('Name may contain letters, numbers');
         await expect(page).toHaveURL(/session=\d+/);

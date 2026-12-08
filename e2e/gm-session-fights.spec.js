@@ -31,6 +31,8 @@ const { test, expect, loginAs, submitPassphrase, chooseToAttach, advanceTurn, co
 const { readDjangoShell, runDjangoShell } = require('./django');
 const { battleLine, rulingWords } = require('./rulings');
 const { uniqueStamp } = require('./unique-name');
+const { rosterCard } = require('./battle-turn');
+const { markThePage, stillTheSamePage } = require('./page-mark');
 
 const WORKER = Number(process.env.TEST_PARALLEL_INDEX || 0);
 // This worker's accounts only: another worker may still be using its own.
@@ -128,10 +130,6 @@ async function secondPage(browser, account) {
     return { context, page };
 }
 
-function card(page, name) {
-    return page.locator('#battle-roster .combatant-card', { hasText: name });
-}
-
 test.describe('Session fights and the records around them', () => {
     test.afterAll(() => {
         // Every account this worker made here, and with them their characters
@@ -157,7 +155,7 @@ users.delete()
         const ownManualLine = battleLine('control', 'manual_line', {
             owner: battleLine('control', 'you'),
         });
-        const aldwin = card(page, aldwinName);
+        const aldwin = rosterCard(page, aldwinName);
         await expect(aldwin.locator('.combatant-controller'))
             .toHaveText(battleLine('control', 'manual_line', { owner: run.player.username }));
         await untilAnswered(aldwin, POSTS.seatTake, () => aldwin.getByRole('button', { name: 'Take this seat (owner absent)' }).click());
@@ -174,7 +172,7 @@ users.delete()
             await expect(holding).toContainText(`run by ${run.master.username}`);
             await holding.getByRole('link', { name: `The fight is on the board: play ${aldwinName}'s turns` }).click();
             await player.waitForURL(/\/tarmar\/battles\/\d+\/$/);
-            const mine = card(player, aldwinName);
+            const mine = rosterCard(player, aldwinName);
             // The player is offered no take, only the way back.
             await expect(mine.getByRole('button', { name: 'Take this seat (owner absent)' })).toHaveCount(0);
             await untilAnswered(mine, POSTS.seatReturn, () => mine.getByRole('button', { name: 'Give the seat back to its owner' }).click());
@@ -199,7 +197,7 @@ users.delete()
             .toContainText(battleLine('services', 'leaves_fight', {
                 name: aldwinName, owner: run.player.username,
             }));
-        await expect(card(page, aldwinName)).toHaveCount(0);
+        await expect(rosterCard(page, aldwinName)).toHaveCount(0);
         await expect(page.locator('.message.assistant').last())
             .toContainText(`${run.player.username} withdrew ${aldwinName} from this session`);
         await page.click('#gm-panel-tab-characters');
@@ -241,7 +239,7 @@ users.delete()
         await page.goto('/tarmar/gm/');
         await attachAndFight(page, [miraName], 'a gray wolf');
         const sessionUrl = page.url();
-        await page.evaluate(() => { window.issue89NotReloaded = true; });
+        await markThePage(page);
 
         // The form posted as an ordinary form, and the server answered with
         // the whole GM page again; it posts as a script caller now, and the
@@ -255,7 +253,7 @@ users.delete()
         await expect(ruling.getByRole('button', { name: words.lift_whole_battle })).toBeVisible();
         await expect(page.locator('#gm-panel-battle-error')).toBeHidden();
         expect(page.url()).toBe(sessionUrl);
-        expect(await page.evaluate(() => window.issue89NotReloaded === true)).toBe(true);
+        expect(await stillTheSamePage(page)).toBe(true);
         // The board drawn again is wired: Advance still plays.
         await advanceTurn(page);
         await expect(page.locator('#turn-panel')).toContainText(miraName);
@@ -278,17 +276,17 @@ mira = create_character(master, name=name('Restart Mira'), equipment=${DAGGER})`
         await panel.locator('.turn-option').first().click();
         await confirmTurn(panel.locator('.turn-confirm'));
         await expect(page.locator('#battle-turn')).toHaveText('1');
-        await expect(card(page, dainName)).toHaveClass(/is-down/);
+        await expect(rosterCard(page, dainName)).toHaveClass(/is-down/);
 
         await page.click('#restart-battle');
         await untilAnswered(page, POSTS.restart, () => page.click('#restart-confirm'));
         await expect(page.locator('#battle-turn')).toHaveText('0');
-        await expect(card(page, dainName)).toHaveClass(/is-down/);
-        await expect(card(page, miraName)).not.toHaveClass(/is-down/);
+        await expect(rosterCard(page, dainName)).toHaveClass(/is-down/);
+        await expect(rosterCard(page, miraName)).not.toHaveClass(/is-down/);
         await expect(page.locator('#battle-log'))
             .toContainText(battleLine('services', 'stays_dead', { names: dainName }));
         await page.reload();
-        await expect(card(page, dainName)).toHaveClass(/is-down/);
+        await expect(rosterCard(page, dainName)).toHaveClass(/is-down/);
     });
 
     test('#839: a dying character rolls the survival save from the sheet, once for these wounds', async ({ page }) => {

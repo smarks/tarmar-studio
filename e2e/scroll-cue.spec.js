@@ -22,19 +22,11 @@
  */
 
 const { test, expect, loginAs, createCharacter, TEST_USER, TEST_ADMIN } = require('./fixtures');
+const { pixelsDiffer } = require('./pixels');
 
 const PHONE = { width: 375, height: 812 };
 /** Width, in pixels, of the strip at each edge that is compared. */
 const EDGE_STRIP = 12;
-/**
- * The most a channel may differ, in levels of 255, before two pixels are
- * counted as different. Text anti-aliases at most one level differently over
- * an image layer than over a plain fill (measured); the edge shadow is at
- * least 43 levels. The tolerance is kept to 2 so that an edge cover left in
- * the wrong ground still shows: the page's #fff on the sheet's #fafafa is
- * 5 levels, #f9f9f9 is 6 and #f7f7f7 is 8, and a tolerance above 4 passes them.
- */
-const NOISE_LEVELS = 2;
 /**
  * The note that says once why a player's recorded attribute is locked (#84),
  * found by a field it speaks for rather than by a copy of the server's id.
@@ -44,28 +36,6 @@ const ATTRIBUTE_LOCKED_NOTE = '[data-locked-note-for~="strength"]';
 const NARROW_PHONE = { width: 320, height: 568 };
 /** Elements that scroll their own text, not a row of content sideways. */
 const FIELD_TAGS = ['INPUT', 'TEXTAREA', 'SELECT'];
-
-/**
- * Whether two screenshots differ by more than rendering noise anywhere.
- * @param {import('@playwright/test').Page} page - Decodes the images: a browser already can.
- * @param {Buffer} first - A PNG.
- * @param {Buffer} second - A PNG of the same size.
- * @returns {Promise<boolean>}
- */
-async function pixelsDiffer(page, first, second) {
-    return page.evaluate(async ({ encoded, noise }) => {
-        const pixelsOf = async (base64) => {
-            const bytes = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
-            const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
-            const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
-            const context = canvas.getContext('2d');
-            context.drawImage(bitmap, 0, 0);
-            return context.getImageData(0, 0, bitmap.width, bitmap.height).data;
-        };
-        const [firstPixels, secondPixels] = await Promise.all(encoded.map(pixelsOf));
-        return firstPixels.some((level, index) => Math.abs(level - secondPixels[index]) > noise);
-    }, { encoded: [first.toString('base64'), second.toString('base64')], noise: NOISE_LEVELS });
-}
 
 /**
  * Whether a scroller draws anything at one of its edges: the pixels of a strip

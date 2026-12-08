@@ -13,15 +13,12 @@
 
 const {
     test, expect, loginAs, createCharacter, TEST_USER, escaped,
+    characterIdFromUrl,
 } = require('./fixtures');
 const { runDjangoShell, readDjangoShell } = require('./django');
 const { loadedCharacterRules } = require('./character-rules');
 const { loadedSkillRules } = require('./skill-rules');
-
-/** The character id from the editor's URL. */
-function characterId(page) {
-    return Number(page.url().match(/\/characters\/(\d+)\//)[1]);
-}
+const { sessionIdFrom } = require('./gm-session');
 
 /**
  * The body of the help disclosure for ``key``, found by the key it carries:
@@ -48,7 +45,7 @@ test.describe('The sheet states the loaded canon\'s numbers (#68)', () => {
         const rules = loadedCharacterRules();
         await loginAs(page, TEST_USER);
         await createCharacter(page, 'Prose Rollwright');
-        const id = characterId(page);
+        const id = Number(characterIdFromUrl(page));
         // Nothing recorded yet, as a character started in a Games Master
         // session is: the point buy and every roll are open.
         runDjangoShell(
@@ -109,7 +106,7 @@ test.describe('The sheet states the loaded canon\'s numbers (#68)', () => {
         const survival = loadedSkillRules().survival_roll;
         await loginAs(page, TEST_USER);
         await createCharacter(page, 'Prose Agewright');
-        const id = characterId(page);
+        const id = Number(characterIdFromUrl(page));
         runDjangoShell(
             'from characters.models import Character; '
             + `Character.objects.filter(pk=${id}).update(age=${aging.horizon_age})`
@@ -150,7 +147,7 @@ test.describe('The sheet states the loaded canon\'s numbers (#68)', () => {
             + 'wisdom=12, constitution=12, charisma=12, fatigue_roll=None); '
             + "print('SESSION', session_with_character(user, draft, name='Prose Ledger E2E').pk)"
         );
-        const sessionId = output.match(/SESSION (\d+)/)[1];
+        const sessionId = sessionIdFrom(output);
 
         await loginAs(page, TEST_USER);
         await page.goto(`/tarmar/gm/?session=${sessionId}`);

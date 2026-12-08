@@ -21,9 +21,10 @@ const {
     test, expect, loginAs, createCharacter, submitPassphrase, TEST_USER, TEST_ADMIN,
     untilAnswered,
     POSTS,
+    characterIdFromUrl,
 } = require('./fixtures');
 const { startCoverage } = require('./coverage');
-const { refusal } = require('./refusals');
+const { rolledOriginFixed } = require('./refusals');
 const { runDjangoShell, readDjangoJson } = require('./django');
 const { pinDice } = require('./dice');
 const { loadedCharacterRules, originForPercentile } = require('./character-rules');
@@ -68,10 +69,6 @@ function anotherOrigin(origin, among = CHECKED_ORIGINS) {
     return among.find((candidate) => candidate !== origin);
 }
 
-/** The reason a player's sheet prints beside a rolled Origin (#970). */
-/** The configured reason a rolled Origin is final (#970, #85). */
-const rolledOriginFixed = () => refusal('characters', 'services', 'roll_fixed_origin');
-
 /**
  * Create a character whose player chose the Origin rather than rolled it.
  *
@@ -86,7 +83,7 @@ const rolledOriginFixed = () => refusal('characters', 'services', 'roll_fixed_or
  */
 async function createWithChosenOrigin(page) {
     await createCharacter(page);
-    const characterId = page.url().match(/\/characters\/(\d+)\//)[1];
+    const characterId = characterIdFromUrl(page);
     runDjangoShell(
         'from characters.models import Character; '
         + `character = Character.objects.get(pk=${characterId}); `
@@ -319,7 +316,7 @@ test.describe('Literacy row (#740, #741)', () => {
         await loginAs(page, TEST_USER);
         await pinDice(page, '**/characters/create/', ROLLED_ORIGIN_SEED);
         await createCharacter(page);
-        const characterId = page.url().match(/\/characters\/(\d+)\//)[1];
+        const characterId = characterIdFromUrl(page);
         // Creation rolled it: text with the reason, no select, and no
         // literacy note beside it, before literacy and after.
         // The seed's face proves the pin took; the loaded canon's table says

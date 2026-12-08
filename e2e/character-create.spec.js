@@ -14,6 +14,7 @@
 
 const {
     test, expect, loginAs, TEST_USER, TEST_ADMIN, escaped,
+    characterIdFromUrl,
 } = require('./fixtures');
 const { readDjangoShell, readDjangoJson } = require('./django');
 const { ROLE_NAMES } = require('./role-names');
@@ -433,7 +434,7 @@ test.describe('Creation follows the loaded canon\'s rules (#59)', () => {
         await page.fill('#roll-name', 'Canon Rolled');
         await page.click('button:has-text("Roll a New Character")');
         await expect(page).toHaveURL(/\/characters\/\d+\//);
-        const id = Number(page.url().match(/\/characters\/(\d+)\//)[1]);
+        const id = Number(characterIdFromUrl(page));
         const character = storedCharacter(id);
 
         // Height: the first face's base, each further 1 or 6 in the chain,

@@ -12,11 +12,11 @@
  * figure run to the Broadsword.
  */
 
-const { test, expect, createBattleViaSetup, escaped, advanceTurn, confirmTurn } = require('./fixtures');
+const { test, expect, createBattleViaSetup, advanceTurn, confirmTurn } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { readDjangoJson } = require('./django');
 const { menuWords, sentencePattern, menuLine } = require('./turn-menu');
-const { awaited } = require('./battle-turn');
+const { awaited, battleIdFromUrl, optionRow } = require('./battle-turn');
 
 /** The hex the engine's own move makes for: beside the Broadsword. */
 const PICK_UP_FROM = '(-3, 0)';
@@ -63,15 +63,12 @@ test.describe('A figure with no weapon in hand', () => {
             seed: 42,
             controlMode: 'manual',
         });
-        const battleId = Number(new URL(page.url()).pathname.match(/battles\/(\d+)\//)[1]);
+        const battleId = battleIdFromUrl(page);
         const { disarmed, foe } = disarmTheFirstFigure(battleId);
         await page.reload();
         await advanceTurn(page);
 
         const panel = page.locator('#turn-panel');
-        const row = (name) => panel.locator('.turn-option').filter({
-            has: page.locator('.turn-option-name', { hasText: new RegExp(`^${escaped(name)}$`) }),
-        });
         const { tarmar } = menuWords();
         // The lines name no weapon: the engine's own working, shown beneath
         // each option, says which it makes for.
@@ -82,17 +79,17 @@ test.describe('A figure with no weapon in hand', () => {
             const figure = await awaited(page, previous);
             if (figure === disarmed) {
                 // The lines say where the engine's own move goes.
-                await expect(row('MOVE').locator('.turn-option-plain'))
+                await expect(optionRow(page, 'MOVE').locator('.turn-option-plain'))
                     .toHaveText(menuLine(tarmar.run, { hexes: '\\d+', aimed: aWeapon }));
-                await expect(row('DODGE').locator('.turn-option-plain'))
+                await expect(optionRow(page, 'DODGE').locator('.turn-option-plain'))
                     .toHaveText(new RegExp(`${aWeapon}$`));
                 // MOVE, and no hex picked on the board.
-                await row('MOVE').click();
+                await optionRow(page, 'MOVE').click();
                 await expect(page.locator('#battle-arena .arena-destination').first()).toBeVisible();
                 await expect(page.locator('#battle-arena .arena-destination.is-chosen')).toHaveCount(0);
             } else {
                 expect(figure).toBe(foe);
-                await row('DODGE').click();
+                await optionRow(page, 'DODGE').click();
             }
             await confirmTurn(panel.locator('.turn-confirm'));
             previous = figure;

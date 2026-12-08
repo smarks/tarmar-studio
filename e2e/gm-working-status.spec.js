@@ -10,16 +10,7 @@
 
 const { test, expect } = require('./fixtures');
 const { ROLE_NAMES } = require('./role-names');
-
-function sseBody(fullResponse) {
-    return [
-        `data: ${JSON.stringify({ token: fullResponse })}`,
-        '',
-        `data: ${JSON.stringify({ done: true, full_response: fullResponse })}`,
-        '',
-        '',
-    ].join('\n');
-}
+const { sseBody } = require('./gm-session');
 
 test.describe('GM chat — while the GM is working', () => {
     test('the page says so, Send waits, and the box stays open', async ({ authenticatedPage: page }) => {

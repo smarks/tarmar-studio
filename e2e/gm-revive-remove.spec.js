@@ -8,22 +8,9 @@
  * in the Characters pane.
  */
 
-const { execSync } = require('child_process');
 const { test, expect, loginAs, TEST_ADMIN } = require('./fixtures');
-
-function djangoShell(script) {
-    return execSync(`uv run python manage.py shell -c "${script.replace(/"/g, '\\"')}"`, {
-        cwd: process.cwd(),
-        encoding: 'utf8',
-        env: { ...process.env, DEBUG: 'true' },
-    });
-}
-
-function sessionIdFrom(output) {
-    const match = output.match(/SESSION (\d+)/);
-    expect(match, `no session id in: ${output}`).not.toBeNull();
-    return match[1];
-}
+const { sessionIdFrom } = require('./gm-session');
+const { readDjangoShell } = require('./django');
 
 const seedTwins = (action) => `
 from unittest.mock import patch
@@ -58,12 +45,12 @@ async function openCharacters(page, sessionId) {
 test.describe('GM panel — a Game Master bringing a character back or removing one', () => {
     test('the dead twin shows as dead until she is brought back', async ({ page }) => {
         await loginAs(page, TEST_ADMIN);
-        const dead = sessionIdFrom(djangoShell(seedTwins('')));
+        const dead = sessionIdFrom(readDjangoShell(seedTwins('')));
         await openCharacters(page, dead);
         await expect(page.locator('.gm-draft.gm-sheet-dead')).toHaveCount(1);
         await expect(page.locator('.gm-draft.gm-sheet-dead .gm-sheet-name')).toHaveText('Twin Female');
 
-        const revived = sessionIdFrom(djangoShell(seedTwins('revive_character')));
+        const revived = sessionIdFrom(readDjangoShell(seedTwins('revive_character')));
         await openCharacters(page, revived);
         await expect(page.locator('.gm-draft')).toHaveCount(2);
         await expect(page.locator('.gm-draft.gm-sheet-dead')).toHaveCount(0);
@@ -71,7 +58,7 @@ test.describe('GM panel — a Game Master bringing a character back or removing 
 
     test('a removed twin is gone from the pane', async ({ page }) => {
         await loginAs(page, TEST_ADMIN);
-        const removed = sessionIdFrom(djangoShell(seedTwins('remove_character')));
+        const removed = sessionIdFrom(readDjangoShell(seedTwins('remove_character')));
         await openCharacters(page, removed);
 
         await expect(page.locator('.gm-draft')).toHaveCount(1);

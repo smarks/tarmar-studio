@@ -12,73 +12,11 @@
  * Sprint, carried out in Final Movement instead (turn-sequence.md).
  */
 
-const { test, expect, createBattleViaSetup, escaped, advanceTurn, confirmTurn } = require('./fixtures');
-const { uniqueName } = require('./unique-name');
+const { test, expect } = require('./fixtures');
 const { chosenBy } = require('./rulings');
-const { awaited } = require('./battle-turn');
-
-/**
- * Start a two-duelist battle played by hand and stop at the first figure.
- *
- * @param {import('@playwright/test').Page} page - a Game Master's page
- * @param {string} label - names the battle
- * @returns {Promise<string>} the awaited figure's name
- */
-async function firstManualTurn(page, label) {
-    await createBattleViaSetup(page, {
-        name: uniqueName(`E2E ${label}`),
-        fighters: ['unarmoured duelist', 'unarmoured duelist'],
-        seed: 42,
-        controlMode: 'manual',
-    });
-    await advanceTurn(page);
-    return awaited(page, '');
-}
-
-/**
- * The awaited figure's option with this exact name, on the menu shown now.
- *
- * @param {import('@playwright/test').Page} page
- * @param {string} name - the engine's printed option name
- */
-function optionNamed(page, name) {
-    return page.locator('#turn-panel .turn-option').filter({
-        has: page.locator('.turn-option-name', { hasText: new RegExp(`^${escaped(name)}$`) }),
-    });
-}
-
-/**
- * Take the option with this exact name for the awaited figure.
- *
- * Once confirmed, the panel shows the next figure's menu, so nothing about
- * this option can be read after this returns (issue #140).
- *
- * @param {import('@playwright/test').Page} page
- * @param {string} name - the engine's printed option name
- */
-async function choose(page, name) {
-    const option = optionNamed(page, name);
-    await expect(option).toHaveCount(1);
-    await option.click();
-    await expect(option).toHaveAttribute('aria-pressed', 'true');
-    await confirmTurn(page.locator('#turn-panel .turn-confirm'));
-}
-
-/**
- * Let the second duelist hold its ground, so the turn commits: DODGE while
- * disengaged (it moves only toward a missile threat, and there is none),
- * DEFEND once the first figure has closed on it.
- *
- * @param {import('@playwright/test').Page} page
- * @param {string} mover - the first figure, no longer awaited
- */
-async function secondFigureHolds(page, mover) {
-    await expect(page.locator('#advance-turn')).not.toHaveText(`Waiting on ${mover}'s move`);
-    const names = page.locator('#turn-panel .turn-option-name');
-    await expect(names.first()).toBeVisible();
-    const offered = (await names.allTextContents()).map((name) => name.trim());
-    await choose(page, offered.includes('DODGE') ? 'DODGE' : 'DEFEND');
-}
+const {
+    firstManualTurn, optionRow, chooseOption, secondFigureHolds,
+} = require('./battle-turn');
 
 /**
  * Whether any log line holds ``text``.
@@ -111,12 +49,12 @@ test.describe('The 0.9.5 menu keys', () => {
         // letter a in the badge rather than the engine's token. Read from the
         // sprinter's menu, before the choice is confirmed: the next figure's
         // menu holds no Sprint (issue #140).
-        await expect(optionNamed(
+        await expect(optionRow(
             adminPage, 'MOVE (SPRINT) (YIELD: MOVE IN FINAL MOVEMENT)'
         ).locator('.turn-option-letter')).toHaveText('a');
-        await expect(optionNamed(adminPage, 'MOVE (SPRINT)').locator('.turn-option-letter'))
+        await expect(optionRow(adminPage, 'MOVE (SPRINT)').locator('.turn-option-letter'))
             .toHaveText('a');
-        await choose(adminPage, 'MOVE (SPRINT)');
+        await chooseOption(adminPage, 'MOVE (SPRINT)');
         await secondFigureHolds(adminPage, sprinter);
 
         const lines = await turnOneLines(adminPage);
@@ -140,7 +78,7 @@ test.describe('The 0.9.5 menu keys', () => {
 
     test('a player yields a sprint to Final Movement', async ({ adminPage }) => {
         const sprinter = await firstManualTurn(adminPage, 'YieldSprint');
-        await choose(adminPage, 'MOVE (SPRINT) (YIELD: MOVE IN FINAL MOVEMENT)');
+        await chooseOption(adminPage, 'MOVE (SPRINT) (YIELD: MOVE IN FINAL MOVEMENT)');
         await secondFigureHolds(adminPage, sprinter);
 
         const lines = await turnOneLines(adminPage);

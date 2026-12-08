@@ -18,24 +18,14 @@
  * no other spec's turn waits behind it for longer than this one does.
  */
 
-const { test, expect, loginAs } = require('./fixtures');
+const { test, expect, loginAs, escaped } = require('./fixtures');
 const { runDjangoShell, readDjangoJson } = require('./django');
 const { specAccount, deleteSpecAccountsScript } = require('./accounts');
 const { ROLE_NAMES } = require('./role-names');
+const { finishRunningTurnsScript } = require('./gm-session');
 
 const waiterFor = (testInfo) => specAccount('queuewaiter', 'queuewaiter-pass-64', testInfo);
 const otherTableFor = (testInfo) => specAccount('othertable', 'othertable-pass-64', testInfo);
-
-/** The Django shell lines that finish every running turn of these accounts. */
-function finishRunningTurnsScript(accounts) {
-    const usernames = JSON.stringify(accounts.map((account) => account.username));
-    return `
-from gm.models import GMTurnRecord
-GMTurnRecord.objects.filter(
-    user__username__in=${usernames}, outcome=GMTurnRecord.OUTCOME_RUNNING
-).update(outcome=GMTurnRecord.OUTCOME_ERROR, error="e2e: the other table's stand-in turn")
-`;
-}
 
 test.describe.configure({ mode: 'serial' });
 
@@ -94,7 +84,6 @@ print("busy " + json.dumps([
         // Each template's words up to its first field, which vary.
         const busyWords = busyLines.map((line) => line.split('{')[0]);
         for (const words of busyWords) expect(words.length).toBeGreaterThan(0);
-        const escaped = (words) => words.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         const eitherBusyLine = new RegExp(busyWords.map(escaped).join('|'));
 
         try {

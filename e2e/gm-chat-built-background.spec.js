@@ -20,9 +20,10 @@ const {
     test, expect, loginAs, createCharacter, TEST_USER,
     untilAnswered,
     POSTS,
+    characterIdFromUrl,
 } = require('./fixtures');
 const { uniqueStamp } = require('./unique-name');
-const { refusal } = require('./refusals');
+const { rolledOriginFixed } = require('./refusals');
 const { runDjangoShell } = require('./django');
 
 // location.md: the skills each Origin's grant may be held in ("Village: Street
@@ -59,10 +60,6 @@ async function paneBackground(draft) {
     await expect(wealth).toHaveCount(1);
     return { background, wealth };
 }
-
-/** The reason a player's sheet prints beside a rolled Origin (#970). */
-/** The configured reason a rolled Origin is final (#970, #85). */
-const rolledOriginFixed = () => refusal('characters', 'services', 'roll_fixed_origin');
 
 /**
  * The Origin the sheet shows: the select's value for a Game Master, the text
@@ -183,7 +180,7 @@ test.describe('Character sheet — the Origin and its skill (issue #754)', () =>
     test('changing the Origin moves its skill in the list, with no reload', async ({ page }) => {
         await loginAs(page, TEST_USER);
         await createCharacter(page);
-        const id = Number(page.url().match(/\/characters\/(\d+)\//)[1]);
+        const id = Number(characterIdFromUrl(page));
         // A City character holding the City's point, before literacy is
         // rolled, whose player chose the Origin: no roll in the dice log or on
         // the record (Character.rolled_fields, issue #157). This
@@ -213,7 +210,7 @@ test.describe('Character sheet — the Origin and its skill (issue #754)', () =>
     test('an Origin nobody rolled is marked, and its player rolls it once', async ({ page }) => {
         await loginAs(page, TEST_USER);
         await createCharacter(page);
-        const id = Number(page.url().match(/\/characters\/(\d+)\//)[1]);
+        const id = Number(characterIdFromUrl(page));
         // A character a session started before #754, as migration 0021 left it.
         runDjangoShell(
             'from characters.models import Character; '

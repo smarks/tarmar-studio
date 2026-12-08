@@ -18,6 +18,7 @@ const {
     test, expect, loginAs, seedCharacterFromExport, TEST_USER,
     untilAnswered,
     POSTS,
+    breakdownValue,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const {
@@ -82,13 +83,6 @@ const ATTACK_CHARACTER = {
  */
 async function importAttackCharacter(page) {
     return seedCharacterFromExport(page, TEST_USER, ATTACK_CHARACTER);
-}
-
-/** The breakdown row whose label is `label`, as its value text. */
-function breakdownValue(page, label) {
-    return page
-        .locator(`#attack-breakdown li:has(.attack-label:text-is("${label}")) .attack-value`)
-        .first();
 }
 
 test.describe('Attack Resolution panel', () => {

@@ -21,25 +21,7 @@ const { uniqueName } = require('./unique-name');
 const { runDjangoShell, readDjangoShell } = require('./django');
 const { refusal, refusalFixedParts } = require('./refusals');
 const { ROLE_NAMES } = require('./role-names');
-
-/** A character for ``owner`` whose first turn on the board is their last. */
-function seedDyingCharacter(owner, name) {
-    runDjangoShell(`
-from django.contrib.auth import get_user_model
-from characters.models import Character
-
-owner = get_user_model().objects.get(username=${JSON.stringify(owner)})
-character = Character.objects.create(
-    user=owner, name=${JSON.stringify(name)},
-    strength=12, dexterity=12, intelligence=12, wisdom=12, constitution=12,
-    charisma=12, appearance_roll='3', height_roll='3', weight_roll='3',
-    fatigue_roll=7,
-)
-character.fatigue_damage = character.fatigue + 5
-character.body_damage = character.body + 200
-character.save()
-`);
-}
+const { sessionIdFrom, seedDyingCharacter } = require('./gm-session');
 
 /** A session for ``owner`` built by ``script`` (Python, ``session`` in scope). */
 function seedSession(owner, name, script) {
@@ -52,9 +34,7 @@ session = GMSession.objects.create(user=user, name=${JSON.stringify(name)}, mode
 ${script}
 print('SESSION', session.pk)
 `);
-    const match = output.match(/SESSION (\d+)/);
-    expect(match).not.toBeNull();
-    return match[1];
+    return sessionIdFrom(output);
 }
 
 async function send(page, line) {

@@ -10,23 +10,15 @@
  * the AI in its title, its trail, its menu link and the label on its replies.
  */
 
-const { test, expect } = require('./fixtures');
+const { test, expect, escaped } = require('./fixtures');
 const { ROLE_NAMES } = require('./role-names');
+const { sseBody } = require('./gm-session');
 
 /** The header badge whose whole text is ``name`` (hasText alone matches
  * substrings, and "Admin" holds "dm"). */
 function badge(page, name) {
-    const exact = new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`);
+    const exact = new RegExp(`^${escaped(name)}$`);
     return page.locator('header .role-badge').filter({ hasText: exact });
-}
-
-function sseBody(fullResponse) {
-    return [
-        `data: ${JSON.stringify({ token: fullResponse })}`,
-        '',
-        `data: ${JSON.stringify({ done: true, full_response: fullResponse })}`,
-        '',
-    ].join('\n');
 }
 
 test.describe('role names', () => {

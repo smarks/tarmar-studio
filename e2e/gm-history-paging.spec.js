@@ -17,6 +17,7 @@ const { test, expect, loginAs, TEST_USER, TEST_ADMIN, untilAnswered, POSTS } = r
 const { uniqueStamp } = require('./unique-name');
 const { readDjangoShell } = require('./django');
 const { refusalFixedParts } = require('./refusals');
+const { sessionIdFrom } = require('./gm-session');
 
 const PAGE_SIZE = 50;
 const TURNS = PAGE_SIZE + 2;
@@ -36,7 +37,7 @@ for number in range(1, ${TURNS} + 1):
     StoryThread.objects.create(session=session, text=f'Settled matter {number}', resolved=True)
 print('SESSION', session.pk)
 `);
-    return output.match(/SESSION (\d+)/)[1];
+    return sessionIdFrom(output);
 }
 
 test.describe('GM page — a long session, a page at a time (#972)', () => {

@@ -39,6 +39,7 @@ const {
     characterIdFromUrl, seedCharacterFromExport, submitPassphrase,
     untilAnswered,
     POSTS,
+    breakdownValue,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { startCoverage } = require('./coverage');
@@ -214,12 +215,6 @@ async function setPurse(page, browser, target) {
     }
     await page.reload();
     await expectPurse(page, target);
-}
-
-function breakdownValue(page, label) {
-    return page
-        .locator(`#attack-breakdown li:has(.attack-label:text-is("${label}")) .attack-value`)
-        .first();
 }
 
 test.describe('Sheet mechanics', () => {

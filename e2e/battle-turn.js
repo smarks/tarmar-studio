@@ -1,5 +1,7 @@
 /**
- * Whose move a battle played by hand is waiting on.
+ * A battle played by hand, as the specs drive it: the battle's id, its
+ * roster's cards, whose move the turn is waiting on, and the turn menu's
+ * options.
  *
  * When a turn reaches a figure a person decides for, the Advance button
  * reads "Waiting on <name>'s move" until that figure's choice is confirmed.
@@ -11,6 +13,29 @@
  */
 
 const { expect } = require('@playwright/test');
+const { createBattleViaSetup, escaped, advanceTurn, confirmTurn } = require('./fixtures');
+const { uniqueName } = require('./unique-name');
+
+/**
+ * The id of the battle the page is on, read from its /battles/<id>/ address.
+ *
+ * @param {import('@playwright/test').Page} page
+ * @returns {number}
+ */
+function battleIdFromUrl(page) {
+    return Number(new URL(page.url()).pathname.match(/battles\/(\d+)\//)[1]);
+}
+
+/**
+ * The roster's card for the figure whose card holds ``name``.
+ *
+ * @param {import('@playwright/test').Page} page
+ * @param {string} name
+ * @returns {import('@playwright/test').Locator}
+ */
+function rosterCard(page, name) {
+    return page.locator('#battle-roster .combatant-card', { hasText: name });
+}
 
 /**
  * The awaited figure's name, once the turn waits on someone other than
@@ -29,4 +54,76 @@ async function awaited(page, previous) {
     return (await button.textContent()).replace('Waiting on ', '').replace("'s move", '').trim();
 }
 
-module.exports = { awaited };
+/**
+ * Start a two-duelist battle played by hand and stop at the first figure.
+ *
+ * @param {import('@playwright/test').Page} page - a Game Master's page
+ * @param {string} label - names the battle
+ * @returns {Promise<string>} the awaited figure's name
+ */
+async function firstManualTurn(page, label) {
+    await createBattleViaSetup(page, {
+        name: uniqueName(`E2E ${label}`),
+        fighters: ['unarmoured duelist', 'unarmoured duelist'],
+        seed: 42,
+        controlMode: 'manual',
+    });
+    await advanceTurn(page);
+    return awaited(page, '');
+}
+
+/**
+ * The turn menu's option with this exact name, on the menu shown now.
+ *
+ * @param {import('@playwright/test').Page} page
+ * @param {string} name - the engine's printed option name
+ * @returns {import('@playwright/test').Locator}
+ */
+function optionRow(page, name) {
+    return page.locator('#turn-panel .turn-option').filter({
+        has: page.locator('.turn-option-name', { hasText: new RegExp(`^${escaped(name)}$`) }),
+    });
+}
+
+/**
+ * Take the option with this exact name for the awaited figure.
+ *
+ * Once confirmed, the panel shows the next figure's menu, so nothing about
+ * this option can be read after this returns (issue #140).
+ *
+ * @param {import('@playwright/test').Page} page
+ * @param {string} name - the engine's printed option name
+ */
+async function chooseOption(page, name) {
+    const option = optionRow(page, name);
+    await expect(option).toHaveCount(1);
+    await option.click();
+    await expect(option).toHaveAttribute('aria-pressed', 'true');
+    await confirmTurn(page.locator('#turn-panel .turn-confirm'));
+}
+
+/**
+ * Let the second duelist hold its ground, so the turn commits: DODGE while
+ * disengaged (it moves only toward a missile threat, and there is none),
+ * DEFEND once the first figure has closed on it.
+ *
+ * @param {import('@playwright/test').Page} page
+ * @param {string} mover - the first figure, no longer awaited
+ */
+async function secondFigureHolds(page, mover) {
+    await awaited(page, mover);
+    const names = page.locator('#turn-panel .turn-option-name');
+    await expect(names.first()).toBeVisible();
+    const offered = (await names.allTextContents()).map((name) => name.trim());
+    await chooseOption(page, offered.includes('DODGE') ? 'DODGE' : 'DEFEND');
+}
+
+module.exports = {
+    battleIdFromUrl,
+    rosterCard,
+    awaited,
+    firstManualTurn,
+    optionRow,
+    chooseOption,
+    secondFigureHolds,
+};

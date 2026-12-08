@@ -9,16 +9,7 @@
 
 const { test, expect } = require('./fixtures');
 const { ROLE_NAMES } = require('./role-names');
-
-function sseBody(fullResponse) {
-    return [
-        `data: ${JSON.stringify({ token: fullResponse })}`,
-        '',
-        `data: ${JSON.stringify({ done: true, full_response: fullResponse })}`,
-        '',
-        '',
-    ].join('\n');
-}
+const { sseBody } = require('./gm-session');
 
 test.describe('GM chat — a broken connection', () => {
     test('the notice offers Retry, and Retry sends the turn again', async ({ authenticatedPage: page }) => {

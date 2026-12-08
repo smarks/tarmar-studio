@@ -7,16 +7,9 @@
  * the table's other records since issue #789 (it was in the Characters tab).
  */
 
-const { execSync } = require('child_process');
 const { test, expect, loginAs, TEST_ADMIN } = require('./fixtures');
-
-function djangoShell(script) {
-    return execSync(`uv run python manage.py shell -c "${script.replace(/"/g, '\\"')}"`, {
-        cwd: process.cwd(),
-        encoding: 'utf8',
-        env: { ...process.env, DEBUG: 'true' },
-    });
-}
+const { readDjangoShell } = require('./django');
+const { sessionIdFrom } = require('./gm-session');
 
 const seedRulings = `
 from django.contrib.auth import get_user_model
@@ -33,10 +26,9 @@ print('SESSION', session.pk)
 test.describe('GM panel — table rulings', () => {
     test('the pane lists the rulings in force, a replaced one gone', async ({ page }) => {
         await loginAs(page, TEST_ADMIN);
-        const match = djangoShell(seedRulings).match(/SESSION (\d+)/);
-        expect(match).not.toBeNull();
+        const sessionId = sessionIdFrom(readDjangoShell(seedRulings));
 
-        await page.goto(`/tarmar/gm/?session=${match[1]}`);
+        await page.goto(`/tarmar/gm/?session=${sessionId}`);
         await page.click('#gm-panel-tab-campaign');
 
         const rulings = page.locator('#gm-table-rulings li');

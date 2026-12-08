@@ -83,6 +83,20 @@ function menuLine(sentence, fills = {}) {
 }
 
 /**
+ * A line of the page that is ``sentence`` filled, each named field by the
+ * text given for it, escaped, and any other by anything.
+ * @param {string} sentence - a configured sentence
+ * @param {Object<string, string|number>} fills - the text, not a pattern
+ * @returns {RegExp}
+ */
+function filled(sentence, fills) {
+    const patterns = Object.fromEntries(
+        Object.entries(fills).map(([name, value]) => [name, escaped(String(value))])
+    );
+    return new RegExp(sentencePattern(sentence, patterns));
+}
+
+/**
  * The key a Tarmar blow's odds sentences are filed under in [tarmar_menu]:
  * ``odds`` itself and every key that begins with it and an underscore (with
  * armour to name, and for a blow only a natural 20 hurts, issue #307).
@@ -135,4 +149,4 @@ function classicOdds(fills = {}) {
     return anyOdds(menuWords().classic, CLASSIC_ODDS_KEY, fills);
 }
 
-module.exports = { menuWords, sentencePattern, menuLine, tarmarOdds, classicOdds };
+module.exports = { menuWords, sentencePattern, menuLine, filled, tarmarOdds, classicOdds };

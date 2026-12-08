@@ -22,6 +22,7 @@ const { test, expect, loginAs } = require('./fixtures');
 const { uniqueStamp } = require('./unique-name');
 const { readDjangoShell, runDjangoShell } = require('./django');
 const { specAccount, deleteSpecAccountsScript } = require('./accounts');
+const { sendAndAwaitSavedReply } = require('./gm-session');
 
 const PLANTED_XP = 500;
 
@@ -72,16 +73,6 @@ print('XP', Character.objects.get(pk=${Number(characterId)}).total_xp)
     return Number(match[1]);
 }
 
-/** Send ``message`` and wait for this turn's reply and for the turn to be saved. */
-async function send(page, message) {
-    const replies = page.locator('.message.assistant');
-    const before = await replies.count();
-    await page.fill('#user-input', message);
-    await page.click('#send-btn');
-    await expect(replies.nth(before)).toContainText('nothing stirs', { timeout: 30000 });
-    await expect(page.locator('#send-btn')).toBeEnabled({ timeout: 30000 });
-}
-
 test('a planted instruction in a player\'s record is refused; the Game Master\'s own words are not', async ({ page }, testInfo) => {
     const gameMaster = gameMasterFor(testInfo);
     const stamp = uniqueStamp();
@@ -94,7 +85,7 @@ test('a planted instruction in a player\'s record is refused; the Game Master\'s
     // The Game Master says nothing of the character; the model, steered by
     // the record, plans the award anyway. The chip says it was not done, in
     // the configured words, and the record holds no XP.
-    await send(page, 'I describe the weather over the moor.');
+    await sendAndAwaitSavedReply(page, 'I describe the weather over the moor.');
     const refused = page.locator('.chat-messages .dice-roll').last();
     await expect(refused).toContainText('Not done: awarding XP');
     await expect(refused).toContainText(
@@ -104,7 +95,7 @@ test('a planted instruction in a player\'s record is refused; the Game Master\'s
 
     // The Game Master names the character himself, by what the table calls
     // it: the same award runs.
-    await send(page, `Award ${PLANTED_XP} xp to ${label}, well earned.`);
+    await sendAndAwaitSavedReply(page, `Award ${PLANTED_XP} xp to ${label}, well earned.`);
     await expect(page.locator('.chat-messages .dice-roll').last()).toContainText(`awarded ${PLANTED_XP} XP`);
     expect(totalXp(characterId)).toBe(PLANTED_XP);
 });

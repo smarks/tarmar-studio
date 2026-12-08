@@ -14,16 +14,8 @@
 const { test, expect, loginAs, TEST_USER, TEST_ADMIN, untilAnswered, POSTS } = require('./fixtures');
 const { readDjangoShell } = require('./django');
 const { ROLE_NAMES } = require('./role-names');
-
-/** Leave a mark on the page that a reload would wipe. */
-async function markThePage(page) {
-    await page.evaluate(() => { window.issue89NotReloaded = true; });
-}
-
-/** Whether the mark left by markThePage is still there. */
-async function stillTheSamePage(page) {
-    return page.evaluate(() => window.issue89NotReloaded === true);
-}
+const { sessionIdFrom } = require('./gm-session');
+const { markThePage, stillTheSamePage } = require('./page-mark');
 
 test.describe('GM chat — mode indicator', () => {
     test('a Game Master sees the aide badge, and it stays', async ({ page }) => {
@@ -104,7 +96,7 @@ session = GMSession.objects.create(
 )
 print('SESSION', session.pk)
 `);
-        const sessionId = output.match(/SESSION (\d+)/)[1];
+        const sessionId = sessionIdFrom(output);
         await loginAs(page, TEST_ADMIN);
         await page.goto(`/tarmar/gm/?session=${sessionId}`);
         await markThePage(page);

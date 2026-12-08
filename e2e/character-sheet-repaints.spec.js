@@ -23,6 +23,7 @@ const { pinDice } = require('./dice');
 const {
     loadedEquipment, group, item, movementCostingLoad, sheetValues,
 } = require('./equipment-rules');
+const { markThePage, stillTheSamePage } = require('./page-mark');
 
 /**
  * Seed a character for the test user and return its id.
@@ -400,7 +401,7 @@ test.describe('The sheet repaints without a reload', () => {
         await expect(page.locator('#revive-btn')).toBeHidden();
         await expect(page.locator('#magic-controls')).toBeVisible();
         await expect(playForm).toBeVisible();
-        await page.evaluate(() => { window.notReloaded = true; });
+        await markThePage(page);
 
         await pinDice(page, '**/add-years/', 3);
         await page.locator('#track-select').selectOption('campaigner');
@@ -417,13 +418,13 @@ test.describe('The sheet repaints without a reload', () => {
         await expect(page.locator('#revive-btn')).toBeVisible();
         await expect(page.locator('#magic-controls')).toBeHidden();
         await expect(playForm).toHaveCount(0);
-        expect(await page.evaluate(() => window.notReloaded)).toBe(true);
+        expect(await stillTheSamePage(page)).toBe(true);
 
         const newName = uniqueName('Late');
         await saveCell(page, 'name', newName);
         await expect(deathCard.locator('h3')).toHaveText(`${newName} died`);
         await expect(page).toHaveTitle(newName);
-        expect(await page.evaluate(() => window.notReloaded)).toBe(true);
+        expect(await stillTheSamePage(page)).toBe(true);
     });
 
     test('a rename names the character in every place the sheet prints it (#903)', async ({ page }) => {
@@ -450,7 +451,7 @@ print('CHARACTER', character.pk)
         await page.goto(`/tarmar/characters/${characterId}/`);
         await expect(page.locator('#roll-survival-save-btn')).toBeVisible();
         await expect(page.locator('#sessions-holding')).toBeVisible();
-        await page.evaluate(() => { window.notReloaded = true; });
+        await markThePage(page);
 
         // A save that leaves the slot as it was leaves the element itself,
         // with whatever the viewer had chosen in it (#903 review).
@@ -472,7 +473,7 @@ print('CHARACTER', character.pk)
         await expect(page.locator(`#play-with-gm-${characterId} label[for="play-with-gm-session-${characterId}"]`))
             .toHaveText(`Take ${newName} to`);
         await expect(page.locator(`#play-with-gm-${characterId} form.play-with-gm`)).toBeVisible();
-        expect(await page.evaluate(() => window.notReloaded)).toBe(true);
+        expect(await stillTheSamePage(page)).toBe(true);
     });
 
     test('a player cannot start a skill no rule names (#862)', async ({ page }) => {

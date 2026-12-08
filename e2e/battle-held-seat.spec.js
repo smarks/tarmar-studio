@@ -25,6 +25,7 @@ const { test, expect, loginAs, submitPassphrase, createBattleViaSetup } = requir
 const { runDjangoShell } = require('./django');
 const { specAccount, deleteSpecAccountsScript } = require('./accounts');
 const { uniqueName } = require('./unique-name');
+const { battleIdFromUrl } = require('./battle-turn');
 
 const makerFor = (testInfo) => specAccount('seatmaker', 'seatmaker-pass-180', testInfo);
 const holderFor = (testInfo) => specAccount('seatholder', 'seatholder-pass-180', testInfo);
@@ -92,7 +93,7 @@ test('the holder renames their lobby seat; the maker may not, a Game Master may'
         await loginAs(makerPage, maker);
         const battleName = uniqueName('Held seat');
         await createBattleViaSetup(makerPage, { name: battleName, fighters: 1, playerSeats: 1 });
-        const battleId = Number(makerPage.url().match(/\/battles\/(\d+)\//)[1]);
+        const battleId = battleIdFromUrl(makerPage);
 
         // The holder joins with a generated fighter.
         const holderPage = await holderContext.newPage();

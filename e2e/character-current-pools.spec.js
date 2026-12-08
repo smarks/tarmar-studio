@@ -13,6 +13,7 @@ const {
     test, expect, loginAs, createCharacter, submitPassphrase, TEST_USER, TEST_ADMIN,
     untilAnswered,
     POSTS,
+    characterIdFromUrl,
 } = require('./fixtures');
 const { startCoverage } = require('./coverage');
 
@@ -20,7 +21,7 @@ test.describe('Current Fatigue and Body', () => {
     test('a Game Master sets them, and the player reads what was set', async ({ page, browser }, testInfo) => {
         await loginAs(page, TEST_USER);
         await createCharacter(page);
-        const characterId = page.url().match(/\/characters\/(\d+)\//)[1];
+        const characterId = characterIdFromUrl(page);
         const fatigue = (await page.locator('#fatigue').textContent()).trim();
         const body = (await page.locator('#body').textContent()).trim();
 

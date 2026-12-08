@@ -26,10 +26,10 @@
 const { test, expect } = require('./fixtures');
 const {
     readDjangoJson,
-    runDjangoShell,
     specClientAddress,
     clientAddressHeaders,
 } = require('./django');
+const { releaseGateGuesses } = require('./gate');
 
 const WRONG_PASSPHRASE = 'gandalf';
 
@@ -55,15 +55,6 @@ print('GATE_HINT_SETTINGS', json.dumps({
     'counterKey': gate_counter_key(${JSON.stringify(clientAddress)}),
 }))
 `, 'GATE_HINT_SETTINGS');
-}
-
-/** Release the wrong guesses this spec charged against its own address. */
-function releaseGateGuesses(counterKey) {
-    runDjangoShell(`
-from common.models import RateLimitCounter
-deleted, _ = RateLimitCounter.objects.filter(key=${JSON.stringify(counterKey)}).delete()
-print(f'Released {deleted} gate counter row(s) for the spec client')
-`);
 }
 
 test('the gate offers its hint under the refusal after enough wrong guesses', async ({ browser }, testInfo) => {
