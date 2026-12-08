@@ -251,7 +251,7 @@ class PointControlsAndLogsTest(SheetTestCase):
         self.character.save()
         page = self.client.get(self.url("edit")).content.decode()
         self.assertIn(
-            '<div class="learn-spell" data-mechanics-form="learnSpellUrl" data-reload="true">',
+            '<div class="learn-spell" data-mechanics-form="learnSpellUrl" data-reload="true" data-needs-earlier-saves>',
             page,
         )
 

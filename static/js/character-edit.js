@@ -172,8 +172,26 @@ function lockFieldCell(field, value, reason) {
 // Kept so a live repaint can tell the saver what the field now holds:
 // otherwise the next blur sees a value that differs from the one the
 // page loaded with and re-posts it (issue #638).
+//
+// Every other post this sheet makes goes on the saver's queue too
+// (autosave.enqueue, issue #255), and so do mechanics.js's checks and
+// attack-panel.js's swings: a roll is judged against fields a save may be
+// changing (the literacy roll against INT and the Origin, a skill check
+// against its attribute), and a roll is recorded once, so it must not be
+// sent before a save made ahead of it has landed. A roll goes through
+// sendAfterKeptSaves (api.js), which also holds it back for good when a save
+// or another change made ahead of it was not kept; a pick (a skill point, a
+// run of years) goes through sendPickAfterKeptSaves, which does the same and
+// records whether the pick was kept, since a roll behind it is made against
+// it. Every other change (equipment, the pools, a ruling, visibility) goes
+// through sendChangeAfterPageSaves, so the queue knows whether it was kept;
+// only dismissing the import notice, which no roll reads, uses
+// autosave.enqueue.
 const autosave = initAutosave({
     updateUrl: CHARACTER_EDIT_CONFIG.updateFieldUrl,
+    // What a roll or a pick says when it was not sent because a change made
+    // before it was not saved (sendAfterKeptSaves, issue #255 review).
+    earlierSaveNotKeptMessage: CHARACTER_EDIT_CONFIG.earlierSaveNotKept,
     validate: (field, value) => {
         // A character needs a name; say so rather than quietly restoring the
         // old one (issue #339, item 23).
@@ -774,11 +792,11 @@ document.getElementById('roll-years-btn')?.addEventListener('click', async funct
     btn.textContent = 'Rolling...';
 
     try {
-        const response = await postWithCsrf(
+        const response = await sendPickAfterKeptSaves(() => postWithCsrf(
             SKILLS_CONFIG.addYearsUrl,
             csrfToken(),
             { track, years }
-        );
+        ));
 
         const data = await response.json();
 
@@ -809,7 +827,7 @@ document.getElementById('roll-years-btn')?.addEventListener('click', async funct
             uiNotify(data.error || 'Failed to add experience years');
         }
     } catch (error) {
-        uiNotify('Error: ' + error.message);
+        uiNotify(whyNotSent(error) || 'Error: ' + error.message);
     } finally {
         // A dead character has no workbench card left to update -- the death
         // card replaced it, with no button in it.
@@ -879,11 +897,11 @@ async function renameSkill(element) {
     }
 
     try {
-        const response = await postWithCsrf(
+        const response = await sendChangeAfterPageSaves(() => postWithCsrf(
             SKILLS_CONFIG.renameSkillUrl,
             csrfToken(),
             { old_name: oldName, new_name: newName }
-        );
+        ));
         const data = await response.json();
         if (data.success) {
             element.classList.remove('saving');
@@ -959,11 +977,11 @@ document.getElementById('skills-list')?.addEventListener('keydown', function (e)
  */
 async function allocateSkillPoint(skill) {
     try {
-        const response = await postWithCsrf(
+        const response = await sendPickAfterKeptSaves(() => postWithCsrf(
             SKILLS_CONFIG.allocateUrl,
             csrfToken(),
             { skill }
-        );
+        ));
 
         const data = await response.json();
 
@@ -998,7 +1016,7 @@ async function allocateSkillPoint(skill) {
         }
         uiNotify(data.error || 'Failed to allocate point');
     } catch (error) {
-        uiNotify('Error: ' + error.message);
+        uiNotify(whyNotSent(error) || 'Error: ' + error.message);
     }
     return false;
 }
@@ -1704,11 +1722,11 @@ document.getElementById('add-equipment-btn')?.addEventListener('click', async fu
 
     this.disabled = true;
     try {
-        const response = await postWithCsrf(
+        const response = await sendChangeAfterPageSaves(() => postWithCsrf(
             EQUIPMENT_CONFIG.addUrl,
             csrfToken(),
             { item_id: itemId, in_pack: inPack, free: free }
-        );
+        ));
 
         const data = await response.json();
         if (data.success) {
@@ -1776,11 +1794,11 @@ document.getElementById('equipment-list')?.addEventListener('change', async func
     }
 
     try {
-        const response = await postWithCsrf(
+        const response = await sendChangeAfterPageSaves(() => postWithCsrf(
             EQUIPMENT_CONFIG.updateUrl,
             csrfToken(),
             { index, [field]: value }
-        );
+        ));
 
         const data = await response.json();
         if (data.success) {
@@ -1810,11 +1828,11 @@ document.getElementById('equipment-list')?.addEventListener('click', async funct
     if (!await uiConfirm(`Remove ${itemName}?`, { danger: true, confirmLabel: 'Remove' })) return;
 
     try {
-        const response = await postWithCsrf(
+        const response = await sendChangeAfterPageSaves(() => postWithCsrf(
             EQUIPMENT_CONFIG.removeUrl,
             csrfToken(),
             { index }
-        );
+        ));
 
         const data = await response.json();
         if (data.success) {
@@ -1830,10 +1848,10 @@ document.getElementById('equipment-list')?.addEventListener('click', async funct
 // Pack dropped toggle
 document.getElementById('pack-dropped')?.addEventListener('change', async function () {
     try {
-        const response = await postWithCsrf(
+        const response = await sendChangeAfterPageSaves(() => postWithCsrf(
             EQUIPMENT_CONFIG.togglePackUrl,
             csrfToken()
-        );
+        ));
 
         const data = await response.json();
         if (data.success) {
@@ -1907,11 +1925,11 @@ document.getElementById('custom-add-btn')?.addEventListener('click', async funct
 
     this.disabled = true;
     try {
-        const response = await postWithCsrf(
+        const response = await sendChangeAfterPageSaves(() => postWithCsrf(
             EQUIPMENT_CONFIG.addUrl,
             csrfToken(),
             data
-        );
+        ));
 
         const result = await response.json();
         if (result.success) {
@@ -1966,11 +1984,11 @@ document.getElementById('equipment-bulk-delete')?.addEventListener('click', asyn
     const indices = selected.map(checkbox => Number(checkbox.closest('.equipment-row').dataset.index));
     this.disabled = true;
     try {
-        const response = await postWithCsrf(
+        const response = await sendChangeAfterPageSaves(() => postWithCsrf(
             EQUIPMENT_CONFIG.bulkRemoveUrl,
             csrfToken(),
             { indices }
-        );
+        ));
         const data = await response.json();
         if (response.ok && data.success !== false) {
             updateEquipmentDisplay(data);
@@ -2008,10 +2026,10 @@ document.getElementById('mark-dead-btn')?.addEventListener('click', async functi
     }
     this.disabled = true;
     try {
-        const { ok, data } = await postJson(
+        const { ok, data } = await sendChangeAfterPageSaves(() => postJson(
             CHARACTER_EDIT_CONFIG.markDeadUrl,
             { cause: trimmed }
-        );
+        ));
         if (ok && data.success) {
             pageNavigation.reload();
         } else {
@@ -2036,7 +2054,7 @@ document.getElementById('mark-dead-btn')?.addEventListener('click', async functi
 document.getElementById('roll-fatigue-btn')?.addEventListener('click', async function () {
     this.disabled = true;
     try {
-        const { ok, data } = await postJson(CHARACTER_EDIT_CONFIG.rollFatigueUrl, {});
+        const { ok, data } = await sendAfterKeptSaves(() => postJson(CHARACTER_EDIT_CONFIG.rollFatigueUrl, {}));
         if (ok && data.success) {
             document.getElementById('fatigue-roll').textContent = data.fatigue_roll;
             // The roll can complete the character (issue #764); paintSheet
@@ -2053,7 +2071,7 @@ document.getElementById('roll-fatigue-btn')?.addEventListener('click', async fun
             this.disabled = false;
         }
     } catch (error) {
-        uiNotify(FIELD_NETWORK_ERROR);
+        uiNotify(whyNotSent(error) || FIELD_NETWORK_ERROR);
         this.disabled = false;
     }
 });
@@ -2069,10 +2087,10 @@ document.getElementById('injury-thresholds')?.addEventListener('change', async f
     if (!input) return;
     input.disabled = true;
     try {
-        const { ok, data } = await postJson(
+        const { ok, data } = await sendChangeAfterPageSaves(() => postJson(
             CHARACTER_EDIT_CONFIG.setPoolsUrl,
             { [input.dataset.pool]: input.value }
-        );
+        ));
         if (ok && data.success) {
             // The readout and the Magic section's Mana are paintSheet's.
             paintSheet(data);
@@ -2110,7 +2128,7 @@ function refusePool(input) {
 document.getElementById('roll-literacy-btn')?.addEventListener('click', async function () {
     this.disabled = true;
     try {
-        const { ok, data } = await postJson(CHARACTER_EDIT_CONFIG.rollLiteracyUrl, {});
+        const { ok, data } = await sendAfterKeptSaves(() => postJson(CHARACTER_EDIT_CONFIG.rollLiteracyUrl, {}));
         if (ok && data.success) {
             paintLiteracyRow(data);
             paintSheet(data);
@@ -2119,7 +2137,7 @@ document.getElementById('roll-literacy-btn')?.addEventListener('click', async fu
             uiNotify(data.error || 'Failed to roll literacy');
         }
     } catch (error) {
-        uiNotify(FIELD_NETWORK_ERROR);
+        uiNotify(whyNotSent(error) || FIELD_NETWORK_ERROR);
     } finally {
         this.disabled = false;
     }
@@ -2152,14 +2170,14 @@ function bindSheetRoll(button) {
         }
         this.disabled = true;
         try {
-            const { ok, data } = await postJson(this.dataset.rollUrl, {});
+            const { ok, data } = await sendAfterKeptSaves(() => postJson(this.dataset.rollUrl, {}));
             if (ok && data.success) {
                 pageNavigation.reload();
                 return;
             }
             uiNotify(data.error || 'The roll failed');
         } catch (error) {
-            uiNotify(FIELD_NETWORK_ERROR);
+            uiNotify(whyNotSent(error) || FIELD_NETWORK_ERROR);
         }
         this.disabled = false;
     });
@@ -2177,10 +2195,10 @@ literacyRulingSelect?.addEventListener('change', async function () {
     const confirmed = this.dataset.confirmed;
     this.disabled = true;
     try {
-        const { ok, data } = await postJson(
+        const { ok, data } = await sendChangeAfterPageSaves(() => postJson(
             CHARACTER_EDIT_CONFIG.ruleLiteracyUrl,
             { literate: rulingFromOption(this.value) }
-        );
+        ));
         if (ok && data.success) {
             paintLiteracyRow(data);
             paintSheet(data);
@@ -2203,7 +2221,7 @@ literacyRulingSelect?.addEventListener('change', async function () {
 document.getElementById('dismiss-import-notice-btn')?.addEventListener('click', async function () {
     this.disabled = true;
     try {
-        const { ok, data } = await postJson(CHARACTER_EDIT_CONFIG.dismissImportNoticeUrl, {});
+        const { ok, data } = await autosave.enqueue(() => postJson(CHARACTER_EDIT_CONFIG.dismissImportNoticeUrl, {}));
         if (ok && data.success) {
             document.getElementById('import-notice').remove();
             paintSheet(data);
@@ -2225,10 +2243,10 @@ document.getElementById('visibility-toggle')?.addEventListener('change', async f
     const makePublic = this.checked;
     this.disabled = true;
     try {
-        const { ok, data } = await postJson(
+        const { ok, data } = await sendChangeAfterPageSaves(() => postJson(
             CHARACTER_EDIT_CONFIG.setVisibilityUrl,
             { is_public: makePublic }
-        );
+        ));
         if (ok && data.success) {
             const badge = document.getElementById('visibility-badge');
             badge.textContent = data.is_public ? 'Public' : 'Private';
@@ -2255,10 +2273,10 @@ document.getElementById('revive-btn')?.addEventListener('click', async function 
     if (!await uiConfirm('Revive this character?', { confirmLabel: 'Revive' })) return;
     this.disabled = true;
     try {
-        const { ok, data } = await postJson(
+        const { ok, data } = await sendChangeAfterPageSaves(() => postJson(
             CHARACTER_EDIT_CONFIG.reviveUrl,
             {}
-        );
+        ));
         if (ok && data.success) {
             pageNavigation.reload();
         } else {

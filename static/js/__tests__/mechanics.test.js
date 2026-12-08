@@ -13,6 +13,7 @@ const CONFIG = {
     skillCheckUrl: '/tarmar/characters/7/skill-check/',
     coinUrl: '/tarmar/characters/7/coin/',
     castSpellUrl: '/tarmar/characters/7/cast-spell/',
+    chooseSchoolUrl: '/tarmar/characters/7/choose-school/',
     // The sentence the page sends: the server's words, filled by the script.
     statedDice: '{dice} stated by the table = {total}',
 };
@@ -30,7 +31,7 @@ function checkPayload(overrides = {}) {
 function pageHtml() {
     return `
         <script id="mechanics-config" type="application/json">${JSON.stringify(CONFIG)}<\/script>
-        <div id="check" data-mechanics-form="skillCheckUrl" data-result="check-result">
+        <div id="check" data-mechanics-form="skillCheckUrl" data-needs-earlier-saves data-result="check-result">
             <select name="skill"><option value="stealth" selected>Stealth</option></select>
             <input name="difficulty" value="10">
             <input name="total" value="">
@@ -38,12 +39,17 @@ function pageHtml() {
             <span class="mechanics-error" hidden></span>
             <p id="check-result" hidden></p>
         </div>
-        <div id="cast" data-mechanics-form="castSpellUrl" data-result="cast-result">
+        <div id="cast" data-mechanics-form="castSpellUrl" data-needs-earlier-saves data-result="cast-result">
             <select name="spell"><option value="heal" selected>Heal</option></select>
             <input name="total" value="">
             <button class="mechanics-submit" id="cast-button">Cast</button>
             <span class="mechanics-error" hidden></span>
             <p id="cast-result" hidden></p>
+        </div>
+        <div id="school" data-mechanics-form="chooseSchoolUrl" data-reload="true" data-needs-earlier-saves>
+            <select name="school"><option value="fire" selected>Fire</option></select>
+            <button class="mechanics-submit" id="choose">Choose</button>
+            <span class="mechanics-error" hidden></span>
         </div>
         <div id="coin" data-mechanics-form="coinUrl" data-reload="true">
             <input name="amount" value="25">
@@ -243,4 +249,49 @@ test("a Game Master's stated total is sent with its cast and then cleared (#18)"
     await flush();
     expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ spell: 'heal', total: '9' });
     expect(document.querySelector('#cast [name="total"]').value).toBe('');
+});
+
+describe("the page's autosave queue (issue #255)", () => {
+    test('a roll and a pick ask for the changes before them to have been kept; the pick and the coin are recorded as changes', async () => {
+        await load(jsonResponse({ success: true, check: checkPayload() }));
+        // Each URL posted through the queue, with what it asked of it. (The
+        // file's earlier loads left their click listeners on the document,
+        // so a click can post more than once; every post is held to it.)
+        const asked = new Map();
+        registerPageSaveQueue((send, options) => {
+            const sentBefore = fetch.mock.calls.length;
+            const posted = send();
+            asked.set(fetch.mock.calls[sentBefore][0], options);
+            return posted;
+        });
+
+        document.getElementById('roll').click();
+        document.getElementById('cast-button').click();
+        document.getElementById('choose').click();
+        document.getElementById('give').click();
+        await flush();
+
+        // A roll leaves the record as it was when refused, so it is not
+        // recorded; a pick and the coin change it, so they are.
+        expect(Object.fromEntries(asked)).toEqual({
+            [CONFIG.skillCheckUrl]: { needsEarlierSaves: true },
+            [CONFIG.castSpellUrl]: { needsEarlierSaves: true },
+            [CONFIG.chooseSchoolUrl]: { needsEarlierSaves: true, keptWhen: answerSaysKept },
+            [CONFIG.coinUrl]: { keptWhen: answerSaysKept },
+        });
+    });
+
+    test('a roll the queue did not send says why beside the control, in the words it was given', async () => {
+        await load(jsonResponse({ success: true, check: checkPayload() }));
+        const notSent = 'Not sent: an earlier change was not kept (test words).';
+        registerPageSaveQueue(() => Promise.reject(new EarlierSaveNotKept(notSent)));
+
+        document.getElementById('roll').click();
+        await flush();
+
+        expect(fetch).not.toHaveBeenCalled();
+        const error = document.querySelector('#check .mechanics-error');
+        expect(error.hidden).toBe(false);
+        expect(error.textContent).toBe(notSent);
+    });
 });

@@ -551,6 +551,9 @@ MIDDLEWARE = [
     # Inside the gate, so a POST-only URL still meets the passphrase first.
     "common.middleware.RenderedMethodNotAllowedMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
+    # Autosave pages go out with no-store (issue #289), read from the mark
+    # their template leaves as it renders, so after every view.
+    "common.middleware.AutosavePageNoStoreMiddleware",
 ]
 
 # Pinned dice for the browser tests (issue #959). With this on, a request

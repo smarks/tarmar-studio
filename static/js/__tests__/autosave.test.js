@@ -3,6 +3,7 @@
  */
 
 const { initAutosave } = require('../autosave.js');
+const { jsonResponse } = require('./test-helpers');
 
 describe('initAutosave', () => {
     let fetchMock;
@@ -1081,6 +1082,7 @@ describe('an edit made before the script ran (issue #282)', () => {
         reachedBy(type);
         const nameInput = document.querySelector('[data-field="name"] input');
         nameInput.value = 'Put Back By The Browser';
+        document.querySelector('[data-field="notes"] textarea').value = 'Put back notes';
         document.querySelector('[data-field="active"] input').checked = false;
         document.querySelector('[data-field="role"] select').value = 'dm';
 
@@ -1088,10 +1090,17 @@ describe('an edit made before the script ran (issue #282)', () => {
         await settle();
         expect(fetch).not.toHaveBeenCalled();
 
-        // Leaving the field sends it, as it would send a value typed there.
+        // Each field shows what the server rendered, not what the browser put
+        // back (issue #289), so leaving it has nothing to send: tabbing
+        // through used to save the put-back value, which could be stale.
+        expect(nameInput.value).toBe('Original Name');
+        expect(document.querySelector('[data-field="notes"] textarea').value).toBe('Old notes');
+        expect(document.querySelector('[data-field="active"] input').checked).toBe(true);
+        expect(document.querySelector('[data-field="role"] select').value).toBe('player');
         nameInput.dispatchEvent(new Event('blur'));
+        document.querySelector('[data-field="notes"] textarea').dispatchEvent(new Event('blur'));
         await settle();
-        expect(sentBodies()).toEqual([{ field: 'name', value: 'Put Back By The Browser' }]);
+        expect(fetch).not.toHaveBeenCalled();
     });
 
     test.each([
@@ -1173,5 +1182,603 @@ describe('an edit made before the script ran (issue #282)', () => {
         await settle();
 
         expect(nameInput.value).toBe('Original Name');
+    });
+});
+
+describe('other posts on the page join its queue (issue #255)', () => {
+    beforeEach(() => {
+        fetch.mockReset();
+        document.body.innerHTML = `
+            <div data-field="intelligence">
+                <input class="autosave" type="number" value="10">
+            </div>
+        `;
+    });
+
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const ROLL_URL = '/roll-literacy/';
+    const UPDATE_URL = '/update/';
+
+    /**
+     * A fetch whose answers are held until the test lets each one go, in the
+     * order the posts were sent.
+     * @returns {function(number, object, boolean=): void} release(index, body, ok)
+     */
+    function heldFetch() {
+        const answers = [];
+        fetch.mockImplementation(() => new Promise((resolve) => { answers.push(resolve); }));
+        return (index, body, ok = true) => answers[index]({ ok, json: () => Promise.resolve(body) });
+    }
+
+    const sentUrls = () => fetch.mock.calls.map(([url]) => url);
+
+    /** Change INT and leave the field, which saves it. */
+    function changeIntelligence(value) {
+        const input = document.querySelector('[data-field="intelligence"] input');
+        input.value = value;
+        input.dispatchEvent(new Event('blur'));
+    }
+
+    test('on a page with nothing in flight a post is sent at once', () => {
+        heldFetch();
+        const { enqueue } = initAutosave({ updateUrl: UPDATE_URL });
+
+        enqueue(() => postJson(ROLL_URL, {}));
+
+        expect(sentUrls()).toEqual([ROLL_URL]);
+    });
+
+    test('a roll waits for the save in flight and its repaint, then goes', async () => {
+        const release = heldFetch();
+        const order = [];
+        const { enqueue } = initAutosave({
+            updateUrl: UPDATE_URL,
+            onSuccess: (field) => order.push(`repainted ${field}`),
+        });
+
+        changeIntelligence('14');
+        const rolled = enqueue(() => {
+            order.push('roll sent');
+            return postJson(ROLL_URL, {});
+        });
+        await settle();
+        // The roll used to go beside the save, so the server could roll
+        // against the INT the save was replacing.
+        expect(sentUrls()).toEqual([UPDATE_URL]);
+
+        release(0, { success: true });
+        await settle();
+        expect(sentUrls()).toEqual([UPDATE_URL, ROLL_URL]);
+        expect(order).toEqual(['repainted intelligence', 'roll sent']);
+
+        release(1, { success: true, literacy_roll: 9 });
+        await expect(rolled).resolves.toMatchObject({ ok: true, data: { literacy_roll: 9 } });
+    });
+
+    test('a save made after a post waits for that post', async () => {
+        const release = heldFetch();
+        const { enqueue } = initAutosave({ updateUrl: UPDATE_URL });
+
+        enqueue(() => postJson(ROLL_URL, {}));
+        changeIntelligence('14');
+        await settle();
+        expect(sentUrls()).toEqual([ROLL_URL]);
+
+        release(0, { success: true });
+        await settle();
+        expect(sentUrls()).toEqual([ROLL_URL, UPDATE_URL]);
+    });
+
+    test('a post that fails reaches its caller and holds back nothing', async () => {
+        fetch
+            .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+            .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ success: true }) });
+        const { enqueue } = initAutosave({ updateUrl: UPDATE_URL });
+
+        const rolled = enqueue(() => postJson(ROLL_URL, {}));
+        changeIntelligence('14');
+
+        await expect(rolled).rejects.toThrow('Failed to fetch');
+        await settle();
+        expect(sentUrls()).toEqual([ROLL_URL, UPDATE_URL]);
+        expect(document.querySelector('[data-field="intelligence"]').classList.contains('saved')).toBe(true);
+    });
+
+    test('a task that throws as it is called rejects, and holds back nothing', async () => {
+        fetch.mockResolvedValue({ ok: true, json: () => Promise.resolve({ success: true }) });
+        const { enqueue } = initAutosave({ updateUrl: UPDATE_URL });
+
+        const broken = enqueue(() => { throw new Error('no roll URL'); });
+        changeIntelligence('14');
+
+        await expect(broken).rejects.toThrow('no roll URL');
+        await settle();
+        expect(sentUrls()).toEqual([UPDATE_URL]);
+    });
+
+    test('a refused save does not hold back the post behind it', async () => {
+        const release = heldFetch();
+        const { enqueue } = initAutosave({ updateUrl: UPDATE_URL });
+
+        changeIntelligence('99');
+        const rolled = enqueue(() => postJson(ROLL_URL, {}));
+        release(0, { success: false, error: 'INT runs from 3 to 18' }, false);
+        await settle();
+
+        expect(sentUrls()).toEqual([UPDATE_URL, ROLL_URL]);
+        expect(document.querySelector('[data-field="intelligence"] input').value).toBe('10');
+        release(1, { success: true });
+        await expect(rolled).resolves.toMatchObject({ ok: true });
+    });
+
+    test('a post that never answers holds the queue no longer than a save may wait', async () => {
+        jest.useFakeTimers();
+        try {
+            heldFetch();
+            const { enqueue } = initAutosave({ updateUrl: UPDATE_URL });
+
+            enqueue(() => postJson(ROLL_URL, {}));
+            changeIntelligence('14');
+            await jest.advanceTimersByTimeAsync(29000);
+            expect(sentUrls()).toEqual([ROLL_URL]);
+
+            await jest.advanceTimersByTimeAsync(1000);
+            expect(sentUrls()).toEqual([ROLL_URL, UPDATE_URL]);
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+
+    test('a post queued behind a slow one gets its whole time from when it is sent', async () => {
+        jest.useFakeTimers();
+        try {
+            const { enqueue } = initAutosave({ updateUrl: UPDATE_URL });
+            const sent = [];
+            let answerSlow;
+            enqueue(() => {
+                sent.push('slow');
+                return new Promise((resolve) => { answerSlow = resolve; });
+            });
+            // Both queued at once, behind the slow one; the first never answers.
+            enqueue(() => {
+                sent.push('unanswered');
+                return new Promise(() => {});
+            });
+            enqueue(() => {
+                sent.push('last');
+                return Promise.resolve();
+            });
+
+            await jest.advanceTimersByTimeAsync(25000);
+            answerSlow();
+            await jest.advanceTimersByTimeAsync(0);
+            expect(sent).toEqual(['slow', 'unanswered']);
+
+            // Timed from when it was queued, the unanswered post's turn was
+            // over at 30 s, 5 s after it went, and the last went beside it.
+            await jest.advanceTimersByTimeAsync(29999);
+            expect(sent).toEqual(['slow', 'unanswered']);
+
+            await jest.advanceTimersByTimeAsync(1);
+            expect(sent).toEqual(['slow', 'unanswered', 'last']);
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+});
+
+describe('a roll or a pick goes only when the saves before it were kept (issue #255 review)', () => {
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const ROLL_URL = '/roll-literacy/';
+    const UPDATE_URL = '/update/';
+    const NOT_SENT = 'Not sent: an earlier change was not kept (test words).';
+    const NEEDS_EARLIER_SAVES = { needsEarlierSaves: true };
+
+    beforeEach(() => {
+        fetch.mockReset();
+        document.body.innerHTML = `
+            <div data-field="intelligence">
+                <input class="autosave" type="number" value="10">
+            </div>
+            <div data-field="origin">
+                <input class="autosave" type="text" value="City">
+            </div>
+        `;
+    });
+
+    const sentUrls = () => fetch.mock.calls.map(([url]) => url);
+
+    /** Change a field and leave it, which saves it. */
+    function change(field, value) {
+        const input = document.querySelector(`[data-field="${field}"] input`);
+        input.value = value;
+        input.dispatchEvent(new Event('blur'));
+    }
+
+    /** Answer each save with the next of `answers`, then every other post with success. */
+    function answerSaves(...answers) {
+        fetch.mockImplementation((url) => {
+            if (url !== UPDATE_URL) return Promise.resolve({ ok: true, json: () => Promise.resolve({ success: true }) });
+            const answer = answers.shift();
+            if (answer instanceof Error) return Promise.reject(answer);
+            return Promise.resolve({ ok: answer.success, json: () => Promise.resolve(answer) });
+        });
+    }
+
+    const kept = { success: true };
+    const refused = { success: false, error: 'INT runs from 3 to 18' };
+
+    test.each([
+        ['refused', refused],
+        ['lost on the way', new TypeError('Failed to fetch')],
+    ])('behind a save that was %s, it is not sent and its caller is told why', async (_how, answer) => {
+        answerSaves(kept, answer);
+        const { enqueue } = initAutosave({ updateUrl: UPDATE_URL, earlierSaveNotKeptMessage: NOT_SENT });
+
+        change('origin', 'Village');
+        change('intelligence', '99');
+        const rolled = enqueue(() => postJson(ROLL_URL, {}), NEEDS_EARLIER_SAVES);
+
+        const failure = await rolled.catch((error) => error);
+        expect(failure).toBeInstanceOf(EarlierSaveNotKept);
+        expect(whyNotSent(failure)).toBe(NOT_SENT);
+        // Rolled against the INT the save was replacing, the result would
+        // have stood, and a player has the one roll.
+        expect(sentUrls()).toEqual([UPDATE_URL, UPDATE_URL]);
+    });
+
+    test('behind saves that were all kept, it is sent', async () => {
+        answerSaves(kept, kept);
+        const { enqueue } = initAutosave({ updateUrl: UPDATE_URL, earlierSaveNotKeptMessage: NOT_SENT });
+
+        change('origin', 'Village');
+        change('intelligence', '14');
+        const rolled = enqueue(() => postJson(ROLL_URL, {}), NEEDS_EARLIER_SAVES);
+
+        await expect(rolled).resolves.toMatchObject({ ok: true });
+        expect(sentUrls()).toEqual([UPDATE_URL, UPDATE_URL, ROLL_URL]);
+    });
+
+    test('a save refused before it was asked for does not hold it back', async () => {
+        answerSaves(refused);
+        const { enqueue } = initAutosave({ updateUrl: UPDATE_URL, earlierSaveNotKeptMessage: NOT_SENT });
+
+        change('intelligence', '99');
+        await settle();
+        // The refusal is on the page; the roll comes after the player saw it.
+        const rolled = enqueue(() => postJson(ROLL_URL, {}), NEEDS_EARLIER_SAVES);
+
+        await expect(rolled).resolves.toMatchObject({ ok: true });
+        expect(sentUrls()).toEqual([UPDATE_URL, ROLL_URL]);
+    });
+
+    test('a save made after it is not waited on for its answer', async () => {
+        answerSaves(refused);
+        const { enqueue } = initAutosave({ updateUrl: UPDATE_URL, earlierSaveNotKeptMessage: NOT_SENT });
+
+        const rolled = enqueue(() => postJson(ROLL_URL, {}), NEEDS_EARLIER_SAVES);
+        change('intelligence', '99');
+
+        await expect(rolled).resolves.toMatchObject({ ok: true });
+        await settle();
+        expect(sentUrls()).toEqual([ROLL_URL, UPDATE_URL]);
+    });
+
+    test('a save and a plain post behind a refused save go as before', async () => {
+        answerSaves(refused, kept);
+        const { enqueue } = initAutosave({ updateUrl: UPDATE_URL, earlierSaveNotKeptMessage: NOT_SENT });
+
+        change('intelligence', '99');
+        const posted = enqueue(() => postJson(ROLL_URL, {}));
+        change('origin', 'Village');
+
+        await expect(posted).resolves.toMatchObject({ ok: true });
+        await settle();
+        expect(sentUrls()).toEqual([UPDATE_URL, ROLL_URL, UPDATE_URL]);
+        expect(document.querySelector('[data-field="origin"]').classList.contains('saved')).toBe(true);
+    });
+
+    /**
+     * Answer each post by its URL: a save of a field with the next of
+     * `saveAnswers`, any other URL as `answersByUrl` says, success otherwise.
+     */
+    function answerByUrl(answersByUrl, ...saveAnswers) {
+        fetch.mockImplementation((url) => {
+            const answer = url === UPDATE_URL ? saveAnswers.shift() : (answersByUrl[url] || kept);
+            return Promise.resolve(jsonResponse(answer, { ok: answer.success === true }));
+        });
+    }
+
+    const EQUIPMENT_URL = '/equipment/update/';
+    const WEAPON_SKILL_URL = '/weapon-skill/';
+    const SKILL_CHECK_URL = '/skill-check/';
+    const FATIGUE_URL = '/roll-fatigue/';
+
+    test.each([
+        ['kept', kept, [EQUIPMENT_URL, ROLL_URL]],
+        ['refused', { success: false, error: 'Too heavy' }, [EQUIPMENT_URL]],
+    ])('a change that is not a field save, %s, decides whether the roll behind it goes', async (_how, answer, sent) => {
+        answerByUrl({ [EQUIPMENT_URL]: answer });
+        initAutosave({ updateUrl: UPDATE_URL, earlierSaveNotKeptMessage: NOT_SENT });
+
+        // An equipment change posts the Response itself, as character-edit.js
+        // does; its caller reads the body after the queue has judged it.
+        const changed = sendChangeAfterPageSaves(() => postWithCsrf(EQUIPMENT_URL, csrfToken(), { index: 0 }));
+        const rolled = sendAfterKeptSaves(() => postJson(ROLL_URL, {}));
+
+        await expect((await changed).json()).resolves.toEqual(answer);
+        const outcome = await rolled.then(() => 'sent', (error) => error);
+        expect(outcome === 'sent' ? 'sent' : whyNotSent(outcome)).toBe(answer === kept ? 'sent' : NOT_SENT);
+        expect(sentUrls()).toEqual(sent);
+    });
+
+    test('a pick that was refused holds back the roll queued behind it', async () => {
+        // A refused Weapon-skill tie, then a skill check: made, the check
+        // would be recorded against the skill the tie did not change.
+        answerByUrl({ [WEAPON_SKILL_URL]: { success: false, error: 'Tie a weapon you carry' } });
+        initAutosave({ updateUrl: UPDATE_URL, earlierSaveNotKeptMessage: NOT_SENT });
+
+        const picked = sendPickAfterKeptSaves(() => postJson(WEAPON_SKILL_URL, {}));
+        const checked = sendAfterKeptSaves(() => postJson(SKILL_CHECK_URL, {}));
+
+        await expect(picked).resolves.toMatchObject({ ok: false });
+        await expect(checked).rejects.toBeInstanceOf(EarlierSaveNotKept);
+        expect(sentUrls()).toEqual([WEAPON_SKILL_URL]);
+    });
+
+    test('a roll that was refused does not hold back the roll queued behind it', async () => {
+        // A Fatigue roll already made, then the literacy roll before the
+        // first answer: the refusal changed nothing the second is made
+        // against, and "your earlier change was not saved" would not fit.
+        answerByUrl({ [FATIGUE_URL]: { success: false, error: 'Fatigue is already rolled' } });
+        initAutosave({ updateUrl: UPDATE_URL, earlierSaveNotKeptMessage: NOT_SENT });
+
+        const fatigue = sendAfterKeptSaves(() => postJson(FATIGUE_URL, {}));
+        const literacy = sendAfterKeptSaves(() => postJson(ROLL_URL, {}));
+
+        await expect(fatigue).resolves.toMatchObject({ ok: false });
+        await expect(literacy).resolves.toMatchObject({ ok: true });
+        expect(sentUrls()).toEqual([FATIGUE_URL, ROLL_URL]);
+    });
+
+    test('a post that changes nothing, refused, does not hold a roll back', async () => {
+        answerByUrl({ '/attach/': { success: false, error: 'Not at this table' } });
+        initAutosave({ updateUrl: UPDATE_URL, earlierSaveNotKeptMessage: NOT_SENT });
+
+        const attached = sendAfterPageSaves(() => postJson('/attach/', {}));
+        const rolled = sendAfterKeptSaves(() => postJson(ROLL_URL, {}));
+
+        await expect(attached).resolves.toMatchObject({ ok: false });
+        await expect(rolled).resolves.toMatchObject({ ok: true });
+        expect(sentUrls()).toEqual(['/attach/', ROLL_URL]);
+    });
+
+    test('a refused save the player corrected before the roll does not hold it back', async () => {
+        answerByUrl({}, refused, kept);
+        const { enqueue } = initAutosave({ updateUrl: UPDATE_URL, earlierSaveNotKeptMessage: NOT_SENT });
+
+        change('intelligence', '99');
+        change('intelligence', '14');
+        const rolled = enqueue(() => postJson(ROLL_URL, {}), NEEDS_EARLIER_SAVES);
+
+        // The field's latest save is what the roll is made against.
+        await expect(rolled).resolves.toMatchObject({ ok: true });
+        expect(sentUrls()).toEqual([UPDATE_URL, UPDATE_URL, ROLL_URL]);
+    });
+
+    test("a kept save the player changed again, refused, before the roll still holds it back", async () => {
+        answerByUrl({}, kept, refused);
+        const { enqueue } = initAutosave({ updateUrl: UPDATE_URL, earlierSaveNotKeptMessage: NOT_SENT });
+
+        change('intelligence', '14');
+        change('intelligence', '99');
+        const rolled = enqueue(() => postJson(ROLL_URL, {}), NEEDS_EARLIER_SAVES);
+
+        await expect(rolled).rejects.toBeInstanceOf(EarlierSaveNotKept);
+        expect(sentUrls()).toEqual([UPDATE_URL, UPDATE_URL]);
+    });
+
+    test('where the browser has no AbortSignal.timeout, a save never answered holds back only the rolls queued in its time', async () => {
+        // Safari before 16: the save goes without a limit, so its request
+        // may never settle. Left unsettled, it would refuse every later
+        // roll for the life of the page.
+        const timeout = Object.getOwnPropertyDescriptor(AbortSignal, 'timeout');
+        Object.defineProperty(AbortSignal, 'timeout', { value: undefined, configurable: true, writable: true });
+        jest.useFakeTimers();
+        try {
+            fetch.mockImplementation((url) => (url === UPDATE_URL
+                ? new Promise(() => {})
+                : Promise.resolve(jsonResponse(kept))));
+            const { enqueue } = initAutosave({ updateUrl: UPDATE_URL, earlierSaveNotKeptMessage: NOT_SENT });
+
+            change('intelligence', '14');
+            const rolledInItsTime = enqueue(() => postJson(ROLL_URL, {}), NEEDS_EARLIER_SAVES);
+            const heldBack = rolledInItsTime.catch((error) => error);
+            await jest.advanceTimersByTimeAsync(30000);
+            expect(await heldBack).toBeInstanceOf(EarlierSaveNotKept);
+
+            const rolledLater = enqueue(() => postJson(ROLL_URL, {}), NEEDS_EARLIER_SAVES);
+            await expect(rolledLater).resolves.toMatchObject({ ok: true });
+            expect(sentUrls()).toEqual([UPDATE_URL, ROLL_URL]);
+        } finally {
+            jest.useRealTimers();
+            Object.defineProperty(AbortSignal, 'timeout', timeout);
+        }
+    });
+
+    test('a page that asks for it without the words to say it is told at once', () => {
+        const { enqueue } = initAutosave({ updateUrl: UPDATE_URL });
+
+        expect(() => enqueue(() => postJson(ROLL_URL, {}), NEEDS_EARLIER_SAVES))
+            .toThrow('earlierSaveNotKeptMessage');
+        expect(fetch).not.toHaveBeenCalled();
+    });
+
+    test("api.js's helpers reach the queue initAutosave registered", async () => {
+        answerSaves(refused);
+        initAutosave({ updateUrl: UPDATE_URL, earlierSaveNotKeptMessage: NOT_SENT });
+
+        change('intelligence', '99');
+        const posted = sendAfterPageSaves(() => postJson('/attach/', {}));
+        const rolled = sendAfterKeptSaves(() => postJson(ROLL_URL, {}));
+
+        await expect(posted).resolves.toMatchObject({ ok: true });
+        await expect(rolled).rejects.toBeInstanceOf(EarlierSaveNotKept);
+        expect(sentUrls()).toEqual([UPDATE_URL, '/attach/']);
+    });
+});
+
+describe('a reload or a return through history shows what the server holds (issue #289)', () => {
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const reachedBy = (type) => {
+        performance.getEntriesByType = jest.fn(
+            (kind) => (kind === 'navigation' && type ? [{ type }] : []),
+        );
+    };
+
+    beforeEach(() => {
+        fetch.mockReset();
+        fetch.mockResolvedValue({ ok: true, json: () => Promise.resolve({ success: true }) });
+        document.body.innerHTML = `
+            <div data-field="name">
+                <input class="autosave" type="text" value="Saved Name">
+            </div>
+            <label><input type="checkbox" id="visibility" data-holds-saved-value> Public</label>
+            <div id="pools" data-holds-saved-value>
+                <input type="number" id="fatigue-now" value="12">
+                <input type="hidden" id="pool-token" value="kept">
+            </div>
+            <input type="text" id="filter" value="">
+            <input type="text" id="search" autocomplete="off" class="autosave-unrelated" value="">
+        `;
+    });
+
+    afterEach(() => {
+        delete performance.getEntriesByType;
+    });
+
+    test.each([
+        ['a reload', 'reload'],
+        ['a step back or forward through history', 'back_forward'],
+    ])('on %s, a marked control is put back too, and its listeners hear it', async (_how, type) => {
+        reachedBy(type);
+        const visibility = document.getElementById('visibility');
+        const fatigue = document.getElementById('fatigue-now');
+        const filter = document.getElementById('filter');
+        visibility.checked = true;
+        fatigue.value = '3';
+        filter.value = 'sword';
+        const heard = jest.fn();
+        visibility.addEventListener('input', heard);
+
+        initAutosave({ updateUrl: '/update/' });
+        await settle();
+
+        expect(visibility.checked).toBe(false);
+        expect(fatigue.value).toBe('12');
+        expect(heard).toHaveBeenCalledTimes(1);
+        // A control that shows no saved value is the page's own to keep.
+        expect(filter.value).toBe('sword');
+        expect(fetch).not.toHaveBeenCalled();
+    });
+
+    test('on a reload, the text field the player is already typing in is left to them', async () => {
+        reachedBy('reload');
+        const name = document.querySelector('[data-field="name"] input');
+        const fatigue = document.getElementById('fatigue-now');
+        name.focus();
+        name.value = 'Typed While Loading';
+        fatigue.value = '3';
+
+        initAutosave({ updateUrl: '/update/' });
+        await settle();
+
+        // The other controls are put back; the one in use keeps the typing,
+        // and leaving it sends it, as an edit made on this page.
+        expect(fatigue.value).toBe('12');
+        expect(name.value).toBe('Typed While Loading');
+        name.blur();
+        expect(fetch).toHaveBeenCalledTimes(1);
+        expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ field: 'name', value: 'Typed While Loading' });
+    });
+
+    test('on a reload, a focused tick is still put back', async () => {
+        reachedBy('reload');
+        const visibility = document.getElementById('visibility');
+        visibility.focus();
+        visibility.checked = true;
+
+        initAutosave({ updateUrl: '/update/' });
+        await settle();
+
+        expect(visibility.checked).toBe(false);
+        visibility.blur();
+    });
+
+    test('on a page navigated to, a marked control is left as it is', async () => {
+        reachedBy('navigate');
+        const visibility = document.getElementById('visibility');
+        visibility.checked = true;
+
+        initAutosave({ updateUrl: '/update/' });
+        await settle();
+
+        expect(visibility.checked).toBe(true);
+    });
+
+    test('leaving turns autocomplete off on the saved-value controls only, and a return from the cache turns it back', () => {
+        reachedBy('navigate');
+        initAutosave({ updateUrl: '/update/' });
+        const name = document.querySelector('[data-field="name"] input');
+        const visibility = document.getElementById('visibility');
+        const fatigue = document.getElementById('fatigue-now');
+        const search = document.getElementById('search');
+        name.value = 'Typed Since';
+        visibility.checked = true;
+
+        window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+
+        // A control whose autocomplete is off is not remembered with the
+        // page, so a browser has nothing of it to put back.
+        expect(name.getAttribute('autocomplete')).toBe('off');
+        expect(visibility.getAttribute('autocomplete')).toBe('off');
+        expect(fatigue.getAttribute('autocomplete')).toBe('off');
+        expect(document.getElementById('pool-token').hasAttribute('autocomplete')).toBe(false);
+        expect(document.getElementById('filter').hasAttribute('autocomplete')).toBe(false);
+        // What each shows is its rendered value now, so a browser that puts
+        // an autocomplete-off control back to that on a return from the
+        // back-forward cache puts back what the page showed, not what it
+        // first loaded with.
+        expect(name.defaultValue).toBe('Typed Since');
+        expect(visibility.defaultChecked).toBe(true);
+
+        window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+
+        // Autofill serves the open page again; an "off" of the page's own stays.
+        expect(name.hasAttribute('autocomplete')).toBe(false);
+        expect(visibility.hasAttribute('autocomplete')).toBe(false);
+        expect(fatigue.hasAttribute('autocomplete')).toBe(false);
+        expect(search.getAttribute('autocomplete')).toBe('off');
+    });
+
+    test('a select keeps its pick as its rendered value when the page is left', () => {
+        reachedBy('navigate');
+        document.body.innerHTML = `
+            <div data-field="role">
+                <select class="autosave">
+                    <option value="player" selected>Player</option>
+                    <option value="dm">DM</option>
+                </select>
+            </div>
+        `;
+        initAutosave({ updateUrl: '/update/' });
+        const select = document.querySelector('select');
+        select.value = 'dm';
+
+        window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+
+        expect(Array.from(select.options).map((option) => option.defaultSelected)).toEqual([false, true]);
+        expect(select.value).toBe('dm');
+        window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
     });
 });

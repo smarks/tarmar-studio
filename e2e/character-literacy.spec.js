@@ -15,6 +15,11 @@
  * Spencer's ruling on #970: a rolled Origin is fixed for a player outright, so
  * the literacy lock is exercised on an Origin the player chose (no roll in the
  * dice log), and a rolled one is its own test.
+ *
+ * The roll waits for a save made before it (issue #255): it was sent at once,
+ * beside an INT save still in flight, so it could be judged against the INT
+ * the save was replacing, and a roll is recorded once. And when that save is
+ * not kept, the roll is not made at all (the #255 review).
  */
 
 const {
@@ -24,7 +29,7 @@ const {
     characterIdFromUrl,
 } = require('./fixtures');
 const { startCoverage } = require('./coverage');
-const { rolledOriginFixed } = require('./refusals');
+const { rolledOriginFixed, refusal } = require('./refusals');
 const { runDjangoShell, readDjangoJson } = require('./django');
 const { pinDice } = require('./dice');
 const { loadedCharacterRules, originForPercentile } = require('./character-rules');
@@ -134,6 +139,12 @@ character = Character.objects.get(pk=${characterId})
 print("LITERACY " + json.dumps({"roll": character.literacy_roll, "result": character.literacy_result}))
 `, 'LITERACY');
 }
+
+/**
+ * How long the held INT save waits for a roll that is not coming: a roll sent
+ * beside the save arrives well inside this.
+ */
+const ROLL_GRACE_MS = 2000;
 
 /**
  * Hold the row to the server's saved answer for a roll the page showed.
@@ -259,6 +270,87 @@ test.describe('Literacy row (#740, #741)', () => {
         await expect(originSelect(page)).toBeDisabled();
         await expect(page.locator('#origin-fixed-note')).toBeVisible();
         await expect(page.locator('#roll-literacy-btn')).toBeHidden();
+    });
+
+    test('a roll made at once after an INT change waits for the save, and reads the new INT (#255)', async ({ page }) => {
+        // A Game Master, who may retype a rolled INT and roll again.
+        await loginAs(page, TEST_ADMIN);
+        const characterId = await createWithChosenOrigin(page);
+        if (await originSelect(page).inputValue() === NO_CHECK_ORIGIN) {
+            await chooseOrigin(page, CHECKED_ORIGINS[0]);
+        }
+        const intelligence = page.locator('[data-field="intelligence"] input');
+        const changed = await intelligence.inputValue() === '15' ? '14' : '15';
+
+        // The INT save is held until the roll reaches the server or the grace
+        // runs out, and the order the two are let through is recorded. A roll
+        // sent beside the save gets through first.
+        const arrivals = [];
+        let rollArrived;
+        const rollReached = new Promise((resolve) => { rollArrived = resolve; });
+        const grace = () => new Promise((resolve) => setTimeout(resolve, ROLL_GRACE_MS));
+        await page.route(`**${POSTS.fieldSave}`, async (route) => {
+            await Promise.race([rollReached, grace()]);
+            arrivals.push(POSTS.fieldSave);
+            await route.continue();
+        });
+        await page.route(`**${POSTS.rollLiteracy}`, async (route) => {
+            rollArrived();
+            arrivals.push(POSTS.rollLiteracy);
+            await route.continue();
+        });
+
+        await intelligence.fill(changed);
+        // no answer awaited: the route holds this save; the roll's answer comes after it
+        await intelligence.blur();
+        await untilAnswered(page, POSTS.rollLiteracy, () => page.locator('#roll-literacy-btn').click());
+
+        expect(arrivals).toEqual([POSTS.fieldSave, POSTS.rollLiteracy]);
+        const result = page.locator('#literacy-result');
+        await expect(result).toHaveText(new RegExp(`rolled \\d+ [≤>] ${changed}\\b`));
+        const roll = Number((await result.textContent()).match(/rolled (\d+)/)[1]);
+        await expectRowToMatchServer(result, characterId, roll);
+    });
+
+    test('a roll made at once after a change the server refuses is not made, and the sheet says why (#255 review)', async ({ page }) => {
+        await loginAs(page, TEST_USER);
+        const characterId = await createWithChosenOrigin(page);
+        if (await originSelect(page).inputValue() === NO_CHECK_ORIGIN) {
+            await chooseOrigin(page, CHECKED_ORIGINS[0]);
+        }
+        const notSent = refusal('characters', 'sheet', 'earlier_save_not_kept');
+        // The server refuses the name the player types next, as it refuses
+        // any value it will not keep, once the roll has been asked for: the
+        // roll is made while the save is still out. Every roll that reaches
+        // the server is counted.
+        let answerTheSave;
+        const rollAskedFor = new Promise((resolve) => { answerTheSave = resolve; });
+        await page.route(`**${POSTS.fieldSave}`, async (route) => {
+            await rollAskedFor;
+            await route.fulfill({
+                status: 400,
+                contentType: 'application/json',
+                body: JSON.stringify({ success: false, error: 'Refused by the spec' }),
+            });
+        });
+        const rollsSent = [];
+        page.on('request', (request) => {
+            if (request.url().includes(POSTS.rollLiteracy)) rollsSent.push(request.url());
+        });
+        const name = page.locator('[data-field="name"] input');
+
+        await name.fill('Renamed Before Rolling');
+        // no answer awaited: the route answers this save itself, with a refusal
+        await name.blur();
+        await page.locator('#roll-literacy-btn').click();
+        answerTheSave();
+
+        // Said where the sheet says every refusal, and it stays.
+        await expect(page.locator('#notice-region .notice-text', { hasText: notSent })).toBeVisible();
+        expect(rollsSent).toEqual([]);
+        expect(savedLiteracy(characterId).roll).toBeNull();
+        await expect(page.locator('#literacy-result')).toHaveText('Not rolled');
+        await expect(page.locator('#roll-literacy-btn')).toBeEnabled();
     });
 
     test('a Game Master rules at Consult DM and the ruling fixes the player\'s Origin (#743)', async ({ page, browser }) => {

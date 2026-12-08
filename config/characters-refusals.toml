@@ -462,6 +462,11 @@ modifier_set_by = "{modifier} modifier set by a Game Master"
 # the log keeps, {dropped} how many earlier ones are gone (1 or more, so the
 # sentence states it as a count rather than agreeing a plural with it).
 dice_log_dropped = "The dice log keeps the latest {kept} lines, so this is not every roll the character made. Earlier lines dropped: {dropped}."
+# A roll or a pick the sheet did not send, because a change the player made
+# just before it was refused or not saved (issue #255 review): made against
+# the old value it would fix a result they did not mean, which cannot be
+# rolled again.
+earlier_save_not_kept = "Your earlier change was not saved, so nothing was rolled or chosen. Fix that change, then try again."
 
 # characters.attack's words: why the attack panel's endpoint refuses a weapon
 # it cannot resolve. The panel does not offer one, so a hand-built request

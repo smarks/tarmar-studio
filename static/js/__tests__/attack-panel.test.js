@@ -405,6 +405,34 @@ describe('errors', () => {
     });
 });
 
+describe("the page's autosave queue (issue #255)", () => {
+    test('a swing is a roll: it asks for the saves before it to have been kept', async () => {
+        await loadPanel();
+        const asked = [];
+        registerPageSaveQueue((send, options) => {
+            asked.push(options);
+            return send();
+        });
+
+        await resolve();
+
+        expect(asked).toEqual([{ needsEarlierSaves: true }]);
+        expect(fetch).toHaveBeenCalledTimes(1);
+    });
+
+    test('a swing the queue did not send says why, in the words it was given', async () => {
+        await loadPanel();
+        const notSent = 'Not sent: an earlier change was not kept (test words).';
+        registerPageSaveQueue(() => Promise.reject(new EarlierSaveNotKept(notSent)));
+
+        await resolve();
+
+        expect(fetch).not.toHaveBeenCalled();
+        expect(alert).toHaveBeenCalledWith(notSent);
+        expect(document.getElementById('attack-resolve-btn').disabled).toBe(false);
+    });
+});
+
 describe('Recent attacks (issue #792)', () => {
     test('a resolved attack puts its line at the top of the log and hides the empty line', async () => {
         const entry = '<li class="combat-log-entry"><span class="combat-log-weapon">Saber</span></li>';
