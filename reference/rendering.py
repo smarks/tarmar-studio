@@ -87,6 +87,20 @@ def heading_id(heading_text: str) -> str:
     return slugify(heading_text, HEADING_ID_SEPARATOR)
 
 
+def markdown_with_heading_ids(markdown_text: str) -> str:
+    """Render markdown to HTML with heading ids, before any sanitizing.
+
+    The markdown step of :func:`render_reference_markdown`, for reading the
+    anchors of a canon document no page serves (tarmar-canon#9); its output
+    keeps whatever raw HTML the markdown holds, so it is never served.
+    """
+    return markdown.markdown(
+        markdown_text,
+        extensions=[TABLES_EXTENSION, HEADING_ID_EXTENSION],
+        extension_configs=HEADING_ID_EXTENSION_CONFIG,
+    )
+
+
 def render_reference_markdown(markdown_text: str) -> str:
     """Render markdown to HTML sanitized against the reference allowlists.
 
@@ -94,11 +108,7 @@ def render_reference_markdown(markdown_text: str) -> str:
     ``page#section`` opens at that section.
     """
     return bleach.clean(
-        markdown.markdown(
-            markdown_text,
-            extensions=[TABLES_EXTENSION, HEADING_ID_EXTENSION],
-            extension_configs=HEADING_ID_EXTENSION_CONFIG,
-        ),
+        markdown_with_heading_ids(markdown_text),
         tags=ALLOWED_TAGS,
         attributes=ALLOWED_ATTRIBUTES,
         protocols=ALLOWED_PROTOCOLS,
