@@ -39,7 +39,7 @@ from tarmar_engine.engine import SURVIVAL_SAVE_DICE
 from accounts.models import User
 from battle.magic_rules import magic_schools
 from battle.wording import words as battle_words
-from common.roles import AI_GAME_MASTER, DM, GAME_MASTER
+from common.roles import AI_GAME_MASTER, DM, GAME_MASTER, with_role_names
 
 from .constants import (
     CHARACTER_ATTRIBUTE_FIELDS,
@@ -1256,6 +1256,13 @@ class FightReport:
             (:data:`GAMES_MASTER_AUTHOR`) for a fight whose foes are theirs,
             so a player is never credited with marking their own death; the
             battle's maker for a battle a Game Master chose to count.
+        survival_save_pools: ``(Fatigue, Body)`` on the board when the turn's
+            phase 6 rolled the figure's survival save, or ``None`` when it
+            rolled none. Spencer's ruling on #248: a save the board rolls
+            counts toward the rule that holds a player to one survival save
+            per state of the pools, so the record keeps these as
+            ``Character.last_survival_save_pools``, as an off-board save
+            does (:func:`apply_survival_save`).
     """
 
     character_id: int
@@ -1272,6 +1279,7 @@ class FightReport:
     started_mana: int | None = None
     started_debt: int | None = None
     author: str = ""
+    survival_save_pools: tuple[int, int] | None = None
 
     @property
     def changes_anything(self) -> bool:
@@ -1283,6 +1291,7 @@ class FightReport:
             or self.debt_incurred
             or self.died
             or self.closes
+            or self.survival_save_pools is not None
         )
 
 
@@ -1312,6 +1321,12 @@ def apply_fight_report(
     A character already dead on the record takes nothing: a restarted fight
     may put its figure back on the board, but the record's death stands.
 
+    A survival save the board rolled is kept as the pools it was rolled
+    against (#248), in the record's words for them, when those are the
+    record's pools now. Where they are not (a Game Master healed the record
+    mid-fight), the save was not rolled against the record's wounds, and
+    holds nobody to anything.
+
     Returns:
         ``(old, new)`` for the fight's history line when one is due and the
         fight changed the character, else ``None``.
@@ -1333,6 +1348,14 @@ def apply_fight_report(
             :MAX_DEATH_CAUSE_LENGTH
         ]
     after = character.condition
+    if report.survival_save_pools is not None and after is not None:
+        # The record that holds a player to one save for these pools (#248).
+        saved_fatigue, saved_body = report.survival_save_pools
+        saved_against = CurrentCondition.pools_text(
+            saved_fatigue, after.fatigue_maximum, saved_body, after.body_maximum
+        )
+        if saved_against == after.pools:
+            character.last_survival_save_pools = saved_against
     if not (report.closes or report.died) or before is None or after is None:
         return None
     pool = character.free_spell_points
@@ -1367,7 +1390,8 @@ def record_fight(report: FightReport) -> ChangeResult | None:
     nobody is marked as having played it. The pools are written every turn;
     the history gets the fight's one line when it ends, kills the character
     (beside the ``is_alive`` line the Game Master's mark-dead writes), or is
-    restarted (see :class:`FightReport`).
+    restarted (see :class:`FightReport`). A survival save the board rolled
+    holds a player to it off the board, as one rolled there does (#248).
 
     Returns:
         The change, or ``None`` when the record had nothing to take.
@@ -1386,6 +1410,7 @@ def record_fight(report: FightReport) -> ChangeResult | None:
             character.body_damage,
             character.mana_spent,
             character.mana_owed,
+            character.last_survival_save_pools,
             character.is_alive,
         )
         line = apply_fight_report(character, report)
@@ -1394,6 +1419,7 @@ def record_fight(report: FightReport) -> ChangeResult | None:
             character.body_damage,
             character.mana_spent,
             character.mana_owed,
+            character.last_survival_save_pools,
             character.is_alive,
         )
         if was == now and line is None:
@@ -3369,22 +3395,22 @@ def rule_literacy(
     )
 
 
-#: Why there is no survival save to roll (issue #839).
-NO_SURVIVAL_SAVE_DUE = (
-    "No survival save is due: that is rolled only while a pool is at or below "
-    "minus half its starting value"
-)
+def no_survival_save_due() -> str:
+    """Why there is no survival save to roll (issue #839)."""
+    return with_role_names(refusal_words().services.no_survival_save_due)
 
-#: Why a player rolls no second save against the same wounds (#839 review).
-SURVIVAL_SAVE_ALREADY_ROLLED = (
-    "The survival save for these wounds is already rolled; the next is rolled "
-    f"when the pools change, or when a {GAME_MASTER} calls for one"
-)
 
-#: Why the sheet rolls no save for a character fighting on the board.
-SURVIVAL_SAVE_ON_THE_BOARD = (
-    "is fighting on the board, which rolls the survival save each turn itself"
-)
+def survival_save_already_rolled() -> str:
+    """Why a player rolls no second save against the same wounds (#839 review)."""
+    return with_role_names(refusal_words().services.survival_save_already_rolled)
+
+
+def survival_save_on_the_board(name: str) -> str:
+    """Why the sheet rolls no save for ``name``, on a live board's turn."""
+    return with_role_names(
+        refusal_words().services.survival_save_on_the_board, name=name
+    )
+
 
 #: The history field a survival save is kept under.
 SURVIVAL_SAVE_FIELD = "survival save"
@@ -3394,7 +3420,7 @@ def release_survival_save(character: Character) -> None:
     """Let go of the last survival save once the pools have moved (#228).
 
     A player rolls one save for each state of the pools, and the next "when
-    the pools change" (:data:`SURVIVAL_SAVE_ALREADY_ROLLED`). A character
+    the pools change" (:func:`survival_save_already_rolled`). A character
     healed and then wounded back to the very same pools has had them change
     twice and is owed a save, so the record is cleared as soon as the pools
     differ from it, and a later return to them does not bring it back.
@@ -3458,11 +3484,11 @@ def survival_save_refusal(character: Character, *, is_game_master: bool) -> str 
         or condition.survival_save_penalty is None
         or condition.survival_save_target is None
     ):
-        return NO_SURVIVAL_SAVE_DUE
+        return no_survival_save_due()
     if seated_in_a_live_fight(character):
-        return f"{character.name} {SURVIVAL_SAVE_ON_THE_BOARD}"
+        return survival_save_on_the_board(character.name)
     if not is_game_master and character.last_survival_save_pools == condition.pools:
-        return SURVIVAL_SAVE_ALREADY_ROLLED
+        return survival_save_already_rolled()
     return None
 
 

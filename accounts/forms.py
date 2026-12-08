@@ -13,14 +13,24 @@ password, and the reset form mails only an address that has been proved.
 
 :class:`NewPasswordForm` is the reset-confirm page's: Django's own, held to the
 registration form's password limit (issue #943).
+
+Both password forms here write the password column alone (issue #247), as
+origami-auth's own do: Django's end in a bare ``user.save()``, which writes
+back every column as the request read the account and so could put back a
+role or a profile field changed while the request was in flight.
 """
 
 from collections.abc import Iterator
 from typing import Any
 
 from django import forms
-from django.contrib.auth.forms import PasswordResetForm, SetPasswordForm
+from django.contrib.auth.forms import (
+    AdminPasswordChangeForm,
+    PasswordResetForm,
+    SetPasswordForm,
+)
 from django.core.exceptions import ValidationError
+from origami_auth.forms import PasswordOnlySaveMixin
 from origami_auth.forms import RegistrationForm as SharedRegistrationForm
 
 from accounts.models import User
@@ -29,6 +39,7 @@ from characters.constants import too_long
 from common.helpers import column_length
 
 __all__ = [
+    "AdminNewPasswordForm",
     "EmailChangeForm",
     "NewAddressForm",
     "NewPasswordForm",
@@ -179,7 +190,11 @@ class VerifiedAddressPasswordResetForm(PasswordResetForm):
                 yield user
 
 
-class NewPasswordForm(SetPasswordForm):
+class AdminNewPasswordForm(PasswordOnlySaveMixin, AdminPasswordChangeForm):
+    """The admin's set-password page, saving only the password (issue #247)."""
+
+
+class NewPasswordForm(PasswordOnlySaveMixin, SetPasswordForm):
     """Django's set-a-new-password form, refusing what registration refuses.
 
     Registration refuses a password past the shared form's limit, and both
@@ -188,6 +203,11 @@ class NewPasswordForm(SetPasswordForm):
     have refused and that the page itself would not let anyone type (issue
     #943). Both entries are checked, so a long confirmation is answered on
     the field that holds it.
+
+    It saves the password column alone (:class:`PasswordOnlySaveMixin`,
+    issue #247): the reset page reads the account when the request arrives,
+    and a bare save would put back any role or profile change that landed
+    before the new password was saved.
     """
 
     def _refuse_too_long(self, field_name: str) -> str:

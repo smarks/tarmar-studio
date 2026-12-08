@@ -524,6 +524,28 @@
     }
 
     /**
+     * A configured sentence with its role names and its other {names} filled,
+     * as the server's common.roles.with_role_names fills it (#247 review):
+     * {game_master}, {dm} and {ai_game_master} take the names in the
+     * role-placeholders block base.html writes, and a value given under a
+     * role's name is refused, as it is there, since a role's name comes from
+     * the configuration, never from the caller.
+     * @param {string} sentence - e.g. "Reported for the {dm} to adjudicate"
+     * @param {Object<string, *>} [values] - each other name's value
+     * @returns {string}
+     */
+    function filledWithRoleNames(sentence, values = {}) {
+        const block = document.getElementById('role-placeholders');
+        if (!block) { throw new Error('The page has no role-placeholders block (base.html writes it)'); }
+        const roles = JSON.parse(block.textContent);
+        const clash = Object.keys(values).find((name) => Object.hasOwn(roles, name));
+        if (clash !== undefined) {
+            throw new TypeError(`{${clash}} is a role's name, filled from the configuration, not by the caller`);
+        }
+        return filledWords(sentence, { ...roles, ...values });
+    }
+
+    /**
      * Append a configured sentence to ``parent``, a value that is an element
      * (a name in bold) placed as itself and the rest as text (#94).
      * @param {Element} parent
@@ -642,6 +664,7 @@
     root.uiPrompt = uiPrompt;
     root.paintNameChrome = paintNameChrome;
     root.filledWords = filledWords;
+    root.filledWithRoleNames = filledWithRoleNames;
     root.appendFilledWords = appendFilledWords;
     root.pageNavigation = pageNavigation;
     root.startPagePoll = startPagePoll;
@@ -656,7 +679,7 @@
         module.exports = {
             csrfToken, SCRIPT_CALLER_HEADERS, postWithCsrf, postJson, postForSuccess, bindCommitKeys, readCaret, putCaret, elementByFocusKey, formatSigned,
             requestHeld, holdRequest, paintHeldControl, setRenderedDisabled, submitButtonsOf,
-            uiNotify, uiConfirm, uiPrompt, paintNameChrome, pageNavigation, filledWords, appendFilledWords,
+            uiNotify, uiConfirm, uiPrompt, paintNameChrome, pageNavigation, filledWords, filledWithRoleNames, appendFilledWords,
             showFieldError, clearFieldError, FIELD_NETWORK_ERROR, roleName,
             startPagePoll, stopPagePoll, pollRunning, reloadFromPoll, stopPagePolls
         };

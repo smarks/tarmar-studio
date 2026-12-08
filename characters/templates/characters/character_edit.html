@@ -833,7 +833,7 @@ runs.
     <!-- Attack Resolution (issue #101). Every number below the form is the
          server's; attack-panel.js formats the response and computes nothing. -->
     <div class="stats-section" id="attack-panel">
-        {% include "characters/_help_heading.html" with level=2 label=attack_panel_words.heading key="attack_resolution" %}{% role_name "human" "informal" as attack_panel_dm %}{% role_name "human" "formal" as attack_panel_game_master %}
+        {% include "characters/_help_heading.html" with level=2 label=attack_panel_words.heading key="attack_resolution" %}
 
         {% if can_edit %}
         {% comment %}A character whose attributes or Fatigue roll nobody has recorded
@@ -864,7 +864,7 @@ runs.
                the record's to say (issue #753), the same resolver the battle
                board seats a fighter with. The breakdown names it.{% endcomment %}
             <div class="attack-field">
-                <label for="attack-armour-tier">{{ attack_panel_words.armour_tier_label }} <span class="gm-supplied">{% filled attack_panel_words.supplied_by dm=attack_panel_dm %}</span></label>
+                <label for="attack-armour-tier">{{ attack_panel_words.armour_tier_label }} <span class="gm-supplied">{% filled attack_panel_words.supplied_by %}</span></label>
                 <select id="attack-armour-tier">
                     {% for tier in attack_armour_tiers %}
                     <option value="{{ tier }}">{{ tier }}</option>
@@ -872,11 +872,11 @@ runs.
                 </select>
             </div>
             <div class="attack-field">
-                <label for="attack-stops">{{ attack_panel_words.stops_label }} <span class="gm-supplied">{% filled attack_panel_words.supplied_by dm=attack_panel_dm %}</span></label>
+                <label for="attack-stops">{{ attack_panel_words.stops_label }} <span class="gm-supplied">{% filled attack_panel_words.supplied_by %}</span></label>
                 <input type="number" id="attack-stops" value="0" min="0" max="{{ number_limits.armor_stops }}">
             </div>
             <div class="attack-field">
-                <label for="attack-shield">{{ attack_panel_words.shield_label }} <span class="gm-supplied">{% filled attack_panel_words.supplied_by dm=attack_panel_dm %}</span></label>
+                <label for="attack-shield">{{ attack_panel_words.shield_label }} <span class="gm-supplied">{% filled attack_panel_words.supplied_by %}</span></label>
                 <select id="attack-shield">
                     <option value="">{{ attack_panel_words.no_shield }}</option>
                     {% for shield in attack_shields %}
@@ -885,7 +885,7 @@ runs.
                 </select>
             </div>
             <div class="attack-field">
-                <label for="attack-dodge">{{ attack_panel_words.dodge_label }} <span class="gm-supplied">{% filled attack_panel_words.supplied_by dm=attack_panel_dm %}</span></label>
+                <label for="attack-dodge">{{ attack_panel_words.dodge_label }} <span class="gm-supplied">{% filled attack_panel_words.supplied_by %}</span></label>
                 <input type="number" id="attack-dodge" value="{{ number_limits.defender_dodge_minimum }}" min="{{ number_limits.defender_dodge_minimum }}" max="{{ number_limits.defender_dodge_maximum }}">
             </div>
             <div class="attack-field">
@@ -912,7 +912,7 @@ runs.
         above rather than offered and then refused, and named here so a player
         holding one is told why instead of hunting for it.
         {% endcomment %}
-        <p class="attack-footnote" id="attack-gm-adjudicated"{% if not attack_gm_adjudicated_weapons %} hidden{% endif %}>{{ attack_panel_words.not_listed }} <span id="attack-gm-adjudicated-names">{% for name in attack_gm_adjudicated_weapons %}{{ name }}{% if not forloop.last %}, {% endif %}{% endfor %}</span> {% filled attack_panel_words.not_listed_reason game_master=attack_panel_game_master %}</p>
+        <p class="attack-footnote" id="attack-gm-adjudicated"{% if not attack_gm_adjudicated_weapons %} hidden{% endif %}>{{ attack_panel_words.not_listed }} <span id="attack-gm-adjudicated-names">{% for name in attack_gm_adjudicated_weapons %}{{ name }}{% if not forloop.last %}, {% endif %}{% endfor %}</span> {% filled attack_panel_words.not_listed_reason %}</p>
 
         <!-- Server-rendered combat log, newest first. This is the state-driven
              half: the result above is this page's copy of the last response,

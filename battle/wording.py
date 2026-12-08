@@ -526,7 +526,7 @@ class ServicesWords:
     stay_dead: str = sentence("names", required=("names",))
     stays_off: str = sentence("names", required=("names",))
     stay_off: str = sentence("names", required=("names",))
-    seat_taken: str = sentence("game_master", "name", "owner")
+    seat_taken: str = sentence("taker", "name", "owner")
     seat_returned: str = sentence("name", "owner")
     leaves_fight: str = sentence("name", "owner")
     team_victorious: str = sentence("team", "names")

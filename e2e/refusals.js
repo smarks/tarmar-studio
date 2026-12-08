@@ -22,25 +22,32 @@ const REFUSAL_WORDS_MODULES = {
 };
 
 /**
- * One refusal, as the server would say it.
+ * One refusal, as the server would say it. A role a sentence names
+ * ({game_master}, {dm}, {ai_game_master}) is filled with the configured role
+ * names by common.roles.with_role_names, the server's own filling, so a field
+ * given under a role's name is refused there (TypeError) as it is on the
+ * server, and the spec fails.
  * @param {'battle'|'gm'|'characters'|'parties'|'common'} app The app whose file holds it.
  * @param {string} table The file's table (one per module).
  * @param {string} key The sentence's key in that table.
- * @param {Object<string, string|number>} [fields] What fills its {names}.
+ * @param {Object<string, string|number>} [fields] What fills its other {names}.
  * @returns {string}
  */
 function refusal(app, table, key, fields = {}) {
     return readDjangoJson(`
 import json
+from common.roles import with_role_names
 from ${REFUSAL_WORDS_MODULES[app]} import refusal_words
 sentence = getattr(getattr(refusal_words(), ${JSON.stringify(table)}), ${JSON.stringify(key)})
-print('REFUSAL', json.dumps(sentence.format(**json.loads(${JSON.stringify(JSON.stringify(fields))}))))
+print('REFUSAL', json.dumps(with_role_names(sentence, **json.loads(${JSON.stringify(JSON.stringify(fields))}))))
 `, 'REFUSAL');
 }
 
 /**
  * The words of a refusal that stay the same whatever fills its {names}, for a
- * page that shows the sentence filled with values the spec cannot know.
+ * page that shows the sentence filled with values the spec cannot know. A
+ * role the sentence names is filled first, with the configured role name
+ * (common.roles.with_role_names), since the page shows it filled.
  * @param {'battle'|'gm'|'characters'|'parties'|'common'} app
  * @param {string} table
  * @param {string} key
@@ -49,8 +56,14 @@ print('REFUSAL', json.dumps(sentence.format(**json.loads(${JSON.stringify(JSON.s
 function refusalFixedParts(app, table, key) {
     return readDjangoJson(`
 import json, string
+from common.role_names import ROLE_PLACEHOLDERS
+from common.roles import with_role_names
 from ${REFUSAL_WORDS_MODULES[app]} import refusal_words
 sentence = getattr(getattr(refusal_words(), ${JSON.stringify(table)}), ${JSON.stringify(key)})
+# The roles first, as the page shows them; every other name is put back as
+# itself, so the runs split only at what the spec cannot know.
+others = {name for _text, name, _spec, _conversion in string.Formatter().parse(sentence) if name and name not in ROLE_PLACEHOLDERS}
+sentence = with_role_names(sentence, **{name: '{' + name + '}' for name in others})
 parts = [text.strip() for text, _name, _spec, _conversion in string.Formatter().parse(sentence)]
 print('REFUSAL_PARTS', json.dumps([part for part in parts if part]))
 `, 'REFUSAL_PARTS');

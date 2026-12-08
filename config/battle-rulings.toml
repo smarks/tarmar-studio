@@ -619,8 +619,9 @@ stays_dead = "{names} stays dead: the record says so, and a restart does not bri
 stay_dead = "{names} stay dead: the record says so, and a restart does not bring anyone back. A Game Master revives a character on its sheet"
 stays_off = "{names} stays off the board: withdrawn from the session by the player who owns the character"
 stay_off = "{names} stay off the board: withdrawn from the session by the player who owns the character"
-# Seats.
-seat_taken = "{game_master}, the Game Master, takes {name}'s seat: {owner}, who owns the character, is absent"
+# Seats. In seat_taken, {taker} is the username of the Game Master who takes
+# the seat, not a role name; {name} is the figure and {owner} its owner's username.
+seat_taken = "{taker}, the Game Master, takes {name}'s seat: {owner}, who owns the character, is absent"
 seat_returned = "{name}'s seat goes back to {owner}, who owns the character"
 leaves_fight = "{name} leaves the fight: {owner}, who owns the character, withdrew them from the session"
 # The end of a fight; {turns} is how many turns passed with nobody hurt.

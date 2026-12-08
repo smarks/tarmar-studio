@@ -6,7 +6,8 @@ import string
 import subprocess
 import threading
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -951,3 +952,36 @@ class HandFiredDeadlines:
         self._patch.stop()
         for helper in self._helpers:
             helper.join(ACT_ONCE_SET_SECONDS)
+
+
+@contextmanager
+def account_changed_after_read(
+    owner: type, reader: str, account_pk: int, **columns: object
+) -> Iterator[None]:
+    """Change an account's row the moment a view has read it (issue #247).
+
+    ``owner.reader`` is the method a view reads the account through (a
+    reset page's ``get_user``, an admin page's ``get_object``). Wrapped
+    here, it returns the account as it read it, then ``columns`` are written
+    to the row behind its back: the shape of a role grant or a profile save
+    landing while the request is in flight. What the view saves afterwards
+    has to leave them standing.
+
+    Args:
+        owner: The class whose method reads the account.
+        reader: That method's name.
+        account_pk: The account whose row changes.
+        **columns: The columns to write, and their values.
+
+    Yields:
+        Nothing; the wrapper is in place inside the block.
+    """
+    original = getattr(owner, reader)
+
+    def read_then_change(*args: Any, **kwargs: Any) -> Any:
+        account = original(*args, **kwargs)
+        User.objects.filter(pk=account_pk).update(**columns)
+        return account
+
+    with patch.object(owner, reader, read_then_change):
+        yield
