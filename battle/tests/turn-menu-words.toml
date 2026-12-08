@@ -42,6 +42,13 @@ about = "about {damage}"
 # turn_menu.under_one or turn_menu.about.
 odds = "{faces} in {sides} to hit, {dice} ({average} a hit)"
 odds_armoured = "{faces} in {sides} to hit, {dice} less {stops} armour ({average} a hit)"
+# The same odds for a blow whose ordinary hits deal no damage: the armour
+# stops a hit's one damage roll entirely, or only a natural {sides} hits at
+# all. Every hit that hurts is then a critical, so the dice named cannot
+# make the average beside them, and the line says where the average comes
+# from (issue #307).
+odds_natural_only = "{faces} in {sides} to hit, {dice} ({average} a hit, only on a natural {sides})"
+odds_armoured_natural_only = "{faces} in {sides} to hit, {dice} less {stops} armour ({average} a hit, only on a natural {sides})"
 # {gait} is the engine's: run, sprint or jog.
 clear_gait = "clear {gait}"
 nearest_enemy = "the nearest enemy"
@@ -130,6 +137,10 @@ odds = "{needed} or less on {dice} to hit (about {chance}%)"
 # charge_dice; {average} is turn_menu.under_one or turn_menu.about.
 odds_damage = "{odds}, {damage} ({average} a hit)"
 odds_damage_armoured = "{odds}, {damage} less {stops} armour ({average} a hit)"
+# The same for a blow whose plain hit the armour stops entirely: only a roll
+# that doubles or triples the damage gets any through, so the line says
+# where the average comes from (issue #307).
+odds_damage_armoured_special_only = "{odds}, {damage} less {stops} armour ({average} a hit, only on double or triple damage)"
 # A pole weapon's extra die on a charge; {extra} is "1d6". Before armour
 # the clause closes with a comma, so the armour reads as coming off the
 # whole.
