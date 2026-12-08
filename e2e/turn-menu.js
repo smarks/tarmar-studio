@@ -85,12 +85,13 @@ function menuLine(sentence, fills = {}) {
 
 /**
  * A line of the page that is ``sentence`` filled, each named field by the
- * text given for it, escaped, and any other by anything.
+ * text given for it, escaped, and any other by anything. For the exact
+ * string, with every field required, use sentences.js' filledSentence.
  * @param {string} sentence - a configured sentence
  * @param {Object<string, string|number>} fills - the text, not a pattern
  * @returns {RegExp}
  */
-function filledSentence(sentence, fills) {
+function filledSentencePattern(sentence, fills) {
     const patterns = Object.fromEntries(
         Object.entries(fills).map(([name, value]) => [name, escaped(String(value))])
     );
@@ -150,4 +151,4 @@ function classicOdds(fills = {}) {
     return anyOdds(menuWords().classic, CLASSIC_ODDS_KEY, fills);
 }
 
-module.exports = { menuWords, sentencePattern, menuLine, filledSentence, tarmarOdds, classicOdds };
+module.exports = { menuWords, sentencePattern, menuLine, filledSentencePattern, tarmarOdds, classicOdds };

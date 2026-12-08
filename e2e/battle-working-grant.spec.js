@@ -27,7 +27,7 @@ const { test, expect, TEST_USER, TEST_ADMIN, escaped } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { stopCoverage } = require('./coverage');
 const { rulingWords } = require('./rulings');
-const { filledSentence } = require('./turn-menu');
+const { filledSentencePattern } = require('./turn-menu');
 const { openTheWizardsStage } = require('./wizard-stage');
 const { violations, describe } = require('./axe');
 const { trueMagicFacts, seedATrueMage, claimWithCharacter } = require('./true-magic');
@@ -116,12 +116,12 @@ test.describe('Granting a working', () => {
         expect(posted.get('next')).toBe(battlePath);
         const grants = gameMastersPanel.locator('.working-grant');
         await expect(grants).toHaveCount(1);
-        await expect(grants.first()).toContainText(filledSentence(said.grant_line, {
+        await expect(grants.first()).toContainText(filledSentencePattern(said.grant_line, {
             working: working.name, name: gameMastersMage,
         }));
         const events = adminPage.locator('.battle-event');
         await expect(events.filter({
-            hasText: filledSentence(said.log_granted, { name: gameMastersMage, working: working.name }),
+            hasText: filledSentencePattern(said.log_granted, { name: gameMastersMage, working: working.name }),
         })).toHaveCount(1);
 
         // Granted to the other mage, it is not the player's to craft, and
@@ -173,7 +173,7 @@ test.describe('Granting a working', () => {
         await expect(grants).toHaveCount(1);
         await expect(grants.first()).toContainText(gameMastersMage);
         await expect(events.filter({
-            hasText: filledSentence(said.log_withdrawn, { name: playersMage, working: working.name }),
+            hasText: filledSentencePattern(said.log_withdrawn, { name: playersMage, working: working.name }),
         })).toHaveCount(1);
         await reopenTheStage(1, { menuRebuilt: true });
         await expect(grantedTier).toHaveCount(0);
