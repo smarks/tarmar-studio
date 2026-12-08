@@ -63,8 +63,11 @@ print(f'Created user: ${user.username}')
 // limiter's fixed 300s window outlives several back-to-back suite runs, and
 // each run leaks one charge from auth.spec's deliberate wrong-password test —
 // stack a few runs plus the parallel workers' in-flight charges and legitimate
-// logins start drawing 429s. Each run starts from a clean slate instead, the
-// same way the unit tests cache.clear() in setUp.
+// logins start drawing 429s. Each run starts from a clean slate instead, as
+// each unit test's transaction rolls its own counters back. The cache still
+// holds the counters of origami-common's rate_limit decorator: origami-auth's
+// profile auto-save and account delete, and accounts.views'
+// PROFILE_UPDATE_LIMIT, which shares their bucket (issue #320).
 function clearRateLimits() {
     console.log('[E2E Setup] Clearing rate-limit counters...');
 

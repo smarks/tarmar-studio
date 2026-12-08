@@ -505,16 +505,30 @@ Role checks are applied in three shapes, all server-side:
   the page and the search path, and gates on
   `path.startswith("dm-rules") or path in collect_dm_only_paths(REFERENCE_NAV)`.
 
-Two rate limiters exist and are not the same thing.
-`common/decorators.py::rate_limit` re-exports
-`origami_common.decorators.rate_limit`; it keys on user or IP in Django's cache
-(configured here as `DatabaseCache` on `tarmar_cache_table`) and answers 429
-JSON. It guards the JSON endpoints — `gm_stream` at 30 per 60s, character import
-at 10 per 60s, equipment edits, skill allocation and the rest. Login and the
-gate instead use `common/rate_limit.py`, a fixed-window counter on the
-`common.models.RateLimitCounter` table, because it must survive a cache flush
-and be refundable: `accounts/views.py::LoginView.post` charges *before* checking
-the password and calls `release()` on success.
+Two counters back the rate limits.
+
+The project's own limiters count in `common/rate_limit.py`, a fixed-window
+counter on the `common.models.RateLimitCounter` table: one atomic `UPDATE` per
+charge, a window opened by its first charge and closed `window_seconds` later.
+The JSON endpoints use it through `common/decorators.py::rate_limit`, which keys
+on the signed-in account (or, signed out, the client address) and answers 429
+JSON with the seconds left in the window — `gm_stream` at 30 per 60s, character
+import at 10 per 60s, equipment edits, skill allocation and the rest. Login and
+the gate call it directly, because they must be refundable:
+`accounts/views.py::LoginView.post` charges *before* checking the password and
+calls `release()` on success.
+
+origami-common's `rate_limit` decorator counts in Django's cache, configured as
+`DatabaseCache` on `tarmar_cache_table`. origami-auth applies it to the views
+the studio calls into, `origami_auth.views.profile_update_field` and
+`delete_user`, and `accounts/views.py::PROFILE_UPDATE_LIMIT` applies it on
+purpose, so the profile answers given there count in the library's
+`profile_update` bucket. Its windows are numbered from the clock, one key each,
+since origami-common 0.2.2; before that its window rolled forward with every
+request on `DatabaseCache` (issue #320, origami-common #3). Its count there is a
+read and a write rather than one atomic update (origami-common #1). The cache
+has to stay shared across workers for these limits to hold (issue #139).
+`common/decorators.py::rate_limit` used to be this decorator, re-exported.
 
 ---
 

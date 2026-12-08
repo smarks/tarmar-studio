@@ -521,7 +521,9 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     # First in the list: everything downstream that reads REMOTE_ADDR (notably
-    # origami_common's rate_limit decorator) must see the same client address.
+    # origami_common's rate_limit decorator, which keys anonymous callers on
+    # REMOTE_ADDR) must see the same client address that common.helpers.client_ip
+    # gives the project's own limiter.
     "common.middleware.TrustedProxyClientIPMiddleware",
     "django.middleware.security.SecurityMiddleware",
     # The Content-Security-Policy header (issue #178; the policy is SECURE_CSP
@@ -653,8 +655,13 @@ else:
 # each limit was silently multiplied by the worker count and reset on every
 # blue-green restart (issue #139). DatabaseCache gives one set of counters for
 # the whole site — across workers and across restarts — without standing up
-# Redis or memcached. Its table is created by common/migrations/0001_...py, so
-# deploy.sh's existing `manage.py migrate` step covers it; no new deploy step.
+# Redis or memcached. Since issue #320 the project's own limiters count in
+# common.models.RateLimitCounter; what still counts here is origami-common's
+# rate_limit decorator, which origami-auth puts on profile_update_field and
+# delete_user, and which accounts.views.PROFILE_UPDATE_LIMIT applies on purpose
+# so the profile answers given here share the library's bucket. Its table is
+# created by common/migrations/0001_...py, so deploy.sh's existing
+# `manage.py migrate` step covers it; no new deploy step.
 CACHE_TABLE_NAME = "tarmar_cache_table"
 
 CACHES = {

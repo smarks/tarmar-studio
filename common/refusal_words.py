@@ -26,9 +26,11 @@ from common.wording import load_wording, sentence
 
 @dataclass(frozen=True)
 class DecoratorsWords:
-    """``common.decorators``'s answers: a JSON endpoint the server failed."""
+    """``common.decorators``'s answers: a JSON endpoint the server failed, or
+    one whose allowance is spent."""
 
     request_failed: str = sentence()
+    rate_limited: str = sentence()
 
 
 @dataclass(frozen=True)
