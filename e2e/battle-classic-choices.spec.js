@@ -12,7 +12,7 @@ const { test, expect, createBattleViaSetup, escaped, advanceTurn, confirmTurn } 
 const { uniqueName } = require('./unique-name');
 const { chosenBy } = require('./rulings');
 const { readDjangoShell } = require('./django');
-const { menuWords, menuLine, sentencePattern } = require('./turn-menu');
+const { menuWords, menuLine, sentencePattern, classicOdds } = require('./turn-menu');
 const { awaited } = require('./battle-turn');
 
 /**
@@ -85,9 +85,7 @@ test.describe('Choosing a classic turn by hand', () => {
                 line: sentencePattern(shared.attack, {
                     aimed: `(?:${names.map(escaped).join('|')})`,
                 }),
-                odds: `(?:${[classic.odds_damage, classic.odds_damage_armoured]
-                    .map((sentence) => sentencePattern(sentence, { odds }))
-                    .join('|')})`,
+                odds: classicOdds({ odds }),
             })
         );
         await expect(attack.locator('.turn-option-cost'))

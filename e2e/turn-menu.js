@@ -82,4 +82,57 @@ function menuLine(sentence, fills = {}) {
     return new RegExp(`^${sentencePattern(sentence, fills)}$`);
 }
 
-module.exports = { menuWords, sentencePattern, menuLine };
+/**
+ * The key a Tarmar blow's odds sentences are filed under in [tarmar_menu]:
+ * ``odds`` itself and every key that begins with it and an underscore (with
+ * armour to name, and for a blow only a natural 20 hurts, issue #307).
+ */
+const TARMAR_ODDS_KEY = 'odds';
+
+/**
+ * The same for a classic blow's in [classic_menu]. The table's own ``odds``
+ * is the to-hit roll those sentences are filled with, not one of them.
+ */
+const CLASSIC_ODDS_KEY = 'odds_damage';
+
+/**
+ * A pattern's source matching any of a table's odds sentences, read from
+ * the table's own keys, so a spec that reads "its odds" goes on matching
+ * when the menu gains a sentence for another kind of blow.
+ * @param {Object<string, string>} table - one profile's menu words
+ * @param {string} key - the key its odds sentences are filed under
+ * @param {Object<string, string>} fills - as sentencePattern takes them
+ * @returns {string}
+ */
+function anyOdds(table, key, fills) {
+    const sentences = Object.keys(table)
+        .filter((name) => name === key || name.startsWith(`${key}_`))
+        .map((name) => sentencePattern(table[name], fills));
+    if (!sentences.length) {
+        throw new Error(`the menu's words hold no "${key}" sentence`);
+    }
+    return `(?:${sentences.join('|')})`;
+}
+
+/**
+ * Any of a Tarmar blow's odds: "2 in 20 to hit, 1d6-1 less 1 armour (about
+ * 2 a hit)", with or without armour, or only on a natural 20.
+ * @param {Object<string, string>} [fills]
+ * @returns {string} a pattern's source
+ */
+function tarmarOdds(fills = {}) {
+    return anyOdds(menuWords().tarmar, TARMAR_ODDS_KEY, fills);
+}
+
+/**
+ * Any of a classic blow's odds: "10 or less on 3d6 to hit (about 50%), 2d6
+ * less 2 armour (about 5 a hit)", with or without armour, or only on double
+ * or triple damage.
+ * @param {Object<string, string>} [fills] - ``odds`` for the to-hit roll
+ * @returns {string} a pattern's source
+ */
+function classicOdds(fills = {}) {
+    return anyOdds(menuWords().classic, CLASSIC_ODDS_KEY, fills);
+}
+
+module.exports = { menuWords, sentencePattern, menuLine, tarmarOdds, classicOdds };
