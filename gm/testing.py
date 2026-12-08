@@ -7,8 +7,9 @@ and these helpers turn that into the rows the code reads.
 """
 
 import json
+import threading
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, contextmanager
 from typing import Any
 from unittest.mock import patch
 
@@ -225,6 +226,32 @@ def game_master_sets_the_foes_asked_for() -> AbstractContextManager[Any]:
             fight.parse_foe_text(requested)
         ),
     )
+
+
+@contextmanager
+def watching_the_line(looked: threading.Event) -> Iterator[None]:
+    """Set ``looked`` each time a turn looks at the model's line.
+
+    A turn looks at the line (``gm.views.turns_ahead_of``) at each silence
+    before a model call's first token, in its fold and in its own calls, just
+    as it tells the page about that silence (issue #64). A stand-in that must
+    stay silent until the page has been told waits for ``looked`` rather than
+    for a stretch of time, which a loaded machine could outlast before the
+    turn ever looked (the sweep of issue #155). The line is counted by
+    whatever ``turns_ahead_of`` is when the context starts, so a test that
+    patched it keeps its own count.
+    """
+    from . import views
+
+    counting = views.turns_ahead_of
+
+    def look(record_id: int) -> int:
+        turns_ahead = counting(record_id)
+        looked.set()
+        return turns_ahead
+
+    with patch("gm.views.turns_ahead_of", look):
+        yield
 
 
 def a_mapped_place() -> str:

@@ -7,7 +7,8 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
+from contextlib import AbstractContextManager, ExitStack, contextmanager
 from pathlib import Path
 from unittest import skipUnless
 from unittest.mock import Mock, patch
@@ -1784,6 +1785,32 @@ class FakeMonotonicClock:
         self.now += seconds
 
 
+# The modules whose ``time.monotonic`` a turn's budget is read from.
+TURN_TIME_MODULES = ("gm.views", "gm.turn_engine.engine")
+# The module whose ``time.monotonic`` a recap's deadline is read from.
+RECAP_TIME_MODULES = ("gm.services",)
+
+
+@contextmanager
+def clock_in(clock: FakeMonotonicClock, modules: Iterable[str]) -> Iterator[None]:
+    """Make ``clock`` the ``time.monotonic`` of each of ``modules``."""
+    clock_time = Mock(wraps=time, monotonic=clock)
+    with ExitStack() as patches:
+        for module in modules:
+            patches.enter_context(patch(f"{module}.time", clock_time))
+        yield
+
+
+def turn_clock(clock: FakeMonotonicClock) -> AbstractContextManager[None]:
+    """Make ``clock`` the turn's ``time.monotonic``: the view's and the engine's."""
+    return clock_in(clock, TURN_TIME_MODULES)
+
+
+def recap_clock(clock: FakeMonotonicClock) -> AbstractContextManager[None]:
+    """Make ``clock`` the recap's ``time.monotonic``, for a recap a turn folds."""
+    return clock_in(clock, RECAP_TIME_MODULES)
+
+
 class SlowFakeStream:
     """A token stream that stalls part-way through, standing in for the model.
 
@@ -1857,11 +1884,9 @@ class GMStreamBudgetTest(BaseTestCase):
     def _post(self) -> bytes:
         # The view's clock is the fake one, so the budget runs out at the
         # stall and never before the first token (issue #475).
-        view_time = Mock(wraps=time, monotonic=self.clock)
         with (
             patch("gm.turn_engine.model.ollama_client.stream_chat", self.slow_stream),
-            patch("gm.views.time", view_time),
-            patch("gm.turn_engine.engine.time", view_time),
+            turn_clock(self.clock),
         ):
             with self.assertLogs("gm.views", level="WARNING") as logs:
                 response = self.client.post(

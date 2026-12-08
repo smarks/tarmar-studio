@@ -9,34 +9,42 @@
  */
 
 const { readDjangoJson } = require('./django');
+const { filledSentence, fixedParts, sentenceIn } = require('./sentences');
+
+/** The module whose ``words()`` the rulings' words are loaded through. */
+const RULING_WORDS_MODULE = 'battle.wording';
+
+/** The rulings' words once read, for every later call in this process. */
+let readRulingWords = null;
 
 /**
  * Every table of the rulings' words: ``{common, hth_agreement, magic_bounds}``.
+ * Read through the Django shell on the first call only: the settings load
+ * the words once at startup, so they cannot change under a running suite,
+ * and a shell per read cost seconds apiece on a loaded machine (#156).
  * @returns {Object<string, Object<string, string>>}
  */
 function rulingWords() {
-    return readDjangoJson(`
+    if (readRulingWords === null) {
+        readRulingWords = readDjangoJson(`
 import dataclasses, json
-from battle.wording import words
+from ${RULING_WORDS_MODULE} import words
 print('RULING_WORDS', json.dumps(dataclasses.asdict(words())))
 `, 'RULING_WORDS');
+    }
+    return readRulingWords;
 }
 
 /**
- * One configured battle sentence (config/battle-rulings.toml), filled by the
- * server the way the page fills it, so a spec never types the wording.
+ * One configured battle sentence (config/battle-rulings.toml), filled the
+ * way the server and the page fill it, so a spec never types the wording.
  * @param {string} table The sentence's table, e.g. ``battle_list``.
  * @param {string} key The sentence's key in it.
  * @param {Object<string, string|number>} [fields] What fills its ``{names}``.
  * @returns {string}
  */
 function battleWord(table, key, fields = {}) {
-    return readDjangoJson(`
-import json
-from battle.wording import words
-sentence = getattr(getattr(words(), ${JSON.stringify(table)}), ${JSON.stringify(key)})
-print('BATTLE_WORD', json.dumps(sentence.format(**json.loads(${JSON.stringify(JSON.stringify(fields))}))))
-`, 'BATTLE_WORD');
+    return filledSentence(sentenceIn(rulingWords(), table, key), fields);
 }
 
 /**
@@ -139,12 +147,7 @@ print('PAST_BY_RULING', json.dumps({'menu': past, 'log': capfirst(past)}))
  * @returns {string}
  */
 function battleLine(table, key, fields = {}) {
-    return readDjangoJson(`
-import json
-from battle.wording import words
-sentence = getattr(getattr(words(), ${JSON.stringify(table)}), ${JSON.stringify(key)})
-print('BATTLE_LINE', json.dumps(sentence.format(**json.loads(${JSON.stringify(JSON.stringify(fields))}))))
-`, 'BATTLE_LINE');
+    return battleWord(table, key, fields);
 }
 
 /**
@@ -155,13 +158,7 @@ print('BATTLE_LINE', json.dumps(sentence.format(**json.loads(${JSON.stringify(JS
  * @returns {string[]}
  */
 function battleLineParts(table, key) {
-    return readDjangoJson(`
-import json, string
-from battle.wording import words
-sentence = getattr(getattr(words(), ${JSON.stringify(table)}), ${JSON.stringify(key)})
-parts = [text.strip() for text, _name, _spec, _conversion in string.Formatter().parse(sentence)]
-print('BATTLE_LINE_PARTS', json.dumps([part for part in parts if part]))
-`, 'BATTLE_LINE_PARTS');
+    return fixedParts(sentenceIn(rulingWords(), table, key));
 }
 
 /**
@@ -193,6 +190,6 @@ module.exports = {
     chosenBy,
     ownManualLine,
     battleLineParts,
-    rulingWords, battleWord, hthWholeBattleLogLine, magicBoundsLogLine, offeredBounds, boundKeys,
+    RULING_WORDS_MODULE, rulingWords, battleWord, hthWholeBattleLogLine, magicBoundsLogLine, offeredBounds, boundKeys,
     magicBoundsFields, pastByRuling,
 };

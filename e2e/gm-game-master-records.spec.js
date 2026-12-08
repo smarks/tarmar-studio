@@ -13,7 +13,7 @@
 const { refusal, refusalFixedParts } = require('./refusals');
 const { test, expect, loginAs, TEST_ADMIN, TEST_USER } = require('./fixtures');
 const { uniqueStamp } = require('./unique-name');
-const { readDjangoShell } = require('./django');
+const { readDjangoJson, readDjangoShell } = require('./django');
 const { loadedSkillRules } = require('./skill-rules');
 const { sendAndAwaitSavedReply } = require('./gm-session');
 
@@ -35,23 +35,29 @@ print('SESSION', session.pk, 'CHARACTER', character.pk)
 }
 
 /**
- * Why the session's latest turn refused its plan, from the turn's journal:
- * every ``plan_rejected`` event's errors, joined.
+ * Why each of the session's turns refused its plan, from the turns' journal,
+ * in the order the turns were played: per turn, every ``plan_rejected``
+ * event's errors, joined, and '' for a turn whose plan was taken.
+ *
+ * Read once, after the last turn is saved, rather than once a turn: each
+ * read starts a Django shell, seconds apiece on a loaded machine, and five
+ * of them outran the test's timeout (issue #156).
+ * @returns {string[]}
  */
-function latestPlanRefusals(sessionId) {
-    const output = readDjangoShell(`
+function planRefusalsByTurn(sessionId) {
+    return readDjangoJson(`
 import json
 from gm.models import GMEvent, GMTurnRecord
-turn = GMTurnRecord.objects.filter(session_id=${Number(sessionId)}).latest('started_at', 'pk')
-errors = [
-    error
-    for event in GMEvent.objects.filter(turn=turn, kind='plan_rejected')
-    for error in event.payload.get('errors', [])
-]
-print('REFUSALS ' + json.dumps(errors))
-`);
-    const line = output.split('\n').find((text) => text.startsWith('REFUSALS '));
-    return JSON.parse(line.slice('REFUSALS '.length)).join(' ');
+turns = GMTurnRecord.objects.filter(session_id=${Number(sessionId)}).order_by('started_at', 'pk')
+print('REFUSALS ' + json.dumps([
+    ' '.join(
+        error
+        for event in GMEvent.objects.filter(turn=turn, kind='plan_rejected').order_by('pk')
+        for error in event.payload.get('errors', [])
+    )
+    for turn in turns
+]))
+`, 'REFUSALS');
 }
 
 test.describe('GM chat — a Game Master records deaths, XP, coin and skill checks', () => {
@@ -75,26 +81,24 @@ test.describe('GM chat — a Game Master records deaths, XP, coin and skill chec
         await expect(checks.last()).toContainText(
             refusal('characters', 'skill_checks', 'modifier_set_by', { modifier: `+${check.modifier_limit}` })
         );
-        expect(latestPlanRefusals(sessionId)).toBe('');
 
-        // One past either is refused, and the journal says why: the plan is
-        // read again, and no check is rolled.
+        // One past either is refused: the plan is read again, and no check
+        // is rolled. The journal's reasons are read once the turns are done.
         const totalRefusal = `total must be a whole number from ${check.minimum} to ${check.maximum}`;
         const modifierRefusal =
             `modifier must be a whole number from -${check.modifier_limit} to ${check.modifier_limit}`;
-        for (const [total, modifier, refusal] of [
+        const refusedChecks = [
             [check.maximum + 1, 0, totalRefusal],
             [check.minimum - 1, 0, totalRefusal],
             [check.minimum, check.modifier_limit + 1, modifierRefusal],
-        ]) {
+        ];
+        for (const [total, modifier] of refusedChecks) {
             await sendAndAwaitSavedReply(page, `${name} makes a wisdom check at ${total} with ${modifier}`);
-            expect(latestPlanRefusals(sessionId), `${total} with ${modifier}`).toContain(refusal);
             await expect(checks).toHaveCount(1);
         }
         // The lowest total but one, which no refused message used, with the
         // widest modifier the other way, is taken.
         await sendAndAwaitSavedReply(page, `${name} makes a wisdom check at ${check.minimum + 1} with -${check.modifier_limit}`);
-        expect(latestPlanRefusals(sessionId)).toBe('');
         await expect(checks).toHaveCount(2);
         await expect(checks.last()).toContainText(
             refusal('characters', 'skill_checks', 'stated_dice', { dice: check.dice, total: check.minimum + 1 })
@@ -102,6 +106,16 @@ test.describe('GM chat — a Game Master records deaths, XP, coin and skill chec
         await expect(checks.last()).toContainText(
             refusal('characters', 'skill_checks', 'modifier_set_by', { modifier: `-${check.modifier_limit}` })
         );
+
+        // The journal, turn by turn: the first and last plans were taken, and
+        // each one between was refused for its own reason.
+        const refusals = planRefusalsByTurn(sessionId);
+        expect(refusals).toHaveLength(refusedChecks.length + 2);
+        expect(refusals[0], 'the first check').toBe('');
+        refusedChecks.forEach(([total, modifier, expectedRefusal], index) => {
+            expect(refusals[index + 1], `${total} with ${modifier}`).toContain(expectedRefusal);
+        });
+        expect(refusals.at(-1), 'the last check').toBe('');
     });
 
     test('each is a chip in the chat and a change on the record', async ({ page }, testInfo) => {

@@ -192,20 +192,49 @@ function cents(amount) {
 }
 
 /**
- * The purse comes to ``target`` gp on the server, and the sheet's two purse
- * readouts print it as the server does (issue #75).
+ * The coin in a purse as the sheet prints it (``"20 gp"``), in whole cents.
+ * @param {string} printed
+ * @returns {number}
  */
-async function expectPurse(page, target) {
-    const characterId = characterIdFromUrl(page);
-    await expect.poll(() => cents(sheetValues(characterId).purse)).toBe(cents(target));
-    const printed = sheetValues(characterId).purse_text;
+function coinIn(printed) {
+    return cents(printed.replace(/[^0-9.]/g, ''));
+}
+
+/**
+ * The purse comes to ``target`` gp on the server, and the sheet's purse
+ * readout prints it as the server does (issue #75).
+ *
+ * Call it once the page has reloaded after the purse last moved: the record
+ * is then settled, so one read of it is the answer. Polling the record
+ * started a Django shell per try, seconds apiece on a loaded machine, and
+ * outran the test's timeout (issue #156).
+ */
+async function expectStoredPurse(page, target) {
+    const { purse, purse_text: printed } = sheetValues(characterIdFromUrl(page));
+    expect(cents(purse)).toBe(cents(target));
     await expect(page.locator('#purse')).toHaveText(printed);
-    return printed;
+}
+
+/**
+ * The equipment post ``answered`` left the purse at ``target`` gp, and the
+ * sheet's two purse readouts print it as the server answered (issue #75).
+ *
+ * The answer's purse is the server's words for the record as the post saved
+ * it, so no Django shell is needed to read it (issue #156).
+ * @param {import('@playwright/test').Page} page
+ * @param {import('@playwright/test').Response} answered
+ * @param {number} target
+ */
+async function expectAnsweredPurse(page, answered, target) {
+    const { purse: printed } = await answered.json();
+    expect(coinIn(printed)).toBe(cents(target));
+    await expect(page.locator('#purse')).toHaveText(printed);
+    await expect(page.locator('#equipment-purse')).toHaveText(printed);
 }
 
 /** Set the purse to exactly `target` gp, as a Game Master. */
 async function setPurse(page, browser, target) {
-    const held = Number((await page.locator('#purse').textContent()).replace(/[^0-9.]/g, ''));
+    const held = coinIn(await page.locator('#purse').textContent()) / 100;
     if (held !== target) {
         const moved = await postAsGameMaster(
             browser, `/tarmar/characters/${characterIdFromUrl(page)}/coin/`,
@@ -214,7 +243,7 @@ async function setPurse(page, browser, target) {
         expect(moved.status).toBe(200);
     }
     await page.reload();
-    await expectPurse(page, target);
+    await expectStoredPurse(page, target);
 }
 
 test.describe('Sheet mechanics', () => {
@@ -369,16 +398,15 @@ test.describe('Sheet mechanics', () => {
 
         await page.locator('#equipment-category').selectOption('weapons');
         await page.locator('#equipment-item').selectOption('broadsword');
-        await untilAnswered(page, POSTS.equipmentAdd, () => page.locator('#add-equipment-btn').click());
-        const afterSword = await expectPurse(page, purse - sword);
-        await expect(page.locator('#equipment-purse')).toHaveText(afterSword);
+        const swordBought = await untilAnswered(page, POSTS.equipmentAdd, () => page.locator('#add-equipment-btn').click());
+        await expectAnsweredPurse(page, swordBought, purse - sword);
 
         // With the chainmail's price and a tenth over it is bought, and then
         // nothing that costs more than that tenth is.
         await page.locator('#equipment-category').selectOption('armor');
         await page.locator('#equipment-item').selectOption('chainmail');
-        await untilAnswered(page, POSTS.equipmentAdd, () => page.locator('#add-equipment-btn').click());
-        await expect(page.locator('#equipment-purse')).toHaveText(await expectPurse(page, leftOver));
+        const mailBought = await untilAnswered(page, POSTS.equipmentAdd, () => page.locator('#add-equipment-btn').click());
+        await expectAnsweredPurse(page, mailBought, leftOver);
         await page.locator('#equipment-category').selectOption('armor');
         await page.locator('#equipment-item').selectOption('chainmail');
         await untilAnswered(page, POSTS.equipmentAdd, () => page.locator('#add-equipment-btn').click(), { expectStatus: 400 });
@@ -392,7 +420,7 @@ test.describe('Sheet mechanics', () => {
         await untilAnswered(page, POSTS.equipmentRemove, () => page.locator('.notice-confirm button:has-text("Remove")').click());
         await expect(page.locator('.equipment-row', { hasText: 'Broadsword' })).toHaveCount(0);
         await page.reload();
-        await expectPurse(page, leftOver);
+        await expectStoredPurse(page, leftOver);
     });
 
     test('#774/#755/#18: a spell of the rolled school is learned, on the sheet and seated in battle', async ({ page, browser }) => {

@@ -12,7 +12,7 @@ timeout propagation, now that the exclusion has been lifted.
 import json
 import threading
 import time
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 import httpx
 from django.test import TestCase, override_settings
@@ -661,11 +661,17 @@ class StreamDeadlineBeforeTheResponseTest(TestCase):
 
     @patch("common.services.ollama_client.open_stream")
     def test_the_read_timeout_is_held_to_the_time_left(self, mock_stream):
+        # The client's clock stands still, so the time left is exactly what
+        # the call was given: a real one let a loaded machine spend part of
+        # it before the client read it (the sweep of issue #155).
         _wire_stream(mock_stream, _fake_stream_response([]))
-        list(ollama_client.stream_chat("m", [], stop_at=time.monotonic() + 2))
-        read = mock_stream.call_args.kwargs["timeout"].read
-        self.assertLessEqual(read, 2)
-        self.assertGreater(read, 1)
+        now = time.monotonic()
+        with patch(
+            "common.services.ollama_client.time",
+            Mock(wraps=time, monotonic=lambda: now),
+        ):
+            list(ollama_client.stream_chat("m", [], stop_at=now + 2))
+        self.assertEqual(mock_stream.call_args.kwargs["timeout"].read, 2)
 
     @patch("common.services.ollama_client.open_stream")
     def test_a_read_timeout_at_the_deadline_is_the_deadline(self, mock_stream):

@@ -8,27 +8,33 @@ gaps; the view's side is in gm/test_plan_turn_view.py.
 """
 
 import threading
-import time
 
-from common.test_helpers import BaseTestCase
+from common.test_helpers import BaseTestCase, held_until
 
 from .turn_engine.model import KeepAliveTokens as _KeepAliveTokens
 
 STREAM_URL = "/tarmar/gm/stream/"
 
 
-def slow_tokens(delay: float, tokens: list[str], closed: threading.Event | None = None):
+def tokens_noting_close(tokens: list[str], closed: threading.Event):
+    """``tokens``, setting ``closed`` when the stream is closed or ends."""
     try:
-        time.sleep(delay)
         yield from tokens
     finally:
-        if closed is not None:
-            closed.set()
+        closed.set()
 
 
 class KeepAliveTokensTest(BaseTestCase):
     def test_gaps_are_filled_before_the_first_token(self):
-        items = list(_KeepAliveTokens(slow_tokens(1.0, ["Hello"]), interval=0.05))
+        # The model answers once a gap has been reported: a fixed pause could
+        # pass before a loaded machine let the reader wait at all (the sweep
+        # of issue #155).
+        released = threading.Event()
+        items = []
+        for item in _KeepAliveTokens(held_until(released, ["Hello"]), interval=0.05):
+            items.append(item)
+            if item is None:
+                released.set()
 
         self.assertIn(None, items)
         self.assertEqual([item for item in items if item is not None], ["Hello"])
@@ -48,7 +54,7 @@ class KeepAliveTokensTest(BaseTestCase):
     def test_closing_stops_the_reader_and_closes_the_model_stream(self):
         closed = threading.Event()
         tokens = _KeepAliveTokens(
-            slow_tokens(0.0, ["a", "b", "c"] * 50, closed), interval=1.0
+            tokens_noting_close(["a", "b", "c"] * 50, closed), interval=1.0
         )
 
         next(iter(tokens))

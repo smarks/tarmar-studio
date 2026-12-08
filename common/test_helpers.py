@@ -6,7 +6,7 @@ import string
 import subprocess
 import threading
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -875,6 +875,39 @@ def act_once_set(
     thread = threading.Thread(target=act)
     thread.start()
     return thread
+
+
+def wait_until_set(event: threading.Event, waiting_for: str) -> None:
+    """Wait for ``event``, and fail if it is not set within a test's patience.
+
+    For a stand-in that must wait for something the code under test does,
+    such as a turn reporting a silence, rather than for a stretch of time: a
+    stretch of time races the code, which a loaded machine can hold up past
+    it (issue #155).
+
+    Args:
+        event: What to wait for.
+        waiting_for: What the event means, for the failure.
+
+    Raises:
+        AssertionError: ``event`` was not set within
+            :data:`ACT_ONCE_SET_SECONDS`.
+    """
+    if not event.wait(ACT_ONCE_SET_SECONDS):
+        raise AssertionError(f"waited {ACT_ONCE_SET_SECONDS}s for {waiting_for}")
+
+
+def held_until(released: threading.Event, tokens: Iterable[str]) -> Iterator[str]:
+    """A stand-in model's ``tokens``, silent until ``released`` is set.
+
+    A model silent for a fixed pause raced the reader of its stream: on a
+    loaded machine the reader could be held off past the pause and find the
+    first token already waiting, so the silence a test was about was never
+    seen (the sweep of issue #155). The test sets ``released`` once the code
+    under test has shown it saw the silence.
+    """
+    wait_until_set(released, "the test to release the model's reply")
+    yield from tokens
 
 
 class _HandFiredTimer:

@@ -24,6 +24,7 @@ from common.test_helpers import (
     HandFiredDeadlines,
     StallingOllama,
     act_once_set,
+    held_until,
 )
 from gm import summary as folding
 from gm import views
@@ -32,6 +33,8 @@ from gm.models import GMEvent, GMSession, GMTurnRecord
 from gm.retrieval import CANON_KIND, RECAP_KIND
 from gm.services import RecapOutOfTime, save_fold, write_fold, write_session_recap
 from gm.test_plan_turn_view import PlanTurnTestCase
+from gm.testing import watching_the_line
+from gm.tests import FakeMonotonicClock, recap_clock
 from gm.turn_engine import events as turn_events
 
 # conftest replaces ollama_client.open_stream for every test; the stalled-stream
@@ -520,14 +523,18 @@ class TheFoldRunsInsideTheTurnTest(PlanTurnTestCase):
 
     def test_a_slow_fold_keeps_the_connection_alive(self):
         session = self.long_session()
+        looked = threading.Event()
 
         def slow_recap(prompt: str, **_bounds) -> str:
-            time.sleep(0.2)
-            return "A recap."
+            # Written once the turn has looked at the line in the fold's
+            # silence, which it does as it sends a keep-alive: a fixed pause
+            # could pass before a loaded machine let the turn wait at all.
+            return "".join(held_until(looked, ["A recap."]))
 
         with (
             patch("gm.views.GM_STREAM_KEEPALIVE_SECONDS", 0.05),
             patch("gm.services.write_session_recap", side_effect=slow_recap),
+            watching_the_line(looked),
         ):
             text, _sent, _calls = self.play(
                 '{"actions": []}',
@@ -758,12 +765,21 @@ class ARecapTheTurnGaveUpOnStopsTest(PlanTurnTestCase):
         self.assertFalse(server.responding.is_set())
 
     def test_the_stream_is_closed_when_the_turn_runs_out(self):
+        # Issue #155: a 0.2 s budget against 0.05 s token sleeps let a loaded
+        # machine pass the deadline before the recap's call was even made, so
+        # there was no stream to close. The turn and the recap now read one
+        # fake clock, which passes the deadline only once the recap's stream
+        # has begun.
+        clock = FakeMonotonicClock()
         closed = threading.Event()
 
-        def slow_tokens(*_args, **_kwargs):
+        def tokens_past_the_deadline(*_args, stop_at: float, **_kwargs):
             try:
-                while True:
-                    time.sleep(0.05)
+                yield "word "
+                clock.advance(stop_at - clock() + 1)
+                # Bounded, so a broken deadline check fails the test rather
+                # than leaving the recap's thread spinning past it.
+                for _ in range(1000):
                     yield "word "
             finally:
                 closed.set()
@@ -774,14 +790,15 @@ class ARecapTheTurnGaveUpOnStopsTest(PlanTurnTestCase):
         # The services module's client only: the turn's own calls go through
         # the engine's, which the test's scripted replies answer.
         client = Mock()
-        client.stream_chat.side_effect = slow_tokens
+        client.stream_chat.side_effect = tokens_past_the_deadline
         with (
-            override_settings(GM_STREAM_BUDGET_SECONDS=0.2),
             patch("gm.views.GM_STREAM_KEEPALIVE_SECONDS", 0.05),
             patch("gm.services.ollama_client", client),
+            recap_clock(clock),
         ):
             _text, sent, _calls = self.play(
                 body={"session_id": session.pk, "message": "We walk east"},
+                clock=clock,
             )
 
         self.assertEqual(sent[-1]["error"], settings.GM_STREAM_TOO_SLOW_MESSAGE)

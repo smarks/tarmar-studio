@@ -1,15 +1,17 @@
 """The stream view running turns through the plan engine (issue #590)."""
 
 import json
+import threading
 import time
 from contextlib import ExitStack
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 from django.test import override_settings
 
 from common.roles import AI_DM
 from common.test_helpers import (
     BaseTestCase,
+    held_until,
     logged_exception,
     mark_gate_passed,
 )
@@ -19,8 +21,8 @@ from .messages import build_interrupted_turn_message
 from .models import GMEvent, GMSession, GMTurnRecord
 from .refusal_words import refusal_words
 from .retrieval import LEDGER_KIND, PROCEDURE_KIND, ROLL_KIND, SHEET_KIND
-from .testing import a_mapped_place, add_character, recorded
-from .tests import FakeMonotonicClock
+from .testing import a_mapped_place, add_character, recorded, watching_the_line
+from .tests import FakeMonotonicClock, turn_clock
 from .turn_engine.model import Paused
 from .views import SSE_KEEPALIVE
 
@@ -127,9 +129,7 @@ class PlanTurnTestCase(BaseTestCase):
                 )
             )
             if clock is not None:
-                view_time = Mock(wraps=time, monotonic=clock)
-                patches.enter_context(patch("gm.views.time", view_time))
-                patches.enter_context(patch("gm.turn_engine.engine.time", view_time))
+                patches.enter_context(turn_clock(clock))
             text, sent = self.post(
                 body or {"message": "Twins called Twain and Thread, all 18s"}
             )
@@ -370,7 +370,14 @@ class PlanTurnViewTest(PlanTurnTestCase):
 
     @patch("gm.views.GM_STREAM_KEEPALIVE_SECONDS", 0.05)
     def test_a_slow_plan_keeps_the_page_talking(self):
-        text, sent, _calls = self.play(Paused(0.3, '{"actions": []}'), "Fine.")
+        # The plan comes once the turn has looked at the line in its
+        # silence, as it tells the page: a fixed pause could pass before a
+        # loaded machine let the turn wait at all (the sweep of issue #155).
+        looked = threading.Event()
+        with watching_the_line(looked):
+            text, sent, _calls = self.play(
+                held_until(looked, ['{"actions": []}']), "Fine."
+            )
 
         self.assertIn(SSE_KEEPALIVE, text)
         waiting = [frame for frame in sent if "elapsed" in frame]
