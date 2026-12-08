@@ -42,7 +42,7 @@ from __future__ import annotations
 from dataclasses import dataclass, fields
 
 from hexarena.hex import Hex
-from tarmar_engine import actions, combat_math, movement
+from tarmar_engine import actions, combat_math, hexes, movement, weapons
 from tarmar_engine.classic import ai as classic_ai
 from tarmar_engine.classic import policy as classic_policy
 from tarmar_engine.classic.ai import BlowKind
@@ -253,6 +253,38 @@ def _no_step_away(state: BattleState, actor: CombatantState, letter: str) -> str
     return _tarmar().no_step_away.format(threat=threat.name)
 
 
+def _weapon_made_for(
+    state: BattleState, actor: CombatantState, candidate: Candidate
+) -> str:
+    """ "the Broadsword on the ground": where a figure with no weapon in
+    hand moves, or "" for any other move.
+
+    Such a figure's MOVE and DODGE make for a weapon lying on the ground
+    (tarmar-engine #115), and the engine carries that move as the
+    candidate's own hex, with no enemy to name: the hex the weapon can be
+    picked up from, or the nearest the move reaches. The engine names the
+    weapon only in its rationale, so it is read off the board: the one lying
+    nearest that hex, of equals the one nearest the figure.
+
+    Args:
+        state: The live state the menu was built from.
+        actor: The figure choosing.
+        candidate: The option, as the engine offered it.
+    """
+    made_for = candidate.destination
+    if made_for is None or weapons.is_armed(actor) or not state.ground_weapons:
+        return ""
+    lying = min(
+        state.ground_weapons,
+        key=lambda ground: (
+            hexes.distance(ground.position, made_for),
+            hexes.distance(ground.position, actor.position),
+            ground.weapon.name,
+        ),
+    )
+    return _tarmar().weapon_on_the_ground.format(weapon=lying.weapon.name)
+
+
 def _mover_line(
     actor: CombatantState,
     letter: str,
@@ -260,6 +292,8 @@ def _mover_line(
     fatigue: int,
     *,
     stands: bool,
+    weapon_made_for: str = "",
+    goes_nowhere: bool = False,
 ) -> tuple[str, str]:
     """A MOVE or SPRINT's sentence and cost (issue #57).
 
@@ -270,12 +304,22 @@ def _mover_line(
     charged, as picked. The gait and its allowance are the engine's for the
     option (``movement.option_gait``, ``movement.option_allowance``).
 
+    A figure with no weapon in hand runs for a weapon lying on the ground,
+    and with neither that nor an enemy it may fight in close its run goes
+    nowhere (tarmar-engine #115): the line names the weapon, or says the
+    figure stands.
+
     Args:
         actor: The figure choosing.
         letter: The option's key ("a", "sprint", or a yielded one).
-        target: The figure it closes on, or None when none remains.
+        target: The figure it closes on, or None when the option names none.
         fatigue: The Fatigue the gait costs.
         stands: Whether the engine's route toward ``target`` is empty.
+        weapon_made_for: The weapon on the ground the move makes for, as
+            :func:`_weapon_made_for` words it, or "".
+        goes_nowhere: Whether the option of a figure with no weapon in hand
+            names no enemy and no hex while an enemy stands, so the engine
+            would move the figure nowhere.
 
     Returns:
         ``(plain, cost)``, as :func:`_plain_line` gives them.
@@ -286,7 +330,14 @@ def _mover_line(
             _stand_line(_no_nearer(_clear_gait(letter), target.name)),
             tarmar.fatigue_if_moving.format(fatigue=fatigue),
         )
-    aimed = target.name if target is not None else tarmar.nearest_enemy
+    if goes_nowhere:
+        return (
+            _stand_line(tarmar.nothing_to_run_to),
+            tarmar.fatigue_if_moving.format(fatigue=fatigue),
+        )
+    aimed = weapon_made_for or (
+        target.name if target is not None else tarmar.nearest_enemy
+    )
     sentence = tarmar.sprint if actions.base_option(letter) == "sprint" else tarmar.run
     return (
         sentence.format(hexes=movement.option_allowance(actor, letter), aimed=aimed),
@@ -553,9 +604,24 @@ def _plain_line(
     )
     falls_short = charge is not None and not movement.charge_reaches(charge)
     shared, tarmar = _shared(), _tarmar()
+    # Where a figure with no weapon in hand goes (tarmar-engine #115): the
+    # weapon its MOVE or DODGE makes for, or nowhere, when its MOVE names
+    # neither an enemy nor a hex while an enemy still stands.
+    weapon_made_for = _weapon_made_for(state, actor, candidate)
     if option == "a":
         plain, cost = _mover_line(
-            actor, candidate.letter, target, RUN_FATIGUE_COST, stands=stands
+            actor,
+            candidate.letter,
+            target,
+            RUN_FATIGUE_COST,
+            stands=stands,
+            weapon_made_for=weapon_made_for,
+            goes_nowhere=(
+                target is None
+                and candidate.destination is None
+                and not weapons.is_armed(actor)
+                and bool(state.enemies_of(actor))
+            ),
         )
     elif option == "sprint":
         plain, cost = _mover_line(
@@ -593,8 +659,10 @@ def _plain_line(
                 line=plain,
                 standing=_standing(_no_nearer(_clear_gait(candidate.letter), aimed)),
             )
-        elif target is not None:
-            plain = tarmar.dodge_toward.format(line=plain, aimed=aimed)
+        elif target is not None or weapon_made_for:
+            plain = tarmar.dodge_toward.format(
+                line=plain, aimed=weapon_made_for or aimed
+            )
     elif option == "d":
         # DROP makes no move toward a target, so ``option_allowance`` refuses
         # it; its placed move is bounded by the engine's own gait for a

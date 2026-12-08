@@ -80,6 +80,8 @@ class TarmarMenuWords:
     odds_armoured: str = sentence("faces", "sides", "dice", "stops", "average")
     clear_gait: str = sentence("gait")
     nearest_enemy: str = sentence()
+    weapon_on_the_ground: str = sentence("weapon")
+    nothing_to_run_to: str = sentence()
     run: str = sentence("hexes", "aimed")
     sprint: str = sentence("hexes", "aimed")
     fatigue: str = sentence("fatigue")

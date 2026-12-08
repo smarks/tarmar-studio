@@ -3798,16 +3798,21 @@ def _human_decider(profile, controllers: dict, inputs: dict):
             raise PlayerInputNeeded(combatant_id, menu, stale=True)
         # The hex the person picked (#819, #866), checked against the menu
         # when it was recorded; the engine checks it again on the board as
-        # it stands when the move is made, and logs a refusal. None when no
-        # hex was picked: the option makes its own move, whatever hex the
-        # AI's forecast had in mind.
+        # it stands when the move is made, and logs a refusal. With no hex
+        # picked the option makes its own move, and where the engine carries
+        # that move as the option's own hex, the hex stays: a figure with no
+        # weapon in hand runs or jogs to a weapon lying on the ground
+        # (tarmar-engine #115), an option that names no enemy to close on,
+        # so without its hex the figure stood where it was.
         destination = recorded.get("destination")
         picked = replace(
             chosen,
             rationale=words().services.chosen_by.format(
                 owner=owner, rationale=chosen.rationale
             ),
-            destination=tuple(destination) if destination is not None else None,
+            destination=(
+                tuple(destination) if destination is not None else chosen.destination
+            ),
         )
         return policy.Decision(chosen=picked, candidates=menu)
 
@@ -4766,10 +4771,10 @@ def record_player_action(
             # (house readings), but it anchors its own Runaway: read from the
             # option.
             variant = option_variant(top)
-            # The AI's own hex, if it named one. On tarmar-engine 0.9.10 the AI
-            # names none (house ruling ai_destinations), so this is None and
-            # the option makes its own move; kept so a hand-off carries the
-            # AI's hex if a later engine names one.
+            # The AI's own hex, if it named one. It names one for the MOVE
+            # and the DODGE of a figure with no weapon in hand, which make
+            # for a weapon lying on the ground (tarmar-engine #115); every
+            # other option of the AI's names none, and makes its own move.
             destination = top.get("destination")
         else:
             if not decides_for(actor, battle, seat):

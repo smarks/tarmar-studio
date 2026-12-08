@@ -48,6 +48,17 @@ armour, which lands only on a natural 20, reads "about 2 a hit" where it
 read "under 1": its one hit in twenty is a critical, 2d6 less 6. No other
 line, option or cost changed.
 
+Recaptured again for tarmar-engine 0.9.29, two lines, with the frozen words'
+new ``weapon_on_the_ground`` and ``nothing_to_run_to``. The MOVE of a figure
+with no weapon in hand no longer closes on the nearest enemy: it makes for a
+weapon lying on the ground, and with neither that nor an enemy it may fight
+in close it goes nowhere (engine #115). The "every letter bare-handed"
+board's forced MOVE and its yielded copy name no enemy and no hex, so they
+read "Stand where you are, since no run gets you nearer to a weapon on the
+ground or to an enemy you may fight in close" where they read "Run up to 12
+hexes toward the nearest enemy", and cost their Fatigue only if the figure
+moves. A figure with a weapon in hand reads as it did.
+
 The shipped file is Spencer's to reword, so this test reads the frozen copy,
 never the shipped tables, and goes on passing when he does. The boards seat
 invented magic rules and real catalog weapons, so the lines are the same

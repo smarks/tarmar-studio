@@ -685,8 +685,8 @@
   {
    "letter": "a",
    "target_id": null,
-   "plain": "Run up to 12 hexes toward the nearest enemy",
-   "cost": "1 Fatigue"
+   "plain": "Stand where you are, since no run gets you nearer to a weapon on the ground or to an enemy you may fight in close",
+   "cost": "1 Fatigue, only if you move"
   },
   {
    "letter": "a_yield",
@@ -697,8 +697,8 @@
   {
    "letter": "a_yield",
    "target_id": null,
-   "plain": "Run up to 12 hexes toward the nearest enemy, moving in Final Movement instead",
-   "cost": "1 Fatigue"
+   "plain": "Stand where you are, since no run gets you nearer to a weapon on the ground or to an enemy you may fight in close, moving in Final Movement instead",
+   "cost": "1 Fatigue, only if you move"
   },
   {
    "letter": "sprint",
