@@ -25,8 +25,9 @@ Sources audited: `reference/content/public-rules/combat/**` (including
 `dm-rules/scenario-seeds.md`.
 
 Engine code is cited by module and function name, not line, at the tarmar-engine
-version the studio pins: **v0.9.19** (`pyproject.toml`). A pin bump changes this
-line; a row changes only if the function it names is renamed or removed.
+version the studio pins, the tag its line in `pyproject.toml`'s `dependencies`
+names. A pin bump changes a row only if the function it names is renamed or
+removed.
 
 New tests added by this audit: `characters/tests/test_dice_fidelity.py`
 (creation tables, equipment tables, formula pins) and

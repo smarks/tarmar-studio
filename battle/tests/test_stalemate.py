@@ -315,10 +315,30 @@ class GoldenSeedsStillFinishTest(BaseTestCase):
         # until turn 7, the first changed decision: Harar Redfen strikes
         # Dorra Redfen in close (HTH ATTACK, t) where he struck her with
         # ATTACK (j). Harder blows end the fight 14 turns sooner.
+        #
+        # Re-pinned for tarmar-engine v0.9.29 (engine #65, #88, #89, #115).
+        # No decision and no die changed: Yaria Hawkridge still wins at 23,
+        # in the same 529 lines, and every roll, move, action and damage
+        # line is as it was. 69 of the 70 forecast lines changed, in the
+        # number each prints for a blow and nothing else. 62 are a swing, a
+        # charge, a shot or a strike in close (38 ATTACK, 14 MISSILE ATTACK,
+        # 8 CHARGE ATTACK, one HTH ATTACK, one ONE LAST SHOT): the expected
+        # damage of a hit counts the natural 20 for its whole share of the
+        # hits and its severe critical (engine #65), so turn 1's first,
+        # Dorra Redfen's shot at Ulfan Ashvale, reads "x 1.426 expected
+        # damage ... = 0.856" where it read "x 1.151 ... = 0.691". The other
+        # seven are Dorra's DEFEND, whose working prints the same blows as
+        # the damage coming at her: turn 5's scores 0.272 where it scored
+        # 0.245, and the six at its cap stay 0.300. The one line unchanged is
+        # turn 23's DISENGAGE, which prints no blow. MOVE, DISENGAGE and
+        # DODGE are priced anew on these menus too (engine #88, #89), which
+        # the hash does not read: it covers the line of the option chosen,
+        # and no choice moved. Nobody here is disarmed or chooses a MOVE,
+        # and no menu holds a break away.
         self.assertEqual(battle.turn_number, 23)
         self.assertEqual(
             stream_hash(battle),
-            "1c9ebf04ba7b048e9bcda233108912415d3541f4369d9cb448bb01cd736e2747",
+            "500e642f3660eda11a8f7cd11b5be4b9fc9ac2a18a1f0edab190edee2a285879",
         )
 
     def test_classic_golden_seed_unchanged(self):

@@ -305,9 +305,10 @@ if (typeof module !== 'undefined' && module.exports) {
      * the selected option, from the engine's own rule, so nothing it offers
      * is a hex the engine would refuse on this board. The chosen hex is
      * marked; the picker holds no state of its own, so a repaint draws
-     * exactly the selection. (The AI names no hex on tarmar-engine 0.9.10,
-     * house ruling ``ai_destinations``, so there is no AI hex to mark; a
-     * hand-off would still carry one the AI named.)
+     * exactly the selection. The AI's own hex is not marked: it names one
+     * only for the MOVE and DODGE of a figure with no weapon in hand, which
+     * make for a weapon on the ground (tarmar-engine #115); the option's line
+     * says so, and the server keeps that hex when no hex is picked here.
      */
     function renderDestinationPicker(svg, picker, orientation) {
         const layer = svgElement('g', {

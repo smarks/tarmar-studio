@@ -36,6 +36,30 @@ broadsword's 2d6 reads 2d6+1, the longbow's 1d6+2 reads 1d6+3, the dagger's
 1d6-1 reads 1d6), and their "about N a hit" rises with it. No other line,
 option or cost changed.
 
+Recaptured for tarmar-engine 0.9.29: sixteen Tarmar lines, each in its
+"about N a hit" and nothing else. The engine's expected damage of a hit now
+counts the natural 20 for its whole share of the hits, one in 20 x P(hit)
+where it was one in twenty, and the severe critical that 20 confirms into
+(engine #65). Thirteen are the broadsword's 2d6+1 at 10 in 20, "about 9"
+where they read "about 8" (9.05 a hit, 8.35 before); the same blow at 9 in
+20 less 1 armour reads "about 8" for "about 7"; the longbow's 1d6+3 less 6
+armour at 3 in 20 reads "about 2" for "about 1"; and the dagger's 1d6 less 6
+armour, which lands only on a natural 20, reads "about 2 a hit" where it
+read "under 1": its one hit in twenty is a critical, 2d6 less 6. No other
+line, option or cost changed.
+
+Recaptured again for tarmar-engine 0.9.29, two lines, with the frozen words'
+new ``weapon_on_the_ground`` and ``nothing_to_run_to``. The MOVE of a figure
+with no weapon in hand no longer closes on the nearest enemy: it makes for a
+weapon lying on the ground ("toward a weapon on the ground", naming none,
+on no captured board), and with neither that nor an enemy it may fight
+in close it goes nowhere (engine #115). The "every letter bare-handed"
+board's forced MOVE and its yielded copy name no enemy and no hex, so they
+read "Stand where you are, since no run gets you nearer to a weapon on the
+ground or to an enemy you may fight in close" where they read "Run up to 12
+hexes toward the nearest enemy", and cost their Fatigue only if the figure
+moves. A figure with a weapon in hand reads as it did.
+
 The shipped file is Spencer's to reword, so this test reads the frozen copy,
 never the shipped tables, and goes on passing when he does. The boards seat
 invented magic rules and real catalog weapons, so the lines are the same

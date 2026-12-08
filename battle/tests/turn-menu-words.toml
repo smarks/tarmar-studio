@@ -45,6 +45,13 @@ odds_armoured = "{faces} in {sides} to hit, {dice} less {stops} armour ({average
 # {gait} is the engine's: run, sprint or jog.
 clear_gait = "clear {gait}"
 nearest_enemy = "the nearest enemy"
+# Where a figure with no weapon in hand runs or jogs, in place of an enemy's
+# name: a weapon lying on the ground (tarmar-engine 0.9.29). It names none;
+# the engine's working beneath the option says which. And why its run goes
+# nowhere when there is neither such a weapon nor an enemy it may fight in
+# close, read after turn_menu.stand.
+weapon_on_the_ground = "a weapon on the ground"
+nothing_to_run_to = "no run gets you nearer to a weapon on the ground or to an enemy you may fight in close"
 run = "Run up to {hexes} hexes toward {aimed}"
 sprint = "Sprint up to {hexes} hexes toward {aimed}"
 fatigue = "{fatigue} Fatigue"

@@ -6,13 +6,15 @@ studio's turn menu lets a player pick it.
 """
 
 from django.urls import reverse
-from tarmar_engine import movement
+from tarmar_engine import hexes, movement
 
-from battle import turn_menu
-from battle.engine.state import BattleState
+from battle import profiles, turn_menu
+from battle.engine.state import BattleState, GroundWeapon, WeaponState
 from battle.models import Battle
+from battle.persistence import dump_state
 from battle.policy import Candidate
 from battle.services import (
+    _catalog_weapon,
     advance_turn,
     create_battle,
     record_player_action,
@@ -20,6 +22,7 @@ from battle.services import (
 )
 from battle.tests.choice_bodies import pause_answered
 from battle.tests.fixed_refusals import with_fixed_refusals
+from battle.tests.rulings_words import with_fixed_words
 from common.test_helpers import BaseTestCase
 
 from .test_lobby import started_battle_with_player
@@ -156,6 +159,211 @@ class PickedDestinationTest(BaseTestCase):
             as_ai=True,
         )
         self.assertNotEqual(battle.status, Battle.STATUS_AWAITING)
+
+
+#: Where the disarmed figure of the tests below stands, where the Broadsword
+#: lies, four hexes west of it, and where its armed foe stands, east of it.
+DISARMED_AT = (0, 0)
+SWORD_LIES_AT = (-4, 0)
+FOE_AT = (5, 0)
+#: The hex the engine's own move makes for: the nearest the Broadsword can be
+#: picked up from, three hexes off, inside both a run and a jog.
+PICK_UP_FROM = (-3, 0)
+
+
+def disarm_and_place(battle: Battle, seat_pk: int) -> Battle:
+    """Rewrite a started battle's board: the figure of ``seat_pk`` stands
+    bare-handed with a Broadsword lying four hexes west of it, able to jog
+    and to run, and the other figure stands east of it in plate with a
+    Broadsword in hand, an armed enemy it may not take into hand-to-hand.
+
+    The plate holds the foe to a walk of one hex, so whichever of the two
+    the initiative dice put first, the seated figure chooses with nobody
+    beside it: a claimed seat's figure is dealt afresh each run, and a foe
+    that could jog would reach it first on some deals and engage it."""
+    state = profiles.for_battle(battle).load(battle.state_json)
+    for combatant in state.combatants:
+        combatant.spare_weapons = []
+        if combatant.combatant_id == seat_pk:
+            combatant.q, combatant.r = DISARMED_AT
+            combatant.weapon = WeaponState()
+            combatant.move_jog, combatant.move_run = 6, 10
+        else:
+            combatant.q, combatant.r = FOE_AT
+            combatant.weapon = _catalog_weapon("broadsword")
+            combatant.armour_tier, combatant.stops = "Heavy", 6
+            combatant.move_walk, combatant.move_jog = 1, 1
+            combatant.move_run, combatant.move_sprint = 0, 0
+    state.ground_weapons.append(
+        GroundWeapon(
+            q=SWORD_LIES_AT[0], r=SWORD_LIES_AT[1], weapon=_catalog_weapon("broadsword")
+        )
+    )
+    battle.state_json = dump_state(state)
+    battle.save(update_fields=["state_json"])
+    return battle
+
+
+class DisarmedFigureKeepsItsOwnMoveTest(BaseTestCase):
+    """A seated figure with no weapon in hand goes for the weapon on the
+    ground when its player picks MOVE or DODGE and no hex.
+
+    Since tarmar-engine 0.9.29 (engine #115) those two options name no enemy
+    to close on: the move is the option's own hex, the one the weapon can be
+    picked up from. The service put the player's hex in its place, which is
+    no hex at all when none was picked, and the figure stood where it was
+    while the menu went on promising a run. The AI's own turn and a hand-off
+    to it always kept the hex.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.dm = self.create_dm()
+        self.player = self.create_player()
+        battle, self.seat = started_battle_with_player(self)
+        battle = disarm_and_place(battle, self.seat.pk)
+        self.battle, _events = advance_turn(battle.pk)
+        self.assertEqual(self.battle.pending_input_json["combatant_id"], self.seat.pk)
+
+    def option(self, letter: str) -> dict:
+        return next(
+            entry
+            for entry in self.battle.pending_input_json["candidates"]
+            if entry["letter"] == letter
+        )
+
+    def play(self, letter: str, destination=None) -> dict:
+        """Record ``letter`` for the seated figure and return its movement
+        event's payload."""
+        pending = self.battle.pending_input_json
+        battle, _events = record_player_action(
+            self.battle.pk,
+            self.player,
+            combatant_id=pending["combatant_id"],
+            turn=pending["turn"],
+            letter=letter,
+            target_id=self.option(letter).get("target_id"),
+            destination=destination,
+        )
+        moved = battle.events.filter(
+            event_type="movement", actor=self.seat.display_name
+        ).first()
+        assert moved is not None, f"{self.seat.display_name} did not move"
+        return moved.payload
+
+    def test_the_engine_names_the_hex_and_no_enemy(self):
+        for letter in ("a", "c"):
+            with self.subTest(option=letter):
+                entry = self.option(letter)
+                self.assertIsNone(entry.get("target_id"))
+                self.assertEqual(entry["destination"], list(PICK_UP_FROM))
+                self.assertIn(list(PICK_UP_FROM), entry["destinations"])
+
+    def test_move_with_no_hex_runs_for_the_weapon(self):
+        moved = self.play("a")
+        self.assertEqual((moved["gait"], moved["to"]), ("run", list(PICK_UP_FROM)))
+        self.assertEqual(
+            hexes.distance(tuple(moved["to"]), SWORD_LIES_AT), movement.CHARGE_REACH
+        )
+
+    def test_dodge_with_no_hex_jogs_for_the_weapon(self):
+        moved = self.play("c")
+        self.assertEqual((moved["gait"], moved["to"]), ("jog", list(PICK_UP_FROM)))
+
+    def test_a_hex_the_player_picks_still_wins(self):
+        elsewhere = next(
+            cell for cell in self.option("a")["destinations"] if cell[0] > 0
+        )
+        moved = self.play("a", destination=tuple(elsewhere))
+        self.assertEqual(moved["to"], elsewhere)
+
+    def test_a_hand_off_to_the_ai_goes_for_the_weapon_too(self):
+        pending = self.battle.pending_input_json
+        marked = next(entry for entry in pending["candidates"] if entry["ai_choice"])
+        self.assertEqual(marked["letter"], "c")
+        battle, _events = record_player_action(
+            self.battle.pk,
+            self.dm,
+            combatant_id=pending["combatant_id"],
+            turn=pending["turn"],
+            letter="",
+            as_ai=True,
+        )
+        moved = battle.events.filter(
+            event_type="movement", actor=self.seat.display_name
+        ).first()
+        assert moved is not None
+        self.assertEqual(moved.payload["to"], list(PICK_UP_FROM))
+
+
+@with_fixed_words
+class DisarmedFigureMenuLineTest(BaseTestCase):
+    """The MOVE and DODGE of a figure with no weapon in hand say where they
+    go: toward a weapon on the ground, or nowhere (tarmar-engine #115). The
+    lines read "toward the nearest enemy" and a bare "Dodge" while the
+    engine made for the Broadsword. They name no weapon: the engine says
+    which only in its rationale, shown beneath the line."""
+
+    def board(self, *, sword: bool) -> tuple[BattleState, dict[str, tuple[str, str]]]:
+        chooser = figure(
+            1, "Aldwin", DISARMED_AT, weapon=WeaponState(), move_jog=6, move_run=10
+        )
+        foe = figure(2, "Foe", FOE_AT, armour_tier="Heavy", stops=6)
+        state = BattleState(
+            arena_radius=6,
+            combatants=[chooser, foe],
+            ground_weapons=[
+                GroundWeapon(
+                    q=SWORD_LIES_AT[0],
+                    r=SWORD_LIES_AT[1],
+                    weapon=_catalog_weapon("broadsword"),
+                )
+            ]
+            if sword
+            else [],
+        )
+        menu = turn_menu.player_menu(profiles.TARMAR_PROFILE, state, chooser)
+        return state, {entry.letter: (entry.plain, entry.cost) for entry in menu}
+
+    def test_the_lines_say_a_weapon_on_the_ground(self):
+        _state, lines = self.board(sword=True)
+        made_for = "tarmar_menu.weapon_on_the_ground"
+        self.assertEqual(
+            lines["a"], (f"tarmar_menu.run {made_for} 10", "tarmar_menu.fatigue 1")
+        )
+        self.assertEqual(
+            lines["c"],
+            (
+                "tarmar_menu.dodge_toward "
+                f"{made_for} tarmar_menu.dodge tarmar_menu.dodge_guards",
+                "",
+            ),
+        )
+
+    def test_with_nothing_to_run_to_the_move_says_it_stands(self):
+        _state, lines = self.board(sword=False)
+        self.assertEqual(
+            lines["a"],
+            (
+                "turn_menu.stand tarmar_menu.nothing_to_run_to",
+                "tarmar_menu.fatigue_if_moving 1",
+            ),
+        )
+        self.assertEqual(lines["c"], ("tarmar_menu.dodge tarmar_menu.dodge_guards", ""))
+
+    def test_an_armed_figures_line_is_not_read_as_going_for_a_weapon(self):
+        """Only the move of a figure with no weapon in hand is the engine's
+        own hex; a hex on any other candidate is not read as a weapon."""
+        state, _lines = self.board(sword=True)
+        chooser = state.by_id(1)
+        chooser.weapon = _catalog_weapon("broadsword")
+        described = turn_menu.describe(
+            state,
+            chooser,
+            Candidate("a", "MOVE", 0.0, "", target_id=2, destination=PICK_UP_FROM),
+            ai_choice=False,
+        )
+        self.assertEqual(described.plain, "tarmar_menu.run Foe 10")
 
 
 class ManualRunnerFigureTest(BaseTestCase):

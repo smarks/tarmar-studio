@@ -14,6 +14,7 @@ const { test, expect, createBattleViaSetup, escaped, advanceTurn, confirmTurn } 
 const { uniqueName } = require('./unique-name');
 const { readDjangoShell } = require('./django');
 const { menuWords, menuLine, sentencePattern } = require('./turn-menu');
+const { awaited } = require('./battle-turn');
 
 /**
  * Put the battle's first figure in the middle of the arena, ring it with six
@@ -53,23 +54,6 @@ print("BOXED", json.dumps({
 }))
 `);
     return JSON.parse(output.split('BOXED ')[1]);
-}
-
-/**
- * The awaited figure's name, once the turn waits on someone other than
- * ``previous``.
- *
- * @param {import('@playwright/test').Page} page
- * @param {string} previous - the figure that has just chosen, or ''
- * @returns {Promise<string>}
- */
-async function awaited(page, previous) {
-    const button = page.locator('#advance-turn');
-    if (previous) {
-        await expect(button).not.toHaveText(`Waiting on ${previous}'s move`);
-    }
-    await expect(button).toHaveText(/^Waiting on .+'s move$/);
-    return (await button.textContent()).replace('Waiting on ', '').replace("'s move", '').trim();
 }
 
 test.describe('The DODGE line', () => {

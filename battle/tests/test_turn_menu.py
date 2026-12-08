@@ -757,12 +757,15 @@ class PlainLineTest(BaseTestCase):
 
     def test_the_odds_read_under_one_when_a_hit_barely_hurts(self):
         # Read from the engine's forecast fields (tarmar-engine #22), not its
-        # prose.
+        # prose. The figure is the engine's own for this blow: at 5 faces in
+        # 20 a 1d6-1 less 5 armour lands only as a critical, and is worth
+        # 0.462 a hit (0.078 while a natural 20 counted for one hit in
+        # twenty, before tarmar-engine 0.9.29). Still under one.
         forecast = Forecast(
             hit_chance=0.25,
             damage_expression="1d6-1",
             armour_stops=5,
-            expected_damage=0.078,
+            expected_damage=0.462,
             target_number=16,
             bonus=0,
             winning_faces=5,
