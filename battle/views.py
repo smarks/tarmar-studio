@@ -1275,8 +1275,9 @@ def seat_summaries(battle, actor: Actor) -> list[dict]:
                 "effective_control_mode": control.effective_mode(battle, combatant),
                 "controller": control.controller_label(battle, combatant),
                 "control_line": control.mode_line(battle, combatant),
-                # What the card says instead when this viewer plays it by hand.
-                "own_control_line": control.own_manual_line(),
+                # What the card says instead on this viewer's own figure: the
+                # one they play by hand, or the seat they hold (#252).
+                "own_control_line": control.own_control_line(battle, combatant),
                 "you_decide": plays_it,
                 # Who may change this combatant's mode and its name (#339
                 # item 3, #762, #180): exactly who acts for it, the answer
@@ -2029,6 +2030,13 @@ class BattleDetailView(
             if seat["effective_control_mode"] == control.MANUAL
         )
         context["my_seat"] = battle.combatants.filter(actor.seat_filter()).first()
+        # The lobby's own seat, the one this viewer claimed: what its lede,
+        # its claim offer and its ready toggle ask about. A maker also sits
+        # in their own characters from the setup (#252), which are on the
+        # roster, not lobby seats, and hold no place in the queue to start.
+        context["my_open_seat"] = battle.combatants.filter(
+            actor.seat_filter(), is_open_seat=True
+        ).first()
         # Whether the lobby can still offer anyone a seat (issue #339, item
         # 25): the lede used to invite a claim when none was left.
         context["has_open_seat"] = any(

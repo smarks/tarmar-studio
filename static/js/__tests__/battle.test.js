@@ -4540,6 +4540,48 @@ describe('control modes', () => {
             .toBe('the server says you play it');
     });
 
+    test('your own seat the AI plays is named as yours (#252)', () => {
+        // A seat no longer means play by hand: a maker sits in their own
+        // character under an automatic battle, and their card says the AI
+        // plays it for them, in the server's words.
+        document.body.innerHTML = '<div id="roster"></div>';
+        const roster = document.getElementById('roster');
+        battle.renderRoster(
+            roster,
+            sampleState([sampleCombatant()]),
+            undefined,
+            { 1: seat({
+                player: 'spencer',
+                is_you: true,
+                you_decide: true,
+                control_line: 'the server names spencer',
+                own_control_line: 'the server says it plays for you',
+            }) }
+        );
+        const line = roster.querySelector('.combatant-controller');
+        expect(line.textContent).toBe('the server says it plays for you');
+        expect(line.dataset.mode).toBe('automatic');
+    });
+
+    test('a Game Master reads the holder on a seat the AI plays (#252)', () => {
+        // He may act for the seat, but he does not sit in it, so the card
+        // carries the server's line naming its holder, not his own.
+        document.body.innerHTML = '<div id="roster"></div>';
+        const roster = document.getElementById('roster');
+        battle.renderRoster(
+            roster,
+            sampleState([sampleCombatant()]),
+            undefined,
+            { 1: seat({
+                player: 'spencer',
+                control_line: 'the server names spencer',
+                own_control_line: 'the server says it plays for you',
+            }) }
+        );
+        expect(roster.querySelector('.combatant-controller').textContent)
+            .toBe('the server names spencer');
+    });
+
     test('an automatic combatant says the AI plays it', () => {
         document.body.innerHTML = '<div id="roster"></div>';
         const roster = document.getElementById('roster');

@@ -557,6 +557,7 @@ class ControlWords:
     manual: str = sentence()
     manual_line: str = sentence("owner")
     automatic_line: str = sentence("ai")
+    automatic_seated_line: str = sentence("ai", "holder", required=("holder",))
     every_combatant_follows: str = sentence("mode", "decided_by")
     battle_default: str = sentence("mode", "decided_by")
     follows_again: str = sentence("name", "mode", "decided_by")

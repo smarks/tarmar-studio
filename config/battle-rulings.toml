@@ -659,6 +659,9 @@ automatic = "automatic"
 manual = "manual"
 manual_line = "Manual — played by {owner}"
 automatic_line = "Automatic — {ai} plays it"
+# A held seat the AI plays (#252): {holder} is who sits in it, or [control]
+# you on the viewer's own card.
+automatic_seated_line = "Automatic — {ai} plays it for {holder}"
 every_combatant_follows = "Control: every combatant now follows the battle — {mode}, decided by {decided_by}"
 battle_default = "Control: the battle's default is now {mode} — combatants without a mode of their own are decided by {decided_by}"
 follows_again = "Control: {name} follows the battle again ({mode}) — decided by {decided_by}"
