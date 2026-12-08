@@ -155,13 +155,16 @@ class PinnedDiceMiddleware:
 class TrustedProxyClientIPMiddleware:
     """Rewrite ``REMOTE_ADDR`` to the real client IP behind a trusted proxy.
 
-    ``origami_common.decorators.rate_limit`` — the login and AJAX throttle
-    shared across the origami apps — reads ``request.META["REMOTE_ADDR"]``
-    directly and offers no hook for anything else. Behind nginx that is the
-    proxy's address for every visitor, so all anonymous callers share a single
-    bucket. Rewriting META at the outer edge of the stack is the standard Django
-    answer: downstream code keeps reading the attribute it already reads, and
-    the value it finds is finally the caller's.
+    Code that reads ``request.META["REMOTE_ADDR"]`` directly sees, behind
+    nginx, the proxy's address for every visitor. It was written for
+    ``origami_common.decorators.rate_limit``, which read it and offered no hook,
+    so every anonymous caller shared one bucket; the project's own
+    ``common.decorators.rate_limit`` has replaced that one (issue #320) and asks
+    :func:`common.helpers.client_ip` itself. The rewrite stays for anything
+    else that reads the attribute, Django and any library included. Rewriting
+    META at the outer edge of the stack is the standard Django answer:
+    downstream code keeps reading the attribute it already reads, and the value
+    it finds is the caller's.
 
     The rewrite defers entirely to :func:`common.helpers.client_ip`, so it
     inherits every guard documented there: the ``TRUST_PROXY_IP_HEADER`` flag,

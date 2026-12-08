@@ -9,15 +9,17 @@ import time
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from unittest import skip
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import httpx
 from django.test import Client, TestCase
+from django.utils import timezone
 
 from accounts.models import User
 from common.middleware import PublicPathPassphraseMiddleware
@@ -596,6 +598,49 @@ def create_character(user, **overrides):
     return Character.objects.create(user=user, **fields)
 
 
+class FakeWallClock:
+    """Whole seconds since the epoch that move only when a test says so."""
+
+    def __init__(self) -> None:
+        # The start of a minute, so a 60-second window starts here too.
+        self.now = 1_800_000_000
+
+    def __call__(self) -> float:
+        return float(self.now)
+
+    def advance(self, seconds: int) -> None:
+        """Move the clock forward by ``seconds``."""
+        self.now += seconds
+
+    def aware(self) -> datetime:
+        """The clock's time as an aware ``datetime``, as ``timezone.now`` gives."""
+        return datetime.fromtimestamp(self(), tz=UTC)
+
+
+@contextmanager
+def limiter_clock(clock: FakeWallClock) -> Iterator[None]:
+    """Make ``clock`` the time every rate-limit count is kept by.
+
+    The views' limiter counts in ``RateLimitCounter`` rows, stamped and read
+    with ``timezone.now()`` (``common.rate_limit``). origami-auth's views are
+    limited by ``origami_common.decorators.rate_limit``, which counts in
+    ``CACHES["default"]``, a DatabaseCache: that stamps an entry's expiry from
+    ``time.time()`` (the base backend) and compares it with ``tz_now()`` (its
+    own module), and since origami-common 0.2.2 the decorator numbers its
+    windows from ``time.time()`` too (``create=True``: an older one reads no
+    clock of its own). All of them read ``clock`` here, so a test holds both
+    limiters to the same windows (issue #320).
+    """
+    clock_time = Mock(wraps=time, time=clock)
+    with (
+        patch("common.rate_limit.timezone", Mock(wraps=timezone, now=clock.aware)),
+        patch("django.core.cache.backends.base.time", clock_time),
+        patch("django.core.cache.backends.db.tz_now", clock.aware),
+        patch("origami_common.decorators.time", clock_time, create=True),
+    ):
+        yield
+
+
 class BaseTestCase(TestCase):
     """Base test class with common setup and helper methods.
 
@@ -606,7 +651,8 @@ class BaseTestCase(TestCase):
     in the same database as every model -- and every test here runs as a
     ``django.test.TestCase``, which wraps ``setUp``, the test body, and
     ``tearDown`` in one transaction that gets rolled back afterwards. Any
-    ``cache.set()`` a test makes (including a rate-limit decorator's counter)
+    ``cache.set()`` a test makes, and every ``RateLimitCounter`` row a limiter
+    charges (the views' ``rate_limit`` decorator's included, issue #320),
     rolls back with everything else, so it cannot survive into the next
     test -- within a class or across classes. Verified empirically; see the
     regression test at
@@ -620,8 +666,8 @@ class BaseTestCase(TestCase):
     so it has no model and ``flush`` leaves it alone -- a
     ``TransactionTestCase`` subclass would need to clear the cache itself.
     No test in this repo currently subclasses ``TransactionTestCase``; if one
-    starts to and touches a rate-limited endpoint, clear the cache in its own
-    ``setUp``.
+    starts to and relies on the cache, clear it in its own ``setUp``. The
+    limiters' ``RateLimitCounter`` is a model, so ``flush`` clears that.
     """
 
     def setUp(self):

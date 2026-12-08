@@ -10,8 +10,6 @@ guard on its own paths, so each of those reads the same rule. Every refusal
 here is the library's 403; the page renders read-only where it would come.
 """
 
-from django.core.cache import cache
-
 from accounts.models import User
 from common.test_helpers import BaseTestCase
 
@@ -33,8 +31,6 @@ class OutrankedAccountTestCase(BaseTestCase):
 
     def setUp(self) -> None:
         super().setUp()
-        # Each write endpoint is rate limited in the shared cache.
-        cache.clear()
         self.dm = self.create_dm()
         self.admin = self.create_admin()
         self.superuser = self.create_user(

@@ -55,6 +55,20 @@ RateLimitCounter.objects.filter(
 }
 
 /**
+ * Close the rate window counted under `counterKey`, a key the server built
+ * (e.g. common.decorators.signed_in_rate_limit_key), so a spec that spent an
+ * allowance gives it back (issues #174, #320). Only that key's window.
+ * @param {string} counterKey
+ */
+function resetRateWindow(counterKey) {
+    runDjangoShell(`
+from common.models import RateLimitCounter
+
+RateLimitCounter.objects.filter(key=${JSON.stringify(counterKey)}).delete()
+`);
+}
+
+/**
  * Delete the guest spec's battles and drafts (issue #879).
  *
  * @param {string} [namePrefix] - Narrower than the default only in the
@@ -79,4 +93,5 @@ module.exports = {
     E2E_GUEST_BATTLE_PREFIX,
     deleteGuestTestBattles,
     resetGuestBattleRate,
+    resetRateWindow,
 };

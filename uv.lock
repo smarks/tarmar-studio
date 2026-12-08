@@ -494,7 +494,7 @@ wheels = [
 [[package]]
 name = "origami-auth"
 version = "0.3.2"
-source = { git = "https://github.com/smarks/origami-auth.git#06d0494d77cd8a6b693c4535dec00d21f9f1bc55" }
+source = { git = "https://github.com/smarks/origami-auth.git?rev=06d0494d77cd8a6b693c4535dec00d21f9f1bc55#06d0494d77cd8a6b693c4535dec00d21f9f1bc55" }
 dependencies = [
     { name = "django" },
     { name = "origami-common" },
@@ -502,8 +502,8 @@ dependencies = [
 
 [[package]]
 name = "origami-common"
-version = "0.1.0"
-source = { git = "https://github.com/smarks/origami-common.git#97e2b2fc2329e94576f940ad82870050a731a866" }
+version = "0.2.2"
+source = { git = "https://github.com/smarks/origami-common.git?rev=v0.2.2#636c2f3fbb3c5572151bbfc7b9ccddd32f8b48d5" }
 dependencies = [
     { name = "django" },
 ]
@@ -939,8 +939,8 @@ requires-dist = [
     { name = "hexarena", git = "https://github.com/smarks/hexarena.git?rev=v0.2.0" },
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "markdown", specifier = ">=3.10" },
-    { name = "origami-auth", git = "https://github.com/smarks/origami-auth.git" },
-    { name = "origami-common", git = "https://github.com/smarks/origami-common.git" },
+    { name = "origami-auth", git = "https://github.com/smarks/origami-auth.git?rev=06d0494d77cd8a6b693c4535dec00d21f9f1bc55" },
+    { name = "origami-common", git = "https://github.com/smarks/origami-common.git?rev=v0.2.2" },
     { name = "python-dotenv", specifier = ">=1.0.0" },
     { name = "speak-friend", git = "https://github.com/smarks/speak-friend.git" },
     { name = "tarmar-engine", git = "https://github.com/smarks/tarmar-engine.git?rev=v0.9.29" },

@@ -20,6 +20,7 @@
 const { test, expect, loginAs } = require('./fixtures');
 const { runDjangoShell, readDjangoJson } = require('./django');
 const { specAccount, deleteSpecAccountsScript } = require('./accounts');
+const { resetRateWindow } = require('./cleanup');
 
 const exporterFor = (testInfo) => specAccount('pdfexporter', 'pdfexporter-pass-174', testInfo);
 
@@ -86,11 +87,7 @@ print("export " + json.dumps({
             const refused = await page.request.get(exportSettings.path);
             expect(refused.status()).toBe(429);
         } finally {
-            runDjangoShell(`
-from django.core.cache import cache
-cache.delete(${JSON.stringify(exportSettings.counterKey)})
-print("Released the PDF allowance for ${exporter.username}")
-`);
+            resetRateWindow(exportSettings.counterKey);
         }
     });
 });
