@@ -6,11 +6,13 @@
  * config/parties-refusals.toml and config/common-refusals.toml, loaded into
  * settings.BATTLE_REFUSAL_WORDS, GM_REFUSAL_WORDS, CHARACTERS_REFUSAL_WORDS,
  * PARTIES_REFUSAL_WORDS and COMMON_REFUSAL_WORDS at startup): Spencer edits them with no Python and
- * no spec, so the specs read them, and have the server fill a sentence's
- * {names}, rather than typing a sentence here. The pattern is e2e/rulings.js's.
+ * no spec, so the specs read them rather than typing a sentence here, and
+ * fill a sentence's {names} as the server does (e2e/sentences.js). The
+ * pattern is e2e/rulings.js's.
  */
 
 const { readDjangoJson } = require('./django');
+const { filledSentence, fixedParts, sentenceIn } = require('./sentences');
 
 /** The settings each app's refusal words are loaded into, by app. */
 const REFUSAL_WORDS_MODULES = {
@@ -21,6 +23,31 @@ const REFUSAL_WORDS_MODULES = {
     parties: 'parties.refusal_words',
 };
 
+/** Each app's refusal words once read, for every later call in this process. */
+const readRefusalWords = new Map();
+
+/**
+ * Every table of an app's refusal words. Read through the Django shell on
+ * the app's first call only: the settings load the words once at startup, so
+ * they cannot change under a running suite, and a shell per sentence cost
+ * seconds apiece on a loaded machine (#156).
+ * @param {'battle'|'gm'|'characters'|'parties'|'common'} app
+ * @returns {Object<string, Object<string, string>>}
+ */
+function refusalWords(app) {
+    if (!readRefusalWords.has(app)) {
+        if (!Object.hasOwn(REFUSAL_WORDS_MODULES, app)) {
+            throw new Error(`no refusal words for the app ${JSON.stringify(app)}`);
+        }
+        readRefusalWords.set(app, readDjangoJson(`
+import dataclasses, json
+from ${REFUSAL_WORDS_MODULES[app]} import refusal_words
+print('REFUSAL_WORDS', json.dumps(dataclasses.asdict(refusal_words())))
+`, 'REFUSAL_WORDS'));
+    }
+    return readRefusalWords.get(app);
+}
+
 /**
  * One refusal, as the server would say it.
  * @param {'battle'|'gm'|'characters'|'parties'|'common'} app The app whose file holds it.
@@ -30,12 +57,7 @@ const REFUSAL_WORDS_MODULES = {
  * @returns {string}
  */
 function refusal(app, table, key, fields = {}) {
-    return readDjangoJson(`
-import json
-from ${REFUSAL_WORDS_MODULES[app]} import refusal_words
-sentence = getattr(getattr(refusal_words(), ${JSON.stringify(table)}), ${JSON.stringify(key)})
-print('REFUSAL', json.dumps(sentence.format(**json.loads(${JSON.stringify(JSON.stringify(fields))}))))
-`, 'REFUSAL');
+    return filledSentence(sentenceIn(refusalWords(app), table, key), fields);
 }
 
 /**
@@ -47,13 +69,7 @@ print('REFUSAL', json.dumps(sentence.format(**json.loads(${JSON.stringify(JSON.s
  * @returns {string[]} The non-empty runs of text between its {names}.
  */
 function refusalFixedParts(app, table, key) {
-    return readDjangoJson(`
-import json, string
-from ${REFUSAL_WORDS_MODULES[app]} import refusal_words
-sentence = getattr(getattr(refusal_words(), ${JSON.stringify(table)}), ${JSON.stringify(key)})
-parts = [text.strip() for text, _name, _spec, _conversion in string.Formatter().parse(sentence)]
-print('REFUSAL_PARTS', json.dumps([part for part in parts if part]))
-`, 'REFUSAL_PARTS');
+    return fixedParts(sentenceIn(refusalWords(app), table, key));
 }
 
 /**
@@ -80,4 +96,6 @@ function rolledOriginFixed() {
     return refusal('characters', 'services', 'roll_fixed_origin');
 }
 
-module.exports = { refusal, refusalFixedParts, gameMasterCallNote, rolledOriginFixed };
+module.exports = {
+    REFUSAL_WORDS_MODULES, refusal, refusalFixedParts, gameMasterCallNote, rolledOriginFixed,
+};

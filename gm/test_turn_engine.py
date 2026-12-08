@@ -1,7 +1,9 @@
 """The turn engine's states, driven by a fake model (issue #590)."""
 
 import json
+import threading
 import time
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from unittest.mock import ANY, patch
 
@@ -16,6 +18,7 @@ from common.test_helpers import (
     BaseTestCase,
     HandFiredDeadlines,
     StallingOllama,
+    held_until,
 )
 
 from . import engine as prompts
@@ -24,6 +27,7 @@ from .refusal_words import refusal_words
 from .testing import add_character
 from .turn_engine import events
 from .turn_engine.engine import (
+    STATUS_PLANNING,
     ActionResult,
     TurnBudgetExceeded,
     TurnEngine,
@@ -107,15 +111,61 @@ class ScriptedExecutor:
         return list(self.ruling_lines)
 
 
-def run_turn(engine: TurnEngine, request: TurnRequest):
-    """Every event the turn yields, and how it ended."""
+def run_turn(
+    engine: TurnEngine,
+    request: TurnRequest,
+    on_event: Callable[[events.TurnEvent], None] = lambda _event: None,
+):
+    """Every event the turn yields, and how it ended.
+
+    ``on_event`` is shown each event as the turn yields it, while the turn is
+    still running: a test can release a held model once the turn has
+    reported what the test is about.
+    """
     generator = engine.run(request)
     yielded = []
     while True:
         try:
-            yielded.append(next(generator))
+            event = next(generator)
         except StopIteration as stop:
             return yielded, stop.value
+        on_event(event)
+        yielded.append(event)
+
+
+def released_on_waiting(
+    released: threading.Event, status: str
+) -> Callable[[events.TurnEvent], None]:
+    """An ``on_event`` for :func:`run_turn`: set ``released`` once the turn waits.
+
+    The turn reports a silence from its model as a ``WAITING`` event carrying
+    the stage it waits in, ``status``; a silence in another stage, which a
+    loaded machine can make of any reply, releases nothing.
+    """
+
+    def release(event: events.TurnEvent) -> None:
+        if event.kind == events.WAITING and event.payload["status"] == status:
+            released.set()
+
+    return release
+
+
+@dataclass
+class SilentFirstCall(FakeModel):
+    """A :class:`FakeModel` whose first call is silent until ``released`` is set.
+
+    A cold model, for a test about the silence before a call's first token.
+    A fixed pause raced the turn's reader of the stream: on a loaded machine
+    the reader could be held off past the pause and find the reply already
+    there, so no silence was seen (the sweep of issue #155).
+    """
+
+    released: threading.Event = field(default_factory=threading.Event)
+
+    def stream(self, messages, *, stop_at: float | None = None) -> Iterator[str]:
+        first = not self.requests
+        tokens = super().stream(messages, stop_at=stop_at)
+        return held_until(self.released, tokens) if first else tokens
 
 
 def request(policy=GAME_MASTER, **overrides) -> TurnRequest:
@@ -426,10 +476,12 @@ class TurnEngineTest(SimpleTestCase):
         self.assertNotIn("hmm", "".join(e.payload.get("token", "") for e in yielded))
 
     def test_silence_is_reported_as_waiting(self):
-        model = FakeModel([Paused(0.3, '{"actions": []}'), "Fine."])
+        model = SilentFirstCall(['{"actions": []}', "Fine."])
 
         yielded, _outcome = run_turn(
-            engine_for(model, keepalive_seconds=0.05), request()
+            engine_for(model, keepalive_seconds=0.05),
+            request(),
+            on_event=released_on_waiting(model.released, STATUS_PLANNING),
         )
 
         waiting = [event for event in yielded if event.kind == events.WAITING]

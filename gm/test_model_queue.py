@@ -8,26 +8,32 @@ which only put another turn in the line.
 """
 
 import json
-import time
+import threading
 from collections.abc import Iterator
 from datetime import timedelta
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 from django.conf import settings
 from django.test import SimpleTestCase, override_settings
 from django.utils import timezone
 
 from common.roles import AI_GAME_MASTER
-from common.test_helpers import BaseTestCase
+from common.test_helpers import BaseTestCase, held_until, wait_until_set
 
 from . import views
 from .models import GMSession, GMTurnRecord
 from .test_summary import turns
-from .test_turn_engine import engine_for, request, run_turn
-from .tests import FakeMonotonicClock
+from .test_turn_engine import (
+    SilentFirstCall,
+    engine_for,
+    released_on_waiting,
+    request,
+    run_turn,
+)
+from .testing import watching_the_line
+from .tests import FakeMonotonicClock, turn_clock
 from .turn_engine import events
-from .turn_engine.engine import TurnBudgetExceeded
-from .turn_engine.model import FakeModel, Paused
+from .turn_engine.engine import STATUS_PLANNING, TurnBudgetExceeded
 from .turn_engine.model_queue import TURNS_AHEAD_KEY, ModelQueueWait
 from .turn_record import RUNNING_TURN_GRACE_SECONDS, turns_ahead_of
 
@@ -272,13 +278,19 @@ class ShippedQueueWordingTest(SimpleTestCase):
 
 
 class NarrationStallsAfterItsFirstWords:
-    """A model that plans at once, then falls silent mid-narration."""
+    """A model that plans at once, then falls silent mid-narration.
+
+    The rest of the narration comes once ``released`` is set, by the test
+    once the turn has reported the silence: a fixed pause could pass before a
+    loaded machine let the turn wait at all (the sweep of issue #155).
+    """
 
     name = "fake-model"
     options: dict = {}
 
     def __init__(self) -> None:
         self.calls = 0
+        self.released = threading.Event()
 
     def stream(self, messages, *, stop_at=None) -> Iterator[str]:
         self.calls += 1
@@ -288,22 +300,31 @@ class NarrationStallsAfterItsFirstWords:
 
     def _narration(self) -> Iterator[str]:
         yield "The door "
-        time.sleep(0.3)
-        yield "opens."
+        yield from held_until(self.released, ["opens."])
 
 
 class EngineWaitsInLineTest(SimpleTestCase):
     """The engine reports the line while a call waits, and only then."""
 
     def test_a_silent_call_with_turns_ahead_says_how_many(self):
-        model = FakeModel([Paused(0.3, '{"actions": []}'), "Fine."])
+        model = SilentFirstCall(['{"actions": []}', "Fine."])
         queue = ModelQueueWait(turns_ahead=lambda: 2)
 
         yielded, _outcome = run_turn(
-            engine_for(model, keepalive_seconds=0.05, queue=queue), request()
+            engine_for(model, keepalive_seconds=0.05, queue=queue),
+            request(),
+            on_event=released_on_waiting(model.released, STATUS_PLANNING),
         )
 
-        waiting = [event for event in yielded if event.kind == events.WAITING]
+        # The silent call is the plan. A loaded machine can also hold the
+        # reader off the narration's end past a keep-alive, a silence after
+        # that call's first token, which rightly names no line.
+        waiting = [
+            event
+            for event in yielded
+            if event.kind == events.WAITING
+            and event.payload["status"] == STATUS_PLANNING
+        ]
         self.assertTrue(waiting)
         self.assertTrue(
             all(event.payload[TURNS_AHEAD_KEY] == 2 for event in waiting),
@@ -312,12 +333,21 @@ class EngineWaitsInLineTest(SimpleTestCase):
         self.assertGreater(queue.waited(), 0)
 
     def test_a_silence_after_the_first_token_is_not_the_line(self):
-        queue = ModelQueueWait(turns_ahead=lambda: 2)
-        engine = engine_for(
-            NarrationStallsAfterItsFirstWords(), keepalive_seconds=0.05, queue=queue
-        )
+        model = NarrationStallsAfterItsFirstWords()
+        # Turns are ahead only once the narration's first words are out. A
+        # loaded machine can hold the reader off a reply past a keep-alive,
+        # and a silence before a call's first token is rightly the line's.
+        first_words = threading.Event()
+        queue = ModelQueueWait(turns_ahead=lambda: 2 if first_words.is_set() else 0)
+        engine = engine_for(model, keepalive_seconds=0.05, queue=queue)
 
-        yielded, outcome = run_turn(engine, request())
+        def watch(event: events.TurnEvent) -> None:
+            if event.kind == events.TOKEN:
+                first_words.set()
+            elif event.kind == events.WAITING and first_words.is_set():
+                model.released.set()
+
+        yielded, outcome = run_turn(engine, request(), on_event=watch)
 
         waiting = [event for event in yielded if event.kind == events.WAITING]
         self.assertTrue(waiting)
@@ -333,7 +363,9 @@ class EngineWaitsInLineTest(SimpleTestCase):
         A turn held behind other turns past its budget ends there, as any
         other turn that outruns it does, and its wait is what was counted.
         """
-        model = FakeModel([Paused(0.5, "late")])
+        # Silent until the test ends: only the budget can end this turn.
+        model = SilentFirstCall(["late"])
+        self.addCleanup(model.released.set)
         queue = ModelQueueWait(turns_ahead=lambda: 1)
         engine = engine_for(
             model, budget_seconds=0.15, keepalive_seconds=0.02, queue=queue
@@ -346,28 +378,58 @@ class EngineWaitsInLineTest(SimpleTestCase):
         self.assertGreater(queue.waited(), 0)
 
 
+def wait_in_line(
+    clock: FakeMonotonicClock,
+    looked: threading.Event,
+    steps: int,
+    step_seconds: float,
+    deadline: float,
+) -> None:
+    """Spend ``steps`` of ``step_seconds`` of the turn's clock in the line.
+
+    After each step the turn is waited for to look at the line, as it does in
+    a silence, so it sees every step: a real pause in each step let a loaded
+    machine hold the turn off until several had passed, or all of them (the
+    sweep of issue #155). Past ``deadline`` the turn looks no more, and the
+    steps end.
+
+    Args:
+        clock: The turn's clock.
+        looked: Set by :func:`gm.testing.watching_the_line` at each look.
+        steps: How many steps to spend.
+        step_seconds: How far each step moves the clock.
+        deadline: The turn's ``stop_at``.
+    """
+    for _step in range(steps):
+        clock.advance(step_seconds)
+        if clock() > deadline:
+            return
+        # Cleared after the move, so the look waited for saw it.
+        looked.clear()
+        wait_until_set(looked, "the turn to look at the line")
+
+
 class LineThatNeverMoves:
     """A model call held in Ollama's line: nothing comes back for a while.
 
     The fake clock is the turn's, so the budget runs out after the steps the
-    test chose, however loaded the machine is; the real pause in each step
-    is what lets the engine's keep-alive fall silent and look at the line.
+    test chose, however loaded the machine is.
     """
 
     STEP_SECONDS = 40.0
     STEPS = 5
-    REAL_PAUSE_SECONDS = 0.1
 
-    def __init__(self, clock: FakeMonotonicClock) -> None:
+    def __init__(self, clock: FakeMonotonicClock, looked: threading.Event) -> None:
         self.clock = clock
+        self.looked = looked
 
-    def __call__(self, *args: object, **kwargs: object) -> Iterator[str]:
-        return self._tokens()
+    def __call__(
+        self, *args: object, stop_at: float, **kwargs: object
+    ) -> Iterator[str]:
+        return self._tokens(stop_at)
 
-    def _tokens(self) -> Iterator[str]:
-        for _step in range(self.STEPS):
-            self.clock.advance(self.STEP_SECONDS)
-            time.sleep(self.REAL_PAUSE_SECONDS)
+    def _tokens(self, stop_at: float) -> Iterator[str]:
+        wait_in_line(self.clock, self.looked, self.STEPS, self.STEP_SECONDS, stop_at)
         yield "too late"
 
 
@@ -388,14 +450,14 @@ class StreamWhileWaitingInLineTest(BaseTestCase):
 
     def post(self) -> list[dict]:
         clock = FakeMonotonicClock()
-        view_time = Mock(wraps=time, monotonic=clock)
+        looked = threading.Event()
         with (
             patch(
                 "gm.turn_engine.model.ollama_client.stream_chat",
-                LineThatNeverMoves(clock),
+                LineThatNeverMoves(clock, looked),
             ),
-            patch("gm.views.time", view_time),
-            patch("gm.turn_engine.engine.time", view_time),
+            watching_the_line(looked),
+            turn_clock(clock),
             patch("gm.views.GM_STREAM_KEEPALIVE_SECONDS", 0.02),
             self.assertLogs("gm.views", level="WARNING"),
         ):
@@ -447,24 +509,22 @@ class FoldThatWaitsInLine:
     before it returns.
     """
 
-    REAL_PAUSE_SECONDS = 0.1
-
     def __init__(
         self,
         clock: FakeMonotonicClock,
+        looked: threading.Event,
         steps: int,
         step_seconds: float,
         on_return=None,
     ) -> None:
         self.clock = clock
+        self.looked = looked
         self.steps = steps
         self.step_seconds = step_seconds
         self.on_return = on_return
 
-    def __call__(self, session, history, *, deadline=None, hang_up=None):
-        for _step in range(self.steps):
-            self.clock.advance(self.step_seconds)
-            time.sleep(self.REAL_PAUSE_SECONDS)
+    def __call__(self, session, history, *, deadline: float, hang_up=None):
+        wait_in_line(self.clock, self.looked, self.steps, self.step_seconds, deadline)
         if self.on_return is not None:
             self.on_return()
         return "", session.summary_covers
@@ -497,14 +557,16 @@ class FoldWhileWaitingInLineTest(BaseTestCase):
             outcome=GMTurnRecord.OUTCOME_RUNNING,
             mode="play",
         )
+        # Set at each look the turn takes at the line, in its fold and in
+        # its planning; the stand-ins wait on it.
+        self.looked = threading.Event()
 
     def post(self, clock: FakeMonotonicClock, fold, stream_chat) -> list[dict]:
-        view_time = Mock(wraps=time, monotonic=clock)
         with (
+            watching_the_line(self.looked),
             patch("gm.views.write_fold", fold),
             patch("gm.turn_engine.model.ollama_client.stream_chat", stream_chat),
-            patch("gm.views.time", view_time),
-            patch("gm.turn_engine.engine.time", view_time),
+            turn_clock(clock),
             patch("gm.views.GM_STREAM_KEEPALIVE_SECONDS", 0.02),
             self.assertLogs("gm.views", level="WARNING"),
         ):
@@ -522,9 +584,9 @@ class FoldWhileWaitingInLineTest(BaseTestCase):
 
     def test_a_fold_held_in_line_past_the_budget_names_the_queue(self):
         clock = FakeMonotonicClock()
-        fold = FoldThatWaitsInLine(clock, steps=5, step_seconds=40)
+        fold = FoldThatWaitsInLine(clock, self.looked, steps=5, step_seconds=40)
 
-        frames = self.post(clock, fold, LineThatNeverMoves(clock))
+        frames = self.post(clock, fold, LineThatNeverMoves(clock, self.looked))
 
         self.assertEqual(frames[0], {"status": views.FOLDING_STATUS})
         busy = [frame for frame in frames if views.BUSY_FRAME_KEY in frame]
@@ -546,20 +608,20 @@ class FoldWhileWaitingInLineTest(BaseTestCase):
             line["turns_ahead"] = 0
 
         fold = FoldThatWaitsInLine(
-            clock, steps=2, step_seconds=40, on_return=other_table_done
+            clock, self.looked, steps=2, step_seconds=40, on_return=other_table_done
         )
 
         with patch("gm.views.turns_ahead_of", lambda record_id: line["turns_ahead"]):
-            frames = self.post(clock, fold, LineThatNeverMoves(clock))
+            frames = self.post(clock, fold, LineThatNeverMoves(clock, self.looked))
 
         self.assertEqual(frames[-1]["error"], "Waited 80 of 100s behind other tables.")
 
     def test_a_slow_fold_with_nobody_ahead_keeps_the_ordinary_message(self):
         clock = FakeMonotonicClock()
-        fold = FoldThatWaitsInLine(clock, steps=5, step_seconds=40)
+        fold = FoldThatWaitsInLine(clock, self.looked, steps=5, step_seconds=40)
 
         with patch("gm.views.turns_ahead_of", lambda record_id: 0):
-            frames = self.post(clock, fold, LineThatNeverMoves(clock))
+            frames = self.post(clock, fold, LineThatNeverMoves(clock, self.looked))
 
         self.assertFalse([frame for frame in frames if views.BUSY_FRAME_KEY in frame])
         self.assertEqual(frames[-1]["error"], COLD)

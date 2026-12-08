@@ -15,6 +15,7 @@
 
 const { escaped } = require('./fixtures');
 const { rulingWords } = require('./rulings');
+const { fieldName, sentencePieces } = require('./sentences');
 
 /** The menu's tables once read, for every later call in this process. */
 let readWords = null;
@@ -47,16 +48,16 @@ function menuWords() {
  * @returns {string}
  */
 function sentencePattern(sentence, fills = {}) {
-    return sentence.split(/(\{\{|\}\}|\{\w+\})/).map((part) => {
+    return sentencePieces(sentence).map((part) => {
         if (part === '{{') {
             return '\\{';
         }
         if (part === '}}') {
             return '\\}';
         }
-        const field = part.match(/^\{(\w+)\}$/);
-        if (field) {
-            return fillFor(fills, field[1]);
+        const name = fieldName(part);
+        if (name !== null) {
+            return fillFor(fills, name);
         }
         return escaped(part);
     }).join('');
