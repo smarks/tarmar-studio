@@ -13,6 +13,7 @@ const { uniqueName } = require('./unique-name');
 const { chosenBy } = require('./rulings');
 const { readDjangoShell } = require('./django');
 const { menuWords, menuLine, sentencePattern } = require('./turn-menu');
+const { awaited } = require('./battle-turn');
 
 /**
  * Stand the two classic figures side by side, facing each other, so the
@@ -110,17 +111,15 @@ test.describe('Choosing a classic turn by hand', () => {
         // Each figure's panel is waited for by name: after the first pick the
         // panel is redrawn for the second, and a click on the first one's
         // panel as it is replaced left Confirm disabled.
-        const waitingOn = page.locator('#advance-turn');
+        let chooser = '';
         for (let pick = 0; pick < 2; pick += 1) {
-            // Server-rendered after the reload, so read it without its padding.
-            await expect(waitingOn).toContainText(/Waiting on .+'s move/);
-            const chooser = (await waitingOn.textContent()).match(/Waiting on (.+)'s move/)[1];
+            // The first label is server-rendered after the reload.
+            chooser = await awaited(page, chooser);
             await page.locator('#turn-panel .turn-option').filter({
                 has: page.locator('.turn-option-name', { hasText: /^ATTACK$/ }),
             }).click();
             await expect(page.locator('#turn-panel .turn-confirm')).toBeEnabled();
             await confirmTurn(page.locator('#turn-panel .turn-confirm'));
-            await expect(waitingOn).not.toContainText(`Waiting on ${chooser}'s move`);
         }
         await expect(page.locator('#battle-turn')).toHaveText('1');
         await expect(page.locator('.event-decision', { hasText: chosenBy() })).toHaveCount(2);

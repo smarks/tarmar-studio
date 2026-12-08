@@ -5,7 +5,9 @@
  * reads "Waiting on <name>'s move" until that figure's choice is confirmed.
  * A spec that plays several figures in one turn reads the name from there,
  * and must not read it again before the button has moved on from the figure
- * that has just chosen.
+ * that has just chosen. A label the server drew, after a reload or a
+ * redirect, keeps its template's surrounding whitespace, which a pattern is
+ * matched against as it stands.
  */
 
 const { expect } = require('@playwright/test');
@@ -23,7 +25,7 @@ async function awaited(page, previous) {
     if (previous) {
         await expect(button).not.toHaveText(`Waiting on ${previous}'s move`);
     }
-    await expect(button).toHaveText(/^Waiting on .+'s move$/);
+    await expect(button).toHaveText(/^\s*Waiting on .+'s move\s*$/);
     return (await button.textContent()).replace('Waiting on ', '').replace("'s move", '').trim();
 }
 

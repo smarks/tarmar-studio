@@ -15,6 +15,7 @@
 const { test, expect, createBattleViaSetup, escaped, advanceTurn, confirmTurn } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { chosenBy } = require('./rulings');
+const { awaited } = require('./battle-turn');
 
 /**
  * Start a two-duelist battle played by hand and stop at the first figure.
@@ -31,9 +32,7 @@ async function firstManualTurn(page, label) {
         controlMode: 'manual',
     });
     await advanceTurn(page);
-    await expect(page.locator('#advance-turn')).toHaveText(/^Waiting on .+'s move$/);
-    const waitingLabel = await page.locator('#advance-turn').textContent();
-    return waitingLabel.replace('Waiting on ', '').replace("'s move", '').trim();
+    return awaited(page, '');
 }
 
 /**
