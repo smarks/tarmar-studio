@@ -86,7 +86,7 @@ only known in the browser.
                Plain text; Restore (below, for the owner or a manager) is the way back in.{% endcomment %}
             <td class="cell-name" data-label="Name">{{ character.name }}</td>
             {% else %}
-            <td class="cell-name" data-label="Name"><a href="{% url 'characters:edit' character.pk %}">{{ character.name }}</a>{% if not character.is_complete %} {% include "characters/_incomplete_marks.html" %}{% endif %}</td>
+            <td class="cell-name" data-label="Name"><span><a href="{% url 'characters:edit' character.pk %}">{{ character.name }}</a>{% if not character.is_complete %} {% include "characters/_incomplete_marks.html" %}{% endif %}</span></td>
             {% endif %}
             <td data-label="Owner">{{ character.user.username }}</td>
             <td data-label="STR">{{ character.strength|default_if_none:"—" }}</td>
@@ -96,7 +96,7 @@ only known in the browser.
             <td data-label="CON">{{ character.constitution|default_if_none:"—" }}</td>
             <td data-label="CHR">{{ character.charisma|default_if_none:"—" }}</td>
             <td data-label="Created">{% local_time character.created_at "M d, Y" style="date" %}</td>
-            <td data-label="Status"><span class="status-badge {{ character.status_css_class }}">{{ character.status }}</span> <span class="status-badge {% if character.is_public %}visibility-public{% else %}visibility-private{% endif %}">{{ character.is_public|yesno:"Public,Private" }}</span></td>
+            <td data-label="Status"><span><span class="status-badge {{ character.status_css_class }}">{{ character.status }}</span> <span class="status-badge {% if character.is_public %}visibility-public{% else %}visibility-private{% endif %}">{{ character.is_public|yesno:"Public,Private" }}</span></span></td>
             <td class="cell-actions">
                 {% if character.is_deleted %}
                 {% if is_manager or character.user_id == request.user.id %}

@@ -54,7 +54,7 @@ appears or goes away on a timer.
                     <td data-label="By">{% if review.requested_by %}{{ review.requested_by.username }}{% else %}<span class="gm-reviews-empty">A removed account</span>{% endif %}</td>
                     <td data-label="Session">{% if review.session %}<a class="gm-reviews-session" href="{% url 'gm:chat' %}?session={{ review.session_id }}">{{ review.session.name }}</a>{% else %}<span class="gm-reviews-empty">Deleted session</span>{% endif %}</td>
                     <td data-label="Note" class="gm-reviews-note">{% if review.note %}{{ review.note }}{% else %}<span class="gm-reviews-empty">No note: the whole session.</span>{% endif %}</td>
-                    <td data-label="Status"><span class="gm-review-status gm-review-status-{{ review.status }}">{{ review.get_status_display }}</span>{% if review.failure %}<span class="gm-reviews-failure">{{ review.failure }}</span>{% endif %}</td>
+                    <td data-label="Status"><span><span class="gm-review-status gm-review-status-{{ review.status }}">{{ review.get_status_display }}</span>{% if review.failure %}<span class="gm-reviews-failure">{{ review.failure }}</span>{% endif %}</span></td>
                     <td data-label="Runner">{{ review.runner|default:"—" }}</td>
                     <td data-label="Took">{{ review.review_duration_text|default:"—" }}</td>
                 </tr>

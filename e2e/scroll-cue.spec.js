@@ -23,6 +23,9 @@
 
 const { test, expect, loginAs, createCharacter, TEST_USER, TEST_ADMIN } = require('./fixtures');
 const { pixelsDiffer } = require('./pixels');
+const { readDjangoJson, runDjangoShell } = require('./django');
+const { specAccount, deleteSpecAccountsScript } = require('./accounts');
+const { uniqueStamp } = require('./unique-name');
 
 const PHONE = { width: 375, height: 812 };
 /** Width, in pixels, of the strip at each edge that is compared. */
@@ -36,6 +39,61 @@ const ATTRIBUTE_LOCKED_NOTE = '[data-locked-note-for~="strength"]';
 const NARROW_PHONE = { width: 320, height: 568 };
 /** Elements that scroll their own text, not a row of content sideways. */
 const FIELD_TAGS = ['INPUT', 'TEXTAREA', 'SELECT'];
+
+/**
+ * The list pages' own account for one test. Its name sorts before every
+ * other (the users list is ordered by username, 50 to a page), so its row is
+ * on the page the test reads.
+ * @param {{parallelIndex: number, repeatEachIndex: number}} testInfo
+ */
+const cueOwnerFor = (testInfo) => specAccount('0cueowner', '0cueowner-pass-313', testInfo);
+
+/**
+ * Make ``owner`` afresh with the widest row each list can hold (#313): an
+ * unconfirmed address with nowhere to break, and two characters, one complete
+ * and one whose unbroken name carries both of its "needs" marks. The Game
+ * Master's reviews list shows only their own requests, so the widest review
+ * row is a failed one of ``gameMaster``'s, its failure one unbroken word. The
+ * lists show the newest rows of every spec, so the test reads only these: the
+ * character list filtered to the owner, the owner's row of the users list,
+ * and this review's row. The review is not the owner's, so it outlives the
+ * owner's deletion: the caller deletes it by ``reviewId``.
+ * @param {{username: string, password: string}} owner
+ * @param {{username: string}} gameMaster
+ * @returns {{ownerId: number, unfinished: string, reviewId: number}}
+ */
+function seedCueOwner(owner, gameMaster) {
+    const stamp = uniqueStamp();
+    const unfinished = `Unfinished${stamp}`;
+    return readDjangoJson(`
+import json
+from django.contrib.auth import get_user_model
+from characters.models import Character
+from common.test_helpers import CHARACTER_DEFAULTS
+from gm.models import GMReviewRequest
+User = get_user_model()
+User.objects.filter(username=${JSON.stringify(owner.username)}).delete()
+owner = User.objects.create_user(
+    username=${JSON.stringify(owner.username)},
+    password=${JSON.stringify(owner.password)},
+    email=${JSON.stringify(`addresswithnowheretobreak${stamp}@example.com`)},
+)
+Character.objects.create(user=owner, **dict(CHARACTER_DEFAULTS, name=${JSON.stringify(`Complete ${stamp}`)}))
+Character.objects.create(user=owner, **dict(
+    CHARACTER_DEFAULTS, name=${JSON.stringify(unfinished)},
+    strength=None, dexterity=None, constitution=None, fatigue_roll=None,
+))
+review = GMReviewRequest.objects.create(
+    requested_by=User.objects.get(username=${JSON.stringify(gameMaster.username)}),
+    snapshot={},
+    status=GMReviewRequest.STATUS_FAILED,
+    failure=${JSON.stringify(`TheReviewerStoppedWithAnErrorThatHasNowhereToBreak${stamp}`)},
+)
+print('CUE_OWNER ' + json.dumps({
+    'ownerId': owner.pk, 'unfinished': ${JSON.stringify(unfinished)}, 'reviewId': review.pk,
+}))
+`, 'CUE_OWNER');
+}
 
 /**
  * Whether a scroller draws anything at one of its edges: the pixels of a strip
@@ -157,12 +215,36 @@ test.describe('Sideways scrollers carry a cue (#63)', () => {
         expect(held.length).toBeGreaterThan(1);
     });
 
-    test('the list pages wrap their tables in a scroller that carries the cue', async ({ adminPage: page }) => {
-        await page.setViewportSize(PHONE);
-        for (const listPage of ['/tarmar/characters/', '/tarmar/accounts/users/']) {
-            await page.goto(listPage);
-            const held = await expectEveryScrollerCued(page);
-            expect(held.filter((label) => label.includes('table-wrap')), listPage).toHaveLength(1);
+    test('the list pages wrap their tables in a scroller that carries the cue', async ({ adminPage: page }, testInfo) => {
+        const owner = cueOwnerFor(testInfo);
+        const { ownerId, unfinished, reviewId } = seedCueOwner(owner, TEST_ADMIN);
+        try {
+            await page.setViewportSize(PHONE);
+            const lists = [
+                { path: `/tarmar/characters/?user=${ownerId}`, widest: `td.cell-name:has-text("${unfinished}") .incomplete-mark` },
+                { path: '/tarmar/accounts/users/', widest: `tr:has(td.cell-name a:text-is("${owner.username}")) .email-unconfirmed` },
+                { path: '/tarmar/gm/reviews/', widest: `tr[data-review-id="${reviewId}"] .gm-reviews-failure` },
+            ];
+            for (const list of lists) {
+                await page.goto(list.path);
+                // The widest row is on the page, and its card holds every
+                // piece of it: a value a few pixels past the edge is cut off
+                // with too little hidden to show the cue (#313).
+                await expect(page.locator(list.widest).first()).toBeVisible();
+                const scroller = page.locator('.table-wrap.scroll-cue');
+                expect(
+                    await scroller.evaluate((element) => element.scrollWidth - element.clientWidth),
+                    `${list.path} runs past a phone's card`
+                ).toBe(0);
+                const held = await expectEveryScrollerCued(page);
+                expect(held.filter((label) => label.includes('table-wrap')), list.path).toHaveLength(1);
+            }
+        } finally {
+            runDjangoShell(`
+from gm.models import GMReviewRequest
+GMReviewRequest.objects.filter(pk=${reviewId}).delete()
+${deleteSpecAccountsScript([owner])}
+`);
         }
     });
 

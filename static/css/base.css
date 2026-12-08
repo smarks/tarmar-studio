@@ -548,7 +548,14 @@ th {
    carried this block. Selectors name the table element as well as the class
    so they outrank a page sheet's one-class desktop rules (.users-table td),
    which load after this sheet. Page-specific cells (the character list's
-   checkbox and action wrap) add to it in their own sheet. */
+   checkbox and action wrap) add to it in their own sheet.
+   A card's cell is a flex row of its label and its value, and nothing in it
+   may push past the card: on a phone a cut-off end looks like an end, and
+   the few pixels it hides are too few to show the scroll cue (#313). So a
+   value of several pieces (a name and its "needs" marks, two status badges,
+   an address and its "(not confirmed)") is one span, which wraps its pieces
+   as text does, and a word too long for the card breaks rather than runs
+   past it. The label never shrinks: it is the one piece always read whole. */
 @media (max-width: 600px) {
     table.table-stack thead {
         display: none;
@@ -574,11 +581,13 @@ th {
         padding: 0.3rem 0;
         border: none;
         text-align: right;
+        overflow-wrap: anywhere;
     }
     table.table-stack td[data-label]::before {
         content: attr(data-label);
         font-weight: 600;
         color: var(--colour-ink-muted);
+        flex-shrink: 0;
     }
     table.table-stack .cell-name {
         font-size: 1.05rem;
