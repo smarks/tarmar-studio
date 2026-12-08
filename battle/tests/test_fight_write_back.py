@@ -12,6 +12,7 @@ ruling under the standing rule; Spencer may overrule).
 """
 
 import json
+import math
 from unittest import mock
 
 from django.urls import reverse
@@ -49,7 +50,13 @@ from characters import services as character_services
 from characters.models import Character
 from characters.services import FightReport
 from common.roles import AI_GAME_MASTER, GAME_MASTER
-from common.test_helpers import BaseTestCase, create_character, says, sentence_parts
+from common.test_helpers import (
+    BaseTestCase,
+    FacesRoller,
+    create_character,
+    says,
+    sentence_parts,
+)
 from gm.models import GMSession
 
 #: Enough turns for a one-on-one fight to be decided.
@@ -267,6 +274,92 @@ class FightWriteBackTest(BaseTestCase):
         )
         self.assertEqual(self.character.history[0]["old"], "Fatigue 59/59, Body 40/40")
         self.assertIn("(dead), killed in Duel", self.character.history[0]["new"])
+
+    def test_a_survival_save_the_board_rolls_holds_the_player_off_the_sheet(self):
+        """Spencer's ruling on #248: the board's save counts.
+
+        Corin comes onto the board dying, at minus half his Body, where a
+        save is due and unpenalized; at CON 18 it always holds. Unconscious,
+        he leaves the wolf the only one standing, so the turn whose phase 6
+        rolls his save ends the fight. Off the board, the player rolls no
+        second save on those pools; a Game Master may call one.
+        """
+        self.character = create_character(self.player, name="Corin", constitution=18)
+        _fatigue, body = self.character.pools()
+        Character.objects.filter(pk=self.character.pk).update(
+            body_damage=body + math.ceil(body / 2)
+        )
+        battle, events = advance_turn(self.make_battle().pk)
+        self.assertEqual(battle.status, Battle.STATUS_FINISHED)
+        self.assertTrue(
+            any(
+                event.payload.get("purpose") == profiles.SURVIVAL_ROLL_PURPOSE
+                for event in events
+            )
+        )
+
+        stored = Character.objects.get(pk=self.character.pk)
+        self.assertTrue(stored.is_alive)
+        assert stored.condition is not None
+        self.assertEqual(stored.last_survival_save_pools, stored.condition.pools)
+        self.assertEqual(
+            character_services.survival_save_refusal(stored, is_game_master=False),
+            character_services.survival_save_already_rolled(),
+        )
+        with self.assertRaisesMessage(
+            character_services.CharacterChangeError,
+            character_services.survival_save_already_rolled(),
+        ):
+            character_services.roll_survival_save(self.character.pk, actor=self.player)
+        called = character_services.roll_survival_save(
+            self.character.pk,
+            actor=self.game_master,
+            roller=FacesRoller(1, 1, 1),
+            is_game_master=True,
+        )
+        self.assertTrue(called.character.is_alive)
+
+    def test_a_survival_save_that_kills_on_the_board_is_recorded_too(self):
+        self.kill_on_the_board(self.make_battle())
+        stored = Character.objects.get(pk=self.character.pk)
+        assert stored.condition is not None
+        self.assertEqual(stored.last_survival_save_pools, stored.condition.pools)
+
+    def test_only_the_figures_phase_6_rolled_for_are_survival_savers(self):
+        """Read off the turn's end: a figure down at a save's pools, and a
+        figure whose death cites a survival roll; not one a runaway killed."""
+        battle = self.make_battle()
+        state = tarmar_state(battle)
+        corin, foe = state.combatants
+        survival_roll = {
+            "sequence": 41,
+            "event_type": profiles.ROLL_EVENT_TYPE,
+            "payload": {"purpose": profiles.SURVIVAL_ROLL_PURPOSE},
+        }
+        profile = profiles.for_battle(battle)
+        self.assertEqual(profile.survival_savers(state, [survival_roll]), frozenset())
+
+        # Down but above every save's pools: phase 6 rolled nothing for it.
+        corin.body = 0
+        corin.conscious = False
+        self.assertIsNone(
+            profiles.tarmar_engine_profile().reactions.survival_save_penalty(corin)
+        )
+        self.assertEqual(profile.survival_savers(state, [survival_roll]), frozenset())
+
+        corin.body = -math.ceil(corin.max_body / 2)
+        corin.conscious = False
+        foe.alive = False
+        foe.fatal_chain = [40]
+        self.assertEqual(
+            profile.survival_savers(state, [survival_roll]),
+            frozenset({corin.combatant_id}),
+        )
+        foe.fatal_chain = [40, 41]
+        self.assertEqual(
+            profile.survival_savers(state, [survival_roll]),
+            frozenset({corin.combatant_id, foe.combatant_id}),
+        )
 
     def test_losses_add_to_the_record_rather_than_overwrite_it(self):
         # Hurt in this fight, then (between its turns) hurt somewhere else:

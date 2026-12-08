@@ -22,10 +22,14 @@ from django.core import mail
 from django.test import Client, TestCase, override_settings
 
 from accounts.models import User
-from accounts.views import PasswordResetView
+from accounts.views import PasswordResetConfirmView, PasswordResetView
 from common.models import RateLimitCounter
 from common.public_paths import is_public_path
-from common.test_helpers import TEST_PASSWORD, without_per_request_tokens
+from common.test_helpers import (
+    TEST_PASSWORD,
+    account_changed_after_read,
+    without_per_request_tokens,
+)
 
 if TYPE_CHECKING:
     # The test client's response type exists only in django-stubs.
@@ -281,6 +285,52 @@ class PasswordResetConfirmTest(PasswordResetTestCase):
     def emailed_uid(self) -> str:
         self.request_reset()
         return self.emailed_path().split("/")[-3]
+
+
+class ResetSavesOnlyThePasswordTest(PasswordResetTestCase):
+    """A reset writes the password column and nothing else (issue #247).
+
+    The confirm page reads the account when the request arrives. Django's
+    form then saved every column as it had been read, so a role granted or
+    revoked, or a profile field saved, while the request was in flight was
+    put back, and both requests answered success.
+    """
+
+    def reset_while_the_row_changes(self, **columns: object) -> User:
+        """Reset the password, with ``columns`` written after the page reads.
+
+        Args:
+            **columns: What lands on the account mid-request.
+
+        Returns:
+            The account as stored afterwards.
+        """
+        self.request_reset()
+        set_password_path = self.client.get(self.emailed_path())["Location"]
+        with account_changed_after_read(
+            PasswordResetConfirmView, "get_user", self.user.pk, **columns
+        ):
+            response = self.client.post(
+                set_password_path,
+                {"new_password1": NEW_PASSWORD, "new_password2": NEW_PASSWORD},
+            )
+        self.assertRedirects(response, COMPLETE_URL)
+        stored = User.objects.get(pk=self.user.pk)
+        self.assertTrue(stored.check_password(NEW_PASSWORD))
+        return stored
+
+    def test_a_role_granted_mid_reset_stays_granted(self) -> None:
+        self.assertFalse(self.user.is_dm)
+        self.assertTrue(self.reset_while_the_row_changes(is_dm=True).is_dm)
+
+    def test_a_role_revoked_mid_reset_stays_revoked(self) -> None:
+        User.objects.filter(pk=self.user.pk).update(is_role_admin=True)
+        stored = self.reset_while_the_row_changes(is_role_admin=False)
+        self.assertFalse(stored.is_role_admin)
+
+    def test_a_profile_field_saved_mid_reset_stays_saved(self) -> None:
+        stored = self.reset_while_the_row_changes(real_name="Wren Ashdown")
+        self.assertEqual(stored.real_name, "Wren Ashdown")
 
 
 class PasswordResetCompleteTest(TestCase):

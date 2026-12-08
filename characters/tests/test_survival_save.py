@@ -16,10 +16,11 @@ from battle.services import create_battle
 from characters import services
 from characters.models import Character
 from characters.services import (
-    NO_SURVIVAL_SAVE_DUE,
-    SURVIVAL_SAVE_ALREADY_ROLLED,
     CharacterChangeError,
+    no_survival_save_due,
     roll_survival_save,
+    survival_save_already_rolled,
+    survival_save_on_the_board,
     survival_save_refusal,
 )
 from common.test_helpers import BaseTestCase, FacesRoller, create_character
@@ -121,7 +122,7 @@ class SurvivalSaveTest(BaseTestCase):
         )
         for _press in range(2):
             with self.assertRaisesMessage(
-                CharacterChangeError, SURVIVAL_SAVE_ALREADY_ROLLED
+                CharacterChangeError, survival_save_already_rolled()
             ):
                 roll_survival_save(self.character.pk, actor=self.player)
         # A wound taken since (the pools changed) is a new state: a new save.
@@ -159,7 +160,9 @@ class SurvivalSaveTest(BaseTestCase):
             character_ids=(self.character.pk,),
             writes_to_records=True,
         )
-        with self.assertRaisesMessage(CharacterChangeError, "is fighting on the board"):
+        with self.assertRaisesMessage(
+            CharacterChangeError, survival_save_on_the_board(self.character.name)
+        ):
             roll_survival_save(
                 self.character.pk, actor=self.player, is_game_master=True
             )
@@ -184,10 +187,10 @@ class SurvivalSaveTest(BaseTestCase):
     def test_no_save_is_due_above_minus_half_a_pool(self) -> None:
         self.character.body_damage = self.body
         self.character.save()
-        with self.assertRaisesMessage(CharacterChangeError, NO_SURVIVAL_SAVE_DUE):
+        with self.assertRaisesMessage(CharacterChangeError, no_survival_save_due()):
             roll_survival_save(self.character.pk, actor=self.player)
         incomplete = create_character(self.player, name="Nobody", fatigue_roll=None)
-        with self.assertRaisesMessage(CharacterChangeError, NO_SURVIVAL_SAVE_DUE):
+        with self.assertRaisesMessage(CharacterChangeError, no_survival_save_due()):
             services.apply_survival_save(incomplete)
 
 
@@ -225,7 +228,7 @@ class SurvivalSaveEndpointTest(BaseTestCase):
             # in words; the Game Master may call another.
             again = self.post_as(self.player)
             self.assertEqual(again.status_code, 400)
-            self.assertEqual(again.json()["error"], SURVIVAL_SAVE_ALREADY_ROLLED)
+            self.assertEqual(again.json()["error"], survival_save_already_rolled())
             self.assertIn(
                 "survival-save-refused",
                 self.client.get(self.sheet_url).content.decode(),
@@ -239,7 +242,7 @@ class SurvivalSaveEndpointTest(BaseTestCase):
         self.character.save()
         response = self.post_as(self.player)
         self.assertEqual(response.status_code, 400)
-        self.assertEqual(response.json()["error"], NO_SURVIVAL_SAVE_DUE)
+        self.assertEqual(response.json()["error"], no_survival_save_due())
 
     def test_the_sheet_offers_it_only_while_it_is_due_and_to_an_editor(self) -> None:
         self.login_as(self.player)

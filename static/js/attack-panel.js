@@ -16,7 +16,7 @@
  * [attack_breakdown], issue #297), handed over in the config block: each row's
  * label, and a sentence per line whose {names} this fills.
  *
- * postWithCsrf/csrfToken/uiNotify/filledWords/roleName come from api.js,
+ * postWithCsrf/csrfToken/uiNotify/filledWords/filledWithRoleNames come from api.js,
  * which base.html loads in <head>.
  * Node/Jest has no shared script scope, so require it there.
  */
@@ -132,9 +132,7 @@ if (typeof module !== 'undefined' && module.exports) {
         }
         if (attack.severe) rows.push([WORDS.severe_label, WORDS.severe_line]);
         if (attack.bleeding) {
-            rows.push([WORDS.bleeding_label, filledWords(WORDS.bleeding_line, {
-                dm: roleName('human', 'informal')
-            })]);
+            rows.push([WORDS.bleeding_label, filledWithRoleNames(WORDS.bleeding_line)]);
         }
         if (damage.multiplier > 0) {
             rows.push([WORDS.reaches_body_label,

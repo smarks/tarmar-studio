@@ -14,7 +14,8 @@
  *   on the board, and the log says why.
  * - #839: a dying character's survival save is rolled from the sheet, once
  *   for these wounds; #228: still once after more changes than the history
- *   keeps.
+ *   keeps; #248: a save the board rolled counts as that one, and a Game
+ *   Master may still call another.
  * - #861: Luck is spent once per session per level from the Characters tab.
  * - #844: a character with no weapon is named on the sheet and in the Battle
  *   tab, and buying one clears the sheet's line without a reload.
@@ -162,7 +163,7 @@ users.delete()
         await expect(aldwin.locator('.combatant-controller')).toHaveText(ownManualLine);
         await expect(page.locator('#battle-log'))
             .toContainText(battleLine('services', 'seat_taken', {
-                game_master: run.master.username, name: aldwinName, owner: run.player.username,
+                taker: run.master.username, name: aldwinName, owner: run.player.username,
             }));
 
         const { context, page: player } = await secondPage(browser, run.player);
@@ -295,6 +296,7 @@ mira = create_character(master, name=name('Restart Mira'), equipment=${DAGGER})`
 dain = create_character(player, name=name('Save Dain'), constitution=18)
 dain.body_damage = dain.body + (dain.body + 1) // 2
 dain.save()`);
+        const alreadyRolled = refusal('characters', 'services', 'survival_save_already_rolled');
         await loginAs(page, run.player);
         await page.goto(`/tarmar/characters/${ids.dain}/`);
         const button = page.locator('#roll-survival-save-btn');
@@ -309,7 +311,7 @@ dain.save()`);
         // CON 18: this save always holds, and the next waits on the pools.
         await expect(page.locator('#roll-survival-save-btn')).toHaveCount(0);
         await expect(page.locator('#survival-save-refused'))
-            .toContainText('The survival save for these wounds is already rolled');
+            .toContainText(alreadyRolled);
 
         // #228: more ordinary changes than the history keeps push the save's
         // entry out of it; the save is still the one for these wounds.
@@ -324,7 +326,46 @@ assert not any(entry['field'] == SURVIVAL_SAVE_FIELD for entry in Character.obje
         await page.reload();
         await expect(page.locator('#roll-survival-save-btn')).toHaveCount(0);
         await expect(page.locator('#survival-save-refused'))
-            .toContainText('The survival save for these wounds is already rolled');
+            .toContainText(alreadyRolled);
+    });
+
+    test('#248: a survival save the board rolled holds the player off the sheet', async ({ page, browser }) => {
+        const run = runFor();
+        const corinName = run.named('Board Corin');
+        // At minus half his Body a save is due, unpenalized; at CON 18 it
+        // always holds. Down from the start, he leaves the wolf the only one
+        // standing, so the turn whose phase 6 rolls his save ends the fight.
+        const ids = run.seed(`
+corin = create_character(player, name=name('Board Corin'), constitution=18, equipment=${DAGGER})
+corin.body_damage = corin.body + (corin.body + 1) // 2
+corin.save()`);
+        const alreadyRolled = refusal('characters', 'services', 'survival_save_already_rolled');
+        await loginAs(page, run.master);
+        await page.goto('/tarmar/gm/');
+        await attachAndFight(page, [corinName], 'a gray wolf');
+        await advanceTurn(page);
+        await expect(page.locator('#battle-status')).toHaveText('Finished');
+        await expect(page.locator('#battle-log')).toContainText(`${corinName} clings to life (survival save made)`);
+
+        const { context, page: player } = await secondPage(browser, run.player);
+        try {
+            await player.goto(`/tarmar/characters/${ids.corin}/`);
+            await expect(player.locator('#roll-survival-save-btn')).toHaveCount(0);
+            await expect(player.locator('#survival-save-refused'))
+                .toContainText(alreadyRolled);
+        } finally {
+            await context.close();
+        }
+
+        // The Game Master may call another on the same wounds.
+        await page.goto(`/tarmar/characters/${ids.corin}/`);
+        await page.locator('#roll-survival-save-btn').click();
+        await Promise.all([
+            page.waitForEvent('load'),
+            page.locator('.notice-confirm').getByRole('button', { name: 'Roll the save' }).click(),
+        ]);
+        await expect(page.locator('#dice-log')).toContainText('Survival save at Fatigue');
+        await expect(page.locator('#recent-changes')).toContainText('survival save, 3d6');
     });
 
     test('#861: Luck is spent once per session per level', async ({ page }) => {

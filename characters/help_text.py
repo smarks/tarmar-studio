@@ -49,7 +49,7 @@ from characters.skill_rules import skill_rules
 from characters.skills import ARCANE_SKILL_NAME
 from common.number_words import number_in_words
 from common.prose_list import listed_in_words
-from common.roles import ROLE_PLACEHOLDER_VALUES
+from common.roles import with_role_names
 from reference.rules_file import derived_from_rules
 
 if TYPE_CHECKING:
@@ -64,19 +64,6 @@ WRITTEN_KEY_SUFFIX = "_help"
 #: What ends the ``[help_text]`` key that says what an attribute governs:
 #: ``strength_governs`` for STR, and so on for each field name.
 GOVERNS_KEY_SUFFIX = "_governs"
-
-
-def _said(sentence: str, **values: object) -> str:
-    """A configured sentence with its ``{names}`` filled.
-
-    Every sentence may name the roles, so each is filled with them whether it
-    does or not; a name a sentence leaves out is simply unused.
-
-    Args:
-        sentence: The configured sentence.
-        **values: What fills the sentence's other names.
-    """
-    return sentence.format(**ROLE_PLACEHOLDER_VALUES, **values)
 
 
 def _written_help(words: "HelpTextWords") -> Mapping[str, str]:
@@ -97,7 +84,7 @@ def _written_help(words: "HelpTextWords") -> Mapping[str, str]:
         CASTING_DICE_NAME: CASTING_DICE,
     }
     return {
-        word_field.name.removesuffix(WRITTEN_KEY_SUFFIX): _said(
+        word_field.name.removesuffix(WRITTEN_KEY_SUFFIX): with_role_names(
             getattr(words, word_field.name), **dice
         )
         for word_field in fields(words)
@@ -188,12 +175,12 @@ def _attribute_help(
 def _fatigue_help(words: "HelpTextWords") -> str:
     """Fatigue's help, with the canon's sum."""
     formula = character_rules().fatigue_roll.formula(words.fatigue_roll_term)
-    return _said(words.fatigue, formula=formula)
+    return with_role_names(words.fatigue, formula=formula)
 
 
 def _fatigue_roll_help(words: "HelpTextWords") -> str:
     """The Fatigue roll's help, with the canon's dice."""
-    return _said(words.fatigue_roll, dice=character_rules().fatigue_roll.dice)
+    return with_role_names(words.fatigue_roll, dice=character_rules().fatigue_roll.dice)
 
 
 def _wealth_level_help(words: "HelpTextWords") -> str:
@@ -201,7 +188,7 @@ def _wealth_level_help(words: "HelpTextWords") -> str:
     coins = ", ".join(
         f"{row.label} {row.coin_text}" for row in character_rules().wealth.rows
     )
-    return _said(words.wealth_level, coins=coins)
+    return with_role_names(words.wealth_level, coins=coins)
 
 
 def _origin_grant_moves(words: "HelpTextWords") -> str:
@@ -209,7 +196,7 @@ def _origin_grant_moves(words: "HelpTextWords") -> str:
     points = character_rules().location.skill_points
     if points == 1:
         return words.grant_moves_one
-    return _said(words.grant_moves_many, points=number_in_words(points))
+    return with_role_names(words.grant_moves_many, points=number_in_words(points))
 
 
 def _origin_grants(words: "HelpTextWords", or_word: str) -> str:
@@ -227,13 +214,15 @@ def _origin_grants(words: "HelpTextWords", or_word: str) -> str:
     for row in character_rules().location.rows:
         if not row.skills:
             continue
-        grant = _said(
+        grant = with_role_names(
             words.origin_grant, origin=row.label, skills=f" {or_word} ".join(row.skills)
         )
         if len(row.skills) > 1:
-            grant = _said(words.origin_grant_choice, grant=grant)
+            grant = with_role_names(words.origin_grant_choice, grant=grant)
         grants.append(grant)
-    return _said(words.origin_grants, grants="; ".join(grants)) if grants else ""
+    return (
+        with_role_names(words.origin_grants, grants="; ".join(grants)) if grants else ""
+    )
 
 
 def _game_master_origin_help(words: "HelpTextWords") -> str:
@@ -242,7 +231,7 @@ def _game_master_origin_help(words: "HelpTextWords") -> str:
     origins = game_master_origins_in_words(character_rules())
     if not origins:
         return ""
-    return _said(words.game_master_origin, origins=origins)
+    return with_role_names(words.game_master_origin, origins=origins)
 
 
 def _hardest_origin_help(words: "HelpTextWords") -> str:
@@ -264,7 +253,7 @@ def _hardest_origin_help(words: "HelpTextWords") -> str:
     hardest = [row.label for row in checked if row.literacy_modifier == largest]
     if len(hardest) != 1:
         return ""
-    return _said(words.hardest_origin, origin=hardest[0])
+    return with_role_names(words.hardest_origin, origin=hardest[0])
 
 
 def _location_help(words: "HelpTextWords", or_word: str) -> str:
@@ -276,7 +265,7 @@ def _location_help(words: "HelpTextWords", or_word: str) -> str:
         words: The configured help words.
         or_word: The word between a grant's skills ("or").
     """
-    rules = _said(
+    rules = with_role_names(
         words.location_rules,
         moves=_origin_grant_moves(words),
         dice=character_rules().literacy_roll.dice,
@@ -315,7 +304,7 @@ def _multiple_in_words(words: "HelpTextWords", multiple: int) -> str:
         multiple: The multiple, over one.
     """
     named = {2: words.cost_double, 3: words.cost_triple}
-    return named.get(multiple) or _said(words.cost_times, multiplier=multiple)
+    return named.get(multiple) or with_role_names(words.cost_times, multiplier=multiple)
 
 
 def _free_skill_points_help(words: "HelpTextWords") -> str:
@@ -329,13 +318,13 @@ def _free_skill_points_help(words: "HelpTextWords") -> str:
     arcane_cost = (
         ""
         if multiple == 1
-        else _said(
+        else with_role_names(
             words.arcane_cost,
             skill=ARCANE_SKILL_NAME.title(),
             multiple=_multiple_in_words(words, multiple),
         )
     )
-    entry = _said(words.free_skill_points, arcane_cost=arcane_cost)
+    entry = with_role_names(words.free_skill_points, arcane_cost=arcane_cost)
     started = _game_master_started_help(words.game_master_started_skills)
     return " ".join(part for part in (entry, started) if part)
 
@@ -348,7 +337,7 @@ def _skill_check_help(words: "HelpTextWords") -> str:
         words: The configured help words.
     """
     check = skill_rules().skill_check
-    return _said(
+    return with_role_names(
         words.skill_check,
         dice=check.dice,
         success=check.natural_success,
@@ -363,7 +352,7 @@ def _load_bound(words: "HelpTextWords", multiplier: float | None) -> str:
         return words.load_bound_above
     if multiplier == 1:
         return words.load_bound_strength
-    return _said(words.load_bound_multiple, multiplier=f"{multiplier:g}")
+    return with_role_names(words.load_bound_multiple, multiplier=f"{multiplier:g}")
 
 
 def _encumbrance_help(words: "HelpTextWords") -> str:
@@ -373,13 +362,13 @@ def _encumbrance_help(words: "HelpTextWords") -> str:
     for position, level in enumerate(equipment_rules().encumbrance.levels):
         name = level.key if position else f"{level.key[:1].upper()}{level.key[1:]}"
         level_texts.append(
-            _said(
+            with_role_names(
                 words.encumbrance_level,
                 level=name,
                 bound=_load_bound(words, level.max_multiplier),
             )
         )
-    return _said(words.encumbrance, levels=", ".join(level_texts))
+    return with_role_names(words.encumbrance, levels=", ".join(level_texts))
 
 
 def _movement_help(words: "HelpTextWords") -> str:
@@ -387,7 +376,7 @@ def _movement_help(words: "HelpTextWords") -> str:
     rules = equipment_rules()
     gaits = rules.gaits
     distances = ", ".join(
-        _said(
+        with_role_names(
             words.movement_distance,
             gait=gait.title(),
             distance=gaits.base_distances[gait],
@@ -396,7 +385,7 @@ def _movement_help(words: "HelpTextWords") -> str:
     )
     caps = "".join(
         "; "
-        + _said(
+        + with_role_names(
             words.movement_cap,
             level=level.key.title(),
             gait=gaits.slowest.title(),
@@ -405,7 +394,7 @@ def _movement_help(words: "HelpTextWords") -> str:
         for level in rules.encumbrance.levels
         if level.walk_limit is not None
     )
-    return _said(words.movement, distances=distances, caps=caps)
+    return with_role_names(words.movement, distances=distances, caps=caps)
 
 
 def _build_help(

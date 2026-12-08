@@ -20,7 +20,7 @@ from unittest.mock import patch
 
 from characters import services
 from characters.models import MAX_HISTORY_ENTRIES, Character
-from characters.services import SURVIVAL_SAVE_ALREADY_ROLLED, SURVIVAL_SAVE_FIELD
+from characters.services import SURVIVAL_SAVE_FIELD, survival_save_already_rolled
 from common.roles import AI_GAME_MASTER, GAME_MASTER
 from common.rolling import RollRecord
 from common.test_helpers import create_character
@@ -193,7 +193,7 @@ class PlayersRollTest(ExecutorTestCase):
         self.assertIn("survival save, 3d6: [3, 3, 3] = 9 ≤ 12", first.result)
         self.assertIn("survives this turn", first.result)
         self.assertFalse(second.ran)
-        self.assertEqual(second.error, SURVIVAL_SAVE_ALREADY_ROLLED)
+        self.assertEqual(second.error, survival_save_already_rolled())
         self.dain.refresh_from_db()
         self.assertTrue(self.dain.is_alive)
         self.assertEqual(self.dain.history[-1]["field"], SURVIVAL_SAVE_FIELD)
@@ -224,7 +224,7 @@ class PlayersRollTest(ExecutorTestCase):
             plan({"action": "survival_save", "character_id": self.dain.pk})
         )
         self.assertFalse(outcome.results[0].ran)
-        self.assertEqual(outcome.results[0].error, SURVIVAL_SAVE_ALREADY_ROLLED)
+        self.assertEqual(outcome.results[0].error, survival_save_already_rolled())
 
 
 class GameMastersRollTest(ExecutorTestCase):

@@ -163,13 +163,25 @@ global.TEST_ROLE_NAMES = {
     informal: 'Robot-Short', informal_plural: 'Robot-Shorts',
   },
 };
-beforeEach(() => {
-  let block = document.getElementById('role-names');
+// The role-placeholders block base.html writes beside it
+// (common.role_names.role_placeholders), which api.js's filledWithRoleNames
+// reads: each placeholder with the name it stands for, under the names above.
+global.TEST_ROLE_PLACEHOLDERS = {
+  ai_game_master: global.TEST_ROLE_NAMES.ai.formal,
+  dm: global.TEST_ROLE_NAMES.human.informal,
+  game_master: global.TEST_ROLE_NAMES.human.formal,
+};
+function installJsonBlock(id, content) {
+  let block = document.getElementById(id);
   if (!block) {
     block = document.createElement('script');
-    block.id = 'role-names';
+    block.id = id;
     block.type = 'application/json';
     document.head.appendChild(block);
   }
-  block.textContent = JSON.stringify(global.TEST_ROLE_NAMES);
+  block.textContent = JSON.stringify(content);
+}
+beforeEach(() => {
+  installJsonBlock('role-names', global.TEST_ROLE_NAMES);
+  installJsonBlock('role-placeholders', global.TEST_ROLE_PLACEHOLDERS);
 });

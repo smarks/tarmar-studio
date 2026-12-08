@@ -2254,6 +2254,7 @@ def fight_reports(
     turn: int,
     closes: str = "",
     started: dict[int, profiles.FigureVitals] | None = None,
+    survival_savers: frozenset[int] = frozenset(),
 ) -> list[FightReport]:
     """What the board did to each saved character between two snapshots.
 
@@ -2283,6 +2284,10 @@ def fight_reports(
             when the fight's history line is due, else ``""``.
         started: The figures' vitals when the fight began, the history
             line's old value when the fight ends.
+        survival_savers: The figures whose survival save the reported turn
+            rolled (:meth:`~battle.profiles.BattleProfile.survival_savers`),
+            each reported with the pools it ended at, which are the pools
+            the save was rolled against (#248).
 
     Returns:
         The reports that change anything, in roster order.
@@ -2320,6 +2325,13 @@ def fight_reports(
         if start is None or end is None:
             continue
         began = (started or {}).get(combatant_id)
+        saved_against = (
+            (end.fatigue, end.body)
+            if combatant_id in survival_savers
+            and end.fatigue is not None
+            and end.body is not None
+            else None
+        )
         report = FightReport(
             character_id=character_id,
             fight=battle.name,
@@ -2336,6 +2348,7 @@ def fight_reports(
             started_mana=began.mana if began is not None else None,
             started_debt=began.debt if began is not None else None,
             author=author,
+            survival_save_pools=saved_against,
         )
         if report.changes_anything:
             reports.append(report)
@@ -3558,7 +3571,7 @@ def take_seat(
         event = _control_event(
             battle,
             words().services.seat_taken.format(
-                game_master=game_master.username,
+                taker=game_master.username,
                 name=seat.display_name,
                 owner=owner.username,
             ),
@@ -4079,6 +4092,9 @@ def _advance_turn_once(battle_id: int) -> tuple[Battle, list[BattleEvent]]:
                     if battle.writes_to_records and battle.initial_state_json
                     else None
                 ),
+                # A save the board rolled holds a player to it off the board
+                # too (Spencer's ruling on #248).
+                survival_savers=profile.survival_savers(state, raw_events),
             )
         )
         _note_withheld(battle)

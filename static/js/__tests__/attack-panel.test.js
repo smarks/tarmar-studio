@@ -298,7 +298,9 @@ describe('rendering', () => {
         const rows = breakdown();
         expect(rows.Confirmation).toBe('d20 18 = 23 — confirmed');
         expect(rows.Severe).toBeDefined();
-        expect(rows.Bleeding).toBeDefined();
+        // The {dm} in the line is the role's name from the page's
+        // role-placeholders block, as the server fills it (#247 review).
+        expect(rows.Bleeding).toBe(`Reported for the ${TEST_ROLE_NAMES.human.informal} to adjudicate`);
         expect(rows['Reaches Body']).toBe('yes');
     });
 

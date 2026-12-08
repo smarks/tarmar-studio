@@ -102,7 +102,7 @@ class SessionFightSeatsTest(BaseTestCase):
             self.seat_lines(),
             [
                 words().services.seat_taken.format(
-                    game_master="warden", name="Aldwin", owner="alice"
+                    taker="warden", name="Aldwin", owner="alice"
                 )
             ],
         )

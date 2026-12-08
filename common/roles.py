@@ -30,3 +30,23 @@ AI_DM: str = _NAMES.ai.informal
 #: Each role placeholder (``{game_master}``, ``{dm}``, ``{ai_game_master}``)
 #: with its name, built once, for the configured sentences that name a role.
 ROLE_PLACEHOLDER_VALUES: dict[str, str] = role_placeholders(_NAMES)
+
+
+def with_role_names(sentence: str, **fields: object) -> str:
+    """A configured sentence with its role names and other ``{names}`` filled.
+
+    Every role placeholder is offered whether the sentence names a role or
+    not; a name the sentence leaves out is simply unused.
+
+    Args:
+        sentence: The configured sentence.
+        **fields: What fills its other ``{names}``.
+
+    Returns:
+        The sentence as a person reads it.
+
+    Raises:
+        TypeError: A field shares a role placeholder's name; a sentence's
+            role names come from the configuration, never from its caller.
+    """
+    return sentence.format(**ROLE_PLACEHOLDER_VALUES, **fields)

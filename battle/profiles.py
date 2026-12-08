@@ -73,6 +73,11 @@ CLASSIC_UID_IS_ROW_PK = True
 #: turn as a whole" instead of inventing a phase the line may not belong to.
 CLASSIC_LINE_PHASE = 0
 
+#: The event type the engine writes a roll under, and the purpose its phase 6
+#: gives a survival save's roll (``TurnRunner.survival_saves``).
+ROLL_EVENT_TYPE = "roll"
+SURVIVAL_ROLL_PURPOSE = "survival"
+
 
 @dataclass(frozen=True)
 class FigureVitals:
@@ -156,6 +161,19 @@ class BattleProfile:
 
     def figure_vitals(self, state) -> dict[int, FigureVitals]:
         """Every figure's :class:`FigureVitals`, keyed by ``BattleCombatant`` pk."""
+        raise NotImplementedError
+
+    def survival_savers(self, state, events: list[dict]) -> frozenset[int]:
+        """The figures whose survival save the turn just run rolled (#248).
+
+        Keyed by ``BattleCombatant`` pk. A save the board rolls counts toward
+        the rule that holds a player to one survival save per state of the
+        pools (Spencer's ruling on #248), so the record has to hear of it.
+
+        Args:
+            state: The board as the turn left it.
+            events: The turn's events, as :meth:`run_turn` returned them.
+        """
         raise NotImplementedError
 
     def actor_id(self, actor):
@@ -293,6 +311,39 @@ class TarmarProfile(BattleProfile):
             )
             for combatant in state.combatants
         }
+
+    def survival_savers(self, state: BattleState, events: list[dict]) -> frozenset[int]:
+        """Who phase 6 rolled a survival save for, read off the turn's end.
+
+        Phase 6 is the turn's last, and its saves its last step
+        (``TurnRunner.survival_saves``): a figure alive, unconscious and at
+        a save's pools is one it rolled for, and nothing after the save moves
+        those pools. A figure the save killed is told apart from one a
+        working's runaway killed by the roll its death cites last
+        (``fatal_chain``). The events name a figure only by its name, which
+        two figures may share, so it is not read from them.
+        """
+        reactions = tarmar_engine_profile().reactions
+        survival_rolls = {
+            event["sequence"]
+            for event in events
+            if event["event_type"] == ROLL_EVENT_TYPE
+            and event["payload"].get("purpose") == SURVIVAL_ROLL_PURPOSE
+        }
+        return frozenset(
+            combatant.combatant_id
+            for combatant in state.combatants
+            if (
+                combatant.alive
+                and not combatant.conscious
+                and reactions.survival_save_penalty(combatant) is not None
+            )
+            or (
+                not combatant.alive
+                and bool(combatant.fatal_chain)
+                and combatant.fatal_chain[-1] in survival_rolls
+            )
+        )
 
     def actor_id(self, actor):
         return actor.combatant_id
@@ -471,6 +522,11 @@ class ClassicProfile(BattleProfile):
             self.actor_id(figure): FigureVitals(alive=not figure.is_dead)
             for figure in state.figures
         }
+
+    def survival_savers(self, state, events: list[dict]) -> frozenset[int]:
+        """Nobody: classic rules roll no survival save, and carry no pools
+        back to the record to hold one against."""
+        return frozenset()
 
     def actor_id(self, actor):
         try:
