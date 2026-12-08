@@ -5,7 +5,7 @@ from django.template import Context, Template
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
-from common.test_helpers import mark_gate_passed
+from common.test_helpers import mark_gate_passed, menu_of
 
 ARENA_HOST = "melee.example.com"
 
@@ -72,9 +72,7 @@ class MenuAccountPartialTest(TestCase):
     """Both theme branches share the account links, each with its own extras."""
 
     def menu_of(self, response) -> str:
-        html = response.content.decode()
-        start = html.index('<nav class="menu" id="menu">')
-        return html[start : html.index("</nav>", start)]
+        return menu_of(response.content.decode())
 
     def admin(self):
         user = get_user_model().objects.create_user(

@@ -1,5 +1,8 @@
 """Tests for host-driven presentation themes (issue #265)."""
 
+from pathlib import Path
+
+from django.conf import settings
 from django.test import Client, TestCase, override_settings
 
 from common.test_helpers import mark_gate_passed
@@ -48,6 +51,33 @@ class ThemeForHostTest(TestCase):
             theme_for_host("melee.example.com", {"melee.example.com": "no-such-theme"}),
             DEFAULT_THEME,
         )
+
+
+class ThemeMenuTest(TestCase):
+    """``Theme.has_arena_menu``: the one reading of ``nav`` the pages branch on."""
+
+    def test_only_the_arenas_theme_has_the_arenas_menu(self):
+        self.assertTrue(CLASSIC_ARENA_THEME.has_arena_menu)
+        self.assertFalse(TARMAR_THEME.has_arena_menu)
+
+    def test_no_template_reads_the_nav_key_for_itself(self):
+        """``base.html`` and its account links ask the property, so a third
+        menu would be decided in one place (issue #312)."""
+        root = Path(settings.BASE_DIR)
+        # The project's templates and each app's own.
+        templates = [
+            *root.glob("templates/**/*.html"),
+            *root.glob("*/templates/**/*.html"),
+        ]
+        self.assertGreater(len(templates), 0)
+
+        readers = [
+            str(template.relative_to(root))
+            for template in templates
+            if "theme.nav" in template.read_text(encoding="utf-8")
+        ]
+
+        self.assertEqual(readers, [])
 
 
 @override_settings(

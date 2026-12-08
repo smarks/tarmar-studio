@@ -33,6 +33,9 @@
 
 const { test, expect } = require('./fixtures');
 const {
+    PHONE_SCREEN, SMALL_PHONE_SCREEN, inEitherFont, expectTouchTarget,
+} = require('./phone-layout');
+const {
     readDjangoJson,
     runDjangoShell,
     specClientAddress,
@@ -151,24 +154,15 @@ test('the gate offers its hint under the refusal after enough wrong guesses', as
  * give it up.
  */
 const PHONE_SCREENS = [
-    { name: 'a phone', width: 390, height: 664, oneScreen: true, picture: 'above', pictureWithHint: true },
-    { name: 'a small phone', width: 320, height: 568, oneScreen: true, picture: 'above', pictureWithHint: false },
+    { name: 'a phone', ...PHONE_SCREEN, oneScreen: true, picture: 'above', pictureWithHint: true },
+    { name: 'a small phone', ...SMALL_PHONE_SCREEN, oneScreen: true, picture: 'above', pictureWithHint: false },
     { name: 'a phone on its side', width: 844, height: 390, oneScreen: false, picture: 'beside', pictureWithHint: true },
     { name: 'a small phone on its side', width: 664, height: 390, oneScreen: false, picture: 'beside', pictureWithHint: true },
     { name: 'the smallest phone on its side', width: 568, height: 320, oneScreen: false, picture: 'above, if there is room', pictureWithHint: false },
     { name: 'a phone with its keyboard up', width: 360, height: 300, oneScreen: false, picture: 'left out', pictureWithHint: false },
 ];
-/** The least a control may measure, top to bottom, for a thumb to hit it. */
-const TOUCH_TARGET_HEIGHT = 44;
 /** The smallest text a phone leaves alone when a field takes focus. */
 const FIELD_FONT_SIZE = 16;
-/**
- * A wide typeface forced on the whole page, so the fit is measured in more
- * than the font this machine happens to have: the page asks for the system's
- * sans-serif, which is narrow here and wide on the Linux machines that run
- * this spec for a merge. Verdana where there is one, DejaVu Sans where not.
- */
-const WIDE_FONT = '* { font-family: Verdana, "DejaVu Sans", sans-serif !important; }';
 
 /**
  * Nothing scrolls sideways, and on an upright phone the page is one screen.
@@ -190,7 +184,7 @@ async function expectToFit(page, screen, state) {
 }
 
 /**
- * The page fits in the font it asks for and in a wide one.
+ * The page fits in the font it asks for and in a wide one (inEitherFont).
  * @param {import('@playwright/test').Page} page
  * @param {{oneScreen: boolean}} screen - one of PHONE_SCREENS
  * @param {string} state - names the state in a failure
@@ -198,15 +192,10 @@ async function expectToFit(page, screen, state) {
  *     that has to hold in each font, given the state's name for a failure
  */
 async function expectToFitInEitherFont(page, screen, state, alsoExpect = null) {
-    await expectToFit(page, screen, state);
-    if (alsoExpect) await alsoExpect(state);
-    const wideFont = await page.addStyleTag({ content: WIDE_FONT });
-    try {
-        await expectToFit(page, screen, `${state}, in a wide font`);
-        if (alsoExpect) await alsoExpect(`${state}, in a wide font`);
-    } finally {
-        await wideFont.evaluate(style => style.remove());
-    }
+    await inEitherFont(page, async (font) => {
+        await expectToFit(page, screen, `${state}${font}`);
+        if (alsoExpect) await alsoExpect(`${state}${font}`);
+    });
 }
 
 /**
@@ -230,17 +219,6 @@ async function expectToFitWithAnyHint(page, screen, hints, state, alsoExpect = n
         await hintParagraph.evaluate((paragraph, text) => { paragraph.textContent = text; }, hint);
         await expectToFitInEitherFont(page, screen, `${state}, hint ${index + 1} of ${hints.length}`, alsoExpect);
     }
-}
-
-/**
- * The control is tall enough for a thumb.
- * @param {import('@playwright/test').Locator} control
- * @param {string} name - names the control in a failure
- */
-async function expectTouchTarget(control, name) {
-    const box = await control.boundingBox();
-    expect(box, `${name} is not drawn`).not.toBeNull();
-    expect(box.height, `${name} is too short to touch`).toBeGreaterThanOrEqual(TOUCH_TARGET_HEIGHT);
 }
 
 for (const screen of PHONE_SCREENS) {

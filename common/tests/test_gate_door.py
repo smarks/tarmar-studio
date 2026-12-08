@@ -34,7 +34,7 @@ from common.middleware import GateRateLimitMiddleware, door_help
 from common.public_paths import LOGIN_PATH
 from common.refusal_words import CommonRefusalWords, load_refusal_words, refusal_words
 from common.test_helpers import mark_gate_passed
-from common.theme import CLASSIC_ARENA_THEME, TARMAR_PICTURE, TARMAR_THEME, THEMES
+from common.theme import CLASSIC_ARENA_THEME, TARMAR_THEME, THEMES
 from common.wording import fixed_wording
 
 if TYPE_CHECKING:
@@ -379,26 +379,25 @@ class GateHelpLineTest(SimpleTestCase):
 
 
 @with_arena_host
-class ThePictureIsDeclaredOnceTest(TestCase):
-    """The door and the home page draw one picture, from one declaration."""
+class ThePictureIsTheDoorsAloneTest(TestCase):
+    """The picture is drawn on the door and nowhere past it; the mark, in the
+    header of every page, at the size its theme says."""
 
-    def test_the_door_carries_the_home_pages_picture(self) -> None:
-        self.assertIs(TARMAR_THEME.door_picture, TARMAR_PICTURE)
-
-    def test_the_home_page_draws_it_at_its_declared_size_on_either_host(self) -> None:
-        """The arena host serves the home page too, and its theme has no door
-        picture, so the page is handed the picture itself."""
+    def test_the_home_page_past_the_door_carries_no_picture_on_either_host(
+        self,
+    ) -> None:
+        """It led the home page until issue #312 moved it to the door. The
+        arena host serves that page too."""
+        picture = TARMAR_THEME.door_picture
+        assert picture is not None
         mark_gate_passed(self.client)
         for host in ("testserver", ARENA_HOST):
             with self.subTest(host=host):
                 response = self.client.get(GATED_PAGE, HTTP_HOST=host)
 
-                self.assertContains(
-                    response,
-                    f'src="{settings.STATIC_URL}{TARMAR_PICTURE.path}" alt="Tarmar" '
-                    f'class="hero-image" width="{TARMAR_PICTURE.width}" '
-                    f'height="{TARMAR_PICTURE.height}"',
-                )
+                self.assertEqual(response.status_code, 200)
+                self.assertNotContains(response, PICTURE_MARKUP)
+                self.assertNotContains(response, picture.path)
 
     def test_the_header_draws_the_mark_at_the_size_the_theme_says(self) -> None:
         mark = TARMAR_THEME.logo

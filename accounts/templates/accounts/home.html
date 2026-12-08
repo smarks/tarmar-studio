@@ -9,27 +9,56 @@
 {% endblock %}
 
 {% block content %}
-<a href="{% url 'reference:view' 'introduction' %}"><img src="{% static picture.path %}" alt="Tarmar" class="hero-image" width="{{ picture.width }}" height="{{ picture.height }}"></a>
-<nav class="home-nav">
-    <a href="{% url 'reference:view' 'introduction' %}">Introduction</a>
-    <a href="{% url 'reference:view' 'the-world-of-tarmar' %}">The World</a>
-    <a href="{% url 'characters:list' %}">Characters</a>
-    <a href="{% url 'reference:index' %}">Reference</a>
-    {# Battles is a player-facing page since #250/#305 (issue #339, item 1). #}
-    <a href="{% url 'battle:list' %}">Battles</a>
-    <a href="{% url 'gm:chat' %}">Play</a>
-    <a href="{{ feedback_url }}" target="_blank" rel="noopener" title="Found a problem or have an idea? Leave it as a GitHub issue (needs a free GitHub account).">Leave a comment</a>
-</nav>
-<section class="get-started">
-    <p class="tagline">Tarmar is a D&D homebrew fantasy role-playing game designed to be easy to play but rich with details and possibilities</p>
-    <ol>
-        <li>Read the <a href="{% url 'reference:view' 'introduction' %}">Introduction</a> to get a feel for the world.</li>
-        <li>Explore <a href="{% url 'reference:view' 'the-world-of-tarmar' %}">The World of Tarmar</a> &mdash; its lands, powers, and mysteries.</li>
-        <li><a href="{% url 'characters:create' %}">Create a character</a> to call your own.</li>
-        <li>Learn the <a href="{% url 'reference:view' 'public-rules/combat' %}">Combat</a> and <a href="{% url 'reference:view' 'public-rules/magic' %}">Magic</a> basics.</li>
-        <li><a href="{% url 'gm:chat' %}">Play</a> &mdash; sit down with the {% role_name "ai" "formal" %}.</li>
-    </ol>
-    <p class="more"><a href="{% url 'reference:view' 'get-started' %}">Full guide &rarr; Get Started</a></p>
+{% comment %}
+The front page (issue #312): what the game is, two paths, and a guide to the
+site. Every word comes from config/accounts-pages.toml through HomeView; this
+template only places them. The guide's rows, and which account each asks for,
+are accounts/home_guide.py's.
+{% endcomment %}
+<section class="home-about" aria-labelledby="home-heading">
+    <h1 id="home-heading">{{ home_words.heading }}</h1>
+    <p>{{ home_words.about_game }}</p>
+    <p>{{ home_words.about_world }}</p>
+    <p>{{ home_words.about_players }}</p>
+</section>
+
+<div class="home-paths">
+    <section class="home-path" id="path-curious">
+        <p>{{ home_words.curious }}</p>
+        <div class="path-actions">
+            <a class="button" href="{{ introduction_url }}">{{ home_words.curious_button }}</a>
+        </div>
+    </section>
+    <section class="home-path" id="path-play">
+        {% if user.is_authenticated %}
+        {% comment %} A signed-in visitor has no use for the invitation: the second
+           path leads to what is theirs. {% endcomment %}
+        <p>{{ signed_in_line }}</p>
+        <div class="path-actions">
+            <a class="button" href="{% url 'journal' %}">{{ home_words.journal_button }}</a>
+        </div>
+        {% else %}
+        {% include "accounts/partials/play_invitation.html" %}
+        {% endif %}
+    </section>
+</div>
+
+<section class="site-guide" aria-labelledby="site-guide-heading">
+    <h2 id="site-guide-heading">{{ home_words.guide_heading }}</h2>
+    <p class="guide-lede">{{ home_words.guide_lede }}</p>
+    <ul class="guide-list">
+        {% for row in guide_rows %}
+        <li data-guide="{{ row.key }}" data-account="{{ row.account }}">
+            {% comment %} The one row that leaves the site opens the repository's issue
+               forms, whose address is the page's feedback_url, in a new tab. {% endcomment %}
+            {% if row.leaves_the_site %}<a class="guide-name" href="{{ feedback_url }}" target="_blank" rel="noopener">{{ row.name }}</a>{% else %}<a class="guide-name" href="{{ row.address }}">{{ row.name }}</a>{% endif %}
+            <span class="guide-line">{{ row.line }}</span>
+            <span class="guide-account"><strong class="guide-account-label">{{ row.account_label }}</strong>{% if row.account_note %} <span class="guide-account-note">{{ row.account_note }}</span>{% endif %}</span>
+        </li>
+        {% endfor %}
+    </ul>
+    {% comment %} The line about the menu is the studio menu's, so HomeView hands it
+       over only where that menu is drawn. {% endcomment %}
+    <p class="guide-also">{% if also_in_menu %}{{ also_in_menu }} {% endif %}<a class="guide-full" href="{{ get_started_url }}">{{ home_words.full_guide }}</a></p>
 </section>
 {% endblock %}
-

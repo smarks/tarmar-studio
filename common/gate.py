@@ -32,11 +32,11 @@ from urllib.parse import quote
 # has long finished. That is what makes this import safe in both directions.
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
-from django.utils.html import escape, format_html
 from django.utils.safestring import SafeString
 
 from common.config_text import config_lines
 from common.refusal_words import refusal_words
+from common.wording import fill_with_markup, link_markup
 
 
 def normalize_passphrase(value: str) -> str:
@@ -162,9 +162,7 @@ def gate_help_line() -> SafeString:
         The line as HTML, safe to print as it is.
     """
     words = refusal_words().gate
-    link = format_html(
-        '<a href="mailto:{}">{}</a>',
-        quote(words.help_address, safe="@"),
-        words.help_address,
+    link = link_markup(
+        f"mailto:{quote(words.help_address, safe='@')}", words.help_address
     )
-    return format_html(str(escape(words.help_line)), address=link)
+    return fill_with_markup(words.help_line, address=link)

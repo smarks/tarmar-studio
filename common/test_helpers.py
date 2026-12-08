@@ -339,6 +339,19 @@ def inner_markup_of(page: str, element_id: str) -> str:
     return "".join(collector.parts)
 
 
+def menu_of(html: str) -> str:
+    """The site menu's markup, cut out of a whole page.
+
+    Args:
+        html: A rendered page.
+
+    Returns:
+        Everything inside ``<nav class="menu" id="menu">``.
+    """
+    start = html.index('<nav class="menu" id="menu">')
+    return html[start : html.index("</nav>", start)]
+
+
 def main_of(html: str) -> str:
     """The page's ``<main>`` element, without the header, menu and footer.
 

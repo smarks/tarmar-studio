@@ -2,7 +2,8 @@
 # optional sign-up field is for and who sees it (#203), the line the login
 # page shows when a members-only page sent the visitor there (#204), and the
 # profile's refusals (#238) and its line above an account the viewer may not
-# change.
+# change. After them, every word of the home page (#312): the invitation to
+# play, the page's own lines, and its guide to the site.
 #
 # Read once at startup (accounts.wording.load_pages_wording); a missing key or
 # an unknown key stops the server there rather than on a page.
@@ -42,3 +43,74 @@ preference_not_filled_in = "Fill that in above and save it before choosing it as
 # Master looking at an Admin, an Admin at a superuser): the page shows them
 # read-only, because the site refuses every change from it.
 outranked = "This account ranks above yours, so you can see its details here but not change them."
+
+[invitation]
+# The invitation to play, in Spencer's words, and the two buttons under it
+# (#312). Shown on the home page to a visitor who is not signed in. Declared
+# once here for every page that extends it, so they all say one thing.
+play = "If you're here to play, please log in or create an account so that you can create characters and play."
+log_in = "Log in"
+create_account = "Create an account"
+
+[home]
+# The home page (#312). Its heading, then three lines saying what the game is:
+# the first was the page's tagline, the other two are from Spencer's flyer.
+heading = "Tarmar"
+about_game = "Tarmar is a D&D homebrew fantasy role-playing game designed to be easy to play but rich with details and possibilities."
+about_world = "Dragons recall ages no one else can name. Magic does what you ask until you reach past your limits, and then it collects."
+about_players = "You don't need to know the rules to play. Tarmar is for people who ask why a thing is here before they ask what it's worth, and its mysteries have answers, if you will pay for the looking."
+# The first of the page's two paths, in Spencer's words, and its button, which
+# opens the Introduction.
+curious = "If you're just curious, browse the compendium."
+curious_button = "Browse the compendium"
+# The second path for a visitor who is signed in, in place of the invitation
+# above, and its button, which opens their journal. {username} is their own.
+# Keep it true to what the journal lists, and short: on a phone both paths
+# share the first screen with the lines above them.
+signed_in = "You're signed in as {username}. Your characters are in your journal."
+journal_button = "Go to your journal"
+# Above the guide to the site.
+guide_heading = "A guide to the site"
+guide_lede = "What is here, what you can do, and what you need an account for."
+# Under the guide, on the host whose menu holds them: the parts of the menu
+# the guide has no row for. {about} and {parties} are about_link and
+# parties_link, each drawn as a link to its page. Keep it true: About opens
+# without an account, and Parties asks for one.
+also_in_menu = "Also in the menu: {about} (no account) and {parties} (needs one)."
+about_link = "About"
+parties_link = "Parties"
+full_guide = "Full guide → Get Started"
+
+[guide_names]
+# What the guide calls each part of the site, in the order it lists them.
+introduction = "Introduction"
+world = "The World"
+reference = "Reference"
+characters = "Characters"
+battles = "Battles"
+play = "Play"
+comment = "Leave a comment"
+
+[guide_lines]
+# What the guide says each part is. Battles has no line here: the guide says
+# what the battle list says, [battle_list] lede in battle-rulings.toml. A line
+# may name a role as {game_master}, {dm} or {ai_game_master}.
+introduction = "A welcome to the world: its tone, its mysteries, and what kind of stories it's built for."
+world = "The God King Emperor, the Dragons, the Wayfarers, the ancient ruins, magic and the peoples of Tarmar."
+reference = "The compendium. The two above, Get Started, and the public rules for characters, magic, combat and equipment, with a search."
+characters = "Create characters, keep their sheets, and export them as PDF, Markdown or JSON."
+play = "Sit down with the {ai_game_master} and take a character into a session."
+comment = "Found a problem or have an idea? Leave it as a GitHub issue."
+
+[guide_accounts]
+# What the guide says of the account each part needs. Which part gets which
+# label is decided in code (accounts/home_guide.py) and checked against what
+# the pages do; only the words are here.
+none = "No account"
+needed = "Needs an account"
+# Battles: anyone may fight one, and an account adds to it.
+to_try = "No account to try"
+to_try_note = "An account keeps your battles and brings your own characters."
+# Leave a comment: it opens GitHub's issue form.
+elsewhere = "GitHub account"
+elsewhere_note = "A free one at GitHub, not a Tarmar account."

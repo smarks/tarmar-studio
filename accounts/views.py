@@ -57,6 +57,11 @@ from accounts.forms import (
     RegistrationForm,
     VerifiedAddressPasswordResetForm,
 )
+from accounts.home_guide import (
+    also_in_menu_line,
+    guide_rows,
+    reference_page_address,
+)
 from accounts.login_limit import limit_failed_logins
 from accounts.mail_allowance import (
     ADDRESS_WINDOW_SECONDS,
@@ -91,8 +96,8 @@ from common.rate_limit import (
     too_many_attempts,
 )
 from common.templatetags.sign_in import SIGN_IN_CHOSEN_PARAMETER, SIGN_IN_CHOSEN_VALUE
-from common.theme import TARMAR_PICTURE
 from gm.models import GMSession
+from reference.nav import GET_STARTED_PAGE, INTRODUCTION_PAGE
 
 
 class FrontDoorView(RedirectView):
@@ -850,34 +855,51 @@ def player_journal(request: HttpRequest) -> PlayerJournal:
 
 
 class HomeView(ActivePageMixin, TemplateView):
-    """The public front page, the same signed in or out (issue #924).
+    """The front page: what the game is, two paths, and a guide to the site.
 
-    It carried the player's own characters, sessions and battles on top from
-    #827 until #924 gave them their own page, :class:`JournalView`, so the
-    front page is the front page for everyone. A sign-in lands on the journal
-    instead (issue #952), never here.
+    The page a visitor meets once past the passphrase (issue #312). It says
+    what Tarmar is, offers the curious the compendium and the player a way
+    in, and lists every part of the site with the account it asks for
+    (:mod:`accounts.home_guide`). Every word of it is configuration
+    (``config/accounts-pages.toml``).
+
+    It carries nothing of the player's own: their characters, sessions and
+    battles have had their own page, :class:`JournalView`, since #924, and a
+    sign-in lands there (issue #952), never here. The one thing a signed-in
+    visitor sees differently is the second path, which leads to that journal
+    where a signed-out visitor is invited to log in or create an account.
     """
 
     template_name = "accounts/home.html"
     active_page = "home"
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
-        """Add the picture the page opens with.
-
-        ``common.theme.TARMAR_PICTURE``, which Tarmar Studio's door also
-        carries (issue #312), so its file and size are declared once. It is
-        named here and not read from the request's theme: this page shows the
-        picture on every host that serves it, the arena's included, and that
-        theme has no door picture.
+        """Add the page's words, its guide and where its paths lead.
 
         Args:
             **kwargs: The URL's keyword arguments, passed through.
 
         Returns:
-            The template context with ``picture`` set.
+            The template context with ``home_words``, ``invitation``,
+            ``introduction_url``, ``get_started_url``, ``guide_rows`` and
+            ``also_in_menu``, which is empty on a host whose menu is not the
+            studio's; and ``signed_in_line``, for a visitor who is signed in.
         """
         context = super().get_context_data(**kwargs)
-        context["picture"] = TARMAR_PICTURE
+        words = pages_words()
+        context["home_words"] = words.home
+        context["invitation"] = words.invitation
+        context["introduction_url"] = reference_page_address(INTRODUCTION_PAGE)
+        context["get_started_url"] = reference_page_address(GET_STARTED_PAGE)
+        context["guide_rows"] = guide_rows()
+        # The line names parts of the studio menu, so it is said only where
+        # that menu is drawn: the arena's holds none of them.
+        shows_studio_menu = not request_theme(self.request).has_arena_menu
+        context["also_in_menu"] = also_in_menu_line() if shows_studio_menu else ""
+        if self.request.user.is_authenticated:
+            context["signed_in_line"] = words.home.signed_in.format(
+                username=self.request.user.username
+            )
         return context
 
 

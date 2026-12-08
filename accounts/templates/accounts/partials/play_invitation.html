@@ -1,0 +1,12 @@
+{% comment %}
+The invitation to play, for a visitor who is not signed in (issue #312): one
+sentence and the two ways in under it. The words are [invitation] in
+config/accounts-pages.toml, handed over as `invitation`, so every page that
+includes this says the same thing. Neither link carries a `next`: a sign-in or
+a new account from here lands where every other does, on the player's journal.
+{% endcomment %}
+<p class="play-invitation">{{ invitation.play }}</p>
+<div class="path-actions">
+    <a class="button invitation-log-in" href="{% url 'login' %}">{{ invitation.log_in }}</a>
+    <a class="button invitation-create-account" href="{% url 'register' %}">{{ invitation.create_account }}</a>
+</div>

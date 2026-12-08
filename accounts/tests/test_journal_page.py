@@ -16,10 +16,17 @@ from django.test import override_settings
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
+from accounts.tests.test_home_page import (
+    ABOUT_MARKUP,
+    GUIDE_MARKUP,
+    PATHS_MARKUP,
+    REMOVED_MARKUP,
+    without_play_path,
+)
 from accounts.views import player_journal
 from battle.models import Battle, BattleCombatant
 from common.roles import AI_GAME_MASTER
-from common.test_helpers import BaseTestCase, create_character, main_of
+from common.test_helpers import BaseTestCase, create_character, main_of, menu_of
 from gm.models import GMSession
 
 HOME_URL = "/tarmar/"
@@ -28,19 +35,6 @@ JOURNAL_URL = "/tarmar/journal/"
 OLD_TABLE_URL = "/tarmar/table/"
 ARENA_HOST = "melee.example.com"
 MENU_ENTRY = f'<a href="{JOURNAL_URL}" class="submenu">Journal</a>'
-
-
-def menu_of(html: str) -> str:
-    """The site menu's markup, cut out of a whole page.
-
-    Args:
-        html: A rendered page.
-
-    Returns:
-        Everything inside ``<nav class="menu" id="menu">``.
-    """
-    start = html.index('<nav class="menu" id="menu">')
-    return html[start : html.index("</nav>", start)]
 
 
 class JournalPageAccessTest(BaseTestCase):
@@ -129,8 +123,12 @@ class JournalPageAccessTest(BaseTestCase):
             self.assertNotIn("journal", response.context)
             self.assertNotIn('id="journal"', response.content.decode())
             self.assertTemplateNotUsed(response, "accounts/_journal.html")
+        # The page is the same for both but for its second path, which since
+        # issue #312 leads a signed-in visitor to the journal and invites
+        # anyone else to log in (accounts/tests/test_home_page.py).
         self.assertEqual(
-            main_of(signed_in.content.decode()), main_of(signed_out.content.decode())
+            without_play_path(main_of(signed_in.content.decode())),
+            without_play_path(main_of(signed_out.content.decode())),
         )
 
     def test_the_menu_offers_the_journal_only_once_signed_in(self) -> None:
@@ -266,21 +264,25 @@ class JournalPageTest(BaseTestCase):
     def test_the_journal_page_carries_nothing_of_the_front_page(self) -> None:
         html = self.journal_html()
 
-        self.assertNotIn('class="home-nav"', html)
-        self.assertNotIn('class="get-started"', html)
-        self.assertNotIn("tarmar01.jpeg", html)
+        for front_page_part in (ABOUT_MARKUP, PATHS_MARKUP, GUIDE_MARKUP):
+            self.assertNotIn(front_page_part, html)
+        # Nor of the front page as it was before issue #312.
+        for removed in REMOVED_MARKUP:
+            self.assertNotIn(removed, html)
 
     def test_the_front_page_keeps_its_public_content_for_everyone(self) -> None:
-        """The links and the getting-started list stay, signed in or out."""
+        """What the game is, the two paths and the guide stay, signed in or
+        out. (Until issue #312 the page's public content was a picture, a row
+        of links and a getting-started list.)"""
         self.login_as(self.player)
         signed_in = self.client.get(HOME_URL).content.decode()
         self.logout()
         signed_out = self.client.get(HOME_URL).content.decode()
 
         for page in (signed_in, signed_out):
-            self.assertIn('class="home-nav"', page)
-            self.assertIn('class="get-started"', page)
-            self.assertIn("tarmar01.jpeg", page)
+            self.assertIn(ABOUT_MARKUP, page)
+            self.assertIn(PATHS_MARKUP, page)
+            self.assertIn(GUIDE_MARKUP, page)
 
 
 class JournalPageQueryCountTest(BaseTestCase):

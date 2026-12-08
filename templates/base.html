@@ -72,7 +72,7 @@
             <span></span>
         </button>
         {% load menu %}<nav class="menu" id="menu">
-            {% if theme.nav == 'arena' %}
+            {% if theme.has_arena_menu %}
             {% comment %}
             The arena's menu (issue #269): battles first, then only what an
             arena visitor needs. The full studio nav is the tarmar door's

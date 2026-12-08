@@ -147,14 +147,18 @@ test.describe('the journal shows the player what is theirs (#827, #924, #952)', 
     test('the front page carries no journal; the menu leads to it', async ({ page }) => {
         await loginAs(page, TEST_WATCHER);
         await page.goto(HOME_URL);
-        await expect(page.locator('.home-nav')).toBeVisible();
+        // The front page's own parts (issue #312 replaced its row of links
+        // with two paths and a guide), and none of the journal.
+        await expect(page.locator('.home-paths')).toBeVisible();
+        await expect(page.locator('.site-guide')).toBeVisible();
         await expect(page.locator('#journal')).toHaveCount(0);
 
         await page.click('#menuToggle');
         await page.locator('#menu a', { hasText: 'Journal' }).click();
         await expect(page).toHaveURL(new RegExp(`${JOURNAL_URL}$`));
         await expect(page.locator('#journal-heading')).toHaveText('Your journal');
-        await expect(page.locator('.home-nav')).toHaveCount(0);
+        await expect(page.locator('.home-paths')).toHaveCount(0);
+        await expect(page.locator('.site-guide')).toHaveCount(0);
     });
 
     test('a player with no characters is offered a first one', async ({ page }, testInfo) => {

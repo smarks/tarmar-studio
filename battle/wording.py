@@ -678,6 +678,19 @@ def words() -> RulingsWording:
     return settings.BATTLE_RULINGS_WORDING
 
 
+def battle_list_lede() -> str:
+    """What a battle is, in a sentence, with the AI named (tarmar-studio #200).
+
+    The battle list opens with it, and the home page's guide to the site says
+    the same of Battles (issue #312), so the two cannot describe one thing two
+    ways.
+
+    Returns:
+        ``battle_list.lede`` with ``{ai}`` filled from ``control.ai_owner``.
+    """
+    return words().battle_list.lede.format(ai=words().control.ai_owner)
+
+
 def name_of(names: dict[int, str], combatant_id: int) -> str:
     """A figure's name, or the words for one no longer in the battle."""
     return names.get(combatant_id, words().common.unknown_figure)

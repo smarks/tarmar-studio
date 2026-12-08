@@ -25,6 +25,11 @@ until DNS moved, and the cutover has not happened yet.
 
 from dataclasses import dataclass
 
+#: Which menu a theme's pages carry (``Theme.nav``): the full Tarmar menu, or
+#: the arena's battles-first one.
+STUDIO_NAV = "studio"
+ARENA_NAV = "arena"
+
 
 @dataclass(frozen=True)
 class Picture:
@@ -106,11 +111,16 @@ class Theme:
     nav: str
     default_rules_profile: str
 
+    @property
+    def has_arena_menu(self) -> bool:
+        """Whether this theme's pages carry the arena's menu, not the studio's.
 
-#: Tarmar's picture, the pillars among the stars: the home page's top and,
-#: since issue #312, the picture above Tarmar Studio's door. Declared once, so
-#: the two pages name one file and one size.
-TARMAR_PICTURE = Picture(path="accounts/tarmar01.jpeg", width=1050, height=700)
+        The one place that reads ``nav`` for that question: ``base.html`` and
+        its account links branch on it, and so does the home page, whose line
+        about the menu is true of the studio's alone (issue #312).
+        """
+        return self.nav == ARENA_NAV
+
 
 TARMAR_THEME = Theme(
     key="tarmar",
@@ -121,8 +131,10 @@ TARMAR_THEME = Theme(
     attribution="",
     landing_url_name="home",
     signed_in_landing_url_name="journal",
-    door_picture=TARMAR_PICTURE,
-    nav="studio",
+    # Tarmar's picture, the pillars among the stars. It led the home page
+    # until issue #312 moved it here, to the door.
+    door_picture=Picture(path="accounts/tarmar01.jpeg", width=1050, height=700),
+    nav=STUDIO_NAV,
     default_rules_profile="tarmar",
 )
 
@@ -147,7 +159,7 @@ CLASSIC_ARENA_THEME = Theme(
     signed_in_landing_url_name="battle:list",
     # The plain door: no picture of Tarmar's under another game's name.
     door_picture=None,
-    nav="arena",
+    nav=ARENA_NAV,
     default_rules_profile="classic-melee",
 )
 

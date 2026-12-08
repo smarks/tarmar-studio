@@ -156,17 +156,33 @@ issue #312). Tarmar Studio has the pictured door: the picture above a card
 that holds the mark, the name, the lines saying what the site is, the riddle
 and the field, and a signed-in visitor is shown the same door as anyone else.
 A static image a page draws at a stated size is a `Picture` (path, width,
-height), declared once: `TARMAR_PICTURE` is the picture on that door and at
-the top of the home page, which `HomeView` hands its template because the
-arena host serves that page too and its theme has no door picture; and
-`Theme.logo` is a `Picture` as well, so the header and the door's card draw
-the mark at one size.
+height), declared once: the door's is its theme's `door_picture`, the picture
+that led the home page until #312 moved it to the door; and `Theme.logo` is a
+`Picture` as well, so the header and the door's card draw the mark at one
+size.
 Wherever the limiter attaches a hint it also attaches that door's line naming
 where to write (`common/gate.py::gate_help_line`; `request.gate_help_line`
 beside the hint, `help_line` on the 429), so the hint's threshold is the only
 one. The arena host keeps the plain door, with the note that acknowledges a
 signed-in visitor (issue #694) and no such line. What the pictured door says
 of its own is `[gate]` in `config/common-refusals.toml`.
+
+Past the door, the home page (`accounts.views.HomeView`, issue #312) says what
+the game is, offers two paths and lists every part of the site. The first
+path opens the Introduction. The second invites a visitor who is not signed
+in to log in or create an account (`accounts/partials/play_invitation.html`,
+whose words are `[invitation]`), and leads one who is to their journal. The
+guide's rows are `accounts/home_guide.py::GUIDE_ENTRIES`: each names the page
+it opens and which of four answers about an account it carries, and a unit
+test asks each page whether the answer is true. The reference pages the page
+opens are named once, in `reference/nav.py`, which publishes them. Under the
+guide a line names the parts of the studio menu it has no row for
+(`ALSO_IN_MENU`); a unit test reads the rendered menu and fails if a link in
+it is neither a row, nor named in that line, nor one of two declared
+exceptions, and the line is left out on the arena host, whose menu holds none
+of them. Every word of the page is in `config/accounts-pages.toml`; the
+Battles row says what the battle list says
+(`battle.wording.battle_list_lede`).
 
 ---
 
