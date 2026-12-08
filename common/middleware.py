@@ -8,6 +8,7 @@ from django.core.exceptions import ImproperlyConfigured, MiddlewareNotUsed
 from django.http import HttpRequest, HttpResponse, HttpResponseBadRequest
 from django.middleware.csrf import CsrfViewMiddleware
 from django.shortcuts import render
+from django.utils.cache import add_never_cache_headers
 from django.utils.functional import SimpleLazyObject
 from speak_friend.middleware import PassphraseMiddleware
 
@@ -32,6 +33,7 @@ from common.rate_limit import (
 )
 from common.refusal_words import refusal_words
 from common.rolling import pinned_dice
+from common.templatetags.autosave_page import AUTOSAVE_PAGE_ATTRIBUTE
 
 #: The session flag speak_friend sets once a visitor has answered the gate.
 #: Spelled once here, and read by PublicPathPassphraseMiddleware below and by
@@ -81,6 +83,30 @@ class RenderedMethodNotAllowedMiddleware:
         if allowed:
             rendered["Allow"] = allowed
         return rendered
+
+
+class AutosavePageNoStoreMiddleware:
+    """Send ``Cache-Control: no-store`` with every autosave page (issue #289).
+
+    An autosave page shows what the server holds and saves each edit as it is
+    made. Stepping back to one, a browser showed it from its HTTP cache as it
+    was first sent, so a value saved since read as the old one, with nothing
+    marking it unsaved. ``no-store`` sends the browser back to the server.
+
+    A page is an autosave page when its template loads autosave.js through
+    ``{% autosave_script %}``, which marks the request as it renders; so this
+    reads the mark after the response is rendered, and a page that does not
+    load the script keeps its caching as it was.
+    """
+
+    def __init__(self, get_response: Callable[[HttpRequest], HttpResponse]) -> None:
+        self.get_response = get_response
+
+    def __call__(self, request: HttpRequest) -> HttpResponse:
+        response = self.get_response(request)
+        if getattr(request, AUTOSAVE_PAGE_ATTRIBUTE, False):
+            add_never_cache_headers(response)
+        return response
 
 
 #: The request header a browser test sets to pin one request's dice (#959).

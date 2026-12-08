@@ -63,3 +63,24 @@ test('only a save still waiting its turn makes the browser ask, and only then is
     added.mockRestore();
     removed.mockRestore();
 });
+
+test('a post waiting its turn behind a save makes the browser ask too (issue #255)', async () => {
+    document.body.innerHTML = `
+        <div data-field="intelligence"><input class="autosave" type="number" value="10"></div>
+    `;
+    const answers = [];
+    fetch.mockReset();
+    fetch.mockImplementation(() => new Promise((resolve) => { answers.push(resolve); }));
+    const { enqueue } = initAutosave({ updateUrl: '/update/' });
+    const intelligence = document.querySelector('[data-field="intelligence"] input');
+
+    intelligence.value = '14';
+    intelligence.dispatchEvent(new Event('blur'));
+    enqueue(() => postJson('/roll-literacy/', {}));
+    expect(leavingIsQuestioned()).toBe(true);
+
+    answers[0]({ ok: true, json: () => Promise.resolve({ success: true }) });
+    await settle();
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(leavingIsQuestioned()).toBe(false);
+});

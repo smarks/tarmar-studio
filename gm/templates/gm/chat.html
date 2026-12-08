@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load static %}
+{% load static autosave_page %}
 {% load local_time %}
 {% block title %}{% role_name "ai" "formal" %} — Tarmar Studio{% endblock %}
 
@@ -241,7 +241,7 @@ gm-panel-characters.js (issue #341).
 {{ panel_config|json_script:"gm-panel-config" }}
 <script src="{% static 'js/marked.min.js' %}"></script>
 <script src="{% static 'js/dompurify.min.js' %}"></script>
-<script src="{% static 'js/autosave.js' %}"></script>
+{% autosave_script %}
 <script src="{% static 'js/picker.js' %}"></script>
 <script src="{% static 'js/chat.js' %}"></script>
 <script src="{% static 'js/gm-history.js' %}"></script>

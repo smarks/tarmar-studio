@@ -21,13 +21,19 @@
  * The fourth test holds the Discord save back to make that happen on demand.
  * A refused contact save also tells the select, which used to go on offering
  * the method the server had just refused (the third test).
+ *
+ * Stepping back to the profile, or reloading it, shows what the server holds
+ * (issue #289). Back to it, the browser showed the page as first sent, from
+ * its cache, and then put back what had been typed into it, after the page's
+ * scripts had run: values the server no longer held, marked as nothing, and
+ * a tab through them saved them over what it did hold (the last test).
  */
 
 const {
     test, expect, loginAs, logout, TEST_ADMIN, untilAnswered, requestSavingField, POSTS,
 } = require('./fixtures');
 const { uniqueStamp } = require('./unique-name');
-const { readDjangoShell, runDjangoShell } = require('./django');
+const { readDjangoShell, readDjangoJson, runDjangoShell } = require('./django');
 
 const PASSWORD = 'CopperLantern61-view';
 const PHONE = '555-0100';
@@ -112,6 +118,35 @@ function recordFieldSaves(page) {
         }
     });
     return fields;
+}
+
+/**
+ * What the database holds for the account's name and preferred contact.
+ * @param {string} username
+ * @returns {{realName: string, preferred: string}}
+ */
+function storedNameAndChoice(username) {
+    return readDjangoJson(`
+import json
+from django.contrib.auth import get_user_model
+account = get_user_model().objects.get(username=${JSON.stringify(username)})
+print('STORED', json.dumps({'realName': account.real_name, 'preferred': account.preferred_contact}))
+`, 'STORED');
+}
+
+/**
+ * Change the account's name and preferred contact on the server alone, as
+ * another tab or an Admin would, behind the page a spec has open.
+ * @param {string} username
+ * @param {{realName: string, preferred: string}} stored
+ */
+function storeNameAndChoice(username, { realName, preferred }) {
+    runDjangoShell(`
+from django.contrib.auth import get_user_model
+get_user_model().objects.filter(username=${JSON.stringify(username)}).update(
+    real_name=${JSON.stringify(realName)}, preferred_contact=${JSON.stringify(preferred)},
+)
+`);
 }
 
 /**
@@ -314,6 +349,65 @@ test('a pick made just after typing its method waits for that save (#241)', asyn
         expect(storedContact(username).preferred).toBe(DISCORD_METHOD);
         await page.reload();
         await expect(select).toHaveValue(DISCORD_METHOD);
+    } finally {
+        deleteAccount(username);
+    }
+});
+
+test('stepping back to the profile, or reloading it, shows what the server holds and writes nothing (#289)', async ({ page }) => {
+    const username = `e2e_pback_${uniqueStamp()}`;
+    makeAccount(username, EMAIL_METHOD);
+    const realName = page.locator('#id_real_name');
+    const phone = page.locator('#id_phone');
+    const discord = page.locator('#id_discord');
+    const select = page.locator(SELECT);
+    // What the server holds once the page is left: not what was typed there.
+    const held = { realName: 'Held By The Server', preferred: EMAIL_METHOD };
+    try {
+        await loginAs(page, { username, password: PASSWORD });
+        await page.goto(PROFILE_PATH);
+        // Typed, ticked and picked on the page: what the browser remembers.
+        await realName.fill('Typed On The Page');
+        await untilAnswered(realName, POSTS.fieldSave, () => realName.blur(), {
+            requestMatches: requestSavingField('real_name'),
+        });
+        await phone.fill(PHONE);
+        await untilAnswered(phone, POSTS.fieldSave, () => phone.blur(), {
+            requestMatches: requestSavingField(PHONE_METHOD),
+        });
+        await untilAnswered(select, POSTS.fieldSave, () => select.selectOption(PHONE_METHOD), {
+            requestMatches: requestSavingField(PREFERRED),
+        });
+        storeNameAndChoice(username, held);
+
+        for (const [how, arrive] of [
+            ['back', async () => {
+                await page.goto('/tarmar/characters/');
+                await page.goBack();
+            }],
+            ['reload', () => page.reload()],
+        ]) {
+            await arrive();
+            await page.waitForLoadState('networkidle');
+            const saves = recordFieldSaves(page);
+            await expect(realName, how).toHaveValue(held.realName);
+            await expect(select, how).toHaveValue(held.preferred);
+            await expect(phone, how).toHaveValue(PHONE);
+            await expect(page.locator('[data-field="real_name"]'), how).not.toHaveClass(/saving|saved|error/);
+
+            // Tab through the fields, then save one that did change. The
+            // page sends its saves in order, so any the tab had made would
+            // be answered first; only the changed one is.
+            await realName.focus();
+            await page.keyboard.press('Tab');
+            await page.keyboard.press('Tab');
+            await discord.fill(`${ACCEPTED_DISCORD}_${how}`);
+            await untilAnswered(discord, POSTS.fieldSave, () => discord.blur(), {
+                requestMatches: requestSavingField(DISCORD_METHOD),
+            });
+            expect(saves, how).toEqual([DISCORD_METHOD]);
+            expect(storedNameAndChoice(username), how).toEqual(held);
+        }
     } finally {
         deleteAccount(username);
     }

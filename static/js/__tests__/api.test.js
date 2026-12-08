@@ -12,8 +12,11 @@ const {
     csrfToken, SCRIPT_CALLER_HEADERS, postWithCsrf, postJson, postForSuccess, bindCommitKeys, formatSigned,
     readCaret, putCaret, elementByFocusKey, filledWords, appendFilledWords,
     uiNotify, uiConfirm, uiPrompt,
-    showFieldError, clearFieldError, FIELD_NETWORK_ERROR, roleName
+    showFieldError, clearFieldError, FIELD_NETWORK_ERROR, roleName,
+    EarlierSaveNotKept, whyNotSent, registerPageSaveQueue, answerSaysKept,
+    sendAfterPageSaves, sendChangeAfterPageSaves, sendAfterKeptSaves, sendPickAfterKeptSaves
 } = require('../api.js');
+const { jsonResponse } = require('./test-helpers');
 
 describe('csrfToken', () => {
     // jest.setup.js installs the <meta name="csrf-token"> tag every page
@@ -517,7 +520,8 @@ describe('global publication', () => {
         for (const name of [
             'csrfToken', 'postWithCsrf', 'postJson', 'postForSuccess', 'bindCommitKeys',
             'formatSigned', 'showFieldError', 'clearFieldError', 'uiNotify', 'uiConfirm',
-            'uiPrompt',
+            'uiPrompt', 'whyNotSent', 'registerPageSaveQueue', 'sendAfterPageSaves',
+            'sendAfterKeptSaves',
         ]) {
             expect(typeof loaded[name]).toBe('function');
             expect(globalThis[name]).toBe(loaded[name]);
@@ -654,5 +658,71 @@ describe('roleName', () => {
     test('a page without the block throws', () => {
         document.getElementById('role-names').remove();
         expect(() => roleName('ai', 'formal')).toThrow('The page has no role-names block');
+    });
+});
+
+describe("posts that wait on the page's saves (issue #255)", () => {
+    afterEach(() => registerPageSaveQueue(null));
+
+    test('with no autosave queue on the page, either kind is sent at once', async () => {
+        const send = jest.fn(() => Promise.resolve('answered'));
+
+        await expect(sendAfterPageSaves(send)).resolves.toBe('answered');
+        await expect(sendChangeAfterPageSaves(send)).resolves.toBe('answered');
+        await expect(sendAfterKeptSaves(send)).resolves.toBe('answered');
+        await expect(sendPickAfterKeptSaves(send)).resolves.toBe('answered');
+        expect(send).toHaveBeenCalledTimes(4);
+    });
+
+    test('with one, a plain post only waits, a change is recorded, a roll asks for kept changes, and a pick does both', () => {
+        const queue = jest.fn(() => Promise.resolve());
+        registerPageSaveQueue(queue);
+        const send = () => Promise.resolve();
+
+        sendAfterPageSaves(send);
+        sendChangeAfterPageSaves(send);
+        sendAfterKeptSaves(send);
+        sendPickAfterKeptSaves(send);
+
+        expect(queue.mock.calls).toEqual([
+            [send],
+            [send, { keptWhen: answerSaysKept }],
+            [send, { needsEarlierSaves: true }],
+            [send, { needsEarlierSaves: true, keptWhen: answerSaysKept }],
+        ]);
+    });
+
+    test.each([
+        ['kept', { ok: true, data: { success: true } }, true],
+        ['refused with a 400', { ok: false, data: { success: false, error: 'No' } }, false],
+        ['refused with a 200', { ok: true, data: { success: false, error: 'No' } }, false],
+        ['answered with no flag', { ok: true, data: {} }, false],
+        ['answered with a body that would not parse', { ok: false, data: {} }, false],
+    ])("answerSaysKept reads postJson's answer: %s", async (_how, answer, kept) => {
+        await expect(answerSaysKept(answer)).resolves.toBe(kept);
+    });
+
+    test.each([
+        ['kept', jsonResponse({ success: true }), true],
+        ['refused with a 400', jsonResponse({ success: false, error: 'No' }, { ok: false }), false],
+        ['refused with a 200', jsonResponse({ success: false, error: 'No' }), false],
+    ])("answerSaysKept reads a Response's clone, leaving its body to the caller: %s", async (_how, response, kept) => {
+        const read = jest.spyOn(response, 'json');
+
+        await expect(answerSaysKept(response)).resolves.toBe(kept);
+        expect(read).not.toHaveBeenCalled();
+    });
+
+    test("answerSaysKept rejects when a Response's body is not JSON", async () => {
+        const unreadable = new SyntaxError('Unexpected token < in JSON');
+        const response = { ok: false, clone: () => ({ json: () => Promise.reject(unreadable) }) };
+
+        await expect(answerSaysKept(response)).rejects.toBe(unreadable);
+    });
+
+    test('whyNotSent gives the words of a post held back, and nothing for any other failure', () => {
+        expect(whyNotSent(new EarlierSaveNotKept('Not sent (test words).'))).toBe('Not sent (test words).');
+        expect(whyNotSent(new TypeError('Failed to fetch'))).toBe('');
+        expect(whyNotSent(undefined)).toBe('');
     });
 });

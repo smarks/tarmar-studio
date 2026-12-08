@@ -1293,6 +1293,9 @@ class CharacterEditView(
             # in the template's words (#297).
             "weaponChoice": refusal_words().attack_panel.weapon_choice,
             "weaponChoiceInHand": refusal_words().attack_panel.weapon_choice_in_hand,
+            # What a roll or a pick says when a save made before it was not
+            # kept, so it was not sent (issue #255 review).
+            "earlierSaveNotKept": refusal_words().sheet.earlier_save_not_kept,
         }
         context.update(self._attack_panel_context())
         # Each combat tile's title and the line under it (#293, #297).
