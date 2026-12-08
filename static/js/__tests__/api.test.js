@@ -517,14 +517,14 @@ describe('global publication', () => {
         jest.isolateModules(() => {
             loaded = require('../api.js');
         });
-        for (const name of [
-            'csrfToken', 'postWithCsrf', 'postJson', 'postForSuccess', 'bindCommitKeys',
-            'formatSigned', 'showFieldError', 'clearFieldError', 'uiNotify', 'uiConfirm',
-            'uiPrompt', 'whyNotSent', 'registerPageSaveQueue', 'sendAfterPageSaves',
-            'sendAfterKeptSaves',
-        ]) {
-            expect(typeof loaded[name]).toBe('function');
-            expect(globalThis[name]).toBe(loaded[name]);
+        // Every export, so one added later is pinned too.
+        const exported = Object.keys(loaded);
+        expect(exported).toEqual(expect.arrayContaining([
+            'sendChangeAfterPageSaves', 'sendPickAfterKeptSaves', 'answerSaysKept', 'filledWithRoleNames',
+            'FIELD_NETWORK_ERROR', 'SCRIPT_CALLER_HEADERS', 'pageNavigation',
+        ]));
+        for (const name of exported) {
+            expect([name, globalThis[name]]).toEqual([name, loaded[name]]);
         }
     });
 });
