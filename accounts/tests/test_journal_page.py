@@ -11,11 +11,11 @@ made a sign-in on the default host land there.
 #312 put the player's characters first, each on a card across the page's
 width, with a button beside their heading that creates another; set the
 sessions and the battles under them; and added a box between those two for the
-parties the player formed or their characters are in. It also made every word of the page
-configuration (the ``[journal]`` table of ``config/accounts-pages.toml``). So
-no test here spells one: a test of which sentence the page chose runs under
-fixed words, and a test of the page as shipped reads the shipped words and
-escapes them as the page does.
+parties the player formed or their characters are in. It also made every word
+of the page configuration (the ``[journal]`` table of
+``config/accounts-pages.toml``). So no test here spells one: a test of which
+sentence the page chose runs under fixed words, and a test of the page as
+shipped reads the shipped words and escapes them as the page does.
 """
 
 import re
@@ -704,6 +704,7 @@ class JournalPartiesTest(JournalTestCase):
 
         self.assertIn(f'href="{reverse("parties:detail", args=[formed.pk])}"', box)
         self.assertIn("The Empty Banner", box)
+        self.assertIn(FIXED_JOURNAL_WORDS.party_members.format(count=0), box)
         self.assertNotIn("journal-empty", box)
 
     def test_the_newest_few_are_listed_newest_first(self) -> None:

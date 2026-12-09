@@ -198,8 +198,9 @@ parties anyone may open is the same for every signed-in account whatever its
 role, every party not disbanded: `live_parties` states it for the lists, and
 the party pages apply the same test to the party they fetch. So the box lists
 nothing its reader cannot open, and a Game Master's journal lists the parties
-they formed or their own characters are in, as a player's does. Every word of the page is `[journal]` in
-`config/accounts-pages.toml`; `accounts/views.py::journal_lines` fills the
+they formed or their own characters are in, as a player's does. Every word of
+the page is `[journal]` in `config/accounts-pages.toml`;
+`accounts/views.py::journal_lines` fills the
 sentences that count something, name a role or end on a link, and the
 templates spell nothing out, which a unit test holds them to. The page's
 buttons stand in `.path-actions`, as the home page's do.

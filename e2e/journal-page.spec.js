@@ -3,8 +3,8 @@
  *
  * A player's own page: their characters lead, each on a card, with a button
  * beside the heading that creates another; under them their sessions, the
- * parties their characters are in, and their battles. The unit tests
- * (accounts/tests/test_journal_page.py) pin what the page lists, whose
+ * parties they formed or their characters are in, and their battles. The unit
+ * tests (accounts/tests/test_journal_page.py) pin what the page lists, whose
  * parties the new box holds and what each part says. What only a browser
  * proves is how it sits on a screen: the button and the first card on a
  * phone's first screen; the cards and the boxes stacked on a phone and side
