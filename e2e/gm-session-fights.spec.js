@@ -28,7 +28,9 @@
  */
 
 const { refusal } = require('./refusals');
-const { test, expect, loginAs, submitPassphrase, chooseToAttach, advanceTurn, confirmTurn, untilAnswered, POSTS } = require('./fixtures');
+const {
+    test, expect, loginAs, submitPassphrase, chooseToAttach, advanceTurn, confirmTurn, untilAnswered, untilLoadedAfter, POSTS,
+} = require('./fixtures');
 const { readDjangoShell, runDjangoShell } = require('./django');
 const { battleLine, rulingWords } = require('./rulings');
 const { uniqueStamp } = require('./unique-name');
@@ -109,10 +111,7 @@ async function attachAndFight(page, names, foes) {
         if (sessionUrl) {
             await untilAnswered(page, POSTS.attach, () => page.click('#gm-character-attach'));
         } else {
-            await Promise.all([
-                page.waitForEvent('load'),
-                page.click('#gm-character-attach'),
-            ]);
+            await untilLoadedAfter(page, POSTS.attach, () => page.click('#gm-character-attach'));
         }
         await expect(page.locator('.gm-sheet-name', { hasText: name })).toHaveCount(1);
         await expect(page).toHaveURL(sessionUrl || /\/tarmar\/gm\/\?session=\d+$/);
@@ -302,10 +301,10 @@ dain.save()`);
         const button = page.locator('#roll-survival-save-btn');
         await expect(button).toHaveText('Roll the survival save (3d6 ≤ 18)');
         await button.click();
-        await Promise.all([
-            page.waitForEvent('load'),
-            page.locator('.notice-confirm').getByRole('button', { name: 'Roll the save' }).click(),
-        ]);
+        await untilLoadedAfter(
+            page, POSTS.survivalSave,
+            () => page.locator('.notice-confirm').getByRole('button', { name: 'Roll the save' }).click(),
+        );
         await expect(page.locator('#dice-log')).toContainText('Survival save at Fatigue');
         await expect(page.locator('#recent-changes')).toContainText('survival save, 3d6');
         // CON 18: this save always holds, and the next waits on the pools.
@@ -360,10 +359,10 @@ corin.save()`);
         // The Game Master may call another on the same wounds.
         await page.goto(`/tarmar/characters/${ids.corin}/`);
         await page.locator('#roll-survival-save-btn').click();
-        await Promise.all([
-            page.waitForEvent('load'),
-            page.locator('.notice-confirm').getByRole('button', { name: 'Roll the save' }).click(),
-        ]);
+        await untilLoadedAfter(
+            page, POSTS.survivalSave,
+            () => page.locator('.notice-confirm').getByRole('button', { name: 'Roll the save' }).click(),
+        );
         await expect(page.locator('#dice-log')).toContainText('Survival save at Fatigue');
         await expect(page.locator('#recent-changes')).toContainText('survival save, 3d6');
     });

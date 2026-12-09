@@ -17,7 +17,7 @@
 
 const {
     test, expect, loginAs, logout, createCharacter, TEST_USER, TEST_ADMIN,
-    untilAnswered, saveCell,
+    untilAnswered, untilLoadedAfter, saveCell,
     POSTS,
     characterIdFromUrl,
 } = require('./fixtures');
@@ -301,10 +301,10 @@ test.describe('Rolled and awarded values (#748, #749, #752)', () => {
         await reroll.click();
         // The answer reloads the page: wait for that load, not the one the
         // page had already finished (F1).
-        await Promise.all([
-            page.waitForEvent('load'),
-            page.locator('.notice-confirm').getByRole('button', { name: 'Roll again' }).click(),
-        ]);
+        await untilLoadedAfter(
+            page, POSTS.roll,
+            () => page.locator('.notice-confirm').getByRole('button', { name: 'Roll again' }).click(),
+        );
         await expect(page.locator('.history-table')).toContainText('appearance_roll');
         const row = page.locator('.history-table tr', { hasText: 'appearance_roll' }).first();
         await expect(row).toContainText(before);
