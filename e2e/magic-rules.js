@@ -7,7 +7,7 @@
  * types none of the canon's numbers or names and holds under any canon.
  */
 
-const { readDjangoJson } = require('./django');
+const { readDjangoJson, readDjangoJsonOnce } = require('./django');
 
 /**
  * The row of the loaded canon's school table a percentile roll lands on.
@@ -22,7 +22,7 @@ const { readDjangoJson } = require('./django');
  *     gates no spell by school and has no table to roll on.
  */
 function schoolRowForPercentile(face) {
-    return readDjangoJson(`
+    return readDjangoJsonOnce(`
 import json
 from battle.magic_rules import magic_schools
 from characters.magic import spells_open_to
@@ -53,7 +53,7 @@ module.exports = { schoolRowForPercentile };
  * @returns {{key: string, targeted: boolean, neverCast: boolean}[]}
  */
 function catalogSpells() {
-    return readDjangoJson(`
+    return readDjangoJsonOnce(`
 import json
 from characters.magic import learnable_spells
 print("SPELLS " + json.dumps([
@@ -105,7 +105,7 @@ def rung(spell):
  *     tierOnes: string[]}}
  */
 function elementalLadder() {
-    return readDjangoJson(`
+    return readDjangoJsonOnce(`
 import json
 from tarmar_engine.spells import ELEMENTAL_SCHOOL, ELEMENTS, SPELLS
 from battle.magic_rules import magic_schools
@@ -146,7 +146,7 @@ module.exports.elementalLadder = elementalLadder;
  *     rungs: {key: string, name: string, below: string | null}[]}}
  */
 function counterLadder() {
-    return readDjangoJson(`
+    return readDjangoJsonOnce(`
 import json
 from tarmar_engine.spells import SPELLS
 from battle.magic_rules import magic_schools

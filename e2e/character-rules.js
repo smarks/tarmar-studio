@@ -10,10 +10,7 @@
  * server loaded.
  */
 
-const { readDjangoJson } = require('./django');
-
-// The loaded rules, read the first time a spec asks.
-let loaded = null;
+const { readDjangoJsonOnce } = require('./django');
 
 /**
  * Every creation number the sheet's sentences state, from
@@ -43,8 +40,7 @@ let loaded = null;
  * @returns {object}
  */
 function loadedCharacterRules() {
-    if (loaded) return loaded;
-    loaded = readDjangoJson(`
+    return readDjangoJsonOnce(`
 import dataclasses
 import json
 from characters.constants import CORE_ATTRIBUTE_FIELDS
@@ -93,7 +89,6 @@ print("CHARACTER_RULES " + json.dumps({
     },
 }))
 `, 'CHARACTER_RULES');
-    return loaded;
 }
 
 /**
@@ -105,7 +100,7 @@ print("CHARACTER_RULES " + json.dumps({
  * @returns {string} The origin's label.
  */
 function originForPercentile(face) {
-    return readDjangoJson(`
+    return readDjangoJsonOnce(`
 import json
 from characters.rules import character_rules
 print("ORIGIN " + json.dumps(character_rules().location.row_for(${Number(face)}).label))

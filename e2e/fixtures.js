@@ -6,8 +6,10 @@ const { GATE_PASSPHRASE, passGateOnCurrentPage } = require('./gate');
 const { test: base, expect } = require('@playwright/test');
 const { startCoverage, stopCoverage } = require('./coverage');
 const { BASE_ACCOUNTS, workerAccount } = require('./accounts');
-const { readDjangoShell } = require('./django');
-const { POSTS, untilAnswered, requestSavingField, saveCell, advanceTurn, confirmTurn } = require('./answered');
+const { readDjangoJson } = require('./django');
+const {
+    POSTS, untilAnswered, untilLoadedAfter, requestSavingField, saveCell, advanceTurn, confirmTurn,
+} = require('./answered');
 
 // baseURL is 127.0.0.1; the classic arena is the same server under another
 // name. Chromium resolves any *.localhost name to loopback with no DNS, so the
@@ -146,33 +148,62 @@ async function logout(page) {
 }
 
 /**
- * Give an account a character with a history -- years, skills, gear -- and
- * open its sheet.
+ * Give an account characters with a history -- years, skills, gear -- in one
+ * Django shell, and return their ids in the order given, opening none.
  *
  * Specs used to bring such a character in through the list page's import
  * form. A player's import now keeps only what a player sets on the sheet
- * (issue #744), so a player cannot import one; this writes the file's fields as they stand, through
- * the importer's own validation and the one create path, for the account the
- * spec plays as.
+ * (issue #744), so a player cannot import one; this writes each file's fields
+ * as they stand, through the importer's own validation and the one create
+ * path, for the account the spec plays as. One shell seeds them all: a shell
+ * blocks the worker for about a second on a quiet machine and for four to
+ * nine under heavy load, and a spec that seeded one at a time spent its
+ * timeout on them (issue #319).
+ *
+ * ``freshAllowances`` names accounts whose rate windows the same shell
+ * closes, every bucket counted against them, so a spec that posts to a
+ * limited endpoint as the worker's shared accounts is not refused for what
+ * the tests before it on the worker spent (issue #319: copies of one spec run
+ * back to back under ``--repeat-each``).
+ * @param {{username: string}} account
+ * @param {object[]} payloads - tarmar-character export documents.
+ * @param {{freshAllowances?: {username: string}[]}} [options]
+ * @returns {number[]} The new characters' ids.
+ */
+function seedCharactersFromExport(account, payloads, { freshAllowances = [] } = {}) {
+    return readDjangoJson(`
+import json
+from django.contrib.auth import get_user_model
+from characters import services
+from characters.import_service import validate_import_payload
+from common.decorators import signed_in_rate_limit_key
+from common.models import RateLimitCounter
+User = get_user_model()
+for fresh in User.objects.filter(username__in=json.loads(${JSON.stringify(JSON.stringify(freshAllowances.map((fresh) => fresh.username)))})):
+    # The server's own spelling of the account's keys, split around the bucket.
+    before, after = signed_in_rate_limit_key("\\0", fresh.pk).split("\\0")
+    RateLimitCounter.objects.filter(key__startswith=before, key__endswith=after).delete()
+user = User.objects.get(username=${JSON.stringify(account.username)})
+ids = []
+for payload in json.loads(${JSON.stringify(JSON.stringify(payloads))}):
+    imported = validate_import_payload(payload)
+    ids.append(services.create_character(user, imported.name, imported.fields).pk)
+print("CHARACTERS " + json.dumps(ids))
+`, 'CHARACTERS');
+}
+
+/**
+ * Give an account one character with a history and open its sheet
+ * (seedCharactersFromExport).
  * @param {import('@playwright/test').Page} page
  * @param {{username: string}} account
  * @param {object} payload - A tarmar-character export document.
  * @returns {Promise<number>} The new character's id.
  */
 async function seedCharacterFromExport(page, account, payload) {
-    const output = readDjangoShell(`
-import json
-from django.contrib.auth import get_user_model
-from characters import services
-from characters.import_service import validate_import_payload
-imported = validate_import_payload(json.loads(${JSON.stringify(JSON.stringify(payload))}))
-user = get_user_model().objects.get(username=${JSON.stringify(account.username)})
-print('CHARACTER', services.create_character(user, imported.name, imported.fields).pk)
-`);
-    const match = output.match(/CHARACTER (\d+)/);
-    expect(match, `no character id in: ${output}`).not.toBeNull();
-    await page.goto(`/tarmar/characters/${match[1]}/`);
-    return Number(match[1]);
+    const [characterId] = seedCharactersFromExport(account, [payload]);
+    await page.goto(`/tarmar/characters/${characterId}/`);
+    return characterId;
 }
 
 /**
@@ -338,33 +369,53 @@ async function createBattleViaSetup(page, options) {
 }
 
 /**
- * POST one JSON request as this worker's Game Master, from a context of its
- * own, and return {status, data}. For seeding what only a Game Master may
- * give -- coin, mana, a free item -- without a player importing it (the
- * #757 review: a player's import is not a way to grant anything).
+ * POST JSON requests, in order, as this worker's Game Master, from one
+ * context of its own signed in once, and return each one's {status, data}.
+ * For seeding what only a Game Master may give -- coin, mana, a free item, a
+ * school -- without a player importing it (the #757 review: a player's
+ * import is not a way to grant anything). One sign-in for them all: a fresh
+ * context and sign-in per request cost a spec its timeout under load (issue
+ * #319).
  * @param {import('@playwright/test').Browser} browser
- * @param {string} path - e.g. `/tarmar/characters/7/coin/`
- * @param {object} body
+ * @param {{path: string, body: object}[]} requests - e.g. a path of
+ *     `/tarmar/characters/7/coin/`
+ * @returns {Promise<{status: number, data: object}[]>}
  */
-async function postAsGameMaster(browser, path, body) {
+async function postAllAsGameMaster(browser, requests) {
     const context = await browser.newContext();
     try {
         const gmPage = await context.newPage();
         await submitPassphrase(gmPage);
         await loginAs(gmPage, TEST_ADMIN);
-        return await gmPage.evaluate(async ({ url, payload }) => {
-            // The CSRF cookie is HttpOnly; base.html's meta tag carries it.
-            const token = document.querySelector('meta[name="csrf-token"]').content;
-            const response = await fetch(url, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': token },
-                body: JSON.stringify(payload),
-            });
-            return { status: response.status, data: await response.json() };
-        }, { url: path, payload: body });
+        const answers = [];
+        for (const { path, body } of requests) {
+            answers.push(await gmPage.evaluate(async ({ url, payload }) => {
+                // The CSRF cookie is HttpOnly; base.html's meta tag carries it.
+                const token = document.querySelector('meta[name="csrf-token"]').content;
+                const response = await fetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-CSRFToken': token },
+                    body: JSON.stringify(payload),
+                });
+                return { status: response.status, data: await response.json() };
+            }, { url: path, payload: body }));
+        }
+        return answers;
     } finally {
         await context.close();
     }
+}
+
+/**
+ * POST one JSON request as this worker's Game Master (postAllAsGameMaster).
+ * @param {import('@playwright/test').Browser} browser
+ * @param {string} path - e.g. `/tarmar/characters/7/coin/`
+ * @param {object} body
+ * @returns {Promise<{status: number, data: object}>}
+ */
+async function postAsGameMaster(browser, path, body) {
+    const [answer] = await postAllAsGameMaster(browser, [{ path, body }]);
+    return answer;
 }
 
 /**
@@ -473,13 +524,16 @@ module.exports = {
     createNamedCharacter,
     POSTS,
     untilAnswered,
+    untilLoadedAfter,
     requestSavingField,
     saveCell,
     advanceTurn,
     confirmTurn,
     createBattleViaSetup,
+    seedCharactersFromExport,
     seedCharacterFromExport,
     submitPassphrase,
+    postAllAsGameMaster,
     postAsGameMaster,
     characterIdFromUrl,
     breakdownValue,

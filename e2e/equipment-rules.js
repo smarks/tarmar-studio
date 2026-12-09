@@ -13,10 +13,7 @@
  * canon the dev server loaded.
  */
 
-const { readDjangoJson } = require('./django');
-
-// The loaded files, read the first time a spec asks.
-let loaded = null;
+const { readDjangoJson, readDjangoJsonOnce } = require('./django');
 
 /**
  * The loaded catalog and rules, for choosing what a spec seeds and picks.
@@ -25,13 +22,12 @@ let loaded = null;
  * items as the file holds them (``id`` added); ``gait_order`` the gaits,
  * fastest first; ``armour_restriction_codes`` each code's forbidden gaits;
  * ``missile_classes`` the Missile classes; ``defender_dodge`` the dodge
- * bounds. Read once per worker: the canon does not change under a running
- * server.
+ * bounds. Read once per worker (readDjangoJsonOnce): the canon does not
+ * change under a running server.
  * @returns {object}
  */
 function loadedEquipment() {
-    if (loaded) return loaded;
-    loaded = readDjangoJson(`
+    return readDjangoJsonOnce(`
 import json
 from characters.equipment_rules import CATALOG_GROUPS, equipment_catalog, equipment_rules
 catalog = equipment_catalog()
@@ -57,7 +53,6 @@ print("EQUIPMENT " + json.dumps({
     },
 }))
 `, 'EQUIPMENT');
-    return loaded;
 }
 
 /**
@@ -92,7 +87,7 @@ function item(id) {
  * @returns {{item: object, strength: number}}
  */
 function movementCostingLoad() {
-    return readDjangoJson(`
+    return readDjangoJsonOnce(`
 import json
 from characters.equipment_rules import equipment_catalog, equipment_rules
 from characters.models import MIN_ATTRIBUTE_VALUE
@@ -165,7 +160,7 @@ print("SHEET " + json.dumps({
  * @returns {{base: number, shield: number, total: number}}
  */
 function targetNumber(weaponId, armourTier, shieldId, dodge) {
-    return readDjangoJson(`
+    return readDjangoJsonOnce(`
 import json
 from characters import combat
 from characters.equipment import get_shield_bonus, get_weapon_class
