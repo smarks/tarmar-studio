@@ -151,6 +151,74 @@ from `settings.GATE_HINTS`, which `load_gate_hints` reads at startup from
 `config/gate-hints.txt` (the `GATE_HINTS_FILE` environment variable names
 another file). The hints are configuration, not code (issues #55, #77).
 
+Which door a host shows is its theme's `door_picture` (`common/theme.py`,
+issue #312). Tarmar Studio has the pictured door: the picture above a card
+that holds the mark, the name, the lines saying what the site is, the riddle
+and the field, and a signed-in visitor is shown the same door as anyone else.
+A static image a page draws at a stated size is a `Picture` (path, width,
+height), declared once: the door's is its theme's `door_picture`, the picture
+that led the home page until #312 moved it to the door; and `Theme.logo` is a
+`Picture` as well, so the header and the door's card draw the mark at one
+size.
+Wherever the limiter attaches a hint it also attaches that door's line naming
+where to write (`common/gate.py::gate_help_line`; `request.gate_help_line`
+beside the hint, `help_line` on the 429), so the hint's threshold is the only
+one. The arena host keeps the plain door, with the note that acknowledges a
+signed-in visitor (issue #694) and no such line. What the pictured door says
+of its own is `[gate]` in `config/common-refusals.toml`.
+
+Past the door, the home page (`accounts.views.HomeView`, issue #312) says what
+the game is, offers two paths and lists every part of the site. The first
+path opens the Introduction. The second invites a visitor who is not signed
+in to log in or create an account (`accounts/partials/play_invitation.html`,
+whose words are `[invitation]`), and leads one who is to their journal. The
+guide's rows are `accounts/home_guide.py::GUIDE_ENTRIES`: each names the page
+it opens and which of four answers about an account it carries, and a unit
+test asks each page whether the answer is true. The reference pages the page
+opens are named once, in `reference/nav.py`, which publishes them. Under the
+guide a line names the parts of the studio menu it has no row for
+(`ALSO_IN_MENU`); a unit test reads the rendered menu and fails if a link in
+it is neither a row, nor named in that line, nor one of two declared
+exceptions, and the line is left out on the arena host, whose menu holds none
+of them. Every word of the page is in `config/accounts-pages.toml`; the
+Battles row says what the battle list says
+(`battle.wording.battle_list_lede`).
+
+The second path ends at the journal (`accounts.views.JournalView`,
+`/tarmar/journal/`), where a sign-in on the studio host lands. Since #312 the
+player's characters lead it: each on a card with its status, whether it is
+public, its six scores (`Character.core_attribute_scores`), its created date
+and the Play button, with a button beside the heading that opens the creation
+page. Under them stand the player's latest sessions, the parties they formed
+or their characters are in, and their battles. The parties come from
+`parties/models.py::parties_of`, which narrows `listed_parties`, the query the
+party list reads, to the parties the reader formed or whose roster holds a
+character of theirs: one query, with each party's roster counted in it. Which
+parties anyone may open is the same for every signed-in account whatever its
+role, every party not disbanded: `live_parties` states it for the lists, and
+the party pages apply the same test to the party they fetch. So the box lists
+nothing its reader cannot open, and a Game Master's journal lists the parties
+they formed or their own characters are in, as a player's does. Every word of
+the page is `[journal]` in `config/accounts-pages.toml`;
+`accounts/views.py::journal_lines` fills the
+sentences that count something, name a role or end on a link, and the
+templates spell nothing out, which a unit test holds them to. The page's
+buttons stand in `.path-actions`, as the home page's do.
+
+The first path leads into the reference, and every page the reference serves
+to a visitor who is not signed in ends with the same invitation
+(`ReferenceView._invitation`, issue #312): the home page's partial and its
+`[invitation]` words, in a box at the foot of the article
+(`reference/reference.html`), so the two pages cannot say different things.
+Its buttons carry no `next`, so a sign-in from there lands where every plain
+sign-in does (`signed_in_landing_url`): on the studio host the journal, where
+characters are made, and on the arena host, which serves the reference too,
+the battle list. A signed-in visitor gets no box; nor does a visitor
+refused a Game Master's page or told a page is not there, under which it would
+read as the way to that page; nor the search page, which is passed through and
+not read to its foot. The buttons' rules (`.path-actions`) are in `base.css`,
+shared by both pages.
+
 ---
 
 ## 2. Application map
@@ -213,6 +281,11 @@ graph TD
 
     accounts --> common
     accounts --> origami
+    accounts --> characters
+    accounts --> gm
+    accounts --> parties
+    accounts --> battle
+    accounts --> reference
     common --> origami
     common --> engine_pkg
     characters --> common
@@ -245,9 +318,12 @@ graph TD
 
 Notes on the edges, each checkable:
 
-- `characters`, `accounts` and `common` import nothing from `battle`,
-  `parties`, `ruins` or `encounters` at module level. The rules engine does not
-  know the arena exists.
+- `characters` and `common` import nothing from `battle`, `parties`, `ruins`
+  or `encounters` at module level. The rules engine does not know the arena
+  exists. `accounts` reads the other apps for two pages only: the journal
+  (`accounts/views.py::player_journal` lists the player's characters,
+  sessions, parties and battles, each through its own app's query) and the
+  home page's guide (`reference.nav`, `battle.wording`).
 - `gm` is the widest consumer: `gm/fight.py` and `gm/views.py` import
   `battle.profiles`, `battle.models`, `battle.services.create_battle`,
   `battle.access.is_dm` and `battle.views.arena_context`; `gm/roster.py` and

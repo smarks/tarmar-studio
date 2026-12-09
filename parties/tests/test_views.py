@@ -2,6 +2,7 @@
 withdraw powers as HTTP, and the visibility-aware roster rendering."""
 
 import json
+import re
 
 from django.urls import reverse
 from django.utils.html import escape
@@ -447,6 +448,43 @@ class RosterRenderingTest(PartyViewTestCase):
         )
         self.assertContains(response, "Famous Hero")
         self.assertContains(response, "level 1")
+
+    def test_each_visible_member_wears_its_own_visibility_badge(self):
+        """The badge is the character list's partial, handed the member's
+        character: a public member reads Public and a private one Private."""
+        self.login(self.character_owner)
+
+        page = self.client.get(self.detail_url()).content.decode()
+
+        rows = {
+            name: row
+            for row in re.findall(
+                r'<li class="party-member[^"]*">(.*?)</li>', page, re.S
+            )
+            for name in (self.public_char.name, self.private_char.name)
+            if f">{name}</a>" in row
+        }
+        self.assertEqual(set(rows), {self.public_char.name, self.private_char.name})
+        public_badge = '<span class="status-badge visibility-public">Public</span>'
+        private_badge = '<span class="status-badge visibility-private">Private</span>'
+        self.assertIn(public_badge, rows[self.public_char.name])
+        self.assertNotIn(private_badge, rows[self.public_char.name])
+        self.assertIn(private_badge, rows[self.private_char.name])
+        self.assertNotIn(public_badge, rows[self.private_char.name])
+
+    def test_a_member_shown_name_only_wears_no_badge(self):
+        self.login(self.other)
+
+        page = self.client.get(self.detail_url()).content.decode()
+
+        hidden = next(
+            row
+            for row in re.findall(
+                r'<li class="party-member[^"]*">(.*?)</li>', page, re.S
+            )
+            if self.private_char.name in row
+        )
+        self.assertNotIn("visibility-", hidden)
 
     def test_invisible_member_renders_name_only(self):
         """The name shows; the link, owner, and stats do not."""

@@ -27,6 +27,7 @@ from django.forms import BaseForm
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect, JsonResponse
 from django.urls import reverse, reverse_lazy
 from django.utils.http import urlencode
+from django.utils.safestring import SafeString
 from django.views.decorators.http import require_POST
 from django.views.generic import FormView, RedirectView, TemplateView
 from django.views.generic.base import ContextMixin
@@ -56,6 +57,11 @@ from accounts.forms import (
     NewPasswordForm,
     RegistrationForm,
     VerifiedAddressPasswordResetForm,
+)
+from accounts.home_guide import (
+    also_in_menu_line,
+    guide_rows,
+    reference_page_address,
 )
 from accounts.login_limit import limit_failed_logins
 from accounts.mail_allowance import (
@@ -90,8 +96,12 @@ from common.rate_limit import (
     current_count,
     too_many_attempts,
 )
+from common.roles import ROLE_PLACEHOLDER_VALUES
 from common.templatetags.sign_in import SIGN_IN_CHOSEN_PARAMETER, SIGN_IN_CHOSEN_VALUE
+from common.wording import counted, fill_with_markup, link_markup
 from gm.models import GMSession
+from parties.models import Party, parties_of
+from reference.nav import GET_STARTED_PAGE, INTRODUCTION_PAGE
 
 
 class FrontDoorView(RedirectView):
@@ -788,6 +798,7 @@ class LandingView(TemplateView):
 #: characters list and the Games Master's and battle pages hold the rest.
 JOURNAL_CHARACTER_LIMIT = 6
 JOURNAL_SESSION_LIMIT = 3
+JOURNAL_PARTY_LIMIT = 3
 JOURNAL_BATTLE_LIMIT = 3
 
 
@@ -800,6 +811,8 @@ class PlayerJournal:
             first, at most ``JOURNAL_CHARACTER_LIMIT``.
         character_count: How many such characters they have in all.
         sessions: Their latest Games Master sessions.
+        parties: The live parties they formed or a character of theirs is
+            in, newest first, each with its ``member_count`` (``parties_of``).
         battles: The undeleted battles they made or hold a seat in, most
             recently changed first.
     """
@@ -807,11 +820,14 @@ class PlayerJournal:
     characters: list[Character]
     character_count: int
     sessions: list[GMSession]
+    parties: list[Party]
     battles: list[Battle]
 
 
 def player_journal(request: HttpRequest) -> PlayerJournal:
-    """The signed-in player's characters, sessions and battles (issue #827).
+    """The signed-in player's characters, sessions, parties and battles.
+
+    Issue #827, with the parties since #312.
 
     Every list is read from the database on each visit, so the page shows
     what is true now rather than what happened on the way in.
@@ -822,7 +838,8 @@ def player_journal(request: HttpRequest) -> PlayerJournal:
     Returns:
         The player's journal.
     """
-    user = request.user
+    # Signed in, as the docstring asks: the journal's view refuses anyone else.
+    user = cast(User, request.user)
     # The owner rides along: each Play button asks gm.attach.attach_refusal,
     # which reads it, and one query per character is what this spares.
     own_characters = (
@@ -844,34 +861,142 @@ def player_journal(request: HttpRequest) -> PlayerJournal:
         characters=list(own_characters[:JOURNAL_CHARACTER_LIMIT]),
         character_count=own_characters.count(),
         sessions=list(GMSession.objects.filter(user=user)[:JOURNAL_SESSION_LIMIT]),
+        parties=list(parties_of(user)[:JOURNAL_PARTY_LIMIT]),
         battles=list(battles[:JOURNAL_BATTLE_LIMIT]),
     )
 
 
-class HomeView(ActivePageMixin, TemplateView):
-    """The public front page, the same signed in or out (issue #924).
+@dataclass(frozen=True)
+class JournalLines:
+    """The journal's sentences that are filled before the page prints them.
 
-    It carried the player's own characters, sessions and battles on top from
-    #827 until #924 gave them their own page, :class:`JournalView`, so the
-    front page is the front page for everyone. A sign-in lands on the journal
-    instead (issue #952), never here.
+    The rest of the page's words go to it as they are configured
+    (``accounts.wording.JournalWords``).
+
+    Attributes:
+        all_characters: The link under the cards, counting the player's
+            characters.
+        sessions_heading: The sessions' heading, with the role it names.
+        no_sessions: What stands in for an empty list of sessions, ending on
+            a link to the sessions' page.
+        no_parties: The same for the parties, ending on the party list.
+        no_battles: The same for the battles, ending on the battle list.
+    """
+
+    all_characters: str
+    sessions_heading: str
+    no_sessions: SafeString
+    no_parties: SafeString
+    no_battles: SafeString
+
+
+def journal_lines(journal: PlayerJournal) -> JournalLines:
+    """Fill the journal's sentences for one player's journal (issue #312).
+
+    Args:
+        journal: The player's journal, whose character count one line states.
+
+    Returns:
+        The filled sentences. Each line that ends on a link is HTML, safe to
+        print as it is; whatever the wording file says reaches it as text.
+    """
+    words = pages_words().journal
+    return JournalLines(
+        all_characters=counted(
+            words.all_characters_one, words.all_characters, journal.character_count
+        ),
+        sessions_heading=words.sessions_heading.format(**ROLE_PLACEHOLDER_VALUES),
+        no_sessions=fill_with_markup(
+            words.no_sessions,
+            sit_down=link_markup(
+                reverse("gm:chat"), words.sit_down.format(**ROLE_PLACEHOLDER_VALUES)
+            ),
+            **ROLE_PLACEHOLDER_VALUES,
+        ),
+        no_parties=fill_with_markup(
+            words.no_parties,
+            every_party=link_markup(reverse("parties:list"), words.see_every_party),
+        ),
+        no_battles=fill_with_markup(
+            words.no_battles,
+            find_battle=link_markup(reverse("battle:list"), words.find_battle),
+        ),
+    )
+
+
+class HomeView(ActivePageMixin, TemplateView):
+    """The front page: what the game is, two paths, and a guide to the site.
+
+    The page a visitor meets once past the passphrase (issue #312). It says
+    what Tarmar is, offers the curious the compendium and the player a way
+    in, and lists every part of the site with the account it asks for
+    (:mod:`accounts.home_guide`). Every word of it is configuration
+    (``config/accounts-pages.toml``).
+
+    It carries nothing of the player's own: their characters, sessions and
+    battles have had their own page, :class:`JournalView`, since #924, and a
+    sign-in lands there (issue #952), never here. The one thing a signed-in
+    visitor sees differently is the second path, which leads to that journal
+    where a signed-out visitor is invited to log in or create an account.
     """
 
     template_name = "accounts/home.html"
     active_page = "home"
 
+    def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
+        """Add the page's words, its guide and where its paths lead.
+
+        Args:
+            **kwargs: The URL's keyword arguments, passed through.
+
+        Returns:
+            The template context with ``home_words``, ``invitation``,
+            ``introduction_url``, ``get_started_url``, ``guide_rows`` and
+            ``also_in_menu``, which is empty on a host whose menu is not the
+            studio's; and ``signed_in_line``, for a visitor who is signed in.
+        """
+        context = super().get_context_data(**kwargs)
+        words = pages_words()
+        context["home_words"] = words.home
+        context["invitation"] = words.invitation
+        context["introduction_url"] = reference_page_address(INTRODUCTION_PAGE)
+        context["get_started_url"] = reference_page_address(GET_STARTED_PAGE)
+        context["guide_rows"] = guide_rows()
+        # The line names parts of the studio menu, so it is said only where
+        # that menu is drawn: the arena's holds none of them.
+        shows_studio_menu = not request_theme(self.request).has_arena_menu
+        context["also_in_menu"] = also_in_menu_line() if shows_studio_menu else ""
+        if self.request.user.is_authenticated:
+            context["signed_in_line"] = words.home.signed_in.format(
+                username=self.request.user.username
+            )
+        return context
+
 
 class JournalView(LoginRequiredMixin, BreadcrumbMixin, ActivePageMixin, TemplateView):
-    """The signed-in player's journal: characters, sessions, battles (#924, #952).
+    """The signed-in player's journal (issues #924, #952, #312).
 
-    The site menu links here beside Characters and Parties once signed in, and
-    a sign-in on the default host lands here (:func:`signed_in_landing_url`). A
-    signed-out visitor is sent to sign in and brought back.
+    Their characters first, each on a card, with the way to create another
+    beside the heading; under them their sessions, their parties and their
+    battles. The site menu links here beside Characters and Parties once
+    signed in, and a sign-in on the default host lands here
+    (:func:`signed_in_landing_url`). A signed-out visitor is sent to sign in
+    and brought back.
     """
 
     template_name = "accounts/journal.html"
     active_page = "journal"
-    breadcrumb_label = "Your journal"
+
+    def get_breadcrumb(self, context: dict[str, Any]) -> list[dict[str, str]]:
+        """The page's step in the trail, named by its configured heading.
+
+        Args:
+            context: The template context, which the step does not turn on.
+
+        Returns:
+            The trail down to this page.
+        """
+        return trail(step(pages_words().journal.heading))
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         """Add the player's journal, read fresh from the database.
@@ -880,10 +1005,15 @@ class JournalView(LoginRequiredMixin, BreadcrumbMixin, ActivePageMixin, Template
             **kwargs: The URL's keyword arguments, passed through.
 
         Returns:
-            The template context with ``journal`` set.
+            The template context with ``journal``; ``journal_words``, the
+            page's configured words; and ``journal_lines``, the sentences
+            among them that are filled for this player.
         """
         context = super().get_context_data(**kwargs)
-        context["journal"] = player_journal(self.request)
+        journal = player_journal(self.request)
+        context["journal"] = journal
+        context["journal_words"] = pages_words().journal
+        context["journal_lines"] = journal_lines(journal)
         return context
 
 

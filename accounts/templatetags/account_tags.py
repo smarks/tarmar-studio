@@ -3,6 +3,8 @@ from django.conf import settings
 
 from accounts.models import User
 from accounts.views import may_edit_account as may_edit_account_rule
+from accounts.wording import pages_words
+from common.wording import counted
 
 register = template.Library()
 
@@ -19,6 +21,20 @@ def may_edit_account(viewer: User, account: User) -> bool:
         :func:`accounts.views.may_edit_account`'s answer.
     """
     return may_edit_account_rule(viewer, account)
+
+
+@register.filter
+def party_members_line(member_count: int) -> str:
+    """How many are on a party's roster, as the journal says it (issue #312).
+
+    Args:
+        member_count: The number of rows on the roster.
+
+    Returns:
+        The configured line for one member, or the one for any other number.
+    """
+    words = pages_words().journal
+    return counted(words.party_members_one, words.party_members, member_count)
 
 
 @register.simple_tag

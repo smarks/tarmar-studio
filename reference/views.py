@@ -5,6 +5,7 @@ from django.shortcuts import render
 from django.urls import reverse
 from django.views.generic import TemplateView
 
+from accounts.wording import InvitationWords, pages_words
 from common.breadcrumbs import BreadcrumbMixin, step, trail
 from common.mixins import ActivePageMixin
 from reference.paths import file_inside, page_markdown_file
@@ -45,6 +46,9 @@ class ReferenceView(BreadcrumbMixin, ActivePageMixin, TemplateView):
 
         # Get the path from URL
         path = self.kwargs.get("path", "overview")
+
+        # No invitation to play unless a page is served, at the end.
+        context["invitation"] = None
 
         # Filter nav for DM-only sections
         user = self.request.user
@@ -93,6 +97,7 @@ class ReferenceView(BreadcrumbMixin, ActivePageMixin, TemplateView):
             context["current_path"] = path
             return context
 
+        page_served = False
         if md_file.exists():
             try:
                 cleaned = render_reference_markdown(md_file.read_text())
@@ -102,6 +107,7 @@ class ReferenceView(BreadcrumbMixin, ActivePageMixin, TemplateView):
                 # scrollbar. Applied after sanitization since these attributes
                 # are ours, not user content.
                 context["content"] = annotate_tables(cleaned)
+                page_served = True
             except Exception:
                 logger.exception("Error rendering reference content: %s", path)
                 context["content"] = "<p>Error rendering content.</p>"
@@ -113,8 +119,31 @@ class ReferenceView(BreadcrumbMixin, ActivePageMixin, TemplateView):
         context["table_roller_url"] = (
             _table_roller_url(path) if md_file.exists() else None
         )
+        context["invitation"] = self._invitation(page_served)
 
         return context
+
+    def _invitation(self, page_served: bool) -> InvitationWords | None:
+        """The invitation to play that ends a page, for a visitor it is for.
+
+        Spencer's flow (issue #312) sends the curious to the compendium, and
+        a reader who decides to play needs the way in where the reading ends:
+        the same invitation the home page extends, under every page the
+        reference serves. A signed-in visitor has no use for it. A visitor
+        refused a page, or told there is no such page, is not offered it
+        either: under "You do not have permission to view this content" it
+        would read as the way to get that permission, which it is not.
+
+        Args:
+            page_served: The page was found and its content rendered.
+
+        Returns:
+            The invitation's words (``[invitation]`` in
+            ``config/accounts-pages.toml``), or ``None`` for no invitation.
+        """
+        if not page_served or self.request.user.is_authenticated:
+            return None
+        return pages_words().invitation
 
 
 def _table_roller_url(path: str) -> str | None:

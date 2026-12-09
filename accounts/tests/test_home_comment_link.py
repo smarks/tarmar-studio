@@ -1,13 +1,19 @@
-"""The home page's link row ends with a way to leave a comment.
+"""The home page's guide to the site ends with a way to leave a comment.
 
-"Leave a comment" sits after "Play" in the same row and opens the repository's
-issue forms (bug, feature request, general comment). The address is built from
-REPOSITORY_PUBLIC_URL, the one repository setting.
+The row for leaving a comment comes last, after the one for playing, and opens
+the repository's issue forms (bug, feature request, general comment). The
+address is built from REPOSITORY_PUBLIC_URL, the one repository setting.
+
+Until issue #312 the two were the last links of a row across the top of the
+page; the guide's rows replaced that row. What the two are called is page
+wording now (``[guide_names]`` in ``config/accounts-pages.toml``), so the
+tests read the names back and pin neither.
 """
 
 import re
 from unittest.mock import patch
 
+from accounts.wording import pages_words
 from common.test_helpers import BaseTestCase
 
 HOME_URL = "/tarmar/"
@@ -16,19 +22,20 @@ ISSUES_URL = "https://github.com/smarks/tarmar-studio/issues/new/choose"
 
 
 class HomeCommentLinkTest(BaseTestCase):
-    """Signed in or out, the nav row offers the issues page last."""
+    """Signed in or out, the guide offers the issues page last."""
 
-    def nav_links(self) -> list[tuple[str, str]]:
-        """The home nav's links as (opening tag, text) pairs, in order."""
+    def guide_links(self) -> list[tuple[str, str]]:
+        """The guide's row links as (opening tag, text) pairs, in order."""
         page = self.client.get(HOME_URL).content.decode()
-        nav = re.search(r'<nav class="home-nav">(.*?)</nav>', page, re.DOTALL)
-        assert nav is not None, "home page has no home-nav"
-        return re.findall(r"(<a [^>]*>)([^<]*)</a>", nav.group(1))
+        guide = re.search(r'<ul class="guide-list">(.*?)</ul>', page, re.DOTALL)
+        assert guide is not None, "home page has no guide to the site"
+        return re.findall(r'(<a class="guide-name"[^>]*>)([^<]*)</a>', guide.group(1))
 
     def assert_comment_link_follows_play(self) -> None:
-        links = self.nav_links()
+        names = pages_words().guide_names
+        links = self.guide_links()
         texts = [text for _tag, text in links]
-        self.assertEqual(texts[-2:], ["Play", "Leave a comment"])
+        self.assertEqual(texts[-2:], [names.play, names.comment])
         self.assertIn(f'href="{ISSUES_URL}"', links[-1][0])
 
     def test_signed_out_visitor_sees_the_link(self) -> None:
@@ -39,7 +46,7 @@ class HomeCommentLinkTest(BaseTestCase):
         self.assert_comment_link_follows_play()
 
     def test_link_opens_in_a_new_tab_without_an_opener(self) -> None:
-        tag = self.nav_links()[-1][0]
+        tag = self.guide_links()[-1][0]
         self.assertIn('target="_blank"', tag)
         self.assertIn('rel="noopener"', tag)
 

@@ -39,6 +39,16 @@ invalid_json = "Invalid JSON"
 # the hints from config/gate-hints.txt.
 lockout_headline = "The door has stopped answering."
 lockout_message = "Too many wrong passphrases from this address."
+# The door itself, on the host that carries the picture (issue #312): the lines
+# under the site's name on its card, saying what the site is.
+about = "The website for Tarmar, a D&D homebrew fantasy role-playing game. It keeps players' characters in order and helps the Game Master speed play along."
+# Where a visitor who cannot get in may write, and the line that tells them.
+# The line shows under the hint and never before it: from the wrong guess
+# GATE_HINT_AFTER_WRONG_GUESSES names, on the door, and on the 429 page above.
+# {address} is help_address, drawn as a link that opens an email to it. Keep
+# the line free of the passphrase and of any hint at it.
+help_address = "knockknock@origamisoftware.com"
+help_line = "Still shut out? Email {address}."
 
 [login]
 # The 429 page an address meets at either sign-in form, the site's or the

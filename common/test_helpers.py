@@ -16,12 +16,13 @@ from unittest import skip
 from unittest.mock import patch
 
 import httpx
-from django.test import Client, TestCase
+from django.test import Client, TestCase, override_settings
 
 from accounts.models import User
 from common.middleware import PublicPathPassphraseMiddleware
 from common.refusal_words import refusal_words as common_refusal_words
 from common.rolling import Roller, RollRecord
+from common.theme import CLASSIC_ARENA_THEME
 from reference.paths import CANON_TESTS_DIR_NAME, DM_RULES_DIR, REPO_ROOT
 
 if TYPE_CHECKING:
@@ -144,6 +145,17 @@ def skip_unless_canon_expects(
 # The password every test user is created with. Strong enough to pass the
 # project's password validators when a test drives the real signup form.
 TEST_PASSWORD = "GalleonMist7q"
+
+#: A hostname the tests give the arena's theme. Not a real deployment name:
+#: which host wears which theme is deployment config (``THEME_HOSTS``), and a
+#: test that hard-coded the production host would pin the wrong thing.
+ARENA_HOST = "melee.example.com"
+#: For a test, or a class of them, that asks for a page on the arena's host:
+#: the settings under which that host is answered and wears the arena's theme.
+with_arena_host = override_settings(
+    ALLOWED_HOSTS=["testserver", ARENA_HOST],
+    THEME_HOSTS={ARENA_HOST: CLASSIC_ARENA_THEME.key},
+)
 
 #: The address Django's test client arrives from (its default ``REMOTE_ADDR``),
 #: and the one the per-address limiters key on in a test. The browser specs
@@ -337,6 +349,19 @@ def inner_markup_of(page: str, element_id: str) -> str:
     collector.close()
     assert collector.found, f"no element with id {element_id!r} on the page"
     return "".join(collector.parts)
+
+
+def menu_of(html: str) -> str:
+    """The site menu's markup, cut out of a whole page.
+
+    Args:
+        html: A rendered page.
+
+    Returns:
+        Everything inside ``<nav class="menu" id="menu">``.
+    """
+    start = html.index('<nav class="menu" id="menu">')
+    return html[start : html.index("</nav>", start)]
 
 
 def main_of(html: str) -> str:

@@ -3,8 +3,9 @@
 Content, not code (the house rule of 2026-10-17, issue #77): the headings of
 the sections this site adds to the admin's account pages live in
 ``config/accounts-admin.toml``, and the words the sign-up, sign-in and profile
-pages show a visitor (#203, #204) in ``config/accounts-pages.toml``; Spencer
-edits both with no Python. settings.py reads each once at startup, into
+pages show a visitor (#203, #204), with every word of the home page and of
+the journal (#312), in ``config/accounts-pages.toml``; Spencer edits both
+with no Python. settings.py reads each once at startup, into
 ``settings.ACCOUNTS_ADMIN_WORDING`` through :func:`load_admin_wording` and
 ``settings.ACCOUNTS_PAGES_WORDING`` through :func:`load_pages_wording`;
 :func:`common.wording.load_wording` checks them there, so a missing key stops
@@ -21,6 +22,7 @@ from pathlib import Path
 
 from django.conf import settings
 
+from common.role_names import ROLE_PLACEHOLDERS
 from common.wording import load_wording, sentence
 
 
@@ -98,12 +100,167 @@ class ProfileWords:
 
 
 @dataclass(frozen=True)
+class InvitationWords:
+    """The invitation to play and its two ways in (issue #312).
+
+    One sentence and the labels of the two buttons under it, declared once
+    for every page that extends the invitation to a visitor who is not signed
+    in: the home page, and every page of the reference, at its foot.
+    """
+
+    play: str = sentence()
+    log_in: str = sentence()
+    create_account: str = sentence()
+    #: The name a screen reader gives the box the invitation stands in at
+    #: the foot of a reference page.
+    box_label: str = sentence()
+
+
+@dataclass(frozen=True)
+class HomeWords:
+    """The home page's own words (issue #312).
+
+    Its heading, the three lines saying what the game is, the path for the
+    curious, what the second path says to a visitor who is signed in, and
+    what stands round the guide to the site. The invitation a signed-out
+    visitor reads on the second path is :class:`InvitationWords`.
+    """
+
+    heading: str = sentence()
+    about_game: str = sentence()
+    about_world: str = sentence()
+    about_players: str = sentence()
+    curious: str = sentence()
+    curious_button: str = sentence()
+    #: {username} is the signed-in visitor's own.
+    signed_in: str = sentence("username")
+    journal_button: str = sentence()
+    guide_heading: str = sentence()
+    guide_lede: str = sentence()
+    #: {about} and {parties} are ``about_link`` and ``parties_link``, each
+    #: drawn as a link to the page the menu gives that name.
+    also_in_menu: str = sentence("about", "parties", required=("about", "parties"))
+    about_link: str = sentence()
+    parties_link: str = sentence()
+    full_guide: str = sentence()
+
+
+@dataclass(frozen=True)
+class JournalWords:
+    """Every word of a player's journal (issue #312).
+
+    Its heading, then its four parts in the order the page sets them: the
+    characters, the sessions, the parties and the battles. A line that counts
+    has one sentence for one and another for any other number; a line that
+    stands in for an empty list names the link it ends on, whose words are a
+    sentence of their own. The sessions' lines may name a role, as
+    ``{game_master}``, ``{dm}`` or ``{ai_game_master}``.
+    """
+
+    #: The page's title, its heading and its step in the trail.
+    heading: str = sentence()
+
+    characters_heading: str = sentence()
+    create_character: str = sentence()
+    #: Before the date on a character's card.
+    created: str = sentence()
+    #: Under the cards, the link to the whole list: {count} characters.
+    all_characters_one: str = sentence("count")
+    all_characters: str = sentence("count")
+    no_characters: str = sentence()
+    first_character: str = sentence()
+
+    sessions_heading: str = sentence(*ROLE_PLACEHOLDERS)
+    every_session: str = sentence()
+    #: {sit_down} is ``sit_down``, drawn as a link to the sessions' page.
+    no_sessions: str = sentence("sit_down", *ROLE_PLACEHOLDERS, required=("sit_down",))
+    sit_down: str = sentence(*ROLE_PLACEHOLDERS)
+
+    parties_heading: str = sentence()
+    #: A party's roster, counted: {count} members.
+    party_members_one: str = sentence("count")
+    party_members: str = sentence("count")
+    every_party: str = sentence()
+    #: {every_party} is ``see_every_party``, drawn as a link to the party list.
+    no_parties: str = sentence("every_party", required=("every_party",))
+    see_every_party: str = sentence()
+
+    battles_heading: str = sentence()
+    every_battle: str = sentence()
+    #: {find_battle} is ``find_battle``, drawn as a link to the battle list.
+    no_battles: str = sentence("find_battle", required=("find_battle",))
+    find_battle: str = sentence()
+
+
+@dataclass(frozen=True)
+class GuideNameWords:
+    """What the guide to the site calls each part, one field per row.
+
+    The fields are the keys of ``accounts.home_guide.GUIDE_ENTRIES``, which a
+    unit test holds them to.
+    """
+
+    introduction: str = sentence()
+    world: str = sentence()
+    reference: str = sentence()
+    characters: str = sentence()
+    battles: str = sentence()
+    play: str = sentence()
+    comment: str = sentence()
+
+
+@dataclass(frozen=True)
+class GuideLineWords:
+    """What the guide says each part is, one field per row.
+
+    Battles has no line here: the guide says of it what the battle list says
+    (``battle.wording.battle_list_lede``). Each line may name a role, as
+    ``{game_master}``, ``{dm}`` or ``{ai_game_master}``.
+    """
+
+    introduction: str = sentence(*ROLE_PLACEHOLDERS)
+    world: str = sentence(*ROLE_PLACEHOLDERS)
+    reference: str = sentence(*ROLE_PLACEHOLDERS)
+    characters: str = sentence(*ROLE_PLACEHOLDERS)
+    play: str = sentence(*ROLE_PLACEHOLDERS)
+    comment: str = sentence(*ROLE_PLACEHOLDERS)
+
+
+@dataclass(frozen=True)
+class GuideAccountWords:
+    """What the guide says of the account each part needs.
+
+    One label for each answer the site gives, and a note under two of them.
+    Which answer a row carries is a fact about the site, so it is in code
+    (``accounts.home_guide.GUIDE_ENTRIES``) and a unit test holds it to what
+    the pages do.
+    """
+
+    #: The part opens to anyone past the passphrase.
+    none: str = sentence()
+    #: The part sends a visitor who is not signed in to log in.
+    needed: str = sentence()
+    #: The part works without an account, and does more with one.
+    to_try: str = sentence()
+    to_try_note: str = sentence()
+    #: The part is on another site, which asks for an account of its own.
+    elsewhere: str = sentence()
+    elsewhere_note: str = sentence()
+
+
+@dataclass(frozen=True)
 class AccountsPagesWording:
-    """The whole file: one table per page."""
+    """The whole file: one table per page, or per part of one."""
 
     register: RegisterWords
     login: LoginWords
     profile: ProfileWords
+    invitation: InvitationWords
+    home: HomeWords
+    journal: JournalWords
+    guide_names: GuideNameWords
+    guide_lines: GuideLineWords
+    guide_accounts: GuideAccountWords
 
 
 def load_pages_wording(path: Path) -> AccountsPagesWording:

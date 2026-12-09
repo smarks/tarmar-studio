@@ -7,6 +7,7 @@ from django.conf import settings
 
 from common.gate import GATE_PATH
 from common.helpers import request_theme
+from common.refusal_words import refusal_words
 
 
 @lru_cache(maxsize=1)
@@ -84,20 +85,22 @@ def theme(request) -> dict[str, object]:
     return {"theme": request_theme(request)}
 
 
-def gate(request) -> dict[str, str]:
-    """Add the path the passphrase form posts to (issue #175).
+def gate(request) -> dict[str, object]:
+    """Add what the passphrase door needs and has no view to hand it.
 
     ``templates/gate.html`` is rendered by speak_friend's middleware with no
-    view context, so the form's action reaches it this way; the path itself
-    is declared once, in ``common.gate.GATE_PATH``.
+    view context, so the form's action reaches it this way (issue #175); the
+    path itself is declared once, in ``common.gate.GATE_PATH``. The door's
+    own words come the same way (issue #312): ``[gate]`` in
+    ``config/common-refusals.toml``, as loaded.
 
     Args:
         request: The current request (unused; a context processor's signature).
 
     Returns:
-        The template variable ``gate_path``.
+        The template variables ``gate_path`` and ``gate_words``.
     """
-    return {"gate_path": GATE_PATH}
+    return {"gate_path": GATE_PATH, "gate_words": refusal_words().gate}
 
 
 def canon(request) -> dict[str, str]:

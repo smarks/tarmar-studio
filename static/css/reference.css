@@ -57,6 +57,20 @@ main.reference-page > .breadcrumb {
 .content em {
     color: var(--colour-ink-secondary);
 }
+/* The invitation to play at the foot of a page, for a visitor who is not
+   signed in (issue #312): a box under the article's last line. Its buttons
+   are base.css's (.path-actions). */
+.play-prompt {
+    margin-top: 2rem;
+    border: 1px solid var(--colour-hairline);
+    border-radius: 8px;
+    padding: 1.2rem 1.4rem 1.3rem;
+    background: var(--colour-surface-section);
+}
+.content .play-prompt p {
+    font-size: 1.1rem;
+    margin-bottom: 0.9rem;
+}
 /* Rules tables are never scrolled or clipped — the whole table is always on
    screen. Wide ones shrink and wrap while they still fit, then restack into
    labelled blocks at the breakpoints further down. */

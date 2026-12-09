@@ -12,6 +12,8 @@
  * `testuser` or `admin` through these constants, is unchanged.
  */
 
+const { readDjangoJson } = require('./django');
+
 const BASE_ACCOUNTS = {
     user: {
         username: 'testuser',
@@ -92,6 +94,31 @@ function specAccount(baseUsername, password, testInfo) {
 }
 
 /**
+ * A player whose name is as long as an account's can be, with no space to
+ * break at: what a page that prints the name must fit (issue #312). The
+ * sign-up form takes fewer characters, so the account is made in the Django
+ * shell, the name padded out to the column's own length. The caller deletes
+ * it (deleteSpecAccountsScript).
+ * @param {{parallelIndex: number, repeatEachIndex: number}} testInfo
+ * @returns {{username: string, password: string}}
+ */
+function createLongNamedPlayer(testInfo) {
+    const seed = specAccount('longname', 'longname-pass-312', testInfo);
+    const { username } = readDjangoJson(`
+import json
+from django.contrib.auth import get_user_model
+User = get_user_model()
+longest = User._meta.get_field('username').max_length
+username = ${JSON.stringify(seed.username)}.ljust(longest, 'w')
+user, _created = User.objects.get_or_create(username=username)
+user.set_password(${JSON.stringify(seed.password)})
+user.save()
+print('LONG_NAMED_PLAYER', json.dumps({'username': username}))
+`, 'LONG_NAMED_PLAYER');
+    return { username, password: seed.password };
+}
+
+/**
  * The Django shell lines that delete spec accounts and everything they own,
  * for a spec's afterAll. The names reach Python as JSON literals.
  * @param {{username: string}[]} accounts
@@ -114,5 +141,6 @@ module.exports = {
     workerCopies,
     allWorkerAccounts,
     specAccount,
+    createLongNamedPlayer,
     deleteSpecAccountsScript,
 };

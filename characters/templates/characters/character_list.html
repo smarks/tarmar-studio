@@ -96,7 +96,7 @@ only known in the browser.
             <td data-label="CON">{{ character.constitution|default_if_none:"—" }}</td>
             <td data-label="CHR">{{ character.charisma|default_if_none:"—" }}</td>
             <td data-label="Created">{% local_time character.created_at "M d, Y" style="date" %}</td>
-            <td data-label="Status"><span class="status-badge {{ character.status_css_class }}">{{ character.status }}</span> <span class="status-badge {% if character.is_public %}visibility-public{% else %}visibility-private{% endif %}">{{ character.is_public|yesno:"Public,Private" }}</span></td>
+            <td data-label="Status"><span class="status-badge {{ character.status_css_class }}">{{ character.status }}</span> {% include "characters/_visibility_badge.html" %}</td>
             <td class="cell-actions">
                 {% if character.is_deleted %}
                 {% if is_manager or character.user_id == request.user.id %}

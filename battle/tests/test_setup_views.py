@@ -5,7 +5,6 @@ continuation through the character editor."""
 import json
 from unittest import mock
 
-from django.test import override_settings
 from django.urls import reverse
 from django.utils.html import escape
 
@@ -15,14 +14,14 @@ from battle.persistence import CLASSIC_PROFILE, TARMAR_PROFILE
 from battle.refusal_words import refusal_words
 from battle.services import create_battle
 from battle.wording import words
-from common.test_helpers import BaseTestCase, create_character
+from common.test_helpers import (
+    ARENA_HOST,
+    BaseTestCase,
+    create_character,
+    with_arena_host,
+)
 
 from .test_services import make_beast
-
-#: A hostname the arena theme answers to, per this module's overrides. Not a
-#: real deployment name: the mapping is deployment config (``THEME_HOSTS``),
-#: and a test that hard-coded the production host would pin the wrong thing.
-ARENA_HOST = "melee.example.com"
 
 
 def make_draft(dm, **overrides):
@@ -470,10 +469,7 @@ class RoundTripContinuationTest(BaseTestCase):
         self.assertContains(response, self.dm.username)
 
 
-@override_settings(
-    ALLOWED_HOSTS=["testserver", ARENA_HOST],
-    THEME_HOSTS={ARENA_HOST: "classic-arena"},
-)
+@with_arena_host
 class FrontDoorDefaultProfileTest(BaseTestCase):
     """A new draft opens on the rules its front door stands for (#332).
 

@@ -19,6 +19,9 @@ from parties.models import (
     addable_characters,
     can_manage_party,
     can_remove_membership,
+    listed_parties,
+    live_parties,
+    parties_of,
 )
 
 
@@ -186,3 +189,137 @@ class PartyOrderingTest(BaseTestCase):
         membership = PartyMembership.objects.create(party=party, character=character)
         self.assertEqual(str(party), "The Grey Company")
         self.assertEqual(str(membership), "Famous Hero in The Grey Company")
+
+
+class PartiesOfTest(BaseTestCase):
+    """The parties the reader formed or a character of theirs is in (#312).
+
+    What the journal lists. Who formed a party and whose characters are on its
+    roster decide it, never the reader's role: every account may open every
+    live party, so the only narrowing is to their own.
+    """
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.player = self.create_user("joiner")
+        self.other = self.create_user("bystander")
+        self.hero = create_character(self.player, name="Hero")
+        self.stranger = create_character(self.other, name="Stranger", is_public=True)
+
+    def party(self, name: str, *characters) -> Party:
+        party = Party.objects.create(name=name, owner=self.other)
+        for character in characters:
+            PartyMembership.objects.create(
+                party=party, character=character, added_by=self.other
+            )
+        return party
+
+    def test_only_parties_they_formed_or_hold_a_character_of_theirs(self) -> None:
+        joined = self.party("Joined", self.hero, self.stranger)
+        self.party("Not Joined", self.stranger)
+        formed = Party.objects.create(name="Formed And Empty", owner=self.player)
+
+        self.assertEqual(list(parties_of(self.player)), [formed, joined])
+
+    def test_a_party_they_formed_is_theirs_without_a_character_of_theirs(
+        self,
+    ) -> None:
+        formed = Party.objects.create(name="Formed", owner=self.player)
+        PartyMembership.objects.create(
+            party=formed, character=self.stranger, added_by=self.player
+        )
+
+        self.assertEqual(list(parties_of(self.player)), [formed])
+        self.assertEqual(parties_of(self.player).get().member_count, 1)
+
+    def test_a_party_they_formed_and_joined_is_listed_once(self) -> None:
+        both = Party.objects.create(name="Both", owner=self.player)
+        PartyMembership.objects.create(
+            party=both, character=self.hero, added_by=self.player
+        )
+        PartyMembership.objects.create(
+            party=both, character=self.stranger, added_by=self.player
+        )
+
+        listed = list(parties_of(self.player))
+
+        self.assertEqual(listed, [both])
+        self.assertEqual(listed[0].member_count, 2)
+
+    def test_a_disbanded_party_they_formed_is_left_out(self) -> None:
+        formed = Party.objects.create(name="Formed", owner=self.player)
+        formed.is_deleted = True
+        formed.save()
+
+        self.assertEqual(list(parties_of(self.player)), [])
+
+    def test_a_disbanded_party_is_left_out_as_live_parties_leaves_it(self) -> None:
+        live = self.party("Live", self.hero)
+        disbanded = self.party("Disbanded", self.hero)
+        disbanded.is_deleted = True
+        disbanded.save()
+
+        joined = list(parties_of(self.player))
+
+        self.assertEqual(joined, [live])
+        self.assertNotIn(disbanded, live_parties())
+
+    def test_a_role_adds_nothing(self) -> None:
+        self.party("A Player's", self.hero)
+
+        for manager in (self.create_dm("joiner-dm"), self.create_admin("joiner-admin")):
+            self.assertEqual(list(parties_of(manager)), [], manager.username)
+
+    def test_two_of_their_characters_in_a_party_list_it_once_with_its_whole_roster(
+        self,
+    ) -> None:
+        second = create_character(self.player, name="Second")
+        self.party("Crowded", self.hero, second, self.stranger)
+
+        joined = list(parties_of(self.player))
+
+        self.assertEqual([party.name for party in joined], ["Crowded"])
+        self.assertEqual(joined[0].member_count, 3)
+
+    def test_the_count_is_the_roster_whoever_reads_it(self) -> None:
+        """A member the reader could not open still has a row on the roster."""
+        hidden = create_character(self.other, name="Hidden", is_public=False)
+        gone = create_character(self.other, name="Gone", is_deleted=True)
+        self.party("Mixed", self.hero, hidden, gone)
+
+        self.assertEqual(parties_of(self.player).get().member_count, 3)
+
+    def test_their_own_hidden_or_deleted_character_still_counts_as_joined(
+        self,
+    ) -> None:
+        party = self.party("Kept", self.hero)
+        self.hero.is_deleted = True
+        self.hero.save()
+
+        self.assertEqual(list(parties_of(self.player)), [party])
+
+    def test_newest_first_as_the_party_list_orders_them(self) -> None:
+        first = self.party("First", self.hero)
+        second = self.party("Second", self.hero)
+
+        self.assertEqual(list(parties_of(self.player)), [second, first])
+        self.assertEqual(list(listed_parties()), [second, first])
+
+    def test_one_query_however_many_parties_and_members(self) -> None:
+        for number in range(4):
+            self.party(
+                f"Band {number}",
+                self.hero,
+                *(
+                    create_character(self.other, name=f"Member {number}-{member}")
+                    for member in range(number)
+                ),
+            )
+
+        with self.assertNumQueries(1):
+            joined = list(parties_of(self.player))
+            counts = [party.member_count for party in joined]
+            names = [party.name for party in joined]
+
+        self.assertEqual(counts, [4, 3, 2, 1])
+        self.assertEqual(names, ["Band 3", "Band 2", "Band 1", "Band 0"])
