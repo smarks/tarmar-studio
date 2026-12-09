@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING
 
 from django.conf import settings
 from django.db import models
-from django.db.models import Count, QuerySet
+from django.db.models import Count, Q, QuerySet
 from django.urls import reverse
 
 from common.helpers import is_owner_or_manager
@@ -215,12 +215,15 @@ def listed_parties() -> QuerySet[Party]:
     )
 
 
-def parties_joined_by(user: User) -> QuerySet[Party]:
-    """The live parties whose roster holds a character of ``user``'s (#312).
+def parties_of(user: User) -> QuerySet[Party]:
+    """The live parties ``user`` formed or whose roster holds a character of
+    theirs (#312).
 
     What the journal lists as the player's parties. A party is the player's
-    by its roster, not by who formed it or what role the reader holds, so a
-    Game Master's journal lists the parties their own characters are in, as a
+    when they formed it, even with none of their own characters on it yet, or
+    when its roster holds one of their characters, whoever formed it (Spencer,
+    on PR #323). The reader's role adds nothing, so a Game Master's journal
+    lists the parties they formed or their own characters are in, as a
     player's does. Which parties anyone may open is the same for every
     signed-in account: every party not disbanded. :func:`live_parties` states
     it for this list and the party list, and the party pages apply the same
@@ -240,7 +243,9 @@ def parties_joined_by(user: User) -> QuerySet[Party]:
         nothing read per party.
     """
     own_memberships = PartyMembership.objects.filter(character__user=user)
-    return listed_parties().filter(pk__in=own_memberships.values("party_id"))
+    return listed_parties().filter(
+        Q(owner=user) | Q(pk__in=own_memberships.values("party_id"))
+    )
 
 
 def disbanded_refusal(party: Party) -> str:

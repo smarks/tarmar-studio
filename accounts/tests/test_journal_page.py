@@ -11,7 +11,7 @@ made a sign-in on the default host land there.
 #312 put the player's characters first, each on a card across the page's
 width, with a button beside their heading that creates another; set the
 sessions and the battles under them; and added a box between those two for the
-parties the player's characters are in. It also made every word of the page
+parties the player formed or their characters are in. It also made every word of the page
 configuration (the ``[journal]`` table of ``config/accounts-pages.toml``). So
 no test here spells one: a test of which sentence the page chose runs under
 fixed words, and a test of the page as shipped reads the shipped words and
@@ -620,11 +620,11 @@ class JournalCharactersLeadTest(JournalTestCase):
 
 
 class JournalPartiesTest(JournalTestCase):
-    """The box of parties the player's characters are in (issue #312).
+    """The box of parties the player formed or their characters are in (#312).
 
     Which parties anyone may open is the same for every signed-in account, a
     Game Master included: every party not disbanded. The box reads that rule
-    through ``parties_joined_by``, and the tests here open what it lists.
+    through ``parties_of``, and the tests here open what it lists.
     """
 
     def setUp(self) -> None:
@@ -694,6 +694,18 @@ class JournalPartiesTest(JournalTestCase):
         )
         self.assertIn(FIXED_JOURNAL_WORDS.party_members.format(count=3), box)
 
+    @with_fixed_words
+    def test_a_party_they_formed_is_listed_with_none_of_their_characters_on_it(
+        self,
+    ) -> None:
+        formed = self.party("The Empty Banner", owner=self.player)
+
+        box = self.parties_box(self.player)
+
+        self.assertIn(f'href="{reverse("parties:detail", args=[formed.pk])}"', box)
+        self.assertIn("The Empty Banner", box)
+        self.assertNotIn("journal-empty", box)
+
     def test_the_newest_few_are_listed_newest_first(self) -> None:
         parties = [
             self.party(f"Band {number}", self.wren)
@@ -751,9 +763,12 @@ class JournalPartiesTest(JournalTestCase):
                 gone = self.client.get(reverse("parties:detail", args=[disbanded.pk]))
                 self.assertEqual(gone.status_code, 404)
 
-    def test_a_game_masters_box_holds_their_own_characters_parties(self) -> None:
+    def test_a_game_masters_box_holds_the_parties_they_formed_or_are_in(
+        self,
+    ) -> None:
         """Their party list shows every live party, as a player's does; their
-        journal, like a player's, the ones a character of theirs is in."""
+        journal, like a player's, the ones they formed or a character of
+        theirs is in."""
         game_master = self.create_dm("journal-dm")
         hero = create_character(game_master, name="Hero")
         self.party("The Game Master's Own", hero)
@@ -765,7 +780,7 @@ class JournalPartiesTest(JournalTestCase):
 
         self.assertIn("The Game Master&#x27;s Own", box)
         self.assertNotIn("The Players&#x27; Own", box)
-        self.assertNotIn("Formed, Not Joined", box)
+        self.assertIn("Formed, Not Joined", box)
         for name in (
             "The Game Master&#x27;s Own",
             "The Players&#x27; Own",

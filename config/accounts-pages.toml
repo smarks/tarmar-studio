@@ -113,16 +113,17 @@ every_session = "Every session"
 # sit_down, drawn as a link to the sessions' page.
 no_sessions = "No {ai_game_master} sessions yet. {sit_down}."
 sit_down = "Sit down with the {ai_game_master}"
-# The parties the player's characters are in. A party's line counts its
-# roster: {count} is the number of members.
+# The parties the player formed or their characters are in. A party's line
+# counts its roster: {count} is the number of members.
 parties_heading = "Parties"
 party_members_one = "{count} member"
 party_members = "{count} members"
 # Under that list, the link to the party list.
 every_party = "Every party"
-# In place of the list for a player none of whose characters is in a party.
-# {every_party} is see_every_party, drawn as a link to the party list.
-no_parties = "None of your characters is in a party yet. {every_party}."
+# In place of the list for a player who formed no party and none of whose
+# characters is in one. {every_party} is see_every_party, drawn as a link to
+# the party list.
+no_parties = "No parties yet. {every_party}."
 see_every_party = "See every party"
 # The battles the player made or holds a seat in, and the link under them.
 battles_heading = "Battles"

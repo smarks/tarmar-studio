@@ -100,7 +100,7 @@ from common.roles import ROLE_PLACEHOLDER_VALUES
 from common.templatetags.sign_in import SIGN_IN_CHOSEN_PARAMETER, SIGN_IN_CHOSEN_VALUE
 from common.wording import counted, fill_with_markup, link_markup
 from gm.models import GMSession
-from parties.models import Party, parties_joined_by
+from parties.models import Party, parties_of
 from reference.nav import GET_STARTED_PAGE, INTRODUCTION_PAGE
 
 
@@ -811,8 +811,8 @@ class PlayerJournal:
             first, at most ``JOURNAL_CHARACTER_LIMIT``.
         character_count: How many such characters they have in all.
         sessions: Their latest Games Master sessions.
-        parties: The live parties a character of theirs is in, newest first,
-            each with its ``member_count`` (``parties_joined_by``).
+        parties: The live parties they formed or a character of theirs is
+            in, newest first, each with its ``member_count`` (``parties_of``).
         battles: The undeleted battles they made or hold a seat in, most
             recently changed first.
     """
@@ -861,7 +861,7 @@ def player_journal(request: HttpRequest) -> PlayerJournal:
         characters=list(own_characters[:JOURNAL_CHARACTER_LIMIT]),
         character_count=own_characters.count(),
         sessions=list(GMSession.objects.filter(user=user)[:JOURNAL_SESSION_LIMIT]),
-        parties=list(parties_joined_by(user)[:JOURNAL_PARTY_LIMIT]),
+        parties=list(parties_of(user)[:JOURNAL_PARTY_LIMIT]),
         battles=list(battles[:JOURNAL_BATTLE_LIMIT]),
     )
 

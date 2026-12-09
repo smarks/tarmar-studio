@@ -189,16 +189,16 @@ The second path ends at the journal (`accounts.views.JournalView`,
 player's characters lead it: each on a card with its status, whether it is
 public, its six scores (`Character.core_attribute_scores`), its created date
 and the Play button, with a button beside the heading that opens the creation
-page. Under them stand the player's latest sessions, the parties their
-characters are in, and their battles. The parties come from
-`parties/models.py::parties_joined_by`, which narrows `listed_parties`, the
-query the party list reads, to the parties whose roster holds a character of
-the reader's: one query, with each party's roster counted in it. Which parties
-anyone may open is the same for every signed-in account whatever its role,
-every party not disbanded: `live_parties` states it for the lists, and the
-party pages apply the same test to the party they fetch. So the box lists
-nothing its reader cannot open, and a Game Master's journal lists their own
-characters' parties, as a player's does. Every word of the page is `[journal]` in
+page. Under them stand the player's latest sessions, the parties they formed
+or their characters are in, and their battles. The parties come from
+`parties/models.py::parties_of`, which narrows `listed_parties`, the query the
+party list reads, to the parties the reader formed or whose roster holds a
+character of theirs: one query, with each party's roster counted in it. Which
+parties anyone may open is the same for every signed-in account whatever its
+role, every party not disbanded: `live_parties` states it for the lists, and
+the party pages apply the same test to the party they fetch. So the box lists
+nothing its reader cannot open, and a Game Master's journal lists the parties
+they formed or their own characters are in, as a player's does. Every word of the page is `[journal]` in
 `config/accounts-pages.toml`; `accounts/views.py::journal_lines` fills the
 sentences that count something, name a role or end on a link, and the
 templates spell nothing out, which a unit test holds them to. The page's
