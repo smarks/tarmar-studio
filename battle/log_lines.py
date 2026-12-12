@@ -52,13 +52,6 @@ logger = logging.getLogger(__name__)
 #: words is reported once per process, not once per render.
 REPORTED_WARNINGS: set[tuple[str, str]] = set()
 
-#: The event type of a figure's decision, as both rules profiles write it.
-DECISION_EVENT = "decision"
-#: The event type of a phase's banner (the Tarmar engine's ``begin_phase``).
-PHASE_EVENT = "phase"
-#: The event type the classic profile files the engine's own lines under,
-#: its "— Turn 4 —" among them (``battle.profiles``).
-INFO_EVENT = "info"
 #: What the Tarmar engine's ``begin_phase`` writes between a phase's name and
 #: its detail: "Phase 5: Actions — adjusted-DEX order, high to low".
 PHASE_DETAIL_SEPARATOR = " — "
@@ -259,7 +252,7 @@ def _phase_logged_something(events: Sequence[BattleEvent], index: int) -> bool:
     """
     banner = events[index]
     for later in events[index + 1 :]:
-        if later.turn != banner.turn or later.event_type == PHASE_EVENT:
+        if later.turn != banner.turn or later.event_type == BattleEvent.PHASE:
             return False
         if later.phase == banner.phase and not _is_verdict(later):
             return True
@@ -279,7 +272,7 @@ def _is_turn_marker(event: BattleEvent) -> bool:
     turn to come, so the marker is filed under the turn before the one it
     names; the log heads that turn's own group when its first line lands.
     """
-    return event.event_type == INFO_EVENT and event.message == narrate_turn(
+    return event.event_type == BattleEvent.INFO and event.message == narrate_turn(
         event.turn + 1
     )
 
@@ -308,14 +301,17 @@ def readable_log(events: Sequence[BattleEvent]) -> list[BattleEvent]:
         event
         for index, event in enumerate(events)
         if (event.turn not in turns_with_play or not _is_turn_marker(event))
-        and (event.event_type != PHASE_EVENT or _phase_logged_something(events, index))
+        and (
+            event.event_type != BattleEvent.PHASE
+            or _phase_logged_something(events, index)
+        )
     ]
     for event in shown:
-        if event.event_type == PHASE_EVENT:
+        if event.event_type == BattleEvent.PHASE:
             head, separator, detail = event.message.partition(PHASE_DETAIL_SEPARATOR)
             event.play_line = head
             event.working_tail = f"{separator}{detail}"
-    decisions = [event for event in shown if event.event_type == DECISION_EVENT]
+    decisions = [event for event in shown if event.event_type == BattleEvent.DECISION]
     if not decisions:
         return shown
     names = dict(

@@ -1214,7 +1214,7 @@ def serialize_event(event) -> dict:
     return {
         "turn": event.turn,
         "phase": event.phase,
-        "sequence": event.sequence,
+        BattleEvent.SEQUENCE: event.sequence,
         "event_type": event.event_type,
         "actor": event.actor,
         "payload": event.payload,
@@ -2498,7 +2498,7 @@ def battle_restart(request, pk):
         list(
             battle.events.filter(
                 payload__has_any_keys=["laid_dead", "withdrawn_kept_off"]
-            ).order_by("sequence")
+            ).order_by(BattleEvent.SEQUENCE)
         ),
         request,
     )

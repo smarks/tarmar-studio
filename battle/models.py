@@ -417,6 +417,14 @@ class BattleCombatant(models.Model):
         return f"{self.display_name} in {self.battle.name}"
 
 
+#: ``BattleEvent``'s field for its battle-global number, and the same key on
+#: the event dicts the profiles build before a row exists: named once here,
+#: so the rows, the dicts, the orderings and the page's payload agree. Module
+#: level as well as ``BattleEvent.SEQUENCE``, because the model's ``Meta``
+#: cannot see the class it is nested in.
+EVENT_SEQUENCE = "sequence"
+
+
 class BattleEvent(models.Model):
     """One engine event: a roll, an AI decision, an action, a phase marker...
 
@@ -427,16 +435,32 @@ class BattleEvent(models.Model):
     server computes display, the browser only shows it).
     """
 
+    # Each event type, named once: the engines write these values, and this
+    # app's writers (the profiles, the services' own lines) and readers (the
+    # log, the Games Master's battle report) name them from here.
+    ROLL = "roll"
+    DECISION = "decision"
+    ACTION = "action"
+    MOVEMENT = "movement"
+    DAMAGE = "damage"
+    STATUS = "status"
+    DEATH = "death"
+    PHASE = "phase"
+    INFO = "info"
+
+    #: The battle-global number's field (:data:`EVENT_SEQUENCE`).
+    SEQUENCE = EVENT_SEQUENCE
+
     EVENT_TYPES = [
-        ("roll", "Roll"),
-        ("decision", "Decision"),
-        ("action", "Action"),
-        ("movement", "Movement"),
-        ("damage", "Damage"),
-        ("status", "Status"),
-        ("death", "Death"),
-        ("phase", "Phase"),
-        ("info", "Info"),
+        (ROLL, "Roll"),
+        (DECISION, "Decision"),
+        (ACTION, "Action"),
+        (MOVEMENT, "Movement"),
+        (DAMAGE, "Damage"),
+        (STATUS, "Status"),
+        (DEATH, "Death"),
+        (PHASE, "Phase"),
+        (INFO, "Info"),
     ]
 
     battle = models.ForeignKey(Battle, on_delete=models.CASCADE, related_name="events")
@@ -449,10 +473,10 @@ class BattleEvent(models.Model):
     message = models.TextField()
 
     class Meta:
-        ordering = ["battle_id", "sequence"]
+        ordering = ["battle_id", EVENT_SEQUENCE]
         constraints = [
             models.UniqueConstraint(
-                fields=["battle", "sequence"],
+                fields=["battle", EVENT_SEQUENCE],
                 name="unique_event_sequence_per_battle",
             )
         ]

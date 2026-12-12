@@ -59,7 +59,8 @@ from . import (
 from .engine.engine import run_turn as run_tarmar_turn
 from .engine.state import BattleState
 from .magic_rules import magic_rules
-from .persistence import CLASSIC_PROFILE, TARMAR_PROFILE, load_state
+from .models import BattleEvent
+from .persistence import CLASSIC_PROFILE, TARMAR_PROFILE, dump_state, load_state
 from .wording import words
 
 #: A classic figure's ``uid`` is its ``BattleCombatant`` row's pk as a string.
@@ -72,6 +73,39 @@ CLASSIC_UID_IS_ROW_PK = True
 #: runner, so pinning a line to its phase would mean guessing; 0 says "the
 #: turn as a whole" instead of inventing a phase the line may not belong to.
 CLASSIC_LINE_PHASE = 0
+
+#: A decider: ``decide(state, actor)``, the choice as a Decision. The state
+#: and the figure are each profile's own types.
+Decider = Callable[[Any, Any], Decision]
+
+
+class TurnPaused(Exception):
+    """A turn its decider stopped partway, and what the turn had done by then.
+
+    Raised by a decider (``battle.services.PlayerInputNeeded`` is the one
+    this app has) and let through by :meth:`BattleProfile.run_turn`, which
+    fills in the two attributes on the way out (tarmar-studio #330). A
+    caller that rolls the partial turn back still has the moment the pause
+    asks about: where every figure stands, and what happened before it.
+
+    Attributes:
+        board: The state as it stood when the decider stopped, in
+            :func:`~battle.persistence.dump_state`'s form, the form
+            ``Battle.state_json`` holds; empty until ``run_turn`` fills it.
+        events_so_far: The events the turn produced before the stop, in the
+            form ``run_turn`` returns a whole turn's but with no
+            :data:`BattleEvent.SEQUENCE`: they are not rows, and the rows the resumed
+            turn writes may be numbered after a line filed in the meantime
+            (a control change's, a ruling's), so a number here could name
+            another row. They keep their order, type, actor, payload and
+            message. Empty until ``run_turn`` fills it, and empty when the
+            turn stopped before anything happened.
+    """
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        self.board: dict = {}
+        self.events_so_far: list[dict] = []
 
 
 @dataclass(frozen=True)
@@ -118,13 +152,82 @@ class BattleProfile:
         raise NotImplementedError
 
     # -- the turn ------------------------------------------------------
-    def run_turn(self, state, roller, decide) -> list[dict]:
+    def run_turn(self, state: Any, roller: Any, decide: Decider) -> list[dict]:
         """Run one turn; return this app's event dicts, in order.
 
         ``decide(state, actor)`` returns a
         :class:`~tarmar_engine.policy.Decision` — the same contract for both
         profiles, which is what lets ``services`` keep one decider (and one
         player-input pause) rather than a branch per profile.
+
+        A decider that stops the turn raises :class:`TurnPaused`, which
+        leaves here carrying the board and the events as they stood at that
+        moment (tarmar-studio #330). Both are taken here, once for every
+        profile: each profile says only how it plays a turn
+        (:meth:`_play_turn`) and how what it produced reads as events
+        (:meth:`_finished_events`).
+
+        Args:
+            state: This profile's state, advanced in place.
+            roller: This profile's dice (:meth:`roller`).
+            decide: The decider each figure's choice comes from.
+
+        Returns:
+            The turn's events, in order.
+
+        Raises:
+            TurnPaused: The decider stopped the turn; its ``board`` and
+                ``events_so_far`` are filled in.
+        """
+        produced: list[dict] = []
+        try:
+            self._play_turn(state, roller, decide, produced)
+        except TurnPaused as paused:
+            paused.board = dump_state(state)
+            paused.events_so_far = [
+                {
+                    key: value
+                    for key, value in event.items()
+                    if key != BattleEvent.SEQUENCE
+                }
+                for event in self._finished_events(state, produced)
+            ]
+            raise
+        return self._finished_events(state, produced)
+
+    def _play_turn(
+        self, state: Any, roller: Any, decide: Decider, produced: list[dict]
+    ) -> None:
+        """Play one turn on ``state``, putting its events on ``produced``.
+
+        Every event the turn made is on ``produced`` by the time this returns
+        or a :class:`TurnPaused` leaves it, so a turn stopped partway leaves
+        everything it made before the stop there. A profile whose engine
+        hands its events over as they happen appends each then; one whose
+        engine holds them to the end of the turn hands over what it holds
+        when a pause stops it.
+
+        Args:
+            state: This profile's state, advanced in place.
+            roller: This profile's dice.
+            decide: The decider each figure's choice comes from.
+            produced: Where the turn's events go, in the form
+                :meth:`_finished_events` reads.
+        """
+        raise NotImplementedError
+
+    def _finished_events(self, state: Any, produced: list[dict]) -> list[dict]:
+        """What :meth:`_play_turn` produced, as this app's event dicts.
+
+        Called on a whole turn's events and on the part of a turn played
+        before a pause alike, so it must read any prefix of a turn.
+
+        Args:
+            state: The state as the turn left it, or as it stood at a pause.
+            produced: What :meth:`_play_turn` appended, in order.
+
+        Returns:
+            The events, in log order.
         """
         raise NotImplementedError
 
@@ -133,6 +236,20 @@ class BattleProfile:
 
         The app writes exactly one event of its own — the victory line — and
         it has to carry a sequence unique within the battle like any other.
+        """
+        raise NotImplementedError
+
+    def carry_numbering(self, board: Any, saved: Any) -> None:
+        """Number ``board``'s next event as ``saved``'s next event.
+
+        For the board a pause keeps beside the saved state (tarmar-studio
+        #330): a turn stopped partway has counted events it never saved, so
+        its board would name a next number the log has not reached, and a
+        page reading it would skip the rows in between.
+
+        Args:
+            board: A state of this profile's, changed in place.
+            saved: The state whose numbering it takes.
         """
         raise NotImplementedError
 
@@ -232,17 +349,20 @@ class TarmarProfile(BattleProfile):
     def roller(self) -> Roller:
         return Roller(seed=self.battle.seed + self.battle.turn_number)
 
-    def run_turn(self, state: BattleState, roller, decide) -> list[dict]:
+    def _play_turn(
+        self, state: BattleState, roller: Any, decide: Decider, produced: list[dict]
+    ) -> None:
         # A Game Master's "HTH by agreement" ruling, read from the battle
         # every turn so a change takes effect on the next one (#867).
         agreement.fill(state, agreement.Agreement.of(self.battle))
         self._fill_magic_rulings(state)
-        events: list[dict] = []
         run_tarmar_turn(
-            state, roller, events.append, decide, profile=tarmar_engine_profile()
+            state, roller, produced.append, decide, profile=tarmar_engine_profile()
         )
+
+    def _finished_events(self, state: BattleState, produced: list[dict]) -> list[dict]:
         # True Magic's events in the configured words (tarmar-studio #208).
-        return true_magic_narration.narrated(state, events)
+        return true_magic_narration.narrated(state, produced)
 
     def _fill_magic_rulings(self, state: BattleState) -> None:
         """Write a Game Master's rulings on magic onto the board, read from
@@ -256,10 +376,13 @@ class TarmarProfile(BattleProfile):
     def mint_event(self, state: BattleState, **fields) -> dict:
         sequence = state.next_sequence
         state.next_sequence += 1
-        return {"turn": state.turn, "sequence": sequence, **fields}
+        return {"turn": state.turn, BattleEvent.SEQUENCE: sequence, **fields}
 
     def next_sequence(self, state: BattleState) -> int:
         return state.next_sequence
+
+    def carry_numbering(self, board: BattleState, saved: BattleState) -> None:
+        board.next_sequence = saved.next_sequence
 
     def view(
         self, state: BattleState, *, detail_ids: frozenset[int] = frozenset()
@@ -355,10 +478,14 @@ class ClassicProfile(BattleProfile):
         which is also the only place it could be authoritative, since a
         restart deletes events and the numbering has to start over with them.
         """
-        highest = self.battle.events.aggregate(highest=Max("sequence"))["highest"]
+        highest = self.battle.events.aggregate(highest=Max(BattleEvent.SEQUENCE))[
+            "highest"
+        ]
         return 0 if highest is None else highest + 1
 
-    def run_turn(self, state, roller, decide) -> list[dict]:
+    def _play_turn(
+        self, state: Any, roller: Any, decide: Decider, produced: list[dict]
+    ) -> None:
         """Drive a classic turn, logging each decision the way Tarmar does.
 
         The classic runner takes a callable returning the chosen
@@ -366,23 +493,24 @@ class ClassicProfile(BattleProfile):
         Tarmar engine it writes no decision event of its own, so this records
         one per figure — the same "what was considered" trail the command bar
         and the event log are built on. The runner's own output is log lines,
-        which land as ``info`` events after them.
+        which go on ``produced`` as ``info`` events. The runner keeps them on
+        the state's log and hands them over only at the end of the turn, so a
+        pause hands over the lines the log holds since the turn began, the
+        movement of every figure that acted before it among them.
+        :meth:`_finished_events` puts them after the decisions and numbers
+        the lot.
         """
         from tarmar_engine.profile import get_profile
 
-        sequence = self._next_sequence()
         turn = state.turn_number
-        decisions: list[dict] = []
 
         def choose(game, figure):
-            nonlocal sequence
             decision = decide(game, figure)
-            decisions.append(
+            produced.append(
                 {
                     "turn": turn,
                     "phase": CLASSIC_LINE_PHASE,
-                    "sequence": sequence,
-                    "event_type": "decision",
+                    "event_type": BattleEvent.DECISION,
                     "actor": figure.name,
                     "payload": {
                         "chosen": decision.chosen.to_payload(),
@@ -396,8 +524,19 @@ class ClassicProfile(BattleProfile):
                     ),
                 }
             )
-            sequence += 1
             return decision.chosen
+
+        def log_line(line: str) -> None:
+            produced.append(
+                {
+                    "turn": turn,
+                    "phase": CLASSIC_LINE_PHASE,
+                    "event_type": BattleEvent.INFO,
+                    "actor": "",
+                    "payload": {},
+                    "message": line,
+                }
+            )
 
         from .classic_adaptation import label_sides
 
@@ -405,35 +544,58 @@ class ClassicProfile(BattleProfile):
         # they stand: a battle saved before its figures carried labels, and a
         # figure renamed since the last turn, both read right.
         label_sides(state.figures)
-        lines: list[str] = []
-        get_profile(self.name).run_turn(state, roller, lines.append, choose)
+        # Where this turn's lines start on the state's log, which keeps every
+        # turn's.
+        log_mark = len(state.log)
+        try:
+            get_profile(self.name).run_turn(state, roller, log_line, choose)
+        except TurnPaused:
+            for line in state.log[log_mark:]:
+                log_line(line)
+            raise
 
-        events = list(decisions)
-        for line in lines:
-            events.append(
-                {
-                    "turn": turn,
-                    "phase": CLASSIC_LINE_PHASE,
-                    "sequence": sequence,
-                    "event_type": "info",
-                    "actor": "",
-                    "payload": {},
-                    "message": line,
-                }
-            )
-            sequence += 1
-        self._sequence_cursor = sequence
+    def _finished_events(self, state: Any, produced: list[dict]) -> list[dict]:
+        """The turn's decisions, then the runner's lines, numbered in that order.
+
+        The numbering continues from the rows this battle has written
+        (:meth:`_next_sequence`), as it always has, and is a whole turn's: a
+        turn's run writes no rows, so a committed turn's events take the
+        numbers after the last row. A pause's events are numbered here too,
+        and :meth:`BattleProfile.run_turn` drops the numbers, since the lines
+        flushed at a pause and any row filed while the battle waits change
+        what the committed turn's numbers will be.
+        """
+        decisions = [
+            event for event in produced if event["event_type"] == BattleEvent.DECISION
+        ]
+        lines = [
+            event for event in produced if event["event_type"] != BattleEvent.DECISION
+        ]
+        first = self._next_sequence()
+        events = [
+            {**event, BattleEvent.SEQUENCE: first + offset}
+            for offset, event in enumerate(decisions + lines)
+        ]
+        self._sequence_cursor = first + len(events)
         return events
 
     def mint_event(self, state, **fields) -> dict:
         sequence = self.next_sequence(state)
         self._sequence_cursor = sequence + 1
-        return {"turn": self.turn_number(state), "sequence": sequence, **fields}
+        return {
+            "turn": self.turn_number(state),
+            BattleEvent.SEQUENCE: sequence,
+            **fields,
+        }
 
     def next_sequence(self, state) -> int:
         if self._sequence_cursor is None:
             return self._next_sequence()
         return self._sequence_cursor
+
+    def carry_numbering(self, board: Any, saved: Any) -> None:
+        """Nothing to carry: a classic state keeps no count of its events,
+        which this app numbers from the rows (:meth:`_next_sequence`)."""
 
     def view(self, state, *, detail_ids: frozenset[int] = frozenset()) -> dict:
         return viewmodel.classic_view(

@@ -30,7 +30,14 @@ class BattleCombatantAdmin(admin.ModelAdmin):
 
 @admin.register(BattleEvent)
 class BattleEventAdmin(admin.ModelAdmin):
-    list_display = ("battle", "turn", "phase", "sequence", "event_type", "actor")
+    list_display = (
+        "battle",
+        "turn",
+        "phase",
+        BattleEvent.SEQUENCE,
+        "event_type",
+        "actor",
+    )
     list_filter = ("event_type",)
     search_fields = ("battle__name", "actor", "message")
     raw_id_fields = ("battle",)

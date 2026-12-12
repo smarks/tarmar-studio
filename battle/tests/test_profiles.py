@@ -410,7 +410,9 @@ class SeamContractTest(BaseTestCase):
         base = profiles.BattleProfile(battle)
         for call in (
             lambda: base.roller(),
-            lambda: base.run_turn(None, None, None),
+            lambda: base.run_turn(None, None, profiles.decider(battle)),
+            lambda: base._finished_events(None, []),
+            lambda: base.carry_numbering(None, None),
             lambda: base.mint_event(None),
             lambda: base.survivors(None),
             lambda: base.actor_id(None),
