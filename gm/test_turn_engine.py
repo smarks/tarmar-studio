@@ -24,10 +24,9 @@ from common.test_helpers import (
 from . import engine as prompts
 from .models import GMEvent, GMSession, GMTurnRecord
 from .refusal_words import refusal_words
-from .testing import add_character
+from .testing import FIXED_GM_REFUSALS, add_character, with_fixed_gm_refusals
 from .turn_engine import events
 from .turn_engine.engine import (
-    STATUS_PLANNING,
     ActionResult,
     TurnBudgetExceeded,
     TurnEngine,
@@ -248,10 +247,11 @@ class TurnEngineTest(SimpleTestCase):
         self.assertEqual(
             statuses,
             [
-                "planning",
+                refusal_words().turn_status.reading,
+                refusal_words().turn_status.deciding,
                 "running record_attributes",
                 "running record_attributes",
-                "writing",
+                refusal_words().turn_status.writing,
             ],
         )
         self.assertIn(events.ACTION, sink.kinds())
@@ -481,12 +481,16 @@ class TurnEngineTest(SimpleTestCase):
         yielded, _outcome = run_turn(
             engine_for(model, keepalive_seconds=0.05),
             request(),
-            on_event=released_on_waiting(model.released, STATUS_PLANNING),
+            on_event=released_on_waiting(
+                model.released, refusal_words().turn_status.reading
+            ),
         )
 
         waiting = [event for event in yielded if event.kind == events.WAITING]
         self.assertTrue(waiting)
-        self.assertEqual(waiting[0].payload["status"], "planning")
+        self.assertEqual(
+            waiting[0].payload["status"], refusal_words().turn_status.reading
+        )
         self.assertFalse(waiting[0].persist)
 
     def test_running_out_of_time_fails_the_turn(self):
@@ -529,6 +533,112 @@ class TurnEngineTest(SimpleTestCase):
             self.assertRaises(ValueError),
         ):
             run_turn(engine, request())
+
+
+@dataclass
+class HeldAfterFirstPlanToken(FakeModel):
+    """A :class:`FakeModel` whose plan sends one token, then is silent until
+    ``released`` is set: a model still writing its plan."""
+
+    released: threading.Event = field(default_factory=threading.Event)
+
+    def stream(self, messages, *, stop_at: float | None = None) -> Iterator[str]:
+        first = not self.requests
+        tokens = super().stream(messages, stop_at=stop_at)
+        if not first:
+            return tokens
+        return self._held_after_first(tokens)
+
+    def _held_after_first(self, tokens: Iterator[str]) -> Iterator[str]:
+        yield next(tokens)
+        yield from held_until(self.released, tokens)
+
+
+def statuses_of(yielded: list[events.TurnEvent]) -> list[str]:
+    """The words of every status the turn told the page, in order."""
+    return [event.payload["status"] for event in yielded if event.kind == events.STATUS]
+
+
+@with_fixed_gm_refusals
+class PlanStatusTest(SimpleTestCase):
+    """While a turn plans the page reads "reading", then "deciding" from the
+    plan's first token (tarmar-studio #251), in the configured words."""
+
+    READING = FIXED_GM_REFUSALS.turn_status.reading
+    DECIDING = FIXED_GM_REFUSALS.turn_status.deciding
+    WRITING = FIXED_GM_REFUSALS.turn_status.writing
+
+    def test_the_plans_first_token_turns_reading_into_deciding(self):
+        model = FakeModel([['{"actions": ', "[]}"], ["The door ", "opens."]])
+
+        yielded, outcome = run_turn(engine_for(model), request())
+
+        self.assertEqual(outcome.narration, "The door opens.")
+        self.assertEqual(
+            statuses_of(yielded), [self.READING, self.DECIDING, self.WRITING]
+        )
+        kinds = [
+            (event.kind, event.payload.get("call") or event.payload.get("status"))
+            for event in yielded
+            if event.kind
+            in (events.STATUS, events.MODEL_REQUEST, events.MODEL_RESPONSE)
+        ]
+        # "Deciding" comes inside the plan call, between its request and its
+        # reply, and before the narration is asked for.
+        self.assertEqual(
+            kinds[:4],
+            [
+                (events.STATUS, self.READING),
+                (events.MODEL_REQUEST, "plan"),
+                (events.STATUS, self.DECIDING),
+                (events.MODEL_RESPONSE, "plan"),
+            ],
+        )
+
+    def test_a_plan_call_that_fails_before_its_first_token_never_decides(self):
+        seen: list[events.TurnEvent] = []
+        engine = engine_for(FakeModel([ConnectionError("gone")]))
+
+        with self.assertRaises(ConnectionError):
+            run_turn(engine, request(), on_event=seen.append)
+
+        self.assertEqual(statuses_of(seen), [self.READING])
+
+    def test_a_replan_reads_again_then_decides(self):
+        model = FakeModel(["I shall record them.", '{"actions": []}', "Fine."])
+        sink = events.MemorySink()
+
+        yielded, _outcome = run_turn(engine_for(model, sink=sink), request())
+
+        self.assertEqual(sink.kinds().count(events.PLAN_REJECTED), 1)
+        self.assertEqual(
+            statuses_of(yielded),
+            [self.READING, self.DECIDING, self.READING, self.DECIDING, self.WRITING],
+        )
+
+    def test_a_silence_after_the_plans_first_token_is_reported_as_deciding(self):
+        model = HeldAfterFirstPlanToken([['{"actions": ', "[]}"], "Fine."])
+
+        yielded, _outcome = run_turn(
+            engine_for(model, keepalive_seconds=0.05),
+            request(),
+            on_event=released_on_waiting(model.released, self.DECIDING),
+        )
+
+        # A loaded machine can hold the reader off the first token too, a
+        # silence rightly reported as reading; every one after it is deciding.
+        decided = next(
+            index
+            for index, event in enumerate(yielded)
+            if event.kind == events.STATUS and event.payload["status"] == self.DECIDING
+        )
+        waiting = [
+            event.payload["status"]
+            for event in yielded[decided:]
+            if event.kind == events.WAITING and event.payload["status"] != self.WRITING
+        ]
+        self.assertTrue(waiting)
+        self.assertEqual(set(waiting), {self.DECIDING})
 
 
 class FakeModelTest(SimpleTestCase):

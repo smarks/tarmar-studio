@@ -1971,7 +1971,7 @@ class GMStreamBudgetTest(BaseTestCase):
             if line.startswith(b"data: ")
         ]
         # The stall comes while the turn is planning, so nothing was written.
-        self.assertEqual(frames[0], {"status": "planning"})
+        self.assertEqual(frames[0], {"status": refusal_words().turn_status.reading})
         self.assertFalse([frame for frame in frames if "token" in frame])
         self.assertEqual(frames[-1], {"error": settings.GM_STREAM_TOO_SLOW_MESSAGE})
 

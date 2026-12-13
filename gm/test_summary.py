@@ -7,6 +7,7 @@ handed the model server a conversation larger than the window and let it
 truncate whatever it liked, including the system prompt.
 """
 
+import json
 import threading
 import time
 from unittest.mock import Mock, patch
@@ -30,6 +31,7 @@ from gm import summary as folding
 from gm import views
 from gm.engine import section_plan_schema, system_prompt_for
 from gm.models import GMEvent, GMSession, GMTurnRecord
+from gm.refusal_words import refusal_words
 from gm.retrieval import CANON_KIND, RECAP_KIND
 from gm.services import RecapOutOfTime, save_fold, write_fold, write_session_recap
 from gm.test_plan_turn_view import PlanTurnTestCase
@@ -507,7 +509,7 @@ class TheFoldRunsInsideTheTurnTest(PlanTurnTestCase):
 
         statuses = [frame["status"] for frame in sent if "status" in frame]
         self.assertEqual(statuses[0], views.FOLDING_STATUS)
-        self.assertIn("planning", statuses)
+        self.assertIn(refusal_words().turn_status.reading, statuses)
         record = GMTurnRecord.objects.get(session=session)
         fold = GMEvent.objects.get(turn=record, kind=turn_events.FOLD)
         session.refresh_from_db()
@@ -560,7 +562,7 @@ class TheFoldRunsInsideTheTurnTest(PlanTurnTestCase):
             )
 
         folding_at = text.index(views.FOLDING_STATUS)
-        planning_at = text.index('"planning"')
+        planning_at = text.index(json.dumps(refusal_words().turn_status.reading))
         self.assertIn(views.SSE_KEEPALIVE, text[folding_at:planning_at])
 
     def test_a_fold_past_the_budget_ends_the_turn_and_changes_nothing(self):

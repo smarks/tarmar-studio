@@ -1964,6 +1964,8 @@ describe('while the GM is working (issue #398)', () => {
         expect(document.getElementById('send-btn').disabled).toBe(true);
         expect(document.getElementById('user-input').disabled).toBe(false);
 
+        // The server's word for the reply being written (tarmar-studio #251).
+        stream.push('data: {"status":"composing"}\n\n');
         stream.push('data: {"procedure":{"label":"5 years on the magic track for Sister","ran":true,"lines":["⚙️ magic year 1"]}}\n\n');
         await settle();
         expect(status.textContent).toBe(`The ${TEST_ROLE_NAMES.ai.formal} is working: 5 years on the magic track for Sister`);
@@ -1972,9 +1974,10 @@ describe('while the GM is working (issue #398)', () => {
         await settle();
         expect(status.textContent).toBe(`The ${TEST_ROLE_NAMES.ai.formal} is working: rolling dice`);
 
+        // A token puts the server's word back over the page's own "rolling dice".
         stream.push('data: {"token":"Both twins are built."}\n\n');
         await settle();
-        expect(status.textContent).toBe(`The ${TEST_ROLE_NAMES.ai.formal} is working: writing`);
+        expect(status.textContent).toBe(`The ${TEST_ROLE_NAMES.ai.formal} is working: composing`);
 
         stream.push('data: {"done":true,"full_response":"Both twins are built."}\n\n');
         stream.end();

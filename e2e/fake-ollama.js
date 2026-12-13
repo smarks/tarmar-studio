@@ -25,8 +25,10 @@
  * stated with a modifier (issue #70), "twins in brackets"
  * names a character the name rule refuses (issue #908), "behind another
  * table" holds the planning call QUEUE_PAUSE_MS before answering anything,
- * as Ollama holds a request queued behind another (issue #64), and anything
- * else plans nothing. A structured call asking for a
+ * as Ollama holds a request queued behind another (issue #64), "weigh it up"
+ * waits MARKER_PAUSE_MS before the plan's first token and again after it, as
+ * a model reads the conversation and then writes its plan (tarmar-studio
+ * #251), and anything else plans nothing. A structured call asking for a
  * player's foes is answered with set_foes: gray wolves (dire wolves when the
  * request says "dire"), as many as the request counts (issue #841), or
  * bandits by calling when it says "bandit" (issue #894). Every other call is narration: a fixed reply that pauses
@@ -40,15 +42,9 @@
 
 const http = require('http');
 
+const { SLOW_PAUSE_MS, MARKER_PAUSE_MS, QUEUE_PAUSE_MS } = require('./fake-ollama-pauses');
+
 const port = Number(process.argv[2] || process.env.FAKE_OLLAMA_PORT || 9000);
-const SLOW_PAUSE_MS = Number(process.env.FAKE_OLLAMA_SLOW_PAUSE_MS || 6000);
-// How long a "dice step" plan takes, which is how long the page has to show
-// that the turn is planning (issue #569).
-const MARKER_PAUSE_MS = Number(process.env.FAKE_OLLAMA_MARKER_PAUSE_MS || 4000);
-// How long a request "behind another table" is held before anything is sent,
-// not even headers, as Ollama holds one queued behind another turn (issue
-// #64). Past the server's 10 s keep-alive, so the page is told it waits.
-const QUEUE_PAUSE_MS = Number(process.env.FAKE_OLLAMA_QUEUE_PAUSE_MS || 12000);
 
 function lastUserMessage(messages) {
     const users = (messages || []).filter((message) => message.role === 'user');
@@ -285,7 +281,18 @@ async function answerChat(request, response, payload) {
             // A slow plan, so the page can be looked at while it is planning.
             await sleep(MARKER_PAUSE_MS);
         }
-        response.end(chunk(JSON.stringify(planFor(latest, asked)), true));
+        const plan = JSON.stringify(planFor(latest, asked));
+        if (/weigh it up/i.test(latest)) {
+            // Slow on both sides of the plan's first token, so the page can be
+            // looked at while the model reads and again while it decides.
+            const firstToken = plan.slice(0, 1);
+            await sleep(MARKER_PAUSE_MS);
+            response.write(chunk(firstToken, false));
+            await sleep(MARKER_PAUSE_MS);
+            response.end(chunk(plan.slice(firstToken.length), true));
+            return;
+        }
+        response.end(chunk(plan, true));
         return;
     }
     if (/what level/i.test(latestMessage(said))) {

@@ -1244,15 +1244,18 @@ sequenceDiagram
     EN->>X: roster / rulings / campaign / refused
     X->>DB: SessionCharacter, TableRuling, CampaignState,<br/>SupplyItem, SceneEntity, StoryThread
     EN->>EN: state.state_block(...)
-    EN-->>C: status "planning"
+    EN-->>C: status [turn_status] reading
 
     EN->>M: plan call - prefix + messages.plan_message
+    M-->>EN: first token
+    EN-->>C: status [turn_status] deciding
     M-->>EN: JSON, not streamed to the browser
     EN->>EN: plan.read_plan against roster_ids, policy, settled
     alt unreadable
         EN-->>C: plan_rejected
+        EN-->>C: status [turn_status] reading
         EN->>M: replan with the errors
-        M-->>EN: JSON
+        M-->>EN: first token, then status deciding, then JSON
     end
     EN-->>C: status per action label
 
@@ -1268,7 +1271,7 @@ sequenceDiagram
         EN-->>C: {"procedure": frame} or {"gm_roll": frame}
     end
 
-    EN-->>C: status "writing"
+    EN-->>C: status [turn_status] writing
     EN->>M: narrate call - state block + server results
     loop tokens
         M-->>EN: token

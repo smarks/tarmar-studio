@@ -39,6 +39,7 @@ from typing import Any, Protocol
 
 from common.services.sse import ThinkingFilter
 
+from ..refusal_words import refusal_words
 from . import events
 from .events import EventSink, TurnEvent
 from .messages import PLAN_UNREADABLE, narrate_message, plan_message, replan_message
@@ -58,10 +59,6 @@ logger = logging.getLogger(__name__)
 
 #: How long the model may be silent before the engine reports it is waiting.
 DEFAULT_KEEPALIVE_SECONDS = 10.0
-
-#: What the page is told while each state runs (issue #569).
-STATUS_PLANNING = "planning"
-STATUS_WRITING = "writing"
 
 
 class TurnState(StrEnum):
@@ -344,8 +341,21 @@ class TurnEngine:
         *,
         status: str,
         stream_tokens: bool,
+        answered_status: str | None = None,
     ) -> Generator[TurnEvent, None, str]:
-        """Send one model call; yield its tokens or waits; return its text."""
+        """Send one model call; yield its tokens or waits; return its text.
+
+        Args:
+            call: The call's name in the turn's record.
+            messages: What the model is sent.
+            prefix: The part of ``messages`` every call of the turn shares.
+            status: What a silence before the first token is reported as.
+            stream_tokens: Whether the reply's tokens go to the page.
+            answered_status: When given, a status frame said as the first
+                token arrives, and what any later silence is reported as
+                (tarmar-studio #251). Nothing is said for a call that fails
+                before its first token.
+        """
         yield self._emit(
             TurnEvent(
                 events.MODEL_REQUEST, self._request_payload(call, messages, prefix)
@@ -389,6 +399,9 @@ class TurnEngine:
                         answered = True
                         if self.queue is not None:
                             self.queue.served()
+                        if answered_status is not None:
+                            status = answered_status
+                            yield self._status(answered_status)
                     raw_parts.append(token)
                     visible = thinking.feed(token)
                     if visible is None:
@@ -429,11 +442,19 @@ class TurnEngine:
         campaign: CampaignBlock,
     ) -> Generator[TurnEvent, None, PlanReading]:
         yield self._enter(TurnState.PLANNING)
-        yield self._status(STATUS_PLANNING)
+        # "Reading" until the model's first word of a plan, then "deciding"
+        # (tarmar-studio #251): the prefill is most of the plan's wait.
+        words = refusal_words().turn_status
+        yield self._status(words.reading)
         prefix = request.prefix
         asked = [*prefix, plan_message(state, request.latest, request.policy)]
         reply = yield from self._call(
-            "plan", asked, prefix, status=STATUS_PLANNING, stream_tokens=False
+            "plan",
+            asked,
+            prefix,
+            status=words.reading,
+            stream_tokens=False,
+            answered_status=words.deciding,
         )
         settled = self.executor.settled()
         reading = self._read_plan(reply, request, lines, campaign, settled)
@@ -448,8 +469,14 @@ class TurnEngine:
                 {"role": "assistant", "content": reply},
                 replan_message(reading.errors),
             ]
+            yield self._status(words.reading)
             reply = yield from self._call(
-                "replan", asked, prefix, status=STATUS_PLANNING, stream_tokens=False
+                "replan",
+                asked,
+                prefix,
+                status=words.reading,
+                stream_tokens=False,
+                answered_status=words.deciding,
             )
             # The last reading: an action it cannot run costs that action
             # alone, never the turn (issue #222).
@@ -517,7 +544,8 @@ class TurnEngine:
     ) -> Generator[TurnEvent, None, str]:
         """Write the reply the player reads, from the results so far."""
         yield self._enter(TurnState.NARRATING)
-        yield self._status(STATUS_WRITING)
+        writing = refusal_words().turn_status.writing
+        yield self._status(writing)
         rulings = self.executor.rulings()
         narrate_state = state_block(
             request.policy,
@@ -541,7 +569,7 @@ class TurnEngine:
                     ),
                 ],
                 prefix,
-                status=STATUS_WRITING,
+                status=writing,
                 stream_tokens=True,
             )
         )

@@ -336,7 +336,7 @@ class DisconnectedTurnBudgetTest(BaseTestCase):
             response.close()
 
         # The stall comes while the turn plans, so nothing was written yet.
-        self.assertEqual(first, {"status": "planning"})
+        self.assertEqual(first, {"status": refusal_words().turn_status.reading})
         self.assertIn("passed its 0.05s budget", "\n".join(logs.output))
         self.assertNotIn("a-later-token", slow.emitted)
         self.assertTrue(slow.closed)

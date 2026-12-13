@@ -23,6 +23,7 @@ const { runDjangoShell, readDjangoJson } = require('./django');
 const { specAccount, deleteSpecAccountsScript } = require('./accounts');
 const { ROLE_NAMES } = require('./role-names');
 const { finishRunningTurnsScript } = require('./gm-session');
+const { refusal } = require('./refusals');
 
 const waiterFor = (testInfo) => specAccount('queuewaiter', 'queuewaiter-pass-64', testInfo);
 const otherTableFor = (testInfo) => specAccount('othertable', 'othertable-pass-64', testInfo);
@@ -93,7 +94,7 @@ print("busy " + json.dumps([
             await page.click('#send-btn');
 
             const status = page.locator('#gm-status');
-            await expect(status).toContainText('planning');
+            await expect(status).toContainText(refusal('gm', 'turn_status', 'reading'));
             await expect(status).toContainText(eitherBusyLine, { timeout: 20000 });
             await expect(status).not.toContainText(`The ${ROLE_NAMES.ai.formal} is working`);
         } finally {

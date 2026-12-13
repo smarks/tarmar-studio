@@ -21,7 +21,14 @@ from .messages import build_interrupted_turn_message
 from .models import GMEvent, GMSession, GMTurnRecord
 from .refusal_words import refusal_words
 from .retrieval import LEDGER_KIND, PROCEDURE_KIND, ROLL_KIND, SHEET_KIND
-from .testing import a_mapped_place, add_character, recorded, watching_the_line
+from .testing import (
+    FIXED_GM_REFUSALS,
+    a_mapped_place,
+    add_character,
+    recorded,
+    watching_the_line,
+    with_fixed_gm_refusals,
+)
 from .tests import FakeMonotonicClock, turn_clock
 from .turn_engine.model import Paused
 from .views import SSE_KEEPALIVE
@@ -137,13 +144,34 @@ class PlanTurnTestCase(BaseTestCase):
 
 
 class PlanTurnViewTest(PlanTurnTestCase):
+    @with_fixed_gm_refusals
+    def test_the_page_is_told_reading_then_deciding_before_the_narration(self):
+        """The plan's first token reaches the page as a status (tarmar-studio #251)."""
+        _text, sent, _calls = self.play('{"actions": []}', ["The door ", "opens."])
+
+        shown = [
+            frame.get("status") or frame.get("token")
+            for frame in sent
+            if "status" in frame or "token" in frame
+        ]
+        self.assertEqual(
+            shown,
+            [
+                FIXED_GM_REFUSALS.turn_status.reading,
+                FIXED_GM_REFUSALS.turn_status.deciding,
+                FIXED_GM_REFUSALS.turn_status.writing,
+                "The door ",
+                "opens.",
+            ],
+        )
+
     def test_twins_are_planned_run_and_narrated(self):
         _text, sent, calls = self.play(TWINS_PLAN, ["Two figures ", "step forward."])
 
         statuses = [frame["status"] for frame in sent if "status" in frame]
-        self.assertEqual(statuses[0], "planning")
+        self.assertEqual(statuses[0], refusal_words().turn_status.reading)
         self.assertIn("recording attributes for Twain", statuses)
-        self.assertEqual(statuses[-1], "writing")
+        self.assertEqual(statuses[-1], refusal_words().turn_status.writing)
         procedures = [frame["procedure"] for frame in sent if "procedure" in frame]
         self.assertEqual(len(procedures), 2)
         self.assertTrue(all(frame["ran"] for frame in procedures))
@@ -381,7 +409,7 @@ class PlanTurnViewTest(PlanTurnTestCase):
 
         self.assertIn(SSE_KEEPALIVE, text)
         waiting = [frame for frame in sent if "elapsed" in frame]
-        self.assertEqual(waiting[0]["status"], "planning")
+        self.assertEqual(waiting[0]["status"], refusal_words().turn_status.reading)
 
     @override_settings(GM_STREAM_BUDGET_SECONDS=0.1)
     @patch("gm.views.GM_STREAM_KEEPALIVE_SECONDS", 0.02)

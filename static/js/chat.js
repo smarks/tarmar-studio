@@ -1308,6 +1308,11 @@ async function streamMessage(body) {
   // the seconds on the status line only ever climb.
   let elapsedShown = 0;
 
+  // The server's last word for what the turn is doing, without its seconds.
+  // A token puts it back on the line, over a step this page named itself;
+  // the page has no word of its own for writing (tarmar-studio #251).
+  let serverActivity = null;
+
   try {
     const resp = await postWithCsrf(STREAM_URL, csrfToken(),
                                     { ...body, mode: sessionMode });
@@ -1376,12 +1381,13 @@ async function streamMessage(body) {
         }
 
         // What the GM is doing when nothing is arriving to show (issue #569):
-        // planning, running a step, or writing (issue #590). The words are the
+        // reading, deciding, running a step, or writing (issues #590, #251). The words are the
         // server's own and are shown as text, never as markup. A frame
         // carrying `elapsed` says how long the turn has been going, which is
         // how a slow plan shows it is alive. A frame carrying `busy` is a
         // turn waiting behind other tables' turns for the one model, and
         // that whole line, the server's, is shown instead (issue #64).
+        if (data.status) serverActivity = data.status;
         if (data.busy) {
           showStatusLine(data.busy);
         } else if (data.status) {
@@ -1400,7 +1406,7 @@ async function streamMessage(body) {
             contentDiv = addMessage('assistant', '');
           }
           fullText += data.token;
-          setWorkingStatus('writing');
+          if (serverActivity) setWorkingStatus(serverActivity);
           contentDiv.innerHTML = renderMarkdown(fullText);
           scrollToBottom();
         }

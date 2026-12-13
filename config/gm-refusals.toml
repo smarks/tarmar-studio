@@ -215,3 +215,16 @@ party_victorious = "The party stands victorious — {names} left on the field"
 canon_withheld = "(Canon excerpts are withheld from a player's transcript. This block held {count}.)"
 # In place of a system prompt a turn ran with Game Master authority.
 game_master_prompt_withheld = "(A Game Master's system prompt is withheld from a player's transcript.)"
+
+# What the working line says while a turn plans and writes (tarmar-studio
+# #251). The page shows each after "is working:", so each starts in lower
+# case. Each stays until the turn's next status replaces it.
+[turn_status]
+# From the start of the plan until the model's first word of it: the model is
+# still reading the conversation. Said again when a plan is asked for twice.
+reading = "reading"
+# From the first word of the plan until the turn runs its steps.
+deciding = "deciding"
+# While the reply is written, and again as each of its words arrives after a
+# step the page named itself, such as a roll.
+writing = "writing"
