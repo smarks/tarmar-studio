@@ -124,6 +124,14 @@ PLAN_UNREADABLE = (
     "words."
 )
 
+#: Why a planning reply that stopped at its reply cap is asked for again
+#: (tarmar-studio #251): whatever of it parses is not the whole plan.
+PLAN_CUT_OFF = (
+    "the reply ran past its length limit and was cut off before the plan "
+    "ended. Send the whole plan again, shorter: fewer actions, and no text "
+    "outside the JSON."
+)
+
 #: The narrate message's last instruction.
 NARRATE = "Narrate this turn from the results. Write prose only, never JSON."
 

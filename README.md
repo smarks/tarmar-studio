@@ -214,6 +214,8 @@ tarmar play      # GM session — needs the GM model pulled in Ollama (default q
 | `GM_NUM_CTX` | `65536` | GM context window sent as `options.num_ctx`; the system prompt may take a quarter of it (`SYSTEM_PROMPT_CONTEXT_SHARE`, issue #907) |
 | `GM_TEMPERATURE` | `0.8` | GM sampling temperature sent as `options.temperature` |
 | `GM_RECAP_NUM_PREDICT` | `512` | Reply cap on a session recap's call, sent as its `options.num_predict` (tarmar-studio #324) |
+| `GM_PLAN_NUM_PREDICT` | `512` | Reply cap on a turn's plan and replan calls, sent as their `options.num_predict`; a plan cut at it is asked for again (tarmar-studio #251) |
+| `GM_NARRATE_NUM_PREDICT` | `1024` | Reply cap on a turn's narration calls, sent as their `options.num_predict`; a narration cut at it is kept with a notice to the player (tarmar-studio #251) |
 | `RULES_DIR` | `<BASE_DIR>/reference/content/public-rules` | Rules markdown the GM loads into its prompt |
 | `E2E_DICE_SEEDING` | off | Browser tests only: honour an `X-E2E-Dice-Seed` request header that pins that request's dice (issue #959); refused unless `DEBUG` is on |
 

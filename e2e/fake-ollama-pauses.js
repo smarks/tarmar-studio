@@ -16,4 +16,9 @@ const MARKER_PAUSE_MS = Number(process.env.FAKE_OLLAMA_MARKER_PAUSE_MS || 4000);
 // #64). Past the server's 10 s keep-alive, so the page is told it waits.
 const QUEUE_PAUSE_MS = Number(process.env.FAKE_OLLAMA_QUEUE_PAUSE_MS || 12000);
 
-module.exports = { SLOW_PAUSE_MS, MARKER_PAUSE_MS, QUEUE_PAUSE_MS };
+// Not a pause of the fake's: what a loaded machine may add to them before the
+// page shows the next thing, the dev server's own work around each model call.
+// Kept here so every wait on the fake is built from this one file.
+const SERVER_SLACK_MS = 20000;
+
+module.exports = { SLOW_PAUSE_MS, MARKER_PAUSE_MS, QUEUE_PAUSE_MS, SERVER_SLACK_MS };

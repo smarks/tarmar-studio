@@ -70,6 +70,17 @@ def turns_led_by_a_system_message(count: int, *, words: int = 30) -> list[dict]:
     return [{"role": "system", "content": "The rules."}, *turns(count, words=words)]
 
 
+def recap_ending_with(done_reason: str):
+    """A ``stream_chat`` stand-in writing a recap that ends as Ollama says."""
+
+    def stream(*_args, on_done, **_kwargs):
+        yield "A recap"
+        yield " cut"
+        on_done(done_reason)
+
+    return stream
+
+
 class FoldPointTest(SimpleTestCase):
     def test_a_short_session_is_never_folded(self):
         self.assertIsNone(folding.fold_point(turns(6)))
@@ -517,7 +528,35 @@ class TheFoldRunsInsideTheTurnTest(PlanTurnTestCase):
         self.assertEqual(fold.payload["covered_before"], 0)
         self.assertEqual(fold.payload["covered"], session.summary_covers)
         self.assertEqual(fold.payload["summary_chars"], len("A recap."))
+        self.assertIs(fold.payload["cut"], False)
         self.assertEqual(fold.seq, 1, "the fold is the turn's first event")
+
+    def test_a_fold_whose_recap_was_cut_keeps_it_and_says_so(self):
+        """The fold event records a recap cut at its cap (tarmar-studio #324)."""
+        session = self.long_session()
+        # The services module's client only: the turn's own calls go through
+        # the engine's, which the scripted replies answer.
+        client = Mock()
+        client.stream_chat.side_effect = recap_ending_with(
+            ollama_client.DONE_REASON_LENGTH
+        )
+
+        with (
+            patch("gm.services.ollama_client", client),
+            self.assertLogs("gm.services", "WARNING"),
+        ):
+            self.play(
+                '{"actions": []}',
+                ["The road goes on."],
+                body={"session_id": session.pk, "message": "We walk east"},
+            )
+
+        record = GMTurnRecord.objects.get(session=session)
+        fold = GMEvent.objects.get(turn=record, kind=turn_events.FOLD)
+        session.refresh_from_db()
+        self.assertTrue(fold.payload["kept"])
+        self.assertIs(fold.payload["cut"], True)
+        self.assertIn("A recap cut", session.summary)
 
     def test_the_turn_record_counts_entries_of_the_stored_history(self):
         """So the transcript hands the turn its own entries, fold or no fold."""
@@ -727,6 +766,40 @@ class ARecapTheTurnGaveUpOnStopsTest(PlanTurnTestCase):
                 sent = client.stream_chat.call_args.kwargs
                 self.assertIs(sent["think"], False)
                 self.assertEqual(sent["options"]["num_predict"], 77)
+
+    def test_a_recap_cut_at_its_cap_is_kept_logged_and_reported(self):
+        """Never silently (tarmar-studio #324): the text stays, the log says
+        so, and the caller is told so it can record it."""
+        for deadline in (None, time.monotonic() + 5):
+            with self.subTest(deadline=deadline):
+                client = Mock()
+                client.stream_chat.side_effect = recap_ending_with(
+                    ollama_client.DONE_REASON_LENGTH
+                )
+                told = []
+                with (
+                    patch("gm.services.ollama_client", client),
+                    self.assertLogs("gm.services", "WARNING") as logs,
+                ):
+                    said = write_session_recap(
+                        "recap it", deadline=deadline, on_cut=lambda: told.append(1)
+                    )
+
+                self.assertEqual(said, "A recap cut")
+                self.assertEqual(told, [1])
+                self.assertIn("cap", logs.output[0])
+
+    def test_a_recap_the_model_ended_is_not_reported_cut(self):
+        client = Mock()
+        client.stream_chat.side_effect = recap_ending_with("stop")
+        told = []
+        with (
+            patch("gm.services.ollama_client", client),
+            self.assertNoLogs("gm.services", "WARNING"),
+        ):
+            write_session_recap("recap it", on_cut=lambda: told.append(1))
+
+        self.assertEqual(told, [])
 
     def test_a_prefill_that_never_answers_is_out_of_time(self):
         def silent(*_args, **_kwargs):

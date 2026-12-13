@@ -14,7 +14,7 @@ from django.db import transaction
 from battle.access import is_dm
 from common.roles import AI_GAME_MASTER
 from common.services import ollama_client
-from common.services.ollama_client import StreamDeadlinePassed
+from common.services.ollama_client import DONE_REASON_LENGTH, StreamDeadlinePassed
 
 from . import summary
 from .battle_report import pending_battle_entries
@@ -81,6 +81,8 @@ def gm_model_config() -> GMModelConfig:
         num_ctx=settings.GM_NUM_CTX,
         temperature=settings.GM_TEMPERATURE,
         recap_num_predict=settings.GM_RECAP_NUM_PREDICT,
+        plan_num_predict=settings.GM_PLAN_NUM_PREDICT,
+        narrate_num_predict=settings.GM_NARRATE_NUM_PREDICT,
     )
 
 
@@ -332,6 +334,7 @@ def write_session_recap(
     *,
     deadline: float | None = None,
     hang_up: ollama_client.HangUp | None = None,
+    on_cut: Callable[[], None] | None = None,
 ) -> str:
     """Ask the model for a session recap, in one plain call (issue #579).
 
@@ -351,6 +354,9 @@ def write_session_recap(
             deadline between tokens.
         hang_up: Lets the thread waiting on the recap end its call when it
             gives up on it (issue #936). One hang-up serves one call.
+        on_cut: Called when the recap stopped at its reply cap
+            (tarmar-studio #324). The recap is kept and the cut is logged
+            either way; this lets the caller record it too.
 
     Raises:
         RecapOutOfTime: The deadline passed.
@@ -358,13 +364,27 @@ def write_session_recap(
     """
     # No thinking and a reply cap: see DEFAULT_GM_RECAP_NUM_PREDICT in
     # gm/model_config.py (tarmar-studio #324).
+    model_config = gm_model_config()
+
+    def finished(done_reason: str) -> None:
+        if done_reason != DONE_REASON_LENGTH:
+            return
+        logger.warning(
+            "GM session recap stopped at its %d-token cap; kept as written "
+            "(tarmar-studio #324)",
+            model_config.recap_num_predict,
+        )
+        if on_cut is not None:
+            on_cut()
+
     ask = partial(
         ollama_client.stream_chat,
-        get_gm_model(),
+        model_config.model,
         [{"role": "user", "content": prompt}],
-        options=gm_model_config().recap_options(),
+        options=model_config.recap_options(),
         think=False,
         hang_up=hang_up,
+        on_done=finished,
     )
     if deadline is None:
         return "".join(ask())
@@ -419,6 +439,7 @@ def write_fold(
     *,
     deadline: float | None = None,
     hang_up: ollama_client.HangUp | None = None,
+    on_cut: Callable[[], None] | None = None,
 ) -> tuple[str, int]:
     """Write the recap a fold needs: one model call, and no database access.
 
@@ -433,6 +454,8 @@ def write_fold(
         hang_up: Lets the turn end the recap's call when it stops waiting
             on it before the deadline (issue #935). One hang-up serves the
             one call.
+        on_cut: Called when the recap stopped at its reply cap; see
+            :func:`write_session_recap`.
 
     Returns:
         ``(summary, folded_through)``, as :func:`gm.summary.fold` gives them;
@@ -441,8 +464,10 @@ def write_fold(
 
     def ask_model(prompt: str) -> str:
         if deadline is None:
-            return write_session_recap(prompt, hang_up=hang_up)
-        return write_session_recap(prompt, deadline=deadline, hang_up=hang_up)
+            return write_session_recap(prompt, hang_up=hang_up, on_cut=on_cut)
+        return write_session_recap(
+            prompt, deadline=deadline, hang_up=hang_up, on_cut=on_cut
+        )
 
     return summary.fold(
         history,

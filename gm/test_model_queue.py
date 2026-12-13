@@ -295,7 +295,7 @@ class NarrationStallsAfterItsFirstWords:
         self.calls = 0
         self.released = threading.Event()
 
-    def stream(self, messages, *, stop_at=None) -> Iterator[str]:
+    def stream(self, messages, *, stop_at=None, options=None) -> Iterator[str]:
         self.calls += 1
         if self.calls == 1:
             return iter(['{"actions": []}'])
@@ -526,7 +526,7 @@ class FoldThatWaitsInLine:
         self.step_seconds = step_seconds
         self.on_return = on_return
 
-    def __call__(self, session, history, *, deadline: float, hang_up=None):
+    def __call__(self, session, history, *, deadline: float, hang_up=None, on_cut=None):
         wait_in_line(self.clock, self.looked, self.steps, self.step_seconds, deadline)
         if self.on_return is not None:
             self.on_return()

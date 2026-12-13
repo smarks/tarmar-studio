@@ -7,8 +7,10 @@ from contextlib import ExitStack
 from unittest.mock import patch
 
 from django.test import override_settings
+from django.utils.html import escape
 
 from common.roles import AI_DM
+from common.services.ollama_client import DONE_REASON_LENGTH
 from common.test_helpers import (
     BaseTestCase,
     held_until,
@@ -20,7 +22,13 @@ from .engine import system_prompt_for
 from .messages import build_interrupted_turn_message
 from .models import GMEvent, GMSession, GMTurnRecord
 from .refusal_words import refusal_words
-from .retrieval import LEDGER_KIND, PROCEDURE_KIND, ROLL_KIND, SHEET_KIND
+from .retrieval import (
+    LEDGER_KIND,
+    PROCEDURE_KIND,
+    ROLL_KIND,
+    SESSION_NOTICE_KIND,
+    SHEET_KIND,
+)
 from .testing import (
     FIXED_GM_REFUSALS,
     a_mapped_place,
@@ -30,10 +38,13 @@ from .testing import (
     with_fixed_gm_refusals,
 )
 from .tests import FakeMonotonicClock, turn_clock
-from .turn_engine.model import Paused
+from .turn_engine import events as turn_events
+from .turn_engine.messages import PLAN_CUT_OFF
+from .turn_engine.model import Cut, Paused
 from .views import SSE_KEEPALIVE
 
 STREAM_URL = "/tarmar/gm/stream/"
+CHAT_URL = "/tarmar/gm/"
 
 TWINS_PLAN = json.dumps(
     {
@@ -66,7 +77,9 @@ def scripted(*replies, clock: FakeMonotonicClock | None = None):
 
     Args:
         replies: One reply per model call, in order. A :class:`Paused` reply
-            takes its stated time before answering.
+            takes its stated time before answering; a :class:`Cut` reply
+            ends at its cap, as Ollama's ``done_reason: "length"`` says
+            (tarmar-studio #251).
         clock: A fake clock for a test that measures the turn. With one, a
             ``Paused`` reply moves that clock forward instead of sleeping,
             so the turn takes the time the fake model says it took rather
@@ -77,13 +90,14 @@ def scripted(*replies, clock: FakeMonotonicClock | None = None):
     """
     calls = []
 
-    def stream(model, messages, **kwargs):
+    def stream(model, messages, *, on_done=None, **kwargs):
         calls.append(messages)
         reply = replies[len(calls) - 1]
         if isinstance(reply, BaseException):
             raise reply
         pause = reply.seconds if isinstance(reply, Paused) else 0.0
-        text = reply.reply if isinstance(reply, Paused) else reply
+        text = reply.reply if isinstance(reply, (Paused, Cut)) else reply
+        done_reason = DONE_REASON_LENGTH if isinstance(reply, Cut) else "stop"
 
         def tokens():
             if clock is not None:
@@ -91,6 +105,8 @@ def scripted(*replies, clock: FakeMonotonicClock | None = None):
             else:
                 time.sleep(pause)
             yield from [text] if isinstance(text, str) else text
+            if on_done is not None:
+                on_done(done_reason)
 
         return tokens()
 
@@ -354,6 +370,93 @@ class PlanTurnViewTest(PlanTurnTestCase):
         self.assertEqual(len(calls), 3)
         self.assertIn(refusal_words().views.plan_unreadable, sent[-1]["notices"])
         self.assertFalse(any("procedure" in frame for frame in sent))
+
+    def test_a_narration_cut_at_its_cap_is_kept_with_a_notice_that_stays(self):
+        """The notice goes in the done frame, the turn record and the
+        session's own history, which the page renders on every load and the
+        model never reads (tarmar-studio #251)."""
+        cut_off = refusal_words().views.narration_cut
+
+        _text, sent, _calls = self.play('{"actions": []}', Cut(["The door ", "opens"]))
+
+        self.assertIn(cut_off, sent[-1]["notices"])
+        session = GMSession.objects.get(pk=sent[-1]["session_id"])
+        self.assertEqual(
+            [(entry.get("kind"), entry["content"]) for entry in session.history[-2:]],
+            [(None, "The door opens"), (SESSION_NOTICE_KIND, cut_off)],
+        )
+        record = GMTurnRecord.objects.get(session=session)
+        self.assertIn(cut_off, record.notices)
+        narration = GMEvent.objects.get(turn=record, kind=turn_events.NARRATION)
+        self.assertIs(narration.payload["cut"], True)
+        page = self.client.get(f"{CHAT_URL}?session={session.pk}").content.decode()
+        at = page.index(escape(cut_off))
+        shown = page[at - 300 : at]
+        self.assertIn('<div class="message-role">Notice</div>', shown)
+
+        # The next turn's model reads the reply but not the notice.
+        _text, _sent, calls = self.play(
+            '{"actions": []}',
+            "The hall beyond is dark.",
+            body={"session_id": session.pk, "message": "We go in"},
+        )
+        read = [message["content"] for message in calls[0]]
+        self.assertIn("The door opens", read)
+        self.assertNotIn(cut_off, read)
+
+    def test_a_narration_under_its_cap_has_no_notice(self):
+        _text, sent, _calls = self.play('{"actions": []}', "The door opens.")
+
+        self.assertNotIn("notices", sent[-1])
+        session = GMSession.objects.get(pk=sent[-1]["session_id"])
+        self.assertNotIn(
+            SESSION_NOTICE_KIND, [entry.get("kind") for entry in session.history]
+        )
+        record = GMTurnRecord.objects.get(session=session)
+        narration = GMEvent.objects.get(turn=record, kind=turn_events.NARRATION)
+        self.assertIs(narration.payload["cut"], False)
+
+    def test_a_plan_cut_at_its_cap_is_asked_for_again_and_recorded(self):
+        _text, sent, calls = self.play(Cut(TWINS_PLAN), TWINS_PLAN, "Two step up.")
+
+        self.assertEqual(len(calls), 3)
+        self.assertIn(PLAN_CUT_OFF, calls[1][-1]["content"])
+        self.assertNotIn("notices", sent[-1])
+        record = GMTurnRecord.objects.get(session_id=sent[-1]["session_id"])
+        rejected = GMEvent.objects.get(turn=record, kind=turn_events.PLAN_REJECTED)
+        self.assertEqual(rejected.payload["errors"], [PLAN_CUT_OFF])
+        self.assertIs(rejected.payload["cut"], True)
+        replies = {
+            event.payload["call"]: event.payload["done_reason"]
+            for event in GMEvent.objects.filter(
+                turn=record, kind=turn_events.MODEL_RESPONSE
+            )
+        }
+        self.assertEqual(
+            replies,
+            {"plan": DONE_REASON_LENGTH, "replan": "stop", "narrate": "stop"},
+        )
+        transcript = self.client.get(
+            f"/tarmar/gm/sessions/{record.session_id}/transcript/"
+        ).content.decode()
+        self.assertIn("model reply to plan (cut at its reply cap):", transcript)
+        self.assertIn("model reply to replan:", transcript)
+
+    @override_settings(GM_PLAN_NUM_PREDICT=33, GM_NARRATE_NUM_PREDICT=44)
+    def test_each_call_sends_its_own_cap(self):
+        sent_options = []
+        stream, _calls = scripted('{"actions": []}', "The door opens.")
+
+        def recording(model, messages, **kwargs):
+            sent_options.append(kwargs["options"].get("num_predict"))
+            return stream(model, messages, **kwargs)
+
+        with patch(
+            "gm.turn_engine.model.ollama_client.stream_chat", side_effect=recording
+        ):
+            self.post({"message": "We walk on"})
+
+        self.assertEqual(sent_options, [33, 44])
 
     def test_a_slash_roll_is_narrated_without_planning(self):
         _text, sent, calls = self.play(

@@ -37,6 +37,11 @@ DEFAULT_BASE_URL = "http://localhost:11434"
 # as of 0.33.3). :func:`chat_structured` then sends the schema in the prompt.
 STRUCTURED_OUTPUT_UNAVAILABLE_STATUS = 501
 
+#: The ``done_reason`` Ollama ends a reply with when it stopped at the
+#: request's ``num_predict`` rather than where the model ended it
+#: (tarmar-studio #251); a reply the model ended says ``"stop"``.
+DONE_REASON_LENGTH = "length"
+
 # httpcore's ``trace`` events (httpcore 1.0) that carry a newly connected
 # network stream as their ``return_value``: the earliest a call's socket can
 # be had. A request sent over a reused pooled connection fires neither, and
@@ -393,6 +398,7 @@ def stream_chat(
     timeout: httpx.Timeout | None = None,
     stop_at: float | None = None,
     hang_up: HangUp | None = None,
+    on_done: Callable[[str], None] | None = None,
 ) -> Generator[str]:
     """Stream chat tokens from Ollama. Yields content strings as they arrive.
 
@@ -410,6 +416,14 @@ def stream_chat(
         hang_up: A :class:`HangUp` another thread can use to end the call at
             any time, such as a turn that has given up on it (issue #904),
             including while the prompt is still prefilled (issue #935).
+        on_done: Called once with the reply's ``done_reason`` (``""`` when
+            Ollama sends none) as its last chunk is read, before the stream
+            ends; :data:`DONE_REASON_LENGTH` is a reply cut at its cap
+            (tarmar-studio #251). A callback rather than a return value
+            because the tokens stay a plain stream of text for every caller,
+            and a generator's return value is lost to a ``for`` loop and to
+            the reader thread the turn engine reads a call on. Not called
+            for a stream that ends any other way.
 
     Raises:
         StreamDeadlinePassed: ``stop_at`` passed: before the call, while its
@@ -443,6 +457,8 @@ def stream_chat(
                 if content:
                     yield content
                 if data.get("done"):
+                    if on_done is not None:
+                        on_done(str(data.get("done_reason") or ""))
                     return
     except httpx.TransportError as cut:
         explained = bound.explain(cut)

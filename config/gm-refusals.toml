@@ -101,6 +101,9 @@ fight_model_unreachable = "The AI-Game Master could not be reached to choose who
 turn_already_answered = "That message was already answered while the page was away. Reload the page to see the reply."
 # When the model's plan could not be read twice over (issue #590).
 plan_unreadable = "The AI-Game Master could not work out what to record or roll for that message, so nothing was changed. Try asking again in other words."
+# When the reply ran past GM_NARRATE_NUM_PREDICT and was cut off there
+# (tarmar-studio #251). It is filed under the reply and stays there.
+narration_cut = "The AI-Game Master's reply ran past its length limit and was cut off there. Ask it to go on, or ask again for a shorter answer."
 invalid_session_id = "Invalid session_id"
 session_not_found = "AI-Game Master session not found"
 invalid_character_id = "Invalid character_id"

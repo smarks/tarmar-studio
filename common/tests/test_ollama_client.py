@@ -86,6 +86,39 @@ class StreamChatTest(TestCase):
         self.assertEqual(result, ["a"])
 
     @patch("common.services.ollama_client.open_stream")
+    def test_on_done_hears_how_the_reply_ended(self, mock_stream):
+        """``done_reason`` reaches the caller (tarmar-studio #251)."""
+        for sent, heard in (
+            ({"done_reason": "length"}, ollama_client.DONE_REASON_LENGTH),
+            ({"done_reason": "stop"}, "stop"),
+            ({}, ""),
+        ):
+            with self.subTest(sent=sent):
+                lines = [
+                    json.dumps({"message": {"content": "a"}}),
+                    json.dumps({"message": {"content": ""}, "done": True, **sent}),
+                ]
+                _wire_stream(mock_stream, _fake_stream_response(lines))
+                ended: list[str] = []
+
+                tokens = list(
+                    ollama_client.stream_chat("llama3", [], on_done=ended.append)
+                )
+
+                self.assertEqual(tokens, ["a"])
+                self.assertEqual(ended, [heard])
+
+    @patch("common.services.ollama_client.open_stream")
+    def test_on_done_is_not_called_for_a_stream_that_never_finished(self, mock_stream):
+        lines = [json.dumps({"message": {"content": "a"}})]
+        _wire_stream(mock_stream, _fake_stream_response(lines))
+        ended: list[str] = []
+
+        list(ollama_client.stream_chat("llama3", [], on_done=ended.append))
+
+        self.assertEqual(ended, [])
+
+    @patch("common.services.ollama_client.open_stream")
     def test_raises_on_http_error_status(self, mock_stream):
         _wire_stream(mock_stream, _fake_stream_response([], http_error=True))
 

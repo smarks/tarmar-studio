@@ -123,6 +123,7 @@ class ViewsWords:
     fight_model_unreachable: str = sentence()
     turn_already_answered: str = sentence()
     plan_unreadable: str = sentence()
+    narration_cut: str = sentence()
     invalid_session_id: str = sentence()
     session_not_found: str = sentence()
     invalid_character_id: str = sentence()

@@ -36,6 +36,10 @@
  * long enough for a spec to reload or close the page while the turn runs.
  * "what level" is narrated instead with prose whose only number is a weapon
  * modifier, so a spec can see the record line fire beside it (issue #727).
+ * "run on and on" ends its narration with numbered options (two, then
+ * "Something else", until #341 is fixed) and then done_reason "length", as
+ * Ollama ends a reply cut at its num_predict cap (tarmar-studio #251); every
+ * other reply ends with done_reason "stop".
  *
  * Usage: node e2e/fake-ollama.js <port>
  */
@@ -247,8 +251,13 @@ function planFor(latest, said) {
     };
 }
 
-function chunk(content, done) {
-    return `${JSON.stringify({ message: { role: 'assistant', content }, done })}\n`;
+// How Ollama says a reply ended, on its last chunk only.
+const DONE_REASON_STOP = 'stop';
+const DONE_REASON_LENGTH = 'length';
+
+function chunk(content, done, doneReason = DONE_REASON_STOP) {
+    const ending = done ? { done_reason: doneReason } : {};
+    return `${JSON.stringify({ message: { role: 'assistant', content }, done, ...ending })}\n`;
 }
 
 function sleep(milliseconds) {
@@ -310,6 +319,16 @@ async function answerChat(request, response, payload) {
         await sleep(SLOW_PAUSE_MS);
     }
     response.write(chunk('The crypt is quiet, and nothing stirs.', false));
+    if (/run on and on/i.test(latestMessage(said))) {
+        // Options the player can still pick from once the reply is reloaded.
+        // The last says the list is open, so the server adds no line after
+        // it and the list stays the reply's end: a play-mode reply the
+        // server adds that line to gets no choice bar at all (#341). Drop
+        // "Something else" once #341 is fixed.
+        response.write(chunk('\n\n1. Light a torch\n2. Wait in the dark\n3. Something else', false));
+        response.end(chunk('', true, DONE_REASON_LENGTH));
+        return;
+    }
     response.end(chunk('', true));
 }
 

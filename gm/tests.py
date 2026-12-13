@@ -1488,6 +1488,56 @@ class GMModelConfigTest(SimpleTestCase):
             1,
         )
 
+    def test_plan_and_narrate_options_add_their_caps(self):
+        """Each turn call is capped on its own (tarmar-studio #251)."""
+        from gm.model_config import GMModelConfig
+
+        config = GMModelConfig(
+            "m", 4096, 0.5, plan_num_predict=64, narrate_num_predict=256
+        )
+        self.assertEqual(
+            config.plan_options(),
+            {"num_ctx": 4096, "temperature": 0.5, "num_predict": 64},
+        )
+        self.assertEqual(
+            config.narrate_options(),
+            {"num_ctx": 4096, "temperature": 0.5, "num_predict": 256},
+        )
+
+    def test_plan_and_narrate_caps_default_and_variable(self):
+        """The turn's caps are read like the recap's (tarmar-studio #251)."""
+        from gm.model_config import (
+            DEFAULT_GM_NARRATE_NUM_PREDICT,
+            DEFAULT_GM_PLAN_NUM_PREDICT,
+            GMModelConfig,
+        )
+
+        self.assertEqual(DEFAULT_GM_PLAN_NUM_PREDICT, 512)
+        self.assertEqual(DEFAULT_GM_NARRATE_NUM_PREDICT, 1024)
+        for variable, attribute, default in (
+            ("GM_PLAN_NUM_PREDICT", "plan_num_predict", DEFAULT_GM_PLAN_NUM_PREDICT),
+            (
+                "GM_NARRATE_NUM_PREDICT",
+                "narrate_num_predict",
+                DEFAULT_GM_NARRATE_NUM_PREDICT,
+            ),
+        ):
+            with self.subTest(variable=variable):
+                self.assertEqual(
+                    getattr(GMModelConfig.from_environ({}), attribute), default
+                )
+                self.assertEqual(
+                    getattr(GMModelConfig.from_environ({variable: "300"}), attribute),
+                    300,
+                )
+                with self.assertRaisesRegex(ValueError, f"{variable} must be a int"):
+                    GMModelConfig.from_environ({variable: "short"})
+                for raw_value in ("0", "-1"):
+                    with self.assertRaisesRegex(
+                        ValueError, f"{variable} must be 1 or more"
+                    ):
+                        GMModelConfig.from_environ({variable: raw_value})
+
     def test_recap_cap_leaves_room_for_the_longest_recap_kept(self):
         """A recap cut by the cap must not be shorter than one the fold keeps.
 
@@ -1514,6 +1564,8 @@ class GMModelConfigTest(SimpleTestCase):
         self.assertEqual(settings.GM_NUM_CTX, expected.num_ctx)
         self.assertEqual(settings.GM_TEMPERATURE, expected.temperature)
         self.assertEqual(settings.GM_RECAP_NUM_PREDICT, expected.recap_num_predict)
+        self.assertEqual(settings.GM_PLAN_NUM_PREDICT, expected.plan_num_predict)
+        self.assertEqual(settings.GM_NARRATE_NUM_PREDICT, expected.narrate_num_predict)
 
     def test_env_example_documents_the_variables(self):
         env_example = (REPO_ROOT / ".env.example").read_text(encoding="utf-8")
@@ -1522,6 +1574,8 @@ class GMModelConfigTest(SimpleTestCase):
             "GM_NUM_CTX",
             "GM_TEMPERATURE",
             "GM_RECAP_NUM_PREDICT",
+            "GM_PLAN_NUM_PREDICT",
+            "GM_NARRATE_NUM_PREDICT",
         ):
             with self.subTest(variable=variable):
                 self.assertIn(f"# {variable}=", env_example)
@@ -1802,12 +1856,19 @@ class GMStreamPayloadTest(BaseTestCase):
         super().setUp()
         self.login_as(self.create_user())
 
-    @override_settings(GM_MODEL="test-model", GM_NUM_CTX=1024, GM_TEMPERATURE=0.5)
+    @override_settings(
+        GM_MODEL="test-model",
+        GM_NUM_CTX=1024,
+        GM_TEMPERATURE=0.5,
+        GM_NARRATE_NUM_PREDICT=99,
+    )
     @patch("gm.turn_engine.model.ollama_client.stream_chat")
     def test_stream_sends_settings_model_options_and_think_false(self, mock_stream):
         """The web GM hands Ollama the env-configured model, the options
         object, and ``think=False`` — the API-level replacement for the old
-        ``/no_think`` prompt hack (issue #324)."""
+        ``/no_think`` prompt hack (issue #324). The last call is the
+        narration, capped at ``GM_NARRATE_NUM_PREDICT`` and told how its
+        reply ended (tarmar-studio #251)."""
         from gm.engine import system_prompt
 
         mock_stream.side_effect = gm_replies(["ok"])
@@ -1826,8 +1887,13 @@ class GMStreamPayloadTest(BaseTestCase):
         stop_at = kwargs.pop("stop_at")
         self.assertIsInstance(stop_at, float)
         self.assertIsInstance(kwargs.pop("hang_up"), ollama_client.HangUp)
+        self.assertTrue(callable(kwargs.pop("on_done")))
         self.assertEqual(
-            kwargs, {"options": {"num_ctx": 1024, "temperature": 0.5}, "think": False}
+            kwargs,
+            {
+                "options": {"num_ctx": 1024, "temperature": 0.5, "num_predict": 99},
+                "think": False,
+            },
         )
 
 

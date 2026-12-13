@@ -1280,10 +1280,20 @@ sequenceDiagram
     end
     EN->>EN: narration.with_record_figure - issue 622
     EN->>EN: narration.with_open_choices - issue 342, play mode
-    EN->>V: commit(narration) - _persist_turns
+    EN->>V: commit(Narration(text, cut)) - _persist_turns
     V->>DB: history_json, GMTurnRecord outcome=ok, GMEvent rows
     EN-->>C: {"done": true, full_response, session_id, notices}
 ```
+
+Each call sends its own reply cap as `options.num_predict`: the plan and replan
+`GM_PLAN_NUM_PREDICT`, the narration `GM_NARRATE_NUM_PREDICT`
+(`GMModelConfig.plan_options` / `narrate_options`, tarmar-studio #251).
+`ollama_client.stream_chat` hands the reply's `done_reason` to an `on_done`
+callback, and every `model_response` event records it. A narration that stops
+at its cap is kept: the `narration` event and the turn's `notices` say so, and
+the view files the `[views] narration_cut` sentence after the reply as a
+`session_notice` entry, which the page draws on every load and the model never
+reads.
 
 Checkable anchors: the view is `gm/views.py::gm_stream` then `_plan_turn`; the
 state machine is `gm/turn_engine/engine.py::TurnEngine` with
@@ -1325,7 +1335,11 @@ straight when debugging:
    dropped; each is noted in the `plan` event's `set_aside`. An error in the
    reply as a whole (not JSON, no `actions` list, too many actions) sets
    `plan_unreadable`. Closing a thread that is already closed is dropped on
-   either reading, with only a `set_aside` note.
+   either reading, with only a `set_aside` note. A planning reply whose call
+   stopped at its `GM_PLAN_NUM_PREDICT` cap (Ollama's `done_reason:
+   "length"`) is no plan however much of it parses: it reads as the one
+   error `PLAN_CUT_OFF` and takes the same re-ask, and its `PLAN_REJECTED`
+   event carries `"cut": true` (tarmar-studio #251).
 2. **Policy refusals** — `TurnPolicy.refusal_reason` names the reason, a
    `REASON_*` key of the `[policy]` table in `config/gm-refusals.toml`
    (`game_master_only`, `house_rule`, `player_stated_scores`,
@@ -1495,7 +1509,8 @@ exceeds `FOLD_AT_FRACTION = 0.6` of the usable budget
 recap of the story in plain prose, no figures (`SUMMARY_REQUEST` sets the
 length). The call sends `think: false` and caps the reply at
 `GM_RECAP_NUM_PREDICT` tokens (`GMModelConfig.recap_options`, tarmar-studio
-#324). The result lands in
+#324). A recap that stops at the cap is kept, logged as a warning, and the
+turn's `fold` event records `"cut": true`. The result lands in
 `GMSession.summary` with `summary_covers` counting the entries it replaces, and
 `folded_history` splices it in as a marked (`RECAP_KIND`) user message where the
 folded entries were. It is deliberately not a system message: a stored history

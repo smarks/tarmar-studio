@@ -10,7 +10,7 @@ import logging
 import queue
 import threading
 import time
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -35,17 +35,26 @@ class ModelPort(Protocol):
         ...
 
     def stream(
-        self, messages: Messages, *, stop_at: float | None = None
+        self,
+        messages: Messages,
+        *,
+        stop_at: float | None = None,
+        options: Mapping[str, Any] | None = None,
     ) -> Iterator[str]:
         """The reply to ``messages``, token by token.
+
+        The returned iterator may also offer ``hang_up()``, which ends the
+        call from another thread (issue #904; :meth:`KeepAliveTokens.close`
+        uses it), and ``done_reason``, read once the tokens have run out:
+        :data:`~common.services.ollama_client.DONE_REASON_LENGTH` for a reply
+        cut at its cap (tarmar-studio #251).
 
         Args:
             messages: The chat messages to answer.
             stop_at: A ``time.monotonic()`` past which the call must not hold
-                the model; it ends with a ``TimeoutError`` there. The
-                returned iterator may also offer ``hang_up()``, which ends
-                the call from another thread (issue #904);
-                :meth:`KeepAliveTokens.close` uses it.
+                the model; it ends with a ``TimeoutError`` there.
+            options: This call's ``options`` in place of :attr:`options`, for
+                a call with a reply cap of its own.
         """
         ...
 
@@ -59,10 +68,26 @@ class _HangUpTokens:
     which wakes the read and tells Ollama to stop.
     """
 
-    def __init__(self, tokens: Iterable[str], hang_up: ollama_client.HangUp) -> None:
+    def __init__(
+        self,
+        tokens: Iterable[str],
+        hang_up: ollama_client.HangUp,
+        ended: Sequence[str] = (),
+    ) -> None:
         self._source = tokens
         self._tokens = iter(tokens)
         self._hang_up = hang_up
+        self._ended = ended
+
+    @property
+    def done_reason(self) -> str | None:
+        """How the reply ended, once it has (tarmar-studio #251).
+
+        Read from ``ended``, the list ``stream_chat``'s ``on_done`` appends
+        to: the stream is built before this object, so it cannot be told
+        about this object.
+        """
+        return self._ended[-1] if self._ended else None
 
     def __iter__(self) -> Iterator[str]:
         return self
@@ -93,19 +118,26 @@ class OllamaModel:
     options: dict[str, Any] = field(default_factory=dict)
 
     def stream(
-        self, messages: Messages, *, stop_at: float | None = None
+        self,
+        messages: Messages,
+        *,
+        stop_at: float | None = None,
+        options: Mapping[str, Any] | None = None,
     ) -> Iterator[str]:
         hang_up = ollama_client.HangUp()
+        ended: list[str] = []
         return _HangUpTokens(
             ollama_client.stream_chat(
                 self.name,
                 messages,
-                options=self.options,
+                options=dict(self.options if options is None else options),
                 think=False,
                 stop_at=stop_at,
                 hang_up=hang_up,
+                on_done=ended.append,
             ),
             hang_up,
+            ended,
         )
 
 
@@ -122,36 +154,69 @@ def _paused(pause: Paused) -> Iterator[str]:
     yield from [pause.reply] if isinstance(pause.reply, str) else pause.reply
 
 
+@dataclass(frozen=True)
+class Cut:
+    """A scripted reply that ends at its cap, as Ollama says with
+    ``done_reason: "length"`` (tarmar-studio #251)."""
+
+    reply: str | Sequence[str]
+
+
+class _CutTokens:
+    """A :class:`Cut` reply's tokens, ending as a capped reply does."""
+
+    done_reason = ollama_client.DONE_REASON_LENGTH
+
+    def __init__(self, cut: Cut) -> None:
+        self._tokens = iter([cut.reply] if isinstance(cut.reply, str) else cut.reply)
+
+    def __iter__(self) -> Iterator[str]:
+        return self
+
+    def __next__(self) -> str:
+        return next(self._tokens)
+
+
 @dataclass
 class FakeModel:
     """A model that answers each call with the next scripted reply.
 
     Attributes:
         replies: One reply per call, in order. A reply is a string (sent as
-            one token), a list of tokens, a :class:`Paused` reply, or an
-            exception to raise.
+            one token), a list of tokens, a :class:`Paused` reply, a
+            :class:`Cut` reply, or an exception to raise.
         requests: Every message list the model was sent, in order.
     """
 
-    replies: Sequence[str | Sequence[str] | Paused | BaseException]
+    replies: Sequence[str | Sequence[str] | Paused | Cut | BaseException]
     name: str = "fake-model"
     options: dict[str, Any] = field(default_factory=dict)
     requests: list[Messages] = field(default_factory=list)
     #: Each call's ``stop_at``, in order; a scripted reply has no
     #: connection to hang up, so the fake only records it.
     stops: list[float | None] = field(default_factory=list)
+    #: Each call's ``options``, in order, as :class:`OllamaModel` would send
+    #: them.
+    sent_options: list[dict[str, Any]] = field(default_factory=list)
 
     def stream(
-        self, messages: Messages, *, stop_at: float | None = None
+        self,
+        messages: Messages,
+        *,
+        stop_at: float | None = None,
+        options: Mapping[str, Any] | None = None,
     ) -> Iterator[str]:
         index = len(self.requests)
         self.requests.append([dict(message) for message in messages])
         self.stops.append(stop_at)
+        self.sent_options.append(dict(self.options if options is None else options))
         if index >= len(self.replies):
             raise AssertionError(f"the fake model has no reply for call {index + 1}")
         reply = self.replies[index]
         if isinstance(reply, BaseException):
             raise reply
+        if isinstance(reply, Cut):
+            return _CutTokens(reply)
         if isinstance(reply, Paused):
             return _paused(reply)
         return iter([reply] if isinstance(reply, str) else list(reply))

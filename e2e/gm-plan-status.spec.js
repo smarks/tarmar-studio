@@ -21,13 +21,7 @@ const { test, expect, loginAs } = require('./fixtures');
 const { runDjangoShell } = require('./django');
 const { specAccount, deleteSpecAccountsScript } = require('./accounts');
 const { refusal } = require('./refusals');
-const { MARKER_PAUSE_MS } = require('./fake-ollama-pauses');
-
-/**
- * What a loaded machine may add to the fake's pauses before the page shows
- * the next thing: the dev server's own work around each model call.
- */
-const SERVER_SLACK_MS = 20000;
+const { MARKER_PAUSE_MS, SERVER_SLACK_MS } = require('./fake-ollama-pauses');
 
 /** This worker's and this repeat's own account (issue #889). */
 const watcherFor = (testInfo) => specAccount('planwatcher', 'planwatcher-pass-251', testInfo);
