@@ -1,0 +1,10 @@
+gate: pass
+commit: 11f2405077f83d6d8896daf5c1f38d748006d2ac
+recorded: 2026-12-13T12:41:47Z
+host: wintermute.local
+canon: tarmar
+canon-dir: /Users/sam/dev/claude/tarmar-canon/116-hand-to-hand-rulings
+canon-commit: 925c79f174684bde8bcfe62d1387a48c9fe0e793
+e2e-port: 8511
+default-canon-e2e-port: 8512
+steps: ruff, ruff format, pyright, makemigrations, build_guides, pytest (Tarmar canon), jest (Tarmar canon), playwright (Tarmar canon), pytest (default canon), jest (default canon), playwright (default canon)
