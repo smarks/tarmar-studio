@@ -10,7 +10,7 @@
 const { test, expect, loginAs, untilAnswered, POSTS } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { readDjangoShell, runDjangoShell } = require('./django');
-const { specAccount, deleteSpecAccountsScript } = require('./accounts');
+const { specAccount, specAccountsScript, deleteSpecAccountsScript } = require('./accounts');
 
 // The player's own account, named for the worker and the repeat (issue #889).
 // Not the shared testuser: the list pages at 50 with deleted rows last, and a
@@ -27,13 +27,11 @@ const restorerFor = (testInfo) => specAccount('restorer', 'restorer-pass-949', t
  * @returns {string} the character's id
  */
 function seedDeletedCharacter(player, name) {
-    const output = readDjangoShell(`
+    const output = readDjangoShell(`${deleteSpecAccountsScript([player])}${specAccountsScript([player])}
 from django.contrib.auth import get_user_model
 from django.utils import timezone
 from common.test_helpers import create_character
-User = get_user_model()
-User.objects.filter(username=${JSON.stringify(player.username)}).delete()
-user = User.objects.create_user(username=${JSON.stringify(player.username)}, password=${JSON.stringify(player.password)})
+user = get_user_model().objects.get(username=${JSON.stringify(player.username)})
 character = create_character(user, name=${JSON.stringify(name)})
 character.is_deleted = True
 character.deleted_at = timezone.now()

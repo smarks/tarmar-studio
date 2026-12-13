@@ -123,13 +123,35 @@ print('USERNAME_LENGTH', json.dumps({'longest': get_user_model()._meta.get_field
  */
 function createLongNamedPlayer(testInfo) {
     const player = longNamedPlayer(testInfo);
-    runDjangoShell(`
-from django.contrib.auth import get_user_model
-user, _created = get_user_model().objects.get_or_create(username=${JSON.stringify(player.username)})
-user.set_password(${JSON.stringify(player.password)})
-user.save()
-`);
+    runDjangoShell(specAccountsScript([player]));
     return player;
+}
+
+/**
+ * The Django shell lines that make these spec accounts afresh: each made if
+ * it is missing, its password set, and it made a Game Master or not, as its
+ * ``dm`` says. The names and passwords reach Python as JSON literals.
+ *
+ * The loop leaves ``user`` at the last account; a spec that seeds more reads
+ * each account back by username.
+ * @param {{username: string, password: string, dm?: boolean}[]} accounts -
+ *     ``dm``: make this one a Game Master; by default it is not
+ * @returns {string}
+ */
+function specAccountsScript(accounts) {
+    const rows = accounts
+        .map((account) => `    (${JSON.stringify(account.username)}, ${JSON.stringify(account.password)}, ${account.dm ? 'True' : 'False'}),`)
+        .join('\n');
+    return `
+from django.contrib.auth import get_user_model
+for username, password, is_dm in [
+${rows}
+]:
+    user, _created = get_user_model().objects.get_or_create(username=username)
+    user.is_dm = is_dm
+    user.set_password(password)
+    user.save()
+`;
 }
 
 /**
@@ -157,5 +179,6 @@ module.exports = {
     specAccount,
     longNamedPlayer,
     createLongNamedPlayer,
+    specAccountsScript,
     deleteSpecAccountsScript,
 };

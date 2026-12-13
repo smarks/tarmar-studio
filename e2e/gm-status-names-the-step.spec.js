@@ -20,6 +20,7 @@
 const { test, expect, loginAs } = require('./fixtures');
 const { runDjangoShell } = require('./django');
 const { specAccount, deleteSpecAccountsScript } = require('./accounts');
+const { freshGmPlayersScript } = require('./gm-session');
 const { refusal } = require('./refusals');
 
 /** This worker's and this repeat's own account (issue #889). */
@@ -31,14 +32,7 @@ test.describe.configure({ mode: 'serial' });
 test.describe('GM chat — while a turn is being planned', () => {
     test.beforeEach(({}, testInfo) => {
         ROLLER = rollerFor(testInfo);
-        runDjangoShell(`
-from django.contrib.auth import get_user_model
-from gm.models import GMSession
-user, _created = get_user_model().objects.get_or_create(username=${JSON.stringify(ROLLER.username)})
-user.set_password(${JSON.stringify(ROLLER.password)})
-user.save()
-GMSession.objects.filter(user=user).delete()
-`);
+        runDjangoShell(freshGmPlayersScript([ROLLER]));
     });
 
     test.afterAll(({}, testInfo) => {

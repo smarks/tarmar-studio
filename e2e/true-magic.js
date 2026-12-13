@@ -178,6 +178,12 @@ async function claimWithCharacter(page, name) {
  * mage's choice recorded, which advances ``battle.turn_number`` as a
  * committed turn does so the next turn's roller is the server's too. The
  * battle is changed in memory only, until the caller saves it.
+ *
+ * A script that follows it may use these names it binds: ``battle``,
+ * ``profile``, ``board`` (the loaded board), ``mage``, ``foe``, ``mage_id``
+ * (the mage's actor id), ``figure_in(state, figure)`` (that figure on another
+ * board), ``menu_of(state)`` and ``play(state, chosen)``. Anything else it
+ * needs, imports included, the script brings itself.
  * @param {number} battleId
  * @param {string} mageName
  * @returns {string}
@@ -226,6 +232,7 @@ def play(state, chosen):
 function placeTheMage(battleId, mageName, { foeAt, foeStill = false, drainedBy = null }) {
     runDjangoShell(`${boardScript(battleId, mageName)}
 from battle import workings
+from battle.persistence import dump_state
 from battle.magic_rules import loaded_spell
 mage.position = (0, 0)
 foe.position = (${foeAt[0]}, ${foeAt[1]})
@@ -279,6 +286,8 @@ function pinTheMagesTurns(
     battleId, mageName, { spell, trueCast = false, push = 0, turns = 1 }, outcome
 ) {
     return readDjangoJson(`${boardScript(battleId, mageName)}
+import json
+from battle.models import Battle
 from tarmar_engine.engine import DRAIN_REASON
 def chosen_from(state):
     chosen = next((

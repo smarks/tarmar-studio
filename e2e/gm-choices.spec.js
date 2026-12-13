@@ -153,20 +153,18 @@ test.describe('GM choice bar on a reloaded session', () => {
         SESSION_NAMES.prefix = prefix;
         SESSION_NAMES.gmLast = `${prefix} GM spoke last`;
         SESSION_NAMES.playerLast = `${prefix} player spoke last`;
-        // runDjangoShell wraps the script in double quotes for the shell, so
-        // the reply goes in as a single-quoted Python literal with \n escapes.
-        const choiceReply = `'${CHOICE_REPLY.replace(/\n/g, '\\n')}'`;
+        const choiceReply = JSON.stringify(CHOICE_REPLY);
         runDjangoShell(`
 from django.contrib.auth import get_user_model
 from gm.models import GMSession
-owner = get_user_model().objects.get(username='${TEST_USER.username}')
-GMSession.objects.filter(user=owner, name__startswith='${SESSION_NAMES.prefix}').delete()
+owner = get_user_model().objects.get(username=${JSON.stringify(TEST_USER.username)})
+GMSession.objects.filter(user=owner, name__startswith=${JSON.stringify(SESSION_NAMES.prefix)}).delete()
 gm_turn = {'role': 'assistant', 'content': ${choiceReply}}
 opening = {'role': 'user', 'content': 'I approach the gate'}
-gm_last = GMSession(user=owner, name='${SESSION_NAMES.gmLast}')
+gm_last = GMSession(user=owner, name=${JSON.stringify(SESSION_NAMES.gmLast)})
 gm_last.history = [opening, gm_turn]
 gm_last.save()
-player_last = GMSession(user=owner, name='${SESSION_NAMES.playerLast}')
+player_last = GMSession(user=owner, name=${JSON.stringify(SESSION_NAMES.playerLast)})
 player_last.history = [opening, gm_turn, {'role': 'user', 'content': '2. Sneak past'}]
 player_last.save()
 print('Seeded GM choice sessions')

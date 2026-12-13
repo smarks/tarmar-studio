@@ -21,6 +21,7 @@
 const { test, expect, loginAs } = require('./fixtures');
 const { runDjangoShell } = require('./django');
 const { specAccount, deleteSpecAccountsScript } = require('./accounts');
+const { freshGmPlayersScript } = require('./gm-session');
 const { refusal } = require('./refusals');
 const { SERVER_SLACK_MS } = require('./fake-ollama-pauses');
 
@@ -42,14 +43,7 @@ test.describe.configure({ mode: 'serial' });
 test.describe('Turn chat — a narration cut off at its length limit', () => {
     test.beforeEach(({}, testInfo) => {
         READER = readerFor(testInfo);
-        runDjangoShell(`
-from django.contrib.auth import get_user_model
-from gm.models import GMSession
-user, _created = get_user_model().objects.get_or_create(username=${JSON.stringify(READER.username)})
-user.set_password(${JSON.stringify(READER.password)})
-user.save()
-GMSession.objects.filter(user=user).delete()
-`);
+        runDjangoShell(freshGmPlayersScript([READER]));
     });
 
     test.afterAll(({}, testInfo) => {

@@ -24,17 +24,17 @@ from django.contrib.auth import get_user_model
 User = get_user_model()
 
 # Delete if exists (clean slate)
-User.objects.filter(username='${user.username}').delete()
+User.objects.filter(username=${JSON.stringify(user.username)}).delete()
 
 # Create user
 u = User.objects.create_user(
-    username='${user.username}',
-    password='${user.password}'
+    username=${JSON.stringify(user.username)},
+    password=${JSON.stringify(user.password)},
 )
 u.is_role_admin = ${user.is_admin ? 'True' : 'False'}
 u.is_dm = ${user.is_dm ? 'True' : 'False'}
 u.save()
-print(f'Created user: ${user.username}')
+print('Created user:', u.username)
 `;
 
         try {
@@ -101,7 +101,7 @@ from django.contrib.auth import get_user_model
 from characters.models import Character
 
 User = get_user_model()
-owner = User.objects.get(username='${ownerUsername}')
+owner = User.objects.get(username=${JSON.stringify(ownerUsername)})
 Character.objects.filter(user=owner).delete()  # clean slate
 
 common = dict(
@@ -114,7 +114,7 @@ for character_name in ['Aldwin the Bold', 'Mira Quickhand']:
 
 count = Character.objects.filter(user=owner).count()
 assert count == 2, f'expected 2 seeded characters, got {count}'
-print(f'Seeded {count} characters for ${ownerUsername}')
+print(f'Seeded {count} characters for {owner.username}')
 `;
 
     try {

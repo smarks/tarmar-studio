@@ -90,7 +90,7 @@ from django.contrib.auth import get_user_model
 from gm.models import GMSession
 owner = get_user_model().objects.get(username=${JSON.stringify(TEST_ADMIN.username)})
 session = GMSession.objects.create(
-    user=owner, name='Mode switch ${testInfo.workerIndex}', mode='aide',
+    user=owner, name=${JSON.stringify(`Mode switch ${testInfo.workerIndex}`)}, mode='aide',
     history=[{'role': 'user', 'content': 'Who rules Asterhold?'},
              {'role': 'assistant', 'content': 'The Margrave does.'}],
 )

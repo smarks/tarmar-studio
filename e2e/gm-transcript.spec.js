@@ -37,13 +37,13 @@ function seedTranscript(username) {
     return `
 from django.contrib.auth import get_user_model
 from gm.models import GMPromptSnapshot, GMSession, GMTurnRecord
-user = get_user_model().objects.get(username='${username}')
+user = get_user_model().objects.get(username=${JSON.stringify(username)})
 session = GMSession.objects.create(user=user, name='Transcript E2E')
-session.history = [{'role': 'user', 'content': '${EXCERPT_MARKER} lies beneath the salt orchard.', 'kind': 'canon', 'chunk_ids': ['${EXCERPT_CHUNK_ID}']}, {'role': 'user', 'content': 'I push open the door.'}, {'role': 'assistant', 'content': 'The common room falls quiet.'}]
+session.history = [{'role': 'user', 'content': ${JSON.stringify(`${EXCERPT_MARKER} lies beneath the salt orchard.`)}, 'kind': 'canon', 'chunk_ids': [${JSON.stringify(EXCERPT_CHUNK_ID)}]}, {'role': 'user', 'content': 'I push open the door.'}, {'role': 'assistant', 'content': 'The common room falls quiet.'}]
 session.save()
 prompt = GMPromptSnapshot.objects.create(prompt_hash='e2e-transcript-' + str(session.pk), text='E2E SYSTEM PROMPT')
 GMTurnRecord.objects.create(session=session, user=user, outcome='ok', mode='play', model='e2e-model', prompt=prompt, user_message='I push open the door.', history_start=0, history_end=3)
-master_prompt = GMPromptSnapshot.objects.create(prompt_hash='e2e-transcript-gm-' + str(session.pk), text='${GAME_MASTER_PROMPT_MARKER}')
+master_prompt = GMPromptSnapshot.objects.create(prompt_hash='e2e-transcript-gm-' + str(session.pk), text=${JSON.stringify(GAME_MASTER_PROMPT_MARKER)})
 GMTurnRecord.objects.create(session=session, user=user, outcome='error', mode='aide', is_game_master=True, model='e2e-model', prompt=master_prompt, user_message='I light a lantern.', history_start=3, history_end=None, error='e2e')
 print('SESSION', session.pk)
 `.trim().replace(/\n/g, '; ');

@@ -14,20 +14,17 @@
 const { test, expect, loginAs } = require('./fixtures');
 const { runDjangoShell } = require('./django');
 const { specAccount, deleteSpecAccountsScript } = require('./accounts');
+const { freshGmPlayersScript } = require('./gm-session');
 
 /** This worker's and this repeat's own Game Master (issue #889). */
 const masterFor = (testInfo) => specAccount('campaignkeeper', 'campaignkeeper-pass-761', testInfo);
 let MASTER;
 
 /** @param {{username: string, password: string}} master */
-const seedFor = (master) => `
+const seedFor = (master) => `${freshGmPlayersScript([{ ...master, dm: true }])}
 from django.contrib.auth import get_user_model
 from gm.models import CampaignState, GMSession, SceneEntity, StoryThread, SupplyItem, TableRuling
-user, _ = get_user_model().objects.get_or_create(username=${JSON.stringify(master.username)})
-user.is_dm = True
-user.set_password(${JSON.stringify(master.password)})
-user.save()
-GMSession.objects.filter(user=user).delete()
+user = get_user_model().objects.get(username=${JSON.stringify(master.username)})
 session = GMSession.objects.create(user=user, name='The well beneath Farport', mode='play', summary='The party took the iron box and owe Mother Vane a favour.', summary_covers=1)
 session.history = [{'role': 'user', 'content': 'We climb down the well.'}, {'role': 'assistant', 'content': 'The water is cold.'}]
 session.save()

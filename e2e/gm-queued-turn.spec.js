@@ -22,7 +22,7 @@ const { test, expect, loginAs, escaped } = require('./fixtures');
 const { runDjangoShell, readDjangoJson } = require('./django');
 const { specAccount, deleteSpecAccountsScript } = require('./accounts');
 const { ROLE_NAMES } = require('./role-names');
-const { finishRunningTurnsScript } = require('./gm-session');
+const { finishRunningTurnsScript, freshGmPlayersScript } = require('./gm-session');
 const { refusal } = require('./refusals');
 
 const waiterFor = (testInfo) => specAccount('queuewaiter', 'queuewaiter-pass-64', testInfo);
@@ -37,18 +37,7 @@ test.describe('GM chat — a turn waiting behind another table', () => {
     test.beforeEach(({}, testInfo) => {
         waiter = waiterFor(testInfo);
         otherTable = otherTableFor(testInfo);
-        runDjangoShell(`
-from django.contrib.auth import get_user_model
-from gm.models import GMSession
-for username, password in [
-    (${JSON.stringify(waiter.username)}, ${JSON.stringify(waiter.password)}),
-    (${JSON.stringify(otherTable.username)}, ${JSON.stringify(otherTable.password)}),
-]:
-    user, _created = get_user_model().objects.get_or_create(username=username)
-    user.set_password(password)
-    user.save()
-    GMSession.objects.filter(user=user).delete()
-`);
+        runDjangoShell(freshGmPlayersScript([waiter, otherTable]));
     });
 
     test.afterAll(({}, testInfo) => {

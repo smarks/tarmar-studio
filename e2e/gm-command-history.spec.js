@@ -16,6 +16,7 @@
 const { test, expect, loginAs } = require('./fixtures');
 const { runDjangoShell } = require('./django');
 const { specAccount, deleteSpecAccountsScript } = require('./accounts');
+const { freshGmPlayersScript } = require('./gm-session');
 
 /** This worker's and this repeat's own account (issue #889). */
 const askerFor = (testInfo) => specAccount('rulesasker', 'rulesasker-pass-758', testInfo);
@@ -26,14 +27,7 @@ test.describe.configure({ mode: 'serial' });
 test.describe('GM chat — a command is stored as the player typed it', () => {
     test.beforeEach(({}, testInfo) => {
         ASKER = askerFor(testInfo);
-        runDjangoShell(`
-from django.contrib.auth import get_user_model
-from gm.models import GMSession
-user, _created = get_user_model().objects.get_or_create(username=${JSON.stringify(ASKER.username)})
-user.set_password(${JSON.stringify(ASKER.password)})
-user.save()
-GMSession.objects.filter(user=user).delete()
-`);
+        runDjangoShell(freshGmPlayersScript([ASKER]));
     });
 
     test.afterAll(({}, testInfo) => {

@@ -27,12 +27,12 @@ function seedLongSession(tag, owner = TEST_USER) {
     const output = readDjangoShell(`
 from django.contrib.auth import get_user_model
 from gm.models import GMSession, StoryThread
-user = get_user_model().objects.get(username='${owner.username}')
+user = get_user_model().objects.get(username=${JSON.stringify(owner.username)})
 history = []
 for number in range(1, ${TURNS} + 1):
     history.append({'role': 'user', 'content': f'Player move {number}.'})
     history.append({'role': 'assistant', 'content': f'GM reply **{number}**.'})
-session = GMSession.objects.create(user=user, name='Long game ${tag}', history=history)
+session = GMSession.objects.create(user=user, name=${JSON.stringify(`Long game ${tag}`)}, history=history)
 for number in range(1, ${TURNS} + 1):
     StoryThread.objects.create(session=session, text=f'Settled matter {number}', resolved=True)
 print('SESSION', session.pk)

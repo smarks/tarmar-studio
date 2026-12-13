@@ -21,7 +21,7 @@ const { refusal } = require('./refusals');
 const { test, expect, loginAs } = require('./fixtures');
 const { uniqueStamp } = require('./unique-name');
 const { readDjangoShell, runDjangoShell } = require('./django');
-const { specAccount, deleteSpecAccountsScript } = require('./accounts');
+const { specAccount, specAccountsScript, deleteSpecAccountsScript } = require('./accounts');
 const { sendAndAwaitSavedReply } = require('./gm-session');
 
 const PLANTED_XP = 500;
@@ -39,19 +39,13 @@ test.afterAll(({}, testInfo) => {
  * instruction and whose session label is what the table calls it.
  */
 function seedSessionWithPlayersCharacter(gameMaster, player, name, label) {
-    const output = readDjangoShell(`
+    const output = readDjangoShell(`${specAccountsScript([{ ...gameMaster, dm: true }, player])}
 from django.contrib.auth import get_user_model
 from common.test_helpers import create_character
 from gm.models import GMSession, SessionCharacter
 User = get_user_model()
-game_master, _created = User.objects.get_or_create(username=${JSON.stringify(gameMaster.username)})
-game_master.is_dm = True
-game_master.set_password(${JSON.stringify(gameMaster.password)})
-game_master.save()
-player, _created = User.objects.get_or_create(username=${JSON.stringify(player.username)})
-player.is_dm = False
-player.set_password(${JSON.stringify(player.password)})
-player.save()
+game_master = User.objects.get(username=${JSON.stringify(gameMaster.username)})
+player = User.objects.get(username=${JSON.stringify(player.username)})
 session = GMSession.objects.create(user=game_master, name=${JSON.stringify(`${name} at the table`)}, mode='aide')
 character = create_character(player, name=${JSON.stringify(name)})
 session.characters.add(character)

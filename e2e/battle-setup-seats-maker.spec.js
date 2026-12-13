@@ -20,7 +20,7 @@ const {
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { readDjangoShell, runDjangoShell } = require('./django');
-const { specAccount, deleteSpecAccountsScript } = require('./accounts');
+const { specAccount, specAccountsScript, deleteSpecAccountsScript } = require('./accounts');
 const { battleWord } = require('./rulings');
 const { battleIdFromUrl, rosterCard } = require('./battle-turn');
 
@@ -40,17 +40,13 @@ const lenderFor = (testInfo) => specAccount('setupseat-lender', 'setupseat-lend-
  * @param {{own: string, borrowed: string}} names
  */
 function seedOwners(maker, lender, names) {
-    const seeded = readDjangoShell(`
+    const seeded = readDjangoShell(`${deleteSpecAccountsScript([maker, lender])}${specAccountsScript([lender, maker])}
 from django.contrib.auth import get_user_model
-from battle.models import Battle
 from common.test_helpers import create_character
 User = get_user_model()
-stale = User.objects.filter(username__in=[${JSON.stringify(maker.username)}, ${JSON.stringify(lender.username)}])
-Battle.objects.filter(created_by__in=stale).delete()
-stale.delete()
-lender = User.objects.create_user(username=${JSON.stringify(lender.username)}, password=${JSON.stringify(lender.password)})
+lender = User.objects.get(username=${JSON.stringify(lender.username)})
 create_character(lender, name=${JSON.stringify(names.borrowed)}, is_public=True)
-maker = User.objects.create_user(username=${JSON.stringify(maker.username)}, password=${JSON.stringify(maker.password)})
+maker = User.objects.get(username=${JSON.stringify(maker.username)})
 create_character(maker, name=${JSON.stringify(names.own)})
 print('OWNERS SEEDED')
 `);

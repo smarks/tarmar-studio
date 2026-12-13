@@ -9,6 +9,7 @@
 
 const { expect } = require('@playwright/test');
 const { runDjangoShell } = require('./django');
+const { specAccountsScript } = require('./accounts');
 
 /**
  * The session id a seeding script printed as ``SESSION <id>``.
@@ -79,6 +80,27 @@ GMTurnRecord.objects.filter(
 }
 
 /**
+ * The Django shell lines that make each of these accounts a GM player with
+ * no sessions: the accounts made afresh (specAccountsScript, which reads each
+ * one's ``dm``), then every GM session they hold deleted. A spec runs them
+ * before each test, so a turn starts from an empty chat whatever an earlier
+ * test or a killed run left behind.
+ *
+ * The loop leaves ``user`` at the last account; a spec that seeds more reads
+ * each account back by username.
+ *
+ * @param {{username: string, password: string, dm?: boolean}[]} accounts
+ * @returns {string}
+ */
+function freshGmPlayersScript(accounts) {
+    const usernames = JSON.stringify(accounts.map((account) => account.username));
+    return `${specAccountsScript(accounts)}
+from gm.models import GMSession
+GMSession.objects.filter(user__username__in=${usernames}).delete()
+`;
+}
+
+/**
  * Seed a character for ``ownerUsername`` who comes onto the board past any
  * survival save (issue #750): a fight starts from the record's pools (#751),
  * so the engine's own phase 6 kills them on their first turn.
@@ -109,5 +131,6 @@ module.exports = {
     sseBody,
     sendAndAwaitSavedReply,
     finishRunningTurnsScript,
+    freshGmPlayersScript,
     seedDyingCharacter,
 };

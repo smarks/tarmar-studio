@@ -18,7 +18,7 @@
 
 const { test, expect, loginAs } = require('./fixtures');
 const { runDjangoShell } = require('./django');
-const { specAccount, deleteSpecAccountsScript } = require('./accounts');
+const { specAccount, specAccountsScript, deleteSpecAccountsScript } = require('./accounts');
 
 const PUBLIC_PAGE = '/tarmar/accounts/login/';
 const GATED_PAGE = '/tarmar/gm/';
@@ -29,13 +29,7 @@ const gameMasterFor = (testInfo) => specAccount('cspmaster', 'cspmaster-pass-178
 
 /** The Game Master's account, made afresh with the role the chat's controls are drawn for. */
 function createGameMasterScript(gameMaster) {
-    return `
-from django.contrib.auth import get_user_model
-user, _created = get_user_model().objects.get_or_create(username=${JSON.stringify(gameMaster.username)})
-user.is_dm = True
-user.set_password(${JSON.stringify(gameMaster.password)})
-user.save()
-`;
+    return specAccountsScript([{ ...gameMaster, dm: true }]);
 }
 
 /** The header's directives, each to its sources. */

@@ -20,6 +20,7 @@
 const { test, expect, loginAs } = require('./fixtures');
 const { runDjangoShell } = require('./django');
 const { specAccount, deleteSpecAccountsScript } = require('./accounts');
+const { freshGmPlayersScript } = require('./gm-session');
 const { refusal } = require('./refusals');
 const { MARKER_PAUSE_MS, SERVER_SLACK_MS } = require('./fake-ollama-pauses');
 
@@ -32,14 +33,7 @@ test.describe.configure({ mode: 'serial' });
 test.describe('Turn chat — while the plan is read and then decided', () => {
     test.beforeEach(({}, testInfo) => {
         WATCHER = watcherFor(testInfo);
-        runDjangoShell(`
-from django.contrib.auth import get_user_model
-from gm.models import GMSession
-user, _created = get_user_model().objects.get_or_create(username=${JSON.stringify(WATCHER.username)})
-user.set_password(${JSON.stringify(WATCHER.password)})
-user.save()
-GMSession.objects.filter(user=user).delete()
-`);
+        runDjangoShell(freshGmPlayersScript([WATCHER]));
     });
 
     test.afterAll(({}, testInfo) => {

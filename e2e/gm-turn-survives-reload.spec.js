@@ -16,7 +16,7 @@
 const { test, expect, loginAs } = require('./fixtures');
 const { runDjangoShell, readDjangoShell } = require('./django');
 const { specAccount, deleteSpecAccountsScript } = require('./accounts');
-const { sessionIdFrom } = require('./gm-session');
+const { freshGmPlayersScript, sessionIdFrom } = require('./gm-session');
 const { markThePage, stillTheSamePage } = require('./page-mark');
 
 /** This worker's and this repeat's own account (issue #889). */
@@ -28,14 +28,7 @@ let KEEPER;
  */
 function seedKeeper(testInfo) {
     KEEPER = specAccount('turnkeeper', 'turnkeeper-pass-515', testInfo);
-    runDjangoShell(`
-from django.contrib.auth import get_user_model
-from gm.models import GMSession
-user, _created = get_user_model().objects.get_or_create(username=${JSON.stringify(KEEPER.username)})
-user.set_password(${JSON.stringify(KEEPER.password)})
-user.save()
-GMSession.objects.filter(user=user).delete()
-`);
+    runDjangoShell(freshGmPlayersScript([KEEPER]));
 }
 
 test.describe.configure({ mode: 'serial' });

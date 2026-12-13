@@ -28,9 +28,9 @@ function seedIncompleteCharacter(name, {
     const output = readDjangoShell(`
 from django.contrib.auth import get_user_model
 from characters.models import Character
-user = get_user_model().objects.get(username='${TEST_USER.username}')
+user = get_user_model().objects.get(username=${JSON.stringify(TEST_USER.username)})
 fields = dict(${fields}, equipment=${equipment})
-print('CHARACTER', Character.objects.create(user=user, name='${name}', **fields).pk)
+print('CHARACTER', Character.objects.create(user=user, name=${JSON.stringify(name)}, **fields).pk)
 `.trim().replace(/\n/g, '; '));
     const match = output.match(/CHARACTER (\d+)/);
     expect(match, `no character id in: ${output}`).not.toBeNull();

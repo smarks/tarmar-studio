@@ -15,7 +15,7 @@ const seedRulings = `
 from django.contrib.auth import get_user_model
 from gm.models import GMSession
 from gm.testing import run_actions
-user = get_user_model().objects.get(username='${TEST_ADMIN.username}')
+user = get_user_model().objects.get(username=${JSON.stringify(TEST_ADMIN.username)})
 session = GMSession.objects.create(user=user, name='Rulings E2E', mode='aide')
 run_actions(session, {'action': 'record_house_rule', 'topic': 'critical hits', 'rule': 'a natural 20 crits after a confirmation roll'})
 run_actions(session, {'action': 'record_house_rule', 'topic': 'fumbles', 'rule': 'a roll of 3 drops the weapon'})

@@ -32,6 +32,7 @@ const {
     test, expect, loginAs, submitPassphrase, chooseToAttach, advanceTurn, confirmTurn, untilAnswered, untilLoadedAfter, POSTS,
 } = require('./fixtures');
 const { readDjangoShell, runDjangoShell } = require('./django');
+const { specAccountsScript } = require('./accounts');
 const { battleLine, rulingWords } = require('./rulings');
 const { uniqueStamp } = require('./unique-name');
 const { rosterCard } = require('./battle-turn');
@@ -60,13 +61,13 @@ function runFor() {
      * @returns {Record<string, string>} Character ids by the variable name.
      */
     function seed(characters) {
-        const output = readDjangoShell(`
+        const output = readDjangoShell(`${specAccountsScript([{ ...master, dm: true }, player])}
 from django.contrib.auth import get_user_model
 from characters.models import Character
 from common.test_helpers import create_character
 User = get_user_model()
-master = User.objects.create_user(username=${JSON.stringify(master.username)}, password=${JSON.stringify(master.password)}, is_dm=True)
-player = User.objects.create_user(username=${JSON.stringify(player.username)}, password=${JSON.stringify(player.password)})
+master = User.objects.get(username=${JSON.stringify(master.username)})
+player = User.objects.get(username=${JSON.stringify(player.username)})
 def name(base):
     return base + ' ' + ${JSON.stringify(stamp)}
 ${characters}

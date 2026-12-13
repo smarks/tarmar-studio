@@ -24,7 +24,7 @@ test('registering with only an email saves email as the preferred contact', asyn
 
     const output = readDjangoShell(`
 from django.contrib.auth import get_user_model
-user = get_user_model().objects.get(username='${username}')
+user = get_user_model().objects.get(username=${JSON.stringify(username)})
 print('PREFERRED', repr(user.preferred_contact))
 user.delete()
 `);

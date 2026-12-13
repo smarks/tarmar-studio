@@ -14,7 +14,7 @@ const { sessionIdFrom } = require('./gm-session');
 const SEED_SESSION = `
 from django.contrib.auth import get_user_model
 from gm.models import GMSession
-user = get_user_model().objects.get(username='${TEST_USER.username}')
+user = get_user_model().objects.get(username=${JSON.stringify(TEST_USER.username)})
 session = GMSession.objects.create(user=user, name='Session List E2E')
 session.history = [{'role': 'user', 'content': 'Hello'}, {'role': 'assistant', 'content': 'Well met.'}]
 session.save()

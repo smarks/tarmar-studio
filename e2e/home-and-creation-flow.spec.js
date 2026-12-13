@@ -223,8 +223,8 @@ test.describe('the sheet takes the character to the Game Master (#828)', () => {
         // option and push the sheet sideways at phone width (#985).
         runDjangoShell(
             'from django.contrib.auth import get_user_model; from gm.models import GMSession; '
-            + `GMSession.objects.create(user=get_user_model().objects.get(username="${TEST_USER.username}"), `
-            + `name="Roll up Ysolde${uniqueStamp()}. She grew up in a village by the sea")`
+            + `GMSession.objects.create(user=get_user_model().objects.get(username=${JSON.stringify(TEST_USER.username)}), `
+            + `name=${JSON.stringify(`Roll up Ysolde${uniqueStamp()}. She grew up in a village by the sea`)})`
         );
         await loginAs(page, TEST_USER);
         const first = uniqueName('Sheet');

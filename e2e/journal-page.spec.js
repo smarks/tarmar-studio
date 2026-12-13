@@ -22,7 +22,7 @@ const { test, expect, loginAs, scrollsSideways } = require('./fixtures');
 const {
     PHONE_SCREEN, SMALL_PHONE_SCREEN, LAPTOP_SCREEN, inEitherFont, expectTouchTarget,
 } = require('./phone-layout');
-const { specAccount, longNamedPlayer, deleteSpecAccountsScript } = require('./accounts');
+const { specAccount, longNamedPlayer, specAccountsScript, deleteSpecAccountsScript } = require('./accounts');
 const { runDjangoShell, readDjangoJson } = require('./django');
 const { violations, describe } = require('./axe');
 
@@ -61,7 +61,7 @@ function seedJournal(account, { characters = true, longNames = false } = {}) {
     // A run that was killed may have left the account behind, journal and
     // all: the same shell deletes it first, so a test pays one shell to start
     // clean, not two (issue #319: each shell costs seconds under load).
-    return readDjangoJson(`${deleteSpecAccountsScript([account])}
+    return readDjangoJson(`${deleteSpecAccountsScript([account])}${specAccountsScript([account])}
 import json
 from django.contrib.auth import get_user_model
 from django.urls import reverse
@@ -76,9 +76,7 @@ def named(model, name):
         return name
     return name.replace(' ', '-').ljust(model._meta.get_field('name').max_length, 'w')
 
-user, _created = get_user_model().objects.get_or_create(username=${JSON.stringify(account.username)})
-user.set_password(${JSON.stringify(account.password)})
-user.save()
+user = get_user_model().objects.get(username=${JSON.stringify(account.username)})
 party_path = ''
 character_names = []
 if ${characters ? 'True' : 'False'}:

@@ -27,7 +27,7 @@ function manage(args, input) {
 const seedFor = (username) => `
 from django.contrib.auth import get_user_model
 from gm.models import GMSession
-user = get_user_model().objects.get(username='${username}')
+user = get_user_model().objects.get(username=${JSON.stringify(username)})
 session = GMSession.objects.create(user=user, name='Review E2E')
 session.history = [{'role': 'user', 'content': 'Build the twins.'}, {'role': 'assistant', 'content': 'Both twins are built.'}]
 session.save()
@@ -79,11 +79,11 @@ from datetime import timedelta
 from django.contrib.auth import get_user_model
 from django.utils import timezone
 from gm.models import GMReviewRequest, GMSession
-user = get_user_model().objects.get(username='${username}')
-session = GMSession.objects.create(user=user, name='Reviews list E2E ${tag}')
-pending = GMReviewRequest.objects.create(session=session, requested_by=user, note='pending ${tag}', snapshot={})
-done = GMReviewRequest.objects.create(session=session, requested_by=user, note='done ${tag}', snapshot={}, status='claimed', runner='e2e-runner', claimed_at=timezone.now() - timedelta(minutes=3))
-done.complete('1. **Reviewed ${tag}.**')
+user = get_user_model().objects.get(username=${JSON.stringify(username)})
+session = GMSession.objects.create(user=user, name=${JSON.stringify(`Reviews list E2E ${tag}`)})
+pending = GMReviewRequest.objects.create(session=session, requested_by=user, note=${JSON.stringify(`pending ${tag}`)}, snapshot={})
+done = GMReviewRequest.objects.create(session=session, requested_by=user, note=${JSON.stringify(`done ${tag}`)}, snapshot={}, status='claimed', runner='e2e-runner', claimed_at=timezone.now() - timedelta(minutes=3))
+done.complete(${JSON.stringify(`1. **Reviewed ${tag}.**`)})
 print('REVIEWS', pending.pk, done.pk, session.pk)
 `.trim().replace(/\n/g, '; ');
 

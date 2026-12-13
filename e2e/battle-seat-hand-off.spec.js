@@ -15,6 +15,7 @@
 
 const { test, expect, submitPassphrase, loginAs, untilAnswered, POSTS } = require('./fixtures');
 const { readDjangoJson, runDjangoShell } = require('./django');
+const { specAccountsScript } = require('./accounts');
 const { startCoverage, stopCoverage } = require('./coverage');
 const { uniqueStamp } = require('./unique-name');
 const { rosterCard } = require('./battle-turn');
@@ -41,15 +42,15 @@ function seed() {
     const stamp = `${ACCOUNT_PREFIX}${uniqueStamp()}`;
     const master = { username: `${stamp}-gm`, password: 'seat60-master-pass' };
     const owner = { username: `${stamp}-new`, password: 'seat60-owner-pass' };
-    const seeded = readDjangoJson(`
-import json
+    const seeded = readDjangoJson(`${specAccountsScript([{ ...master, dm: true }, owner])}
 from django.contrib.auth import get_user_model
+import json
 from battle import control
 from battle.services import create_battle, take_seat
 from common.test_helpers import create_character
 User = get_user_model()
-master = User.objects.create_user(username=${JSON.stringify(master.username)}, password=${JSON.stringify(master.password)}, is_dm=True)
-owner = User.objects.create_user(username=${JSON.stringify(owner.username)}, password=${JSON.stringify(owner.password)}, is_player=True)
+master = User.objects.get(username=${JSON.stringify(master.username)})
+owner = User.objects.get(username=${JSON.stringify(owner.username)})
 wren = create_character(owner, name=${JSON.stringify(`Wren ${stamp}`)})
 sable = create_character(owner, name=${JSON.stringify(`Sable ${stamp}`)})
 own = create_battle(owner, name=${JSON.stringify(`First fight ${stamp}`)}, count=1, seed=1, character_ids=(wren.pk,), auto_start=True)

@@ -22,7 +22,7 @@ from django.contrib.auth import get_user_model
 from gm.models import GMSession
 from gm.roll_service import RollRequest, resolve_roll_request, roll_frame_payload
 from gm.turn_engine.history import roll_entry
-user = get_user_model().objects.get(username='${TEST_USER.username}')
+user = get_user_model().objects.get(username=${JSON.stringify(TEST_USER.username)})
 faces = patch('common.rolling.random.randint', side_effect=[4, 3])
 faces.start()
 resolution = resolve_roll_request(RollRequest(expression='2d6', purpose='the patrol reaction'))

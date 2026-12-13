@@ -19,7 +19,7 @@
 
 const { test, expect, loginAs } = require('./fixtures');
 const { runDjangoShell, readDjangoJson } = require('./django');
-const { specAccount, deleteSpecAccountsScript } = require('./accounts');
+const { specAccount, specAccountsScript, deleteSpecAccountsScript } = require('./accounts');
 const { resetRateWindow } = require('./cleanup');
 
 const exporterFor = (testInfo) => specAccount('pdfexporter', 'pdfexporter-pass-174', testInfo);
@@ -29,12 +29,7 @@ test.describe('Character export — the PDF allowance', () => {
 
     test.beforeEach(({}, testInfo) => {
         exporter = exporterFor(testInfo);
-        runDjangoShell(`
-from django.contrib.auth import get_user_model
-user, _created = get_user_model().objects.get_or_create(username=${JSON.stringify(exporter.username)})
-user.set_password(${JSON.stringify(exporter.password)})
-user.save()
-`);
+        runDjangoShell(specAccountsScript([exporter]));
     });
 
     test.afterAll(({}, testInfo) => {

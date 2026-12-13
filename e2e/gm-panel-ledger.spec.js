@@ -29,7 +29,7 @@ from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from gm.ledger import draft_defaults
 from gm.testing import run_actions, session_with_character
-user = get_user_model().objects.get(username='${TEST_USER.username}')
+user = get_user_model().objects.get(username=${JSON.stringify(TEST_USER.username)})
 draft = draft_defaults()
 draft.update(name='Wren', strength=13, dexterity=12, intelligence=11, wisdom=10, constitution=14, charisma=9, fatigue_roll=7)
 session = session_with_character(user, draft, name='Ledger E2E')
@@ -48,7 +48,7 @@ print('SESSION', session.pk)
 const SEED_EMPTY = `
 from django.contrib.auth import get_user_model
 from gm.models import GMSession
-user = get_user_model().objects.get(username='${TEST_USER.username}')
+user = get_user_model().objects.get(username=${JSON.stringify(TEST_USER.username)})
 print('SESSION', GMSession.objects.create(user=user, name='No Ledger E2E').pk)
 `.trim().replace(/\n/g, '; ');
 
@@ -102,7 +102,7 @@ const SEED_TWINS = `
 from django.contrib.auth import get_user_model
 from gm.models import GMSession
 from gm.testing import run_actions
-user = get_user_model().objects.get(username='${TEST_ADMIN.username}')
+user = get_user_model().objects.get(username=${JSON.stringify(TEST_ADMIN.username)})
 session = GMSession.objects.create(user=user, name='Twins E2E')
 run_actions(session, {'action': 'record_attributes', 'new_character': {'name': 'Twain', 'label': 'the brother'}, 'all': 18}, {'action': 'record_attributes', 'new_character': {'name': 'Sister', 'label': 'the sister'}, 'all': 12}, is_game_master=True)
 print('SESSION', session.pk)

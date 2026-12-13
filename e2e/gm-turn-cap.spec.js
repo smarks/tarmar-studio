@@ -27,7 +27,7 @@
 const { test, expect, loginAs } = require('./fixtures');
 const { runDjangoShell, readDjangoJson } = require('./django');
 const { specAccount, deleteSpecAccountsScript } = require('./accounts');
-const { finishRunningTurnsScript } = require('./gm-session');
+const { finishRunningTurnsScript, freshGmPlayersScript } = require('./gm-session');
 
 const cappedPlayerFor = (testInfo) => specAccount('cappedplayer', 'cappedplayer-pass-174', testInfo);
 
@@ -38,14 +38,7 @@ test.describe('GM chat — an account with its turns all running', () => {
 
     test.beforeEach(({}, testInfo) => {
         player = cappedPlayerFor(testInfo);
-        runDjangoShell(`
-from django.contrib.auth import get_user_model
-from gm.models import GMSession
-user, _created = get_user_model().objects.get_or_create(username=${JSON.stringify(player.username)})
-user.set_password(${JSON.stringify(player.password)})
-user.save()
-GMSession.objects.filter(user=user).delete()
-`);
+        runDjangoShell(freshGmPlayersScript([player]));
     });
 
     test.afterAll(({}, testInfo) => {
