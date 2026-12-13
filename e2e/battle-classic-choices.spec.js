@@ -13,7 +13,7 @@ const { uniqueName } = require('./unique-name');
 const { chosenBy } = require('./rulings');
 const { readDjangoShell } = require('./django');
 const { menuWords, menuLine, sentencePattern, classicOdds } = require('./turn-menu');
-const { awaited } = require('./battle-turn');
+const { awaited, battleIdFromUrl, optionRow } = require('./battle-turn');
 
 /**
  * Stand the two classic figures side by side, facing each other, so the
@@ -50,7 +50,7 @@ test.describe('Choosing a classic turn by hand', () => {
             controlMode: 'manual',
             rulesProfile: 'classic-melee',
         });
-        const battleId = Number(new URL(page.url()).pathname.match(/battles\/(\d+)\//)[1]);
+        const battleId = battleIdFromUrl(page);
         const { names } = standFaceToFace(battleId);
         await page.reload();
 
@@ -70,9 +70,7 @@ test.describe('Choosing a classic turn by hand', () => {
         await expect(panel).not.toContainText('not chosen by the classic policy');
 
         // The ATTACK names its foe, its odds on 3d6 and its damage.
-        const attack = options.filter({
-            has: page.locator('.turn-option-name', { hasText: /^ATTACK$/ }),
-        });
+        const attack = optionRow(page, 'ATTACK');
         await expect(attack).toHaveCount(1);
         // The configured words: the attack, its odds on 3d6 (or 4d6 against
         // a defender) and the damage the weapon does.
@@ -113,9 +111,7 @@ test.describe('Choosing a classic turn by hand', () => {
         for (let pick = 0; pick < 2; pick += 1) {
             // The first label is server-rendered after the reload.
             chooser = await awaited(page, chooser);
-            await page.locator('#turn-panel .turn-option').filter({
-                has: page.locator('.turn-option-name', { hasText: /^ATTACK$/ }),
-            }).click();
+            await optionRow(page, 'ATTACK').click();
             await expect(page.locator('#turn-panel .turn-confirm')).toBeEnabled();
             await confirmTurn(page.locator('#turn-panel .turn-confirm'));
         }

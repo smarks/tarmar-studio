@@ -24,17 +24,17 @@ from django.contrib.auth import get_user_model
 User = get_user_model()
 
 # Delete if exists (clean slate)
-User.objects.filter(username='${user.username}').delete()
+User.objects.filter(username=${JSON.stringify(user.username)}).delete()
 
 # Create user
 u = User.objects.create_user(
-    username='${user.username}',
-    password='${user.password}'
+    username=${JSON.stringify(user.username)},
+    password=${JSON.stringify(user.password)},
 )
 u.is_role_admin = ${user.is_admin ? 'True' : 'False'}
 u.is_dm = ${user.is_dm ? 'True' : 'False'}
 u.save()
-print(f'Created user: ${user.username}')
+print('Created user:', u.username)
 `;
 
         try {
@@ -63,8 +63,11 @@ print(f'Created user: ${user.username}')
 // limiter's fixed 300s window outlives several back-to-back suite runs, and
 // each run leaks one charge from auth.spec's deliberate wrong-password test —
 // stack a few runs plus the parallel workers' in-flight charges and legitimate
-// logins start drawing 429s. Each run starts from a clean slate instead, the
-// same way the unit tests cache.clear() in setUp.
+// logins start drawing 429s. Each run starts from a clean slate instead, as
+// each unit test's transaction rolls its own counters back. The cache still
+// holds the counters of origami-common's rate_limit decorator: origami-auth's
+// profile auto-save and account delete, and accounts.views'
+// PROFILE_UPDATE_LIMIT, which shares their bucket (issue #320).
 function clearRateLimits() {
     console.log('[E2E Setup] Clearing rate-limit counters...');
 
@@ -98,7 +101,7 @@ from django.contrib.auth import get_user_model
 from characters.models import Character
 
 User = get_user_model()
-owner = User.objects.get(username='${ownerUsername}')
+owner = User.objects.get(username=${JSON.stringify(ownerUsername)})
 Character.objects.filter(user=owner).delete()  # clean slate
 
 common = dict(
@@ -111,7 +114,7 @@ for character_name in ['Aldwin the Bold', 'Mira Quickhand']:
 
 count = Character.objects.filter(user=owner).count()
 assert count == 2, f'expected 2 seeded characters, got {count}'
-print(f'Seeded {count} characters for ${ownerUsername}')
+print(f'Seeded {count} characters for {owner.username}')
 `;
 
     try {

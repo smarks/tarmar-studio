@@ -14,6 +14,7 @@ const {
     test, expect, loginAs, TEST_USER, TEST_ADMIN, createCharacter,
     untilAnswered,
     POSTS,
+    characterIdFromUrl,
 } = require('./fixtures');
 const { runDjangoShell } = require('./django');
 
@@ -25,7 +26,7 @@ const { runDjangoShell } = require('./django');
  * @returns {Promise<string>} The exported file's text.
  */
 async function exportAndImport(page, edit) {
-    const characterId = page.url().match(/\/characters\/(\d+)\//)[1];
+    const characterId = characterIdFromUrl(page);
     const exported = await page.evaluate(async (id) => {
         const response = await fetch(`/tarmar/export/${id}/json/`);
         return { status: response.status, body: await response.text() };
@@ -147,7 +148,7 @@ test.describe('Character export round trip', () => {
     test('a player\'s own rolled height chain comes back, and a blank one is rolled (#941)', async ({ page }) => {
         await loginAs(page, TEST_USER);
         await createCharacter(page);
-        const id = page.url().match(/\/characters\/(\d+)\//)[1];
+        const id = characterIdFromUrl(page);
         // A chain the site rolled, as creation records one: the value and
         // its dice-log line.
         runDjangoShell(
@@ -192,7 +193,7 @@ test.describe('Character export round trip', () => {
 
     test('the Markdown export names catalog equipment', async ({ adminPage: page }) => {
         await createCharacter(page);
-        const characterId = page.url().match(/\/characters\/(\d+)\//)[1];
+        const characterId = characterIdFromUrl(page);
 
         // Add a catalog item the way the sheet does: item_id only.
         const added = await page.evaluate(async (id) => {

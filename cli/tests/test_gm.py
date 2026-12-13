@@ -18,7 +18,10 @@ from unittest.mock import MagicMock, patch
 import httpx
 
 from cli import gm as cli_gm
-from common.services.ollama_client import STRUCTURED_OUTPUT_UNAVAILABLE_STATUS
+from common.services.ollama_client import (
+    STRUCTURED_OUTPUT_UNAVAILABLE_STATUS,
+    StreamReportedError,
+)
 from common.test_helpers import fake_embedder, write_fake_corpus
 from gm import retrieval
 from gm.engine import (
@@ -450,7 +453,7 @@ class CharacterCommandTest(TestCase):
 
     def test_a_runner_without_structured_output_gets_the_schema_in_the_prompt(self):
         """The fallback is the shared client's, not a second copy here."""
-        from gm.character_schema import SCHEMA_IN_PROMPT_PREAMBLE
+        from gm.character_schema import character_json_schema, schema_in_prompt_text
 
         with (
             patch(
@@ -466,8 +469,14 @@ class CharacterCommandTest(TestCase):
         self.assertEqual(json.loads(written.read_text())["data"]["name"], "Wren")
         first, second = mock_chat.call_args_list
         self.assertIsNotNone(first.kwargs["response_format"])
-        self.assertNotIn("response_format", second.kwargs)
-        self.assertIn(SCHEMA_IN_PROMPT_PREAMBLE, second.args[1][-1]["content"])
+        self.assertIsNone(second.kwargs.get("response_format"))
+        self.assertTrue(
+            second.args[1][-1]["content"].endswith(
+                schema_in_prompt_text(
+                    character_json_schema(for_game_master=cli_gm.RUNNING_AS_GAME_MASTER)
+                )
+            )
+        )
 
     def test_other_ollama_errors_propagate(self):
         error = httpx.HTTPStatusError(
@@ -543,6 +552,25 @@ class CLIGMReplyTest(TestCase):
         self.assertEqual(response, "")
         printed = " ".join(str(call.args[0]) for call in mock_print.call_args_list)
         self.assertIn("Error from Ollama: gone", printed)
+
+    def test_an_error_ollama_sends_inside_the_stream_is_reported(self):
+        """Ollama's error line after its 200 (tarmar-studio #251) is printed,
+        not taken as the end of a short reply."""
+
+        def stream_chat(*_args, **_kwargs):
+            yield "The door"
+            raise StreamReportedError("runner crashed")
+
+        with (
+            patch("cli.gm.ollama_client.stream_chat", side_effect=stream_chat),
+            patch("cli.gm.Spinner"),
+            patch("cli.gm.sys.stdout"),
+            patch.object(cli_gm.console, "print") as mock_print,
+        ):
+            response = cli_gm.stream_response([{"role": "user", "content": "hi"}])
+        self.assertEqual(response, "")
+        printed = " ".join(str(call.args[0]) for call in mock_print.call_args_list)
+        self.assertIn("Error from Ollama: runner crashed", printed)
 
     def test_a_reply_with_nothing_visible_still_ends_the_spinner(self):
         chat, _calls = self.replies(["<think>only thinking</think>"])

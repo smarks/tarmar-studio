@@ -33,7 +33,7 @@ from characters.templatetags.dice_display import signed
 from characters.tests.fixed_refusals import FIXED_REFUSALS, with_fixed_refusals
 from common.number_words import number_in_words
 from common.role_names import ROLE_PLACEHOLDERS
-from common.roles import GAME_MASTER, ROLE_PLACEHOLDER_VALUES
+from common.roles import AI_GAME_MASTER, DM, GAME_MASTER
 from common.rolling import parse_dice_specification
 from common.test_helpers import BaseTestCase
 
@@ -690,20 +690,24 @@ class HelpIsConfiguredWordsTest(TestCase):
     def test_a_written_entry_names_the_engines_dice(self):
         """The survival save's and the casting roll's dice are filled from
         the engine's constants (#168)."""
-        dice = {SURVIVAL_SAVE_DICE_NAME: "2d6", CASTING_DICE_NAME: "4d6"}
         words = FIXED_REFUSALS.help_text
         with engine_dice_patched():
             written = _written_help(words)
-        for key, sentence, rolled in (
-            ("injury_thresholds", words.injury_thresholds_help, "2d6"),
-            ("survival_save", words.survival_save_help, "2d6"),
-            ("free_spell_points", words.free_spell_points_help, "4d6"),
+        # The fixed words carry their {names} in sorted order (fixed_sentence),
+        # so each entry is written out here, not filled by the code under test.
+        roles = f"{AI_GAME_MASTER} {DM} {GAME_MASTER}"
+        for key, expected in (
+            ("injury_thresholds", f"help_text.injury_thresholds_help {roles} 2d6"),
+            ("survival_save", f"help_text.survival_save_help {roles} 2d6"),
+            (
+                "free_spell_points",
+                f"help_text.free_spell_points_help {AI_GAME_MASTER} 4d6 {DM} "
+                f"{GAME_MASTER}",
+            ),
         ):
             with self.subTest(entry=key):
-                self.assertEqual(
-                    written[key], sentence.format(**ROLE_PLACEHOLDER_VALUES, **dice)
-                )
-                self.assertIn(rolled, written[key])
+                self.assertEqual(written[key], expected)
+                self.assertNotIn("{", written[key])
 
     def test_the_shipped_entries_say_the_dice_through_the_engine(self):
         """The shipped words name the dice by their names, not as typed
@@ -722,10 +726,12 @@ class HelpIsConfiguredWordsTest(TestCase):
     @with_fixed_refusals
     def test_a_written_entry_is_filled_with_the_roles(self):
         """An entry's role placeholders become the configured role names."""
+        written = help_text()["appearance"]
         self.assertEqual(
-            help_text()["appearance"],
-            FIXED_REFUSALS.help_text.appearance_help.format(**ROLE_PLACEHOLDER_VALUES),
+            written,
+            f"help_text.appearance_help {AI_GAME_MASTER} {DM} {GAME_MASTER}",
         )
+        self.assertNotIn("{", written)
 
     @with_fixed_refusals
     @with_fixed_words

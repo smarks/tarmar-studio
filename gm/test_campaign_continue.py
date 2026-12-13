@@ -10,7 +10,6 @@ opening context. Nothing carries over unless the owner asks.
 
 import json
 import threading
-import time
 from datetime import timedelta
 from unittest.mock import patch
 
@@ -19,6 +18,7 @@ from django.utils import timezone
 from common.services.ollama_client import HangUp
 from common.test_helpers import BaseTestCase
 
+from . import views
 from .models import (
     PLACEHOLDER_SESSION_NAME,
     CampaignState,
@@ -30,6 +30,7 @@ from .models import (
 )
 from .retrieval import RECAP_KIND, is_hidden_message
 from .testing import gm_replies
+from .tests import FakeMonotonicClock, turn_clock
 from .turn_engine.state import (
     CARRIED_FOLD_RECAP_PREFIX,
     CARRIED_RECAP_PREFIX,
@@ -559,12 +560,15 @@ class ContinueEndpointTest(BaseTestCase):
         self.continue_from(self.previous.pk)
         session = GMSession.objects.get(continued_from=self.previous)
 
-        with self.settings(GM_RECAP_BUDGET_SECONDS=120):
-            asked_at = time.monotonic()
+        # The turn's clock stands still, so the deadline is exactly the
+        # budget past it. With a real clock the test allowed five seconds
+        # of slack, which a loaded machine could use up (the sweep of #155).
+        clock = FakeMonotonicClock()
+        with self.settings(GM_RECAP_BUDGET_SECONDS=120), turn_clock(clock):
             self.play_first_turn(session)
 
         bound = self.write_recap.call_args.kwargs
-        self.assertAlmostEqual(bound["deadline"] - asked_at, 120, delta=5)
+        self.assertEqual(bound["deadline"], clock() + 120)
         self.assertIsInstance(bound["hang_up"], HangUp)
 
     @patch("gm.turn_engine.model.ollama_client.stream_chat")
@@ -578,9 +582,18 @@ class ContinueEndpointTest(BaseTestCase):
         stream.side_effect = gm_replies("On the quay.")
         released = threading.Event()
         self.addCleanup(released.set)
+        answered = threading.Event()
+        clock = FakeMonotonicClock()
 
-        def stalled_recap(prompt: str, **_bound: object) -> str:
+        def stalled_recap(prompt: str, *, deadline: float, **_bound: object) -> str:
+            # The turn's clock moves to the moment the turn gives up on the
+            # recap and stays there, so a turn that waits any longer waits
+            # until the recap answers. Measuring how long the turn took
+            # instead let a loaded machine pass the bound (the sweep of
+            # issue #155).
+            clock.advance(deadline + views.CATCH_UP_GRACE_SECONDS - clock())
             released.wait(10)
+            answered.set()
             return WHOLE_RECAP
 
         self.write_recap.side_effect = stalled_recap
@@ -590,12 +603,11 @@ class ContinueEndpointTest(BaseTestCase):
         with (
             self.settings(GM_RECAP_BUDGET_SECONDS=0.2),
             patch("gm.views.HangUp") as hang_up_class,
+            turn_clock(clock),
         ):
-            started = time.monotonic()
             frames = self.play_first_turn(session)
-            took = time.monotonic() - started
-
-        self.assertLess(took, 3.0)
+        # Read before the cleanup releases the recap.
+        self.assertFalse(answered.is_set(), "the turn waited for the stalled recap")
         hang_up_class.return_value.hang_up.assert_called()
         self.assertTrue(any(frame.get("done") for frame in frames), frames)
         session.refresh_from_db()

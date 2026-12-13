@@ -17,6 +17,7 @@ from characters.skill_rules import skill_rules
 from characters.skills import survival_targets
 from characters.tests.rules_fixtures import seated_skill_rules
 from characters.tests.test_skill_rules import INVENTED_SKILL_RULES
+from common.signed_numbers import signed
 from gm import rules_lookup
 from gm.engine import section_plan_schema
 
@@ -177,12 +178,12 @@ class AttributeCheckRuleTest(SimpleTestCase):
 
         self.assertIn("is lowered", said)
         self.assertIn(
-            f"{rules_lookup.signed(MINOR_INJURY_ROLL_PENALTY)} with a pool down "
+            f"{signed(MINOR_INJURY_ROLL_PENALTY)} with a pool down "
             f"to half (but above {SEVERE_INJURY_BAND_TOP})",
             said,
         )
         self.assertIn(
-            f"{rules_lookup.signed(SEVERE_INJURY_ROLL_PENALTY)} with a pool at 1 "
+            f"{signed(SEVERE_INJURY_ROLL_PENALTY)} with a pool at 1 "
             f"to {SEVERE_INJURY_BAND_TOP}",
             said,
         )

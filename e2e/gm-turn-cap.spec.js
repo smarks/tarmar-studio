@@ -27,18 +27,9 @@
 const { test, expect, loginAs } = require('./fixtures');
 const { runDjangoShell, readDjangoJson } = require('./django');
 const { specAccount, deleteSpecAccountsScript } = require('./accounts');
+const { finishRunningTurnsScript, freshGmPlayersScript } = require('./gm-session');
 
 const cappedPlayerFor = (testInfo) => specAccount('cappedplayer', 'cappedplayer-pass-174', testInfo);
-
-/** The Django shell lines that finish every running turn of ``account``. */
-function finishRunningTurnsScript(account) {
-    return `
-from gm.models import GMTurnRecord
-GMTurnRecord.objects.filter(
-    user__username=${JSON.stringify(account.username)}, outcome=GMTurnRecord.OUTCOME_RUNNING
-).update(outcome=GMTurnRecord.OUTCOME_ERROR, error="e2e: the account's stand-in turn")
-`;
-}
 
 test.describe.configure({ mode: 'serial' });
 
@@ -47,21 +38,14 @@ test.describe('GM chat — an account with its turns all running', () => {
 
     test.beforeEach(({}, testInfo) => {
         player = cappedPlayerFor(testInfo);
-        runDjangoShell(`
-from django.contrib.auth import get_user_model
-from gm.models import GMSession
-user, _created = get_user_model().objects.get_or_create(username=${JSON.stringify(player.username)})
-user.set_password(${JSON.stringify(player.password)})
-user.save()
-GMSession.objects.filter(user=user).delete()
-`);
+        runDjangoShell(freshGmPlayersScript([player]));
     });
 
     test.afterAll(({}, testInfo) => {
         const account = cappedPlayerFor(testInfo);
         // A running record outlives its user (SET_NULL), so it is finished
         // first or it would go on counting towards the site's cap.
-        runDjangoShell(finishRunningTurnsScript(account));
+        runDjangoShell(finishRunningTurnsScript([account]));
         runDjangoShell(deleteSpecAccountsScript([account]));
     });
 
@@ -106,7 +90,7 @@ print("refusal " + json.dumps({
             await expect(notice).toBeVisible();
             await expect(page.locator('#gm-status')).toBeHidden();
         } finally {
-            runDjangoShell(finishRunningTurnsScript(player));
+            runDjangoShell(finishRunningTurnsScript([player]));
         }
 
         // The slots are free: the same message is now answered.

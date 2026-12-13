@@ -6,7 +6,7 @@
  * redirect, which is where browser-history "back" fails.
  */
 
-const { test, expect, createBattleViaSetup } = require('./fixtures');
+const { test, expect, createBattleViaSetup, scrollsSideways } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { battleWord } = require('./rulings');
 const { ROLE_NAMES } = require('./role-names');
@@ -86,14 +86,11 @@ test.describe('Navigation trail', () => {
             });
             expect(spansTheRow).toBe(true);
 
-            const overflow = await adminPage.evaluate(() => {
-                const html = document.documentElement;
-                return Math.max(
-                    html.scrollWidth - html.clientWidth,
-                    ...[...document.querySelectorAll('.content, .search-results')]
-                        .map((el) => el.scrollWidth - el.clientWidth)
-                );
-            });
+            expect(await scrollsSideways(adminPage)).toBe(false);
+            const overflow = await adminPage.evaluate(() => Math.max(
+                ...[...document.querySelectorAll('.content, .search-results')]
+                    .map((el) => el.scrollWidth - el.clientWidth)
+            ));
             expect(overflow).toBeLessThanOrEqual(1);
         }
     });

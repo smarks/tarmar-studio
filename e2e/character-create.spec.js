@@ -14,6 +14,7 @@
 
 const {
     test, expect, loginAs, TEST_USER, TEST_ADMIN, escaped,
+    characterIdFromUrl, scrollsSideways,
 } = require('./fixtures');
 const { readDjangoShell, readDjangoJson } = require('./django');
 const { ROLE_NAMES } = require('./role-names');
@@ -150,10 +151,7 @@ test.describe('A newcomer reads what the creation page asks (#199, #201)', () =>
                 const body = cell.locator('.help-body');
                 await expect(body).toBeVisible();
                 await expect(body).toHaveText(text);
-                const overflow = await page.evaluate(
-                    () => document.documentElement.scrollWidth - document.documentElement.clientWidth
-                );
-                expect(overflow, `${field}'s help runs past the page edge`).toBeLessThanOrEqual(0);
+                expect(await scrollsSideways(page), `${field}'s help runs past the page edge`).toBe(false);
                 // Anchored to the whole grid, not its cell, so it has room
                 // to read even on a phone.
                 const box = await body.boundingBox();
@@ -307,7 +305,7 @@ test.describe('Off-budget point-buy for admins and DMs (issue #299)', () => {
  * loads the canon the dev server loaded.
  * @returns {object}
  */
-function loadedCharacterRules() {
+function loadedCreationRules() {
     const output = readDjangoShell(`
 import json
 from characters.rules import CoinRoll, character_rules
@@ -405,7 +403,7 @@ function printedHeight(inches) {
 
 test.describe('Creation follows the loaded canon\'s rules (#59)', () => {
     test('the point-buy form states and enforces the canon\'s budget and bounds', async ({ page }) => {
-        const pointBuy = loadedCharacterRules().point_buy;
+        const pointBuy = loadedCreationRules().point_buy;
         await loginAs(page, TEST_USER);
         await page.goto(CREATE_URL);
 
@@ -427,13 +425,13 @@ test.describe('Creation follows the loaded canon\'s rules (#59)', () => {
     });
 
     test('a rolled character is rolled on the canon\'s dice and tables', async ({ page }) => {
-        const rules = loadedCharacterRules();
+        const rules = loadedCreationRules();
         await loginAs(page, TEST_USER);
         await page.goto(CREATE_URL);
         await page.fill('#roll-name', 'Canon Rolled');
         await page.click('button:has-text("Roll a New Character")');
         await expect(page).toHaveURL(/\/characters\/\d+\//);
-        const id = Number(page.url().match(/\/characters\/(\d+)\//)[1]);
+        const id = characterIdFromUrl(page);
         const character = storedCharacter(id);
 
         // Height: the first face's base, each further 1 or 6 in the chain,

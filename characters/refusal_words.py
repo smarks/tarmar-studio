@@ -42,7 +42,8 @@ class CommonWords:
 class ServicesWords:
     """``characters.services``'s refusals: why a player may not set a value
     the field table gives a Game Master (issue #748), or start a skill only a
-    Game Master starts (tarmar-studio #208)."""
+    Game Master starts (tarmar-studio #208), and why the sheet rolls no
+    survival save (issue #839)."""
 
     field_attribute: str = sentence("dice", "points")
     field_appearance_roll: str = sentence()
@@ -70,6 +71,11 @@ class ServicesWords:
     roll_fixed_origin: str = sentence()
     nobody_sets: str = sentence("field")
     game_master_started_skill: str = sentence("skill", required=("skill",))
+    no_survival_save_due: str = sentence(*ROLE_PLACEHOLDERS)
+    survival_save_already_rolled: str = sentence(*ROLE_PLACEHOLDERS)
+    survival_save_on_the_board: str = sentence(
+        "name", *ROLE_PLACEHOLDERS, required=("name",)
+    )
 
 
 @dataclass(frozen=True)
@@ -355,9 +361,11 @@ class SkillChecksWords:
 
 @dataclass(frozen=True)
 class SheetWords:
-    """What the character sheet says about its own records (issue #157)."""
+    """What the character sheet says about its own records (issue #157), and
+    about a roll or a pick it did not send (issue #255)."""
 
     dice_log_dropped: str = sentence("kept", "dropped")
+    earlier_save_not_kept: str = sentence()
 
 
 @dataclass(frozen=True)
@@ -435,13 +443,13 @@ class AttackPanelWords:
     stops_label: str = sentence()
     shield_label: str = sentence()
     dodge_label: str = sentence()
-    supplied_by: str = sentence("dm")
+    supplied_by: str = sentence(*ROLE_PLACEHOLDERS)
     no_shield: str = sentence()
     situational_label: str = sentence()
     resolve_button: str = sentence()
     no_weapons: str = sentence()
     not_listed: str = sentence()
-    not_listed_reason: str = sentence("game_master")
+    not_listed_reason: str = sentence(*ROLE_PLACEHOLDERS)
     recent_attacks: str = sentence()
     no_attacks: str = sentence()
     log_roll: str = sentence(
@@ -508,7 +516,7 @@ class AttackBreakdownWords:
     severe_label: str = sentence()
     severe_line: str = sentence()
     bleeding_label: str = sentence()
-    bleeding_line: str = sentence("dm")
+    bleeding_line: str = sentence(*ROLE_PLACEHOLDERS)
     reaches_body_label: str = sentence()
     reaches_body_yes: str = sentence()
     reaches_body_no: str = sentence()

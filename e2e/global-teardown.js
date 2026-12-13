@@ -30,9 +30,9 @@ function deleteTestRecords(config) {
     console.log('\n[E2E Teardown] Cleaning up test users...');
 
     const seeded = allWorkerAccounts(config.workers).map(account => account.username);
-    // Single-quoted Python literals; JSON.stringify would do as well now that
-    // the script reaches Python as one argv element (issue #664).
-    const usernames = `[${[...seeded, 'newuser', 'testbrowser'].map(name => `'${name}'`).join(', ')}]`;
+    // A JSON list is a Python list literal, and the script reaches Python as
+    // one argv element (issue #664).
+    const usernames = JSON.stringify([...seeded, 'newuser', 'testbrowser']);
     const script = `
 from django.contrib.auth import get_user_model
 from django.db.models import Q

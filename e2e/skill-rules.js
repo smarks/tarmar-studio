@@ -9,7 +9,7 @@
  * server loaded.
  */
 
-const { readDjangoJson } = require('./django');
+const { readDjangoJsonOnce } = require('./django');
 
 /**
  * Every number the specs check, from ``characters.skill_rules.skill_rules()``.
@@ -27,7 +27,7 @@ const { readDjangoJson } = require('./django');
  * @returns {object}
  */
 function loadedSkillRules() {
-    return readDjangoJson(`
+    return readDjangoJsonOnce(`
 import json
 from characters.dice import roll_dice_faces
 from characters import services

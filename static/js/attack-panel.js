@@ -16,7 +16,7 @@
  * [attack_breakdown], issue #297), handed over in the config block: each row's
  * label, and a sentence per line whose {names} this fills.
  *
- * postWithCsrf/csrfToken/uiNotify/filledWords/roleName come from api.js,
+ * postWithCsrf/csrfToken/uiNotify/filledWords/filledWithRoleNames come from api.js,
  * which base.html loads in <head>.
  * Node/Jest has no shared script scope, so require it there.
  */
@@ -132,9 +132,7 @@ if (typeof module !== 'undefined' && module.exports) {
         }
         if (attack.severe) rows.push([WORDS.severe_label, WORDS.severe_line]);
         if (attack.bleeding) {
-            rows.push([WORDS.bleeding_label, filledWords(WORDS.bleeding_line, {
-                dm: roleName('human', 'informal')
-            })]);
+            rows.push([WORDS.bleeding_label, filledWithRoleNames(WORDS.bleeding_line)]);
         }
         if (damage.multiplier > 0) {
             rows.push([WORDS.reaches_body_label,
@@ -198,7 +196,14 @@ if (typeof module !== 'undefined' && module.exports) {
     async function resolveAttack() {
         resolveButton.disabled = true;
         try {
-            const response = await postWithCsrf(CONFIG.attackUrl, csrfToken(), attackParams());
+            // After the sheet's own saves (issue #255): the swing is resolved
+            // against STR, DEX and gear a save may be changing, so it waits
+            // on the page's queue, and is a roll, so it is not sent at all
+            // when one of those saves was not kept.
+            const params = attackParams();
+            const response = await sendAfterKeptSaves(
+                () => postWithCsrf(CONFIG.attackUrl, csrfToken(), params),
+            );
             const data = await response.json();
             if (!response.ok || !data.success) {
                 uiNotify(data.error || WORDS.resolve_failed);
@@ -210,7 +215,8 @@ if (typeof module !== 'undefined' && module.exports) {
             // character-edit.js's painter, when the sheet has loaded it.
             if (typeof paintSheet === 'function') paintSheet(data);
         } catch (error) {
-            uiNotify(filledWords(WORDS.resolve_failed_because, { error: error.message }));
+            uiNotify(whyNotSent(error)
+                || filledWords(WORDS.resolve_failed_because, { error: error.message }));
         } finally {
             resolveButton.disabled = false;
         }

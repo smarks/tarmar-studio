@@ -24,7 +24,7 @@ const { uniqueName } = require('./unique-name');
 const { battleLine, battleLineParts } = require('./rulings');
 const { menuWords, sentencePattern } = require('./turn-menu');
 const { readDjangoJson } = require('./django');
-const { awaited } = require('./battle-turn');
+const { awaited, battleIdFromUrl } = require('./battle-turn');
 
 /**
  * Open the per-combatant disclosure so its rows can be driven.
@@ -184,7 +184,7 @@ test.describe('Battle control modes', () => {
             seed: 42,
             controlMode: 'manual',
         });
-        const battleId = Number(adminPage.url().match(/\/battles\/(\d+)\//)[1]);
+        const battleId = battleIdFromUrl(adminPage);
         const advance = adminPage.locator('#advance-turn');
         const panel = adminPage.locator('#turn-panel');
         const chooseFirstOption = async () => {

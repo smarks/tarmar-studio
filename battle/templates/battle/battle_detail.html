@@ -154,7 +154,7 @@ so, and whoever runs it can put it back from here.
         The battle starts when you say so — or on its own once every seat is
         claimed and ready, if auto-start is on. Unclaimed seats are removed
         at the start.
-        {% elif my_seat %}
+        {% elif my_open_seat %}
         You hold a seat. Mark yourself ready; whoever runs this battle
         starts it.
         {% elif has_open_seat %}
@@ -255,7 +255,7 @@ so, and whoever runs it can put it back from here.
             {% comment %}A Game Master may take a seat too (issue #339, item 26):
                claim_seat has always allowed it, and Spencer wants a GM able to
                play alongside the table.{% endcomment %}
-            {% if seat.kind == "open" and not my_seat %}
+            {% if seat.kind == "open" and not my_open_seat %}
             <details class="seat-claim">
                 <summary class="battle-button battle-button-outline">Claim this seat</summary>
                 <div class="seat-claim-forms">
@@ -326,9 +326,11 @@ so, and whoever runs it can put it back from here.
             leaves, and nobody can start the battle — was the cost of the
             template asking only ``seat.is_you``. The verb changes with who
             is being asked, and a DM freeing somebody else's seat is asked
-            first, because the player loses the figure they brought.
+            first, because the player loses the figure they brought. Both
+            are a lobby seat's: a maker sitting in their own character from
+            the setup (#252) has no seat to ready or give up.
             {% endcomment %}
-            {% if seat.is_you or is_dm and seat.is_open_seat and seat.player %}
+            {% if seat.is_open_seat and seat.is_you or is_dm and seat.is_open_seat and seat.player %}
             <div class="lobby-seat-actions">
                 {% if seat.is_you %}
                 <form method="post"

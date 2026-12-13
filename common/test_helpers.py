@@ -6,21 +6,26 @@ import string
 import subprocess
 import threading
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from unittest import skip
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import httpx
 from django.test import Client, TestCase, override_settings
+from django.utils import timezone
+from django.utils.html import escape
 
 from accounts.models import User
 from common.middleware import PublicPathPassphraseMiddleware
 from common.refusal_words import refusal_words as common_refusal_words
+from common.roles import ROLE_PLACEHOLDER_VALUES
 from common.rolling import Roller, RollRecord
 from common.theme import CLASSIC_ARENA_THEME
 from reference.paths import CANON_TESTS_DIR_NAME, DM_RULES_DIR, REPO_ROOT
@@ -351,6 +356,32 @@ def inner_markup_of(page: str, element_id: str) -> str:
     return "".join(collector.parts)
 
 
+def filled_as_printed(sentence: str, **markup: str) -> str:
+    """A configured sentence as a page prints it once it is filled.
+
+    The expected side of a test, built apart from the code that fills a
+    sentence (:func:`common.roles.with_role_names`,
+    :func:`common.wording.fill_with_markup`): the sentence escaped, each role
+    it names (``{game_master}``, ``{dm}``, ``{ai_game_master}``) replaced by
+    its configured name, escaped, and each other name by the markup given.
+    Under :func:`common.wording.fixed_wording` a sentence carries every name
+    it may use, so this also shows what filled each one.
+
+    Args:
+        sentence: The configured sentence.
+        **markup: The markup standing for each of its other names, such as a
+            link the sentence ends on.
+
+    Returns:
+        The sentence as the page's markup has it.
+    """
+    roles = {
+        placeholder: str(escape(name))
+        for placeholder, name in ROLE_PLACEHOLDER_VALUES.items()
+    }
+    return str(escape(sentence)).format(**roles, **markup)
+
+
 def menu_of(html: str) -> str:
     """The site menu's markup, cut out of a whole page.
 
@@ -620,6 +651,49 @@ def create_character(user, **overrides):
     return Character.objects.create(user=user, **fields)
 
 
+class FakeWallClock:
+    """Whole seconds since the epoch that move only when a test says so."""
+
+    def __init__(self) -> None:
+        # The start of a minute, so a 60-second window starts here too.
+        self.now = 1_800_000_000
+
+    def __call__(self) -> float:
+        return float(self.now)
+
+    def advance(self, seconds: int) -> None:
+        """Move the clock forward by ``seconds``."""
+        self.now += seconds
+
+    def aware(self) -> datetime:
+        """The clock's time as an aware ``datetime``, as ``timezone.now`` gives."""
+        return datetime.fromtimestamp(self(), tz=UTC)
+
+
+@contextmanager
+def limiter_clock(clock: FakeWallClock) -> Iterator[None]:
+    """Make ``clock`` the time every rate-limit count is kept by.
+
+    The views' limiter counts in ``RateLimitCounter`` rows, stamped and read
+    with ``timezone.now()`` (``common.rate_limit``). origami-auth's views are
+    limited by ``origami_common.decorators.rate_limit``, which counts in
+    ``CACHES["default"]``, a DatabaseCache: that stamps an entry's expiry from
+    ``time.time()`` (the base backend) and compares it with ``tz_now()`` (its
+    own module), and since origami-common 0.2.2 the decorator numbers its
+    windows from ``time.time()`` too (``create=True``: an older one reads no
+    clock of its own). All of them read ``clock`` here, so a test holds both
+    limiters to the same windows (issue #320).
+    """
+    clock_time = Mock(wraps=time, time=clock)
+    with (
+        patch("common.rate_limit.timezone", Mock(wraps=timezone, now=clock.aware)),
+        patch("django.core.cache.backends.base.time", clock_time),
+        patch("django.core.cache.backends.db.tz_now", clock.aware),
+        patch("origami_common.decorators.time", clock_time, create=True),
+    ):
+        yield
+
+
 class BaseTestCase(TestCase):
     """Base test class with common setup and helper methods.
 
@@ -630,7 +704,8 @@ class BaseTestCase(TestCase):
     in the same database as every model -- and every test here runs as a
     ``django.test.TestCase``, which wraps ``setUp``, the test body, and
     ``tearDown`` in one transaction that gets rolled back afterwards. Any
-    ``cache.set()`` a test makes (including a rate-limit decorator's counter)
+    ``cache.set()`` a test makes, and every ``RateLimitCounter`` row a limiter
+    charges (the views' ``rate_limit`` decorator's included, issue #320),
     rolls back with everything else, so it cannot survive into the next
     test -- within a class or across classes. Verified empirically; see the
     regression test at
@@ -644,8 +719,8 @@ class BaseTestCase(TestCase):
     so it has no model and ``flush`` leaves it alone -- a
     ``TransactionTestCase`` subclass would need to clear the cache itself.
     No test in this repo currently subclasses ``TransactionTestCase``; if one
-    starts to and touches a rate-limited endpoint, clear the cache in its own
-    ``setUp``.
+    starts to and relies on the cache, clear it in its own ``setUp``. The
+    limiters' ``RateLimitCounter`` is a model, so ``flush`` clears that.
     """
 
     def setUp(self):
@@ -766,7 +841,9 @@ class StallingOllama:
       (issue #936).
     - the headers and ``tokens``, one NDJSON line each.
     - with ``stall``, nothing more until the client hangs up; without it,
-      the end of the response.
+      the end of the response, which with ``error`` is the
+      ``{"error": ...}`` line Ollama sends for a failure after its 200
+      (tarmar-studio #251) rather than a ``done`` line.
 
     No stage waits on the clock (issue #955). A held response ends only when
     the client hangs up (or after :data:`STAND_IN_HOLD_SECONDS`, when it gives
@@ -787,7 +864,12 @@ class StallingOllama:
     """
 
     def __init__(
-        self, tokens: Sequence[str], *, stall: bool = True, prefill: bool = False
+        self,
+        tokens: Sequence[str],
+        *,
+        stall: bool = True,
+        prefill: bool = False,
+        error: str | None = None,
     ):
         self.requested = threading.Event()
         self.responding = threading.Event()
@@ -851,7 +933,10 @@ class StallingOllama:
                 if stall:
                     self._hold("stall")
                     return
-                self._send_line({"message": {"content": ""}, "done": True})
+                if error is None:
+                    self._send_line({"message": {"content": ""}, "done": True})
+                else:
+                    self._send_line({"error": error})
                 self.wfile.write(b"0\r\n\r\n")
                 stand_in.finished.set()
 
@@ -900,6 +985,39 @@ def act_once_set(
     thread = threading.Thread(target=act)
     thread.start()
     return thread
+
+
+def wait_until_set(event: threading.Event, waiting_for: str) -> None:
+    """Wait for ``event``, and fail if it is not set within a test's patience.
+
+    For a stand-in that must wait for something the code under test does,
+    such as a turn reporting a silence, rather than for a stretch of time: a
+    stretch of time races the code, which a loaded machine can hold up past
+    it (issue #155).
+
+    Args:
+        event: What to wait for.
+        waiting_for: What the event means, for the failure.
+
+    Raises:
+        AssertionError: ``event`` was not set within
+            :data:`ACT_ONCE_SET_SECONDS`.
+    """
+    if not event.wait(ACT_ONCE_SET_SECONDS):
+        raise AssertionError(f"waited {ACT_ONCE_SET_SECONDS}s for {waiting_for}")
+
+
+def held_until(released: threading.Event, tokens: Iterable[str]) -> Iterator[str]:
+    """A stand-in model's ``tokens``, silent until ``released`` is set.
+
+    A model silent for a fixed pause raced the reader of its stream: on a
+    loaded machine the reader could be held off past the pause and find the
+    first token already waiting, so the silence a test was about was never
+    seen (the sweep of issue #155). The test sets ``released`` once the code
+    under test has shown it saw the silence.
+    """
+    wait_until_set(released, "the test to release the model's reply")
+    yield from tokens
 
 
 class _HandFiredTimer:
@@ -976,3 +1094,36 @@ class HandFiredDeadlines:
         self._patch.stop()
         for helper in self._helpers:
             helper.join(ACT_ONCE_SET_SECONDS)
+
+
+@contextmanager
+def account_changed_after_read(
+    owner: type, reader: str, account_pk: int, **columns: object
+) -> Iterator[None]:
+    """Change an account's row the moment a view has read it (issue #247).
+
+    ``owner.reader`` is the method a view reads the account through (a
+    reset page's ``get_user``, an admin page's ``get_object``). Wrapped
+    here, it returns the account as it read it, then ``columns`` are written
+    to the row behind its back: the shape of a role grant or a profile save
+    landing while the request is in flight. What the view saves afterwards
+    has to leave them standing.
+
+    Args:
+        owner: The class whose method reads the account.
+        reader: That method's name.
+        account_pk: The account whose row changes.
+        **columns: The columns to write, and their values.
+
+    Yields:
+        Nothing; the wrapper is in place inside the block.
+    """
+    original = getattr(owner, reader)
+
+    def read_then_change(*args: Any, **kwargs: Any) -> Any:
+        account = original(*args, **kwargs)
+        User.objects.filter(pk=account_pk).update(**columns)
+        return account
+
+    with patch.object(owner, reader, read_then_change):
+        yield

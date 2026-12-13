@@ -250,7 +250,7 @@ test('the pager chip is a filled chip on a list other than the character list', 
 const SEED_SESSION_FOR_CONTRAST = `
 from django.contrib.auth import get_user_model
 from gm.models import GMSession
-user = get_user_model().objects.get(username='${TEST_USER.username}')
+user = get_user_model().objects.get(username=${JSON.stringify(TEST_USER.username)})
 session = GMSession.objects.create(user=user, name='Contrast Delete Button')
 print('SESSION', session.pk)
 `.trim().replace(/\n/g, '; ');

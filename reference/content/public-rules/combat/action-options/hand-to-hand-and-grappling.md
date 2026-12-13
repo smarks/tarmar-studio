@@ -14,8 +14,63 @@ You may move into an enemy's hex — the HTH option `o` **ATTEMPT HTH** from
 enemy has their back to a wall, is down/prone/kneeling, has a lower
 movement modifier than you, you're attacking from their rear, or they
 simply agree. Once you're sharing a hex, **both combatants get +4** to
-their to-hit rolls (see [DEX Adjustments](../dex-adjustments)) — grappling
-range cuts both ways.
+their to-hit rolls with bare hands or a dagger (see
+[DEX Adjustments](../dex-adjustments)) — grappling range cuts both ways.
+
+A **CHARGE ATTACK** (option `b`) can end the same way, as **CHARGE ATTACK
+(HTH)**: the charge jogs in and its attack is a hand-to-hand **strike** with
+bare hands or a dagger, under the same conditions. It is a strike, not a
+grapple.
+
+## Hands Free or a Dagger
+
+Hand-to-hand fighting, entering it (`o`, or a CHARGE ATTACK (HTH)) or
+striking in it (`t`), takes **hands free or a dagger in hand**. If you hold
+any other weapon, you have three choices:
+
+- **Drop it.** Dropping the weapon is **free** and done in the same turn:
+  you drop it and fight hand-to-hand straight away. The weapon lies in the
+  hex, to be picked up later like any dropped weapon.
+- **Sheathe it** with **SHEATHE WEAPON** (`w`, or `x` in hand-to-hand).
+  Sheathing keeps the weapon but takes your action for the turn. A figure held in a grapple is not
+  offered it.
+- **Keep it.** With an enemy in hand-to-hand with you, your attack is **a
+  melee attack with the weapon you hold, at range zero, −4 to hit** (see
+  [DEX Adjustments](../dex-adjustments)). The HTH +4 is for bare hands and
+  daggers, so it does not offset the −4. An attack at an enemy no longer
+  beside you, as when you strike at one stepping away with DISENGAGE, is an
+  ordinary melee attack: no −4 and no +4.
+
+The choice is yours each time. Held in a grapple, you have no such attack:
+your choices are the three under [Being Grappled](#being-grappled).
+
+Casting a spell in hand-to-hand with a weapon in hand drops the weapon,
+free, and casts, unless the spell needs no gestures. The drop is part of the
+cast, as for a strike.
+
+The same holds when an enemy comes into hand-to-hand with you. You do not
+keep your sword and punch beside it: to strike bare-handed you drop the
+sword first (free); otherwise your attack is a melee attack with it at range
+zero, at −4. What you chose before the enemy came in plays out like this:
+
+- **A melee attack** with a weapon other than a dagger is not lost: it is
+  made at range zero, at −4. With a dagger it is a dagger strike, with the
+  HTH +4.
+- **A missile shot** (MISSILE ATTACK with a bow, sling, crossbow or thrown
+  weapon, or ONE LAST SHOT) is refused, and your turn is lost.
+- **READY WEAPON, CHANGE WEAPON or PICK UP WEAPON** still readies the
+  weapon. If it is not a dagger, on later turns you may make a melee attack
+  with it at range zero, at −4, or drop it, free; a dagger strikes with the
+  HTH +4.
+- **DISENGAGE** (`n`) is made as the hand-to-hand DISENGAGE (`v`): roll
+  4d6 ≤ DEX. On a success you step to an adjacent empty hex and are out of
+  hand-to-hand; on a failure you stay in close.
+
+You are in hand-to-hand with an enemy only while the two of you stand side
+by side: whatever moves you apart ends it.
+
+A grapple that takes hold is different: once held, you have only the
+choices under [Being Grappled](#being-grappled).
 
 ## Unarmed Strikes
 
@@ -27,6 +82,8 @@ An unarmed strike (HTH option `t`, bare hands) uses the normal
   situational modifiers — same formula as any other attack. No Weapon
   skill applies; there is no bare-hands entry in the skill catalog; if you
   drew a dagger first (option `u`), use its own Weapon skill instead.
+  Bare hands means hands free: you drop any other weapon first (see
+  [Hands Free or a Dagger](#hands-free-or-a-dagger)).
 - **Target Number:** bare hands resolve on the **Striking** row of the
   [Target Number matrix](../attack-rolls#base-target-number-matrix) — the
   closest published class to a punch or a grab-and-strike. A shield still
@@ -78,12 +135,14 @@ shrink to three, chosen in the Actions phase like anything else:
 - **Struggle Free** — see [Escaping](#escaping), below.
 - **Strike Back** — a normal unarmed strike (or dagger, if already drawn)
   against your captor, at the same HTH +4 both of you already have. A
-  grappled hand can still throw an elbow or a headbutt.
+  grappled hand can still throw an elbow or a headbutt. If you hold any
+  other weapon you drop it, free, and strike bare-handed.
 - **Hold still** — do nothing and eat whatever your captor does next.
 
 What you **cannot** do: move independently (Phases 3–4 below), ready a new
-weapon or swap to one that needs a free hand, fire a missile weapon, gain
-any benefit from a shield, or Dodge/Defend. Spellcasting is limited to a
+weapon or swap to one that needs a free hand, make a melee attack with a
+weapon you kept in hand (see [Hands Free or a Dagger](#hands-free-or-a-dagger)),
+fire a missile weapon, gain any benefit from a shield, or Dodge/Defend. Spellcasting is limited to a
 spell you can cast with no hand gestures and no verbal component — Spell
 Mastery level 2 and 3 respectively (see [Spell Mastery](../../../magic/spell-mastery)) — since one or both hands are occupied holding on or being held.
 

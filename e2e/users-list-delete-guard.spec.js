@@ -21,6 +21,7 @@
 
 const { test, expect, TEST_ADMIN, TEST_USER, loginAs } = require('./fixtures');
 const { runDjangoShell } = require('./django');
+const { specAccountsScript, deleteSpecAccountsScript } = require('./accounts');
 
 const PARALLEL_INDEX = Number(process.env.TEST_PARALLEL_INDEX || 0);
 const DM_ONLY = {
@@ -44,21 +45,14 @@ function rowFor(page, username) {
 }
 
 test.beforeAll(() => {
-    runDjangoShell(`
+    runDjangoShell(`${deleteSpecAccountsScript([DM_ONLY])}${specAccountsScript([{ ...DM_ONLY, dm: true }])}
 from django.contrib.auth import get_user_model
 User = get_user_model()
-User.objects.filter(username='${DM_ONLY.username}').delete()
-dungeon_master = User.objects.create_user(
-    username='${DM_ONLY.username}',
-    password='${DM_ONLY.password}',
-)
-dungeon_master.is_dm = True
-dungeon_master.is_role_admin = False
-dungeon_master.save()
-User.objects.filter(username='${SUPERUSER.username}').delete()
+dungeon_master = User.objects.get(username=${JSON.stringify(DM_ONLY.username)})
+User.objects.filter(username=${JSON.stringify(SUPERUSER.username)}).delete()
 superuser = User.objects.create_superuser(
-    username='${SUPERUSER.username}',
-    password='${SUPERUSER.password}',
+    username=${JSON.stringify(SUPERUSER.username)},
+    password=${JSON.stringify(SUPERUSER.password)},
 )
 superuser.is_role_admin = True
 superuser.save()
@@ -70,7 +64,7 @@ test.afterAll(() => {
     runDjangoShell(`
 from django.contrib.auth import get_user_model
 get_user_model().objects.filter(
-    username__in=['${DM_ONLY.username}', '${SUPERUSER.username}'],
+    username__in=${JSON.stringify([DM_ONLY.username, SUPERUSER.username])},
 ).delete()
 `);
 });

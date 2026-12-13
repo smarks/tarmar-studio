@@ -15,18 +15,10 @@ const { refusal } = require('./refusals');
 const { test, expect, loginAs, TEST_USER, chooseToAttach, advanceTurn, confirmTurn, untilAnswered, POSTS } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { battleLine } = require('./rulings');
-const { runDjangoShell, readDjangoShell } = require('./django');
+const { readDjangoShell } = require('./django');
 const { ROLE_NAMES } = require('./role-names');
-
-/** Leave a mark on the page that a reload would wipe. */
-async function markThePage(page) {
-    await page.evaluate(() => { window.issue89NotReloaded = true; });
-}
-
-/** Whether the mark left by markThePage is still there. */
-async function stillTheSamePage(page) {
-    return page.evaluate(() => window.issue89NotReloaded === true);
-}
+const { sessionIdFrom, seedDyingCharacter } = require('./gm-session');
+const { markThePage, stillTheSamePage } = require('./page-mark');
 
 /** A page of turns (common/pagination.py's PAGE_SIZE), and two above it. */
 const PAGE_SIZE = 50;
@@ -60,31 +52,7 @@ session = GMSession.objects.create(user=owner, name='Long fight', history=histor
 session.characters.add(character)
 print('SESSION', session.pk)
 `);
-    return output.match(/SESSION (\d+)/)[1];
-}
-
-/**
- * Seed a character for this worker's player who comes onto the board past
- * any survival save (issue #750): the fight starts from the record's pools
- * (#751), so the engine's own phase 6 kills them on the first turn.
- * @param {string} name
- */
-function seedDyingCharacter(name) {
-    runDjangoShell(`
-from django.contrib.auth import get_user_model
-from characters.models import Character
-
-owner = get_user_model().objects.get(username=${JSON.stringify(TEST_USER.username)})
-character = Character.objects.create(
-    user=owner, name=${JSON.stringify(name)},
-    strength=12, dexterity=12, intelligence=12, wisdom=12, constitution=12,
-    charisma=12, appearance_roll='3', height_roll='3', weight_roll='3',
-    fatigue_roll=7,
-)
-character.fatigue_damage = character.fatigue + 5
-character.body_damage = character.body + 200
-character.save()
-`);
+    return sessionIdFrom(output);
 }
 
 test.describe('GM panel — Battle tab', () => {
@@ -213,7 +181,7 @@ test.describe('GM panel — Battle tab', () => {
 
     test('a death on the board is on the sheet before anyone says a word (#750)', async ({ page }, testInfo) => {
         const name = uniqueName('Dain');
-        seedDyingCharacter(name);
+        seedDyingCharacter(TEST_USER.username, name);
         await page.goto('/tarmar/gm/');
         await chooseToAttach(page, name);
         await page.click('#gm-character-attach');

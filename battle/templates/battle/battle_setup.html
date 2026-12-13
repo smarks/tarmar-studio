@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load static %}
+{% load static autosave_page %}
 {% load sign_in %}
 {% load wording %}
 
@@ -470,7 +470,7 @@ whole flow works before any JavaScript runs.
 {% endblock %}
 
 {% block extra_js %}
-<script src="{% static 'js/autosave.js' %}"></script>
+{% autosave_script %}
 <script src="{% static 'js/roster-filter.js' %}"></script>
 <script src="{% static 'js/picker.js' %}"></script>
 <script src="{% static 'js/battle-setup.js' %}"></script>

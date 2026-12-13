@@ -15,6 +15,7 @@
 const { test, expect, loginAs, chooseToAttach } = require('./fixtures');
 const { runDjangoShell } = require('./django');
 const { specAccount, deleteSpecAccountsScript } = require('./accounts');
+const { freshGmPlayersScript } = require('./gm-session');
 
 // This worker's and this repeat's own accounts and characters (issue #889).
 // A Game Master's picker lists every player's characters, so the names carry
@@ -35,21 +36,13 @@ test.describe('GM panel — a Game Master attaches his players’ characters', (
         const suffix = `w${testInfo.parallelIndex}r${testInfo.repeatEachIndex}`;
         WREN = `Picker Wren ${suffix}`;
         KTHAL = `Picker Kthal ${suffix}`;
-        runDjangoShell(`
+        runDjangoShell(`${freshGmPlayersScript([{ ...MASTER, dm: true }, PLAYER])}
 from django.contrib.auth import get_user_model
 from characters.models import Character
 from common.test_helpers import create_character
-from gm.models import GMSession
 User = get_user_model()
-master, _ = User.objects.get_or_create(username=${JSON.stringify(MASTER.username)})
-master.is_dm = True
-master.set_password(${JSON.stringify(MASTER.password)})
-master.save()
-player, _ = User.objects.get_or_create(username=${JSON.stringify(PLAYER.username)})
-player.is_dm = False
-player.set_password(${JSON.stringify(PLAYER.password)})
-player.save()
-GMSession.objects.filter(user__in=[master, player]).delete()
+master = User.objects.get(username=${JSON.stringify(MASTER.username)})
+player = User.objects.get(username=${JSON.stringify(PLAYER.username)})
 Character.objects.filter(user__in=[master, player]).delete()
 create_character(player, name=${JSON.stringify(WREN)})
 create_character(master, name=${JSON.stringify(KTHAL)})

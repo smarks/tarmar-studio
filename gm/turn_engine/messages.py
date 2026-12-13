@@ -13,6 +13,7 @@ from characters.rules import character_rules
 from characters.skills import MAX_EXPERIENCE_YEARS_PER_RUN
 from reference.rules_file import derived_from_rules
 
+from .plan_shape import EMPTY_PLAN, PLAN_OUTLINE
 from .policy import TurnPolicy
 
 #: How the model is told what a plan is for.
@@ -79,8 +80,7 @@ PLANNING_GUIDANCE = (
     "do (issue #614).\n"
     "- Small talk, questions about the rules or the world, and story that "
     "establishes nothing and needs no dice need no actions and no ask_gm: "
-    "the plan is "
-    '{"actions": []}.\n'
+    f"the plan is {EMPTY_PLAN}.\n"
     '- When the Game Master states how something works at his table ("at my '
     'table...", "we play that...", "house rule:"), record it with '
     "record_house_rule, even when the same message also asks a question. "
@@ -112,7 +112,7 @@ def planning_rules() -> str:
 
 
 #: The plan message's last instruction.
-PLAN_ONLY = 'Reply with only the JSON plan, {"actions": [...]}.'
+PLAN_ONLY = f"Reply with only the JSON plan, {PLAN_OUTLINE}."
 
 #: What a narrate message says when nothing ran.
 NOTHING_RAN = "nothing was recorded or rolled this turn."
@@ -122,6 +122,14 @@ PLAN_UNREADABLE = (
     "nothing was recorded or rolled this turn, because what this message asked "
     "for could not be worked out. Say so plainly and ask for it again in other "
     "words."
+)
+
+#: Why a planning reply that stopped at its reply cap is asked for again
+#: (tarmar-studio #251): whatever of it parses is not the whole plan.
+PLAN_CUT_OFF = (
+    "the reply ran past its length limit and was cut off before the plan "
+    "ended. Send the whole plan again, shorter: fewer actions, and no text "
+    "outside the JSON."
 )
 
 #: The narrate message's last instruction.

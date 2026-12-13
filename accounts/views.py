@@ -96,7 +96,7 @@ from common.rate_limit import (
     current_count,
     too_many_attempts,
 )
-from common.roles import ROLE_PLACEHOLDER_VALUES
+from common.roles import with_role_names
 from common.templatetags.sign_in import SIGN_IN_CHOSEN_PARAMETER, SIGN_IN_CHOSEN_VALUE
 from common.wording import counted, fill_with_markup, link_markup
 from gm.models import GMSession
@@ -905,13 +905,10 @@ def journal_lines(journal: PlayerJournal) -> JournalLines:
         all_characters=counted(
             words.all_characters_one, words.all_characters, journal.character_count
         ),
-        sessions_heading=words.sessions_heading.format(**ROLE_PLACEHOLDER_VALUES),
+        sessions_heading=with_role_names(words.sessions_heading),
         no_sessions=fill_with_markup(
             words.no_sessions,
-            sit_down=link_markup(
-                reverse("gm:chat"), words.sit_down.format(**ROLE_PLACEHOLDER_VALUES)
-            ),
-            **ROLE_PLACEHOLDER_VALUES,
+            sit_down=link_markup(reverse("gm:chat"), with_role_names(words.sit_down)),
         ),
         no_parties=fill_with_markup(
             words.no_parties,

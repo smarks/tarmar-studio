@@ -265,16 +265,31 @@ def fill_with_markup(sentence: str, **markup: str) -> SafeString:
     naming where to write (issue #312), the home page's line about the menu.
     The sentence is escaped before anything goes in, so whatever the file
     says reaches the page as text and only what the caller built is markup.
+    A role the sentence names (``{game_master}``, ``{dm}``,
+    ``{ai_game_master}``) is filled with the configured role name, as
+    :func:`common.roles.with_role_names` fills it, so a caller passes only the
+    sentence's other names.
 
     Args:
         sentence: The configured sentence, with its ``{names}``.
-        **markup: What stands for each name: a ``SafeString`` is printed as
-            it is, and plain text is escaped.
+        **markup: What stands for each other name: a ``SafeString`` is printed
+            as it is, and plain text is escaped.
 
     Returns:
         The filled sentence, safe to print as it is.
+
+    Raises:
+        TypeError: A name in ``markup`` shares a role placeholder's name; a
+            sentence's role names come from the configuration, never from its
+            caller.
     """
-    return format_html(str(escape(sentence)), **markup)
+    # Imported here, not with the module: settings.py imports this module
+    # (through the apps' wording loaders) before it checks the role names
+    # file, and common.roles reads that file as it loads, so a bad file would
+    # stop the server with its own error instead of ImproperlyConfigured.
+    from common.roles import ROLE_PLACEHOLDER_VALUES  # noqa: PLC0415
+
+    return format_html(str(escape(sentence)), **ROLE_PLACEHOLDER_VALUES, **markup)
 
 
 def counted(one: str, many: str, count: int) -> str:

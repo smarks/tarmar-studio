@@ -12,16 +12,6 @@
  * each change is still there after it only if the page was not reloaded.
  */
 
-/** Leave a mark on the page that a reload would wipe. */
-async function markThePage(page) {
-    await page.evaluate(() => { window.issue15NotReloaded = true; });
-}
-
-/** Whether the mark left by markThePage is still there. */
-async function stillTheSamePage(page) {
-    return page.evaluate(() => window.issue15NotReloaded === true);
-}
-
 /** Attach ``name`` from a blank chat, which makes a session; its id. */
 async function sessionWith(page, name) {
     await page.goto('/tarmar/gm/');
@@ -37,6 +27,7 @@ const {
     POSTS,
 } = require('./fixtures');
 const { battleLine } = require('./rulings');
+const { markThePage, stillTheSamePage } = require('./page-mark');
 
 test.describe('GM panel — Characters tab', () => {
     test.beforeEach(async ({ page }) => {

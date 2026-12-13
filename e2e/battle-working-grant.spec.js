@@ -27,24 +27,10 @@ const { test, expect, TEST_USER, TEST_ADMIN, escaped } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { stopCoverage } = require('./coverage');
 const { rulingWords } = require('./rulings');
-const { sentencePattern } = require('./turn-menu');
+const { filledSentencePattern } = require('./turn-menu');
 const { openTheWizardsStage } = require('./wizard-stage');
 const { violations, describe } = require('./axe');
 const { trueMagicFacts, seedATrueMage, claimWithCharacter } = require('./true-magic');
-
-/**
- * Text that is ``sentence`` filled, each named field by the text given for
- * it and any other by anything.
- * @param {string} sentence
- * @param {Object<string, string>} fills
- * @returns {RegExp}
- */
-function filled(sentence, fills) {
-    const patterns = Object.fromEntries(
-        Object.entries(fills).map(([name, value]) => [name, escaped(String(value))])
-    );
-    return new RegExp(sentencePattern(sentence, patterns));
-}
 
 /**
  * Submit one of the grant panel's forms by pressing ``button``, and return
@@ -130,12 +116,12 @@ test.describe('Granting a working', () => {
         expect(posted.get('next')).toBe(battlePath);
         const grants = gameMastersPanel.locator('.working-grant');
         await expect(grants).toHaveCount(1);
-        await expect(grants.first()).toContainText(filled(said.grant_line, {
+        await expect(grants.first()).toContainText(filledSentencePattern(said.grant_line, {
             working: working.name, name: gameMastersMage,
         }));
         const events = adminPage.locator('.battle-event');
         await expect(events.filter({
-            hasText: filled(said.log_granted, { name: gameMastersMage, working: working.name }),
+            hasText: filledSentencePattern(said.log_granted, { name: gameMastersMage, working: working.name }),
         })).toHaveCount(1);
 
         // Granted to the other mage, it is not the player's to craft, and
@@ -187,7 +173,7 @@ test.describe('Granting a working', () => {
         await expect(grants).toHaveCount(1);
         await expect(grants.first()).toContainText(gameMastersMage);
         await expect(events.filter({
-            hasText: filled(said.log_withdrawn, { name: playersMage, working: working.name }),
+            hasText: filledSentencePattern(said.log_withdrawn, { name: playersMage, working: working.name }),
         })).toHaveCount(1);
         await reopenTheStage(1, { menuRebuilt: true });
         await expect(grantedTier).toHaveCount(0);

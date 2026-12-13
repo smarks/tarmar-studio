@@ -288,6 +288,7 @@ class BattleLinesAreConfigurationTest(SimpleTestCase):
                     "owner_label",
                     "controller_label",
                     "mode_line",
+                    "own_control_line",
                     "mode_word",
                     "battle_change_message",
                     "combatant_change_message",

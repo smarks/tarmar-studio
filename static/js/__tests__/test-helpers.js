@@ -8,11 +8,17 @@
 
 /**
  * A fake fetch Response carrying JSON, as the modules under test read it.
+ * It clones, as a Response does, because the page's queue reads a change's
+ * answer from a clone (api.js's answerSaysKept) before its caller reads it.
  * @param {*} data - the body `json()` resolves to
- * @param {{ok?: boolean}} [options] - a non-ok response reports status 400
+ * @param {{ok?: boolean, status?: number, statusText?: string}} [options] -
+ *   a non-ok response reports status 400 unless told otherwise
  */
-function jsonResponse(data, { ok = true } = {}) {
-    return { ok, status: ok ? 200 : 400, json: () => Promise.resolve(data) };
+function jsonResponse(data, { ok = true, status = ok ? 200 : 400, statusText } = {}) {
+    const response = { ok, status, json: () => Promise.resolve(data) };
+    if (statusText !== undefined) response.statusText = statusText;
+    response.clone = () => jsonResponse(data, { ok, status, statusText });
+    return response;
 }
 
 /**
@@ -22,7 +28,7 @@ function jsonResponse(data, { ok = true } = {}) {
  * @param {{ok?: boolean, status?: number, statusText?: string}} [options]
  */
 function resolvedJsonResponse(body, { ok = true, status = 200, statusText = 'OK' } = {}) {
-    return Promise.resolve({ ok, status, statusText, json: () => Promise.resolve(body) });
+    return Promise.resolve(jsonResponse(body, { ok, status, statusText }));
 }
 
 /** Let every already-queued promise callback run before asserting. */

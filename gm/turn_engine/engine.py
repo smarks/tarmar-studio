@@ -37,11 +37,19 @@ from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import Any, Protocol
 
+from common.services.ollama_client import DONE_REASON_LENGTH
 from common.services.sse import ThinkingFilter
 
+from ..refusal_words import refusal_words
 from . import events
 from .events import EventSink, TurnEvent
-from .messages import PLAN_UNREADABLE, narrate_message, plan_message, replan_message
+from .messages import (
+    PLAN_CUT_OFF,
+    PLAN_UNREADABLE,
+    narrate_message,
+    plan_message,
+    replan_message,
+)
 from .model import KeepAliveTokens, Messages, ModelPort
 from .model_queue import TURNS_AHEAD_KEY, ModelQueueWait
 from .narration import (
@@ -50,7 +58,7 @@ from .narration import (
     with_open_choices,
     with_record_figure,
 )
-from .plan import PlannedAction, PlanReading, read_plan
+from .plan import PLAN_SCHEMA, PlannedAction, PlanReading, read_plan
 from .policy import TurnPolicy
 from .state import CampaignBlock, RosterLine, state_block
 
@@ -58,10 +66,6 @@ logger = logging.getLogger(__name__)
 
 #: How long the model may be silent before the engine reports it is waiting.
 DEFAULT_KEEPALIVE_SECONDS = 10.0
-
-#: What the page is told while each state runs (issue #569).
-STATUS_PLANNING = "planning"
-STATUS_WRITING = "writing"
 
 
 class TurnState(StrEnum):
@@ -172,15 +176,38 @@ class TurnRequest:
         plan: Whether to plan; ``False`` for a turn whose results are already
             known (a ``/roll``, or a retry of a turn whose actions ran).
         known_results: Results settled before the turn, for such a turn.
-        commit: Saves the turn's narration; returns the session id.
+        commit: Saves the turn's :class:`Narration`; returns the session id.
     """
 
     policy: TurnPolicy
     prefix: Messages
     latest: str
-    commit: Callable[[str], int]
+    commit: Callable[["Narration"], int]
     plan: bool = True
     known_results: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Narration:
+    """The reply a turn saves.
+
+    Attributes:
+        text: The reply as the player reads it.
+        cut: Whether its call stopped at its reply cap rather than where the
+            model ended it (tarmar-studio #251), so the player is told.
+    """
+
+    text: str
+    cut: bool = False
+
+
+@dataclass(frozen=True)
+class _Reply:
+    """What one model call answered: the text it shows, and whether the call
+    stopped at its reply cap (tarmar-studio #251)."""
+
+    text: str
+    cut: bool
 
 
 @dataclass
@@ -194,6 +221,8 @@ class TurnOutcome:
         results: What each action did, in order.
         plan_unreadable: Whether the reply was no plan as a whole twice, so
             nothing ran.
+        narration_cut: Whether the saved narration's call stopped at its
+            reply cap (tarmar-studio #251).
     """
 
     narration: str = ""
@@ -201,6 +230,7 @@ class TurnOutcome:
     actions: tuple[PlannedAction, ...] = ()
     results: list[ActionResult] = field(default_factory=list)
     plan_unreadable: bool = False
+    narration_cut: bool = False
 
 
 def _prompt_hash(text: str) -> str:
@@ -244,6 +274,10 @@ class TurnEngine:
             engine yields a ``waiting`` event.
         queue: Counts the time the turn's calls wait behind other turns
             (issue #64); ``None`` when the caller has no line to ask about.
+        plan_options: The ``options`` of the plan and replan calls, with
+            their reply cap (tarmar-studio #251); ``None`` sends the model's
+            own.
+        narrate_options: The ``options`` of the narration calls, likewise.
     """
 
     def __init__(
@@ -256,6 +290,8 @@ class TurnEngine:
         budget_seconds: float,
         keepalive_seconds: float = DEFAULT_KEEPALIVE_SECONDS,
         queue: ModelQueueWait | None = None,
+        plan_options: Mapping[str, Any] | None = None,
+        narrate_options: Mapping[str, Any] | None = None,
     ) -> None:
         self.model = model
         self.sink = sink
@@ -264,6 +300,8 @@ class TurnEngine:
         self.budget_seconds = budget_seconds
         self.keepalive_seconds = keepalive_seconds
         self.queue = queue
+        self.plan_options = plan_options
+        self.narrate_options = narrate_options
         self.state = TurnState.GROUNDING
         self._logged_prefix: Messages | None = None
         #: Set when the model wrote a plan into its narration (issue #603).
@@ -301,7 +339,14 @@ class TurnEngine:
 
     # -- model calls ------------------------------------------------------
 
-    def _request_payload(self, call: str, messages: Messages, prefix: Messages) -> dict:
+    def _request_payload(
+        self,
+        call: str,
+        messages: Messages,
+        prefix: Messages,
+        options: Mapping[str, Any] | None,
+        response_format: Mapping[str, Any] | None,
+    ) -> dict:
         """What a model call sent, stored once per turn in full.
 
         The system prompt is stored by hash (the turn record keeps its text).
@@ -312,8 +357,12 @@ class TurnEngine:
         payload: dict[str, Any] = {
             "call": call,
             "model": self.model.name,
-            "options": dict(self.model.options),
+            "options": dict(self.model.options if options is None else options),
         }
+        if response_format is not None:
+            # Whether the call asked for a schema-held reply (tarmar-studio
+            # #251); the schema is the code's, so it is not stored each turn.
+            payload["constrained"] = True
         tail = messages[len(prefix) :]
         if self._logged_prefix is not None and prefix == self._logged_prefix:
             payload["prefix"] = "unchanged"
@@ -344,11 +393,30 @@ class TurnEngine:
         *,
         status: str,
         stream_tokens: bool,
-    ) -> Generator[TurnEvent, None, str]:
-        """Send one model call; yield its tokens or waits; return its text."""
+        answered_status: str | None = None,
+        options: Mapping[str, Any] | None = None,
+        response_format: Mapping[str, Any] | None = None,
+    ) -> Generator[TurnEvent, None, _Reply]:
+        """Send one model call; yield its tokens or waits; return its reply.
+
+        Args:
+            call: The call's name in the turn's record.
+            messages: What the model is sent.
+            prefix: The part of ``messages`` every call of the turn shares.
+            status: What a silence before the first token is reported as.
+            stream_tokens: Whether the reply's tokens go to the page.
+            answered_status: When given, a status frame said as the first
+                token arrives, and what any later silence is reported as
+                (tarmar-studio #251). Nothing is said for a call that fails
+                before its first token.
+            options: This call's ``options``; ``None`` sends the model's own.
+            response_format: The JSON schema to hold the reply to; ``None``
+                leaves it free.
+        """
         yield self._emit(
             TurnEvent(
-                events.MODEL_REQUEST, self._request_payload(call, messages, prefix)
+                events.MODEL_REQUEST,
+                self._request_payload(call, messages, prefix, options, response_format),
             )
         )
         raw_parts: list[str] = []
@@ -367,10 +435,13 @@ class TurnEngine:
         if self.queue is not None:
             self.queue.call_started()
         with _cut_off_is_out_of_time():
-            tokens = KeepAliveTokens(
-                self.model.stream(messages, stop_at=self.deadline),
-                self.keepalive_seconds,
+            source = self.model.stream(
+                messages,
+                stop_at=self.deadline,
+                options=options,
+                response_format=response_format,
             )
+            tokens = KeepAliveTokens(source, self.keepalive_seconds)
             try:
                 for token in tokens:
                     self._check_budget()
@@ -389,6 +460,9 @@ class TurnEngine:
                         answered = True
                         if self.queue is not None:
                             self.queue.served()
+                        if answered_status is not None:
+                            status = answered_status
+                            yield self._status(answered_status)
                     raw_parts.append(token)
                     visible = thinking.feed(token)
                     if visible is None:
@@ -416,8 +490,16 @@ class TurnEngine:
                     len(leak.removed),
                 )
         raw = "".join(raw_parts)
-        yield self._emit(TurnEvent(events.MODEL_RESPONSE, {"call": call, "raw": raw}))
-        return "".join(shown_parts)
+        # Read once the tokens have run out; a stream that does not say how
+        # it ended was not cut (tarmar-studio #251).
+        done_reason = getattr(source, "done_reason", None) or ""
+        yield self._emit(
+            TurnEvent(
+                events.MODEL_RESPONSE,
+                {"call": call, "raw": raw, "done_reason": done_reason},
+            )
+        )
+        return _Reply("".join(shown_parts), done_reason == DONE_REASON_LENGTH)
 
     # -- states -----------------------------------------------------------
 
@@ -429,43 +511,91 @@ class TurnEngine:
         campaign: CampaignBlock,
     ) -> Generator[TurnEvent, None, PlanReading]:
         yield self._enter(TurnState.PLANNING)
-        yield self._status(STATUS_PLANNING)
+        # "Reading" until the model's first word of a plan, then "deciding"
+        # (tarmar-studio #251): the prefill is most of the plan's wait.
+        words = refusal_words().turn_status
+        yield self._status(words.reading)
         prefix = request.prefix
         asked = [*prefix, plan_message(state, request.latest, request.policy)]
         reply = yield from self._call(
-            "plan", asked, prefix, status=STATUS_PLANNING, stream_tokens=False
+            "plan",
+            asked,
+            prefix,
+            status=words.reading,
+            stream_tokens=False,
+            answered_status=words.deciding,
+            options=self.plan_options,
+            response_format=PLAN_SCHEMA,
         )
         settled = self.executor.settled()
-        reading = self._read_plan(reply, request, lines, campaign, settled)
+        reading = self._read_reply(reply, request, lines, campaign, settled)
         if not reading.ok:
             yield self._emit(
                 TurnEvent(
-                    events.PLAN_REJECTED, {"attempt": 1, "errors": list(reading.errors)}
+                    events.PLAN_REJECTED,
+                    {"attempt": 1, "errors": list(reading.errors), "cut": reply.cut},
                 )
             )
             asked = [
                 *asked,
-                {"role": "assistant", "content": reply},
+                {"role": "assistant", "content": reply.text},
                 replan_message(reading.errors),
             ]
+            yield self._status(words.reading)
             reply = yield from self._call(
-                "replan", asked, prefix, status=STATUS_PLANNING, stream_tokens=False
+                "replan",
+                asked,
+                prefix,
+                status=words.reading,
+                stream_tokens=False,
+                answered_status=words.deciding,
+                options=self.plan_options,
+                response_format=PLAN_SCHEMA,
             )
             # The last reading: an action it cannot run costs that action
             # alone, never the turn (issue #222).
-            reading = self._read_plan(
+            reading = self._read_reply(
                 reply, request, lines, campaign, settled, second_reading=True
             )
             if not reading.ok:
                 yield self._emit(
                     TurnEvent(
                         events.PLAN_REJECTED,
-                        {"attempt": 2, "errors": list(reading.errors)},
+                        {
+                            "attempt": 2,
+                            "errors": list(reading.errors),
+                            "cut": reply.cut,
+                        },
                     )
                 )
                 return reading
         yield self._emit(TurnEvent(events.PLAN, _plan_payload(reading)))
         return reading
+
+    def _read_reply(
+        self,
+        reply: _Reply,
+        request: TurnRequest,
+        lines: Sequence[RosterLine],
+        campaign: CampaignBlock,
+        settled: Mapping[str, str],
+        *,
+        second_reading: bool = False,
+    ) -> PlanReading:
+        """Read a planning call's reply as :meth:`_read_plan` does, unless the
+        call stopped at its reply cap: a plan cut short is no plan, however
+        much of it parses, and is asked for again like one that does not
+        (tarmar-studio #251)."""
+        if reply.cut:
+            return PlanReading(errors=(PLAN_CUT_OFF,))
+        return self._read_plan(
+            reply.text,
+            request,
+            lines,
+            campaign,
+            settled,
+            second_reading=second_reading,
+        )
 
     def _read_plan(
         self,
@@ -514,10 +644,11 @@ class TurnEngine:
 
     def _narrate(
         self, request: TurnRequest, results: Sequence[str]
-    ) -> Generator[TurnEvent, None, str]:
+    ) -> Generator[TurnEvent, None, _Reply]:
         """Write the reply the player reads, from the results so far."""
         yield self._enter(TurnState.NARRATING)
-        yield self._status(STATUS_WRITING)
+        writing = refusal_words().turn_status.writing
+        yield self._status(writing)
         rulings = self.executor.rulings()
         narrate_state = state_block(
             request.policy,
@@ -541,8 +672,9 @@ class TurnEngine:
                     ),
                 ],
                 prefix,
-                status=STATUS_WRITING,
+                status=writing,
                 stream_tokens=True,
+                options=self.narrate_options,
             )
         )
 
@@ -657,7 +789,7 @@ class TurnEngine:
                 else:
                     outcome.plan_unreadable = True
                     results.append(PLAN_UNREADABLE)
-            narration = yield from self._narrate(request, results)
+            narrated = yield from self._narrate(request, results)
             # The model sometimes answers with the plan it wanted to run next
             # instead of planning it -- most often after seeing results it
             # wants to act on. Running it here is what stops the turn
@@ -682,7 +814,16 @@ class TurnEngine:
                     *request.known_results,
                     *(result.result for result in outcome.results),
                 ]
-                narration = yield from self._narrate(request, results)
+                narrated = yield from self._narrate(request, results)
+            # The reply saved is the last narration, so only its call's cut
+            # is the player's to hear about (tarmar-studio #251).
+            outcome.narration_cut = narrated.cut
+            if narrated.cut:
+                logger.warning(
+                    "GM narration stopped at its reply cap; kept, and the player "
+                    "is told (tarmar-studio #251)"
+                )
+            narration = narrated.text
             # A reply that was asked for a figure the records hold must
             # carry it. The model states one about two turns in three and
             # otherwise answers in prose with no number in it, so the server
@@ -719,10 +860,16 @@ class TurnEngine:
                 narration = with_open_choices(narration)
             outcome.narration = narration.strip()
             yield self._emit(
-                TurnEvent(events.NARRATION, {"text": outcome.narration}, visible=True)
+                TurnEvent(
+                    events.NARRATION,
+                    {"text": outcome.narration, "cut": outcome.narration_cut},
+                    visible=True,
+                )
             )
             yield self._enter(TurnState.COMMITTING)
-            outcome.session_id = request.commit(outcome.narration)
+            outcome.session_id = request.commit(
+                Narration(outcome.narration, cut=outcome.narration_cut)
+            )
             yield self._enter(TurnState.DONE, session_id=outcome.session_id)
             return outcome
         except TurnBudgetExceeded:

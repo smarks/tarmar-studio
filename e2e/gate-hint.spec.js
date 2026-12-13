@@ -31,16 +31,16 @@
  * and that everything fits.
  */
 
-const { test, expect } = require('./fixtures');
+const { test, expect, scrollsSideways } = require('./fixtures');
 const {
     PHONE_SCREEN, SMALL_PHONE_SCREEN, inEitherFont, expectTouchTarget,
 } = require('./phone-layout');
 const {
-    readDjangoJson,
-    runDjangoShell,
+    readDjangoJsonOnce,
     specClientAddress,
     clientAddressHeaders,
 } = require('./django');
+const { resetRateWindow } = require('./cleanup');
 
 const WRONG_PASSPHRASE = 'gandalf';
 
@@ -50,11 +50,15 @@ const WRONG_PASSPHRASE = 'gandalf';
  * `clientAddress` (common/gate.py, common/middleware.py), so neither is
  * retyped here. The shell prints its own "N objects imported" line first, so
  * the values follow a marker, the way seedCharacterFromExport reads an id.
+ * None of it changes under a running server, and `clientAddress` is the
+ * worker's own, so the shell runs once a worker (readDjangoJsonOnce, issue
+ * #319: each shell costs seconds under load), not once for each of the
+ * spec's tests.
  * @param {string} clientAddress
  * @returns {{hints: string[], wrongGuessesBeforeHint: number, path: string, counterKey: string, guessingBudget: number, helpAddress: string}}
  */
 function gateHintSettings(clientAddress) {
-    return readDjangoJson(`
+    return readDjangoJsonOnce(`
 import json
 from django.conf import settings
 from common.gate import GATE_PATH
@@ -91,15 +95,6 @@ async function guessWrong(page, path) {
     return answer;
 }
 
-/** Release the wrong guesses this spec charged against its own address. */
-function releaseGateGuesses(counterKey) {
-    runDjangoShell(`
-from common.models import RateLimitCounter
-deleted, _ = RateLimitCounter.objects.filter(key=${JSON.stringify(counterKey)}).delete()
-print(f'Released {deleted} gate counter row(s) for the spec client')
-`);
-}
-
 test('the gate offers its hint under the refusal after enough wrong guesses', async ({ browser }, testInfo) => {
     // The shared `page` fixture answers the gate before every test, so a
     // visitor who has not is a context of this spec's own, arriving from this
@@ -128,7 +123,7 @@ test('the gate offers its hint under the refusal after enough wrong guesses', as
     } finally {
         // The release first: it is what the header promises, and it must not
         // depend on the browser context closing cleanly.
-        releaseGateGuesses(counterKey);
+        resetRateWindow(counterKey);
         await context.close();
     }
 });
@@ -171,14 +166,12 @@ const FIELD_FONT_SIZE = 16;
  * @param {string} state - names the state in a failure
  */
 async function expectToFit(page, screen, state) {
-    const size = await page.evaluate(() => ({
-        pageWidth: document.documentElement.scrollWidth,
-        pageHeight: document.documentElement.scrollHeight,
-        screenWidth: document.documentElement.clientWidth,
-        screenHeight: window.innerHeight,
-    }));
-    expect(size.pageWidth, `${state}: scrolls sideways`).toBeLessThanOrEqual(size.screenWidth);
+    expect(await scrollsSideways(page), `${state}: scrolls sideways`).toBe(false);
     if (screen.oneScreen) {
+        const size = await page.evaluate(() => ({
+            pageHeight: document.documentElement.scrollHeight,
+            screenHeight: window.innerHeight,
+        }));
         expect(size.pageHeight, `${state}: taller than the screen`).toBeLessThanOrEqual(size.screenHeight);
     }
 }
@@ -331,7 +324,7 @@ for (const screen of PHONE_SCREENS) {
             }
             await expectToFitWithAnyHint(page, screen, hints, 'the lockout page');
         } finally {
-            releaseGateGuesses(counterKey);
+            resetRateWindow(counterKey);
             await context.close();
         }
     });

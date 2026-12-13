@@ -8,9 +8,8 @@ running, and cannot send into the session until it lands.
 """
 
 import json
-import time
 from datetime import timedelta
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 from django.conf import settings
 from django.test import override_settings
@@ -23,7 +22,7 @@ from .models import PLACEHOLDER_SESSION_NAME, GMSession, GMTurnRecord
 from .refusal_words import refusal_words
 from .retrieval import INTERRUPTED_KIND, PROCEDURE_KIND
 from .testing import gm_replies
-from .tests import FakeMonotonicClock, SlowFakeStream
+from .tests import FakeMonotonicClock, SlowFakeStream, turn_clock
 from .turn_record import (
     REFUSED_SESSION_BUSY,
     RUNNING_TURN_GRACE_SECONDS,
@@ -322,11 +321,9 @@ class DisconnectedTurnBudgetTest(BaseTestCase):
             after=["a-late-token", "a-later-token"],
             clock=clock,
         )
-        view_time = Mock(wraps=time, monotonic=clock)
         with (
             patch("gm.turn_engine.model.ollama_client.stream_chat", slow),
-            patch("gm.views.time", view_time),
-            patch("gm.turn_engine.engine.time", view_time),
+            turn_clock(clock),
             self.assertLogs("gm.views", level="WARNING") as logs,
         ):
             response = self.client.post(
@@ -339,7 +336,7 @@ class DisconnectedTurnBudgetTest(BaseTestCase):
             response.close()
 
         # The stall comes while the turn plans, so nothing was written yet.
-        self.assertEqual(first, {"status": "planning"})
+        self.assertEqual(first, {"status": refusal_words().turn_status.reading})
         self.assertIn("passed its 0.05s budget", "\n".join(logs.output))
         self.assertNotIn("a-later-token", slow.emitted)
         self.assertTrue(slow.closed)

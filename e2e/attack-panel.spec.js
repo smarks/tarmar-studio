@@ -18,6 +18,7 @@ const {
     test, expect, loginAs, seedCharacterFromExport, TEST_USER,
     untilAnswered,
     POSTS,
+    breakdownValue,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const {
@@ -78,17 +79,10 @@ const ATTACK_CHARACTER = {
  * Give the player ATTACK_CHARACTER and land on its edit page. Seeded rather
  * than imported: a player's import keeps no rolled or earned value (#744).
  * @param {import('@playwright/test').Page} page
- * @returns {Promise<string>} The character's id.
+ * @returns {Promise<number>} The character's id.
  */
 async function importAttackCharacter(page) {
     return seedCharacterFromExport(page, TEST_USER, ATTACK_CHARACTER);
-}
-
-/** The breakdown row whose label is `label`, as its value text. */
-function breakdownValue(page, label) {
-    return page
-        .locator(`#attack-breakdown li:has(.attack-label:text-is("${label}")) .attack-value`)
-        .first();
 }
 
 test.describe('Attack Resolution panel', () => {

@@ -40,18 +40,40 @@ print(f'Deleted {battles} guest battle object(s) and {drafts} guest draft object
 }
 
 /**
+ * The Python that closes one rate window: the counter row under the key
+ * `keyExpression` evaluates to. The one spelling of that delete, for a spec
+ * that runs it alone (resetRateWindow) or in a shell with more to do.
+ * @param {string} keyExpression - a Python expression, such as a key as a
+ *     JSON literal or a prefix the server declares plus an address
+ * @returns {string}
+ */
+function rateWindowResetScript(keyExpression) {
+    return `
+from common.models import RateLimitCounter
+
+RateLimitCounter.objects.filter(key=${keyExpression}).delete()
+`;
+}
+
+/**
  * The Python that resets the guest-battle rate window for `clientAddress`.
  * @param {string} clientAddress
  */
 function guestRateResetScript(clientAddress) {
     return `
 from battle.limits import GUEST_RATE_KEY_PREFIX
-from common.models import RateLimitCounter
+${rateWindowResetScript(`GUEST_RATE_KEY_PREFIX + ${JSON.stringify(clientAddress)}`)}`;
+}
 
-RateLimitCounter.objects.filter(
-    key=GUEST_RATE_KEY_PREFIX + ${JSON.stringify(clientAddress)}
-).delete()
-`;
+/**
+ * Close the rate window counted under `counterKey`, a key the server built
+ * (e.g. common.decorators.signed_in_rate_limit_key or
+ * common.middleware.gate_counter_key), so a spec that spent an allowance or a
+ * budget of guesses gives it back (issues #174, #320). Only that key's window.
+ * @param {string} counterKey
+ */
+function resetRateWindow(counterKey) {
+    runDjangoShell(rateWindowResetScript(JSON.stringify(counterKey)));
 }
 
 /**
@@ -79,4 +101,6 @@ module.exports = {
     E2E_GUEST_BATTLE_PREFIX,
     deleteGuestTestBattles,
     resetGuestBattleRate,
+    rateWindowResetScript,
+    resetRateWindow,
 };

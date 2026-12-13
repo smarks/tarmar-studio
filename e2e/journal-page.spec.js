@@ -22,7 +22,7 @@ const { test, expect, loginAs, scrollsSideways } = require('./fixtures');
 const {
     PHONE_SCREEN, SMALL_PHONE_SCREEN, LAPTOP_SCREEN, inEitherFont, expectTouchTarget,
 } = require('./phone-layout');
-const { specAccount, createLongNamedPlayer, deleteSpecAccountsScript } = require('./accounts');
+const { specAccount, longNamedPlayer, specAccountsScript, deleteSpecAccountsScript } = require('./accounts');
 const { runDjangoShell, readDjangoJson } = require('./django');
 const { violations, describe } = require('./axe');
 
@@ -58,7 +58,10 @@ const BATTLE_NAME = 'Bridge at dusk';
  *     oldest first
  */
 function seedJournal(account, { characters = true, longNames = false } = {}) {
-    return readDjangoJson(`
+    // A run that was killed may have left the account behind, journal and
+    // all: the same shell deletes it first, so a test pays one shell to start
+    // clean, not two (issue #319: each shell costs seconds under load).
+    return readDjangoJson(`${deleteSpecAccountsScript([account])}${specAccountsScript([account])}
 import json
 from django.contrib.auth import get_user_model
 from django.urls import reverse
@@ -73,9 +76,7 @@ def named(model, name):
         return name
     return name.replace(' ', '-').ljust(model._meta.get_field('name').max_length, 'w')
 
-user, _created = get_user_model().objects.get_or_create(username=${JSON.stringify(account.username)})
-user.set_password(${JSON.stringify(account.password)})
-user.save()
+user = get_user_model().objects.get(username=${JSON.stringify(account.username)})
 party_path = ''
 character_names = []
 if ${characters ? 'True' : 'False'}:
@@ -101,8 +102,6 @@ print('JOURNAL', json.dumps({'partyPath': party_path, 'characterNames': characte
  */
 async function withJournalOf(page, testInfo, options, body) {
     const account = specAccount('journal-keeper', 'journal-pass-312', testInfo);
-    // A run that was killed may have left the account behind, journal and all.
-    runDjangoShell(deleteSpecAccountsScript([account]));
     try {
         const journal = seedJournal(account, options);
         await loginAs(page, account);
@@ -288,10 +287,8 @@ test.describe('the journal of a player with characters', () => {
     });
 
     test('names as long as each can be, with no space in them, never push the page sideways', async ({ page }, testInfo) => {
-        const player = createLongNamedPlayer(testInfo);
-        // A run that was killed may have left the account behind, journal and
-        // all; seedJournal makes it again under the same name.
-        runDjangoShell(deleteSpecAccountsScript([player]));
+        // seedJournal makes the account, in the shell that seeds its journal.
+        const player = longNamedPlayer(testInfo);
         try {
             const { characterNames } = seedJournal(player, { longNames: true });
             for (const [place, name] of characterNames.entries()) {

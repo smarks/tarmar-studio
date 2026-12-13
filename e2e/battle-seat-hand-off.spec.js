@@ -15,8 +15,10 @@
 
 const { test, expect, submitPassphrase, loginAs, untilAnswered, POSTS } = require('./fixtures');
 const { readDjangoJson, runDjangoShell } = require('./django');
+const { specAccountsScript } = require('./accounts');
 const { startCoverage, stopCoverage } = require('./coverage');
 const { uniqueStamp } = require('./unique-name');
+const { rosterCard } = require('./battle-turn');
 
 const WORKER = Number(process.env.TEST_PARALLEL_INDEX || 0);
 const ACCOUNT_PREFIX = `seat60-p${WORKER}-`;
@@ -40,15 +42,15 @@ function seed() {
     const stamp = `${ACCOUNT_PREFIX}${uniqueStamp()}`;
     const master = { username: `${stamp}-gm`, password: 'seat60-master-pass' };
     const owner = { username: `${stamp}-new`, password: 'seat60-owner-pass' };
-    const seeded = readDjangoJson(`
-import json
+    const seeded = readDjangoJson(`${specAccountsScript([{ ...master, dm: true }, owner])}
 from django.contrib.auth import get_user_model
+import json
 from battle import control
 from battle.services import create_battle, take_seat
 from common.test_helpers import create_character
 User = get_user_model()
-master = User.objects.create_user(username=${JSON.stringify(master.username)}, password=${JSON.stringify(master.password)}, is_dm=True)
-owner = User.objects.create_user(username=${JSON.stringify(owner.username)}, password=${JSON.stringify(owner.password)}, is_player=True)
+master = User.objects.get(username=${JSON.stringify(master.username)})
+owner = User.objects.get(username=${JSON.stringify(owner.username)})
 wren = create_character(owner, name=${JSON.stringify(`Wren ${stamp}`)})
 sable = create_character(owner, name=${JSON.stringify(`Sable ${stamp}`)})
 own = create_battle(owner, name=${JSON.stringify(`First fight ${stamp}`)}, count=1, seed=1, character_ids=(wren.pk,), auto_start=True)
@@ -60,10 +62,6 @@ take_seat(held.pk, held.combatants.get(character=sable).pk, game_master=master)
 print("seeded " + json.dumps({"own": own.pk, "held": held.pk}))
 `, 'seeded');
     return { master, owner, stamp, ...seeded };
-}
-
-function card(page, name) {
-    return page.locator('#battle-roster .combatant-card', { hasText: name });
 }
 
 /**
@@ -107,14 +105,14 @@ users.delete()
 
         // The newcomer's own battle: nobody else sits in Wren's seat.
         await page.goto(`/tarmar/battles/${run.own}/`);
-        const wren = card(page, `Wren ${run.stamp}`);
+        const wren = rosterCard(page, `Wren ${run.stamp}`);
         await expect(wren).toBeVisible();
         await expect(wren.locator('.seat-hand-off')).toHaveCount(0);
 
         // The Game Master's battle: he holds Sable's seat, so the owner may
         // take it back, and the button stays inside the card.
         await page.goto(`/tarmar/battles/${run.held}/`);
-        const sable = card(page, `Sable ${run.stamp}`);
+        const sable = rosterCard(page, `Sable ${run.stamp}`);
         await expectFitsItsCard(page, sable, RETURN_LABEL);
         await untilAnswered(sable, POSTS.seatReturn, () => sable.getByRole('button', { name: RETURN_LABEL }).click());
         await expect(sable.getByRole('button', { name: RETURN_LABEL })).toHaveCount(0);
@@ -127,7 +125,7 @@ users.delete()
             await submitPassphrase(master);
             await loginAs(master, run.master);
             await master.goto(`/tarmar/battles/${run.held}/`);
-            await expectFitsItsCard(master, card(master, `Sable ${run.stamp}`), TAKE_LABEL);
+            await expectFitsItsCard(master, rosterCard(master, `Sable ${run.stamp}`), TAKE_LABEL);
             await stopCoverage(master, `${testInfo.title} (Game Master context)`);
         } finally {
             await context.close();

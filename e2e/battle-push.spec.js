@@ -102,6 +102,7 @@ const {
 } = require('./wizard-stage');
 const { readDjangoJson, readDjangoShell, runDjangoShell } = require('./django');
 const { menuWords, menuLine, sentencePattern } = require('./turn-menu');
+const { battleIdFromUrl, optionRow } = require('./battle-turn');
 
 /**
  * The turns' seed for the Runaway branch (tarmar-engine #30), set after the
@@ -791,7 +792,7 @@ test.describe('Pushing mana into a cast', () => {
             name: battleName, seed: BATTLE_SEED, playerSeats: 2,
         });
         await expect(adminPage.locator('#battle-status')).toHaveText('Lobby');
-        const battleId = Number(new URL(adminPage.url()).pathname.match(/battles\/(\d+)\//)[1]);
+        const battleId = battleIdFromUrl(adminPage);
 
         // The defender: the test user's wizard, in a context of its own.
         const playerContext = await browser.newContext();
@@ -893,9 +894,7 @@ test.describe('Pushing mana into a cast', () => {
             {
                 page: playerPage,
                 choose: async () => {
-                    await playerPage.locator('#turn-panel .turn-option', {
-                        has: playerPage.locator('.turn-option-name', { hasText: /^DODGE$/ }),
-                    }).click();
+                    await optionRow(playerPage, 'DODGE').click();
                     await confirmTurn(playerPage.locator('#turn-panel .turn-confirm'));
                 },
             },

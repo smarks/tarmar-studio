@@ -44,10 +44,10 @@ from accounts.wording import (
     pages_words,
 )
 from battle.wording import battle_list_lede
-from common.roles import ROLE_PLACEHOLDER_VALUES
 from common.test_helpers import (
     ARENA_HOST,
     BaseTestCase,
+    filled_as_printed,
     main_of,
     menu_of,
     with_arena_host,
@@ -498,9 +498,6 @@ class TheHomePagesWordsFollowTheConfigurationTest(HomePageTestCase):
 
     def test_each_row_reads_its_name_its_line_and_its_label(self) -> None:
         """A line may name a role, which is filled with the configured name."""
-        roles = " ".join(
-            ROLE_PLACEHOLDER_VALUES[name] for name in sorted(ROLE_PLACEHOLDER_VALUES)
-        )
         rows = {key: markup for key, _account, markup in GUIDE_ROW.findall(self.home())}
 
         for entry in GUIDE_ENTRIES:
@@ -510,8 +507,9 @@ class TheHomePagesWordsFollowTheConfigurationTest(HomePageTestCase):
                 self.assertIn(f">guide_accounts.{entry.account}</strong>", markup)
                 if entry.key != BATTLES_KEY:
                     self.assertIn(
-                        f'<span class="guide-line">guide_lines.{entry.key} '
-                        f"{escape(roles)}</span>",
+                        '<span class="guide-line">'
+                        f"{filled_as_printed(getattr(FIXED_WORDS.guide_lines, entry.key))}"
+                        "</span>",
                         markup,
                     )
         self.assertIn(

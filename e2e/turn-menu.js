@@ -15,6 +15,7 @@
 
 const { escaped } = require('./fixtures');
 const { rulingWords } = require('./rulings');
+const { fieldName, sentencePieces } = require('./sentences');
 
 /** The menu's tables once read, for every later call in this process. */
 let readWords = null;
@@ -47,16 +48,16 @@ function menuWords() {
  * @returns {string}
  */
 function sentencePattern(sentence, fills = {}) {
-    return sentence.split(/(\{\{|\}\}|\{\w+\})/).map((part) => {
+    return sentencePieces(sentence).map((part) => {
         if (part === '{{') {
             return '\\{';
         }
         if (part === '}}') {
             return '\\}';
         }
-        const field = part.match(/^\{(\w+)\}$/);
-        if (field) {
-            return fillFor(fills, field[1]);
+        const name = fieldName(part);
+        if (name !== null) {
+            return fillFor(fills, name);
         }
         return escaped(part);
     }).join('');
@@ -80,6 +81,21 @@ function fillFor(fills, name) {
  */
 function menuLine(sentence, fills = {}) {
     return new RegExp(`^${sentencePattern(sentence, fills)}$`);
+}
+
+/**
+ * A line of the page that is ``sentence`` filled, each named field by the
+ * text given for it, escaped, and any other by anything. For the exact
+ * string, with every field required, use sentences.js' filledSentence.
+ * @param {string} sentence - a configured sentence
+ * @param {Object<string, string|number>} fills - the text, not a pattern
+ * @returns {RegExp}
+ */
+function filledSentencePattern(sentence, fills) {
+    const patterns = Object.fromEntries(
+        Object.entries(fills).map(([name, value]) => [name, escaped(String(value))])
+    );
+    return new RegExp(sentencePattern(sentence, patterns));
 }
 
 /**
@@ -135,4 +151,4 @@ function classicOdds(fills = {}) {
     return anyOdds(menuWords().classic, CLASSIC_ODDS_KEY, fills);
 }
 
-module.exports = { menuWords, sentencePattern, menuLine, tarmarOdds, classicOdds };
+module.exports = { menuWords, sentencePattern, menuLine, filledSentencePattern, tarmarOdds, classicOdds };

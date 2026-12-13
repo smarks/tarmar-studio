@@ -19,8 +19,8 @@ test.describe('A dead character\'s sheet', () => {
 from django.contrib.auth import get_user_model
 from characters.models import Character
 from common.test_helpers import CHARACTER_DEFAULTS
-user = get_user_model().objects.get(username='${TEST_USER.username}')
-values = dict(CHARACTER_DEFAULTS, name='${name}', free_skill_points=1)
+user = get_user_model().objects.get(username=${JSON.stringify(TEST_USER.username)})
+values = dict(CHARACTER_DEFAULTS, name=${JSON.stringify(name)}, free_skill_points=1)
 print('CHARACTER', Character.objects.create(user=user, **values).pk)
 `.trim().replace(/\n/g, '; '));
         const match = output.match(/CHARACTER (\d+)/);

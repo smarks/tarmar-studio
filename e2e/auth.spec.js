@@ -2,7 +2,7 @@
  * E2E tests for authentication flows.
  */
 
-const { test, expect, TEST_USER, loginAs, logout } = require('./fixtures');
+const { test, expect, TEST_USER, loginAs, logout, scrollsSideways } = require('./fixtures');
 const { uniqueStamp } = require('./unique-name');
 
 test.describe('Authentication', () => {
@@ -176,10 +176,7 @@ test.describe('Header identity block', () => {
         expect(logo.height).toBeLessThan(40);
 
         // Nothing pushes the header wider than the phone.
-        const scrollWidth = await adminPage.evaluate(
-            () => document.documentElement.scrollWidth
-        );
-        expect(scrollWidth).toBeLessThanOrEqual(390);
+        expect(await scrollsSideways(adminPage)).toBe(false);
     });
 
     test('shares the top row with the logo at desktop width', async ({ adminPage }) => {

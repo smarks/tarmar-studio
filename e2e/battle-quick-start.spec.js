@@ -18,7 +18,7 @@ const {
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { readDjangoShell, runDjangoShell } = require('./django');
-const { specAccount, deleteSpecAccountsScript } = require('./accounts');
+const { specAccount, specAccountsScript, deleteSpecAccountsScript } = require('./accounts');
 const { battleWord, rulingWords } = require('./rulings');
 const { menuWords, sentencePattern, menuLine } = require('./turn-menu');
 
@@ -38,15 +38,10 @@ const newcomerFor = (label, testInfo) =>
  * @param {string} characterName
  */
 function seedNewcomer(account, characterName) {
-    const seeded = readDjangoShell(`
+    const seeded = readDjangoShell(`${deleteSpecAccountsScript([account])}${specAccountsScript([account])}
 from django.contrib.auth import get_user_model
-from battle.models import Battle
 from common.test_helpers import create_character
-User = get_user_model()
-stale = User.objects.filter(username=${JSON.stringify(account.username)})
-Battle.objects.filter(created_by__in=stale).delete()
-stale.delete()
-user = User.objects.create_user(username=${JSON.stringify(account.username)}, password=${JSON.stringify(account.password)})
+user = get_user_model().objects.get(username=${JSON.stringify(account.username)})
 create_character(user, name=${JSON.stringify(characterName)})
 print('NEWCOMER', user.pk)
 `);
@@ -257,14 +252,7 @@ const gameMasterFor = (testInfo) =>
  * @param {{username: string, password: string}} account
  */
 function seedGameMaster(account) {
-    runDjangoShell(`
-from django.contrib.auth import get_user_model
-User = get_user_model()
-user, _created = User.objects.get_or_create(username=${JSON.stringify(account.username)})
-user.set_password(${JSON.stringify(account.password)})
-user.is_dm = True
-user.save()
-`);
+    runDjangoShell(specAccountsScript([{ ...account, dm: true }]));
 }
 
 test.describe('A quick start seats its player (#237)', () => {

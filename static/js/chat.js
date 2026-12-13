@@ -160,16 +160,32 @@ const sendBtn = document.getElementById('send-btn');
 
 let isStreaming = false;
 
-// The last GM reply's raw markdown, read before the loop below renders it
-// away, so a reloaded session can get its choice bar back (issue #342). Only
-// a reply that is the last message in the history still holds an open
-// question, so nothing is captured when the player spoke last.
-const historyMessageDivs = messagesEl.querySelectorAll('.message');
-const lastHistoryMessageDiv = historyMessageDivs[historyMessageDivs.length - 1] || null;
-const lastHistoryReplyMarkdown =
-  lastHistoryMessageDiv && lastHistoryMessageDiv.classList.contains('assistant')
-    ? lastHistoryMessageDiv.querySelector('.message-content').textContent
-    : '';
+/** A history entry the app wrote, not the Game Master (the template's `notice`). */
+const NOTICE_ENTRY = '.message.notice';
+
+/**
+ * The reply that still holds an open question: the last history entry that
+ * is not a notice, when it is the Game Master's reply (issue #342). Read
+ * before the replies are rendered away, so its raw markdown is still there.
+ * A notice is the app speaking, so one filed after the reply (a narration
+ * cut at its length limit, tarmar-studio #251) leaves the question open;
+ * nothing is open when the player spoke last.
+ *
+ * @param {Element[]} entries - history entries, oldest first
+ * @returns {{entry: Element, markdown: string}|null} the reply's wrapper and
+ *   its raw markdown, or null when no reply holds an open question
+ */
+function openReply(entries) {
+  const spoken = entries.filter((entry) => !entry.matches(NOTICE_ENTRY));
+  const last = spoken[spoken.length - 1];
+  const content = last && last.matches('.message.assistant')
+    ? last.querySelector(':scope > .message-content[data-markdown]') : null;
+  return content ? { entry: last, markdown: content.textContent } : null;
+}
+
+// Read before the loop below renders the replies, so a reloaded session can
+// get its choice bar back.
+const lastHistoryReply = openReply(Array.from(messagesEl.querySelectorAll('.message')));
 
 // Render markdown in all existing assistant messages on page load
 document.querySelectorAll('[data-markdown]').forEach(el => {
@@ -985,10 +1001,7 @@ async function showConversationAsStored() {
   const fragment = holder.content;
   if (!fragment.children.length) return false;
   // Read before the replies are rendered away, as the page's load does.
-  const lastEntry = fragment.lastElementChild;
-  const lastReply = lastEntry.matches('.message.assistant')
-    ? lastEntry.querySelector(':scope > .message-content[data-markdown]') : null;
-  const lastMarkdown = lastReply ? lastReply.textContent : '';
+  const lastReply = openReply(Array.from(fragment.children));
   fragment.querySelectorAll('[data-markdown]').forEach((element) => {
     element.innerHTML = renderMarkdown(element.textContent);
   });
@@ -1001,7 +1014,7 @@ async function showConversationAsStored() {
   const below = Array.from(messagesEl.children)
     .find((child) => !heldWhenAsked.has(child) && !heldBeforeTurn(child, since)) || null;
   messagesEl.insertBefore(fragment, below);
-  if (lastMarkdown) offerChoices(lastEntry, lastMarkdown);
+  if (lastReply) offerChoices(lastReply.entry, lastReply.markdown);
   scrollToBottom();
   return true;
 }
@@ -1308,6 +1321,11 @@ async function streamMessage(body) {
   // the seconds on the status line only ever climb.
   let elapsedShown = 0;
 
+  // The server's last word for what the turn is doing, without its seconds.
+  // A token puts it back on the line, over a step this page named itself;
+  // the page has no word of its own for writing (tarmar-studio #251).
+  let serverActivity = null;
+
   try {
     const resp = await postWithCsrf(STREAM_URL, csrfToken(),
                                     { ...body, mode: sessionMode });
@@ -1376,12 +1394,13 @@ async function streamMessage(body) {
         }
 
         // What the GM is doing when nothing is arriving to show (issue #569):
-        // planning, running a step, or writing (issue #590). The words are the
+        // reading, deciding, running a step, or writing (issues #590, #251). The words are the
         // server's own and are shown as text, never as markup. A frame
         // carrying `elapsed` says how long the turn has been going, which is
         // how a slow plan shows it is alive. A frame carrying `busy` is a
         // turn waiting behind other tables' turns for the one model, and
         // that whole line, the server's, is shown instead (issue #64).
+        if (data.status) serverActivity = data.status;
         if (data.busy) {
           showStatusLine(data.busy);
         } else if (data.status) {
@@ -1400,7 +1419,7 @@ async function streamMessage(body) {
             contentDiv = addMessage('assistant', '');
           }
           fullText += data.token;
-          setWorkingStatus('writing');
+          if (serverActivity) setWorkingStatus(serverActivity);
           contentDiv.innerHTML = renderMarkdown(fullText);
           scrollToBottom();
         }
@@ -2097,8 +2116,8 @@ function showHelp() {
 
 // A reloaded session whose last message is a GM choice prompt gets its bar
 // back (issue #342). Runs here, after every definition it depends on.
-if (lastHistoryReplyMarkdown) {
-  offerChoices(lastHistoryMessageDiv, lastHistoryReplyMarkdown);
+if (lastHistoryReply) {
+  offerChoices(lastHistoryReply.entry, lastHistoryReply.markdown);
 }
 
 // A turn this session was still running when the page loaded (issue #515):

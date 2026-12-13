@@ -271,10 +271,6 @@ class GateRateLimitBucketTest(TestCase):
     WRONG_PASSPHRASE = "gandalf"
     ATTEMPTS_BEFORE_BLOCK = 10
 
-    def setUp(self):
-        cache.clear()
-        self.addCleanup(cache.clear)
-
     def _guess(self, **meta):
         return self.client.post(
             self.GATE_URL, {"passphrase": self.WRONG_PASSPHRASE}, **meta

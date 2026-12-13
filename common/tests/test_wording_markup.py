@@ -10,8 +10,10 @@ the sentence for one of a thing or for any other number.
 """
 
 from django.test import SimpleTestCase
+from django.utils.html import escape
 from django.utils.safestring import SafeString, mark_safe
 
+from common.roles import GAME_MASTER
 from common.wording import counted, fill_with_markup, link_markup
 
 
@@ -106,6 +108,18 @@ class FillWithMarkupTest(SimpleTestCase):
         line = fill_with_markup("Hello, {name}.", name="{name} {0} {other}")
 
         self.assertEqual(line, "Hello, {name} {0} {other}.")
+
+    def test_a_role_the_sentence_names_is_filled_from_the_configuration(self) -> None:
+        line = fill_with_markup(
+            "Ask the {game_master} at {address}.", address=mark_safe("<i>the table</i>")
+        )
+
+        self.assertEqual(line, f"Ask the {escape(GAME_MASTER)} at <i>the table</i>.")
+
+    def test_a_caller_may_not_fill_a_role(self) -> None:
+        """A role's name is the configuration's, as with_role_names holds it."""
+        with self.assertRaises(TypeError):
+            fill_with_markup("Ask the {game_master}.", game_master="anyone")
 
 
 class CountedTest(SimpleTestCase):

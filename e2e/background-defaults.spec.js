@@ -21,7 +21,7 @@ function unrolledCharacterId() {
 import json
 from django.contrib.auth import get_user_model
 from characters.models import Character
-user = get_user_model().objects.get(username='${TEST_ADMIN.username}')
+user = get_user_model().objects.get(username=${JSON.stringify(TEST_ADMIN.username)})
 character = Character.objects.create(user=user, name='Default Testwright', provenance_recorded=False, location_recorded=False, wealth_recorded=False)
 print("CHARACTER " + json.dumps(character.pk))
 `, 'CHARACTER');

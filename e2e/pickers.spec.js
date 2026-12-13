@@ -17,9 +17,12 @@
  * parties out of the battle setup and hook generator pickers.
  */
 
-const { test, expect, loginAs, searchPicker, chooseToAttach } = require('./fixtures');
+const {
+    test, expect, loginAs, searchPicker, chooseToAttach, scrollsSideways,
+} = require('./fixtures');
 const { runDjangoShell, readDjangoShell } = require('./django');
 const { specAccount, deleteSpecAccountsScript } = require('./accounts');
+const { freshGmPlayersScript } = require('./gm-session');
 const { ROLE_NAMES } = require('./role-names');
 
 const PAGE_SIZE = 50;
@@ -39,25 +42,19 @@ test.describe('Searchable pickers reach every row (#864)', () => {
     test.beforeEach(({}, testInfo) => {
         PLAYER = playerFor(testInfo);
         PREFIX = `Shelf w${testInfo.parallelIndex}r${testInfo.repeatEachIndex}`;
-        runDjangoShell(`
+        runDjangoShell(`${freshGmPlayersScript([PLAYER])}
 from datetime import timedelta
 from django.contrib.auth import get_user_model
 from django.utils import timezone
 from characters.models import Character
 from common.test_helpers import create_character
-from gm.models import GMSession
 from parties.models import Party
-User = get_user_model()
-player, _ = User.objects.get_or_create(username=${JSON.stringify(PLAYER.username)})
-player.is_dm = False
-player.set_password(${JSON.stringify(PLAYER.password)})
-player.save()
-GMSession.objects.filter(user=player).delete()
+player = get_user_model().objects.get(username=${JSON.stringify(PLAYER.username)})
 Party.objects.filter(owner=player).delete()
 Character.objects.filter(user=player).delete()
 start = timezone.now() - timedelta(days=1)
 for number in range(${MADE}):
-    made = create_character(player, name=f"${PREFIX} {number:03d}")
+    made = create_character(player, name=${JSON.stringify(PREFIX)} + f" {number:03d}")
     Character.objects.filter(pk=made.pk).update(created_at=start + timedelta(minutes=number))
 Party.objects.create(name=${JSON.stringify(`${PREFIX} Party`)}, owner=player)
 `);
@@ -158,11 +155,7 @@ Party.objects.create(name=${JSON.stringify(`${PREFIX} Party`)}, owner=player)
         expect(search.y).toBeGreaterThanOrEqual(bottom(select));
         expect(search.width).toBeGreaterThan(375 / 2);
 
-        const scroll = await page.evaluate(() => ({
-            scrollWidth: document.documentElement.scrollWidth,
-            clientWidth: document.documentElement.clientWidth,
-        }));
-        expect(scroll.scrollWidth).toBeLessThanOrEqual(scroll.clientWidth);
+        expect(await scrollsSideways(page)).toBe(false);
 
         // Typing in it still searches.
         await searchPicker(page, '#session-menu-picker-search', 'no such session');
@@ -184,11 +177,7 @@ Party.objects.create(name=${JSON.stringify(`${PREFIX} Party`)}, owner=player)
             expect(box.x).toBeGreaterThanOrEqual(0);
             expect(box.x + box.width).toBeLessThanOrEqual(375);
         }
-        const scroll = await adminPage.evaluate(() => ({
-            scrollWidth: document.documentElement.scrollWidth,
-            clientWidth: document.documentElement.clientWidth,
-        }));
-        expect(scroll.scrollWidth).toBe(scroll.clientWidth);
+        expect(await scrollsSideways(adminPage)).toBe(false);
     });
 
     test('a search that matches nothing says so in the picker', async ({ page }) => {
@@ -211,7 +200,7 @@ player = get_user_model().objects.get(username=${JSON.stringify(PLAYER.username)
 start = timezone.now() - timedelta(days=2)
 sessions = []
 for number in range(${MADE}):
-    session = GMSession.objects.create(name=f"${PREFIX} night {number:03d}", user=player)
+    session = GMSession.objects.create(name=${JSON.stringify(PREFIX)} + f" night {number:03d}", user=player)
     GMSession.objects.filter(pk=session.pk).update(updated_at=start + timedelta(minutes=number))
     sessions.append(session.pk)
 character = Character.objects.get(user=player, name=${JSON.stringify(nameOf(MADE - 1))})

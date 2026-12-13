@@ -7,6 +7,7 @@ from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.forms import ModelForm
 from django.http import HttpRequest
 
+from .forms import AdminNewPasswordForm
 from .models import (
     EMAIL_VERIFIED_FIELD,
     PENDING_EMAIL_FIELDS,
@@ -92,6 +93,8 @@ class UserAdmin(BaseUserAdmin):
     fieldsets = change_page_fieldsets(admin_words().user_admin)
     add_fieldsets = add_page_fieldsets(admin_words().user_admin)
     readonly_fields = PENDING_EMAIL_FIELDS
+    # The set-password page writes the password column alone (issue #247).
+    change_password_form = AdminNewPasswordForm
 
     def get_fieldsets(self, request: HttpRequest, obj: User | None = None) -> Fieldsets:
         """The add page's fieldsets for a new account, else the change page's.
@@ -120,6 +123,11 @@ class UserAdmin(BaseUserAdmin):
         change from the empty initial, and the flag starts False, so a new
         account's address is confirmed only when the operator ticks it.
 
+        A change writes only the columns the operator changed (issue #247):
+        a bare save writes back every column as this request read the
+        account, and would put back a password reset, a sign-in's
+        ``last_login`` or a role changed elsewhere while it ran.
+
         Args:
             request: The admin request.
             obj: The account being saved.
@@ -131,4 +139,11 @@ class UserAdmin(BaseUserAdmin):
             and EMAIL_VERIFIED_FIELD not in form.changed_data
         ):
             obj.email_verified = False
-        super().save_model(request, obj, form, change)
+        if not change:
+            super().save_model(request, obj, form, change)
+            return
+        columns = {field.name for field in obj._meta.concrete_fields}
+        changed_columns = {name for name in form.changed_data if name in columns}
+        if User.EMAIL_FIELD in changed_columns:
+            changed_columns.add(EMAIL_VERIFIED_FIELD)
+        obj.save(update_fields=changed_columns)

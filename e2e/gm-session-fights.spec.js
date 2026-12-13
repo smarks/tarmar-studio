@@ -14,7 +14,8 @@
  *   on the board, and the log says why.
  * - #839: a dying character's survival save is rolled from the sheet, once
  *   for these wounds; #228: still once after more changes than the history
- *   keeps.
+ *   keeps; #248: a save the board rolled counts as that one, and a Game
+ *   Master may still call another.
  * - #861: Luck is spent once per session per level from the Characters tab.
  * - #844: a character with no weapon is named on the sheet and in the Battle
  *   tab, and buying one clears the sheet's line without a reload.
@@ -27,10 +28,15 @@
  */
 
 const { refusal } = require('./refusals');
-const { test, expect, loginAs, submitPassphrase, chooseToAttach, advanceTurn, confirmTurn, untilAnswered, POSTS } = require('./fixtures');
+const {
+    test, expect, loginAs, submitPassphrase, chooseToAttach, advanceTurn, confirmTurn, untilAnswered, untilLoadedAfter, POSTS,
+} = require('./fixtures');
 const { readDjangoShell, runDjangoShell } = require('./django');
+const { specAccountsScript } = require('./accounts');
 const { battleLine, rulingWords } = require('./rulings');
 const { uniqueStamp } = require('./unique-name');
+const { rosterCard } = require('./battle-turn');
+const { markThePage, stillTheSamePage } = require('./page-mark');
 
 const WORKER = Number(process.env.TEST_PARALLEL_INDEX || 0);
 // This worker's accounts only: another worker may still be using its own.
@@ -55,13 +61,13 @@ function runFor() {
      * @returns {Record<string, string>} Character ids by the variable name.
      */
     function seed(characters) {
-        const output = readDjangoShell(`
+        const output = readDjangoShell(`${specAccountsScript([{ ...master, dm: true }, player])}
 from django.contrib.auth import get_user_model
 from characters.models import Character
 from common.test_helpers import create_character
 User = get_user_model()
-master = User.objects.create_user(username=${JSON.stringify(master.username)}, password=${JSON.stringify(master.password)}, is_dm=True)
-player = User.objects.create_user(username=${JSON.stringify(player.username)}, password=${JSON.stringify(player.password)})
+master = User.objects.get(username=${JSON.stringify(master.username)})
+player = User.objects.get(username=${JSON.stringify(player.username)})
 def name(base):
     return base + ' ' + ${JSON.stringify(stamp)}
 ${characters}
@@ -106,10 +112,7 @@ async function attachAndFight(page, names, foes) {
         if (sessionUrl) {
             await untilAnswered(page, POSTS.attach, () => page.click('#gm-character-attach'));
         } else {
-            await Promise.all([
-                page.waitForEvent('load'),
-                page.click('#gm-character-attach'),
-            ]);
+            await untilLoadedAfter(page, POSTS.attach, () => page.click('#gm-character-attach'));
         }
         await expect(page.locator('.gm-sheet-name', { hasText: name })).toHaveCount(1);
         await expect(page).toHaveURL(sessionUrl || /\/tarmar\/gm\/\?session=\d+$/);
@@ -126,10 +129,6 @@ async function secondPage(browser, account) {
     await submitPassphrase(page);
     await loginAs(page, account);
     return { context, page };
-}
-
-function card(page, name) {
-    return page.locator('#battle-roster .combatant-card', { hasText: name });
 }
 
 test.describe('Session fights and the records around them', () => {
@@ -157,14 +156,14 @@ users.delete()
         const ownManualLine = battleLine('control', 'manual_line', {
             owner: battleLine('control', 'you'),
         });
-        const aldwin = card(page, aldwinName);
+        const aldwin = rosterCard(page, aldwinName);
         await expect(aldwin.locator('.combatant-controller'))
             .toHaveText(battleLine('control', 'manual_line', { owner: run.player.username }));
         await untilAnswered(aldwin, POSTS.seatTake, () => aldwin.getByRole('button', { name: 'Take this seat (owner absent)' }).click());
         await expect(aldwin.locator('.combatant-controller')).toHaveText(ownManualLine);
         await expect(page.locator('#battle-log'))
             .toContainText(battleLine('services', 'seat_taken', {
-                game_master: run.master.username, name: aldwinName, owner: run.player.username,
+                taker: run.master.username, name: aldwinName, owner: run.player.username,
             }));
 
         const { context, page: player } = await secondPage(browser, run.player);
@@ -174,7 +173,7 @@ users.delete()
             await expect(holding).toContainText(`run by ${run.master.username}`);
             await holding.getByRole('link', { name: `The fight is on the board: play ${aldwinName}'s turns` }).click();
             await player.waitForURL(/\/tarmar\/battles\/\d+\/$/);
-            const mine = card(player, aldwinName);
+            const mine = rosterCard(player, aldwinName);
             // The player is offered no take, only the way back.
             await expect(mine.getByRole('button', { name: 'Take this seat (owner absent)' })).toHaveCount(0);
             await untilAnswered(mine, POSTS.seatReturn, () => mine.getByRole('button', { name: 'Give the seat back to its owner' }).click());
@@ -199,7 +198,7 @@ users.delete()
             .toContainText(battleLine('services', 'leaves_fight', {
                 name: aldwinName, owner: run.player.username,
             }));
-        await expect(card(page, aldwinName)).toHaveCount(0);
+        await expect(rosterCard(page, aldwinName)).toHaveCount(0);
         await expect(page.locator('.message.assistant').last())
             .toContainText(`${run.player.username} withdrew ${aldwinName} from this session`);
         await page.click('#gm-panel-tab-characters');
@@ -241,7 +240,7 @@ users.delete()
         await page.goto('/tarmar/gm/');
         await attachAndFight(page, [miraName], 'a gray wolf');
         const sessionUrl = page.url();
-        await page.evaluate(() => { window.issue89NotReloaded = true; });
+        await markThePage(page);
 
         // The form posted as an ordinary form, and the server answered with
         // the whole GM page again; it posts as a script caller now, and the
@@ -255,7 +254,7 @@ users.delete()
         await expect(ruling.getByRole('button', { name: words.lift_whole_battle })).toBeVisible();
         await expect(page.locator('#gm-panel-battle-error')).toBeHidden();
         expect(page.url()).toBe(sessionUrl);
-        expect(await page.evaluate(() => window.issue89NotReloaded === true)).toBe(true);
+        expect(await stillTheSamePage(page)).toBe(true);
         // The board drawn again is wired: Advance still plays.
         await advanceTurn(page);
         await expect(page.locator('#turn-panel')).toContainText(miraName);
@@ -278,17 +277,17 @@ mira = create_character(master, name=name('Restart Mira'), equipment=${DAGGER})`
         await panel.locator('.turn-option').first().click();
         await confirmTurn(panel.locator('.turn-confirm'));
         await expect(page.locator('#battle-turn')).toHaveText('1');
-        await expect(card(page, dainName)).toHaveClass(/is-down/);
+        await expect(rosterCard(page, dainName)).toHaveClass(/is-down/);
 
         await page.click('#restart-battle');
         await untilAnswered(page, POSTS.restart, () => page.click('#restart-confirm'));
         await expect(page.locator('#battle-turn')).toHaveText('0');
-        await expect(card(page, dainName)).toHaveClass(/is-down/);
-        await expect(card(page, miraName)).not.toHaveClass(/is-down/);
+        await expect(rosterCard(page, dainName)).toHaveClass(/is-down/);
+        await expect(rosterCard(page, miraName)).not.toHaveClass(/is-down/);
         await expect(page.locator('#battle-log'))
             .toContainText(battleLine('services', 'stays_dead', { names: dainName }));
         await page.reload();
-        await expect(card(page, dainName)).toHaveClass(/is-down/);
+        await expect(rosterCard(page, dainName)).toHaveClass(/is-down/);
     });
 
     test('#839: a dying character rolls the survival save from the sheet, once for these wounds', async ({ page }) => {
@@ -297,21 +296,22 @@ mira = create_character(master, name=name('Restart Mira'), equipment=${DAGGER})`
 dain = create_character(player, name=name('Save Dain'), constitution=18)
 dain.body_damage = dain.body + (dain.body + 1) // 2
 dain.save()`);
+        const alreadyRolled = refusal('characters', 'services', 'survival_save_already_rolled');
         await loginAs(page, run.player);
         await page.goto(`/tarmar/characters/${ids.dain}/`);
         const button = page.locator('#roll-survival-save-btn');
         await expect(button).toHaveText('Roll the survival save (3d6 ≤ 18)');
         await button.click();
-        await Promise.all([
-            page.waitForEvent('load'),
-            page.locator('.notice-confirm').getByRole('button', { name: 'Roll the save' }).click(),
-        ]);
+        await untilLoadedAfter(
+            page, POSTS.survivalSave,
+            () => page.locator('.notice-confirm').getByRole('button', { name: 'Roll the save' }).click(),
+        );
         await expect(page.locator('#dice-log')).toContainText('Survival save at Fatigue');
         await expect(page.locator('#recent-changes')).toContainText('survival save, 3d6');
         // CON 18: this save always holds, and the next waits on the pools.
         await expect(page.locator('#roll-survival-save-btn')).toHaveCount(0);
         await expect(page.locator('#survival-save-refused'))
-            .toContainText('The survival save for these wounds is already rolled');
+            .toContainText(alreadyRolled);
 
         // #228: more ordinary changes than the history keeps push the save's
         // entry out of it; the save is still the one for these wounds.
@@ -326,7 +326,46 @@ assert not any(entry['field'] == SURVIVAL_SAVE_FIELD for entry in Character.obje
         await page.reload();
         await expect(page.locator('#roll-survival-save-btn')).toHaveCount(0);
         await expect(page.locator('#survival-save-refused'))
-            .toContainText('The survival save for these wounds is already rolled');
+            .toContainText(alreadyRolled);
+    });
+
+    test('#248: a survival save the board rolled holds the player off the sheet', async ({ page, browser }) => {
+        const run = runFor();
+        const corinName = run.named('Board Corin');
+        // At minus half his Body a save is due, unpenalized; at CON 18 it
+        // always holds. Down from the start, he leaves the wolf the only one
+        // standing, so the turn whose phase 6 rolls his save ends the fight.
+        const ids = run.seed(`
+corin = create_character(player, name=name('Board Corin'), constitution=18, equipment=${DAGGER})
+corin.body_damage = corin.body + (corin.body + 1) // 2
+corin.save()`);
+        const alreadyRolled = refusal('characters', 'services', 'survival_save_already_rolled');
+        await loginAs(page, run.master);
+        await page.goto('/tarmar/gm/');
+        await attachAndFight(page, [corinName], 'a gray wolf');
+        await advanceTurn(page);
+        await expect(page.locator('#battle-status')).toHaveText('Finished');
+        await expect(page.locator('#battle-log')).toContainText(`${corinName} clings to life (survival save made)`);
+
+        const { context, page: player } = await secondPage(browser, run.player);
+        try {
+            await player.goto(`/tarmar/characters/${ids.corin}/`);
+            await expect(player.locator('#roll-survival-save-btn')).toHaveCount(0);
+            await expect(player.locator('#survival-save-refused'))
+                .toContainText(alreadyRolled);
+        } finally {
+            await context.close();
+        }
+
+        // The Game Master may call another on the same wounds.
+        await page.goto(`/tarmar/characters/${ids.corin}/`);
+        await page.locator('#roll-survival-save-btn').click();
+        await untilLoadedAfter(
+            page, POSTS.survivalSave,
+            () => page.locator('.notice-confirm').getByRole('button', { name: 'Roll the save' }).click(),
+        );
+        await expect(page.locator('#dice-log')).toContainText('Survival save at Fatigue');
+        await expect(page.locator('#recent-changes')).toContainText('survival save, 3d6');
     });
 
     test('#861: Luck is spent once per session per level', async ({ page }) => {

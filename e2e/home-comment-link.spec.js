@@ -15,7 +15,7 @@
  * the keys are read from the server (./home-guide), which declares them.
  */
 
-const { test, expect, submitPassphrase } = require('./fixtures');
+const { test, expect, submitPassphrase, scrollsSideways } = require('./fixtures');
 const { GUIDE_ROWS, readHomeGuide, guideRow } = require('./home-guide');
 
 const HOME_URL = '/tarmar/';
@@ -73,10 +73,7 @@ test.describe('Leave a comment', () => {
             await page.setViewportSize(viewport);
             await page.goto(HOME_URL);
             await expect(page.locator(COMMENT_LINK)).toBeVisible();
-            const overflow = await page.evaluate(
-                () => document.documentElement.scrollWidth - document.documentElement.clientWidth
-            );
-            expect(overflow, `home scrolls sideways at ${viewport.width}px`).toBeLessThanOrEqual(0);
+            expect(await scrollsSideways(page), `home scrolls sideways at ${viewport.width}px`).toBe(false);
         }
     });
 

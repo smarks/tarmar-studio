@@ -64,10 +64,13 @@
 
         let answer;
         try {
-            answer = await root.postJson(form.dataset.attachUrl, {
+            // After the sheet's saves, when the page has them (issue #255
+            // review): the session takes the character as it is saved. The
+            // home page has no saves, and posts at once.
+            answer = await root.sendAfterPageSaves(() => root.postJson(form.dataset.attachUrl, {
                 session_id: choice && choice.value ? Number(choice.value) : null,
                 character_id: Number(form.dataset.characterId),
-            });
+            }));
         } catch (error) {
             button.disabled = false;
             showRefusal(form, NETWORK_ERROR);

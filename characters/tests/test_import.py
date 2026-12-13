@@ -110,12 +110,9 @@ def _build_payload(name="Imported Hero", overrides=None):
 class CharacterImportTest(BaseTestCase):
     def setUp(self):
         super().setUp()
-        # Each test starts with a clean rate-limit counter; the import endpoint
-        # is capped at 10/60s and these tests share one user, so without this the
-        # later tests would 429 instead of exercising their validation path.
-        from django.core.cache import cache
-
-        cache.clear()
+        # The import endpoint is capped at 10/60s and these tests share one
+        # user; each test's counter row rolls back with its transaction, so
+        # every test starts with the whole allowance.
         self.user = self.create_user("import-user")
 
     def _post_import(self, body_bytes):
@@ -986,12 +983,6 @@ class PlayerImportArrivesUnrolledTest(BaseTestCase):
         "appearance_roll": "1",
         "is_played": True,
     }
-
-    def setUp(self):
-        super().setUp()
-        from django.core.cache import cache
-
-        cache.clear()
 
     def _import(self, importer, overrides=None):
         self.login_as(importer)

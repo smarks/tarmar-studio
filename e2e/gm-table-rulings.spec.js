@@ -7,22 +7,15 @@
  * the table's other records since issue #789 (it was in the Characters tab).
  */
 
-const { execSync } = require('child_process');
 const { test, expect, loginAs, TEST_ADMIN } = require('./fixtures');
-
-function djangoShell(script) {
-    return execSync(`uv run python manage.py shell -c "${script.replace(/"/g, '\\"')}"`, {
-        cwd: process.cwd(),
-        encoding: 'utf8',
-        env: { ...process.env, DEBUG: 'true' },
-    });
-}
+const { readDjangoShell } = require('./django');
+const { sessionIdFrom } = require('./gm-session');
 
 const seedRulings = `
 from django.contrib.auth import get_user_model
 from gm.models import GMSession
 from gm.testing import run_actions
-user = get_user_model().objects.get(username='${TEST_ADMIN.username}')
+user = get_user_model().objects.get(username=${JSON.stringify(TEST_ADMIN.username)})
 session = GMSession.objects.create(user=user, name='Rulings E2E', mode='aide')
 run_actions(session, {'action': 'record_house_rule', 'topic': 'critical hits', 'rule': 'a natural 20 crits after a confirmation roll'})
 run_actions(session, {'action': 'record_house_rule', 'topic': 'fumbles', 'rule': 'a roll of 3 drops the weapon'})
@@ -33,10 +26,9 @@ print('SESSION', session.pk)
 test.describe('GM panel — table rulings', () => {
     test('the pane lists the rulings in force, a replaced one gone', async ({ page }) => {
         await loginAs(page, TEST_ADMIN);
-        const match = djangoShell(seedRulings).match(/SESSION (\d+)/);
-        expect(match).not.toBeNull();
+        const sessionId = sessionIdFrom(readDjangoShell(seedRulings));
 
-        await page.goto(`/tarmar/gm/?session=${match[1]}`);
+        await page.goto(`/tarmar/gm/?session=${sessionId}`);
         await page.click('#gm-panel-tab-campaign');
 
         const rulings = page.locator('#gm-table-rulings li');

@@ -6,7 +6,7 @@ most of its imports inline inside test methods.
 
 from accounts.models import User
 from accounts.views import EMAIL_FIELD_REFUSAL
-from common.test_helpers import BaseTestCase
+from common.test_helpers import BaseTestCase, FakeWallClock, limiter_clock
 
 
 class ProfilePageTest(BaseTestCase):
@@ -67,6 +67,44 @@ class ProfilePageTest(BaseTestCase):
         response = self.client.get("/tarmar/accounts/profile/")
         self.assertContains(response, 'id="menuToggle"')
         self.assertContains(response, 'id="menu"')
+
+
+class ProfileAutoSaveSteadyUseTest(BaseTestCase):
+    """Saving a profile steadily under its limit is never refused (issue #320).
+
+    The profile's auto-save is origami-auth's ``profile_update_field``, limited
+    by origami-common's ``rate_limit`` to 30 saves a minute in the site's
+    DatabaseCache. Until origami-common 0.2.2 that window rolled on this cache,
+    so someone saving a field every few seconds was refused at the 31st save
+    however slowly the saves came.
+    """
+
+    #: origami-auth's limit on the endpoint, saves per window.
+    LIMIT = 30
+    WINDOW_SECONDS = 60
+
+    def test_saving_under_the_limit_for_three_windows_is_never_refused(self):
+        user = self.create_user(username="steadysaver", real_name="Original")
+        self.login_as(user)
+        clock = FakeWallClock()
+        # Two thirds of the limit in every window, evenly spaced, for three
+        # windows: twice the limit in all.
+        per_window = self.LIMIT * 2 // 3
+        spacing = self.WINDOW_SECONDS // per_window
+        for save_number in range(1, 3 * per_window + 1):
+            with limiter_clock(clock):
+                response = self.post_json(
+                    "/tarmar/accounts/profile/update-field/",
+                    {"field": "real_name", "value": f"Name {save_number}"},
+                )
+            self.assertEqual(
+                response.status_code,
+                200,
+                f"save {save_number}, one every {spacing} s, was refused",
+            )
+            clock.advance(spacing)
+        user.refresh_from_db()
+        self.assertEqual(user.real_name, f"Name {3 * per_window}")
 
 
 class ProfileAutoSaveTest(BaseTestCase):

@@ -627,13 +627,15 @@ class AdminSetsAddressTest(EmailChangeTestCase):
 
     def test_the_users_page_shows_the_unconfirmed_state(self) -> None:
         page = self.client.get("/tarmar/accounts/users/")
-        self.assertContains(page, f'<td data-label="Email">{OLD_EMAIL}</td>', html=True)
+        self.assertContains(
+            page, f'<td data-label="Email"><span>{OLD_EMAIL}</span></td>', html=True
+        )
         self.set_address()
         page = self.client.get("/tarmar/accounts/users/")
         self.assertContains(
             page,
-            f'<td data-label="Email">{NEW_EMAIL} '
-            '<span class="email-unconfirmed">(not confirmed)</span></td>',
+            f'<td data-label="Email"><span>{NEW_EMAIL} '
+            '<span class="email-unconfirmed">(not confirmed)</span></span></td>',
             html=True,
         )
 

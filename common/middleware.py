@@ -9,6 +9,7 @@ from django.core.exceptions import ImproperlyConfigured, MiddlewareNotUsed
 from django.http import HttpRequest, HttpResponse, HttpResponseBadRequest
 from django.middleware.csrf import CsrfViewMiddleware
 from django.shortcuts import render
+from django.utils.cache import add_never_cache_headers
 from django.utils.functional import SimpleLazyObject
 from django.utils.safestring import SafeString
 from speak_friend.middleware import PassphraseMiddleware
@@ -35,6 +36,7 @@ from common.rate_limit import (
 )
 from common.refusal_words import refusal_words
 from common.rolling import pinned_dice
+from common.templatetags.autosave_page import AUTOSAVE_PAGE_ATTRIBUTE
 
 #: The session flag speak_friend sets once a visitor has answered the gate.
 #: Spelled once here, and read by PublicPathPassphraseMiddleware below and by
@@ -86,6 +88,30 @@ class RenderedMethodNotAllowedMiddleware:
         return rendered
 
 
+class AutosavePageNoStoreMiddleware:
+    """Send ``Cache-Control: no-store`` with every autosave page (issue #289).
+
+    An autosave page shows what the server holds and saves each edit as it is
+    made. Stepping back to one, a browser showed it from its HTTP cache as it
+    was first sent, so a value saved since read as the old one, with nothing
+    marking it unsaved. ``no-store`` sends the browser back to the server.
+
+    A page is an autosave page when its template loads autosave.js through
+    ``{% autosave_script %}``, which marks the request as it renders; so this
+    reads the mark after the response is rendered, and a page that does not
+    load the script keeps its caching as it was.
+    """
+
+    def __init__(self, get_response: Callable[[HttpRequest], HttpResponse]) -> None:
+        self.get_response = get_response
+
+    def __call__(self, request: HttpRequest) -> HttpResponse:
+        response = self.get_response(request)
+        if getattr(request, AUTOSAVE_PAGE_ATTRIBUTE, False):
+            add_never_cache_headers(response)
+        return response
+
+
 #: The request header a browser test sets to pin one request's dice (#959).
 PINNED_DICE_HEADER = "X-E2E-Dice-Seed"
 
@@ -132,13 +158,16 @@ class PinnedDiceMiddleware:
 class TrustedProxyClientIPMiddleware:
     """Rewrite ``REMOTE_ADDR`` to the real client IP behind a trusted proxy.
 
-    ``origami_common.decorators.rate_limit`` — the login and AJAX throttle
-    shared across the origami apps — reads ``request.META["REMOTE_ADDR"]``
-    directly and offers no hook for anything else. Behind nginx that is the
-    proxy's address for every visitor, so all anonymous callers share a single
-    bucket. Rewriting META at the outer edge of the stack is the standard Django
-    answer: downstream code keeps reading the attribute it already reads, and
-    the value it finds is finally the caller's.
+    Code that reads ``request.META["REMOTE_ADDR"]`` directly sees, behind
+    nginx, the proxy's address for every visitor. It was written for
+    ``origami_common.decorators.rate_limit``, which read it and offered no hook,
+    so every anonymous caller shared one bucket; the project's own
+    ``common.decorators.rate_limit`` has replaced that one (issue #320) and asks
+    :func:`common.helpers.client_ip` itself. The rewrite stays for anything
+    else that reads the attribute, Django and any library included. Rewriting
+    META at the outer edge of the stack is the standard Django answer:
+    downstream code keeps reading the attribute it already reads, and the value
+    it finds is the caller's.
 
     The rewrite defers entirely to :func:`common.helpers.client_ip`, so it
     inherits every guard documented there: the ``TRUST_PROXY_IP_HEADER`` flag,

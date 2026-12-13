@@ -50,6 +50,9 @@ def fixed_help(key: str, **values: str) -> str:
         key: The sentence's key.
         **values: What fills the sentence's other names.
     """
+    # An independent oracle: the role names are filled here by hand, not
+    # through common.roles.with_role_names, which the help itself uses, so a
+    # mistake in that filling shows as a difference rather than cancelling out.
     return getattr(FIXED_HELP_WORDS, key).format(
         ai_game_master=AI_GAME_MASTER, dm=DM, game_master=GAME_MASTER, **values
     )

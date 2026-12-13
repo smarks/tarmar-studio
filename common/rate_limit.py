@@ -6,8 +6,8 @@ Both of tarmar-studio's own rate limiters -- the passphrase gate
 ``CACHES["default"]`` (``DatabaseCache``). That backend inherits
 ``BaseCache.incr()``, which is get-then-set in Python: not atomic, so a
 concurrent burst of requests can lose increments and undercount an attacker.
-``origami_common.decorators.rate_limit`` has the same shape and is out of
-scope here (it lives in a separate library).
+``origami_common.decorators.rate_limit`` had the same shape; the views'
+``common.decorators.rate_limit`` counts here too since issue #320.
 
 This module replaces the cache-based counter with ``common.models.
 RateLimitCounter`` and does every increment/decrement through a single
@@ -21,13 +21,16 @@ previous window elapsed), and every charge inside that window updates
 ``count`` alone. ``cache.set(key, value, window_seconds)`` -- the old
 gate-limiter pattern -- pushes the expiry forward on every single call, so
 a failure at t=290 relights the clock all the way out to t=590 instead of
-the window closing at t=300. ``origami_common`` moved off that pattern for
-its own rate_limit decorator (#311); this gives tarmar-studio's two
-home-grown limiters the same fix.
+the window closing at t=300. ``origami_common`` moved its decorator off
+that pattern (#311) onto ``cache.add`` and ``cache.incr``, which still rolled
+on ``DatabaseCache``, whose ``incr`` writes the count back with the cache's
+default timeout, until 0.2.2 gave each window a key of its own (issue #320,
+origami-common #3).
 """
 
 from __future__ import annotations
 
+import math
 from datetime import timedelta
 
 from django.db import transaction
@@ -122,6 +125,19 @@ def current_count(key: str) -> int:
     now = timezone.now()
     counter = RateLimitCounter.objects.filter(key=key, expires_at__gt=now).first()
     return counter.count if counter is not None else 0
+
+
+def seconds_until_window_closes(key: str) -> int:
+    """Whole seconds until ``key``'s open window closes, or 0 with none open.
+
+    Rounded up, so a client told to wait this long finds the window closed:
+    what a ``Retry-After`` header has to say to be true.
+    """
+    now = timezone.now()
+    counter = RateLimitCounter.objects.filter(key=key, expires_at__gt=now).first()
+    if counter is None:
+        return 0
+    return math.ceil((counter.expires_at - now).total_seconds())
 
 
 def charge(key: str, window_seconds: int) -> int:

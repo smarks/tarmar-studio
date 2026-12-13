@@ -314,6 +314,7 @@ def extract_character_payload(history: list[ChatMessage]) -> dict:
         MODEL,
         build_messages,
         character_json_schema(for_game_master=RUNNING_AS_GAME_MASTER),
+        refusal_kept_seconds=GM_CONFIG.format_refusal_seconds,
         options={**GM_CONFIG.options(), "temperature": EXTRACTION_TEMPERATURE},
         base_url=OLLAMA_BASE_URL,
     )

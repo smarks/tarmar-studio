@@ -25,8 +25,10 @@
  * stated with a modifier (issue #70), "twins in brackets"
  * names a character the name rule refuses (issue #908), "behind another
  * table" holds the planning call QUEUE_PAUSE_MS before answering anything,
- * as Ollama holds a request queued behind another (issue #64), and anything
- * else plans nothing. A structured call asking for a
+ * as Ollama holds a request queued behind another (issue #64), "weigh it up"
+ * waits MARKER_PAUSE_MS before the plan's first token and again after it, as
+ * a model reads the conversation and then writes its plan (tarmar-studio
+ * #251), and anything else plans nothing. A structured call asking for a
  * player's foes is answered with set_foes: gray wolves (dire wolves when the
  * request says "dire"), as many as the request counts (issue #841), or
  * bandits by calling when it says "bandit" (issue #894). Every other call is narration: a fixed reply that pauses
@@ -34,21 +36,19 @@
  * long enough for a spec to reload or close the page while the turn runs.
  * "what level" is narrated instead with prose whose only number is a weapon
  * modifier, so a spec can see the record line fire beside it (issue #727).
+ * "run on and on" ends its narration with numbered options (two, then
+ * "Something else", until #341 is fixed) and then done_reason "length", as
+ * Ollama ends a reply cut at its num_predict cap (tarmar-studio #251); every
+ * other reply ends with done_reason "stop".
  *
  * Usage: node e2e/fake-ollama.js <port>
  */
 
 const http = require('http');
 
+const { SLOW_PAUSE_MS, MARKER_PAUSE_MS, QUEUE_PAUSE_MS } = require('./fake-ollama-pauses');
+
 const port = Number(process.argv[2] || process.env.FAKE_OLLAMA_PORT || 9000);
-const SLOW_PAUSE_MS = Number(process.env.FAKE_OLLAMA_SLOW_PAUSE_MS || 6000);
-// How long a "dice step" plan takes, which is how long the page has to show
-// that the turn is planning (issue #569).
-const MARKER_PAUSE_MS = Number(process.env.FAKE_OLLAMA_MARKER_PAUSE_MS || 4000);
-// How long a request "behind another table" is held before anything is sent,
-// not even headers, as Ollama holds one queued behind another turn (issue
-// #64). Past the server's 10 s keep-alive, so the page is told it waits.
-const QUEUE_PAUSE_MS = Number(process.env.FAKE_OLLAMA_QUEUE_PAUSE_MS || 12000);
 
 function lastUserMessage(messages) {
     const users = (messages || []).filter((message) => message.role === 'user');
@@ -251,8 +251,13 @@ function planFor(latest, said) {
     };
 }
 
-function chunk(content, done) {
-    return `${JSON.stringify({ message: { role: 'assistant', content }, done })}\n`;
+// How Ollama says a reply ended, on its last chunk only.
+const DONE_REASON_STOP = 'stop';
+const DONE_REASON_LENGTH = 'length';
+
+function chunk(content, done, doneReason = DONE_REASON_STOP) {
+    const ending = done ? { done_reason: doneReason } : {};
+    return `${JSON.stringify({ message: { role: 'assistant', content }, done, ...ending })}\n`;
 }
 
 function sleep(milliseconds) {
@@ -285,7 +290,18 @@ async function answerChat(request, response, payload) {
             // A slow plan, so the page can be looked at while it is planning.
             await sleep(MARKER_PAUSE_MS);
         }
-        response.end(chunk(JSON.stringify(planFor(latest, asked)), true));
+        const plan = JSON.stringify(planFor(latest, asked));
+        if (/weigh it up/i.test(latest)) {
+            // Slow on both sides of the plan's first token, so the page can be
+            // looked at while the model reads and again while it decides.
+            const firstToken = plan.slice(0, 1);
+            await sleep(MARKER_PAUSE_MS);
+            response.write(chunk(firstToken, false));
+            await sleep(MARKER_PAUSE_MS);
+            response.end(chunk(plan.slice(firstToken.length), true));
+            return;
+        }
+        response.end(chunk(plan, true));
         return;
     }
     if (/what level/i.test(latestMessage(said))) {
@@ -303,6 +319,16 @@ async function answerChat(request, response, payload) {
         await sleep(SLOW_PAUSE_MS);
     }
     response.write(chunk('The crypt is quiet, and nothing stirs.', false));
+    if (/run on and on/i.test(latestMessage(said))) {
+        // Options the player can still pick from once the reply is reloaded.
+        // The last says the list is open, so the server adds no line after
+        // it and the list stays the reply's end: a play-mode reply the
+        // server adds that line to gets no choice bar at all (#341). Drop
+        // "Something else" once #341 is fixed.
+        response.write(chunk('\n\n1. Light a torch\n2. Wait in the dark\n3. Something else', false));
+        response.end(chunk('', true, DONE_REASON_LENGTH));
+        return;
+    }
     response.end(chunk('', true));
 }
 

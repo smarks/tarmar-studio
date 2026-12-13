@@ -46,11 +46,11 @@ from accounts.wording import JournalWords, pages_words
 from battle.models import Battle, BattleCombatant
 from characters.constants import CHARACTER_ATTRIBUTE_FIELDS
 from characters.models import NEEDS_ATTRIBUTES, NEEDS_FATIGUE_ROLL, Character
-from common.roles import ROLE_PLACEHOLDER_VALUES
 from common.test_helpers import (
     ARENA_HOST,
     BaseTestCase,
     create_character,
+    filled_as_printed,
     main_of,
     menu_of,
     with_arena_host,
@@ -105,25 +105,9 @@ def said(text: str) -> str:
     return str(escape(text))
 
 
-def filled(sentence: str, **links: str) -> str:
-    """A configured sentence as the page prints it.
-
-    Args:
-        sentence: The sentence, which may name a role and a link.
-        **links: The markup standing for each link the sentence names.
-
-    Returns:
-        The sentence escaped, with each role's name and each link in place.
-    """
-    roles = {
-        placeholder: said(name) for placeholder, name in ROLE_PLACEHOLDER_VALUES.items()
-    }
-    return said(sentence).format(**roles, **links)
-
-
 def link_to(address: str, sentence: str) -> str:
     """The link a sentence ends on: to ``address``, saying ``sentence``."""
-    return f'<a href="{address}">{filled(sentence)}</a>'
+    return f'<a href="{address}">{filled_as_printed(sentence)}</a>'
 
 
 def shipped_words() -> JournalWords:
@@ -285,15 +269,15 @@ class JournalPageTest(BaseTestCase):
         self.assertEqual(
             EMPTY_LINE.findall(html),
             [
-                filled(
+                filled_as_printed(
                     words.no_sessions,
                     sit_down=link_to(reverse("gm:chat"), words.sit_down),
                 ),
-                filled(
+                filled_as_printed(
                     words.no_parties,
                     every_party=link_to(reverse("parties:list"), words.see_every_party),
                 ),
-                filled(
+                filled_as_printed(
                     words.no_battles,
                     find_battle=link_to(reverse("battle:list"), words.find_battle),
                 ),
@@ -869,7 +853,7 @@ class TheJournalsWordsFollowTheConfigurationTest(JournalTestCase):
         self.assertIn(f"{words.created} <time ", html)
         self.assertIn(f">{words.all_characters_one.format(count=1)}</a>", html)
         self.assertIn(
-            f'<h2 id="your-sessions-heading">{filled(words.sessions_heading)}</h2>',
+            f'<h2 id="your-sessions-heading">{filled_as_printed(words.sessions_heading)}</h2>',
             html,
         )
         self.assertIn(f'<a href="{reverse("gm:chat")}">{words.every_session}</a>', html)
@@ -898,15 +882,15 @@ class TheJournalsWordsFollowTheConfigurationTest(JournalTestCase):
         self.assertEqual(
             EMPTY_LINE.findall(html),
             [
-                filled(
+                filled_as_printed(
                     words.no_sessions,
                     sit_down=link_to(reverse("gm:chat"), words.sit_down),
                 ),
-                filled(
+                filled_as_printed(
                     words.no_parties,
                     every_party=link_to(reverse("parties:list"), words.see_every_party),
                 ),
-                filled(
+                filled_as_printed(
                     words.no_battles,
                     find_battle=link_to(reverse("battle:list"), words.find_battle),
                 ),
@@ -925,7 +909,7 @@ class TheJournalsWordsFollowTheConfigurationTest(JournalTestCase):
         self.assertIn(f">{said(words.heading)}</h1>", html)
         self.assertIn(f">{said(words.characters_heading)}</h2>", html)
         self.assertIn(f">{said(words.create_character)}</a>", html)
-        self.assertIn(f">{filled(words.sessions_heading)}</h2>", html)
+        self.assertIn(f">{filled_as_printed(words.sessions_heading)}</h2>", html)
         self.assertIn(f">{said(words.every_session)}</a>", html)
         self.assertIn(f">{said(words.parties_heading)}</h2>", html)
         self.assertIn(f">{said(words.party_members_one.format(count=1))}</span>", html)

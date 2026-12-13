@@ -23,6 +23,7 @@ from reference.rules_file import derived_from_rules
 
 from ..engine import MODE_AIDE, MODE_PLAY
 from ..refusal_words import refusal_words
+from .plan_shape import EMPTY_PLAN
 
 #: Every action a plan may hold, in the order the schema lists them.
 ACTION_NAMES: tuple[str, ...] = (
@@ -385,7 +386,7 @@ AIDE_PLANNING_GUIDANCE = (
     "- Never plan a roll, or record anything, to decide what happened at his "
     "table: what the players did, what an NPC saw or knows, how a scene went. "
     "Only he knows that, and the plan for such a question is "
-    '{"actions": []}, with no roll and no ask_gm.\n'
+    f"{EMPTY_PLAN}, with no roll and no ask_gm.\n"
     "- Roll only when his message asks for a roll.\n"
     "- A rules question needs no roll and no ask_gm. When the same message "
     "states a house rule, the plan records it with record_house_rule and "

@@ -52,6 +52,22 @@ describe('play-with-gm.js', () => {
         expect(pageNavigation.go).toHaveBeenCalledWith('/tarmar/gm/?session=42');
     });
 
+    test('on the sheet it waits on the page\'s autosave queue (issue #255)', async () => {
+        const form = renderForm();
+        global.fetch.mockReturnValue(resolvedJsonResponse({ ok: true, session_id: 42, characters: [] }));
+        const asked = [];
+        registerPageSaveQueue((send, options) => {
+            asked.push(options);
+            return send();
+        });
+
+        await takeToTable(form);
+
+        // A plain wait: taking a character to the table is not a roll.
+        expect(asked).toEqual([undefined]);
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+    });
+
     test('a chosen session is sent by its id', async () => {
         const form = renderForm({ sessions: [3, 5] });
         form.querySelector('select').value = '5';
