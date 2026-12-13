@@ -78,6 +78,23 @@ CLASSIC_LINE_PHASE = 0
 #: and the figure are each profile's own types.
 Decider = Callable[[Any, Any], Decision]
 
+#: ``pending_input_json``'s key for the board as it stood at the pause
+#: (tarmar-studio #330): ``state_json``'s form, with every figure the turn
+#: moved before the pause where it now stands. ``state_json`` stays the
+#: turn's start, which the resumed turn replays from. Its event counter is
+#: ``state_json``'s, not the paused turn's
+#: (``battle.services._number_paused_board``): the turn counted events it
+#: never saved, and a board that named a next number past the log would have
+#: a page polling past real rows. :func:`shown_state` is what reads it.
+PAUSED_BOARD_KEY = "board"
+#: ``pending_input_json``'s key for the events the turn produced before the
+#: pause (tarmar-studio #330): a preview of lines the resumed turn writes
+#: again when it commits, never saved as rows. Each carries its type, actor,
+#: payload and message, in the turn's order, and no ``sequence``: the rows
+#: the turn writes may be numbered after a line filed while it waits, so a
+#: preview's number could name another row (:class:`TurnPaused`).
+EVENTS_SO_FAR_KEY = "events_so_far"
+
 
 class TurnPaused(Exception):
     """A turn its decider stopped partway, and what the turn had done by then.
@@ -747,9 +764,11 @@ def for_battle(battle) -> BattleProfile:
 def view_of(battle, *, detail_ids: frozenset[int] = frozenset()) -> dict:
     """What this battle's page draws, in the one profile-neutral shape.
 
-    A battle still in its lobby has no state to draw — the roster rows exist
-    but the snapshot is assembled at start — so the answer is an empty arena
-    rather than a loader forced to invent one.
+    Drawn from :func:`shown_state`: while a person is awaited, the board as
+    it stood when the turn stopped for them. A battle still in its lobby has
+    no state to draw — the roster rows exist but the snapshot is assembled
+    at start — so the answer is an empty arena rather than a loader forced
+    to invent one.
 
     ``detail_ids`` (#302) names the combatants this viewer may see the full
     attributes of — ``battle.access.detail_visible_ids`` is what works that
@@ -757,9 +776,37 @@ def view_of(battle, *, detail_ids: frozenset[int] = frozenset()) -> dict:
     default is the answer that cannot leak.
     """
     profile = for_battle(battle)
-    if not battle.state_json:
+    state = shown_state(battle)
+    if state is None:
         return viewmodel.empty_view(profile.name, turn=battle.turn_number)
-    return profile.view(profile.load(battle.state_json), detail_ids=detail_ids)
+    return profile.view(state, detail_ids=detail_ids)
+
+
+def shown_state(battle) -> Any:
+    """The state the battle page shows: the board of the moment it is at.
+
+    While the battle waits on a person, that is the board as it stood when
+    the turn stopped for them (:data:`PAUSED_BOARD_KEY`, tarmar-studio #330):
+    the figures that acted earlier in the turn where they now stand, which
+    is the board the awaited figure's menu was built on. Otherwise, and for
+    a pause stored before the board was kept, the saved state. Its event
+    counter is the saved state's either way, so a page numbering its log
+    from it reads the log's real end.
+
+    The one answer for everything the page draws from a state: the arena
+    and roster (:func:`view_of`), and the cast stage beside the menu.
+
+    Args:
+        battle: The battle.
+
+    Returns:
+        This profile's state; None for a battle still in its lobby, which
+        has none.
+    """
+    if not battle.state_json:
+        return None
+    board = (battle.pending_input_json or {}).get(PAUSED_BOARD_KEY)
+    return for_battle(battle).load(board or battle.state_json)
 
 
 def tarmar_engine_profile() -> EngineTarmarProfile:

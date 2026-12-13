@@ -405,6 +405,110 @@ describe('appendTurns', () => {
     });
 });
 
+// The turn so far (tarmar-studio #330), shaped like battle/_turn_so_far.html:
+// lines with no event ids, under a heading of their own.
+function turnSoFarFragment(heading, texts) {
+    const items = texts.map((text) => `<li class="battle-event event-movement">${text}</li>`)
+        .join('');
+    return `
+        <section id="battle-turn-so-far" class="turn-so-far">
+            <h3>${heading}</h3>
+            <p class="turn-so-far-note">Not settled yet</p>
+            <ol class="turn-events">${items}</ol>
+        </section>
+    `;
+}
+
+describe('renderTurnSoFar', () => {
+    test('puts the turn so far at the foot of the log', () => {
+        document.body.innerHTML = '<div id="log"></div>';
+        const log = document.getElementById('log');
+        battle.appendTurns(log, [turnFragment(0, [{ sequence: 1, text: 'control' }])]);
+        battle.renderTurnSoFar(log, turnSoFarFragment('Turn 1 so far', ['A runs 7 hexes']));
+        expect(log.lastElementChild.id).toBe('battle-turn-so-far');
+        expect(log.querySelector('#battle-turn-so-far h3').textContent).toBe('Turn 1 so far');
+        expect(log.querySelectorAll('#battle-turn-so-far [id^="event-"]')).toHaveLength(0);
+    });
+
+    test('replaces the one the log holds rather than adding a second', () => {
+        document.body.innerHTML = '<div id="log"></div>';
+        const log = document.getElementById('log');
+        battle.renderTurnSoFar(log, turnSoFarFragment('Turn 1 so far', ['A runs']));
+        battle.renderTurnSoFar(log, turnSoFarFragment('Turn 1 so far', ['B decides']));
+        expect(log.querySelectorAll('#battle-turn-so-far')).toHaveLength(1);
+        expect(log.querySelector('#battle-turn-so-far').textContent).toContain('B decides');
+        expect(log.querySelector('#battle-turn-so-far').textContent).not.toContain('A runs');
+    });
+
+    test('an empty answer takes it away', () => {
+        document.body.innerHTML = '<div id="log"></div>';
+        const log = document.getElementById('log');
+        battle.renderTurnSoFar(log, turnSoFarFragment('Turn 1 so far', ['A runs']));
+        battle.renderTurnSoFar(log, '');
+        expect(log.querySelector('#battle-turn-so-far')).toBeNull();
+    });
+
+    test('an answer without the key leaves it as it is', () => {
+        document.body.innerHTML = '<div id="log"></div>';
+        const log = document.getElementById('log');
+        battle.renderTurnSoFar(log, turnSoFarFragment('Turn 1 so far', ['A runs']));
+        battle.renderTurnSoFar(log, undefined);
+        expect(log.querySelector('#battle-turn-so-far')).not.toBeNull();
+    });
+
+    test('a saved turn lands above it, never inside it', () => {
+        document.body.innerHTML = '<div id="log"></div>';
+        const log = document.getElementById('log');
+        battle.renderTurnSoFar(log, turnSoFarFragment('Turn 1 so far', ['A runs']));
+        battle.appendTurns(log, [turnFragment(1, [{ sequence: 5, text: 'saved' }])]);
+        expect(Array.from(log.children, (child) => child.id || child.className))
+            .toEqual(['turn-group', 'battle-turn-so-far']);
+        expect(log.querySelector('#battle-turn-so-far #event-5')).toBeNull();
+    });
+
+    test('hides the no-turns notice while it shows, and shows it again after', () => {
+        document.body.innerHTML = '<div id="log"><p id="battle-log-empty">No turns run yet.</p></div>';
+        const log = document.getElementById('log');
+        const notice = document.getElementById('battle-log-empty');
+        battle.renderTurnSoFar(log, turnSoFarFragment('Turn 1 so far', ['A runs']));
+        expect(notice.hidden).toBe(true);
+        battle.renderTurnSoFar(log, '');
+        expect(notice.hidden).toBe(false);
+        expect(log.querySelector('#battle-log-empty')).toBe(notice);
+    });
+
+    test('a saved turn arriving with it gone takes the notice away', () => {
+        document.body.innerHTML = '<div id="log"><p id="battle-log-empty" hidden>No turns run yet.</p></div>';
+        const log = document.getElementById('log');
+        battle.renderTurnSoFar(log, turnSoFarFragment('Turn 1 so far', ['A runs']));
+        battle.appendTurns(log, [turnFragment(1, [{ sequence: 1, text: 'saved' }])]);
+        battle.renderTurnSoFar(log, '');
+        expect(log.querySelector('#battle-log-empty')).toBeNull();
+    });
+});
+
+describe('turnSoFarChanged', () => {
+    const shown = turnSoFarFragment('Turn 1 so far', ['A runs']);
+
+    test('the same section, whitespace aside, is no change', () => {
+        expect(battle.turnSoFarChanged(battle.turnSoFarKey(shown), `\n  ${shown}  \n`))
+            .toBe(false);
+    });
+
+    test('another section, or one arriving or going, is a change', () => {
+        const key = battle.turnSoFarKey(shown);
+        expect(battle.turnSoFarChanged(key, turnSoFarFragment('Turn 1 so far', ['B decides'])))
+            .toBe(true);
+        expect(battle.turnSoFarChanged(key, '')).toBe(true);
+        expect(battle.turnSoFarChanged('', shown)).toBe(true);
+        expect(battle.turnSoFarChanged('', '')).toBe(false);
+    });
+
+    test('an answer without the key is no change', () => {
+        expect(battle.turnSoFarChanged(battle.turnSoFarKey(shown), undefined)).toBe(false);
+    });
+});
+
 describe('initBattlePage', () => {
     function mountDetailPage(status = 'paused') {
         document.body.innerHTML = `
@@ -496,6 +600,32 @@ describe('initBattlePage', () => {
         expect(document.getElementById('advance-turn').disabled).toBe(true);
         expect(document.querySelector('.combatant-card').textContent)
             .toContain('fatigue 12/40');
+    });
+
+    test('an applied answer swaps the turn so far for the saved turn (#330)', async () => {
+        mountDetailPage();
+        const log = document.getElementById('battle-log');
+        log.innerHTML = turnSoFarFragment('Turn 1 so far', ['A runs 7 hexes']);
+        battle.initBattlePage();
+        global.fetch = jest.fn().mockResolvedValue({
+            ok: true,
+            json: async () => ({
+                status: 'paused',
+                turn: 1,
+                view: sampleState([sampleCombatant()]),
+                events: [],
+                turns_html: [turnFragment(1, [{ sequence: 4, text: 'A runs 7 hexes' }])],
+                turn_so_far_html: '',
+            }),
+        });
+        require('../api.js');
+
+        document.getElementById('advance-turn').click();
+        await new Promise((resolve) => { setTimeout(resolve, 0); });
+
+        expect(log.querySelector('#battle-turn-so-far')).toBeNull();
+        expect(log.querySelectorAll('.battle-event')).toHaveLength(1);
+        expect(log.querySelector('.turn-group[data-turn="1"] #event-4')).not.toBeNull();
     });
 
     test('advance failure surfaces the server detail and re-enables the button', async () => {
@@ -2039,6 +2169,99 @@ describe('a submitted choice names its pause (#644)', () => {
             global.fetch = jest.fn().mockResolvedValue(poll(''));
             await jest.advanceTimersByTimeAsync(2100);
             expect(document.getElementById('battle-stale-pools')).toBeNull();
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+
+    test('a poll whose only news is the turn so far repaints it (#330)', async () => {
+        jest.useFakeTimers();
+        try {
+            const pending = {
+                combatant_id: 4, turn: 1, display_name: 'Duel 2 Archer',
+                player: 'playeruser', is_you: false, candidates: [],
+            };
+            mountAwaitingPage(pending);
+            document.getElementById('battle-log').innerHTML = turnSoFarFragment(
+                'Turn 1 so far', ['A runs']
+            );
+            document.body.insertAdjacentHTML(
+                'beforeend',
+                '<script id="battle-status-labels" type="application/json">'
+                + `${JSON.stringify(STATUS_CHOICES)}</script>`
+            );
+            battle.initBattlePage();
+            const shown = document.getElementById('battle-turn-so-far');
+            const poll = (turnSoFarHtml) => ({
+                ok: true,
+                json: async () => ({
+                    status: 'awaiting', turn: 0,
+                    view: sampleState([sampleCombatant()]),
+                    events: [], turns_html: [], seats: [], pending,
+                    turn_so_far_html: turnSoFarHtml,
+                }),
+            });
+            // The section the page already shows: nothing to repaint.
+            global.fetch = jest.fn().mockResolvedValue(
+                poll(turnSoFarFragment('Turn 1 so far', ['A runs']))
+            );
+            await jest.advanceTimersByTimeAsync(2100);
+            expect(global.fetch).toHaveBeenCalled();
+            expect(document.getElementById('battle-turn-so-far')).toBe(shown);
+
+            global.fetch = jest.fn().mockResolvedValue(
+                poll(turnSoFarFragment('Turn 1 so far', ['B decides']))
+            );
+            await jest.advanceTimersByTimeAsync(2100);
+            expect(global.fetch).toHaveBeenCalled();
+            expect(document.getElementById('battle-turn-so-far').textContent)
+                .toContain('B decides');
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+
+    test('a poll with the same turn so far leaves a line the reader opened open (#330)', async () => {
+        jest.useFakeTimers();
+        try {
+            const pending = {
+                combatant_id: 4, turn: 1, display_name: 'Duel 2 Archer',
+                player: 'playeruser', is_you: false, candidates: [],
+            };
+            const withWorking = `
+                <section id="battle-turn-so-far" class="turn-so-far">
+                    <h3>Turn 1 so far</h3>
+                    <ol class="turn-events"><li class="battle-event event-decision">A decides
+                        <details class="event-working"><summary>Working</summary>scores</details>
+                    </li></ol>
+                </section>
+            `;
+            mountAwaitingPage(pending);
+            document.getElementById('battle-log').innerHTML = withWorking;
+            document.body.insertAdjacentHTML(
+                'beforeend',
+                '<script id="battle-status-labels" type="application/json">'
+                + `${JSON.stringify(STATUS_CHOICES)}</script>`
+            );
+            battle.initBattlePage();
+            const section = document.getElementById('battle-turn-so-far');
+            section.querySelector('details.event-working').open = true;
+            global.fetch = jest.fn().mockResolvedValue({
+                ok: true,
+                json: async () => ({
+                    status: 'awaiting', turn: 0,
+                    view: sampleState([sampleCombatant()]),
+                    events: [], turns_html: [], seats: [], pending,
+                    turn_so_far_html: withWorking,
+                }),
+            });
+
+            await jest.advanceTimersByTimeAsync(2100);
+            await jest.advanceTimersByTimeAsync(2100);
+
+            expect(global.fetch).toHaveBeenCalledTimes(2);
+            expect(document.getElementById('battle-turn-so-far')).toBe(section);
+            expect(section.querySelector('details.event-working').open).toBe(true);
         } finally {
             jest.useRealTimers();
         }

@@ -82,6 +82,7 @@ one arena per page is the rule and the ids need no prefix.
                 {% empty %}
                 {% include "battle/_log_empty.html" %}
                 {% endfor %}
+                {% if turn_so_far %}{% include "battle/_turn_so_far.html" %}{% endif %}
             </div>
         </div>
     </div>

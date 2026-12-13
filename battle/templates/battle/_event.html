@@ -17,11 +17,15 @@ A phase banner shows its name (event.play_line) and keeps the engine's detail
 ("— adjusted-DEX order, high to low", event.working_tail) behind the same
 switch; battle.log_lines leaves out a banner for a phase in which nothing
 happened.
+An event of the turn so far (battle/_turn_so_far.html, tarmar-studio #330) is
+an unsaved line with no sequence: it takes no event-N id, so nothing anchors
+to it or polls after it, and a death among them links no fatal rolls, whose
+numbers name no row yet. Event types are read off the event (BattleEvent's
+constants), never spelled here.
 {% endcomment %}
 {% load battle_rulings %}
-<li id="event-{{ event.sequence }}"
-    class="battle-event event-{{ event.event_type }}{% if event.payload.destination_refused %} is-refused{% endif %}">
-    {% if event.event_type == "decision" %}
+<li {% if event.sequence is not None %}id="event-{{ event.sequence }}" {% endif %}class="battle-event event-{{ event.event_type }}{% if event.payload.destination_refused %} is-refused{% endif %}">
+    {% if event.event_type == event.DECISION %}
     <span class="event-play">{{ event.play_line }}</span>
     <details class="event-working">
         <summary>{{ event.message }}</summary>
@@ -37,11 +41,11 @@ happened.
     {% for reason in event.payload.withheld %}
     <span class="event-withheld">{{ reason }}</span>
     {% endfor %}
-    {% elif event.event_type == "phase" %}
+    {% elif event.event_type == event.PHASE %}
     {{ event.play_line }}{% if event.working_tail %}<span class="event-working">{{ event.working_tail }}</span>{% endif %}
-    {% elif event.event_type == "death" %}
+    {% elif event.event_type == event.DEATH %}
     {{ event.message }}
-    {% if event.payload.fatal_chain %}
+    {% if event.payload.fatal_chain and event.sequence is not None %}
     <span class="fatal-chain">(fatal rolls:
         {% for sequence in event.payload.fatal_chain %}
         <a href="#event-{{ sequence }}">#{{ sequence }}</a>{% if not forloop.last %}, {% endif %}

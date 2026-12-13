@@ -40,7 +40,8 @@ from tarmar_engine.classic.narrative import narrate_turn
 from tarmar_engine.classic.options import CATALOG as CLASSIC_CATALOG
 
 from .magic_rules import loaded_spell
-from .models import BattleCombatant, BattleEvent
+from .models import Battle, BattleCombatant, BattleEvent
+from .profiles import EVENTS_SO_FAR_KEY
 from .services import VERDICT_KEYS
 from .wording import words
 
@@ -274,6 +275,32 @@ def _is_turn_marker(event: BattleEvent) -> bool:
     """
     return event.event_type == BattleEvent.INFO and event.message == narrate_turn(
         event.turn + 1
+    )
+
+
+def turn_so_far(battle: Battle) -> list[BattleEvent]:
+    """What the turn has done before the pause, as the log shows it (#330).
+
+    The events a waiting battle keeps beside its menu
+    (:data:`~battle.profiles.EVENTS_SO_FAR_KEY`), each made an unsaved
+    ``BattleEvent`` so the log's own shaping (:func:`readable_log`) and its
+    one entry template read it as they read a saved line. They carry no
+    ``sequence`` and no row id: they are not rows, and the rows the turn
+    writes when it finishes replace them.
+
+    Args:
+        battle: The battle.
+
+    Returns:
+        The events to show, in the turn's order; none while nobody is
+        awaited, or when the turn stopped before anything happened.
+    """
+    pending = battle.pending_input_json or {}
+    return readable_log(
+        [
+            BattleEvent(battle=battle, **event)
+            for event in pending.get(EVENTS_SO_FAR_KEY, [])
+        ]
     )
 
 

@@ -97,6 +97,7 @@ from .persistence import (
     dump_state,
     tarmar_state,
 )
+from .profiles import EVENTS_SO_FAR_KEY, PAUSED_BOARD_KEY
 from .refusal_words import refusal_words
 from .refusals import BattleRefusal
 from .signals import battle_ended
@@ -2930,21 +2931,6 @@ def _dry_run_turn(
 #: ``pending_input_json``'s key for the token naming the menu a pause offers
 #: (#215 review), which the page sends back with its choice.
 MENU_TOKEN_KEY = "menu"
-#: ``pending_input_json``'s key for the board as it stood at the pause
-#: (tarmar-studio #330): ``state_json``'s form, with every figure the turn
-#: moved before the pause where it now stands. ``state_json`` stays the
-#: turn's start, which the resumed turn replays from. Its event counter is
-#: ``state_json``'s, not the paused turn's (:func:`_number_paused_board`):
-#: the turn counted events it never saved, and a board that named a next
-#: number past the log would have a page polling past real rows.
-PAUSED_BOARD_KEY = "board"
-#: ``pending_input_json``'s key for the events the turn produced before the
-#: pause (tarmar-studio #330): a preview of lines the resumed turn writes
-#: again when it commits, never saved as rows. Each carries its type, actor,
-#: payload and message, in the turn's order, and no ``sequence``: the rows
-#: the turn writes may be numbered after a line filed while it waits, so a
-#: preview's number could name another row (``profiles.TurnPaused``).
-EVENTS_SO_FAR_KEY = "events_so_far"
 #: The menu a choice sent with no token names (#215 review): the act
 #: endpoint's, for a body without one. Only a page from before the token
 #: sends that, so a pause that carries a token asks for a reload rather than
@@ -3028,12 +3014,33 @@ def _number_paused_board(
         profile: The battle's profile.
         saved: ``battle.state_json``, loaded.
     """
+    _rewrite_paused_board(
+        battle, profile, lambda paused: profile.carry_numbering(paused, saved)
+    )
+
+
+def _rewrite_paused_board(
+    battle: Battle, profile: profiles.BattleProfile, rewrite: Callable[[Any], None]
+) -> None:
+    """Change a pause's stored board in place (tarmar-studio #330).
+
+    The one way the stored board is rewritten after the pause stored it:
+    loaded, changed by ``rewrite``, and dumped back into
+    ``pending_input_json``, so a change made to the saved state while the
+    battle waits (its numbering, a rename) reaches the board the page
+    draws. Nothing happens for a battle with no board stored.
+
+    Args:
+        battle: The battle, locked by the caller, which saves it.
+        profile: The battle's profile.
+        rewrite: Changes the loaded board in place.
+    """
     pending = battle.pending_input_json or {}
     board = pending.get(PAUSED_BOARD_KEY)
     if not board:
         return
     paused = profile.load(board)
-    profile.carry_numbering(paused, saved)
+    rewrite(paused)
     battle.pending_input_json = {**pending, PAUSED_BOARD_KEY: dump_state(paused)}
 
 
@@ -4935,6 +4942,11 @@ def rename_combatant(
 ) -> tuple[Battle, BattleCombatant]:
     """Rename one combatant: its row and the state_json display name.
 
+    A pause's stored board is renamed with the state (tarmar-studio #330),
+    since the page draws that board while the battle waits; the turn so
+    far and the menu, already written, keep the name they were written
+    with, as the log does.
+
     Future engine events (the state is the engine's only name source) use
     the new name; already-written ``BattleEvent`` text stays historical.
 
@@ -4976,5 +4988,12 @@ def rename_combatant(
             state = profile.load(battle.state_json)
             profile.rename(state, combatant_id, new_name)
             battle.state_json = dump_state(state)
+            # A battle waiting on a player draws the board stored at the
+            # pause (#330), which takes the new name too.
+            _rewrite_paused_board(
+                battle,
+                profile,
+                lambda paused: profile.rename(paused, combatant_id, new_name),
+            )
             battle.save()
     return battle, combatant

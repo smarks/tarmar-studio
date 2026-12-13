@@ -94,7 +94,7 @@ from .adaptation import NO_MODELLED_ATTACK_NOTE, beast_attack
 from .figure_rulings import FigureRuling
 from .generation import ARCHETYPES
 from .limits import charge_guest_creation, guest_creation_blocker
-from .log_lines import readable_log
+from .log_lines import readable_log, turn_so_far
 from .magic_rules import magic_rules
 from .models import SEED_RANGE, Battle, BattleCombatant, BattleDraft, BattleEvent
 from .persistence import (
@@ -1210,6 +1210,49 @@ def rendered_turns(events) -> list[dict]:
     ]
 
 
+#: The payload's key for the turn-so-far fragment (tarmar-studio #330),
+#: which battle.js puts in the log in place of the one it holds.
+TURN_SO_FAR_KEY = "turn_so_far_html"
+#: The arena context's name for the turn so far, which battle/_arena.html
+#: renders at the foot of the log.
+TURN_SO_FAR_CONTEXT = "turn_so_far"
+
+
+def turn_so_far_group(battle) -> dict | None:
+    """The turn so far, while a person is awaited partway through it (#330).
+
+    What the figures that acted before the awaited one did this turn: their
+    declared choices, the dice and their moves, as the log shows saved lines
+    (:func:`battle.log_lines.turn_so_far`), under a heading of its own that
+    says the lines are not yet the turn's record. Rendered by
+    ``battle/_turn_so_far.html``, beneath the log's saved turns.
+
+    Returns:
+        ``{"heading", "note", "events"}``; None when nobody is awaited, or
+        the turn stopped before anything happened.
+    """
+    events = turn_so_far(battle)
+    if not events:
+        return None
+    said = words().battle_log
+    turn = (battle.pending_input_json or {}).get("turn", battle.turn_number + 1)
+    return {
+        "heading": said.so_far_heading.format(turn=turn),
+        "note": said.so_far_note,
+        "events": events,
+    }
+
+
+def rendered_turn_so_far(battle) -> str:
+    """:func:`turn_so_far_group` as ``battle/_turn_so_far.html`` renders it,
+    for battle.js to put in place; "" when there is none, which takes the
+    one on the page away."""
+    group = turn_so_far_group(battle)
+    if group is None:
+        return ""
+    return render_to_string("battle/_turn_so_far.html", {TURN_SO_FAR_CONTEXT: group})
+
+
 def serialize_event(event) -> dict:
     return {
         "turn": event.turn,
@@ -1377,8 +1420,10 @@ def pending_payload(battle, actor: Actor) -> dict | None:
     # Master; the maker of a battle sees who is up, not the options.
     if decides_for(actor, battle, seat):
         payload["candidates"] = pending.get("candidates", [])
+        # The board the menu was built on (tarmar-studio #330), so the pool
+        # and the castings the stage shows are the ones the menu offers.
         payload["magic"] = profile.caster_magic(
-            profile.load(battle.state_json), seat.pk, payload["candidates"]
+            profiles.shown_state(battle), seat.pk, payload["candidates"]
         )
     return payload
 
@@ -1453,6 +1498,10 @@ def battle_payload(
         "events": [serialize_event(event) for event in events],
         # The same events as the log shows them, one fragment per turn (#504).
         "turns_html": rendered_turns(events),
+        # What the turn has done before the pause (tarmar-studio #330), in
+        # place of what the page holds: "" once nobody is awaited, which the
+        # saved turn's lines replace.
+        TURN_SO_FAR_KEY: rendered_turn_so_far(battle),
         "seats": seat_summaries(battle, actor),
         "pending": pending_payload(battle, actor),
         "control_mode": battle.control_mode,
@@ -1664,6 +1713,8 @@ def arena_context(battle, actor: Actor, *, show_all_turns: bool = False) -> dict
     return {
         "battle": battle,
         "event_turns": event_turns(events),
+        # The turn so far while a person is awaited (tarmar-studio #330).
+        TURN_SO_FAR_CONTEXT: turn_so_far_group(battle),
         # The log window (#662), and the two links that move between its
         # ends. Both point at the battle page, because that is where a whole
         # log belongs — following one from the GM chat's Battle tab opens it

@@ -550,14 +550,14 @@ class RealPhaseBannerTest(BaseTestCase):
 
 class DecisionMarkupTest(BaseTestCase):
     def test_the_line_of_play_leads_and_the_working_follows_escaped(self):
-        event = SimpleNamespace(
+        event = BattleEvent(
             turn=1,
             sequence=3,
-            event_type="decision",
+            event_type=BattleEvent.DECISION,
             message="Forecast — <i>A</i> chooses ATTACK (j): P(hit) 0.450",
-            play_line="<b>A</b> attacks B",
             payload={"candidates": []},
         )
+        event.play_line = "<b>A</b> attacks B"
         html = " ".join(
             render_to_string("battle/_event.html", {"event": event}).split()
         )

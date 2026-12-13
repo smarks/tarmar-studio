@@ -462,7 +462,23 @@
     border-top: 1px solid var(--colour-border-breadcrumb-link);
 }
 
-.turn-group h3 {
+/* The turn so far (tarmar-studio #330): beneath the saved turns, set apart
+   by a dashed rule because its lines are not yet the turn's record. */
+.turn-so-far {
+    margin-top: 1rem;
+    padding-top: 0.75rem;
+    border-top: 1px dashed var(--colour-border-breadcrumb-link);
+}
+
+.turn-so-far-note {
+    margin: 0 0 0.35rem;
+    font-size: 0.8rem;
+    font-style: italic;
+    color: var(--colour-ink-breadcrumb);
+}
+
+.turn-group h3,
+.turn-so-far h3 {
     margin: 0 0 0.35rem;
     font-family: var(--font-mono);
     font-size: 0.75rem;

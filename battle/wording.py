@@ -501,6 +501,11 @@ class BattleLogWords:
     )
     dice_switch: str = sentence()
     options: dict[str, str] = sentences("name", "target", "spell", required=("name",))
+    # The turn so far, while a player is awaited partway through it
+    # (tarmar-studio #330): its heading, which names the turn, and the note
+    # beneath it.
+    so_far_heading: str = sentence("turn", required=("turn",))
+    so_far_note: str = sentence()
 
 
 @dataclass(frozen=True)
