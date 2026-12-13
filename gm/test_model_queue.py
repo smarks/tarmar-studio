@@ -295,7 +295,7 @@ class NarrationStallsAfterItsFirstWords:
         self.calls = 0
         self.released = threading.Event()
 
-    def stream(self, messages, *, stop_at=None, options=None) -> Iterator[str]:
+    def stream(self, messages, **_call) -> Iterator[str]:
         self.calls += 1
         if self.calls == 1:
             return iter(['{"actions": []}'])

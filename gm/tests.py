@@ -1505,8 +1505,10 @@ class GMModelConfigTest(SimpleTestCase):
         )
 
     def test_plan_and_narrate_caps_default_and_variable(self):
-        """The turn's caps are read like the recap's (tarmar-studio #251)."""
+        """The turn's caps, and the format-refusal time, are read like the
+        recap's cap (tarmar-studio #251)."""
         from gm.model_config import (
+            DEFAULT_GM_FORMAT_REFUSAL_SECONDS,
             DEFAULT_GM_NARRATE_NUM_PREDICT,
             DEFAULT_GM_PLAN_NUM_PREDICT,
             GMModelConfig,
@@ -1514,12 +1516,18 @@ class GMModelConfigTest(SimpleTestCase):
 
         self.assertEqual(DEFAULT_GM_PLAN_NUM_PREDICT, 512)
         self.assertEqual(DEFAULT_GM_NARRATE_NUM_PREDICT, 1024)
+        self.assertEqual(DEFAULT_GM_FORMAT_REFUSAL_SECONDS, 3600)
         for variable, attribute, default in (
             ("GM_PLAN_NUM_PREDICT", "plan_num_predict", DEFAULT_GM_PLAN_NUM_PREDICT),
             (
                 "GM_NARRATE_NUM_PREDICT",
                 "narrate_num_predict",
                 DEFAULT_GM_NARRATE_NUM_PREDICT,
+            ),
+            (
+                "GM_FORMAT_REFUSAL_SECONDS",
+                "format_refusal_seconds",
+                DEFAULT_GM_FORMAT_REFUSAL_SECONDS,
             ),
         ):
             with self.subTest(variable=variable):
@@ -1566,6 +1574,9 @@ class GMModelConfigTest(SimpleTestCase):
         self.assertEqual(settings.GM_RECAP_NUM_PREDICT, expected.recap_num_predict)
         self.assertEqual(settings.GM_PLAN_NUM_PREDICT, expected.plan_num_predict)
         self.assertEqual(settings.GM_NARRATE_NUM_PREDICT, expected.narrate_num_predict)
+        self.assertEqual(
+            settings.GM_FORMAT_REFUSAL_SECONDS, expected.format_refusal_seconds
+        )
 
     def test_env_example_documents_the_variables(self):
         env_example = (REPO_ROOT / ".env.example").read_text(encoding="utf-8")
@@ -1576,6 +1587,7 @@ class GMModelConfigTest(SimpleTestCase):
             "GM_RECAP_NUM_PREDICT",
             "GM_PLAN_NUM_PREDICT",
             "GM_NARRATE_NUM_PREDICT",
+            "GM_FORMAT_REFUSAL_SECONDS",
         ):
             with self.subTest(variable=variable):
                 self.assertIn(f"# {variable}=", env_example)

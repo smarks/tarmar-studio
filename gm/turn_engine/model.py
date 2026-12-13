@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from common.services import ollama_client
+from gm.model_config import DEFAULT_GM_FORMAT_REFUSAL_SECONDS
 
 Messages = list[dict[str, str]]
 
@@ -40,6 +41,7 @@ class ModelPort(Protocol):
         *,
         stop_at: float | None = None,
         options: Mapping[str, Any] | None = None,
+        response_format: Mapping[str, Any] | None = None,
     ) -> Iterator[str]:
         """The reply to ``messages``, token by token.
 
@@ -55,6 +57,8 @@ class ModelPort(Protocol):
                 the model; it ends with a ``TimeoutError`` there.
             options: This call's ``options`` in place of :attr:`options`, for
                 a call with a reply cap of its own.
+            response_format: A JSON schema to hold the reply to, for the
+                plan (tarmar-studio #251); ``None`` leaves the reply free.
         """
         ...
 
@@ -112,10 +116,18 @@ class _HangUpTokens:
 
 @dataclass
 class OllamaModel:
-    """The GM model on Ollama, streamed with thinking switched off."""
+    """The GM model on Ollama, streamed with thinking switched off.
+
+    Attributes:
+        name: The Ollama model.
+        options: The ``options`` object a call sends when it names none.
+        format_refusal_seconds: How long a refusal of ``format`` is trusted
+            (``GM_FORMAT_REFUSAL_SECONDS``).
+    """
 
     name: str
     options: dict[str, Any] = field(default_factory=dict)
+    format_refusal_seconds: int = DEFAULT_GM_FORMAT_REFUSAL_SECONDS
 
     def stream(
         self,
@@ -123,22 +135,37 @@ class OllamaModel:
         *,
         stop_at: float | None = None,
         options: Mapping[str, Any] | None = None,
+        response_format: Mapping[str, Any] | None = None,
     ) -> Iterator[str]:
         hang_up = ollama_client.HangUp()
         ended: list[str] = []
-        return _HangUpTokens(
-            ollama_client.stream_chat(
+        sent = dict(self.options if options is None else options)
+        if response_format is None:
+            tokens = ollama_client.stream_chat(
                 self.name,
                 messages,
-                options=dict(self.options if options is None else options),
+                options=sent,
                 think=False,
                 stop_at=stop_at,
                 hang_up=hang_up,
                 on_done=ended.append,
-            ),
-            hang_up,
-            ended,
-        )
+            )
+        else:
+            # A runner that refuses ``format`` is sent the same messages
+            # without it: the system prompt and the planning message already
+            # spell out the plan, which is how every plan was asked for before
+            # tarmar-studio #251, and the prefix the cache holds stays the same.
+            tokens = ollama_client.stream_chat_structured(
+                self.name,
+                lambda *, schema_in_prompt=False: list(messages),
+                dict(response_format),
+                refusal_kept_seconds=self.format_refusal_seconds,
+                options=sent,
+                stop_at=stop_at,
+                hang_up=hang_up,
+                on_done=ended.append,
+            )
+        return _HangUpTokens(tokens, hang_up, ended)
 
 
 @dataclass(frozen=True)
@@ -198,6 +225,8 @@ class FakeModel:
     #: Each call's ``options``, in order, as :class:`OllamaModel` would send
     #: them.
     sent_options: list[dict[str, Any]] = field(default_factory=list)
+    #: Each call's ``response_format``, in order; ``None`` for a free reply.
+    sent_formats: list[Mapping[str, Any] | None] = field(default_factory=list)
 
     def stream(
         self,
@@ -205,11 +234,13 @@ class FakeModel:
         *,
         stop_at: float | None = None,
         options: Mapping[str, Any] | None = None,
+        response_format: Mapping[str, Any] | None = None,
     ) -> Iterator[str]:
         index = len(self.requests)
         self.requests.append([dict(message) for message in messages])
         self.stops.append(stop_at)
         self.sent_options.append(dict(self.options if options is None else options))
+        self.sent_formats.append(response_format)
         if index >= len(self.replies):
             raise AssertionError(f"the fake model has no reply for call {index + 1}")
         reply = self.replies[index]

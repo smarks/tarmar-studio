@@ -83,6 +83,7 @@ def gm_model_config() -> GMModelConfig:
         recap_num_predict=settings.GM_RECAP_NUM_PREDICT,
         plan_num_predict=settings.GM_PLAN_NUM_PREDICT,
         narrate_num_predict=settings.GM_NARRATE_NUM_PREDICT,
+        format_refusal_seconds=settings.GM_FORMAT_REFUSAL_SECONDS,
     )
 
 
@@ -140,6 +141,7 @@ def extract_structured_json(
         get_gm_model(),
         build_messages,
         schema,
+        refusal_kept_seconds=gm_model_config().format_refusal_seconds,
         options=extraction_options(),
         stop_at=stop_at,
     )

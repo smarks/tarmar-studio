@@ -143,6 +143,7 @@ uv sync --group prod  # Install psycopg
 | `GM_RECAP_NUM_PREDICT` | `512` | Reply cap on a session recap's call, sent as its `options.num_predict` (tarmar-studio #324) |
 | `GM_PLAN_NUM_PREDICT` | `512` | Reply cap on a turn's plan and replan calls, sent as their `options.num_predict`; a plan cut at it is asked for again (tarmar-studio #251) |
 | `GM_NARRATE_NUM_PREDICT` | `1024` | Reply cap on a turn's narration calls, sent as their `options.num_predict`; a narration cut at it is kept with a notice to the player (tarmar-studio #251) |
+| `GM_FORMAT_REFUSAL_SECONDS` | `3600` | How long a runner's refusal of structured output (`format`, Ollama's 501) is trusted; meanwhile the plan and the character and foe documents send their schema in the prompt at once, then `format` is asked again (tarmar-studio #251) |
 | `GM_STREAM_BUDGET_SECONDS` | `300` | Wall-clock budget for one streamed GM turn; past it the player gets a readable "took too long" message instead of a connection that never ends, and the turn keeps whatever the server already ran (issue #553) |
 | `GM_RECAP_BUDGET_SECONDS` | `300` | Wall-clock budget for the recap a continued session's first turn writes before the turn's own budget starts; at it the call is hung up and the last session's fold recap is carried instead, labelled as one (issue #936) |
 | `GM_FIGHT_BUDGET_SECONDS` | `50` | Wall-clock budget for `/fight`'s foe calls together (call, fallback and second ask share one deadline); a cut is a 504 in words. Below nginx's 60 s proxy_read_timeout; raise the two together (issue #936) |

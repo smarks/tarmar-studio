@@ -137,11 +137,13 @@ def _run_ruling_action(session: GMSession, user: Any, action: dict[str, Any]) ->
     """
     from .engine import MODE_AIDE
     from .turn_engine.executor import RecordsExecutor
-    from .turn_engine.plan import read_plan
+    from .turn_engine.plan import ACTIONS_KEY, read_plan
     from .turn_engine.policy import TurnPolicy
 
     policy = TurnPolicy.for_turn(MODE_AIDE, is_game_master=is_dm(user))
-    reading = read_plan(json.dumps({"actions": [action]}), roster_ids=(), policy=policy)
+    reading = read_plan(
+        json.dumps({ACTIONS_KEY: [action]}), roster_ids=(), policy=policy
+    )
     if not reading.ok:
         raise HandEditError("; ".join(reading.errors))
     executor = RecordsExecutor(policy, session, lambda: session, user)

@@ -216,6 +216,7 @@ tarmar play      # GM session — needs the GM model pulled in Ollama (default q
 | `GM_RECAP_NUM_PREDICT` | `512` | Reply cap on a session recap's call, sent as its `options.num_predict` (tarmar-studio #324) |
 | `GM_PLAN_NUM_PREDICT` | `512` | Reply cap on a turn's plan and replan calls, sent as their `options.num_predict`; a plan cut at it is asked for again (tarmar-studio #251) |
 | `GM_NARRATE_NUM_PREDICT` | `1024` | Reply cap on a turn's narration calls, sent as their `options.num_predict`; a narration cut at it is kept with a notice to the player (tarmar-studio #251) |
+| `GM_FORMAT_REFUSAL_SECONDS` | `3600` | How long a runner's refusal of structured output (`format`, Ollama's 501) is trusted; meanwhile the plan and the character and foe documents send their schema in the prompt at once, then `format` is asked again (tarmar-studio #251) |
 | `RULES_DIR` | `<BASE_DIR>/reference/content/public-rules` | Rules markdown the GM loads into its prompt |
 | `E2E_DICE_SEEDING` | off | Browser tests only: honour an `X-E2E-Dice-Seed` request header that pins that request's dice (issue #959); refused unless `DEBUG` is on |
 

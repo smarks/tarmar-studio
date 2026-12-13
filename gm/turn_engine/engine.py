@@ -58,7 +58,7 @@ from .narration import (
     with_open_choices,
     with_record_figure,
 )
-from .plan import PlannedAction, PlanReading, read_plan
+from .plan import PLAN_SCHEMA, PlannedAction, PlanReading, read_plan
 from .policy import TurnPolicy
 from .state import CampaignBlock, RosterLine, state_block
 
@@ -345,6 +345,7 @@ class TurnEngine:
         messages: Messages,
         prefix: Messages,
         options: Mapping[str, Any] | None,
+        response_format: Mapping[str, Any] | None,
     ) -> dict:
         """What a model call sent, stored once per turn in full.
 
@@ -358,6 +359,10 @@ class TurnEngine:
             "model": self.model.name,
             "options": dict(self.model.options if options is None else options),
         }
+        if response_format is not None:
+            # Whether the call asked for a schema-held reply (tarmar-studio
+            # #251); the schema is the code's, so it is not stored each turn.
+            payload["constrained"] = True
         tail = messages[len(prefix) :]
         if self._logged_prefix is not None and prefix == self._logged_prefix:
             payload["prefix"] = "unchanged"
@@ -390,6 +395,7 @@ class TurnEngine:
         stream_tokens: bool,
         answered_status: str | None = None,
         options: Mapping[str, Any] | None = None,
+        response_format: Mapping[str, Any] | None = None,
     ) -> Generator[TurnEvent, None, _Reply]:
         """Send one model call; yield its tokens or waits; return its reply.
 
@@ -404,11 +410,13 @@ class TurnEngine:
                 (tarmar-studio #251). Nothing is said for a call that fails
                 before its first token.
             options: This call's ``options``; ``None`` sends the model's own.
+            response_format: The JSON schema to hold the reply to; ``None``
+                leaves it free.
         """
         yield self._emit(
             TurnEvent(
                 events.MODEL_REQUEST,
-                self._request_payload(call, messages, prefix, options),
+                self._request_payload(call, messages, prefix, options, response_format),
             )
         )
         raw_parts: list[str] = []
@@ -427,7 +435,12 @@ class TurnEngine:
         if self.queue is not None:
             self.queue.call_started()
         with _cut_off_is_out_of_time():
-            source = self.model.stream(messages, stop_at=self.deadline, options=options)
+            source = self.model.stream(
+                messages,
+                stop_at=self.deadline,
+                options=options,
+                response_format=response_format,
+            )
             tokens = KeepAliveTokens(source, self.keepalive_seconds)
             try:
                 for token in tokens:
@@ -512,6 +525,7 @@ class TurnEngine:
             stream_tokens=False,
             answered_status=words.deciding,
             options=self.plan_options,
+            response_format=PLAN_SCHEMA,
         )
         settled = self.executor.settled()
         reading = self._read_reply(reply, request, lines, campaign, settled)
@@ -536,6 +550,7 @@ class TurnEngine:
                 stream_tokens=False,
                 answered_status=words.deciding,
                 options=self.plan_options,
+                response_format=PLAN_SCHEMA,
             )
             # The last reading: an action it cannot run costs that action
             # alone, never the turn (issue #222).

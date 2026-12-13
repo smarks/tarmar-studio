@@ -34,6 +34,7 @@ GM_TEMPERATURE_ENV = "GM_TEMPERATURE"
 GM_RECAP_NUM_PREDICT_ENV = "GM_RECAP_NUM_PREDICT"
 GM_PLAN_NUM_PREDICT_ENV = "GM_PLAN_NUM_PREDICT"
 GM_NARRATE_NUM_PREDICT_ENV = "GM_NARRATE_NUM_PREDICT"
+GM_FORMAT_REFUSAL_SECONDS_ENV = "GM_FORMAT_REFUSAL_SECONDS"
 
 # The model production runs (datahorde's .env sets the same name). It is the
 # default so that a development server, which has no .env, asks the shared
@@ -79,6 +80,14 @@ DEFAULT_GM_RECAP_NUM_PREDICT = 512
 # kept with a notice to the player (``[views] narration_cut``).
 DEFAULT_GM_PLAN_NUM_PREDICT = 512
 DEFAULT_GM_NARRATE_NUM_PREDICT = 1024
+# How long a runner's refusal of ``format`` (Ollama's 501) is trusted before
+# the GM asks with ``format`` again (tarmar-studio #251). Ollama runs on
+# another host than the app, so an upgrade there that brings structured
+# output restarts nothing here; for this long after a refusal each structured
+# call sends the schema in the prompt at once, then one call tries ``format``
+# again. An hour costs a refusing runner one refused request per worker an
+# hour, and an upgraded one an hour at most before it is used.
+DEFAULT_GM_FORMAT_REFUSAL_SECONDS = 3600
 
 #: The largest share of ``GM_NUM_CTX`` the GM system prompt may take (issue
 #: #907). The ceiling is in estimated tokens -- characters divided by four,
@@ -140,6 +149,7 @@ class GMModelConfig:
         recap_num_predict: The reply cap on a session recap's call only.
         plan_num_predict: The reply cap on a turn's plan and replan calls.
         narrate_num_predict: The reply cap on a turn's narration calls.
+        format_refusal_seconds: How long a refusal of ``format`` is trusted.
     """
 
     model: str = DEFAULT_GM_MODEL
@@ -148,6 +158,7 @@ class GMModelConfig:
     recap_num_predict: int = DEFAULT_GM_RECAP_NUM_PREDICT
     plan_num_predict: int = DEFAULT_GM_PLAN_NUM_PREDICT
     narrate_num_predict: int = DEFAULT_GM_NARRATE_NUM_PREDICT
+    format_refusal_seconds: int = DEFAULT_GM_FORMAT_REFUSAL_SECONDS
 
     @classmethod
     def from_environ(cls, environ: Mapping[str, str] | None = None) -> "GMModelConfig":
@@ -178,6 +189,11 @@ class GMModelConfig:
             ),
             narrate_num_predict=_parse_env_positive_int(
                 source, GM_NARRATE_NUM_PREDICT_ENV, DEFAULT_GM_NARRATE_NUM_PREDICT
+            ),
+            format_refusal_seconds=_parse_env_positive_int(
+                source,
+                GM_FORMAT_REFUSAL_SECONDS_ENV,
+                DEFAULT_GM_FORMAT_REFUSAL_SECONDS,
             ),
         )
 

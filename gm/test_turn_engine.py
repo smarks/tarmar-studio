@@ -36,7 +36,7 @@ from .turn_engine.engine import (
 )
 from .turn_engine.messages import PLAN_CUT_OFF, PLAN_UNREADABLE
 from .turn_engine.model import Cut, FakeModel, KeepAliveTokens, OllamaModel, Paused
-from .turn_engine.plan import PlannedAction
+from .turn_engine.plan import PLAN_SCHEMA, PlannedAction
 from .turn_engine.policy import TurnPolicy
 from .turn_engine.state import (
     BODY_TOPIC,
@@ -162,11 +162,9 @@ class SilentFirstCall(FakeModel):
 
     released: threading.Event = field(default_factory=threading.Event)
 
-    def stream(
-        self, messages, *, stop_at: float | None = None, options=None
-    ) -> Iterator[str]:
+    def stream(self, messages, **call) -> Iterator[str]:
         first = not self.requests
-        tokens = super().stream(messages, stop_at=stop_at, options=options)
+        tokens = super().stream(messages, **call)
         return held_until(self.released, tokens) if first else tokens
 
 
@@ -545,11 +543,9 @@ class HeldAfterFirstPlanToken(FakeModel):
 
     released: threading.Event = field(default_factory=threading.Event)
 
-    def stream(
-        self, messages, *, stop_at: float | None = None, options=None
-    ) -> Iterator[str]:
+    def stream(self, messages, **call) -> Iterator[str]:
         first = not self.requests
-        tokens = super().stream(messages, stop_at=stop_at, options=options)
+        tokens = super().stream(messages, **call)
         if not first:
             return tokens
         return self._held_after_first(tokens)
@@ -798,6 +794,39 @@ class ReplyCapTest(SimpleTestCase):
         self.assertIn("reply cap", logs.output[0])
 
 
+class ConstrainedPlanTest(SimpleTestCase):
+    """The plan and its replan are held to the plan's schema; the narration is
+    not (tarmar-studio #251)."""
+
+    def test_the_planning_calls_send_the_plan_schema(self):
+        model = FakeModel(["no plan here", TWINS_PLAN, "Done."])
+        sink = events.MemorySink()
+
+        run_turn(engine_for(model, sink=sink), request())
+
+        self.assertEqual(model.sent_formats, [PLAN_SCHEMA, PLAN_SCHEMA, None])
+        constrained = [
+            (event.payload["call"], event.payload.get("constrained", False))
+            for event in sink.events
+            if event.kind == events.MODEL_REQUEST
+        ]
+        self.assertEqual(
+            constrained, [("plan", True), ("replan", True), ("narrate", False)]
+        )
+
+    def test_a_held_plan_still_says_deciding_at_its_first_token(self):
+        """Slice (b)'s status holds: a schema-held plan still streams."""
+        model = FakeModel([['{"actions"', ": []}"], "Done."])
+
+        yielded, _outcome = run_turn(engine_for(model), request())
+
+        words = refusal_words().turn_status
+        self.assertEqual(
+            statuses_of(yielded), [words.reading, words.deciding, words.writing]
+        )
+        self.assertEqual(model.sent_formats[0], PLAN_SCHEMA)
+
+
 class FakeModelTest(SimpleTestCase):
     def test_a_call_past_the_script_fails_loudly(self):
         with self.assertRaises(AssertionError):
@@ -818,6 +847,29 @@ class OllamaModelTest(SimpleTestCase):
             hang_up=ANY,
             on_done=ANY,
         )
+
+    def test_a_held_reply_goes_through_the_structured_stream(self):
+        """With the same messages either way, so a refusing runner is asked
+        exactly as every plan was before #251."""
+        with patch(
+            "gm.turn_engine.model.ollama_client.stream_chat_structured",
+            return_value=iter(["{}"]),
+        ) as structured:
+            model = OllamaModel(
+                name="qwen", options={"num_ctx": 4}, format_refusal_seconds=77
+            )
+            tokens = model.stream([SYSTEM], stop_at=12.5, response_format=PLAN_SCHEMA)
+            self.assertEqual(list(tokens), ["{}"])
+
+        (name, build_messages, schema), call = structured.call_args
+        self.assertEqual((name, schema), ("qwen", PLAN_SCHEMA))
+        self.assertEqual(build_messages(), [SYSTEM])
+        self.assertEqual(build_messages(schema_in_prompt=True), [SYSTEM])
+        self.assertEqual(call["options"], {"num_ctx": 4})
+        self.assertEqual(call["stop_at"], 12.5)
+        self.assertEqual(call["refusal_kept_seconds"], 77)
+        self.assertIsInstance(call["hang_up"], ollama_client.HangUp)
+        self.assertTrue(callable(call["on_done"]))
 
     def test_a_call_may_send_options_of_its_own(self):
         with patch(
@@ -999,6 +1051,29 @@ class StalledStreamReleasesTheModelTest(SimpleTestCase):
         (timer,) = deadlines.timers
         self.assertAlmostEqual(timer.due, engine.deadline, delta=1.0)
         self.assertEqual(server.hang_ups, ["stall"])
+
+    def test_an_error_ollama_sends_inside_the_stream_fails_the_turn(self):
+        """Ollama's ``{"error": ...}`` line after its 200 (tarmar-studio #251)
+        fails the turn with Ollama's words, rather than reading as a short
+        plan and going on."""
+        sink = events.MemorySink()
+        with (
+            patch.object(ollama_client, "open_stream", REAL_OPEN_STREAM),
+            patch.object(ollama_client, "CHAT_TIMEOUT", STAND_IN_TIMEOUT),
+            StallingOllama(['{"act'], stall=False, error="runner crashed") as server,
+            override_settings(OLLAMA_BASE_URL=server.base_url),
+        ):
+            engine = engine_for(OllamaModel(name="m"), sink=sink, keepalive_seconds=1)
+            with self.assertRaisesRegex(
+                ollama_client.StreamReportedError, "runner crashed"
+            ):
+                run_turn(engine, request())
+
+        self.assertEqual(engine.state, TurnState.FAILED)
+        (failed,) = [event for event in sink.events if event.kind == events.FAILED]
+        self.assertEqual(
+            failed.payload, {"state": "planning", "error": "runner crashed"}
+        )
 
 
 class StateBlockTest(SimpleTestCase):

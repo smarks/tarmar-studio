@@ -1747,7 +1747,11 @@ def _plan_turn(request: HttpRequest, turn: PlannedTurn) -> StreamingHttpResponse
         )
         model_config = gm_model_config()
         engine = TurnEngine(
-            OllamaModel(name=model_config.model, options=model_config.options()),
+            OllamaModel(
+                name=model_config.model,
+                options=model_config.options(),
+                format_refusal_seconds=model_config.format_refusal_seconds,
+            ),
             sink,
             executor,
             started_at=started_at,

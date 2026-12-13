@@ -4,13 +4,19 @@ import json
 import threading
 import time
 from contextlib import ExitStack
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
+import httpx
 from django.test import override_settings
 from django.utils.html import escape
 
 from common.roles import AI_DM
-from common.services.ollama_client import DONE_REASON_LENGTH
+from common.services import ollama_client
+from common.services.ollama_client import (
+    DONE_REASON_LENGTH,
+    STRUCTURED_OUTPUT_UNAVAILABLE_STATUS,
+    StreamReportedError,
+)
 from common.test_helpers import (
     BaseTestCase,
     held_until,
@@ -41,6 +47,7 @@ from .tests import FakeMonotonicClock, turn_clock
 from .turn_engine import events as turn_events
 from .turn_engine.messages import PLAN_CUT_OFF
 from .turn_engine.model import Cut, Paused
+from .turn_engine.plan import PLAN_SCHEMA
 from .views import SSE_KEEPALIVE
 
 STREAM_URL = "/tarmar/gm/stream/"
@@ -111,6 +118,17 @@ def scripted(*replies, clock: FakeMonotonicClock | None = None):
         return tokens()
 
     return stream, calls
+
+
+def refused_before_any_token():
+    """A stream the runner refuses for its ``format``, as ``stream_chat``
+    raises it: on the first read, before any token (tarmar-studio #251)."""
+    raise httpx.HTTPStatusError(
+        "structured output is unavailable",
+        request=Mock(),
+        response=Mock(status_code=STRUCTURED_OUTPUT_UNAVAILABLE_STATUS),
+    )
+    yield ""  # pragma: no cover - a generator that refuses on its first read
 
 
 class PlanTurnTestCase(BaseTestCase):
@@ -458,6 +476,78 @@ class PlanTurnViewTest(PlanTurnTestCase):
 
         self.assertEqual(sent_options, [33, 44])
 
+    def test_the_plan_is_asked_for_held_to_its_schema(self):
+        """The plan and replan send the schema as ``format``; the narration
+        sends none (tarmar-studio #251)."""
+        formats = []
+        stream, _calls = scripted("no plan here", TWINS_PLAN, "Two step up.")
+
+        def recording(model, messages, **call):
+            formats.append(call.get("response_format"))
+            return stream(model, messages, **call)
+
+        with patch(
+            "gm.turn_engine.model.ollama_client.stream_chat", side_effect=recording
+        ):
+            self.post({"message": "Twins called Twain and Thread, all 18s"})
+
+        self.assertEqual(formats, [PLAN_SCHEMA, PLAN_SCHEMA, None])
+
+    def test_a_runner_refusing_format_costs_one_refused_request_per_process(self):
+        """As production's MLX runner did before it had xgrammar (tarmar-studio
+        #251): the first plan is asked again without ``format`` before any
+        token, and every later plan is asked without it at once."""
+        formats = []
+        stream, _calls = scripted('{"actions": []}', "Done.", '{"actions": []}', "On.")
+
+        def refusing(model, messages, **call):
+            formats.append(call.get("response_format"))
+            if call.get("response_format") is None:
+                return stream(model, messages, **call)
+            return refused_before_any_token()
+
+        with patch(
+            "gm.turn_engine.model.ollama_client.stream_chat", side_effect=refusing
+        ):
+            _text, sent = self.post({"message": "We look around"})
+            self.assertNotIn("error", sent[-1])
+            session_id = sent[-1]["session_id"]
+            _text, sent = self.post({"session_id": session_id, "message": "On"})
+
+        self.assertNotIn("error", sent[-1])
+        self.assertEqual(formats, [PLAN_SCHEMA, None, None, None, None])
+
+    @override_settings(GM_FORMAT_REFUSAL_SECONDS=5)
+    def test_a_refusal_is_trusted_for_gm_format_refusal_seconds(self):
+        """Ollama is on another host, and an upgrade there restarts nothing
+        here: after the setting's time the plan asks with ``format`` again
+        (tarmar-studio #251)."""
+        formats = []
+        stream, _calls = scripted('{"actions": []}', "Done.", '{"actions": []}', "On.")
+
+        def refusing(model, messages, **call):
+            formats.append(call.get("response_format"))
+            if call.get("response_format") is None:
+                return stream(model, messages, **call)
+            return refused_before_any_token()
+
+        refused_at = 1000.0
+        # Read when the refusal is noted, then by the next turn's plan, whose
+        # own refusal is noted after.
+        clock = Mock(side_effect=[refused_at, refused_at + 5, refused_at + 5])
+        with (
+            patch(
+                "gm.turn_engine.model.ollama_client.stream_chat", side_effect=refusing
+            ),
+            patch.object(ollama_client, "_now", clock),
+        ):
+            _text, sent = self.post({"message": "We look around"})
+            session_id = sent[-1]["session_id"]
+            _text, sent = self.post({"session_id": session_id, "message": "On"})
+
+        self.assertNotIn("error", sent[-1])
+        self.assertEqual(formats, [PLAN_SCHEMA, None, None, PLAN_SCHEMA, None, None])
+
     def test_a_slash_roll_is_narrated_without_planning(self):
         _text, sent, calls = self.play(
             "Seven it is.", body={"message": "2d6", "command": "roll"}
@@ -545,6 +635,17 @@ class PlanTurnViewTest(PlanTurnTestCase):
         record = GMTurnRecord.objects.get(user=self.user)
         self.assertEqual(record.outcome, GMTurnRecord.OUTCOME_ERROR)
         self.assertIsNone(record.history_end)
+
+    def test_an_error_ollama_sends_inside_the_stream_is_reported(self):
+        """Not a quiet, empty reply (tarmar-studio #251): the player is told
+        the turn failed, and the log keeps Ollama's words."""
+        with self.assertLogs("gm.views", "ERROR") as logged:
+            _text, sent, _calls = self.play(StreamReportedError("runner crashed"))
+
+        self.assertEqual(sent[-1], {"error": refusal_words().views.server_error})
+        self.assertIn("runner crashed", "\n".join(logged.output))
+        record = GMTurnRecord.objects.get(user=self.user)
+        self.assertEqual(record.outcome, GMTurnRecord.OUTCOME_ERROR)
 
     def test_a_grounding_step_that_fails_is_told_not_fatal(self):
         with (

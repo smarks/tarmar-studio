@@ -1295,6 +1295,33 @@ the view files the `[views] narration_cut` sentence after the reply as a
 `session_notice` entry, which the page draws on every load and the model never
 reads.
 
+The plan and replan are also held to `gm/turn_engine/plan.py::PLAN_SCHEMA`,
+sent as Ollama's `format` on the same streamed call, so the first-token status
+and the cap work as before (tarmar-studio #251). The schema holds the shape
+`read_plan` reads first, built from its own names: an object with an `actions`
+list whose entries each name one of `ACTION_NAMES`. Each action's own fields
+stay open and `read_plan` still checks them. The key names and the outline the
+prompts show (`PLAN_OUTLINE`, `EMPTY_PLAN`) live in
+`gm/turn_engine/plan_shape.py`, which imports nothing, so `gm/engine.py` can
+spell the plan from them without importing the reader. The call goes through
+`ollama_client.stream_chat_structured`, which shares `_constrained` with
+`chat_structured`: a runner that answers 501 to `format` is asked again without
+it before any token (the plan with the same messages, which already describe
+the plan), and the refusal is remembered per Ollama URL and model, so calls
+send one request. The memory lasts `GM_FORMAT_REFUSAL_SECONDS` (default an
+hour), after which `format` is asked again: Ollama runs on another host than
+the app, so an upgrade there restarts nothing here. Each refusal is logged at
+WARNING. A resent request takes `HangUp.renewed()`, which the turn's own
+hang-up still reaches. The `model_request` event of a held call says
+`"constrained": true`.
+
+An error Ollama reports after a stream has begun, as an `{"error": ...}` line
+behind its 200, raises `ollama_client.StreamReportedError` from `stream_chat`
+rather than ending the reply short. The turn fails as any model error does
+(the player reads the fixed server-error sentence; the log and the engine's
+`failed` event keep Ollama's words); a recap that fails keeps the history whole
+or carries the fold recap, as before; the CLI prints the error.
+
 Checkable anchors: the view is `gm/views.py::gm_stream` then `_plan_turn`; the
 state machine is `gm/turn_engine/engine.py::TurnEngine` with
 `TurnState = GROUNDING, PLANNING, EXECUTING, NARRATING, COMMITTING, DONE,
@@ -1694,7 +1721,8 @@ stream), so the deadline is what bounds it.
 Ollama sends a non-streaming answer's headers only once the answer is written,
 so the read timeout held to the time left ends the wait, and the body is read
 over a streamed response that is hung up at the deadline. `chat_structured`
-gives its call and its no-`format` fallback one deadline, and `/fight` gives
+gives its call and its no-`format` fallback one deadline (after one refusal a
+process sends only the fallback; see the turn's held plan above), and `/fight` gives
 all of its foe calls, the second ask included, one deadline of
 `GM_FIGHT_BUDGET_SECONDS` (default 50); a cut is answered with a 504 in words
 and the turn record marked too slow. That budget is below nginx's 60 s
