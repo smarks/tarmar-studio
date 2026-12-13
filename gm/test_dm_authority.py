@@ -22,9 +22,11 @@ from common.test_helpers import BaseTestCase
 
 from .character_schema import (
     GAME_MASTER_ATTRIBUTE_MINIMUM,
+    SCHEMA_IN_PROMPT_PREAMBLE,
     character_json_schema,
     extraction_messages,
     extraction_prompt,
+    schema_in_prompt_text,
 )
 from .engine import (
     SECTION_GM_ONLY_BACKGROUND,
@@ -250,4 +252,28 @@ class ExtractionSchemaLatitudeTest(SimpleTestCase):
         )
         self.assertNotIn(
             f'"maximum": {character_rules().attributes.maximum}', player_ask
+        )
+
+    def test_the_fallback_ask_ends_with_the_shared_schema_wording(self):
+        """One wording for every schema-in-prompt fallback (tarmar-studio #251)."""
+        for for_game_master in (False, True):
+            with self.subTest(for_game_master=for_game_master):
+                ask = extraction_messages(
+                    [], schema_in_prompt=True, for_game_master=for_game_master
+                )[-1]["content"]
+                self.assertEqual(
+                    ask,
+                    extraction_prompt(for_game_master=for_game_master)
+                    + schema_in_prompt_text(
+                        character_json_schema(for_game_master=for_game_master)
+                    ),
+                )
+
+    def test_the_schema_wording_is_the_preamble_then_the_schema(self):
+        schema = {"type": "object", "required": ["name"]}
+
+        text = schema_in_prompt_text(schema)
+
+        self.assertEqual(
+            text, f"\n\n{SCHEMA_IN_PROMPT_PREAMBLE}\n{json.dumps(schema, indent=1)}"
         )

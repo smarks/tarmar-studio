@@ -2,7 +2,8 @@
 
 Content, not code (the house rule of 2026-10-17, issue #77): the refusals the
 app's views, hand edits, fights, Luck, withdrawals, a turn's plan policy and
-its executor answer with live in
+its executor answer with, and the working line's words while a turn plans
+(tarmar-studio #251), live in
 ``config/gm-refusals.toml``, one table per module, which Spencer edits with no
 Python. settings.py reads it once at startup into ``settings.GM_REFUSAL_WORDS``
 through :func:`load_refusal_words`; :func:`common.wording.load_wording` checks it
@@ -122,6 +123,7 @@ class ViewsWords:
     fight_model_unreachable: str = sentence()
     turn_already_answered: str = sentence()
     plan_unreadable: str = sentence()
+    narration_cut: str = sentence()
     invalid_session_id: str = sentence()
     session_not_found: str = sentence()
     invalid_character_id: str = sentence()
@@ -229,6 +231,17 @@ class TranscriptWords:
 
 
 @dataclass(frozen=True)
+class TurnStatusWords:
+    """``gm.turn_engine.engine``'s working line while a turn plans and writes
+    (tarmar-studio #251): not refusals, but words a player reads that live
+    beside them."""
+
+    reading: str = sentence()
+    deciding: str = sentence()
+    writing: str = sentence()
+
+
+@dataclass(frozen=True)
 class GmRefusalWords:
     """The whole file: one table per module."""
 
@@ -245,6 +258,7 @@ class GmRefusalWords:
     luck: LuckWords
     attach: AttachWords
     transcript: TranscriptWords
+    turn_status: TurnStatusWords
 
 
 def load_refusal_words(path: Path) -> GmRefusalWords:

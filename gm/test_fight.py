@@ -48,7 +48,7 @@ from .battle_report import (
     closing_line,
     pending_battle_entries,
 )
-from .character_schema import SCHEMA_IN_PROMPT_PREAMBLE
+from .character_schema import schema_in_prompt_text
 from .engine import MODE_AIDE, MODE_PLAY
 from .fight import (
     _COUNT_PREFIX,
@@ -514,13 +514,13 @@ class FoesFromTheModelTest(BaseTestCase):
         self.assertEqual(mock_chat.call_count, 2)
         first, second = mock_chat.call_args_list
         self.assertEqual(first.kwargs["response_format"], FOE_SCHEMA)
-        self.assertNotIn("response_format", second.kwargs)
+        self.assertIsNone(second.kwargs.get("response_format"))
         self.assertIs(second.kwargs["think"], False)
         self.assertEqual(second.kwargs["options"], first.kwargs["options"])
         # The retry carries the schema itself, so the unconstrained model
         # still knows the shape to answer in.
         retry_ask = second.args[1][-1]["content"]
-        self.assertIn(SCHEMA_IN_PROMPT_PREAMBLE, retry_ask)
+        self.assertTrue(retry_ask.endswith(schema_in_prompt_text(FOE_SCHEMA)))
         self.assertIn('"beast_slug"', retry_ask)
         self.assertIn("gray-wolf: Gray Wolf", retry_ask)
 
@@ -1689,7 +1689,7 @@ class PlayersFoesAreTheGameMastersTest(BaseTestCase):
 
         self.assertEqual(response.status_code, 200, response.content)
         fallback = mock_chat.call_args_list[1].args[1][-1]["content"]
-        self.assertIn(SCHEMA_IN_PROMPT_PREAMBLE, fallback)
+        self.assertTrue(fallback.endswith(schema_in_prompt_text(fight.SET_FOES_SCHEMA)))
         self.assertIn('"beast_slug"', fallback)
 
     @patch("gm.services.ollama_client.chat")

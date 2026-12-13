@@ -1449,9 +1449,40 @@ describe('choice bar', () => {
             document.getElementById('messages').appendChild(wrapper);
         }
 
+        /** A notice entry as the template draws one: the app speaking, no markdown. */
+        function historyNotice(content) {
+            const wrapper = document.createElement('div');
+            wrapper.className = 'message assistant notice';
+            wrapper.innerHTML = '<div class="message-role">Notice</div><div class="message-content"></div>';
+            wrapper.querySelector('.message-content').textContent = content;
+            document.getElementById('messages').appendChild(wrapper);
+            return wrapper;
+        }
+
         beforeEach(() => {
             jest.resetModules();
             setUpDom({ sessionId: 7 });
+        });
+
+        test('keeps the bar of a reply that a notice was filed after (tarmar-studio #251)', () => {
+            historyMessage('user', 'I approach the gate');
+            historyMessage('assistant', CHOICE_REPLY);
+            const notice = historyNotice('The reply ran past its length limit and was cut off there.');
+            loadChat();
+
+            const bar = document.querySelector('.message.assistant:not(.notice) .choice-bar');
+            expect(bar).not.toBeNull();
+            expect(bar.querySelectorAll('.choice-btn')).toHaveLength(4);
+            expect(notice.querySelector('.choice-bar')).toBeNull();
+        });
+
+        test('renders no bar when the player spoke last, a notice after or not', () => {
+            historyMessage('assistant', CHOICE_REPLY);
+            historyMessage('user', '2. Sneak past');
+            historyNotice('Aldwin left the table.');
+            loadChat();
+
+            expect(document.querySelector('.choice-bar')).toBeNull();
         });
 
         test('re-derives the bar when the last message is a GM choice prompt', () => {
@@ -1964,6 +1995,8 @@ describe('while the GM is working (issue #398)', () => {
         expect(document.getElementById('send-btn').disabled).toBe(true);
         expect(document.getElementById('user-input').disabled).toBe(false);
 
+        // The server's word for the reply being written (tarmar-studio #251).
+        stream.push('data: {"status":"composing"}\n\n');
         stream.push('data: {"procedure":{"label":"5 years on the magic track for Sister","ran":true,"lines":["⚙️ magic year 1"]}}\n\n');
         await settle();
         expect(status.textContent).toBe(`The ${TEST_ROLE_NAMES.ai.formal} is working: 5 years on the magic track for Sister`);
@@ -1972,9 +2005,10 @@ describe('while the GM is working (issue #398)', () => {
         await settle();
         expect(status.textContent).toBe(`The ${TEST_ROLE_NAMES.ai.formal} is working: rolling dice`);
 
+        // A token puts the server's word back over the page's own "rolling dice".
         stream.push('data: {"token":"Both twins are built."}\n\n');
         await settle();
-        expect(status.textContent).toBe(`The ${TEST_ROLE_NAMES.ai.formal} is working: writing`);
+        expect(status.textContent).toBe(`The ${TEST_ROLE_NAMES.ai.formal} is working: composing`);
 
         stream.push('data: {"done":true,"full_response":"Both twins are built."}\n\n');
         stream.end();
@@ -2723,6 +2757,23 @@ describe('showConversationAsStored (#89)', () => {
         const turns = Array.from(document.getElementById('messages').children)
             .map((child) => child.dataset.historyTurn);
         expect(turns).toEqual(['0', '1', '2']);
+    });
+
+    test('a reply that a notice was filed after keeps its choice bar (tarmar-studio #251)', async () => {
+        fetch.mockResolvedValueOnce({
+            ok: true, status: 200,
+            text: async () => `${turn(2, 'two')}<div class="message assistant" data-history-turn="2" id="reply">`
+                + '<div class="message-content" data-markdown>The gate.\n\n1. Bribe\n2. Sneak</div></div>'
+                + '<div class="message assistant notice" data-history-turn="2" id="cut">'
+                + '<div class="message-role">Notice</div><div class="message-content">Cut off.</div></div>',
+        });
+
+        await chatModule.showConversationAsStored();
+
+        const bar = document.querySelector('#reply .choice-bar');
+        expect(bar).not.toBeNull();
+        expect(bar.querySelectorAll('.choice-btn')).toHaveLength(3);
+        expect(document.querySelector('#cut .choice-bar')).toBeNull();
     });
 
     test('a failure leaves the page as it was', async () => {

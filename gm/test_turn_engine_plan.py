@@ -20,14 +20,18 @@ from .turn_engine.messages import (
 )
 from .turn_engine.plan import (
     _FENCE,
+    ACTION_KEY,
+    ACTIONS_KEY,
     DICE_PATTERN,
     MAX_ACTIONS,
+    PLAN_SCHEMA,
     NewCharacter,
     PlannedAction,
     PlanReading,
     read_plan,
 )
 from .turn_engine.policy import (
+    ACTION_NAMES,
     AIDE_MANNER,
     AIDE_PLANNING_GUIDANCE,
     REASON_ACTION_UNREADABLE,
@@ -50,6 +54,41 @@ TABLE_FACT = (
 
 def plan(*actions: dict) -> str:
     return json.dumps({"actions": list(actions)})
+
+
+class PlanSchemaTest(SimpleTestCase):
+    """The schema a planning call is held to (tarmar-studio #251)."""
+
+    def entry_schema(self) -> dict:
+        return PLAN_SCHEMA["properties"][ACTIONS_KEY]["items"]
+
+    def test_it_asks_for_the_actions_list_the_reader_reads(self):
+        self.assertEqual(PLAN_SCHEMA["type"], "object")
+        self.assertEqual(PLAN_SCHEMA["required"], [ACTIONS_KEY])
+        self.assertEqual(PLAN_SCHEMA["properties"][ACTIONS_KEY]["type"], "array")
+        self.assertTrue(read_plan(plan(), roster_ids=set(), policy=GAME_MASTER).ok)
+
+    def test_each_action_names_one_the_reader_knows(self):
+        entry = self.entry_schema()
+        self.assertEqual(entry["required"], [ACTION_KEY])
+        self.assertEqual(entry["properties"][ACTION_KEY]["enum"], list(ACTION_NAMES))
+
+    def test_each_actions_own_fields_are_left_open(self):
+        """Said, not left unsaid: a decoder may read an unsaid one as closed,
+        which would hold every action to its name alone."""
+        self.assertIs(self.entry_schema()["additionalProperties"], True)
+
+    def test_a_reply_the_schema_allows_is_still_read_and_can_be_wrong(self):
+        """The schema holds the shape; the reader still holds the fields."""
+        reading = read_plan(
+            plan({ACTION_KEY: "roll_fatigue"}), roster_ids={41}, policy=GAME_MASTER
+        )
+
+        self.assertFalse(reading.ok)
+        self.assertIn("character_id is required", reading.errors[0])
+
+    def test_the_schema_is_plain_json(self):
+        self.assertEqual(json.loads(json.dumps(PLAN_SCHEMA)), PLAN_SCHEMA)
 
 
 class ReadPlanTest(SimpleTestCase):

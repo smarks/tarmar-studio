@@ -22,6 +22,7 @@ from common.test_helpers import BaseTestCase, held_until, wait_until_set
 
 from . import views
 from .models import GMSession, GMTurnRecord
+from .refusal_words import refusal_words
 from .test_summary import turns
 from .test_turn_engine import (
     SilentFirstCall,
@@ -33,7 +34,7 @@ from .test_turn_engine import (
 from .testing import watching_the_line
 from .tests import FakeMonotonicClock, turn_clock
 from .turn_engine import events
-from .turn_engine.engine import STATUS_PLANNING, TurnBudgetExceeded
+from .turn_engine.engine import TurnBudgetExceeded
 from .turn_engine.model_queue import TURNS_AHEAD_KEY, ModelQueueWait
 from .turn_record import RUNNING_TURN_GRACE_SECONDS, turns_ahead_of
 
@@ -178,23 +179,25 @@ class QueueWordingTest(SimpleTestCase):
         self.assertEqual(views.queue_status_line(3, 40), "Busy: 3 turns ahead (40s)")
 
     def test_a_waiting_frame_with_turns_ahead_carries_the_line(self):
+        reading = refusal_words().turn_status.reading
         frame = views._waiting_frame(
-            {"status": "planning", "elapsed": 20, TURNS_AHEAD_KEY: 2}
+            {"status": reading, "elapsed": 20, TURNS_AHEAD_KEY: 2}
         )
 
         self.assertEqual(
             frame,
             {
-                "status": "planning",
+                "status": reading,
                 "elapsed": 20,
                 views.BUSY_FRAME_KEY: "Busy: 2 turns ahead (20s)",
             },
         )
 
     def test_a_waiting_frame_with_nobody_ahead_is_unchanged(self):
-        frame = views._waiting_frame({"status": "planning", "elapsed": 20})
+        reading = refusal_words().turn_status.reading
+        frame = views._waiting_frame({"status": reading, "elapsed": 20})
 
-        self.assertEqual(frame, {"status": "planning", "elapsed": 20})
+        self.assertEqual(frame, {"status": reading, "elapsed": 20})
 
     def test_a_turn_cut_while_still_waiting_is_told_it_was_the_queue(self):
         clock = FakeMonotonicClock()
@@ -292,7 +295,7 @@ class NarrationStallsAfterItsFirstWords:
         self.calls = 0
         self.released = threading.Event()
 
-    def stream(self, messages, *, stop_at=None) -> Iterator[str]:
+    def stream(self, messages, **_call) -> Iterator[str]:
         self.calls += 1
         if self.calls == 1:
             return iter(['{"actions": []}'])
@@ -310,10 +313,11 @@ class EngineWaitsInLineTest(SimpleTestCase):
         model = SilentFirstCall(['{"actions": []}', "Fine."])
         queue = ModelQueueWait(turns_ahead=lambda: 2)
 
+        reading = refusal_words().turn_status.reading
         yielded, _outcome = run_turn(
             engine_for(model, keepalive_seconds=0.05, queue=queue),
             request(),
-            on_event=released_on_waiting(model.released, STATUS_PLANNING),
+            on_event=released_on_waiting(model.released, reading),
         )
 
         # The silent call is the plan. A loaded machine can also hold the
@@ -322,8 +326,7 @@ class EngineWaitsInLineTest(SimpleTestCase):
         waiting = [
             event
             for event in yielded
-            if event.kind == events.WAITING
-            and event.payload["status"] == STATUS_PLANNING
+            if event.kind == events.WAITING and event.payload["status"] == reading
         ]
         self.assertTrue(waiting)
         self.assertTrue(
@@ -523,7 +526,7 @@ class FoldThatWaitsInLine:
         self.step_seconds = step_seconds
         self.on_return = on_return
 
-    def __call__(self, session, history, *, deadline: float, hang_up=None):
+    def __call__(self, session, history, *, deadline: float, hang_up=None, on_cut=None):
         wait_in_line(self.clock, self.looked, self.steps, self.step_seconds, deadline)
         if self.on_return is not None:
             self.on_return()

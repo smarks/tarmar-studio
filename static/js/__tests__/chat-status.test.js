@@ -4,10 +4,18 @@
  * "The Game Master is working: writing" used to stay up for a minute at a
  * time, because the server holds a marker's characters back and no token
  * frame goes out while a rules step is being written. The server now sends
- * `status` frames, and this page shows them in place of "writing": the step
- * being prepared, the step that ran, and "thinking" with the seconds the turn
- * has been going once a pass falls quiet.
+ * `status` frames, and this page shows each as it comes: the step being
+ * prepared, the step that ran, and "thinking" with the seconds the turn has
+ * been going once a pass falls quiet. The page has no word of its own for
+ * writing: a token puts the server's last word back (tarmar-studio #251).
  */
+
+/**
+ * A word the server sends for what the turn is doing. The page has no word of
+ * its own for writing: a token puts the server's last word back on the line
+ * (tarmar-studio #251), so this sample stands for whatever the server says.
+ */
+const SERVER_STATUS = 'composing';
 
 function setUpDom(config = {}) {
     const chatConfig = JSON.stringify({
@@ -110,7 +118,7 @@ beforeEach(() => {
 });
 
 describe('the working line through one turn', () => {
-    test('writing, then the step being prepared, then the step, then thinking', async () => {
+    test("the server's word, then the step being prepared, then the step, then thinking", async () => {
         const chat = loadChat();
         const stream = controlledStream();
         fetch.mockResolvedValueOnce(stream.response);
@@ -120,9 +128,10 @@ describe('the working line through one turn', () => {
         expect(statusLine().hidden).toBe(false);
         expect(statusLine().textContent).toBe(`The ${TEST_ROLE_NAMES.ai.formal} is working`);
 
+        stream.send({ status: SERVER_STATUS });
         stream.send({ token: 'The warden weighs it. ' });
         await settle();
-        expect(statusLine().textContent).toBe(`The ${TEST_ROLE_NAMES.ai.formal} is working: writing`);
+        expect(statusLine().textContent).toBe(`The ${TEST_ROLE_NAMES.ai.formal} is working: ${SERVER_STATUS}`);
 
         // The marker is being written now: nothing more will be shown until
         // the step has run, and the line says what the step is.
@@ -148,6 +157,23 @@ describe('the working line through one turn', () => {
 
         expect(statusLine().hidden).toBe(true);
         expect(statusLine().textContent).toBe('');
+    });
+
+    test('a token with no word from the server leaves the line as it was', async () => {
+        const chat = loadChat();
+        const stream = controlledStream();
+        fetch.mockResolvedValueOnce(stream.response);
+
+        const turn = chat.streamMessage({ session_id: 7, message: 'I wait' });
+        await settle();
+        stream.send({ token: 'The door opens.' });
+        await settle();
+
+        // The page has no word of its own for writing (tarmar-studio #251).
+        expect(statusLine().textContent).toBe(`The ${TEST_ROLE_NAMES.ai.formal} is working`);
+
+        stream.end();
+        await turn;
     });
 
     test('the seconds never count backwards', async () => {
@@ -245,18 +271,19 @@ describe('a turn waiting behind other tables (issue #64)', () => {
 
         const turn = chat.streamMessage({ session_id: 7, message: 'I knock' });
         await settle();
-        stream.send({ status: 'planning', elapsed: 20, busy: BUSY });
+        stream.send({ status: SERVER_STATUS, elapsed: 20, busy: BUSY });
         await settle();
         expect(statusLine().textContent).toBe(BUSY);
 
         // Served: the silences after that are the model working.
-        stream.send({ status: 'planning', elapsed: 30 });
+        stream.send({ status: SERVER_STATUS, elapsed: 30 });
         await settle();
-        expect(statusLine().textContent).toBe(`The ${TEST_ROLE_NAMES.ai.formal} is working: planning, 30s`);
+        expect(statusLine().textContent).toBe(`The ${TEST_ROLE_NAMES.ai.formal} is working: ${SERVER_STATUS}, 30s`);
 
+        // A token puts the server's word back, without the seconds.
         stream.send({ token: 'The door opens.' });
         await settle();
-        expect(statusLine().textContent).toBe(`The ${TEST_ROLE_NAMES.ai.formal} is working: writing`);
+        expect(statusLine().textContent).toBe(`The ${TEST_ROLE_NAMES.ai.formal} is working: ${SERVER_STATUS}`);
 
         stream.send({ done: true, full_response: 'The door opens.' });
         stream.end();
@@ -271,7 +298,7 @@ describe('a turn waiting behind other tables (issue #64)', () => {
 
         const turn = chat.streamMessage({ session_id: 7, message: 'I knock' });
         await settle();
-        stream.send({ status: 'planning', elapsed: 20, busy: '<b>busy</b>' });
+        stream.send({ status: SERVER_STATUS, elapsed: 20, busy: '<b>busy</b>' });
         await settle();
 
         expect(statusLine().textContent).toBe('<b>busy</b>');

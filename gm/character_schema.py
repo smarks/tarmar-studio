@@ -19,6 +19,7 @@ module never validates anything itself, so there is one validator.
 
 import functools
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -388,6 +389,22 @@ SCHEMA_IN_PROMPT_PREAMBLE = (
 )
 
 
+def schema_in_prompt_text(schema: Mapping[str, Any]) -> str:
+    """What an ask adds to carry ``schema`` in the prompt rather than as ``format``.
+
+    The one wording every schema-in-prompt fallback appends, so the
+    character's and the foes' stay alike.
+
+    Args:
+        schema: The JSON schema the reply must match.
+
+    Returns:
+        :data:`SCHEMA_IN_PROMPT_PREAMBLE` and the schema, set off from the ask
+        before it by a blank line.
+    """
+    return f"\n\n{SCHEMA_IN_PROMPT_PREAMBLE}\n{json.dumps(schema, indent=1)}"
+
+
 def extraction_messages(
     model_messages: list[dict[str, str]],
     *,
@@ -409,9 +426,8 @@ def extraction_messages(
     """
     ask = extraction_prompt(for_game_master=for_game_master)
     if schema_in_prompt:
-        ask += (
-            f"\n\n{SCHEMA_IN_PROMPT_PREAMBLE}\n"
-            f"{json.dumps(character_json_schema(for_game_master=for_game_master), indent=1)}"
+        ask += schema_in_prompt_text(
+            character_json_schema(for_game_master=for_game_master)
         )
     return [*model_messages, {"role": "user", "content": ask}]
 

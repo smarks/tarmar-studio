@@ -131,6 +131,7 @@ from reference.paths import (
 from reference.rules_file import derived_from_rules
 
 from . import rules_lookup
+from .turn_engine.plan_shape import EMPTY_PLAN, PLAN_OUTLINE
 
 logger = logging.getLogger(__name__)
 
@@ -2842,7 +2843,7 @@ def section_plan_schema() -> str:
     return (
         "## Planning A Turn\n"
         "Some messages ask you for a plan instead of a reply. A plan is only "
-        'a JSON object, {"actions": [...]}, with no prose and no code fence. '
+        f"a JSON object, {PLAN_OUTLINE}, with no prose and no code fence. "
         'Each action is an object whose "action" field names it:\n'
         '- {"action": "record_attributes", "character_id": 41, "scores": '
         '{"strength": 18, "dexterity": 12}} records scores somebody stated. '
@@ -2954,7 +2955,7 @@ def section_plan_schema() -> str:
         "A character_id is an id from the character list, or the name of a "
         "new_character created earlier in the same plan. The actions run in "
         "the order written, so record or roll attributes before the years "
-        'that need them. When nothing needs doing, the plan is {"actions": []}.'
+        f"that need them. When nothing needs doing, the plan is {EMPTY_PLAN}."
     )
 
 

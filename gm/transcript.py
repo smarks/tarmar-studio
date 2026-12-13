@@ -27,6 +27,7 @@ from django.utils.text import slugify
 from common.context_processors import git_info
 from common.instants import labelled_instant
 from common.roles import AI_GAME_MASTER, GAME_MASTER
+from common.services.ollama_client import DONE_REASON_LENGTH
 
 from .messages import TYPED_KEY
 from .models import GMEvent, GMSession, GMTurnRecord
@@ -256,9 +257,15 @@ def _event_lines(event: GMEvent) -> list[str]:
         ]
         return lines + _indented(last.get("content", ""))
     if kind == "model_response":
-        return [f"  [{event.seq}] model reply to {payload.get('call')}:"] + _indented(
-            payload.get("raw", "")
+        # A reply cut at its cap says so (tarmar-studio #251).
+        cut = (
+            " (cut at its reply cap)"
+            if payload.get("done_reason") == DONE_REASON_LENGTH
+            else ""
         )
+        return [
+            f"  [{event.seq}] model reply to {payload.get('call')}{cut}:"
+        ] + _indented(payload.get("raw", ""))
     if kind == "narration":
         return [
             f"  [{event.seq}] narration saved ({len(payload.get('text', ''))} characters)"

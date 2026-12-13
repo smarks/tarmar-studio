@@ -1320,15 +1320,18 @@ sequenceDiagram
     EN->>X: roster / rulings / campaign / refused
     X->>DB: SessionCharacter, TableRuling, CampaignState,<br/>SupplyItem, SceneEntity, StoryThread
     EN->>EN: state.state_block(...)
-    EN-->>C: status "planning"
+    EN-->>C: status [turn_status] reading
 
     EN->>M: plan call - prefix + messages.plan_message
+    M-->>EN: first token
+    EN-->>C: status [turn_status] deciding
     M-->>EN: JSON, not streamed to the browser
     EN->>EN: plan.read_plan against roster_ids, policy, settled
     alt unreadable
         EN-->>C: plan_rejected
+        EN-->>C: status [turn_status] reading
         EN->>M: replan with the errors
-        M-->>EN: JSON
+        M-->>EN: first token, then status deciding, then JSON
     end
     EN-->>C: status per action label
 
@@ -1344,7 +1347,7 @@ sequenceDiagram
         EN-->>C: {"procedure": frame} or {"gm_roll": frame}
     end
 
-    EN-->>C: status "writing"
+    EN-->>C: status [turn_status] writing
     EN->>M: narrate call - state block + server results
     loop tokens
         M-->>EN: token
@@ -1353,10 +1356,47 @@ sequenceDiagram
     end
     EN->>EN: narration.with_record_figure - issue 622
     EN->>EN: narration.with_open_choices - issue 342, play mode
-    EN->>V: commit(narration) - _persist_turns
+    EN->>V: commit(Narration(text, cut)) - _persist_turns
     V->>DB: history_json, GMTurnRecord outcome=ok, GMEvent rows
     EN-->>C: {"done": true, full_response, session_id, notices}
 ```
+
+Each call sends its own reply cap as `options.num_predict`: the plan and replan
+`GM_PLAN_NUM_PREDICT`, the narration `GM_NARRATE_NUM_PREDICT`
+(`GMModelConfig.plan_options` / `narrate_options`, tarmar-studio #251).
+`ollama_client.stream_chat` hands the reply's `done_reason` to an `on_done`
+callback, and every `model_response` event records it. A narration that stops
+at its cap is kept: the `narration` event and the turn's `notices` say so, and
+the view files the `[views] narration_cut` sentence after the reply as a
+`session_notice` entry, which the page draws on every load and the model never
+reads.
+
+The plan and replan are also held to `gm/turn_engine/plan.py::PLAN_SCHEMA`,
+sent as Ollama's `format` on the same streamed call, so the first-token status
+and the cap work as before (tarmar-studio #251). The schema holds the shape
+`read_plan` reads first, built from its own names: an object with an `actions`
+list whose entries each name one of `ACTION_NAMES`. Each action's own fields
+stay open and `read_plan` still checks them. The key names and the outline the
+prompts show (`PLAN_OUTLINE`, `EMPTY_PLAN`) live in
+`gm/turn_engine/plan_shape.py`, which imports nothing, so `gm/engine.py` can
+spell the plan from them without importing the reader. The call goes through
+`ollama_client.stream_chat_structured`, which shares `_constrained` with
+`chat_structured`: a runner that answers 501 to `format` is asked again without
+it before any token (the plan with the same messages, which already describe
+the plan), and the refusal is remembered per Ollama URL and model, so calls
+send one request. The memory lasts `GM_FORMAT_REFUSAL_SECONDS` (default an
+hour), after which `format` is asked again: Ollama runs on another host than
+the app, so an upgrade there restarts nothing here. Each refusal is logged at
+WARNING. A resent request takes `HangUp.renewed()`, which the turn's own
+hang-up still reaches. The `model_request` event of a held call says
+`"constrained": true`.
+
+An error Ollama reports after a stream has begun, as an `{"error": ...}` line
+behind its 200, raises `ollama_client.StreamReportedError` from `stream_chat`
+rather than ending the reply short. The turn fails as any model error does
+(the player reads the fixed server-error sentence; the log and the engine's
+`failed` event keep Ollama's words); a recap that fails keeps the history whole
+or carries the fold recap, as before; the CLI prints the error.
 
 Checkable anchors: the view is `gm/views.py::gm_stream` then `_plan_turn`; the
 state machine is `gm/turn_engine/engine.py::TurnEngine` with
@@ -1398,7 +1438,11 @@ straight when debugging:
    dropped; each is noted in the `plan` event's `set_aside`. An error in the
    reply as a whole (not JSON, no `actions` list, too many actions) sets
    `plan_unreadable`. Closing a thread that is already closed is dropped on
-   either reading, with only a `set_aside` note.
+   either reading, with only a `set_aside` note. A planning reply whose call
+   stopped at its `GM_PLAN_NUM_PREDICT` cap (Ollama's `done_reason:
+   "length"`) is no plan however much of it parses: it reads as the one
+   error `PLAN_CUT_OFF` and takes the same re-ask, and its `PLAN_REJECTED`
+   event carries `"cut": true` (tarmar-studio #251).
 2. **Policy refusals** — `TurnPolicy.refusal_reason` names the reason, a
    `REASON_*` key of the `[policy]` table in `config/gm-refusals.toml`
    (`game_master_only`, `house_rule`, `player_stated_scores`,
@@ -1564,8 +1608,12 @@ Two distinct things share the name "rules":
 `should_fold(history, num_ctx)` is true when a fold point exists and the history
 exceeds `FOLD_AT_FRACTION = 0.6` of the usable budget
 (`num_ctx - REPLY_RESERVE_TOKENS`). `fold_point` keeps the last
-`KEEP_RECENT_ENTRIES = 24` entries verbatim and asks the model for at most 200
-words of plain prose about the story — no figures. The result lands in
+`KEEP_RECENT_ENTRIES = 24` entries verbatim and asks the model for a short
+recap of the story in plain prose, no figures (`SUMMARY_REQUEST` sets the
+length). The call sends `think: false` and caps the reply at
+`GM_RECAP_NUM_PREDICT` tokens (`GMModelConfig.recap_options`, tarmar-studio
+#324). A recap that stops at the cap is kept, logged as a warning, and the
+turn's `fold` event records `"cut": true`. The result lands in
 `GMSession.summary` with `summary_covers` counting the entries it replaces, and
 `folded_history` splices it in as a marked (`RECAP_KIND`) user message where the
 folded entries were. It is deliberately not a system message: a stored history
@@ -1749,7 +1797,8 @@ stream), so the deadline is what bounds it.
 Ollama sends a non-streaming answer's headers only once the answer is written,
 so the read timeout held to the time left ends the wait, and the body is read
 over a streamed response that is hung up at the deadline. `chat_structured`
-gives its call and its no-`format` fallback one deadline, and `/fight` gives
+gives its call and its no-`format` fallback one deadline (after one refusal a
+process sends only the fallback; see the turn's held plan above), and `/fight` gives
 all of its foe calls, the second ask included, one deadline of
 `GM_FIGHT_BUDGET_SECONDS` (default 50); a cut is answered with a 504 in words
 and the turn record marked too slow. That budget is below nginx's 60 s

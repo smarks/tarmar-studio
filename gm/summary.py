@@ -53,7 +53,7 @@ SUMMARY_PREFIX = "Earlier in this session:"
 SUMMARY_REQUEST = (
     "Write a recap of the part of this session below, for your own use as "
     "its Game Master. Say what the party did, what happened to them, and "
-    "what it led to, in at most 200 words of plain prose.\n"
+    "what it led to, in at most 150 words of plain prose.\n"
     "- Story only. Leave out attributes, skill points, dice, hit points, "
     "dates and any other figure: those are held as records and given to you "
     "separately, and a number here could only contradict them.\n"

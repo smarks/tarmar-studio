@@ -2,6 +2,7 @@
 
 import json
 import logging
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
@@ -102,6 +103,7 @@ from .retrieval import (
     PROCEDURE_KIND,
     RECAP_KIND,
     ROLL_KIND,
+    SESSION_NOTICE_KIND,
     ChatMessage,
     is_hidden_message,
     is_played_entry,
@@ -118,6 +120,7 @@ from .services import (
     get_gm_model,
     get_gm_options,
     get_system_message,
+    gm_model_config,
     ground_turn_in_battle,
     ground_turn_in_canon,
     load_rules,
@@ -132,7 +135,13 @@ from .text_limits import GM_TEXT_LIMITS
 from .transcript import render_transcript_text, transcript_filename, transcript_payload
 from .turn_engine import events as turn_events
 from .turn_engine import history as turn_history
-from .turn_engine.engine import TurnBudgetExceeded, TurnEngine, TurnOutcome, TurnRequest
+from .turn_engine.engine import (
+    Narration,
+    TurnBudgetExceeded,
+    TurnEngine,
+    TurnOutcome,
+    TurnRequest,
+)
 from .turn_engine.events import DatabaseSink, TurnEvent
 from .turn_engine.executor import RecordsExecutor
 from .turn_engine.model import OllamaModel
@@ -1482,8 +1491,19 @@ def _plan_turn(request: HttpRequest, turn: PlannedTurn) -> StreamingHttpResponse
     previous = session.continued_from if catching_up and session is not None else None
     prior_count = turn.prior_message_count
 
-    def commit(narration: str) -> int:
-        history.append({"role": "assistant", "content": narration})
+    def commit(narration: Narration) -> int:
+        history.append({"role": "assistant", "content": narration.text})
+        if narration.cut:
+            # Filed with the reply, so the page shows it from the session's
+            # own history on every reload, and the model never reads it
+            # (tarmar-studio #251).
+            history.append(
+                {
+                    "role": "assistant",
+                    "kind": SESSION_NOTICE_KIND,
+                    "content": refusal_words().views.narration_cut,
+                }
+            )
         return _persist_turns(session, request.user, history, prior_count, turn.mode)
 
     def engine_request() -> TurnRequest:
@@ -1608,6 +1628,9 @@ def _plan_turn(request: HttpRequest, turn: PlannedTurn) -> StreamingHttpResponse
             began = time.monotonic()
             # write_fold makes one model call, which this one hang-up serves.
             hang_up = HangUp()
+            # Set on the writing thread if the recap stopped at its cap, and
+            # read once that thread is done (tarmar-studio #324).
+            recap_cut = threading.Event()
             pool = ThreadPoolExecutor(max_workers=1)
             try:
                 # Bounded by the turn's budget, so a recap the turn gives up
@@ -1619,6 +1642,7 @@ def _plan_turn(request: HttpRequest, turn: PlannedTurn) -> StreamingHttpResponse
                     stored,
                     deadline=started_at + budget_seconds,
                     hang_up=hang_up,
+                    on_cut=recap_cut.set,
                 )
                 while True:
                     try:
@@ -1661,6 +1685,7 @@ def _plan_turn(request: HttpRequest, turn: PlannedTurn) -> StreamingHttpResponse
                         "covered": session.summary_covers,
                         "summary_chars": len(session.summary),
                         "seconds": round(time.monotonic() - began, 1),
+                        "cut": recap_cut.is_set(),
                     },
                 )
             )
@@ -1720,14 +1745,21 @@ def _plan_turn(request: HttpRequest, turn: PlannedTurn) -> StreamingHttpResponse
             request.user,
             turn_id=recorder.record_id,
         )
+        model_config = gm_model_config()
         engine = TurnEngine(
-            OllamaModel(name=get_gm_model(), options=get_gm_options()),
+            OllamaModel(
+                name=model_config.model,
+                options=model_config.options(),
+                format_refusal_seconds=model_config.format_refusal_seconds,
+            ),
             sink,
             executor,
             started_at=started_at,
             budget_seconds=budget_seconds,
             keepalive_seconds=GM_STREAM_KEEPALIVE_SECONDS,
             queue=queue,
+            plan_options=model_config.plan_options(),
+            narrate_options=model_config.narrate_options(),
         )
 
         def record_failed_turn(
@@ -1843,6 +1875,7 @@ def _plan_turn(request: HttpRequest, turn: PlannedTurn) -> StreamingHttpResponse
                 if outcome.plan_unreadable
                 else []
             ),
+            *([refusal_words().views.narration_cut] if outcome.narration_cut else []),
         ]
         done_data: dict = {
             "done": True,

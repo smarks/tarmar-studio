@@ -108,3 +108,16 @@ def ollama_is_unreachable(monkeypatch):
     """
     monkeypatch.setattr(ollama_client.httpx, "post", _refuse)
     monkeypatch.setattr(ollama_client, "open_stream", _refuse)
+
+
+@pytest.fixture(autouse=True)
+def no_runner_has_refused_format():
+    """Start each test from a process that has seen no ``format`` refusal.
+
+    ``ollama_client`` remembers a runner that refused structured output for
+    the process's life (tarmar-studio #251), so one test's refusal would
+    otherwise send the next test's structured call straight to its fallback.
+    """
+    ollama_client.forget_format_refusals()
+    yield
+    ollama_client.forget_format_refusals()

@@ -720,6 +720,10 @@ _gm_model_config = GMModelConfig.from_environ()
 GM_MODEL = _gm_model_config.model
 GM_NUM_CTX = _gm_model_config.num_ctx
 GM_TEMPERATURE = _gm_model_config.temperature
+GM_RECAP_NUM_PREDICT = _gm_model_config.recap_num_predict
+GM_PLAN_NUM_PREDICT = _gm_model_config.plan_num_predict
+GM_NARRATE_NUM_PREDICT = _gm_model_config.narrate_num_predict
+GM_FORMAT_REFUSAL_SECONDS = _gm_model_config.format_refusal_seconds
 
 # Wall-clock budget for one streamed GM turn (issue #361). Past this the view
 # stops reading from Ollama and sends the player an error frame instead of

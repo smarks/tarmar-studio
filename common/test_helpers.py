@@ -841,7 +841,9 @@ class StallingOllama:
       (issue #936).
     - the headers and ``tokens``, one NDJSON line each.
     - with ``stall``, nothing more until the client hangs up; without it,
-      the end of the response.
+      the end of the response, which with ``error`` is the
+      ``{"error": ...}`` line Ollama sends for a failure after its 200
+      (tarmar-studio #251) rather than a ``done`` line.
 
     No stage waits on the clock (issue #955). A held response ends only when
     the client hangs up (or after :data:`STAND_IN_HOLD_SECONDS`, when it gives
@@ -862,7 +864,12 @@ class StallingOllama:
     """
 
     def __init__(
-        self, tokens: Sequence[str], *, stall: bool = True, prefill: bool = False
+        self,
+        tokens: Sequence[str],
+        *,
+        stall: bool = True,
+        prefill: bool = False,
+        error: str | None = None,
     ):
         self.requested = threading.Event()
         self.responding = threading.Event()
@@ -926,7 +933,10 @@ class StallingOllama:
                 if stall:
                     self._hold("stall")
                     return
-                self._send_line({"message": {"content": ""}, "done": True})
+                if error is None:
+                    self._send_line({"message": {"content": ""}, "done": True})
+                else:
+                    self._send_line({"error": error})
                 self.wfile.write(b"0\r\n\r\n")
                 stand_in.finished.set()
 
