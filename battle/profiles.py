@@ -126,9 +126,8 @@ class TurnPaused(Exception):
         self.events_so_far: list[dict] = []
 
 
-#: The event type the engine writes a roll under, and the purpose its phase 6
-#: gives a survival save's roll (``TurnRunner.survival_saves``).
-ROLL_EVENT_TYPE = BattleEvent.ROLL
+#: The purpose the engine's phase 6 gives a survival save's roll
+#: (``TurnRunner.survival_saves``), which it writes as a ``BattleEvent.ROLL``.
 SURVIVAL_ROLL_PURPOSE = "survival"
 
 
@@ -471,7 +470,7 @@ class TarmarProfile(BattleProfile):
                 event["payload"][BODY_POOL],
             )
             for event in events
-            if event["event_type"] == ROLL_EVENT_TYPE
+            if event["event_type"] == BattleEvent.ROLL
             and event["payload"].get("purpose") == SURVIVAL_ROLL_PURPOSE
         }
 
