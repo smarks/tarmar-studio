@@ -48,7 +48,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
-from django.utils.html import conditional_escape, format_html
+from django.utils.html import conditional_escape, format_html, format_html_join
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.text import capfirst
 from django.views.decorators.http import require_GET, require_POST
@@ -81,6 +81,7 @@ from .access import (
     claimed_seat_q,
     commands_foes,
     decides_for,
+    default_battle_name,
     deletable_battles,
     deleted_battles,
     detail_visible_ids,
@@ -491,6 +492,10 @@ def _beast_muster_note(beast: Beast) -> str:
     return line
 
 
+#: Between a random beast's filters in its roster note.
+RANDOM_BEAST_FILTER_SEPARATOR = ", "
+
+
 def _muster_rows(draft: BattleDraft, actor: Actor) -> list[dict]:
     """The draft's roster entries dressed for the muster-roll ledger.
 
@@ -521,16 +526,18 @@ def _muster_rows(draft: BattleDraft, actor: Actor) -> list[dict]:
         }
         if kind == "fighter":
             row["label"] = entry.get("archetype", "").title()
-            row["note"] = "Generated fighter — rolled when the battle starts"
+            row["note"] = words().battle_setup.fighter_note
         elif kind == "beast":
             beast = beasts.get(entry.get("slug"))
             row["label"] = beast.name if beast else entry.get("slug", "?")
             row["note"] = (
-                _beast_muster_note(beast) if beast else "No longer in the catalog"
+                _beast_muster_note(beast)
+                if beast
+                else words().battle_setup.beast_gone_note
             )
             row["stale"] = beast is None
         elif kind == "random_beast":
-            row["label"] = "Random beast"
+            row["label"] = words().battle_setup.random_beast_entry
             filters = [
                 label
                 for label in (
@@ -540,28 +547,31 @@ def _muster_rows(draft: BattleDraft, actor: Actor) -> list[dict]:
                 if label
             ]
             row["note"] = (
-                f"Drawn from the catalog — {', '.join(filters)}"
+                words().battle_setup.random_beast_note.format(
+                    filters=RANDOM_BEAST_FILTER_SEPARATOR.join(filters)
+                )
                 if filters
-                else "Drawn from the whole catalog"
+                else words().battle_setup.random_beast_any_note
             )
         elif kind == "character":
             character = seatable.get(entry.get("character_id"))
             if character is None:
-                row["label"] = "Unavailable character"
-                row["note"] = "Died or was deleted since you added it — strike it"
+                row["label"] = words().battle_setup.unavailable_entry
+                row["note"] = words().battle_setup.unavailable_note
                 row["stale"] = True
             else:
                 row["label"] = character.name
-                owner = (
-                    "your character"
+                row["note"] = (
+                    words().battle_setup.saved_own_note
                     if actor.user is not None and character.user_id == actor.user.pk
-                    else f"{character.user.username}'s character"
+                    else words().battle_setup.saved_other_note.format(
+                        owner=character.user.username
+                    )
                 )
-                row["note"] = f"Saved {owner} — snapshotted when the battle starts"
                 row["edit_target"] = character.pk
         else:
-            row["label"] = "Open seat"
-            row["note"] = "A player claims it in the lobby"
+            row["label"] = words().battle_setup.open_place_entry
+            row["note"] = words().battle_setup.open_place_note
         rows.append(row)
     return rows
 
@@ -647,10 +657,14 @@ def _setup_context(
         )
         blockers.append(too_small.format(fewest=MIN_COMBATANTS, total=total))
     if any(row["stale"] for row in rows):
-        blockers.append(setup_words.strike_unavailable)
+        blockers.append(setup_words.remove_unavailable)
     setup_url = reverse("battle:setup", args=[draft.pk])
     return {
         "setup_words": setup_words,
+        # Each input's label, by name (#333); its help is drawn beside it by
+        # the battle_help tag from the same name.
+        "control_words": words().control,
+        "free_for_all": words().turn_panel.free_for_all,
         "error_field": error_field,
         # A resumed draft that already has a name is called by it (issue
         # #339, item 27); only an unnamed one is still a "New battle".
@@ -746,6 +760,7 @@ def battle_setup_create(request):
         created_by=actor.user,
         guest_key=actor.guest_key,
         rules_profile=storable_profile(request_theme(request).default_rules_profile),
+        name=default_battle_name(actor),
     )
     return redirect("battle:setup", pk=draft.pk)
 
@@ -858,6 +873,7 @@ def battle_setup_picker(request, pk, kind: str) -> HttpResponse:
         picker,
         {
             "draft": draft,
+            "setup_words": words().battle_setup,
             "setup_url": reverse("battle:setup", args=[draft.pk]),
             "muster_full": len(rows) >= MAX_COMBATANTS,
             "user": request.user,
@@ -1338,6 +1354,59 @@ def seat_summaries(battle, actor: Actor) -> list[dict]:
     return summaries
 
 
+#: Each figure a sentence names in bold: the lobby's figures holding its
+#: start, and the figures a player decides for.
+BOLD_NAME_MARKUP = "<strong>{}</strong>"
+#: Between those figures' names.
+BOLD_NAME_SEPARATOR = ", "
+#: The placeholder a bold-names sentence fills by default.
+NAMES_PLACEHOLDER = "names"
+#: The lobby's control note's placeholder (``[lobby] control_note``).
+MODE_PLACEHOLDER = "mode"
+
+
+def with_bold_names(
+    sentence: str, names: list[str], placeholder: str = NAMES_PLACEHOLDER
+) -> str:
+    """``sentence`` with its ``placeholder`` filled by ``names``, each in bold.
+
+    Args:
+        sentence: A configured sentence naming ``placeholder``.
+        names: What fills it.
+        placeholder: The placeholder's name.
+
+    Returns:
+        The sentence as safe markup, its configured words escaped.
+    """
+    bold_names = format_html_join(
+        BOLD_NAME_SEPARATOR, BOLD_NAME_MARKUP, ((name,) for name in names)
+    )
+    return format_html(conditional_escape(sentence), **{placeholder: bold_names})
+
+
+def lobby_blocked_line(blocking: list[BattleCombatant]) -> str:
+    """The lobby's sentence naming the places that hold the start, or ``""``.
+
+    A place whose character died after it was taken holds the start (#751
+    review); the lobby says which, each name in bold, in ``[lobby]
+    blocked_one`` or ``blocked_many`` (tarmar-studio #334).
+
+    Args:
+        blocking: The figures holding the start (``services.dead_seats``).
+
+    Returns:
+        The sentence as safe markup, the configured words escaped; ``""``
+        when nothing holds the start.
+    """
+    if not blocking:
+        return ""
+    lobby_words = words().lobby
+    sentence = (
+        lobby_words.blocked_one if len(blocking) == 1 else lobby_words.blocked_many
+    )
+    return with_bold_names(sentence, [figure.display_name for figure in blocking])
+
+
 def seat_hand_offs(battle, combatant, actor: Actor) -> dict[str, str]:
     """The take-seat and return-seat endpoints this viewer may use (#853).
 
@@ -1348,7 +1417,8 @@ def seat_hand_offs(battle, combatant, actor: Actor) -> dict[str, str]:
 
     Returns:
         ``take_seat_url`` and ``return_seat_url``, each ``""`` when not
-        offered.
+        offered. The buttons' words are the turn panel's, sent once per page
+        (``[turn_panel] take_for_owner`` and ``give_back``).
     """
     offered = {"take_seat_url": "", "return_seat_url": ""}
     character = combatant.character if combatant.character_id else None
@@ -1450,10 +1520,11 @@ def advance_control(battle, actor: Actor) -> dict | None:
     """
     if not can_control(actor, battle) or battle.status == Battle.STATUS_LOBBY:
         return None
+    control_words = words().control
     if battle.status == Battle.STATUS_FINISHED:
-        return {"label": "Battle over", "enabled": False, "waiting_on": ""}
+        return {"label": control_words.battle_over, "enabled": False, "waiting_on": ""}
     if battle.status == Battle.STATUS_STALEMATE:
-        return {"label": "Stalemate", "enabled": False, "waiting_on": ""}
+        return {"label": control_words.stalemate, "enabled": False, "waiting_on": ""}
     moved = stale_pools(battle)
     if moved:
         # The records moved under an unfinished fight (issue #842): it does
@@ -1463,7 +1534,7 @@ def advance_control(battle, actor: Actor) -> dict | None:
             reverse("battle:resnapshot", args=[battle.pk]) if actor.is_dm else ""
         )
         return {
-            "label": "Pools changed on the records",
+            "label": control_words.pools_changed,
             "enabled": False,
             "waiting_on": "",
             "stale": stale_pools_refusal(moved),
@@ -1479,13 +1550,13 @@ def advance_control(battle, actor: Actor) -> dict | None:
     if battle.status == Battle.STATUS_AWAITING:
         pending = battle.pending_input_json or {}
         awaited = battle.combatants.filter(pk=pending.get("combatant_id")).first()
-        name = awaited.display_name if awaited else "a player"
+        name = awaited.display_name if awaited else control_words.a_player
         return {
-            "label": f"Waiting on {name}'s move",
+            "label": control_words.waiting_on_move.format(name=name),
             "enabled": False,
             "waiting_on": name,
         }
-    return {"label": "Advance turn", "enabled": True, "waiting_on": ""}
+    return {"label": control_words.advance_turn, "enabled": True, "waiting_on": ""}
 
 
 def battle_payload(
@@ -1833,6 +1904,36 @@ def recorded_ruling(entry: FigureRuling, *, line: str, undo_button: str) -> dict
     }
 
 
+def magic_bounds_help(
+    offered: tuple[str, ...], record: magic_bounds.LiftedBounds
+) -> str:
+    """What the magic-bounds panel's (?) says (tarmar-studio #335).
+
+    It names the bounds the loaded canon imposes, which the panel offers to
+    lift. Under a canon that imposes none, the panel shows only liftings made
+    under earlier rules, and the help says so rather than claim a bound the
+    rules no longer hold a caster to.
+
+    Args:
+        offered: :func:`battle.magic_bounds.offered_bounds`.
+        record: The battle's :class:`battle.magic_bounds.LiftedBounds`.
+
+    Returns:
+        The help, filled.
+    """
+    bounds_words = words().magic_bounds
+    if offered:
+        return bounds_words.help.format(
+            bounds=magic_bounds.bound_words(offered),
+            hold_again=bounds_words.hold_again,
+        )
+    return bounds_words.help_earlier_rules.format(
+        bounds=magic_bounds.bound_words(
+            lifting.subject for lifting in record.in_order()
+        )
+    )
+
+
 def magic_bounds_panel(battle, actor: Actor) -> dict | None:
     """What the page shows of the magic-bounds ruling (#37), or None.
 
@@ -1863,6 +1964,9 @@ def magic_bounds_panel(battle, actor: Actor) -> dict | None:
         "record": json.dumps(battle.magic_bounds_lifted_json, sort_keys=True),
         "words": bounds_words,
         "none_lifted_line": magic_bounds.none_lifted_line(),
+        # The (?) names the bounds this panel can lift (tarmar-studio #335):
+        # the canon's, or, under a canon that imposes none, those still lifted.
+        "help": magic_bounds_help(offered, record),
         "liftings": [
             {
                 "bound": lifting.subject,
@@ -2071,6 +2175,12 @@ class BattleDetailView(
         context["is_guest"] = actor.is_guest
         context["guest_notes"] = refusal_words().guest_notes
         context["lobby_words"] = words().lobby
+        context["control_words"] = words().control
+        context["lobby_control_note"] = with_bold_names(
+            words().lobby.control_note,
+            [battle.get_control_mode_display()],
+            placeholder=MODE_PLACEHOLDER,
+        )
         # The control desk (#308): the battle's default, and how many
         # combatants are ignoring it. Both are read off stored state, so
         # the panel says the same thing on a reload as it did before one.
@@ -2109,6 +2219,10 @@ class BattleDetailView(
             for seat in context["seats"]
             if seat["is_you"] and seat["can_set_control"]
         ]
+        context["my_figures_lede"] = with_bold_names(
+            words().control.my_figures_lede,
+            [seat["display_name"] for seat in context["my_seat_summaries"]],
+        )
         # Deleting a battle (#339, item 5): the same people who may run it.
         context["can_delete"] = context["can_control"]
         # A viewer with no role in a started battle is watching (#250): the
@@ -2125,8 +2239,9 @@ class BattleDetailView(
             # Read from the constant rather than matched as a literal in the
             # template, so the profile name lives in one place.
             context["is_classic"] = battle.rules_profile == CLASSIC_PROFILE
-            # Seats whose characters have died since the claim hold the start.
-            context["blocking_seats"] = dead_seats(battle)
+            # Places whose characters have died since they were taken hold
+            # the start; the lobby names them in one configured sentence.
+            context["blocked_line"] = lobby_blocked_line(dead_seats(battle))
             context["archetypes"] = ARCHETYPES
             # What a claim may bring (#270): your own living, undeleted
             # characters — the same chokepoint claim_seat enforces — a page

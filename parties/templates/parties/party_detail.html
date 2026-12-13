@@ -80,7 +80,7 @@
     {% endfor %}
 </ul>
 {% else %}
-<p class="party-none">No members yet{% if can_manage %} — seat the first one below{% endif %}.</p>
+<p class="party-none">{% if can_manage %}{{ page_words.no_members_manager }}{% else %}{{ page_words.no_members }}{% endif %}</p>
 {% endif %}
 
 {% if can_manage %}
@@ -88,7 +88,7 @@
 {% if addable_picker.total %}
 {% include "_picker.html" with picker=addable_picker %}
 {% else %}
-<p class="party-none">Every character you can seat is already in this party.</p>
+<p class="party-none">{{ page_words.nothing_to_add }}</p>
 {% endif %}
 
 {% comment %}Disband (issue #339, item 18): a soft delete for the owner or a

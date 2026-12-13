@@ -318,6 +318,15 @@ move_hex = "Move {bearing}"
 pick_hex = "Pick one of the {count} marked hexes on the board to move there, or leave it and this action moves as it says."
 leave_hex = "Leave the hex unpicked"
 confirm = "Take this action"
+# The roster card's hand-off of a saved character (#853): the Game Master
+# running the fight plays it while its owner is absent, and either hands it
+# back (tarmar-studio #334). The buttons, and what a failed press was doing.
+take_for_owner = "Play this figure (owner absent)"
+give_back = "Give the figure back to its owner"
+taking_over = "Taking the figure over"
+giving_back = "Giving the figure back"
+# The roster's group, and the setup's, for the entries on no team (#275).
+free_for_all = "Free-for-all"
 
 [hth_agreement]
 heading = "Hand-to-hand by agreement"
@@ -341,6 +350,9 @@ refuse_pair = "Name two different combatants in this battle"
 refuse_pair_missing = "Name two combatants for the pair"
 refuse_same_side = "{first} and {second} are on the same side"
 refuse_classic = "Hand-to-hand by agreement is a Tarmar ruling; a classic battle plays Melee's own hand-to-hand"
+# Behind the panel's (?) (tarmar-studio #335): what the panel is for, when a
+# Game Master uses it and what it changes in the fight.
+help = "A Game Master's tool: a player never needs to set it, and only a battle a Game Master runs can be marked. The rules let a figure enter hand-to-hand only by one of their ways in: the enemy has its back to a wall, is down, is slower or is attacked from the rear, or the two simply agree. The game reads only some agreements off the board, such as an enemy closing in or two bare-handed figures. When the table agrees that two figures close, the Game Master running the fight marks that pair, or the whole battle for every pair of enemies, and those figures may then enter hand-to-hand with each other with no other way in. Lifting a mark holds them to the rules again. Each mark and lift is written in the battle log."
 
 [magic_bounds]
 heading = "Magic bounds lifted"
@@ -361,6 +373,12 @@ refuse_bounds = "Name one or more of the bounds this canon imposes, which a Game
 refuse_bounds_list = "Name the bounds as a list"
 refuse_combatant = "Name a combatant in this battle"
 refuse_classic = "Lifting a figure's magic bounds is a Tarmar ruling; a classic battle has no Channel, push or counter"
+# Behind the panel's (?) (tarmar-studio #335). {bounds} are the bounds this
+# panel can lift, as none_lifted names them; {hold_again} is hold_again.
+help = "A Game Master's tool: a player never needs to set it. The magic rules hold every caster to {bounds}. When the Game Master running the fight rules that one figure may go past them, the Game Master picks the figure and the bounds to lift. From then on that figure's menu offers the larger amounts, and each cast or counter that goes past a lifted bound says so in the battle log. {hold_again} puts that one bound back on the figure. No other figure is affected."
+# The same (?) under a canon that imposes none of the bounds, while liftings
+# made under earlier rules stay on the record; {bounds} are those bounds.
+help_earlier_rules = "A Game Master's tool: a player never needs to set it. The magic rules loaded now hold no caster to any bound this panel can lift, so there is nothing to lift. The record here keeps what a Game Master lifted under earlier rules ({bounds}), for every viewer to read."
 
 # A working a Game Master grants a figure (tarmar-studio #208): a working
 # whose effect needs a grant is crafted only by a figure named for it. {by} is
@@ -627,7 +645,7 @@ figure_owed = ", owed {owed_was}→{owed}"
 # leaves_fight, and the Game Master's rulings above) where a seat had already
 # chosen this turn (#154, #169): those choices were made against the old board
 # and rulings, so each seat is asked again.
-choices_cleared = ". The choices already made this turn were cleared: each seat chooses again as things now stand"
+choices_cleared = ". The choices already made this turn were cleared: each figure's player chooses again as things now stand"
 # Added instead to a control change mid-turn that kept some choices: the
 # seats acting before the first figure whose controller changed chose on a
 # turn it does not alter. {names} are the seats whose choices were cleared.
@@ -645,10 +663,11 @@ stays_dead = "{names} stays dead: the record says so, and a restart does not bri
 stay_dead = "{names} stay dead: the record says so, and a restart does not bring anyone back. A Game Master revives a character on its sheet"
 stays_off = "{names} stays off the board: withdrawn from the session by the player who owns the character"
 stay_off = "{names} stay off the board: withdrawn from the session by the player who owns the character"
-# Seats. In seat_taken, {taker} is the username of the Game Master who takes
-# the seat, not a role name; {name} is the figure and {owner} its owner's username.
-seat_taken = "{taker}, the Game Master, takes {name}'s seat: {owner}, who owns the character, is absent"
-seat_returned = "{name}'s seat goes back to {owner}, who owns the character"
+# Who plays a saved character. In seat_taken, {taker} is the username of the
+# Game Master who plays it for its absent owner, not a role name; {name} is the
+# figure and {owner} its owner's username.
+seat_taken = "{taker}, the Game Master, plays {name}: {owner}, who owns the character, is absent"
+seat_returned = "{name} goes back to {owner}, who owns the character"
 leaves_fight = "{name} leaves the fight: {owner}, who owns the character, withdrew them from the session"
 # The end of a fight; {turns} is how many turns passed with nobody hurt.
 team_victorious = "{team} stands victorious — {names} left on the field"
@@ -668,8 +687,10 @@ bare_handed_one = "{names} is on the board with no weapon, fighting bare-handed.
 bare_handed = "{names} are on the board with no weapon, fighting bare-handed."
 # A player's choice in the log; {rationale} is the option's own line.
 chosen_by = "chosen by {owner} — {rationale}"
-# A seat nobody has claimed; {number} counts from 1.
-open_seat = "Open seat {number}"
+# A place on the roster left for a player, nobody has taken yet; {number}
+# counts from 1 (tarmar-studio #334: "place", not "seat", wherever a player
+# reads it).
+open_seat = "Open place {number}"
 
 # Who decides for a figure, the roster card's line about it, and the log line
 # a change of mode writes (issue #136). {mode} is automatic or manual below,
@@ -689,6 +710,20 @@ automatic_line = "Automatic — {ai} plays it"
 # A held seat the AI plays (#252): {holder} is who sits in it, or [control]
 # you on the viewer's own card.
 automatic_seated_line = "Automatic — {ai} plays it for {holder}"
+# The button that plays the next turn, and what it reads when it cannot be
+# pressed: the fight is over or stalled, the records moved under it (#842),
+# or a figure's choice is awaited ({name}; a_player when the figure is gone).
+advance_turn = "Advance turn"
+battle_over = "Battle over"
+stalemate = "Stalemate"
+pools_changed = "Pools changed on the records"
+waiting_on_move = "Waiting on {name}'s move"
+a_player = "a player"
+# The control desk when every figure is automatic; {advance} is advance_turn.
+nothing_waits = "Nothing waits for a person — press {advance} and watch."
+# The battle page's note to a player on the figures they play
+# (tarmar-studio #334); {names} are those figures, each in bold.
+my_figures_lede = "You decide for {names}. Hand one to the AI and the battle stops waiting on you for it; take it back whenever you like. The figure stays yours either way."
 every_combatant_follows = "Control: every combatant now follows the battle — {mode}, decided by {decided_by}"
 battle_default = "Control: the battle's default is now {mode} — combatants without a mode of their own are decided by {decided_by}"
 follows_again = "Control: {name} follows the battle again ({mode}) — decided by {decided_by}"
@@ -707,6 +742,10 @@ lede = "A battle is a turn-by-turn fight on a hex arena, under the game's rules:
 quick_start_link = "Quick start"
 # A draft's size on the list; {count} is how many are on its roster.
 draft_count = "{count} on the roster"
+# A lobby's Players column: {taken} of the {total} places for players have
+# been taken (tarmar-studio #334).
+places_taken_one = "{taken} of {total} place taken"
+places_taken = "{taken} of {total} places taken"
 empty = "No battles yet. Quick start, above, puts one of your characters against a single beast; New battle sets up any fight, starting with who is on its roster."
 empty_guest = "No battles here yet. New battle, above, sets up a fight, starting with who is on its roster — and a battle you start as a guest is listed here for you while it runs."
 # Under a status filter (Open lobbies, Under way, Finished) with nothing in it.
@@ -720,21 +759,36 @@ lede = "Set the terms, choose who fights, and begin. Everything on this page is 
 # {name} in discard_draft for a draft nobody has named.
 unnamed_draft = "this unnamed draft"
 discard_draft = "Discard {name}? The draft and its roster are thrown away for good."
+# The name a new draft arrives with, which the player keeps or changes
+# (tarmar-studio #331); {number} counts the battles and drafts its maker has,
+# this one included, so a player's drafts are told apart on the list.
+default_name = "Battle {number}"
+# Under the Battle name field.
+name_hint = "Keep this name or write your own; the battle needs one to start."
+# Under the Seed field (tarmar-studio #332), and in it while it is empty.
+seed_hint = "The number behind every die roll: the same seed and roster fight the same battle again. Most players leave it blank and one is rolled."
+seed_placeholder = "rolled for you"
+# The setup's three stages, and the note on how its terms are kept.
+terms_stage = "The terms"
 roster_stage = "The roster"
-roster_heading = "Roster"
-roster_empty = "Nobody is on the roster yet. Add fighters, saved characters, beasts, or open seats from the left — each appears here as a line."
-strike_entry = "Strike {name} from the roster?"
+march_stage = "The march"
+saved_as_you_go = "Saved with the draft as you go."
+roster_empty = "Nobody is on the roster yet. Add fighters, saved characters, beasts, or open places from the left — each appears here as a line."
+# Taking an entry off the roster (tarmar-studio #336: "Remove", never
+# "Strike", which is an attack): the button, and the question it asks first.
+remove_button = "Remove"
+remove_entry = "Remove {name} from the roster?"
 # Why Begin is disabled: {fewest} is the smallest battle, {total} the roster's size.
 roster_too_small_one = "Add at least {fewest} to the roster — it holds {total} entry so far"
 roster_too_small = "Add at least {fewest} to the roster — it holds {total} entries so far"
-opens_as_lobby = "The roster holds open seats, so this opens as a lobby — the fight begins once the seats are settled."
-# The same note when the roster holds no open seats.
-begins_at_once = "The roster holds no open seats, so the battle begins at once."
+opens_as_lobby = "The roster holds open places, so this opens as a lobby — the fight begins once the places are settled."
+# The same note when the roster holds no open places.
+begins_at_once = "The roster holds no open places, so the battle begins at once."
 # How full the roster is; {count} entries of {most} a battle holds.
 capacity = "{count} of {most} places filled"
 # What stops the battle beginning while an entry's character has died or
 # gone since it joined the roster.
-strike_unavailable = "Strike the unavailable entries first"
+remove_unavailable = "Remove the unavailable entries first"
 # A party brought in as a team; {count} is how many joined.
 party_joined_one = "{team} joins as a team — {count} member on the roster"
 party_joined = "{team} joins as a team — {count} members on the roster"
@@ -743,10 +797,134 @@ party_skipped = "{notice} ({skipped} — skipped)"
 skipped_hidden = "{count} not visible to you"
 skipped_fallen = "{count} dead or gone"
 skipped_already = "{count} already on the roster"
+# Putting a saved character on the roster (tarmar-studio #334: "Add", not
+# "Seat"): each shelf row's button, the guest's disabled one, and what the
+# guest's note says signing in lets them do.
+add_character = "Add"
+add_saved_character = "Add a saved character"
+guest_add_yours = "to add yours."
+saved_characters_hint = "Each joins as it stands when the battle starts — edit one first and the battle takes the edited version. The battle only ever plays a copy of the character."
+parties_hint = "Import a party and it marches in as a team — its members kept together, teammates never targeting each other, victory going to the last team standing. Members you cannot see are skipped and counted."
+# A place on the roster left for a player to fill in the lobby.
+open_places_hint = "Any open place makes this a lobby: players take a place and bring or generate their own character before the fight."
+add_open_place = "Add an open place"
+# The roster's line for an open place, and its note.
+open_place_entry = "Open place"
+open_place_note = "A player takes it in the lobby"
+# The roster's notes on a generated fighter, on a beast gone from the catalog,
+# and on a random beast: its name, and its note with the filters set
+# ({filters}, e.g. "Undead, Hard") or with none.
+fighter_note = "Generated fighter — rolled when the battle starts"
+beast_gone_note = "No longer in the catalog"
+random_beast_entry = "Random beast"
+random_beast_note = "Drawn from the catalog — {filters}"
+random_beast_any_note = "Drawn from the whole catalog"
+# A saved character's entry once the character has died or gone: its name
+# and its note.
+unavailable_entry = "Unavailable character"
+unavailable_note = "Died or was deleted since you added it — remove it"
+# A saved character's note on the roster: the reader's own, or {owner}'s.
+saved_own_note = "Saved your character — snapshotted when the battle starts"
+saved_other_note = "Saved {owner}'s character — snapshotted when the battle starts"
+# An entry's buttons: open a saved character in the editor, and move the entry
+# to the team its menu names. The menu's label names the entry by its number
+# on the roster and its name ({number}, {name}), so two entries of one name
+# are told apart.
+edit_button = "Edit"
+move_button = "Move"
+entry_team_label = "Team for {number}. {name}"
+# Under Who decides; {advance} is [control] advance_turn.
+control_mode_hint = "Automatic plays itself — you press {advance}. Manual stops for whoever plays each figure."
+# Under This battle counts.
+writes_to_records_hint = "Off for a practice fight: nobody's sheet changes."
+# Under Beasts.
+beasts_hint = "From the bestiary — a chosen one, or a random draw with the filters you set."
+# Under Fighters.
+fighters_hint = "Generated whole from the seed — name, gear, and skills rolled when the battle starts."
+# The empty team's box and button.
+team_name_placeholder = "e.g. The Wolves"
+new_team_button = "New team"
+# The beasts' buttons and the random draw's "no filter" choices.
+add_beast = "Add this beast"
+add_random_beast = "Add a random beast"
+any_category = "Any category"
+any_difficulty = "Any difficulty"
 
-# The lobby's panel, where players claim the open seats (tarmar-studio #200).
+# The setup page's inputs, by name (tarmar-studio #333): each one's label, and
+# the help its (?) opens beside it. The two tables hold the same keys, so no
+# input has a label without its help. The help says what the input is for and
+# what changes if it is set; it stays open until the reader closes it.
+[setup_labels]
+battle_name = "Battle name"
+rules_profile = "Rules profile"
+control_mode = "Who decides"
+writes_to_records = "This battle counts: wounds and deaths go on records"
+seed = "Seed"
+fighters = "Fighters"
+saved_characters = "Saved characters"
+parties = "Parties"
+team_name = "Or name an empty team"
+catalog_beast = "Catalog beast"
+random_category = "Random category"
+random_difficulty = "Random difficulty"
+beasts = "Beasts"
+open_places = "Places for players"
+auto_start = "Start on its own once every open place is taken and its player is ready"
+roster = "Roster"
+entry_team = "Team"
+
+[setup_help]
+# Each may name another configured word, filled where the page draws it:
+# {tarmar} and {classic} are the rules profiles' names, {advance} is [control]
+# advance_turn, {free_for_all} is [turn_panel] free_for_all, and {remove},
+# {edit}, {move}, {add_beast}, {add_random_beast}, {any_category} and
+# {any_difficulty} are the [battle_setup] buttons and choices of those names.
+battle_name = "What the battle is called on the battle list and at the top of its page. One is filled in for you: keep it or write your own. The name changes nothing in the fight."
+rules_profile = "Which rules the fight is played under. {tarmar} is this game's own rules, Mana and Channel included. {classic} is the older Melee game: when the battle starts, each figure crosses into a classic one, its weapon taken from the classic table and a caster entering as a classic wizard. The profile decides the moves, weapons and magic every figure is offered."
+control_mode = "Who chooses each figure's action. Automatic: the AI chooses for every figure, and you press {advance} to play each turn. Manual: the battle stops at each figure's turn and waits for whoever plays it, a player who took a place or, for the rest, whoever runs the battle. This is the battle's default; once the fight is on, a single figure can be given its own setting from the battle page."
+writes_to_records = "On, the battle counts: each wound, the Mana spent and any death are written to the saved characters' records, as in a game at the table. Off, it is a practice fight and nobody's sheet changes. Only a Game Master is offered this; a player's own battle never writes to a record."
+seed = "The number every die roll in the battle comes from, and the rolls that make each generated fighter. Leave it blank and one is rolled for you. Enter the same seed with the same roster and the battle plays out the same way, given the same choices: useful to replay a fight or to share one. Most players never need to set it."
+fighters = "Adds a fighter made for this battle alone: its name, gear and skills are rolled from the seed when the battle starts. Press an archetype once for each fighter of that kind. Nothing about a generated fighter is kept after the battle."
+saved_characters = "Adds one of the saved characters to the roster. The battle takes a copy of the character as it stands when the battle starts, so use {edit} first to bring changes in. A battle a Game Master runs that counts writes its wounds and deaths back to the character's record; any other battle leaves the sheet as it was."
+parties = "Brings every member of a saved party onto the roster as one team: teammates never attack each other, and the last team standing wins. Members you cannot see, members dead or gone and members already on the roster are skipped and counted."
+team_name = "Makes an empty team with this name. Put roster entries on it with each entry's team menu and {move}. Teammates never attack each other, and once there are teams, the last team standing wins."
+catalog_beast = "The beast {add_beast} puts on the roster, picked from the bestiary and grouped by kind; ST is its strength."
+random_category = "Keeps the beast {add_random_beast} draws to one kind; {any_category} draws from the whole bestiary. The beast is drawn when the battle starts."
+random_difficulty = "Keeps the beast {add_random_beast} draws to one difficulty band; {any_difficulty} draws from every band. The beast is drawn when the battle starts."
+beasts = "Beasts from the bestiary: {add_beast} puts the one you pick on the roster, and {add_random_beast} adds one drawn when the battle starts, within the kind and difficulty you set."
+open_places = "Leaves a place on the roster for a player to fill with a character of their own or a fighter they generate. Any open place makes the battle open as a lobby: it starts once the places are settled, and places nobody takes are removed at the start."
+auto_start = "On, the battle starts by itself the moment every open place is taken and every player in one has said they are ready. Off, whoever set up the battle starts it from the lobby."
+roster = "Everyone who will fight. {remove} takes an entry off the roster, and {edit} opens a saved character in the character editor before the battle starts. Once the roster has teams, each entry's team menu moves it onto a team or back to {free_for_all}."
+entry_team = "Which side this entry fights on. Pick a team, or {free_for_all}, and press {move}. Teammates never attack each other, and once there are teams, the last team standing wins."
+
+# The lobby's panel, where players take the open places (tarmar-studio #200,
+# #334).
 [lobby]
-heading = "Seats"
+# Not "Roster": the started battle's own roster heading is on the same page.
+heading = "Who fights"
+# Beside the lede while the battle starts by itself once its places are settled.
+auto_start_on = "Auto-start is on."
+# Ends the lede: {mode} is the battle's Who decides, in bold.
+control_note = "Unless a combatant says otherwise, this battle is {mode}."
+# What the panel opens with: to whoever runs the battle, to a player who has
+# taken a place, to anyone while a place is open, and once every place is taken.
+lede_runner = "The battle starts when you say so — or on its own once every open place is taken and its player is ready, if auto-start is on. Places nobody takes are removed at the start."
+lede_holder = "You have taken a place. Mark yourself ready; whoever runs this battle starts it."
+lede_open = "Take an open place to fight in this battle with your own character."
+lede_full = "Every place is taken. You can watch the battle from here once it starts."
+# A place whose character died after it was taken holds the start; {names} are
+# the figures, each in bold.
+blocked_one = "The battle cannot start while {names} holds its place: that character has died since taking it. Release the place to start."
+blocked_many = "The battle cannot start while {names} hold their places: those characters have died since taking them. Release the places to start."
+# Taking an open place, and giving it up.
+take_place = "Take this place"
+joins_as_it_stands = "Joins as it stands right now — give up the place and take it again to bring later edits."
+give_up_place = "Give up this place"
+# A Game Master freeing a player's place: the button, the question it asks
+# ({name} the figure, {player} who brought it) and the question's button.
+release_place = "Release this place"
+release_confirm = "Release {name}? {player} loses the figure they brought and the place opens again."
+release_confirm_button = "Release the place"
 
 # The quick start (tarmar-studio #202): one of the player's own characters
 # against one catalog beast of about its strength, on the default rules and a

@@ -1,11 +1,11 @@
 """Template tag: render a small `?` disclosure with help text for a game term."""
 
 from django import template
-from django.utils.html import escape
 from django.utils.safestring import SafeString, mark_safe
 
 from battle.services import unarmed_line
 from characters.help_text import help_text
+from common.templatetags.help_disclosure import help_disclosure
 
 register = template.Library()
 
@@ -18,7 +18,8 @@ def help_for(key: str, label: str = "") -> SafeString:
     next to any labelled element without conditionals. Help text is treated as
     trusted authored content (lives in characters/help_text.py, never reaches
     user input), so the body isn't HTML-escaped — future entries can include
-    links or emphasis if needed.
+    links or emphasis if needed. The markup is every page's one help
+    disclosure (:func:`common.templatetags.help_disclosure.help_disclosure`).
 
     Args:
         key: The help_text entry.
@@ -32,12 +33,7 @@ def help_for(key: str, label: str = "") -> SafeString:
     text = help_text().get(key)
     if not text:
         return SafeString("")
-    named = escape(label or key.replace("_", " "))
-    return mark_safe(
-        f'<details class="help" data-help="{escape(key)}">'
-        f'<summary aria-label="Help for {named}" title="Show help">?</summary>'
-        f'<div class="help-body">{text}</div></details>'
-    )
+    return help_disclosure(key, label or key.replace("_", " "), mark_safe(text))
 
 
 @register.simple_tag

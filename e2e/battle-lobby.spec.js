@@ -16,7 +16,7 @@ const {
     confirmTurn,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
-const { chosenBy, ownManualLine } = require('./rulings');
+const { battleWord, chosenBy, ownManualLine } = require('./rulings');
 const { startCoverage, stopCoverage } = require('./coverage');
 const { menuWords, sentencePattern } = require('./turn-menu');
 
@@ -47,8 +47,8 @@ test.describe('Battle lobby and remote play', () => {
         // generated archer and mark themselves ready.
         const listRow = await battleRowOnList(playerPage, battleName);
         await listRow.locator('a', { hasText: battleName }).first().click();
-        await expect(playerPage.locator('.lobby-lede')).toContainText('Claim an open seat');
-        await playerPage.click('summary:has-text("Claim this seat")');
+        await expect(playerPage.locator('.lobby-lede')).toContainText(battleWord('lobby', 'lede_open'));
+        await playerPage.click(`summary:has-text(${JSON.stringify(battleWord('lobby', 'take_place'))})`);
         await playerPage.selectOption('select[name="archetype"]', 'archer');
         await playerPage.click('button:has-text("Join with a generated fighter")');
         await expect(playerPage.locator('.lobby-seat.is-you')).toBeVisible();
@@ -60,8 +60,8 @@ test.describe('Battle lobby and remote play', () => {
         await submitPassphrase(watcherPage);
         await loginAs(watcherPage, TEST_WATCHER);
         await watcherPage.goto(battleUrl);
-        await expect(watcherPage.locator('.lobby-lede')).toContainText('Every seat is taken');
-        await expect(watcherPage.locator('.lobby-lede')).not.toContainText('Claim an open seat');
+        await expect(watcherPage.locator('.lobby-lede')).toContainText(battleWord('lobby', 'lede_full'));
+        await expect(watcherPage.locator('.lobby-lede')).not.toContainText(battleWord('lobby', 'lede_open'));
         await watcherContext.close();
 
         await playerPage.click('button:has-text("I\'m ready")');
@@ -166,7 +166,7 @@ test.describe('Battle lobby and remote play', () => {
         await submitPassphrase(playerPage);
         await loginAs(playerPage, TEST_USER);
         await playerPage.goto(battlePath);
-        await playerPage.click('summary:has-text("Claim this seat")');
+        await playerPage.click(`summary:has-text(${JSON.stringify(battleWord('lobby', 'take_place'))})`);
         await playerPage.selectOption('select[name="archetype"]', 'archer');
         await playerPage.click('button:has-text("Join with a generated fighter")');
         await playerPage.click('button:has-text("I\'m ready")');

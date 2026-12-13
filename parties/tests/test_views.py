@@ -285,6 +285,36 @@ class DisbandPartyTest(PartyViewTestCase):
         self.assertNotContains(self.client.get(self.detail_url()), "Disband")
 
 
+class EmptyPartyWordsTest(PartyViewTestCase):
+    """An empty party asks for members to be added, never seated
+    (tarmar-studio #334); the words are configuration."""
+
+    def test_a_manager_is_told_to_add_the_first_member(self):
+        self.login(self.party_owner)
+        response = self.client.get(self.detail_url())
+        self.assertContains(
+            response, escape(parties_words().detail_page.no_members_manager)
+        )
+        self.assertNotContains(response, "seat")
+
+    def test_anyone_else_is_told_it_has_none(self):
+        self.login(self.other)
+        response = self.client.get(self.detail_url())
+        self.assertContains(response, escape(parties_words().detail_page.no_members))
+        self.assertNotContains(
+            response, escape(parties_words().detail_page.no_members_manager)
+        )
+
+    def test_nothing_left_to_add_says_so(self):
+        # The owner has no characters, and sees only the public one.
+        self.add(self.public_char)
+        self.login(self.party_owner)
+        response = self.client.get(self.detail_url())
+        self.assertContains(
+            response, escape(parties_words().detail_page.nothing_to_add)
+        )
+
+
 class AddMemberTest(PartyViewTestCase):
     def post_add(self, character_id):
         return self.client.post(

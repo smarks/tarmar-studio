@@ -27,7 +27,7 @@ const {
     confirmTurn,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
-const { chosenBy, rulingWords } = require('./rulings');
+const { battleWord, chosenBy, rulingWords } = require('./rulings');
 const { startCoverage, stopCoverage } = require('./coverage');
 const { readDjangoShell } = require('./django');
 const { menuWords, menuLine, sentencePattern } = require('./turn-menu');
@@ -126,7 +126,7 @@ test.describe('Wizard cast flow', () => {
         await loginAs(playerPage, TEST_USER);
         const listRow = await battleRowOnList(playerPage, battleName);
         await listRow.locator('a', { hasText: battleName }).first().click();
-        await playerPage.click('summary:has-text("Claim this seat")');
+        await playerPage.click(`summary:has-text(${JSON.stringify(battleWord('lobby', 'take_place'))})`);
         await playerPage.selectOption('select[name="archetype"]', 'wizard');
         await playerPage.click('button:has-text("Join with a generated fighter")');
         // Wait for the joined lobby before Ready, or the click can land on

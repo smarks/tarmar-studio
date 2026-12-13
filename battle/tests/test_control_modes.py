@@ -27,6 +27,7 @@ from unittest import mock
 
 from django.test import Client
 from django.urls import reverse
+from django.utils.html import escape
 
 from battle import control, profiles, services
 from battle.access import Actor, decides_for
@@ -253,7 +254,8 @@ class MixedBattleTest(BaseTestCase):
         self.assertFalse(readout["enabled"])
         self.assertEqual(readout["waiting_on"], self.mine.display_name)
         self.assertEqual(
-            readout["label"], f"Waiting on {self.mine.display_name}'s move"
+            readout["label"],
+            words().control.waiting_on_move.format(name=self.mine.display_name),
         )
 
     def test_the_readout_is_state_driven_and_survives_a_reload(self):
@@ -261,7 +263,8 @@ class MixedBattleTest(BaseTestCase):
         self.login_as(self.dm)
         response = self.client.get(reverse("battle:detail", args=[self.battle.pk]))
         self.assertContains(
-            response, f"Waiting on {self.mine.display_name}&#x27;s move"
+            response,
+            escape(words().control.waiting_on_move.format(name=self.mine.display_name)),
         )
 
     def test_choosing_resumes_the_turn_and_commits_the_ai_decisions_too(self):
@@ -295,7 +298,7 @@ class MixedBattleTest(BaseTestCase):
         readout = advance_control(self.battle, Actor(user=self.dm, guest_key=""))
         assert readout is not None
         self.assertTrue(readout["enabled"])
-        self.assertEqual(readout["label"], "Advance turn")
+        self.assertEqual(readout["label"], words().control.advance_turn)
 
     def test_a_spectator_gets_no_advance_readout_at_all(self):
         watcher = self.create_player()
@@ -896,7 +899,7 @@ class ControlEndpointTest(BaseTestCase):
         response = self.client.get(reverse("battle:state", args=[self.battle.pk]))
         payload = json.loads(response.content)
         self.assertEqual(payload["control_mode"], control.AUTOMATIC)
-        self.assertEqual(payload["advance"]["label"], "Advance turn")
+        self.assertEqual(payload["advance"]["label"], words().control.advance_turn)
         self.assertTrue(payload["advance"]["enabled"])
         seat = payload["seats"][0]
         self.assertEqual(seat["effective_control_mode"], control.AUTOMATIC)

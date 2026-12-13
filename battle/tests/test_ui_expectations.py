@@ -161,7 +161,7 @@ class DmReleasesASeatTest(LobbyViewTestMixin):
         battle, seat = self.claimed()
         self.login_as(self.dm)
         response = self.client.get(reverse("battle:detail", args=[battle.pk]))
-        self.assertContains(response, "Release this seat")
+        self.assertContains(response, words().lobby.release_place)
         self.assertContains(
             response, reverse("battle:seat-release", args=[battle.pk, seat.pk])
         )
@@ -183,7 +183,7 @@ class DmReleasesASeatTest(LobbyViewTestMixin):
         rival = self.create_user(username="rival")
         self.login_as(rival)
         response = self.client.get(reverse("battle:detail", args=[battle.pk]))
-        self.assertNotContains(response, "Release this seat")
+        self.assertNotContains(response, words().lobby.release_place)
 
     def test_the_ready_toggle_stays_the_holders_alone(self):
         battle, seat = self.claimed()

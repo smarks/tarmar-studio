@@ -37,6 +37,7 @@
 if (typeof module !== 'undefined' && module.exports) {
   require('./api.js');
   require('./gm-panel-drafts.js');
+  require('./help-disclosure.js');
 }
 
 (function (root) {
@@ -269,6 +270,10 @@ if (typeof module !== 'undefined' && module.exports) {
     // pressed) goes back on the same control, by its focus key or id, the
     // way the refetched tabs carry it (gm-panel-drafts.js).
     const carried = root.gmPanelDrafts.read(section);
+    // An open (?) help stays open, and keeps the focus, across the redraw
+    // (tarmar-studio #335); put back after the drafts, which would otherwise
+    // hand a help's focus to the tab.
+    const helps = root.helpDisclosure.readHelps(section);
     section.replaceChildren(...fresh.childNodes);
     // Rendered under the fragment's address, the forms would go back there.
     const here = `${root.location.pathname}${root.location.search}`;
@@ -280,6 +285,7 @@ if (typeof module !== 'undefined' && module.exports) {
     // A fight or a ruling still on its way keeps the fresh control held.
     paintHeld();
     root.gmPanelDrafts.restore(section, carried);
+    root.helpDisclosure.restoreHelps(section, helps);
     const form = byId(FIGHT_FORM_ID);
     if (form) paintFightForm(form.dataset.live === 'true');
     const panes = root.gmPanelLayout;

@@ -4,7 +4,8 @@
  * options.
  *
  * When a turn reaches a figure a person decides for, the Advance button
- * reads "Waiting on <name>'s move" until that figure's choice is confirmed.
+ * reads the configured "waiting on" line ([control] waiting_on_move) until
+ * that figure's choice is confirmed.
  * A spec that plays several figures in one turn reads the name from there,
  * and must not read it again before the button has moved on from the figure
  * that has just chosen. A label the server drew, after a reload or a
@@ -15,6 +16,29 @@
 const { expect } = require('@playwright/test');
 const { createBattleViaSetup, escaped, advanceTurn, confirmTurn } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
+const { battleWord, rulingWords } = require('./rulings');
+
+/** The waiting line's placeholder for the awaited figure's name. */
+const AWAITED_NAME = '{name}';
+
+/**
+ * The Advance button's label while the turn waits on ``name``.
+ * @param {string} name
+ * @returns {string}
+ */
+function waitingOn(name) {
+    return battleWord('control', 'waiting_on_move', { name });
+}
+
+/**
+ * The Advance button's label while the turn waits on anyone, with the
+ * figure's name captured; surrounding whitespace allowed (see above).
+ * @returns {RegExp}
+ */
+function waitingOnAnyone() {
+    const [before, after] = rulingWords().control.waiting_on_move.split(AWAITED_NAME);
+    return new RegExp(`^\\s*${escaped(before)}(.+)${escaped(after)}\\s*$`);
+}
 
 /**
  * The id of the battle the page is on, read from its /battles/<id>/ address.
@@ -48,10 +72,10 @@ function rosterCard(page, name) {
 async function awaited(page, previous) {
     const button = page.locator('#advance-turn');
     if (previous) {
-        await expect(button).not.toHaveText(`Waiting on ${previous}'s move`);
+        await expect(button).not.toHaveText(waitingOn(previous));
     }
-    await expect(button).toHaveText(/^\s*Waiting on .+'s move\s*$/);
-    return (await button.textContent()).replace('Waiting on ', '').replace("'s move", '').trim();
+    await expect(button).toHaveText(waitingOnAnyone());
+    return (await button.textContent()).match(waitingOnAnyone())[1].trim();
 }
 
 /**
@@ -122,6 +146,8 @@ module.exports = {
     battleIdFromUrl,
     rosterCard,
     awaited,
+    waitingOn,
+    waitingOnAnyone,
     firstManualTurn,
     optionRow,
     chooseOption,

@@ -33,7 +33,7 @@ const {
 } = require('./fixtures');
 const { readDjangoShell, runDjangoShell } = require('./django');
 const { specAccountsScript } = require('./accounts');
-const { battleLine, rulingWords } = require('./rulings');
+const { battleLine, battleWord, rulingWords } = require('./rulings');
 const { uniqueStamp } = require('./unique-name');
 const { rosterCard } = require('./battle-turn');
 const { markThePage, stillTheSamePage } = require('./page-mark');
@@ -159,7 +159,7 @@ users.delete()
         const aldwin = rosterCard(page, aldwinName);
         await expect(aldwin.locator('.combatant-controller'))
             .toHaveText(battleLine('control', 'manual_line', { owner: run.player.username }));
-        await untilAnswered(aldwin, POSTS.seatTake, () => aldwin.getByRole('button', { name: 'Take this seat (owner absent)' }).click());
+        await untilAnswered(aldwin, POSTS.seatTake, () => aldwin.getByRole('button', { name: battleWord('turn_panel', 'take_for_owner') }).click());
         await expect(aldwin.locator('.combatant-controller')).toHaveText(ownManualLine);
         await expect(page.locator('#battle-log'))
             .toContainText(battleLine('services', 'seat_taken', {
@@ -175,8 +175,8 @@ users.delete()
             await player.waitForURL(/\/tarmar\/battles\/\d+\/$/);
             const mine = rosterCard(player, aldwinName);
             // The player is offered no take, only the way back.
-            await expect(mine.getByRole('button', { name: 'Take this seat (owner absent)' })).toHaveCount(0);
-            await untilAnswered(mine, POSTS.seatReturn, () => mine.getByRole('button', { name: 'Give the seat back to its owner' }).click());
+            await expect(mine.getByRole('button', { name: battleWord('turn_panel', 'take_for_owner') })).toHaveCount(0);
+            await untilAnswered(mine, POSTS.seatReturn, () => mine.getByRole('button', { name: battleWord('turn_panel', 'give_back') }).click());
             await expect(mine.locator('.combatant-controller')).toHaveText(ownManualLine);
             await expect(player.locator('#battle-log'))
                 .toContainText(battleLine('services', 'seat_returned', {

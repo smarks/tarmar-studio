@@ -17,7 +17,7 @@ const { uniqueName } = require('./unique-name');
 const { chosenBy } = require('./rulings');
 const { readDjangoShell } = require('./django');
 const { menuWords, menuLine, sentencePattern, tarmarOdds } = require('./turn-menu');
-const { battleIdFromUrl, optionRow } = require('./battle-turn');
+const { battleIdFromUrl, optionRow, waitingOn } = require('./battle-turn');
 
 /**
  * Stand the first figure between the other two, facing each other, and hand
@@ -65,7 +65,7 @@ test.describe('Choosing a turn by hand', () => {
         await page.reload();
 
         await advanceTurn(page);
-        await expect(page.locator('#advance-turn')).toHaveText(`Waiting on ${chooser}'s move`);
+        await expect(page.locator('#advance-turn')).toHaveText(waitingOn(chooser));
         const panel = page.locator('#turn-panel');
         const attacks = optionRow(page, 'ATTACK');
         await expect(attacks).toHaveCount(2);

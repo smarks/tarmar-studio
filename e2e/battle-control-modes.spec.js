@@ -7,7 +7,7 @@
  * 1. **A fully automatic battle plays with nothing but Advance clicks** —
  *    no prompt ever appears, the button never goes dark waiting on anyone.
  * 2. **A mixed battle stops, and says who it stopped for** — the button
- *    itself reads "Waiting on <name>'s move" and is disabled, the awaited
+ *    itself reads the configured waiting line naming it and is disabled, the awaited
  *    figure's menu is offered, and choosing lets the turn commit with the
  *    AI combatants' decisions in the same log.
  * 3. **The readout is state, not a flash** — a full reload says exactly the
@@ -21,10 +21,12 @@
 
 const { test, expect, createBattleViaSetup, advanceTurn, confirmTurn } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
-const { battleLine, battleLineParts } = require('./rulings');
+const { battleLine, battleLineParts, battleWord } = require('./rulings');
 const { menuWords, sentencePattern } = require('./turn-menu');
 const { readDjangoJson } = require('./django');
-const { awaited, battleIdFromUrl } = require('./battle-turn');
+const {
+    awaited, battleIdFromUrl, waitingOn, waitingOnAnyone,
+} = require('./battle-turn');
 
 /**
  * Open the per-combatant disclosure so its rows can be driven.
@@ -59,8 +61,11 @@ test.describe('Battle control modes', () => {
         await expect(adminPage.locator('#battle-control .control-default'))
             .toContainText('Automatic');
         await expect(adminPage.locator('#battle-control .control-count'))
-            .toContainText('Nothing waits for a person');
-        await expect(adminPage.locator('#advance-turn')).toHaveText('Advance turn');
+            .toHaveText(battleWord('control', 'nothing_waits', {
+                advance: battleWord('control', 'advance_turn'),
+            }));
+        await expect(adminPage.locator('#advance-turn'))
+            .toHaveText(battleWord('control', 'advance_turn'));
 
         // Six presses, no prompt, no pause: the only control is the button.
         for (let turn = 1; turn <= 6; turn += 1) {
@@ -109,14 +114,14 @@ test.describe('Battle control modes', () => {
         // One press runs the AI figures and stops at the manual one.
         await advanceTurn(adminPage);
         const advance = adminPage.locator('#advance-turn');
-        await expect(advance).toHaveText(`Waiting on ${mineName}'s move`);
+        await expect(advance).toHaveText(waitingOn(mineName));
         await expect(advance).toBeDisabled();
         await expect(adminPage.locator('#battle-status')).toHaveText('Awaiting players');
 
         // The readout is stored state, not a flash: a reload repeats it.
         await adminPage.reload();
         await expect(adminPage.locator('#advance-turn'))
-            .toHaveText(`Waiting on ${mineName}'s move`);
+            .toHaveText(waitingOn(mineName));
         await expect(adminPage.locator('#advance-turn')).toBeDisabled();
 
         // The owner is offered the menu and takes an action; the turn then
@@ -129,7 +134,7 @@ test.describe('Battle control modes', () => {
 
         await expect(adminPage.locator('.turn-group[data-turn="1"]')).toBeVisible();
         await expect(adminPage.locator('#battle-turn')).toHaveText('1');
-        await expect(adminPage.locator('#advance-turn')).toHaveText('Advance turn');
+        await expect(adminPage.locator('#advance-turn')).toHaveText(battleWord('control', 'advance_turn'));
         await expect(adminPage.locator('#advance-turn')).toBeEnabled();
         // The manual figure's decision is credited to the person, the
         // others to the AI's own reasoning.
@@ -167,7 +172,7 @@ test.describe('Battle control modes', () => {
         const nowWaiting = adminPage.locator('#advance-turn');
         // Server-drawn after the form's redirect, so the label keeps its
         // template's surrounding whitespace.
-        await expect(nowWaiting).toHaveText(/Waiting on .+'s move/);
+        await expect(nowWaiting).toHaveText(waitingOnAnyone());
         await expect(nowWaiting).not.toContainText(awaitedFigure);
         await expect(nowWaiting).toBeDisabled();
         const handed = adminPage.locator('.event-status').last();
@@ -212,7 +217,7 @@ test.describe('Battle control modes', () => {
         // The turn the second seat chose on changes from it on, so its choice
         // goes and the log says whose; the first seat's choice stands, and the
         // third seat is asked again with no Advance (#154 review, #215).
-        await expect(advance).toHaveText(new RegExp(`Waiting on ${third}'s move`));
+        await expect(advance).toHaveText(waitingOn(third));
         const handed = adminPage.locator('.event-status').last();
         await expect(handed).toContainText(
             battleLine('services', 'later_choices_cleared', { names: second })

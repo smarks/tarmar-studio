@@ -581,7 +581,7 @@ class PriorExperienceInPlayTest(BaseTestCase):
 
         turn("move_party")
         self.assertTrue(character_in_play(built))
-        with self.assertRaisesMessage(CharacterChangeError, "entered play"):
+        with self.assertRaisesMessage(CharacterChangeError, services.in_play_reason()):
             services.add_experience_years(built.pk, "merchant", 1, actor=self.player)
 
     def test_years_and_a_campaign_action_in_one_turn_apply_the_years_first(self):
@@ -618,7 +618,7 @@ class PriorExperienceInPlayTest(BaseTestCase):
         self.login_as(self.player)
         refused = self.post_json(url, {"track": "merchant", "years": 1})
         self.assertEqual(refused.status_code, 400)
-        self.assertIn("entered play", refused.json()["error"])
+        self.assertEqual(refused.json()["error"], services.in_play_reason())
         self.logout()
         self.login_as(self.create_dm("years-gm-two"))
         allowed = self.post_json(url, {"track": "merchant", "years": 1})
@@ -631,7 +631,7 @@ class PriorExperienceInPlayTest(BaseTestCase):
 
     def test_the_chat_path_holds_the_player_too(self):
         self.attached_and_played()
-        with self.assertRaisesMessage(CharacterChangeError, "entered play"):
+        with self.assertRaisesMessage(CharacterChangeError, services.in_play_reason()):
             services.add_experience_years(self.character.pk, "merchant", 1)
         character = Character.objects.get(pk=self.character.pk)
         note, _run = apply_experience_years(

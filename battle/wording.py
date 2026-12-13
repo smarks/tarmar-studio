@@ -25,6 +25,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from django.conf import settings
 
@@ -249,6 +250,13 @@ class TurnPanelWords:
     pick_hex: str = sentence("count")
     leave_hex: str = sentence()
     confirm: str = sentence()
+    #: The roster card's hand-off of a saved character (#853,
+    #: tarmar-studio #334): its two buttons, and what a failed press was doing.
+    take_for_owner: str = sentence()
+    give_back: str = sentence()
+    taking_over: str = sentence()
+    giving_back: str = sentence()
+    free_for_all: str = sentence()
 
 
 @dataclass(frozen=True)
@@ -276,6 +284,8 @@ class HthAgreementWords:
     refuse_pair_missing: str = sentence()
     refuse_same_side: str = sentence("first", "second")
     refuse_classic: str = sentence()
+    #: Behind the panel's (?) (tarmar-studio #335).
+    help: str = sentence()
 
 
 @dataclass(frozen=True)
@@ -299,6 +309,10 @@ class MagicBoundsWords:
     refuse_bounds_list: str = sentence()
     refuse_combatant: str = sentence()
     refuse_classic: str = sentence()
+    #: Behind the panel's (?) (tarmar-studio #335): the bounds the panel can
+    #: lift, and the button that holds a figure to one again.
+    help: str = sentence("bounds", "hold_again", required=("bounds",))
+    help_earlier_rules: str = sentence("bounds", required=("bounds",))
 
 
 @dataclass(frozen=True)
@@ -573,6 +587,14 @@ class ControlWords:
     follows_again: str = sentence("name", "mode", "decided_by")
     played_by_hand: str = sentence("name", "decided_by")
     hands_to_ai: str = sentence("name", "ai")
+    advance_turn: str = sentence()
+    battle_over: str = sentence()
+    stalemate: str = sentence()
+    pools_changed: str = sentence()
+    waiting_on_move: str = sentence("name", required=("name",))
+    a_player: str = sentence()
+    nothing_waits: str = sentence("advance", required=("advance",))
+    my_figures_lede: str = sentence("names", required=("names",))
 
 
 @dataclass(frozen=True)
@@ -586,6 +608,8 @@ class BattleListWords:
     lede: str = sentence("ai")
     quick_start_link: str = sentence()
     draft_count: str = sentence("count", required=("count",))
+    places_taken_one: str = sentence("taken", "total")
+    places_taken: str = sentence("taken", "total")
     empty: str = sentence()
     empty_guest: str = sentence()
     empty_filtered: str = sentence()
@@ -595,34 +619,143 @@ class BattleListWords:
 @dataclass(frozen=True)
 class BattleSetupWords:
     """The full setup's words about its roster, the list of who fights
-    (tarmar-studio #200; it was called the muster)."""
+    (tarmar-studio #200; it was called the muster), and the words around its
+    inputs (#331, #332, #334, #336)."""
 
     lede: str = sentence()
     unnamed_draft: str = sentence()
     discard_draft: str = sentence("name", required=("name",))
+    #: The name a new draft arrives with (#331); its number tells a maker's
+    #: drafts apart, so it must be there.
+    default_name: str = sentence("number", required=("number",))
+    name_hint: str = sentence()
+    seed_hint: str = sentence()
+    seed_placeholder: str = sentence()
+    terms_stage: str = sentence()
     roster_stage: str = sentence()
-    roster_heading: str = sentence()
+    march_stage: str = sentence()
+    saved_as_you_go: str = sentence()
     roster_empty: str = sentence()
-    strike_entry: str = sentence("name", required=("name",))
+    remove_button: str = sentence()
+    remove_entry: str = sentence("name", required=("name",))
     roster_too_small_one: str = sentence("fewest", "total")
     roster_too_small: str = sentence("fewest", "total")
     opens_as_lobby: str = sentence()
     begins_at_once: str = sentence()
     capacity: str = sentence("count", "most", required=("count", "most"))
-    strike_unavailable: str = sentence()
+    remove_unavailable: str = sentence()
     party_joined_one: str = sentence("team", "count")
     party_joined: str = sentence("team", "count")
     party_skipped: str = sentence("notice", "skipped", required=("notice",))
     skipped_hidden: str = sentence("count")
     skipped_fallen: str = sentence("count")
     skipped_already: str = sentence("count")
+    add_character: str = sentence()
+    add_saved_character: str = sentence()
+    guest_add_yours: str = sentence()
+    saved_characters_hint: str = sentence()
+    parties_hint: str = sentence()
+    open_places_hint: str = sentence()
+    add_open_place: str = sentence()
+    open_place_entry: str = sentence()
+    open_place_note: str = sentence()
+    fighter_note: str = sentence()
+    beast_gone_note: str = sentence()
+    random_beast_entry: str = sentence()
+    random_beast_note: str = sentence("filters", required=("filters",))
+    random_beast_any_note: str = sentence()
+    unavailable_entry: str = sentence()
+    unavailable_note: str = sentence()
+    saved_own_note: str = sentence()
+    saved_other_note: str = sentence("owner")
+    edit_button: str = sentence()
+    move_button: str = sentence()
+    entry_team_label: str = sentence("number", "name")
+    control_mode_hint: str = sentence("advance")
+    writes_to_records_hint: str = sentence()
+    beasts_hint: str = sentence()
+    fighters_hint: str = sentence()
+    team_name_placeholder: str = sentence()
+    new_team_button: str = sentence()
+    add_beast: str = sentence()
+    add_random_beast: str = sentence()
+    any_category: str = sentence()
+    any_difficulty: str = sentence()
+
+
+#: What a setup input's help may name (#333), each filled from its one source
+#: where the page draws it (``battle.templatetags.battle_help``): the rules
+#: profiles' names, the Advance turn button, and the setup's own buttons and
+#: choices.
+SETUP_HELP_PLACEHOLDERS = (
+    "tarmar",
+    "classic",
+    "advance",
+    "free_for_all",
+    "remove",
+    "edit",
+    "move",
+    "add_beast",
+    "add_random_beast",
+    "any_category",
+    "any_difficulty",
+)
+
+
+def _setup_field() -> Any:
+    """One setup input's word, which may name any of
+    :data:`SETUP_HELP_PLACEHOLDERS`."""
+    return sentence(*SETUP_HELP_PLACEHOLDERS)
+
+
+@dataclass(frozen=True)
+class SetupFieldWords:
+    """One word per input of the setup page (tarmar-studio #333).
+
+    Two tables share it: ``[setup_labels]``, each input's label, and
+    ``[setup_help]``, what the (?) beside it says. One dataclass for both, so
+    the loader refuses a label without its help, or help without its label.
+    """
+
+    battle_name: str = _setup_field()
+    rules_profile: str = _setup_field()
+    control_mode: str = _setup_field()
+    writes_to_records: str = _setup_field()
+    seed: str = _setup_field()
+    fighters: str = _setup_field()
+    saved_characters: str = _setup_field()
+    parties: str = _setup_field()
+    team_name: str = _setup_field()
+    catalog_beast: str = _setup_field()
+    random_category: str = _setup_field()
+    random_difficulty: str = _setup_field()
+    beasts: str = _setup_field()
+    open_places: str = _setup_field()
+    auto_start: str = _setup_field()
+    roster: str = _setup_field()
+    entry_team: str = _setup_field()
 
 
 @dataclass(frozen=True)
 class LobbyWords:
-    """The lobby panel's words (tarmar-studio #200)."""
+    """The lobby panel's words (tarmar-studio #200, #334): a roster's open
+    places, taken, given up and released."""
 
     heading: str = sentence()
+    lede_runner: str = sentence()
+    lede_holder: str = sentence()
+    lede_open: str = sentence()
+    lede_full: str = sentence()
+    auto_start_on: str = sentence()
+    control_note: str = sentence("mode", required=("mode",))
+    blocked_one: str = sentence("names", required=("names",))
+    blocked_many: str = sentence("names", required=("names",))
+    take_place: str = sentence()
+    joins_as_it_stands: str = sentence()
+    give_up_place: str = sentence()
+    release_place: str = sentence()
+    release_confirm: str = sentence("name", "player")
+    release_confirm_button: str = sentence()
 
 
 @dataclass(frozen=True)
@@ -662,6 +795,8 @@ class RulingsWording:
     control: ControlWords
     battle_list: BattleListWords
     battle_setup: BattleSetupWords
+    setup_labels: SetupFieldWords
+    setup_help: SetupFieldWords
     lobby: LobbyWords
     quick_start: QuickStartWords
 

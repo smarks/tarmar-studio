@@ -338,7 +338,7 @@ class LobbyWithTheMakersCharacterTest(BaseTestCase):
     ):
         self.login_as(self.player)
         response = self.client.get(reverse("battle:detail", args=[self.battle.pk]))
-        self.assertContains(response, "Claim this seat")
+        self.assertContains(response, words().lobby.take_place)
         roster_figure = self.battle.combatants.get(character=self.own)
         self.assertNotContains(
             response,

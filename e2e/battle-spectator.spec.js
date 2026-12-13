@@ -17,7 +17,7 @@ const {
     confirmTurn,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
-const { chosenBy } = require('./rulings');
+const { battleWord, chosenBy } = require('./rulings');
 const { startCoverage, stopCoverage } = require('./coverage');
 
 test.describe('Battle spectators', () => {
@@ -38,7 +38,7 @@ test.describe('Battle spectators', () => {
         await submitPassphrase(playerPage);
         await loginAs(playerPage, TEST_USER);
         await playerPage.goto(adminPage.url());
-        await playerPage.click('summary:has-text("Claim this seat")');
+        await playerPage.click(`summary:has-text(${JSON.stringify(battleWord('lobby', 'take_place'))})`);
         await playerPage.selectOption('select[name="archetype"]', 'archer');
         await playerPage.click('button:has-text("Join with a generated fighter")');
         // Wait for the joined lobby before Ready, or the click can land on

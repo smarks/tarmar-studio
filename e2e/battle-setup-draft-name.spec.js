@@ -14,7 +14,10 @@ test('a named draft is called by its name when the setup page is reopened', asyn
     await page.goto('/tarmar/battles/');
     await page.click('.battle-list-masthead button[type="submit"]');
     await page.waitForURL(/\/tarmar\/battles\/setup\/\d+\/$/);
-    await expect(page.locator('h1')).toHaveText('New battle');
+    // A new draft arrives with its default name (tarmar-studio #331), and is
+    // called by it from the start.
+    const defaultName = await page.locator('input[name="name"]').inputValue();
+    await expect(page.locator('h1')).toHaveText(defaultName);
 
     const nameInput = page.locator('input[name="name"]');
     await nameInput.fill(battleName);

@@ -16,9 +16,12 @@ page and by the GM chat's Battle tab; each form names the page it came from
 and battle.js puts it in place when ``data-record`` changes. The words are
 configuration (``battle.wording``, config/battle-rulings.toml).
 {% endcomment %}
+{% load help_disclosure %}
 {% url 'battle:magic-bounds' battle.pk as magic_bounds_url %}
 <div class="battle-panel battle-magic-bounds-panel" id="{{ magic_bounds.panel_id }}" data-record="{{ magic_bounds.record }}">
-    <h2>{{ magic_bounds.words.heading }}</h2>
+    {% comment %}What the panel is for, behind a (?) that stays open until it is closed
+    (tarmar-studio #335): a Game Master's tool, which every viewer may read about.{% endcomment %}
+    {% help_heading 2 magic_bounds.words.heading "magic_bounds" magic_bounds.help %}
     {% if magic_bounds.liftings %}
     <ul class="magic-bounds-liftings">
         {% for lifting in magic_bounds.liftings %}

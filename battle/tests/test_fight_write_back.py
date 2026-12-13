@@ -837,7 +837,7 @@ class StalePoolsTest(BaseTestCase):
 
         self.assertContains(page, 'id="battle-stale-pools"')
         self.assertContains(page, 'id="resnapshot-pools"')
-        self.assertContains(page, "Pools changed on the records")
+        self.assertContains(page, escape(words().control.pools_changed))
         self.assertEqual(refused.status_code, 409)
         self.assertIn("services.stale_pools Aldwin", refused.json()["error"])
         # The notice and the control come with the refusal, for a page that
@@ -887,7 +887,7 @@ class StalePoolsAnsweredAlikeTest(BaseTestCase):
         payload = response.json()
         self.assertIn("services.stale_pools Aldwin", payload["error"])
         self.assertFalse(payload["advance"]["enabled"])
-        self.assertEqual(payload["advance"]["label"], "Pools changed on the records")
+        self.assertEqual(payload["advance"]["label"], words().control.pools_changed)
         self.assertIn('id="battle-stale-pools"', payload["stale_html"])
         self.assertIn('id="resnapshot-pools"', payload["stale_html"])
 
@@ -1346,7 +1346,7 @@ class StaleNoticeOnEveryPayloadTest(BaseTestCase):
 
         self.assertIn('id="battle-stale-pools"', payload["stale_html"])
         self.assertIn('id="resnapshot-pools"', payload["stale_html"])
-        self.assertEqual(payload["advance"]["label"], "Pools changed on the records")
+        self.assertEqual(payload["advance"]["label"], words().control.pools_changed)
 
     def test_the_notice_carries_a_key_that_holds_still_between_polls(self):
         """#134: the notice's HTML changes on every render, its key does not.

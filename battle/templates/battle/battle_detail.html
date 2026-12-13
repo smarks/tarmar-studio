@@ -2,6 +2,7 @@
 {% load static %}
 {% load sign_in %}
 {% load battle_status %}
+{% load wording %}
 
 {% block title %}{{ battle.name }}{% endblock %}
 
@@ -39,6 +40,7 @@ whole event log from the database, so watching one is a complete replay.
 {% endcomment %}
 {% block extra_head %}
 <link rel="stylesheet" href="{% static 'css/battle.css' %}">
+<link rel="stylesheet" href="{% static 'css/help-disclosure.css' %}">
 {% endblock %}
 
 {% block main_attrs %}class="battle-main battle-page page-width-1240"{% endblock %}
@@ -150,20 +152,18 @@ so, and whoever runs it can put it back from here.
      data-state-url="{% url 'battle:state' battle.pk %}">
     <h2>{{ lobby_words.heading }}</h2>
     <p class="lobby-lede">
+        {% comment %}"Place", not "seat", wherever a player reads it (tarmar-studio #334).{% endcomment %}
         {% if can_control %}
-        The battle starts when you say so — or on its own once every seat is
-        claimed and ready, if auto-start is on. Unclaimed seats are removed
-        at the start.
+        {{ lobby_words.lede_runner }}
         {% elif my_open_seat %}
-        You hold a seat. Mark yourself ready; whoever runs this battle
-        starts it.
+        {{ lobby_words.lede_holder }}
         {% elif has_open_seat %}
-        Claim an open seat to fight in this battle with your own combatant.
+        {{ lobby_words.lede_open }}
         {% else %}
-        Every seat is taken. You can watch the battle from here once it starts.
+        {{ lobby_words.lede_full }}
         {% endif %}
         {% if battle.auto_start %}
-        <span class="lobby-auto-note">Auto-start is on.</span>
+        <span class="lobby-auto-note">{{ lobby_words.auto_start_on }}</span>
         {% endif %}
         {% comment %}
         The lobby never said who would be deciding once the fight began
@@ -173,10 +173,7 @@ so, and whoever runs it can put it back from here.
         join is still being made; a combatant with a mode of its own says so
         on its own card.
         {% endcomment %}
-        <span class="lobby-control-note">
-            Unless a combatant says otherwise, this battle is
-            <strong>{{ battle.get_control_mode_display }}</strong>.
-        </span>
+        <span class="lobby-control-note">{{ lobby_control_note }}</span>
     </p>
     {% comment %}
     Which rules are being joined (#251). A lobby is the one place a player
@@ -195,19 +192,13 @@ so, and whoever runs it can put it back from here.
         wizard. What that costs is recorded in the battle log.
         {% endif %}
     </p>
-    {% if blocking_seats %}
+    {% if blocked_line %}
     {% comment %}
-    A seat whose character died after it was claimed holds the start (#751
+    A place whose character died after it was taken holds the start (#751
     review): the ready of the last player still saves, and the lobby says
-    which seat is in the way rather than refusing them over someone else's.
+    which place is in the way rather than refusing them over someone else's.
     {% endcomment %}
-    <p class="lobby-blocked" id="lobby-blocked">
-        The battle cannot start while
-        {% for seat in blocking_seats %}<strong>{{ seat.display_name }}</strong>{% if not forloop.last %}, {% endif %}{% endfor %}
-        {{ blocking_seats|length|pluralize:"holds its,hold their" }} seat{{ blocking_seats|length|pluralize }}:
-        {{ blocking_seats|length|pluralize:"that character has,those characters have" }}
-        died since claiming. Release the seat{{ blocking_seats|length|pluralize }} to start.
-    </p>
+    <p class="lobby-blocked" id="lobby-blocked">{{ blocked_line }}</p>
     {% endif %}
 
     <div class="lobby-seats">
@@ -257,7 +248,7 @@ so, and whoever runs it can put it back from here.
                play alongside the table.{% endcomment %}
             {% if seat.kind == "open" and not my_open_seat %}
             <details class="seat-claim">
-                <summary class="battle-button battle-button-outline">Claim this seat</summary>
+                <summary class="battle-button battle-button-outline">{{ lobby_words.take_place }}</summary>
                 <div class="seat-claim-forms">
                     {% if is_guest %}
                     {# #305: the limit, where it bites, with the way out. #}
@@ -280,10 +271,7 @@ so, and whoever runs it can put it back from here.
                         to say so rather than offer an edit that would
                         silently not count.
                         {% endcomment %}
-                        <span class="seat-claim-hint">
-                            Seated as it stands right now — release the seat
-                            and claim again to bring later edits.
-                        </span>
+                        <span class="seat-claim-hint">{{ lobby_words.joins_as_it_stands }}</span>
                     </form>
                     <p class="seat-claim-or">or</p>
                     {% endif %}
@@ -351,17 +339,17 @@ so, and whoever runs it can put it back from here.
                       action="{% url 'battle:seat-release' battle.pk seat.combatant_id %}">
                     {% csrf_token %}
                     <button type="submit" class="battle-button battle-button-quiet">
-                        Give up this seat
+                        {{ lobby_words.give_up_place }}
                     </button>
                 </form>
                 {% else %}
                 <form method="post"
                       action="{% url 'battle:seat-release' battle.pk seat.combatant_id %}"
-                      data-confirm="Release {{ seat.display_name }}? {{ seat.player }} loses the figure they brought and the seat opens again."
-                      data-confirm-label="Release the seat">
+                      data-confirm="{% filled lobby_words.release_confirm name=seat.display_name player=seat.player %}"
+                      data-confirm-label="{{ lobby_words.release_confirm_button }}">
                     {% csrf_token %}
                     <button type="submit" class="battle-button battle-button-quiet">
-                        Release this seat
+                        {{ lobby_words.release_place }}
                     </button>
                 </form>
                 {% endif %}
@@ -407,7 +395,7 @@ a post causes *is* the update. Nothing here appears or vanishes on a timer.
         {% if manual_count %}
         <span class="control-count">{{ manual_count }} of {{ seats|length }} wait for a person.</span>
         {% else %}
-        <span class="control-count">Nothing waits for a person — press Advance turn and watch.</span>
+        <span class="control-count">{% filled control_words.nothing_waits advance=control_words.advance_turn %}</span>
         {% endif %}
     </p>
 
@@ -498,11 +486,7 @@ update.
 {% endcomment %}
 <div class="battle-panel battle-control-panel" id="battle-my-control">
     <h2>Your figure{{ my_seat_summaries|length|pluralize }}</h2>
-    <p class="control-lede">
-        You decide for {% for seat in my_seat_summaries %}<strong>{{ seat.display_name }}</strong>{% if not forloop.last %}, {% endif %}{% endfor %}.
-        Hand one to the AI and the battle stops waiting on you for it; take it
-        back whenever you like. The seat stays yours either way.
-    </p>
+    <p class="control-lede">{{ my_figures_lede }}</p>
     <ul class="control-combatants">
         {% for my_seat_summary in my_seat_summaries %}
         <li class="control-combatant" data-combatant="{{ my_seat_summary.combatant_id }}">

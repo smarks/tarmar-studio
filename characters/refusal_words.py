@@ -45,6 +45,7 @@ class ServicesWords:
     Game Master starts (tarmar-studio #208), and why the sheet rolls no
     survival save (issue #839)."""
 
+    in_play: str = sentence(*ROLE_PLACEHOLDERS)
     field_attribute: str = sentence("dice", "points")
     field_appearance_roll: str = sentence()
     field_fatigue_roll: str = sentence("dice")

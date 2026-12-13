@@ -16,7 +16,7 @@ const { test, expect, createBattleViaSetup, escaped, advanceTurn, confirmTurn } 
 const { uniqueName } = require('./unique-name');
 const { readDjangoShell } = require('./django');
 const { menuWords, menuLine, sentencePattern, tarmarOdds } = require('./turn-menu');
-const { battleIdFromUrl, optionRow } = require('./battle-turn');
+const { battleIdFromUrl, optionRow, waitingOn } = require('./battle-turn');
 
 /**
  * Put the battle's first figure at the centre, the second three hexes off
@@ -90,7 +90,7 @@ async function openTheChoosersMenu(page, withFar) {
     const names = wallOffTheNearerEnemy(battleId, withFar);
     await page.reload();
     await advanceTurn(page);
-    await expect(page.locator('#advance-turn')).toHaveText(`Waiting on ${names.chooser}'s move`);
+    await expect(page.locator('#advance-turn')).toHaveText(waitingOn(names.chooser));
     const charges = optionRow(page, 'CHARGE ATTACK');
     return { ...names, charges };
 }

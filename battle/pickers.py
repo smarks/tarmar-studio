@@ -21,7 +21,7 @@ from .services import claimable_characters, seatable_characters
 CHARACTER_SEARCH_FIELDS = ("name", "user__username")
 NEWEST_FIRST = ("-created_at", "-pk")
 
-#: The setup page's shelf: a row per character with its Edit and Seat.
+#: The setup page's shelf: a row per character with its Edit and Add.
 SHELF_SOURCE = PickerSource(
     rows_template="battle/_shelf_rows.html",
     search_label="Search characters by name or player",

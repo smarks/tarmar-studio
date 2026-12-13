@@ -2644,6 +2644,33 @@ describe('current Fatigue and Body (#751)', () => {
         expect(document.getElementById('current-fatigue')).toBeNull();
     });
 
+    test('an open (?) in the readout stays open through its repaint, and keeps the focus (tarmar-studio #333)', async () => {
+        const help = '<details class="help" data-help="survival_save"><summary aria-label="Help for Survival save">?</summary><div class="help-body">When it is rolled.</div></details>';
+        await loadPage({}, [jsonResponse({
+            success: true,
+            note: 'set by the Game Master to Fatigue 12/30, Body 20/20 (-1 to all rolls)',
+            injury_thresholds_html: `<p id="current-pools-state">-1 to all rolls</p>${help}`,
+        })]);
+        addPoolInputs();
+        const section = document.getElementById('injury-thresholds');
+        section.insertAdjacentHTML('beforeend', help);
+        const opened = section.querySelector('details.help');
+        opened.open = true;
+        fetch.mockClear();
+        const input = document.getElementById('current-fatigue');
+        input.value = '12';
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+        opened.querySelector('summary').focus();
+        await flush();
+
+        const repainted = section.querySelector('details.help');
+        expect(document.getElementById('current-pools-state').textContent)
+            .toBe('-1 to all rolls');
+        expect(repainted).not.toBe(opened);
+        expect(repainted.open).toBe(true);
+        expect(document.activeElement).toBe(repainted.querySelector('summary'));
+    });
+
     test('a set Mana repaints the Magic section too', async () => {
         await loadPage({}, [jsonResponse({
             success: true,

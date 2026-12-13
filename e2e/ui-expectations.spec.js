@@ -59,7 +59,7 @@ test.describe('Battles are reachable and manageable (#339)', () => {
 
         const { context, page } = await playerContextOf(browser);
         await page.goto(battleUrl);
-        await page.click('summary:has-text("Claim this seat")');
+        await page.click(`summary:has-text(${JSON.stringify(battleWord('lobby', 'take_place'))})`);
         await page.selectOption('select[name="archetype"]', 'archer');
         await page.click('button:has-text("Join with a generated fighter")');
         await expect(page.locator('.lobby-seat.is-you')).toBeVisible();
@@ -103,7 +103,7 @@ test.describe('Battles are reachable and manageable (#339)', () => {
 
         const { context, page } = await playerContextOf(browser);
         await page.goto(battleUrl);
-        await page.click('summary:has-text("Claim this seat")');
+        await page.click(`summary:has-text(${JSON.stringify(battleWord('lobby', 'take_place'))})`);
         await page.selectOption('select[name="archetype"]', 'archer');
         await page.click('button:has-text("Join with a generated fighter")');
         // Joining posts and reloads the lobby; clicking Ready before that
@@ -149,7 +149,7 @@ test.describe('Battles are reachable and manageable (#339)', () => {
 
         const { context, page } = await playerContextOf(browser);
         await page.goto(battleUrl);
-        await page.click('summary:has-text("Claim this seat")');
+        await page.click(`summary:has-text(${JSON.stringify(battleWord('lobby', 'take_place'))})`);
         await page.selectOption('select[name="archetype"]', 'archer');
         await page.click('button:has-text("Join with a generated fighter")');
         await expect(page.locator('.lobby-seat.is-you')).toBeVisible();
@@ -158,10 +158,10 @@ test.describe('Battles are reachable and manageable (#339)', () => {
         // Item 4: the DM is offered the release the services layer has
         // always allowed, and it asks first — the player loses their figure.
         await adminPage.goto(battleUrl);
-        await adminPage.click('button:has-text("Release this seat")');
+        await adminPage.click(`button:has-text(${JSON.stringify(battleWord('lobby', 'release_place'))})`);
         const question = adminPage.locator('.notice-confirm');
         await expect(question).toContainText('loses the figure they brought');
-        await question.locator('button:has-text("Release the seat")').click();
+        await question.locator(`button:has-text(${JSON.stringify(battleWord('lobby', 'release_confirm_button'))})`).click();
 
         await expect(adminPage.locator('.lobby-seat.is-open')).toHaveCount(1);
         await expect(adminPage.locator('.lobby-seats')).toContainText('Waiting for a player');

@@ -23,3 +23,11 @@ remove_denied = "Only the party's owner or the character's owner may remove this
 request_not_json = "The request was not valid JSON"
 field_not_editable = "That field cannot be edited"
 text_value_required = "A text value is required"
+
+[detail_page]
+# The party page's member list when it is empty: to anyone, and to whoever may
+# add members (tarmar-studio #334: "add", never "seat", where a player reads it).
+no_members = "No members yet."
+no_members_manager = "No members yet — add the first one below."
+# Under Add Members, when every character the reader may add is in already.
+nothing_to_add = "Every character you can add is already in this party."

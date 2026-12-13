@@ -254,7 +254,14 @@ class SessionFightSeatsTest(BaseTestCase):
         self.login_as(self.game_master)
         taken = self.client.post(take_url)
         self.assertEqual(taken.status_code, 200, taken.content)
-        self.assertIn("takes Aldwin's seat", taken.json()["events"][0]["message"])
+        self.assertIn(
+            words().services.seat_taken.format(
+                taker=self.game_master.username,
+                name="Aldwin",
+                owner=self.alice.username,
+            ),
+            taken.json()["events"][0]["message"],
+        )
         self.assertEqual(self.seat_of(self.aldwin).player, self.game_master)
         self.assertEqual(offer(self.alice)["return_seat_url"], return_url)
         self.assertEqual(offer(self.game_master)["take_seat_url"], "")

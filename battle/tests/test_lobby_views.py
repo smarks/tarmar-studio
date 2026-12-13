@@ -51,13 +51,13 @@ class LobbyPageTest(LobbyViewTestMixin):
         response = self.client.get(reverse("battle:detail", args=[battle.pk]))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, words().services.open_seat.format(number=1))
-        self.assertContains(response, "Claim this seat")
+        self.assertContains(response, words().lobby.take_place)
 
     def test_the_lede_invites_a_claim_while_a_seat_is_open(self):
         battle = self.open_battle()
         self.login_as(self.player)
         response = self.client.get(reverse("battle:detail", args=[battle.pk]))
-        self.assertContains(response, "Claim an open seat")
+        self.assertContains(response, words().lobby.lede_open)
 
     def test_the_lede_says_every_seat_is_taken_once_none_is_open(self):
         """It used to invite a claim with no seat left (issue #339, item 25)."""
@@ -70,8 +70,8 @@ class LobbyPageTest(LobbyViewTestMixin):
 
         response = self.client.get(reverse("battle:detail", args=[battle.pk]))
 
-        self.assertContains(response, "Every seat is taken")
-        self.assertNotContains(response, "Claim an open seat")
+        self.assertContains(response, words().lobby.lede_full)
+        self.assertNotContains(response, words().lobby.lede_open)
 
     def test_a_game_master_is_offered_an_open_seat(self):
         """The claim form was hidden from a GM though the server allowed it (issue #339, item 26)."""
@@ -81,7 +81,7 @@ class LobbyPageTest(LobbyViewTestMixin):
 
         response = self.client.get(reverse("battle:detail", args=[battle.pk]))
 
-        self.assertContains(response, "Claim this seat")
+        self.assertContains(response, words().lobby.take_place)
 
     def test_a_game_master_can_claim_the_seat(self):
         other_dm = self.create_dm(username="visiting_gm")
