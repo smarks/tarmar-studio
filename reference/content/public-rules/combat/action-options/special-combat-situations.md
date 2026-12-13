@@ -7,11 +7,17 @@
 - Move 1 hex any direction instead of attacking
 - Faster enemies (higher adjDEX) can still strike
 - Slower enemies attack at penalty = difference in adjDEX
+- That attack is an ordinary melee attack, even from an enemy in HTH with
+  someone else: no range-zero −4, no HTH +4
 
 **From HTH (option v):**
 - Roll 4d6 ≤ DEX
 - Success: stand up and move to adjacent empty hex
 - Failure: remain in HTH
+- A DISENGAGE (n) chosen before an enemy came into HTH with you is made as
+  this one
+- HTH lasts only while the two figures stand side by side: whatever moves
+  them apart ends it
 
 ## Hand-to-Hand Combat
 
@@ -22,7 +28,14 @@ A figure may enter an enemy's hex if:
 - Attacker comes from rear
 - Enemy agrees
 
-**Both combatants get +4 DEX adjustment.**
+**Both combatants get +4 DEX adjustment** on bare-handed and dagger strikes.
+
+Hand-to-hand takes hands free or a dagger in hand. A figure holding any
+other weapon drops it (free, in the same turn) or sheathes it with SHEATHE
+WEAPON (`w`, or `x` in hand-to-hand), which keeps the weapon but takes its
+action for the turn, to fight hand-to-hand; one
+that keeps it makes a melee attack with the weapon it holds, at range zero,
+−4 to hit, with no +4. See [Hand-to-Hand & Grappling](../hand-to-hand-and-grappling#hands-free-or-a-dagger).
 
 ### Bare-Handed Damage by STR
 

@@ -56,8 +56,9 @@ from . import (
     viewmodel,
     working_grants,
 )
+from .engine.engine import SURVIVAL_SAVER_KEY
 from .engine.engine import run_turn as run_tarmar_turn
-from .engine.state import BattleState
+from .engine.state import BODY_POOL, FATIGUE_POOL, BattleState
 from .magic_rules import magic_rules
 from .persistence import CLASSIC_PROFILE, TARMAR_PROFILE, load_state
 from .wording import words
@@ -163,15 +164,15 @@ class BattleProfile:
         """Every figure's :class:`FigureVitals`, keyed by ``BattleCombatant`` pk."""
         raise NotImplementedError
 
-    def survival_savers(self, state, events: list[dict]) -> frozenset[int]:
-        """The figures whose survival save the turn just run rolled (#248).
+    def survival_savers(self, events: list[dict]) -> dict[int, tuple[int, int]]:
+        """The figures whose survival save the turn just run rolled (#248),
+        each with the Fatigue and Body the save was rolled at.
 
         Keyed by ``BattleCombatant`` pk. A save the board rolls counts toward
         the rule that holds a player to one survival save per state of the
         pools (Spencer's ruling on #248), so the record has to hear of it.
 
         Args:
-            state: The board as the turn left it.
             events: The turn's events, as :meth:`run_turn` returned them.
         """
         raise NotImplementedError
@@ -312,38 +313,26 @@ class TarmarProfile(BattleProfile):
             for combatant in state.combatants
         }
 
-    def survival_savers(self, state: BattleState, events: list[dict]) -> frozenset[int]:
-        """Who phase 6 rolled a survival save for, read off the turn's end.
+    def survival_savers(self, events: list[dict]) -> dict[int, tuple[int, int]]:
+        """Who phase 6 rolled a survival save for, read from the saves.
 
-        Phase 6 is the turn's last, and its saves its last step
-        (``TurnRunner.survival_saves``): a figure alive, unconscious and at
-        a save's pools is one it rolled for, and nothing after the save moves
-        those pools. A figure the save killed is told apart from one a
-        working's runaway killed by the roll its death cites last
-        (``fatal_chain``). The events name a figure only by its name, which
-        two figures may share, so it is not read from them.
+        Each survival save's ``roll`` event, made or failed, names its
+        figure by ``combatant_id`` under the engine's
+        ``SURVIVAL_SAVER_KEY`` and gives the Fatigue and Body it was rolled
+        at (tarmar-engine v0.9.31). A Tarmar ``combatant_id`` is the
+        ``BattleCombatant`` pk, so the figure is the key as it stands, two
+        figures of one name are told apart, and the save that kills is read
+        the same way as one made.
         """
-        reactions = tarmar_engine_profile().reactions
-        survival_rolls = {
-            event["sequence"]
+        return {
+            event["payload"][SURVIVAL_SAVER_KEY]: (
+                event["payload"][FATIGUE_POOL],
+                event["payload"][BODY_POOL],
+            )
             for event in events
             if event["event_type"] == ROLL_EVENT_TYPE
             and event["payload"].get("purpose") == SURVIVAL_ROLL_PURPOSE
         }
-        return frozenset(
-            combatant.combatant_id
-            for combatant in state.combatants
-            if (
-                combatant.alive
-                and not combatant.conscious
-                and reactions.survival_save_penalty(combatant) is not None
-            )
-            or (
-                not combatant.alive
-                and bool(combatant.fatal_chain)
-                and combatant.fatal_chain[-1] in survival_rolls
-            )
-        )
 
     def actor_id(self, actor):
         return actor.combatant_id
@@ -523,10 +512,10 @@ class ClassicProfile(BattleProfile):
             for figure in state.figures
         }
 
-    def survival_savers(self, state, events: list[dict]) -> frozenset[int]:
+    def survival_savers(self, events: list[dict]) -> dict[int, tuple[int, int]]:
         """Nobody: classic rules roll no survival save, and carry no pools
         back to the record to hold one against."""
-        return frozenset()
+        return {}
 
     def actor_id(self, actor):
         try:

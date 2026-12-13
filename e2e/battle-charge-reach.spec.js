@@ -122,7 +122,7 @@ test.describe('The CHARGE rows', () => {
 
         await chargeIt(page, charges);
         await expect(page.locator('.battle-event', {
-            hasText: new RegExp(`${chooser} jogs \\d+ hex\\(es\\) toward ${far}`),
+            hasText: new RegExp(`${chooser} jogs \\d+ hex(es)? toward ${far}`),
         })).toHaveCount(1);
         // The charge lands: the engine's attack line names Far, and no line
         // says the chooser's charge fell short (the rooted Near's own may).

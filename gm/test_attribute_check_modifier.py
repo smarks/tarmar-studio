@@ -14,6 +14,7 @@ from unittest.mock import patch
 from django.test import SimpleTestCase
 
 from characters.skill_rules import skill_rules
+from common.signed_numbers import signed
 from common.test_helpers import create_character
 
 from . import rules_lookup
@@ -172,8 +173,8 @@ class TheRulesSayWhoSetsItTest(SimpleTestCase):
         limit = skill_rules().attribute_check.game_master_modifier_limit
         said = rules_lookup.look_up("attribute_check")
         self.assertIn(
-            f"set a modifier ({rules_lookup.signed(-limit)} "
-            f"to {rules_lookup.signed(limit)}) on the score "
+            f"set a modifier ({signed(-limit)} "
+            f"to {signed(limit)}) on the score "
             "after any injury for the situation; a player sets neither.",
             said,
         )

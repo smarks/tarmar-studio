@@ -14,7 +14,7 @@ or the **defender's Target Number** (see [[attack-rolls]]). All are cumulative.
 | Crossbow fired from prone | +1 |
 | Waiting for an opening (1 turn) | +1 |
 | Waiting for an opening (2+ turns) | +2 |
-| HTH combat | +4 (both) |
+| HTH combat, bare hands or dagger | +4 (both) |
 
 ## Target Conditions (subtract from attacker's to-hit roll)
 
@@ -32,6 +32,7 @@ or the **defender's Target Number** (see [[attack-rolls]]). All are cumulative.
 | --------- | ------ |
 | In shadow hex or firing through shadow | −6 |
 | Two-weapon fighting | −4 on both |
+| Melee attack in HTH with a weapon other than a dagger (range zero; no HTH +4) | −4 |
 | Sweeping blow (all 3 front hexes) | −4 |
 | Standing in fire | −2 |
 | Standing on a body | −2 |

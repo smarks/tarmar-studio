@@ -92,6 +92,9 @@ fatigue = "{fatigue} Fatigue"
 fatigue_if_moving = "{fatigue} Fatigue, only if you move"
 # {gait} is the engine's for a charge (jog).
 charge = "Charge {aimed}: {gait} up to {hexes} hexes and attack with {weapon}"
+# CHARGE ATTACK (HTH): the same jog ending in a strike with bare hands or a
+# dagger (tarmar-engine #116); {weapon} is the dagger, or bare hands.
+charge_close = "Charge {aimed} into hand-to-hand: {gait} up to {hexes} hexes and strike with {weapon}"
 # What Dodge and Defend guard against, in the rules page's words (a drift
 # test holds these to special-combat-situations.md).
 dodge_guards = "missiles and thrown weapons only"
@@ -130,6 +133,16 @@ no_step_away = "with no hex picked you stay where you are, since no hex straight
 grapple = "Try to grapple {aimed}: a hold pins them rather than hurting them"
 close_strike = "Strike {aimed} in close with {weapon}"
 draw_dagger = "Try to draw your dagger: 3d6 at or under your DEX"
+# SHEATHE WEAPON, w engaged and x in hand-to-hand (tarmar-engine #116);
+# {weapon} is turn_menu.the_weapon.
+sheathe = "Sheathe {weapon}: your hands are free, but it takes your action this turn"
+# A melee attack made in hand-to-hand with a weapon that is no dagger
+# (tarmar-engine #116): {line} is turn_menu.attack, {penalty} the engine's
+# range-zero penalty to hit, signed ("−4").
+range_zero = "{line} at range zero, {penalty} to hit and without the hand-to-hand bonus"
+# A cast or craft in hand-to-hand that drops the weapon in hand first
+# (tarmar-engine #116): {cost} is the cast's cost, {dropped} turn_menu.dropped.
+cost_and_dropped = "{cost}; {dropped} first"
 break_away = "Break away from hand-to-hand: 4d6 at or under your DEX"
 break_away_stuck = "{line}; {stuck}"
 break_away_steps = "{line}, then stand in a hex next to you"
@@ -296,8 +309,12 @@ craft_no_figure = "No figure"
 # A craft that stands where the menu offers no craft action; {line} is the
 # continuation as the menu would name it, its working and its turn.
 craft_withheld = "{line} is not offered: no craft action may be taken where you are, so the working is lost whatever you choose."
-# The hex picker: {hex} is "(q, r)", {count} the hexes marked on the board.
-moving_to = "Moving to hex {hex}."
+# The hex picker: {bearing} is where the hex lies from the figure, as the
+# engine names a far hex ("3 hexes north-east", or "3 hexes (2 north-east,
+# 1 east)" off the six lines; tarmar-engine #97), {count} the hexes marked
+# on the board. move_hex names each marked hex to a screen reader.
+moving_to = "Moving {bearing}."
+move_hex = "Move {bearing}"
 pick_hex = "Pick one of the {count} marked hexes on the board to move there, or leave it and this action moves as it says."
 leave_hex = "Leave the hex unpicked"
 confirm = "Take this action"
@@ -549,6 +566,7 @@ dice_switch = "Show every die roll"
 "CHANGE WEAPON" = "{name} decides to change weapon"
 "CHANGE WEAPONS" = "{name} decides to change weapons"
 "CHARGE ATTACK" = "{name} decides to charge"
+"CHARGE ATTACK (HTH)" = "{name} decides to charge into hand-to-hand"
 "COUNTER SPELL" = "{name} decides to counter {target}'s spell"
 "CRAFT WORKING" = "{name} decides to craft {spell}"
 "CRAWL" = "{name} decides to crawl"
@@ -572,6 +590,7 @@ dice_switch = "Show every die roll"
 "PICK UP WEAPON" = "{name} decides to pick up a weapon"
 "READY WEAPON" = "{name} decides to ready a weapon"
 "RELEASE" = "{name} decides to let go of {target}"
+"SHEATHE WEAPON" = "{name} decides to sheathe their weapon"
 "SHIFT AND ATTACK" = "{name} decides to shift and attack"
 "SHIFT AND DEFEND" = "{name} decides to shift and defend"
 "SQUEEZE" = "{name} decides to squeeze {target}"

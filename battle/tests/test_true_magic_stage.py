@@ -479,16 +479,42 @@ class ContinuationTest(DefaultCanonTestCase):
         )
 
     def test_a_continuation_the_menu_withholds_is_not_offered(self) -> None:
-        # In hand-to-hand with a sword in hand no cast may be made.
-        state = play.crafting_sear(hth_with=[play.FOE])
+        """Held in a grapple no working that needs gestures may be crafted.
+        A grapple is the one place left where the continuation is withheld:
+        in hand-to-hand a sword in hand is dropped and the craft goes on
+        (Spencer's ruling of 2026-12-08, tarmar-engine #116; the next test).
+
+        The hold is written onto the board directly. Play cannot reach this
+        state, since a grapple that takes hold ends the working at once, so
+        no craft stands on a held mage when its menu is built. It is still
+        worth pinning: the engine's menu withholds the continuation wherever
+        a cast is barred, and this is the one test that the cast stage then
+        says the craft is not offered rather than offering it.
+        """
+        state = play.crafting_sear(grappled_by=play.FOE)
         state.by_id(play.FOE).q, state.by_id(play.FOE).r = 1, 0
-        state.by_id(play.FOE).hth_with = [play.MAGE]
+        state.by_id(play.FOE).grappling = play.MAGE
         menu, magic = menu_and_stage(state)
         assert magic is not None
         self.assertEqual(
             [option for option in menu if option["letter"] == CRAFT_OPTION], []
         )
         self.assertIs(magic["craft"]["standing"]["offered"], False)
+        self.assertEqual(magic["craft"]["standing"]["turn"], 2)
+
+    def test_in_hand_to_hand_the_continuation_drops_the_sword(self) -> None:
+        # Spencer's ruling of 2026-12-08 (tarmar-engine #116): in
+        # hand-to-hand with a sword in hand the continuation stays on the
+        # menu, and its cost says the sword is dropped first.
+        state = play.crafting_sear(hth_with=[play.FOE])
+        state.by_id(play.FOE).q, state.by_id(play.FOE).r = 1, 0
+        state.by_id(play.FOE).hth_with = [play.MAGE]
+        menu, magic = menu_and_stage(state)
+        assert magic is not None
+        (craft,) = [option for option in menu if option["letter"] == CRAFT_OPTION]
+        self.assertTrue(craft["cost"].startswith("tarmar_menu.cost_and_dropped "))
+        self.assertTrue(craft["cost"].endswith(" turn_menu.dropped Broadsword"))
+        self.assertIs(magic["craft"]["standing"]["offered"], True)
         self.assertEqual(magic["craft"]["standing"]["turn"], 2)
 
 

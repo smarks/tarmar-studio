@@ -2254,7 +2254,7 @@ def fight_reports(
     turn: int,
     closes: str = "",
     started: dict[int, profiles.FigureVitals] | None = None,
-    survival_savers: frozenset[int] = frozenset(),
+    survival_savers: Mapping[int, tuple[int, int]] | None = None,
 ) -> list[FightReport]:
     """What the board did to each saved character between two snapshots.
 
@@ -2285,9 +2285,8 @@ def fight_reports(
         started: The figures' vitals when the fight began, the history
             line's old value when the fight ends.
         survival_savers: The figures whose survival save the reported turn
-            rolled (:meth:`~battle.profiles.BattleProfile.survival_savers`),
-            each reported with the pools it ended at, which are the pools
-            the save was rolled against (#248).
+            rolled, each with the Fatigue and Body the save was rolled at
+            (:meth:`~battle.profiles.BattleProfile.survival_savers`, #248).
 
     Returns:
         The reports that change anything, in roster order.
@@ -2325,13 +2324,7 @@ def fight_reports(
         if start is None or end is None:
             continue
         began = (started or {}).get(combatant_id)
-        saved_against = (
-            (end.fatigue, end.body)
-            if combatant_id in survival_savers
-            and end.fatigue is not None
-            and end.body is not None
-            else None
-        )
+        saved_against = (survival_savers or {}).get(combatant_id)
         report = FightReport(
             character_id=character_id,
             fight=battle.name,
@@ -4094,7 +4087,7 @@ def _advance_turn_once(battle_id: int) -> tuple[Battle, list[BattleEvent]]:
                 ),
                 # A save the board rolled holds a player to it off the board
                 # too (Spencer's ruling on #248).
-                survival_savers=profile.survival_savers(state, raw_events),
+                survival_savers=profile.survival_savers(raw_events),
             )
         )
         _note_withheld(battle)
@@ -4904,7 +4897,7 @@ def record_player_action(
             if matched is None:
                 raise BattleRefusal(refusal_words().services.option_not_on_menu)
             if destination is not None and list(destination) not in matched.get(
-                "destinations", []
+                turn_menu.DESTINATIONS_KEY, []
             ):
                 raise BattleRefusal(
                     refusal_words().services.destination_not_marked.format(

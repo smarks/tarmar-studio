@@ -65,6 +65,7 @@ fatigue = "{fatigue} Fatigue"
 fatigue_if_moving = "{fatigue} Fatigue, only if you move"
 # {gait} is the engine's for a charge (jog).
 charge = "Charge {aimed}: {gait} up to {hexes} hexes and attack with {weapon}"
+charge_close = "Charge {aimed} into hand-to-hand: {gait} up to {hexes} hexes and strike with {weapon}"
 # What Dodge and Defend guard against, in the rules page's words (a drift
 # test holds these to special-combat-situations.md).
 dodge_guards = "missiles and thrown weapons only"
@@ -103,6 +104,9 @@ no_step_away = "with no hex picked you stay where you are, since no hex straight
 grapple = "Try to grapple {aimed}: a hold pins them rather than hurting them"
 close_strike = "Strike {aimed} in close with {weapon}"
 draw_dagger = "Try to draw your dagger: 3d6 at or under your DEX"
+sheathe = "Sheathe {weapon}: your hands are free, but it takes your action this turn"
+range_zero = "{line} at range zero, {penalty} to hit and without the hand-to-hand bonus"
+cost_and_dropped = "{cost}; {dropped} first"
 break_away = "Break away from hand-to-hand: 4d6 at or under your DEX"
 break_away_stuck = "{line}; {stuck}"
 break_away_steps = "{line}, then stand in a hex next to you"

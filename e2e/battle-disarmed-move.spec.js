@@ -18,8 +18,12 @@ const { readDjangoJson } = require('./django');
 const { menuWords, sentencePattern, menuLine } = require('./turn-menu');
 const { awaited, battleIdFromUrl, optionRow } = require('./battle-turn');
 
-/** The hex the engine's own move makes for: beside the Broadsword. */
-const PICK_UP_FROM = '(-3, 0)';
+/**
+ * Where the engine's own move ends, from the disarmed figure's hex at the
+ * centre: beside the Broadsword, named as the engine names a far hex
+ * (tarmar-engine #97).
+ */
+const PICK_UP_FROM = '3 hexes west';
 
 /**
  * Stand the first figure bare-handed at the centre, lay a Broadsword four
@@ -99,7 +103,7 @@ test.describe('A figure with no weapon in hand', () => {
         const lines = (await page.locator('.turn-group[data-turn="1"] .battle-event').allTextContents())
             .map((line) => line.replace(/\s+/g, ' ').trim());
         expect(lines).toContain(
-            `${disarmed} runs 3 hex(es) to ${PICK_UP_FROM}, ending 3 hex(es) from its start`
+            `${disarmed} runs 3 hexes, ending ${PICK_UP_FROM} of its start`
         );
     });
 });

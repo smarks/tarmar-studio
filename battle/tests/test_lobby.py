@@ -492,10 +492,12 @@ class RemotePlayerTurnTest(BaseTestCase):
             event_type="decision", actor=seat.display_name
         ).get()
         # The log lists exactly the options offered. The menu also carries
-        # each placing option's legal hexes for the picker (#819, #866),
-        # which the log leaves out: the hex chosen is on its "chosen".
+        # each placing option's legal hexes for the picker (#819, #866), and
+        # each one's bearing from the figure (tarmar-engine #97), which the
+        # log leaves out: the hex chosen is on its "chosen".
+        picker_only = {"destinations", "destination_bearings"}
         offered = [
-            {key: value for key, value in entry.items() if key != "destinations"}
+            {key: value for key, value in entry.items() if key not in picker_only}
             for entry in first_menu
         ]
         self.assertTrue(any("destinations" in entry for entry in first_menu))
