@@ -25,7 +25,8 @@ character pipeline, the battle lifecycle and the GM's turn engine, with diagrams
   Both send the prompt `gm.engine.system_prompt_for` chooses as the system
   message to the model named by `GM_MODEL` (default `qwen3.6:27b-mlx`), with
   `GM_NUM_CTX`/`GM_TEMPERATURE` as options and `think: false` — see
-  `gm/model_config.py`. There is no custom model or Modelfile.
+  `gm/model_config.py`. The web GM's session recap also sends
+  `GM_RECAP_NUM_PREDICT` as its `num_predict` reply cap. There is no custom model or Modelfile.
 - **Rules content lives in two places:** `reference/content/` (markdown served
   by the reference site) and whatever `settings.RULES_DIR` points at (consumed by
   the GM). Both the web GM (`settings.RULES_DIR` default) and the offline CLI
@@ -95,8 +96,8 @@ character pipeline, the battle lifecycle and the GM's turn engine, with diagrams
 - `models.py` — `GMSession`: persists a conversation as JSON history; `message_count` excludes system messages.
 - `views.py` — `GMChatView` (page), `gm_stream` (SSE: streams Ollama tokens, strips `<think>`, persists on completion, handles `state`/`rules`/`roll` commands; logs failures), `gm_save`/`gm_delete`.
 - `engine.py` — framework-free pieces shared with the offline CLI (`cli/gm.py`): `system_prompt()` and its three siblings, chosen by `system_prompt_for` (the full GM prompt, built on first use and cached: role, rules digest with code-rendered matrix/crit/fumble fragments and the canon rules numbers it states built from the loaded rules files, except those left for stages 6 and 7 (issue #68), magic, equipment, a world digest of `reference/content/`, GM guidelines), `roll_dice`, `DEFAULT_RULES_DIR` (canonical `reference/content/public-rules`), `load_rules_from_dir` (reads a rules dir into one string).
-- `model_config.py` — Django-free `GMModelConfig`: env names and defaults for `GM_MODEL`, `GM_NUM_CTX`, `GM_TEMPERATURE`, read by `settings.py` and by `cli/gm.py`.
-- `services.py` — `get_gm_model`/`get_gm_options` (from `settings.GM_MODEL`/`GM_NUM_CTX`/`GM_TEMPERATURE`), `get_system_message`, `load_rules` (calls `engine.load_rules_from_dir` against `settings.RULES_DIR`), `roll_dice` (`NdM±K`), message builders.
+- `model_config.py` — Django-free `GMModelConfig`: env names and defaults for `GM_MODEL`, `GM_NUM_CTX`, `GM_TEMPERATURE`, `GM_RECAP_NUM_PREDICT`, read by `settings.py` and by `cli/gm.py`.
+- `services.py` — `get_gm_model`/`gm_model_config`/`get_gm_options` (from `settings.GM_MODEL`/`GM_NUM_CTX`/`GM_TEMPERATURE`/`GM_RECAP_NUM_PREDICT`), `get_system_message`, `load_rules` (calls `engine.load_rules_from_dir` against `settings.RULES_DIR`), `roll_dice` (`NdM±K`), message builders.
 - `urls.py` — chat, stream, save, delete. `admin.py` — registers `GMSession`.
 - `templates/gm/chat.html` — chat UI. `tests.py` — model/services/SSE tests. `migrations/` — 1.
 

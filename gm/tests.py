@@ -1445,6 +1445,64 @@ class GMModelConfigTest(SimpleTestCase):
             {"num_ctx": 4096, "temperature": 0.5},
         )
 
+    def test_recap_options_add_the_recap_cap(self):
+        from gm.model_config import GMModelConfig
+
+        self.assertEqual(
+            GMModelConfig("m", 4096, 0.5, recap_num_predict=128).recap_options(),
+            {"num_ctx": 4096, "temperature": 0.5, "num_predict": 128},
+        )
+
+    def test_recap_cap_default_and_variable(self):
+        """The recap's reply cap is read like the other knobs (tarmar-studio #324)."""
+        from gm.model_config import DEFAULT_GM_RECAP_NUM_PREDICT, GMModelConfig
+
+        self.assertEqual(DEFAULT_GM_RECAP_NUM_PREDICT, 512)
+        self.assertEqual(
+            GMModelConfig.from_environ({}).recap_num_predict,
+            DEFAULT_GM_RECAP_NUM_PREDICT,
+        )
+        self.assertEqual(
+            GMModelConfig.from_environ(
+                {"GM_RECAP_NUM_PREDICT": "300"}
+            ).recap_num_predict,
+            300,
+        )
+        with self.assertRaisesRegex(ValueError, "GM_RECAP_NUM_PREDICT must be a int"):
+            GMModelConfig.from_environ({"GM_RECAP_NUM_PREDICT": "short"})
+
+    def test_recap_cap_below_one_is_refused(self):
+        """0 would ask for an empty recap, and Ollama takes -1 as no cap."""
+        from gm.model_config import GMModelConfig
+
+        for raw_value in ("0", "-1"):
+            with (
+                self.subTest(raw_value=raw_value),
+                self.assertRaisesRegex(
+                    ValueError, "GM_RECAP_NUM_PREDICT must be 1 or more"
+                ),
+            ):
+                GMModelConfig.from_environ({"GM_RECAP_NUM_PREDICT": raw_value})
+        self.assertEqual(
+            GMModelConfig.from_environ({"GM_RECAP_NUM_PREDICT": "1"}).recap_num_predict,
+            1,
+        )
+
+    def test_recap_cap_leaves_room_for_the_longest_recap_kept(self):
+        """A recap cut by the cap must not be shorter than one the fold keeps.
+
+        ``MAX_SUMMARY_CHARS`` is what the fold saves; at the four characters a
+        token the rest of the GM estimates with, the cap has to reach it, or
+        the cap and not the request would decide where a long recap ends.
+        """
+        from gm.model_config import DEFAULT_GM_RECAP_NUM_PREDICT
+        from gm.retrieval import CHARS_PER_TOKEN
+        from gm.summary import MAX_SUMMARY_CHARS
+
+        self.assertGreaterEqual(
+            DEFAULT_GM_RECAP_NUM_PREDICT * CHARS_PER_TOKEN, MAX_SUMMARY_CHARS
+        )
+
     def test_settings_expose_the_environment_config(self):
         """``settings.GM_*`` are what ``GMModelConfig.from_environ()`` reads."""
         from django.conf import settings
@@ -1455,10 +1513,16 @@ class GMModelConfigTest(SimpleTestCase):
         self.assertEqual(settings.GM_MODEL, expected.model)
         self.assertEqual(settings.GM_NUM_CTX, expected.num_ctx)
         self.assertEqual(settings.GM_TEMPERATURE, expected.temperature)
+        self.assertEqual(settings.GM_RECAP_NUM_PREDICT, expected.recap_num_predict)
 
     def test_env_example_documents_the_variables(self):
         env_example = (REPO_ROOT / ".env.example").read_text(encoding="utf-8")
-        for variable in ("GM_MODEL", "GM_NUM_CTX", "GM_TEMPERATURE"):
+        for variable in (
+            "GM_MODEL",
+            "GM_NUM_CTX",
+            "GM_TEMPERATURE",
+            "GM_RECAP_NUM_PREDICT",
+        ):
             with self.subTest(variable=variable):
                 self.assertIn(f"# {variable}=", env_example)
         self.assertNotIn("TARMAR_GM_MODEL", env_example)

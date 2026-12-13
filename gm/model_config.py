@@ -31,6 +31,7 @@ from gm.retrieval import (
 GM_MODEL_ENV = "GM_MODEL"
 GM_NUM_CTX_ENV = "GM_NUM_CTX"
 GM_TEMPERATURE_ENV = "GM_TEMPERATURE"
+GM_RECAP_NUM_PREDICT_ENV = "GM_RECAP_NUM_PREDICT"
 
 # The model production runs (datahorde's .env sets the same name). It is the
 # default so that a development server, which has no .env, asks the shared
@@ -55,6 +56,15 @@ FALLBACK_GM_MODEL = "qwen3:32b"
 # its next turn can run (issue #65).
 DEFAULT_GM_NUM_CTX = 65536
 DEFAULT_GM_TEMPERATURE = 0.8
+# The most tokens a session recap may run to (tarmar-studio #324). The recap
+# call had neither a cap nor ``think: false``, so the model thought before
+# writing: on 2026-12-08 a fold generated 2,058 to 3,023 tokens for a saved
+# recap of 780 to 1,050 characters, and took 112 to 124 s on an idle Mac Studio.
+# The recap is kept to ``gm.summary.MAX_SUMMARY_CHARS`` (2,000 characters,
+# about 500 tokens), so 512 leaves the length ``gm.summary.SUMMARY_REQUEST``
+# asks for room to overrun without letting a runaway reply hold the model
+# server. ``gm.services.write_session_recap`` sends it with ``think: false``.
+DEFAULT_GM_RECAP_NUM_PREDICT = 512
 
 #: The largest share of ``GM_NUM_CTX`` the GM system prompt may take (issue
 #: #907). The ceiling is in estimated tokens -- characters divided by four,
@@ -107,11 +117,19 @@ def system_prompt_token_ceiling(num_ctx: int) -> int:
 
 @dataclass(frozen=True)
 class GMModelConfig:
-    """The three knobs the GM sends to Ollama on every ``/api/chat`` call."""
+    """What the GM sends to Ollama on its ``/api/chat`` calls.
+
+    Attributes:
+        model: The model every call names.
+        num_ctx: The context window every call asks for.
+        temperature: The sampling temperature every call asks for.
+        recap_num_predict: The reply cap on a session recap's call only.
+    """
 
     model: str = DEFAULT_GM_MODEL
     num_ctx: int = DEFAULT_GM_NUM_CTX
     temperature: float = DEFAULT_GM_TEMPERATURE
+    recap_num_predict: int = DEFAULT_GM_RECAP_NUM_PREDICT
 
     @classmethod
     def from_environ(cls, environ: Mapping[str, str] | None = None) -> "GMModelConfig":
@@ -120,7 +138,9 @@ class GMModelConfig:
         Unset or blank variables fall back to the defaults. A variable that is
         set but not parseable (``GM_NUM_CTX=lots``) raises ``ValueError`` naming
         the variable rather than silently using the default, so a typo in a
-        deploy environment fails at boot instead of at the first GM turn.
+        deploy environment fails at boot instead of at the first GM turn. A
+        reply cap below 1 is refused the same way: 0 would ask for an empty
+        recap, and Ollama takes -1 as no cap at all.
         """
         source = os.environ if environ is None else environ
         model = source.get(GM_MODEL_ENV, "").strip() or DEFAULT_GM_MODEL
@@ -128,11 +148,30 @@ class GMModelConfig:
         temperature = _parse_env_number(
             source, GM_TEMPERATURE_ENV, DEFAULT_GM_TEMPERATURE, float
         )
-        return cls(model=model, num_ctx=num_ctx, temperature=temperature)
+        recap_num_predict = _parse_env_positive_int(
+            source, GM_RECAP_NUM_PREDICT_ENV, DEFAULT_GM_RECAP_NUM_PREDICT
+        )
+        return cls(
+            model=model,
+            num_ctx=num_ctx,
+            temperature=temperature,
+            recap_num_predict=recap_num_predict,
+        )
 
     def options(self) -> dict[str, int | float]:
-        """The ``options`` object for the Ollama ``/api/chat`` payload."""
+        """The ``options`` object for an uncapped Ollama ``/api/chat`` call."""
         return {"num_ctx": self.num_ctx, "temperature": self.temperature}
+
+    def recap_options(self) -> dict[str, int | float]:
+        """The ``options`` object for a session recap's call (tarmar-studio #324).
+
+        :meth:`options` with ``num_predict`` set to :attr:`recap_num_predict`.
+        ``num_predict`` is a per-request option, not one Ollama loads the model
+        with as it does ``num_ctx``: the cache warmer (:mod:`gm.warmup`) already
+        sends its own ``num_predict`` to warm the prompt cache that uncapped
+        turns then reuse.
+        """
+        return {**self.options(), "num_predict": self.recap_num_predict}
 
 
 GM_RETRIEVAL_ENABLED_ENV = "GM_RETRIEVAL_ENABLED"
@@ -236,3 +275,25 @@ def _parse_env_number[NumberType: (int, float)](
         raise ValueError(
             f"{variable_name} must be a {parser.__name__}, got {raw_value!r}"
         ) from error
+
+
+def _parse_env_positive_int(
+    source: Mapping[str, str], variable_name: str, default: int
+) -> int:
+    """Read a whole-number variable that must be 1 or more.
+
+    Args:
+        source: The environment to read.
+        variable_name: The variable's name, used in the error.
+        default: The value when the variable is unset or blank.
+
+    Returns:
+        The variable's value, or ``default``.
+
+    Raises:
+        ValueError: The value is not a whole number, or is below 1.
+    """
+    value = _parse_env_number(source, variable_name, default, int)
+    if value < 1:
+        raise ValueError(f"{variable_name} must be 1 or more, got {value}")
+    return value

@@ -181,6 +181,23 @@ class WritingTheRecapTest(SimpleTestCase):
         self.assertIn("Story only", asked[0])
         self.assertIn("held as records", asked[0])
 
+    def test_the_model_is_asked_for_at_most_150_words(self):
+        """A shorter recap is a shorter generation (tarmar-studio #324).
+
+        Lowered from 200 words with the recap's reply cap, so the request sits
+        well inside ``GM_RECAP_NUM_PREDICT``.
+        """
+        asked: list[str] = []
+
+        folding.fold(
+            turns(200),
+            previous_summary="",
+            already_folded=0,
+            ask_model=lambda prompt: asked.append(prompt) or "They crossed the moor.",
+        )
+
+        self.assertIn("in at most 150 words", asked[0])
+
     def test_the_recap_and_its_reach_come_back(self):
         history = turns(200)
 
@@ -688,6 +705,26 @@ class ARecapTheTurnGaveUpOnStopsTest(PlanTurnTestCase):
 
         self.assertEqual(said, "A recap.")
         self.assertLessEqual(client.stream_chat.call_args.kwargs["timeout"].read, 5)
+
+    @override_settings(GM_RECAP_NUM_PREDICT=77)
+    def test_the_recap_is_asked_without_thinking_and_capped(self):
+        """No thinking and a reply cap, with or without a deadline.
+
+        Why: see ``DEFAULT_GM_RECAP_NUM_PREDICT`` in gm/model_config.py
+        (tarmar-studio #324).
+        """
+        for deadline in (None, time.monotonic() + 5):
+            with self.subTest(deadline=deadline):
+                client = Mock()
+                client.stream_chat.side_effect = lambda *_args, **_kwargs: (
+                    token for token in ("A ", "recap.")
+                )
+                with patch("gm.services.ollama_client", client):
+                    write_session_recap("recap it", deadline=deadline)
+
+                sent = client.stream_chat.call_args.kwargs
+                self.assertIs(sent["think"], False)
+                self.assertEqual(sent["options"]["num_predict"], 77)
 
     def test_a_prefill_that_never_answers_is_out_of_time(self):
         def silent(*_args, **_kwargs):

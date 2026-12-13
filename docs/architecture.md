@@ -1488,8 +1488,11 @@ Two distinct things share the name "rules":
 `should_fold(history, num_ctx)` is true when a fold point exists and the history
 exceeds `FOLD_AT_FRACTION = 0.6` of the usable budget
 (`num_ctx - REPLY_RESERVE_TOKENS`). `fold_point` keeps the last
-`KEEP_RECENT_ENTRIES = 24` entries verbatim and asks the model for at most 200
-words of plain prose about the story — no figures. The result lands in
+`KEEP_RECENT_ENTRIES = 24` entries verbatim and asks the model for a short
+recap of the story in plain prose, no figures (`SUMMARY_REQUEST` sets the
+length). The call sends `think: false` and caps the reply at
+`GM_RECAP_NUM_PREDICT` tokens (`GMModelConfig.recap_options`, tarmar-studio
+#324). The result lands in
 `GMSession.summary` with `summary_covers` counting the entries it replaces, and
 `folded_history` splices it in as a marked (`RECAP_KIND`) user message where the
 folded entries were. It is deliberately not a system message: a stored history

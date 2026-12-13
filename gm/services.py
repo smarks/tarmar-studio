@@ -3,6 +3,7 @@
 import logging
 import time
 from collections.abc import Callable, Sequence
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -51,6 +52,7 @@ __all__ = [
     "mode_for_user",
     "get_gm_model",
     "get_gm_options",
+    "gm_model_config",
     "load_rules",
     "ground_turn_in_canon",
     "ground_turn_in_battle",
@@ -66,19 +68,30 @@ def get_gm_model() -> str:
     return settings.GM_MODEL
 
 
-def get_gm_options() -> dict[str, int | float]:
-    """The ``options`` object sent with every GM ``/api/chat`` call.
+def gm_model_config() -> GMModelConfig:
+    """The GM's model settings, as :class:`GMModelConfig`.
 
     Read from settings on each call rather than at import so
     ``override_settings`` and per-deploy environment values both take
-    effect. Built through :class:`GMModelConfig` so the web GM and the CLI
-    send the identical shape (issue #324).
+    effect. Every field is filled from its setting, so no caller gets a
+    config that silently ignores one of them.
     """
     return GMModelConfig(
         model=settings.GM_MODEL,
         num_ctx=settings.GM_NUM_CTX,
         temperature=settings.GM_TEMPERATURE,
-    ).options()
+        recap_num_predict=settings.GM_RECAP_NUM_PREDICT,
+    )
+
+
+def get_gm_options() -> dict[str, int | float]:
+    """The ``options`` object for an uncapped GM ``/api/chat`` call.
+
+    Built through :class:`GMModelConfig` so the web GM and the CLI send the
+    identical shape (issue #324). A session recap's call sends
+    :meth:`GMModelConfig.recap_options` instead.
+    """
+    return gm_model_config().options()
 
 
 def extraction_options() -> dict[str, int | float]:
@@ -343,24 +356,24 @@ def write_session_recap(
         RecapOutOfTime: The deadline passed.
         StreamHungUp: ``hang_up`` was used while the recap was written.
     """
+    # No thinking and a reply cap: see DEFAULT_GM_RECAP_NUM_PREDICT in
+    # gm/model_config.py (tarmar-studio #324).
+    ask = partial(
+        ollama_client.stream_chat,
+        get_gm_model(),
+        [{"role": "user", "content": prompt}],
+        options=gm_model_config().recap_options(),
+        think=False,
+        hang_up=hang_up,
+    )
     if deadline is None:
-        tokens = ollama_client.stream_chat(
-            get_gm_model(),
-            [{"role": "user", "content": prompt}],
-            options=get_gm_options(),
-            hang_up=hang_up,
-        )
-        return "".join(tokens)
+        return "".join(ask())
     left = deadline - time.monotonic()
     if left <= 0:
         raise RecapOutOfTime("the turn's time ran out before the recap was asked for")
-    tokens = ollama_client.stream_chat(
-        get_gm_model(),
-        [{"role": "user", "content": prompt}],
-        options=get_gm_options(),
+    tokens = ask(
         timeout=httpx.Timeout(connect=10.0, read=left, write=10.0, pool=10.0),
         stop_at=deadline,
-        hang_up=hang_up,
     )
     written: list[str] = []
     try:
