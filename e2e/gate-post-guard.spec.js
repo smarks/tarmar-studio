@@ -25,10 +25,10 @@
 const { test, expect, GATE_PASSPHRASE, passGateOnCurrentPage } = require('./fixtures');
 const {
     readDjangoJson,
-    runDjangoShell,
     specClientAddress,
     clientAddressHeaders,
 } = require('./django');
+const { resetRateWindow } = require('./cleanup');
 
 const GATED_PAGE = '/tarmar/gm/';
 /** A public page the limiter used to count a passphrase field on. */
@@ -52,15 +52,6 @@ print('GATE_SETTINGS', json.dumps({
     'budget': GateRateLimitMiddleware.MAX_ATTEMPTS,
 }))
 `, 'GATE_SETTINGS');
-}
-
-/** Release whatever is held against `counterKey`'s address at the gate. */
-function releaseGateGuesses(counterKey) {
-    runDjangoShell(`
-from common.models import RateLimitCounter
-deleted, _ = RateLimitCounter.objects.filter(key=${JSON.stringify(counterKey)}).delete()
-print(f'Released {deleted} gate counter row(s) for the test client')
-`);
 }
 
 /** Open the gate on `page` with the right passphrase and prove it opened. */
@@ -134,7 +125,7 @@ test.describe('The gate as a stranger meets it', () => {
             // still opens the gate.
             await openTheGate(page);
         } finally {
-            releaseGateGuesses(counterKey);
+            resetRateWindow(counterKey);
             await context.close();
         }
     });
@@ -159,7 +150,7 @@ test.describe('The gate as a stranger meets it', () => {
             // passphrase at the gate with a 429.
             await openTheGate(await context.newPage());
         } finally {
-            releaseGateGuesses(counterKey);
+            resetRateWindow(counterKey);
             await context.close();
         }
     });

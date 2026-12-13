@@ -8,7 +8,8 @@
  * This plays a real turn through the dev server against the fake Ollama
  * (e2e/fake-ollama.js), whose planning reply waits before answering with a
  * roll when the message says "dice step". While it waits the line says the GM
- * is planning, never that it is writing; no plan and no marker reaches the
+ * is reading (the configured [turn_status] word, tarmar-studio #251), never
+ * that it is writing; no plan and no marker reaches the
  * page; and the roll's dice line is shown before the narration.
  *
  * The spec signs in as its own user, so a turn it starts never holds up
@@ -19,6 +20,8 @@
 const { test, expect, loginAs } = require('./fixtures');
 const { runDjangoShell } = require('./django');
 const { specAccount, deleteSpecAccountsScript } = require('./accounts');
+const { freshGmPlayersScript } = require('./gm-session');
+const { refusal } = require('./refusals');
 
 /** This worker's and this repeat's own account (issue #889). */
 const rollerFor = (testInfo) => specAccount('stepwatcher', 'stepwatcher-pass-569', testInfo);
@@ -29,21 +32,14 @@ test.describe.configure({ mode: 'serial' });
 test.describe('GM chat — while a turn is being planned', () => {
     test.beforeEach(({}, testInfo) => {
         ROLLER = rollerFor(testInfo);
-        runDjangoShell(`
-from django.contrib.auth import get_user_model
-from gm.models import GMSession
-user, _created = get_user_model().objects.get_or_create(username=${JSON.stringify(ROLLER.username)})
-user.set_password(${JSON.stringify(ROLLER.password)})
-user.save()
-GMSession.objects.filter(user=user).delete()
-`);
+        runDjangoShell(freshGmPlayersScript([ROLLER]));
     });
 
     test.afterAll(({}, testInfo) => {
         runDjangoShell(deleteSpecAccountsScript([rollerFor(testInfo)]));
     });
 
-    test('the line says the GM is planning, not "writing"', async ({ page }) => {
+    test('the line says the GM is reading, not writing', async ({ page }) => {
         await loginAs(page, ROLLER);
         await page.goto('/tarmar/gm/');
         await page.fill('#user-input', 'Show me a dice step');
@@ -51,8 +47,8 @@ GMSession.objects.filter(user=user).delete()
 
         const status = page.locator('#gm-status');
         await expect(status).toBeVisible();
-        await expect(status).toContainText('planning');
-        await expect(status).not.toContainText('writing');
+        await expect(status).toContainText(refusal('gm', 'turn_status', 'reading'));
+        await expect(status).not.toContainText(refusal('gm', 'turn_status', 'writing'));
         // Whatever the line says, it is never the plan the model wrote.
         await expect(status).not.toContainText('[[');
         await expect(status).not.toContainText('{');

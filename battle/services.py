@@ -738,6 +738,33 @@ def _team_at(teams: tuple[str, ...], index: int) -> str:
     return teams[index] if index < len(teams) else ""
 
 
+def _subset_of_roster(
+    argument: str, named_ids: tuple[int, ...], character_ids: tuple[int, ...]
+) -> frozenset[int]:
+    """``named_ids`` as a set, checked to name only characters on the roster.
+
+    Args:
+        argument: The :func:`create_battle` argument ``named_ids`` came in, for
+            the error.
+        named_ids: Character ids the caller singles out.
+        character_ids: The characters on the roster.
+
+    Returns:
+        ``named_ids`` as a frozenset.
+
+    Raises:
+        ValueError: ``named_ids`` names a character not in ``character_ids``,
+            a caller's mistake rather than anything a user can do.
+    """
+    named = frozenset(named_ids)
+    strays = named - set(character_ids)
+    if strays:
+        raise ValueError(
+            f"{argument} names characters not in character_ids: {sorted(strays)}"
+        )
+    return named
+
+
 def create_battle(
     user,
     *,
@@ -753,6 +780,7 @@ def create_battle(
     random_beast_specs: tuple[tuple[str, str], ...] = (),
     character_ids: tuple[int, ...] = (),
     seated_character_ids: tuple[int, ...] = (),
+    manual_character_ids: tuple[int, ...] = (),
     player_seats: int = 0,
     auto_start: bool = False,
     rules_profile: str = TARMAR_PROFILE,
@@ -794,15 +822,24 @@ def create_battle(
 
     ``seated_character_ids``, a subset of ``character_ids``, are the saved
     characters whose owners sit in them from the start, as a lobby claim
-    seats a player (:func:`claim_seat`): the seat is the owner's account,
-    and the figure is played by hand (#308) rather than inheriting the
-    battle's mode, written on the figure at its creation so the log opens
-    with no change of control (#202 review). A held seat is what the seat
-    rules read (:func:`battle.access.plays`, :func:`battle.access.decides_for`):
-    the card names the owner and the awaited menu is theirs, and a Game
-    Master keeps the override (#237). Two callers pass it, each with the
-    owner's say: the quick start, for the player's own character (#202), and
-    a Games Master session's fight, for its party's characters (#853).
+    seats a player (:func:`claim_seat`): the seat is the owner's account. A
+    held seat is what the seat rules read (:func:`battle.access.plays`,
+    :func:`battle.access.decides_for`): the card names the owner, the awaited
+    menu is theirs, and a Game Master keeps the override (#237). Three
+    callers pass it: the full setup, for the maker's own characters
+    (:func:`draft_create_kwargs`, #252), and so the quick start, which builds
+    through it (#202); and a Games Master session's fight, for its party's
+    characters (#853).
+
+    A seat says who plays a figure, not how: ``manual_character_ids``, also a
+    subset of ``character_ids``, are the figures played by hand (#308) rather
+    than inheriting the battle's mode, written on the figure at its creation
+    so the log opens with no change of control (#202 review). The two are
+    separate on Spencer's ruling of 2026-12-08 (#252): a held seat under an
+    automatic battle is the AI's to play until its holder takes it by hand.
+    The quick start and a session's fight ask for both, each for its own
+    seated characters; the full setup asks for none, so the battle keeps the
+    mode its maker chose.
 
     ``keep_generated`` False rolls the generated fighters without saving a
     ``Character`` row for them, as a guest's are (#305): a Games Master
@@ -870,12 +907,12 @@ def create_battle(
             )
         )
     picked_characters = [seatable[pk] for pk in character_ids]
-    seated = frozenset(seated_character_ids)
-    if not seated <= set(character_ids):
-        raise ValueError(
-            "seated_character_ids names characters not in character_ids: "
-            f"{sorted(seated - set(character_ids))}"
-        )
+    seated = _subset_of_roster(
+        "seated_character_ids", seated_character_ids, character_ids
+    )
+    hand_played = _subset_of_roster(
+        "manual_character_ids", manual_character_ids, character_ids
+    )
     if seed is None:
         seed = random.randrange(SEED_RANGE)
     roster_rng = random.Random(seed)
@@ -968,7 +1005,7 @@ def create_battle(
             team=_team_at(character_teams, picked_index),
             player_id=character.user_id if character.pk in seated else None,
             control_mode=(
-                control.MANUAL if character.pk in seated else control.INHERIT
+                control.MANUAL if character.pk in hand_played else control.INHERIT
             ),
         )
         position = positions[count + picked_index]
@@ -1305,6 +1342,35 @@ def remove_draft_entry(draft: BattleDraft, index: int) -> None:
     draft.save(update_fields=["roster_json", "updated_at"])
 
 
+def makers_own_character_ids(
+    draft: BattleDraft, character_ids: list[int]
+) -> tuple[int, ...]:
+    """The draft's characters that belong to its maker, in roster order (#252).
+
+    Spencer's ruling of 2026-12-08: a battle's maker sits in their own
+    characters from the start, so a Game Master who opens it reads the
+    maker's name on those cards rather than "played by you". Anyone else's
+    character on the roster -- a Game Master's player's, or a copy of a
+    public one -- stays unseated until its owner joins. A guest's draft holds
+    no saved characters (#305) and has no account to seat.
+
+    Args:
+        draft: The draft being started.
+        character_ids: The characters on its roster.
+
+    Returns:
+        The ids of those owned by the draft's maker.
+    """
+    if draft.created_by_id is None:
+        return ()
+    own = set(
+        Character.objects.filter(
+            pk__in=character_ids, user_id=draft.created_by_id
+        ).values_list("pk", flat=True)
+    )
+    return tuple(pk for pk in character_ids if pk in own)
+
+
 def draft_create_kwargs(draft: BattleDraft) -> dict:
     """Compile a draft into :func:`create_battle` keyword arguments.
 
@@ -1314,6 +1380,11 @@ def draft_create_kwargs(draft: BattleDraft) -> dict:
     them slot by slot), beast entries keep their order within
     ``resolve_beasts``'s slug/spec split, and character entries pass as
     ``character_ids`` for seat-time snapshotting.
+
+    The maker's own characters among them are seated to the maker
+    (``seated_character_ids``, :func:`makers_own_character_ids`), on
+    Spencer's ruling of 2026-12-08 (#252); nobody's figure is set to be
+    played by hand, so the battle keeps the mode the draft names.
     """
     fighters: list[str] = []
     fighter_teams: list[str] = []
@@ -1352,6 +1423,7 @@ def draft_create_kwargs(draft: BattleDraft) -> dict:
         "beast_slugs": tuple(slugs),
         "random_beast_specs": tuple(specs),
         "character_ids": tuple(character_ids),
+        "seated_character_ids": makers_own_character_ids(draft, character_ids),
         "player_seats": len(seat_teams),
         "fighter_teams": tuple(fighter_teams),
         "character_teams": tuple(character_teams),
@@ -1368,12 +1440,14 @@ def draft_create_kwargs(draft: BattleDraft) -> dict:
 
 @holds_draft
 def start_draft(
-    draft: BattleDraft, *, seated_character_ids: tuple[int, ...] = ()
+    draft: BattleDraft, *, manual_character_ids: tuple[int, ...] = ()
 ) -> Battle:
     """Create the battle a draft describes, then retire the draft.
 
-    ``seated_character_ids`` is :func:`create_battle`'s: the quick start's
-    own character begins with its player sitting in it (#202, #237).
+    The maker sits in their own characters (:func:`draft_create_kwargs`,
+    #252). ``manual_character_ids`` is :func:`create_battle`'s: the quick
+    start's own character is played by hand (#202, #237), a choice the quick
+    start makes and the full setup does not.
 
     Held (:func:`holds_draft`): a second press of "Begin the battle" waits
     for the first, then finds the draft gone and builds nothing (#832).
@@ -1392,7 +1466,7 @@ def start_draft(
     battle = create_battle(
         draft.created_by,
         guest_key=draft.guest_key,
-        seated_character_ids=seated_character_ids,
+        manual_character_ids=manual_character_ids,
         **draft_create_kwargs(draft),
     )
     draft.delete()
@@ -1475,9 +1549,11 @@ def quick_start(user, *, character_id: int, rules_profile: str) -> Battle:
     the player's own and finished (:func:`claimable_characters`); the beast
     is :func:`quick_start_beast`'s. The battle counts for no record, as a
     practice fight; the beast is the AI's to play, and the character the
-    player's: they sit in it, as a lobby claim seats them, so the card names
-    them to anyone else, a Game Master included, and the move it waits on is
-    theirs (#237). The mode is theirs to set on their own figure (#308).
+    player's: they sit in it, as the setup seats its maker in their own
+    characters, so the card names them to anyone else, a Game Master
+    included (#237, #252). The quick start also asks for the character to be
+    played by hand, so the move it waits on is theirs; the mode is theirs to
+    change on their own figure (#308).
 
     Args:
         user: The signed-in player; ``None`` for a guest, who is refused.
@@ -1512,7 +1588,7 @@ def quick_start(user, *, character_id: int, rules_profile: str) -> Battle:
         )
         add_draft_entry(draft, user, kind="character", character_id=character.pk)
         add_draft_entry(draft, user, kind="beast", slug=beast.slug)
-        battle = start_draft(draft, seated_character_ids=(character.pk,))
+        battle = start_draft(draft, manual_character_ids=(character.pk,))
     return battle
 
 
@@ -1618,7 +1694,10 @@ def claim_seat(
         battle = Battle.objects.select_for_update().get(pk=battle_id)
         if battle.status != Battle.STATUS_LOBBY:
             raise BattleRefusal(refusal_words().services.not_open_for_joining)
-        if battle.combatants.filter(actor.seat_filter()).exists():
+        # One open seat each. A maker who also sits in their own character
+        # from the setup (#252) still claims one, as before that seat
+        # existed: the character is theirs on the roster either way.
+        if battle.combatants.filter(actor.seat_filter(), is_open_seat=True).exists():
             raise BattleRefusal(refusal_words().services.already_hold_a_seat)
         won = (
             BattleCombatant.objects.filter(pk=seat_id, battle=battle, is_open_seat=True)
@@ -1756,7 +1835,11 @@ def set_seat_ready(
         if battle.status != Battle.STATUS_LOBBY:
             raise BattleRefusal(refusal_words().services.not_open_for_joining)
         actor = Actor.for_user_or_guest(user, guest_key)
-        seat = battle.combatants.filter(actor.seat_filter(), pk=seat_id).first()
+        # A lobby seat only: a maker's own roster figure (#252) is not in the
+        # queue to start, as claim_seat and release_seat hold too.
+        seat = battle.combatants.filter(
+            actor.seat_filter(), pk=seat_id, is_open_seat=True
+        ).first()
         if seat is None:
             raise BattleRefusal(refusal_words().services.not_your_seat)
         seat.is_ready = ready
@@ -2172,6 +2255,7 @@ def fight_reports(
     turn: int,
     closes: str = "",
     started: dict[int, profiles.FigureVitals] | None = None,
+    survival_savers: Mapping[int, tuple[int, int]] | None = None,
 ) -> list[FightReport]:
     """What the board did to each saved character between two snapshots.
 
@@ -2201,6 +2285,9 @@ def fight_reports(
             when the fight's history line is due, else ``""``.
         started: The figures' vitals when the fight began, the history
             line's old value when the fight ends.
+        survival_savers: The figures whose survival save the reported turn
+            rolled, each with the Fatigue and Body the save was rolled at
+            (:meth:`~battle.profiles.BattleProfile.survival_savers`, #248).
 
     Returns:
         The reports that change anything, in roster order.
@@ -2238,6 +2325,7 @@ def fight_reports(
         if start is None or end is None:
             continue
         began = (started or {}).get(combatant_id)
+        saved_against = (survival_savers or {}).get(combatant_id)
         report = FightReport(
             character_id=character_id,
             fight=battle.name,
@@ -2254,6 +2342,7 @@ def fight_reports(
             started_mana=began.mana if began is not None else None,
             started_debt=began.debt if began is not None else None,
             author=author,
+            survival_save_pools=saved_against,
         )
         if report.changes_anything:
             reports.append(report)
@@ -3545,7 +3634,7 @@ def take_seat(
         event = _control_event(
             battle,
             words().services.seat_taken.format(
-                game_master=game_master.username,
+                taker=game_master.username,
                 name=seat.display_name,
                 owner=owner.username,
             ),
@@ -4066,6 +4155,9 @@ def _advance_turn_once(battle_id: int) -> tuple[Battle, list[BattleEvent]]:
                     if battle.writes_to_records and battle.initial_state_json
                     else None
                 ),
+                # A save the board rolled holds a player to it off the board
+                # too (Spencer's ruling on #248).
+                survival_savers=profile.survival_savers(raw_events),
             )
         )
         _note_withheld(battle)
@@ -4875,7 +4967,7 @@ def record_player_action(
             if matched is None:
                 raise BattleRefusal(refusal_words().services.option_not_on_menu)
             if destination is not None and list(destination) not in matched.get(
-                "destinations", []
+                turn_menu.DESTINATIONS_KEY, []
             ):
                 raise BattleRefusal(
                     refusal_words().services.destination_not_marked.format(

@@ -424,6 +424,18 @@ CANON_NON_PAGE_NAMES: frozenset[str] = frozenset(
 )
 
 
+def is_canon_non_page(canon_relative_path: PurePosixPath) -> bool:
+    """Whether a file in the canon directory is a document, not a page.
+
+    Args:
+        canon_relative_path: The file's path relative to the canon directory.
+
+    Returns:
+        True when it sits under one of :data:`CANON_NON_PAGE_NAMES`.
+    """
+    return canon_relative_path.parts[0] in CANON_NON_PAGE_NAMES
+
+
 def canon_dir_for(content_root: Path) -> Path:
     """The directory the ``dm-rules/`` prefix maps to under ``content_root``.
 
@@ -534,7 +546,7 @@ def iter_content_markdown(
             canon_relative_path = PurePosixPath(
                 markdown_file.relative_to(canon_directory).as_posix()
             )
-            if canon_relative_path.parts[0] in CANON_NON_PAGE_NAMES:
+            if is_canon_non_page(canon_relative_path):
                 continue
             relative_path = PurePosixPath(CANON_URL_PREFIX) / canon_relative_path
             files.append((relative_path, markdown_file))

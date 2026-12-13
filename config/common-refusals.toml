@@ -13,6 +13,10 @@
 # character sheet, the Games Master page, parties and accounts alike.
 # The error's own text stays in the log, with its traceback.
 request_failed = "That could not be done because of an error on the server. It has been logged; reload the page and try again."
+# What a JSON endpoint's caller hears once its account (or, signed out, its
+# address) has spent the endpoint's allowance for the window (issue #320). The
+# response also says how many seconds are left in the window.
+rate_limited = "Rate limit exceeded. Please try again later."
 
 [text_limits]
 # A free-text field past its limit, on every page and in the Games Master chat
@@ -40,8 +44,9 @@ invalid_json = "Invalid JSON"
 lockout_headline = "The door has stopped answering."
 lockout_message = "Too many wrong passphrases from this address."
 # The door itself, on the host that carries the picture (issue #312): the lines
-# under the site's name on its card, saying what the site is.
-about = "The website for Tarmar, a D&D homebrew fantasy role-playing game. It keeps players' characters in order and helps the Game Master speed play along."
+# under the site's name on its card, saying what the site is. It may name a
+# role as {game_master}, {dm} or {ai_game_master}.
+about = "The website for Tarmar, a D&D homebrew fantasy role-playing game. It keeps players' characters in order and helps the {game_master} speed play along."
 # Where a visitor who cannot get in may write, and the line that tells them.
 # The line shows under the hint and never before it: from the wrong guess
 # GATE_HINT_AFTER_WRONG_GUESSES names, on the door, and on the 429 page above.

@@ -11,8 +11,18 @@ dependencies = [
     "bleach>=6.4.0",
     "django>=6.0.8,<6.1",
     "speak-friend @ git+https://github.com/smarks/speak-friend.git",
-    "origami-common @ git+https://github.com/smarks/origami-common.git",
-    "origami-auth @ git+https://github.com/smarks/origami-auth.git",
+    # PINNED TO A RELEASE TAG, as tarmar-rules and tarmar-engine below are.
+    # v0.2.2 gave each rate-limit window a cache key of its own (#320,
+    # origami-common #3); v0.2.3 answers the rate limit's and a JSON body's
+    # edge cases normally instead of with a 500 (origami-common #5).
+    # origami-auth needs it too and takes this one: it names origami-common
+    # with no version, so the lock resolves it once.
+    "origami-common @ git+https://github.com/smarks/origami-common.git@v0.2.3",
+    # PINNED TO A RELEASE TAG. v0.3.3 holds the commits this project uses
+    # (may_manage_target, the one-column profile save) that the commit pin
+    # before it named, and refuses a non-string profile field name with a
+    # 400 instead of a 500 (origami-auth #1).
+    "origami-auth @ git+https://github.com/smarks/origami-auth.git@v0.3.3",
     # Shared hex-grid library (coords, dice, pathfinding, layout), also
     # consumed by melee and orge — battle/engine/hexes.py wraps it rather
     # than reimplementing hex math. PINNED TO A RELEASE TAG (the house
@@ -42,7 +52,7 @@ dependencies = [
     # battle/policy.py are thin re-exports of it. Same tag-pin rules as
     # hexarena/tarmar-rules above. Local dev:
     # uv pip install -e ../tarmar-engine
-    "tarmar-engine @ git+https://github.com/smarks/tarmar-engine.git@v0.9.29",
+    "tarmar-engine @ git+https://github.com/smarks/tarmar-engine.git@v0.9.31",
     "weasyprint>=70.0",
     "whitenoise>=6.11.0",
 ]

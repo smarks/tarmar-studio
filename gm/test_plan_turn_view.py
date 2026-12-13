@@ -1,15 +1,25 @@
 """The stream view running turns through the plan engine (issue #590)."""
 
 import json
+import threading
 import time
 from contextlib import ExitStack
 from unittest.mock import Mock, patch
 
+import httpx
 from django.test import override_settings
+from django.utils.html import escape
 
 from common.roles import AI_DM
+from common.services import ollama_client
+from common.services.ollama_client import (
+    DONE_REASON_LENGTH,
+    STRUCTURED_OUTPUT_UNAVAILABLE_STATUS,
+    StreamReportedError,
+)
 from common.test_helpers import (
     BaseTestCase,
+    held_until,
     logged_exception,
     mark_gate_passed,
 )
@@ -18,13 +28,30 @@ from .engine import system_prompt_for
 from .messages import build_interrupted_turn_message
 from .models import GMEvent, GMSession, GMTurnRecord
 from .refusal_words import refusal_words
-from .retrieval import LEDGER_KIND, PROCEDURE_KIND, ROLL_KIND, SHEET_KIND
-from .testing import a_mapped_place, add_character, recorded
-from .tests import FakeMonotonicClock
-from .turn_engine.model import Paused
+from .retrieval import (
+    LEDGER_KIND,
+    PROCEDURE_KIND,
+    ROLL_KIND,
+    SESSION_NOTICE_KIND,
+    SHEET_KIND,
+)
+from .testing import (
+    FIXED_GM_REFUSALS,
+    a_mapped_place,
+    add_character,
+    recorded,
+    watching_the_line,
+    with_fixed_gm_refusals,
+)
+from .tests import FakeMonotonicClock, turn_clock
+from .turn_engine import events as turn_events
+from .turn_engine.messages import PLAN_CUT_OFF
+from .turn_engine.model import Cut, Paused
+from .turn_engine.plan import PLAN_SCHEMA
 from .views import SSE_KEEPALIVE
 
 STREAM_URL = "/tarmar/gm/stream/"
+CHAT_URL = "/tarmar/gm/"
 
 TWINS_PLAN = json.dumps(
     {
@@ -57,7 +84,9 @@ def scripted(*replies, clock: FakeMonotonicClock | None = None):
 
     Args:
         replies: One reply per model call, in order. A :class:`Paused` reply
-            takes its stated time before answering.
+            takes its stated time before answering; a :class:`Cut` reply
+            ends at its cap, as Ollama's ``done_reason: "length"`` says
+            (tarmar-studio #251).
         clock: A fake clock for a test that measures the turn. With one, a
             ``Paused`` reply moves that clock forward instead of sleeping,
             so the turn takes the time the fake model says it took rather
@@ -68,13 +97,14 @@ def scripted(*replies, clock: FakeMonotonicClock | None = None):
     """
     calls = []
 
-    def stream(model, messages, **kwargs):
+    def stream(model, messages, *, on_done=None, **kwargs):
         calls.append(messages)
         reply = replies[len(calls) - 1]
         if isinstance(reply, BaseException):
             raise reply
         pause = reply.seconds if isinstance(reply, Paused) else 0.0
-        text = reply.reply if isinstance(reply, Paused) else reply
+        text = reply.reply if isinstance(reply, (Paused, Cut)) else reply
+        done_reason = DONE_REASON_LENGTH if isinstance(reply, Cut) else "stop"
 
         def tokens():
             if clock is not None:
@@ -82,10 +112,23 @@ def scripted(*replies, clock: FakeMonotonicClock | None = None):
             else:
                 time.sleep(pause)
             yield from [text] if isinstance(text, str) else text
+            if on_done is not None:
+                on_done(done_reason)
 
         return tokens()
 
     return stream, calls
+
+
+def refused_before_any_token():
+    """A stream the runner refuses for its ``format``, as ``stream_chat``
+    raises it: on the first read, before any token (tarmar-studio #251)."""
+    raise httpx.HTTPStatusError(
+        "structured output is unavailable",
+        request=Mock(),
+        response=Mock(status_code=STRUCTURED_OUTPUT_UNAVAILABLE_STATUS),
+    )
+    yield ""  # pragma: no cover - a generator that refuses on its first read
 
 
 class PlanTurnTestCase(BaseTestCase):
@@ -127,9 +170,7 @@ class PlanTurnTestCase(BaseTestCase):
                 )
             )
             if clock is not None:
-                view_time = Mock(wraps=time, monotonic=clock)
-                patches.enter_context(patch("gm.views.time", view_time))
-                patches.enter_context(patch("gm.turn_engine.engine.time", view_time))
+                patches.enter_context(turn_clock(clock))
             text, sent = self.post(
                 body or {"message": "Twins called Twain and Thread, all 18s"}
             )
@@ -137,13 +178,34 @@ class PlanTurnTestCase(BaseTestCase):
 
 
 class PlanTurnViewTest(PlanTurnTestCase):
+    @with_fixed_gm_refusals
+    def test_the_page_is_told_reading_then_deciding_before_the_narration(self):
+        """The plan's first token reaches the page as a status (tarmar-studio #251)."""
+        _text, sent, _calls = self.play('{"actions": []}', ["The door ", "opens."])
+
+        shown = [
+            frame.get("status") or frame.get("token")
+            for frame in sent
+            if "status" in frame or "token" in frame
+        ]
+        self.assertEqual(
+            shown,
+            [
+                FIXED_GM_REFUSALS.turn_status.reading,
+                FIXED_GM_REFUSALS.turn_status.deciding,
+                FIXED_GM_REFUSALS.turn_status.writing,
+                "The door ",
+                "opens.",
+            ],
+        )
+
     def test_twins_are_planned_run_and_narrated(self):
         _text, sent, calls = self.play(TWINS_PLAN, ["Two figures ", "step forward."])
 
         statuses = [frame["status"] for frame in sent if "status" in frame]
-        self.assertEqual(statuses[0], "planning")
+        self.assertEqual(statuses[0], refusal_words().turn_status.reading)
         self.assertIn("recording attributes for Twain", statuses)
-        self.assertEqual(statuses[-1], "writing")
+        self.assertEqual(statuses[-1], refusal_words().turn_status.writing)
         procedures = [frame["procedure"] for frame in sent if "procedure" in frame]
         self.assertEqual(len(procedures), 2)
         self.assertTrue(all(frame["ran"] for frame in procedures))
@@ -327,6 +389,165 @@ class PlanTurnViewTest(PlanTurnTestCase):
         self.assertIn(refusal_words().views.plan_unreadable, sent[-1]["notices"])
         self.assertFalse(any("procedure" in frame for frame in sent))
 
+    def test_a_narration_cut_at_its_cap_is_kept_with_a_notice_that_stays(self):
+        """The notice goes in the done frame, the turn record and the
+        session's own history, which the page renders on every load and the
+        model never reads (tarmar-studio #251)."""
+        cut_off = refusal_words().views.narration_cut
+
+        _text, sent, _calls = self.play('{"actions": []}', Cut(["The door ", "opens"]))
+
+        self.assertIn(cut_off, sent[-1]["notices"])
+        session = GMSession.objects.get(pk=sent[-1]["session_id"])
+        self.assertEqual(
+            [(entry.get("kind"), entry["content"]) for entry in session.history[-2:]],
+            [(None, "The door opens"), (SESSION_NOTICE_KIND, cut_off)],
+        )
+        record = GMTurnRecord.objects.get(session=session)
+        self.assertIn(cut_off, record.notices)
+        narration = GMEvent.objects.get(turn=record, kind=turn_events.NARRATION)
+        self.assertIs(narration.payload["cut"], True)
+        page = self.client.get(f"{CHAT_URL}?session={session.pk}").content.decode()
+        at = page.index(escape(cut_off))
+        shown = page[at - 300 : at]
+        self.assertIn('<div class="message-role">Notice</div>', shown)
+
+        # The next turn's model reads the reply but not the notice.
+        _text, _sent, calls = self.play(
+            '{"actions": []}',
+            "The hall beyond is dark.",
+            body={"session_id": session.pk, "message": "We go in"},
+        )
+        read = [message["content"] for message in calls[0]]
+        self.assertIn("The door opens", read)
+        self.assertNotIn(cut_off, read)
+
+    def test_a_narration_under_its_cap_has_no_notice(self):
+        _text, sent, _calls = self.play('{"actions": []}', "The door opens.")
+
+        self.assertNotIn("notices", sent[-1])
+        session = GMSession.objects.get(pk=sent[-1]["session_id"])
+        self.assertNotIn(
+            SESSION_NOTICE_KIND, [entry.get("kind") for entry in session.history]
+        )
+        record = GMTurnRecord.objects.get(session=session)
+        narration = GMEvent.objects.get(turn=record, kind=turn_events.NARRATION)
+        self.assertIs(narration.payload["cut"], False)
+
+    def test_a_plan_cut_at_its_cap_is_asked_for_again_and_recorded(self):
+        _text, sent, calls = self.play(Cut(TWINS_PLAN), TWINS_PLAN, "Two step up.")
+
+        self.assertEqual(len(calls), 3)
+        self.assertIn(PLAN_CUT_OFF, calls[1][-1]["content"])
+        self.assertNotIn("notices", sent[-1])
+        record = GMTurnRecord.objects.get(session_id=sent[-1]["session_id"])
+        rejected = GMEvent.objects.get(turn=record, kind=turn_events.PLAN_REJECTED)
+        self.assertEqual(rejected.payload["errors"], [PLAN_CUT_OFF])
+        self.assertIs(rejected.payload["cut"], True)
+        replies = {
+            event.payload["call"]: event.payload["done_reason"]
+            for event in GMEvent.objects.filter(
+                turn=record, kind=turn_events.MODEL_RESPONSE
+            )
+        }
+        self.assertEqual(
+            replies,
+            {"plan": DONE_REASON_LENGTH, "replan": "stop", "narrate": "stop"},
+        )
+        transcript = self.client.get(
+            f"/tarmar/gm/sessions/{record.session_id}/transcript/"
+        ).content.decode()
+        self.assertIn("model reply to plan (cut at its reply cap):", transcript)
+        self.assertIn("model reply to replan:", transcript)
+
+    @override_settings(GM_PLAN_NUM_PREDICT=33, GM_NARRATE_NUM_PREDICT=44)
+    def test_each_call_sends_its_own_cap(self):
+        sent_options = []
+        stream, _calls = scripted('{"actions": []}', "The door opens.")
+
+        def recording(model, messages, **kwargs):
+            sent_options.append(kwargs["options"].get("num_predict"))
+            return stream(model, messages, **kwargs)
+
+        with patch(
+            "gm.turn_engine.model.ollama_client.stream_chat", side_effect=recording
+        ):
+            self.post({"message": "We walk on"})
+
+        self.assertEqual(sent_options, [33, 44])
+
+    def test_the_plan_is_asked_for_held_to_its_schema(self):
+        """The plan and replan send the schema as ``format``; the narration
+        sends none (tarmar-studio #251)."""
+        formats = []
+        stream, _calls = scripted("no plan here", TWINS_PLAN, "Two step up.")
+
+        def recording(model, messages, **call):
+            formats.append(call.get("response_format"))
+            return stream(model, messages, **call)
+
+        with patch(
+            "gm.turn_engine.model.ollama_client.stream_chat", side_effect=recording
+        ):
+            self.post({"message": "Twins called Twain and Thread, all 18s"})
+
+        self.assertEqual(formats, [PLAN_SCHEMA, PLAN_SCHEMA, None])
+
+    def test_a_runner_refusing_format_costs_one_refused_request_per_process(self):
+        """As production's MLX runner did before it had xgrammar (tarmar-studio
+        #251): the first plan is asked again without ``format`` before any
+        token, and every later plan is asked without it at once."""
+        formats = []
+        stream, _calls = scripted('{"actions": []}', "Done.", '{"actions": []}', "On.")
+
+        def refusing(model, messages, **call):
+            formats.append(call.get("response_format"))
+            if call.get("response_format") is None:
+                return stream(model, messages, **call)
+            return refused_before_any_token()
+
+        with patch(
+            "gm.turn_engine.model.ollama_client.stream_chat", side_effect=refusing
+        ):
+            _text, sent = self.post({"message": "We look around"})
+            self.assertNotIn("error", sent[-1])
+            session_id = sent[-1]["session_id"]
+            _text, sent = self.post({"session_id": session_id, "message": "On"})
+
+        self.assertNotIn("error", sent[-1])
+        self.assertEqual(formats, [PLAN_SCHEMA, None, None, None, None])
+
+    @override_settings(GM_FORMAT_REFUSAL_SECONDS=5)
+    def test_a_refusal_is_trusted_for_gm_format_refusal_seconds(self):
+        """Ollama is on another host, and an upgrade there restarts nothing
+        here: after the setting's time the plan asks with ``format`` again
+        (tarmar-studio #251)."""
+        formats = []
+        stream, _calls = scripted('{"actions": []}', "Done.", '{"actions": []}', "On.")
+
+        def refusing(model, messages, **call):
+            formats.append(call.get("response_format"))
+            if call.get("response_format") is None:
+                return stream(model, messages, **call)
+            return refused_before_any_token()
+
+        refused_at = 1000.0
+        # Read when the refusal is noted, then by the next turn's plan, whose
+        # own refusal is noted after.
+        clock = Mock(side_effect=[refused_at, refused_at + 5, refused_at + 5])
+        with (
+            patch(
+                "gm.turn_engine.model.ollama_client.stream_chat", side_effect=refusing
+            ),
+            patch.object(ollama_client, "_now", clock),
+        ):
+            _text, sent = self.post({"message": "We look around"})
+            session_id = sent[-1]["session_id"]
+            _text, sent = self.post({"session_id": session_id, "message": "On"})
+
+        self.assertNotIn("error", sent[-1])
+        self.assertEqual(formats, [PLAN_SCHEMA, None, None, PLAN_SCHEMA, None, None])
+
     def test_a_slash_roll_is_narrated_without_planning(self):
         _text, sent, calls = self.play(
             "Seven it is.", body={"message": "2d6", "command": "roll"}
@@ -370,11 +591,18 @@ class PlanTurnViewTest(PlanTurnTestCase):
 
     @patch("gm.views.GM_STREAM_KEEPALIVE_SECONDS", 0.05)
     def test_a_slow_plan_keeps_the_page_talking(self):
-        text, sent, _calls = self.play(Paused(0.3, '{"actions": []}'), "Fine.")
+        # The plan comes once the turn has looked at the line in its
+        # silence, as it tells the page: a fixed pause could pass before a
+        # loaded machine let the turn wait at all (the sweep of issue #155).
+        looked = threading.Event()
+        with watching_the_line(looked):
+            text, sent, _calls = self.play(
+                held_until(looked, ['{"actions": []}']), "Fine."
+            )
 
         self.assertIn(SSE_KEEPALIVE, text)
         waiting = [frame for frame in sent if "elapsed" in frame]
-        self.assertEqual(waiting[0]["status"], "planning")
+        self.assertEqual(waiting[0]["status"], refusal_words().turn_status.reading)
 
     @override_settings(GM_STREAM_BUDGET_SECONDS=0.1)
     @patch("gm.views.GM_STREAM_KEEPALIVE_SECONDS", 0.02)
@@ -407,6 +635,17 @@ class PlanTurnViewTest(PlanTurnTestCase):
         record = GMTurnRecord.objects.get(user=self.user)
         self.assertEqual(record.outcome, GMTurnRecord.OUTCOME_ERROR)
         self.assertIsNone(record.history_end)
+
+    def test_an_error_ollama_sends_inside_the_stream_is_reported(self):
+        """Not a quiet, empty reply (tarmar-studio #251): the player is told
+        the turn failed, and the log keeps Ollama's words."""
+        with self.assertLogs("gm.views", "ERROR") as logged:
+            _text, sent, _calls = self.play(StreamReportedError("runner crashed"))
+
+        self.assertEqual(sent[-1], {"error": refusal_words().views.server_error})
+        self.assertIn("runner crashed", "\n".join(logged.output))
+        record = GMTurnRecord.objects.get(user=self.user)
+        self.assertEqual(record.outcome, GMTurnRecord.OUTCOME_ERROR)
 
     def test_a_grounding_step_that_fails_is_told_not_fatal(self):
         with (

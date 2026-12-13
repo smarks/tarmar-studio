@@ -18,24 +18,15 @@
  * no other spec's turn waits behind it for longer than this one does.
  */
 
-const { test, expect, loginAs } = require('./fixtures');
+const { test, expect, loginAs, escaped } = require('./fixtures');
 const { runDjangoShell, readDjangoJson } = require('./django');
 const { specAccount, deleteSpecAccountsScript } = require('./accounts');
 const { ROLE_NAMES } = require('./role-names');
+const { finishRunningTurnsScript, freshGmPlayersScript } = require('./gm-session');
+const { refusal } = require('./refusals');
 
 const waiterFor = (testInfo) => specAccount('queuewaiter', 'queuewaiter-pass-64', testInfo);
 const otherTableFor = (testInfo) => specAccount('othertable', 'othertable-pass-64', testInfo);
-
-/** The Django shell lines that finish every running turn of these accounts. */
-function finishRunningTurnsScript(accounts) {
-    const usernames = JSON.stringify(accounts.map((account) => account.username));
-    return `
-from gm.models import GMTurnRecord
-GMTurnRecord.objects.filter(
-    user__username__in=${usernames}, outcome=GMTurnRecord.OUTCOME_RUNNING
-).update(outcome=GMTurnRecord.OUTCOME_ERROR, error="e2e: the other table's stand-in turn")
-`;
-}
 
 test.describe.configure({ mode: 'serial' });
 
@@ -46,18 +37,7 @@ test.describe('GM chat — a turn waiting behind another table', () => {
     test.beforeEach(({}, testInfo) => {
         waiter = waiterFor(testInfo);
         otherTable = otherTableFor(testInfo);
-        runDjangoShell(`
-from django.contrib.auth import get_user_model
-from gm.models import GMSession
-for username, password in [
-    (${JSON.stringify(waiter.username)}, ${JSON.stringify(waiter.password)}),
-    (${JSON.stringify(otherTable.username)}, ${JSON.stringify(otherTable.password)}),
-]:
-    user, _created = get_user_model().objects.get_or_create(username=username)
-    user.set_password(password)
-    user.save()
-    GMSession.objects.filter(user=user).delete()
-`);
+        runDjangoShell(freshGmPlayersScript([waiter, otherTable]));
     });
 
     test.afterAll(({}, testInfo) => {
@@ -94,7 +74,6 @@ print("busy " + json.dumps([
         // Each template's words up to its first field, which vary.
         const busyWords = busyLines.map((line) => line.split('{')[0]);
         for (const words of busyWords) expect(words.length).toBeGreaterThan(0);
-        const escaped = (words) => words.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         const eitherBusyLine = new RegExp(busyWords.map(escaped).join('|'));
 
         try {
@@ -104,7 +83,7 @@ print("busy " + json.dumps([
             await page.click('#send-btn');
 
             const status = page.locator('#gm-status');
-            await expect(status).toContainText('planning');
+            await expect(status).toContainText(refusal('gm', 'turn_status', 'reading'));
             await expect(status).toContainText(eitherBusyLine, { timeout: 20000 });
             await expect(status).not.toContainText(`The ${ROLE_NAMES.ai.formal} is working`);
         } finally {

@@ -52,6 +52,10 @@ const POSTS = {
     addYears: '/add-years/',
     skillCheck: '/skill-check/',
     castSpell: '/cast-spell/',
+    chooseSchool: '/choose-school/',
+    learnSpell: '/learn-spell/',
+    weaponSkill: '/weapon-skill/',
+    survivalSave: '/survival-save/',
     roll: /\/characters\/\d+\/roll\/\w+\/$/,
     rollFatigue: '/roll-fatigue/',
     rollLiteracy: '/roll-literacy/',
@@ -107,11 +111,68 @@ async function untilAnswered(target, post, action, { expectStatus, requestMatche
     const response = await answered;
     const answer = `the answer to ${response.request().method()} ${new URL(response.url()).pathname}`;
     if (expectStatus === undefined) {
-        expect(response.ok(), `${answer} is ${response.status()}`).toBe(true);
+        // A refusal is named in the server's own words (issue #319): a 429
+        // and a 400 call for different fixes.
+        const said = response.ok() ? '' : await whatTheAnswerSaid(response);
+        expect(response.ok(), `${answer} is ${response.status()}${said}`).toBe(true);
     } else {
         expect(response.status(), answer).toBe(expectStatus);
     }
     return response;
+}
+
+/**
+ * What an answer that is not a 2xx says, as the end of the failure's
+ * sentence: where a redirect points (its body is not kept, and Playwright
+ * refuses to read one), or the ``error`` of a JSON body, as the page writes
+ * it beside the control, or the body's opening text when it is not JSON.
+ * @param {import('@playwright/test').Response} response
+ * @returns {Promise<string>} e.g. `` to /tarmar/accounts/login/`` or
+ *     ``: Rate limit exceeded. Please try again later.``
+ */
+async function whatTheAnswerSaid(response) {
+    const status = response.status();
+    if (status >= 300 && status < 400) {
+        return ` to ${response.headers().location ?? 'no location'}`;
+    }
+    const body = await response.text();
+    let parsed;
+    try {
+        parsed = JSON.parse(body);
+    } catch (error) {
+        if (!(error instanceof SyntaxError)) throw error;
+        return `: ${body.slice(0, 200)}`;
+    }
+    return `: ${parsed && typeof parsed.error === 'string' ? parsed.error : body.slice(0, 200)}`;
+}
+
+/**
+ * Do something that posts to ``post`` and, once the server keeps it, loads
+ * a page (reloads the sheet, opens the new session); come back once that page
+ * has loaded (issue #319).
+ *
+ * A refused post loads nothing: the page writes the refusal beside the
+ * control and stays. A wait on the load alone then spent the test's whole
+ * timeout and said only that no load came, so a 429 read as a slow machine.
+ * This waits on the answer first, as untilAnswered does, and a refusal fails
+ * at once in the server's words.
+ *
+ * It is for a post the page sends with fetch and the server answers in JSON,
+ * then loads a page from its script. A plain form post is the navigation
+ * itself: its answer is the next page or a redirect, so its load comes
+ * whatever the server said, and a spec checks that page instead.
+ * @param {import('@playwright/test').Page} page
+ * @param {string|RegExp} post - one of POSTS
+ * @param {() => Promise<unknown>} action - what posts, e.g. a click
+ * @returns {Promise<void>}
+ */
+async function untilLoadedAfter(page, post, action) {
+    const loaded = page.waitForEvent('load');
+    // A refusal fails before the load is awaited; its wait must not surface
+    // as a second, unhandled error when the page closes.
+    loaded.catch(() => {});
+    await untilAnswered(page, post, action);
+    await loaded;
 }
 
 /**
@@ -211,4 +272,6 @@ async function confirmTurn(confirm, options) {
     return untilAnswered(confirm, POSTS.act, () => confirm.click(), options);
 }
 
-module.exports = { POSTS, untilAnswered, requestSavingField, saveCell, advanceTurn, confirmTurn };
+module.exports = {
+    POSTS, untilAnswered, untilLoadedAfter, requestSavingField, saveCell, advanceTurn, confirmTurn,
+};

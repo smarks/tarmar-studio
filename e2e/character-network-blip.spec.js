@@ -23,7 +23,7 @@ const { readDjangoShell } = require('./django');
 function characterIdByName(name) {
     const output = readDjangoShell(`
 from characters.models import Character
-print('CHARACTER', Character.objects.get(name='${name}').pk)
+print('CHARACTER', Character.objects.get(name=${JSON.stringify(name)}).pk)
 `.trim().replace(/\n/g, '; '));
     const match = output.match(/CHARACTER (\d+)/);
     expect(match, `no character id in: ${output}`).not.toBeNull();

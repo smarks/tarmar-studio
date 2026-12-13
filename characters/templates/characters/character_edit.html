@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load static %}
+{% load static autosave_page %}
 {% load character_fields %}
 {% load character_help %}
 {% load dice_display %}
@@ -72,7 +72,7 @@ badge in place).
     <span id="visibility-badge" class="status-badge {% if character.is_public %}visibility-public{% else %}visibility-private{% endif %}">{% if character.is_public %}Public{% else %}Private{% endif %}</span>
     {% if can_edit %}
     <label class="visibility-toggle">
-        <input type="checkbox" id="visibility-toggle"{% if character.is_public %} checked{% endif %}>
+        <input type="checkbox" id="visibility-toggle" data-holds-saved-value{% if character.is_public %} checked{% endif %}>
         Public &mdash; any registered user can view this character
     </label>
     {% else %}
@@ -247,7 +247,7 @@ runs.
         {% include "characters/_help_heading.html" with level=2 label="Injury Thresholds" key="injury_thresholds" %}
         {# Swapped wholesale by character-edit.js from the server's re-render, so the #}
         {# table appears the moment a character becomes complete (issues #571, #639). #}
-        <div id="injury-thresholds">
+        <div id="injury-thresholds" data-holds-saved-value>
             {% include "characters/_injury_thresholds.html" with thresholds=character.injury_thresholds condition=character.condition %}
         </div>
     </div>
@@ -322,7 +322,7 @@ runs.
                     {% comment %}The Game Master's ruling (issue #743): an origin the rules leave to him has no check to roll, so he decides. Hidden, not left out, at any other origin, since changing the Origin can bring it back.{% endcomment %}
                     <span id="literacy-ruling-control"{% if not can_rule_literacy %} hidden{% endif %}>
                         <label for="literacy-ruling-select">{% role_name "human" "formal" %}'s ruling</label>
-                        <select id="literacy-ruling-select">
+                        <select id="literacy-ruling-select" data-holds-saved-value>
                             <option value=""{% if character.literacy_ruling is None %} selected{% endif %}>Undecided</option>
                             <option value="literate"{% if character.literacy_ruling is True %} selected{% endif %}>Literate</option>
                             <option value="illiterate"{% if character.literacy_ruling is False %} selected{% endif %}>Illiterate</option>
@@ -534,7 +534,7 @@ runs.
            for the Game Master at the table to compare.{% endcomment %}
         {% comment %}Hidden, not left out, until the character is complete: the
         response that completes it shows it (issue #764).{% endcomment %}
-        <div class="skill-check" id="skill-check" data-mechanics-form="skillCheckUrl" data-result="skill-check-result"{% if not character.is_complete %} hidden{% endif %}>
+        <div class="skill-check" id="skill-check" data-mechanics-form="skillCheckUrl" data-needs-earlier-saves data-result="skill-check-result"{% if not character.is_complete %} hidden{% endif %}>
             {% include "characters/_help_heading.html" with level=3 label="Skill check" key="skill_check" %}
             <label>Skill
                 <select name="skill" id="skill-check-skill" aria-label="Skill to check">
@@ -606,7 +606,7 @@ runs.
         <button type="button" class="button secondary sheet-roll-btn" id="roll-magic-school-btn" data-roll-kind="magic_school" data-roll-url="{% url 'characters:roll' character.pk 'magic_school' %}"{% if sheet_rolls.magic_school.confirm %} data-confirm="{{ sheet_rolls.magic_school.confirm }}"{% endif %}>Roll school of magic (d100)</button>
         {% endif %}
         {% if schools_to_choose %}
-        <div class="choose-school" data-mechanics-form="chooseSchoolUrl" data-reload="true">
+        <div class="choose-school" data-mechanics-form="chooseSchoolUrl" data-reload="true" data-needs-earlier-saves>
             <label>{% if is_game_master %}Set the school ({% role_name "human" "informal" %}){% else %}Choose your school from the roll's list{% endif %}
                 <select name="school" id="choose-school-select" aria-label="School of magic">
                     {% for school in schools_to_choose %}
@@ -621,7 +621,7 @@ runs.
         {% if learnable_spells %}
         {% comment %}A player's control spends a free point: hidden, not left out, at
         none, so a run that earns one shows it (issue #792).{% endcomment %}
-        <div class="learn-spell{% if not is_game_master %} needs-free-points{% endif %}" data-mechanics-form="learnSpellUrl" data-reload="true"{% if not is_game_master and character.free_skill_points <= 0 %} hidden{% endif %}>
+        <div class="learn-spell{% if not is_game_master %} needs-free-points{% endif %}" data-mechanics-form="learnSpellUrl" data-reload="true" data-needs-earlier-saves{% if not is_game_master and character.free_skill_points <= 0 %} hidden{% endif %}>
             <label>{% if is_game_master %}Teach ({% role_name "human" "informal" %}, spends no points){% else %}Put a skill point into{% endif %}
                 <select name="spell" id="learn-spell-select" aria-label="Spell to learn">
                     {% for spell in learnable_spells %}
@@ -640,7 +640,7 @@ runs.
         {% comment %}A cast in the story (issue #18): the server rolls, spends the
         mana and writes the history; the line stays until the next cast.{% endcomment %}
         {% if castable_spells %}
-        <div class="cast-spell" id="cast-spell" data-mechanics-form="castSpellUrl" data-result="cast-spell-result">
+        <div class="cast-spell" id="cast-spell" data-mechanics-form="castSpellUrl" data-needs-earlier-saves data-result="cast-spell-result">
             <label>{% if is_game_master %}Cast ({% role_name "human" "informal" %}, any spell){% else %}Cast a spell you know{% endif %}
                 <select name="spell" id="cast-spell-select" aria-label="Spell to cast">
                     {% for spell in castable_spells %}
@@ -745,7 +745,7 @@ runs.
             <div class="pack-toggle">
                 {% if can_edit %}
                 <label>
-                    <input type="checkbox" id="pack-dropped" {% if character.pack_dropped %}checked{% endif %}>
+                    <input type="checkbox" id="pack-dropped" data-holds-saved-value {% if character.pack_dropped %}checked{% endif %}>
                     Pack Dropped
                 </label>
                 {% elif character.pack_dropped %}
@@ -791,7 +791,7 @@ runs.
         </div>
 
         <!-- Equipment List -->
-        <div class="equipment-list" id="equipment-list">
+        <div class="equipment-list" id="equipment-list" data-holds-saved-value>
             {% if character.equipment %}
             {% for item in character.equipment %}
             <!-- Items rendered by JavaScript -->
@@ -833,7 +833,7 @@ runs.
     <!-- Attack Resolution (issue #101). Every number below the form is the
          server's; attack-panel.js formats the response and computes nothing. -->
     <div class="stats-section" id="attack-panel">
-        {% include "characters/_help_heading.html" with level=2 label=attack_panel_words.heading key="attack_resolution" %}{% role_name "human" "informal" as attack_panel_dm %}{% role_name "human" "formal" as attack_panel_game_master %}
+        {% include "characters/_help_heading.html" with level=2 label=attack_panel_words.heading key="attack_resolution" %}
 
         {% if can_edit %}
         {% comment %}A character whose attributes or Fatigue roll nobody has recorded
@@ -864,7 +864,7 @@ runs.
                the record's to say (issue #753), the same resolver the battle
                board seats a fighter with. The breakdown names it.{% endcomment %}
             <div class="attack-field">
-                <label for="attack-armour-tier">{{ attack_panel_words.armour_tier_label }} <span class="gm-supplied">{% filled attack_panel_words.supplied_by dm=attack_panel_dm %}</span></label>
+                <label for="attack-armour-tier">{{ attack_panel_words.armour_tier_label }} <span class="gm-supplied">{% filled attack_panel_words.supplied_by %}</span></label>
                 <select id="attack-armour-tier">
                     {% for tier in attack_armour_tiers %}
                     <option value="{{ tier }}">{{ tier }}</option>
@@ -872,11 +872,11 @@ runs.
                 </select>
             </div>
             <div class="attack-field">
-                <label for="attack-stops">{{ attack_panel_words.stops_label }} <span class="gm-supplied">{% filled attack_panel_words.supplied_by dm=attack_panel_dm %}</span></label>
+                <label for="attack-stops">{{ attack_panel_words.stops_label }} <span class="gm-supplied">{% filled attack_panel_words.supplied_by %}</span></label>
                 <input type="number" id="attack-stops" value="0" min="0" max="{{ number_limits.armor_stops }}">
             </div>
             <div class="attack-field">
-                <label for="attack-shield">{{ attack_panel_words.shield_label }} <span class="gm-supplied">{% filled attack_panel_words.supplied_by dm=attack_panel_dm %}</span></label>
+                <label for="attack-shield">{{ attack_panel_words.shield_label }} <span class="gm-supplied">{% filled attack_panel_words.supplied_by %}</span></label>
                 <select id="attack-shield">
                     <option value="">{{ attack_panel_words.no_shield }}</option>
                     {% for shield in attack_shields %}
@@ -885,7 +885,7 @@ runs.
                 </select>
             </div>
             <div class="attack-field">
-                <label for="attack-dodge">{{ attack_panel_words.dodge_label }} <span class="gm-supplied">{% filled attack_panel_words.supplied_by dm=attack_panel_dm %}</span></label>
+                <label for="attack-dodge">{{ attack_panel_words.dodge_label }} <span class="gm-supplied">{% filled attack_panel_words.supplied_by %}</span></label>
                 <input type="number" id="attack-dodge" value="{{ number_limits.defender_dodge_minimum }}" min="{{ number_limits.defender_dodge_minimum }}" max="{{ number_limits.defender_dodge_maximum }}">
             </div>
             <div class="attack-field">
@@ -912,7 +912,7 @@ runs.
         above rather than offered and then refused, and named here so a player
         holding one is told why instead of hunting for it.
         {% endcomment %}
-        <p class="attack-footnote" id="attack-gm-adjudicated"{% if not attack_gm_adjudicated_weapons %} hidden{% endif %}>{{ attack_panel_words.not_listed }} <span id="attack-gm-adjudicated-names">{% for name in attack_gm_adjudicated_weapons %}{{ name }}{% if not forloop.last %}, {% endif %}{% endfor %}</span> {% filled attack_panel_words.not_listed_reason game_master=attack_panel_game_master %}</p>
+        <p class="attack-footnote" id="attack-gm-adjudicated"{% if not attack_gm_adjudicated_weapons %} hidden{% endif %}>{{ attack_panel_words.not_listed }} <span id="attack-gm-adjudicated-names">{% for name in attack_gm_adjudicated_weapons %}{{ name }}{% if not forloop.last %}, {% endif %}{% endfor %}</span> {% filled attack_panel_words.not_listed_reason %}</p>
 
         <!-- Server-rendered combat log, newest first. This is the state-driven
              half: the result above is this page's copy of the last response,
@@ -1034,7 +1034,7 @@ block. static/js/character-edit.js reads it on load; CharacterEditView
 builds the dict (issue #63).
 {% endcomment %}
 {{ character_edit_config|json_script:"character-edit-config" }}
-<script src="{% static 'js/autosave.js' %}"></script>
+{% autosave_script %}
 <script src="{% static 'js/character-edit.js' %}"></script>
 {% comment %}
 The Attack Resolution panel gets its own block rather than extra keys on the

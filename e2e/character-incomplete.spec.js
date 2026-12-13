@@ -16,9 +16,9 @@ const { loadedEquipment } = require('./equipment-rules');
  * Seed an incomplete character.
  * @param {string} name
  * @param {{equipment?: string, fields?: string}} [options] - Both are Python
- *   source, written with single quotes: the script reaches Django through
- *   `manage.py shell -c "..."`, where a double quote would close the shell's
- *   own string. `fields` replaces the default "nothing recorded" attributes.
+ *   source, spliced into the seeding script as written (it reaches Django as
+ *   one argument, through no shell, so any quote is safe). `fields` replaces
+ *   the default "nothing recorded" attributes.
  */
 function seedIncompleteCharacter(name, {
     equipment = '[]',
@@ -28,9 +28,9 @@ function seedIncompleteCharacter(name, {
     const output = readDjangoShell(`
 from django.contrib.auth import get_user_model
 from characters.models import Character
-user = get_user_model().objects.get(username='${TEST_USER.username}')
+user = get_user_model().objects.get(username=${JSON.stringify(TEST_USER.username)})
 fields = dict(${fields}, equipment=${equipment})
-print('CHARACTER', Character.objects.create(user=user, name='${name}', **fields).pk)
+print('CHARACTER', Character.objects.create(user=user, name=${JSON.stringify(name)}, **fields).pk)
 `.trim().replace(/\n/g, '; '));
     const match = output.match(/CHARACTER (\d+)/);
     expect(match, `no character id in: ${output}`).not.toBeNull();

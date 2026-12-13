@@ -8,22 +8,9 @@
  * in the Characters pane.
  */
 
-const { execSync } = require('child_process');
 const { test, expect, loginAs, TEST_ADMIN } = require('./fixtures');
-
-function djangoShell(script) {
-    return execSync(`uv run python manage.py shell -c "${script.replace(/"/g, '\\"')}"`, {
-        cwd: process.cwd(),
-        encoding: 'utf8',
-        env: { ...process.env, DEBUG: 'true' },
-    });
-}
-
-function sessionIdFrom(output) {
-    const match = output.match(/SESSION (\d+)/);
-    expect(match, `no session id in: ${output}`).not.toBeNull();
-    return match[1];
-}
+const { sessionIdFrom } = require('./gm-session');
+const { readDjangoShell } = require('./django');
 
 const seedTwins = (action) => `
 from unittest.mock import patch
@@ -31,7 +18,7 @@ from django.contrib.auth import get_user_model
 from gm import roster
 from gm.models import GMSession
 from gm.testing import run_actions
-user = get_user_model().objects.get(username='${TEST_ADMIN.username}')
+user = get_user_model().objects.get(username=${JSON.stringify(TEST_ADMIN.username)})
 skill = patch('characters.skills.roll_d20', return_value=1)
 live = patch('characters.skills.roll_survival_dice', return_value=(6, 6, 6, 18))
 die = patch('characters.skills.roll_survival_dice', return_value=(1, 1, 1, 3))
@@ -46,7 +33,7 @@ die.start()
 run_actions(session, {'action': 'play_years', 'character_id': ids['Twin Female'], 'track': 'magic', 'years': 5})
 die.stop()
 skill.stop()
-${action ? `run_actions(session, {'action': '${action}', 'character_id': ids['Twin Female']})` : 'pass'}
+${action ? `run_actions(session, {'action': ${JSON.stringify(action)}, 'character_id': ids['Twin Female']})` : 'pass'}
 print('SESSION', session.pk)
 `.trim().replace(/\n/g, '; ');
 
@@ -58,12 +45,12 @@ async function openCharacters(page, sessionId) {
 test.describe('GM panel — a Game Master bringing a character back or removing one', () => {
     test('the dead twin shows as dead until she is brought back', async ({ page }) => {
         await loginAs(page, TEST_ADMIN);
-        const dead = sessionIdFrom(djangoShell(seedTwins('')));
+        const dead = sessionIdFrom(readDjangoShell(seedTwins('')));
         await openCharacters(page, dead);
         await expect(page.locator('.gm-draft.gm-sheet-dead')).toHaveCount(1);
         await expect(page.locator('.gm-draft.gm-sheet-dead .gm-sheet-name')).toHaveText('Twin Female');
 
-        const revived = sessionIdFrom(djangoShell(seedTwins('revive_character')));
+        const revived = sessionIdFrom(readDjangoShell(seedTwins('revive_character')));
         await openCharacters(page, revived);
         await expect(page.locator('.gm-draft')).toHaveCount(2);
         await expect(page.locator('.gm-draft.gm-sheet-dead')).toHaveCount(0);
@@ -71,7 +58,7 @@ test.describe('GM panel — a Game Master bringing a character back or removing 
 
     test('a removed twin is gone from the pane', async ({ page }) => {
         await loginAs(page, TEST_ADMIN);
-        const removed = sessionIdFrom(djangoShell(seedTwins('remove_character')));
+        const removed = sessionIdFrom(readDjangoShell(seedTwins('remove_character')));
         await openCharacters(page, removed);
 
         await expect(page.locator('.gm-draft')).toHaveCount(1);

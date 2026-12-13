@@ -21,7 +21,7 @@ from pathlib import Path
 
 from django.conf import settings
 from django.test import SimpleTestCase
-from tarmar_engine import combat_math, movement
+from tarmar_engine import actions, combat_math, movement, policy
 from tarmar_engine.resolution import DIE_FACES
 
 from battle import control, turn_menu
@@ -44,6 +44,7 @@ from battle.services import (
     set_combatant_control_mode,
 )
 from battle.wording import words
+from common.signed_numbers import signed
 from common.test_helpers import BaseTestCase
 
 from .magic_fixtures import CASTING_FAILURE, INVENTED_RULES, seated_rules
@@ -429,6 +430,45 @@ class MenuEntryTest(BaseTestCase):
                     cast["cost"], rf"^tarmar_menu\.cast_cost \d+ {paid_when}$"
                 )
 
+    def test_a_cast_in_hand_to_hand_drops_the_weapon_in_hand(self):
+        """The HTH table's CAST SPELL is "Hands free (a weapon in hand drops,
+        free) or no-gesture spell" (Spencer's ruling of 2026-12-08,
+        tarmar-engine #116): in close with a weapon in hand, a cast says the
+        weapon is dropped first; a spell known at no-gesture mastery keeps
+        it, and out of close (``test_a_cast_costs_its_mana``) nothing is
+        dropped."""
+        wizard = figure(
+            1,
+            "Morwen",
+            (0, 0),
+            spells=["fire_missile"],
+            spell_skill_levels={"fire_missile": 1},
+            mana=8,
+            max_mana=8,
+            intelligence=14,
+        )
+        foe = figure(2, "Foe", (1, 0))
+        wizard.hth_with = [foe.combatant_id]
+        foe.hth_with = [wizard.combatant_id]
+        state = BattleState(arena_radius=6, combatants=[wizard, foe])
+        with seated_rules(replace(INVENTED_RULES, casting_failure=None)):
+            cast = next(
+                entry for entry in self.entries(state, wizard) if entry["spell_key"]
+            )
+            self.assertRegex(
+                cast["cost"],
+                r"^tarmar_menu\.cost_and_dropped tarmar_menu\.cast_cost \d+ "
+                r"tarmar_menu\.paid_on_success turn_menu\.dropped Broadsword$",
+            )
+            wizard.spell_mastery = {"fire_missile": policy.HTH_NO_GESTURE_MASTERY}
+            cast = next(
+                entry for entry in self.entries(state, wizard) if entry["spell_key"]
+            )
+            self.assertRegex(
+                cast["cost"],
+                r"^tarmar_menu\.cast_cost \d+ tarmar_menu\.paid_on_success$",
+            )
+
     def test_throwing_the_only_hand_weapon_says_so(self):
         thrower = figure(1, "Harar", (0, 0), weapon=_catalog_weapon("dagger"))
         foe = figure(2, "Foe", (3, 0))
@@ -687,9 +727,21 @@ class PlainLineTest(BaseTestCase):
             "k": ("tarmar_menu.defend tarmar_menu.defend_guards", ""),
             "m": ("turn_menu.change_to Dagger", "turn_menu.dropped Broadsword"),
             "n": ("tarmar_menu.step_away", ""),
-            "o": ("tarmar_menu.grapple Foe", ""),
+            # Hand-to-hand takes free hands or a dagger, so the Broadsword in
+            # hand is dropped to grapple (tarmar-engine #116).
+            "o": ("tarmar_menu.grapple Foe", "turn_menu.dropped Broadsword"),
             "q": ("turn_menu.pick_up Mace", "turn_menu.dropped Broadsword"),
             "u": ("tarmar_menu.draw_dagger", ""),
+            # SHEATHE WEAPON, w engaged and x in hand-to-hand, keeps the
+            # weapon and frees the hands (tarmar-engine #116).
+            "w": ("tarmar_menu.sheathe turn_menu.the_weapon Broadsword", ""),
+            "x": ("tarmar_menu.sheathe turn_menu.the_weapon Broadsword", ""),
+            # CHARGE ATTACK into hand-to-hand strikes with bare hands or a
+            # dagger, the Broadsword dropped first (tarmar-engine #116).
+            "charge_hth": (
+                "tarmar_menu.charge_close Foe jog 7 turn_menu.bare_hands",
+                "turn_menu.dropped Broadsword",
+            ),
             # Outside a grapple, v is the HTH DISENGAGE (tarmar-engine #19).
             "v": ("tarmar_menu.break_away_steps tarmar_menu.break_away", ""),
             "hold_still": ("tarmar_menu.hold_still Foe", ""),
@@ -761,13 +813,45 @@ class PlainLineTest(BaseTestCase):
         self.assertEqual(self.line("v"), ("tarmar_menu.struggle_free Foe", ""))
 
     def test_a_sword_in_hand_strikes_in_close_with_bare_hands(self):
-        """The HTH table's t is "Bare hands or dagger" (tarmar-engine #19)."""
-        self.assertEqual(self.line("t"), (BARE_HANDED_CLOSE_STRIKE, ""))
+        """The HTH table's t is "Bare hands or dagger" (tarmar-engine #19),
+        and a sword in hand is dropped first, free (Spencer's ruling of
+        2026-12-08, tarmar-engine #116); a dagger is kept and strikes."""
+        self.assertEqual(
+            self.line("t"), (BARE_HANDED_CLOSE_STRIKE, "turn_menu.dropped Broadsword")
+        )
         self.actor.weapon = _catalog_weapon("dagger")
         self.assertEqual(
             self.line("t"),
             ("tarmar_menu.close_strike Foe turn_menu.the_weapon Dagger", ""),
         )
+
+    def test_a_weapon_kept_in_close_swings_at_range_zero(self):
+        """A figure in hand-to-hand that keeps a weapon that is no dagger
+        swings it at range zero, the engine's penalty to hit (Spencer's
+        rulings of 2026-12-08, tarmar-engine #116); out of hand-to-hand, or
+        with a dagger, the attack reads as any other."""
+        attack = "turn_menu.attack Foe turn_menu.the_weapon"
+        self.assertEqual(self.line("j"), (f"{attack} Broadsword", ""))
+        self.actor.hth_with = [self.foe.combatant_id]
+        self.foe.hth_with = [self.actor.combatant_id]
+        self.assertEqual(
+            self.line("j"),
+            (
+                f"tarmar_menu.range_zero {attack} Broadsword "
+                f"{signed(hexes.RANGE_ZERO_TO_HIT)}",
+                "",
+            ),
+        )
+        self.actor.weapon = _catalog_weapon("dagger")
+        self.assertEqual(self.line("j"), (f"{attack} Dagger", ""))
+
+    def test_a_dagger_in_hand_closes_without_dropping_it(self):
+        """A dagger serves in hand-to-hand, so nothing is dropped to grapple,
+        strike in close or charge into it (tarmar-engine #116)."""
+        self.actor.weapon = _catalog_weapon("dagger")
+        for letter in ("o", "t", actions.CHARGE_HTH_OPTION):
+            with self.subTest(letter=letter):
+                self.assertEqual(self.line(letter)[1], "")
 
     def test_bare_hands_and_nothing_to_ready(self):
         self.actor.weapon = WeaponState(damage="1d6-2")

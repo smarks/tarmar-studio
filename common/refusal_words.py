@@ -21,14 +21,17 @@ from pathlib import Path
 
 from django.conf import settings
 
+from common.role_names import ROLE_PLACEHOLDERS
 from common.wording import load_wording, sentence
 
 
 @dataclass(frozen=True)
 class DecoratorsWords:
-    """``common.decorators``'s answers: a JSON endpoint the server failed."""
+    """``common.decorators``'s answers: a JSON endpoint the server failed, or
+    one whose allowance is spent."""
 
     request_failed: str = sentence()
+    rate_limited: str = sentence()
 
 
 @dataclass(frozen=True)
@@ -67,7 +70,9 @@ class GateWords:
 
     lockout_headline: str = sentence()
     lockout_message: str = sentence()
-    about: str = sentence()
+    #: May name a role (``{game_master}``, ``{dm}``, ``{ai_game_master}``),
+    #: filled with its configured name where the door draws it.
+    about: str = sentence(*ROLE_PLACEHOLDERS)
     help_address: str = sentence()
     help_line: str = sentence("address", required=("address",))
 

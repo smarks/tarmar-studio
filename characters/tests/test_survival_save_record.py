@@ -29,10 +29,10 @@ from characters import services
 from characters.import_service import PLAYER_KEPT_FIELDS
 from characters.models import MAX_HISTORY_ENTRIES, Character
 from characters.services import (
-    SURVIVAL_SAVE_ALREADY_ROLLED,
     SURVIVAL_SAVE_FIELD,
     CharacterChangeError,
     roll_survival_save,
+    survival_save_already_rolled,
     survival_save_refusal,
 )
 from common.test_helpers import BaseTestCase, FacesRoller, create_character
@@ -132,10 +132,10 @@ class SaveOutlivesTheHistoryCapTest(BaseTestCase):
 
         self.assertEqual(
             survival_save_refusal(aged, is_game_master=False),
-            SURVIVAL_SAVE_ALREADY_ROLLED,
+            survival_save_already_rolled(),
         )
         with self.assertRaisesMessage(
-            CharacterChangeError, SURVIVAL_SAVE_ALREADY_ROLLED
+            CharacterChangeError, survival_save_already_rolled()
         ):
             roll_survival_save(self.character.pk, actor=self.player)
 
@@ -151,7 +151,7 @@ class SaveOutlivesTheHistoryCapTest(BaseTestCase):
             content_type="application/json",
         )
         self.assertEqual(response.status_code, 400)
-        self.assertEqual(response.json()["error"], SURVIVAL_SAVE_ALREADY_ROLLED)
+        self.assertEqual(response.json()["error"], survival_save_already_rolled())
         sheet = self.client.get(reverse("characters:edit", args=[self.character.pk]))
         self.assertIn("survival-save-refused", sheet.content.decode())
 
@@ -183,7 +183,7 @@ class SaveOutlivesTheHistoryCapTest(BaseTestCase):
         # The Game Master's save is a save on these pools, so it holds the
         # player as the player's own did.
         with self.assertRaisesMessage(
-            CharacterChangeError, SURVIVAL_SAVE_ALREADY_ROLLED
+            CharacterChangeError, survival_save_already_rolled()
         ):
             roll_survival_save(self.character.pk, actor=self.player)
 
@@ -227,7 +227,7 @@ class SaveOutlivesTheHistoryCapTest(BaseTestCase):
     def test_healed_and_wounded_back_to_the_same_pools_is_owed_a_save(self) -> None:
         """The pools changed twice, so the next save is owed (#228 review)."""
         fatigue, body = self.roll_the_players_save()
-        self.assertEqual(self.refusal(), SURVIVAL_SAVE_ALREADY_ROLLED)
+        self.assertEqual(self.refusal(), survival_save_already_rolled())
         self.set_pools(fatigue, body + 1)
         self.assertEqual(
             Character.objects.get(pk=self.character.pk).last_survival_save_pools, ""
@@ -237,7 +237,7 @@ class SaveOutlivesTheHistoryCapTest(BaseTestCase):
         roll_survival_save(
             self.character.pk, actor=self.player, roller=FacesRoller(*SURVIVING_FACES)
         )
-        self.assertEqual(self.refusal(), SURVIVAL_SAVE_ALREADY_ROLLED)
+        self.assertEqual(self.refusal(), survival_save_already_rolled())
 
     def test_a_fight_that_moves_the_pools_and_a_restart_owe_a_save(self) -> None:
         """A fight's report goes through the same change: a wound lets the
@@ -264,7 +264,7 @@ class SaveOutlivesTheHistoryCapTest(BaseTestCase):
         fatigue, body = self.roll_the_players_save()
         self.set_pools(fatigue, body)
         services.rename(self.character.pk, "Dain Again", actor=self.player)
-        self.assertEqual(self.refusal(), SURVIVAL_SAVE_ALREADY_ROLLED)
+        self.assertEqual(self.refusal(), survival_save_already_rolled())
 
     def test_a_change_of_age_that_moves_the_pools_lets_the_save_go(self) -> None:
         """Aging is set by the save itself, from the age, and moves CON and
@@ -314,6 +314,128 @@ class SaveOutlivesTheHistoryCapTest(BaseTestCase):
                     RECORD_FIELD,
                     services.update_fields_for(is_game_master=is_game_master),
                 )
+
+
+class BoardSaveHoldsThePlayerTest(BaseTestCase):
+    """Spencer's ruling on #248: a save the board rolls counts.
+
+    The board's phase 6 rolls a dying figure's survival save every turn, and
+    the fight's report hands the record the pools it rolled against
+    (``FightReport.survival_save_pools``). Once the fight is over, a player
+    is held to that save off the board as to one rolled there; a Game Master
+    may still call another.
+    """
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.player = self.create_user(username="alice")
+        self.game_master = self.create_dm()
+        self.character = create_character(self.player, name="Dain", constitution=12)
+        make_dying(self.character)
+
+    def board_pools(self, *, body_lost: int = 0) -> tuple[int, int]:
+        """``(Fatigue, Body)`` the record will stand at after ``body_lost``."""
+        stored = Character.objects.get(pk=self.character.pk)
+        assert stored.current_fatigue is not None and stored.current_body is not None
+        return stored.current_fatigue, stored.current_body - body_lost
+
+    def record_the_boards_save(
+        self,
+        *,
+        survival_save_pools: tuple[int, int] | None,
+        body_lost: int = 0,
+    ) -> None:
+        """The last turn of a fight that rolled the save, as the board reports it."""
+        services.record_fight(
+            services.FightReport(
+                character_id=self.character.pk,
+                fight="Road",
+                turn=3,
+                body_lost=body_lost,
+                closes=services.FIGHT_ENDED,
+                survival_save_pools=survival_save_pools,
+            )
+        )
+
+    def stored(self) -> Character:
+        return Character.objects.get(pk=self.character.pk)
+
+    def test_the_board_save_is_recorded_against_the_pools_it_was_rolled_on(
+        self,
+    ) -> None:
+        saved_on = self.board_pools(body_lost=1)
+        self.record_the_boards_save(body_lost=1, survival_save_pools=saved_on)
+        stored = self.stored()
+        assert stored.condition is not None
+        self.assertEqual(stored.last_survival_save_pools, stored.condition.pools)
+
+    def test_a_player_is_refused_a_save_on_the_same_pools_off_the_board(
+        self,
+    ) -> None:
+        self.record_the_boards_save(
+            body_lost=1, survival_save_pools=self.board_pools(body_lost=1)
+        )
+        self.assertEqual(
+            survival_save_refusal(self.stored(), is_game_master=False),
+            survival_save_already_rolled(),
+        )
+        with self.assertRaisesMessage(
+            CharacterChangeError, survival_save_already_rolled()
+        ):
+            roll_survival_save(self.character.pk, actor=self.player)
+        self.login_as(self.player)
+        response = self.client.post(
+            reverse("characters:roll_survival_save", args=[self.character.pk]),
+            "{}",
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["error"], survival_save_already_rolled())
+
+    def test_a_game_master_may_call_another(self) -> None:
+        self.record_the_boards_save(
+            body_lost=1, survival_save_pools=self.board_pools(body_lost=1)
+        )
+        self.assertIsNone(survival_save_refusal(self.stored(), is_game_master=True))
+        self.login_as(self.game_master)
+        response = self.client.post(
+            reverse("characters:roll_survival_save", args=[self.character.pk]),
+            "{}",
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+
+    def test_a_turn_that_moves_no_pool_still_records_its_save(self) -> None:
+        """A figure dying from the first turn loses nothing more, and the
+        board still rolls its save."""
+        self.record_the_boards_save(survival_save_pools=self.board_pools())
+        self.assertEqual(
+            survival_save_refusal(self.stored(), is_game_master=False),
+            survival_save_already_rolled(),
+        )
+
+    def test_a_save_on_pools_the_record_no_longer_holds_holds_nobody(self) -> None:
+        """A Game Master healed the record while the fight sat: the board's
+        save was not rolled on the record's wounds."""
+        on_the_board = self.board_pools(body_lost=1)
+        Character.objects.filter(pk=self.character.pk).update(
+            body_damage=self.character.body_damage - 1
+        )
+        self.record_the_boards_save(body_lost=1, survival_save_pools=on_the_board)
+        stored = self.stored()
+        self.assertEqual(stored.last_survival_save_pools, "")
+        self.assertIsNone(survival_save_refusal(stored, is_game_master=False))
+
+    def test_a_report_without_a_save_lets_an_earlier_one_go_when_pools_move(
+        self,
+    ) -> None:
+        self.record_the_boards_save(survival_save_pools=self.board_pools())
+        services.record_fight(
+            services.FightReport(
+                character_id=self.character.pk, fight="Ford", turn=1, body_lost=1
+            )
+        )
+        self.assertIsNone(survival_save_refusal(self.stored(), is_game_master=False))
 
 
 class ImportedSaveRecordTest(BaseTestCase):
@@ -368,7 +490,7 @@ class ImportedSaveRecordTest(BaseTestCase):
         )
         self.assertEqual(
             survival_save_refusal(copy, is_game_master=False),
-            SURVIVAL_SAVE_ALREADY_ROLLED,
+            survival_save_already_rolled(),
         )
 
     def test_a_game_masters_import_of_other_pools_lets_the_save_go(self) -> None:

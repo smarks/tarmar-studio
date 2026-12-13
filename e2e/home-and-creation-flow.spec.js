@@ -22,6 +22,7 @@ const {
     test, expect, loginAs, createCharacter, TEST_USER, TEST_ADMIN, TEST_WATCHER,
     untilAnswered,
     POSTS,
+    scrollsSideways,
 } = require('./fixtures');
 const { uniqueName, uniqueStamp } = require('./unique-name');
 const { runDjangoShell } = require('./django');
@@ -52,10 +53,7 @@ async function atEveryWidth(page, url, label, testInfo, check = async () => {}) 
         await page.setViewportSize({ width: viewport.width, height: viewport.height });
         await page.goto(url);
         await check();
-        const overflow = await page.evaluate(
-            () => document.documentElement.scrollWidth - document.documentElement.clientWidth
-        );
-        expect(overflow, `${label} scrolls sideways at ${viewport.width}px`).toBeLessThanOrEqual(0);
+        expect(await scrollsSideways(page), `${label} scrolls sideways at ${viewport.width}px`).toBe(false);
         const path = testInfo.outputPath(`${label}-${viewport.width}.png`);
         await page.screenshot({ path, fullPage: true });
         await testInfo.attach(`${label}-${viewport.width}`, { path, contentType: 'image/png' });
@@ -225,8 +223,8 @@ test.describe('the sheet takes the character to the Game Master (#828)', () => {
         // option and push the sheet sideways at phone width (#985).
         runDjangoShell(
             'from django.contrib.auth import get_user_model; from gm.models import GMSession; '
-            + `GMSession.objects.create(user=get_user_model().objects.get(username="${TEST_USER.username}"), `
-            + `name="Roll up Ysolde${uniqueStamp()}. She grew up in a village by the sea")`
+            + `GMSession.objects.create(user=get_user_model().objects.get(username=${JSON.stringify(TEST_USER.username)}), `
+            + `name=${JSON.stringify(`Roll up Ysolde${uniqueStamp()}. She grew up in a village by the sea`)})`
         );
         await loginAs(page, TEST_USER);
         const first = uniqueName('Sheet');

@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{{ theme.site_name }}</title>
-    {% load static %}
+    {% load static wording %}
     <link rel="icon" type="image/svg+xml" href="{% static 'images/favicon.svg' %}">
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -206,8 +206,9 @@
     {% if theme.logo %}<img class="door-mark" src="{% static theme.logo.path %}" alt="" width="{{ theme.logo.width }}" height="{{ theme.logo.height }}">{% endif %}
     {% endif %}
     <h1>{{ theme.site_name }}</h1>
-    {% comment %} What the site is: [gate] about in config/common-refusals.toml. {% endcomment %}
-    {% if theme.door_picture %}<p class="about">{{ gate_words.about }}</p>{% endif %}
+    {% comment %} What the site is: [gate] about in config/common-refusals.toml, with
+       any role it names filled from the configured role names. {% endcomment %}
+    {% if theme.door_picture %}<p class="about">{% filled gate_words.about %}</p>{% endif %}
     <p class="prompt">{% if theme.tagline %}{{ theme.tagline }} &mdash; s{% else %}S{% endif %}peak, friend, and enter.</p>
     <form method="post" action="{{ gate_path }}">
         {% csrf_token %}

@@ -20,8 +20,8 @@ test('a restore that fails is reported and the page does not reload', async ({ a
     const seeded = readDjangoShell(`
 from django.contrib.auth import get_user_model
 from common.test_helpers import create_character
-owner = get_user_model().objects.create_user(username='${ownerName}', password='unused-Password-9')
-for name in ${JSON.stringify(names).replace(/"/g, "'")}:
+owner = get_user_model().objects.create_user(username=${JSON.stringify(ownerName)}, password='unused-Password-9')
+for name in ${JSON.stringify(names)}:
     character = create_character(owner, name=name)
     character.is_deleted = True
     character.save()
@@ -55,7 +55,7 @@ print('OWNER', owner.pk)
     } finally {
         readDjangoShell(`
 from django.contrib.auth import get_user_model
-get_user_model().objects.filter(username='${ownerName}').delete()
+get_user_model().objects.filter(username=${JSON.stringify(ownerName)}).delete()
 `);
     }
 });

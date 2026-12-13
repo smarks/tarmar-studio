@@ -7,6 +7,7 @@ handed the model server a conversation larger than the window and let it
 truncate whatever it liked, including the system prompt.
 """
 
+import json
 import threading
 import time
 from unittest.mock import Mock, patch
@@ -24,14 +25,18 @@ from common.test_helpers import (
     HandFiredDeadlines,
     StallingOllama,
     act_once_set,
+    held_until,
 )
 from gm import summary as folding
 from gm import views
 from gm.engine import section_plan_schema, system_prompt_for
 from gm.models import GMEvent, GMSession, GMTurnRecord
+from gm.refusal_words import refusal_words
 from gm.retrieval import CANON_KIND, RECAP_KIND
 from gm.services import RecapOutOfTime, save_fold, write_fold, write_session_recap
 from gm.test_plan_turn_view import PlanTurnTestCase
+from gm.testing import watching_the_line
+from gm.tests import FakeMonotonicClock, recap_clock
 from gm.turn_engine import events as turn_events
 
 # conftest replaces ollama_client.open_stream for every test; the stalled-stream
@@ -63,6 +68,17 @@ def turns(count: int, *, words: int = 30) -> list[dict]:
 def turns_led_by_a_system_message(count: int, *, words: int = 30) -> list[dict]:
     """``turns`` with a system message in front, as an offline caller builds it."""
     return [{"role": "system", "content": "The rules."}, *turns(count, words=words)]
+
+
+def recap_ending_with(done_reason: str):
+    """A ``stream_chat`` stand-in writing a recap that ends as Ollama says."""
+
+    def stream(*_args, on_done, **_kwargs):
+        yield "A recap"
+        yield " cut"
+        on_done(done_reason)
+
+    return stream
 
 
 class FoldPointTest(SimpleTestCase):
@@ -177,6 +193,23 @@ class WritingTheRecapTest(SimpleTestCase):
 
         self.assertIn("Story only", asked[0])
         self.assertIn("held as records", asked[0])
+
+    def test_the_model_is_asked_for_at_most_150_words(self):
+        """A shorter recap is a shorter generation (tarmar-studio #324).
+
+        Lowered from 200 words with the recap's reply cap, so the request sits
+        well inside ``GM_RECAP_NUM_PREDICT``.
+        """
+        asked: list[str] = []
+
+        folding.fold(
+            turns(200),
+            previous_summary="",
+            already_folded=0,
+            ask_model=lambda prompt: asked.append(prompt) or "They crossed the moor.",
+        )
+
+        self.assertIn("in at most 150 words", asked[0])
 
     def test_the_recap_and_its_reach_come_back(self):
         history = turns(200)
@@ -487,7 +520,7 @@ class TheFoldRunsInsideTheTurnTest(PlanTurnTestCase):
 
         statuses = [frame["status"] for frame in sent if "status" in frame]
         self.assertEqual(statuses[0], views.FOLDING_STATUS)
-        self.assertIn("planning", statuses)
+        self.assertIn(refusal_words().turn_status.reading, statuses)
         record = GMTurnRecord.objects.get(session=session)
         fold = GMEvent.objects.get(turn=record, kind=turn_events.FOLD)
         session.refresh_from_db()
@@ -495,7 +528,35 @@ class TheFoldRunsInsideTheTurnTest(PlanTurnTestCase):
         self.assertEqual(fold.payload["covered_before"], 0)
         self.assertEqual(fold.payload["covered"], session.summary_covers)
         self.assertEqual(fold.payload["summary_chars"], len("A recap."))
+        self.assertIs(fold.payload["cut"], False)
         self.assertEqual(fold.seq, 1, "the fold is the turn's first event")
+
+    def test_a_fold_whose_recap_was_cut_keeps_it_and_says_so(self):
+        """The fold event records a recap cut at its cap (tarmar-studio #324)."""
+        session = self.long_session()
+        # The services module's client only: the turn's own calls go through
+        # the engine's, which the scripted replies answer.
+        client = Mock()
+        client.stream_chat.side_effect = recap_ending_with(
+            ollama_client.DONE_REASON_LENGTH
+        )
+
+        with (
+            patch("gm.services.ollama_client", client),
+            self.assertLogs("gm.services", "WARNING"),
+        ):
+            self.play(
+                '{"actions": []}',
+                ["The road goes on."],
+                body={"session_id": session.pk, "message": "We walk east"},
+            )
+
+        record = GMTurnRecord.objects.get(session=session)
+        fold = GMEvent.objects.get(turn=record, kind=turn_events.FOLD)
+        session.refresh_from_db()
+        self.assertTrue(fold.payload["kept"])
+        self.assertIs(fold.payload["cut"], True)
+        self.assertIn("A recap cut", session.summary)
 
     def test_the_turn_record_counts_entries_of_the_stored_history(self):
         """So the transcript hands the turn its own entries, fold or no fold."""
@@ -520,14 +581,18 @@ class TheFoldRunsInsideTheTurnTest(PlanTurnTestCase):
 
     def test_a_slow_fold_keeps_the_connection_alive(self):
         session = self.long_session()
+        looked = threading.Event()
 
         def slow_recap(prompt: str, **_bounds) -> str:
-            time.sleep(0.2)
-            return "A recap."
+            # Written once the turn has looked at the line in the fold's
+            # silence, which it does as it sends a keep-alive: a fixed pause
+            # could pass before a loaded machine let the turn wait at all.
+            return "".join(held_until(looked, ["A recap."]))
 
         with (
             patch("gm.views.GM_STREAM_KEEPALIVE_SECONDS", 0.05),
             patch("gm.services.write_session_recap", side_effect=slow_recap),
+            watching_the_line(looked),
         ):
             text, _sent, _calls = self.play(
                 '{"actions": []}',
@@ -536,7 +601,7 @@ class TheFoldRunsInsideTheTurnTest(PlanTurnTestCase):
             )
 
         folding_at = text.index(views.FOLDING_STATUS)
-        planning_at = text.index('"planning"')
+        planning_at = text.index(json.dumps(refusal_words().turn_status.reading))
         self.assertIn(views.SSE_KEEPALIVE, text[folding_at:planning_at])
 
     def test_a_fold_past_the_budget_ends_the_turn_and_changes_nothing(self):
@@ -682,6 +747,60 @@ class ARecapTheTurnGaveUpOnStopsTest(PlanTurnTestCase):
         self.assertEqual(said, "A recap.")
         self.assertLessEqual(client.stream_chat.call_args.kwargs["timeout"].read, 5)
 
+    @override_settings(GM_RECAP_NUM_PREDICT=77)
+    def test_the_recap_is_asked_without_thinking_and_capped(self):
+        """No thinking and a reply cap, with or without a deadline.
+
+        Why: see ``DEFAULT_GM_RECAP_NUM_PREDICT`` in gm/model_config.py
+        (tarmar-studio #324).
+        """
+        for deadline in (None, time.monotonic() + 5):
+            with self.subTest(deadline=deadline):
+                client = Mock()
+                client.stream_chat.side_effect = lambda *_args, **_kwargs: (
+                    token for token in ("A ", "recap.")
+                )
+                with patch("gm.services.ollama_client", client):
+                    write_session_recap("recap it", deadline=deadline)
+
+                sent = client.stream_chat.call_args.kwargs
+                self.assertIs(sent["think"], False)
+                self.assertEqual(sent["options"]["num_predict"], 77)
+
+    def test_a_recap_cut_at_its_cap_is_kept_logged_and_reported(self):
+        """Never silently (tarmar-studio #324): the text stays, the log says
+        so, and the caller is told so it can record it."""
+        for deadline in (None, time.monotonic() + 5):
+            with self.subTest(deadline=deadline):
+                client = Mock()
+                client.stream_chat.side_effect = recap_ending_with(
+                    ollama_client.DONE_REASON_LENGTH
+                )
+                told = []
+                with (
+                    patch("gm.services.ollama_client", client),
+                    self.assertLogs("gm.services", "WARNING") as logs,
+                ):
+                    said = write_session_recap(
+                        "recap it", deadline=deadline, on_cut=lambda: told.append(1)
+                    )
+
+                self.assertEqual(said, "A recap cut")
+                self.assertEqual(told, [1])
+                self.assertIn("cap", logs.output[0])
+
+    def test_a_recap_the_model_ended_is_not_reported_cut(self):
+        client = Mock()
+        client.stream_chat.side_effect = recap_ending_with("stop")
+        told = []
+        with (
+            patch("gm.services.ollama_client", client),
+            self.assertNoLogs("gm.services", "WARNING"),
+        ):
+            write_session_recap("recap it", on_cut=lambda: told.append(1))
+
+        self.assertEqual(told, [])
+
     def test_a_prefill_that_never_answers_is_out_of_time(self):
         def silent(*_args, **_kwargs):
             raise httpx.ReadTimeout("no first token")
@@ -758,12 +877,21 @@ class ARecapTheTurnGaveUpOnStopsTest(PlanTurnTestCase):
         self.assertFalse(server.responding.is_set())
 
     def test_the_stream_is_closed_when_the_turn_runs_out(self):
+        # Issue #155: a 0.2 s budget against 0.05 s token sleeps let a loaded
+        # machine pass the deadline before the recap's call was even made, so
+        # there was no stream to close. The turn and the recap now read one
+        # fake clock, which passes the deadline only once the recap's stream
+        # has begun.
+        clock = FakeMonotonicClock()
         closed = threading.Event()
 
-        def slow_tokens(*_args, **_kwargs):
+        def tokens_past_the_deadline(*_args, stop_at: float, **_kwargs):
             try:
-                while True:
-                    time.sleep(0.05)
+                yield "word "
+                clock.advance(stop_at - clock() + 1)
+                # Bounded, so a broken deadline check fails the test rather
+                # than leaving the recap's thread spinning past it.
+                for _ in range(1000):
                     yield "word "
             finally:
                 closed.set()
@@ -774,14 +902,15 @@ class ARecapTheTurnGaveUpOnStopsTest(PlanTurnTestCase):
         # The services module's client only: the turn's own calls go through
         # the engine's, which the test's scripted replies answer.
         client = Mock()
-        client.stream_chat.side_effect = slow_tokens
+        client.stream_chat.side_effect = tokens_past_the_deadline
         with (
-            override_settings(GM_STREAM_BUDGET_SECONDS=0.2),
             patch("gm.views.GM_STREAM_KEEPALIVE_SECONDS", 0.05),
             patch("gm.services.ollama_client", client),
+            recap_clock(clock),
         ):
             _text, sent, _calls = self.play(
                 body={"session_id": session.pk, "message": "We walk east"},
+                clock=clock,
             )
 
         self.assertEqual(sent[-1]["error"], settings.GM_STREAM_TOO_SLOW_MESSAGE)

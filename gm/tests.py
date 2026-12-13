@@ -7,7 +7,8 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
+from contextlib import AbstractContextManager, ExitStack, contextmanager
 from pathlib import Path
 from unittest import skipUnless
 from unittest.mock import Mock, patch
@@ -1444,6 +1445,122 @@ class GMModelConfigTest(SimpleTestCase):
             {"num_ctx": 4096, "temperature": 0.5},
         )
 
+    def test_recap_options_add_the_recap_cap(self):
+        from gm.model_config import GMModelConfig
+
+        self.assertEqual(
+            GMModelConfig("m", 4096, 0.5, recap_num_predict=128).recap_options(),
+            {"num_ctx": 4096, "temperature": 0.5, "num_predict": 128},
+        )
+
+    def test_recap_cap_default_and_variable(self):
+        """The recap's reply cap is read like the other knobs (tarmar-studio #324)."""
+        from gm.model_config import DEFAULT_GM_RECAP_NUM_PREDICT, GMModelConfig
+
+        self.assertEqual(DEFAULT_GM_RECAP_NUM_PREDICT, 512)
+        self.assertEqual(
+            GMModelConfig.from_environ({}).recap_num_predict,
+            DEFAULT_GM_RECAP_NUM_PREDICT,
+        )
+        self.assertEqual(
+            GMModelConfig.from_environ(
+                {"GM_RECAP_NUM_PREDICT": "300"}
+            ).recap_num_predict,
+            300,
+        )
+        with self.assertRaisesRegex(ValueError, "GM_RECAP_NUM_PREDICT must be a int"):
+            GMModelConfig.from_environ({"GM_RECAP_NUM_PREDICT": "short"})
+
+    def test_recap_cap_below_one_is_refused(self):
+        """0 would ask for an empty recap, and Ollama takes -1 as no cap."""
+        from gm.model_config import GMModelConfig
+
+        for raw_value in ("0", "-1"):
+            with (
+                self.subTest(raw_value=raw_value),
+                self.assertRaisesRegex(
+                    ValueError, "GM_RECAP_NUM_PREDICT must be 1 or more"
+                ),
+            ):
+                GMModelConfig.from_environ({"GM_RECAP_NUM_PREDICT": raw_value})
+        self.assertEqual(
+            GMModelConfig.from_environ({"GM_RECAP_NUM_PREDICT": "1"}).recap_num_predict,
+            1,
+        )
+
+    def test_plan_and_narrate_options_add_their_caps(self):
+        """Each turn call is capped on its own (tarmar-studio #251)."""
+        from gm.model_config import GMModelConfig
+
+        config = GMModelConfig(
+            "m", 4096, 0.5, plan_num_predict=64, narrate_num_predict=256
+        )
+        self.assertEqual(
+            config.plan_options(),
+            {"num_ctx": 4096, "temperature": 0.5, "num_predict": 64},
+        )
+        self.assertEqual(
+            config.narrate_options(),
+            {"num_ctx": 4096, "temperature": 0.5, "num_predict": 256},
+        )
+
+    def test_plan_and_narrate_caps_default_and_variable(self):
+        """The turn's caps, and the format-refusal time, are read like the
+        recap's cap (tarmar-studio #251)."""
+        from gm.model_config import (
+            DEFAULT_GM_FORMAT_REFUSAL_SECONDS,
+            DEFAULT_GM_NARRATE_NUM_PREDICT,
+            DEFAULT_GM_PLAN_NUM_PREDICT,
+            GMModelConfig,
+        )
+
+        self.assertEqual(DEFAULT_GM_PLAN_NUM_PREDICT, 512)
+        self.assertEqual(DEFAULT_GM_NARRATE_NUM_PREDICT, 1024)
+        self.assertEqual(DEFAULT_GM_FORMAT_REFUSAL_SECONDS, 3600)
+        for variable, attribute, default in (
+            ("GM_PLAN_NUM_PREDICT", "plan_num_predict", DEFAULT_GM_PLAN_NUM_PREDICT),
+            (
+                "GM_NARRATE_NUM_PREDICT",
+                "narrate_num_predict",
+                DEFAULT_GM_NARRATE_NUM_PREDICT,
+            ),
+            (
+                "GM_FORMAT_REFUSAL_SECONDS",
+                "format_refusal_seconds",
+                DEFAULT_GM_FORMAT_REFUSAL_SECONDS,
+            ),
+        ):
+            with self.subTest(variable=variable):
+                self.assertEqual(
+                    getattr(GMModelConfig.from_environ({}), attribute), default
+                )
+                self.assertEqual(
+                    getattr(GMModelConfig.from_environ({variable: "300"}), attribute),
+                    300,
+                )
+                with self.assertRaisesRegex(ValueError, f"{variable} must be a int"):
+                    GMModelConfig.from_environ({variable: "short"})
+                for raw_value in ("0", "-1"):
+                    with self.assertRaisesRegex(
+                        ValueError, f"{variable} must be 1 or more"
+                    ):
+                        GMModelConfig.from_environ({variable: raw_value})
+
+    def test_recap_cap_leaves_room_for_the_longest_recap_kept(self):
+        """A recap cut by the cap must not be shorter than one the fold keeps.
+
+        ``MAX_SUMMARY_CHARS`` is what the fold saves; at the four characters a
+        token the rest of the GM estimates with, the cap has to reach it, or
+        the cap and not the request would decide where a long recap ends.
+        """
+        from gm.model_config import DEFAULT_GM_RECAP_NUM_PREDICT
+        from gm.retrieval import CHARS_PER_TOKEN
+        from gm.summary import MAX_SUMMARY_CHARS
+
+        self.assertGreaterEqual(
+            DEFAULT_GM_RECAP_NUM_PREDICT * CHARS_PER_TOKEN, MAX_SUMMARY_CHARS
+        )
+
     def test_settings_expose_the_environment_config(self):
         """``settings.GM_*`` are what ``GMModelConfig.from_environ()`` reads."""
         from django.conf import settings
@@ -1454,10 +1571,24 @@ class GMModelConfigTest(SimpleTestCase):
         self.assertEqual(settings.GM_MODEL, expected.model)
         self.assertEqual(settings.GM_NUM_CTX, expected.num_ctx)
         self.assertEqual(settings.GM_TEMPERATURE, expected.temperature)
+        self.assertEqual(settings.GM_RECAP_NUM_PREDICT, expected.recap_num_predict)
+        self.assertEqual(settings.GM_PLAN_NUM_PREDICT, expected.plan_num_predict)
+        self.assertEqual(settings.GM_NARRATE_NUM_PREDICT, expected.narrate_num_predict)
+        self.assertEqual(
+            settings.GM_FORMAT_REFUSAL_SECONDS, expected.format_refusal_seconds
+        )
 
     def test_env_example_documents_the_variables(self):
         env_example = (REPO_ROOT / ".env.example").read_text(encoding="utf-8")
-        for variable in ("GM_MODEL", "GM_NUM_CTX", "GM_TEMPERATURE"):
+        for variable in (
+            "GM_MODEL",
+            "GM_NUM_CTX",
+            "GM_TEMPERATURE",
+            "GM_RECAP_NUM_PREDICT",
+            "GM_PLAN_NUM_PREDICT",
+            "GM_NARRATE_NUM_PREDICT",
+            "GM_FORMAT_REFUSAL_SECONDS",
+        ):
             with self.subTest(variable=variable):
                 self.assertIn(f"# {variable}=", env_example)
         self.assertNotIn("TARMAR_GM_MODEL", env_example)
@@ -1737,12 +1868,19 @@ class GMStreamPayloadTest(BaseTestCase):
         super().setUp()
         self.login_as(self.create_user())
 
-    @override_settings(GM_MODEL="test-model", GM_NUM_CTX=1024, GM_TEMPERATURE=0.5)
+    @override_settings(
+        GM_MODEL="test-model",
+        GM_NUM_CTX=1024,
+        GM_TEMPERATURE=0.5,
+        GM_NARRATE_NUM_PREDICT=99,
+    )
     @patch("gm.turn_engine.model.ollama_client.stream_chat")
     def test_stream_sends_settings_model_options_and_think_false(self, mock_stream):
         """The web GM hands Ollama the env-configured model, the options
         object, and ``think=False`` — the API-level replacement for the old
-        ``/no_think`` prompt hack (issue #324)."""
+        ``/no_think`` prompt hack (issue #324). The last call is the
+        narration, capped at ``GM_NARRATE_NUM_PREDICT`` and told how its
+        reply ended (tarmar-studio #251)."""
         from gm.engine import system_prompt
 
         mock_stream.side_effect = gm_replies(["ok"])
@@ -1761,8 +1899,13 @@ class GMStreamPayloadTest(BaseTestCase):
         stop_at = kwargs.pop("stop_at")
         self.assertIsInstance(stop_at, float)
         self.assertIsInstance(kwargs.pop("hang_up"), ollama_client.HangUp)
+        self.assertTrue(callable(kwargs.pop("on_done")))
         self.assertEqual(
-            kwargs, {"options": {"num_ctx": 1024, "temperature": 0.5}, "think": False}
+            kwargs,
+            {
+                "options": {"num_ctx": 1024, "temperature": 0.5, "num_predict": 99},
+                "think": False,
+            },
         )
 
 
@@ -1782,6 +1925,32 @@ class FakeMonotonicClock:
     def advance(self, seconds: float) -> None:
         """Move the clock forward by ``seconds``."""
         self.now += seconds
+
+
+# The modules whose ``time.monotonic`` a turn's budget is read from.
+TURN_TIME_MODULES = ("gm.views", "gm.turn_engine.engine")
+# The module whose ``time.monotonic`` a recap's deadline is read from.
+RECAP_TIME_MODULES = ("gm.services",)
+
+
+@contextmanager
+def clock_in(clock: FakeMonotonicClock, modules: Iterable[str]) -> Iterator[None]:
+    """Make ``clock`` the ``time.monotonic`` of each of ``modules``."""
+    clock_time = Mock(wraps=time, monotonic=clock)
+    with ExitStack() as patches:
+        for module in modules:
+            patches.enter_context(patch(f"{module}.time", clock_time))
+        yield
+
+
+def turn_clock(clock: FakeMonotonicClock) -> AbstractContextManager[None]:
+    """Make ``clock`` the turn's ``time.monotonic``: the view's and the engine's."""
+    return clock_in(clock, TURN_TIME_MODULES)
+
+
+def recap_clock(clock: FakeMonotonicClock) -> AbstractContextManager[None]:
+    """Make ``clock`` the recap's ``time.monotonic``, for a recap a turn folds."""
+    return clock_in(clock, RECAP_TIME_MODULES)
 
 
 class SlowFakeStream:
@@ -1857,11 +2026,9 @@ class GMStreamBudgetTest(BaseTestCase):
     def _post(self) -> bytes:
         # The view's clock is the fake one, so the budget runs out at the
         # stall and never before the first token (issue #475).
-        view_time = Mock(wraps=time, monotonic=self.clock)
         with (
             patch("gm.turn_engine.model.ollama_client.stream_chat", self.slow_stream),
-            patch("gm.views.time", view_time),
-            patch("gm.turn_engine.engine.time", view_time),
+            turn_clock(self.clock),
         ):
             with self.assertLogs("gm.views", level="WARNING") as logs:
                 response = self.client.post(
@@ -1882,7 +2049,7 @@ class GMStreamBudgetTest(BaseTestCase):
             if line.startswith(b"data: ")
         ]
         # The stall comes while the turn is planning, so nothing was written.
-        self.assertEqual(frames[0], {"status": "planning"})
+        self.assertEqual(frames[0], {"status": refusal_words().turn_status.reading})
         self.assertFalse([frame for frame in frames if "token" in frame])
         self.assertEqual(frames[-1], {"error": settings.GM_STREAM_TOO_SLOW_MESSAGE})
 

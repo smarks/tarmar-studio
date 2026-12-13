@@ -156,16 +156,22 @@ describe('geometry helpers', () => {
         expect(battle.shortName('Unprefixed')).toBe('Unprefixed');
     });
 
-    test('optionLetter shows the rules letter for the engine variant keys', () => {
-        // tarmar-engine 0.9.5's keys: Sprint is MOVE (a); a yielded option
-        // keeps its own letter; everything else is printed as it comes.
-        expect(battle.optionLetter('sprint')).toBe('a');
-        expect(battle.optionLetter('sprint_yield')).toBe('a');
-        expect(battle.optionLetter('a_yield')).toBe('a');
-        expect(battle.optionLetter('b_yield')).toBe('b');
-        expect(battle.optionLetter('c_yield')).toBe('c');
-        expect(battle.optionLetter('l')).toBe('l');
-        expect(battle.optionLetter('hold_still')).toBe('hold_still');
+    test('optionLetter shows the rules letter the server sent', () => {
+        // The server names each entry's row (battle.turn_menu.rules_letter):
+        // Sprint is MOVE (a), CHARGE ATTACK into hand-to-hand is CHARGE
+        // ATTACK (b), a yielded copy keeps its option's letter; the badge
+        // shows that, never the key the choice submits.
+        expect(battle.optionLetter({ letter: 'sprint_yield', rules_letter: 'a' })).toBe('a');
+        expect(battle.optionLetter({ letter: 'charge_hth', rules_letter: 'b' })).toBe('b');
+        expect(battle.optionLetter({ letter: 'x', rules_letter: 'x' })).toBe('x');
+    });
+
+    test('optionLetter refuses an entry the server sent no rules letter for', () => {
+        // Every menu the server sends carries one, an old stored menu filled
+        // on the way out (battle.turn_menu.stored_menu): a missing one is a
+        // fault, named, not a badge showing the raw key.
+        expect(() => battle.optionLetter({ letter: 'charge_hth' }))
+            .toThrow('no rules letter for menu key charge_hth');
     });
 
     test('a beast name without the prefix pattern passes through whole', () => {
@@ -1597,9 +1603,9 @@ describe('renderTurnPanel (#250)', () => {
             player: 'playeruser',
             is_you: true,
             candidates: [
-                { letter: 'a', name: 'MOVE', score: 0.5,
+                { letter: 'a', rules_letter: 'a', name: 'MOVE', score: 0.5,
                   rationale: 'Close the gap', target_id: 1, spell_key: '' },
-                { letter: 'j', name: 'ATTACK', score: 1.9,
+                { letter: 'j', rules_letter: 'j', name: 'ATTACK', score: 1.9,
                   rationale: 'P(hit) 60%', target_id: 1, spell_key: '' },
             ],
         }, overrides);
@@ -1636,19 +1642,19 @@ describe('renderTurnPanel (#250)', () => {
     function describedPending() {
         return samplePending({
             candidates: [
-                { letter: 'j', name: 'ATTACK', score: 0.178, score_text: '0.178',
+                { letter: 'j', rules_letter: 'j', name: 'ATTACK', score: 0.178, score_text: '0.178',
                   rationale: 'Strike Gray Wolf: bare hands ...', target_id: 1,
                   spell_key: '', ai_choice: false,
                   plain: 'Attack Gray Wolf with bare hands: 2 in 20 to hit, '
                       + '1d6-1 less 1 armour (about 2 a hit)',
                   cost: '', target_name: 'Gray Wolf' },
-                { letter: 'j', name: 'ATTACK', score: 0.2, score_text: '0.200',
+                { letter: 'j', rules_letter: 'j', name: 'ATTACK', score: 0.2, score_text: '0.200',
                   rationale: 'Strike Dire Wolf: bare hands ...', target_id: 4,
                   spell_key: '', ai_choice: false,
                   plain: 'Attack Dire Wolf with bare hands: 3 in 20 to hit, '
                       + '1d6-1 less 1 armour (about 1 a hit)',
                   cost: '', target_name: 'Dire Wolf' },
-                { letter: 'a', name: 'MOVE', score: 0.5, score_text: '0.500',
+                { letter: 'a', rules_letter: 'a', name: 'MOVE', score: 0.5, score_text: '0.500',
                   rationale: 'Close the gap', target_id: 1, spell_key: '',
                   ai_choice: true, plain: 'Run up to 6 hexes toward Gray Wolf',
                   cost: '1 Fatigue', target_name: 'Gray Wolf' },
@@ -1681,7 +1687,7 @@ describe('renderTurnPanel (#250)', () => {
         // else to ready reads as slinging the weapon, and is picked as any.
         const pending = describedPending();
         pending.candidates[2] = Object.assign({}, pending.candidates[2], {
-            letter: 'change_weapons', name: 'CHANGE WEAPONS', ai_choice: false,
+            letter: 'change_weapons', rules_letter: 'change_weapons', name: 'CHANGE WEAPONS', ai_choice: false,
             plain: 'classic_menu.sling_weapon Small bow',
         });
         const panel = panelNode();
@@ -1832,7 +1838,7 @@ describe('turn panel wiring on the battle page (#250)', () => {
         mountAwaitingPage({
             combatant_id: 1, turn: 1, display_name: 'Duel 1 Armoured Fighter',
             player: 'playeruser', is_you: true,
-            candidates: [{ letter: 'a', name: 'MOVE', score: 0.5,
+            candidates: [{ letter: 'a', rules_letter: 'a', name: 'MOVE', score: 0.5,
                            rationale: 'advice', target_id: null, spell_key: '' }],
         });
         battle.initBattlePage();
@@ -1845,7 +1851,7 @@ describe('turn panel wiring on the battle page (#250)', () => {
         mountAwaitingPage({
             combatant_id: 1, turn: 1, display_name: 'Duel 1 Armoured Fighter',
             player: 'playeruser', is_you: true,
-            candidates: [{ letter: 'j', name: 'ATTACK', score: 1.9,
+            candidates: [{ letter: 'j', rules_letter: 'j', name: 'ATTACK', score: 1.9,
                            rationale: 'advice', target_id: 2, spell_key: '' }],
         });
         battle.initBattlePage();
@@ -1896,7 +1902,7 @@ describe('turn panel wiring on the battle page (#250)', () => {
     const stalePending = {
         combatant_id: 1, turn: 1, display_name: 'Aldwin',
         player: 'warden', is_you: true,
-        candidates: [{ letter: 'j', name: 'ATTACK', score: 1.9,
+        candidates: [{ letter: 'j', rules_letter: 'j', name: 'ATTACK', score: 1.9,
                        rationale: 'advice', target_id: 2, spell_key: '' }],
     };
 
@@ -2003,9 +2009,9 @@ describe('the turn panel keeps keyboard focus (#646)', () => {
             combatant_id: 1, turn: 1, display_name: 'Kestra Duskmere',
             player: 'playeruser', is_you: true,
             candidates: [
-                { letter: 'a', name: 'MOVE', score: 0.5,
+                { letter: 'a', rules_letter: 'a', name: 'MOVE', score: 0.5,
                   rationale: 'Close the gap', target_id: 1, spell_key: '' },
-                { letter: 'c', name: 'DODGE', score: 0.9,
+                { letter: 'c', rules_letter: 'c', name: 'DODGE', score: 0.9,
                   rationale: 'Nothing in reach', target_id: null, spell_key: '' },
             ],
         };
@@ -2059,9 +2065,9 @@ describe('the turn panel keeps keyboard focus (#646)', () => {
             combatant_id: 1, turn: 1, display_name: 'Ilmar the Grey',
             player: 'playeruser', is_you: true,
             candidates: [
-                { letter: 'a', name: 'MOVE', score: 0.4,
+                { letter: 'a', rules_letter: 'a', name: 'MOVE', score: 0.4,
                   rationale: 'Close the gap', target_id: null, spell_key: '' },
-                { letter: 'h', name: 'CAST SPELL Fire Missile', score: 2.0,
+                { letter: 'h', rules_letter: 'h', name: 'CAST SPELL Fire Missile', score: 2.0,
                   rationale: 'chosen', target_id: 9, spell_key: 'fire_missile' },
             ],
             magic: {
@@ -2418,7 +2424,7 @@ describe('a submitted choice names its pause (#644)', () => {
         mountAwaitingPage({
             combatant_id: 1, turn: 1, display_name: 'Duel 1 Armoured Fighter',
             player: 'playeruser', is_you: true,
-            candidates: [{ letter: 'c', name: 'DODGE', score: 0.9,
+            candidates: [{ letter: 'c', rules_letter: 'c', name: 'DODGE', score: 0.9,
                            rationale: 'advice', target_id: null, spell_key: '' }],
         });
         battle.initBattlePage();
@@ -2460,15 +2466,15 @@ describe('the wizard cast flow (#250)', () => {
             player: 'playeruser',
             is_you: true,
             candidates: [
-                { letter: 'a', name: 'MOVE', score: 0.4,
+                { letter: 'a', rules_letter: 'a', name: 'MOVE', score: 0.4,
                   rationale: 'Close the gap', target_id: null, spell_key: '' },
-                { letter: 'h', name: 'CAST SPELL Fire Missile', score: 2.4,
+                { letter: 'h', rules_letter: 'h', name: 'CAST SPELL Fire Missile', score: 2.4,
                   rationale: 'P(land) 61% x 3.5 damage', target_id: 9,
                   spell_key: 'fire_missile' },
-                { letter: 'h', name: 'CAST SPELL Shield', score: 0.9,
+                { letter: 'h', rules_letter: 'h', name: 'CAST SPELL Shield', score: 0.9,
                   rationale: 'P(cast) 84%, defensive buff', target_id: null,
                   spell_key: 'shield' },
-                { letter: 'c', name: 'DODGE', score: 0.2,
+                { letter: 'c', rules_letter: 'c', name: 'DODGE', score: 0.2,
                   rationale: '1 missile threat(s)', target_id: null, spell_key: '' },
             ],
             magic: {
@@ -2669,11 +2675,11 @@ describe('the wizard cast flow (#250)', () => {
     function classicCastingPending(overrides = {}) {
         return Object.assign(castingPending(), {
             candidates: [
-                { letter: 'a', name: 'MOVE', score: 0.4,
+                { letter: 'a', rules_letter: 'a', name: 'MOVE', score: 0.4,
                   rationale: 'Close the gap', target_id: null, spell_key: '' },
-                { letter: 'h', name: 'CAST SPELL Magic Fist', score: 2.0,
+                { letter: 'h', rules_letter: 'h', name: 'CAST SPELL Magic Fist', score: 2.0,
                   rationale: 'chosen', target_id: '2', spell_key: 'magic_fist' },
-                { letter: 'h', name: 'CAST SPELL Magic Fist', score: 0,
+                { letter: 'h', rules_letter: 'h', name: 'CAST SPELL Magic Fist', score: 0,
                   rationale: 'not chosen', target_id: '3',
                   spell_key: 'magic_fist' },
             ],
@@ -2756,7 +2762,7 @@ describe('the wizard cast flow (#250)', () => {
         const panel = panelNode();
         const pending = castingPending({
             candidates: [
-                { letter: 'a', name: 'MOVE', score: 0.4, rationale: 'advice',
+                { letter: 'a', rules_letter: 'a', name: 'MOVE', score: 0.4, rationale: 'advice',
                   target_id: null, spell_key: '' },
             ],
             magic: null,
@@ -2788,7 +2794,7 @@ describe('the wizard cast flow (#250)', () => {
         const panel = panelNode();
         const pending = castingPending({
             candidates: [
-                { letter: 't', name: 'HTH ATTACK', score: 1.1, rationale: 'advice',
+                { letter: 't', rules_letter: 't', name: 'HTH ATTACK', score: 1.1, rationale: 'advice',
                   target_id: 9, spell_key: '' },
             ],
         });
@@ -2839,18 +2845,18 @@ describe('pushing mana into a cast (#960)', () => {
             player: 'playeruser',
             is_you: true,
             candidates: [
-                { letter: 'a', name: 'MOVE', score: 0.4,
+                { letter: 'a', rules_letter: 'a', name: 'MOVE', score: 0.4,
                   rationale: 'Close the gap', target_id: null, spell_key: '' },
-                { letter: 'h', name: 'CAST SPELL Fire Missile', score: 2.4,
+                { letter: 'h', rules_letter: 'h', name: 'CAST SPELL Fire Missile', score: 2.4,
                   rationale: 'P(land) 61%', target_id: 9,
                   spell_key: 'fire_missile', ai_choice: true },
-                { letter: 'h', name: 'CAST SPELL Shield', score: 0.9,
+                { letter: 'h', rules_letter: 'h', name: 'CAST SPELL Shield', score: 0.9,
                   rationale: 'buff', target_id: null, spell_key: 'shield' },
-                { letter: 'h', name: 'CAST SPELL Fire Missile (PUSH 1 MANA)',
+                { letter: 'h', rules_letter: 'h', name: 'CAST SPELL Fire Missile (PUSH 1 MANA)',
                   score: 0, rationale: 'Control Roll', target_id: 9,
                   spell_key: 'fire_missile', push_mana: 1,
                   cost: '2 mana (1 and 1 pushed)' },
-                { letter: 'h', name: 'CAST SPELL Fire Missile (PUSH 2 MANA)',
+                { letter: 'h', rules_letter: 'h', name: 'CAST SPELL Fire Missile (PUSH 2 MANA)',
                   score: 0, rationale: 'Control Roll', target_id: 9,
                   spell_key: 'fire_missile', push_mana: 2,
                   cost: '3 mana (1 and 2 pushed)' },
@@ -3017,19 +3023,19 @@ describe('borrowing mana for a cast (tarmar-engine #28)', () => {
             player: 'playeruser',
             is_you: true,
             candidates: [
-                { letter: 'a', name: 'MOVE', score: 0.4, ai_choice: true,
+                { letter: 'a', rules_letter: 'a', name: 'MOVE', score: 0.4, ai_choice: true,
                   rationale: 'Close the gap', target_id: null, spell_key: '' },
-                { letter: 'h', name: 'CAST SPELL Shield', score: 0.9,
+                { letter: 'h', rules_letter: 'h', name: 'CAST SPELL Shield', score: 0.9,
                   rationale: 'buff', target_id: null, spell_key: 'shield' },
-                { letter: 'h', name: 'CAST SPELL Shield (PUSH 1 MANA, BORROW 1 MANA)',
+                { letter: 'h', rules_letter: 'h', name: 'CAST SPELL Shield (PUSH 1 MANA, BORROW 1 MANA)',
                   score: 0, rationale: 'debt roll', target_id: null,
                   spell_key: 'shield', push_mana: 1, borrow: true, borrowed: 1,
                   cost: '2 mana (1 and 1 pushed); borrows the 1 you lack' },
-                { letter: 'h', name: 'CAST SPELL Lightning Bolt (PUSH 1 MANA, BORROW 3 MANA)',
+                { letter: 'h', rules_letter: 'h', name: 'CAST SPELL Lightning Bolt (PUSH 1 MANA, BORROW 3 MANA)',
                   score: 0, rationale: 'debt roll', target_id: 9,
                   spell_key: 'lightning_bolt', push_mana: 1, borrow: true, borrowed: 3,
                   cost: '4 mana (3 and 1 pushed); borrows the 3 you lack' },
-                { letter: 'h', name: 'CAST SPELL Lightning Bolt (BORROW 2 MANA)',
+                { letter: 'h', rules_letter: 'h', name: 'CAST SPELL Lightning Bolt (BORROW 2 MANA)',
                   score: 0, rationale: 'debt roll', target_id: 9,
                   spell_key: 'lightning_bolt', borrow: true, borrowed: 2,
                   cost: '3 mana; borrows the 2 you lack' },
@@ -3168,15 +3174,15 @@ describe('a Runaway on the board (tarmar-engine #30)', () => {
             player: 'playeruser',
             is_you: true,
             candidates: [
-                { letter: 'k', name: 'DEFEND', score: 0.3, rationale: 'Hold',
+                { letter: 'k', rules_letter: 'k', name: 'DEFEND', score: 0.3, rationale: 'Hold',
                   target_id: null, spell_key: '', ai_choice: false,
                   plain: 'Defend', cost: '' },
-                { letter: 'anchor', name: 'Anchor Fire Missile', score: 10,
+                { letter: 'anchor', rules_letter: 'anchor', name: 'Anchor Fire Missile', score: 10,
                   rationale: 'anchor roll 2d8 vs WIS', target_id: 4, anchor_target: 4,
                   spell_key: '', ai_choice: true,
                   plain: 'Take back control of your runaway Fire Missile: 2d8 at or under your WIS',
                   cost: '' },
-                { letter: 'anchor', name: "Anchor Bram's Shield", score: 0,
+                { letter: 'anchor', rules_letter: 'anchor', name: "Anchor Bram's Shield", score: 0,
                   rationale: 'Pay 2 mana', target_id: 7, anchor_target: 7,
                   spell_key: '', ai_choice: false,
                   plain: 'Help Bram take back their runaway Shield: 2d10 at or under your INT',
@@ -3256,20 +3262,20 @@ describe('counterspell on the board (tarmar-engine #31)', () => {
             player: 'playeruser',
             is_you: true,
             candidates: [
-                { letter: 'k', name: 'DEFEND', score: 0.3, rationale: 'Hold',
+                { letter: 'k', rules_letter: 'k', name: 'DEFEND', score: 0.3, rationale: 'Hold',
                   target_id: null, spell_key: '', ai_choice: true,
                   plain: 'Defend', cost: '' },
-                { letter: 'counter', name: 'COUNTER SPELL Bram (2 MANA)', score: 0,
+                { letter: 'counter', rules_letter: 'counter', name: 'COUNTER SPELL Bram (2 MANA)', score: 0,
                   rationale: '+1 on the opposed roll', target_id: 7, target_name: 'Bram',
                   counter_mana: 2, spell_key: '', ai_choice: false,
                   plain: "Counter Bram's spell this turn, committing 2 mana",
                   cost: '2 mana, spent whether Bram casts or not' },
-                { letter: 'counter', name: 'COUNTER SPELL Bram (1 MANA)', score: 0,
+                { letter: 'counter', rules_letter: 'counter', name: 'COUNTER SPELL Bram (1 MANA)', score: 0,
                   rationale: '+0 on the opposed roll', target_id: 7, target_name: 'Bram',
                   counter_mana: 1, spell_key: '', ai_choice: false,
                   plain: "Counter Bram's spell this turn, committing 1 mana",
                   cost: '1 mana, spent whether Bram casts or not' },
-                { letter: 'counter', name: 'COUNTER SPELL Odo (1 MANA)', score: 0,
+                { letter: 'counter', rules_letter: 'counter', name: 'COUNTER SPELL Odo (1 MANA)', score: 0,
                   rationale: '+0 on the opposed roll', target_id: 8, target_name: 'Odo',
                   counter_mana: 1, spell_key: '', ai_choice: false,
                   plain: "Counter Odo's spell this turn, committing 1 mana",
@@ -3286,10 +3292,10 @@ describe('counterspell on the board (tarmar-engine #31)', () => {
             player: 'playeruser',
             is_you: true,
             candidates: [
-                { letter: 'k', name: 'DEFEND', score: 0.3, rationale: 'Hold',
+                { letter: 'k', rules_letter: 'k', name: 'DEFEND', score: 0.3, rationale: 'Hold',
                   target_id: null, spell_key: '', ai_choice: true,
                   plain: 'Defend', cost: '' },
-                { letter: 'h', name: 'CAST SPELL Fire Missile', score: 0,
+                { letter: 'h', rules_letter: 'h', name: 'CAST SPELL Fire Missile', score: 0,
                   rationale: 'Press the countered Fire Missile again', target_id: 4,
                   spell_key: 'fire_missile', escalate: true, ai_choice: false,
                   plain: 'Press your countered Fire Missile again at Ysolde',
@@ -3451,11 +3457,11 @@ describe('True Magic on the board (tarmar-engine #77, tarmar-studio #208)', () =
 
     const option = (fields) => ({ score: 0, rationale: 'weighed', ai_choice: false, ...fields });
     const cast = (spell, extra = {}) => option({
-        letter: 'h', name: `CAST SPELL ${spell}`, target_id: 2, target_name: 'Foe',
+        letter: 'h', rules_letter: 'h', name: `CAST SPELL ${spell}`, target_id: 2, target_name: 'Foe',
         spell_key: spell, plain: `Cast ${spell} at Foe`, cost: `cost of ${spell}`, ...extra,
     });
     const craft = (working, figure, extra = {}) => option({
-        letter: 'craft', name: `CRAFT WORKING ${working}`,
+        letter: 'craft', rules_letter: 'craft', name: `CRAFT WORKING ${working}`,
         target_id: figure ? figure[0] : null, target_name: figure ? figure[1] : '',
         spell_key: working, plain: `Begin crafting ${working}`,
         cost: `cost of ${working}`, ...extra,
@@ -3477,7 +3483,7 @@ describe('True Magic on the board (tarmar-engine #77, tarmar-studio #208)', () =
         return {
             combatant_id: 1, turn: 2, display_name: 'Mage', player: 'sam', is_you: true,
             candidates: [
-                option({ letter: 'c', name: 'DODGE', target_id: null, spell_key: '',
+                option({ letter: 'c', rules_letter: 'c', name: 'DODGE', target_id: null, spell_key: '',
                          plain: 'Dodge', cost: '' }),
                 cast('fire_missile', { ai_choice: true }),               // 1
                 cast('fire_missile', { true_cast: true }),               // 2
@@ -3530,7 +3536,7 @@ describe('True Magic on the board (tarmar-engine #77, tarmar-studio #208)', () =
         return {
             combatant_id: 1, turn: 3, display_name: 'Mage', player: 'sam', is_you: true,
             candidates: [
-                option({ letter: 'c', name: 'DODGE', target_id: null, spell_key: '',
+                option({ letter: 'c', rules_letter: 'c', name: 'DODGE', target_id: null, spell_key: '',
                          plain: 'Dodge', cost: '' }),
                 cast('shield', { target_id: null, target_name: '' }),
                 ...figures.map((figure) => craft(SEAR_ONE, figure, {
@@ -4641,7 +4647,7 @@ describe('initScoringToggle (#205)', () => {
         const pending = {
             combatant_id: 1, turn: 1, display_name: 'Duel 1 Archer', player: '',
             is_you: true,
-            candidates: [{ letter: 'D', name: 'DODGE', target_id: null,
+            candidates: [{ letter: 'D', rules_letter: 'D', name: 'DODGE', target_id: null,
                            plain: 'Dodge where you stand', score: 0.5,
                            score_text: '0.500', rationale: 'working' }],
         };
@@ -4763,6 +4769,48 @@ describe('control modes', () => {
             .toBe('the server says you play it');
     });
 
+    test('your own seat the AI plays is named as yours (#252)', () => {
+        // A seat no longer means play by hand: a maker sits in their own
+        // character under an automatic battle, and their card says the AI
+        // plays it for them, in the server's words.
+        document.body.innerHTML = '<div id="roster"></div>';
+        const roster = document.getElementById('roster');
+        battle.renderRoster(
+            roster,
+            sampleState([sampleCombatant()]),
+            undefined,
+            { 1: seat({
+                player: 'spencer',
+                is_you: true,
+                you_decide: true,
+                control_line: 'the server names spencer',
+                own_control_line: 'the server says it plays for you',
+            }) }
+        );
+        const line = roster.querySelector('.combatant-controller');
+        expect(line.textContent).toBe('the server says it plays for you');
+        expect(line.dataset.mode).toBe('automatic');
+    });
+
+    test('a Game Master reads the holder on a seat the AI plays (#252)', () => {
+        // He may act for the seat, but he does not sit in it, so the card
+        // carries the server's line naming its holder, not his own.
+        document.body.innerHTML = '<div id="roster"></div>';
+        const roster = document.getElementById('roster');
+        battle.renderRoster(
+            roster,
+            sampleState([sampleCombatant()]),
+            undefined,
+            { 1: seat({
+                player: 'spencer',
+                control_line: 'the server names spencer',
+                own_control_line: 'the server says it plays for you',
+            }) }
+        );
+        expect(roster.querySelector('.combatant-controller').textContent)
+            .toBe('the server names spencer');
+    });
+
     test('an automatic combatant says the AI plays it', () => {
         document.body.innerHTML = '<div id="roster"></div>';
         const roster = document.getElementById('roster');
@@ -4864,9 +4912,11 @@ describe('seat hand-offs on the roster (issue #853)', () => {
 
 describe('the hex picker (#819, #866)', () => {
     const MOVE_WITH_HEXES = {
-        letter: 'd', name: 'DROP', score: 0, rationale: 'advice',
+        letter: 'd', rules_letter: 'd', name: 'DROP', score: 0, rationale: 'advice',
         target_id: null, spell_key: '', plain: 'Drop prone', cost: '',
         destinations: [[1, 0], [0, 1], [-1, 0]],
+        // Each as the engine names a far hex (tarmar-engine #97), in order.
+        destination_bearings: ['1 hex east', '1 hex south-east', '1 hex west'],
     };
 
     function mountAwaitingPage(pending, seats = []) {
@@ -4898,7 +4948,12 @@ describe('the hex picker (#819, #866)', () => {
         expect(battle.sameHex([1, 2], [1, 2])).toBe(true);
         expect(battle.sameHex([1, 2], [2, 1])).toBe(false);
         expect(battle.sameHex([1, 2], null)).toBe(false);
-        expect(battle.hexLabel([-1, 3])).toBe('(-1, 3)');
+        // A hex is named by the bearing the server sent beside it (#97).
+        expect(battle.hexBearing(MOVE_WITH_HEXES, [0, 1])).toBe('1 hex south-east');
+        expect(() => battle.hexBearing(MOVE_WITH_HEXES, [2, 2]))
+            .toThrow('no bearing for hex 2,2');
+        expect(() => battle.hexBearing({ destinations: [[0, 1]] }, [0, 1]))
+            .toThrow('no bearing for hex 0,1');
     });
 
     test('renderArena draws a button per hex, the chosen one marked', () => {
@@ -4907,10 +4962,11 @@ describe('the hex picker (#819, #866)', () => {
         const onPick = jest.fn();
         battle.renderArena(svg, sampleState([sampleCombatant()]), {
             hexes: [[1, 0], [0, 1]], chosen: [0, 1], onPick,
+            label: (hex) => `label for ${hex}`,
         });
         const cells = svg.querySelectorAll('.arena-destination');
         expect(cells).toHaveLength(2);
-        expect(cells[0].getAttribute('aria-label')).toBe('Move to hex (1, 0)');
+        expect(cells[0].getAttribute('aria-label')).toBe('label for 1,0');
         expect(cells[1].classList.contains('is-chosen')).toBe(true);
         expect(cells[1].getAttribute('aria-pressed')).toBe('true');
         expect(svg.querySelectorAll('.arena-destination-mark')).toHaveLength(1);
@@ -4925,6 +4981,9 @@ describe('the hex picker (#819, #866)', () => {
         const svg = document.getElementById('arena');
         battle.renderArena(svg, sampleState([sampleCombatant()]));
         expect(svg.querySelector('.arena-destinations')).toBeNull();
+        expect(battle.destinationPicker(null, null, PANEL_WORDS, () => {})).toBeNull();
+        expect(battle.destinationPicker({ letter: 'k' }, null, PANEL_WORDS, () => {}))
+            .toBeNull();
     });
 
     test('selecting a placing option offers its hexes; picking one sends it', async () => {
@@ -4935,11 +4994,14 @@ describe('the hex picker (#819, #866)', () => {
         expect(arena.querySelector('.arena-destination')).toBeNull();
         panel.querySelector('.turn-option').click();
         expect(arena.querySelectorAll('.arena-destination')).toHaveLength(3);
+        // Each hex is named to a screen reader by its bearing (#97).
+        expect(arena.querySelector('[data-hex="1,0"]').getAttribute('aria-label'))
+            .toBe('turn_panel.move_hex 1 hex east');
         expect(panel.querySelector('.turn-destination-line').textContent)
             .toContain('turn_panel.pick_hex 3');
         arena.querySelector('[data-hex="0,1"]').dispatchEvent(new Event('click'));
         expect(panel.querySelector('.turn-destination-line').textContent)
-            .toBe('turn_panel.moving_to (0, 1)');
+            .toBe('turn_panel.moving_to 1 hex south-east');
         expect(arena.querySelector('.is-chosen').getAttribute('data-hex')).toBe('0,1');
         // Clearing leaves the option making its own move.
         panel.querySelector('.turn-destination-clear').click();
@@ -4980,7 +5042,7 @@ describe('the hex picker (#819, #866)', () => {
     test('changing the option drops the picked hex', () => {
         mountAwaitingPage(pendingWith([
             MOVE_WITH_HEXES,
-            { letter: 'k', name: 'DEFEND', score: 0.3, rationale: 'advice',
+            { letter: 'k', rules_letter: 'k', name: 'DEFEND', score: 0.3, rationale: 'advice',
               target_id: null, spell_key: '' },
         ]));
         battle.initBattlePage();
@@ -4998,7 +5060,7 @@ describe('the hex picker (#819, #866)', () => {
     test('a hex the engine refused is a notice for whoever chose it', () => {
         const events = [
             { actor: 'Mine', payload: { destination_refused: [1, 0] },
-              message: 'Mine cannot move to (1, 0): (1, 0) is not clear' },
+              message: 'Mine cannot move 1 hex east: that hex is not clear' },
             { actor: 'Theirs', payload: { destination_refused: [2, 0] }, message: 'no' },
             { actor: 'Mine', payload: {}, message: 'Mine attacks' },
         ];
@@ -5007,7 +5069,7 @@ describe('the hex picker (#819, #866)', () => {
             { display_name: 'Theirs', you_decide: false },
         ];
         expect(battle.refusedMoveNotices(events, seats))
-            .toEqual(['Mine cannot move to (1, 0): (1, 0) is not clear']);
+            .toEqual(['Mine cannot move 1 hex east: that hex is not clear']);
         expect(battle.refusedMoveNotices(undefined, undefined)).toEqual([]);
     });
 
@@ -5020,7 +5082,7 @@ describe('the hex picker (#819, #866)', () => {
         const panel = document.getElementById('turn-panel');
         panel.querySelector('.turn-option').click();
         document.querySelector('[data-hex="1,0"]').dispatchEvent(new Event('click'));
-        const refusal = 'Duel 1 Armoured Fighter cannot move to (1, 0): (1, 0) is not clear';
+        const refusal = 'Duel 1 Armoured Fighter cannot move 1 hex east: that hex is not clear';
         global.fetch = jest.fn().mockResolvedValue({
             ok: true,
             json: async () => ({
@@ -5047,7 +5109,7 @@ describe('the poll follows the pause, and only forwards (#9)', () => {
     const pauseFor = (combatantId, displayName, isYou) => ({
         combatant_id: combatantId, turn: 1, display_name: displayName,
         player: isYou ? '' : 'playeruser', is_you: isYou,
-        candidates: isYou ? [{ letter: 'D', name: 'DODGE', target_id: null }] : [],
+        candidates: isYou ? [{ letter: 'D', rules_letter: 'D', name: 'DODGE', target_id: null }] : [],
     });
 
     /** A page awaiting `pending` on turn 0, its panel polling the state URL. */
@@ -5112,8 +5174,8 @@ describe('the poll follows the pause, and only forwards (#9)', () => {
             const before = Object.assign(pauseFor(1, 'Duel 1 Archer', true), {
                 menu: 'menu-before',
                 candidates: [
-                    { letter: 'D', name: 'DODGE', target_id: null },
-                    { letter: 'K', name: 'DEFEND', target_id: null },
+                    { letter: 'D', rules_letter: 'D', name: 'DODGE', target_id: null },
+                    { letter: 'K', rules_letter: 'K', name: 'DEFEND', target_id: null },
                 ],
             });
             const panel = mountAwaitingPage(before);
@@ -5123,8 +5185,8 @@ describe('the poll follows the pause, and only forwards (#9)', () => {
             const rebuilt = Object.assign(pauseFor(1, 'Duel 1 Archer', true), {
                 menu: 'menu-after',
                 candidates: [
-                    { letter: 'A', name: 'ATTACK', target_id: 2 },
-                    { letter: 'D', name: 'DODGE', target_id: null },
+                    { letter: 'A', rules_letter: 'A', name: 'ATTACK', target_id: 2 },
+                    { letter: 'D', rules_letter: 'D', name: 'DODGE', target_id: null },
                 ],
             });
             global.fetch = jest.fn().mockResolvedValue({
@@ -5429,14 +5491,15 @@ describe('the turn panel writes only the server\'s words (#94)', () => {
     }
 
     const moves = [
-        { letter: 'a', name: 'MOVE', score: 0.2, rationale: 'Close', target_id: null,
-          spell_key: '', plain: 'Move', cost: '', destinations: [[0, 1], [1, 0]] },
-        { letter: 'j', name: 'ATTACK', score: 0.9, rationale: 'Strike', target_id: 2,
+        { letter: 'a', rules_letter: 'a', name: 'MOVE', score: 0.2, rationale: 'Close', target_id: null,
+          spell_key: '', plain: 'Move', cost: '', destinations: [[0, 1], [1, 0]],
+          destination_bearings: ['1 hex south-east', '1 hex east'] },
+        { letter: 'j', rules_letter: 'j', name: 'ATTACK', score: 0.9, rationale: 'Strike', target_id: 2,
           spell_key: '', plain: 'Attack', cost: '1 Fatigue', ai_choice: true },
     ];
 
     const cast = (spell, extra) => ({
-        letter: 'h', name: `CAST SPELL ${spell}`, score: 0, rationale: 'cast',
+        letter: 'h', rules_letter: 'h', name: `CAST SPELL ${spell}`, score: 0, rationale: 'cast',
         target_id: 2, spell_key: spell, plain: '', cost: '1 mana', ...extra,
     });
     const row = (spell, extra) => ({
@@ -5445,7 +5508,7 @@ describe('the turn panel writes only the server\'s words (#94)', () => {
     });
 
     const working = (key, extra) => ({
-        letter: 'craft', name: `CRAFT WORKING ${key}`, score: 0, rationale: 'craft',
+        letter: 'craft', rules_letter: 'craft', name: `CRAFT WORKING ${key}`, score: 0, rationale: 'craft',
         target_id: 2, target_name: '', spell_key: key, plain: '', cost: '1 mana', ...extra,
     });
     const workingRow = (key, extra) => ({
@@ -5481,7 +5544,7 @@ describe('the turn panel writes only the server\'s words (#94)', () => {
             }), { castOpen: true }),
             // A counter whose caster the menu does not name.
             draw(choosing([
-                { letter: 'counter', name: 'COUNTER', score: 0, rationale: 'counter',
+                { letter: 'counter', rules_letter: 'counter', name: 'COUNTER', score: 0, rationale: 'counter',
                   target_id: 7, counter_mana: 1, spell_key: '', cost: '1 mana' },
             ]), { selectedIndex: 0 }),
             // A True mage (tarmar-studio #208): a True cast, and a granted
@@ -5515,10 +5578,17 @@ describe('the turn panel writes only the server\'s words (#94)', () => {
                 }),
             }), {}),
         ].join('\n');
+        // The hex picker's own word is the arena's, not the panel's: each
+        // hex it marks is named by it (tarmar-engine #97).
+        document.body.innerHTML = '<svg id="arena"></svg>';
+        const arena = document.getElementById('arena');
+        battle.renderArena(arena, sampleState([sampleCombatant()]),
+            battle.destinationPicker(moves[0], null, PANEL_WORDS, () => {}));
+        const words = `${drawn}\n${seen(arena)}`;
         Object.keys(PANEL_WORDS).forEach((key) => {
             // Whole keys: "costs" is not found inside "costs_nothing".
             const drawnKey = new RegExp(`turn_panel\\.${key}(?!\\w)`);
-            expect([key, drawnKey.test(drawn)]).toEqual([key, true]);
+            expect([key, drawnKey.test(words)]).toEqual([key, true]);
         });
     });
 });

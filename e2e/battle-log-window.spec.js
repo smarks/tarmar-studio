@@ -13,7 +13,7 @@
  * back is there too. Nothing here is a toggle that forgets itself.
  */
 
-const { test, expect, createBattleViaSetup, advanceTurn } = require('./fixtures');
+const { test, expect, createBattleViaSetup, advanceTurn, escaped } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { rulingWords } = require('./rulings');
 
@@ -25,9 +25,8 @@ const { rulingWords } = require('./rulings');
  * @returns {boolean}
  */
 function readsAsAnOptionLine(text, optionLines) {
-    const escape = (part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     return Object.values(optionLines).some((line) => new RegExp(
-        `^${line.split(/\{[a-z]+\}/).map(escape).join('.+')}$`
+        `^${line.split(/\{[a-z]+\}/).map(escaped).join('.+')}$`
     ).test(text.trim()));
 }
 

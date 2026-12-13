@@ -13,24 +13,11 @@
  */
 
 const fs = require('fs');
-const { execSync } = require('child_process');
 const { test, expect, loginAs, TEST_ADMIN, TEST_USER } = require('./fixtures');
 const { refusal } = require('./refusals');
 const { ROLE_NAMES } = require('./role-names');
-
-function djangoShell(script) {
-    return execSync(`uv run python manage.py shell -c "${script.replace(/"/g, '\\"')}"`, {
-        cwd: process.cwd(),
-        encoding: 'utf8',
-        env: { ...process.env, DEBUG: 'true' },
-    });
-}
-
-function sessionIdFrom(output) {
-    const match = output.match(/SESSION (\d+)/);
-    expect(match, `no session id in: ${output}`).not.toBeNull();
-    return match[1];
-}
+const { sessionIdFrom } = require('./gm-session');
+const { readDjangoShell } = require('./django');
 
 // Invented excerpt text and chunk ids for the seeded canon entry (#225).
 const EXCERPT_MARKER = 'QUILLFERN-EXCERPT-7731';
@@ -50,13 +37,13 @@ function seedTranscript(username) {
     return `
 from django.contrib.auth import get_user_model
 from gm.models import GMPromptSnapshot, GMSession, GMTurnRecord
-user = get_user_model().objects.get(username='${username}')
+user = get_user_model().objects.get(username=${JSON.stringify(username)})
 session = GMSession.objects.create(user=user, name='Transcript E2E')
-session.history = [{'role': 'user', 'content': '${EXCERPT_MARKER} lies beneath the salt orchard.', 'kind': 'canon', 'chunk_ids': ['${EXCERPT_CHUNK_ID}']}, {'role': 'user', 'content': 'I push open the door.'}, {'role': 'assistant', 'content': 'The common room falls quiet.'}]
+session.history = [{'role': 'user', 'content': ${JSON.stringify(`${EXCERPT_MARKER} lies beneath the salt orchard.`)}, 'kind': 'canon', 'chunk_ids': [${JSON.stringify(EXCERPT_CHUNK_ID)}]}, {'role': 'user', 'content': 'I push open the door.'}, {'role': 'assistant', 'content': 'The common room falls quiet.'}]
 session.save()
 prompt = GMPromptSnapshot.objects.create(prompt_hash='e2e-transcript-' + str(session.pk), text='E2E SYSTEM PROMPT')
 GMTurnRecord.objects.create(session=session, user=user, outcome='ok', mode='play', model='e2e-model', prompt=prompt, user_message='I push open the door.', history_start=0, history_end=3)
-master_prompt = GMPromptSnapshot.objects.create(prompt_hash='e2e-transcript-gm-' + str(session.pk), text='${GAME_MASTER_PROMPT_MARKER}')
+master_prompt = GMPromptSnapshot.objects.create(prompt_hash='e2e-transcript-gm-' + str(session.pk), text=${JSON.stringify(GAME_MASTER_PROMPT_MARKER)})
 GMTurnRecord.objects.create(session=session, user=user, outcome='error', mode='aide', is_game_master=True, model='e2e-model', prompt=master_prompt, user_message='I light a lantern.', history_start=3, history_end=None, error='e2e')
 print('SESSION', session.pk)
 `.trim().replace(/\n/g, '; ');
@@ -79,7 +66,7 @@ async function downloadedText(download) {
 
 test.describe('GM chat — transcript download', () => {
     test('the Transcript button saves the whole session, hidden entries marked', async ({ page }) => {
-        const sessionId = sessionIdFrom(djangoShell(SEED_TRANSCRIPT));
+        const sessionId = sessionIdFrom(readDjangoShell(SEED_TRANSCRIPT));
         await loginAs(page, TEST_USER);
         await page.goto(`/tarmar/gm/?session=${sessionId}`);
         await expect(page.locator('.message.user')).toContainText('I push open the door.');
@@ -114,7 +101,7 @@ test.describe('GM chat — transcript download', () => {
     });
 
     test('a Game Master\'s file carries the canon excerpts and every prompt whole (issue #225)', async ({ page }) => {
-        const sessionId = sessionIdFrom(djangoShell(seedTranscript(TEST_ADMIN.username)));
+        const sessionId = sessionIdFrom(readDjangoShell(seedTranscript(TEST_ADMIN.username)));
         await loginAs(page, TEST_ADMIN);
         await page.goto(`/tarmar/gm/?session=${sessionId}`);
         await expect(page.locator('.message.user')).toContainText('I push open the door.');
@@ -135,7 +122,7 @@ test.describe('GM chat — transcript download', () => {
     });
 
     test('it saves again on every press, not only the first (issue #397)', async ({ page }) => {
-        const sessionId = sessionIdFrom(djangoShell(SEED_TRANSCRIPT));
+        const sessionId = sessionIdFrom(readDjangoShell(SEED_TRANSCRIPT));
         await loginAs(page, TEST_USER);
         await page.goto(`/tarmar/gm/?session=${sessionId}`);
         const requests = [];
@@ -156,7 +143,7 @@ test.describe('GM chat — transcript download', () => {
     });
 
     test('typing /transcript downloads the same file and adds nothing to the chat', async ({ page }) => {
-        const sessionId = sessionIdFrom(djangoShell(SEED_TRANSCRIPT));
+        const sessionId = sessionIdFrom(readDjangoShell(SEED_TRANSCRIPT));
         await loginAs(page, TEST_USER);
         await page.goto(`/tarmar/gm/?session=${sessionId}`);
         const userMessages = await page.locator('.message.user').count();

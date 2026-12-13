@@ -82,6 +82,28 @@ function readDjangoJson(script, tag) {
     return JSON.parse(line.slice(prefix.length));
 }
 
+/** Each run-fixed read's answer, by its tag and script, for this worker. */
+const answersReadOnce = new Map();
+
+/**
+ * As readDjangoJson, for a read of what cannot change under a running server
+ * (the loaded canon and its catalogs): the shell runs on this worker's first
+ * call only, and every later call gets that answer. A shell blocks the worker
+ * for about a second on a quiet machine and for four to nine under heavy load,
+ * and a spec that read the same canon once a test spent its timeout on it
+ * (issue #319, as #156). The answer is shared, so a caller must not change it.
+ * @param {string} script - prints ``tag + " " + json.dumps(...)`` once
+ * @param {string} tag - the line's first word
+ * @returns {any}
+ */
+function readDjangoJsonOnce(script, tag) {
+    const readKey = `${tag}\n${script}`;
+    if (!answersReadOnce.has(readKey)) {
+        answersReadOnce.set(readKey, readDjangoJson(script, tag));
+    }
+    return answersReadOnce.get(readKey);
+}
+
 /**
  * The address every Playwright worker reaches the dev server from, and so the
  * one the per-address limiters key on, unless a spec arrives from an address
@@ -162,6 +184,7 @@ module.exports = {
     runDjangoShell,
     readDjangoShell,
     readDjangoJson,
+    readDjangoJsonOnce,
     TEST_CLIENT_ADDRESS,
     specClientAddress,
     otherSpecClientAddress,

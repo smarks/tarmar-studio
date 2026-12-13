@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load static %}
+{% load static autosave_page %}
 
 {% block title %}Edit {{ party.name }}{% endblock %}
 
@@ -30,7 +30,7 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="{% static 'js/autosave.js' %}"></script>
+{% autosave_script %}
 <script nonce="{{ csp_nonce }}">
 initAutosave({
     updateUrl: '{% url "parties:update_field" party.pk %}',

@@ -23,8 +23,9 @@
 
 const { test, expect, loginAs, submitPassphrase, createBattleViaSetup } = require('./fixtures');
 const { runDjangoShell } = require('./django');
-const { specAccount, deleteSpecAccountsScript } = require('./accounts');
+const { specAccount, specAccountsScript, deleteSpecAccountsScript } = require('./accounts');
 const { uniqueName } = require('./unique-name');
+const { battleIdFromUrl } = require('./battle-turn');
 
 const makerFor = (testInfo) => specAccount('seatmaker', 'seatmaker-pass-180', testInfo);
 const holderFor = (testInfo) => specAccount('seatholder', 'seatholder-pass-180', testInfo);
@@ -32,19 +33,7 @@ const gameMasterFor = (testInfo) => specAccount('seatmaster', 'seatmaster-pass-1
 
 /** The three accounts, made afresh; the Game Master carries the DM role. */
 function createAccountsScript(maker, holder, gameMaster) {
-    return `
-from django.contrib.auth import get_user_model
-User = get_user_model()
-for username, password, is_dm in [
-    (${JSON.stringify(maker.username)}, ${JSON.stringify(maker.password)}, False),
-    (${JSON.stringify(holder.username)}, ${JSON.stringify(holder.password)}, False),
-    (${JSON.stringify(gameMaster.username)}, ${JSON.stringify(gameMaster.password)}, True),
-]:
-    user, _created = User.objects.get_or_create(username=username)
-    user.set_password(password)
-    user.is_dm = is_dm
-    user.save()
-`;
+    return specAccountsScript([maker, holder, { ...gameMaster, dm: true }]);
 }
 
 test.beforeEach(({}, testInfo) => {
@@ -92,7 +81,7 @@ test('the holder renames their lobby seat; the maker may not, a Game Master may'
         await loginAs(makerPage, maker);
         const battleName = uniqueName('Held seat');
         await createBattleViaSetup(makerPage, { name: battleName, fighters: 1, playerSeats: 1 });
-        const battleId = Number(makerPage.url().match(/\/battles\/(\d+)\//)[1]);
+        const battleId = battleIdFromUrl(makerPage);
 
         // The holder joins with a generated fighter.
         const holderPage = await holderContext.newPage();

@@ -21,25 +21,7 @@ const { uniqueName } = require('./unique-name');
 const { runDjangoShell, readDjangoShell } = require('./django');
 const { refusal, refusalFixedParts } = require('./refusals');
 const { ROLE_NAMES } = require('./role-names');
-
-/** A character for ``owner`` whose first turn on the board is their last. */
-function seedDyingCharacter(owner, name) {
-    runDjangoShell(`
-from django.contrib.auth import get_user_model
-from characters.models import Character
-
-owner = get_user_model().objects.get(username=${JSON.stringify(owner)})
-character = Character.objects.create(
-    user=owner, name=${JSON.stringify(name)},
-    strength=12, dexterity=12, intelligence=12, wisdom=12, constitution=12,
-    charisma=12, appearance_roll='3', height_roll='3', weight_roll='3',
-    fatigue_roll=7,
-)
-character.fatigue_damage = character.fatigue + 5
-character.body_damage = character.body + 200
-character.save()
-`);
-}
+const { sessionIdFrom, sendAndAwaitSavedReply, seedDyingCharacter } = require('./gm-session');
 
 /** A session for ``owner`` built by ``script`` (Python, ``session`` in scope). */
 function seedSession(owner, name, script) {
@@ -52,15 +34,7 @@ session = GMSession.objects.create(user=user, name=${JSON.stringify(name)}, mode
 ${script}
 print('SESSION', session.pk)
 `);
-    const match = output.match(/SESSION (\d+)/);
-    expect(match).not.toBeNull();
-    return match[1];
-}
-
-async function send(page, line) {
-    await page.fill('#user-input', line);
-    await page.press('#user-input', 'Enter');
-    await expect(page.locator('.message.assistant').last()).toContainText('nothing stirs', { timeout: 30000 });
+    return sessionIdFrom(output);
 }
 
 test.describe('GM session — the chat reads back as it was played', () => {
@@ -94,7 +68,7 @@ test.describe('GM session — the chat reads back as it was played', () => {
         await expect(page.locator('#session-name')).toHaveValue('New Session');
         await expect(entry.locator('.session-count')).toHaveText('0 msgs');
 
-        await send(page, 'I walk into the tavern and look for work.');
+        await sendAndAwaitSavedReply(page, 'I walk into the tavern and look for work.');
 
         await expect(page.locator('#session-name')).toHaveValue('I walk into the tavern and look for work.');
         await expect(entry.locator('.session-name')).toHaveText('I walk into the tavern and look for work.');
@@ -177,7 +151,7 @@ test.describe('GM session — the Characters pane draws every character one way'
         await page.click('#gm-character-attach');
         await page.waitForURL(/\/tarmar\/gm\/\?session=\d+$/);
         await page.click('#gm-panel-tab-characters');
-        await send(page, 'Roll up Pellam');
+        await sendAndAwaitSavedReply(page, 'Roll up Pellam');
 
         const built = page.locator('#gm-panel-characters .gm-draft', {
             has: page.locator('.gm-sheet-name', { hasText: 'Pellam' }),
@@ -335,8 +309,7 @@ test.describe('GM session — a correction being typed survives a turn (#16)', (
         const thread = await openCorrect(page, 'who took the iron box', 'who took the iron box, and why');
         await markCampaignContents(page);
 
-        await send(page, 'We wait by the shrine.');
-        await expect(page.locator('#send-btn')).toBeEnabled({ timeout: 30000 });
+        await sendAndAwaitSavedReply(page, 'We wait by the shrine.');
         await campaignRefetched(page);
 
         await expect(thread.locator('details.gm-hand-edit').first()).toHaveAttribute('open', '');
@@ -374,7 +347,7 @@ from gm.models import StoryThread
 StoryThread.objects.filter(session_id=${sessionId}, text='who took the iron box').update(resolved=True)
 `);
 
-        await send(page, 'We wait by the shrine.');
+        await sendAndAwaitSavedReply(page, 'We wait by the shrine.');
         await campaignRefetched(page);
 
         const notice = page.locator('#gm-panel-campaign [data-drafts-lost]');
@@ -421,7 +394,7 @@ print('SESSION', session.pk, 'THREAD', thread.pk)
         await loginAs(page, TEST_ADMIN);
         await page.goto(`/tarmar/gm/?session=${sessionId}`);
 
-        await send(page, `Close thread ${threadId} and walk to the shrine steps.`);
+        await sendAndAwaitSavedReply(page, `Close thread ${threadId} and walk to the shrine steps.`);
 
         await expect(page.locator('#messages')).not.toContainText('Not done');
         await expectTheMoveRan(page);
@@ -433,7 +406,7 @@ print('SESSION', session.pk, 'THREAD', thread.pk)
         await loginAs(page, TEST_ADMIN);
         await page.goto(`/tarmar/gm/?session=${sessionId}`);
 
-        await send(page, `Stubbornly close thread ${unknown} and walk to the shrine steps.`);
+        await sendAndAwaitSavedReply(page, `Stubbornly close thread ${unknown} and walk to the shrine steps.`);
 
         await expect(page.locator('#messages .dice-roll').filter({ hasText: 'Not done: closing a thread' })).toContainText(
             refusal('gm', 'executor', 'no_open_thread', { id: unknown }),

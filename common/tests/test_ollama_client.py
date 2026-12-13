@@ -12,7 +12,7 @@ timeout propagation, now that the exclusion has been lifted.
 import json
 import threading
 import time
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 import httpx
 from django.test import TestCase, override_settings
@@ -56,6 +56,11 @@ def _wire_stream(mock_stream: MagicMock, resp: MagicMock) -> None:
     mock_stream.return_value.__exit__.return_value = False
 
 
+# How long a refusal of ``format`` is trusted in these tests; the production
+# default lives in gm.model_config.
+KEPT_SECONDS = 600
+
+
 class StreamChatTest(TestCase):
     @patch("common.services.ollama_client.open_stream")
     def test_yields_content_and_skips_blank_and_contentless_lines(self, mock_stream):
@@ -84,6 +89,70 @@ class StreamChatTest(TestCase):
         result = list(ollama_client.stream_chat("llama3", []))
 
         self.assertEqual(result, ["a"])
+
+    @patch("common.services.ollama_client.open_stream")
+    def test_on_done_hears_how_the_reply_ended(self, mock_stream):
+        """``done_reason`` reaches the caller (tarmar-studio #251)."""
+        for sent, heard in (
+            ({"done_reason": "length"}, ollama_client.DONE_REASON_LENGTH),
+            ({"done_reason": "stop"}, "stop"),
+            ({}, ""),
+        ):
+            with self.subTest(sent=sent):
+                lines = [
+                    json.dumps({"message": {"content": "a"}}),
+                    json.dumps({"message": {"content": ""}, "done": True, **sent}),
+                ]
+                _wire_stream(mock_stream, _fake_stream_response(lines))
+                ended: list[str] = []
+
+                tokens = list(
+                    ollama_client.stream_chat("llama3", [], on_done=ended.append)
+                )
+
+                self.assertEqual(tokens, ["a"])
+                self.assertEqual(ended, [heard])
+
+    @patch("common.services.ollama_client.open_stream")
+    def test_an_error_line_after_the_200_is_raised(self, mock_stream):
+        """Ollama reports a failure inside a begun stream as a line of its own
+        (tarmar-studio #251); read past, the reply ended short and quietly."""
+        lines = [
+            json.dumps({"message": {"content": "The door"}}),
+            json.dumps({"error": "llama runner process has terminated"}),
+            json.dumps({"message": {"content": "never read"}, "done": True}),
+        ]
+        _wire_stream(mock_stream, _fake_stream_response(lines))
+        tokens: list[str] = []
+        ended: list[str] = []
+
+        with self.assertRaisesRegex(
+            ollama_client.StreamReportedError, "llama runner process has terminated"
+        ):
+            for token in ollama_client.stream_chat("llama3", [], on_done=ended.append):
+                tokens.append(token)
+
+        self.assertEqual(tokens, ["The door"])
+        self.assertEqual(ended, [])
+
+    @patch("common.services.ollama_client.open_stream")
+    def test_an_error_line_before_any_token_is_raised(self, mock_stream):
+        _wire_stream(
+            mock_stream, _fake_stream_response([json.dumps({"error": "out of memory"})])
+        )
+
+        with self.assertRaisesRegex(ollama_client.StreamReportedError, "out of memory"):
+            list(ollama_client.stream_chat("llama3", []))
+
+    @patch("common.services.ollama_client.open_stream")
+    def test_on_done_is_not_called_for_a_stream_that_never_finished(self, mock_stream):
+        lines = [json.dumps({"message": {"content": "a"}})]
+        _wire_stream(mock_stream, _fake_stream_response(lines))
+        ended: list[str] = []
+
+        list(ollama_client.stream_chat("llama3", [], on_done=ended.append))
+
+        self.assertEqual(ended, [])
 
     @patch("common.services.ollama_client.open_stream")
     def test_raises_on_http_error_status(self, mock_stream):
@@ -317,6 +386,7 @@ class ChatStructuredTest(TestCase):
             "llama3",
             self._build_messages,
             self.SCHEMA,
+            refusal_kept_seconds=KEPT_SECONDS,
             options={"temperature": 0},
             base_url="http://box:11434",
         )
@@ -346,7 +416,10 @@ class ChatStructuredTest(TestCase):
         mock_chat.side_effect = [refusal, '{"name": "Wren"}']
 
         reply = ollama_client.chat_structured(
-            "llama3", self._build_messages, self.SCHEMA
+            "llama3",
+            self._build_messages,
+            self.SCHEMA,
+            refusal_kept_seconds=KEPT_SECONDS,
         )
 
         self.assertEqual(reply, '{"name": "Wren"}')
@@ -354,7 +427,7 @@ class ChatStructuredTest(TestCase):
         self.assertEqual(
             second.args[1], [{"role": "user", "content": "schema in prompt"}]
         )
-        self.assertNotIn("response_format", second.kwargs)
+        self.assertIsNone(second.kwargs.get("response_format"))
 
     @patch("common.services.ollama_client.chat")
     def test_any_other_status_propagates(self, mock_chat):
@@ -363,7 +436,12 @@ class ChatStructuredTest(TestCase):
         )
 
         with self.assertRaises(httpx.HTTPStatusError):
-            ollama_client.chat_structured("llama3", self._build_messages, self.SCHEMA)
+            ollama_client.chat_structured(
+                "llama3",
+                self._build_messages,
+                self.SCHEMA,
+                refusal_kept_seconds=KEPT_SECONDS,
+            )
         self.assertEqual(mock_chat.call_count, 1)
 
 
@@ -661,11 +739,17 @@ class StreamDeadlineBeforeTheResponseTest(TestCase):
 
     @patch("common.services.ollama_client.open_stream")
     def test_the_read_timeout_is_held_to_the_time_left(self, mock_stream):
+        # The client's clock stands still, so the time left is exactly what
+        # the call was given: a real one let a loaded machine spend part of
+        # it before the client read it (the sweep of issue #155).
         _wire_stream(mock_stream, _fake_stream_response([]))
-        list(ollama_client.stream_chat("m", [], stop_at=time.monotonic() + 2))
-        read = mock_stream.call_args.kwargs["timeout"].read
-        self.assertLessEqual(read, 2)
-        self.assertGreater(read, 1)
+        now = time.monotonic()
+        with patch(
+            "common.services.ollama_client.time",
+            Mock(wraps=time, monotonic=lambda: now),
+        ):
+            list(ollama_client.stream_chat("m", [], stop_at=now + 2))
+        self.assertEqual(mock_stream.call_args.kwargs["timeout"].read, 2)
 
     @patch("common.services.ollama_client.open_stream")
     def test_a_read_timeout_at_the_deadline_is_the_deadline(self, mock_stream):
@@ -826,7 +910,11 @@ class ChatDeadlineTest(TestCase):
         mock_chat.side_effect = [refusal, "{}"]
 
         ollama_client.chat_structured(
-            "m", ChatStructuredTest._build_messages, {}, stop_at=1234.5
+            "m",
+            ChatStructuredTest._build_messages,
+            {},
+            refusal_kept_seconds=KEPT_SECONDS,
+            stop_at=1234.5,
         )
 
         self.assertEqual(
@@ -865,3 +953,332 @@ class HangUpFinishTest(TestCase):
         connection.shutdown.assert_called_once()
         self.assertTrue(hang_up.fired.is_set())
         self.assertTrue(hang_up.at_deadline)
+
+
+class HangUpRenewedTest(TestCase):
+    """A call sent again in another's place is hung up by the first's hang-up
+    (tarmar-studio #251)."""
+
+    @staticmethod
+    def arm(hang_up: ollama_client.HangUp) -> MagicMock:
+        """Arm ``hang_up`` with a stand-in socket, as at the response headers."""
+        connection = MagicMock()
+        response = MagicMock()
+        response.extensions = {"network_stream": MagicMock()}
+        response.extensions["network_stream"].get_extra_info.return_value = connection
+        hang_up._arm(response)
+        return connection
+
+    def test_a_hang_up_after_renewal_reaches_the_new_call(self):
+        first = ollama_client.HangUp()
+        first_socket = self.arm(first)
+        first._finish()
+        second = first.renewed()
+        second_socket = self.arm(second)
+
+        first.hang_up()
+
+        first_socket.shutdown.assert_not_called()
+        second_socket.shutdown.assert_called_once()
+        self.assertTrue(second.fired.is_set())
+
+    def test_a_hang_up_between_the_calls_is_carried_to_the_new_one(self):
+        """Asked after the first call ended and before the second was sent."""
+        first = ollama_client.HangUp()
+        first_socket = self.arm(first)
+        first._finish()
+        first.hang_up()
+        second = first.renewed()
+
+        second_socket = self.arm(second)
+
+        first_socket.shutdown.assert_not_called()
+        second_socket.shutdown.assert_called_once()
+        self.assertFalse(second.at_deadline)
+
+    def test_a_deadline_carried_over_still_says_it_was_the_deadline(self):
+        first = ollama_client.HangUp()
+        first._deadline_reached()
+        second = first.renewed()
+
+        self.arm(second)
+
+        self.assertTrue(second.fired.is_set())
+        self.assertTrue(second.at_deadline)
+
+    def test_a_new_call_nobody_hung_up_on_is_left_alone(self):
+        first = ollama_client.HangUp()
+        first._finish()
+        second = first.renewed()
+
+        second_socket = self.arm(second)
+
+        second_socket.shutdown.assert_not_called()
+
+
+def _streamed(*lines: dict) -> MagicMock:
+    """An ``open_stream`` context answering 200 with these NDJSON lines."""
+    response = MagicMock()
+    response.iter_lines.return_value = iter(json.dumps(line) for line in lines)
+    response.raise_for_status.return_value = None
+    context = MagicMock()
+    context.__enter__.return_value = response
+    context.__exit__.return_value = False
+    return context
+
+
+def _refused(status: int = ollama_client.STRUCTURED_OUTPUT_UNAVAILABLE_STATUS):
+    """An ``open_stream`` context whose answer is the status ``status``."""
+    response = MagicMock(status_code=status)
+    response.raise_for_status.side_effect = httpx.HTTPStatusError(
+        "structured output is unavailable", request=MagicMock(), response=response
+    )
+    context = MagicMock()
+    context.__enter__.return_value = response
+    context.__exit__.return_value = False
+    return context
+
+
+class StreamChatStructuredTest(TestCase):
+    """The plan's streamed, schema-held call, and the fallback it shares with
+    :func:`ollama_client.chat_structured` (tarmar-studio #251)."""
+
+    SCHEMA = {"type": "object", "properties": {"actions": {"type": "array"}}}
+
+    @staticmethod
+    def _build_messages(*, schema_in_prompt: bool = False) -> list[dict[str, str]]:
+        content = "schema in prompt" if schema_in_prompt else "plain"
+        return [{"role": "user", "content": content}]
+
+    def ask(self, **call) -> list[str]:
+        return list(
+            ollama_client.stream_chat_structured(
+                "qwen",
+                self._build_messages,
+                self.SCHEMA,
+                refusal_kept_seconds=KEPT_SECONDS,
+                **call,
+            )
+        )
+
+    @staticmethod
+    def payloads(mock_stream: MagicMock) -> list[dict]:
+        return [sent.kwargs["json"] for sent in mock_stream.call_args_list]
+
+    @patch("common.services.ollama_client.open_stream")
+    def test_the_schema_goes_as_format_on_a_stream(self, mock_stream):
+        mock_stream.side_effect = [
+            _streamed(
+                {"message": {"content": '{"actions"'}},
+                {"message": {"content": ": []}"}, "done": True, "done_reason": "stop"},
+            )
+        ]
+        ended: list[str] = []
+
+        tokens = self.ask(options={"num_predict": 9}, on_done=ended.append)
+
+        self.assertEqual(tokens, ['{"actions"', ": []}"])
+        self.assertEqual(ended, ["stop"])
+        (payload,) = self.payloads(mock_stream)
+        self.assertEqual(payload["format"], self.SCHEMA)
+        self.assertIs(payload["stream"], True)
+        self.assertIs(payload["think"], False)
+        self.assertEqual(payload["options"], {"num_predict": 9})
+        self.assertEqual(payload["messages"], self._build_messages())
+
+    @patch("common.services.ollama_client.open_stream")
+    def test_a_refusal_is_asked_again_without_format_before_any_token(
+        self, mock_stream
+    ):
+        mock_stream.side_effect = [
+            _refused(),
+            _streamed(
+                {"message": {"content": "{}"}, "done": True, "done_reason": "length"}
+            ),
+        ]
+        ended: list[str] = []
+
+        tokens = self.ask(on_done=ended.append)
+
+        self.assertEqual(tokens, ["{}"])
+        self.assertEqual(ended, [ollama_client.DONE_REASON_LENGTH])
+        refused, resent = self.payloads(mock_stream)
+        self.assertEqual(refused["format"], self.SCHEMA)
+        self.assertNotIn("format", resent)
+        self.assertEqual(
+            resent["messages"], self._build_messages(schema_in_prompt=True)
+        )
+
+    @patch("common.services.ollama_client.open_stream")
+    def test_a_refusal_is_remembered_so_later_calls_send_one_request(self, mock_stream):
+        """A refusing runner costs one refused request per process, not one per
+        turn."""
+        answer = {"message": {"content": "{}"}, "done": True}
+        mock_stream.side_effect = [_refused(), _streamed(answer), _streamed(answer)]
+
+        self.ask()
+        self.ask()
+
+        payloads = self.payloads(mock_stream)
+        self.assertEqual(len(payloads), 3)
+        self.assertNotIn("format", payloads[2])
+        self.assertEqual(
+            payloads[2]["messages"], self._build_messages(schema_in_prompt=True)
+        )
+
+    @patch("common.services.ollama_client.open_stream")
+    def test_the_refusal_is_remembered_for_that_model_only(self, mock_stream):
+        answer = {"message": {"content": "{}"}, "done": True}
+        mock_stream.side_effect = [_refused(), _streamed(answer), _streamed(answer)]
+
+        self.ask()
+        list(
+            ollama_client.stream_chat_structured(
+                "another-model",
+                self._build_messages,
+                self.SCHEMA,
+                refusal_kept_seconds=KEPT_SECONDS,
+            )
+        )
+
+        self.assertEqual(self.payloads(mock_stream)[2]["format"], self.SCHEMA)
+
+    @patch("common.services.ollama_client.open_stream")
+    def test_any_other_status_propagates_and_is_not_remembered(self, mock_stream):
+        answer = {"message": {"content": "{}"}, "done": True}
+        mock_stream.side_effect = [_refused(500), _streamed(answer)]
+
+        with self.assertRaises(httpx.HTTPStatusError):
+            self.ask()
+        self.ask()
+
+        self.assertEqual(
+            [("format" in payload) for payload in self.payloads(mock_stream)],
+            [True, True],
+        )
+
+    @patch("common.services.ollama_client.open_stream")
+    def test_format_is_asked_again_once_the_refusal_has_been_kept_its_time(
+        self, mock_stream
+    ):
+        """Ollama runs on another host, so an upgrade there that takes
+        ``format`` restarts nothing here: a refusal is trusted for its time
+        only (tarmar-studio #251)."""
+        answer = {"message": {"content": "{}"}, "done": True}
+        mock_stream.side_effect = [
+            _refused(),
+            _streamed(answer),
+            _streamed(answer),
+            _streamed(answer),
+        ]
+        refused_at = 1000.0
+        # The clock is read when the refusal is noted, then by each later call.
+        clock = Mock(
+            side_effect=[
+                refused_at,
+                refused_at + KEPT_SECONDS - 1,
+                refused_at + KEPT_SECONDS,
+            ]
+        )
+
+        with patch.object(ollama_client, "_now", clock):
+            self.ask()
+            self.ask()
+            self.ask()
+
+        self.assertEqual(
+            [("format" in payload) for payload in self.payloads(mock_stream)],
+            # Refused; resent; still trusted; its time is up, so asked again.
+            [True, False, False, True],
+        )
+
+    @patch("common.services.ollama_client.open_stream")
+    def test_a_refusal_is_logged_as_a_warning(self, mock_stream):
+        mock_stream.side_effect = [
+            _refused(),
+            _streamed({"message": {"content": "{}"}, "done": True}),
+        ]
+
+        with self.assertLogs("common.services.ollama_client", "WARNING") as logged:
+            self.ask()
+
+        (line,) = logged.output
+        self.assertIn("WARNING", line)
+        self.assertIn("qwen", line)
+        self.assertIn(f"{KEPT_SECONDS:g} s", line)
+
+    @patch("common.services.ollama_client.open_stream")
+    def test_an_error_line_in_a_held_stream_is_raised_not_resent(self, mock_stream):
+        """Only a refusal before the stream begins is answered by resending."""
+        mock_stream.side_effect = [
+            _streamed({"message": {"content": "{"}}, {"error": "runner crashed"})
+        ]
+
+        with self.assertRaisesRegex(
+            ollama_client.StreamReportedError, "runner crashed"
+        ):
+            self.ask()
+
+        self.assertEqual(mock_stream.call_count, 1)
+
+    def test_the_resent_request_takes_a_hang_up_the_callers_still_reaches(self):
+        sent_hang_ups: list[ollama_client.HangUp | None] = []
+
+        def stream_chat(model, messages, *, hang_up, response_format, **_call):
+            sent_hang_ups.append(hang_up)
+            if response_format is not None:
+                raise httpx.HTTPStatusError(
+                    "structured output is unavailable",
+                    request=MagicMock(),
+                    response=MagicMock(
+                        status_code=ollama_client.STRUCTURED_OUTPUT_UNAVAILABLE_STATUS
+                    ),
+                )
+            yield "{}"
+
+        callers = ollama_client.HangUp()
+        with patch.object(ollama_client, "stream_chat", stream_chat):
+            self.assertEqual(self.ask(hang_up=callers), ["{}"])
+
+        first, resent = sent_hang_ups
+        self.assertIs(first, callers)
+        self.assertIsNot(resent, callers)
+        assert resent is not None
+        callers.hang_up()
+        self.assertTrue(resent._wanted)
+
+
+class ChatStructuredRemembersTest(TestCase):
+    """``chat_structured`` shares the fallback, and so the memory of a refusal."""
+
+    @staticmethod
+    def _build_messages(*, schema_in_prompt: bool = False) -> list[dict[str, str]]:
+        content = "schema in prompt" if schema_in_prompt else "plain"
+        return [{"role": "user", "content": content}]
+
+    @patch("common.services.ollama_client.chat")
+    def test_after_a_refusal_it_asks_without_format_at_once(self, mock_chat):
+        refusal = httpx.HTTPStatusError(
+            "structured output is unavailable",
+            request=MagicMock(),
+            response=MagicMock(
+                status_code=ollama_client.STRUCTURED_OUTPUT_UNAVAILABLE_STATUS
+            ),
+        )
+        mock_chat.side_effect = [refusal, "first", "second"]
+
+        replies = [
+            ollama_client.chat_structured(
+                "llama3",
+                self._build_messages,
+                {},
+                refusal_kept_seconds=KEPT_SECONDS,
+            )
+            for _ in range(2)
+        ]
+
+        self.assertEqual(replies, ["first", "second"])
+        self.assertEqual(mock_chat.call_count, 3)
+        third = mock_chat.call_args_list[2]
+        self.assertIsNone(third.kwargs["response_format"])
+        self.assertEqual(third.args[1], self._build_messages(schema_in_prompt=True))

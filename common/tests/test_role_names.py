@@ -35,8 +35,10 @@ from common.role_names import (
     RoleNames,
     RoleNamesError,
     load_role_names,
+    role_names,
     role_placeholders,
 )
+from common.roles import with_role_names
 from common.test_helpers import BaseTestCase, tracked_text_files
 from gm.retrieval import EXCLUDED_CORPUS_DIRS
 from reference.paths import CANON_NON_PAGE_NAMES, DEFAULT_CANON_DIR, DM_RULES_DIR
@@ -420,6 +422,49 @@ class RolePlaceholdersTest(SimpleTestCase):
             },
         )
         self.assertEqual(set(role_placeholders(names)), set(ROLE_PLACEHOLDERS))
+
+
+#: Every role placeholder a configured sentence may use, written out so a
+#: placeholder dropped from ROLE_PLACEHOLDERS shows here.
+EACH_ROLE_PLACEHOLDER = ("game_master", "dm", "ai_game_master")
+
+
+class WithRoleNamesTest(SimpleTestCase):
+    """A configured sentence's roles are filled from the configuration, and
+    only from it (#247 review)."""
+
+    def test_each_role_is_filled_with_its_configured_name(self):
+        names = role_names()
+        self.assertEqual(
+            with_role_names("{game_master}|{dm}|{ai_game_master}"),
+            f"{names.human.formal}|{names.human.informal}|{names.ai.formal}",
+        )
+
+    def test_the_other_names_are_filled_from_the_fields_unchanged(self):
+        self.assertEqual(
+            with_role_names("{name} owes {coin} to the {dm}", name="Wren", coin=12),
+            f"Wren owes 12 to the {role_names().human.informal}",
+        )
+
+    def test_a_field_named_like_a_role_is_refused(self):
+        for placeholder in EACH_ROLE_PLACEHOLDER:
+            with self.subTest(placeholder=placeholder):
+                with self.assertRaises(TypeError):
+                    with_role_names(f"{{{placeholder}}}", **{placeholder: "alice"})
+
+    def test_the_filled_tag_fills_a_sentence_as_code_does(self):
+        """A template's {% filled %} goes through with_role_names too."""
+        template = Template("{% load wording %}{% filled sentence name=name %}")
+        self.assertEqual(
+            template.render(
+                Context({"sentence": "{name} and the {dm}", "name": "Wren"})
+            ),
+            with_role_names("{name} and the {dm}", name="Wren"),
+        )
+        with self.assertRaises(TypeError):
+            Template("{% load wording %}{% filled sentence dm=name %}").render(
+                Context({"sentence": "{dm}", "name": "alice"})
+            )
 
 
 class RoleNamesLoaderTest(SimpleTestCase):
@@ -827,5 +872,17 @@ class PagesReadTheConfiguredNamesTest(BaseTestCase):
             '"informal": "TK", "informal_plural": "TKs"}, '
             '"ai": {"formal": "Bot-Table Keeper", "formal_plural": "Bot-Table Keepers", '
             '"informal": "Bot-TK", "informal_plural": "Bot-TKs"}}</script>',
+            page,
+        )
+
+    def test_every_page_hands_scripts_each_placeholders_name(self):
+        """The block api.js's filledWithRoleNames fills a sentence's roles
+        from: the server's own placeholder mapping (#247 review)."""
+        self.login_dm()
+        page = self.client.get(reverse("gm:chat")).content.decode()
+        self.assertIn(
+            '<script id="role-placeholders" type="application/json">'
+            '{"ai_game_master": "Bot-Table Keeper", "dm": "TK", '
+            '"game_master": "Table Keeper"}</script>',
             page,
         )

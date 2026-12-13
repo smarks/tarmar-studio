@@ -100,6 +100,9 @@ EXPECTED_KEYS = {
     # The Weapon select's choices, in the panel's configured words (#297).
     "weaponChoice",
     "weaponChoiceInHand",
+    # What a roll or a pick says when a save before it was not kept, so it
+    # was not sent (issue #255 review).
+    "earlierSaveNotKept",
 }
 
 

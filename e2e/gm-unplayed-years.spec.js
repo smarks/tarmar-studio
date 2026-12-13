@@ -8,20 +8,11 @@
  */
 
 const { test, expect } = require('./fixtures');
+const { sseBody } = require('./gm-session');
 
 const NOTICE = 'No years of experience were played this turn: nothing was run on the server, '
     + 'so the character has none of the years, XP, coin or skills a reply may describe. '
     + 'Ask again for the years to be played.';
-
-function sseBody(fullResponse, notices) {
-    return [
-        `data: ${JSON.stringify({ token: fullResponse })}`,
-        '',
-        `data: ${JSON.stringify({ done: true, full_response: fullResponse, notices })}`,
-        '',
-        '',
-    ].join('\n');
-}
 
 test.describe('GM chat — years described but not played', () => {
     test('the reply carries a notice that stays', async ({ authenticatedPage: page }) => {
@@ -29,7 +20,7 @@ test.describe('GM chat — years described but not played', () => {
         await page.route('**/tarmar/gm/stream/', (route) => route.fulfill({
             status: 200,
             contentType: 'text/event-stream',
-            body: sseBody("I will now run Twain's 5 years as a campaigner.", [NOTICE]),
+            body: sseBody("I will now run Twain's 5 years as a campaigner.", { notices: [NOTICE] }),
         }));
 
         await page.fill('#user-input', 'Give Twain 5 years as a campaigner');

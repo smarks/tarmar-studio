@@ -31,6 +31,10 @@ from gm.retrieval import (
 GM_MODEL_ENV = "GM_MODEL"
 GM_NUM_CTX_ENV = "GM_NUM_CTX"
 GM_TEMPERATURE_ENV = "GM_TEMPERATURE"
+GM_RECAP_NUM_PREDICT_ENV = "GM_RECAP_NUM_PREDICT"
+GM_PLAN_NUM_PREDICT_ENV = "GM_PLAN_NUM_PREDICT"
+GM_NARRATE_NUM_PREDICT_ENV = "GM_NARRATE_NUM_PREDICT"
+GM_FORMAT_REFUSAL_SECONDS_ENV = "GM_FORMAT_REFUSAL_SECONDS"
 
 # The model production runs (datahorde's .env sets the same name). It is the
 # default so that a development server, which has no .env, asks the shared
@@ -55,6 +59,35 @@ FALLBACK_GM_MODEL = "qwen3:32b"
 # its next turn can run (issue #65).
 DEFAULT_GM_NUM_CTX = 65536
 DEFAULT_GM_TEMPERATURE = 0.8
+# The most tokens a session recap may run to (tarmar-studio #324). The recap
+# call had neither a cap nor ``think: false``, so the model thought before
+# writing: on 2026-12-08 a fold generated 2,058 to 3,023 tokens for a saved
+# recap of 780 to 1,050 characters, and took 112 to 124 s on an idle Mac Studio.
+# The recap is kept to ``gm.summary.MAX_SUMMARY_CHARS`` (2,000 characters,
+# about 500 tokens), so 512 leaves the length ``gm.summary.SUMMARY_REQUEST``
+# asks for room to overrun without letting a runaway reply hold the model
+# server. ``gm.services.write_session_recap`` sends it with ``think: false``.
+DEFAULT_GM_RECAP_NUM_PREDICT = 512
+# The most tokens a turn's plan and its narration may run to (tarmar-studio
+# #251). They save no time on an ordinary turn; they stop a runaway reply from
+# holding the one model server. Measured 2026-12-08 and reported on #251
+# (its 2026-12-09 comment): in the 115 of 132 production turns from
+# 2026-09-17 to 2026-12-04 whose token counts were recorded, the longest plan
+# was 225 tokens and the longest narration 398; in the behaviour check's 512
+# baseline calls the longest narration was 1,384 tokens, once, in the
+# ledger_numbers scenario.
+# A plan cut at its cap is asked for again, and a narration cut at its cap is
+# kept with a notice to the player (``[views] narration_cut``).
+DEFAULT_GM_PLAN_NUM_PREDICT = 512
+DEFAULT_GM_NARRATE_NUM_PREDICT = 1024
+# How long a runner's refusal of ``format`` (Ollama's 501) is trusted before
+# the GM asks with ``format`` again (tarmar-studio #251). Ollama runs on
+# another host than the app, so an upgrade there that brings structured
+# output restarts nothing here; for this long after a refusal each structured
+# call sends the schema in the prompt at once, then one call tries ``format``
+# again. An hour costs a refusing runner one refused request per worker an
+# hour, and an upgraded one an hour at most before it is used.
+DEFAULT_GM_FORMAT_REFUSAL_SECONDS = 3600
 
 #: The largest share of ``GM_NUM_CTX`` the GM system prompt may take (issue
 #: #907). The ceiling is in estimated tokens -- characters divided by four,
@@ -107,11 +140,25 @@ def system_prompt_token_ceiling(num_ctx: int) -> int:
 
 @dataclass(frozen=True)
 class GMModelConfig:
-    """The three knobs the GM sends to Ollama on every ``/api/chat`` call."""
+    """What the GM sends to Ollama on its ``/api/chat`` calls.
+
+    Attributes:
+        model: The model every call names.
+        num_ctx: The context window every call asks for.
+        temperature: The sampling temperature every call asks for.
+        recap_num_predict: The reply cap on a session recap's call only.
+        plan_num_predict: The reply cap on a turn's plan and replan calls.
+        narrate_num_predict: The reply cap on a turn's narration calls.
+        format_refusal_seconds: How long a refusal of ``format`` is trusted.
+    """
 
     model: str = DEFAULT_GM_MODEL
     num_ctx: int = DEFAULT_GM_NUM_CTX
     temperature: float = DEFAULT_GM_TEMPERATURE
+    recap_num_predict: int = DEFAULT_GM_RECAP_NUM_PREDICT
+    plan_num_predict: int = DEFAULT_GM_PLAN_NUM_PREDICT
+    narrate_num_predict: int = DEFAULT_GM_NARRATE_NUM_PREDICT
+    format_refusal_seconds: int = DEFAULT_GM_FORMAT_REFUSAL_SECONDS
 
     @classmethod
     def from_environ(cls, environ: Mapping[str, str] | None = None) -> "GMModelConfig":
@@ -120,7 +167,9 @@ class GMModelConfig:
         Unset or blank variables fall back to the defaults. A variable that is
         set but not parseable (``GM_NUM_CTX=lots``) raises ``ValueError`` naming
         the variable rather than silently using the default, so a typo in a
-        deploy environment fails at boot instead of at the first GM turn.
+        deploy environment fails at boot instead of at the first GM turn. A
+        reply cap below 1 is refused the same way: 0 would ask for an empty
+        reply, and Ollama takes -1 as no cap at all.
         """
         source = os.environ if environ is None else environ
         model = source.get(GM_MODEL_ENV, "").strip() or DEFAULT_GM_MODEL
@@ -128,11 +177,51 @@ class GMModelConfig:
         temperature = _parse_env_number(
             source, GM_TEMPERATURE_ENV, DEFAULT_GM_TEMPERATURE, float
         )
-        return cls(model=model, num_ctx=num_ctx, temperature=temperature)
+        return cls(
+            model=model,
+            num_ctx=num_ctx,
+            temperature=temperature,
+            recap_num_predict=_parse_env_positive_int(
+                source, GM_RECAP_NUM_PREDICT_ENV, DEFAULT_GM_RECAP_NUM_PREDICT
+            ),
+            plan_num_predict=_parse_env_positive_int(
+                source, GM_PLAN_NUM_PREDICT_ENV, DEFAULT_GM_PLAN_NUM_PREDICT
+            ),
+            narrate_num_predict=_parse_env_positive_int(
+                source, GM_NARRATE_NUM_PREDICT_ENV, DEFAULT_GM_NARRATE_NUM_PREDICT
+            ),
+            format_refusal_seconds=_parse_env_positive_int(
+                source,
+                GM_FORMAT_REFUSAL_SECONDS_ENV,
+                DEFAULT_GM_FORMAT_REFUSAL_SECONDS,
+            ),
+        )
 
     def options(self) -> dict[str, int | float]:
-        """The ``options`` object for the Ollama ``/api/chat`` payload."""
+        """The ``options`` object for an uncapped Ollama ``/api/chat`` call."""
         return {"num_ctx": self.num_ctx, "temperature": self.temperature}
+
+    def recap_options(self) -> dict[str, int | float]:
+        """The ``options`` for a session recap's call (tarmar-studio #324)."""
+        return self._capped(self.recap_num_predict)
+
+    def plan_options(self) -> dict[str, int | float]:
+        """The ``options`` for a turn's plan and replan calls (tarmar-studio #251)."""
+        return self._capped(self.plan_num_predict)
+
+    def narrate_options(self) -> dict[str, int | float]:
+        """The ``options`` for a turn's narration calls (tarmar-studio #251)."""
+        return self._capped(self.narrate_num_predict)
+
+    def _capped(self, num_predict: int) -> dict[str, int | float]:
+        """:meth:`options` with the reply capped at ``num_predict`` tokens.
+
+        ``num_predict`` is a per-request option, not one Ollama loads the model
+        with as it does ``num_ctx``: the cache warmer (:mod:`gm.warmup`) already
+        sends its own ``num_predict`` to warm the prompt cache that uncapped
+        turns then reuse.
+        """
+        return {**self.options(), "num_predict": num_predict}
 
 
 GM_RETRIEVAL_ENABLED_ENV = "GM_RETRIEVAL_ENABLED"
@@ -236,3 +325,25 @@ def _parse_env_number[NumberType: (int, float)](
         raise ValueError(
             f"{variable_name} must be a {parser.__name__}, got {raw_value!r}"
         ) from error
+
+
+def _parse_env_positive_int(
+    source: Mapping[str, str], variable_name: str, default: int
+) -> int:
+    """Read a whole-number variable that must be 1 or more.
+
+    Args:
+        source: The environment to read.
+        variable_name: The variable's name, used in the error.
+        default: The value when the variable is unset or blank.
+
+    Returns:
+        The variable's value, or ``default``.
+
+    Raises:
+        ValueError: The value is not a whole number, or is below 1.
+    """
+    value = _parse_env_number(source, variable_name, default, int)
+    if value < 1:
+        raise ValueError(f"{variable_name} must be 1 or more, got {value}")
+    return value

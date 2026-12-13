@@ -13,10 +13,7 @@
  * canon the dev server loaded.
  */
 
-const { readDjangoJson } = require('./django');
-
-// The loaded files, read the first time a spec asks.
-let loaded = null;
+const { readDjangoJson, readDjangoJsonOnce } = require('./django');
 
 /**
  * The loaded catalog and rules, for choosing what a spec seeds and picks.
@@ -25,13 +22,12 @@ let loaded = null;
  * items as the file holds them (``id`` added); ``gait_order`` the gaits,
  * fastest first; ``armour_restriction_codes`` each code's forbidden gaits;
  * ``missile_classes`` the Missile classes; ``defender_dodge`` the dodge
- * bounds. Read once per worker: the canon does not change under a running
- * server.
+ * bounds. Read once per worker (readDjangoJsonOnce): the canon does not
+ * change under a running server.
  * @returns {object}
  */
 function loadedEquipment() {
-    if (loaded) return loaded;
-    loaded = readDjangoJson(`
+    return readDjangoJsonOnce(`
 import json
 from characters.equipment_rules import CATALOG_GROUPS, equipment_catalog, equipment_rules
 catalog = equipment_catalog()
@@ -57,7 +53,6 @@ print("EQUIPMENT " + json.dumps({
     },
 }))
 `, 'EQUIPMENT');
-    return loaded;
 }
 
 /**
@@ -92,7 +87,7 @@ function item(id) {
  * @returns {{item: object, strength: number}}
  */
 function movementCostingLoad() {
-    return readDjangoJson(`
+    return readDjangoJsonOnce(`
 import json
 from characters.equipment_rules import equipment_catalog, equipment_rules
 from characters.models import MIN_ATTRIBUTE_VALUE
@@ -132,7 +127,7 @@ print("LOAD " + json.dumps({
  * is stored now: the load, the level's wording, the penalty, the restriction
  * label, the movement modifier, each gait's readout, the carrying capacity and
  * the purse.
- * @param {string | number} characterId
+ * @param {number} characterId
  * @returns {object}
  */
 function sheetValues(characterId) {
@@ -140,7 +135,7 @@ function sheetValues(characterId) {
 import json
 from characters.models import Character
 from characters.purse import format_purse
-character = Character.objects.get(pk=${Number(characterId)})
+character = Character.objects.get(pk=${characterId})
 print("SHEET " + json.dumps({
     "carried_weight": character.carried_weight,
     "encumbrance_label": character.encumbrance_label,
@@ -165,7 +160,7 @@ print("SHEET " + json.dumps({
  * @returns {{base: number, shield: number, total: number}}
  */
 function targetNumber(weaponId, armourTier, shieldId, dodge) {
-    return readDjangoJson(`
+    return readDjangoJsonOnce(`
 import json
 from characters import combat
 from characters.equipment import get_shield_bonus, get_weapon_class
@@ -186,7 +181,7 @@ print("TARGET " + json.dumps({
  * DEX, the word the breakdown names it by, the catalog expression's own
  * modifier, the expression with the bonus folded in, and both configured
  * words, so a spec can say which one it expected.
- * @param {string | number} characterId
+ * @param {number} characterId
  * @param {string} weaponId
  * @returns {{bonus: number, finesse: boolean, term: string, modifier: number,
  *   expression: string, strength_term: string, finesse_term: string}}
@@ -199,7 +194,7 @@ from characters.dice import parse_dice_expression
 from characters.equipment import get_item
 from characters.models import Character
 from characters.refusal_words import refusal_words
-character = Character.objects.get(pk=${Number(characterId)})
+character = Character.objects.get(pk=${characterId})
 item_data = get_item(${JSON.stringify(weaponId)})
 bonus = blow_damage_bonus(
     item_data,

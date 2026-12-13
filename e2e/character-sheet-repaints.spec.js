@@ -23,26 +23,29 @@ const { pinDice } = require('./dice');
 const {
     loadedEquipment, group, item, movementCostingLoad, sheetValues,
 } = require('./equipment-rules');
+const { markThePage, stillTheSamePage } = require('./page-mark');
 
 /**
  * Seed a character for the test user and return its id.
  * @param {string} name
- * @param {string} fields - Python keyword arguments, single-quoted strings
- *   only (the script goes through `manage.py shell -c "..."`).
+ * @param {string} fields - Python keyword arguments, spliced into the
+ *   seeding script as written (it reaches Django as one argument, through no
+ *   shell, so any quote is safe).
+ * @returns {number}
  */
 function seedCharacter(name, fields) {
     const output = readDjangoShell(`
 from django.contrib.auth import get_user_model
 from characters.models import Character
 from common.test_helpers import CHARACTER_DEFAULTS
-user = get_user_model().objects.get(username='${TEST_USER.username}')
-values = dict(CHARACTER_DEFAULTS, name='${name}')
+user = get_user_model().objects.get(username=${JSON.stringify(TEST_USER.username)})
+values = dict(CHARACTER_DEFAULTS, name=${JSON.stringify(name)})
 values.update(dict(${fields}))
 print('CHARACTER', Character.objects.create(user=user, **values).pk)
 `.trim().replace(/\n/g, '; '));
     const match = output.match(/CHARACTER (\d+)/);
     expect(match, `no character id in: ${output}`).not.toBeNull();
-    return match[1];
+    return Number(match[1]);
 }
 
 /**
@@ -52,7 +55,7 @@ print('CHARACTER', Character.objects.create(user=user, **values).pk)
  * capacity. The page is held to the server; that the server follows the
  * loaded rules is the Python tests' business.
  * @param {import('@playwright/test').Page} page
- * @param {string} characterId
+ * @param {number} characterId
  * @returns {Promise<object>} the server's values (``sheetValues``)
  */
 async function expectTheServersLoadAndGaits(page, characterId) {
@@ -184,7 +187,7 @@ test.describe('The sheet repaints without a reload', () => {
         const armour = [...restricting].sort((first, second) => first.weight - second.weight)[0];
         const forbidden = codes[armour.movement_restriction];
         const characterId = seedCharacter(uniqueName('Armoured'),
-            `equipment=[{'item_id': '${armour.id}', 'quantity': 1, 'equipped': True}]`);
+            `equipment=[{'item_id': ${JSON.stringify(armour.id)}, 'quantity': 1, 'equipped': True}]`);
         await loginAs(page, TEST_USER);
         await page.goto(`/tarmar/characters/${characterId}/`);
         const sheet = await expectTheServersLoadAndGaits(page, characterId);
@@ -400,7 +403,7 @@ test.describe('The sheet repaints without a reload', () => {
         await expect(page.locator('#revive-btn')).toBeHidden();
         await expect(page.locator('#magic-controls')).toBeVisible();
         await expect(playForm).toBeVisible();
-        await page.evaluate(() => { window.notReloaded = true; });
+        await markThePage(page);
 
         await pinDice(page, '**/add-years/', 3);
         await page.locator('#track-select').selectOption('campaigner');
@@ -417,13 +420,13 @@ test.describe('The sheet repaints without a reload', () => {
         await expect(page.locator('#revive-btn')).toBeVisible();
         await expect(page.locator('#magic-controls')).toBeHidden();
         await expect(playForm).toHaveCount(0);
-        expect(await page.evaluate(() => window.notReloaded)).toBe(true);
+        expect(await stillTheSamePage(page)).toBe(true);
 
         const newName = uniqueName('Late');
         await saveCell(page, 'name', newName);
         await expect(deathCard.locator('h3')).toHaveText(`${newName} died`);
         await expect(page).toHaveTitle(newName);
-        expect(await page.evaluate(() => window.notReloaded)).toBe(true);
+        expect(await stillTheSamePage(page)).toBe(true);
     });
 
     test('a rename names the character in every place the sheet prints it (#903)', async ({ page }) => {
@@ -435,11 +438,11 @@ from characters.models import Character
 from common.test_helpers import CHARACTER_DEFAULTS
 from gm.models import GMSession
 users = get_user_model().objects
-values = dict(CHARACTER_DEFAULTS, name='${uniqueName('Wounded')}')
-character = Character.objects.create(user=users.get(username='${TEST_USER.username}'), **values)
+values = dict(CHARACTER_DEFAULTS, name=${JSON.stringify(uniqueName('Wounded'))})
+character = Character.objects.create(user=users.get(username=${JSON.stringify(TEST_USER.username)}), **values)
 character.body_damage = character.body + (character.body + 1) // 2
 character.save()
-session = GMSession.objects.create(user=users.get(username='${TEST_ADMIN.username}'), name='Kell table')
+session = GMSession.objects.create(user=users.get(username=${JSON.stringify(TEST_ADMIN.username)}), name='Kell table')
 session.characters.add(character)
 print('CHARACTER', character.pk)
 `.trim().replace(/\n/g, '; '));
@@ -450,7 +453,7 @@ print('CHARACTER', character.pk)
         await page.goto(`/tarmar/characters/${characterId}/`);
         await expect(page.locator('#roll-survival-save-btn')).toBeVisible();
         await expect(page.locator('#sessions-holding')).toBeVisible();
-        await page.evaluate(() => { window.notReloaded = true; });
+        await markThePage(page);
 
         // A save that leaves the slot as it was leaves the element itself,
         // with whatever the viewer had chosen in it (#903 review).
@@ -472,7 +475,7 @@ print('CHARACTER', character.pk)
         await expect(page.locator(`#play-with-gm-${characterId} label[for="play-with-gm-session-${characterId}"]`))
             .toHaveText(`Take ${newName} to`);
         await expect(page.locator(`#play-with-gm-${characterId} form.play-with-gm`)).toBeVisible();
-        expect(await page.evaluate(() => window.notReloaded)).toBe(true);
+        expect(await stillTheSamePage(page)).toBe(true);
     });
 
     test('a player cannot start a skill no rule names (#862)', async ({ page }) => {

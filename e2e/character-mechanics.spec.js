@@ -36,9 +36,11 @@
 
 const {
     test, expect, loginAs, TEST_USER, TEST_ADMIN, createBattleViaSetup, postAsGameMaster,
-    characterIdFromUrl, seedCharacterFromExport, submitPassphrase,
-    untilAnswered,
+    postAllAsGameMaster, characterIdFromUrl, seedCharacterFromExport, seedCharactersFromExport,
+    submitPassphrase,
+    untilAnswered, untilLoadedAfter,
     POSTS,
+    breakdownValue,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { startCoverage } = require('./coverage');
@@ -88,10 +90,7 @@ async function rollAndChooseSchool(page, row) {
     await expect(page.locator('#learn-spell-select')).toHaveCount(0);
     await expect(page.locator('#learn-spell-note')).toBeVisible();
     await pinDice(page, '**/roll/magic_school/', SCHOOL_ROLL_SEED);
-    await Promise.all([
-        page.waitForEvent('load'),
-        page.locator('#roll-magic-school-btn').click(),
-    ]);
+    await untilLoadedAfter(page, POSTS.roll, () => page.locator('#roll-magic-school-btn').click());
     await expect(page.locator('#magic-school-roll')).toHaveText(
         `(d100 ${SEEDED_SCHOOL_FACE}: ${row.label}, ${row.schools.join(', ')})`
     );
@@ -99,10 +98,7 @@ async function rollAndChooseSchool(page, row) {
     await expect(page.locator('#choose-school-select option')).toHaveText(row.schools);
     const school = row.schools.find((name) => row.spells[name].length > 0);
     await page.locator('#choose-school-select').selectOption(school);
-    await Promise.all([
-        page.waitForEvent('load'),
-        page.locator('#choose-school-btn').click(),
-    ]);
+    await untilLoadedAfter(page, POSTS.chooseSchool, () => page.locator('#choose-school-btn').click());
     await expect(page.locator('#magic-school')).toHaveText(school);
     await expect(page.locator('#choose-school-select')).toHaveCount(0);
     await expect(page.locator('#learn-spell-select option')).toHaveCount(
@@ -191,20 +187,49 @@ function cents(amount) {
 }
 
 /**
- * The purse comes to ``target`` gp on the server, and the sheet's two purse
- * readouts print it as the server does (issue #75).
+ * The coin in a purse as the sheet prints it (``"20 gp"``), in whole cents.
+ * @param {string} printed
+ * @returns {number}
  */
-async function expectPurse(page, target) {
-    const characterId = characterIdFromUrl(page);
-    await expect.poll(() => cents(sheetValues(characterId).purse)).toBe(cents(target));
-    const printed = sheetValues(characterId).purse_text;
+function coinIn(printed) {
+    return cents(printed.replace(/[^0-9.]/g, ''));
+}
+
+/**
+ * The purse comes to ``target`` gp on the server, and the sheet's purse
+ * readout prints it as the server does (issue #75).
+ *
+ * Call it once the page has reloaded after the purse last moved: the record
+ * is then settled, so one read of it is the answer. Polling the record
+ * started a Django shell per try, seconds apiece on a loaded machine, and
+ * outran the test's timeout (issue #156).
+ */
+async function expectStoredPurse(page, target) {
+    const { purse, purse_text: printed } = sheetValues(characterIdFromUrl(page));
+    expect(cents(purse)).toBe(cents(target));
     await expect(page.locator('#purse')).toHaveText(printed);
-    return printed;
+}
+
+/**
+ * The equipment post ``answered`` left the purse at ``target`` gp, and the
+ * sheet's two purse readouts print it as the server answered (issue #75).
+ *
+ * The answer's purse is the server's words for the record as the post saved
+ * it, so no Django shell is needed to read it (issue #156).
+ * @param {import('@playwright/test').Page} page
+ * @param {import('@playwright/test').Response} answered
+ * @param {number} target
+ */
+async function expectAnsweredPurse(page, answered, target) {
+    const { purse: printed } = await answered.json();
+    expect(coinIn(printed)).toBe(cents(target));
+    await expect(page.locator('#purse')).toHaveText(printed);
+    await expect(page.locator('#equipment-purse')).toHaveText(printed);
 }
 
 /** Set the purse to exactly `target` gp, as a Game Master. */
 async function setPurse(page, browser, target) {
-    const held = Number((await page.locator('#purse').textContent()).replace(/[^0-9.]/g, ''));
+    const held = coinIn(await page.locator('#purse').textContent()) / 100;
     if (held !== target) {
         const moved = await postAsGameMaster(
             browser, `/tarmar/characters/${characterIdFromUrl(page)}/coin/`,
@@ -213,13 +238,7 @@ async function setPurse(page, browser, target) {
         expect(moved.status).toBe(200);
     }
     await page.reload();
-    await expectPurse(page, target);
-}
-
-function breakdownValue(page, label) {
-    return page
-        .locator(`#attack-breakdown li:has(.attack-label:text-is("${label}")) .attack-value`)
-        .first();
+    await expectStoredPurse(page, target);
 }
 
 test.describe('Sheet mechanics', () => {
@@ -235,10 +254,7 @@ test.describe('Sheet mechanics', () => {
 
         const tie = page.locator('.skill-row[data-skill="weapon"] .weapon-skill-tie');
         await tie.locator('select[name="item_id"]').selectOption('saber');
-        await Promise.all([
-            page.waitForEvent('load'),
-            tie.locator('.mechanics-submit').click(),
-        ]);
+        await untilLoadedAfter(page, POSTS.weaponSkill, () => tie.locator('.mechanics-submit').click());
         await expect(page.locator('.skill-row[data-skill="weapon (saber)"]')).toBeVisible();
         await expect(page.locator('.weapon-skill-tie')).toHaveCount(0);
 
@@ -374,16 +390,15 @@ test.describe('Sheet mechanics', () => {
 
         await page.locator('#equipment-category').selectOption('weapons');
         await page.locator('#equipment-item').selectOption('broadsword');
-        await untilAnswered(page, POSTS.equipmentAdd, () => page.locator('#add-equipment-btn').click());
-        const afterSword = await expectPurse(page, purse - sword);
-        await expect(page.locator('#equipment-purse')).toHaveText(afterSword);
+        const swordBought = await untilAnswered(page, POSTS.equipmentAdd, () => page.locator('#add-equipment-btn').click());
+        await expectAnsweredPurse(page, swordBought, purse - sword);
 
         // With the chainmail's price and a tenth over it is bought, and then
         // nothing that costs more than that tenth is.
         await page.locator('#equipment-category').selectOption('armor');
         await page.locator('#equipment-item').selectOption('chainmail');
-        await untilAnswered(page, POSTS.equipmentAdd, () => page.locator('#add-equipment-btn').click());
-        await expect(page.locator('#equipment-purse')).toHaveText(await expectPurse(page, leftOver));
+        const mailBought = await untilAnswered(page, POSTS.equipmentAdd, () => page.locator('#add-equipment-btn').click());
+        await expectAnsweredPurse(page, mailBought, leftOver);
         await page.locator('#equipment-category').selectOption('armor');
         await page.locator('#equipment-item').selectOption('chainmail');
         await untilAnswered(page, POSTS.equipmentAdd, () => page.locator('#add-equipment-btn').click(), { expectStatus: 400 });
@@ -397,7 +412,7 @@ test.describe('Sheet mechanics', () => {
         await untilAnswered(page, POSTS.equipmentRemove, () => page.locator('.notice-confirm button:has-text("Remove")').click());
         await expect(page.locator('.equipment-row', { hasText: 'Broadsword' })).toHaveCount(0);
         await page.reload();
-        await expectPurse(page, leftOver);
+        await expectStoredPurse(page, leftOver);
     });
 
     test('#774/#755/#18: a spell of the rolled school is learned, on the sheet and seated in battle', async ({ page, browser }) => {
@@ -430,10 +445,7 @@ test.describe('Sheet mechanics', () => {
         }
 
         await page.locator('#learn-spell-select').selectOption(spell);
-        await Promise.all([
-            page.waitForEvent('load'),
-            page.locator('#learn-spell-btn').click(),
-        ]);
+        await untilLoadedAfter(page, POSTS.learnSpell, () => page.locator('#learn-spell-btn').click());
         await expect(page.locator(`.known-spell[data-spell="${spell}"]`)).toBeVisible();
         await expect(page.locator('#free-points')).toHaveText('1');
 
@@ -553,10 +565,7 @@ test.describe('Sheet mechanics', () => {
         // The first tier learned, the second is offered and learned in turn.
         for (const [rung, freeAfter] of [[tierOne, '1'], [tierTwo, '0']]) {
             await page.locator('#learn-spell-select').selectOption(rung.key);
-            await Promise.all([
-                page.waitForEvent('load'),
-                page.locator('#learn-spell-btn').click(),
-            ]);
+            await untilLoadedAfter(page, POSTS.learnSpell, () => page.locator('#learn-spell-btn').click());
             await expect(page.locator(`.known-spell[data-spell="${rung.key}"]`)).toBeVisible();
             await expect(page.locator('#free-points')).toHaveText(freeAfter);
         }
@@ -580,66 +589,89 @@ test.describe('Sheet mechanics', () => {
         await expect(page.locator('#recent-changes-rows')).toContainText(`${taughtLine} (${note})`);
     });
 
-    test('#208: a Protection player learns Counter 1, then Counter 2, and a player of another school cannot', async ({ page, browser }) => {
-        const ladder = counterLadder();
-        test.skip(
-            !ladder.tableNamesSchool || ladder.otherSchool === null,
-            "the loaded canon's school table does not gate the Counters by school, so no player is refused one for their school"
-        );
-        const [counterOne, counterTwo] = ladder.rungs;
-        await loginAs(page, TEST_USER);
-        await importCharacter(page, uniqueName('Counter Climber'));
-        const characterId = characterIdFromUrl(page);
-        await setSchoolAsGameMaster(page, browser, characterId, ladder.school);
+    test.describe('#208 Counter ladder', () => {
+        /**
+         * The loaded canon's Counters and the refusals the test expects, read
+         * before it: its timeout is for the ladder, not for the shells reading
+         * the canon and the configured words, which a worker started afresh
+         * pays for again (issue #319).
+         */
+        let counters;
+        let refusals;
+        test.beforeAll(() => {
+            counters = counterLadder();
+            const [first, second] = counters.rungs;
+            refusals = {
+                lowerRungFirst: refusal('characters', 'magic', 'lower_rung_first', {
+                    spell: second.name, rung_below: second.below,
+                }),
+                neverCastCell: refusal('characters', 'magic', 'never_cast_cell'),
+                outsideSchool: counters.otherSchool === null ? null : refusal('characters', 'magic', 'outside_school', {
+                    spell: first.name, spell_school: counters.school, school: counters.otherSchool,
+                }),
+            };
+        });
 
-        // The first Counter is offered and the second is not; a hand-built
-        // POST for the second is refused in the configured words and spends
-        // nothing.
-        await expect(page.locator(`#learn-spell-select option[value="${counterOne.key}"]`)).toHaveCount(1);
-        await expect(page.locator(`#learn-spell-select option[value="${counterTwo.key}"]`)).toHaveCount(0);
-        const skipped = await learnSpellByHand(page, characterId, counterTwo.key);
-        expect(skipped.status).toBe(400);
-        expect(skipped.body.error).toBe(
-            refusal('characters', 'magic', 'lower_rung_first', { spell: counterTwo.name, rung_below: counterTwo.below })
-        );
-        await page.reload();
-        await expect(page.locator('#free-points')).toHaveText('2');
-
-        // Counter 1 learned, Counter 2 is offered and learned in turn, a
-        // point a rung. Each is listed as learned and never cast, with no
-        // mana cost and no roll, and the sheet offers neither to cast.
-        for (const [rung, freeAfter] of [[counterOne, '1'], [counterTwo, '0']]) {
-            await page.locator('#learn-spell-select').selectOption(rung.key);
-            await Promise.all([
-                page.waitForEvent('load'),
-                page.locator('#learn-spell-btn').click(),
-            ]);
-            const row = page.locator(`.known-spell[data-spell="${rung.key}"]`);
-            await expect(row).toBeVisible();
-            await expect(row.locator('.known-spell-never-cast')).toHaveText(
-                refusal('characters', 'magic', 'never_cast_cell')
+        test('#208: a Protection player learns Counter 1, then Counter 2, and a player of another school cannot', async ({ page, browser }) => {
+            test.skip(
+                !counters.tableNamesSchool || counters.otherSchool === null,
+                "the loaded canon's school table does not gate the Counters by school, so no player is refused one for their school"
             );
-            await expect(row.locator('td')).toHaveCount(4);
-            await expect(page.locator('#free-points')).toHaveText(freeAfter);
-        }
-        await expect(page.locator('#cast-spell')).toHaveCount(0);
+            const [counterOne, counterTwo] = counters.rungs;
+            // Both players seeded in one shell and given their schools in one
+            // Game Master sign-in (issue #319): a shell or a sign-in apiece spent
+            // the test's timeout under load. The seeding closes the worker
+            // accounts' rate windows, so copies of this test run back to back
+            // are not refused learn-spell for the copies before them.
+            const [characterId, outsiderId] = seedCharactersFromExport(TEST_USER, [
+                mechanicsCharacter(uniqueName('Counter Climber')),
+                mechanicsCharacter(uniqueName('Counter Outsider')),
+            ], { freshAllowances: [TEST_USER, TEST_ADMIN] });
+            const schoolsChosen = await postAllAsGameMaster(browser, [
+                { path: `/tarmar/characters/${characterId}/choose-school/`, body: { school: counters.school } },
+                { path: `/tarmar/characters/${outsiderId}/choose-school/`, body: { school: counters.otherSchool } },
+            ]);
+            expect(schoolsChosen.map((chosen) => chosen.status)).toEqual([200, 200]);
+            await loginAs(page, TEST_USER);
+            await page.goto(`/tarmar/characters/${characterId}/`);
+            await expect(page.locator('#magic-school')).toHaveText(counters.school);
 
-        // A player of another school: the first Counter is not offered, and
-        // the server refuses it by school, spending nothing.
-        await importCharacter(page, uniqueName('Counter Outsider'));
-        const outsiderId = characterIdFromUrl(page);
-        expect(outsiderId).not.toBe(characterId);
-        await setSchoolAsGameMaster(page, browser, outsiderId, ladder.otherSchool);
-        await expect(page.locator(`#learn-spell-select option[value="${counterOne.key}"]`)).toHaveCount(0);
-        const outside = await learnSpellByHand(page, outsiderId, counterOne.key);
-        expect(outside.status).toBe(400);
-        expect(outside.body.error).toBe(
-            refusal('characters', 'magic', 'outside_school', {
-                spell: counterOne.name, spell_school: ladder.school, school: ladder.otherSchool,
-            })
-        );
-        await page.reload();
-        await expect(page.locator('#free-points')).toHaveText('2');
-        await expect(page.locator(`.known-spell[data-spell="${counterOne.key}"]`)).toHaveCount(0);
+            // The first Counter is offered and the second is not; a hand-built
+            // POST for the second is refused in the configured words and spends
+            // nothing.
+            await expect(page.locator(`#learn-spell-select option[value="${counterOne.key}"]`)).toHaveCount(1);
+            await expect(page.locator(`#learn-spell-select option[value="${counterTwo.key}"]`)).toHaveCount(0);
+            const skipped = await learnSpellByHand(page, characterId, counterTwo.key);
+            expect(skipped.status).toBe(400);
+            expect(skipped.body.error).toBe(refusals.lowerRungFirst);
+            await page.reload();
+            await expect(page.locator('#free-points')).toHaveText('2');
+
+            // Counter 1 learned, Counter 2 is offered and learned in turn, a
+            // point a rung. Each is listed as learned and never cast, with no
+            // mana cost and no roll, and the sheet offers neither to cast.
+            for (const [rung, freeAfter] of [[counterOne, '1'], [counterTwo, '0']]) {
+                await page.locator('#learn-spell-select').selectOption(rung.key);
+                await untilLoadedAfter(page, POSTS.learnSpell, () => page.locator('#learn-spell-btn').click());
+                const row = page.locator(`.known-spell[data-spell="${rung.key}"]`);
+                await expect(row).toBeVisible();
+                await expect(row.locator('.known-spell-never-cast')).toHaveText(refusals.neverCastCell);
+                await expect(row.locator('td')).toHaveCount(4);
+                await expect(page.locator('#free-points')).toHaveText(freeAfter);
+            }
+            await expect(page.locator('#cast-spell')).toHaveCount(0);
+
+            // A player of another school: the first Counter is not offered, and
+            // the server refuses it by school, spending nothing.
+            await page.goto(`/tarmar/characters/${outsiderId}/`);
+            await expect(page.locator('#magic-school')).toHaveText(counters.otherSchool);
+            await expect(page.locator(`#learn-spell-select option[value="${counterOne.key}"]`)).toHaveCount(0);
+            const outside = await learnSpellByHand(page, outsiderId, counterOne.key);
+            expect(outside.status).toBe(400);
+            expect(outside.body.error).toBe(refusals.outsideSchool);
+            await page.reload();
+            await expect(page.locator('#free-points')).toHaveText('2');
+            await expect(page.locator(`.known-spell[data-spell="${counterOne.key}"]`)).toHaveCount(0);
+        });
     });
 });

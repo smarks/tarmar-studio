@@ -524,6 +524,28 @@
     }
 
     /**
+     * A configured sentence with its role names and its other {names} filled,
+     * as the server's common.roles.with_role_names fills it (#247 review):
+     * {game_master}, {dm} and {ai_game_master} take the names in the
+     * role-placeholders block base.html writes, and a value given under a
+     * role's name is refused, as it is there, since a role's name comes from
+     * the configuration, never from the caller.
+     * @param {string} sentence - e.g. "Reported for the {dm} to adjudicate"
+     * @param {Object<string, *>} [values] - each other name's value
+     * @returns {string}
+     */
+    function filledWithRoleNames(sentence, values = {}) {
+        const block = document.getElementById('role-placeholders');
+        if (!block) { throw new Error('The page has no role-placeholders block (base.html writes it)'); }
+        const roles = JSON.parse(block.textContent);
+        const clash = Object.keys(values).find((name) => Object.hasOwn(roles, name));
+        if (clash !== undefined) {
+            throw new TypeError(`{${clash}} is a role's name, filled from the configuration, not by the caller`);
+        }
+        return filledWords(sentence, { ...roles, ...values });
+    }
+
+    /**
      * Append a configured sentence to ``parent``, a value that is an element
      * (a name in bold) placed as itself and the rest as text (#94).
      * @param {Element} parent
@@ -619,6 +641,114 @@
         pagePolls.clear();
     }
 
+    /**
+     * A post the page's queue did not send, because a save or another change
+     * queued before it was refused, failed or got no answer (issue #255
+     * review). A roll or a
+     * pick made after a change is meant for the changed value, and is
+     * recorded once, so it is not made against the old one. The message is
+     * the page's configured words, for the caller to show as it shows a
+     * refusal.
+     */
+    class EarlierSaveNotKept extends Error {
+        constructor(message) {
+            super(message);
+            this.name = 'EarlierSaveNotKept';
+        }
+    }
+
+    /**
+     * What to tell the player about a post that was never sent: the
+     * configured words of an EarlierSaveNotKept, '' for any other failure,
+     * which the caller words as it always has.
+     * @param {*} error - What the post's promise rejected with.
+     * @returns {string}
+     */
+    function whyNotSent(error) {
+        return error instanceof EarlierSaveNotKept ? error.message : '';
+    }
+
+    // The page's autosave queue (autosave.js's enqueue), once initAutosave has
+    // run on the page; a page runs it once. Null on a page with no autosave
+    // fields, where nothing is saved for a post to wait on.
+    let pageSaveQueue = null;
+
+    /**
+     * Make `enqueue` the queue the page's other posts go through.
+     * @param {function(function(): Promise<*>, {needsEarlierSaves?: boolean, keptWhen?: function(*): (boolean|Promise<boolean>)}=): Promise<*>} enqueue
+     */
+    function registerPageSaveQueue(enqueue) {
+        pageSaveQueue = enqueue;
+    }
+
+    /**
+     * Whether a post's answer says the server kept the change: a 2xx status
+     * and `success: true` in the body. The page's queue judges by it each
+     * change it records (issue #255 review), so a roll queued behind a
+     * refused change is not made.
+     *
+     * It takes either answer those posts resolve to: postJson's {ok, data},
+     * or postWithCsrf's Response, whose body it reads from a clone so the
+     * caller can still read it.
+     * @param {{ok: boolean, data: object}|Response} answer
+     * @returns {Promise<boolean>} Rejects when a Response's body is not JSON.
+     */
+    async function answerSaysKept(answer) {
+        const body = 'data' in answer ? answer.data : await answer.clone().json();
+        return answer.ok === true && body.success === true;
+    }
+
+    /**
+     * Send a post once the page's saves made before it have settled
+     * (issue #255), or at once on a page with no autosave queue. For a post
+     * that changes nothing a roll is judged against.
+     * @param {function(): Promise<*>} send - Makes the post.
+     * @returns {Promise<*>} Settles as the post does.
+     */
+    function sendAfterPageSaves(send) {
+        return pageSaveQueue ? pageSaveQueue(send) : send();
+    }
+
+    /**
+     * Send a change as sendAfterPageSaves does, and have the queue record
+     * whether the server kept it (answerSaysKept), as it does a field's
+     * save: a roll or a pick queued behind a refused change is then not sent
+     * (issue #255 review). An equipment change, a pool, a ruling.
+     * @param {function(): Promise<*>} send - Makes the post.
+     * @returns {Promise<*>} Settles as the post does.
+     */
+    function sendChangeAfterPageSaves(send) {
+        return pageSaveQueue ? pageSaveQueue(send, { keptWhen: answerSaysKept }) : send();
+    }
+
+    /**
+     * Send a roll as sendAfterPageSaves does, but only if every change
+     * queued before it was kept: otherwise it is not sent, and the promise
+     * rejects with an EarlierSaveNotKept (issue #255 review). A roll is not
+     * recorded as a change: one refused (a Fatigue roll already made) leaves
+     * the record as it was, so the rolls behind it still go.
+     * @param {function(): Promise<*>} send - Makes the post.
+     * @returns {Promise<*>} Settles as the post does.
+     */
+    function sendAfterKeptSaves(send) {
+        return pageSaveQueue ? pageSaveQueue(send, { needsEarlierSaves: true }) : send();
+    }
+
+    /**
+     * Send a pick (a school, a spell learned, a Weapon skill's weapon, a
+     * skill point, a run of years) as sendAfterKeptSaves does, and record
+     * whether the server kept it, as sendChangeAfterPageSaves does: a pick
+     * changes the record a later roll is made against, so one refused holds
+     * back the rolls queued behind it.
+     * @param {function(): Promise<*>} send - Makes the post.
+     * @returns {Promise<*>} Settles as the post does.
+     */
+    function sendPickAfterKeptSaves(send) {
+        return pageSaveQueue
+            ? pageSaveQueue(send, { needsEarlierSaves: true, keptWhen: answerSaysKept })
+            : send();
+    }
+
     root.csrfToken = csrfToken;
     root.showFieldError = showFieldError;
     root.clearFieldError = clearFieldError;
@@ -642,6 +772,7 @@
     root.uiPrompt = uiPrompt;
     root.paintNameChrome = paintNameChrome;
     root.filledWords = filledWords;
+    root.filledWithRoleNames = filledWithRoleNames;
     root.appendFilledWords = appendFilledWords;
     root.pageNavigation = pageNavigation;
     root.startPagePoll = startPagePoll;
@@ -650,15 +781,25 @@
     root.reloadFromPoll = reloadFromPoll;
     root.stopPagePolls = stopPagePolls;
     root.roleName = roleName;
+    root.EarlierSaveNotKept = EarlierSaveNotKept;
+    root.whyNotSent = whyNotSent;
+    root.registerPageSaveQueue = registerPageSaveQueue;
+    root.answerSaysKept = answerSaysKept;
+    root.sendAfterPageSaves = sendAfterPageSaves;
+    root.sendChangeAfterPageSaves = sendChangeAfterPageSaves;
+    root.sendAfterKeptSaves = sendAfterKeptSaves;
+    root.sendPickAfterKeptSaves = sendPickAfterKeptSaves;
 
     // Export for testing (Node.js environment)
     if (typeof module !== 'undefined' && module.exports) {
         module.exports = {
             csrfToken, SCRIPT_CALLER_HEADERS, postWithCsrf, postJson, postForSuccess, bindCommitKeys, readCaret, putCaret, elementByFocusKey, formatSigned,
             requestHeld, holdRequest, paintHeldControl, setRenderedDisabled, submitButtonsOf,
-            uiNotify, uiConfirm, uiPrompt, paintNameChrome, pageNavigation, filledWords, appendFilledWords,
+            uiNotify, uiConfirm, uiPrompt, paintNameChrome, pageNavigation, filledWords, filledWithRoleNames, appendFilledWords,
             showFieldError, clearFieldError, FIELD_NETWORK_ERROR, roleName,
-            startPagePoll, stopPagePoll, pollRunning, reloadFromPoll, stopPagePolls
+            startPagePoll, stopPagePoll, pollRunning, reloadFromPoll, stopPagePolls,
+            EarlierSaveNotKept, whyNotSent, registerPageSaveQueue, answerSaysKept,
+            sendAfterPageSaves, sendChangeAfterPageSaves, sendAfterKeptSaves, sendPickAfterKeptSaves
         };
     }
 })(typeof globalThis !== 'undefined' ? globalThis : window);

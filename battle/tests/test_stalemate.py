@@ -335,10 +335,22 @@ class GoldenSeedsStillFinishTest(BaseTestCase):
         # the hash does not read: it covers the line of the option chosen,
         # and no choice moved. Nobody here is disarmed or chooses a MOVE,
         # and no menu holds a break away.
+        #
+        # Re-pinned for tarmar-engine #97 (a far hex named by its bearing,
+        # one wording for distance). No decision, die or other line changed:
+        # Yaria Hawkridge still wins at 23, in the same 529 lines. 11
+        # movement lines changed in their wording alone, 6 moves toward a
+        # target and 5 steps back: each counts its hexes as every other line
+        # does and names where it ended by its bearing from its start. Turn
+        # 1's "Ulfan Ashvale jogs 5 hex(es) toward Dorra Redfen, ending 5
+        # hex(es) from its start" reads "jogs 5 hexes toward Dorra Redfen,
+        # ending 5 hexes (3 north-west, 2 north-east) of its start", and
+        # Dorra's step back the same turn ends "2 hexes north", the compass
+        # point its two equal legs meet at.
         self.assertEqual(battle.turn_number, 23)
         self.assertEqual(
             stream_hash(battle),
-            "500e642f3660eda11a8f7cd11b5be4b9fc9ac2a18a1f0edab190edee2a285879",
+            "084e53d9aea434db36fd634071871e4beddb62ec5f60e7931accc1d1d18bc209",
         )
 
     def test_classic_golden_seed_unchanged(self):

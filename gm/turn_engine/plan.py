@@ -56,6 +56,7 @@ from ..models import (
 )
 from ..refusal_words import refusal_words
 from ..rules_lookup import MAX_SUBJECT_CHARS, MAX_TRACK_CHARS
+from .plan_shape import ACTION_KEY, ACTIONS_KEY, PLAN_OUTLINE
 from .policy import (
     ACTION_NAMES,
     REASON_ACTION_UNREADABLE,
@@ -67,6 +68,38 @@ from .policy import (
 #: The most actions one plan may hold. A turn asking for more is a plan gone
 #: wrong, not a table's real request.
 MAX_ACTIONS = 16
+
+#: The JSON schema a planning call is constrained to (tarmar-studio #251):
+#: the shape :func:`read_plan` reads before any action's own fields, built
+#: from the same names. An object with an ``actions`` list, each entry an
+#: object naming one of :data:`~gm.turn_engine.policy.ACTION_NAMES`. That
+#: rules out at the source the plan errors of a reply that is not JSON,
+#: has no ``actions`` list, or names an action there is none of. The
+#: fields of each kind of action are read by :class:`_ActionReader`, whose
+#: checks are code rather than a table, so they are left open here and read
+#: after as before: a constrained reply can still be wrong, and the reader
+#: still says so. They are left open by saying so (``additionalProperties``):
+#: a decoder may take an unsaid one as closed, which would leave each action
+#: its name and nothing else. ``MAX_ACTIONS`` is left to the reader too: not
+#: every constrained decoder takes ``maxItems``, and a schema the runner
+#: cannot compile fails the call rather than falling back.
+PLAN_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        ACTIONS_KEY: {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    ACTION_KEY: {"type": "string", "enum": list(ACTION_NAMES)}
+                },
+                "required": [ACTION_KEY],
+                "additionalProperties": True,
+            },
+        }
+    },
+    "required": [ACTIONS_KEY],
+}
 
 #: The most separate rolls one ``roll`` action may ask for (``3d6 x6``).
 MAX_ROLL_TIMES = 6
@@ -336,7 +369,7 @@ class PlannedAction:
 
     def as_payload(self) -> dict[str, Any]:
         """The action as the event log keeps it: only the fields it set."""
-        payload: dict[str, Any] = {"action": self.action}
+        payload: dict[str, Any] = {ACTION_KEY: self.action}
         for name, value in (
             ("character_id", self.character_id),
             ("new_character_ref", self.new_character_ref),
@@ -570,7 +603,7 @@ def _json_object(raw: str) -> tuple[Any, str]:
     except json.JSONDecodeError as error:
         return None, (
             f"the reply is not JSON ({error.msg} at character {error.pos}); "
-            'reply with only the JSON object {"actions": [...]}'
+            f"reply with only the JSON object {PLAN_OUTLINE}"
         )
 
 
@@ -798,7 +831,7 @@ def _read_action(
     where = f"action {index}"
     if not isinstance(entry, Mapping):
         return None, [f"{where}: each action must be a JSON object"]
-    name = entry.get("action")
+    name = entry.get(ACTION_KEY)
     if name not in ACTION_NAMES:
         return None, [
             f"{where}: unknown action {name!r}; the actions are "
@@ -1287,14 +1320,14 @@ def read_plan(
     if error:
         return PlanReading(errors=(error,))
     if not isinstance(document, Mapping) or not isinstance(
-        document.get("actions"), list
+        document.get(ACTIONS_KEY), list
     ):
         return PlanReading(
             errors=(
-                'a plan is a JSON object with an "actions" list: {"actions": [...]}',
+                f'a plan is a JSON object with an "{ACTIONS_KEY}" list: {PLAN_OUTLINE}',
             )
         )
-    entries = document["actions"]
+    entries = document[ACTIONS_KEY]
     if len(entries) > MAX_ACTIONS:
         return PlanReading(errors=(f"a plan holds at most {MAX_ACTIONS} actions",))
     started: dict[str, NewCharacter] = {}
@@ -1309,7 +1342,7 @@ def read_plan(
                 errors.extend(action_errors)
                 continue
             set_aside.extend(action_errors)
-            name = entry.get("action") if isinstance(entry, Mapping) else None
+            name = entry.get(ACTION_KEY) if isinstance(entry, Mapping) else None
             if name in ACTION_NAMES:
                 actions.append(_unreadable(name, policy))
             continue

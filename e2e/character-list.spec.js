@@ -16,7 +16,7 @@ const {
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { readDjangoShell, runDjangoShell } = require('./django');
-const { specAccount, deleteSpecAccountsScript } = require('./accounts');
+const { specAccount, specAccountsScript, deleteSpecAccountsScript } = require('./accounts');
 
 // The owner of the deleted row the manager test reads, named for the worker
 // and the repeat (issue #889, #949).
@@ -268,13 +268,11 @@ test.describe('Manager Character List', () => {
         // pages at 50 with deleted rows last, so in a single-worker run it fell
         // to page 2 and this test found nothing (issue #949).
         const owner = ghostOwnerFor(testInfo);
-        const seeded = readDjangoShell(`
+        const seeded = readDjangoShell(`${deleteSpecAccountsScript([owner])}${specAccountsScript([owner])}
 from django.contrib.auth import get_user_model
 from django.utils import timezone
 from common.test_helpers import create_character
-User = get_user_model()
-User.objects.filter(username=${JSON.stringify(owner.username)}).delete()
-owner = User.objects.create_user(username=${JSON.stringify(owner.username)}, password=${JSON.stringify(owner.password)})
+owner = get_user_model().objects.get(username=${JSON.stringify(owner.username)})
 ghost = create_character(owner, name='Old Ghost')
 ghost.is_deleted = True
 ghost.deleted_at = timezone.now()

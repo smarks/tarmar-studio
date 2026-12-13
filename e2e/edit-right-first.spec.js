@@ -11,9 +11,9 @@
  * afterwards, so the suite's shared accounts are left as other specs expect.
  */
 
-const { test, expect, createCharacter } = require('./fixtures');
+const { test, expect, createCharacter, characterIdFromUrl } = require('./fixtures');
 const { readDjangoShell, runDjangoShell } = require('./django');
-const { specAccount, deleteSpecAccountsScript } = require('./accounts');
+const { specAccount, specAccountsScript, deleteSpecAccountsScript } = require('./accounts');
 const { uniqueName } = require('./unique-name');
 
 const strangerFor = (testInfo) => specAccount('bodystranger', 'bodystranger-pass-182', testInfo);
@@ -34,12 +34,10 @@ async function postRaw(page, path, body) {
 
 /** The stranger's account and one character of theirs, made in one shell run. */
 function createStrangerWithCharacter(account, name) {
-    const output = readDjangoShell(`
+    const output = readDjangoShell(`${specAccountsScript([account])}
 from django.contrib.auth import get_user_model
 from common.test_helpers import create_character
-user, _created = get_user_model().objects.get_or_create(username=${JSON.stringify(account.username)})
-user.set_password(${JSON.stringify(account.password)})
-user.save()
+user = get_user_model().objects.get(username=${JSON.stringify(account.username)})
 character = create_character(user, name=${JSON.stringify(name)})
 print('CHARACTER', character.pk)
 `);
@@ -56,7 +54,7 @@ test('a bad body at another player\'s character is 403, at your own 400', async 
         // The page's own character, made as every spec makes one, so it is
         // the signed-in player's.
         await createCharacter(page);
-        const mine = Number(page.url().match(/\/characters\/(\d+)\//)[1]);
+        const mine = characterIdFromUrl(page);
 
         expect(await postRaw(page, `/tarmar/characters/${theirs}/update-field/`, '{not json')).toBe(403);
         expect(await postRaw(page, `/tarmar/characters/${mine}/update-field/`, '{not json')).toBe(400);

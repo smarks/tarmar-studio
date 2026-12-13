@@ -65,6 +65,15 @@ nobody_sets = "{field} is not something anyone sets by hand."
 # pages that is Arcane. What a player whose character does not hold the skill
 # is told. {skill}: the skill, as the record stores it.
 game_master_started_skill = "Only a Game Master can start {skill}, which is learned by invitation; a character who holds it raises it with their own points"
+# The survival save off the board (issue #839 and its review). Each may name the
+# roles: {game_master}, {dm}, {ai_game_master} (common.role_names).
+# Why there is no save to roll: the character is not down far enough.
+no_survival_save_due = "No survival save is due: that is rolled only while a pool is at or below minus half its starting value"
+# Why a player rolls no second save against the same wounds.
+survival_save_already_rolled = "The survival save for these wounds is already rolled; the next is rolled when the pools change, or when a {game_master} calls for one"
+# Why the sheet rolls no save for a character on a live board, whose own turn
+# rolls it. {name}: the character's name.
+survival_save_on_the_board = "{name} is fighting on the board, which rolls the survival save each turn itself"
 
 # The purse (issue #136): how it prints, the history lines a coin movement
 # writes, and why a purchase is refused. {coin} is an amount already printed
@@ -453,6 +462,11 @@ modifier_set_by = "{modifier} modifier set by a Game Master"
 # the log keeps, {dropped} how many earlier ones are gone (1 or more, so the
 # sentence states it as a count rather than agreeing a plural with it).
 dice_log_dropped = "The dice log keeps the latest {kept} lines, so this is not every roll the character made. Earlier lines dropped: {dropped}."
+# A roll or a pick the sheet did not send, because a change the player made
+# just before it was refused or not saved (issue #255 review): made against
+# the old value it would fix a result they did not mean, which cannot be
+# rolled again.
+earlier_save_not_kept = "Your earlier change was not saved, so nothing was rolled or chosen. Fix that change, then try again."
 
 # characters.attack's words: why the attack panel's endpoint refuses a weapon
 # it cannot resolve. The panel does not offer one, so a hand-built request
@@ -510,8 +524,9 @@ strength_bonus = "{term} damage bonus: {bonus}"
 armour = "armour: {raw_total} - {applied} stops = {final}"
 
 # The sheet's Attack Resolution panel (issue #297): its heading, the form's
-# labels and the sentences around it. {dm} and {game_master} are the role
-# names (config/role-names.toml), filled in by the page.
+# labels and the sentences around it. A sentence may name the roles:
+# {game_master}, {dm}, {ai_game_master} (config/role-names.toml), filled in by
+# the page.
 [attack_panel]
 heading = "Attack Resolution"
 # A weapon in the Weapon select, as the sheet writes it and as an equipment
@@ -589,6 +604,7 @@ damage_through_label = "Damage through"
 severe_label = "Severe"
 severe_line = "Confirmed severe critical"
 bleeding_label = "Bleeding"
+# May name the roles: {game_master}, {dm}, {ai_game_master}.
 bleeding_line = "Reported for the {dm} to adjudicate"
 reaches_body_label = "Reaches Body"
 reaches_body_yes = "yes"

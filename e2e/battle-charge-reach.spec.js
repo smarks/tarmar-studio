@@ -16,6 +16,7 @@ const { test, expect, createBattleViaSetup, escaped, advanceTurn, confirmTurn } 
 const { uniqueName } = require('./unique-name');
 const { readDjangoShell } = require('./django');
 const { menuWords, menuLine, sentencePattern, tarmarOdds } = require('./turn-menu');
+const { battleIdFromUrl, optionRow } = require('./battle-turn');
 
 /**
  * Put the battle's first figure at the centre, the second three hexes off
@@ -85,14 +86,12 @@ async function openTheChoosersMenu(page, withFar) {
         seed: 42,
         controlMode: 'manual',
     });
-    const battleId = Number(new URL(page.url()).pathname.match(/battles\/(\d+)\//)[1]);
+    const battleId = battleIdFromUrl(page);
     const names = wallOffTheNearerEnemy(battleId, withFar);
     await page.reload();
     await advanceTurn(page);
     await expect(page.locator('#advance-turn')).toHaveText(`Waiting on ${names.chooser}'s move`);
-    const charges = page.locator('#turn-panel .turn-option').filter({
-        has: page.locator('.turn-option-name', { hasText: /^CHARGE ATTACK$/ }),
-    });
+    const charges = optionRow(page, 'CHARGE ATTACK');
     return { ...names, charges };
 }
 
@@ -123,7 +122,7 @@ test.describe('The CHARGE rows', () => {
 
         await chargeIt(page, charges);
         await expect(page.locator('.battle-event', {
-            hasText: new RegExp(`${chooser} jogs \\d+ hex\\(es\\) toward ${far}`),
+            hasText: new RegExp(`${chooser} jogs \\d+ hex(es)? toward ${far}`),
         })).toHaveCount(1);
         // The charge lands: the engine's attack line names Far, and no line
         // says the chooser's charge fell short (the rooted Near's own may).

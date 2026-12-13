@@ -73,7 +73,7 @@ from common.pickers import NO_SUCH_PICKER, asked_for, picker_body_response
 from common.refusal_words import refusal_words as common_refusal_words
 from common.seeds import InvalidSeed, parse_seed
 
-from . import agreement, control, magic_bounds, profiles, working_grants
+from . import agreement, control, magic_bounds, profiles, turn_menu, working_grants
 from .access import (
     Actor,
     actor_of,
@@ -1317,8 +1317,9 @@ def seat_summaries(battle, actor: Actor) -> list[dict]:
                 "effective_control_mode": control.effective_mode(battle, combatant),
                 "controller": control.controller_label(battle, combatant),
                 "control_line": control.mode_line(battle, combatant),
-                # What the card says instead when this viewer plays it by hand.
-                "own_control_line": control.own_manual_line(),
+                # What the card says instead on this viewer's own figure: the
+                # one they play by hand, or the seat they hold (#252).
+                "own_control_line": control.own_control_line(battle, combatant),
                 "you_decide": plays_it,
                 # Who may change this combatant's mode and its name (#339
                 # item 3, #762, #180): exactly who acts for it, the answer
@@ -1419,12 +1420,17 @@ def pending_payload(battle, actor: Actor) -> dict | None:
     # to nobody else (#180): the player who sits in the seat, or a Game
     # Master; the maker of a battle sees who is up, not the options.
     if decides_for(actor, battle, seat):
-        payload["candidates"] = pending.get("candidates", [])
-        # The board the menu was built on (tarmar-studio #330), so the pool
-        # and the castings the stage shows are the ones the menu offers.
-        payload["magic"] = profile.caster_magic(
-            profiles.shown_state(battle), seat.pk, payload["candidates"]
+        # The board the menu was built on (tarmar-studio #330), so the hex
+        # picker, the pool and the castings the stage shows are the ones the
+        # menu offers.
+        state = profiles.shown_state(battle)
+        # Each entry gains its rules letter for the badge, and a menu stored
+        # before the hexes' bearings (tarmar-engine v0.9.31) gets them, so a
+        # battle parked across the update still draws its hex picker.
+        payload["candidates"] = turn_menu.stored_menu(
+            pending.get("candidates", []), lambda: state.by_id(seat.pk).position
         )
+        payload["magic"] = profile.caster_magic(state, seat.pk, payload["candidates"])
     return payload
 
 
@@ -2079,6 +2085,13 @@ class BattleDetailView(
             if seat["effective_control_mode"] == control.MANUAL
         )
         context["my_seat"] = battle.combatants.filter(actor.seat_filter()).first()
+        # The lobby's own seat, the one this viewer claimed: what its lede,
+        # its claim offer and its ready toggle ask about. A maker also sits
+        # in their own characters from the setup (#252), which are on the
+        # roster, not lobby seats, and hold no place in the queue to start.
+        context["my_open_seat"] = battle.combatants.filter(
+            actor.seat_filter(), is_open_seat=True
+        ).first()
         # Whether the lobby can still offer anyone a seat (issue #339, item
         # 25): the lede used to invite a claim when none was left.
         context["has_open_seat"] = any(

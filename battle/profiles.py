@@ -56,8 +56,9 @@ from . import (
     viewmodel,
     working_grants,
 )
+from .engine.engine import SURVIVAL_SAVER_KEY
 from .engine.engine import run_turn as run_tarmar_turn
-from .engine.state import BattleState
+from .engine.state import BODY_POOL, FATIGUE_POOL, BattleState
 from .magic_rules import magic_rules
 from .models import BattleEvent
 from .persistence import CLASSIC_PROFILE, TARMAR_PROFILE, dump_state, load_state
@@ -123,6 +124,12 @@ class TurnPaused(Exception):
         super().__init__(message)
         self.board: dict = {}
         self.events_so_far: list[dict] = []
+
+
+#: The event type the engine writes a roll under, and the purpose its phase 6
+#: gives a survival save's roll (``TurnRunner.survival_saves``).
+ROLL_EVENT_TYPE = BattleEvent.ROLL
+SURVIVAL_ROLL_PURPOSE = "survival"
 
 
 @dataclass(frozen=True)
@@ -292,6 +299,19 @@ class BattleProfile:
         """Every figure's :class:`FigureVitals`, keyed by ``BattleCombatant`` pk."""
         raise NotImplementedError
 
+    def survival_savers(self, events: list[dict]) -> dict[int, tuple[int, int]]:
+        """The figures whose survival save the turn just run rolled (#248),
+        each with the Fatigue and Body the save was rolled at.
+
+        Keyed by ``BattleCombatant`` pk. A save the board rolls counts toward
+        the rule that holds a player to one survival save per state of the
+        pools (Spencer's ruling on #248), so the record has to hear of it.
+
+        Args:
+            events: The turn's events, as :meth:`run_turn` returned them.
+        """
+        raise NotImplementedError
+
     def actor_id(self, actor):
         """The app's identifier for this combatant (a ``BattleCombatant`` pk)."""
         raise NotImplementedError
@@ -432,6 +452,27 @@ class TarmarProfile(BattleProfile):
                 debt=combatant.debt,
             )
             for combatant in state.combatants
+        }
+
+    def survival_savers(self, events: list[dict]) -> dict[int, tuple[int, int]]:
+        """Who phase 6 rolled a survival save for, read from the saves.
+
+        Each survival save's ``roll`` event, made or failed, names its
+        figure by ``combatant_id`` under the engine's
+        ``SURVIVAL_SAVER_KEY`` and gives the Fatigue and Body it was rolled
+        at (tarmar-engine v0.9.31). A Tarmar ``combatant_id`` is the
+        ``BattleCombatant`` pk, so the figure is the key as it stands, two
+        figures of one name are told apart, and the save that kills is read
+        the same way as one made.
+        """
+        return {
+            event["payload"][SURVIVAL_SAVER_KEY]: (
+                event["payload"][FATIGUE_POOL],
+                event["payload"][BODY_POOL],
+            )
+            for event in events
+            if event["event_type"] == ROLL_EVENT_TYPE
+            and event["payload"].get("purpose") == SURVIVAL_ROLL_PURPOSE
         }
 
     def actor_id(self, actor):
@@ -650,6 +691,11 @@ class ClassicProfile(BattleProfile):
             self.actor_id(figure): FigureVitals(alive=not figure.is_dead)
             for figure in state.figures
         }
+
+    def survival_savers(self, events: list[dict]) -> dict[int, tuple[int, int]]:
+        """Nobody: classic rules roll no survival save, and carry no pools
+        back to the record to hold one against."""
+        return {}
 
     def actor_id(self, actor):
         try:

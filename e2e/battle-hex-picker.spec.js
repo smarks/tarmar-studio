@@ -4,42 +4,62 @@
  * An option that places the figure (MOVE, DODGE, DROP, an engaged Shift, a
  * DISENGAGE) carries the hexes the engine would take for it. Selecting it
  * draws those hexes on the board as buttons; the hex picked is marked and
- * sent with the choice, and the engine moves the figure there.
+ * sent with the choice, and the engine moves the figure there. Since
+ * tarmar-engine #97 each hex is named by how far and which way it lies from
+ * the figure, never by its coordinates.
  */
 
-const { test, expect, createBattleViaSetup, escaped, advanceTurn, confirmTurn } = require('./fixtures');
-const { uniqueName } = require('./unique-name');
+const { test, expect, escaped, confirmTurn } = require('./fixtures');
+const { readDjangoJson, runDjangoShell } = require('./django');
 const { menuWords, menuLine } = require('./turn-menu');
-const { awaited } = require('./battle-turn');
+const {
+    battleIdFromUrl, firstManualTurn, optionRow, secondFigureHolds,
+} = require('./battle-turn');
 
 /**
- * Start a two-duelist battle played by hand and stop at the first figure.
+ * Where ``hex`` lies from the figure named ``name`` as the battle stands
+ * saved, in the engine's own words for a far hex (tarmar-engine #97).
  *
- * @param {import('@playwright/test').Page} page - a Game Master's page
- * @param {string} label - names the battle
- * @returns {Promise<string>} the awaited figure's name
+ * @param {number} battleId
+ * @param {string} name
+ * @param {string} hex - "q,r", as a picker button's data-hex holds it
+ * @returns {string} e.g. "2 hexes (1 east, 1 south-east)"
  */
-async function firstManualTurn(page, label) {
-    await createBattleViaSetup(page, {
-        name: uniqueName(`E2E ${label}`),
-        fighters: ['unarmoured duelist', 'unarmoured duelist'],
-        seed: 42,
-        controlMode: 'manual',
-    });
-    await advanceTurn(page);
-    return awaited(page, '');
+function bearingFrom(battleId, name, hex) {
+    const [q, r] = hex.split(',').map(Number);
+    return readDjangoJson(`
+import json
+from tarmar_engine import hexes
+from battle import profiles
+from battle.models import Battle
+battle = Battle.objects.get(pk=${battleId})
+state = profiles.for_battle(battle).load(battle.state_json)
+(figure,) = [each for each in state.combatants if each.name == ${JSON.stringify(name)}]
+print("BEARING", json.dumps(hexes.bearing(figure.position, (${q}, ${r})).text))
+`, 'BEARING');
 }
 
 /**
- * The turn-panel option with this exact name.
+ * Store the battle's pending menu as a pause before tarmar-engine v0.9.31
+ * stored it: no bearing beside the hexes, and the token hashed from that
+ * shape. A battle parked on a player across the update holds such a menu.
  *
- * @param {import('@playwright/test').Page} page
- * @param {string} name
+ * @param {number} battleId
  */
-function option(page, name) {
-    return page.locator('#turn-panel .turn-option').filter({
-        has: page.locator('.turn-option-name', { hasText: new RegExp(`^${escaped(name)}$`) }),
-    });
+function storeMenuFromBeforeBearings(battleId) {
+    runDjangoShell(`
+from battle import turn_menu
+from battle.models import Battle
+from battle.services import MENU_TOKEN_KEY, menu_token
+battle = Battle.objects.get(pk=${battleId})
+pending = battle.pending_input_json
+stored = [
+    {key: value for key, value in entry.items() if key != turn_menu.DESTINATION_BEARINGS_KEY}
+    for entry in pending["candidates"]
+]
+battle.pending_input_json = {**pending, "candidates": stored, MENU_TOKEN_KEY: menu_token(stored)}
+battle.save(update_fields=["pending_input_json"])
+`);
 }
 
 test.describe('The hex picker', () => {
@@ -48,7 +68,7 @@ test.describe('The hex picker', () => {
         const arena = adminPage.locator('#battle-arena');
         await expect(arena.locator('.arena-destination')).toHaveCount(0);
 
-        await option(adminPage, 'MOVE').click();
+        await optionRow(adminPage, 'MOVE').click();
         const hexes = arena.locator('.arena-destination');
         await expect(hexes.first()).toBeVisible();
         expect(await hexes.count()).toBeGreaterThan(6);
@@ -60,46 +80,82 @@ test.describe('The hex picker', () => {
         const hex = await picked.getAttribute('data-hex');
         await picked.click();
         await expect(arena.locator('.arena-destination.is-chosen')).toHaveAttribute('data-hex', hex);
-        const [q, r] = hex.split(',');
+        const bearing = bearingFrom(battleIdFromUrl(adminPage), mover, hex);
+        const { panel: panelWords } = menuWords();
         await expect(panel.locator('.turn-destination-line'))
-            .toHaveText(menuLine(menuWords().panel.moving_to, { hex: escaped(`(${q}, ${r})`) }));
+            .toHaveText(menuLine(panelWords.moving_to, { bearing: escaped(bearing) }));
+        await expect(picked)
+            .toHaveAttribute('aria-label', menuLine(panelWords.move_hex, { bearing: escaped(bearing) }));
 
         await confirmTurn(panel.locator('.turn-confirm'));
-        await expect(adminPage.locator('#advance-turn')).not.toHaveText(`Waiting on ${mover}'s move`);
         await expect(arena.locator('.arena-destination')).toHaveCount(0);
         // The second duelist holds its ground so the turn commits.
-        const names = panel.locator('.turn-option-name');
-        await expect(names.first()).toBeVisible();
-        const offered = (await names.allTextContents()).map((name) => name.trim());
-        await option(adminPage, offered.includes('DODGE') ? 'DODGE' : 'DEFEND').click();
-        await confirmTurn(panel.locator('.turn-confirm'));
+        await secondFigureHolds(adminPage, mover);
 
         const turnOne = adminPage.locator('.turn-group[data-turn="1"]');
         await expect(turnOne).toBeVisible();
         const lines = (await turnOne.locator('.battle-event').allTextContents())
             .map((line) => line.replace(/\s+/g, ' ').trim());
-        // Since tarmar-engine 0.9.16 a counted move also says how far it
-        // ended from where it began; a route round an obstacle can end
-        // nearer than the hexes it ran, so that figure is any number.
+        // Since tarmar-engine 0.9.16 a counted move also says where it
+        // ended, which since #97 is the picked hex's bearing from its start;
+        // a route round an obstacle can run more hexes than that, so the
+        // count is any number.
         expect(lines.some((line) => new RegExp(
-            `^${mover} runs \\d+ hex\\(es\\) to \\(${q}, ${r}\\), ending \\d+ hex\\(es\\) from its start$`
+            `^${mover} runs \\d+ hex(es)?, ending ${escaped(bearing)} of its start$`
         ).test(line))).toBe(true);
     });
+
+    test('a menu stored before the bearings still names and takes its hexes',
+        async ({ adminPage }) => {
+            const mover = await firstManualTurn(adminPage, 'HexPickerStored');
+            const battleId = battleIdFromUrl(adminPage);
+            storeMenuFromBeforeBearings(battleId);
+            await adminPage.reload();
+
+            // The badges and the picker read what the server fills in.
+            const move = optionRow(adminPage, 'MOVE');
+            await expect(move.locator('.turn-option-letter')).toHaveText('a');
+            await move.click();
+            const arena = adminPage.locator('#battle-arena');
+            const hexes = arena.locator('.arena-destination');
+            await expect(hexes.first()).toBeVisible();
+            const picked = hexes.nth(Math.floor((await hexes.count()) / 2));
+            const hex = await picked.getAttribute('data-hex');
+            await picked.click();
+            const bearing = bearingFrom(battleId, mover, hex);
+            const { panel: panelWords } = menuWords();
+            const panel = adminPage.locator('#turn-panel');
+            await expect(panel.locator('.turn-destination-line'))
+                .toHaveText(menuLine(panelWords.moving_to, { bearing: escaped(bearing) }));
+            await expect(picked)
+                .toHaveAttribute('aria-label', menuLine(panelWords.move_hex, { bearing: escaped(bearing) }));
+
+            // The choice is checked against the menu as stored, and taken.
+            await confirmTurn(panel.locator('.turn-confirm'));
+            await secondFigureHolds(adminPage, mover);
+            const turnOne = adminPage.locator('.turn-group[data-turn="1"]');
+            await expect(turnOne).toBeVisible();
+            const lines = (await turnOne.locator('.battle-event').allTextContents())
+                .map((line) => line.replace(/\s+/g, ' ').trim());
+            expect(lines.some((line) => new RegExp(
+                `^${mover} runs \\d+ hex(es)?, ending ${escaped(bearing)} of its start$`
+            ).test(line))).toBe(true);
+        });
 
     test('leaving the hex unpicked sends none', async ({ adminPage }) => {
         await firstManualTurn(adminPage, 'HexUnpicked');
         const arena = adminPage.locator('#battle-arena');
         const panel = adminPage.locator('#turn-panel');
-        await option(adminPage, 'MOVE').click();
+        await optionRow(adminPage, 'MOVE').click();
         await arena.locator('.arena-destination').first().click();
         await expect(arena.locator('.is-chosen')).toHaveCount(1);
         await panel.locator('.turn-destination-clear').click();
         await expect(arena.locator('.is-chosen')).toHaveCount(0);
         await expect(panel.locator('.turn-destination-clear')).toHaveCount(0);
         // DODGE jogs to a hex too; a CHARGE goes at its target and takes none.
-        await option(adminPage, 'DODGE').click();
+        await optionRow(adminPage, 'DODGE').click();
         await expect(arena.locator('.arena-destination').first()).toBeVisible();
-        await option(adminPage, 'CHARGE ATTACK').click();
+        await optionRow(adminPage, 'CHARGE ATTACK').click();
         await expect(arena.locator('.arena-destination')).toHaveCount(0);
     });
 });

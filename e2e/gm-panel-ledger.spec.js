@@ -13,29 +13,9 @@
  * the GM asserted in Spencer's session, and not the six he corrected it to.
  */
 
-const { execSync } = require('child_process');
 const { test, expect, loginAs, TEST_USER, TEST_ADMIN } = require('./fixtures');
-
-/**
- * Run a Django shell script and return its stdout.
- *
- * `runDjangoShell` in ./django.js inherits stdio, which is what its callers
- * want; these tests need the session id the script prints back, so they
- * capture instead. Same DEBUG=true environment, for the same reason.
- */
-function djangoShell(script) {
-    return execSync(`uv run python manage.py shell -c "${script.replace(/"/g, '\\"')}"`, {
-        cwd: process.cwd(),
-        encoding: 'utf8',
-        env: { ...process.env, DEBUG: 'true' },
-    });
-}
-
-function sessionIdFrom(output) {
-    const match = output.match(/SESSION (\d+)/);
-    expect(match, `no session id in: ${output}`).not.toBeNull();
-    return match[1];
-}
+const { sessionIdFrom } = require('./gm-session');
+const { readDjangoShell } = require('./django');
 
 // Built through gm.testing.run_actions -- the executor a turn's plan runs --
 // on the character's record (issues #571, #590), so the pane is fed by the rules
@@ -49,7 +29,7 @@ from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from gm.ledger import draft_defaults
 from gm.testing import run_actions, session_with_character
-user = get_user_model().objects.get(username='${TEST_USER.username}')
+user = get_user_model().objects.get(username=${JSON.stringify(TEST_USER.username)})
 draft = draft_defaults()
 draft.update(name='Wren', strength=13, dexterity=12, intelligence=11, wisdom=10, constitution=14, charisma=9, fatigue_roll=7)
 session = session_with_character(user, draft, name='Ledger E2E')
@@ -68,13 +48,13 @@ print('SESSION', session.pk)
 const SEED_EMPTY = `
 from django.contrib.auth import get_user_model
 from gm.models import GMSession
-user = get_user_model().objects.get(username='${TEST_USER.username}')
+user = get_user_model().objects.get(username=${JSON.stringify(TEST_USER.username)})
 print('SESSION', GMSession.objects.create(user=user, name='No Ledger E2E').pk)
 `.trim().replace(/\n/g, '; ');
 
 test.describe('GM panel — the character ledger', () => {
     test('the pane shows the draft, its free points and how they were earned', async ({ page }, testInfo) => {
-        const sessionId = sessionIdFrom(djangoShell(SEED_DRAFT));
+        const sessionId = sessionIdFrom(readDjangoShell(SEED_DRAFT));
 
         await loginAs(page, TEST_USER);
         await page.goto(`/tarmar/gm/?session=${sessionId}`);
@@ -103,7 +83,7 @@ test.describe('GM panel — the character ledger', () => {
     });
 
     test('a session with no draft shows no ledger', async ({ page }) => {
-        const sessionId = sessionIdFrom(djangoShell(SEED_EMPTY));
+        const sessionId = sessionIdFrom(readDjangoShell(SEED_EMPTY));
 
         await loginAs(page, TEST_USER);
         await page.goto(`/tarmar/gm/?session=${sessionId}`);
@@ -122,7 +102,7 @@ const SEED_TWINS = `
 from django.contrib.auth import get_user_model
 from gm.models import GMSession
 from gm.testing import run_actions
-user = get_user_model().objects.get(username='${TEST_ADMIN.username}')
+user = get_user_model().objects.get(username=${JSON.stringify(TEST_ADMIN.username)})
 session = GMSession.objects.create(user=user, name='Twins E2E')
 run_actions(session, {'action': 'record_attributes', 'new_character': {'name': 'Twain', 'label': 'the brother'}, 'all': 18}, {'action': 'record_attributes', 'new_character': {'name': 'Sister', 'label': 'the sister'}, 'all': 12}, is_game_master=True)
 print('SESSION', session.pk)
@@ -130,7 +110,7 @@ print('SESSION', session.pk)
 
 test.describe('GM panel — several characters in progress', () => {
     test('each twin is its own draft, under its own heading', async ({ page }) => {
-        const sessionId = sessionIdFrom(djangoShell(SEED_TWINS));
+        const sessionId = sessionIdFrom(readDjangoShell(SEED_TWINS));
 
         await loginAs(page, TEST_ADMIN);
         await page.goto(`/tarmar/gm/?session=${sessionId}`);

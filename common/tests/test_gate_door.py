@@ -33,7 +33,13 @@ from common.gate import DEV_GATE_PASSPHRASE, GATE_PATH, gate_help_line
 from common.middleware import GateRateLimitMiddleware, door_help
 from common.public_paths import LOGIN_PATH
 from common.refusal_words import CommonRefusalWords, load_refusal_words, refusal_words
-from common.test_helpers import ARENA_HOST, mark_gate_passed, with_arena_host
+from common.roles import with_role_names
+from common.test_helpers import (
+    ARENA_HOST,
+    filled_as_printed,
+    mark_gate_passed,
+    with_arena_host,
+)
 from common.theme import TARMAR_THEME, THEMES
 from common.wording import fixed_wording
 
@@ -189,7 +195,9 @@ class PlainDoorTest(DoorTestCase):
         ):
             with self.subTest(pictured_only=pictured_only):
                 self.assertNotContains(response, pictured_only)
-        self.assertNotContains(response, escape(refusal_words().gate.about))
+        self.assertNotContains(
+            response, escape(with_role_names(refusal_words().gate.about))
+        )
 
     def test_the_plain_door_still_acknowledges_a_signed_in_visitor(self) -> None:
         """The arena's menu links a signed-in visitor to Tarmar Studio, which
@@ -305,9 +313,13 @@ class TheDoorsWordsFollowTheConfigurationTest(DoorTestCase):
     """The lines about the site, the address and its sentence are read, not typed."""
 
     def test_the_card_says_what_the_configuration_says(self) -> None:
+        """A role the line names is filled with the configured name."""
         response = self.client.get(GATED_PAGE)
 
-        self.assertContains(response, '<p class="about">gate.about</p>')
+        self.assertContains(
+            response,
+            f'<p class="about">{filled_as_printed(refusal_words().gate.about)}</p>',
+        )
 
     def test_the_help_line_is_the_configured_sentence_around_the_configured_address(
         self,

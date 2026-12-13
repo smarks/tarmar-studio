@@ -25,8 +25,8 @@ function seedCharacterOnTheEdgeOfAging(name) {
     const output = readDjangoShell(`
 from django.contrib.auth import get_user_model
 from characters.models import Character
-user = get_user_model().objects.get(username='${TEST_USER.username}')
-character = Character.objects.create(user=user, name='${name}', strength=14, dexterity=14, intelligence=12, wisdom=12, constitution=12, charisma=12, fatigue_roll=7, age=${AGE_BEFORE_AGING})
+user = get_user_model().objects.get(username=${JSON.stringify(TEST_USER.username)})
+character = Character.objects.create(user=user, name=${JSON.stringify(name)}, strength=14, dexterity=14, intelligence=12, wisdom=12, constitution=12, charisma=12, fatigue_roll=7, age=${AGE_BEFORE_AGING})
 print('CHARACTER', character.pk)
 `.trim().replace(/\n/g, '; '));
     const match = output.match(/CHARACTER (\d+)/);

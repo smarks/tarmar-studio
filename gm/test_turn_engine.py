@@ -1,7 +1,9 @@
 """The turn engine's states, driven by a fake model (issue #590)."""
 
 import json
+import threading
 import time
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from unittest.mock import ANY, patch
 
@@ -16,23 +18,25 @@ from common.test_helpers import (
     BaseTestCase,
     HandFiredDeadlines,
     StallingOllama,
+    held_until,
 )
 
 from . import engine as prompts
 from .models import GMEvent, GMSession, GMTurnRecord
 from .refusal_words import refusal_words
-from .testing import add_character
+from .testing import FIXED_GM_REFUSALS, add_character, with_fixed_gm_refusals
 from .turn_engine import events
 from .turn_engine.engine import (
     ActionResult,
+    Narration,
     TurnBudgetExceeded,
     TurnEngine,
     TurnRequest,
     TurnState,
 )
-from .turn_engine.messages import PLAN_UNREADABLE
-from .turn_engine.model import FakeModel, KeepAliveTokens, OllamaModel, Paused
-from .turn_engine.plan import PlannedAction
+from .turn_engine.messages import PLAN_CUT_OFF, PLAN_UNREADABLE
+from .turn_engine.model import Cut, FakeModel, KeepAliveTokens, OllamaModel, Paused
+from .turn_engine.plan import PLAN_SCHEMA, PlannedAction
 from .turn_engine.policy import TurnPolicy
 from .turn_engine.state import (
     BODY_TOPIC,
@@ -107,15 +111,61 @@ class ScriptedExecutor:
         return list(self.ruling_lines)
 
 
-def run_turn(engine: TurnEngine, request: TurnRequest):
-    """Every event the turn yields, and how it ended."""
+def run_turn(
+    engine: TurnEngine,
+    request: TurnRequest,
+    on_event: Callable[[events.TurnEvent], None] = lambda _event: None,
+):
+    """Every event the turn yields, and how it ended.
+
+    ``on_event`` is shown each event as the turn yields it, while the turn is
+    still running: a test can release a held model once the turn has
+    reported what the test is about.
+    """
     generator = engine.run(request)
     yielded = []
     while True:
         try:
-            yielded.append(next(generator))
+            event = next(generator)
         except StopIteration as stop:
             return yielded, stop.value
+        on_event(event)
+        yielded.append(event)
+
+
+def released_on_waiting(
+    released: threading.Event, status: str
+) -> Callable[[events.TurnEvent], None]:
+    """An ``on_event`` for :func:`run_turn`: set ``released`` once the turn waits.
+
+    The turn reports a silence from its model as a ``WAITING`` event carrying
+    the stage it waits in, ``status``; a silence in another stage, which a
+    loaded machine can make of any reply, releases nothing.
+    """
+
+    def release(event: events.TurnEvent) -> None:
+        if event.kind == events.WAITING and event.payload["status"] == status:
+            released.set()
+
+    return release
+
+
+@dataclass
+class SilentFirstCall(FakeModel):
+    """A :class:`FakeModel` whose first call is silent until ``released`` is set.
+
+    A cold model, for a test about the silence before a call's first token.
+    A fixed pause raced the turn's reader of the stream: on a loaded machine
+    the reader could be held off past the pause and find the reply already
+    there, so no silence was seen (the sweep of issue #155).
+    """
+
+    released: threading.Event = field(default_factory=threading.Event)
+
+    def stream(self, messages, **call) -> Iterator[str]:
+        first = not self.requests
+        tokens = super().stream(messages, **call)
+        return held_until(self.released, tokens) if first else tokens
 
 
 def request(policy=GAME_MASTER, **overrides) -> TurnRequest:
@@ -168,7 +218,7 @@ class TurnEngineTest(SimpleTestCase):
         committed = []
 
         def commit(narration):
-            committed.append(narration)
+            committed.append(narration.text)
             return 7
 
         yielded, outcome = run_turn(
@@ -198,10 +248,11 @@ class TurnEngineTest(SimpleTestCase):
         self.assertEqual(
             statuses,
             [
-                "planning",
+                refusal_words().turn_status.reading,
+                refusal_words().turn_status.deciding,
                 "running record_attributes",
                 "running record_attributes",
-                "writing",
+                refusal_words().turn_status.writing,
             ],
         )
         self.assertIn(events.ACTION, sink.kinds())
@@ -426,15 +477,21 @@ class TurnEngineTest(SimpleTestCase):
         self.assertNotIn("hmm", "".join(e.payload.get("token", "") for e in yielded))
 
     def test_silence_is_reported_as_waiting(self):
-        model = FakeModel([Paused(0.3, '{"actions": []}'), "Fine."])
+        model = SilentFirstCall(['{"actions": []}', "Fine."])
 
         yielded, _outcome = run_turn(
-            engine_for(model, keepalive_seconds=0.05), request()
+            engine_for(model, keepalive_seconds=0.05),
+            request(),
+            on_event=released_on_waiting(
+                model.released, refusal_words().turn_status.reading
+            ),
         )
 
         waiting = [event for event in yielded if event.kind == events.WAITING]
         self.assertTrue(waiting)
-        self.assertEqual(waiting[0].payload["status"], "planning")
+        self.assertEqual(
+            waiting[0].payload["status"], refusal_words().turn_status.reading
+        )
         self.assertFalse(waiting[0].persist)
 
     def test_running_out_of_time_fails_the_turn(self):
@@ -479,6 +536,297 @@ class TurnEngineTest(SimpleTestCase):
             run_turn(engine, request())
 
 
+@dataclass
+class HeldAfterFirstPlanToken(FakeModel):
+    """A :class:`FakeModel` whose plan sends one token, then is silent until
+    ``released`` is set: a model still writing its plan."""
+
+    released: threading.Event = field(default_factory=threading.Event)
+
+    def stream(self, messages, **call) -> Iterator[str]:
+        first = not self.requests
+        tokens = super().stream(messages, **call)
+        if not first:
+            return tokens
+        return self._held_after_first(tokens)
+
+    def _held_after_first(self, tokens: Iterator[str]) -> Iterator[str]:
+        yield next(tokens)
+        yield from held_until(self.released, tokens)
+
+
+def statuses_of(yielded: list[events.TurnEvent]) -> list[str]:
+    """The words of every status the turn told the page, in order."""
+    return [event.payload["status"] for event in yielded if event.kind == events.STATUS]
+
+
+@with_fixed_gm_refusals
+class PlanStatusTest(SimpleTestCase):
+    """While a turn plans the page reads "reading", then "deciding" from the
+    plan's first token (tarmar-studio #251), in the configured words."""
+
+    READING = FIXED_GM_REFUSALS.turn_status.reading
+    DECIDING = FIXED_GM_REFUSALS.turn_status.deciding
+    WRITING = FIXED_GM_REFUSALS.turn_status.writing
+
+    def test_the_plans_first_token_turns_reading_into_deciding(self):
+        model = FakeModel([['{"actions": ', "[]}"], ["The door ", "opens."]])
+
+        yielded, outcome = run_turn(engine_for(model), request())
+
+        self.assertEqual(outcome.narration, "The door opens.")
+        self.assertEqual(
+            statuses_of(yielded), [self.READING, self.DECIDING, self.WRITING]
+        )
+        kinds = [
+            (event.kind, event.payload.get("call") or event.payload.get("status"))
+            for event in yielded
+            if event.kind
+            in (events.STATUS, events.MODEL_REQUEST, events.MODEL_RESPONSE)
+        ]
+        # "Deciding" comes inside the plan call, between its request and its
+        # reply, and before the narration is asked for.
+        self.assertEqual(
+            kinds[:4],
+            [
+                (events.STATUS, self.READING),
+                (events.MODEL_REQUEST, "plan"),
+                (events.STATUS, self.DECIDING),
+                (events.MODEL_RESPONSE, "plan"),
+            ],
+        )
+
+    def test_a_plan_call_that_fails_before_its_first_token_never_decides(self):
+        seen: list[events.TurnEvent] = []
+        engine = engine_for(FakeModel([ConnectionError("gone")]))
+
+        with self.assertRaises(ConnectionError):
+            run_turn(engine, request(), on_event=seen.append)
+
+        self.assertEqual(statuses_of(seen), [self.READING])
+
+    def test_a_replan_reads_again_then_decides(self):
+        model = FakeModel(["I shall record them.", '{"actions": []}', "Fine."])
+        sink = events.MemorySink()
+
+        yielded, _outcome = run_turn(engine_for(model, sink=sink), request())
+
+        self.assertEqual(sink.kinds().count(events.PLAN_REJECTED), 1)
+        self.assertEqual(
+            statuses_of(yielded),
+            [self.READING, self.DECIDING, self.READING, self.DECIDING, self.WRITING],
+        )
+
+    def test_a_silence_after_the_plans_first_token_is_reported_as_deciding(self):
+        model = HeldAfterFirstPlanToken([['{"actions": ', "[]}"], "Fine."])
+
+        yielded, _outcome = run_turn(
+            engine_for(model, keepalive_seconds=0.05),
+            request(),
+            on_event=released_on_waiting(model.released, self.DECIDING),
+        )
+
+        # A loaded machine can hold the reader off the first token too, a
+        # silence rightly reported as reading; every one after it is deciding.
+        decided = next(
+            index
+            for index, event in enumerate(yielded)
+            if event.kind == events.STATUS and event.payload["status"] == self.DECIDING
+        )
+        waiting = [
+            event.payload["status"]
+            for event in yielded[decided:]
+            if event.kind == events.WAITING and event.payload["status"] != self.WRITING
+        ]
+        self.assertTrue(waiting)
+        self.assertEqual(set(waiting), {self.DECIDING})
+
+
+# Sample caps, unlike the production defaults, so a test cannot pass on those.
+PLAN_CAP = {"num_ctx": 4, "num_predict": 37}
+NARRATE_CAP = {"num_ctx": 4, "num_predict": 83}
+
+
+def capped_engine(model, executor=None, sink=None) -> TurnEngine:
+    """An engine sending the turn's two caps, as the view builds it."""
+    return engine_for(
+        model, executor, sink, plan_options=PLAN_CAP, narrate_options=NARRATE_CAP
+    )
+
+
+def rejections(sink: events.MemorySink) -> list[dict]:
+    return [
+        event.payload for event in sink.events if event.kind == events.PLAN_REJECTED
+    ]
+
+
+class ReplyCapTest(SimpleTestCase):
+    """Each turn call carries its reply cap, and a reply cut at it is never
+    taken for a whole one (tarmar-studio #251)."""
+
+    def test_the_plan_and_the_narration_send_their_own_caps(self):
+        model = FakeModel([TWINS_PLAN, "Done."], options={"num_ctx": 4})
+        sink = events.MemorySink()
+
+        run_turn(capped_engine(model, sink=sink), request())
+
+        self.assertEqual(model.sent_options, [PLAN_CAP, NARRATE_CAP])
+        logged = [
+            event.payload["options"]
+            for event in sink.events
+            if event.kind == events.MODEL_REQUEST
+        ]
+        self.assertEqual(logged, [PLAN_CAP, NARRATE_CAP])
+
+    def test_a_reply_under_its_cap_is_not_cut(self):
+        sink = events.MemorySink()
+        committed = []
+
+        def commit(narration):
+            committed.append(narration)
+            return 7
+
+        _yielded, outcome = run_turn(
+            capped_engine(FakeModel([TWINS_PLAN, "Done."]), sink=sink),
+            request(commit=commit),
+        )
+
+        self.assertFalse(outcome.narration_cut)
+        self.assertEqual(committed, [Narration("Done.", cut=False)])
+        self.assertEqual(rejections(sink), [])
+        self.assertEqual(
+            [
+                event.payload["done_reason"]
+                for event in sink.events
+                if event.kind == events.MODEL_RESPONSE
+            ],
+            ["", ""],
+        )
+
+    def test_a_plan_cut_at_its_cap_is_asked_for_again(self):
+        """Even one that parses: what was cut off may be the rest of it."""
+        model = FakeModel([Cut(TWINS_PLAN), TWINS_PLAN, "Done."])
+        executor = ScriptedExecutor()
+        sink = events.MemorySink()
+
+        _yielded, outcome = run_turn(capped_engine(model, executor, sink), request())
+
+        self.assertEqual(
+            rejections(sink), [{"attempt": 1, "errors": [PLAN_CUT_OFF], "cut": True}]
+        )
+        self.assertIn(PLAN_CUT_OFF, model.requests[1][-1]["content"])
+        self.assertEqual(model.sent_options, [PLAN_CAP, PLAN_CAP, NARRATE_CAP])
+        self.assertEqual(len(executor.ran), 2)
+        self.assertFalse(outcome.plan_unreadable)
+        responses = [
+            (event.payload["call"], event.payload["done_reason"])
+            for event in sink.events
+            if event.kind == events.MODEL_RESPONSE
+        ]
+        self.assertEqual(
+            responses,
+            [
+                ("plan", ollama_client.DONE_REASON_LENGTH),
+                ("replan", ""),
+                ("narrate", ""),
+            ],
+        )
+
+    def test_a_plan_that_does_not_parse_is_recorded_as_not_cut(self):
+        sink = events.MemorySink()
+
+        run_turn(
+            capped_engine(FakeModel(["no plan here", TWINS_PLAN, "Done."]), sink=sink),
+            request(),
+        )
+
+        self.assertEqual([rejection["cut"] for rejection in rejections(sink)], [False])
+
+    def test_a_replan_cut_too_is_no_plan(self):
+        executor = ScriptedExecutor()
+        sink = events.MemorySink()
+
+        _yielded, outcome = run_turn(
+            capped_engine(
+                FakeModel([Cut(TWINS_PLAN), Cut(TWINS_PLAN), "Nothing changed."]),
+                executor,
+                sink,
+            ),
+            request(),
+        )
+
+        self.assertTrue(outcome.plan_unreadable)
+        self.assertEqual(executor.ran, [])
+        self.assertEqual(
+            [
+                (rejection["attempt"], rejection["cut"])
+                for rejection in rejections(sink)
+            ],
+            [(1, True), (2, True)],
+        )
+
+    def test_a_narration_cut_at_its_cap_is_kept_and_marked(self):
+        sink = events.MemorySink()
+        committed = []
+
+        def commit(narration):
+            committed.append(narration)
+            return 7
+
+        with self.assertLogs("gm.turn_engine.engine", "WARNING") as logs:
+            _yielded, outcome = run_turn(
+                capped_engine(
+                    FakeModel([TWINS_PLAN, Cut(["The door ", "opens onto"])]),
+                    sink=sink,
+                ),
+                request(commit=commit),
+            )
+
+        self.assertEqual(outcome.narration, "The door opens onto")
+        self.assertTrue(outcome.narration_cut)
+        self.assertEqual(committed, [Narration("The door opens onto", cut=True)])
+        narration_events = [
+            event.payload for event in sink.events if event.kind == events.NARRATION
+        ]
+        self.assertEqual(
+            narration_events, [{"text": "The door opens onto", "cut": True}]
+        )
+        self.assertIn("reply cap", logs.output[0])
+
+
+class ConstrainedPlanTest(SimpleTestCase):
+    """The plan and its replan are held to the plan's schema; the narration is
+    not (tarmar-studio #251)."""
+
+    def test_the_planning_calls_send_the_plan_schema(self):
+        model = FakeModel(["no plan here", TWINS_PLAN, "Done."])
+        sink = events.MemorySink()
+
+        run_turn(engine_for(model, sink=sink), request())
+
+        self.assertEqual(model.sent_formats, [PLAN_SCHEMA, PLAN_SCHEMA, None])
+        constrained = [
+            (event.payload["call"], event.payload.get("constrained", False))
+            for event in sink.events
+            if event.kind == events.MODEL_REQUEST
+        ]
+        self.assertEqual(
+            constrained, [("plan", True), ("replan", True), ("narrate", False)]
+        )
+
+    def test_a_held_plan_still_says_deciding_at_its_first_token(self):
+        """Slice (b)'s status holds: a schema-held plan still streams."""
+        model = FakeModel([['{"actions"', ": []}"], "Done."])
+
+        yielded, _outcome = run_turn(engine_for(model), request())
+
+        words = refusal_words().turn_status
+        self.assertEqual(
+            statuses_of(yielded), [words.reading, words.deciding, words.writing]
+        )
+        self.assertEqual(model.sent_formats[0], PLAN_SCHEMA)
+
+
 class FakeModelTest(SimpleTestCase):
     def test_a_call_past_the_script_fails_loudly(self):
         with self.assertRaises(AssertionError):
@@ -497,7 +845,66 @@ class OllamaModelTest(SimpleTestCase):
             think=False,
             stop_at=12.5,
             hang_up=ANY,
+            on_done=ANY,
         )
+
+    def test_a_held_reply_goes_through_the_structured_stream(self):
+        """With the same messages either way, so a refusing runner is asked
+        exactly as every plan was before #251."""
+        with patch(
+            "gm.turn_engine.model.ollama_client.stream_chat_structured",
+            return_value=iter(["{}"]),
+        ) as structured:
+            model = OllamaModel(
+                name="qwen", options={"num_ctx": 4}, format_refusal_seconds=77
+            )
+            tokens = model.stream([SYSTEM], stop_at=12.5, response_format=PLAN_SCHEMA)
+            self.assertEqual(list(tokens), ["{}"])
+
+        (name, build_messages, schema), call = structured.call_args
+        self.assertEqual((name, schema), ("qwen", PLAN_SCHEMA))
+        self.assertEqual(build_messages(), [SYSTEM])
+        self.assertEqual(build_messages(schema_in_prompt=True), [SYSTEM])
+        self.assertEqual(call["options"], {"num_ctx": 4})
+        self.assertEqual(call["stop_at"], 12.5)
+        self.assertEqual(call["refusal_kept_seconds"], 77)
+        self.assertIsInstance(call["hang_up"], ollama_client.HangUp)
+        self.assertTrue(callable(call["on_done"]))
+
+    def test_a_call_may_send_options_of_its_own(self):
+        with patch(
+            "gm.turn_engine.model.ollama_client.stream_chat", return_value=iter([])
+        ) as stream:
+            model = OllamaModel(name="qwen", options={"num_ctx": 4})
+            list(model.stream([SYSTEM], options={"num_ctx": 4, "num_predict": 9}))
+
+        self.assertEqual(
+            stream.call_args.kwargs["options"], {"num_ctx": 4, "num_predict": 9}
+        )
+        self.assertEqual(model.options, {"num_ctx": 4})
+
+    def test_the_stream_says_how_the_reply_ended(self):
+        """What ``stream_chat`` hears at the end reaches the engine (#251)."""
+
+        def ended_by(done_reason):
+            def stream(model, messages, *, on_done, **kwargs):
+                yield "hi"
+                on_done(done_reason)
+
+            return stream
+
+        for heard in (ollama_client.DONE_REASON_LENGTH, "stop"):
+            with (
+                self.subTest(heard=heard),
+                patch(
+                    "gm.turn_engine.model.ollama_client.stream_chat",
+                    side_effect=ended_by(heard),
+                ),
+            ):
+                tokens = OllamaModel(name="qwen", options={}).stream([SYSTEM])
+                self.assertIsNone(tokens.done_reason)
+                self.assertEqual(list(tokens), ["hi"])
+                self.assertEqual(tokens.done_reason, heard)
 
 
 class KeepAliveTokensTest(SimpleTestCase):
@@ -644,6 +1051,29 @@ class StalledStreamReleasesTheModelTest(SimpleTestCase):
         (timer,) = deadlines.timers
         self.assertAlmostEqual(timer.due, engine.deadline, delta=1.0)
         self.assertEqual(server.hang_ups, ["stall"])
+
+    def test_an_error_ollama_sends_inside_the_stream_fails_the_turn(self):
+        """Ollama's ``{"error": ...}`` line after its 200 (tarmar-studio #251)
+        fails the turn with Ollama's words, rather than reading as a short
+        plan and going on."""
+        sink = events.MemorySink()
+        with (
+            patch.object(ollama_client, "open_stream", REAL_OPEN_STREAM),
+            patch.object(ollama_client, "CHAT_TIMEOUT", STAND_IN_TIMEOUT),
+            StallingOllama(['{"act'], stall=False, error="runner crashed") as server,
+            override_settings(OLLAMA_BASE_URL=server.base_url),
+        ):
+            engine = engine_for(OllamaModel(name="m"), sink=sink, keepalive_seconds=1)
+            with self.assertRaisesRegex(
+                ollama_client.StreamReportedError, "runner crashed"
+            ):
+                run_turn(engine, request())
+
+        self.assertEqual(engine.state, TurnState.FAILED)
+        (failed,) = [event for event in sink.events if event.kind == events.FAILED]
+        self.assertEqual(
+            failed.payload, {"state": "planning", "error": "runner crashed"}
+        )
 
 
 class StateBlockTest(SimpleTestCase):

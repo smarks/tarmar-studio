@@ -43,6 +43,9 @@ const CONFIG_DEFAULTS = {
     // The Weapon select's choices, as the server configures them (#297).
     weaponChoice: PANEL_WORDS.weapon_choice,
     weaponChoiceInHand: PANEL_WORDS.weapon_choice_in_hand,
+    // What a roll or a pick says when a save before it was not kept (#255
+    // review): the server's words, here a test's own.
+    earlierSaveNotKept: 'Not sent: an earlier change was not kept (test words).',
     updateFieldUrl: '/tarmar/characters/7/update-field/',
     addYearsUrl: '/tarmar/characters/7/add-years/',
     trackLabels: { civil_service: 'Civil Service', merchant: 'Merchant', hunter_gatherer: 'Hunter/Gatherer' },
@@ -3052,6 +3055,136 @@ describe('the literacy row (#740, #741)', () => {
 
         expect(alert).toHaveBeenCalledWith(FIELD_NETWORK_ERROR);
         expect(document.getElementById('roll-literacy-btn').disabled).toBe(false);
+    });
+});
+
+describe("the sheet's posts wait for the saves made before them (issue #255)", () => {
+    /** Click the control with this id. */
+    const click = (id) => () => document.getElementById(id).click();
+    /** Tick the checkbox with this id, as the player would. */
+    const tick = (id) => () => {
+        const box = document.getElementById(id);
+        box.checked = !box.checked;
+        box.dispatchEvent(new Event('change'));
+    };
+
+    test.each([
+        ['the literacy roll', CONFIG_DEFAULTS.rollLiteracyUrl, click('roll-literacy-btn')],
+        ['the Fatigue roll', CONFIG_DEFAULTS.rollFatigueUrl, click('roll-fatigue-btn')],
+        ['a sheet roll', '/tarmar/characters/7/roll/wealth/', click('roll-wealth-btn')],
+        ['a run of years', CONFIG_DEFAULTS.addYearsUrl, click('roll-years-btn')],
+        ['the visibility toggle', CONFIG_DEFAULTS.setVisibilityUrl, tick('visibility-toggle')],
+        ['the pack toggle', CONFIG_DEFAULTS.equipmentTogglePackUrl, tick('pack-dropped')],
+        ['a skill point', CONFIG_DEFAULTS.allocateUrl, () => characterEdit.allocateSkillPoint('perception')],
+    ])('%s is sent only once a field save made before it is answered', async (_what, url, act) => {
+        await loadPage();
+        let answerSave;
+        const sent = [];
+        fetch.mockImplementation((requested) => {
+            if (requested === CONFIG_DEFAULTS.catalogUrl) return Promise.resolve(jsonResponse(CATALOG));
+            sent.push(requested);
+            if (requested === CONFIG_DEFAULTS.updateFieldUrl) {
+                return new Promise((resolve) => { answerSave = () => resolve(jsonResponse({ success: true })); });
+            }
+            // Refused, so no control goes on to reload or repaint the page.
+            return Promise.resolve(jsonResponse({ error: 'Refused by the test' }, { ok: false }));
+        });
+        const strength = document.querySelector('[data-field="strength"] input');
+        strength.value = '14';
+        strength.dispatchEvent(new Event('blur'));
+
+        act();
+        await flush();
+        // Each of these used to go at once, beside the save, so the server
+        // could judge it against the value the save was replacing.
+        expect(sent).toEqual([CONFIG_DEFAULTS.updateFieldUrl]);
+
+        answerSave();
+        await flush();
+        expect(sent).toEqual([CONFIG_DEFAULTS.updateFieldUrl, url]);
+    });
+
+    /**
+     * Save STR, which the server refuses, then act; resolve with the URLs
+     * sent, past the catalog.
+     */
+    async function actBehindARefusedSave(act) {
+        await loadPage();
+        const sent = [];
+        fetch.mockImplementation((requested) => {
+            if (requested === CONFIG_DEFAULTS.catalogUrl) return Promise.resolve(jsonResponse(CATALOG));
+            sent.push(requested);
+            return Promise.resolve(jsonResponse({ error: 'Refused by the test' }, { ok: false }));
+        });
+        const strength = document.querySelector('[data-field="strength"] input');
+        strength.value = '30';
+        strength.dispatchEvent(new Event('blur'));
+        act();
+        await flush();
+        return sent;
+    }
+
+    test.each([
+        ['the literacy roll', click('roll-literacy-btn')],
+        ['the Fatigue roll', click('roll-fatigue-btn')],
+        ['a sheet roll', click('roll-wealth-btn')],
+        ['a run of years', click('roll-years-btn')],
+        ['a skill point', () => characterEdit.allocateSkillPoint('perception')],
+    ])('%s is not sent when the save made before it was refused, and says why', async (_what, act) => {
+        const sent = await actBehindARefusedSave(act);
+
+        // Made against the STR the refused save was replacing, it would
+        // stand, and the player meant it for the new one.
+        expect(sent).toEqual([CONFIG_DEFAULTS.updateFieldUrl]);
+        expect(alert).toHaveBeenCalledWith(CONFIG_DEFAULTS.earlierSaveNotKept);
+    });
+
+    /**
+     * Do `first`, which the server refuses, then at once the literacy roll,
+     * before the first answer; resolve with the URLs sent, past the catalog.
+     */
+    async function rollLiteracyBehindARefused(first) {
+        await loadPage();
+        const sent = [];
+        fetch.mockImplementation((requested) => {
+            if (requested === CONFIG_DEFAULTS.catalogUrl) return Promise.resolve(jsonResponse(CATALOG));
+            sent.push(requested);
+            return Promise.resolve(requested === CONFIG_DEFAULTS.rollLiteracyUrl
+                ? jsonResponse({ error: 'The literacy roll is refused by the test' }, { ok: false })
+                : jsonResponse({ error: 'Refused by the test' }, { ok: false }));
+        });
+        first();
+        click('roll-literacy-btn')();
+        await flush();
+        return sent;
+    }
+
+    test('a refused roll does not hold back the roll made behind it', async () => {
+        // The Fatigue roll already made leaves the record as it was, so the
+        // literacy roll goes, and the player is not told a change was lost.
+        const sent = await rollLiteracyBehindARefused(click('roll-fatigue-btn'));
+
+        expect(sent).toEqual([CONFIG_DEFAULTS.rollFatigueUrl, CONFIG_DEFAULTS.rollLiteracyUrl]);
+        expect(alert).not.toHaveBeenCalledWith(CONFIG_DEFAULTS.earlierSaveNotKept);
+    });
+
+    test.each([
+        ['a skill point', () => characterEdit.allocateSkillPoint('perception'), CONFIG_DEFAULTS.allocateUrl],
+        ['a run of years', click('roll-years-btn'), CONFIG_DEFAULTS.addYearsUrl],
+    ])('%s refused holds back the roll made behind it, and says why', async (_what, pick, url) => {
+        const sent = await rollLiteracyBehindARefused(pick);
+
+        expect(sent).toEqual([url]);
+        expect(alert).toHaveBeenCalledWith(CONFIG_DEFAULTS.earlierSaveNotKept);
+    });
+
+    test.each([
+        ['the visibility toggle', CONFIG_DEFAULTS.setVisibilityUrl, tick('visibility-toggle')],
+        ['the pack toggle', CONFIG_DEFAULTS.equipmentTogglePackUrl, tick('pack-dropped')],
+    ])('%s, a save of its own, still goes behind a refused save', async (_what, url, act) => {
+        const sent = await actBehindARefusedSave(act);
+
+        expect(sent).toEqual([CONFIG_DEFAULTS.updateFieldUrl, url]);
     });
 });
 

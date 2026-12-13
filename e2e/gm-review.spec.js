@@ -12,14 +12,8 @@ const { execSync } = require('child_process');
 const { test, expect, loginAs, TEST_USER, TEST_ADMIN, untilAnswered, POSTS } = require('./fixtures');
 const { uniqueStamp } = require('./unique-name');
 const { ROLE_NAMES } = require('./role-names');
-
-function djangoShell(script) {
-    return execSync(`uv run python manage.py shell -c "${script.replace(/"/g, '\\"')}"`, {
-        cwd: process.cwd(),
-        encoding: 'utf8',
-        env: { ...process.env, DEBUG: 'true' },
-    });
-}
+const { sessionIdFrom } = require('./gm-session');
+const { readDjangoShell } = require('./django');
 
 function manage(args, input) {
     return execSync(`uv run python manage.py ${args}`, {
@@ -30,16 +24,10 @@ function manage(args, input) {
     });
 }
 
-function sessionIdFrom(output) {
-    const match = output.match(/SESSION (\d+)/);
-    expect(match, `no session id in: ${output}`).not.toBeNull();
-    return match[1];
-}
-
 const seedFor = (username) => `
 from django.contrib.auth import get_user_model
 from gm.models import GMSession
-user = get_user_model().objects.get(username='${username}')
+user = get_user_model().objects.get(username=${JSON.stringify(username)})
 session = GMSession.objects.create(user=user, name='Review E2E')
 session.history = [{'role': 'user', 'content': 'Build the twins.'}, {'role': 'assistant', 'content': 'Both twins are built.'}]
 session.save()
@@ -48,7 +36,7 @@ print('SESSION', session.pk)
 
 test.describe('GM chat — send to Claude', () => {
     test('a Game Master sends the session, and the review page shows the findings once they land', async ({ page }) => {
-        const sessionId = sessionIdFrom(djangoShell(seedFor(TEST_ADMIN.username)));
+        const sessionId = sessionIdFrom(readDjangoShell(seedFor(TEST_ADMIN.username)));
         await loginAs(page, TEST_ADMIN);
         await page.goto(`/tarmar/gm/?session=${sessionId}`);
 
@@ -76,7 +64,7 @@ test.describe('GM chat — send to Claude', () => {
     });
 
     test('a player is not offered the button', async ({ page }) => {
-        const sessionId = sessionIdFrom(djangoShell(seedFor(TEST_USER.username)));
+        const sessionId = sessionIdFrom(readDjangoShell(seedFor(TEST_USER.username)));
         await loginAs(page, TEST_USER);
         await page.goto(`/tarmar/gm/?session=${sessionId}`);
 
@@ -91,18 +79,18 @@ from datetime import timedelta
 from django.contrib.auth import get_user_model
 from django.utils import timezone
 from gm.models import GMReviewRequest, GMSession
-user = get_user_model().objects.get(username='${username}')
-session = GMSession.objects.create(user=user, name='Reviews list E2E ${tag}')
-pending = GMReviewRequest.objects.create(session=session, requested_by=user, note='pending ${tag}', snapshot={})
-done = GMReviewRequest.objects.create(session=session, requested_by=user, note='done ${tag}', snapshot={}, status='claimed', runner='e2e-runner', claimed_at=timezone.now() - timedelta(minutes=3))
-done.complete('1. **Reviewed ${tag}.**')
+user = get_user_model().objects.get(username=${JSON.stringify(username)})
+session = GMSession.objects.create(user=user, name=${JSON.stringify(`Reviews list E2E ${tag}`)})
+pending = GMReviewRequest.objects.create(session=session, requested_by=user, note=${JSON.stringify(`pending ${tag}`)}, snapshot={})
+done = GMReviewRequest.objects.create(session=session, requested_by=user, note=${JSON.stringify(`done ${tag}`)}, snapshot={}, status='claimed', runner='e2e-runner', claimed_at=timezone.now() - timedelta(minutes=3))
+done.complete(${JSON.stringify(`1. **Reviewed ${tag}.**`)})
 print('REVIEWS', pending.pk, done.pk, session.pk)
 `.trim().replace(/\n/g, '; ');
 
 test.describe('GM reviews list', () => {
     test('lists a waiting and a finished review, and a row opens its review', async ({ page }) => {
         const tag = `t${uniqueStamp()}`;
-        const output = djangoShell(seedReviewsFor(TEST_ADMIN.username, tag));
+        const output = readDjangoShell(seedReviewsFor(TEST_ADMIN.username, tag));
         const [, pendingId, doneId, sessionId] = output.match(/REVIEWS (\d+) (\d+) (\d+)/);
         await loginAs(page, TEST_ADMIN);
 
@@ -135,7 +123,7 @@ test.describe('GM reviews list', () => {
 
     test('a waiting review\'s row updates itself once Claude claims it', async ({ page }) => {
         const tag = `w${uniqueStamp()}`;
-        const output = djangoShell(seedReviewsFor(TEST_ADMIN.username, tag));
+        const output = readDjangoShell(seedReviewsFor(TEST_ADMIN.username, tag));
         const [, pendingId] = output.match(/REVIEWS (\d+) (\d+) (\d+)/);
         await page.clock.install();
         await loginAs(page, TEST_ADMIN);

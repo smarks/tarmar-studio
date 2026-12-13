@@ -4,10 +4,12 @@
  * A row carries its key as data-guide, and the keys are declared once, in
  * accounts/home_guide.py. A spec that singles a row out reads its key from
  * there through the Django shell, as gate-hint.spec.js reads the gate's
- * settings, so no key is typed a second time here.
+ * settings, so no key is typed a second time here. The keys do not change
+ * under a running server, so the shell runs once a worker (readDjangoJsonOnce,
+ * issue #319).
  */
 
-const { readDjangoJson } = require('./django');
+const { readDjangoJsonOnce } = require('./django');
 
 /** The guide's rows on the home page. */
 const GUIDE_ROWS = '.guide-list li';
@@ -19,7 +21,7 @@ const GUIDE_ROWS = '.guide-list li';
  *     of the row that leaves the site to take a comment
  */
 function readHomeGuide() {
-    return readDjangoJson(`
+    return readDjangoJsonOnce(`
 import json
 from accounts.home_guide import COMMENT_KEY, GUIDE_ENTRIES, PLAY_KEY
 print('HOME_GUIDE', json.dumps({

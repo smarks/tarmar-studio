@@ -298,7 +298,9 @@ describe('rendering', () => {
         const rows = breakdown();
         expect(rows.Confirmation).toBe('d20 18 = 23 — confirmed');
         expect(rows.Severe).toBeDefined();
-        expect(rows.Bleeding).toBeDefined();
+        // The {dm} in the line is the role's name from the page's
+        // role-placeholders block, as the server fills it (#247 review).
+        expect(rows.Bleeding).toBe(`Reported for the ${TEST_ROLE_NAMES.human.informal} to adjudicate`);
         expect(rows['Reaches Body']).toBe('yes');
     });
 
@@ -399,6 +401,34 @@ describe('errors', () => {
         fetch.mockImplementation(() => Promise.reject(new Error('offline')));
         await resolve();
         expect(alert).toHaveBeenCalledWith('Could not resolve the attack: offline');
+        expect(document.getElementById('attack-resolve-btn').disabled).toBe(false);
+    });
+});
+
+describe("the page's autosave queue (issue #255)", () => {
+    test('a swing is a roll: it asks for the saves before it to have been kept', async () => {
+        await loadPanel();
+        const asked = [];
+        registerPageSaveQueue((send, options) => {
+            asked.push(options);
+            return send();
+        });
+
+        await resolve();
+
+        expect(asked).toEqual([{ needsEarlierSaves: true }]);
+        expect(fetch).toHaveBeenCalledTimes(1);
+    });
+
+    test('a swing the queue did not send says why, in the words it was given', async () => {
+        await loadPanel();
+        const notSent = 'Not sent: an earlier change was not kept (test words).';
+        registerPageSaveQueue(() => Promise.reject(new EarlierSaveNotKept(notSent)));
+
+        await resolve();
+
+        expect(fetch).not.toHaveBeenCalled();
+        expect(alert).toHaveBeenCalledWith(notSent);
         expect(document.getElementById('attack-resolve-btn').disabled).toBe(false);
     });
 });

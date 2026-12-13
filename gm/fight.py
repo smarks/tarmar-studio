@@ -39,7 +39,6 @@ the catalog lacks still gets a stand-in beast, and the board says so.
 
 from __future__ import annotations
 
-import json
 import logging
 import random
 import re
@@ -75,7 +74,7 @@ from common.helpers import column_length, is_owner_or_manager
 from common.roles import AI_GAME_MASTER
 
 from .battle_report import battle_entry, pending_battle_entries
-from .character_schema import SCHEMA_IN_PROMPT_PREAMBLE, parse_extraction_reply
+from .character_schema import parse_extraction_reply, schema_in_prompt_text
 from .foe_people import FOE_NAME_MAX_LENGTH, PERSON_ARCHETYPES, person_foe
 from .models import GMSession
 from .refusal_words import refusal_words
@@ -364,7 +363,7 @@ def foe_request_message(
         max_foes: How many figures the field still has room for.
         schema_in_prompt: Spell :data:`FOE_SCHEMA` out in the ask, for a
             runner that will not take it as ``format`` (issue #368). The
-            preamble is :data:`gm.character_schema.SCHEMA_IN_PROMPT_PREAMBLE`
+            words are :func:`gm.character_schema.schema_in_prompt_text`
             -- the wording ``/character`` and the ledger already use -- so
             every fallback in this project asks for JSON the same way.
     """
@@ -377,9 +376,7 @@ def foe_request_message(
         f"Bestiary catalog (slug: name):\n{_catalog_lines()}"
     )
     if schema_in_prompt:
-        content += (
-            f"\n\n{SCHEMA_IN_PROMPT_PREAMBLE}\n{json.dumps(FOE_SCHEMA, indent=1)}"
-        )
+        content += schema_in_prompt_text(FOE_SCHEMA)
     return {"role": "user", "content": content}
 
 
@@ -470,9 +467,7 @@ def set_foes_message(
         f"Bestiary catalog (slug: name):\n{_catalog_lines()}"
     )
     if schema_in_prompt:
-        content += (
-            f"\n\n{SCHEMA_IN_PROMPT_PREAMBLE}\n{json.dumps(SET_FOES_SCHEMA, indent=1)}"
-        )
+        content += schema_in_prompt_text(SET_FOES_SCHEMA)
     return {"role": "user", "content": content}
 
 
@@ -1105,6 +1100,10 @@ def start_fight(
             # absent, through battle.services.take_seat, which the battle
             # log records.
             seated_character_ids=tuple(character.pk for character in party),
+            # And each is played by hand by whoever sits in it: the session's
+            # fight waits on its players (#853). Seating no longer implies it
+            # (#252), so the fight asks for it.
+            manual_character_ids=tuple(character.pk for character in party),
             character_teams=(PARTY_TEAM,) * len(party),
             beast_teams=(FOE_TEAM,) * len(beast_slugs),
             control_mode=control.AUTOMATIC,

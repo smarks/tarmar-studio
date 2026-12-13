@@ -581,6 +581,15 @@ class GrappleAttemptTest(SimpleTestCase):
             "fails to grapple", events_of_type(events, "action")[0]["message"]
         )
 
+    def _fumble_status(self, events):
+        """The fumble's status line, after the line that drops the
+        Broadsword: a figure holding a weapon that is no dagger drops it,
+        free, to grapple (Spencer's ruling of 2026-12-08, tarmar-engine
+        #116), so the drop is the attempt's first status event."""
+        dropped, fumble = events_of_type(events, "status")
+        self.assertTrue(dropped["payload"][engine.DROPPED_TO_CLOSE])
+        return fumble["message"]
+
     def test_natural_twenty_grapples_and_stuns_no_confirm_roll(self):
         state, events = self._attempt([[20]])
         attacker, defender = state.by_id(1), state.by_id(2)
@@ -597,30 +606,27 @@ class GrappleAttemptTest(SimpleTestCase):
         attacker = state.by_id(1)
         self.assertTrue(attacker.off_balance)
         self.assertFalse(attacker.prone)
-        self.assertIn(
-            "overextends and is off-balance",
-            events_of_type(events, "status")[0]["message"],
-        )
+        self.assertIn("overextends and is off-balance", self._fumble_status(events))
 
     def test_natural_one_drop_weapon_becomes_prone(self):
         state, events = self._attempt([[1], [4]])  # fumble d6=4 -> drop_weapon
         attacker = state.by_id(1)
         self.assertTrue(attacker.prone)
         self.assertFalse(attacker.off_balance)
-        self.assertIn(
-            "overextends and ends up prone",
-            events_of_type(events, "status")[0]["message"],
-        )
+        self.assertIn("overextends and ends up prone", self._fumble_status(events))
 
     def test_natural_one_weapon_stress_becomes_off_balance(self):
         state, events = self._attempt([[1], [6]])  # fumble d6=6 -> weapon_stress
         attacker = state.by_id(1)
         self.assertTrue(attacker.off_balance)
-        self.assertFalse(attacker.weapon_stressed)  # no weapon to stress
-        self.assertIn(
-            "overextends and is off-balance",
-            events_of_type(events, "status")[0]["message"],
-        )
+        # The stress falls on no weapon: the Broadsword was dropped to
+        # grapple before the roll (tarmar-engine #116), and lies unstressed
+        # where it fell, the attacker's hands empty.
+        self.assertEqual(attacker.weapon.item_id, "")
+        (dropped,) = state.ground_weapons
+        self.assertEqual(dropped.weapon.name, "Broadsword")
+        self.assertFalse(dropped.weapon.stressed)
+        self.assertIn("overextends and is off-balance", self._fumble_status(events))
 
     def test_cannot_grapple_an_already_held_target(self):
         state = duel_state()
@@ -692,8 +698,14 @@ class GrappleTurnChoicesTest(SimpleTestCase):
         action = events_of_type(events, "action")[0]
         self.assertIn("strikes back at", action["message"])
         self.assertIn("bare hands", action["message"])
-        # The grapplee's own real weapon is untouched by a bare-handed swing.
-        self.assertEqual(grapplee.weapon.item_id, "broadsword")
+        # A held figure that strikes back with a weapon that is no dagger
+        # in hand drops it, free, and strikes bare-handed (Spencer's ruling
+        # of 2026-12-08, tarmar-engine #116): it lies in the grapplee's hex.
+        self.assertEqual(grapplee.weapon.item_id, "")
+        dropped = events_of_type(events, "status")[0]["payload"]
+        self.assertTrue(dropped[engine.DROPPED_TO_CLOSE])
+        self.assertEqual(dropped["weapon"], "Broadsword")
+        self.assertEqual(tuple(dropped["lands_at"]), grapplee.position)
 
     def test_squeeze_ignores_the_targets_shield_dodge_and_defend(self):
         state = duel_state()

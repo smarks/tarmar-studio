@@ -149,21 +149,35 @@ def mode_line(battle, combatant) -> str:
     The repo convention is that the server works out display and the
     browser only shows it, so the sentence lives here rather than in
     ``battle.js``.
+
+    A held seat names its holder whichever the mode (#252): a seat no longer
+    implies play by hand, so a figure the AI plays under an automatic battle
+    may still be somebody's, and a Game Master reading the card should see
+    whose.
     """
     said = words().control
     if is_manual(battle, combatant):
         return said.manual_line.format(owner=owner_label(battle, combatant))
+    holder = seat_holder_label(combatant)
+    if holder:
+        return said.automatic_seated_line.format(ai=said.ai_owner, holder=holder)
     return said.automatic_line.format(ai=said.ai_owner)
 
 
-def own_manual_line() -> str:
-    """The roster card's line for the viewer's own manual figure (issue #136).
+def own_control_line(battle, combatant) -> str:
+    """The roster card's line for a figure the viewer plays (#136, #252).
 
-    ``manual_line`` with the viewer named as ``[control] you``: the page
-    shows it in place of :func:`mode_line` where the viewer is the one asked.
+    :func:`mode_line` with the viewer named as ``[control] you`` where it
+    would name them: as the one who plays it by hand, or as the holder of a
+    seat the AI is playing. The page shows it in place of :func:`mode_line`
+    on the viewer's own figure.
     """
     said = words().control
-    return said.manual_line.format(owner=said.you)
+    if is_manual(battle, combatant):
+        return said.manual_line.format(owner=said.you)
+    if seat_holder_label(combatant):
+        return said.automatic_seated_line.format(ai=said.ai_owner, holder=said.you)
+    return said.automatic_line.format(ai=said.ai_owner)
 
 
 def mode_word(mode: str) -> str:

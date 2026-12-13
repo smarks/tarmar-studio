@@ -9,20 +9,12 @@
 
 const { test, expect, TEST_USER } = require('./fixtures');
 const { runDjangoShell } = require('./django');
+const { sseBody, sendAndAwaitSavedReply } = require('./gm-session');
 
-const CHOICE_REPLY = 'The guard blocks the gate.\n\n1. **Bribe** the guard\n2. Sneak past\n3. Draw steel';
+// The choice reply's text before its list, which stays in the message as written.
+const CHOICE_OPENING = 'The guard blocks the gate.';
+const CHOICE_REPLY = `${CHOICE_OPENING}\n\n1. **Bribe** the guard\n2. Sneak past\n3. Draw steel`;
 const PLAIN_REPLY = 'The gate is shut. What do you do?';
-
-/** One SSE token frame and a done frame, as gm_stream would send them. */
-function sseBody(fullResponse) {
-    return [
-        `data: ${JSON.stringify({ token: fullResponse })}`,
-        '',
-        `data: ${JSON.stringify({ done: true, full_response: fullResponse })}`,
-        '',
-        '',
-    ].join('\n');
-}
 
 /**
  * Answer every gm/stream POST with `fullResponse`, recording the bodies the
@@ -41,16 +33,6 @@ async function stubStream(page, fullResponse) {
     return sentBodies;
 }
 
-/** Send a message and wait for the stubbed reply to finish streaming. */
-async function askTheGm(page, message) {
-    const repliesBefore = await page.locator('.message.assistant').count();
-    await page.fill('#user-input', message);
-    await page.click('#send-btn');
-    await expect(page.locator('.message.assistant')).toHaveCount(repliesBefore + 1);
-    // The send button re-enables once the done frame has been handled.
-    await expect(page.locator('#send-btn')).toBeEnabled();
-}
-
 test.describe('GM choice bar', () => {
     test.beforeEach(async ({ authenticatedPage }) => {
         await authenticatedPage.goto('/tarmar/gm/');
@@ -58,7 +40,7 @@ test.describe('GM choice bar', () => {
 
     test('a reply ending in a numbered list renders buttons plus "Something else…"', async ({ authenticatedPage: page }) => {
         await stubStream(page, CHOICE_REPLY);
-        await askTheGm(page, 'I approach the gate');
+        await sendAndAwaitSavedReply(page, 'I approach the gate', CHOICE_OPENING);
 
         const bar = page.locator('.message.assistant .choice-bar');
         await expect(bar).toHaveCount(1);
@@ -75,7 +57,7 @@ test.describe('GM choice bar', () => {
 
     test('a final "Something else?" item is the escape button, not a fourth option (#384)', async ({ authenticatedPage: page }) => {
         await stubStream(page, `${CHOICE_REPLY}\n4. Something else?`);
-        await askTheGm(page, 'I approach the gate');
+        await sendAndAwaitSavedReply(page, 'I approach the gate', CHOICE_OPENING);
 
         const buttons = page.locator('.message.assistant .choice-bar button');
         await expect(buttons).toHaveCount(4);
@@ -85,13 +67,13 @@ test.describe('GM choice bar', () => {
 
     test('a plain reply renders no bar', async ({ authenticatedPage: page }) => {
         await stubStream(page, PLAIN_REPLY);
-        await askTheGm(page, 'I approach the gate');
+        await sendAndAwaitSavedReply(page, 'I approach the gate', PLAIN_REPLY);
         await expect(page.locator('.choice-bar')).toHaveCount(0);
     });
 
     test('clicking an option sends "N. text" as the player message and removes the bar', async ({ authenticatedPage: page }) => {
         const sentBodies = await stubStream(page, CHOICE_REPLY);
-        await askTheGm(page, 'I approach the gate');
+        await sendAndAwaitSavedReply(page, 'I approach the gate', CHOICE_OPENING);
 
         await page.click('.choice-bar .choice-btn[data-choice="2"]');
 
@@ -108,7 +90,7 @@ test.describe('GM choice bar', () => {
 
     test('"Something else…" dismisses the bar and focuses the input', async ({ authenticatedPage: page }) => {
         const sentBodies = await stubStream(page, CHOICE_REPLY);
-        await askTheGm(page, 'I approach the gate');
+        await sendAndAwaitSavedReply(page, 'I approach the gate', CHOICE_OPENING);
 
         await page.click('.choice-bar .choice-btn-other');
 
@@ -119,7 +101,7 @@ test.describe('GM choice bar', () => {
 
     test('a number key picks that option while the input is empty', async ({ authenticatedPage: page }) => {
         const sentBodies = await stubStream(page, CHOICE_REPLY);
-        await askTheGm(page, 'I approach the gate');
+        await sendAndAwaitSavedReply(page, 'I approach the gate', CHOICE_OPENING);
 
         await page.locator('#user-input').press('3');
 
@@ -131,7 +113,7 @@ test.describe('GM choice bar', () => {
 
     test('a number key is ordinary typing once the input holds text', async ({ authenticatedPage: page }) => {
         const sentBodies = await stubStream(page, CHOICE_REPLY);
-        await askTheGm(page, 'I approach the gate');
+        await sendAndAwaitSavedReply(page, 'I approach the gate', CHOICE_OPENING);
 
         const input = page.locator('#user-input');
         await input.type('I have 2');
@@ -143,12 +125,12 @@ test.describe('GM choice bar', () => {
 
     test('a typed message removes the bar', async ({ authenticatedPage: page }) => {
         await stubStream(page, CHOICE_REPLY);
-        await askTheGm(page, 'I approach the gate');
+        await sendAndAwaitSavedReply(page, 'I approach the gate', CHOICE_OPENING);
         await expect(page.locator('.choice-bar')).toHaveCount(1);
 
         await page.unroute('**/tarmar/gm/stream/');
         await stubStream(page, PLAIN_REPLY);
-        await askTheGm(page, 'I shout at the gate');
+        await sendAndAwaitSavedReply(page, 'I shout at the gate', PLAIN_REPLY);
 
         await expect(page.locator('.choice-bar')).toHaveCount(0);
     });
@@ -171,20 +153,18 @@ test.describe('GM choice bar on a reloaded session', () => {
         SESSION_NAMES.prefix = prefix;
         SESSION_NAMES.gmLast = `${prefix} GM spoke last`;
         SESSION_NAMES.playerLast = `${prefix} player spoke last`;
-        // runDjangoShell wraps the script in double quotes for the shell, so
-        // the reply goes in as a single-quoted Python literal with \n escapes.
-        const choiceReply = `'${CHOICE_REPLY.replace(/\n/g, '\\n')}'`;
+        const choiceReply = JSON.stringify(CHOICE_REPLY);
         runDjangoShell(`
 from django.contrib.auth import get_user_model
 from gm.models import GMSession
-owner = get_user_model().objects.get(username='${TEST_USER.username}')
-GMSession.objects.filter(user=owner, name__startswith='${SESSION_NAMES.prefix}').delete()
+owner = get_user_model().objects.get(username=${JSON.stringify(TEST_USER.username)})
+GMSession.objects.filter(user=owner, name__startswith=${JSON.stringify(SESSION_NAMES.prefix)}).delete()
 gm_turn = {'role': 'assistant', 'content': ${choiceReply}}
 opening = {'role': 'user', 'content': 'I approach the gate'}
-gm_last = GMSession(user=owner, name='${SESSION_NAMES.gmLast}')
+gm_last = GMSession(user=owner, name=${JSON.stringify(SESSION_NAMES.gmLast)})
 gm_last.history = [opening, gm_turn]
 gm_last.save()
-player_last = GMSession(user=owner, name='${SESSION_NAMES.playerLast}')
+player_last = GMSession(user=owner, name=${JSON.stringify(SESSION_NAMES.playerLast)})
 player_last.history = [opening, gm_turn, {'role': 'user', 'content': '2. Sneak past'}]
 player_last.save()
 print('Seeded GM choice sessions')

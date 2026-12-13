@@ -37,6 +37,7 @@ from characters.skills import (
     track_key_for,
 )
 from common.roles import GAME_MASTER
+from common.signed_numbers import signed
 
 #: The longest a subject may be, so a plan cannot smuggle prose in here.
 MAX_SUBJECT_CHARS = 60
@@ -114,13 +115,6 @@ def _combat(weapon_class: str = "") -> str:
         for weapon in wanted
     ]
     return f"{opening} " + "; ".join(rows) + "."
-
-
-def signed(number: int) -> str:
-    """``+2``, ``0`` or ``−3``, with the minus sign the prompt uses."""
-    if number > 0:
-        return f"+{number}"
-    return str(number).replace("-", "−")
 
 
 def _aging(_narrowing: str = "") -> str:

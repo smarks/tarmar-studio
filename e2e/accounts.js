@@ -12,7 +12,7 @@
  * `testuser` or `admin` through these constants, is unchanged.
  */
 
-const { readDjangoJson } = require('./django');
+const { runDjangoShell, readDjangoJsonOnce } = require('./django');
 
 const BASE_ACCOUNTS = {
     user: {
@@ -96,26 +96,62 @@ function specAccount(baseUsername, password, testInfo) {
 /**
  * A player whose name is as long as an account's can be, with no space to
  * break at: what a page that prints the name must fit (issue #312). The
+ * name is padded out to the username column's own length, which the server
+ * declares; it cannot change under a running server, so it is read once a
+ * worker (readDjangoJsonOnce, issue #319). Nothing is made here: a spec that
+ * seeds the account with more in one shell makes it there, and
+ * createLongNamedPlayer makes it alone.
+ * @param {{parallelIndex: number, repeatEachIndex: number}} testInfo
+ * @returns {{username: string, password: string}}
+ */
+function longNamedPlayer(testInfo) {
+    const seed = specAccount('longname', 'longname-pass-312', testInfo);
+    const { longest } = readDjangoJsonOnce(`
+import json
+from django.contrib.auth import get_user_model
+print('USERNAME_LENGTH', json.dumps({'longest': get_user_model()._meta.get_field('username').max_length}))
+`, 'USERNAME_LENGTH');
+    return { username: seed.username.padEnd(longest, 'w'), password: seed.password };
+}
+
+/**
+ * The long-named player (longNamedPlayer), made with its password. The
  * sign-up form takes fewer characters, so the account is made in the Django
- * shell, the name padded out to the column's own length. The caller deletes
- * it (deleteSpecAccountsScript).
+ * shell. The caller deletes it (deleteSpecAccountsScript).
  * @param {{parallelIndex: number, repeatEachIndex: number}} testInfo
  * @returns {{username: string, password: string}}
  */
 function createLongNamedPlayer(testInfo) {
-    const seed = specAccount('longname', 'longname-pass-312', testInfo);
-    const { username } = readDjangoJson(`
-import json
+    const player = longNamedPlayer(testInfo);
+    runDjangoShell(specAccountsScript([player]));
+    return player;
+}
+
+/**
+ * The Django shell lines that make these spec accounts afresh: each made if
+ * it is missing, its password set, and it made a Game Master or not, as its
+ * ``dm`` says. The names and passwords reach Python as JSON literals.
+ *
+ * The loop leaves ``user`` at the last account; a spec that seeds more reads
+ * each account back by username.
+ * @param {{username: string, password: string, dm?: boolean}[]} accounts -
+ *     ``dm``: make this one a Game Master; by default it is not
+ * @returns {string}
+ */
+function specAccountsScript(accounts) {
+    const rows = accounts
+        .map((account) => `    (${JSON.stringify(account.username)}, ${JSON.stringify(account.password)}, ${account.dm ? 'True' : 'False'}),`)
+        .join('\n');
+    return `
 from django.contrib.auth import get_user_model
-User = get_user_model()
-longest = User._meta.get_field('username').max_length
-username = ${JSON.stringify(seed.username)}.ljust(longest, 'w')
-user, _created = User.objects.get_or_create(username=username)
-user.set_password(${JSON.stringify(seed.password)})
-user.save()
-print('LONG_NAMED_PLAYER', json.dumps({'username': username}))
-`, 'LONG_NAMED_PLAYER');
-    return { username, password: seed.password };
+for username, password, is_dm in [
+${rows}
+]:
+    user, _created = get_user_model().objects.get_or_create(username=username)
+    user.is_dm = is_dm
+    user.set_password(password)
+    user.save()
+`;
 }
 
 /**
@@ -141,6 +177,8 @@ module.exports = {
     workerCopies,
     allWorkerAccounts,
     specAccount,
+    longNamedPlayer,
     createLongNamedPlayer,
+    specAccountsScript,
     deleteSpecAccountsScript,
 };

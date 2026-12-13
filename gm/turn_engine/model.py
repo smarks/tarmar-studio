@@ -10,11 +10,12 @@ import logging
 import queue
 import threading
 import time
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from common.services import ollama_client
+from gm.model_config import DEFAULT_GM_FORMAT_REFUSAL_SECONDS
 
 Messages = list[dict[str, str]]
 
@@ -35,17 +36,29 @@ class ModelPort(Protocol):
         ...
 
     def stream(
-        self, messages: Messages, *, stop_at: float | None = None
+        self,
+        messages: Messages,
+        *,
+        stop_at: float | None = None,
+        options: Mapping[str, Any] | None = None,
+        response_format: Mapping[str, Any] | None = None,
     ) -> Iterator[str]:
         """The reply to ``messages``, token by token.
+
+        The returned iterator may also offer ``hang_up()``, which ends the
+        call from another thread (issue #904; :meth:`KeepAliveTokens.close`
+        uses it), and ``done_reason``, read once the tokens have run out:
+        :data:`~common.services.ollama_client.DONE_REASON_LENGTH` for a reply
+        cut at its cap (tarmar-studio #251).
 
         Args:
             messages: The chat messages to answer.
             stop_at: A ``time.monotonic()`` past which the call must not hold
-                the model; it ends with a ``TimeoutError`` there. The
-                returned iterator may also offer ``hang_up()``, which ends
-                the call from another thread (issue #904);
-                :meth:`KeepAliveTokens.close` uses it.
+                the model; it ends with a ``TimeoutError`` there.
+            options: This call's ``options`` in place of :attr:`options`, for
+                a call with a reply cap of its own.
+            response_format: A JSON schema to hold the reply to, for the
+                plan (tarmar-studio #251); ``None`` leaves the reply free.
         """
         ...
 
@@ -59,10 +72,26 @@ class _HangUpTokens:
     which wakes the read and tells Ollama to stop.
     """
 
-    def __init__(self, tokens: Iterable[str], hang_up: ollama_client.HangUp) -> None:
+    def __init__(
+        self,
+        tokens: Iterable[str],
+        hang_up: ollama_client.HangUp,
+        ended: Sequence[str] = (),
+    ) -> None:
         self._source = tokens
         self._tokens = iter(tokens)
         self._hang_up = hang_up
+        self._ended = ended
+
+    @property
+    def done_reason(self) -> str | None:
+        """How the reply ended, once it has (tarmar-studio #251).
+
+        Read from ``ended``, the list ``stream_chat``'s ``on_done`` appends
+        to: the stream is built before this object, so it cannot be told
+        about this object.
+        """
+        return self._ended[-1] if self._ended else None
 
     def __iter__(self) -> Iterator[str]:
         return self
@@ -87,26 +116,56 @@ class _HangUpTokens:
 
 @dataclass
 class OllamaModel:
-    """The GM model on Ollama, streamed with thinking switched off."""
+    """The GM model on Ollama, streamed with thinking switched off.
+
+    Attributes:
+        name: The Ollama model.
+        options: The ``options`` object a call sends when it names none.
+        format_refusal_seconds: How long a refusal of ``format`` is trusted
+            (``GM_FORMAT_REFUSAL_SECONDS``).
+    """
 
     name: str
     options: dict[str, Any] = field(default_factory=dict)
+    format_refusal_seconds: int = DEFAULT_GM_FORMAT_REFUSAL_SECONDS
 
     def stream(
-        self, messages: Messages, *, stop_at: float | None = None
+        self,
+        messages: Messages,
+        *,
+        stop_at: float | None = None,
+        options: Mapping[str, Any] | None = None,
+        response_format: Mapping[str, Any] | None = None,
     ) -> Iterator[str]:
         hang_up = ollama_client.HangUp()
-        return _HangUpTokens(
-            ollama_client.stream_chat(
+        ended: list[str] = []
+        sent = dict(self.options if options is None else options)
+        if response_format is None:
+            tokens = ollama_client.stream_chat(
                 self.name,
                 messages,
-                options=self.options,
+                options=sent,
                 think=False,
                 stop_at=stop_at,
                 hang_up=hang_up,
-            ),
-            hang_up,
-        )
+                on_done=ended.append,
+            )
+        else:
+            # A runner that refuses ``format`` is sent the same messages
+            # without it: the system prompt and the planning message already
+            # spell out the plan, which is how every plan was asked for before
+            # tarmar-studio #251, and the prefix the cache holds stays the same.
+            tokens = ollama_client.stream_chat_structured(
+                self.name,
+                lambda *, schema_in_prompt=False: list(messages),
+                dict(response_format),
+                refusal_kept_seconds=self.format_refusal_seconds,
+                options=sent,
+                stop_at=stop_at,
+                hang_up=hang_up,
+                on_done=ended.append,
+            )
+        return _HangUpTokens(tokens, hang_up, ended)
 
 
 @dataclass(frozen=True)
@@ -122,36 +181,73 @@ def _paused(pause: Paused) -> Iterator[str]:
     yield from [pause.reply] if isinstance(pause.reply, str) else pause.reply
 
 
+@dataclass(frozen=True)
+class Cut:
+    """A scripted reply that ends at its cap, as Ollama says with
+    ``done_reason: "length"`` (tarmar-studio #251)."""
+
+    reply: str | Sequence[str]
+
+
+class _CutTokens:
+    """A :class:`Cut` reply's tokens, ending as a capped reply does."""
+
+    done_reason = ollama_client.DONE_REASON_LENGTH
+
+    def __init__(self, cut: Cut) -> None:
+        self._tokens = iter([cut.reply] if isinstance(cut.reply, str) else cut.reply)
+
+    def __iter__(self) -> Iterator[str]:
+        return self
+
+    def __next__(self) -> str:
+        return next(self._tokens)
+
+
 @dataclass
 class FakeModel:
     """A model that answers each call with the next scripted reply.
 
     Attributes:
         replies: One reply per call, in order. A reply is a string (sent as
-            one token), a list of tokens, a :class:`Paused` reply, or an
-            exception to raise.
+            one token), a list of tokens, a :class:`Paused` reply, a
+            :class:`Cut` reply, or an exception to raise.
         requests: Every message list the model was sent, in order.
     """
 
-    replies: Sequence[str | Sequence[str] | Paused | BaseException]
+    replies: Sequence[str | Sequence[str] | Paused | Cut | BaseException]
     name: str = "fake-model"
     options: dict[str, Any] = field(default_factory=dict)
     requests: list[Messages] = field(default_factory=list)
     #: Each call's ``stop_at``, in order; a scripted reply has no
     #: connection to hang up, so the fake only records it.
     stops: list[float | None] = field(default_factory=list)
+    #: Each call's ``options``, in order, as :class:`OllamaModel` would send
+    #: them.
+    sent_options: list[dict[str, Any]] = field(default_factory=list)
+    #: Each call's ``response_format``, in order; ``None`` for a free reply.
+    sent_formats: list[Mapping[str, Any] | None] = field(default_factory=list)
 
     def stream(
-        self, messages: Messages, *, stop_at: float | None = None
+        self,
+        messages: Messages,
+        *,
+        stop_at: float | None = None,
+        options: Mapping[str, Any] | None = None,
+        response_format: Mapping[str, Any] | None = None,
     ) -> Iterator[str]:
         index = len(self.requests)
         self.requests.append([dict(message) for message in messages])
         self.stops.append(stop_at)
+        self.sent_options.append(dict(self.options if options is None else options))
+        self.sent_formats.append(response_format)
         if index >= len(self.replies):
             raise AssertionError(f"the fake model has no reply for call {index + 1}")
         reply = self.replies[index]
         if isinstance(reply, BaseException):
             raise reply
+        if isinstance(reply, Cut):
+            return _CutTokens(reply)
         if isinstance(reply, Paused):
             return _paused(reply)
         return iter([reply] if isinstance(reply, str) else list(reply))

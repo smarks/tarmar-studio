@@ -10,6 +10,14 @@
  * until the next roll replaces it. A refusal is written beside the control
  * and stays until the next attempt; nothing here dismisses itself.
  *
+ * Every post waits on the page's autosave queue (issue #255). A block that
+ * rolls or picks (a check, a cast, a school, a spell, a Weapon skill's
+ * weapon) carries `data-needs-earlier-saves`, and is not posted at all when
+ * a save or another change made before it was not kept; a Game Master's coin
+ * and mana do not. A block that reloads changes the record, so the queue
+ * records whether the server kept it: a pick, the coin, the mana. A check
+ * and a cast are rolls, and a refused one holds back nothing.
+ *
  * It computes nothing: every die, modifier and total is the server's.
  * Clicks are delegated from the document, so a skill row the add-years
  * response inserts later works without re-binding.
@@ -70,7 +78,20 @@ if (typeof module !== 'undefined' && module.exports) {
         button.disabled = true;
         showError(block, '');
         try {
-            const response = await postWithCsrf(url, csrfToken(), formBody(block));
+            // After the sheet's own saves (issue #255): a check is judged
+            // against attributes and skills a save may be changing, so it
+            // waits on the page's queue. A roll or a pick (its block says
+            // data-needs-earlier-saves) is not sent at all when one of those
+            // saves was not kept. A block that reloads changes the record (a
+            // pick, the coin, the mana), so the queue records whether it was
+            // kept; a check and a cast are rolls, and are not recorded.
+            const body = formBody(block);
+            const send = () => postWithCsrf(url, csrfToken(), body);
+            const changesTheRecord = block.dataset.reload === 'true';
+            const sendThroughQueue = 'needsEarlierSaves' in block.dataset
+                ? (changesTheRecord ? sendPickAfterKeptSaves : sendAfterKeptSaves)
+                : (changesTheRecord ? sendChangeAfterPageSaves : sendAfterPageSaves);
+            const response = await sendThroughQueue(send);
             const data = await response.json();
             if (!response.ok || !data.success) {
                 showError(block, data.error || 'That was refused.');
@@ -100,7 +121,7 @@ if (typeof module !== 'undefined' && module.exports) {
                 if (stated) stated.value = '';
             }
         } catch (error) {
-            showError(block, 'Could not reach the server: ' + error.message);
+            showError(block, whyNotSent(error) || 'Could not reach the server: ' + error.message);
         } finally {
             button.disabled = false;
         }

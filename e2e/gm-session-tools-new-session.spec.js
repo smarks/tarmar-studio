@@ -8,21 +8,14 @@
  * session it names is real, so the transcript and review requests are real.
  */
 
-const { execSync } = require('child_process');
 const { test, expect, loginAs, TEST_ADMIN, untilAnswered, POSTS } = require('./fixtures');
-
-function djangoShell(script) {
-    return execSync(`uv run python manage.py shell -c "${script.replace(/"/g, '\\"')}"`, {
-        cwd: process.cwd(),
-        encoding: 'utf8',
-        env: { ...process.env, DEBUG: 'true' },
-    });
-}
+const { readDjangoShell } = require('./django');
+const { sessionIdFrom, sseBody } = require('./gm-session');
 
 const SEED = `
 from django.contrib.auth import get_user_model
 from gm.models import GMSession
-user = get_user_model().objects.get(username='${TEST_ADMIN.username}')
+user = get_user_model().objects.get(username=${JSON.stringify(TEST_ADMIN.username)})
 session = GMSession.objects.create(user=user, name='New session tools E2E')
 session.history = [{'role': 'user', 'content': 'Build the twins.'}, {'role': 'assistant', 'content': 'Both twins are built.'}]
 session.save()
@@ -30,19 +23,13 @@ print('SESSION', session.pk)
 `.trim().replace(/\n/g, '; ');
 
 test('Transcript and Send to Claude work on a session started from a fresh page', async ({ page }) => {
-    const sessionId = Number(djangoShell(SEED).match(/SESSION (\d+)/)[1]);
+    const sessionId = Number(sessionIdFrom(readDjangoShell(SEED)));
     await loginAs(page, TEST_ADMIN);
     await page.goto('/tarmar/gm/');
     await page.route('**/tarmar/gm/stream/', (route) => route.fulfill({
         status: 200,
         contentType: 'text/event-stream',
-        body: [
-            `data: ${JSON.stringify({ token: 'Both twins are built.' })}`,
-            '',
-            `data: ${JSON.stringify({ done: true, full_response: 'Both twins are built.', session_id: sessionId })}`,
-            '',
-            '',
-        ].join('\n'),
+        body: sseBody('Both twins are built.', { session_id: sessionId }),
     }));
 
     await page.fill('#user-input', 'Build the twins.');

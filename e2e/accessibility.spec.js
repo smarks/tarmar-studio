@@ -32,6 +32,8 @@ const {
 const { uniqueName } = require('./unique-name');
 const { readDjangoShell } = require('./django');
 const { violations, describe } = require('./axe');
+const { battleIdFromUrl } = require('./battle-turn');
+const { sessionIdFrom, sseBody } = require('./gm-session');
 
 //: The three widths the review walked, and the three this must hold at.
 const VIEWPORTS = [
@@ -161,7 +163,7 @@ test.describe('the chrome and the Games Master page', () => {
 const SEED_SESSION_FOR_FOCUS = `
 from django.contrib.auth import get_user_model
 from gm.models import GMSession
-user = get_user_model().objects.get(username='${TEST_USER.username}')
+user = get_user_model().objects.get(username=${JSON.stringify(TEST_USER.username)})
 session = GMSession.objects.create(user=user, name='Focus Ring Session')
 print('SESSION', session.pk)
 `.trim().replace(/\n/g, '; ');
@@ -232,10 +234,9 @@ test.describe('a keyboard user can see where the focus is', () => {
         test.setTimeout(120000);
         // The rename field is only rendered for a session that exists, so the
         // page is opened on a seeded one.
-        const seeded = readDjangoShell(SEED_SESSION_FOR_FOCUS).match(/SESSION (\d+)/);
-        expect(seeded).not.toBeNull();
+        const sessionId = sessionIdFrom(readDjangoShell(SEED_SESSION_FOR_FOCUS));
         await loginAs(page, TEST_USER);
-        await page.goto(`/tarmar/gm/?session=${seeded[1]}`);
+        await page.goto(`/tarmar/gm/?session=${sessionId}`);
 
         // The choice buttons appear when a GM reply ends in a numbered list
         // (#342). The stream is stubbed, as e2e/gm-choices.spec.js stubs it,
@@ -245,13 +246,7 @@ test.describe('a keyboard user can see where the focus is', () => {
             await route.fulfill({
                 status: 200,
                 contentType: 'text/event-stream',
-                body: [
-                    `data: ${JSON.stringify({ token: reply })}`,
-                    '',
-                    `data: ${JSON.stringify({ done: true, full_response: reply })}`,
-                    '',
-                    '',
-                ].join('\n'),
+                body: sseBody(reply),
             });
         });
         await page.fill('#user-input', 'I approach the gate.');
@@ -401,7 +396,7 @@ test.describe('Battle roster — a downed figure and the notes on its card (issu
         await createBattleViaSetup(page, {
             name: uniqueName('E2E Down contrast'), fighters: 3, seed: 7, controlMode: 'manual',
         });
-        const battleId = new URL(page.url()).pathname.match(/battles\/(\d+)\//)[1];
+        const battleId = battleIdFromUrl(page);
         await advanceTurn(page);
         const awaited = (await page.locator('#turn-panel .turn-prompt strong').textContent()).trim();
 
