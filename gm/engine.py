@@ -50,6 +50,7 @@ from tarmar_engine.hexes import (
     DEFEND_DODGE_TN_BONUS,
     HEXES_PER_MEGAHEX_STEP,
     HTH_TO_HIT_BONUS,
+    RANGE_ZERO_TO_HIT,
     REAR_HEX_BONUS,
     SIDE_HEX_BONUS,
     missile_range_penalty,
@@ -117,6 +118,7 @@ from characters.skills import (
 from characters.weapon_skill import WEAPON_PARRY_SKILL, is_weapon_skill
 from common.prose_list import listed_in_words
 from common.rolling import RollRecord, dice_total_range
+from common.signed_numbers import signed
 from reference.paths import (
     CANON_MAGIC_RULES_FILE_NAME,
     CANON_NAME,
@@ -227,9 +229,7 @@ def _render_attribute_ladder_fragment() -> str:
         end = start
         while end + 1 < len(scores) and attribute_bonus(scores[end + 1]) == bonus:
             end += 1
-        bands.append(
-            f"{_span_text(scores[start], scores[end])}={rules_lookup.signed(bonus)}"
-        )
+        bands.append(f"{_span_text(scores[start], scores[end])}={signed(bonus)}")
         start = end + 1
     return (
         "Attribute ladder (STR and DEX in combat; skill checks, survival rolls "
@@ -260,7 +260,7 @@ def _render_modifier_fragment() -> str:
         while high < highest and calculate_attribute_modifier(high + 1) == modifier:
             high += 1
         label = _span_text(low, high)
-        bands.append(f"{label}={rules_lookup.signed(modifier)}")
+        bands.append(f"{label}={signed(modifier)}")
         low = high + 1
     fragment = "Modifiers: " + ", ".join(bands) + "."
     below = calculate_attribute_modifier(lowest - 1)
@@ -270,8 +270,8 @@ def _render_modifier_fragment() -> str:
         calculate_attribute_modifier(highest),
     ):
         fragment += (
-            f" Below {lowest} the modifier stays {rules_lookup.signed(below)} "
-            f"and above {highest} it stays {rules_lookup.signed(above)}."
+            f" Below {lowest} the modifier stays {signed(below)} "
+            f"and above {highest} it stays {signed(above)}."
         )
     else:
         fragment += (
@@ -762,8 +762,7 @@ def _render_shield_bonus_fragment() -> str:
     formula names them: lower case, without "Shield".
     """
     return ", ".join(
-        f"{rules_lookup.signed(shield.shield_bonus)} "
-        f"{shield.name.removesuffix(' Shield').lower()}"
+        f"{signed(shield.shield_bonus)} {shield.name.removesuffix(' Shield').lower()}"
         for shield in equipment_catalog().shields.values()
     )
 
@@ -799,9 +798,9 @@ def _encumbrance_effect(level: EncumbranceLevel, gaits: GaitRules) -> str:
             f"{restriction}, {cap}" if restriction else f"{gaits.slowest.title()} {cap}"
         )
     if level.penalty and restriction:
-        return f"{rules_lookup.signed(level.penalty)}, {restriction}"
+        return f"{signed(level.penalty)}, {restriction}"
     if level.penalty:
-        return f"{rules_lookup.signed(level.penalty)} movement"
+        return f"{signed(level.penalty)} movement"
     return restriction or "no penalty"
 
 
@@ -955,18 +954,14 @@ def _render_missile_range_fragment() -> str:
         )
     first_low, first_high, first_penalty = named[0]
     spans = [
-        f"{_span_text(first_low, first_high)} megahexes "
-        f"{rules_lookup.signed(first_penalty)}",
+        f"{_span_text(first_low, first_high)} megahexes {signed(first_penalty)}",
         *(
-            f"{_span_text(low, high)} {rules_lookup.signed(penalty)}"
+            f"{_span_text(low, high)} {signed(penalty)}"
             for low, high, penalty in named[1:]
         ),
     ]
     further = "megahex" if width == 1 else f"{width} megahexes"
-    return (
-        f"Missiles: {', '.join(spans)}, then {rules_lookup.signed(step)} per "
-        f"further {further}."
-    )
+    return f"Missiles: {', '.join(spans)}, then {signed(step)} per further {further}."
 
 
 @derived_from_rules
@@ -1032,18 +1027,19 @@ def section_combat() -> str:
         "armour: a Heavy Striking/Heavy Thrusting weapon vs Heavy armour ignores "
         "HALF the stops. Armour both raises TN (matrix) AND stops damage.\n\n"
         "### Situational Modifiers (cumulative; add to the attacker's d20)\n"
-        f"Side hex {rules_lookup.signed(SIDE_HEX_BONUS)}; rear hex "
-        f"{rules_lookup.signed(REAR_HEX_BONUS)}; pole weapon vs charging "
+        f"Side hex {signed(SIDE_HEX_BONUS)}; rear hex "
+        f"{signed(REAR_HEX_BONUS)}; pole weapon vs charging "
         "opponent +2; crossbow fired prone +1; waiting for an opening +1 (one "
         "turn) or +2 (two or more); hand-to-hand "
-        f"{rules_lookup.signed(HTH_TO_HIT_BONUS)} for both. Target invisible "
+        f"{signed(HTH_TO_HIT_BONUS)} for both, with bare hands or "
+        "a dagger. Target invisible "
         "−6; target in a "
         "shadow hex −4; one-hex target in flight −4; giant snake −3; multi-hex "
         "target in flight −1. Attacker in shadow or firing through it −6; "
         "two-weapon fighting −4 on both; sweeping blow across all three front "
         "hexes −4; standing in fire, on a body, or moving over broken ground −2. "
         "Thrown weapons "
-        f"{rules_lookup.signed(thrown_range_penalty(1))} per hex of range. "
+        f"{signed(thrown_range_penalty(1))} per hex of range. "
         f"{_render_missile_range_fragment()} (Armour is NOT a flat "
         "modifier — it sets the base TN via the matrix.)\n\n"
         "### Movement Speeds\n"
@@ -1060,17 +1056,47 @@ def section_combat() -> str:
         "### Defending, Dodging, Disengaging, Hand-to-Hand\n"
         "Spending the action to Dodge (disengaged, vs missiles and thrown) or "
         "Defend (engaged, vs melee) adds "
-        f"{rules_lookup.signed(DEFEND_DODGE_TN_BONUS)} to your own Target Number "
+        f"{signed(DEFEND_DODGE_TN_BONUS)} to your own Target Number "
         "for the "
         "rest of the turn. Disengaging from an engaged enemy: shift one hex or "
         "stand still during movement, or move one hex instead of attacking; a "
         "faster enemy (higher adjDEX) still strikes, a slower one attacks at a "
-        "penalty equal to the adjDEX difference. Leaving hand-to-hand: 4d6 ≤ "
-        "DEX to stand and step to an adjacent empty hex. A figure may enter an "
+        "penalty equal to the adjDEX difference. That attack is an ordinary "
+        "melee attack even from an enemy in hand-to-hand with another figure, "
+        "since the one stepping away is no longer beside it: no range-zero "
+        "penalty and no hand-to-hand bonus. Leaving hand-to-hand: 4d6 ≤ "
+        "DEX to stand and step to an adjacent empty hex. Hand-to-hand lasts "
+        "only while the two "
+        "figures stand side by side: whatever moves them apart ends it. A "
+        "figure may enter an "
         "enemy's hex for hand-to-hand if the enemy has a back to the wall, is "
         "down, prone or kneeling, has the lower movement modifier, is attacked "
         "from the rear, or agrees; both then get "
-        f"{rules_lookup.signed(HTH_TO_HIT_BONUS)} to hit. "
+        f"{signed(HTH_TO_HIT_BONUS)} to hit with bare hands or a "
+        "dagger. Hand-to-hand, entering it or striking in it (CHARGE ATTACK "
+        "(HTH) is a strike, not a grapple), needs hands free or a dagger in "
+        "hand: a figure holding another weapon drops it (free, the same turn) "
+        "or sheathes it with SHEATHE WEAPON (which keeps the weapon but takes "
+        "its action for the turn; a held figure is not offered it). Casting a "
+        "spell in hand-to-hand with a weapon in hand drops the weapon, free, "
+        "and casts, unless the spell needs no gestures. A held figure that "
+        "strikes back with a weapon other than a dagger in hand drops it, free, "
+        "and strikes bare-handed. A figure that keeps a weapon other than a "
+        "dagger, with an enemy in hand-to-hand with it, makes a melee attack "
+        "with that weapon at range zero, "
+        f"{signed(RANGE_ZERO_TO_HIT)} to hit and without the "
+        "hand-to-hand bonus; a figure held in a grapple cannot. When an enemy "
+        "comes into hand-to-hand with a figure: a melee attack the figure chose "
+        "before, with a weapon other than a dagger, is made at range zero; a "
+        "missile shot it chose (MISSILE ATTACK with a bow, sling, crossbow or "
+        "thrown weapon, or ONE LAST SHOT) is refused and its turn lost; a "
+        "DISENGAGE it chose (moving one hex instead of attacking) is made as "
+        "leaving hand-to-hand, with that roll, and on a failure the figure "
+        "stays in close; and a "
+        "weapon it chose to ready, change or pick up is still readied, and on "
+        "later turns, if it is not a dagger, it may make a melee attack with it "
+        "at range zero or drop it, free. A dagger strikes with the hand-to-hand "
+        "bonus. "
         f"{_render_bare_handed_fragment()}\n\n"
         "### Forced Retreat\n"
         "If you dealt physical hits and took none: push the enemy back 1 hex in "
@@ -1221,8 +1247,7 @@ def _render_casting_success_fragment(tiers: tuple[CastingSuccessTier, ...]) -> s
         effects: list[str] = []
         if tier.effect_bonus:
             effects.append(
-                f"{rules_lookup.signed(tier.effect_bonus)} to the spell's rolled "
-                "damage or healing"
+                f"{signed(tier.effect_bonus)} to the spell's rolled damage or healing"
             )
         if tier.mana_refund:
             effects.append(f"{tier.mana_refund} mana handed back")
@@ -1538,19 +1563,18 @@ def _render_push_payoff(push: PushRules) -> str:
     kind_words = f" {PROMPT_OR_WORD} ".join(kind.value for kind, _bonus in kinds)
     sentences: list[str] = []
     if len({bonus for _kind, bonus in kinds}) == 1:
-        bonus = rules_lookup.signed(kinds[0][1])
+        bonus = signed(kinds[0][1])
         sentences.append(
             f"The push's bonus: {bonus} to the spell's rolled {kind_words} "
             f"{_FOR_EACH_MANA_PUSHED}."
         )
     elif kinds:
         each = ", ".join(
-            f"{rules_lookup.signed(bonus)} to its rolled {kind.value}"
-            for kind, bonus in kinds
+            f"{signed(bonus)} to its rolled {kind.value}" for kind, bonus in kinds
         )
         sentences.append(f"The push's bonus, {_FOR_EACH_MANA_PUSHED}: {each}.")
     sentences.extend(
-        f"{SPELLS[spell_key].name}: {rules_lookup.signed(bonus)} "
+        f"{SPELLS[spell_key].name}: {signed(bonus)} "
         f"{_FOR_EACH_MANA_PUSHED}, whatever its kind's bonus."
         for spell_key, bonus in sorted(push.spell_effect_bonus_per_mana.items())
     )
@@ -1723,7 +1747,7 @@ def render_runaway(rules: MagicRules) -> str:
     )
     growth = "GM decides"
     if runaway.effect_bonus_per_turn:
-        bonus = rules_lookup.signed(runaway.effect_bonus_per_turn)
+        bonus = signed(runaway.effect_bonus_per_turn)
         growth += (
             "; once anchored, the anchorer's next cast of that spell adds "
             f"{bonus} to its rolled effect for each turn it ran"
@@ -1820,7 +1844,7 @@ def _familiarity_sentence(
         counterspell: The canon's Counterspell rules, with familiarity above 0.
         true_magic: The canon's True Magic rules, or ``None``.
     """
-    bonus = rules_lookup.signed(counterspell.familiarity_per_level)
+    bonus = signed(counterspell.familiarity_per_level)
     caster = "its level in that spell"
     defender = ["its level in that spell"]
     if true_magic is not None:
@@ -2175,7 +2199,7 @@ def _render_armour_fragment() -> str:
     codes = equipment_rules().armour_restriction_codes
     tiers: dict[str, list[str]] = {}
     for armour in equipment_catalog().armour.values():
-        details = [f"{rules_lookup.signed(armour.dex_penalty)} DEX"]
+        details = [f"{signed(armour.dex_penalty)} DEX"]
         forbidden = codes.get(armour.movement_restriction or "", ())
         if forbidden:
             details.append(
@@ -2186,9 +2210,9 @@ def _render_armour_fragment() -> str:
         )
     shields = []
     for shield in equipment_catalog().shields.values():
-        details = [f"{rules_lookup.signed(shield.shield_bonus)} TN"]
+        details = [f"{signed(shield.shield_bonus)} TN"]
         if shield.dex_penalty:
-            details.insert(0, f"{rules_lookup.signed(shield.dex_penalty)} DEX")
+            details.insert(0, f"{signed(shield.dex_penalty)} DEX")
         shields.append(f"{shield.name} stops {shield.stops} ({', '.join(details)})")
     armour_sentences = " ".join(
         f"{tier}: " + "; ".join(suits) + "." for tier, suits in tiers.items()

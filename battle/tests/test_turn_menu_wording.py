@@ -69,6 +69,19 @@ stops entirely says its average comes only on a natural 20: the dagger's
 any hit, reads as it did, and no captured classic blow is one only a double
 or a triple gets through.
 
+Recaptured for tarmar-engine 0.9.31 (#116, Spencer's hand-to-hand rulings),
+with the frozen words' new ``charge_close``, ``sheathe``, ``range_zero`` and
+``cost_and_dropped``. Hand-to-hand takes free hands or a dagger, so a
+grapple (o) or a strike in close (t) by a figure holding a Broadsword costs
+"the Broadsword is dropped" where it cost nothing; the melee attack (j) of
+a figure in hand-to-hand that keeps its Broadsword reads "at range zero, −4
+to hit and without the hand-to-hand bonus"; and each engaged board's menu
+gains SHEATHE WEAPON (w), which the engine now offers there. The
+every-letter boards describe the new keys too: CHARGE ATTACK into
+hand-to-hand (``charge_hth`` and its yielded copy) and SHEATHE WEAPON (w on
+the Engaged Figures table, x on the Hand-to-Hand table). No other line,
+option or cost changed.
+
 The shipped file is Spencer's to reword, so this test reads the frozen copy,
 never the shipped tables, and goes on passing when he does. The boards seat
 invented magic rules and real catalog weapons, so the lines are the same
@@ -164,6 +177,8 @@ TARMAR_LETTERS = (
     "sprint_yield",
     "b",
     "b_yield",
+    "charge_hth",
+    "charge_hth_yield",
     "c",
     "c_yield",
     "d",
@@ -181,6 +196,8 @@ TARMAR_LETTERS = (
     "t",
     "u",
     "v",
+    "w",
+    "x",
     "hold_still",
     "squeeze",
     "maintain",

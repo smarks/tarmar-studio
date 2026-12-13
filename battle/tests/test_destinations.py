@@ -6,7 +6,7 @@ studio's turn menu lets a player pick it.
 """
 
 from django.urls import reverse
-from tarmar_engine import hexes, movement
+from tarmar_engine import actions, hexes, movement
 
 from battle import profiles, turn_menu
 from battle.engine.state import BattleState, GroundWeapon, WeaponState
@@ -14,9 +14,11 @@ from battle.models import Battle
 from battle.persistence import dump_state
 from battle.policy import Candidate
 from battle.services import (
+    MENU_TOKEN_KEY,
     _catalog_weapon,
     advance_turn,
     create_battle,
+    menu_token,
     record_player_action,
     set_combatant_control_mode,
 )
@@ -53,10 +55,107 @@ class DestinationMenuTest(BaseTestCase):
             described.menu_payload()["destinations"],
             [list(cell) for cell in described.destinations],
         )
+        # Each hex named as the engine names a far hex, in the same order, for
+        # the picker's words (tarmar-engine #97); the log's payload has none.
+        self.assertEqual(
+            described.menu_payload()["destination_bearings"],
+            [hexes.bearing((0, 0), cell).text for cell in described.destinations],
+        )
+        self.assertNotIn("destination_bearings", described.to_payload())
+
+    def test_a_far_hex_is_named_by_its_bearing_from_the_figure(self):
+        chooser = figure(1, "Aldwin", (0, 0))
+        state = BattleState(
+            arena_radius=6, combatants=[chooser, figure(2, "Foe", (5, 0))]
+        )
+        described = turn_menu.describe(
+            state, chooser, Candidate("d", "DROP", 0.0, ""), ai_choice=False
+        )
+        named = dict(
+            zip(described.destinations, described.destination_bearings, strict=True)
+        )
+        self.assertEqual(named[(-2, 0)], "2 hexes west")
+        self.assertEqual(named[(1, -2)], "2 hexes north")
+        self.assertEqual(named[(-1, -1)], "2 hexes (1 north-west, 1 west)")
 
     def test_a_plain_candidate_keeps_its_own_payload(self):
         plain = Candidate("k", "DEFEND", 0.3, "advice")
         self.assertEqual(turn_menu.menu_payload(plain), plain.to_payload())
+
+    def test_each_entry_carries_the_letter_of_its_row(self):
+        """A variant of a lettered option shows its row's letter: Sprint is
+        MOVE (a), CHARGE ATTACK into hand-to-hand is CHARGE ATTACK (b), a
+        yielded copy its option's; any other key is its own letter."""
+        for key, letter in (
+            ("a", "a"),
+            ("sprint", "a"),
+            ("sprint_yield", "a"),
+            (actions.CHARGE_HTH_OPTION, "b"),
+            (f"{actions.CHARGE_HTH_OPTION}{actions.YIELD_SUFFIX}", "b"),
+            ("b_yield", "b"),
+            ("w", "w"),
+            ("x", "x"),
+            ("hold_still", "hold_still"),
+        ):
+            with self.subTest(key=key):
+                self.assertEqual(turn_menu.rules_letter(key), letter)
+                stored = turn_menu.menu_payload(Candidate(key, key.upper(), 0.0, ""))
+                (served,) = turn_menu.stored_menu([stored], lambda: (0, 0))
+                self.assertEqual(served[turn_menu.RULES_LETTER_KEY], letter)
+                # Served only: the stored entry, and so the menu's token and
+                # the decision the log records, hold the engine's option.
+                self.assertNotIn(turn_menu.RULES_LETTER_KEY, stored)
+
+    def test_every_variant_the_engine_names_has_one_row(self):
+        """Every variant in the engine's ``MOVE_VARIANTS`` resolves to the
+        one row its name begins with. Every battle page serves each menu
+        entry's letter, so a variant added to the engine with no single row
+        has to fail here, not on the page."""
+        for variant, name in actions.MOVE_VARIANTS.items():
+            with self.subTest(variant=variant):
+                letter = turn_menu.rules_letter(variant)
+                self.assertIn(letter, actions.ALL_OPTIONS)
+                self.assertTrue(name.startswith(f"{actions.ALL_OPTIONS[letter]} ("))
+
+    def test_every_option_the_engine_offers_has_a_letter(self):
+        """Each key the engine can put on a menu, from each of its option
+        sets, is served a letter: a lettered row's or a token's is its own,
+        a variant's is its row's (above), a yielded copy's its option's."""
+        own_letters = (
+            set(actions.ALL_OPTIONS)
+            | actions.SHEATHE_OPTIONS
+            | actions.CAST_OPTIONS
+            | actions.SHOT_OPTIONS
+            | actions.NEW_WEAPON_OPTIONS
+            | set(actions.GRAPPLED_ACTIONS)
+            | set(actions.GRAPPLED_EXTRA_ACTIONS)
+            | set(actions.GRAPPLER_ACTIONS)
+            | set(actions.MAGIC_ACTIONS)
+            | {actions.ANCHOR_OPTION}
+        )
+        for key in sorted(own_letters):
+            with self.subTest(key=key):
+                self.assertEqual(turn_menu.rules_letter(key), key)
+        offered = (
+            own_letters
+            | set(actions.MOVE_VARIANTS)
+            | actions.CHARGE_OPTIONS
+            | actions.CLOSING_INTO_HTH_OPTIONS
+            | actions.HELD_MENU
+            | actions.HOLDING_MENU
+        )
+        for key in sorted(offered):
+            with self.subTest(key=key):
+                self.assertIn(
+                    turn_menu.rules_letter(key),
+                    actions.ALL_OPTIONS.keys() | own_letters,
+                )
+        for key in actions.YIELDABLE:
+            yielded = f"{key}{actions.YIELD_SUFFIX}"
+            with self.subTest(key=yielded):
+                self.assertEqual(
+                    turn_menu.rules_letter(yielded), turn_menu.rules_letter(key)
+                )
 
     def test_a_charge_takes_no_hex(self):
         chooser = figure(1, "Aldwin", (0, 0))
@@ -71,6 +170,87 @@ class DestinationMenuTest(BaseTestCase):
         )
         self.assertEqual(described.destinations, ())
         self.assertNotIn("destinations", described.menu_payload())
+        self.assertNotIn("destination_bearings", described.menu_payload())
+
+
+class MenuStoredBeforeBearingsTest(BaseTestCase):
+    """A battle parked on a player across the update to tarmar-engine
+    v0.9.31 keeps the menu built at its pause, which has hexes but no
+    bearings. The page reads them, so they are filled as the menu is served
+    (``turn_menu.stored_menu``), and the choice made on it is checked
+    against the menu as stored."""
+
+    def setUp(self):
+        super().setUp()
+        self.dm = self.create_dm()
+        self.player = self.create_player()
+        battle, self.seat = started_battle_with_player(self)
+        battle, _events = advance_turn(battle.pk)
+        self.current = battle.pending_input_json["candidates"]
+        self.battle = battle
+        # The menu a pause stores now, as the page is served it.
+        self.current_served = self.served()
+        # The menu as it was stored before the bearings existed, its token
+        # hashed from that shape, as the pause then hashed it.
+        stored = [
+            {
+                key: value
+                for key, value in entry.items()
+                if key != turn_menu.DESTINATION_BEARINGS_KEY
+            }
+            for entry in self.current
+        ]
+        battle.pending_input_json = {
+            **battle.pending_input_json,
+            "candidates": stored,
+            MENU_TOKEN_KEY: menu_token(stored),
+        }
+        battle.save(update_fields=["pending_input_json"])
+        self.battle = battle
+        self.stored = battle.pending_input_json
+
+    def served(self) -> list[dict]:
+        self.login_as(self.player)
+        response = self.client.get(reverse("battle:state", args=[self.battle.pk]))
+        self.assertEqual(response.status_code, 200)
+        return response.json()["pending"]["candidates"]
+
+    def test_the_menu_is_served_with_the_keys_the_page_reads(self):
+        # Served as a menu stored now is, every entry with each hex's
+        # bearing and the option's rules letter.
+        self.assertTrue(
+            any(entry.get(turn_menu.DESTINATIONS_KEY) for entry in self.current)
+        )
+        self.assertEqual(self.served(), self.current_served)
+
+    def test_the_stored_menu_and_its_token_are_left_as_they_were(self):
+        self.served()
+        self.battle.refresh_from_db()
+        self.assertEqual(self.battle.pending_input_json, self.stored)
+
+    def test_a_hex_picked_on_it_is_taken(self):
+        move = next(
+            entry
+            for entry in self.served()
+            if entry.get(turn_menu.DESTINATIONS_KEY)
+            and entry["letter"] in ("a", "c", "d")
+        )
+        hex_picked = move[turn_menu.DESTINATIONS_KEY][0]
+        response = self.post_json(
+            reverse("battle:act", args=[self.battle.pk]),
+            {
+                **pause_answered(self.stored),
+                "letter": move["letter"],
+                "target_id": move.get("target_id"),
+                "destination": hex_picked,
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        moved = self.battle.events.filter(
+            event_type="movement", actor=self.seat.display_name
+        ).first()
+        assert moved is not None
+        self.assertEqual(moved.payload["to"], hex_picked)
 
 
 class PickedDestinationTest(BaseTestCase):

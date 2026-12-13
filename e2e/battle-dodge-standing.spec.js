@@ -106,7 +106,7 @@ test.describe('The DODGE line', () => {
         // The engine does what each line said: the open archer jogs toward
         // the boxed one, and the boxed archer does not move.
         expect(lines.some((line) => new RegExp(
-            `${open} jogs \\d+ hex\\(es\\) toward ${boxed}`
+            `${open} jogs \\d+ hex(es)? toward ${boxed}`
         ).test(line))).toBe(true);
         expect(lines.some((line) => line.includes(`${boxed} jogs`))).toBe(false);
     });

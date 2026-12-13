@@ -183,9 +183,9 @@ if (typeof module !== 'undefined' && module.exports) {
      * rules, which is what lets one renderer draw both profiles.
      *
      * ``picker`` (optional) is the hex picker for a selected option that
-     * places the figure (#819, #866): ``{hexes, chosen, onPick}``, every
-     * hex the server listed for the option, drawn on top so each is a
-     * button, the chosen one marked.
+     * places the figure (#819, #866): ``{hexes, chosen, onPick, label}``,
+     * every hex the server listed for the option, drawn on top so each is a
+     * button named by ``label(hex)``, the chosen one marked.
      */
     function renderArena(svg, view, picker) {
         svg.textContent = '';
@@ -295,9 +295,39 @@ if (typeof module !== 'undefined' && module.exports) {
         return Boolean(one && other) && one[0] === other[0] && one[1] === other[1];
     }
 
-    /** A hex as the page writes it: "(q, r)", the engine's own spelling. */
-    function hexLabel(hex) {
-        return `(${hex[0]}, ${hex[1]})`;
+    /**
+     * Where one of the selected option's hexes lies from the figure, as the
+     * engine names a far hex ("3 hexes north-east"; tarmar-engine #97): the
+     * server sends each listed hex's bearing beside it, in the same order.
+     * A hex the server did not list, or listed without a bearing, is a
+     * fault in the payload, and says so rather than naming a wrong hex.
+     */
+    function hexBearing(selected, hex) {
+        const index = (selected.destinations || []).findIndex((cell) => sameHex(cell, hex));
+        const bearing = index < 0 ? undefined : (selected.destination_bearings || [])[index];
+        if (bearing === undefined) {
+            throw new Error(`no bearing for hex ${hex} among the option's destinations (#97)`);
+        }
+        return bearing;
+    }
+
+    /**
+     * The picker ``renderArena`` draws for the selected option, or null when
+     * the option places no hex: every hex the server listed for it, the one
+     * chosen, and each named to a screen reader by the panel's own words
+     * (``move_hex``) with its bearing from the figure (tarmar-engine #97).
+     */
+    function destinationPicker(selected, chosen, words, onPick) {
+        const hexes = (selected && selected.destinations) || [];
+        if (!hexes.length) { return null; }
+        return {
+            hexes,
+            chosen,
+            onPick,
+            label: (hex) => filledWords(words.move_hex, {
+                bearing: hexBearing(selected, hex),
+            }),
+        };
     }
 
     /**
@@ -325,7 +355,7 @@ if (typeof module !== 'undefined' && module.exports) {
                 role: 'button',
                 tabindex: '0',
                 'aria-pressed': chosen ? 'true' : 'false',
-                'aria-label': `Move to hex ${hexLabel(hex)}`,
+                'aria-label': picker.label(hex),
                 'data-hex': `${hex[0]},${hex[1]}`,
             });
             const pick = () => { if (picker.onPick) { picker.onPick(hex); } };
@@ -417,19 +447,21 @@ if (typeof module !== 'undefined' && module.exports) {
     }
 
     /**
-     * The rules' letter for a menu key, for the badge a player reads.
-     *
-     * The engine keys a variant of a lettered option by a token of its own:
-     * "sprint" is MOVE (a) at the Sprint gait, and "<key>_yield" is that
-     * option with its movement taken in Final Movement (tarmar-engine 0.9.5).
-     * The badge shows the option's letter from action-options.md; the name
-     * beside it already says "(SPRINT)" or "(YIELD: ...)". The key itself is
-     * still what the choice submits. Grapple tokens ("hold_still") print as
-     * they are.
+     * The rules' letter for a menu entry, for the badge a player reads: the
+     * server's ``rules_letter`` (``battle.turn_menu.rules_letter``), which
+     * names a variant of a lettered option by its row ("sprint" is MOVE, a;
+     * "charge_hth" is CHARGE ATTACK, b) and a yielded copy by its option's
+     * letter. The key itself is still what the choice submits. The server
+     * adds it to every entry as it serves the menu
+     * (``battle.turn_menu.stored_menu``), so an entry without one is a
+     * fault in the payload, and says so rather than show a wrong letter.
      */
-    function optionLetter(key) {
-        const base = String(key).replace(/_yield$/, '');
-        return base === 'sprint' ? 'a' : base;
+    function optionLetter(candidate) {
+        const letter = candidate.rules_letter;
+        if (letter === undefined) {
+            throw new Error(`no rules letter for menu key ${candidate.letter}`);
+        }
+        return letter;
     }
 
     /** Terminal statuses: the battle can advance no further (#289). */
@@ -1679,7 +1711,7 @@ if (typeof module !== 'undefined' && module.exports) {
             || continuation[0];
         const several = continuation.length > 1;
         const option = rows.buildOption(
-            shown.candidate.letter,
+            shown.candidate,
             shown.candidate.name,
             filledWords(words.advice, {
                 score: scoreText(shown.candidate), rationale: shown.candidate.rationale,
@@ -2020,7 +2052,9 @@ if (typeof module !== 'undefined' && module.exports) {
         const line = document.createElement('p');
         line.className = 'turn-destination-line';
         if (opts.destination) {
-            line.textContent = filledWords(words.moving_to, { hex: hexLabel(opts.destination) });
+            line.textContent = filledWords(words.moving_to, {
+                bearing: hexBearing(selected, opts.destination),
+            });
         } else {
             line.textContent = filledWords(words.pick_hex, {
                 count: selected.destinations.length,
@@ -2138,7 +2172,7 @@ if (typeof module !== 'undefined' && module.exports) {
          * has asked to see it. A row the server wrote no plain line for (a
          * classic figure's) keeps the scoring as its line, as it always had.
          */
-        function buildOption(letter, name, advice, pressed, focusKeyOfOption, described) {
+        function buildOption(candidate, name, advice, pressed, focusKeyOfOption, described) {
             const option = document.createElement('button');
             option.type = 'button';
             option.className = 'turn-option';
@@ -2146,7 +2180,7 @@ if (typeof module !== 'undefined' && module.exports) {
             option.setAttribute('aria-pressed', pressed ? 'true' : 'false');
             const letterNode = document.createElement('span');
             letterNode.className = 'turn-option-letter';
-            letterNode.textContent = optionLetter(letter);
+            letterNode.textContent = optionLetter(candidate);
             option.appendChild(letterNode);
             const label = document.createElement('span');
             label.className = 'turn-option-name';
@@ -2183,7 +2217,7 @@ if (typeof module !== 'undefined' && module.exports) {
 
         plain.forEach(({ candidate, index }) => {
             const option = buildOption(
-                candidate.letter,
+                candidate,
                 candidate.name,
                 filledWords(words.advice, {
                     score: scoreText(candidate), rationale: candidate.rationale,
@@ -2261,7 +2295,7 @@ if (typeof module !== 'undefined' && module.exports) {
                     : filledWords(words.ready_crafting_only);
             }
             const castOption = buildOption(
-                (readyCasts[0] || borrowingCopies[0] || craftEntries[0]).candidate.letter,
+                (readyCasts[0] || borrowingCopies[0] || craftEntries[0]).candidate,
                 filledWords(words.cast_option),
                 filledWords(words.cast_advice, {
                     pool: poolWords(words, magic, { owing: false }), ready,
@@ -2750,17 +2784,13 @@ if (typeof module !== 'undefined' && module.exports) {
             const active = document.activeElement;
             const held = focusOn ? `${focusOn[0]},${focusOn[1]}`
                 : (active && arena.contains(active) && active.getAttribute('data-hex'));
-            const selected = selectedCandidate();
-            const hexes = (selected && selected.destinations) || [];
-            renderArena(arena, view, hexes.length ? {
-                hexes,
-                chosen: destination,
-                onPick: (hex) => {
+            renderArena(arena, view, destinationPicker(
+                selectedCandidate(), destination, panelWords, (hex) => {
                     destination = sameHex(hex, destination) ? null : hex;
                     renderPanel();
                     drawArena(hex);
                 },
-            } : null);
+            ));
             const again = held && arena.querySelector(`[data-hex="${held}"]`);
             if (again) { again.focus(); }
         }
@@ -3237,7 +3267,8 @@ if (typeof module !== 'undefined' && module.exports) {
             topCandidateIndex,
             refusedMoveNotices,
             sameHex,
-            hexLabel,
+            hexBearing,
+            destinationPicker,
             teamOrderOf,
             teamTint,
             renderArena,

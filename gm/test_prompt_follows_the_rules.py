@@ -95,7 +95,16 @@ from .turn_engine.policy import TurnPolicy
 #: the shared STR/DEX ladder alone: STR's and DEX's lines in the core, and in
 #: the combat section the ladder's bands, the to-hit and dodge lines read off
 #: it, and the STR bonus in the damage line (before: ad05e5ac... and
-#: b8d941a4...).
+#: b8d941a4...). ``section_combat`` changed again for Spencer's hand-to-hand
+#: rulings (tarmar-engine #116): the hand-to-hand bonus is for bare hands or
+#: a dagger, and the paragraph on entering hand-to-hand says what a weapon in
+#: hand does there, its range-zero penalty read from the engine; with those
+#: words taken out it hashes to the value pinned before (b0aeff89...). Then
+#: for his rulings 16 and 17 on #116: a slower enemy's strike at a figure
+#: disengaging is an ordinary melee attack, hand-to-hand ends when the pair
+#: is apart, and a DISENGAGE chosen
+#: before an enemy came into hand-to-hand is made as leaving it; with those
+#: words taken out it hashes to 55e1e0be..., the rulings 1 to 15 text.
 DEFAULT_SECTION_HASHES: dict[Callable[[], str], str] = {
     engine.section_core: (
         "2cea56ec9584a4cda1b4e30c7ca7c618f257432acf4e3026280e36768a88228b"
@@ -104,7 +113,7 @@ DEFAULT_SECTION_HASHES: dict[Callable[[], str], str] = {
         "092d60e285794d1a4d3ae9b0d3972d83f0327f88956a4c88df4398530dbd8cb9"
     ),
     engine.section_combat: (
-        "b0aeff89799eaa5e36fcfa05ccb321a5baf46c34c8e2f30306e7399ace24fa3e"
+        "280de57fa00d81d589256d7191f6bc819e8781a33765bd2a403c2459f315a60d"
     ),
     engine.section_equipment: (
         "1a60945721413e392fc7958d32bf4ca0644bd722ce59b348660b8f94e806fa5f"
@@ -1443,6 +1452,7 @@ INVENTED_ENGINE_NUMBERS: dict[str, int] = {
     "SIDE_HEX_BONUS": 3,
     "REAR_HEX_BONUS": 5,
     "HTH_TO_HIT_BONUS": 7,
+    "RANGE_ZERO_TO_HIT": -6,
     "DEFEND_DODGE_TN_BONUS": 9,
     "SPRINT_FATIGUE_COST": 8,
     "RUN_FATIGUE_COST": 2,
@@ -1496,7 +1506,7 @@ class EngineNumbersTest(SimpleTestCase):
             "higher adjDEX)\n2. Actions: adjusted DEX order (high to low)\n\n"
             "### Attack Rolls",
             "Side hex +3; rear hex +5; pole weapon",
-            "hand-to-hand +7 for both.",
+            "hand-to-hand +7 for both, with bare hands or a dagger.",
             "Thrown weapons −3 per hex of range.",
             "Missiles: 0-2 megahexes 0, 3-5 −1, 6-8 −2, 9-11 −3, then −1 per "
             "further 3 megahexes. (Armour",
@@ -1504,7 +1514,8 @@ class EngineNumbersTest(SimpleTestCase):
             "Fatigue/turn, no action);",
             "Slow walk up to 1 hex (may cast,",
             "adds +9 to your own Target Number",
-            "both then get +7 to hit.",
+            "both then get +7 to hit with bare hands or a dagger.",
+            "at range zero, −6 to hit and without the hand-to-hand bonus;",
         ):
             with self.subTest(sentence=sentence):
                 self.assertIn(sentence, combat)

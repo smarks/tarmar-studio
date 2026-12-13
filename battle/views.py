@@ -73,7 +73,7 @@ from common.pickers import NO_SUCH_PICKER, asked_for, picker_body_response
 from common.refusal_words import refusal_words as common_refusal_words
 from common.seeds import InvalidSeed, parse_seed
 
-from . import agreement, control, magic_bounds, profiles, working_grants
+from . import agreement, control, magic_bounds, profiles, turn_menu, working_grants
 from .access import (
     Actor,
     actor_of,
@@ -1377,10 +1377,14 @@ def pending_payload(battle, actor: Actor) -> dict | None:
     # to nobody else (#180): the player who sits in the seat, or a Game
     # Master; the maker of a battle sees who is up, not the options.
     if decides_for(actor, battle, seat):
-        payload["candidates"] = pending.get("candidates", [])
-        payload["magic"] = profile.caster_magic(
-            profile.load(battle.state_json), seat.pk, payload["candidates"]
+        state = profile.load(battle.state_json)
+        # Each entry gains its rules letter for the badge, and a menu stored
+        # before the hexes' bearings (tarmar-engine v0.9.31) gets them, so a
+        # battle parked across the update still draws its hex picker.
+        payload["candidates"] = turn_menu.stored_menu(
+            pending.get("candidates", []), lambda: state.by_id(seat.pk).position
         )
+        payload["magic"] = profile.caster_magic(state, seat.pk, payload["candidates"])
     return payload
 
 

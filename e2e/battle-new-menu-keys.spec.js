@@ -62,7 +62,7 @@ test.describe('The 0.9.5 menu keys', () => {
             `${sprinter} chooses MOVE (SPRINT) (sprint): ${chosenBy()}`
         ));
         const moved = lines.findIndex((line) => new RegExp(
-            `${sprinter} sprints \\d+ hex\\(es\\) toward`
+            `${sprinter} sprints \\d+ hex(es)? toward`
         ).test(line));
         // The phase the move is logged in: the last banner before it. A
         // phase that logs nothing shows no banner (#205), so Final Movement
@@ -87,7 +87,7 @@ test.describe('The 0.9.5 menu keys', () => {
             `${sprinter} chooses MOVE (SPRINT) (YIELD: MOVE IN FINAL MOVEMENT) (sprint_yield): ${chosenBy()}`
         )).toBe(true);
         const moved = lines.findIndex((line) => new RegExp(
-            `${sprinter} sprints \\d+ hex\\(es\\) toward`
+            `${sprinter} sprints \\d+ hex(es)? toward`
         ).test(line));
         const finalMovement = lines.findIndex((line) => line.startsWith('Phase 4'));
         const actions = lines.findIndex((line) => line.startsWith('Phase 5'));

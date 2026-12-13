@@ -73,6 +73,30 @@
    "cost": ""
   },
   {
+   "letter": "charge_hth",
+   "target_id": 2,
+   "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands",
+   "cost": "the Broadsword is dropped"
+  },
+  {
+   "letter": "charge_hth",
+   "target_id": null,
+   "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands",
+   "cost": "the Broadsword is dropped"
+  },
+  {
+   "letter": "charge_hth_yield",
+   "target_id": 2,
+   "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands, moving in Final Movement instead",
+   "cost": "the Broadsword is dropped"
+  },
+  {
+   "letter": "charge_hth_yield",
+   "target_id": null,
+   "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands, moving in Final Movement instead",
+   "cost": "the Broadsword is dropped"
+  },
+  {
    "letter": "c",
    "target_id": 2,
    "plain": "Dodge: +4 to your Target Number against missiles and thrown weapons only, standing, since no clear jog gets nearer to Foe",
@@ -220,13 +244,13 @@
    "letter": "o",
    "target_id": 2,
    "plain": "Try to grapple Foe: a hold pins them rather than hurting them",
-   "cost": ""
+   "cost": "the Broadsword is dropped"
   },
   {
    "letter": "o",
    "target_id": null,
    "plain": "Try to grapple : a hold pins them rather than hurting them",
-   "cost": ""
+   "cost": "the Broadsword is dropped"
   },
   {
    "letter": "q",
@@ -244,13 +268,13 @@
    "letter": "t",
    "target_id": 2,
    "plain": "Strike Foe in close with bare hands",
-   "cost": ""
+   "cost": "the Broadsword is dropped"
   },
   {
    "letter": "t",
    "target_id": null,
    "plain": "Strike  in close with bare hands",
-   "cost": ""
+   "cost": "the Broadsword is dropped"
   },
   {
    "letter": "u",
@@ -274,6 +298,30 @@
    "letter": "v",
    "target_id": null,
    "plain": "Break away from hand-to-hand: 4d6 at or under your DEX, then stand in a hex next to you",
+   "cost": ""
+  },
+  {
+   "letter": "w",
+   "target_id": 2,
+   "plain": "Sheathe the Broadsword: your hands are free, but it takes your action this turn",
+   "cost": ""
+  },
+  {
+   "letter": "w",
+   "target_id": null,
+   "plain": "Sheathe the Broadsword: your hands are free, but it takes your action this turn",
+   "cost": ""
+  },
+  {
+   "letter": "x",
+   "target_id": 2,
+   "plain": "Sheathe the Broadsword: your hands are free, but it takes your action this turn",
+   "cost": ""
+  },
+  {
+   "letter": "x",
+   "target_id": null,
+   "plain": "Sheathe the Broadsword: your hands are free, but it takes your action this turn",
    "cost": ""
   },
   {
@@ -408,6 +456,30 @@
    "letter": "b_yield",
    "target_id": null,
    "plain": "Charge : jog up to 7 hexes and attack with the Dagger, moving in Final Movement instead",
+   "cost": ""
+  },
+  {
+   "letter": "charge_hth",
+   "target_id": 2,
+   "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with the Dagger",
+   "cost": ""
+  },
+  {
+   "letter": "charge_hth",
+   "target_id": null,
+   "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with the Dagger",
+   "cost": ""
+  },
+  {
+   "letter": "charge_hth_yield",
+   "target_id": 2,
+   "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with the Dagger, moving in Final Movement instead",
+   "cost": ""
+  },
+  {
+   "letter": "charge_hth_yield",
+   "target_id": null,
+   "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with the Dagger, moving in Final Movement instead",
    "cost": ""
   },
   {
@@ -615,6 +687,30 @@
    "cost": ""
   },
   {
+   "letter": "w",
+   "target_id": 2,
+   "plain": "Sheathe the Dagger: your hands are free, but it takes your action this turn",
+   "cost": ""
+  },
+  {
+   "letter": "w",
+   "target_id": null,
+   "plain": "Sheathe the Dagger: your hands are free, but it takes your action this turn",
+   "cost": ""
+  },
+  {
+   "letter": "x",
+   "target_id": 2,
+   "plain": "Sheathe the Dagger: your hands are free, but it takes your action this turn",
+   "cost": ""
+  },
+  {
+   "letter": "x",
+   "target_id": null,
+   "plain": "Sheathe the Dagger: your hands are free, but it takes your action this turn",
+   "cost": ""
+  },
+  {
    "letter": "hold_still",
    "target_id": 2,
    "plain": "Hold still in Foe's grip",
@@ -746,6 +842,30 @@
    "letter": "b_yield",
    "target_id": null,
    "plain": "Charge : jog up to 7 hexes and attack with bare hands, moving in Final Movement instead",
+   "cost": ""
+  },
+  {
+   "letter": "charge_hth",
+   "target_id": 2,
+   "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands",
+   "cost": ""
+  },
+  {
+   "letter": "charge_hth",
+   "target_id": null,
+   "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands",
+   "cost": ""
+  },
+  {
+   "letter": "charge_hth_yield",
+   "target_id": 2,
+   "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands, moving in Final Movement instead",
+   "cost": ""
+  },
+  {
+   "letter": "charge_hth_yield",
+   "target_id": null,
+   "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands, moving in Final Movement instead",
    "cost": ""
   },
   {
@@ -953,6 +1073,30 @@
    "cost": ""
   },
   {
+   "letter": "w",
+   "target_id": 2,
+   "plain": "Sheathe bare hands: your hands are free, but it takes your action this turn",
+   "cost": ""
+  },
+  {
+   "letter": "w",
+   "target_id": null,
+   "plain": "Sheathe bare hands: your hands are free, but it takes your action this turn",
+   "cost": ""
+  },
+  {
+   "letter": "x",
+   "target_id": 2,
+   "plain": "Sheathe bare hands: your hands are free, but it takes your action this turn",
+   "cost": ""
+  },
+  {
+   "letter": "x",
+   "target_id": null,
+   "plain": "Sheathe bare hands: your hands are free, but it takes your action this turn",
+   "cost": ""
+  },
+  {
    "letter": "hold_still",
    "target_id": 2,
    "plain": "Hold still in Foe's grip",
@@ -1087,6 +1231,30 @@
    "cost": ""
   },
   {
+   "letter": "charge_hth",
+   "target_id": 2,
+   "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands",
+   "cost": "the Broadsword is dropped"
+  },
+  {
+   "letter": "charge_hth",
+   "target_id": null,
+   "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands",
+   "cost": "the Broadsword is dropped"
+  },
+  {
+   "letter": "charge_hth_yield",
+   "target_id": 2,
+   "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands, moving in Final Movement instead",
+   "cost": "the Broadsword is dropped"
+  },
+  {
+   "letter": "charge_hth_yield",
+   "target_id": null,
+   "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands, moving in Final Movement instead",
+   "cost": "the Broadsword is dropped"
+  },
+  {
    "letter": "c",
    "target_id": 2,
    "plain": "Dodge: +4 to your Target Number against missiles and thrown weapons only, standing, since no clear jog gets nearer to Foe",
@@ -1173,7 +1341,7 @@
   {
    "letter": "j",
    "target_id": 2,
-   "plain": "Attack Foe with the Broadsword",
+   "plain": "Attack Foe with the Broadsword at range zero, −4 to hit and without the hand-to-hand bonus",
    "cost": ""
   },
   {
@@ -1234,13 +1402,13 @@
    "letter": "o",
    "target_id": 2,
    "plain": "Try to grapple Foe: a hold pins them rather than hurting them",
-   "cost": ""
+   "cost": "the Broadsword is dropped"
   },
   {
    "letter": "o",
    "target_id": null,
    "plain": "Try to grapple : a hold pins them rather than hurting them",
-   "cost": ""
+   "cost": "the Broadsword is dropped"
   },
   {
    "letter": "q",
@@ -1258,13 +1426,13 @@
    "letter": "t",
    "target_id": 2,
    "plain": "Strike Foe in close with bare hands",
-   "cost": ""
+   "cost": "the Broadsword is dropped"
   },
   {
    "letter": "t",
    "target_id": null,
    "plain": "Strike  in close with bare hands",
-   "cost": ""
+   "cost": "the Broadsword is dropped"
   },
   {
    "letter": "u",
@@ -1288,6 +1456,30 @@
    "letter": "v",
    "target_id": null,
    "plain": "Break away from hand-to-hand: 4d6 at or under your DEX, then stand in a hex next to you",
+   "cost": ""
+  },
+  {
+   "letter": "w",
+   "target_id": 2,
+   "plain": "Sheathe the Broadsword: your hands are free, but it takes your action this turn",
+   "cost": ""
+  },
+  {
+   "letter": "w",
+   "target_id": null,
+   "plain": "Sheathe the Broadsword: your hands are free, but it takes your action this turn",
+   "cost": ""
+  },
+  {
+   "letter": "x",
+   "target_id": 2,
+   "plain": "Sheathe the Broadsword: your hands are free, but it takes your action this turn",
+   "cost": ""
+  },
+  {
+   "letter": "x",
+   "target_id": null,
+   "plain": "Sheathe the Broadsword: your hands are free, but it takes your action this turn",
    "cost": ""
   },
   {
@@ -1425,6 +1617,30 @@
    "cost": ""
   },
   {
+   "letter": "charge_hth",
+   "target_id": 2,
+   "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands",
+   "cost": "the Broadsword is dropped"
+  },
+  {
+   "letter": "charge_hth",
+   "target_id": null,
+   "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands",
+   "cost": "the Broadsword is dropped"
+  },
+  {
+   "letter": "charge_hth_yield",
+   "target_id": 2,
+   "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands, moving in Final Movement instead",
+   "cost": "the Broadsword is dropped"
+  },
+  {
+   "letter": "charge_hth_yield",
+   "target_id": null,
+   "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands, moving in Final Movement instead",
+   "cost": "the Broadsword is dropped"
+  },
+  {
    "letter": "c",
    "target_id": 2,
    "plain": "Dodge: +4 to your Target Number against missiles and thrown weapons only, standing, since no clear jog gets nearer to Foe",
@@ -1572,13 +1788,13 @@
    "letter": "o",
    "target_id": 2,
    "plain": "Try to grapple Foe: a hold pins them rather than hurting them",
-   "cost": ""
+   "cost": "the Broadsword is dropped"
   },
   {
    "letter": "o",
    "target_id": null,
    "plain": "Try to grapple : a hold pins them rather than hurting them",
-   "cost": ""
+   "cost": "the Broadsword is dropped"
   },
   {
    "letter": "q",
@@ -1596,13 +1812,13 @@
    "letter": "t",
    "target_id": 2,
    "plain": "Strike Foe in close with bare hands",
-   "cost": ""
+   "cost": "the Broadsword is dropped"
   },
   {
    "letter": "t",
    "target_id": null,
    "plain": "Strike  in close with bare hands",
-   "cost": ""
+   "cost": "the Broadsword is dropped"
   },
   {
    "letter": "u",
@@ -1626,6 +1842,30 @@
    "letter": "v",
    "target_id": null,
    "plain": "Struggle free of : 4d6 at or under your DEX",
+   "cost": ""
+  },
+  {
+   "letter": "w",
+   "target_id": 2,
+   "plain": "Sheathe the Broadsword: your hands are free, but it takes your action this turn",
+   "cost": ""
+  },
+  {
+   "letter": "w",
+   "target_id": null,
+   "plain": "Sheathe the Broadsword: your hands are free, but it takes your action this turn",
+   "cost": ""
+  },
+  {
+   "letter": "x",
+   "target_id": 2,
+   "plain": "Sheathe the Broadsword: your hands are free, but it takes your action this turn",
+   "cost": ""
+  },
+  {
+   "letter": "x",
+   "target_id": null,
+   "plain": "Sheathe the Broadsword: your hands are free, but it takes your action this turn",
    "cost": ""
   },
   {
@@ -1763,6 +2003,30 @@
    "cost": ""
   },
   {
+   "letter": "charge_hth",
+   "target_id": 2,
+   "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands",
+   "cost": "the Broadsword is dropped"
+  },
+  {
+   "letter": "charge_hth",
+   "target_id": null,
+   "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands",
+   "cost": "the Broadsword is dropped"
+  },
+  {
+   "letter": "charge_hth_yield",
+   "target_id": 2,
+   "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands, moving in Final Movement instead",
+   "cost": "the Broadsword is dropped"
+  },
+  {
+   "letter": "charge_hth_yield",
+   "target_id": null,
+   "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands, moving in Final Movement instead",
+   "cost": "the Broadsword is dropped"
+  },
+  {
    "letter": "c",
    "target_id": 2,
    "plain": "Dodge: +4 to your Target Number against missiles and thrown weapons only, standing, since no clear jog gets nearer to Foe",
@@ -1910,13 +2174,13 @@
    "letter": "o",
    "target_id": 2,
    "plain": "Try to grapple Foe: a hold pins them rather than hurting them",
-   "cost": ""
+   "cost": "the Broadsword is dropped"
   },
   {
    "letter": "o",
    "target_id": null,
    "plain": "Try to grapple : a hold pins them rather than hurting them",
-   "cost": ""
+   "cost": "the Broadsword is dropped"
   },
   {
    "letter": "q",
@@ -1934,13 +2198,13 @@
    "letter": "t",
    "target_id": 2,
    "plain": "Strike Foe in close with bare hands",
-   "cost": ""
+   "cost": "the Broadsword is dropped"
   },
   {
    "letter": "t",
    "target_id": null,
    "plain": "Strike  in close with bare hands",
-   "cost": ""
+   "cost": "the Broadsword is dropped"
   },
   {
    "letter": "u",
@@ -1964,6 +2228,30 @@
    "letter": "v",
    "target_id": null,
    "plain": "Break away from hand-to-hand: 4d6 at or under your DEX, then stand in a hex next to you",
+   "cost": ""
+  },
+  {
+   "letter": "w",
+   "target_id": 2,
+   "plain": "Sheathe the Broadsword: your hands are free, but it takes your action this turn",
+   "cost": ""
+  },
+  {
+   "letter": "w",
+   "target_id": null,
+   "plain": "Sheathe the Broadsword: your hands are free, but it takes your action this turn",
+   "cost": ""
+  },
+  {
+   "letter": "x",
+   "target_id": 2,
+   "plain": "Sheathe the Broadsword: your hands are free, but it takes your action this turn",
+   "cost": ""
+  },
+  {
+   "letter": "x",
+   "target_id": null,
+   "plain": "Sheathe the Broadsword: your hands are free, but it takes your action this turn",
    "cost": ""
   },
   {
@@ -2101,6 +2389,30 @@
    "cost": ""
   },
   {
+   "letter": "charge_hth",
+   "target_id": 2,
+   "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands",
+   "cost": "the Broadsword is dropped"
+  },
+  {
+   "letter": "charge_hth",
+   "target_id": null,
+   "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands",
+   "cost": "the Broadsword is dropped"
+  },
+  {
+   "letter": "charge_hth_yield",
+   "target_id": 2,
+   "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands, moving in Final Movement instead",
+   "cost": "the Broadsword is dropped"
+  },
+  {
+   "letter": "charge_hth_yield",
+   "target_id": null,
+   "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands, moving in Final Movement instead",
+   "cost": "the Broadsword is dropped"
+  },
+  {
    "letter": "c",
    "target_id": 2,
    "plain": "Dodge: +4 to your Target Number against missiles and thrown weapons only, standing, since no clear jog gets nearer to Foe",
@@ -2187,7 +2499,7 @@
   {
    "letter": "j",
    "target_id": 2,
-   "plain": "Attack Foe with the Broadsword",
+   "plain": "Attack Foe with the Broadsword at range zero, −4 to hit and without the hand-to-hand bonus",
    "cost": ""
   },
   {
@@ -2248,13 +2560,13 @@
    "letter": "o",
    "target_id": 2,
    "plain": "Try to grapple Foe: a hold pins them rather than hurting them",
-   "cost": ""
+   "cost": "the Broadsword is dropped"
   },
   {
    "letter": "o",
    "target_id": null,
    "plain": "Try to grapple : a hold pins them rather than hurting them",
-   "cost": ""
+   "cost": "the Broadsword is dropped"
   },
   {
    "letter": "q",
@@ -2272,13 +2584,13 @@
    "letter": "t",
    "target_id": 2,
    "plain": "Strike Foe in close with bare hands",
-   "cost": ""
+   "cost": "the Broadsword is dropped"
   },
   {
    "letter": "t",
    "target_id": null,
    "plain": "Strike  in close with bare hands",
-   "cost": ""
+   "cost": "the Broadsword is dropped"
   },
   {
    "letter": "u",
@@ -2302,6 +2614,30 @@
    "letter": "v",
    "target_id": null,
    "plain": "Break away from hand-to-hand: 4d6 at or under your DEX; with no hex picked you stay where you are, since no hex straight back from Foe or to either flank is clear",
+   "cost": ""
+  },
+  {
+   "letter": "w",
+   "target_id": 2,
+   "plain": "Sheathe the Broadsword: your hands are free, but it takes your action this turn",
+   "cost": ""
+  },
+  {
+   "letter": "w",
+   "target_id": null,
+   "plain": "Sheathe the Broadsword: your hands are free, but it takes your action this turn",
+   "cost": ""
+  },
+  {
+   "letter": "x",
+   "target_id": 2,
+   "plain": "Sheathe the Broadsword: your hands are free, but it takes your action this turn",
+   "cost": ""
+  },
+  {
+   "letter": "x",
+   "target_id": null,
+   "plain": "Sheathe the Broadsword: your hands are free, but it takes your action this turn",
    "cost": ""
   },
   {
@@ -2436,6 +2772,30 @@
    "letter": "b_yield",
    "target_id": null,
    "plain": "Charge : jog up to 7 hexes and attack with the Dagger, moving in Final Movement instead",
+   "cost": ""
+  },
+  {
+   "letter": "charge_hth",
+   "target_id": 2,
+   "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with the Dagger",
+   "cost": ""
+  },
+  {
+   "letter": "charge_hth",
+   "target_id": null,
+   "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with the Dagger",
+   "cost": ""
+  },
+  {
+   "letter": "charge_hth_yield",
+   "target_id": 2,
+   "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with the Dagger, moving in Final Movement instead",
+   "cost": ""
+  },
+  {
+   "letter": "charge_hth_yield",
+   "target_id": null,
+   "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with the Dagger, moving in Final Movement instead",
    "cost": ""
   },
   {
@@ -2643,6 +3003,30 @@
    "cost": ""
   },
   {
+   "letter": "w",
+   "target_id": 2,
+   "plain": "Sheathe the Dagger: your hands are free, but it takes your action this turn",
+   "cost": ""
+  },
+  {
+   "letter": "w",
+   "target_id": null,
+   "plain": "Sheathe the Dagger: your hands are free, but it takes your action this turn",
+   "cost": ""
+  },
+  {
+   "letter": "x",
+   "target_id": 2,
+   "plain": "Sheathe the Dagger: your hands are free, but it takes your action this turn",
+   "cost": ""
+  },
+  {
+   "letter": "x",
+   "target_id": null,
+   "plain": "Sheathe the Dagger: your hands are free, but it takes your action this turn",
+   "cost": ""
+  },
+  {
    "letter": "hold_still",
    "target_id": 2,
    "plain": "Hold still in Foe's grip",
@@ -2726,6 +3110,12 @@
    "letter": "n",
    "target_id": null,
    "plain": "Step one hex away instead of attacking",
+   "cost": ""
+  },
+  {
+   "letter": "w",
+   "target_id": null,
+   "plain": "Sheathe the Broadsword: your hands are free, but it takes your action this turn",
    "cost": ""
   }
  ],
@@ -2847,6 +3237,12 @@
    "target_id": 2,
    "plain": "One last shot at Foe with the Longbow: 11 in 20 to hit, 1d6+3 (about 7 a hit)",
    "cost": ""
+  },
+  {
+   "letter": "w",
+   "target_id": null,
+   "plain": "Sheathe the Longbow: your hands are free, but it takes your action this turn",
+   "cost": ""
   }
  ],
  "tarmar swordsman apart": [
@@ -2923,6 +3319,12 @@
    "target_id": 2,
    "plain": "Strike Foe in close with the Dagger: 16 in 20 to hit, 1d6 (about 4 a hit)",
    "cost": ""
+  },
+  {
+   "letter": "w",
+   "target_id": null,
+   "plain": "Sheathe the Dagger: your hands are free, but it takes your action this turn",
+   "cost": ""
   }
  ],
  "tarmar a dagger at heavy armour": [
@@ -2942,6 +3344,12 @@
    "letter": "n",
    "target_id": null,
    "plain": "Step one hex away instead of attacking",
+   "cost": ""
+  },
+  {
+   "letter": "w",
+   "target_id": null,
+   "plain": "Sheathe the Dagger: your hands are free, but it takes your action this turn",
    "cost": ""
   }
  ],

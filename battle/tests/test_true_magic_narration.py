@@ -20,7 +20,7 @@ filled it, in the order of the names it may use.
 from dataclasses import replace
 from unittest.mock import patch
 
-from tarmar_engine.engine import CRAFT_LOSS_REASONS, DRAIN_REASON
+from tarmar_engine.engine import CRAFT_LOSS_REASONS, DRAIN_REASON, DROPPED_TO_CRAFT
 from tarmar_engine.engine import run_turn as run_engine_turn
 from tarmar_engine.magic import CastingEnding, MagicRules
 from tarmar_engine.policy import choose_option
@@ -252,17 +252,53 @@ class LostWorkingTest(DefaultCanonTestCase):
         )
 
     def test_blocked_where_no_working_may_be_crafted(self) -> None:
-        # In hand-to-hand with a sword in hand the continuation is withheld,
-        # and whatever the mage does instead loses the working, blocked.
+        """Held in a grapple no working that needs gestures may be crafted,
+        so the continuation is withheld, and whatever the mage does instead
+        loses the working, blocked. A grapple is the one place left: in
+        hand-to-hand a sword in hand is dropped and the craft goes on
+        (Spencer's ruling of 2026-12-08, tarmar-engine #116).
+
+        The hold is written onto the board directly. Play cannot reach this
+        state: a grapple that takes hold ends the working at once, as
+        grappled (``test_grappled_when_a_grapple_takes_hold``), so no craft
+        stands on a held mage when its next choice comes. It is still worth
+        pinning: the engine keeps the blocked ending for any figure that may
+        not cast where it stands (``TurnRunner._cast_blocked``), and this is
+        the one test that the studio words that ending when the engine
+        reports it.
+        """
         state = play.board(foe=play.BESIDE)
         play.play_turn(state, {play.MAGE: SEAR, play.FOE: play.idle})
-        state.by_id(play.MAGE).hth_with = [play.FOE]
-        state.by_id(play.FOE).hth_with = [play.MAGE]
-        events = play.play_turn(state, {play.MAGE: play.letter("t")})
+        state.by_id(play.MAGE).grappled_by = play.FOE
+        state.by_id(play.FOE).grappling = play.MAGE
+        events = play.play_turn(state, {play.MAGE: play.letter("hold_still")})
         self.assertEqual(
             lines(events, "lost_blocked"),
             ["true_magic_log.lost_blocked 0 Mage Sear (tier 1)"],
         )
+
+    def test_a_sword_in_hand_to_hand_is_dropped_and_the_craft_goes_on(
+        self,
+    ) -> None:
+        # The ruling that replaced the case above (Spencer's of 2026-12-08,
+        # tarmar-engine #116): in hand-to-hand with a sword in hand the mage
+        # drops it, free, and crafts on; the working is not lost.
+        state = play.board(foe=play.BESIDE)
+        play.play_turn(state, {play.MAGE: SEAR, play.FOE: play.idle})
+        state.by_id(play.MAGE).hth_with = [play.FOE]
+        state.by_id(play.FOE).hth_with = [play.MAGE]
+        # The foe sheathes its own sword, striking nobody.
+        events = play.play_turn(state, {play.MAGE: SEAR, play.FOE: play.letter("x")})
+        dropped = [
+            event["payload"]
+            for event in events
+            if event["payload"].get(DROPPED_TO_CRAFT)
+        ]
+        self.assertEqual([payload["weapon"] for payload in dropped], ["Broadsword"])
+        self.assertEqual(state.by_id(play.MAGE).weapon.item_id, "")
+        craft = state.by_id(play.MAGE).crafting
+        assert craft is not None
+        self.assertEqual(craft.turns_done, 2)
 
     def test_unpaid_when_the_pool_cannot_pay_a_share(self) -> None:
         state = play.board()

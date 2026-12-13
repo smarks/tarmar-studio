@@ -325,40 +325,61 @@ class FightWriteBackTest(BaseTestCase):
         assert stored.condition is not None
         self.assertEqual(stored.last_survival_save_pools, stored.condition.pools)
 
-    def test_only_the_figures_phase_6_rolled_for_are_survival_savers(self):
-        """Read off the turn's end: a figure down at a save's pools, and a
-        figure whose death cites a survival roll; not one a runaway killed."""
+    def saves_rolled(self, state: BattleState) -> list[dict]:
+        """Phase 6's survival saves on ``state``, every save an 18: made at
+        CON 18, failed below it; the events."""
+        events: list[dict] = []
+        TurnRunner(
+            state,
+            FacesRoller(6, 6, 6),
+            events.append,
+            profile=profiles.tarmar_engine_profile(),
+        ).survival_saves()
+        return events
+
+    def test_the_survival_savers_are_read_from_the_saves_events(self):
+        """#248: each save names its figure by pk and gives the pools it was
+        rolled at, the save that kills included, so two figures of one name
+        are told apart."""
         battle = self.make_battle()
         state = tarmar_state(battle)
         corin, foe = state.combatants
-        survival_roll = {
-            "sequence": 41,
-            "event_type": profiles.ROLL_EVENT_TYPE,
-            "payload": {"purpose": profiles.SURVIVAL_ROLL_PURPOSE},
-        }
-        profile = profiles.for_battle(battle)
-        self.assertEqual(profile.survival_savers(state, [survival_roll]), frozenset())
-
-        # Down but above every save's pools: phase 6 rolled nothing for it.
-        corin.body = 0
-        corin.conscious = False
-        self.assertIsNone(
-            profiles.tarmar_engine_profile().reactions.survival_save_penalty(corin)
+        foe.name = corin.name
+        corin.constitution, foe.constitution = 18, 12
+        for figure in (corin, foe):
+            figure.body = -math.ceil(figure.max_body / 2)
+            figure.conscious = False
+        events = self.saves_rolled(state)
+        self.assertEqual([corin.alive, foe.alive], [True, False])
+        self.assertEqual(
+            profiles.for_battle(battle).survival_savers(events),
+            {
+                corin.combatant_id: (corin.fatigue, corin.body),
+                foe.combatant_id: (foe.fatigue, foe.body),
+            },
         )
-        self.assertEqual(profile.survival_savers(state, [survival_roll]), frozenset())
 
+    def test_a_figure_no_save_was_rolled_for_is_no_survival_saver(self):
+        """Not read off the turn's end: a figure of the same name killed
+        earlier in the turn (a runaway's death, say) is not named by the save
+        rolled beside it, and a figure down at a save's pools is a saver only
+        when a save names it."""
+        battle = self.make_battle()
+        state = tarmar_state(battle)
+        corin, foe = state.combatants
+        foe.name = corin.name
+        foe.alive = False
+        foe.conscious = False
+        foe.body = -foe.max_body
+        foe.fatal_chain = [40]
+        corin.constitution = 18
         corin.body = -math.ceil(corin.max_body / 2)
         corin.conscious = False
-        foe.alive = False
-        foe.fatal_chain = [40]
+        profile = profiles.for_battle(battle)
+        self.assertEqual(profile.survival_savers([]), {})
         self.assertEqual(
-            profile.survival_savers(state, [survival_roll]),
-            frozenset({corin.combatant_id}),
-        )
-        foe.fatal_chain = [40, 41]
-        self.assertEqual(
-            profile.survival_savers(state, [survival_roll]),
-            frozenset({corin.combatant_id, foe.combatant_id}),
+            profile.survival_savers(self.saves_rolled(state)),
+            {corin.combatant_id: (corin.fatigue, corin.body)},
         )
 
     def test_losses_add_to_the_record_rather_than_overwrite_it(self):

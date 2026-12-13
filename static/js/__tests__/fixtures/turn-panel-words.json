@@ -47,7 +47,8 @@
     "craft_target_group": "turn_panel.craft_target_group",
     "craft_no_figure": "turn_panel.craft_no_figure",
     "craft_withheld": "turn_panel.craft_withheld {line}",
-    "moving_to": "turn_panel.moving_to {hex}",
+    "moving_to": "turn_panel.moving_to {bearing}",
+    "move_hex": "turn_panel.move_hex {bearing}",
     "pick_hex": "turn_panel.pick_hex {count}",
     "leave_hex": "turn_panel.leave_hex",
     "confirm": "turn_panel.confirm"
