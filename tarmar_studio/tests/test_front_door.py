@@ -9,21 +9,17 @@ same ``THEME_HOSTS`` mapping the theme reads -- so a host cannot wear one
 door's skin and open onto the other's rooms.
 """
 
-from django.test import override_settings
-
 from battle.wording import words
-from common.test_helpers import TEST_PASSWORD, BaseTestCase
+from common.test_helpers import (
+    ARENA_HOST,
+    TEST_PASSWORD,
+    BaseTestCase,
+    with_arena_host,
+)
 from common.theme import CLASSIC_ARENA_THEME
 
-ARENA_HOST = "melee.example.com"
 
-arena_settings = override_settings(
-    ALLOWED_HOSTS=["testserver", ARENA_HOST],
-    THEME_HOSTS={ARENA_HOST: "classic-arena"},
-)
-
-
-@arena_settings
+@with_arena_host
 class FrontDoorLandingTest(BaseTestCase):
     """Where the root URL sends a visitor, per host."""
 
@@ -56,7 +52,7 @@ class FrontDoorLandingTest(BaseTestCase):
         )
 
 
-@arena_settings
+@with_arena_host
 class LoginLandsPerHostTest(BaseTestCase):
     """Login, logout, and register return the visitor to their own door."""
 
@@ -184,7 +180,7 @@ class LoginLandsPerHostTest(BaseTestCase):
         self.assertEqual(response["Location"], "/tarmar/battles/new/")
 
 
-@arena_settings
+@with_arena_host
 class ArenaNavTest(BaseTestCase):
     """The menu is arena-shaped on the arena host, studio-shaped elsewhere.
 
@@ -234,7 +230,7 @@ class ArenaNavTest(BaseTestCase):
         self.assertNotContains(response, 'href="/tarmar/">Tarmar Studio</a>')
 
 
-@arena_settings
+@with_arena_host
 class ArenaLandingBreadcrumbTest(BaseTestCase):
     """The battle list is the arena's front page, and a front page shows no
     trail -- the same convention the studio home already follows. On the

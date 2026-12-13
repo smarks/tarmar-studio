@@ -154,6 +154,7 @@ from .wording import (
     HthAgreementWords,
     MagicBoundsWords,
     WorkingGrantsWords,
+    battle_list_lede,
     game_master_name,
     name_of,
     words,
@@ -374,9 +375,7 @@ class BattleListView(
         context["guest_keep_note"] = refusal_words().guest_notes.keep
         # What a battle is, and the empty list's words (tarmar-studio #200).
         context["list_words"] = words().battle_list
-        context["list_lede"] = words().battle_list.lede.format(
-            ai=words().control.ai_owner
-        )
+        context["list_lede"] = battle_list_lede()
         context["setup_words"] = words().battle_setup
         # Why the New battle button is disabled, when it is. Rendered from
         # the same sentence the create endpoint refuses on, so the page

@@ -25,6 +25,30 @@ until DNS moved, and the cutover has not happened yet.
 
 from dataclasses import dataclass
 
+#: Which menu a theme's pages carry (``Theme.nav``): the full Tarmar menu, or
+#: the arena's battles-first one.
+STUDIO_NAV = "studio"
+ARENA_NAV = "arena"
+
+
+@dataclass(frozen=True)
+class Picture:
+    """A static image and the size a page writes on its ``<img>`` (issue #312).
+
+    The size is said once, here, so every page that draws the image holds the
+    same place for it before it has loaded and none can squash it.
+
+    Attributes:
+        path: Static path of the image file.
+        width: Its width in CSS pixels: the file's own for a photograph, the
+            size it is drawn at for a vector mark.
+        height: Its height, on the same terms.
+    """
+
+    path: str
+    width: int
+    height: int
+
 
 @dataclass(frozen=True)
 class Theme:
@@ -35,8 +59,8 @@ class Theme:
             stylesheets and tests can name a theme without matching on copy.
         site_name: What the header and the default page title call the site.
         tagline: A short line under the wordmark; empty for no tagline.
-        logo: Static path of the wordmark image, or ``None`` for a text-only
-            wordmark. ``None`` is a real choice, not a gap -- inventing a mark
+        logo: The wordmark image and the size it is drawn at, or ``None`` for
+            a text-only wordmark. ``None`` is a real choice, not a gap -- inventing a mark
             for someone else's game is the one thing theming must not do.
         stylesheet: Static path of the sheet layered over ``base.css``, or
             ``None`` for the unthemed default.
@@ -54,6 +78,15 @@ class Theme:
             everyone; the arena's is its own door, the battle list. Separate
             from ``landing_url_name`` because the front door is public and
             this one is where an account goes once it has signed in.
+        door_picture: The picture this host's passphrase door carries above
+            its card, or ``None`` for the plain door (issue #312). It is also
+            the one thing that says which door a host has: the pictured door
+            is a card under the picture, holding the mark, the lines saying
+            what the site is and, from the wrong guess a hint starts at, a
+            line saying where to write; the plain door is the page as it was
+            before #312, the signed-in note of #694 included. ``gate.html``
+            and the lockout page both ask this attribute, so the two cannot
+            disagree about which door a host shows.
         nav: Which menu ``base.html`` renders -- ``"studio"`` for the full
             Tarmar nav, ``"arena"`` for the battles-first menu. A key rather
             than a boolean so a third front door needs a value, not a
@@ -69,25 +102,39 @@ class Theme:
     key: str
     site_name: str
     tagline: str
-    logo: str | None
+    logo: Picture | None
     stylesheet: str | None
     attribution: str
     landing_url_name: str
     signed_in_landing_url_name: str
+    door_picture: Picture | None
     nav: str
     default_rules_profile: str
+
+    @property
+    def has_arena_menu(self) -> bool:
+        """Whether this theme's pages carry the arena's menu, not the studio's.
+
+        The one place that reads ``nav`` for that question: ``base.html`` and
+        its account links branch on it, and so does the home page, whose line
+        about the menu is true of the studio's alone (issue #312).
+        """
+        return self.nav == ARENA_NAV
 
 
 TARMAR_THEME = Theme(
     key="tarmar",
     site_name="Tarmar Studio",
     tagline="",
-    logo="images/tarmar_gold.svg",
+    logo=Picture(path="images/tarmar_gold.svg", width=52, height=32),
     stylesheet=None,
     attribution="",
     landing_url_name="home",
     signed_in_landing_url_name="journal",
-    nav="studio",
+    # Tarmar's picture, the pillars among the stars. It led the home page
+    # until issue #312 moved it here, to the door.
+    door_picture=Picture(path="accounts/tarmar01.jpeg", width=1050, height=700),
+    nav=STUDIO_NAV,
     default_rules_profile="tarmar",
 )
 
@@ -110,7 +157,9 @@ CLASSIC_ARENA_THEME = Theme(
     ),
     landing_url_name="battle:list",
     signed_in_landing_url_name="battle:list",
-    nav="arena",
+    # The plain door: no picture of Tarmar's under another game's name.
+    door_picture=None,
+    nav=ARENA_NAV,
     default_rules_profile="classic-melee",
 )
 

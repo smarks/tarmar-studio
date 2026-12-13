@@ -2,12 +2,15 @@
 
 from django.contrib.auth import get_user_model
 from django.template import Context, Template
-from django.test import SimpleTestCase, TestCase, override_settings
+from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
-from common.test_helpers import mark_gate_passed
-
-ARENA_HOST = "melee.example.com"
+from common.test_helpers import (
+    ARENA_HOST,
+    mark_gate_passed,
+    menu_of,
+    with_arena_host,
+)
 
 
 def render_link(tag_arguments: str, **context) -> str:
@@ -64,17 +67,12 @@ class MenuLinkTagTest(SimpleTestCase):
         self.assertIn("&lt;b&gt;eve&lt;/b&gt; Profile", html)
 
 
-@override_settings(
-    ALLOWED_HOSTS=["testserver", ARENA_HOST],
-    THEME_HOSTS={ARENA_HOST: "classic-arena"},
-)
+@with_arena_host
 class MenuAccountPartialTest(TestCase):
     """Both theme branches share the account links, each with its own extras."""
 
     def menu_of(self, response) -> str:
-        html = response.content.decode()
-        start = html.index('<nav class="menu" id="menu">')
-        return html[start : html.index("</nav>", start)]
+        return menu_of(response.content.decode())
 
     def admin(self):
         user = get_user_model().objects.create_user(

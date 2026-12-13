@@ -52,6 +52,33 @@ class CharacterAttributeFieldsTest(SimpleTestCase):
         self.assertEqual(_VARIED_STATS, (*SHEET_ORDER, "movement", "stops"))
 
 
+class CoreAttributeScoresTest(SimpleTestCase):
+    """What a card lists of a character's six scores (issue #312)."""
+
+    def test_each_score_stands_under_its_sheet_label_in_sheet_order(self):
+        recorded = {name: 10 + place for place, name in enumerate(SHEET_ORDER)}
+        character = Character(**recorded)
+
+        scores = character.core_attribute_scores()
+
+        self.assertEqual(
+            [sheet_label for sheet_label, _score in scores],
+            [short_name for short_name, _base, _effective in ATTRIBUTE_LABELS],
+        )
+        self.assertEqual(
+            [score for _sheet_label, score in scores],
+            [recorded[name] for name in SHEET_ORDER],
+        )
+
+    def test_a_score_not_rolled_yet_is_none(self):
+        character = Character(**dict.fromkeys(SHEET_ORDER))
+
+        self.assertEqual(
+            [score for _sheet_label, score in character.core_attribute_scores()],
+            [None] * len(SHEET_ORDER),
+        )
+
+
 class BroaderFieldListsKeepTheirOrderTest(SimpleTestCase):
     """The schemas that contain the six attributes read them from the one tuple.
 

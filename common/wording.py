@@ -34,6 +34,8 @@ from pathlib import Path
 from typing import Any, get_type_hints
 
 from django.core.exceptions import ImproperlyConfigured
+from django.utils.html import escape, format_html
+from django.utils.safestring import SafeString
 
 from common.message_templates import MessageTemplateError, require_bare_fields
 
@@ -218,6 +220,94 @@ def sentence_pattern(sentence: str) -> re.Pattern[str]:
             )
         )
     )
+
+
+#: What a link drawn by :func:`link_markup` may open: a path of this site, a
+#: web page, or a letter. Anything else, ``javascript:`` above all, is refused.
+#: A path is one slash with neither a slash nor a backslash after it: a
+#: browser reads ``//host`` and ``/\\host`` alike as another site.
+_LINK_ADDRESS = re.compile(r"/(?![/\\])|https?://|mailto:", re.IGNORECASE)
+
+#: A control character anywhere in an address. A browser drops a tab or a
+#: line break from an address before reading it, so ``/<tab>/host`` is
+#: ``//host`` to it and would pass the check above as a path.
+_CONTROL_CHARACTER = re.compile(r"[\x00-\x1f\x7f]")
+
+
+def link_markup(address: str, text: str) -> SafeString:
+    """A link, for a place :func:`fill_with_markup` fills.
+
+    Args:
+        address: What the link opens, written into ``href`` escaped: a path
+            of this site, an ``http(s)`` address or a ``mailto:``.
+        text: What the link says, escaped.
+
+    Returns:
+        The ``<a>`` element, safe to print as it is.
+
+    Raises:
+        ValueError: ``address`` is none of the three, or holds a control
+            character, so the link would run a script or open something a
+            page has no business linking.
+    """
+    if _CONTROL_CHARACTER.search(address) or not _LINK_ADDRESS.match(address):
+        raise ValueError(
+            f"link_markup links to a path of this site, an http(s) address "
+            f"or a mailto:, not {address!r}"
+        )
+    return format_html('<a href="{}">{}</a>', address, text)
+
+
+def fill_with_markup(sentence: str, **markup: str) -> SafeString:
+    """A configured sentence as HTML, with markup where its ``{names}`` stand.
+
+    For a sentence one of whose names is drawn as a link: the door's line
+    naming where to write (issue #312), the home page's line about the menu.
+    The sentence is escaped before anything goes in, so whatever the file
+    says reaches the page as text and only what the caller built is markup.
+    A role the sentence names (``{game_master}``, ``{dm}``,
+    ``{ai_game_master}``) is filled with the configured role name, as
+    :func:`common.roles.with_role_names` fills it, so a caller passes only the
+    sentence's other names.
+
+    Args:
+        sentence: The configured sentence, with its ``{names}``.
+        **markup: What stands for each other name: a ``SafeString`` is printed
+            as it is, and plain text is escaped.
+
+    Returns:
+        The filled sentence, safe to print as it is.
+
+    Raises:
+        TypeError: A name in ``markup`` shares a role placeholder's name; a
+            sentence's role names come from the configuration, never from its
+            caller.
+    """
+    # Imported here, not with the module: settings.py imports this module
+    # (through the apps' wording loaders) before it checks the role names
+    # file, and common.roles reads that file as it loads, so a bad file would
+    # stop the server with its own error instead of ImproperlyConfigured.
+    from common.roles import ROLE_PLACEHOLDER_VALUES  # noqa: PLC0415
+
+    return format_html(str(escape(sentence)), **ROLE_PLACEHOLDER_VALUES, **markup)
+
+
+def counted(one: str, many: str, count: int) -> str:
+    """The sentence that counts ``count`` of a thing, filled.
+
+    A wording file says a count twice, so each reads as a sentence: once for
+    exactly one (``party_members_one``) and once for any other number
+    (``party_members``).
+
+    Args:
+        one: The sentence for exactly one. It may use ``{count}``.
+        many: The sentence for any other number, none included.
+        count: How many there are.
+
+    Returns:
+        The sentence chosen, with ``{count}`` filled.
+    """
+    return (one if count == 1 else many).format(count=count)
 
 
 def fixed_wording[Wording](wording_type: type[Wording]) -> Wording:

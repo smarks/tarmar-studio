@@ -14,7 +14,7 @@
 
 const {
     test, expect, loginAs, TEST_USER, TEST_ADMIN, escaped,
-    characterIdFromUrl,
+    characterIdFromUrl, scrollsSideways,
 } = require('./fixtures');
 const { readDjangoShell, readDjangoJson } = require('./django');
 const { ROLE_NAMES } = require('./role-names');
@@ -151,10 +151,7 @@ test.describe('A newcomer reads what the creation page asks (#199, #201)', () =>
                 const body = cell.locator('.help-body');
                 await expect(body).toBeVisible();
                 await expect(body).toHaveText(text);
-                const overflow = await page.evaluate(
-                    () => document.documentElement.scrollWidth - document.documentElement.clientWidth
-                );
-                expect(overflow, `${field}'s help runs past the page edge`).toBeLessThanOrEqual(0);
+                expect(await scrollsSideways(page), `${field}'s help runs past the page edge`).toBe(false);
                 // Anchored to the whole grid, not its cell, so it has room
                 // to read even on a phone.
                 const box = await body.boundingBox();

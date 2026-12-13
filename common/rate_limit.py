@@ -59,6 +59,7 @@ def too_many_attempts(
     headline: str,
     request: HttpRequest | None = None,
     hint: str = "",
+    help_line: str = "",
 ) -> HttpResponse:
     """The 429 a spent guessing budget answers with.
 
@@ -90,6 +91,10 @@ def too_many_attempts(
             understood it, and the page that turns them away is the last
             chance to say so. The login limiter passes nothing; there is no
             hint to give about a password.
+        help_line: A second line under the hint, as HTML or text, or empty for
+            none. The pictured door passes the line naming where a shut-out
+            visitor may write (``common.gate.gate_help_line``, issue #312);
+            nobody else passes one.
 
     Returns:
         A 429 carrying the rendered page and a ``Retry-After`` header.
@@ -102,6 +107,7 @@ def too_many_attempts(
             "headline": headline,
             "wait_minutes": wait_minutes,
             "hint": hint,
+            "help_line": help_line,
         },
         request=request,
     )

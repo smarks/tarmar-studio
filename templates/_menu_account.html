@@ -8,7 +8,7 @@ and the arena offers a single quiet link back to the studio.
                 {% if user.can_manage_users %}
                 <div class="menu-section">Admin</div>
                 {% menu_link 'users_list' 'Users' page='users' %}
-                {% if theme.nav != 'arena' %}
+                {% if not theme.has_arena_menu %}
                 {% menu_link 'bestiary:catalog' 'Bestiary' page='bestiary' %}
                 {% menu_link 'ruins:generate' 'Ruin Generator' page='ruins' %}
                 {% menu_link 'hooks:generate' 'Hook Generator' page='hooks' %}
@@ -19,7 +19,7 @@ and the arena offers a single quiet link back to the studio.
                 {% endif %}
                 {% endif %}
                 <div class="menu-divider"></div>
-                {% if theme.nav == 'arena' %}
+                {% if theme.has_arena_menu %}
                 {% menu_link 'home' 'Tarmar Studio' submenu=False %}
                 {% endif %}
                 <button type="submit" form="logout-form" class="menu-link">Logout</button>

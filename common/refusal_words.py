@@ -21,6 +21,7 @@ from pathlib import Path
 
 from django.conf import settings
 
+from common.role_names import ROLE_PLACEHOLDERS
 from common.wording import load_wording, sentence
 
 
@@ -58,11 +59,22 @@ class RequestsWords:
 
 @dataclass(frozen=True)
 class GateWords:
-    """The passphrase gate's lockout (``common.middleware.GateRateLimitMiddleware``):
-    the 429 page an address meets once it has spent its guesses (issues #161, #175)."""
+    """The passphrase gate's words.
+
+    Its lockout (``common.middleware.GateRateLimitMiddleware``), the 429 page
+    an address meets once it has spent its guesses (issues #161, #175); and
+    what the pictured door says of its own (issue #312): the lines about the
+    site on its card, and the line under a hint naming where to write
+    (:func:`common.gate.gate_help_line` draws it, on the door and the 429).
+    """
 
     lockout_headline: str = sentence()
     lockout_message: str = sentence()
+    #: May name a role (``{game_master}``, ``{dm}``, ``{ai_game_master}``),
+    #: filled with its configured name where the door draws it.
+    about: str = sentence(*ROLE_PLACEHOLDERS)
+    help_address: str = sentence()
+    help_line: str = sentence("address", required=("address",))
 
 
 @dataclass(frozen=True)

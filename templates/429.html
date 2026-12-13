@@ -23,6 +23,56 @@
             flex-wrap: wrap;
             justify-content: center;
         }
+        {% if theme.door_picture %}
+        /* What follows is written only on the host with the pictured door
+           (issue #312; Theme.door_picture), whose lockout page carries the
+           help line and has to share a phone's screen with it. Every other
+           host's page is what it was. */
+        .help {
+            /* Where to write, under the hint (issue #312), in the hint's
+               colour. Its address is a plain underlined link, not one of the
+               bordered ones below. It stays inline, where padding above and
+               below makes it 44px tall to the touch and moves no line. */
+            color: #c8b88a;
+            max-width: 440px;
+            line-height: 1.6;
+            margin-bottom: 0.5rem;
+        }
+        .help a {
+            padding: 1rem 0;
+            border: 0;
+            border-radius: 0;
+            font-size: inherit;
+            text-decoration: underline;
+            overflow-wrap: anywhere;
+        }
+        .ways-on a {
+            /* 44px tall for a thumb (issue #312). */
+            display: inline-flex;
+            align-items: center;
+            min-height: 44px;
+        }
+        body {
+            /* One screen where the page fits one, by the height a phone shows
+               with its own bars up (svh; vh where a browser has no svh), and
+               a page that scrolls from its top where it does not: the fixed
+               height of error_base.html centred an overflow off both ends
+               (issue #312). */
+            height: auto;
+            min-height: 100vh;
+            min-height: 100svh;
+        }
+        @media (max-width: 480px), (max-height: 640px) {
+            /* A phone: the numeral and the margins give way so the hint, the
+               help line and both ways on share the screen. */
+            body { padding: 0.75rem; }
+            .code { font-size: 2.5rem; margin-bottom: 0; }
+            h1 { font-size: 1.35rem; margin-bottom: 0.4rem; }
+            .quote, .hint, .help { line-height: 1.4; }
+            .attribution { margin-bottom: 0.75rem; }
+            .ways-on { gap: 0.5rem; }
+        }
+        {% endif %}
 {% endblock %}
 
 {% block content %}
@@ -44,6 +94,10 @@
        gate would have said at settings.GATE_HINT_AFTER_WRONG_GUESSES. Empty
        for the login limiter, which has no hint to give.{% endcomment %}
     {% if hint %}<p class="hint">{{ hint }}</p>{% endif %}
+    {% comment %}Where to write, under the hint (issue #312): the pictured door's
+       line, common.gate.gate_help_line, which the gate's limiter passes
+       beside the hint. Empty for a plain door and for every other limiter.{% endcomment %}
+    {% if help_line %}<p class="help">{{ help_line }}</p>{% endif %}
     <p class="attribution">Try again in about {{ wait_minutes }} minute{{ wait_minutes|pluralize }}.</p>
     <div class="ways-on">
         <a href="{% url 'battle:list' %}">The battles need no account</a>

@@ -6,8 +6,6 @@
  * there has one place to follow here rather than one per spec (issue #337).
  */
 
-const { runDjangoShell } = require('./django');
-
 /** The dev server's gate passphrase; mirrors common/gate.py. */
 const GATE_PASSPHRASE = 'mellon';
 
@@ -28,17 +26,4 @@ async function passGateOnCurrentPage(page) {
     }
 }
 
-/**
- * Release the wrong guesses a spec charged against its own address at the
- * gate, so the next run starts with the whole budget.
- * @param {string} counterKey - the address's gate counter key
- */
-function releaseGateGuesses(counterKey) {
-    runDjangoShell(`
-from common.models import RateLimitCounter
-deleted, _ = RateLimitCounter.objects.filter(key=${JSON.stringify(counterKey)}).delete()
-print(f'Released {deleted} gate counter row(s) for the spec client')
-`);
-}
-
-module.exports = { GATE_PASSPHRASE, passGateOnCurrentPage, releaseGateGuesses };
+module.exports = { GATE_PASSPHRASE, passGateOnCurrentPage };

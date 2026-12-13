@@ -1,108 +1,187 @@
-/* Landing/home page. Lifted verbatim from the extra_styles block of
-   accounts/templates/accounts/home.html (issue #93). */
+/* The home page (issue #312): what the game is, two paths side by side, and
+   a guide to the site. Every colour is a base.css token. The picture, the row
+   of links and the numbered steps this sheet used to lay out are gone with
+   them: the picture is on the passphrase door, and the paths and the guide
+   say what the row and the steps did. */
 
 main.home-page {
     display: flex;
     flex-direction: column;
-    justify-content: center;
     align-items: center;
     padding: 2rem;
 }
-/* height: auto releases the markup's height="700" attribute (issue #698).
-   Without it max-width: 100% shrank the picture to the phone's 326px while
-   the box stayed 700px tall -- capped to the max-height at 624px -- and
-   object-fit: contain letterboxed the picture inside it, leaving ~200px of
-   blank page above and below. On desktop the same rule quietly cropped 20px
-   off the image, which is why it went unnoticed. */
-.hero-image {
-    max-width: 100%;
-    height: auto;
-    max-height: calc(100vh - 220px);
-    object-fit: contain;
-    border-radius: 6px;
-}
-/* One row wherever it fits (the gap narrows with the window first), wrapping
-   rather than pushing the page sideways between the phone breakpoint and a
-   full desktop width. */
-.home-nav {
-    display: flex;
-    justify-content: center;
-    flex-wrap: wrap;
-    gap: 1rem clamp(1.75rem, 3.6vw, 3.25rem);
-    margin-top: 1.75rem;
-}
-.home-nav a {
-    color: var(--colour-ink);
-    text-decoration: none;
-    font-size: 1.35rem;
-    white-space: nowrap;
-}
-.home-nav a:hover {
-    text-decoration: underline;
-}
-.tagline {
-    margin-top: 1.5rem;
-    font-size: 0.9rem;
-    font-style: italic;
-    color: var(--colour-ink-muted);
-    text-align: center;
-    max-width: 500px;
-}
-.get-started {
-    margin-top: 1.25rem;
+.home-about,
+.home-paths,
+.site-guide {
     width: 100%;
-    max-width: 780px;
-    text-align: left;
+    max-width: 860px;
+}
+.home-about h1 {
+    font-size: 2rem;
+    font-weight: 500;
+    margin-bottom: 0.9rem;
+    text-align: center;
+}
+.home-about p {
+    font-size: 1.1rem;
+    line-height: 1.6;
+    margin-bottom: 0.7rem;
+}
+
+/* The two paths: equal boxes, each a sentence over its buttons, which sit on
+   one line at the bottom however long either sentence runs. */
+.home-paths {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+    margin-top: 1rem;
+}
+.home-path {
+    display: flex;
+    flex-direction: column;
     border: 1px solid var(--colour-hairline);
     border-radius: 8px;
-    padding: 2rem 2.5rem;
+    padding: 1.4rem 1.6rem 1.5rem;
 }
-.get-started h2 {
-    font-size: 1.7rem;
-    font-weight: 600;
-    margin-bottom: 1rem;
-    text-align: center;
-}
-.get-started .tagline {
-    margin-top: 0;
-    margin-bottom: 1.1rem;
-    max-width: none;
-    font-size: 1.15rem;
-    font-style: normal;
-    text-align: left;
-}
-.get-started ol {
-    margin: 0;
-    padding-left: 1.5rem;
-}
-.get-started li {
-    margin-bottom: 0.7rem;
-    line-height: 1.6;
+/* The second path names the signed-in visitor, and a username may be 150
+   characters with no space in it. It breaks wherever it must, inside a column
+   that may be narrower than it (minmax(0, ...) above and on a phone), so it
+   never pushes the page sideways. */
+.home-path p {
     font-size: 1.3rem;
+    line-height: 1.45;
+    margin-bottom: 1.1rem;
+    overflow-wrap: anywhere;
 }
-.get-started a {
+/* The buttons themselves are base.css's (.path-actions), shared with the
+   invitation at the foot of a reference page. Here they sit at the bottom of
+   their box. */
+.home-path .path-actions {
+    margin-top: auto;
+}
+
+/* The guide: a row for each part of the site, as name, line and what account
+   it asks for. */
+.site-guide {
+    margin-top: 1.25rem;
+    border: 1px solid var(--colour-hairline);
+    border-radius: 8px;
+    padding: 1.4rem 1.6rem 1rem;
+}
+.site-guide h2 {
+    font-size: 1.35rem;
+    font-weight: 600;
+    margin-bottom: 0.25rem;
+}
+.guide-lede {
+    color: var(--colour-ink-secondary);
+    margin-bottom: 0.6rem;
+}
+.guide-list {
+    list-style: none;
+}
+.guide-list li {
+    display: grid;
+    grid-template-columns: 9.5rem 1fr 11.5rem;
+    gap: 0.25rem 1rem;
+    align-items: baseline;
+    padding: 0.65rem 0;
+    border-top: 1px solid var(--colour-hairline);
+    line-height: 1.45;
+}
+.guide-name {
     color: var(--colour-ink);
+    font-size: 1.15rem;
+    font-weight: 600;
 }
-.get-started a:hover {
-    text-decoration: underline;
+.guide-account {
+    font-size: 0.85rem;
+    color: var(--colour-ink-muted);
 }
-.get-started .more {
-    text-align: center;
-    margin-top: 1.5rem;
-    font-size: 1.2rem;
+.guide-account-label {
+    display: inline-block;
+    padding: 0.1rem 0.5rem;
+    border-radius: 999px;
+    font-weight: 600;
+    white-space: nowrap;
 }
-/* Narrow screens: a smaller nav with tighter rows */
+/* The label's colour says the answer at a glance: green where no account is
+   asked for, amber where one is, grey where the account is another site's.
+   The values are accounts.home_guide's four answers. */
+[data-account="none"] .guide-account-label,
+[data-account="to_try"] .guide-account-label {
+    background: var(--colour-status-success-surface);
+    color: var(--colour-status-success-ink);
+}
+[data-account="needed"] .guide-account-label {
+    background: var(--colour-status-warning-surface);
+    color: var(--colour-status-warning-ink);
+}
+[data-account="elsewhere"] .guide-account-label {
+    background: var(--colour-status-neutral-surface);
+    color: var(--colour-status-neutral-ink);
+}
+.guide-account-note {
+    display: block;
+    margin-top: 0.2rem;
+}
+.guide-also {
+    border-top: 1px solid var(--colour-hairline);
+    padding-top: 0.7rem;
+    color: var(--colour-ink-secondary);
+    font-size: 0.95rem;
+}
+/* Padding above and below an inline link makes it 44px tall to the touch and
+   moves no line. */
+.guide-also a {
+    color: var(--colour-ink);
+    padding: 1rem 0;
+}
+
+/* A phone: the paths stack, with spacing tight enough that both, buttons
+   included, are on the first screen; and each row of the guide stacks as
+   name, line, account, the name a link 44px tall. */
 @media (max-width: 600px) {
-    .home-nav {
-        gap: 1.25rem 1.75rem;
+    main.home-page {
+        padding: 0.5rem 1rem 1.25rem;
     }
-    .home-nav a {
-        font-size: 1.1rem;
+    .home-about h1 {
+        font-size: 1.6rem;
+        margin-bottom: 0.3rem;
     }
-    .get-started {
-        padding: 1.5rem 1.25rem;
+    .home-about p {
+        font-size: 0.95rem;
+        line-height: 1.42;
+        margin-bottom: 0.35rem;
     }
-    .get-started li {
-        font-size: 1.1rem;
+    .home-paths {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 0.4rem;
+        margin-top: 0.4rem;
+    }
+    .home-path {
+        padding: 0.55rem 1rem 0.6rem;
+    }
+    .home-path p {
+        font-size: 1.02rem;
+        line-height: 1.35;
+        margin-bottom: 0.4rem;
+    }
+    .site-guide {
+        padding: 1.1rem 1.25rem 0.75rem;
+    }
+    .guide-list li {
+        grid-template-columns: 1fr;
+        gap: 0.15rem;
+        padding: 0.3rem 0 0.7rem;
+    }
+    .guide-name {
+        display: inline-block;
+        justify-self: start;
+        padding: 0.55rem 0;
+    }
+    .guide-account-note {
+        display: inline;
+        margin-left: 0.25rem;
     }
 }

@@ -30,6 +30,7 @@ const {
     clientAddressHeaders,
 } = require('./django');
 const { specAccount } = require('./accounts');
+const { rateWindowResetScript } = require('./cleanup');
 
 const WRONG_PASSWORD = 'not-the-password';
 const WRONG_GUESSES = 3;
@@ -74,12 +75,9 @@ User.objects.create_user(${JSON.stringify(account.username)}, password=${JSON.st
 
 /** Release this spec's charges and its account. */
 function cleanUp(account, counterKey) {
-    runDjangoShell(`
+    runDjangoShell(`${rateWindowResetScript(JSON.stringify(counterKey))}
 from django.contrib.auth import get_user_model
-from common.models import RateLimitCounter
-deleted, _ = RateLimitCounter.objects.filter(key=${JSON.stringify(counterKey)}).delete()
 get_user_model().objects.filter(username=${JSON.stringify(account.username)}).delete()
-print(f'Released {deleted} login counter row(s) for the spec client')
 `);
 }
 

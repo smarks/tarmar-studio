@@ -1,0 +1,1 @@
+{% comment %}Who may read ``character``'s sheet, as a badge (issue #273): the character list, a party's roster and the journal all show it.{% endcomment %}<span class="status-badge {% if character.is_public %}visibility-public{% else %}visibility-private{% endif %}">{{ character.is_public|yesno:"Public,Private" }}</span>

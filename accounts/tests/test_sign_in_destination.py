@@ -18,6 +18,7 @@ from django.test.client import Client
 
 from accounts.models import User
 from common.middleware import GATE_SESSION_FLAG
+from common.test_helpers import ARENA_HOST, with_arena_host
 
 LOGIN_URL = "/tarmar/accounts/login/"
 REGISTER_URL = "/tarmar/accounts/register/"
@@ -77,8 +78,17 @@ class SignInDestinationTest(TestCase):
         )
 
 
+@with_arena_host
 class GateAcknowledgesASignedInVisitorTest(TestCase):
-    """Reaching the gate signed in should say so, not stare back (issue #694)."""
+    """Reaching the gate signed in should say so, not stare back (issue #694).
+
+    That is the plain door's answer, which the arena host still shows: its
+    menu sends a signed-in visitor to Tarmar Studio, behind the gate. Tarmar
+    Studio's own door says nothing of the account since issue #312, by
+    Spencer's direction: a signed-in visitor is shown the same door as anyone
+    else and has only to give the word (``common/tests/test_gate_door.py``
+    holds both doors to that).
+    """
 
     def setUp(self) -> None:
         self.client = Client()
@@ -87,16 +97,24 @@ class GateAcknowledgesASignedInVisitorTest(TestCase):
     def test_the_gate_names_the_signed_in_account_and_offers_a_way_back(self) -> None:
         self.client.force_login(self.user)
 
-        response = self.client.get("/tarmar/")
+        response = self.client.get("/tarmar/", HTTP_HOST=ARENA_HOST)
 
         self.assertContains(response, "Signed in as")
         self.assertContains(response, "atthedoor")
         self.assertContains(response, BATTLES_URL)
 
     def test_a_signed_out_visitor_is_told_none_of_that(self) -> None:
+        response = self.client.get("/tarmar/", HTTP_HOST=ARENA_HOST)
+
+        self.assertNotContains(response, "Signed in as")
+
+    def test_the_pictured_door_does_not_name_the_account(self) -> None:
+        self.client.force_login(self.user)
+
         response = self.client.get("/tarmar/")
 
         self.assertNotContains(response, "Signed in as")
+        self.assertNotContains(response, "atthedoor")
 
     def test_the_passphrase_field_has_a_label(self) -> None:
         """Its accessible name was the placeholder, "..." (#716, low finding)."""

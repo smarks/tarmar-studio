@@ -136,18 +136,25 @@ def _load_canon_nav(nav_file: Path = CANON_NAV_FILE) -> list[dict]:
     return _validate_nav_items(items, nav_file, "")
 
 
+#: The pages another page opens by name: the home page's paths and its guide
+#: to the site (issue #312). Each slug is written here and nowhere else, so the
+#: nav that publishes a page and the link that opens it cannot name two pages.
+GET_STARTED_PAGE = "get-started"
+INTRODUCTION_PAGE = "introduction"
+WORLD_PAGE = "the-world-of-tarmar"
+
 REFERENCE_NAV = [
-    {"title": "Get Started", "slug": "get-started", "guides": ["players_guide"]},
+    {"title": "Get Started", "slug": GET_STARTED_PAGE, "guides": ["players_guide"]},
     {
         "title": "Your First Session",
         "slug": "first-session",
         "guides": ["players_guide"],
     },
     {"title": "Overview", "slug": "overview", "guides": ["players_guide"]},
-    {"title": "Introduction", "slug": "introduction", "guides": ["players_guide"]},
+    {"title": "Introduction", "slug": INTRODUCTION_PAGE, "guides": ["players_guide"]},
     {
         "title": "The World of Tarmar",
-        "slug": "the-world-of-tarmar",
+        "slug": WORLD_PAGE,
         "guides": ["players_guide", "the_world_of_tarmar"],
         "children": [
             # Children belong to the Player's Guide only; the world page's

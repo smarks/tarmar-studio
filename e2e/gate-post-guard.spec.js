@@ -28,7 +28,7 @@ const {
     specClientAddress,
     clientAddressHeaders,
 } = require('./django');
-const { releaseGateGuesses } = require('./gate');
+const { resetRateWindow } = require('./cleanup');
 
 const GATED_PAGE = '/tarmar/gm/';
 /** A public page the limiter used to count a passphrase field on. */
@@ -125,7 +125,7 @@ test.describe('The gate as a stranger meets it', () => {
             // still opens the gate.
             await openTheGate(page);
         } finally {
-            releaseGateGuesses(counterKey);
+            resetRateWindow(counterKey);
             await context.close();
         }
     });
@@ -150,7 +150,7 @@ test.describe('The gate as a stranger meets it', () => {
             // passphrase at the gate with a 429.
             await openTheGate(await context.newPage());
         } finally {
-            releaseGateGuesses(counterKey);
+            resetRateWindow(counterKey);
             await context.close();
         }
     });

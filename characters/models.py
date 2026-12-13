@@ -1176,6 +1176,18 @@ class Character(models.Model):
             missing.append(NEEDS_FATIGUE_ROLL)
         return missing
 
+    def core_attribute_scores(self) -> list[tuple[str, int | None]]:
+        """The six core attributes as a card lists them (issue #312).
+
+        Returns:
+            ``(sheet label, recorded score)`` for each, in sheet order; the
+            score is ``None`` for an attribute not rolled yet.
+        """
+        return [
+            (sheet_label, getattr(self, field_name))
+            for field_name, sheet_label in CORE_ATTRIBUTE_FIELDS
+        ]
+
     def pools(self) -> tuple[int, int]:
         """``(fatigue, body)`` for a character the rules can use.
 

@@ -17,7 +17,9 @@
  * parties out of the battle setup and hook generator pickers.
  */
 
-const { test, expect, loginAs, searchPicker, chooseToAttach } = require('./fixtures');
+const {
+    test, expect, loginAs, searchPicker, chooseToAttach, scrollsSideways,
+} = require('./fixtures');
 const { runDjangoShell, readDjangoShell } = require('./django');
 const { specAccount, deleteSpecAccountsScript } = require('./accounts');
 const { ROLE_NAMES } = require('./role-names');
@@ -158,11 +160,7 @@ Party.objects.create(name=${JSON.stringify(`${PREFIX} Party`)}, owner=player)
         expect(search.y).toBeGreaterThanOrEqual(bottom(select));
         expect(search.width).toBeGreaterThan(375 / 2);
 
-        const scroll = await page.evaluate(() => ({
-            scrollWidth: document.documentElement.scrollWidth,
-            clientWidth: document.documentElement.clientWidth,
-        }));
-        expect(scroll.scrollWidth).toBeLessThanOrEqual(scroll.clientWidth);
+        expect(await scrollsSideways(page)).toBe(false);
 
         // Typing in it still searches.
         await searchPicker(page, '#session-menu-picker-search', 'no such session');
@@ -184,11 +182,7 @@ Party.objects.create(name=${JSON.stringify(`${PREFIX} Party`)}, owner=player)
             expect(box.x).toBeGreaterThanOrEqual(0);
             expect(box.x + box.width).toBeLessThanOrEqual(375);
         }
-        const scroll = await adminPage.evaluate(() => ({
-            scrollWidth: document.documentElement.scrollWidth,
-            clientWidth: document.documentElement.clientWidth,
-        }));
-        expect(scroll.scrollWidth).toBe(scroll.clientWidth);
+        expect(await scrollsSideways(adminPage)).toBe(false);
     });
 
     test('a search that matches nothing says so in the picker', async ({ page }) => {

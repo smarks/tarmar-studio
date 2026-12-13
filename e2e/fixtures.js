@@ -494,13 +494,20 @@ function escaped(text) {
 }
 
 /**
- * Whether the page scrolls sideways: a phone-width page must not.
+ * Whether the page scrolls sideways: a phone-width page must not. The one
+ * page-level check of it; a spec does not measure the page's width itself.
+ *
+ * The page is measured against the root's clientWidth, the width it has for
+ * content: where a browser draws a vertical scrollbar that takes room, that
+ * is narrower than window.innerWidth, and a page overflowing by less than
+ * the scrollbar would pass against innerWidth. The suite's headless Chromium
+ * draws no such scrollbar, so the two read alike there; a headed run does.
  * @param {import('@playwright/test').Page} page
  * @returns {Promise<boolean>}
  */
 function scrollsSideways(page) {
     return page.evaluate(
-        () => document.documentElement.scrollWidth > window.innerWidth
+        () => document.documentElement.scrollWidth > document.documentElement.clientWidth
     );
 }
 

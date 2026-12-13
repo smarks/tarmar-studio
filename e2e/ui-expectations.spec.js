@@ -39,11 +39,13 @@ test.describe('Battles are reachable and manageable (#339)', () => {
 
         // Item 1: the link used to render only inside the DM-only Admin
         // section, so a player's only way in was a pasted URL.
-        await expect(page.locator('.home-nav a[href="/tarmar/battles/"]')).toBeVisible();
+        // On the home page the link is the Battles row of the guide to the
+        // site, which replaced the row of links in issue #312.
+        await expect(page.locator('.site-guide a[href="/tarmar/battles/"]')).toBeVisible();
         await page.click('#menuToggle');
         await expect(page.locator('#menu a[href="/tarmar/battles/"]')).toBeVisible();
 
-        await page.click('.home-nav a[href="/tarmar/battles/"]');
+        await page.click('.site-guide a[href="/tarmar/battles/"]');
         await expect(page.locator('h1')).toHaveText(battleWord('battle_list', 'heading'));
     });
 

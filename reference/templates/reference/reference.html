@@ -28,6 +28,17 @@
     </p>
     {% endif %}
     {{ content|safe }}
+    {% comment %}
+    The invitation to play (issue #312), for a visitor who is not signed in:
+    the home page's own partial and words, in a box at the foot of the page.
+    ReferenceView hands `invitation` over only under a page it served to such
+    a visitor.
+    {% endcomment %}
+    {% if invitation %}
+    <aside class="play-prompt" id="play-prompt" aria-label="{{ invitation.box_label }}">
+        {% include "accounts/partials/play_invitation.html" %}
+    </aside>
+    {% endif %}
 </article>
 {% endblock %}
 

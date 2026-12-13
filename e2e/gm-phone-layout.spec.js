@@ -13,7 +13,7 @@
  */
 
 const {
-    test, expect, TEST_USER, loginAs, passGateOnCurrentPage, untilAnswered, POSTS,
+    test, expect, TEST_USER, loginAs, passGateOnCurrentPage, untilAnswered, POSTS, scrollsSideways,
 } = require('./fixtures');
 const { runDjangoShell, readDjangoJson } = require('./django');
 
@@ -219,10 +219,7 @@ test.describe('the Game Master page on a phone (issue #206)', () => {
         await expect(error).toBeVisible();
         await expect(toggle).toHaveAttribute('aria-expanded', 'true');
         await expect(toggle).toBeInViewport({ ratio: 1 });
-        const sideways = await page.evaluate(
-            () => document.scrollingElement.scrollWidth - window.innerWidth,
-        );
-        expect(sideways).toBeLessThanOrEqual(0);
+        expect(await scrollsSideways(page)).toBe(false);
     });
 
     test('the control opens and closes the session tools from the keyboard', async ({ authenticatedPage: page }) => {

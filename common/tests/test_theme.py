@@ -1,8 +1,11 @@
 """Tests for host-driven presentation themes (issue #265)."""
 
-from django.test import Client, TestCase, override_settings
+from pathlib import Path
 
-from common.test_helpers import mark_gate_passed
+from django.conf import settings
+from django.test import Client, TestCase
+
+from common.test_helpers import ARENA_HOST, mark_gate_passed, with_arena_host
 from common.theme import (
     CLASSIC_ARENA_THEME,
     DEFAULT_THEME,
@@ -12,12 +15,12 @@ from common.theme import (
     theme_for_host,
 )
 
-THEMED = {"melee.example.com": "classic-arena"}
+THEMED = {ARENA_HOST: CLASSIC_ARENA_THEME.key}
 
 
 class NormalizeHostTest(TestCase):
     def test_strips_port_and_lowercases(self):
-        self.assertEqual(normalize_host("Melee.Example.com:8000"), "melee.example.com")
+        self.assertEqual(normalize_host(f"{ARENA_HOST.upper()}:8000"), ARENA_HOST)
 
     def test_keeps_ipv6_literal_intact(self):
         """The port follows the closing bracket, so a naive split would cut
@@ -28,13 +31,11 @@ class NormalizeHostTest(TestCase):
 
 class ThemeForHostTest(TestCase):
     def test_themed_host_selects_its_theme(self):
-        self.assertEqual(
-            theme_for_host("melee.example.com", THEMED), CLASSIC_ARENA_THEME
-        )
+        self.assertEqual(theme_for_host(ARENA_HOST, THEMED), CLASSIC_ARENA_THEME)
 
     def test_themed_host_selects_its_theme_through_a_port(self):
         self.assertEqual(
-            theme_for_host("melee.example.com:8000", THEMED), CLASSIC_ARENA_THEME
+            theme_for_host(f"{ARENA_HOST}:8000", THEMED), CLASSIC_ARENA_THEME
         )
 
     def test_any_other_host_gets_the_default(self):
@@ -45,14 +46,39 @@ class ThemeForHostTest(TestCase):
         """The mapping comes from deployment config, so a typo in it must
         serve the ordinary site rather than 500 every page."""
         self.assertEqual(
-            theme_for_host("melee.example.com", {"melee.example.com": "no-such-theme"}),
+            theme_for_host(ARENA_HOST, {ARENA_HOST: "no-such-theme"}),
             DEFAULT_THEME,
         )
 
 
-@override_settings(
-    ALLOWED_HOSTS=["testserver", "melee.example.com"], THEME_HOSTS=THEMED
-)
+class ThemeMenuTest(TestCase):
+    """``Theme.has_arena_menu``: the one reading of ``nav`` the pages branch on."""
+
+    def test_only_the_arenas_theme_has_the_arenas_menu(self):
+        self.assertTrue(CLASSIC_ARENA_THEME.has_arena_menu)
+        self.assertFalse(TARMAR_THEME.has_arena_menu)
+
+    def test_no_template_reads_the_nav_key_for_itself(self):
+        """``base.html`` and its account links ask the property, so a third
+        menu would be decided in one place (issue #312)."""
+        root = Path(settings.BASE_DIR)
+        # The project's templates and each app's own.
+        templates = [
+            *root.glob("templates/**/*.html"),
+            *root.glob("*/templates/**/*.html"),
+        ]
+        self.assertGreater(len(templates), 0)
+
+        readers = [
+            str(template.relative_to(root))
+            for template in templates
+            if "theme.nav" in template.read_text(encoding="utf-8")
+        ]
+
+        self.assertEqual(readers, [])
+
+
+@with_arena_host
 class ThemedRenderingTest(TestCase):
     """What a page actually says and links when a themed host asks for it."""
 
@@ -63,20 +89,20 @@ class ThemedRenderingTest(TestCase):
         mark_gate_passed(self.client)
 
     def test_themed_host_gets_the_arena_wordmark_and_sheet(self):
-        response = self.client.get("/", follow=True, HTTP_HOST="melee.example.com")
+        response = self.client.get("/", follow=True, HTTP_HOST=ARENA_HOST)
         body = response.content.decode()
         self.assertIn('data-theme="classic-arena"', body)
         self.assertIn("The classic arena", body)
         self.assertIn("theme-classic-arena.css", body)
 
     def test_themed_host_credits_the_game_it_evokes(self):
-        response = self.client.get("/", follow=True, HTTP_HOST="melee.example.com")
+        response = self.client.get("/", follow=True, HTTP_HOST=ARENA_HOST)
         self.assertIn("Steve Jackson Games", response.content.decode())
 
     def test_themed_host_shows_no_tarmar_wordmark_image(self):
         """The arena theme is text-only on purpose; serving Tarmar's mark
         under someone else's name is the failure this pins."""
-        response = self.client.get("/", follow=True, HTTP_HOST="melee.example.com")
+        response = self.client.get("/", follow=True, HTTP_HOST=ARENA_HOST)
         self.assertNotIn("tarmar_gold.svg", response.content.decode())
 
     def test_default_host_is_untouched(self):
@@ -126,9 +152,7 @@ class ThemeSeedsRulesButDoesNotDecideThemTest(TestCase):
                 self.assertIn(theme.default_rules_profile, dict(PROFILE_CHOICES))
 
 
-@override_settings(
-    ALLOWED_HOSTS=["testserver", "melee.example.com"], THEME_HOSTS=THEMED
-)
+@with_arena_host
 class ThemedGateTest(TestCase):
     """The gate is the first page an arriving visitor sees and it does not
     extend base.html, so it is the one page a theme can silently miss."""
@@ -137,7 +161,7 @@ class ThemedGateTest(TestCase):
         self.client = Client()
 
     def test_gate_is_themed_on_a_themed_host(self):
-        response = self.client.get("/", follow=True, HTTP_HOST="melee.example.com")
+        response = self.client.get("/", follow=True, HTTP_HOST=ARENA_HOST)
         body = response.content.decode()
         self.assertIn('data-theme="classic-arena"', body)
         self.assertIn("Melee", body)
