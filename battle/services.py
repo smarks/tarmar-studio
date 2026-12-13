@@ -97,6 +97,7 @@ from .persistence import (
     dump_state,
     tarmar_state,
 )
+from .profiles import EVENTS_SO_FAR_KEY, PAUSED_BOARD_KEY
 from .refusal_words import refusal_words
 from .refusals import BattleRefusal
 from .signals import battle_ended
@@ -670,7 +671,7 @@ def _record_crossing(battle: Battle, roster) -> list[BattleEvent]:
             turn=OPENING_TURN,
             phase=profiles.CLASSIC_LINE_PHASE,
             sequence=index,
-            event_type="info",
+            event_type=BattleEvent.INFO,
             actor="",
             # The marker restart_battle preserves these rows by (#288). A
             # classic turn's own log lines share every other field's shape,
@@ -2493,12 +2494,15 @@ def _lay_recorded_dead(battle: Battle, profile, state) -> list[str]:
     return names
 
 
-class PlayerInputNeeded(Exception):
+class PlayerInputNeeded(profiles.TurnPaused):
     """The turn reached a player-controlled combatant with no recorded choice.
 
     Raised inside :func:`advance_turn`'s transaction (aborting it — nothing
     of the partial turn persists); the caller records which combatant the
-    battle now waits on, and the candidate menu computed at the pause.
+    battle now waits on, and the candidate menu computed at the pause. The
+    profile's ``run_turn`` fills in the board and the events as they stood
+    at the pause (:class:`~battle.profiles.TurnPaused`, tarmar-studio #330),
+    which the rolled-back turn does not otherwise keep.
     """
 
     def __init__(self, combatant_id: int, candidates: list, *, stale: bool = False):
@@ -2638,6 +2642,9 @@ def _control_event(battle: Battle, message: str, payload: dict) -> BattleEvent |
     log yet: nothing has been decided, so there is nothing to explain, and
     inventing a sequence there would collide with the engine's own
     numbering once the lobby closes.
+
+    A pause's stored board takes the bumped counter too (tarmar-studio
+    #330), so it never names a next number the log has passed.
     """
     if not battle.state_json:
         return None
@@ -2646,13 +2653,14 @@ def _control_event(battle: Battle, message: str, payload: dict) -> BattleEvent |
     minted = profile.mint_event(
         state,
         phase=0,
-        event_type="status",
+        event_type=BattleEvent.STATUS,
         actor="",
         payload=payload,
         message=message,
     )
     event = BattleEvent.objects.create(battle=battle, **minted)
     battle.state_json = dump_state(state)
+    _number_paused_board(battle, profile, state)
     return event
 
 
@@ -3040,9 +3048,15 @@ def menu_token(candidates: list[dict]) -> str:
 def _park_on_awaited_seat(battle: Battle, needed: PlayerInputNeeded) -> None:
     """Park the battle on the person a run of the turn stopped for.
 
-    The awaited seat, the turn and the menu built at the pause; a stored
-    choice the replayed menu no longer offers is dropped, so it is asked
-    again. The caller saves the battle.
+    The awaited seat, the turn and the menu built at the pause, and the
+    moment the menu was built in (tarmar-studio #330): the board as it
+    stood, numbered as the saved state is, and the turn's events before
+    the pause, unnumbered, since the figures that acted earlier in the turn
+    have moved and the rolled-back turn keeps none of it. Every pause is
+    parked here, so a re-ask after a control change or a ruling replaces
+    the board and events with its own run's. A stored choice the replayed
+    menu no longer offers is dropped, so it is asked again. The caller
+    saves the battle.
 
     Args:
         battle: The battle, locked by the caller.
@@ -3055,12 +3069,68 @@ def _park_on_awaited_seat(battle: Battle, needed: PlayerInputNeeded) -> None:
         "combatant_id": needed.combatant_id,
         "turn": battle.turn_number + 1,
         "candidates": candidates,
+        # The token names the menu alone, not the board or the events beside
+        # it: it says which options a choice was made on, and a re-ask that
+        # leaves those as they were must keep it (#215), or a page holding
+        # that same menu is refused. The board's event counter moves with
+        # every line filed while the battle waits, with no change to the
+        # menu.
         MENU_TOKEN_KEY: menu_token(candidates),
+        PAUSED_BOARD_KEY: needed.board,
+        EVENTS_SO_FAR_KEY: needed.events_so_far,
     }
+    profile = profiles.for_battle(battle)
+    _number_paused_board(battle, profile, profile.load(battle.state_json))
     if needed.stale:
         inputs = dict(battle.turn_inputs_json or {})
         inputs.pop(str(needed.combatant_id), None)
         battle.turn_inputs_json = inputs
+
+
+def _number_paused_board(
+    battle: Battle, profile: profiles.BattleProfile, saved: Any
+) -> None:
+    """Number a pause's stored board as the saved state is (tarmar-studio #330).
+
+    The turn that paused counted events it never saved, so its board would
+    name a next number the log has not reached; and a line filed while the
+    battle waits (a control change's, a ruling's) moves the saved count on
+    after the board was stored. Called wherever either is written, so the
+    two always agree. Nothing happens for a battle with no board stored.
+
+    Args:
+        battle: The battle, locked by the caller, which saves it.
+        profile: The battle's profile.
+        saved: ``battle.state_json``, loaded.
+    """
+    _rewrite_paused_board(
+        battle, profile, lambda paused: profile.carry_numbering(paused, saved)
+    )
+
+
+def _rewrite_paused_board(
+    battle: Battle, profile: profiles.BattleProfile, rewrite: Callable[[Any], None]
+) -> None:
+    """Change a pause's stored board in place (tarmar-studio #330).
+
+    The one way the stored board is rewritten after the pause stored it:
+    loaded, changed by ``rewrite``, and dumped back into
+    ``pending_input_json``, so a change made to the saved state while the
+    battle waits (its numbering, a rename) reaches the board the page
+    draws. Nothing happens for a battle with no board stored.
+
+    Args:
+        battle: The battle, locked by the caller, which saves it.
+        profile: The battle's profile.
+        rewrite: Changes the loaded board in place.
+    """
+    pending = battle.pending_input_json or {}
+    board = pending.get(PAUSED_BOARD_KEY)
+    if not board:
+        return
+    paused = profile.load(board)
+    rewrite(paused)
+    battle.pending_input_json = {**pending, PAUSED_BOARD_KEY: dump_state(paused)}
 
 
 def _explain_stale_choice(
@@ -3993,7 +4063,7 @@ def _advance_turn_once(battle_id: int) -> tuple[Battle, list[BattleEvent]]:
                         profile.mint_event(
                             state,
                             phase=VICTORY_PHASE,
-                            event_type="info",
+                            event_type=BattleEvent.INFO,
                             actor=winning_team,
                             payload={
                                 WINNING_TEAM_KEY: winning_team,
@@ -4013,7 +4083,7 @@ def _advance_turn_once(battle_id: int) -> tuple[Battle, list[BattleEvent]]:
                         profile.mint_event(
                             state,
                             phase=VICTORY_PHASE,
-                            event_type="info",
+                            event_type=BattleEvent.INFO,
                             actor=winner_name,
                             payload={WINNER_KEY: profile.actor_id(winner)},
                             message=words().services.victorious.format(
@@ -4037,7 +4107,7 @@ def _advance_turn_once(battle_id: int) -> tuple[Battle, list[BattleEvent]]:
                     profile.mint_event(
                         state,
                         phase=VICTORY_PHASE,
-                        event_type="info",
+                        event_type=BattleEvent.INFO,
                         actor="",
                         payload={
                             STALEMATE_KEY: True,
@@ -4964,6 +5034,11 @@ def rename_combatant(
 ) -> tuple[Battle, BattleCombatant]:
     """Rename one combatant: its row and the state_json display name.
 
+    A pause's stored board is renamed with the state (tarmar-studio #330),
+    since the page draws that board while the battle waits; the turn so
+    far and the menu, already written, keep the name they were written
+    with, as the log does.
+
     Future engine events (the state is the engine's only name source) use
     the new name; already-written ``BattleEvent`` text stays historical.
 
@@ -5005,5 +5080,12 @@ def rename_combatant(
             state = profile.load(battle.state_json)
             profile.rename(state, combatant_id, new_name)
             battle.state_json = dump_state(state)
+            # A battle waiting on a player draws the board stored at the
+            # pause (#330), which takes the new name too.
+            _rewrite_paused_board(
+                battle,
+                profile,
+                lambda paused: profile.rename(paused, combatant_id, new_name),
+            )
             battle.save()
     return battle, combatant

@@ -28,7 +28,7 @@ from unittest import mock
 from django.test import Client
 from django.urls import reverse
 
-from battle import control, services
+from battle import control, profiles, services
 from battle.access import Actor, decides_for
 from battle.engine.state import BattleState
 from battle.models import Battle, BattleEvent
@@ -36,6 +36,7 @@ from battle.persistence import dump_state
 from battle.refusal_words import refusal_words
 from battle.services import (
     MENU_TOKEN_KEY,
+    PAUSED_BOARD_KEY,
     advance_turn,
     claim_seat,
     create_battle,
@@ -416,6 +417,19 @@ class HandOffMidTurnTest(BaseTestCase):
         )
         return battle
 
+    def assert_pause_stands(self, battle: Battle, awaited: dict) -> None:
+        """The pause is ``awaited`` still: the same seat, menu, token, events
+        and board, the board's event number moved on with the lines filed
+        since (tarmar-studio #330), as the saved state's is."""
+        pending = dict(battle.pending_input_json)
+        board = pending.pop(PAUSED_BOARD_KEY)
+        expected = dict(awaited)
+        profile = profiles.for_battle(battle)
+        renumbered = profile.load(expected.pop(PAUSED_BOARD_KEY))
+        profile.carry_numbering(renumbered, profile.load(battle.state_json))
+        self.assertEqual(pending, expected)
+        self.assertEqual(board, dump_state(renumbered))
+
     def hand(self, combatant_id: int, mode: str) -> Battle:
         """Set one figure's mode as the Game Master; the battle after."""
         battle, _combatant, _event = set_combatant_control_mode(
@@ -583,7 +597,7 @@ class HandOffMidTurnTest(BaseTestCase):
 
         self.assertEqual(battle.turn_inputs_json, stored)
         self.assertEqual(battle.status, Battle.STATUS_AWAITING)
-        self.assertEqual(battle.pending_input_json, awaited)
+        self.assert_pause_stands(battle, awaited)
 
     def test_a_change_that_leaves_every_mode_as_it_was_keeps_the_choices(self):
         self.battle = self.choose_first_option()
@@ -598,7 +612,7 @@ class HandOffMidTurnTest(BaseTestCase):
 
         self.assertEqual(battle.turn_inputs_json, stored)
         self.assertEqual(battle.status, Battle.STATUS_AWAITING)
-        self.assertEqual(battle.pending_input_json, awaited)
+        self.assert_pause_stands(battle, awaited)
 
 
 # ---------------------------------------------------------------- the log

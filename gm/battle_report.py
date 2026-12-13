@@ -253,9 +253,9 @@ def closing_line(battle: Battle) -> str:
     Any other team's line is the battle's as written.
     """
     verdict = (
-        battle.events.filter(event_type="info")
+        battle.events.filter(event_type=BattleEvent.INFO)
         .filter(payload__has_any_keys=list(VERDICT_KEYS))
-        .order_by("-sequence")
+        .order_by(f"-{BattleEvent.SEQUENCE}")
         .first()
     )
     if verdict is None:
@@ -323,7 +323,9 @@ def ending_of(battle: Battle) -> int | None:
     battle with no log.
     """
     return (
-        battle.events.order_by("-sequence", "-pk").values_list("pk", flat=True).first()
+        battle.events.order_by(f"-{BattleEvent.SEQUENCE}", "-pk")
+        .values_list("pk", flat=True)
+        .first()
     )
 
 
@@ -461,7 +463,9 @@ def pending_battle_entries(
             )
         else:
             since = position.sequence
-    events = list(battle.events.filter(sequence__gt=since).order_by("sequence"))
+    events = list(
+        battle.events.filter(sequence__gt=since).order_by(BattleEvent.SEQUENCE)
+    )
     last_event: BattleEvent | None = None
     for turn, turn_events in groupby(events, key=lambda event: event.turn):
         lines: list[BattleEvent] = list(turn_events)

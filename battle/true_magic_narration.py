@@ -39,11 +39,12 @@ from tarmar_engine.state import CASTER_POOLS, BattleState
 
 from . import workings
 from .magic_rules import loaded_spell, magic_rules
+from .models import BattleEvent
 from .wording import TrueMagicLogWords, listed, name_of, words
 
 #: The event types True Magic's events arrive as.
-ACTION = "action"
-STATUS = "status"
+ACTION = BattleEvent.ACTION
+STATUS = BattleEvent.STATUS
 
 #: The payload keys the engine writes on True Magic's events (its README,
 #: "Events"), each named here once.
@@ -98,7 +99,7 @@ class _Teller:
         self.said = words().true_magic_log
         self.events = events
         self.names = {figure.combatant_id: figure.name for figure in state.combatants}
-        self.by_sequence = {event["sequence"]: event for event in events}
+        self.by_sequence = {event[BattleEvent.SEQUENCE]: event for event in events}
 
     def told(self, index: int) -> dict:
         """The event at ``index``, its message reworded if it is True

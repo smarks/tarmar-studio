@@ -6145,6 +6145,7 @@ class FightRecord:
 
 def fight_record(session_id: int | None) -> FightRecord:
     """Read the session's fight off the battle and the characters' records."""
+    from battle.models import BattleEvent
     from characters.models import Character
     from gm.battle_report import TERMINAL_STATUSES
 
@@ -6153,9 +6154,9 @@ def fight_record(session_id: int | None) -> FightRecord:
     if battle is None:
         return FightRecord(None, False, "", (), "")
     verdict_event = (
-        battle.events.filter(event_type="info")
+        battle.events.filter(event_type=BattleEvent.INFO)
         .filter(payload__has_any_keys=["winner", "winner_team", "stalemate"])
-        .order_by("-sequence")
+        .order_by(f"-{BattleEvent.SEQUENCE}")
         .first()
     )
     winner = (
@@ -6192,7 +6193,7 @@ def fight_record(session_id: int | None) -> FightRecord:
             )
         )
     log = "\n".join(
-        battle.events.order_by("sequence").values_list("message", flat=True)
+        battle.events.order_by(BattleEvent.SEQUENCE).values_list("message", flat=True)
     )
     return FightRecord(
         battle.pk, battle.status in TERMINAL_STATUSES, winner, tuple(figures), log

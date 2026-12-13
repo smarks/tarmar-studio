@@ -1,0 +1,21 @@
+{% comment %}
+The turn so far (tarmar-studio #330): while the battle waits on a player
+partway through a turn, what the figures that acted before them did, read as
+the log reads saved lines (battle/_event.html, through
+battle.log_lines.readable_log), under a heading of its own and a note that
+the lines are not yet the turn's record. It sits at the foot of #battle-log,
+so the log's dice and scoring switches reach it, but it is not a turn group:
+battle.js never appends a saved turn's lines into it, and takes it away, or
+puts the next one in its place, with every response it applies. Its lines
+carry no event-N ids. The words are [battle_log]'s so_far_heading and
+so_far_note.
+{% endcomment %}
+<section id="battle-turn-so-far" class="turn-so-far">
+    <h3>{{ turn_so_far.heading }}</h3>
+    <p class="turn-so-far-note">{{ turn_so_far.note }}</p>
+    <ol class="turn-events">
+        {% for event in turn_so_far.events %}
+        {% include "battle/_event.html" %}
+        {% endfor %}
+    </ol>
+</section>

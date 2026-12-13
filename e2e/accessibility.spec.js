@@ -407,15 +407,24 @@ test.describe('Battle roster — a downed figure and the notes on its card (issu
         const otherName = (await page
             .locator(`#battle-roster [data-combatant]:not([data-combatant="${downedId}"]) .combatant-name`)
             .first().textContent()).trim();
+        // The page draws the board stored at the pause (#330), so the figure
+        // goes down there too, the same way as on the saved state.
         readDjangoShell(`
 from battle import profiles
 from battle.models import Battle
+from battle.profiles import PAUSED_BOARD_KEY
 from battle.services import dump_state
 battle = Battle.objects.get(pk=${battleId})
-state = profiles.for_battle(battle).load(battle.state_json)
-figure = next(each for each in state.combatants if each.combatant_id == ${downedId})
-figure.conscious = False
-battle.state_json = dump_state(state)
+profile = profiles.for_battle(battle)
+def downed(snapshot):
+    state = profile.load(snapshot)
+    figure = next(each for each in state.combatants if each.combatant_id == ${downedId})
+    figure.conscious = False
+    return dump_state(state)
+battle.state_json = downed(battle.state_json)
+pending = battle.pending_input_json or {}
+if pending.get(PAUSED_BOARD_KEY):
+    battle.pending_input_json = {**pending, PAUSED_BOARD_KEY: downed(pending[PAUSED_BOARD_KEY])}
 battle.save()
 print('DOWN')
 `);

@@ -2362,6 +2362,15 @@ if (typeof module !== 'undefined' && module.exports) {
     }
 
     /**
+     * The id of the turn so far's section (battle/_turn_so_far.html,
+     * tarmar-studio #330).
+     */
+    const TURN_SO_FAR_ID = 'battle-turn-so-far';
+
+    /** The id of the no-turns notice (battle/_log_empty.html). */
+    const LOG_EMPTY_ID = 'battle-log-empty';
+
+    /**
      * Append the turn sections the server rendered (#504).
      *
      * Each entry is ``{turn, html}``: one battle/_turn_group.html section
@@ -2372,7 +2381,7 @@ if (typeof module !== 'undefined' && module.exports) {
      * turn keeps one section.
      */
     function appendTurns(log, turns) {
-        const emptyNotice = log.querySelector('#battle-log-empty');
+        const emptyNotice = log.querySelector(`#${LOG_EMPTY_ID}`);
         if (emptyNotice && turns.length) { emptyNotice.remove(); }
         turns.forEach(({ turn, html }) => {
             const fragment = document.createElement('template');
@@ -2381,13 +2390,85 @@ if (typeof module !== 'undefined' && module.exports) {
             if (!incoming) { return; }
             const existing = log.querySelector(`.turn-group[data-turn="${turn}"]`);
             if (!existing) {
-                log.appendChild(incoming);
+                // Saved turns sit above the turn so far (#330), which stays
+                // at the foot of the log.
+                log.insertBefore(incoming, log.querySelector(`#${TURN_SO_FAR_ID}`));
                 return;
             }
             const list = existing.querySelector('.turn-events');
             Array.from(incoming.querySelectorAll('.turn-events > .battle-event'))
                 .forEach((item) => { list.appendChild(item); });
         });
+    }
+
+    /**
+     * Put the turn so far (tarmar-studio #330) in place: what the turn did
+     * before the pause, while the battle waits on a player. ``html`` is a
+     * response's ``turn_so_far_html``, rendered from
+     * battle/_turn_so_far.html; it replaces the section the log holds, at
+     * the log's foot beneath the saved turns, and "" takes that section away,
+     * as when the turn finishes and its saved lines arrive in its place. A
+     * response without the key leaves the section as it is. The section's
+     * lines carry no event ids, so nothing anchors to them or polls after
+     * them.
+     *
+     * A log with no saved turn yet holds the no-turns notice; it is hidden
+     * while a turn so far shows beneath it, which would contradict it, and
+     * shown again if the section goes with no saved turn arriving
+     * (appendTurns removes it when one does). The page renders it hidden
+     * in the same case (battle/_log_empty.html).
+     *
+     * @param {Element} log - #battle-log
+     * @param {string|undefined} html
+     */
+    function renderTurnSoFar(log, html) {
+        if (typeof html !== 'string') { return; }
+        const current = log.querySelector(`#${TURN_SO_FAR_ID}`);
+        if (current) { current.remove(); }
+        const incoming = turnSoFarSection(html);
+        if (incoming) { log.appendChild(incoming); }
+        const emptyNotice = log.querySelector(`#${LOG_EMPTY_ID}`);
+        if (emptyNotice) { emptyNotice.hidden = Boolean(incoming); }
+    }
+
+    /** The turn so far's section in ``html``, not yet on the page, or null. */
+    function turnSoFarSection(html) {
+        const fragment = document.createElement('template');
+        fragment.innerHTML = html.trim();
+        return fragment.content.querySelector(`#${TURN_SO_FAR_ID}`);
+    }
+
+    /**
+     * A turn so far as the browser writes it out (#330): the section in
+     * ``html`` (a response's ``turn_so_far_html``, or the page's own first
+     * render), or "" for none. Two renders of the one section read the same
+     * whatever whitespace surrounds them.
+     *
+     * @param {string} html
+     * @returns {string}
+     */
+    function turnSoFarKey(html) {
+        const section = turnSoFarSection(html);
+        return section ? section.outerHTML : '';
+    }
+
+    /**
+     * Whether ``html``, a response's ``turn_so_far_html``, brings another
+     * turn so far than the one the page last received (#330), ``lastKey``
+     * (:func:`turnSoFarKey` of it). Compared with what was received, never
+     * with the section on the page, which the reader changes: a line whose
+     * working is opened under the scoring switch carries ``open``, and a
+     * poll that counted that as news would replace the section and shut it
+     * every two seconds (as the stale notice's record decides its change,
+     * #134). A response without the key brings no news.
+     *
+     * @param {string} lastKey
+     * @param {string|undefined} html
+     * @returns {boolean}
+     */
+    function turnSoFarChanged(lastKey, html) {
+        if (typeof html !== 'string') { return false; }
+        return turnSoFarKey(html) !== lastKey;
     }
 
     /**
@@ -2734,6 +2815,11 @@ if (typeof module !== 'undefined' && module.exports) {
             { seats: seatList, pending: pause }
         );
         let lastSeatsAndPause = seatsAndPause(seats, pending);
+        // The turn so far the page last received (#330), as turnSoFarKey
+        // writes it: the first render's, read before the reader can touch
+        // it, then each applied response's.
+        const shownSoFar = log ? log.querySelector(`#${TURN_SO_FAR_ID}`) : null;
+        let lastTurnSoFar = shownSoFar ? shownSoFar.outerHTML : '';
         // The menu a selection was made on: the figure, the turn and its
         // options. A Game Master's ruling rebuilds the awaited figure's menu
         // in place (tarmar-studio #215), the same figure and turn with other
@@ -2918,6 +3004,10 @@ if (typeof module !== 'undefined' && module.exports) {
             view = data.view;
             seats = data.seats || seats;
             appendTurns(log, data.turns_html || []);
+            renderTurnSoFar(log, data.turn_so_far_html);
+            if (typeof data.turn_so_far_html === 'string') {
+                lastTurnSoFar = turnSoFarKey(data.turn_so_far_html);
+            }
             renderRoster(
                 roster, view, renameOptions, seatsById(seats), openDetail
             );
@@ -3084,6 +3174,7 @@ if (typeof module !== 'undefined' && module.exports) {
                 || seatsAndPause(data.seats || seats, data.pending || null)
                     !== lastSeatsAndPause
                 || staleChanged(data.stale_html)
+                || turnSoFarChanged(lastTurnSoFar, data.turn_so_far_html)
                 || rulingPanelChanges(data.rulings_html, root).length > 0;
             if (changed) {
                 applyBattleResponse(data);
@@ -3276,6 +3367,9 @@ if (typeof module !== 'undefined' && module.exports) {
             detailPanel,
             renderTurnPanel,
             appendTurns,
+            renderTurnSoFar,
+            turnSoFarChanged,
+            turnSoFarKey,
             resetLog,
             rulingPanelChanges,
             repaintRulings,

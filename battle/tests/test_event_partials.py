@@ -13,7 +13,6 @@ The insertion itself stays in Jest (appendTurns).
 """
 
 import re
-from types import SimpleNamespace
 
 from django.template.loader import render_to_string
 from django.test import SimpleTestCase
@@ -33,7 +32,10 @@ from common.test_helpers import BaseTestCase
 
 
 def make_event(sequence, event_type="info", message="", payload=None, turn=1, phase=1):
-    return SimpleNamespace(
+    """An unsaved event, as the partial reads one: the template reads the
+    event types off the event (``BattleEvent``'s constants, tarmar-studio
+    #330), so it is given the model's own instances."""
+    return BattleEvent(
         turn=turn,
         sequence=sequence,
         event_type=event_type,

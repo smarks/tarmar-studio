@@ -40,7 +40,8 @@ from tarmar_engine.classic.narrative import narrate_turn
 from tarmar_engine.classic.options import CATALOG as CLASSIC_CATALOG
 
 from .magic_rules import loaded_spell
-from .models import BattleCombatant, BattleEvent
+from .models import Battle, BattleCombatant, BattleEvent
+from .profiles import EVENTS_SO_FAR_KEY
 from .services import VERDICT_KEYS
 from .wording import words
 
@@ -52,13 +53,6 @@ logger = logging.getLogger(__name__)
 #: words is reported once per process, not once per render.
 REPORTED_WARNINGS: set[tuple[str, str]] = set()
 
-#: The event type of a figure's decision, as both rules profiles write it.
-DECISION_EVENT = "decision"
-#: The event type of a phase's banner (the Tarmar engine's ``begin_phase``).
-PHASE_EVENT = "phase"
-#: The event type the classic profile files the engine's own lines under,
-#: its "— Turn 4 —" among them (``battle.profiles``).
-INFO_EVENT = "info"
 #: What the Tarmar engine's ``begin_phase`` writes between a phase's name and
 #: its detail: "Phase 5: Actions — adjusted-DEX order, high to low".
 PHASE_DETAIL_SEPARATOR = " — "
@@ -259,7 +253,7 @@ def _phase_logged_something(events: Sequence[BattleEvent], index: int) -> bool:
     """
     banner = events[index]
     for later in events[index + 1 :]:
-        if later.turn != banner.turn or later.event_type == PHASE_EVENT:
+        if later.turn != banner.turn or later.event_type == BattleEvent.PHASE:
             return False
         if later.phase == banner.phase and not _is_verdict(later):
             return True
@@ -279,8 +273,34 @@ def _is_turn_marker(event: BattleEvent) -> bool:
     turn to come, so the marker is filed under the turn before the one it
     names; the log heads that turn's own group when its first line lands.
     """
-    return event.event_type == INFO_EVENT and event.message == narrate_turn(
+    return event.event_type == BattleEvent.INFO and event.message == narrate_turn(
         event.turn + 1
+    )
+
+
+def turn_so_far(battle: Battle) -> list[BattleEvent]:
+    """What the turn has done before the pause, as the log shows it (#330).
+
+    The events a waiting battle keeps beside its menu
+    (:data:`~battle.profiles.EVENTS_SO_FAR_KEY`), each made an unsaved
+    ``BattleEvent`` so the log's own shaping (:func:`readable_log`) and its
+    one entry template read it as they read a saved line. They carry no
+    ``sequence`` and no row id: they are not rows, and the rows the turn
+    writes when it finishes replace them.
+
+    Args:
+        battle: The battle.
+
+    Returns:
+        The events to show, in the turn's order; none while nobody is
+        awaited, or when the turn stopped before anything happened.
+    """
+    pending = battle.pending_input_json or {}
+    return readable_log(
+        [
+            BattleEvent(battle=battle, **event)
+            for event in pending.get(EVENTS_SO_FAR_KEY, [])
+        ]
     )
 
 
@@ -308,14 +328,17 @@ def readable_log(events: Sequence[BattleEvent]) -> list[BattleEvent]:
         event
         for index, event in enumerate(events)
         if (event.turn not in turns_with_play or not _is_turn_marker(event))
-        and (event.event_type != PHASE_EVENT or _phase_logged_something(events, index))
+        and (
+            event.event_type != BattleEvent.PHASE
+            or _phase_logged_something(events, index)
+        )
     ]
     for event in shown:
-        if event.event_type == PHASE_EVENT:
+        if event.event_type == BattleEvent.PHASE:
             head, separator, detail = event.message.partition(PHASE_DETAIL_SEPARATOR)
             event.play_line = head
             event.working_tail = f"{separator}{detail}"
-    decisions = [event for event in shown if event.event_type == DECISION_EVENT]
+    decisions = [event for event in shown if event.event_type == BattleEvent.DECISION]
     if not decisions:
         return shown
     names = dict(
