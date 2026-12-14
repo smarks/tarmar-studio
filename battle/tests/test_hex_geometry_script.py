@@ -8,8 +8,10 @@ reads, or after the page's own scripts that call it.
 
 import re
 from dataclasses import dataclass
+from html.parser import HTMLParser
 from pathlib import Path
 
+from django.template.base import Lexer, TokenType
 from django.test import SimpleTestCase
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -23,14 +25,18 @@ BATTLE_PAGES = (
 HEX_GEOMETRY_SCRIPT = "js/hex-geometry.js"
 BATTLE_SCRIPT = "js/battle.js"
 
-#: A ``<script>`` tag's attributes, whatever their order.
-SCRIPT_TAG = re.compile(r"<script\b([^>]*)>")
-#: A ``src`` naming a static file, in either kind of quotes.
-STATIC_SOURCE = re.compile(
-    r"""\bsrc\s*=\s*["']\{%\s*static\s+["']([^"']+)["']\s*%\}["']"""
-)
+#: The Django block tags that open and close a comment block, whose text is
+#: prose about the page (it may mention ``<style>`` or ``<script>``), not HTML.
+COMMENT_OPEN = "comment"
+COMMENT_CLOSE = "endcomment"
+
+#: The tag and attribute names, as HTMLParser hands them over (lower case).
+SCRIPT_TAG = "script"
+SOURCE_ATTRIBUTE = "src"
 #: The attributes that stop a script running in document order.
-OUT_OF_ORDER = re.compile(r"\b(defer|async)\b")
+OUT_OF_ORDER_ATTRIBUTES = frozenset({"defer", "async"})
+#: A ``src`` value naming a static file: ``{% static 'path' %}``, either quotes.
+STATIC_SOURCE = re.compile(r"""\{%\s*static\s+["']([^"']+)["']\s*%\}""")
 
 
 @dataclass(frozen=True)
@@ -41,21 +47,68 @@ class ScriptTag:
     out_of_order: bool
 
 
+class _StaticScripts(HTMLParser):
+    """Collects the ``<script>`` tags whose ``src`` is a ``{% static %}`` path.
+
+    The HTML is read by the standard library's parser rather than a pattern,
+    so tag and attribute case, attribute order and quoting are the parser's
+    business; only the ``src`` value is matched, for the template tag in it.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.scripts: list[ScriptTag] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag != SCRIPT_TAG:
+            return
+        names = {name for name, _value in attrs}
+        for name, value in attrs:
+            source = (
+                STATIC_SOURCE.fullmatch(value.strip())
+                if name == SOURCE_ATTRIBUTE and value
+                else None
+            )
+            if source:
+                self.scripts.append(
+                    ScriptTag(
+                        source=source.group(1),
+                        out_of_order=bool(names & OUT_OF_ORDER_ATTRIBUTES),
+                    )
+                )
+
+
+def _without_comments(text: str) -> str:
+    """``text`` with its Django comments taken out, every other tag kept.
+
+    Read by Django's own template lexer, so a ``{% comment %}`` block or a
+    ``{# #}`` note that talks about markup never reaches the HTML parser.
+    """
+    kept = []
+    in_comment = False
+    for token in Lexer(text).tokenize():
+        if token.token_type == TokenType.BLOCK and token.contents.split()[0] in (
+            COMMENT_OPEN,
+            COMMENT_CLOSE,
+        ):
+            in_comment = token.contents.split()[0] == COMMENT_OPEN
+        elif in_comment or token.token_type == TokenType.COMMENT:
+            continue
+        elif token.token_type == TokenType.BLOCK:
+            kept.append(f"{{% {token.contents} %}}")
+        elif token.token_type == TokenType.VAR:
+            kept.append(f"{{{{ {token.contents} }}}}")
+        else:
+            kept.append(token.contents)
+    return "".join(kept)
+
+
 def _scripts_in(text: str) -> list[ScriptTag]:
     """The static scripts the ``<script>`` tags in ``text`` load, in order."""
-    scripts = []
-    for attributes in SCRIPT_TAG.findall(text):
-        source = STATIC_SOURCE.search(attributes)
-        if source:
-            scripts.append(
-                ScriptTag(
-                    source=source.group(1),
-                    out_of_order=bool(
-                        OUT_OF_ORDER.search(STATIC_SOURCE.sub("", attributes))
-                    ),
-                )
-            )
-    return scripts
+    parser = _StaticScripts()
+    parser.feed(_without_comments(text))
+    parser.close()
+    return parser.scripts
 
 
 def _battle_pages() -> dict[str, list[ScriptTag]]:
@@ -90,8 +143,11 @@ class HexGeometryLoadsBeforeBattleTest(SimpleTestCase):
             "<script src='{% static \"js/battle.js\" %}' async></script>"
             '<script type="text/javascript" src="{% static \'js/battle.js\' %}">'
             "</script>"
-            "<script>const inline = 1;</script>"
+            "{% comment %}<style> is prose here{% endcomment %}"
+            "{# <script src=\"{% static 'js/noted.js' %}\"> #}"
+            "<script>const inline = 1;</script >"
             "<script src=\"{% static 'js/deferred-name.js' %}\"></script>"
+            "<SCRIPT SRC=\"{% static 'js/battle.js' %}\" DEFER></SCRIPT >"
         )
         out_of_order = ScriptTag(source=BATTLE_SCRIPT, out_of_order=True)
         self.assertEqual(
@@ -101,5 +157,6 @@ class HexGeometryLoadsBeforeBattleTest(SimpleTestCase):
                 out_of_order,
                 ScriptTag(source=BATTLE_SCRIPT, out_of_order=False),
                 ScriptTag(source="js/deferred-name.js", out_of_order=False),
+                out_of_order,
             ],
         )
