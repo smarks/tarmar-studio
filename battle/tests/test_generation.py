@@ -226,9 +226,16 @@ class GenerateCharacterTest(BaseTestCase):
         self.assertNotEqual(first.spells, second.spells)
 
     def test_names_are_unique_within_a_battle(self):
+        """A battle shares one set of the names it has dealt, as
+        ``create_battle`` does. Each call here draws from the same seed, so
+        only that set keeps the names apart; four calls each with an empty
+        set and an unseeded draw could, and did, repeat a name by chance."""
         user = self.create_dm()
+        used_names: set[str] = set()
         names = {
-            generate_character(user, "Unique", index).character.name
+            generate_character(
+                user, "Unique", index, rng=random.Random(1), used_names=used_names
+            ).display_name
             for index in range(4)
         }
         self.assertEqual(len(names), 4)
