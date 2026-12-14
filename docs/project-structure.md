@@ -121,7 +121,7 @@ character pipeline, the battle lifecycle and the GM's turn engine, with diagrams
 - `audit.py` — the `accounts.audit` logger. `test_helpers.py` — `BaseTestCase` (gate bypass, user factories, `post_json`).
 
 ## Project config — `tarmar_studio/`
-- `settings.py` — Django 5.2 settings: env-driven SECRET_KEY/DEBUG/ALLOWED_HOSTS with production fail-fast; installed apps; WhiteNoise + `speak_friend` passphrase middleware; Postgres (prod) / SQLite (dev); `AUTH_USER_MODEL="accounts.User"`; LLM block (`OLLAMA_BASE_URL`, `RULES_DIR`); prod cookie/HSTS hardening; audit logging.
+- `settings.py` — Django 6.0 settings: env-driven SECRET_KEY/DEBUG/ALLOWED_HOSTS with production fail-fast; installed apps; WhiteNoise + `speak_friend` passphrase middleware; Postgres (prod) / SQLite (dev); `AUTH_USER_MODEL="accounts.User"`; LLM block (`OLLAMA_BASE_URL`, `RULES_DIR`); prod cookie/HSTS hardening; audit logging.
 - `urls.py` — root URLconf: `health/`, `/` → home, admin, apps under `/tarmar/`.
 - `asgi.py`/`wsgi.py` — server entrypoints. `tests/` — gate, landing, rate-limit, settings, smoke, ui.
 

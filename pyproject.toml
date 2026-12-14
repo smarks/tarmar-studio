@@ -9,7 +9,7 @@ authors = [{ name = "Spencer Marks" }]
 keywords = ["tarmar", "tabletop-rpg", "django", "ollama", "game-master"]
 dependencies = [
     "bleach>=6.4.0",
-    "django>=6.0.8,<6.1",
+    "django>=6.0.11,<6.1",
     "speak-friend @ git+https://github.com/smarks/speak-friend.git",
     # PINNED TO A RELEASE TAG, as tarmar-rules and tarmar-engine below are.
     # v0.2.2 gave each rate-limit window a cache key of its own (#320,
