@@ -2869,13 +2869,15 @@ def battle_rename(request, pk):
         battle, combatant = rename_combatant(battle.pk, combatant_id, name)
     except BattleRefusal as rename_error:
         return _json_error(str(rename_error))
+    # The whole battle payload, as a poll answers: a rename while the battle
+    # waits writes the pause's menu and turn so far again (tarmar-studio
+    # #340), and the page that renamed repaints them from this answer at
+    # once, rather than holding the old menu until its next poll.
     return JsonResponse(
         {
             "success": True,
             "name": combatant.display_name,
-            "view": profiles.view_of(
-                battle, detail_ids=detail_visible_ids(actor, battle)
-            ),
+            **battle_payload(battle, actor, [], request),
         }
     )
 
