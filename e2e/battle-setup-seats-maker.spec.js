@@ -6,9 +6,9 @@
  * Master's account commands every unseated figure, so a Game Master opening
  * a player's battle read "played by you" on the player's card. Spencer's
  * ruling of 2026-12-08: the maker's own characters are seated to the maker;
- * the battle keeps the control mode the maker chose, so a seat under an
- * automatic battle is still played by the AI; and another owner's character
- * stays unseated until its owner joins.
+ * each figure keeps the player its setup line named (#337, the battle's
+ * control mode before it), so a seat given to the AI is still played by the
+ * AI; and another owner's character given to the AI stays unseated.
  *
  * Every sentence the spec checks is read from configuration
  * (config/battle-rulings.toml), never typed here.
@@ -97,7 +97,7 @@ test.describe('The setup seats its maker (#252)', () => {
             .locator('.combatant-controller');
 
         // The player builds the battle on the setup page: their own
-        // character and the lender's, under automatic control.
+        // character and the lender's, each line given to the AI.
         await loginAs(page, maker);
         await createBattleViaSetup(page, {
             name: uniqueName('Two Owners'),
@@ -133,7 +133,7 @@ test.describe('The setup seats its maker (#252)', () => {
         await expect(controller(masterPage, names.own)).not.toHaveText(playedByYou);
         await expect(controller(masterPage, names.borrowed)).toHaveText(unseatedLine);
 
-        // A seat under an automatic battle is still the AI's to play: the
+        // A seat given to the AI is still the AI's to play: the
         // turn runs through without stopping for anybody.
         await advanceTurn(masterPage);
         await expect(masterPage.locator('.turn-group[data-turn="1"]')).toBeVisible();

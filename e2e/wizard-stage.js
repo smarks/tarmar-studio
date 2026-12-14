@@ -82,7 +82,9 @@ async function claimAWizard(page, seed) {
  *     advanced, given the battle and the seated wizard's name; how many
  *     generated fighters oppose the wizard (one unless said); the Game
  *     Master's saved characters seated beside them (none unless said),
- *     as createBattleViaSetup seats them; and how the
+ *     seated to him and, like the fighters, played by the AI (#337: a
+ *     character's line defaults to its owner, who would be waited on); and
+ *     how the
  *     player claims the seat, returning the seated figure's name (a
  *     generated wizard from WIZARD_SEED unless said: a saved True mage, for
  *     e2e/true-magic.js)
@@ -97,6 +99,7 @@ async function openTheWizardsStage(
 ) {
     await createBattleViaSetup(adminPage, {
         name: battleName, fighters, characterNames, seed: BATTLE_SEED, playerSeats: 1,
+        controlMode: 'automatic',
     });
     await expect(adminPage.locator('#battle-status')).toHaveText('Lobby');
     const battleId = battleIdFromUrl(adminPage);

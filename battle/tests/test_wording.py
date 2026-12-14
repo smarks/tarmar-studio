@@ -4,6 +4,7 @@ import tempfile
 import tomllib
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
@@ -289,8 +290,7 @@ class BattleLinesAreConfigurationTest(SimpleTestCase):
                     "controller_label",
                     "mode_line",
                     "own_control_line",
-                    "mode_word",
-                    "battle_change_message",
+                    "person_label",
                     "combatant_change_message",
                 },
             ),
@@ -299,11 +299,20 @@ class BattleLinesAreConfigurationTest(SimpleTestCase):
 
     @with_fixed_words
     def test_a_change_of_mode_is_logged_in_the_configured_words(self):
-        self.assertEqual(
-            control.battle_change_message(control.AUTOMATIC, applied_to_all=True),
-            "control.every_combatant_follows control.ai_owner control.automatic",
+        """One figure's change, the only change there is since #337: to a
+        person, named, or to the AI. A guest's battle names its maker as the
+        configured guest."""
+        battle = SimpleNamespace(created_by_id=None)
+        figure = SimpleNamespace(
+            display_name="Aldwin", player_id=None, guest_key="", player=None
         )
+        figure.control_mode = control.MANUAL
         self.assertEqual(
-            control.battle_change_message(control.MANUAL, applied_to_all=False),
-            "control.battle_default control.their_owners control.manual",
+            control.combatant_change_message(battle, figure, control.MANUAL),
+            "control.played_by_hand control.guest_owner Aldwin",
+        )
+        figure.control_mode = control.AUTOMATIC
+        self.assertEqual(
+            control.combatant_change_message(battle, figure, control.AUTOMATIC),
+            "control.hands_to_ai control.ai_owner Aldwin",
         )

@@ -1,0 +1,27 @@
+{% comment %}
+One figure's player menu on the battle page (#308, #337): its name, the
+sentence that says who plays it now, and a menu of its two possible players,
+the person (``seat.person_option``, "You" to that person) and the AI. Posts
+to ``combatant_control``, which asks ``decides_for``. Drawn for each figure
+in the runner's panel and in a seated player's own; takes ``seat``, a
+``seat_summaries`` row.
+{% endcomment %}
+{% load wording %}
+<li class="control-combatant" data-combatant="{{ seat.combatant_id }}">
+    <span class="control-combatant-name">{{ seat.display_name }}</span>
+    <span class="control-combatant-line">{{ seat.control_line }}</span>
+    <form method="post"
+          action="{% url 'battle:combatant-control' battle.pk seat.combatant_id %}"
+          class="control-combatant-form">
+        {% csrf_token %}
+        <label class="control-combatant-label">
+            <span class="sr-only">{% filled control_words.who_plays name=seat.display_name %}</span>
+            <select name="control_mode">
+                <option value="{{ person_mode }}" {% if seat.is_manual %}selected{% endif %}>{{ seat.person_option }}</option>
+                <option value="{{ ai_mode }}" {% if not seat.is_manual %}selected{% endif %}>{{ ai_option }}</option>
+            </select>
+        </label>
+        <button type="submit" class="battle-button battle-button-outline"
+                aria-label="{% filled control_words.set_who_plays name=seat.display_name %}">{{ control_words.set_player }}</button>
+    </form>
+</li>

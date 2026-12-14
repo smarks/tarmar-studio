@@ -15,6 +15,18 @@ Spencer's ruling of 2026-12-08:
    forces hand-play, so a held seat that follows the battle is a valid state.
 3. Other people's characters in the setup stay unseated until their owner
    joins.
+
+#337 (Spencer's play-test of 2026-12-11) moved who plays a figure from the
+battle onto each roster line, so point 2 is each line's choice now. Point 1
+stands whoever plays the maker's own. Point 3 stands in a player's battle:
+another player's character is fought there only as a copy, nobody is
+seated in it, and its line offers only the AI or the maker, never the owner
+(``create_battle`` refuses a player's battle that would seat another
+account). In a Game Master's battle the coordinator's ruling of 2026-12-13
+gives his player's character to its owner by default, which seats the owner
+when the battle starts; he may give it to the AI, or play it himself,
+instead, and either leaves it unseated. That default is a reading of #337
+over point 3's words for a Game Master's table, and is Spencer's to confirm.
 """
 
 from importlib import import_module
@@ -71,6 +83,7 @@ class SeatAndModeAreSeparateTest(BaseTestCase):
         self.character = create_character(self.player, name="Ilse Varrow")
 
     def figure(self, **seating) -> BattleCombatant:
+        """The character's figure in a battle built with ``seating``."""
         battle = create_battle(
             self.player,
             name="Split",
@@ -80,10 +93,11 @@ class SeatAndModeAreSeparateTest(BaseTestCase):
         )
         return battle.combatants.get(character=self.character)
 
-    def test_a_seat_alone_follows_the_battle(self):
+    def test_a_seat_alone_is_the_ais_to_play(self):
+        """Was: a seat alone followed the battle. It is the AI's (#337)."""
         figure = self.figure(seated_character_ids=(self.character.pk,))
         self.assertEqual(figure.player, self.player)
-        self.assertEqual(figure.control_mode, control.INHERIT)
+        self.assertEqual(figure.control_mode, control.AUTOMATIC)
 
     def test_hand_play_alone_seats_nobody(self):
         figure = self.figure(manual_character_ids=(self.character.pk,))
@@ -98,10 +112,11 @@ class SeatAndModeAreSeparateTest(BaseTestCase):
         self.assertEqual(figure.player, self.player)
         self.assertEqual(figure.control_mode, control.MANUAL)
 
-    def test_neither_leaves_the_figure_unseated_and_following(self):
+    def test_neither_leaves_the_figure_unseated_and_the_ais(self):
+        """Was: neither left it unseated and following the battle."""
         figure = self.figure()
         self.assertIsNone(figure.player)
-        self.assertEqual(figure.control_mode, control.INHERIT)
+        self.assertEqual(figure.control_mode, control.AUTOMATIC)
 
     def test_a_hand_played_character_must_be_on_the_roster(self):
         other = create_character(self.player, name="Elsewhere")
@@ -120,7 +135,6 @@ class SeatAndModeAreSeparateTest(BaseTestCase):
             self.player, character_id=self.character.pk, rules_profile=TARMAR_PROFILE
         )
         figure = battle.combatants.get(character=self.character)
-        self.assertEqual(battle.control_mode, control.AUTOMATIC)
         self.assertEqual(figure.player, self.player)
         self.assertEqual(figure.control_mode, control.MANUAL)
 
@@ -138,13 +152,25 @@ class PlayerSetupSeatsTheMakerTest(BaseTestCase):
             self.other_owner, name="Tamsin Reed", is_public=True
         )
 
-    def built(self, mode: str) -> Battle:
+    def built(self, own_plays: str, borrowed_plays: str = "") -> Battle:
+        """The two characters' battle, each line's player as named (#337);
+        an empty name leaves the line's default."""
         draft = BattleDraft.objects.create(
-            created_by=self.player, name="Two owners", seed=5, control_mode=mode
+            created_by=self.player, name="Two owners", seed=5
         )
-        add_draft_entry(draft, self.player, kind="character", character_id=self.own.pk)
         add_draft_entry(
-            draft, self.player, kind="character", character_id=self.borrowed.pk
+            draft,
+            self.player,
+            kind="character",
+            character_id=self.own.pk,
+            plays=own_plays,
+        )
+        add_draft_entry(
+            draft,
+            self.player,
+            kind="character",
+            character_id=self.borrowed.pk,
+            plays=borrowed_plays,
         )
         return start_draft(draft)
 
@@ -152,16 +178,24 @@ class PlayerSetupSeatsTheMakerTest(BaseTestCase):
         rows = battle.combatants.select_related("player")
         return rows.get(character=self.own), rows.get(character=self.borrowed)
 
-    def test_the_draft_compiles_to_a_seat_for_the_maker_s_own_only(self):
+    def test_the_draft_compiles_each_line_s_player(self):
+        """Was: only the maker's own was seated and nobody was played by
+        hand. Each line's player compiles now (#337): the maker's own, left
+        with its owner, is seated and played by hand; the other owner's,
+        given to the AI, is neither."""
         draft = BattleDraft.objects.create(created_by=self.player, name="Compile")
         add_draft_entry(
-            draft, self.player, kind="character", character_id=self.borrowed.pk
+            draft,
+            self.player,
+            kind="character",
+            character_id=self.borrowed.pk,
+            plays=control.PLAYS_AI,
         )
         add_draft_entry(draft, self.player, kind="character", character_id=self.own.pk)
         kwargs = draft_create_kwargs(draft)
         self.assertEqual(kwargs["character_ids"], (self.borrowed.pk, self.own.pk))
         self.assertEqual(kwargs["seated_character_ids"], (self.own.pk,))
-        self.assertNotIn("manual_character_ids", kwargs)
+        self.assertEqual(kwargs["manual_character_ids"], (self.own.pk,))
 
     def test_a_guest_s_draft_seats_nobody(self):
         draft = BattleDraft.objects.create(guest_key="guest-252", name="Guest")
@@ -169,19 +203,23 @@ class PlayerSetupSeatsTheMakerTest(BaseTestCase):
         self.assertEqual(draft_create_kwargs(draft)["seated_character_ids"], ())
 
     def test_the_maker_sits_in_their_own_and_the_mode_is_theirs(self):
-        for mode in (control.AUTOMATIC, control.MANUAL):
-            with self.subTest(mode=mode):
-                battle = self.built(mode)
+        """The maker sits in their own whoever plays it; the line's player
+        is the figure's mode (#337, was the battle's)."""
+        for line_player, mode in (
+            (control.PLAYS_AI, control.AUTOMATIC),
+            (control.PLAYS_OWNER, control.MANUAL),
+        ):
+            with self.subTest(plays=line_player):
+                battle = self.built(line_player)
                 own, borrowed = self.figures(battle)
-                self.assertEqual(battle.control_mode, mode)
                 self.assertEqual(own.player, self.player)
-                self.assertEqual(own.control_mode, control.INHERIT)
+                self.assertEqual(own.control_mode, mode)
                 self.assertIsNone(borrowed.player)
-                self.assertEqual(borrowed.control_mode, control.INHERIT)
+                self.assertEqual(borrowed.control_mode, control.AUTOMATIC)
 
     def test_the_seat_rules_answer_for_the_maker_s_own(self):
         """The player plays it; a Game Master may act for it but does not."""
-        battle = self.built(control.AUTOMATIC)
+        battle = self.built(control.PLAYS_AI)
         own, borrowed = self.figures(battle)
         for user, plays_it, acts_for in (
             (self.player, True, True),
@@ -191,14 +229,14 @@ class PlayerSetupSeatsTheMakerTest(BaseTestCase):
             with self.subTest(user=user.username):
                 self.assertEqual(plays(actor(user), battle, own), plays_it)
                 self.assertEqual(decides_for(actor(user), battle, own), acts_for)
-        # The other owner's character is unseated: whoever runs the battle
-        # plays it, and its owner does not until they join.
+        # The other owner's character, given to the AI, is unseated: whoever
+        # runs the battle would play it by hand, and its owner does not.
         self.assertTrue(plays(actor(self.player), battle, borrowed))
         self.assertFalse(plays(actor(self.other_owner), battle, borrowed))
 
     def test_an_automatic_battle_names_the_maker_on_a_game_master_s_card(self):
         said = words().control
-        battle = self.built(control.AUTOMATIC)
+        battle = self.built(control.PLAYS_AI)
         own, borrowed = self.figures(battle)
 
         theirs = card(battle, self.game_master, own)
@@ -227,7 +265,7 @@ class PlayerSetupSeatsTheMakerTest(BaseTestCase):
 
     def test_a_manual_battle_names_the_maker_on_a_game_master_s_card(self):
         said = words().control
-        battle = self.built(control.MANUAL)
+        battle = self.built(control.PLAYS_OWNER)
         own, _borrowed = self.figures(battle)
 
         theirs = card(battle, self.game_master, own)
@@ -242,16 +280,41 @@ class PlayerSetupSeatsTheMakerTest(BaseTestCase):
             mine["own_control_line"], said.manual_line.format(owner=said.you)
         )
 
-    def test_a_seat_under_an_automatic_battle_is_still_played_by_the_ai(self):
-        battle = self.built(control.AUTOMATIC)
+    def test_a_seat_given_to_the_ai_is_played_by_the_ai(self):
+        """Was: a seat under an automatic battle was still the AI's."""
+        battle = self.built(control.PLAYS_AI)
         self.assertEqual(manual_controllers(battle), {})
         battle, _events = advance_turn(battle.pk)
         self.assertNotEqual(battle.status, Battle.STATUS_AWAITING)
         self.assertEqual(battle.turn_number, 1)
 
-    def test_a_seat_under_a_manual_battle_waits_on_the_maker(self):
-        battle = self.built(control.MANUAL)
+    def test_another_player_s_character_is_never_seated_here(self):
+        """Was: each line left with its owner waited on that owner, so the
+        player's battle seated the other owner and stalled on an account the
+        player could not act for (Opuslark's review). Point 3 holds in a
+        player's battle: the other owner's character arrives with the AI, its
+        owner is not offered, and the player may play the copy by hand."""
+        own, borrowed = self.figures(self.built(control.PLAYS_OWNER))
+        self.assertIsNone(borrowed.player)
+        self.assertEqual(borrowed.control_mode, control.AUTOMATIC)
+
+        draft = BattleDraft.objects.create(created_by=self.player, name="Refused")
+        with self.assertRaisesMessage(
+            ValueError, refusal_words().services.not_a_player_choice
+        ):
+            add_draft_entry(
+                draft,
+                self.player,
+                kind="character",
+                character_id=self.borrowed.pk,
+                plays=control.PLAYS_OWNER,
+            )
+
+        battle = self.built(control.PLAYS_OWNER, control.PLAYS_RUNNER)
         own, borrowed = self.figures(battle)
+        self.assertIsNone(borrowed.player)
+        self.assertEqual(borrowed.control_mode, control.MANUAL)
+        self.assertFalse(borrowed.is_saved_character, "a copy, writing no record")
         self.assertEqual(
             manual_controllers(battle),
             {own.pk: self.player.username, borrowed.pk: self.player.username},
@@ -277,19 +340,55 @@ class GeneratedFightersStayUnseatedTest(BaseTestCase):
 
 
 class GameMasterSetupSeatsOnlyHisOwnTest(BaseTestCase):
-    """Ruling 3: a Game Master's players' characters wait for their owners."""
+    """A Game Master's table: his own seated to him (point 1); his player's
+    to its owner by default, or unseated if he gives it to the AI or plays it
+    himself (the coordinator's reading of #337 over point 3, see above)."""
 
-    def test_his_own_is_seated_and_his_player_s_is_not(self):
-        game_master = self.create_dm(username="setupwarden252")
-        player = self.create_player(username="setupplayer252")
-        his = create_character(game_master, name="Brand")
-        theirs = create_character(player, name="Aldwin")
-        draft = BattleDraft.objects.create(created_by=game_master, name="Table")
-        add_draft_entry(draft, game_master, kind="character", character_id=his.pk)
-        add_draft_entry(draft, game_master, kind="character", character_id=theirs.pk)
-        battle = start_draft(draft)
-        self.assertEqual(battle.combatants.get(character=his).player, game_master)
-        self.assertIsNone(battle.combatants.get(character=theirs).player)
+    def setUp(self):
+        super().setUp()
+        self.game_master = self.create_dm(username="setupwarden252")
+        self.player = self.create_player(username="setupplayer252")
+        self.his = create_character(self.game_master, name="Brand")
+        self.theirs = create_character(self.player, name="Aldwin")
+
+    def built(self, theirs_plays: str = "") -> Battle:
+        """His table: his character and his player's, the player's line as named."""
+        draft = BattleDraft.objects.create(created_by=self.game_master, name="Table")
+        add_draft_entry(
+            draft, self.game_master, kind="character", character_id=self.his.pk
+        )
+        add_draft_entry(
+            draft,
+            self.game_master,
+            kind="character",
+            character_id=self.theirs.pk,
+            plays=theirs_plays,
+        )
+        return start_draft(draft)
+
+    def test_his_own_is_seated_and_his_player_s_goes_to_its_owner(self):
+        """Was: his player's was left unseated until its owner joined (point
+        3). Left with its owner, the default a Game Master's table gives it
+        under #337, it seats the owner, who plays it by hand."""
+        battle = self.built()
+        self.assertEqual(
+            battle.combatants.get(character=self.his).player, self.game_master
+        )
+        theirs = battle.combatants.get(character=self.theirs)
+        self.assertEqual(theirs.player, self.player)
+        self.assertEqual(theirs.control_mode, control.MANUAL)
+
+    def test_he_may_play_his_player_s_by_hand_or_give_it_to_the_ai(self):
+        """The Game Master's override (#337): either leaves his player's
+        character unseated, as point 3 has it."""
+        for line_player, mode in (
+            (control.PLAYS_RUNNER, control.MANUAL),
+            (control.PLAYS_AI, control.AUTOMATIC),
+        ):
+            with self.subTest(plays=line_player):
+                theirs = self.built(line_player).combatants.get(character=self.theirs)
+                self.assertIsNone(theirs.player)
+                self.assertEqual(theirs.control_mode, mode)
 
 
 class LobbyWithTheMakersCharacterTest(BaseTestCase):

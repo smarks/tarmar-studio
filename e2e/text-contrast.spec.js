@@ -140,7 +140,9 @@ test('the gold the battle pages write in reads on the ground behind it', async (
     test.setTimeout(120000);
     // .setup-stage-numeral, .muster-index and .control-default were
     // --colour-accent-gold-strong (#a8871f), 3.41:1 on white: a gold picked to
-    // fill a chip, printed as text.
+    // fill a chip, printed as text. .control-default, the battle's mode, left
+    // the battle page with #337; the panel's count of who waits, drawn at
+    // reduced opacity where it stood, is measured there now.
     await loginAs(page, TEST_USER);
     await page.goto('/tarmar/battles/');
     await page.click('.battle-list-masthead button[type="submit"]');
@@ -160,7 +162,7 @@ test('the gold the battle pages write in reads on the ground behind it', async (
     await page.click('.setup-begin');
     await page.waitForURL(/\/tarmar\/battles\/\d+\/$/);
 
-    await expectReadableAtEveryWidth(page, page.url(), ['.control-default']);
+    await expectReadableAtEveryWidth(page, page.url(), ['.control-count']);
 });
 
 test('the green an equipped item is marked with reads on the row behind it', async ({ page }) => {

@@ -947,23 +947,22 @@ if (typeof module !== 'undefined' && module.exports) {
         status.textContent = combatant.status;
         card.appendChild(status);
 
-        // Who decides for this figure (#308). The sentence is the
-        // server's (battle.control.mode_line) — the browser does not
-        // re-derive the battle-default-versus-override precedence, it
-        // shows the answer. "Played by you" survives as the friendlier
-        // wording for your own seat.
+        // Who plays this figure (#308, #337). The sentence is the
+        // server's (battle.control.mode_line) — the browser shows the
+        // answer rather than deriving it. "Played by you" survives as the
+        // friendlier wording for your own seat.
         const seat = (seatMap || {})[combatant.combatant_id];
         if (seat && (seat.control_line || seat.player)) {
             const controller = document.createElement('div');
             controller.className = 'combatant-controller';
-            controller.dataset.mode = seat.effective_control_mode || '';
+            controller.dataset.mode = seat.control_mode || '';
             if (!seat.control_line) {
                 // A payload from before control modes: say what it knows.
                 controller.textContent = seat.is_you
                     ? 'Played by you'
                     : `Played by ${seat.player}`;
             } else if (seat.is_you || (seat.you_decide
-                    && seat.effective_control_mode === 'manual')) {
+                    && seat.control_mode === 'manual')) {
                 // "You" only where it is true: the seat you sit in, which
                 // the AI may be playing for you (#252), or a figure you are
                 // asked about by hand. Whoever runs the battle *would*

@@ -41,8 +41,9 @@ from battle import control, turn_menu
 from battle.models import Battle
 from battle.persistence import CLASSIC_PROFILE, dump_state
 from battle.policy import Candidate
-from battle.services import advance_turn, create_battle
+from battle.services import advance_turn
 from battle.tests.choice_bodies import pause_answered
+from battle.tests.played_by_hand import create_battle_played_by_hand
 from battle.tests.test_persistence import classic_game
 from battle.wording import words
 from common.test_helpers import BaseTestCase, create_character
@@ -665,7 +666,7 @@ class AStoredMoveNoLongerOfferedIsAskedAgainTest(BaseTestCase):
 
     def test_resuming_drops_the_stale_crawl_and_asks_again(self):
         game_master = self.create_dm()
-        battle = create_battle(
+        battle = create_battle_played_by_hand(
             game_master,
             name="Stale crawl",
             count=1,
@@ -674,7 +675,6 @@ class AStoredMoveNoLongerOfferedIsAskedAgainTest(BaseTestCase):
             character_ids=(
                 create_character(self.create_user("player"), name="Aldwin").pk,
             ),
-            control_mode=control.MANUAL,
         )
         seat = battle.combatants.get(is_saved_character=True)
         foe = battle.combatants.exclude(pk=seat.pk).get()

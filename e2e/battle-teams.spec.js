@@ -8,6 +8,10 @@
  * landing on a battle whose roster and arena are grouped and tinted by team,
  * and whose first advance ends it with a victory line naming the TEAM (one
  * team standing is a finished battle, however it came to stand alone).
+ *
+ * The members are the Game Master's own characters, so each line is played by
+ * its owner unless he says otherwise (#337); for a fight that plays itself he
+ * gives both to the AI from their lines' "Played by" menus (#338).
  */
 
 const {
@@ -16,6 +20,9 @@ const {
 } = require('./fixtures');
 const { uniqueStamp } = require('./unique-name');
 const { battleLineParts, battleWord } = require('./rulings');
+
+/** ``text`` with its first letter capitalised, as Django's capfirst does. */
+const capitalised = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 
 test.describe('Battle teams', () => {
     test('DM imports a party as a team and fights to a team victory', async ({ adminPage }) => {
@@ -98,6 +105,27 @@ test.describe('Battle teams', () => {
         await expect(adminPage.locator('.muster-team-free')).toContainText(
             'Nobody fights alone'
         );
+
+        // Each member is played by its owner, the Game Master himself ("You"
+        // to him), until he gives it to the AI from its line's menu; the
+        // archer is the AI's already. Every line is then the AI's, so the
+        // battle plays itself.
+        const you = capitalised(battleWord('control', 'you'));
+        const theAi = capitalised(battleWord('control', 'ai_owner'));
+        for (const memberName of [firstName, secondName]) {
+            const player = teamSection
+                .locator('.muster-entry', { hasText: memberName })
+                .locator('.muster-player');
+            const menu = player.locator('select');
+            await expect(menu.locator('option:checked')).toHaveText(you);
+            await menu.selectOption({ label: theAi });
+            await expect(player).toHaveClass(/\bsaved\b/);
+        }
+        // The archer, last on the roster, is on the team now.
+        await expect(
+            teamSection.locator('.muster-entry').nth(2)
+                .locator('.muster-player select option:checked')
+        ).toHaveText(theAi);
 
         // March. The battle page groups the roster under the team's header
         // (swatch and all) and tints the arena markers by team.

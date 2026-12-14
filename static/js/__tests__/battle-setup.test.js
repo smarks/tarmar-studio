@@ -55,6 +55,22 @@ describe('filterCharacters', () => {
     });
 });
 
+describe('setupSaveBody', () => {
+    test('a terms field is sent by its name', () => {
+        document.body.innerHTML = '<div data-field="seed"><input class="autosave"></div>';
+        const { setupSaveBody } = loadSetupModule();
+        expect(setupSaveBody('seed', '7')).toEqual({ field: 'seed', value: '7' });
+    });
+
+    test('a roster line\'s menu is sent as its server field, with the line', () => {
+        document.body.innerHTML = `
+            <div data-field="plays-0" data-entry-field="plays" data-entry-index="0"></div>
+        `;
+        const { setupSaveBody } = loadSetupModule();
+        expect(setupSaveBody('plays-0', 'ai')).toEqual({ field: 'plays', index: 0, value: 'ai' });
+    });
+});
+
 describe('initBattleSetup', () => {
     beforeEach(() => {
         fetch.mockClear();
@@ -72,6 +88,12 @@ describe('initBattleSetup', () => {
             <label data-field="auto_start">
                 <input class="autosave" type="checkbox">
             </label>
+            <div data-field="plays-3" data-entry-field="plays" data-entry-index="3">
+                <select class="autosave" name="plays">
+                    <option value="ai" selected>The AI</option>
+                    <option value="runner">You</option>
+                </select>
+            </div>
             <input id="character-filter" type="search" data-filter-list="setup-character-list">
             <ul id="setup-character-list">
                 <li data-filter-text="morwen dmuser"></li>
@@ -106,6 +128,48 @@ describe('initBattleSetup', () => {
                 body: JSON.stringify({ field: 'auto_start', value: true }),
             })
         );
+    });
+
+    test('a line\'s "Played by" menu saves its choice with the line\'s index (#338)', () => {
+        loadSetupModule();
+        const menu = document.querySelector('[data-field="plays-3"] select');
+        menu.value = 'runner';
+        menu.dispatchEvent(new Event('change'));
+        expect(fetch).toHaveBeenCalledWith(
+            '/tarmar/battles/setup/7/update/',
+            expect.objectContaining({
+                body: JSON.stringify({ field: 'plays', index: 3, value: 'runner' }),
+            })
+        );
+    });
+
+    test('a refused "Played by" choice is put back and says why, until the next change', async () => {
+        fetch.mockResolvedValue({
+            ok: false,
+            json: () => Promise.resolve({ error: 'Not a choice for this figure' }),
+        });
+        loadSetupModule();
+        const container = document.querySelector('[data-field="plays-3"]');
+        const menu = container.querySelector('select');
+        menu.value = 'runner';
+        menu.dispatchEvent(new Event('change'));
+        await new Promise((resolve) => { setTimeout(resolve, 0); });
+        expect(menu.value).toBe('ai');
+        expect(container.classList.contains('error')).toBe(true);
+        expect(container.querySelector('.autosave-error').textContent).toBe(
+            'Not a choice for this figure'
+        );
+    });
+
+    test('a kept "Played by" choice stays marked saved', async () => {
+        loadSetupModule();
+        const container = document.querySelector('[data-field="plays-3"]');
+        const menu = container.querySelector('select');
+        menu.value = 'runner';
+        menu.dispatchEvent(new Event('change'));
+        await new Promise((resolve) => { setTimeout(resolve, 0); });
+        expect(container.classList.contains('saved')).toBe(true);
+        expect(menu.value).toBe('runner');
     });
 
     test('a failed save renders a persistent inline error', async () => {

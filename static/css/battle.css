@@ -1938,6 +1938,31 @@
     font-size: 0.78rem;
 }
 
+/* Who plays the entry (#338): under its name, a label, the menu, its (?). */
+.muster-player {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.3rem;
+    margin-top: 0.2rem;
+}
+
+.muster-player-label {
+    font-size: 0.75rem;
+    color: var(--colour-ink-breadcrumb);
+}
+
+.muster-player select {
+    max-width: 11rem;
+    font-size: 0.78rem;
+}
+
+.muster-player-open {
+    font-size: 0.75rem;
+    color: var(--colour-ink-breadcrumb);
+    font-style: italic;
+}
+
 .setup-party-form,
 .setup-team-form {
     display: flex;
@@ -2086,27 +2111,9 @@
     color: var(--colour-ink-deep);
 }
 
-.control-default {
-    color: var(--colour-accent-gold-on-light);
-}
-
 .control-count {
     display: block;
     font-size: 0.9rem;
-    opacity: 0.85;
-}
-
-.control-battle-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-    align-items: center;
-}
-
-.control-overrides-note {
-    margin: 0.5rem 0 0.75rem;
-    font-size: 0.9rem;
-    color: var(--colour-ink-deep);
     opacity: 0.85;
 }
 
@@ -2154,7 +2161,7 @@
     font-size: 0.78rem;
 }
 
-/* The battle's default control mode, in the lobby lede (issue #339, item 8). */
+/* Who plays the figures, in the lobby lede (issue #339 item 8, #337). */
 .lobby-control-note {
     display: block;
     margin-top: 0.3rem;

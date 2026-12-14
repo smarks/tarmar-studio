@@ -24,12 +24,13 @@ from django.http.multipartparser import MultiPartParserError
 from django.test import override_settings
 from django.urls import reverse
 
-from battle import control, views
+from battle import views
 from battle.models import Battle, BattleDraft
 from battle.refusal_words import refusal_words
 from battle.refusals import BattleRefusal
 from battle.services import advance_turn, create_battle
 from battle.tests.choice_bodies import pause_answered
+from battle.tests.played_by_hand import create_battle_played_by_hand
 from common.helpers import SCRIPT_CALLER_HEADERS
 from common.refusal_words import refusal_words as common_refusal_words
 from common.test_helpers import BaseTestCase, logged_exception
@@ -122,13 +123,19 @@ ENDPOINTS = (
         body={"index": "0", "team": ""},
     ),
     Endpoint(
+        "setup-entry-player",
+        "set_draft_entry_player",
+        on_draft=True,
+        answers_json=False,
+        body={"index": "0", "plays": "ai"},
+    ),
+    Endpoint(
         "setup-start",
         "start_draft",
         on_draft=True,
         answers_json=False,
         body={"name": "Pit"},
     ),
-    Endpoint("control", "set_battle_control_mode", body={"control_mode": "manual"}),
     Endpoint(
         "hth-agreement",
         "set_hth_agreement",
@@ -346,12 +353,11 @@ class BattleViewRefusalTest(BaseTestCase):
             The battle, awaiting, and the JSON body of its first option as
             ``battle.js`` would post it.
         """
-        battle = create_battle(
+        battle = create_battle_played_by_hand(
             self.game_master,
             name="Whose move",
             count=3,
             seed=7,
-            control_mode=control.MANUAL,
         )
         battle, _events = advance_turn(battle.pk)
         self.assertEqual(battle.status, Battle.STATUS_AWAITING)

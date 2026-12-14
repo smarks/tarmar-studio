@@ -42,7 +42,8 @@ def setup_help_fills() -> dict[str, str]:
     Returns:
         ``battle.wording.SETUP_HELP_PLACEHOLDERS`` to their words: the rules
         profiles' names (``PROFILE_CHOICES``), the Advance turn button
-        (``[control] advance_turn``), the free-for-all's name
+        (``[control] advance_turn``), the AI (``[control] ai_owner``), the
+        free-for-all's name
         (``[turn_panel] free_for_all``) and the setup's own buttons and
         choices (``[battle_setup]``).
     """
@@ -52,6 +53,7 @@ def setup_help_fills() -> dict[str, str]:
         "tarmar": profile_names[TARMAR_PROFILE],
         "classic": profile_names[CLASSIC_PROFILE],
         "advance": words().control.advance_turn,
+        "ai": words().control.ai_owner,
         "free_for_all": words().turn_panel.free_for_all,
         "remove": setup_words.remove_button,
         "edit": setup_words.edit_button,

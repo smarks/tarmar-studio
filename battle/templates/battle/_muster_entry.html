@@ -4,13 +4,54 @@ _muster_rows dict), plus the page's ``draft``, ``teams``, ``setup_url``,
 ``counter`` (the printed position). When the draft has teams, each entry
 carries a move form — a select over the free pool and every team, submitted
 without JavaScript.
+
+Each entry but an open place says who plays it (#338): a "Played by" menu of
+exactly what the line is offered (``row.player_choices``, from
+``battle.services.offered_plays``), the current choice selected. It is an
+autosave field like the terms (``data-field``, posted to setup-update with
+its line's index, ``data-entry-field``/``data-entry-index``), so it keeps a
+saved or refused mark until the next change; without script, its form posts
+to setup-entry-player with the button in <noscript>. An open place is played
+by whoever takes it, and says so.
 {% endcomment %}
 {% load wording battle_help %}
+{# The entry as its controls name it, number and name (one source). #}
+{% filled setup_words.entry_numbered number=counter name=row.label as numbered %}
 <li class="muster-entry{% if row.stale %} is-stale{% endif %}">
     <span class="muster-index">{{ counter }}</span>
     <div class="muster-words">
         <strong class="muster-name">{{ row.label }}</strong>
         <span class="muster-note">{{ row.note }}</span>
+        {% if row.player_choices %}
+        <form method="post" action="{% url 'battle:setup-entry-player' draft.pk %}"
+              class="muster-player-form">
+            {% csrf_token %}
+            <input type="hidden" name="index" value="{{ row.index }}">
+            {% filled setup_words.entry_player_label entry=numbered as player_label %}
+            <div class="muster-player" data-field="{{ plays_key }}-{{ row.index }}"
+                 data-entry-field="{{ plays_key }}" data-entry-index="{{ row.index }}">
+                <label for="entry-plays-{{ row.index }}" class="muster-player-label">
+                    <span aria-hidden="true">{{ played_by_label }}</span>
+                    <span class="sr-only">{{ player_label }}</span>
+                </label>
+                <select name="{{ plays_key }}" id="entry-plays-{{ row.index }}" class="autosave">
+                    {% for choice in row.player_choices %}
+                    <option value="{{ choice.value }}" {% if choice.selected %}selected{% endif %}>{{ choice.label }}</option>
+                    {% endfor %}
+                </select>
+                {# Named for its entry, as the team menu's is. #}
+                {% setup_help "played_by" player_label %}
+            </div>
+            <noscript>
+                <button type="submit" class="battle-button battle-button-quiet"
+                        aria-label="{% filled control_words.set_who_plays name=numbered %}">
+                    {{ control_words.set_player }}
+                </button>
+            </noscript>
+        </form>
+        {% elif row.kind == open_seat_kind %}
+        <span class="muster-player-open">{{ setup_words.open_place_player }}</span>
+        {% endif %}
     </div>
     <div class="muster-actions">
         {% if teams %}
@@ -18,7 +59,7 @@ without JavaScript.
               class="muster-team-form">
             {% csrf_token %}
             <input type="hidden" name="index" value="{{ row.index }}">
-            {% filled setup_words.entry_team_label number=counter name=row.label as team_label %}
+            {% filled setup_words.entry_team_label entry=numbered as team_label %}
             <label class="sr-only" for="entry-team-{{ row.index }}">{{ team_label }}</label>
             <select name="team" id="entry-team-{{ row.index }}">
                 <option value="" {% if not row.team %}selected{% endif %}>

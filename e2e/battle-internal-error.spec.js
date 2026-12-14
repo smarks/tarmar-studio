@@ -17,11 +17,11 @@ const { readDjangoShell } = require('./django');
 function seedPausedManualFight(name) {
     const output = readDjangoShell(`
 from django.contrib.auth import get_user_model
-from battle import control
 from battle.models import Battle
-from battle.services import advance_turn, create_battle
+from battle.services import advance_turn
+from battle.tests.played_by_hand import create_battle_played_by_hand
 user = get_user_model().objects.get(username=${JSON.stringify(TEST_ADMIN.username)})
-battle = create_battle(user, name=${JSON.stringify(name)}, count=3, seed=7, control_mode=control.MANUAL)
+battle = create_battle_played_by_hand(user, name=${JSON.stringify(name)}, count=3, seed=7)
 battle, _events = advance_turn(battle.pk)
 assert battle.status == Battle.STATUS_AWAITING, battle.status
 print('BATTLE', battle.pk)

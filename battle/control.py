@@ -1,27 +1,25 @@
-"""Who decides a combatant's action — as a setting, not an inference (#308).
+"""Who plays each combatant: a person, or the AI (#308, #337).
 
-Before this module, control was a side effect. A combatant was played by a
-human when ``is_open_seat`` was true *and* somebody had claimed the seat;
+Before #308, control was a side effect. A combatant was played by a human
+when ``is_open_seat`` was true *and* somebody had claimed the seat;
 everything else fell through to the AI, and clearing ``player`` was also how
-a figure was handed back. So "play this whole battle for me, I just want to
-watch" and "I'll drive my own fighter and let the AI run the rest" were not
-things you could ask for — only things a particular roster arrangement
-happened to produce.
+a figure was handed back. #308 made it a setting with two levels, a
+battle-wide default and a per-combatant override that could "follow the
+battle". Spencer's play-test of 2026-12-11 (#337) asked what "Follow the
+battle" meant, and ruled the two levels out: **every combatant has exactly
+one designated player, a person or the AI**, and nothing battle-wide.
 
-Two named modes replace the inference:
+So a combatant row holds one of two modes:
 
 * :data:`AUTOMATIC` — the AI decides. The only control is *Advance turn*.
 * :data:`MANUAL` — the combatant's **owner** decides, and the turn stops at
   its decision point until they have said what it does.
 
-Set at two levels, and the precedence between them is Spencer's ruling:
-**the battle's mode is a default that every combatant inherits, and a
-per-combatant mode overrides it.** A combatant row therefore holds three
-values, not two — :data:`AUTOMATIC`, :data:`MANUAL`, or :data:`INHERIT`
-(the empty string) meaning "whatever the battle says". "Set them all to X"
-is expressed as an *action* (:func:`battle.services.set_battle_control_mode`
-with ``apply_to_all``) rather than as a mode that locks the rows, so a
-battle can be uniform without being unable to become mixed.
+``Battle.control_mode`` and ``BattleDraft.control_mode`` are still columns
+for one release, unwritten, because a blue/green deploy runs the old release
+against the migrated database for a while (see the models). For that while
+the old release can still write a row that follows its battle, so
+:func:`effective_mode` reads the battle's column behind an empty row.
 
 **Owner** is the other half of the answer, and it is deliberately wider than
 "the player in the seat". A seated player or guest owns their own combatant.
@@ -30,9 +28,15 @@ character the DM mustered — is owned by whoever runs the battle, which
 since #305 is its creator (account or guest) as well as any DM. That is what
 makes a fully manual battle playable at all: without it, "manual" for an
 unseated figure would name an owner who does not exist.
+
+A setup's roster line says who will play it before the battle exists, as one
+of :data:`PLAYS_CHOICES` under :data:`PLAYS_KEY`; ``battle.services``
+compiles those into the rows' modes and seats when the battle is created.
 """
 
 from __future__ import annotations
+
+from django.utils.text import capfirst
 
 from .refusal_words import refusal_words
 from .refusals import BattleRefusal
@@ -42,57 +46,62 @@ from .wording import words
 AUTOMATIC = "automatic"
 #: This combatant's owner states its action at each decision point.
 MANUAL = "manual"
-#: A combatant row's "no opinion": follow the battle's own mode.
-INHERIT = ""
 
-#: The two real modes, for a battle-level field and for form validation.
+#: The two modes, for the model fields. The pages name a combatant's player
+#: from configuration (``[control]`` in ``config/battle-rulings.toml``).
 MODE_CHOICES = [
     (AUTOMATIC, "Automatic — the AI plays it"),
     (MANUAL, "Manual — its owner plays it"),
 ]
 
-#: A combatant row's field: the two modes plus "follow the battle".
-COMBATANT_MODE_CHOICES = [
-    (INHERIT, "Follow the battle"),
-    *MODE_CHOICES,
-]
-
 MODES = {AUTOMATIC, MANUAL}
-COMBATANT_MODES = MODES | {INHERIT}
 
-
-def clean_mode(value) -> str:
-    """The battle-level mode ``value`` names.
-
-    Raises:
-        BattleRefusal: for anything that is not one of the two real modes.
-            Inherit is not among them: a *battle* has nothing to inherit
-            from, so accepting the empty string here would store a battle
-            whose default is undefined.
-    """
-    mode = str(value or "").strip()
-    if mode not in MODES:
-        raise BattleRefusal(refusal_words().control.battle_mode)
-    return mode
+#: A setup roster line's key for who will play it (#337).
+PLAYS_KEY = "plays"
+#: The AI plays the line's figure: :data:`AUTOMATIC`.
+PLAYS_AI = "ai"
+#: Whoever runs the battle plays it by hand, nobody seated in it.
+PLAYS_RUNNER = "runner"
+#: A saved character's owner sits in it and plays it by hand.
+PLAYS_OWNER = "owner"
+#: Every value :data:`PLAYS_KEY` may hold.
+PLAYS_CHOICES = (PLAYS_AI, PLAYS_RUNNER, PLAYS_OWNER)
 
 
 def clean_combatant_mode(value) -> str:
-    """The per-combatant mode ``value`` names, ``INHERIT`` included.
+    """The combatant mode ``value`` names.
 
     Raises:
-        BattleRefusal: for anything outside :data:`COMBATANT_MODES`.
+        BattleRefusal: for anything outside :data:`MODES`. The empty string
+            that once meant "follow the battle" is refused with the rest
+            (#337): there is no battle to follow.
     """
     mode = str(value or "").strip()
-    if mode not in COMBATANT_MODES:
+    if mode not in MODES:
         raise BattleRefusal(refusal_words().control.combatant_mode)
     return mode
 
 
 def effective_mode(battle, combatant) -> str:
-    """The mode this combatant actually plays under.
+    """The mode this combatant plays under.
 
-    The whole precedence rule, in one line and in one place: the row's own
-    mode when it has one, the battle's otherwise.
+    The row's own mode: every combatant has one designated player (#337).
+    Kept as the one place the rule lives, so the callers that ask it need
+    not know there was ever another level.
+
+    The battle's mode stands behind an empty row for one release only. While
+    blue and green run side by side, the old release still writes ``""``
+    ("follow the battle") and the battle's column; a battle the new release
+    makes leaves that column at its automatic default and writes every row.
+    The release that drops ``Battle.control_mode`` removes this fallback, and
+    re-runs migration 0023's fill first so no empty row is left behind.
+
+    Args:
+        battle: The combatant's battle.
+        combatant: The combatant.
+
+    Returns:
+        :data:`AUTOMATIC` or :data:`MANUAL`.
     """
     return combatant.control_mode or battle.control_mode
 
@@ -134,6 +143,40 @@ def owner_label(battle, combatant) -> str:
     if battle.created_by_id is not None:
         return battle.created_by.username
     return words().control.guest_owner
+
+
+def ai_choice_label() -> str:
+    """The AI as a player menu offers it: ``[control] ai_owner``, capitalised
+    to open the menu's line ("The AI"). The setup page's "Played by" menus
+    (#338) and the battle page's player menus (#337) both read it here."""
+    return capfirst(words().control.ai_owner)
+
+
+def you_choice_label() -> str:
+    """The reader as a player menu offers them: ``[control] you``, capitalised
+    to open the menu's line ("You"). Read by both pages' menus, as
+    :func:`ai_choice_label` is."""
+    return capfirst(words().control.you)
+
+
+def person_label(battle, combatant, *, viewer_is_person: bool) -> str:
+    """The person a figure's player menu offers, as one viewer reads it (#337).
+
+    The one :func:`owner_label` names, who plays the figure when it is
+    manual: :func:`you_choice_label` to that person; their name, as it is
+    spelt, to anyone else.
+
+    Args:
+        battle: The battle.
+        combatant: The figure.
+        viewer_is_person: Whether the viewer is the one ``owner_label`` names.
+
+    Returns:
+        The words for the menu's person choice.
+    """
+    if viewer_is_person:
+        return you_choice_label()
+    return owner_label(battle, combatant)
 
 
 def controller_label(battle, combatant) -> str:
@@ -180,37 +223,16 @@ def own_control_line(battle, combatant) -> str:
     return said.automatic_line.format(ai=said.ai_owner)
 
 
-def mode_word(mode: str) -> str:
-    """How a log line names ``mode``, one of :data:`MODES`."""
-    said = words().control
-    return said.automatic if mode == AUTOMATIC else said.manual
-
-
-def battle_change_message(mode: str, *, applied_to_all: bool) -> str:
-    """The log line for a change to the battle's own mode."""
-    said = words().control
-    named = said.ai_owner if mode == AUTOMATIC else said.their_owners
-    line = said.every_combatant_follows if applied_to_all else said.battle_default
-    return line.format(mode=mode_word(mode), decided_by=named)
-
-
 def combatant_change_message(battle, combatant, mode: str) -> str:
-    """The log line for a change to one combatant's mode.
+    """The log line for a change to who plays one combatant.
 
-    It says the effective outcome as well as the setting, because the
-    setting alone ("follows the battle") does not explain the figure's next
-    decision — and explaining the next decision is the whole reason this
-    goes in the log.
+    It names the person or the AI who now decides the figure's next move,
+    which is the whole reason the change goes in the log.
     """
     said = words().control
     name = combatant.display_name
-    decided_by = controller_label(battle, combatant)
-    if mode == INHERIT:
-        return said.follows_again.format(
-            name=name,
-            mode=mode_word(effective_mode(battle, combatant)),
-            decided_by=decided_by,
-        )
     if mode == MANUAL:
-        return said.played_by_hand.format(name=name, decided_by=decided_by)
+        return said.played_by_hand.format(
+            name=name, decided_by=controller_label(battle, combatant)
+        )
     return said.hands_to_ai.format(name=name, ai=said.ai_owner)

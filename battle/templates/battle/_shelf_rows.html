@@ -1,4 +1,5 @@
 {% comment %}The setup shelf's rows (issue #864): one page of the characters this viewer may add, rendered by common.pickers for the page and for each search. data-filter-text lets picker.js narrow the rows on screen while the server is asked.{% endcomment %}
+{% load entry_kinds %}{% entry_kinds as kinds %}
 <ul class="setup-character-list" id="setup-character-list">
     {% for character in picker.rows %}
     <li class="setup-character"
@@ -18,7 +19,7 @@
             </a>
             <form method="post" action="{% url 'battle:setup-add' draft.pk %}">
                 {% csrf_token %}
-                <input type="hidden" name="kind" value="character">
+                <input type="hidden" name="kind" value="{{ kinds.character }}">
                 <input type="hidden" name="character_id" value="{{ character.pk }}">
                 <button type="submit"
                         class="battle-button setup-add-button"

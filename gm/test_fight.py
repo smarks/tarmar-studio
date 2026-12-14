@@ -313,7 +313,6 @@ class FightStartTest(BaseTestCase):
         self.assertEqual(battle.name, "Aldwin, Mira vs 2 × Gray Wolf")
         self.assertEqual(battle.status, Battle.STATUS_SETUP)
         self.assertEqual(battle.created_by, self.user)
-        self.assertEqual(battle.control_mode, control.AUTOMATIC)
         party = list(battle.combatants.filter(character__isnull=False))
         foes = list(battle.combatants.filter(beast__isnull=False))
         self.assertEqual(sorted(row.display_name for row in party), ["Aldwin", "Mira"])
@@ -328,7 +327,8 @@ class FightStartTest(BaseTestCase):
         for row in foes:
             self.assertEqual(row.team, FOE_TEAM)
             self.assertIsNone(row.player)
-            self.assertEqual(row.control_mode, control.INHERIT)
+            # The AI's, written on the row: no battle-wide mode (#337).
+            self.assertEqual(row.control_mode, control.AUTOMATIC)
         self.session.refresh_from_db()
         self.assertEqual(self.session.battle, battle)
         self.assertEqual(started.dropped, 0)
@@ -729,11 +729,9 @@ class ChatPageBattleTabTest(BaseTestCase):
         )
         seats = {seat["display_name"]: seat for seat in response.context["seats"]}
         self.assertTrue(seats["Aldwin"]["is_you"])
-        self.assertEqual(seats["Aldwin"]["effective_control_mode"], control.MANUAL)
+        self.assertEqual(seats["Aldwin"]["control_mode"], control.MANUAL)
         self.assertTrue(seats["Aldwin"]["you_decide"])
-        self.assertEqual(
-            seats["Gray Wolf"]["effective_control_mode"], control.AUTOMATIC
-        )
+        self.assertEqual(seats["Gray Wolf"]["control_mode"], control.AUTOMATIC)
 
     def test_a_finished_battle_stays_on_the_board_but_the_tab_goes_quiet(self):
         battle = start_fight(self.session, foes_text="gray wolf").battle

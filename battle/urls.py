@@ -6,7 +6,6 @@ from .views import (
     battle_act,
     battle_advance,
     battle_claim_picker,
-    battle_control,
     battle_delete,
     battle_hth_agreement,
     battle_magic_bounds,
@@ -19,6 +18,7 @@ from .views import (
     battle_setup_add,
     battle_setup_create,
     battle_setup_discard,
+    battle_setup_entry_player,
     battle_setup_entry_team,
     battle_setup_import_party,
     battle_setup_picker,
@@ -75,6 +75,11 @@ urlpatterns = [
         battle_setup_entry_team,
         name="setup-entry-team",
     ),
+    path(
+        "setup/<int:pk>/entry-player/",
+        battle_setup_entry_player,
+        name="setup-entry-player",
+    ),
     path("setup/<int:pk>/start/", battle_setup_start, name="setup-start"),
     path("setup/<int:pk>/discard/", battle_setup_discard, name="setup-discard"),
     path("<int:pk>/", BattleDetailView.as_view(), name="detail"),
@@ -91,14 +96,13 @@ urlpatterns = [
     path("<int:pk>/start/", battle_start, name="start"),
     path("<int:pk>/act/", battle_act, name="act"),
     path("<int:pk>/state/", battle_state, name="state"),
-    # Who decides (#308): the battle's default, and one combatant's override.
-    path("<int:pk>/control/", battle_control, name="control"),
     # A Game Master's "HTH by agreement" ruling (#867).
     path("<int:pk>/hth-agreement/", battle_hth_agreement, name="hth-agreement"),
     # A Game Master's ruling lifting a figure's magic bounds (#37).
     path("<int:pk>/magic-bounds/", battle_magic_bounds, name="magic-bounds"),
     # A Game Master's grant of a working to a figure (tarmar-studio #208).
     path("<int:pk>/working-grants/", battle_working_grants, name="working-grants"),
+    # Who plays one figure, a person or the AI (#308, #337).
     path(
         "<int:pk>/combatants/<int:combatant_id>/control/",
         combatant_control,
