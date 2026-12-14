@@ -1,5 +1,9 @@
 /**
- * Control as an explicit mode (#308), in a real browser.
+ * Each figure's player (#308, #337), in a real browser.
+ *
+ * Every figure has one designated player, a person or the AI, named on the
+ * setup's line for it and changed on the battle page's panel of who plays
+ * each figure; nothing is battle-wide since #337.
  *
  * Three things only a browser proves, and each is one of the issue's
  * acceptance lines:
@@ -24,12 +28,15 @@ const { uniqueName } = require('./unique-name');
 const { battleLine, battleLineParts, battleWord } = require('./rulings');
 const { menuWords, sentencePattern } = require('./turn-menu');
 const { readDjangoJson } = require('./django');
+
+/** ``text`` with its first letter capitalised, as Django's capfirst does. */
+const capitalised = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 const {
     awaited, battleIdFromUrl, waitingOn, waitingOnAnyone,
 } = require('./battle-turn');
 
 /**
- * Open the per-combatant disclosure so its rows can be driven.
+ * Open the panel's list of figures so its rows can be driven.
  *
  * The rows sit in a closed <details> below the arena since #695: eight
  * combatants meant eight copies of one control above the hex board, which put
@@ -38,13 +45,28 @@ const {
  *
  * @param {import('@playwright/test').Page} page
  */
-async function openWhoDecides(page) {
+async function openPlayers(page) {
     const disclosure = page.locator('#battle-control .control-combatants-disclosure');
     await expect(disclosure).toHaveCount(1);
     if (!await disclosure.evaluate((node) => node.open)) {
         await disclosure.locator('summary').click();
     }
     await expect(disclosure).toHaveJSProperty('open', true);
+}
+
+/**
+ * A panel row's Set button, found by the name a screen reader hears for it:
+ * the configured "Set who plays {name}", distinct on every row.
+ * @param {import('@playwright/test').Locator} row
+ * @returns {Promise<import('@playwright/test').Locator>}
+ */
+async function setButton(row) {
+    const name = (await row.locator('.control-combatant-name').textContent()).trim();
+    const button = row.getByRole('button', {
+        name: battleWord('control', 'set_who_plays', { name }), exact: true,
+    });
+    await expect(button).toHaveText(battleWord('control', 'set_player'));
+    return button;
 }
 
 test.describe('Battle control modes', () => {
@@ -57,9 +79,7 @@ test.describe('Battle control modes', () => {
             controlMode: 'automatic',
         });
 
-        // The desk says so before anything is pressed, from stored state.
-        await expect(adminPage.locator('#battle-control .control-default'))
-            .toContainText('Automatic');
+        // The panel says so before anything is pressed, from stored state.
         await expect(adminPage.locator('#battle-control .control-count'))
             .toHaveText(battleWord('control', 'nothing_waits', {
                 advance: battleWord('control', 'advance_turn'),
@@ -92,19 +112,25 @@ test.describe('Battle control modes', () => {
             controlMode: 'automatic',
         });
 
-        // Take one figure by hand: the per-combatant control overrides the
-        // battle default, which stays automatic for everybody else.
-        await openWhoDecides(adminPage);
+        // Take one figure by hand from its own menu, which names the person
+        // who would play it ("You", to the runner) and the AI; every other
+        // figure stays with the AI.
+        await openPlayers(adminPage);
         const row = adminPage.locator('#battle-control .control-combatant').first();
         const mineName = (await row.locator('.control-combatant-name').textContent()).trim();
-        await row.locator('select[name="control_mode"]').selectOption('manual');
-        await row.locator('button:has-text("Set")').click();
+        const menu = row.getByRole('combobox', {
+            name: battleWord('control', 'who_plays', { name: mineName }),
+        });
+        await expect(menu.locator('option')).toHaveText([
+            capitalised(battleWord('control', 'you')),
+            capitalised(battleWord('control', 'ai_owner')),
+        ]);
+        await menu.selectOption('manual');
+        await (await setButton(row)).click();
         await adminPage.waitForURL(/\/tarmar\/battles\/\d+\/$/);
 
-        await expect(adminPage.locator('#battle-control .control-default'))
-            .toContainText('Automatic');
-        await expect(adminPage.locator('#battle-control .control-overrides-note'))
-            .toContainText('1 combatant');
+        await expect(adminPage.locator('#battle-control .control-count'))
+            .toHaveText(battleWord('control', 'waiting_count', { count: 1, total: 3 }));
         // The change is in the log, where a reader can find out why this
         // figure is about to behave differently.
         for (const part of battleLineParts('control', 'played_by_hand')) {
@@ -150,8 +176,8 @@ test.describe('Battle control modes', () => {
             controlMode: 'manual',
         });
 
-        await expect(adminPage.locator('#battle-control .control-default'))
-            .toContainText('Manual');
+        await expect(adminPage.locator('#battle-control .control-count'))
+            .toHaveText(battleWord('control', 'waiting_count', { count: 2, total: 2 }));
         await advanceTurn(adminPage);
         // Wait for the server's readout, not for the optimistic disable the
         // click itself applies — otherwise the label is still "Advance turn".
@@ -159,11 +185,11 @@ test.describe('Battle control modes', () => {
         await expect(adminPage.locator('#advance-turn')).toBeDisabled();
 
         // Hand that very figure to the AI while the turn is paused on it.
-        await openWhoDecides(adminPage);
+        await openPlayers(adminPage);
         const row = adminPage.locator('#battle-control .control-combatant')
             .filter({ hasText: awaitedFigure }).first();
         await row.locator('select[name="control_mode"]').selectOption('automatic');
-        await row.locator('button:has-text("Set")').click();
+        await (await setButton(row)).click();
         await adminPage.waitForURL(/\/tarmar\/battles\/\d+\/$/);
 
         // Nobody waits on the figure the AI now decides: the turn is asked
@@ -207,11 +233,11 @@ test.describe('Battle control modes', () => {
         const third = await awaited(adminPage, second);
 
         // The Game Master hands the second seat to the AI mid-turn.
-        await openWhoDecides(adminPage);
+        await openPlayers(adminPage);
         const row = adminPage.locator('#battle-control .control-combatant')
             .filter({ hasText: second }).first();
         await row.locator('select[name="control_mode"]').selectOption('automatic');
-        await row.locator('button:has-text("Set")').click();
+        await (await setButton(row)).click();
         await adminPage.waitForURL(/\/tarmar\/battles\/\d+\/$/);
 
         // The turn the second seat chose on changes from it on, so its choice
@@ -233,27 +259,36 @@ print('STANDING', json.dumps([names[int(seat)] for seat in battle.turn_inputs_js
         expect(standing).toEqual([first]);
     });
 
-    test('set every combatant to follow the battle clears the overrides', async ({ adminPage }) => {
-        const battleName = uniqueName('E2E SetAll');
+    test('there is no battle-wide setting; each figure is set on its own', async ({ adminPage }) => {
+        // Was: "Set every combatant to follow the battle" cleared the
+        // overrides. #337 removed the battle-wide mode and that button with
+        // it; handing every figure back is one menu per figure.
         await createBattleViaSetup(adminPage, {
-            name: battleName,
-            fighters: 3,
+            name: uniqueName('E2E Each its own'),
+            fighters: 2,
             seed: 42,
-            controlMode: 'automatic',
+            controlMode: 'manual',
         });
+        const panel = adminPage.locator('#battle-control');
+        await expect(panel.locator('form[action$="/control/"]:not([action*="/combatants/"])'))
+            .toHaveCount(0);
+        await expect(panel.locator('input[name="apply_to_all"]')).toHaveCount(0);
+        await expect(panel.locator('.control-combatants-disclosure > summary'))
+            .toHaveText(battleWord('control', 'players_list', { count: 2 }));
 
-        await openWhoDecides(adminPage);
-        const row = adminPage.locator('#battle-control .control-combatant').first();
-        await row.locator('select[name="control_mode"]').selectOption('manual');
-        await row.locator('button:has-text("Set")').click();
-        await adminPage.waitForURL(/\/tarmar\/battles\/\d+\/$/);
-        await expect(adminPage.locator('#battle-control .control-overrides-note'))
-            .toContainText('1 combatant');
-
-        await adminPage.click('button:has-text("Set every combatant to follow the battle")');
-        await adminPage.waitForURL(/\/tarmar\/battles\/\d+\/$/);
-        await expect(adminPage.locator('#battle-control .control-overrides-note'))
-            .toContainText('No combatant overrides');
+        for (let left = 2; left > 0; left -= 1) {
+            await openPlayers(adminPage);
+            const row = panel.locator('.control-combatant')
+                .filter({ has: adminPage.locator('option[value="manual"][selected]') })
+                .first();
+            await row.locator('select[name="control_mode"]').selectOption('automatic');
+            await (await setButton(row)).click();
+            await adminPage.waitForURL(/\/tarmar\/battles\/\d+\/$/);
+        }
+        await expect(panel.locator('.control-count'))
+            .toHaveText(battleWord('control', 'nothing_waits', {
+                advance: battleWord('control', 'advance_turn'),
+            }));
         await expect(adminPage.locator('#advance-turn')).toBeEnabled();
     });
 });

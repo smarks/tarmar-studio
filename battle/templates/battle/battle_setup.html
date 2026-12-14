@@ -3,6 +3,7 @@
 {% load sign_in %}
 {% load wording %}
 {% load battle_help %}
+{% load entry_kinds %}
 
 {% block title %}{{ draft.name|default:"New battle" }}{% endblock %}
 
@@ -33,6 +34,7 @@ whole flow works before any JavaScript runs.
 {% block main_attrs %}class="battle-page battle-setup-main page-width-1240"{% endblock %}
 
 {% block content %}
+{% entry_kinds as kinds %}
 <header class="setup-masthead">
     <div class="setup-masthead-words">
         <h1>{{ draft.name|default:"New battle" }}</h1>
@@ -114,26 +116,6 @@ whole flow works before any JavaScript runs.
                 {% endfor %}
             </select>
         </div>
-        {% comment %}
-        Who decides, chosen before the fight rather than inferred from it
-        (#308). This is the battle's *default*: every combatant inherits it,
-        and any one of them can be given its own mode from the battle page
-        once the fight is on. Taking a place still means "I play this one",
-        whatever the default says.
-        {% endcomment %}
-        <div class="setup-field" data-field="control_mode">
-            {% setup_field_head "control_mode" "setup-control-mode" %}
-            <select name="control_mode" id="setup-control-mode" form="setup-start-form" class="autosave"
-                    aria-describedby="setup-control-mode-hint">
-                {% for value, label in control_modes %}
-                <option value="{{ value }}"
-                        {% if draft.control_mode == value %}selected{% endif %}>
-                    {{ label }}
-                </option>
-                {% endfor %}
-            </select>
-            <span class="setup-field-hint" id="setup-control-mode-hint">{% filled setup_words.control_mode_hint advance=control_words.advance_turn %}</span>
-        </div>
         {% if is_dm %}
         {% comment %}
         Whether this battle counts (issues #750, #751; coordinator's ruling,
@@ -183,7 +165,7 @@ whole flow works before any JavaScript runs.
                     {% for archetype in archetypes %}
                     <form method="post" action="{% url 'battle:setup-add' draft.pk %}">
                         {% csrf_token %}
-                        <input type="hidden" name="kind" value="fighter">
+                        <input type="hidden" name="kind" value="{{ kinds.fighter }}">
                         <input type="hidden" name="archetype" value="{{ archetype }}">
                         <button type="submit"
                                 class="battle-button setup-add-button"
@@ -282,7 +264,7 @@ whole flow works before any JavaScript runs.
                 <form method="post" action="{% url 'battle:setup-add' draft.pk %}"
                       class="setup-beast-form">
                     {% csrf_token %}
-                    <input type="hidden" name="kind" value="beast">
+                    <input type="hidden" name="kind" value="{{ kinds.beast }}">
                     <div class="setup-field">
                         {% setup_field_head "catalog_beast" "setup-catalog-beast" %}
                         {% comment %}
@@ -314,7 +296,7 @@ whole flow works before any JavaScript runs.
                 <form method="post" action="{% url 'battle:setup-add' draft.pk %}"
                       class="setup-beast-form">
                     {% csrf_token %}
-                    <input type="hidden" name="kind" value="random_beast">
+                    <input type="hidden" name="kind" value="{{ kinds.random_beast }}">
                     <div class="setup-field">
                         {% setup_field_head "random_category" "setup-random-category" %}
                         <select name="category" id="setup-random-category">
@@ -345,7 +327,7 @@ whole flow works before any JavaScript runs.
                 <p class="setup-source-hint">{{ setup_words.open_places_hint }}</p>
                 <form method="post" action="{% url 'battle:setup-add' draft.pk %}">
                     {% csrf_token %}
-                    <input type="hidden" name="kind" value="open_seat">
+                    <input type="hidden" name="kind" value="{{ kinds.open_seat }}">
                     <button type="submit" class="battle-button setup-add-button"
                             {% if muster_full %}disabled{% endif %}>
                         {{ setup_words.add_open_place }}

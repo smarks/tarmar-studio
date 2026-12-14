@@ -37,6 +37,8 @@ class ServicesWords:
     team_needs_name: str = sentence()
     no_such_team: str = sentence()
     no_such_muster_entry: str = sentence()
+    not_a_player_choice: str = sentence()
+    not_yours_to_seat: str = sentence()
     no_such_party: str = sentence()
     party_has_no_members: str = sentence("party")
     nobody_in_party_can_join: str = sentence("party", "hidden", "fallen", "already")
@@ -149,7 +151,6 @@ class GuestNotes:
 class ControlWords:
     """``battle.control``'s refusals: a control mode that is not one."""
 
-    battle_mode: str = sentence()
     combatant_mode: str = sentence()
 
 

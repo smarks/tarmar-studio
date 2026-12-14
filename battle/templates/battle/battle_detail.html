@@ -3,6 +3,7 @@
 {% load sign_in %}
 {% load battle_status %}
 {% load wording %}
+{% load help_disclosure %}
 
 {% block title %}{{ battle.name }}{% endblock %}
 
@@ -169,11 +170,10 @@ so, and whoever runs it can put it back from here.
         The lobby never said who would be deciding once the fight began
         (#339, item 8), so a player could claim a seat in a fully automatic
         battle and only find out at the first turn that they had nothing to
-        do. The battle's default belongs in the lede, where the choice to
-        join is still being made; a combatant with a mode of its own says so
-        on its own card.
+        do. Every figure has its own player since #337, named on its line;
+        the lede says so while the choice to join is still being made.
         {% endcomment %}
-        <span class="lobby-control-note">{{ lobby_control_note }}</span>
+        <span class="lobby-control-note">{{ lobby_words.players_note }}</span>
     </p>
     {% comment %}
     Which rules are being joined (#251). A lobby is the one place a player
@@ -372,147 +372,54 @@ and y=1,945 on a 390px phone -- the first screen, and on a phone the first
 two and a half, were entirely administrative controls on a page whose
 subject is a fight.
 {% endcomment %}
-{% if commands_foes %}
+{% if commands_foes and player_rows %}
 {% comment %}
-The control desk (#308). Offered to whoever commands the side nobody sits in:
-the battle's runner, or in a Games Master session's fight a Game Master only
-(#762); the player there gets their own seat's card below instead. Two levels, and the precedence between them is
-written on the page rather than left to be discovered: the battle's mode is
-a default every combatant inherits, and a combatant given a mode of its own
-overrides it. "Set every combatant to follow the battle" is the "all the
-same" action — it clears the overrides rather than stamping the mode on
-every row, so a uniform battle still follows its own default afterwards.
+Who plays each figure (#308, #337). Offered to whoever commands the side
+nobody sits in: the battle's runner, or in a Games Master session's fight a
+Game Master only (#762); the player there gets their own figures' panel below
+instead. Every figure has one designated player, a person or the AI, and
+nothing battle-wide: the panel lists the figures this viewer may hand from
+one to the other (``player_rows``, the ``decides_for`` rule the endpoint
+enforces), each with a menu of the two.
 
 Plain forms, no script: the panel renders from stored state, so the reload
 a post causes *is* the update. Nothing here appears or vanishes on a timer.
 {% endcomment %}
 <div class="battle-panel battle-control-panel" id="battle-control">
-    <h2>Who decides</h2>
-    <p class="control-lede">
-        This battle's default is
-        <strong class="control-default">{{ battle.get_control_mode_display }}</strong>.
-        Every combatant follows it unless it has a mode of its own.
-        {% if manual_count %}
-        <span class="control-count">{{ manual_count }} of {{ seats|length }} wait for a person.</span>
-        {% else %}
-        <span class="control-count">{% filled control_words.nothing_waits advance=control_words.advance_turn %}</span>
-        {% endif %}
-    </p>
-
-    <div class="control-battle-actions">
-        {% for value, label in control_modes %}
-        <form method="post" action="{% url 'battle:control' battle.pk %}">
-            {% csrf_token %}
-            <input type="hidden" name="control_mode" value="{{ value }}">
-            <button type="submit"
-                    class="battle-button {% if battle.control_mode == value %}battle-button-primary{% else %}battle-button-outline{% endif %}"
-                    {% if battle.control_mode == value %}disabled aria-current="true"{% endif %}>
-                {{ label }}
-            </button>
-        </form>
-        {% endfor %}
-        <form method="post" action="{% url 'battle:control' battle.pk %}">
-            {% csrf_token %}
-            <input type="hidden" name="control_mode" value="{{ battle.control_mode }}">
-            <input type="hidden" name="apply_to_all" value="true">
-            <button type="submit" class="battle-button battle-button-quiet"
-                    {% if not control_overrides %}disabled{% endif %}>
-                Set every combatant to follow the battle
-            </button>
-        </form>
-    </div>
-    <p class="control-overrides-note">
-        {% if control_overrides %}
-        {{ control_overrides }} combatant{{ control_overrides|pluralize }}
-        override{{ control_overrides|pluralize:"s," }} the battle's default.
-        {% else %}
-        No combatant overrides the battle's default.
-        {% endif %}
-    </p>
-
+    {% help_heading 2 control_words.players_heading "players" players_help %}
+    <p class="control-lede"><span class="control-count">{{ players_lede }}</span></p>
     {% comment %}
-    Closed by default (issue #695). Eight combatants meant eight copies of
-    the same select-and-Set row, and the panel's own lede had just said
-    "Nothing waits for a person — press Advance turn and watch". A <details>
-    keeps every row one keystroke away and costs no script; the summary
-    counts what is inside so nothing is hidden silently.
+    Closed by default (issue #695). Eight figures meant eight copies of the
+    same select-and-Set row above the board, which put the board below the
+    fold. A <details> keeps every row one keystroke away and costs no
+    script; the summary counts what is inside so nothing is hidden silently.
     {% endcomment %}
     <details class="control-combatants-disclosure">
-        <summary>Who decides for each combatant ({{ seats|length }})</summary>
+        <summary>{% filled control_words.players_list count=player_rows|length %}</summary>
     <ul class="control-combatants">
-        {% for seat in seats %}
-        <li class="control-combatant" data-combatant="{{ seat.combatant_id }}">
-            <span class="control-combatant-name">{{ seat.display_name }}</span>
-            <span class="control-combatant-line">{{ seat.control_line }}</span>
-            <form method="post"
-                  action="{% url 'battle:combatant-control' battle.pk seat.combatant_id %}"
-                  class="control-combatant-form">
-                {% csrf_token %}
-                <label class="control-combatant-label">
-                    <span class="sr-only">Who decides for {{ seat.display_name }}</span>
-                    <select name="control_mode">
-                        {% for value, label in combatant_modes %}
-                        <option value="{{ value }}"
-                                {% if seat.control_mode == value %}selected{% endif %}>
-                            {{ label }}
-                        </option>
-                        {% endfor %}
-                    </select>
-                </label>
-                <button type="submit" class="battle-button battle-button-outline">
-                    Set
-                </button>
-            </form>
-        </li>
-        {% endfor %}
+        {% for seat in player_rows %}{% include "battle/_player_row.html" %}{% endfor %}
     </ul>
     </details>
 </div>
 {% elif my_seat_summaries %}
 {% comment %}
-The seated player's half of the control desk (#339, item 3).
+The seated player's half of the panel (#339, item 3).
 
 ``combatant_control`` has always accepted the seat's own holder — that is
 what "I have had enough, let the AI fight my figure" is made of, and what
 lets somebody step away from a battle without abandoning the seat and
-stalling everybody else. Only the DM's panel was ever rendered, so the
-right existed and the control did not.
+stalling everybody else.
 
 One row per combatant this viewer sits in -- a Games Master session's fight
-seats the whole party to its player (#762) -- posting to the same endpoint the
-desk does. Plain form, no script, like the desk: the
-panel is drawn from stored state, so the reload the post causes is the
-update.
+seats the whole party to its player (#762) -- posting to the same endpoint
+the runner's panel does, with the same row. Plain form, no script: the panel
+is drawn from stored state, so the reload the post causes is the update.
 {% endcomment %}
 <div class="battle-panel battle-control-panel" id="battle-my-control">
-    <h2>Your figure{{ my_seat_summaries|length|pluralize }}</h2>
+    {% help_heading 2 my_figures_heading "my_figures" my_figures_help %}
     <p class="control-lede">{{ my_figures_lede }}</p>
     <ul class="control-combatants">
-        {% for my_seat_summary in my_seat_summaries %}
-        <li class="control-combatant" data-combatant="{{ my_seat_summary.combatant_id }}">
-            <span class="control-combatant-name">{{ my_seat_summary.display_name }}</span>
-            <span class="control-combatant-line">{{ my_seat_summary.control_line }}</span>
-            <form method="post"
-                  action="{% url 'battle:combatant-control' battle.pk my_seat_summary.combatant_id %}"
-                  class="control-combatant-form">
-                {% csrf_token %}
-                <label class="control-combatant-label">
-                    <span class="sr-only">Who decides for {{ my_seat_summary.display_name }}</span>
-                    <select name="control_mode">
-                        {% for value, label in combatant_modes %}
-                        <option value="{{ value }}"
-                                {% if my_seat_summary.control_mode == value %}selected{% endif %}>
-                            {{ label }}
-                        </option>
-                        {% endfor %}
-                    </select>
-                </label>
-                <button type="submit" class="battle-button battle-button-outline">
-                    Set
-                </button>
-            </form>
-        </li>
-        {% endfor %}
+        {% for seat in my_seat_summaries %}{% include "battle/_player_row.html" %}{% endfor %}
     </ul>
 </div>
 {% endif %}

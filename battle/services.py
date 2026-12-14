@@ -14,6 +14,7 @@ import json
 import random
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import asdict, dataclass, replace
+from types import SimpleNamespace
 from typing import Any, Concatenate
 
 from django.db import transaction
@@ -765,6 +766,34 @@ def _subset_of_roster(
     return named
 
 
+def _slots_in_range(argument: str, slots: tuple[int, ...], size: int) -> frozenset[int]:
+    """``slots`` as a set, checked to index only figures that exist.
+
+    Args:
+        argument: The :func:`create_battle` argument ``slots`` came in, for
+            the error.
+        slots: Indexes the caller singles out.
+        size: How many figures of that kind the roster has.
+
+    Returns:
+        ``slots`` as a frozenset.
+
+    Raises:
+        ValueError: a slot outside ``range(size)``, a caller's mistake rather
+            than anything a user can do.
+    """
+    named = frozenset(slots)
+    strays = sorted(slot for slot in named if not 0 <= slot < size)
+    if strays:
+        raise ValueError(f"{argument} names no figure at {strays} of {size}")
+    return named
+
+
+def _mode_for(by_hand: bool) -> str:
+    """The mode a new figure is created with: a person's, or the AI's."""
+    return control.MANUAL if by_hand else control.AUTOMATIC
+
+
 def create_battle(
     user,
     *,
@@ -781,10 +810,11 @@ def create_battle(
     character_ids: tuple[int, ...] = (),
     seated_character_ids: tuple[int, ...] = (),
     manual_character_ids: tuple[int, ...] = (),
+    manual_fighter_slots: tuple[int, ...] = (),
+    manual_beast_slots: tuple[int, ...] = (),
     player_seats: int = 0,
     auto_start: bool = False,
     rules_profile: str = TARMAR_PROFILE,
-    control_mode: str = control.AUTOMATIC,
     fighter_teams: tuple[str, ...] = (),
     character_teams: tuple[str, ...] = (),
     beast_teams: tuple[str, ...] = (),
@@ -832,14 +862,17 @@ def create_battle(
     characters (#853).
 
     A seat says who plays a figure, not how: ``manual_character_ids``, also a
-    subset of ``character_ids``, are the figures played by hand (#308) rather
-    than inheriting the battle's mode, written on the figure at its creation
-    so the log opens with no change of control (#202 review). The two are
-    separate on Spencer's ruling of 2026-12-08 (#252): a held seat under an
-    automatic battle is the AI's to play until its holder takes it by hand.
-    The quick start and a session's fight ask for both, each for its own
-    seated characters; the full setup asks for none, so the battle keeps the
-    mode its maker chose.
+    subset of ``character_ids``, are the figures played by hand (#308);
+    ``manual_fighter_slots`` (indexes into the generated fighters) and
+    ``manual_beast_slots`` (indexes into the combined beast order, slugs then
+    random specs, as :func:`resolve_beasts` draws them) say the same of the
+    other kinds. Every other figure is the AI's. Each row's mode is written
+    at its creation, so the log opens with no change of control (#202
+    review), and there is no battle-wide mode to follow (#337). Seat and
+    mode are separate on Spencer's ruling of 2026-12-08 (#252): a held seat
+    the AI plays is still its holder's. Nobody but a Game Master may play
+    another player's character by hand without its owner in the seat: that
+    character is its owner's or the AI's (#337).
 
     ``keep_generated`` False rolls the generated fighters without saving a
     ``Character`` row for them, as a guest's are (#305): a Games Master
@@ -877,8 +910,9 @@ def create_battle(
     Raises:
         ValueError: when the combined field size is out of bounds, the
             difficulty band is unknown, a character is not seatable by this
-            user (or named twice), or the profile is one this app cannot
-            persist.
+            user (or named twice), a manual slot names no figure, a player
+            would seat another account in one of their characters, or the
+            profile is one this app cannot persist.
         Beast.DoesNotExist: for an unknown beast slug or unmatchable filter.
 
     ``user`` is ``None`` for a guest's battle (issue #305), and then
@@ -913,6 +947,16 @@ def create_battle(
     hand_played = _subset_of_roster(
         "manual_character_ids", manual_character_ids, character_ids
     )
+    game_master = is_dm(user)
+    if not game_master and any(
+        character.pk in seated and character.user_id != getattr(user, "pk", None)
+        for character in picked_characters
+    ):
+        # Players are held to the rules (Spencer's #252 ruling 3, kept by
+        # #337): a player's battle fights another player's character as a
+        # copy and seats nobody else in it. Only a Game Master may seat a
+        # character's owner in his battle.
+        raise BattleRefusal(refusal_words().services.not_yours_to_seat)
     if seed is None:
         seed = random.randrange(SEED_RANGE)
     roster_rng = random.Random(seed)
@@ -924,6 +968,12 @@ def create_battle(
         random_specs=random_beast_specs,
         rng=roster_rng,
     )
+    hand_played_fighters = _slots_in_range(
+        "manual_fighter_slots", manual_fighter_slots, count
+    )
+    hand_played_beasts = _slots_in_range(
+        "manual_beast_slots", manual_beast_slots, len(beasts)
+    )
     total = count + len(picked_characters) + len(beasts) + player_seats
     if not MIN_COMBATANTS <= total <= MAX_COMBATANTS:
         raise BattleRefusal(
@@ -933,7 +983,6 @@ def create_battle(
         )
     is_lobby = player_seats > 0
     arena_radius = max(MIN_ARENA_RADIUS, total)
-    game_master = is_dm(user)
     battle = Battle.objects.create(
         name=name,
         seed=seed,
@@ -942,9 +991,6 @@ def create_battle(
         status=Battle.STATUS_LOBBY if is_lobby else Battle.STATUS_SETUP,
         auto_start=auto_start and is_lobby,
         rules_profile=rules_profile,
-        # The battle's default answer to "who decides?" (#308); every
-        # combatant inherits it until one is given a mode of its own.
-        control_mode=control.clean_mode(control_mode),
         # Coordinator's ruling under the standing rule (#750/#751); Spencer
         # may overrule. See the docstring.
         writes_to_records=(
@@ -983,6 +1029,7 @@ def create_battle(
             character=generated.character if generated.character.pk else None,
             display_name=generated.display_name,
             team=_team_at(fighter_teams, index),
+            control_mode=_mode_for(index in hand_played_fighters),
         )
         position = positions[index]
         facing = hexes.direction_towards(position, (0, 0))
@@ -1004,9 +1051,7 @@ def create_battle(
             or (user is not None and character.user_id == user.pk),
             team=_team_at(character_teams, picked_index),
             player_id=character.user_id if character.pk in seated else None,
-            control_mode=(
-                control.MANUAL if character.pk in hand_played else control.INHERIT
-            ),
+            control_mode=_mode_for(character.pk in hand_played),
         )
         position = positions[count + picked_index]
         facing = hexes.direction_towards(position, (0, 0))
@@ -1036,6 +1081,7 @@ def create_battle(
             beast=beast,
             display_name=display_name,
             team=_team_at(beast_teams, beast_index),
+            control_mode=_mode_for(beast_index in hand_played_beasts),
         )
         position = positions[count + len(picked_characters) + beast_index]
         facing = hexes.direction_towards(position, (0, 0))
@@ -1051,6 +1097,8 @@ def create_battle(
             is_open_seat=True,
             display_name=words().services.open_seat.format(number=seat_index + 1),
             team=_team_at(seat_teams, seat_index),
+            # The AI's until somebody claims it, which writes manual.
+            control_mode=control.AUTOMATIC,
         )
     if is_lobby:
         # No engine state yet: seats are unsettled. start_battle assembles
@@ -1098,6 +1146,177 @@ def holds_draft[**Params, Result](
             return change(draft, *args, **kwargs)
 
     return held
+
+
+#: A draft roster entry that is a fighter generated from an archetype.
+FIGHTER_ENTRY = "fighter"
+#: A draft roster entry that is a beast picked from the bestiary.
+BEAST_ENTRY = "beast"
+#: A draft roster entry that is a beast drawn when the battle starts.
+RANDOM_BEAST_ENTRY = "random_beast"
+#: A draft roster entry that is a saved character.
+CHARACTER_ENTRY = "character"
+#: A draft roster entry that is a place a player takes in the lobby.
+OPEN_SEAT_ENTRY = "open_seat"
+#: Every kind of draft roster entry, by name, for the setup's templates.
+ENTRY_KINDS = SimpleNamespace(
+    fighter=FIGHTER_ENTRY,
+    beast=BEAST_ENTRY,
+    random_beast=RANDOM_BEAST_ENTRY,
+    character=CHARACTER_ENTRY,
+    open_seat=OPEN_SEAT_ENTRY,
+)
+
+
+def offered_plays(
+    kind: str, *, owner_id: int | None, maker_id: int | None, maker_is_dm: bool
+) -> tuple[str, ...]:
+    """Who the draft's maker may name to play an entry of ``kind`` (#337).
+
+    Players are held to the rules and a Game Master may override. Anyone may
+    give a generated fighter or a beast to the AI or play it by hand. The
+    maker's own character goes to the maker or the AI. In a Game Master's
+    battle his player's character goes to its owner, to him, or to the AI,
+    its owner by default, which seats the owner when the battle starts. That
+    default is the coordinator's reading of #337 over the words of #252
+    ruling 3 (2026-12-13), and is Spencer's to confirm. In a player's battle another player's character fights only as a copy
+    and seats nobody (Spencer's #252 ruling 3): the AI plays it, or the
+    maker does, since a copy writes to no record. Whoever takes an open
+    place plays it, so an open place offers nothing.
+
+    Args:
+        kind: The entry's ``kind``.
+        owner_id: The saved character's owner, for a character entry.
+        maker_id: The draft's maker; ``None`` for a guest.
+        maker_is_dm: Whether the maker is a Game Master account.
+
+    Returns:
+        The choices, the entry's default (:func:`default_plays`) first.
+    """
+    if kind == OPEN_SEAT_ENTRY:
+        return ()
+    if kind != CHARACTER_ENTRY:
+        return (control.PLAYS_AI, control.PLAYS_RUNNER)
+    if maker_id is not None and owner_id == maker_id:
+        return (control.PLAYS_OWNER, control.PLAYS_AI)
+    if maker_is_dm:
+        return (control.PLAYS_OWNER, control.PLAYS_RUNNER, control.PLAYS_AI)
+    return (control.PLAYS_AI, control.PLAYS_RUNNER)
+
+
+def default_plays(
+    kind: str, *, owner_id: int | None, maker_id: int | None, maker_is_dm: bool
+) -> str:
+    """Who plays an entry of ``kind`` until its maker says otherwise.
+
+    The first of :func:`offered_plays`: a saved character arrives with its
+    owner when the maker owns it or is a Game Master, and otherwise with
+    the AI, as do a fighter and a beast. An open place names nobody (``""``).
+    """
+    offered = offered_plays(
+        kind, owner_id=owner_id, maker_id=maker_id, maker_is_dm=maker_is_dm
+    )
+    return offered[0] if offered else ""
+
+
+@dataclass(frozen=True)
+class DraftPlayers:
+    """What a draft's maker may name to play each of its entries (#337).
+
+    One read of the facts :func:`offered_plays` turns on: who made the
+    draft, whether that account is a Game Master's, and who owns each
+    character on the roster.
+    """
+
+    maker_id: int | None
+    maker_is_dm: bool
+    #: Each roster character's owner, by the character's id; an entry that
+    #: names no character looks up ``None`` and finds no owner.
+    owners: dict[int | None, int]
+
+    @classmethod
+    def of(cls, draft: BattleDraft, entries: list[dict]) -> DraftPlayers:
+        """The rules for ``draft``, its maker read from the draft itself.
+
+        Args:
+            draft: The draft.
+            entries: The roster entries whose characters' owners to read.
+
+        Returns:
+            The draft's players.
+        """
+        character_ids = [
+            entry.get("character_id")
+            for entry in entries
+            if entry.get("kind") == CHARACTER_ENTRY
+        ]
+        return cls(
+            maker_id=draft.created_by_id,
+            maker_is_dm=is_dm(draft.created_by),
+            owners=dict(
+                Character.objects.filter(pk__in=character_ids).values_list(
+                    "pk", "user_id"
+                )
+            ),
+        )
+
+    def offered(self, entry: dict) -> tuple[str, ...]:
+        """:func:`offered_plays` for ``entry``."""
+        return offered_plays(
+            entry.get("kind", ""),
+            owner_id=self.owners.get(entry.get("character_id")),
+            maker_id=self.maker_id,
+            maker_is_dm=self.maker_is_dm,
+        )
+
+    def plays(self, entry: dict) -> str:
+        """Who plays ``entry``: the maker's choice, else its default.
+
+        An entry stored before #337, or added without a choice (a party's
+        import among them), holds no :data:`battle.control.PLAYS_KEY` and
+        reads as the first it is offered.
+        """
+        offered = self.offered(entry)
+        return entry.get(control.PLAYS_KEY) or (offered[0] if offered else "")
+
+    def with_plays(self, entry: dict, plays: str) -> dict:
+        """``entry`` with ``plays`` recorded, once it is one offered.
+
+        Raises:
+            BattleRefusal: ``plays`` is not among :meth:`offered`.
+        """
+        if plays not in self.offered(entry):
+            raise BattleRefusal(refusal_words().services.not_a_player_choice)
+        return {**entry, control.PLAYS_KEY: plays}
+
+
+@holds_draft
+def set_draft_entry_player(draft: BattleDraft, index: int, plays: str) -> None:
+    """Name who plays one roster entry, by roster position (#337, #338).
+
+    The setup page's only write of a line's player, made by the draft's
+    maker (the view lets nobody else at the draft). What may be chosen is
+    read from that maker (:class:`DraftPlayers`, :func:`offered_plays`): a
+    player gives another player's character, a copy in their battle, to the
+    AI or plays it themselves; a Game Master gives his player's to its
+    owner, himself, or the AI.
+
+    Args:
+        draft: The draft.
+        index: The entry's roster position.
+        plays: One of :data:`battle.control.PLAYS_CHOICES`.
+
+    Raises:
+        BattleRefusal: for a position the roster does not have, or a choice
+            not offered for that entry.
+    """
+    roster = list(draft.roster_json or [])
+    if not 0 <= index < len(roster):
+        raise BattleRefusal(refusal_words().services.no_such_muster_entry)
+    entry = dict(roster[index])
+    roster[index] = DraftPlayers.of(draft, [entry]).with_plays(entry, plays)
+    draft.roster_json = roster
+    draft.save(update_fields=["roster_json", "updated_at"])
 
 
 @holds_draft
@@ -1218,7 +1437,7 @@ def import_party_into_draft(draft: BattleDraft, user, party_id: int) -> dict:
     mustered = {
         entry.get("character_id")
         for entry in draft.roster_json or []
-        if entry.get("kind") == "character"
+        if entry.get("kind") == CHARACTER_ENTRY
     }
     importable = [pk for pk in member_ids if pk in seatable and pk not in mustered]
     hidden = sum(1 for pk in member_ids if pk not in visible)
@@ -1242,7 +1461,7 @@ def import_party_into_draft(draft: BattleDraft, user, party_id: int) -> dict:
         )
     team = add_draft_team(draft, party.name)
     roster.extend(
-        {"kind": "character", "character_id": pk, "team": team} for pk in importable
+        {"kind": CHARACTER_ENTRY, "character_id": pk, "team": team} for pk in importable
     )
     draft.roster_json = roster
     draft.save(update_fields=["roster_json", "updated_at"])
@@ -1267,6 +1486,7 @@ def add_draft_entry(
     difficulty: str = "",
     character_id: int | None = None,
     team: str = "",
+    plays: str = "",
 ) -> None:
     """Validate one muster entry and append it to the draft's roster.
 
@@ -1275,11 +1495,13 @@ def add_draft_entry(
     :func:`draft_create_kwargs` knows how to compile. ``user`` is the DM
     doing the adding; character entries are checked against what *they* may
     seat (:func:`seatable_characters`), the same check ``create_battle``
-    repeats at start.
+    repeats at start. ``plays`` names who plays the entry (#337), one of
+    :func:`offered_plays`; empty leaves the entry's default
+    (:func:`default_plays`).
 
     Raises:
         ValueError: for a full muster, an unknown kind, or invalid entry
-            parameters (bad archetype, beast, filter, or character).
+            parameters (bad archetype, beast, filter, character, or player).
     """
     roster = list(draft.roster_json or [])
     if len(roster) >= MAX_COMBATANTS:
@@ -1288,26 +1510,30 @@ def add_draft_entry(
         )
     if team and team not in (draft.teams_json or []):
         raise BattleRefusal(refusal_words().services.no_such_team)
-    if kind == "fighter":
+    if kind == FIGHTER_ENTRY:
         if archetype not in ARCHETYPES:
             raise BattleRefusal(refusal_words().services.unknown_archetype)
-        entry = {"kind": "fighter", "archetype": archetype}
-    elif kind == "beast":
+        entry = {"kind": FIGHTER_ENTRY, "archetype": archetype}
+    elif kind == BEAST_ENTRY:
         if not Beast.objects.filter(slug=slug).exists():
             raise BattleRefusal(refusal_words().services.no_such_beast)
-        entry = {"kind": "beast", "slug": slug}
-    elif kind == "random_beast":
+        entry = {"kind": BEAST_ENTRY, "slug": slug}
+    elif kind == RANDOM_BEAST_ENTRY:
         if category and category not in dict(CATEGORY_CHOICES):
             raise BattleRefusal(refusal_words().services.unknown_beast_category)
         if difficulty and difficulty not in DIFFICULTY_BANDS:
             raise BattleRefusal(refusal_words().services.unknown_difficulty_band)
-        entry = {"kind": "random_beast", "category": category, "difficulty": difficulty}
-    elif kind == "character":
+        entry = {
+            "kind": RANDOM_BEAST_ENTRY,
+            "category": category,
+            "difficulty": difficulty,
+        }
+    elif kind == CHARACTER_ENTRY:
         character = seatable_characters(user).filter(pk=character_id).first()
         if character is None:
             raise BattleRefusal(refusal_words().services.not_a_seatable_character)
         already = any(
-            existing.get("kind") == "character"
+            existing.get("kind") == CHARACTER_ENTRY
             and existing.get("character_id") == character.pk
             for existing in roster
         )
@@ -1315,13 +1541,15 @@ def add_draft_entry(
             raise BattleRefusal(
                 refusal_words().services.already_on_muster.format(name=character.name)
             )
-        entry = {"kind": "character", "character_id": character.pk}
-    elif kind == "open_seat":
-        entry = {"kind": "open_seat"}
+        entry = {"kind": CHARACTER_ENTRY, "character_id": character.pk}
+    elif kind == OPEN_SEAT_ENTRY:
+        entry = {"kind": OPEN_SEAT_ENTRY}
     else:
         raise BattleRefusal(refusal_words().services.unknown_roster_entry_kind)
     if team:
         entry["team"] = team
+    if plays:
+        entry = DraftPlayers.of(draft, [entry]).with_plays(entry, plays)
     roster.append(entry)
     draft.roster_json = roster
     draft.save(update_fields=["roster_json", "updated_at"])
@@ -1351,8 +1579,9 @@ def makers_own_character_ids(
     characters from the start, so a Game Master who opens it reads the
     maker's name on those cards rather than "played by you". Anyone else's
     character on the roster -- a Game Master's player's, or a copy of a
-    public one -- stays unseated until its owner joins. A guest's draft holds
-    no saved characters (#305) and has no account to seat.
+    public one -- is seated to its owner only when its entry names the owner
+    to play it (:func:`draft_create_kwargs`, #337). A guest's draft holds no
+    saved characters (#305) and has no account to seat.
 
     Args:
         draft: The draft being started.
@@ -1381,49 +1610,80 @@ def draft_create_kwargs(draft: BattleDraft) -> dict:
     ``resolve_beasts``'s slug/spec split, and character entries pass as
     ``character_ids`` for seat-time snapshotting.
 
-    The maker's own characters among them are seated to the maker
-    (``seated_character_ids``, :func:`makers_own_character_ids`), on
-    Spencer's ruling of 2026-12-08 (#252); nobody's figure is set to be
-    played by hand, so the battle keeps the mode the draft names.
+    Who plays each entry (:meth:`DraftPlayers.plays`, #337) compiles into the
+    figures' seats and modes: a character its owner plays is seated to the
+    owner and played by hand; a figure its runner plays is played by hand
+    with nobody seated in it; the AI plays the rest. The maker's own
+    characters are seated to the maker whoever plays them
+    (:func:`makers_own_character_ids`, Spencer's ruling of 2026-12-08,
+    #252), so one the maker gives the AI is still theirs on the card.
     """
     fighters: list[str] = []
     fighter_teams: list[str] = []
+    manual_fighters: list[int] = []
     slugs: list[str] = []
     slug_teams: list[str] = []
+    manual_slugs: list[int] = []
     specs: list[tuple[str, str]] = []
     spec_teams: list[str] = []
+    manual_specs: list[int] = []
     character_ids: list[int] = []
     character_teams: list[str] = []
+    owners_play: set[int] = set()
+    manual_characters: list[int] = []
     seat_teams: list[str] = []
-    for entry in draft.roster_json or []:
+    roster = draft.roster_json or []
+    players = DraftPlayers.of(draft, roster)
+    for entry in roster:
         kind = entry.get("kind")
         team = entry.get("team", "")
-        if kind == "fighter":
+        plays = players.plays(entry)
+        by_hand = plays in (control.PLAYS_RUNNER, control.PLAYS_OWNER)
+        if kind == FIGHTER_ENTRY:
+            if by_hand:
+                manual_fighters.append(len(fighters))
             fighters.append(entry["archetype"])
             fighter_teams.append(team)
-        elif kind == "beast":
+        elif kind == BEAST_ENTRY:
+            if by_hand:
+                manual_slugs.append(len(slugs))
             slugs.append(entry["slug"])
             slug_teams.append(team)
-        elif kind == "random_beast":
+        elif kind == RANDOM_BEAST_ENTRY:
+            if by_hand:
+                manual_specs.append(len(specs))
             specs.append((entry.get("category", ""), entry.get("difficulty", "")))
             spec_teams.append(team)
-        elif kind == "character":
+        elif kind == CHARACTER_ENTRY:
+            if plays == control.PLAYS_OWNER:
+                owners_play.add(entry["character_id"])
+            if by_hand:
+                manual_characters.append(entry["character_id"])
             character_ids.append(entry["character_id"])
             character_teams.append(team)
-        elif kind == "open_seat":
+        elif kind == OPEN_SEAT_ENTRY:
             seat_teams.append(team)
+    makers_own = set(makers_own_character_ids(draft, character_ids))
     return {
         "name": draft.name.strip(),
         "seed": draft.seed,
         "rules_profile": draft.rules_profile,
         "auto_start": draft.auto_start,
-        "control_mode": draft.control_mode,
         "count": len(fighters),
         "archetypes": tuple(fighters) or ARCHETYPES,
         "beast_slugs": tuple(slugs),
         "random_beast_specs": tuple(specs),
         "character_ids": tuple(character_ids),
-        "seated_character_ids": makers_own_character_ids(draft, character_ids),
+        "seated_character_ids": tuple(
+            pk for pk in character_ids if pk in makers_own or pk in owners_play
+        ),
+        "manual_character_ids": tuple(manual_characters),
+        "manual_fighter_slots": tuple(manual_fighters),
+        # resolve_beasts drafts slugs first, then the random specs, so a
+        # spec's slot counts on from the last slug.
+        "manual_beast_slots": tuple(
+            manual_slugs + [len(slugs) + slot for slot in manual_specs]
+        ),
         "player_seats": len(seat_teams),
         "fighter_teams": tuple(fighter_teams),
         "character_teams": tuple(character_teams),
@@ -1439,15 +1699,11 @@ def draft_create_kwargs(draft: BattleDraft) -> dict:
 
 
 @holds_draft
-def start_draft(
-    draft: BattleDraft, *, manual_character_ids: tuple[int, ...] = ()
-) -> Battle:
+def start_draft(draft: BattleDraft) -> Battle:
     """Create the battle a draft describes, then retire the draft.
 
-    The maker sits in their own characters (:func:`draft_create_kwargs`,
-    #252). ``manual_character_ids`` is :func:`create_battle`'s: the quick
-    start's own character is played by hand (#202, #237), a choice the quick
-    start makes and the full setup does not.
+    Who sits in and plays each figure is the draft's entries' to say
+    (:func:`draft_create_kwargs`, #252, #337).
 
     Held (:func:`holds_draft`): a second press of "Begin the battle" waits
     for the first, then finds the draft gone and builds nothing (#832).
@@ -1464,10 +1720,7 @@ def start_draft(
     if not draft.name.strip():
         raise DraftFieldError(refusal_words().services.battle_needs_name, field="name")
     battle = create_battle(
-        draft.created_by,
-        guest_key=draft.guest_key,
-        manual_character_ids=manual_character_ids,
-        **draft_create_kwargs(draft),
+        draft.created_by, guest_key=draft.guest_key, **draft_create_kwargs(draft)
     )
     draft.delete()
     return battle
@@ -1583,12 +1836,13 @@ def quick_start(user, *, character_id: int, rules_profile: str) -> Battle:
             name=name[: column_length(Battle, "name")],
             seed=seed,
             rules_profile=rules_profile,
-            control_mode=control.AUTOMATIC,
             writes_to_records=False,
         )
-        add_draft_entry(draft, user, kind="character", character_id=character.pk)
-        add_draft_entry(draft, user, kind="beast", slug=beast.slug)
-        battle = start_draft(draft, manual_character_ids=(character.pk,))
+        # The character arrives with its owner, who plays it by hand
+        # (#202, #237); the beast with the AI (default_plays, #337).
+        add_draft_entry(draft, user, kind=CHARACTER_ENTRY, character_id=character.pk)
+        add_draft_entry(draft, user, kind=BEAST_ENTRY, slug=beast.slug)
+        battle = start_draft(draft)
     return battle
 
 
@@ -1631,7 +1885,7 @@ def _drop_seat_rulings(battle: Battle, seat: BattleCombatant) -> list[str]:
 
     A Game Master's ruling names a figure: a pair marked "HTH by agreement"
     (#867), a lifted magic bound (#37), a granted working (#208), the seat's
-    own answer to who decides (#308). A seat that is emptied, claimed or
+    own player, set back to the AI (#308, #337). A seat that is emptied, claimed or
     taken off the roster before the fight holds another figure next, or
     none, so the rulings go with the figure they were made for rather than
     passing to whoever sits there next (tarmar-studio #211). Rulings on the
@@ -1645,7 +1899,7 @@ def _drop_seat_rulings(battle: Battle, seat: BattleCombatant) -> list[str]:
     Returns:
         The ``Battle`` fields changed, for the caller's save.
     """
-    seat.control_mode = control.INHERIT
+    seat.control_mode = control.AUTOMATIC
     changed = []
     for ruling in SEAT_RULINGS:
         record = ruling.of(battle)
@@ -1763,10 +2017,9 @@ def claim_seat(
             battle.save(update_fields=changed)
         # Claiming a seat *is* the statement "I will play this one" (#308),
         # so it writes the mode down instead of leaving it to be inferred
-        # from ``player`` later. That keeps #250/#305 seated play working
-        # in an otherwise automatic battle, and — because it is an override
-        # rather than a shape — lets the player hand the figure to the AI
-        # afterwards without giving up the seat.
+        # from ``player`` later. That keeps #250/#305 seated play working,
+        # and -- because the mode is separate from the seat -- lets the
+        # player hand the figure to the AI afterwards without giving it up.
         seat.control_mode = control.MANUAL
         seat.save()
     return seat
@@ -1804,9 +2057,9 @@ def release_seat(
         seat.character = None
         seat.is_ready = False
         seat.is_saved_character = False
-        # The claim's override goes with the claim, with every other ruling
-        # for the figure: an empty seat has no owner of its own and follows
-        # the battle again (#308, #211).
+        # The claim's player goes with the claim, with every other ruling
+        # for the figure: an empty seat has nobody to play it, and goes back
+        # to the AI until somebody claims it (#308, #211, #337).
         changed = _drop_seat_rulings(battle, seat)
         seat.snapshot_json = {}
         seat.display_name = _display_name_for(
@@ -2614,9 +2867,8 @@ def manual_controllers(battle: Battle) -> dict:
     """Every combatant the turn must stop for, mapped to who decides it.
 
     The one place "is this combatant played by a person?" is answered
-    (#308). It is a *mode* now, not a shape: a row is manual because
-    somebody set it manual, or because the battle's default is manual and
-    the row has no mode of its own. Before this, the answer was
+    (#308). It is a *mode* now, not a shape: a row is manual because it was
+    created or set manual, and each row has its own (#337). Before this, the answer was
     ``player_id is not None``, which had two faults — it could not express
     "the AI runs my seat for a while", and it silently missed a guest's
     seat (#305 put the guest's key on ``guest_key``, not on ``player``), so
@@ -2696,56 +2948,6 @@ def _settle_control_change(
     if not changed:
         return _control_event(battle, message, payload)
     return _clear_seated_choices(battle, message, payload, changed=changed)
-
-
-def set_battle_control_mode(
-    battle_id: int, mode: str, *, actor: Actor, apply_to_all: bool = False
-) -> tuple[Battle, BattleEvent | None]:
-    """Set the battle's default control mode (issue #308).
-
-    The default is inherited by every combatant that has no mode of its
-    own. ``apply_to_all`` is the "set them all to X" action Spencer asked
-    for, expressed the plain way: it *clears* the per-combatant overrides
-    rather than stamping the mode on every row. Stamping would leave a
-    battle that looks uniform but ignores its own default forever; clearing
-    leaves one that says what it is — everybody follows the battle.
-
-    A seat somebody holds keeps its own mode unless ``actor`` may act for
-    it (:func:`battle.access.decides_for`, issue #180): a held seat belongs
-    to its holder, so the maker's "set them all" reaches the unseated
-    figures and leaves the seated players as they chose, while a Game
-    Master's reaches every row.
-
-    Args:
-        battle_id: The battle.
-        mode: ``automatic`` or ``manual``.
-        actor: Who is setting it; already allowed to run the battle.
-        apply_to_all: Clear the per-combatant overrides this actor may clear.
-
-    Raises:
-        ValueError: for a mode that is not automatic or manual.
-    """
-    mode = control.clean_mode(mode)
-    with transaction.atomic():
-        battle = Battle.objects.select_for_update().get(pk=battle_id)
-        manual_before = set(manual_controllers(battle))
-        battle.control_mode = mode
-        if apply_to_all:
-            overridden = battle.combatants.exclude(control_mode=control.INHERIT)
-            kept = [
-                combatant.pk
-                for combatant in overridden.select_related("player")
-                if not decides_for(actor, battle, combatant)
-            ]
-            overridden.exclude(pk__in=kept).update(control_mode=control.INHERIT)
-        event = _settle_control_change(
-            battle,
-            manual_before,
-            control.battle_change_message(mode, applied_to_all=apply_to_all),
-            {"control_mode": mode, "scope": "battle", "applied_to_all": apply_to_all},
-        )
-        battle.save()
-    return battle, event
 
 
 def set_hth_agreement(
@@ -3469,15 +3671,19 @@ def set_working_granted(
 def set_combatant_control_mode(
     battle_id: int, combatant_id: int, mode: str
 ) -> tuple[Battle, BattleCombatant, BattleEvent | None]:
-    """Set one combatant's control mode, or hand it back to the battle (#308).
+    """Name who plays one combatant: its person, or the AI (#308, #337).
 
-    ``mode`` may be :data:`battle.control.INHERIT` (the empty string), which
-    removes the override rather than choosing a mode — the difference
-    matters, because a row that merely *agrees* with the battle today should
-    still follow it when the battle changes tomorrow.
+    The one write of a started battle's combatant mode, apart from claiming
+    and releasing a lobby seat. Who may call it is
+    :func:`battle.access.decides_for`, which the view asks first: a held
+    seat's holder or a Game Master, an unseated figure's runner. ``manual``
+    hands the figure to the person :func:`battle.control.owner_label` names
+    (the seat's holder, or whoever runs the battle); ``automatic`` to the
+    AI, a held seat keeping its holder.
 
     Raises:
-        ValueError: for an unknown mode, or a combatant not in this battle.
+        BattleRefusal: for a mode that is not automatic or manual, or a
+            combatant not in this battle.
     """
     mode = control.clean_combatant_mode(mode)
     with transaction.atomic():
@@ -3498,7 +3704,6 @@ def set_combatant_control_mode(
                 "control_mode": mode,
                 "scope": "combatant",
                 "combatant_id": combatant.pk,
-                "effective": control.effective_mode(battle, combatant),
             },
         )
         battle.save()

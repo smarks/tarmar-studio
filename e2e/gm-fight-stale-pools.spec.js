@@ -65,13 +65,13 @@ Character.objects.filter(pk=${characterId}).update(fatigue_damage=1)
 function seedPausedManualFight(name) {
     const output = readDjangoShell(`
 from django.contrib.auth import get_user_model
-from battle import control
 from battle.models import Battle
-from battle.services import advance_turn, create_battle
+from battle.services import advance_turn
+from battle.tests.played_by_hand import create_battle_played_by_hand
 from common.test_helpers import create_character
 user = get_user_model().objects.get(username=${JSON.stringify(TEST_ADMIN.username)})
 character = create_character(user, name=${JSON.stringify(name)})
-battle = create_battle(user, name=${JSON.stringify(`${name} duel`)}, count=1, seed=3, character_ids=(character.pk,), control_mode=control.MANUAL)
+battle = create_battle_played_by_hand(user, name=${JSON.stringify(`${name} duel`)}, count=1, seed=3, character_ids=(character.pk,))
 battle, _events = advance_turn(battle.pk)
 assert battle.status == Battle.STATUS_AWAITING, battle.status
 print('BATTLE', battle.pk, 'CHARACTER', character.pk)
@@ -88,13 +88,13 @@ print('BATTLE', battle.pk, 'CHARACTER', character.pk)
 function seedFightWithOneChoiceStored(first, second) {
     const output = readDjangoShell(`
 from django.contrib.auth import get_user_model
-from battle import control
 from battle.models import Battle
-from battle.services import advance_turn, create_battle, record_player_action
+from battle.services import advance_turn, record_player_action
+from battle.tests.played_by_hand import create_battle_played_by_hand
 from common.test_helpers import create_character
 user = get_user_model().objects.get(username=${JSON.stringify(TEST_ADMIN.username)})
 characters = [create_character(user, name=name) for name in (${JSON.stringify(first)}, ${JSON.stringify(second)})]
-battle = create_battle(user, name=${JSON.stringify(`${first} and ${second}`)}, count=1, seed=3, character_ids=tuple(character.pk for character in characters), control_mode=control.MANUAL)
+battle = create_battle_played_by_hand(user, name=${JSON.stringify(`${first} and ${second}`)}, count=1, seed=3, character_ids=tuple(character.pk for character in characters))
 battle, _events = advance_turn(battle.pk)
 pending = battle.pending_input_json
 option = pending['candidates'][0]

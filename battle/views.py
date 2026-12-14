@@ -109,11 +109,16 @@ from .refusal_words import refusal_words
 from .refusals import BattleRefusal
 from .services import (
     BARE_HANDED_KEY,
+    BEAST_ENTRY,
+    CHARACTER_ENTRY,
+    FIGHTER_ENTRY,
     MAX_COMBATANTS,
     MAX_TEAM_NAME,
     MENU_TOKEN_KEY,
     MIN_COMBATANTS,
     NO_MENU_SENT,
+    OPEN_SEAT_ENTRY,
+    RANDOM_BEAST_ENTRY,
     StalePools,
     add_draft_entry,
     add_draft_team,
@@ -137,8 +142,8 @@ from .services import (
     return_seat,
     runs_the_seats,
     seatable_characters,
-    set_battle_control_mode,
     set_combatant_control_mode,
+    set_draft_entry_player,
     set_entry_team,
     set_hth_agreement,
     set_magic_bounds_lifted,
@@ -437,11 +442,6 @@ def _clean_draft_profile(value) -> str:
     return profile
 
 
-def _clean_draft_control_mode(value) -> str:
-    """The battle-level control mode a setup form named (#308)."""
-    return control.clean_mode(value or control.AUTOMATIC)
-
-
 #: The draft fields the terms stage edits, with their validators. Each
 #: validator returns the value to store, raising BattleRefusal with a
 #: user-facing message otherwise. One table serves both writers — the
@@ -450,7 +450,6 @@ DRAFT_FIELD_CLEANERS = {
     "name": _clean_draft_name,
     "seed": _clean_draft_seed,
     "rules_profile": _clean_draft_profile,
-    "control_mode": _clean_draft_control_mode,
     "auto_start": _form_flag,
     # A Game Master's choice that the battle counts (#750, #751); stored for a
     # player too, and ignored when their battle is made (draft_create_kwargs).
@@ -504,12 +503,12 @@ def _muster_rows(draft: BattleDraft, actor: Actor) -> list[dict]:
     flagged ``stale`` so the page can say why the battle will not start.
     """
     roster = draft.roster_json or []
-    slugs = [entry.get("slug") for entry in roster if entry.get("kind") == "beast"]
+    slugs = [entry.get("slug") for entry in roster if entry.get("kind") == BEAST_ENTRY]
     beasts = {beast.slug: beast for beast in Beast.objects.filter(slug__in=slugs)}
     character_ids = [
         entry.get("character_id")
         for entry in roster
-        if entry.get("kind") == "character"
+        if entry.get("kind") == CHARACTER_ENTRY
     ]
     seatable = (
         seatable_characters(actor.user).select_related("user").in_bulk(character_ids)
@@ -524,10 +523,10 @@ def _muster_rows(draft: BattleDraft, actor: Actor) -> list[dict]:
             "edit_target": None,
             "team": entry.get("team", ""),
         }
-        if kind == "fighter":
+        if kind == FIGHTER_ENTRY:
             row["label"] = entry.get("archetype", "").title()
             row["note"] = words().battle_setup.fighter_note
-        elif kind == "beast":
+        elif kind == BEAST_ENTRY:
             beast = beasts.get(entry.get("slug"))
             row["label"] = beast.name if beast else entry.get("slug", "?")
             row["note"] = (
@@ -536,7 +535,7 @@ def _muster_rows(draft: BattleDraft, actor: Actor) -> list[dict]:
                 else words().battle_setup.beast_gone_note
             )
             row["stale"] = beast is None
-        elif kind == "random_beast":
+        elif kind == RANDOM_BEAST_ENTRY:
             row["label"] = words().battle_setup.random_beast_entry
             filters = [
                 label
@@ -553,7 +552,7 @@ def _muster_rows(draft: BattleDraft, actor: Actor) -> list[dict]:
                 if filters
                 else words().battle_setup.random_beast_any_note
             )
-        elif kind == "character":
+        elif kind == CHARACTER_ENTRY:
             character = seatable.get(entry.get("character_id"))
             if character is None:
                 row["label"] = words().battle_setup.unavailable_entry
@@ -661,9 +660,6 @@ def _setup_context(
     setup_url = reverse("battle:setup", args=[draft.pk])
     return {
         "setup_words": setup_words,
-        # Each input's label, by name (#333); its help is drawn beside it by
-        # the battle_help tag from the same name.
-        "control_words": words().control,
         "free_for_all": words().turn_panel.free_for_all,
         "error_field": error_field,
         # A resumed draft that already has a name is called by it (issue
@@ -711,15 +707,12 @@ def _setup_context(
         "beast_categories": CATEGORY_CHOICES,
         "difficulty_bands": list(DIFFICULTY_BANDS),
         "rules_profiles": PROFILE_CHOICES,
-        # The battle-level control default this muster will be created with
-        # (#308); per-combatant modes are set from the battle page.
-        "control_modes": control.MODE_CHOICES,
         # The saved-character shelf, a page at a time, newest first, with a
         # search that reaches every page (#864).
         "shelf_picker": setup_picker(draft, actor, "characters"),
         "setup_url": setup_url,
         "max_seed": MAX_SEED - 1,
-        "has_open_seats": any(row["kind"] == "open_seat" for row in rows),
+        "has_open_seats": any(row["kind"] == OPEN_SEAT_ENTRY for row in rows),
     }
 
 
@@ -951,7 +944,7 @@ def battle_setup_add(request, pk):
                 status=400,
             )
     actor = actor_of(request)
-    if actor.is_guest and (request.POST.get("kind") or "").strip() == "character":
+    if actor.is_guest and (request.POST.get("kind") or "").strip() == CHARACTER_ENTRY:
         return render(
             request,
             SETUP_TEMPLATE,
@@ -1133,6 +1126,41 @@ def battle_setup_entry_team(request, pk):
             request,
             SETUP_TEMPLATE,
             _setup_context(request, draft, str(move_error)),
+            status=400,
+        )
+    return redirect("battle:setup", pk=draft.pk)
+
+
+@require_POST
+@internal_errors_logged()
+@_draft_gone_is_404
+def battle_setup_entry_player(request, pk):
+    """Name who plays one roster entry, by roster position (#337, #338).
+
+    The draft's maker only (``_own_draft_or_404``); what they may name is
+    :func:`battle.services.offered_plays`, which the service enforces.
+    """
+    draft = _own_draft_or_404(request, pk)
+    try:
+        index = int(request.POST.get("index") or "")
+    except ValueError:
+        return render(
+            request,
+            SETUP_TEMPLATE,
+            _setup_context(request, draft, refusal_words().views.numeric_entry_index),
+            status=400,
+        )
+    try:
+        set_draft_entry_player(
+            draft,
+            index,
+            (request.POST.get(control.PLAYS_KEY) or "").strip(),
+        )
+    except BattleRefusal as player_error:
+        return render(
+            request,
+            SETUP_TEMPLATE,
+            _setup_context(request, draft, str(player_error)),
             status=400,
         )
     return redirect("battle:setup", pk=draft.pk)
@@ -1322,16 +1350,23 @@ def seat_summaries(battle, actor: Actor) -> list[dict]:
                 # Empty = free-for-all. A seat's team survives its claim
                 # (#275), so the lobby can say which side a seat joins.
                 "team": combatant.team,
-                # Control as a setting (#308). ``control_mode`` is the row's
-                # own answer — empty when it follows the battle — and
-                # ``effective_control_mode`` is what that resolves to, so
-                # nothing downstream has to re-implement the precedence
-                # rule. ``control_line`` is the sentence the roster card
-                # shows; ``you_decide`` says whether this viewer is the one
-                # who would be asked.
-                "control_mode": combatant.control_mode,
-                "effective_control_mode": control.effective_mode(battle, combatant),
+                # Who plays the figure (#308, #337): ``manual`` for a person,
+                # ``automatic`` for the AI, the row's one designated player,
+                # and ``is_manual``, the same answer as a flag for the page
+                # to choose by. ``control_line`` is the sentence the roster
+                # card shows; ``you_decide`` says whether this viewer is the
+                # one who would be asked; ``person_option`` is the person the
+                # figure's player menu offers, as this viewer reads it.
+                "control_mode": control.effective_mode(battle, combatant),
+                "is_manual": control.is_manual(battle, combatant),
                 "controller": control.controller_label(battle, combatant),
+                "person_option": control.person_label(
+                    battle,
+                    combatant,
+                    viewer_is_person=(
+                        actor.holds_seat(combatant) if claimed else actor.owns(battle)
+                    ),
+                ),
                 "control_line": control.mode_line(battle, combatant),
                 # What the card says instead on this viewer's own figure: the
                 # one they play by hand, or the seat they hold (#252).
@@ -1354,6 +1389,42 @@ def seat_summaries(battle, actor: Actor) -> list[dict]:
     return summaries
 
 
+def players_panel(seats: list[dict]) -> dict:
+    """The battle page's panel of who plays each figure (#308, #337).
+
+    Every figure has one designated player, a person or the AI; the panel
+    lists the figures this viewer may hand from one to the other
+    (``can_set_control``, which is :func:`battle.access.decides_for`, the
+    rule ``combatant_control`` enforces), each with a menu of the two. Read
+    off stored state, so the panel says the same thing after a reload.
+
+    Args:
+        seats: The battle's :func:`seat_summaries` for this viewer.
+
+    Returns:
+        The panel's figures (``player_rows``), its lede (``players_lede``),
+        its help (``players_help``), the menu's two modes and the AI's
+        choice (``person_mode``, ``ai_mode``, ``ai_option``).
+    """
+    said = words().control
+    waiting = sum(1 for seat in seats if seat["is_manual"])
+    lede = (
+        said.waiting_count.format(count=waiting, total=len(seats))
+        if waiting
+        else said.nothing_waits.format(advance=said.advance_turn)
+    )
+    return {
+        "player_rows": [seat for seat in seats if seat["can_set_control"]],
+        "players_lede": lede,
+        "players_help": said.players_help.format(
+            ai=said.ai_owner, advance=said.advance_turn
+        ),
+        "person_mode": control.MANUAL,
+        "ai_mode": control.AUTOMATIC,
+        "ai_option": capfirst(said.ai_owner),
+    }
+
+
 #: Each figure a sentence names in bold: the lobby's figures holding its
 #: start, and the figures a player decides for.
 BOLD_NAME_MARKUP = "<strong>{}</strong>"
@@ -1361,8 +1432,6 @@ BOLD_NAME_MARKUP = "<strong>{}</strong>"
 BOLD_NAME_SEPARATOR = ", "
 #: The placeholder a bold-names sentence fills by default.
 NAMES_PLACEHOLDER = "names"
-#: The lobby's control note's placeholder (``[lobby] control_note``).
-MODE_PLACEHOLDER = "mode"
 
 
 def with_bold_names(
@@ -1581,7 +1650,6 @@ def battle_payload(
         TURN_SO_FAR_KEY: rendered_turn_so_far(battle),
         "seats": seat_summaries(battle, actor),
         "pending": pending_payload(battle, actor),
-        "control_mode": battle.control_mode,
         # The Advance readout and the stale-pools notice, rendered for every
         # response (#842): a poll while a player's move is awaited shows the
         # notice too, and "" clears it.
@@ -2176,24 +2244,7 @@ class BattleDetailView(
         context["guest_notes"] = refusal_words().guest_notes
         context["lobby_words"] = words().lobby
         context["control_words"] = words().control
-        context["lobby_control_note"] = with_bold_names(
-            words().lobby.control_note,
-            [battle.get_control_mode_display()],
-            placeholder=MODE_PLACEHOLDER,
-        )
-        # The control desk (#308): the battle's default, and how many
-        # combatants are ignoring it. Both are read off stored state, so
-        # the panel says the same thing on a reload as it did before one.
-        context["control_modes"] = control.MODE_CHOICES
-        context["combatant_modes"] = control.COMBATANT_MODE_CHOICES
-        context["control_overrides"] = sum(
-            1 for seat in context["seats"] if seat["control_mode"]
-        )
-        context["manual_count"] = sum(
-            1
-            for seat in context["seats"]
-            if seat["effective_control_mode"] == control.MANUAL
-        )
+        context.update(players_panel(context["seats"]))
         context["my_seat"] = battle.combatants.filter(actor.seat_filter()).first()
         # The lobby's own seat, the one this viewer claimed: what its lede,
         # its claim offer and its ready toggle ask about. A maker also sits
@@ -2219,10 +2270,17 @@ class BattleDetailView(
             for seat in context["seats"]
             if seat["is_you"] and seat["can_set_control"]
         ]
+        said = words().control
         context["my_figures_lede"] = with_bold_names(
-            words().control.my_figures_lede,
+            said.my_figures_lede,
             [seat["display_name"] for seat in context["my_seat_summaries"]],
         )
+        context["my_figures_heading"] = (
+            said.my_figure_heading
+            if len(context["my_seat_summaries"]) == 1
+            else said.my_figures_heading
+        )
+        context["my_figures_help"] = said.my_figures_help.format(ai=said.ai_owner)
         # Deleting a battle (#339, item 5): the same people who may run it.
         context["can_delete"] = context["can_control"]
         # A viewer with no role in a started battle is watching (#250): the
@@ -2358,46 +2416,6 @@ def battle_advance(request, pk):
         # decorator logs and answers with the fixed sentence (#13, #39, #113).
         return _json_error(str(refusal))
     return JsonResponse(battle_payload(battle, actor, events, request))
-
-
-@require_POST
-@internal_errors_logged()
-def battle_control(request, pk):
-    """Set the battle's default control mode (#308), for whoever runs it.
-
-    ``apply_to_all`` is the "set them all to X" affordance: it clears every
-    per-combatant override so the whole roster follows the battle again.
-    A form post lands back on the page — the panel is rendered from stored
-    state, so the reload *is* the update; an XHR caller gets the usual
-    battle payload.
-    """
-    actor, battle = _actor_and_readable_battle(request, pk)
-    if not can_control(actor, battle):
-        return _refuse(
-            request, battle, refusal_words().views.control_denied, status=403
-        )
-    if not commands_foes(actor, battle):
-        return _refuse(
-            request,
-            battle,
-            refusal_words().views.foes_belong_to_game_master,
-            status=403,
-        )
-    data, err = _posted_fields(request)
-    if err:
-        return err
-    try:
-        battle, _event = set_battle_control_mode(
-            battle.pk,
-            str(data.get("control_mode") or ""),
-            actor=actor,
-            apply_to_all=_form_flag(data.get("apply_to_all")),
-        )
-    except BattleRefusal as mode_error:
-        return _refuse(request, battle, str(mode_error))
-    if wants_json(request):
-        return JsonResponse(battle_payload(battle, actor, [], request))
-    return redirect("battle:detail", pk=battle.pk)
 
 
 #: The words of a ruling whose control posts to :func:`_game_masters_ruling`.
@@ -2566,7 +2584,7 @@ def battle_working_grants(request, pk):
 @require_POST
 @internal_errors_logged()
 def combatant_control(request, pk, combatant_id):
-    """Set one combatant's control mode, or hand it back to the battle (#308).
+    """Name who plays one combatant: its person, or the AI (#308, #337).
 
     Mid-battle by design: a player who has had enough gives their figure to
     the AI without giving up the seat, and whoever runs the battle can take

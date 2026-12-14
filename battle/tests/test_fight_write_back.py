@@ -45,6 +45,7 @@ from battle.services import (
 )
 from battle.tests.choice_bodies import pause_answered
 from battle.tests.fixed_refusals import with_fixed_refusals
+from battle.tests.played_by_hand import create_battle_played_by_hand
 from battle.wording import words
 from characters import services as character_services
 from characters.models import Character
@@ -867,13 +868,12 @@ class StalePoolsAnsweredAlikeTest(BaseTestCase):
         super().setUp()
         self.game_master = self.create_dm()
         self.character = create_character(self.create_user("player"), name="Aldwin")
-        battle = create_battle(
+        battle = create_battle_played_by_hand(
             self.game_master,
             name="Whose move",
             count=1,
             seed=3,
             character_ids=(self.character.pk,),
-            control_mode=control.MANUAL,
         )
         self.battle, _events = advance_turn(battle.pk)
         self.assertEqual(self.battle.status, Battle.STATUS_AWAITING)
@@ -1073,13 +1073,12 @@ class SeatedChoicesClearedTest(BaseTestCase):
         player = self.create_user("player")
         self.aldwin = create_character(player, name="Aldwin")
         self.brand = create_character(player, name="Brand")
-        battle = create_battle(
+        battle = create_battle_played_by_hand(
             self.game_master,
             name="Two seats",
             count=1,
             seed=3,
             character_ids=(self.aldwin.pk, self.brand.pk),
-            control_mode=control.MANUAL,
         )
         self.opening, _events = advance_turn(battle.pk)
         self.assertEqual(self.opening.status, Battle.STATUS_AWAITING)

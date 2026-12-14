@@ -228,10 +228,11 @@ class QuickStartServiceTest(BaseTestCase):
         self.assertEqual(len(figures), 2)
         (mine,) = [figure for figure in figures if figure.character == self.character]
         (beast,) = [figure for figure in figures if figure.beast is not None]
-        self.assertEqual(battle.control_mode, control.AUTOMATIC)
+        # One player each (#337): the character its owner's by hand, the
+        # beast the AI's, each written on its own row.
         self.assertEqual(mine.control_mode, control.MANUAL)
         self.assertEqual(mine.player, self.player)
-        self.assertEqual(beast.control_mode, control.INHERIT)
+        self.assertEqual(beast.control_mode, control.AUTOMATIC)
         self.assertEqual(
             battle.name,
             words().quick_start.battle_name.format(
@@ -254,12 +255,13 @@ class QuickStartServiceTest(BaseTestCase):
         add_draft_entry(draft, self.player, kind="fighter", archetype=ARCHETYPES[0])
         battle = start_draft(draft)
         self.assertEqual(control_lines(battle), [])
-        self.assertTrue(
-            all(
-                figure.control_mode == control.INHERIT
-                for figure in battle.combatants.all()
-            )
-        )
+        # Each figure arrives with its line's player (#337): the character
+        # its owner's by hand, the fighter the AI's.
+        modes = {
+            figure.character_id == self.character.pk: figure.control_mode
+            for figure in battle.combatants.all()
+        }
+        self.assertEqual(modes, {True: control.MANUAL, False: control.AUTOMATIC})
 
     def test_a_seated_character_must_be_on_the_roster(self):
         other = create_character(self.player, name="Elsewhere")

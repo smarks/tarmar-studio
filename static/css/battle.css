@@ -2086,27 +2086,9 @@
     color: var(--colour-ink-deep);
 }
 
-.control-default {
-    color: var(--colour-accent-gold-on-light);
-}
-
 .control-count {
     display: block;
     font-size: 0.9rem;
-    opacity: 0.85;
-}
-
-.control-battle-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-    align-items: center;
-}
-
-.control-overrides-note {
-    margin: 0.5rem 0 0.75rem;
-    font-size: 0.9rem;
-    color: var(--colour-ink-deep);
     opacity: 0.85;
 }
 
@@ -2154,7 +2136,7 @@
     font-size: 0.78rem;
 }
 
-/* The battle's default control mode, in the lobby lede (issue #339, item 8). */
+/* Who plays the figures, in the lobby lede (issue #339 item 8, #337). */
 .lobby-control-note {
     display: block;
     margin-top: 0.3rem;

@@ -5,10 +5,10 @@ rename or otherwise act for a figure another player is seated in; only a Game
 Master account may override. ``battle.access.decides_for`` is the one
 statement of it, and every path that writes a seated figure asks it: the
 control mode (``combatant_control``), the name (``battle_rename``), a paused
-turn's choice and handing it to the AI (``record_player_action``), and the
-maker's "set them all" (``set_battle_control_mode``), which now leaves held
-seats as their players chose. The page offers the click on exactly those
-figures (``seat_summaries``), and the awaited menu goes to whoever acts for the
+turn's choice and handing it to the AI (``record_player_action``). The
+maker's "set them all" that once had to leave held seats alone is gone with
+the battle-wide mode (#337). The page offers the click on exactly those
+figures (``seat_summaries``, ``players_panel``), and the awaited menu goes to whoever acts for the
 figure and nobody else (``pending_payload``).
 
 Which side of the player/Game Master line each check sits on: a player (the
@@ -32,13 +32,11 @@ from battle.services import (
     claim_seat,
     create_battle,
     record_player_action,
-    set_battle_control_mode,
-    set_combatant_control_mode,
     set_seat_ready,
     start_battle,
 )
 from battle.tests.fixed_refusals import with_fixed_refusals
-from battle.views import pending_payload, seat_summaries
+from battle.views import pending_payload, players_panel, seat_summaries
 from common.test_helpers import BaseTestCase
 
 #: A seed whose first turn does not end the fight (as test_control_modes uses).
@@ -131,29 +129,20 @@ class ControlModeOfAHeldSeatTest(HeldSeatTestCase):
     def test_the_maker_still_sets_an_unseated_figure_s_mode(self):
         self.assertEqual(self.control(self.maker, self.fighter).status_code, 200)
 
-    def test_set_them_all_leaves_a_held_seat_as_its_player_chose(self):
-        """The maker's "set them all" clears the overrides on the figures the
-        maker acts for and no others; a Game Master's clears every row."""
-        set_combatant_control_mode(self.battle.pk, self.fighter.pk, control.MANUAL)
-        set_battle_control_mode(
-            self.battle.pk,
-            control.AUTOMATIC,
-            actor=self.actor(self.maker),
-            apply_to_all=True,
+    def test_the_players_panel_leaves_a_held_seat_to_its_player(self):
+        """Was: the maker's "set them all" left a held seat as its player
+        chose. That action is gone (#337); the panel of figures to hand over
+        lists the maker's own figures and not the held seat, and a Game
+        Master's lists every row."""
+        rows = players_panel(seat_summaries(self.battle, self.actor(self.maker)))
+        self.assertEqual(
+            [row["combatant_id"] for row in rows["player_rows"]], [self.fighter.pk]
         )
-        self.seat.refresh_from_db()
-        self.fighter.refresh_from_db()
-        self.assertEqual(self.seat.control_mode, control.MANUAL)
-        self.assertEqual(self.fighter.control_mode, control.INHERIT)
-
-        set_battle_control_mode(
-            self.battle.pk,
-            control.AUTOMATIC,
-            actor=self.actor(self.game_master),
-            apply_to_all=True,
+        rows = players_panel(seat_summaries(self.battle, self.actor(self.game_master)))
+        self.assertEqual(
+            {row["combatant_id"] for row in rows["player_rows"]},
+            {self.fighter.pk, self.seat.pk},
         )
-        self.seat.refresh_from_db()
-        self.assertEqual(self.seat.control_mode, control.INHERIT)
 
     def test_the_page_offers_the_controls_to_whoever_acts_for_the_figure(self):
         by_id = {

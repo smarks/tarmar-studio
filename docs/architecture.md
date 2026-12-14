@@ -967,7 +967,7 @@ Since issues #270 and #271 setup is its own page backed by a server-side
 ```mermaid
 flowchart TD
     list(["/tarmar/battles/"]) -->|"POST setup/"| create["battle_setup_create<br/>the one unauthenticated write<br/>guests bounded by battle/limits.py"]
-    create --> draft[("BattleDraft<br/>name seed rules_profile<br/>control_mode auto_start<br/>roster_json teams_json")]
+    create --> draft[("BattleDraft<br/>name seed rules_profile<br/>auto_start<br/>roster_json teams_json")]
     draft --> terms["I The terms<br/>battle_setup_update autosaves one field<br/>DRAFT_FIELD_CLEANERS"]
     draft --> muster["II The muster<br/>battle_setup_add / _remove<br/>fighter, beast, random_beast,<br/>character, open_seat<br/>import_party, team add/remove"]
     terms --> march["III The march"]
@@ -999,14 +999,33 @@ caster's hand is read. Everything else in `battle/` is profile-neutral.
 
 ### Seats and control modes
 
-Issue #308 replaced an arrangement with a setting. `battle/control.py`:
+Issue #308 replaced an arrangement with a setting, and #337 made it one
+setting per figure: every combatant has exactly one designated player, a
+person or the AI. `battle/control.py`:
 
 - `AUTOMATIC = "automatic"` — the AI decides.
 - `MANUAL = "manual"` — the combatant's owner decides.
-- `INHERIT = ""` — combatant only, follow the battle.
 
-`Battle.control_mode` is the default; `BattleCombatant.control_mode` overrides
-it; `control.effective_mode(battle, combatant)` is the one resolution. Who may
+`BattleCombatant.control_mode` holds one of the two;
+`control.effective_mode(battle, combatant)` reads it, the one place the rule
+lives. There is no battle-wide mode: `Battle.control_mode` and
+`BattleDraft.control_mode` are deprecated columns no new code writes, kept
+one release for the old release of a blue/green deploy (migration 0023 gave
+every row that followed its battle the battle's mode, and a manual draft's
+fighters and beasts to its runner). For that release `effective_mode` reads
+the battle's mode behind an empty row the old release may still write; the
+release that drops the columns removes that fallback and re-runs the fill. A
+setup roster entry names its player under `"plays"` (`ai`, `runner`,
+`owner`; `services.offered_plays` says which the maker may choose and
+`default_plays` what an entry starts with), and `draft_create_kwargs`
+compiles them into `create_battle`'s seats and manual lists. A player's
+battle fights another player's character as a copy and never seats its
+owner (#252 ruling 3): that line offers the AI, its default, or the maker,
+and `create_battle` refuses a player's battle that would seat another
+account. A Game Master's battle gives his player's character to its owner by
+default, which seats the owner when the battle starts; that default is the
+coordinator's reading of #337 over the words of #252 ruling 3 (2026-12-13),
+and is Spencer's to confirm. Who may
 act for a figure is `battle/access.py::decides_for`, the one statement every
 writing path asks (#180, Spencer's decision of 2026-11-10): a seat that
 someone has actually taken (`player_id` or `guest_key` set) belongs to its
@@ -1015,12 +1034,10 @@ take over, rename or otherwise act for it; everything else belongs to whoever
 commands the foes (`commands_foes`: the runner, or in a session fight a Game
 Master). The paths: the choice on a paused turn and handing it to the AI
 (`record_player_action`), the control mode (`combatant_control`), the name
-(`battle_rename`), and the maker's "set them all" (`set_battle_control_mode`,
-which leaves held seats as their players chose unless the actor is a Game
-Master). The page offers each control on exactly the figures `decides_for`
+(`battle_rename`). The page offers each control on exactly the figures `decides_for`
 admits (`seat_summaries.can_set_control`/`can_rename`), and the awaited menu
 reaches only whoever acts for the figure (`pending_payload`). Claiming a seat
-sets it to `MANUAL`; releasing resets it to `INHERIT`. Hiding buttons is never
+sets it to `MANUAL`; releasing resets it to `AUTOMATIC`. Hiding buttons is never
 the enforcement — every endpoint re-checks, and `battle_act` does so before it
 reads the body (#182). A lobby seat is renamed on its row and snapshot alone,
 since the lobby has no state yet (#181). Two override surfaces, deliberately
@@ -2086,7 +2103,7 @@ erDiagram
         int seed
         string rules_profile "tarmar or classic melee"
         string status "lobby setup paused awaiting finished stalemate"
-        string control_mode "automatic or manual"
+        string control_mode "deprecated, unread"
         json state_json
         json initial_state_json "for restart"
         json pending_input_json
@@ -2106,7 +2123,7 @@ erDiagram
         int player_id FK "who sat down"
         string guest_key
         bool is_ready
-        string control_mode "inherit automatic manual"
+        string control_mode "automatic or manual"
         json snapshot_json
     }
     BATTLEEVENT {

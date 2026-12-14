@@ -701,10 +701,6 @@ ai_owner = "the AI"
 guest_owner = "guest"
 # The viewer, in manual_line on their own figure's card.
 you = "you"
-# Who decides in manual mode, for the whole battle.
-their_owners = "their owners"
-automatic = "automatic"
-manual = "manual"
 manual_line = "Manual — played by {owner}"
 automatic_line = "Automatic — {ai} plays it"
 # A held seat the AI plays (#252): {holder} is who sits in it, or [control]
@@ -719,14 +715,31 @@ stalemate = "Stalemate"
 pools_changed = "Pools changed on the records"
 waiting_on_move = "Waiting on {name}'s move"
 a_player = "a player"
-# The control desk when every figure is automatic; {advance} is advance_turn.
+# The battle page's panel of who plays each figure (#337): its heading, the
+# help beside it ({ai} is ai_owner, {advance} advance_turn), how many figures
+# wait for a person, the summary of the closed list of figures ({count} of
+# them; closed since #695, so the board stays on the first screen), each
+# figure's menu's name for a screen reader, and the button that sets it, with
+# the name a screen reader hears for it, which begins with the button's own
+# words ({name} is the figure). A figure's menu offers its person, by name
+# ("you" for the viewer), and {ai}.
+players_heading = "Who plays each figure"
+players_help = "Every figure has one player: a person, whom the battle waits for at the figure's turn, or {ai}, which chooses for it and lets {advance} play straight on. Change a figure's player here whenever you like; the battle log says who took it over. A place someone holds stays theirs when {ai} plays it, and they can take it back."
+waiting_count = "{count} of {total} wait for a person."
+players_list = "Each figure's player ({count})"
+who_plays = "Who plays {name}"
+set_player = "Set"
+set_who_plays = "Set who plays {name}"
+# The panel when every figure is automatic; {advance} is advance_turn.
 nothing_waits = "Nothing waits for a person — press {advance} and watch."
 # The battle page's note to a player on the figures they play
 # (tarmar-studio #334); {names} are those figures, each in bold.
 my_figures_lede = "You decide for {names}. Hand one to the AI and the battle stops waiting on you for it; take it back whenever you like. The figure stays yours either way."
-every_combatant_follows = "Control: every combatant now follows the battle — {mode}, decided by {decided_by}"
-battle_default = "Control: the battle's default is now {mode} — combatants without a mode of their own are decided by {decided_by}"
-follows_again = "Control: {name} follows the battle again ({mode}) — decided by {decided_by}"
+# That panel's heading, for one figure and for several, and its (?) help;
+# {ai} is ai_owner.
+my_figure_heading = "Your figure"
+my_figures_heading = "Your figures"
+my_figures_help = "Each figure here is yours to play. Hand one to {ai} and it chooses for that figure at its turn, so the battle stops waiting on you for it; choose yourself again to take it back. The place stays yours either way."
 played_by_hand = "Control: {name} is now played by hand — decided by {decided_by}"
 hands_to_ai = "Control: {name} now hands its decisions to {ai}"
 
@@ -833,8 +846,6 @@ saved_other_note = "Saved {owner}'s character — snapshotted when the battle st
 edit_button = "Edit"
 move_button = "Move"
 entry_team_label = "Team for {number}. {name}"
-# Under Who decides; {advance} is [control] advance_turn.
-control_mode_hint = "Automatic plays itself — you press {advance}. Manual stops for whoever plays each figure."
 # Under This battle counts.
 writes_to_records_hint = "Off for a practice fight: nobody's sheet changes."
 # Under Beasts.
@@ -857,7 +868,6 @@ any_difficulty = "Any difficulty"
 [setup_labels]
 battle_name = "Battle name"
 rules_profile = "Rules profile"
-control_mode = "Who decides"
 writes_to_records = "This battle counts: wounds and deaths go on records"
 seed = "Seed"
 fighters = "Fighters"
@@ -881,7 +891,6 @@ entry_team = "Team"
 # {any_difficulty} are the [battle_setup] buttons and choices of those names.
 battle_name = "What the battle is called on the battle list and at the top of its page. One is filled in for you: keep it or write your own. The name changes nothing in the fight."
 rules_profile = "Which rules the fight is played under. {tarmar} is this game's own rules, Mana and Channel included. {classic} is the older Melee game: when the battle starts, each figure crosses into a classic one, its weapon taken from the classic table and a caster entering as a classic wizard. The profile decides the moves, weapons and magic every figure is offered."
-control_mode = "Who chooses each figure's action. Automatic: the AI chooses for every figure, and you press {advance} to play each turn. Manual: the battle stops at each figure's turn and waits for whoever plays it, a player who took a place or, for the rest, whoever runs the battle. This is the battle's default; once the fight is on, a single figure can be given its own setting from the battle page."
 writes_to_records = "On, the battle counts: each wound, the Mana spent and any death are written to the saved characters' records, as in a game at the table. Off, it is a practice fight and nobody's sheet changes. Only a Game Master is offered this; a player's own battle never writes to a record."
 seed = "The number every die roll in the battle comes from, and the rolls that make each generated fighter. Leave it blank and one is rolled for you. Enter the same seed with the same roster and the battle plays out the same way, given the same choices: useful to replay a fight or to share one. Most players never need to set it."
 fighters = "Adds a fighter made for this battle alone: its name, gear and skills are rolled from the seed when the battle starts. Press an archetype once for each fighter of that kind. Nothing about a generated fighter is kept after the battle."
@@ -904,8 +913,8 @@ entry_team = "Which side this entry fights on. Pick a team, or {free_for_all}, a
 heading = "Who fights"
 # Beside the lede while the battle starts by itself once its places are settled.
 auto_start_on = "Auto-start is on."
-# Ends the lede: {mode} is the battle's Who decides, in bold.
-control_note = "Unless a combatant says otherwise, this battle is {mode}."
+# Ends the lede (#339 item 8, #337): who will be deciding once the fight begins.
+players_note = "Whoever takes a place plays it; each other figure's player is named on its line."
 # What the panel opens with: to whoever runs the battle, to a player who has
 # taken a place, to anyone while a place is open, and once every place is taken.
 lede_runner = "The battle starts when you say so — or on its own once every open place is taken and its player is ready, if auto-start is on. Places nobody takes are removed at the start."

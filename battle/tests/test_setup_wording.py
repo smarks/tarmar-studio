@@ -296,17 +296,17 @@ class SetupHelpTest(BaseTestCase):
         for word_field in fields(SetupFieldWords):
             with self.subTest(input=word_field.name):
                 self.assertNotIn("{", setup_word(words().setup_help, word_field.name))
-        self.assertIn(
-            escape(words().control.advance_turn),
-            setup_word(words().setup_help, "control_mode"),
-        )
-        self.assertIn(setup_word(words().setup_help, "control_mode"), page)
+        # A help that names configured words is drawn with them filled in:
+        # the rules profile's names the two profiles (the battle-wide Who
+        # decides, which named the Advance button, went with #337).
+        rules_help = setup_word(words().setup_help, "rules_profile")
+        self.assertIn(escape(setup_help_fills()["tarmar"]), rules_help)
+        self.assertIn(rules_help, page)
 
     def test_each_hint_is_tied_to_its_input(self):
         page = self.page()
         for input_id, hint in (
             ("setup-name", words().battle_setup.name_hint),
-            ("setup-control-mode", words().battle_setup.control_mode_hint),
             ("setup-writes-to-records", words().battle_setup.writes_to_records_hint),
             ("setup-seed", words().battle_setup.seed_hint),
         ):
@@ -316,6 +316,10 @@ class SetupHelpTest(BaseTestCase):
                 self.assertIn(f'aria-describedby="{input_id}-hint"', control.group(0))
                 hint_text = hint.format(**setup_help_fills())
                 self.assertIn(f'id="{input_id}-hint">{escape(hint_text)}</span>', page)
+        # The battle-wide Who decides and its hint are gone (#337): each
+        # roster line names its own player.
+        self.assertNotIn('id="setup-control-mode"', page)
+        self.assertNotIn('name="control_mode"', page)
 
     def test_a_player_has_no_help_for_an_input_they_are_not_offered(self):
         player = self.create_player()
@@ -488,10 +492,11 @@ class LobbyPlaceWordsTest(BaseTestCase):
         self.assertContains(page, escape(words().lobby.lede_open))
 
     def test_the_lobby_says_who_decides_in_its_words(self):
+        """Who will decide once the fight begins, with no battle-wide mode
+        to name since #337: each figure's player is on its line."""
         self.login_as(self.player)
         page = self.client.get(self.detail)
-        mode = f"<strong>{escape(self.battle.get_control_mode_display())}</strong>"
-        self.assertContains(page, escape(words().lobby.control_note).format(mode=mode))
+        self.assertContains(page, escape(words().lobby.players_note))
 
     def test_a_game_master_releases_a_place_and_is_asked_first(self):
         claim_seat(self.battle.pk, self.seat.pk, self.player, archetype="archer")
@@ -546,6 +551,23 @@ class GameMasterPanelHelpTest(BaseTestCase):
             page,
             escape(
                 control_words.nothing_waits.format(advance=control_words.advance_turn)
+            ),
+        )
+
+    def test_who_plays_each_figure_has_its_help(self):
+        """The panel that names each figure's player (#337) has its (?), in
+        the configured words, the AI and the Advance button filled in."""
+        self.login_as(self.dm)
+        page = self.client.get(self.detail)
+        control_words = words().control
+        self.assertContains(page, 'data-help="players"')
+        self.assertContains(page, help_button(control_words.players_heading))
+        self.assertContains(
+            page,
+            escape(
+                control_words.players_help.format(
+                    ai=control_words.ai_owner, advance=control_words.advance_turn
+                )
             ),
         )
 

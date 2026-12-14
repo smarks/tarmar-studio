@@ -78,15 +78,20 @@ class LobbyRefusalTest(LobbyViewTestMixin):
         self.assertContains(response, words().lobby.heading, status_code=400)
 
     def test_an_xhr_caller_still_gets_json(self):
+        """Was posted to the battle-wide control, gone with #337; a figure's
+        own player endpoint answers a script caller the same way."""
         battle = self.open_battle()
+        figure = battle.combatants.filter(is_open_seat=False).first()
         self.login_as(self.player)
         response = self.client.post(
-            reverse("battle:control", args=[battle.pk]),
+            reverse("battle:combatant-control", args=[battle.pk, figure.pk]),
             {"control_mode": "manual"},
             headers=SCRIPT_CALLER_HEADERS,
         )
         self.assertEqual(response.status_code, 403)
-        self.assertIn(refusal_words().views.control_denied, response.json()["error"])
+        self.assertIn(
+            refusal_words().views.combatant_control_denied, response.json()["error"]
+        )
 
 
 class SeatedPlayerControlTest(LobbyViewTestMixin):
@@ -119,15 +124,15 @@ class SeatedPlayerControlTest(LobbyViewTestMixin):
         battle, seat = self.started_with_a_seated_player()
         self.login_as(self.player)
         response = self.client.get(reverse("battle:detail", args=[battle.pk]))
-        self.assertContains(response, "Your figure")
+        self.assertContains(response, escape(words().control.my_figure_heading))
         self.assertContains(
             response,
             reverse("battle:combatant-control", args=[battle.pk, seat.pk]),
         )
-        # The DM's whole desk is still the DM's. (The per-combatant select
-        # carries a "Who decides for <name>" label, so the heading is what
-        # distinguishes the desk from this one card.)
-        self.assertNotContains(response, "<h2>Who decides</h2>")
+        # The runner's panel of every figure's player is still the runner's:
+        # the player gets their own figure's card, not that panel.
+        self.assertNotContains(response, 'id="battle-control"')
+        self.assertContains(response, 'id="battle-my-control"')
 
     def test_the_seated_player_can_hand_the_figure_to_the_ai(self):
         battle, seat = self.started_with_a_seated_player()
@@ -145,8 +150,8 @@ class SeatedPlayerControlTest(LobbyViewTestMixin):
         watcher = self.create_user(username="bystander")
         self.login_as(watcher)
         response = self.client.get(reverse("battle:detail", args=[battle.pk]))
-        self.assertNotContains(response, "Your figure")
-        self.assertNotContains(response, "<h2>Who decides</h2>")
+        self.assertNotContains(response, 'id="battle-my-control"')
+        self.assertNotContains(response, 'id="battle-control"')
 
 
 class DmReleasesASeatTest(LobbyViewTestMixin):
@@ -326,21 +331,22 @@ class RulesProfileVisibleTest(LobbyViewTestMixin):
 class SeatControlCopyTest(LobbyViewTestMixin):
     """Item 8: the lobby says who decides, rather than assuming the AI."""
 
-    def test_a_manual_battle_does_not_claim_the_ai_fights_it(self):
+    def test_a_figure_played_by_hand_does_not_claim_the_ai_fights_it(self):
+        """Was: a manual battle. A figure played by hand, since #337."""
         battle = self.open_battle(count=2)
-        battle.control_mode = "manual"
-        battle.save(update_fields=["control_mode"])
+        battle.combatants.filter(is_open_seat=False).update(control_mode="manual")
         self.login_as(self.dm)
         response = self.client.get(reverse("battle:detail", args=[battle.pk]))
         self.assertNotContains(response, "the AI fights this one")
         self.assertContains(response, sentence_parts(words().control.manual_line)[0])
 
-    def test_an_automatic_battle_says_so_in_the_lede(self):
+    def test_the_lede_says_who_will_decide(self):
+        """Was: an automatic battle said so in the lede. There is no
+        battle-wide mode to say (#337); the lede says who plays what."""
         battle = self.open_battle(count=2)
         self.login_as(self.player)
         response = self.client.get(reverse("battle:detail", args=[battle.pk]))
-        self.assertContains(response, "Unless a combatant says otherwise")
-        self.assertContains(response, battle.get_control_mode_display())
+        self.assertContains(response, escape(words().lobby.players_note))
 
     def test_a_seat_card_carries_the_servers_control_line(self):
         battle = self.open_battle(count=2)

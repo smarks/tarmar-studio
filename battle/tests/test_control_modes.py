@@ -1,11 +1,12 @@
-"""Control as an explicit mode, not an inference (#308).
+"""Control as an explicit mode, not an inference (#308), one per figure (#337).
 
 Four things are pinned here, and the order is the order they matter in.
 
-**Precedence**, because the whole feature rests on it: the battle's mode is
-a default every combatant inherits, and a combatant's own mode overrides it.
-A row that merely *agrees* with the battle is not the same as a row that
-follows it, and the tests say so.
+**One player per figure**, because the whole feature rests on it: every
+combatant has its own mode, a person or the AI, written when it is created,
+and nothing battle-wide is read (#337). Before #337 the battle held a
+default the rows followed; the tests that pinned that precedence now pin
+that there is none.
 
 **The mixed advance**, because that is where a mode stops being a setting
 and becomes behaviour: with some combatants automatic and some manual, one
@@ -26,8 +27,9 @@ import json
 from unittest import mock
 
 from django.test import Client
-from django.urls import reverse
+from django.urls import NoReverseMatch, reverse
 from django.utils.html import escape
+from django.utils.text import capfirst
 
 from battle import control, profiles, services
 from battle.access import Actor, decides_for
@@ -44,22 +46,16 @@ from battle.services import (
     manual_controllers,
     menu_token,
     record_player_action,
-    set_battle_control_mode,
     set_combatant_control_mode,
     set_seat_ready,
     start_battle,
 )
 from battle.tests.fixed_refusals import with_fixed_refusals
+from battle.tests.played_by_hand import create_battle_played_by_hand
 from battle.views import advance_control
 from battle.wording import words
 from common.guest import GUEST_KEY_SESSION_FIELD
 from common.test_helpers import BaseTestCase, says
-
-
-def dm_actor(test) -> Actor:
-    """The battle's maker, ``test.dm``, as the actor the control service needs (#180)."""
-    return Actor.for_user_or_guest(test.dm, "")
-
 
 # A seed whose first turn does not end the fight, so a battle has room to
 # be paused, resumed, and re-advanced inside one test.
@@ -69,74 +65,88 @@ STEADY_SEED = 11
 # ------------------------------------------------------------- precedence
 
 
-class PrecedenceTest(BaseTestCase):
-    """The battle sets a default; a combatant may overrule it. Nothing else."""
+class OnePlayerPerFigureTest(BaseTestCase):
+    """Each figure has its own mode; the battle has none to follow (#337)."""
 
     def setUp(self):
         super().setUp()
         self.dm = self.create_dm()
         self.battle = create_battle(
-            self.dm, name="Precedence", count=2, seed=STEADY_SEED
+            self.dm, name="One player each", count=2, seed=STEADY_SEED
         )
         self.combatant = self.battle.combatants.first()
 
-    def test_a_combatant_with_no_mode_of_its_own_follows_the_battle(self):
-        self.assertEqual(self.combatant.control_mode, control.INHERIT)
+    def test_a_new_figure_is_the_ais_written_on_its_own_row(self):
+        """Was: a figure with no mode of its own followed the battle."""
+        self.assertEqual(self.combatant.control_mode, control.AUTOMATIC)
         self.assertEqual(
             control.effective_mode(self.battle, self.combatant), control.AUTOMATIC
         )
-        self.battle.control_mode = control.MANUAL
-        self.assertEqual(
-            control.effective_mode(self.battle, self.combatant), control.MANUAL
-        )
 
-    def test_a_combatants_own_mode_overrides_an_automatic_battle(self):
+    def test_a_figures_own_mode_is_the_one_it_plays_under(self):
         self.combatant.control_mode = control.MANUAL
         self.assertTrue(control.is_manual(self.battle, self.combatant))
 
-    def test_a_combatants_own_mode_overrides_a_manual_battle(self):
+    def test_the_deprecated_battle_column_is_never_read(self):
+        """Was: a figure's own mode overrode a manual battle. The column is
+        kept one release for the old code (#337) and nothing reads it."""
         self.battle.control_mode = control.MANUAL
-        self.combatant.control_mode = control.AUTOMATIC
         self.assertFalse(control.is_manual(self.battle, self.combatant))
+        self.combatant.control_mode = control.MANUAL
+        self.battle.control_mode = control.AUTOMATIC
+        self.assertTrue(control.is_manual(self.battle, self.combatant))
 
-    def test_inherit_is_not_a_battle_level_mode(self):
-        """A battle has nothing to inherit from, so the empty string is not
-        a mode it may hold — storing one would leave its default undefined."""
+    def test_follow_the_battle_is_not_a_mode(self):
+        """Was: inherit was not a battle-level mode. It is no mode at all."""
         with self.assertRaises(ValueError):
-            control.clean_mode(control.INHERIT)
+            control.clean_combatant_mode("")
         with self.assertRaises(ValueError):
-            control.clean_mode("semi-automatic")
-        self.assertEqual(control.clean_mode(control.MANUAL), control.MANUAL)
+            control.clean_combatant_mode("semi-automatic")
+        self.assertEqual(control.clean_combatant_mode(control.MANUAL), control.MANUAL)
 
-    def test_a_combatant_may_hold_inherit(self):
-        self.assertEqual(control.clean_combatant_mode(control.INHERIT), control.INHERIT)
-        self.assertEqual(control.clean_combatant_mode(None), control.INHERIT)
+    def test_a_figure_may_not_be_set_to_follow_anything(self):
+        """Was: a combatant could hold inherit. Neither the empty string nor
+        nothing at all is a mode now."""
         with self.assertRaises(ValueError):
-            control.clean_combatant_mode("sometimes")
+            control.clean_combatant_mode(None)
+        with self.assertRaises(ValueError):
+            set_combatant_control_mode(self.battle.pk, self.combatant.pk, "")
+        self.combatant.refresh_from_db()
+        self.assertEqual(self.combatant.control_mode, control.AUTOMATIC)
 
-    def test_setting_all_clears_the_overrides_rather_than_stamping_them(self):
-        """ "Set them all to X" leaves a roster that still *follows* the
-        battle — not one that happens to agree with it today and would
-        ignore it tomorrow."""
-        set_combatant_control_mode(self.battle.pk, self.combatant.pk, control.MANUAL)
-        battle, _event = set_battle_control_mode(
-            self.battle.pk, control.AUTOMATIC, actor=dm_actor(self), apply_to_all=True
+    def test_there_is_no_battle_wide_setting_to_set(self):
+        """Was: "set them all" cleared the overrides. There is no battle-wide
+        setting left to set, by service or by address."""
+        self.assertFalse(hasattr(services, "set_battle_control_mode"))
+        with self.assertRaises(NoReverseMatch):
+            reverse("battle:control", args=[self.battle.pk])
+
+    def test_creation_writes_each_figures_own_mode(self):
+        """Was: setting the battle's default left overrides standing. Each
+        figure is created with the mode asked for it, slot by slot."""
+        battle = create_battle(
+            self.dm,
+            name="Slots",
+            count=3,
+            seed=STEADY_SEED,
+            manual_fighter_slots=(1,),
         )
-        self.assertEqual(battle.control_mode, control.AUTOMATIC)
         self.assertEqual(
-            list(battle.combatants.values_list("control_mode", flat=True)),
-            [control.INHERIT] * battle.combatants.count(),
+            list(
+                battle.combatants.order_by("pk").values_list("control_mode", flat=True)
+            ),
+            [control.AUTOMATIC, control.MANUAL, control.AUTOMATIC],
         )
 
-    def test_setting_the_default_alone_leaves_overrides_standing(self):
-        set_combatant_control_mode(self.battle.pk, self.combatant.pk, control.AUTOMATIC)
-        battle, _event = set_battle_control_mode(
-            self.battle.pk, control.MANUAL, actor=dm_actor(self)
-        )
-        self.assertEqual(battle.control_mode, control.MANUAL)
-        kept = battle.combatants.get(pk=self.combatant.pk)
-        self.assertEqual(kept.control_mode, control.AUTOMATIC)
-        self.assertFalse(control.is_manual(battle, kept))
+    def test_a_slot_that_names_no_figure_is_a_callers_mistake(self):
+        with self.assertRaises(ValueError):
+            create_battle(
+                self.dm, name="Stray", count=2, seed=5, manual_fighter_slots=(2,)
+            )
+        with self.assertRaises(ValueError):
+            create_battle(
+                self.dm, name="Stray", count=2, seed=5, manual_beast_slots=(0,)
+            )
 
 
 # --------------------------------------------------------- the advance
@@ -148,7 +158,10 @@ class AutomaticBattleTest(BaseTestCase):
     def test_an_automatic_battle_never_stops_for_anybody(self):
         dm = self.create_dm()
         battle = create_battle(dm, name="Watch", count=3, seed=STEADY_SEED)
-        self.assertEqual(battle.control_mode, control.AUTOMATIC)
+        self.assertEqual(
+            set(battle.combatants.values_list("control_mode", flat=True)),
+            {control.AUTOMATIC},
+        )
         self.assertEqual(manual_controllers(battle), {})
         for _press in range(4):
             battle, events = advance_turn(battle.pk)
@@ -164,12 +177,8 @@ class ManualBattleTest(BaseTestCase):
     def setUp(self):
         super().setUp()
         self.dm = self.create_dm()
-        self.battle = create_battle(
-            self.dm,
-            name="By hand",
-            count=3,
-            seed=STEADY_SEED,
-            control_mode=control.MANUAL,
+        self.battle = create_battle_played_by_hand(
+            self.dm, name="By hand", count=3, seed=STEADY_SEED
         )
 
     def test_every_combatant_is_manual_and_owned_by_whoever_made_it(self):
@@ -348,9 +357,8 @@ class SwitchingMidBattleTest(BaseTestCase):
     def test_a_recorded_choice_is_dropped_when_its_combatant_goes_automatic(self):
         """The stale-input case: the choice was the person's, and the
         person is no longer the one deciding."""
-        set_battle_control_mode(
-            self.battle.pk, control.MANUAL, actor=dm_actor(self), apply_to_all=True
-        )
+        for combatant in self.battle.combatants.all():
+            set_combatant_control_mode(self.battle.pk, combatant.pk, control.MANUAL)
         battle, _events = advance_turn(self.battle.pk)
         top = battle.pending_input_json["candidates"][0]
         awaited = battle.pending_input_json["combatant_id"]
@@ -365,8 +373,8 @@ class SwitchingMidBattleTest(BaseTestCase):
         )
         battle = Battle.objects.get(pk=battle.pk)
         self.assertIn(str(awaited), battle.turn_inputs_json)
-        battle, _event = set_battle_control_mode(
-            battle.pk, control.AUTOMATIC, actor=dm_actor(self), apply_to_all=True
+        battle, _combatant, _event = set_combatant_control_mode(
+            battle.pk, awaited, control.AUTOMATIC
         )
         self.assertEqual(battle.turn_inputs_json, {})
 
@@ -392,12 +400,8 @@ class HandOffMidTurnTest(BaseTestCase):
     def setUp(self):
         super().setUp()
         self.dm = self.create_dm()
-        battle = create_battle(
-            self.dm,
-            name="Hand off",
-            count=3,
-            seed=STEADY_SEED,
-            control_mode=control.MANUAL,
+        battle = create_battle_played_by_hand(
+            self.dm, name="Hand off", count=3, seed=STEADY_SEED
         )
         self.battle, _events = advance_turn(battle.pk)
         self.assertEqual(self.battle.status, Battle.STATUS_AWAITING)
@@ -607,11 +611,9 @@ class HandOffMidTurnTest(BaseTestCase):
         awaited = self.battle.pending_input_json
         stored = self.battle.turn_inputs_json
 
-        # The row now says manual itself, as the battle already did for it.
+        # Set to the person who already plays it: nobody decides otherwise.
         battle = self.hand(self.first_seat, control.MANUAL)
-        battle, _event = set_battle_control_mode(
-            battle.pk, control.MANUAL, actor=dm_actor(self)
-        )
+        battle = self.hand(self.first_seat, control.MANUAL)
 
         self.assertEqual(battle.turn_inputs_json, stored)
         self.assertEqual(battle.status, Battle.STATUS_AWAITING)
@@ -631,27 +633,36 @@ class ControlChangesAreLoggedTest(BaseTestCase):
         self.battle = create_battle(self.dm, name="Logged", count=2, seed=STEADY_SEED)
         self.combatant = self.battle.combatants.first()
 
-    def test_a_battle_level_change_is_filed(self):
-        _battle, event = set_battle_control_mode(
-            self.battle.pk, control.MANUAL, actor=dm_actor(self)
+    def test_a_change_of_player_is_filed_in_the_configured_words(self):
+        """Was: a battle-level change was filed. A change of one figure's
+        player is the only change there is, filed as a status line."""
+        _battle, combatant, event = set_combatant_control_mode(
+            self.battle.pk, self.combatant.pk, control.MANUAL
         )
         assert event is not None
         self.assertEqual(event.event_type, "status")
+        self.assertEqual(
+            event.message,
+            words().control.played_by_hand.format(
+                name=combatant.display_name, decided_by=self.dm.username
+            ),
+        )
+        self.assertEqual(event.payload["scope"], "combatant")
+
+    def test_handing_a_figure_to_the_ai_says_so(self):
+        """Was: setting them all said so. Handing one figure to the AI names
+        the AI as its player."""
+        set_combatant_control_mode(self.battle.pk, self.combatant.pk, control.MANUAL)
+        _battle, combatant, event = set_combatant_control_mode(
+            self.battle.pk, self.combatant.pk, control.AUTOMATIC
+        )
+        assert event is not None
         said = words().control
         self.assertEqual(
             event.message,
-            said.battle_default.format(mode=said.manual, decided_by=said.their_owners),
+            said.hands_to_ai.format(name=combatant.display_name, ai=said.ai_owner),
         )
-        self.assertEqual(event.payload["scope"], "battle")
-        self.assertFalse(event.payload["applied_to_all"])
-
-    def test_setting_them_all_says_so(self):
-        _battle, event = set_battle_control_mode(
-            self.battle.pk, control.MANUAL, actor=dm_actor(self), apply_to_all=True
-        )
-        assert event is not None
-        self.assertIn("every combatant now follows the battle", event.message)
-        self.assertTrue(event.payload["applied_to_all"])
+        self.assertEqual(event.payload["control_mode"], control.AUTOMATIC)
 
     def test_a_combatant_change_names_the_figure_and_who_decides_it(self):
         _battle, _combatant, event = set_combatant_control_mode(
@@ -662,22 +673,25 @@ class ControlChangesAreLoggedTest(BaseTestCase):
         self.assertIn("played by hand", event.message)
         self.assertIn(self.dm.username, event.message)
         self.assertEqual(event.payload["combatant_id"], self.combatant.pk)
-        self.assertEqual(event.payload["effective"], control.MANUAL)
+        self.assertEqual(event.payload["control_mode"], control.MANUAL)
 
-    def test_handing_one_back_says_what_it_now_follows(self):
+    def test_handing_one_back_is_refused_rather_than_followed(self):
+        """Was: handing one back to the battle said what it now followed.
+        There is nothing to follow: the request is refused and the figure
+        keeps its player."""
         set_combatant_control_mode(self.battle.pk, self.combatant.pk, control.MANUAL)
-        _battle, _combatant, event = set_combatant_control_mode(
-            self.battle.pk, self.combatant.pk, control.INHERIT
-        )
-        assert event is not None
-        self.assertIn("follows the battle again", event.message)
-        self.assertIn("automatic", event.message)
+        logged = self.battle.events.count()
+        with self.assertRaises(ValueError):
+            set_combatant_control_mode(self.battle.pk, self.combatant.pk, "")
+        self.combatant.refresh_from_db()
+        self.assertEqual(self.combatant.control_mode, control.MANUAL)
+        self.assertEqual(self.battle.events.count(), logged)
 
     def test_the_line_takes_the_next_sequence_and_the_turn_after_it_agrees(self):
         """The numbering trap: a control line minted outside the engine's
         counter would collide with the next turn's events."""
-        _battle, event = set_battle_control_mode(
-            self.battle.pk, control.AUTOMATIC, actor=dm_actor(self)
+        _battle, _combatant, event = set_combatant_control_mode(
+            self.battle.pk, self.combatant.pk, control.AUTOMATIC
         )
         assert event is not None
         battle, events = advance_turn(self.battle.pk)
@@ -689,11 +703,12 @@ class ControlChangesAreLoggedTest(BaseTestCase):
     def test_a_lobby_has_no_log_to_write_to_yet(self):
         lobby = create_battle(self.dm, name="Lobby", count=2, seed=5, player_seats=1)
         self.assertEqual(lobby.status, Battle.STATUS_LOBBY)
-        battle, event = set_battle_control_mode(
-            lobby.pk, control.MANUAL, actor=dm_actor(self)
+        figure = lobby.combatants.filter(is_open_seat=False).first()
+        battle, combatant, event = set_combatant_control_mode(
+            lobby.pk, figure.pk, control.MANUAL
         )
         self.assertIsNone(event)
-        self.assertEqual(battle.control_mode, control.MANUAL)
+        self.assertEqual(combatant.control_mode, control.MANUAL)
         self.assertEqual(BattleEvent.objects.filter(battle=battle).count(), 0)
 
 
@@ -714,19 +729,28 @@ class SeatsCarryTheModeTest(BaseTestCase):
         seat = claim_seat(self.battle.pk, self.seat.pk, self.player, archetype="archer")
         self.assertEqual(seat.control_mode, control.MANUAL)
 
-    def test_releasing_a_seat_hands_it_back_to_the_battle(self):
+    def test_releasing_a_seat_hands_it_back_to_the_ai(self):
+        """Was: releasing handed it back to the battle. An empty seat has
+        nobody to play it until somebody claims it again."""
         from battle.services import release_seat
 
         claim_seat(self.battle.pk, self.seat.pk, self.player, archetype="archer")
         seat = release_seat(self.battle.pk, self.seat.pk, self.player)
-        self.assertEqual(seat.control_mode, control.INHERIT)
+        self.assertEqual(seat.control_mode, control.AUTOMATIC)
 
     def test_a_seated_player_is_awaited_in_an_otherwise_automatic_battle(self):
         seat = claim_seat(self.battle.pk, self.seat.pk, self.player, archetype="archer")
         set_seat_ready(self.battle.pk, seat.pk, self.player, ready=True)
         start_battle(self.battle.pk)
         battle, _events = advance_turn(self.battle.pk)
-        self.assertEqual(battle.control_mode, control.AUTOMATIC)
+        self.assertEqual(
+            set(
+                battle.combatants.exclude(pk=seat.pk).values_list(
+                    "control_mode", flat=True
+                )
+            ),
+            {control.AUTOMATIC},
+        )
         self.assertEqual(battle.status, Battle.STATUS_AWAITING)
         self.assertEqual(battle.pending_input_json["combatant_id"], seat.pk)
 
@@ -820,34 +844,37 @@ class ControlEndpointTest(BaseTestCase):
         )
         self.combatant = self.battle.combatants.first()
 
-    def test_the_owner_sets_the_battle_default(self):
+    def control_url(self) -> str:
+        """The one figure's player endpoint."""
+        return reverse(
+            "battle:combatant-control", args=[self.battle.pk, self.combatant.pk]
+        )
+
+    def test_the_owner_takes_a_figure_to_play_by_hand(self):
+        """Was: the owner set the battle default. The owner names one
+        figure's player."""
         self.login_as(self.owner)
         response = self.client.post(
-            reverse("battle:control", args=[self.battle.pk]),
-            {"control_mode": control.MANUAL},
+            self.control_url(), {"control_mode": control.MANUAL}
         )
         self.assertEqual(response.status_code, 302)
-        self.battle.refresh_from_db()
-        self.assertEqual(self.battle.control_mode, control.MANUAL)
-
-    def test_set_them_all_clears_the_overrides(self):
-        set_combatant_control_mode(self.battle.pk, self.combatant.pk, control.MANUAL)
-        self.login_as(self.owner)
-        self.client.post(
-            reverse("battle:control", args=[self.battle.pk]),
-            {"control_mode": control.AUTOMATIC, "apply_to_all": "true"},
-        )
         self.combatant.refresh_from_db()
-        self.assertEqual(self.combatant.control_mode, control.INHERIT)
+        self.assertEqual(self.combatant.control_mode, control.MANUAL)
+
+    def test_the_owner_hands_a_figure_back_to_the_ai(self):
+        """Was: set them all cleared the overrides. The owner hands one
+        figure back to the AI, and only that figure changes."""
+        for combatant in self.battle.combatants.all():
+            set_combatant_control_mode(self.battle.pk, combatant.pk, control.MANUAL)
+        self.login_as(self.owner)
+        self.client.post(self.control_url(), {"control_mode": control.AUTOMATIC})
+        modes = dict(self.battle.combatants.values_list("pk", "control_mode"))
+        self.assertEqual(modes.pop(self.combatant.pk), control.AUTOMATIC)
+        self.assertEqual(set(modes.values()), {control.MANUAL})
 
     def test_a_stranger_may_not_set_anything(self):
         stranger = self.create_user(username="stranger308")
         self.login_as(stranger)
-        response = self.client.post(
-            reverse("battle:control", args=[self.battle.pk]),
-            {"control_mode": control.MANUAL},
-        )
-        self.assertEqual(response.status_code, 403)
         response = self.client.post(
             reverse(
                 "battle:combatant-control", args=[self.battle.pk, self.combatant.pk]
@@ -858,13 +885,12 @@ class ControlEndpointTest(BaseTestCase):
 
     def test_a_junk_mode_is_refused_rather_than_stored(self):
         self.login_as(self.owner)
-        response = self.client.post(
-            reverse("battle:control", args=[self.battle.pk]),
-            {"control_mode": "whenever"},
-        )
-        self.assertEqual(response.status_code, 400)
-        self.battle.refresh_from_db()
-        self.assertEqual(self.battle.control_mode, control.AUTOMATIC)
+        for junk in ("whenever", ""):
+            with self.subTest(mode=junk):
+                response = self.client.post(self.control_url(), {"control_mode": junk})
+                self.assertEqual(response.status_code, 400)
+                self.combatant.refresh_from_db()
+                self.assertEqual(self.combatant.control_mode, control.AUTOMATIC)
 
     def test_a_seated_player_sets_their_own_combatants_mode(self):
         lobby = create_battle(
@@ -894,26 +920,31 @@ class ControlEndpointTest(BaseTestCase):
         )
         self.assertEqual(response.status_code, 404)
 
-    def test_the_payload_carries_the_mode_and_the_advance_readout(self):
+    def test_the_payload_carries_each_mode_and_the_advance_readout(self):
+        """No battle-wide mode in the payload (#337): each seat carries its
+        own, with the person its menu offers this viewer."""
         self.login_as(self.owner)
         response = self.client.get(reverse("battle:state", args=[self.battle.pk]))
         payload = json.loads(response.content)
-        self.assertEqual(payload["control_mode"], control.AUTOMATIC)
+        self.assertNotIn("control_mode", payload)
         self.assertEqual(payload["advance"]["label"], words().control.advance_turn)
         self.assertTrue(payload["advance"]["enabled"])
         seat = payload["seats"][0]
-        self.assertEqual(seat["effective_control_mode"], control.AUTOMATIC)
+        self.assertEqual(seat["control_mode"], control.AUTOMATIC)
+        self.assertNotIn("effective_control_mode", seat)
+        self.assertEqual(seat["person_option"], capfirst(words().control.you))
         self.assertEqual(seat["controller"], words().control.ai_owner)
         self.assertIn("Automatic", seat["control_line"])
 
     def test_the_panel_is_offered_to_whoever_runs_the_battle_only(self):
+        heading = escape(words().control.players_heading)
         self.login_as(self.owner)
         response = self.client.get(reverse("battle:detail", args=[self.battle.pk]))
-        self.assertContains(response, "Who decides")
+        self.assertContains(response, heading)
         watcher = self.create_user(username="watcher308")
         self.login_as(watcher)
         response = self.client.get(reverse("battle:detail", args=[self.battle.pk]))
-        self.assertNotContains(response, "Who decides")
+        self.assertNotContains(response, heading)
 
 
 class AiStandsInForAnAbsentPlayerTest(BaseTestCase):
@@ -1007,14 +1038,20 @@ class ControlOverJsonTest(BaseTestCase):
     def post_json(self, url, body):
         return self.client.post(url, json.dumps(body), content_type="application/json")
 
-    def test_a_json_battle_change_answers_in_the_battle_payload(self):
+    def test_a_json_hand_back_to_the_ai_answers_in_the_battle_payload(self):
+        """Was: a JSON battle change answered in the payload. There is no
+        battle change; handing a figure back to the AI answers the same way."""
+        set_combatant_control_mode(self.battle.pk, self.combatant.pk, control.MANUAL)
         response = self.post_json(
-            reverse("battle:control", args=[self.battle.pk]),
-            {"control_mode": control.MANUAL},
+            reverse(
+                "battle:combatant-control", args=[self.battle.pk, self.combatant.pk]
+            ),
+            {"control_mode": control.AUTOMATIC},
         )
         self.assertEqual(response.status_code, 200)
         payload = json.loads(response.content)
-        self.assertEqual(payload["control_mode"], control.MANUAL)
+        seats = {seat["combatant_id"]: seat for seat in payload["seats"]}
+        self.assertEqual(seats[self.combatant.pk]["control_mode"], control.AUTOMATIC)
         self.assertTrue(payload["advance"]["enabled"])
 
     def test_a_json_combatant_change_answers_in_the_battle_payload(self):
@@ -1039,19 +1076,17 @@ class ControlOverJsonTest(BaseTestCase):
         )
         self.assertEqual(response.status_code, 400)
         self.combatant.refresh_from_db()
-        self.assertEqual(self.combatant.control_mode, control.INHERIT)
+        self.assertEqual(self.combatant.control_mode, control.AUTOMATIC)
 
     def test_unparseable_json_is_refused_rather_than_guessed_at(self):
-        for url in (
-            reverse("battle:control", args=[self.battle.pk]),
+        response = self.client.post(
             reverse(
                 "battle:combatant-control", args=[self.battle.pk, self.combatant.pk]
             ),
-        ):
-            response = self.client.post(
-                url, "{not json", content_type="application/json"
-            )
-            self.assertEqual(response.status_code, 400)
+            "{not json",
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 400)
 
 
 class GuestRunsAManualBattleTest(BaseTestCase):
@@ -1070,13 +1105,12 @@ class GuestRunsAManualBattleTest(BaseTestCase):
         session = self.client.session
         session[GUEST_KEY_SESSION_FIELD] = "guest-owner-308"
         session.save()
-        battle = create_battle(
+        battle = create_battle_played_by_hand(
             None,
             guest_key="guest-owner-308",
             name="Guest manual",
             count=2,
             seed=STEADY_SEED,
-            control_mode=control.MANUAL,
         )
         combatant = battle.combatants.first()
         self.assertEqual(
@@ -1094,7 +1128,10 @@ class GuestRunsAManualBattleTest(BaseTestCase):
             decides_for(Actor(user=None, guest_key="somebody-else"), battle, combatant)
         )
 
-    def test_the_guest_may_set_the_mode_from_the_page(self):
+    def test_the_guest_may_name_each_figures_player_from_the_pages(self):
+        """Was: the guest set the battle's mode on the setup and then set
+        them all. The guest names a line's player on the setup, and hands
+        the figure back to the AI from the battle page."""
         response = self.client.post(reverse("battle:setup-create"))
         self.assertEqual(response.status_code, 302)
         draft_pk = int(response.url.rstrip("/").split("/")[-1])
@@ -1104,19 +1141,25 @@ class GuestRunsAManualBattleTest(BaseTestCase):
                 {"kind": "fighter", "archetype": archetype},
             )
         response = self.client.post(
-            reverse("battle:setup-start", args=[draft_pk]),
-            {"name": "Guest control", "control_mode": control.MANUAL},
+            reverse("battle:setup-entry-player", args=[draft_pk]),
+            {"index": "1", control.PLAYS_KEY: control.PLAYS_RUNNER},
+        )
+        self.assertEqual(response.status_code, 302)
+        response = self.client.post(
+            reverse("battle:setup-start", args=[draft_pk]), {"name": "Guest control"}
         )
         self.assertEqual(response.status_code, 302)
         battle = Battle.objects.get(name="Guest control")
-        self.assertEqual(battle.control_mode, control.MANUAL)
+        first, second = battle.combatants.order_by("pk")
+        self.assertEqual(first.control_mode, control.AUTOMATIC)
+        self.assertEqual(second.control_mode, control.MANUAL)
         response = self.client.post(
-            reverse("battle:control", args=[battle.pk]),
-            {"control_mode": control.AUTOMATIC, "apply_to_all": "true"},
+            reverse("battle:combatant-control", args=[battle.pk, second.pk]),
+            {"control_mode": control.AUTOMATIC},
         )
         self.assertEqual(response.status_code, 302)
-        battle.refresh_from_db()
-        self.assertEqual(battle.control_mode, control.AUTOMATIC)
+        second.refresh_from_db()
+        self.assertEqual(second.control_mode, control.AUTOMATIC)
 
 
 class RefusedGrappleReachesThePlayersLogTest(BaseTestCase):
@@ -1237,12 +1280,8 @@ class ChoiceNamesItsPauseTest(BaseTestCase):
     def setUp(self):
         super().setUp()
         self.dm = self.create_dm()
-        self.battle = create_battle(
-            self.dm,
-            name="Whose move",
-            count=3,
-            seed=7,
-            control_mode=control.MANUAL,
+        self.battle = create_battle_played_by_hand(
+            self.dm, name="Whose move", count=3, seed=7
         )
 
     def awaiting(self):

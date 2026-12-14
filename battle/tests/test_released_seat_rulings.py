@@ -135,8 +135,11 @@ class ReleasedSeatDropsItsRulingsTest(SeatRulingsTestCase):
         set_combatant_control_mode(self.battle_id, self.staying, control.AUTOMATIC)
 
         release_seat(self.battle_id, self.leaving, self.leaver)
+        # An empty seat goes back to the AI until somebody claims it (#337;
+        # it followed the battle before there was no battle to follow).
         self.assertEqual(
-            BattleCombatant.objects.get(pk=self.leaving).control_mode, control.INHERIT
+            BattleCombatant.objects.get(pk=self.leaving).control_mode,
+            control.AUTOMATIC,
         )
         battle = self.reclaim_and_start()
 
@@ -204,8 +207,8 @@ BATTLE_FIELDS_WITHOUT_SEAT_RULINGS: dict[str, str] = {
     "status": "where the whole battle stands",
     "auto_start": "the lobby's start rule, for the whole battle",
     "control_mode": (
-        "the battle's default answer to who decides; a seat's own answer is "
-        "the seat's control_mode"
+        "deprecated and unread since #337, once the battle's default answer "
+        "to who decides; a seat's own answer is the seat's control_mode"
     ),
     "foes_belong_to_game_master": "who commands the side nobody sits in",
     "writes_to_records": "whether the whole fight writes to the records",

@@ -131,8 +131,10 @@ class RefusalsFollowTheConfigurationTest(BaseTestCase):
         self.assertEqual(response.json()["error"], "views.numeric_after_marker")
 
     def test_control_refuses_in_the_configured_words(self):
-        with self.assertRaisesMessage(ValueError, "control.battle_mode"):
-            control.clean_mode("sometimes")
+        # The empty mode that once followed the battle is refused in the same
+        # words as any other that is not one (#337).
+        with self.assertRaisesMessage(ValueError, "control.combatant_mode"):
+            control.clean_combatant_mode("")
         with self.assertRaisesMessage(ValueError, "control.combatant_mode"):
             control.clean_combatant_mode("sometimes")
 

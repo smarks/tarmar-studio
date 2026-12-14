@@ -91,13 +91,18 @@ test('the setup help stays open until closed, and the default name begins the ba
     await expect(nameHelp.locator('.help-body')).toBeHidden();
 
     // A help naming another configured word carries that word as configured:
-    // Who decides names the Advance turn button.
-    const controlHelp = help(page, 'control_mode');
-    await controlHelp.locator('summary').click();
-    await expect(controlHelp.locator('.help-body')).toHaveText(battleWord(
-        'setup_help', 'control_mode', { advance: battleWord('control', 'advance_turn') }
+    // the beasts' help names both of their buttons. (Was the battle-wide Who
+    // decides, naming the Advance turn button; it went with #337.)
+    const beastsHelp = help(page, 'beasts');
+    await beastsHelp.locator('summary').click();
+    await expect(beastsHelp.locator('.help-body')).toHaveText(battleWord(
+        'setup_help', 'beasts', {
+            add_beast: battleWord('battle_setup', 'add_beast'),
+            add_random_beast: battleWord('battle_setup', 'add_random_beast'),
+        }
     ));
-    await controlHelp.locator('summary').click();
+    await beastsHelp.locator('summary').click();
+    await expect(page.locator('select[name="control_mode"]')).toHaveCount(0);
 
     // The (?) does not join the name its input is read by.
     await expect(page.getByLabel(battleWord('setup_labels', 'seed'), { exact: true })).toHaveAttribute('name', 'seed');

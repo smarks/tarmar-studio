@@ -13,7 +13,7 @@ from battle import control
 from battle.access import Actor, can_control, commands_foes, decides_for
 from battle.models import Battle
 from battle.refusal_words import refusal_words
-from battle.services import create_battle
+from battle.tests.played_by_hand import create_battle_played_by_hand
 from battle.wording import words
 from common.test_helpers import BaseTestCase, create_character
 
@@ -24,7 +24,7 @@ class GameMasterFoesTest(BaseTestCase):
         self.player = self.create_user("player")
         self.dm = self.create_dm()
         character = create_character(self.player, name="Aldwin")
-        self.battle = create_battle(
+        self.battle = create_battle_played_by_hand(
             self.player,
             name="Quest: fight",
             count=1,
@@ -34,9 +34,7 @@ class GameMasterFoesTest(BaseTestCase):
             fighter_teams=("Foes",),
         )
         self.seat = self.battle.combatants.get(character=character)
-        self.battle.combatants.filter(pk=self.seat.pk).update(
-            player=self.player, control_mode=control.MANUAL
-        )
+        self.battle.combatants.filter(pk=self.seat.pk).update(player=self.player)
         self.seat.refresh_from_db()
         self.foe = self.battle.combatants.get(is_saved_character=False)
         Battle.objects.filter(pk=self.battle.pk).update(foes_belong_to_game_master=True)
@@ -60,9 +58,11 @@ class GameMasterFoesTest(BaseTestCase):
         self.assertTrue(decides_for(player, self.battle, self.foe))
 
     def test_the_player_cannot_take_the_foes_over(self):
+        """Every figure is played by hand here, so the player's try is to
+        hand the Game Master's foe to the AI; it is refused and stays his."""
         response = self.client.post(
             f"/tarmar/battles/{self.battle.pk}/combatants/{self.foe.pk}/control/",
-            {"control_mode": control.MANUAL},
+            {"control_mode": control.AUTOMATIC},
         )
         self.assertEqual(response.status_code, 403)
         self.assertContains(
@@ -71,16 +71,20 @@ class GameMasterFoesTest(BaseTestCase):
             status_code=403,
         )
         self.foe.refresh_from_db()
-        self.assertEqual(self.foe.control_mode, control.INHERIT)
+        self.assertEqual(self.foe.control_mode, control.MANUAL)
 
-    def test_the_player_cannot_change_the_battles_default(self):
+    def test_the_player_has_no_battle_wide_setting_to_change(self):
+        """Was: the player could not change the battle's default. There is no
+        default to change (#337): the old address is gone, and nothing moves."""
+        before = dict(self.battle.combatants.values_list("pk", "control_mode"))
         response = self.client.post(
             f"/tarmar/battles/{self.battle.pk}/control/",
-            {"control_mode": control.MANUAL, "apply_to_all": "true"},
+            {"control_mode": control.AUTOMATIC, "apply_to_all": "true"},
         )
-        self.assertEqual(response.status_code, 403)
-        self.battle.refresh_from_db()
-        self.assertEqual(self.battle.control_mode, control.AUTOMATIC)
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(
+            dict(self.battle.combatants.values_list("pk", "control_mode")), before
+        )
 
     def test_the_player_cannot_restart_it(self):
         response = self.client.post(f"/tarmar/battles/{self.battle.pk}/restart/")
@@ -130,7 +134,7 @@ class GameMasterFoesRenameAndCardsTest(BaseTestCase):
         party = [
             create_character(self.player, name=name) for name in ("Aldwin", "Mira")
         ]
-        self.battle = create_battle(
+        self.battle = create_battle_played_by_hand(
             self.player,
             name="Quest: fight",
             count=1,
@@ -139,9 +143,7 @@ class GameMasterFoesRenameAndCardsTest(BaseTestCase):
             character_teams=("Party", "Party"),
             fighter_teams=("Foes",),
         )
-        self.battle.combatants.filter(character__in=party).update(
-            player=self.player, control_mode=control.MANUAL
-        )
+        self.battle.combatants.filter(character__in=party).update(player=self.player)
         Battle.objects.filter(pk=self.battle.pk).update(foes_belong_to_game_master=True)
         self.foe = self.battle.combatants.get(is_saved_character=False)
         self.aldwin = self.battle.combatants.get(character=party[0])
@@ -171,7 +173,7 @@ class GameMasterFoesRenameAndCardsTest(BaseTestCase):
 
     def test_every_party_figure_gets_its_card(self):
         response = self.client.get(f"/tarmar/battles/{self.battle.pk}/")
-        self.assertContains(response, "Your figures")
+        self.assertContains(response, escape(words().control.my_figures_heading))
         self.assertEqual(len(response.context["my_seat_summaries"]), 2)
         self.assertContains(
             response, 'class="control-combatant" data-combatant=', count=2

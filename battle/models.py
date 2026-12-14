@@ -14,12 +14,7 @@ provenance (which Character rows fought) and list display.
 from django.core.exceptions import ValidationError
 from django.db import models
 
-from .control import (
-    AUTOMATIC,
-    COMBATANT_MODE_CHOICES,
-    INHERIT,
-    MODE_CHOICES,
-)
+from .control import AUTOMATIC, MODE_CHOICES
 from .persistence import PROFILE_CHOICES, TARMAR_PROFILE, roster_entries
 
 #: Every battle seed is a whole number in ``range(SEED_RANGE)``: what the
@@ -98,11 +93,13 @@ class Battle(models.Model):
     # Lobby rule (DM's choice at creation): start the battle automatically
     # the moment every seat is claimed and every claimed player is ready.
     auto_start = models.BooleanField(default=False)
-    # Who decides, as a setting rather than an inference (#308). This is the
-    # *default* every combatant inherits; a combatant carrying a mode of its
-    # own overrides it (``battle.control.effective_mode`` is the one place
-    # that rule is written). Automatic by default, which is what a battle
-    # with nobody seated has always done.
+    # Deprecated (#337): the battle-wide default every combatant once
+    # inherited. Every combatant now carries its own mode, and no new code
+    # writes this column. It stays for one release because a blue/green
+    # deploy runs the old release against the migrated database for a while:
+    # the old release reads and writes it, and may still write a combatant
+    # row that follows it, which ``control.effective_mode`` reads it behind.
+    # A later migration re-runs 0023's fill and drops it.
     control_mode = models.CharField(
         max_length=10, choices=MODE_CHOICES, default=AUTOMATIC
     )
@@ -267,7 +264,10 @@ class BattleDraft(models.Model):
         max_length=20, choices=PROFILE_CHOICES, default=TARMAR_PROFILE
     )
     auto_start = models.BooleanField(default=False)
-    # The battle-level control mode this draft will be created with (#308).
+    # Deprecated (#337): the battle-level mode a draft was once created
+    # with. Each roster entry now says who plays it (``"plays"`` in
+    # ``roster_json``); no code reads or writes this column, which stays one
+    # release for the old release of a blue/green deploy and then goes.
     control_mode = models.CharField(
         max_length=10, choices=MODE_CHOICES, default=AUTOMATIC
     )
@@ -375,15 +375,14 @@ class BattleCombatant(models.Model):
     # ``player``, and cleared when adoption sets one.
     guest_key = models.CharField(max_length=64, blank=True, default="", db_index=True)
     is_ready = models.BooleanField(default=False)
-    # This combatant's own answer to "who decides?" (#308), or empty to
-    # follow the battle's. Three values rather than two on purpose: without
-    # an explicit "inherit" a row could not tell "the DM set me automatic"
-    # from "nobody has said", and changing the battle default would either
-    # move everybody or nobody. Claiming a seat writes ``manual`` here, so
-    # #250's seated play keeps working without depending on ``player`` being
-    # read as a control flag.
+    # Who plays this combatant (#308, #337): the AI (``automatic``) or a
+    # person (``manual``), the one designated player every combatant has.
+    # The empty "follow the battle" this once allowed is gone, migrated to
+    # the battle's mode. Claiming a seat writes ``manual`` here, so #250's
+    # seated play keeps working without depending on ``player`` being read
+    # as a control flag.
     control_mode = models.CharField(
-        max_length=10, choices=COMBATANT_MODE_CHOICES, default=INHERIT, blank=True
+        max_length=10, choices=MODE_CHOICES, default=AUTOMATIC
     )
     # Position-free engine snapshot (``asdict(CombatantState)`` with q/r/
     # facing placeholders) for combatants of a lobby battle, frozen at

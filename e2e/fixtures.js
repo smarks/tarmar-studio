@@ -6,7 +6,7 @@ const { GATE_PASSPHRASE, passGateOnCurrentPage } = require('./gate');
 const { test: base, expect } = require('@playwright/test');
 const { startCoverage, stopCoverage } = require('./coverage');
 const { BASE_ACCOUNTS, workerAccount } = require('./accounts');
-const { readDjangoJson } = require('./django');
+const { readDjangoJson, readDjangoJsonOnce } = require('./django');
 const {
     POSTS, untilAnswered, untilLoadedAfter, requestSavingField, saveCell, advanceTurn, confirmTurn,
 } = require('./answered');
@@ -305,6 +305,51 @@ async function battleRowOnList(page, battleName, listUrl = '/tarmar/battles/') {
     }
 }
 
+/**
+ * Who may play a setup roster line (#337), as battle.control declares the
+ * values the setup posts: ``{ai, runner, owner}``. Read once per worker.
+ * @returns {{ai: string, runner: string, owner: string, key: string}}
+ */
+function linePlayers() {
+    return readDjangoJsonOnce(`
+import json
+from battle import control
+print('PLAYS ' + json.dumps({
+    'ai': control.PLAYS_AI,
+    'runner': control.PLAYS_RUNNER,
+    'owner': control.PLAYS_OWNER,
+    'key': control.PLAYS_KEY,
+}))
+`, 'PLAYS');
+}
+
+/**
+ * Name who plays each listed roster line, through the setup's own endpoint
+ * (battle:setup-entry-player). A line left out keeps its default
+ * (battle.services.default_plays).
+ * @param {import('@playwright/test').Page} page - on the draft's setup page
+ * @param {{index: number, plays: string}[]} lines
+ */
+async function setLinePlayers(page, lines) {
+    const { key } = linePlayers();
+    const answers = await page.evaluate(async ({ wanted, key }) => {
+        const token = document.querySelector('meta[name="csrf-token"]').content;
+        const url = `${window.location.pathname}entry-player/`;
+        const statuses = [];
+        for (const { index, plays } of wanted) {
+            const body = new URLSearchParams({ index: String(index), [key]: plays });
+            const response = await fetch(url, {
+                method: 'POST',
+                headers: { 'X-CSRFToken': token },
+                body,
+            });
+            statuses.push(response.ok);
+        }
+        return statuses;
+    }, { wanted: lines, key });
+    expect(answers.every(Boolean)).toBe(true);
+}
+
 async function createBattleViaSetup(page, options) {
     const {
         name,
@@ -358,9 +403,25 @@ async function createBattleViaSetup(page, options) {
     if (rulesProfile) {
         await page.selectOption('select[name="rules_profile"]', rulesProfile);
     }
-    // Who decides (#308) — the battle-level default the muster is created with.
+    // Who plays each line (#337): 'manual' hands every fighter and beast to
+    // whoever runs the battle, a saved character keeping its default (its
+    // owner, when the maker owns it or is a Game Master); 'automatic' gives
+    // every line to the AI; '' keeps every line's default.
     if (controlMode) {
-        await page.selectOption('select[name="control_mode"]', controlMode);
+        const players = linePlayers();
+        const characterLines = new Set(
+            characterNames.map((_name, index) => archetypes.length + index)
+        );
+        const lines = archetypes.length + characterNames.length + beasts.length;
+        const wanted = [];
+        for (let index = 0; index < lines; index += 1) {
+            if (controlMode === 'automatic') {
+                wanted.push({ index, plays: players.ai });
+            } else if (!characterLines.has(index)) {
+                wanted.push({ index, plays: players.runner });
+            }
+        }
+        await setLinePlayers(page, wanted);
     }
     if (autoStart) {
         await page.check('input[name="auto_start"]');

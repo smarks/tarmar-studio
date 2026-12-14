@@ -125,6 +125,13 @@ test.describe('Battles are reachable and manageable (#339)', () => {
         // own reload to land on the started battle instead.
         const panel = page.locator('#battle-my-control');
         await expect(panel).toBeVisible({ timeout: 15000 });
+        // Its heading and (?) are configured (#337 review).
+        await expect(panel.locator('h2')).toContainText(battleWord('control', 'my_figure_heading'));
+        const help = panel.locator('details.help[data-help="my_figures"]');
+        await help.locator('summary').click();
+        await expect(help.locator('.help-body')).toHaveText(battleWord(
+            'control', 'my_figures_help', { ai: battleWord('control', 'ai_owner') }
+        ));
         await expect(panel.locator('.control-combatant-line'))
             .toContainText('Manual');
         await panel.locator('select[name="control_mode"]').selectOption('automatic');

@@ -50,7 +50,7 @@ from django.db.models import Q
 from django.db.models.functions import Length
 from django.utils.text import slugify
 
-from battle import control, profiles
+from battle import profiles
 from battle.access import is_dm
 from battle.generation import ARCHETYPES
 from battle.models import SEED_RANGE, Battle
@@ -1106,7 +1106,6 @@ def start_fight(
             manual_character_ids=tuple(character.pk for character in party),
             character_teams=(PARTY_TEAM,) * len(party),
             beast_teams=(FOE_TEAM,) * len(beast_slugs),
-            control_mode=control.AUTOMATIC,
             # A session's fight is the story's: its wounds and deaths are the
             # characters' own (#750, #751).
             writes_to_records=True,

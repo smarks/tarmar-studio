@@ -4750,8 +4750,7 @@ describe('control modes', () => {
             is_you: false,
             is_ready: false,
             team: '',
-            control_mode: '',
-            effective_control_mode: 'automatic',
+            control_mode: 'automatic',
             controller: 'the AI',
             control_line: 'Automatic — the AI plays it',
             you_decide: false,
@@ -4781,7 +4780,7 @@ describe('control modes', () => {
             sampleState([sampleCombatant()]),
             undefined,
             { 1: seat({
-                effective_control_mode: 'manual',
+                control_mode: 'manual',
                 control_line: 'Manual — played by spencer',
             }) }
         );
@@ -4798,7 +4797,7 @@ describe('control modes', () => {
             sampleState([sampleCombatant()]),
             undefined,
             { 1: seat({
-                effective_control_mode: 'manual',
+                control_mode: 'manual',
                 control_line: 'Manual — played by spencer',
                 own_control_line: 'the server says you play it',
                 you_decide: true,
@@ -4872,7 +4871,6 @@ describe('control modes', () => {
                 events: [],
                 seats: [seat()],
                 pending: null,
-                control_mode: 'automatic',
                 advance: {
                     label: "Waiting on Redcap's move",
                     enabled: false,

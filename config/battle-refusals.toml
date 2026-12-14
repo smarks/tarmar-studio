@@ -20,6 +20,11 @@ combatant_count = "A battle needs between {fewest} and {most} combatants (charac
 team_needs_name = "A team needs a name"
 no_such_team = "No such team on this draft"
 no_such_muster_entry = "No such entry on the roster"
+# Who plays a roster line (#337): a choice the line does not offer, and a
+# player's battle seating another account in one of its characters (#252
+# ruling 3: a player's battle fights another player's character as a copy).
+not_a_player_choice = "That is not one of the choices for who plays this figure"
+not_yours_to_seat = "Your battle fights another player's character as a copy, with nobody seated in it; only a Game Master seats a character's owner"
 no_such_party = "No such party"
 party_has_no_members = "{party} has no members to import"
 nobody_in_party_can_join = "Nobody in {party} can join: {hidden} hidden from you, {fallen} dead or gone, {already} already on the roster"
@@ -150,5 +155,4 @@ parties = "Parties are saved teams, and saving needs an account. Teams you name 
 keep = "Nothing here is saved to an account: the fighters this battle rolls exist only inside it. Sign in before you start and the battle is kept under your name."
 
 [control]
-battle_mode = "Control mode must be automatic or manual"
-combatant_mode = "Control mode must be automatic, manual, or inherited"
+combatant_mode = "Choose who plays it: a person or the AI"
