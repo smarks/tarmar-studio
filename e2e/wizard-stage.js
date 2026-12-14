@@ -18,6 +18,7 @@ const { startCoverage } = require('./coverage');
 const { pinDice } = require('./dice');
 const { runDjangoShell } = require('./django');
 const { battleIdFromUrl } = require('./battle-turn');
+const { battleWord } = require('./rulings');
 
 /** The battle's seed: the opponent and every roll of the turn. */
 const BATTLE_SEED = 11;
@@ -55,7 +56,7 @@ Battle.objects.filter(pk=${battleId}).update(seed=${seed})
 async function claimAWizard(page, seed) {
     await pinDice(page, /\/seats\/\d+\/claim\/$/, seed);
     const open = page.locator('.lobby-seat.is-open').first();
-    await open.locator('summary:has-text("Claim this seat")').click();
+    await open.locator(`summary:has-text(${JSON.stringify(battleWord('lobby', 'take_place'))})`).click();
     await open.locator('select[name="archetype"]').selectOption('wizard');
     await open.locator('button:has-text("Join with a generated fighter")').click();
     const mine = page.locator('.lobby-seat.is-you');

@@ -26,7 +26,7 @@ const { uniqueName } = require('./unique-name');
 const { menuWords, sentencePattern } = require('./turn-menu');
 const { readDjangoJson, runDjangoShell } = require('./django');
 const { battleLine } = require('./rulings');
-const { battleIdFromUrl } = require('./battle-turn');
+const { battleIdFromUrl, waitingOn, waitingOnAnyone } = require('./battle-turn');
 
 /**
  * Lay both classic figures down side by side, facing each other: a CRAWL is
@@ -118,7 +118,7 @@ test.describe('A turn choice names the pause it was made for', () => {
             await expect(adminPage.locator('#battle-turn')).toHaveText('0');
             await expect(panel).toContainText(awaitedName);
             await expect(adminPage.locator('#advance-turn'))
-                .toHaveText(`Waiting on ${awaitedName}'s move`);
+                .toHaveText(waitingOn(awaitedName));
         });
 
     test('a stored move the menu no longer offers is asked again, and the log says why',
@@ -138,7 +138,7 @@ test.describe('A turn choice names the pause it was made for', () => {
             await adminPage.reload();
             await advanceTurn(adminPage);
             const advance = adminPage.locator('#advance-turn');
-            await expect(advance).toHaveText(/^Waiting on .+'s move$/);
+            await expect(advance).toHaveText(waitingOnAnyone());
 
             // The seat's menu offers no crawl. Store one for it, as an
             // earlier menu took it, and leave the turn paused to resume.
@@ -163,7 +163,7 @@ print("SEAT", json.dumps({"name": seat.display_name, "offered": offered}))
 
             await advanceTurn(adminPage);
 
-            await expect(advance).toHaveText(`Waiting on ${seat.name}'s move`);
+            await expect(advance).toHaveText(waitingOn(seat.name));
             await expect(adminPage.locator('#battle-turn')).toHaveText('0');
             await expect(adminPage.locator('.event-status').last()).toContainText(
                 battleLine('services', 'play_resumed')

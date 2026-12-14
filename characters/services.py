@@ -1749,12 +1749,10 @@ def apply_skill_points(
     return note, granted
 
 
-#: Why a player may not add prior experience to a character in play (#803).
-IN_PLAY_REASON = (
-    "This character has entered play (seated in a battle, or played in a "
-    f"{AI_GAME_MASTER} session); prior experience comes before play, so only a "
-    f"{GAME_MASTER} can add years now"
-)
+def in_play_reason() -> str:
+    """Why a player may not add prior experience to a character in play
+    (#803), in the configured words (``[services] in_play``)."""
+    return with_role_names(refusal_words().services.in_play)
 
 
 def character_in_play(character: Character) -> bool:
@@ -1860,7 +1858,7 @@ def apply_experience_years(
         raise CharacterChangeError(f"Unknown track: {track}")
     in_play = character_in_play(character)
     if in_play and not is_game_master:
-        raise CharacterChangeError(IN_PLAY_REASON)
+        raise CharacterChangeError(in_play_reason())
     run_result = simulate_experience_years(
         years_requested=years,
         years_completed=character.experience_years,

@@ -1451,6 +1451,13 @@
     font-size: 0.9rem;
 }
 
+/* An input's label and its (?) help on one line (tarmar-studio #333). The
+   help is outside the label, so the input is named by its label alone. */
+.setup-field-head {
+    display: flex;
+    align-items: center;
+}
+
 .setup-field-label {
     font-size: 0.72rem;
     font-weight: 600;
@@ -1603,7 +1610,7 @@
 }
 
 /* The saved-characters shelf: a ruled list, one line per character, with
-   its two verbs on the line — Seat, and the round trip's Edit. */
+   its two verbs on the line — Add, and the round trip's Edit. */
 .setup-character-list {
     margin: 0 0 0.8rem;
     padding: 0;
@@ -1652,7 +1659,7 @@
     font-size: 0.8rem;
 }
 
-/* The shelf's Seat submit keeps the full battle size it has always rendered
+/* The shelf's Add submit keeps the full battle size it has always rendered
    at; the smaller size above is for its non-submit neighbours (#477). */
 .setup-character-actions .setup-add-button[type="submit"] {
     padding: 0.55rem 1.1rem;

@@ -14,7 +14,7 @@
 const { refusal } = require('./refusals');
 const { test, expect, loginAs, TEST_USER, chooseToAttach, advanceTurn, confirmTurn, untilAnswered, POSTS } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
-const { battleLine } = require('./rulings');
+const { battleLine, battleWord } = require('./rulings');
 const { readDjangoShell } = require('./django');
 const { ROLE_NAMES } = require('./role-names');
 const { sessionIdFrom, seedDyingCharacter } = require('./gm-session');
@@ -120,7 +120,7 @@ test.describe('GM panel — Battle tab', () => {
         // The turn commits: the log shows turn 1 and the counter moves.
         await expect(page.locator('#battle-log .turn-group[data-turn="1"]')).toBeVisible();
         await expect(page.locator('#battle-turn')).toHaveText('1');
-        await expect(page.locator('#advance-turn')).toHaveText('Advance turn');
+        await expect(page.locator('#advance-turn')).toHaveText(battleWord('control', 'advance_turn'));
 
         // The same battle is on its own page too. Its foes belong to the
         // Game Master (#762): the player advances and plays Aldwin, and has

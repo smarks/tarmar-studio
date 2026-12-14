@@ -1,0 +1,8 @@
+{% comment %}
+A setup input's label with its (?) help beside it (tarmar-studio #333), drawn
+by the ``setup_field_head`` tag (battle/templatetags/battle_help.py). The help
+is outside the <label for>, so the input is named by its label alone; the
+asterisk is hidden from a screen reader, which hears the input's own
+``required``. Takes ``input_id``, ``label``, ``help``, ``required`` and
+``label_class``.
+{% endcomment %}<div class="setup-field-head"><label{% if label_class %} class="{{ label_class }}"{% endif %} for="{{ input_id }}">{{ label }}{% if required %} <span class="setup-field-required" aria-hidden="true">*</span>{% endif %}</label>{{ help }}</div>

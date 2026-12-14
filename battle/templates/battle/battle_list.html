@@ -167,7 +167,8 @@ button, and any drafts still on the DM's desk.
                 <td data-label="Rules">{{ battle.get_rules_profile_display }}</td>
                 <td data-label="Players">
                     {% if battle.status == "lobby" %}
-                    {{ battle.seat_claimed }} of {{ battle.seat_total }} seat{{ battle.seat_total|pluralize }} claimed
+                    {# Places, not seats (tarmar-studio #334). #}
+                    {% if battle.seat_total == 1 %}{% filled list_words.places_taken_one taken=battle.seat_claimed total=battle.seat_total %}{% else %}{% filled list_words.places_taken taken=battle.seat_claimed total=battle.seat_total %}{% endif %}
                     {% elif battle.seat_claimed %}
                     {{ battle.seat_claimed }} playing
                     {% else %}

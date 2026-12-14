@@ -117,6 +117,7 @@ def _detail_context(request, party, error=""):
         "error": error,
         "breadcrumb": trail(step("Parties", reverse("parties:list")), step(party.name)),
         "active_page": "parties",
+        "page_words": refusal_words().detail_page,
     }
     if manager:
         # A page at a time, newest first, with a search that reaches every

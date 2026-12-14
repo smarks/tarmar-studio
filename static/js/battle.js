@@ -20,6 +20,7 @@
  */
 if (typeof module !== 'undefined' && module.exports) {
     require('./api.js');
+    require('./help-disclosure.js');
 }
 
 (function (root) {
@@ -727,12 +728,16 @@ if (typeof module !== 'undefined' && module.exports) {
      * holds the poll off while the viewer is mid-edit, because its answer is
      * a reload of the whole document. The roster redraws in place, so the
      * edit is carried through the redraw instead of the redraw waiting.
+     *
+     * ``panelWords`` are the turn panel's words (#94), which the page carries
+     * once: a card's seat hand-off buttons take theirs from it
+     * (tarmar-studio #334), so the poll's seats need not carry them.
      */
-    function renderRoster(container, view, renameOptions, seatMap, openDetail) {
+    function renderRoster(container, view, renameOptions, seatMap, openDetail, panelWords) {
         notesOf(container);
         keepRosterFocus(container, () => {
             const renaming = takeRename(container);
-            drawRoster(container, view, renameOptions, seatMap, openDetail);
+            drawRoster(container, view, renameOptions, seatMap, openDetail, panelWords);
             if (renaming) { resumeRename(container, view, renameOptions, renaming); }
             paintNotes(container);
         });
@@ -785,14 +790,14 @@ if (typeof module !== 'undefined' && module.exports) {
     }
 
     /** Draw the roster's cards into ``container`` (see renderRoster). */
-    function drawRoster(container, view, renameOptions, seatMap, openDetail) {
+    function drawRoster(container, view, renameOptions, seatMap, openDetail, panelWords) {
         container.textContent = '';
         const teamOrder = teamOrderOf(view);
         if (!teamOrder.length) {
             // Free-for-all: the flat roster, exactly as before teams.
             (view.combatants || []).forEach((combatant) => {
                 container.appendChild(
-                    combatantCard(combatant, renameOptions, seatMap, openDetail)
+                    combatantCard(combatant, renameOptions, seatMap, openDetail, panelWords)
                 );
             });
             return;
@@ -810,7 +815,12 @@ if (typeof module !== 'undefined' && module.exports) {
             (combatant) => !combatant.team
         );
         if (free.length) {
-            grouped.push({ team: 'Free-for-all', tint: null, combatants: free });
+            // Named in the page's words (tarmar-studio #334), as the setup
+            // names the same group.
+            if (!panelWords) {
+                throw new Error('a free-for-all group is drawn with no turn panel words (#94)');
+            }
+            grouped.push({ team: panelWords.free_for_all, tint: null, combatants: free });
         }
         grouped.forEach((group) => {
             const head = document.createElement('div');
@@ -825,7 +835,7 @@ if (typeof module !== 'undefined' && module.exports) {
             container.appendChild(head);
             group.combatants.forEach((combatant) => {
                 container.appendChild(
-                    combatantCard(combatant, renameOptions, seatMap, openDetail)
+                    combatantCard(combatant, renameOptions, seatMap, openDetail, panelWords)
                 );
             });
         });
@@ -898,7 +908,7 @@ if (typeof module !== 'undefined' && module.exports) {
     const STANDING_MAGIC = ['runaway', 'contest', 'crafting'];
 
     /** One roster card (see renderRoster, which owns the grouping). */
-    function combatantCard(combatant, renameOptions, seatMap, openDetail) {
+    function combatantCard(combatant, renameOptions, seatMap, openDetail, panelWords) {
         const card = document.createElement('div');
         card.className = 'combatant-card'
             + (combatant.alive && combatant.conscious ? '' : ' is-down');
@@ -968,21 +978,26 @@ if (typeof module !== 'undefined' && module.exports) {
             card.appendChild(controller);
         }
         // Who plays a saved character (#853): its owner, unless a Game
-        // Master takes an absent owner's seat. The server says which of the
-        // two hand-offs this viewer may make; initBattlePage posts them.
+        // Master plays it while the owner is absent. The server says which of
+        // the two hand-offs this viewer may make; the buttons' words are the
+        // turn panel's (tarmar-studio #334). initBattlePage posts them.
         if (seat) {
             [
-                ['take_seat_url', 'Take this seat (owner absent)', 'take'],
-                ['return_seat_url', 'Give the seat back to its owner', 'return'],
-            ].forEach(([key, label, kind]) => {
+                ['take_seat_url', 'take_for_owner', 'taking_over', 'take'],
+                ['return_seat_url', 'give_back', 'giving_back', 'return'],
+            ].forEach(([key, labelKey, actionKey, kind]) => {
                 if (!seat[key]) { return; }
+                if (!panelWords) {
+                    throw new Error('a seat hand-off is offered with no turn panel words (#94)');
+                }
                 const handOff = document.createElement('button');
                 handOff.type = 'button';
                 handOff.className = 'battle-button battle-button-outline seat-hand-off';
                 handOff.dataset.seatUrl = seat[key];
                 handOff.dataset.seatHandOff = kind;
+                handOff.dataset.seatAction = panelWords[actionKey];
                 handOff.dataset.focusKey = `hand-off-${kind}-${combatant.combatant_id}`;
-                handOff.textContent = label;
+                handOff.textContent = panelWords[labelKey];
                 card.appendChild(handOff);
             });
         }
@@ -2657,7 +2672,12 @@ if (typeof module !== 'undefined' && module.exports) {
             fresh.querySelectorAll('input[name="next"]').forEach((input) => {
                 input.value = backTo;
             });
-            current.replaceWith(fresh);
+            // An open (?) stays open, and its button keeps the focus, across
+            // the swap (tarmar-studio #335).
+            root.helpDisclosure.keepOpenHelps(current, () => {
+                current.replaceWith(fresh);
+                return fresh;
+            });
             // local-time.js writes a timestamp in the viewer's zone; a panel
             // painted after load is asked for explicitly (#62).
             if (typeof window.applyLocalTimes === 'function') window.applyLocalTimes(fresh);
@@ -2847,7 +2867,7 @@ if (typeof module !== 'undefined' && module.exports) {
                 if (data && data.view) { view = data.view; }
                 drawArena();
                 renderRoster(
-                    roster, view, renameOptions, seatsById(seats), openDetail
+                    roster, view, renameOptions, seatsById(seats), openDetail, panelWords
                 );
             },
         } : undefined;
@@ -3009,7 +3029,7 @@ if (typeof module !== 'undefined' && module.exports) {
                 lastTurnSoFar = turnSoFarKey(data.turn_so_far_html);
             }
             renderRoster(
-                roster, view, renameOptions, seatsById(seats), openDetail
+                roster, view, renameOptions, seatsById(seats), openDetail, panelWords
             );
             statusChip.textContent = statusLabel(data.status, statusLabels);
             turnLabel.textContent = data.turn;
@@ -3186,7 +3206,7 @@ if (typeof module !== 'undefined' && module.exports) {
         }
 
         drawArena();
-        renderRoster(roster, view, renameOptions, seatsById(seats), openDetail);
+        renderRoster(roster, view, renameOptions, seatsById(seats), openDetail, panelWords);
 
         // Selecting a figure on the map opens that combatant's panel in the
         // roster and brings the card into view (#302). Delegated, so it
@@ -3250,9 +3270,7 @@ if (typeof module !== 'undefined' && module.exports) {
             if (!handOff) { return; }
             handOff.disabled = true;
             const data = await postAction(
-                handOff.dataset.seatUrl,
-                handOff.dataset.seatHandOff === 'take'
-                    ? 'Taking the seat' : 'Giving the seat back'
+                handOff.dataset.seatUrl, handOff.dataset.seatAction
             );
             if (!data) {
                 handOff.disabled = false;

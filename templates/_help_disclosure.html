@@ -1,0 +1,11 @@
+{% comment %}
+The (?) beside a labelled thing, and the help it opens (tarmar-studio #201,
+#333). A <details> disclosure: the help stays open until the reader closes it
+with the same button, by pointer or keyboard, and nothing shows or hides on a
+hover or a timer, so the button carries no title tooltip either. The browser
+tells a screen reader whether it is open. Drawn by
+common.templatetags.help_disclosure for every page, so there is one copy of
+this markup; help-disclosure.css styles it. Takes ``key``, the help's name,
+carried as data-help for a page or a test to find it by; ``button``, the
+button's name; and ``text``, the help.
+{% endcomment %}<details class="help" data-help="{{ key }}"><summary aria-label="{{ button }}">?</summary><div class="help-body">{{ text }}</div></details>

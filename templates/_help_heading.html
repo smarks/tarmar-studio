@@ -1,0 +1,12 @@
+{% comment %}
+A heading with its (?) help just after it, on the same line, for every page
+(tarmar-studio #201, #333): the character sheet's sections
+(characters/_help_heading.html), the battle setup's sources and the battle
+page's Game Master panels. The help stands outside the heading, as it stands
+beside its label on the creation page, so the heading is named by its label
+alone and a screen reader in reading mode still reaches the "?" button and an
+opened help body. Drawn by the ``help_heading`` tag
+(common/templatetags/help_disclosure.py), or included with ``level`` (2, 3
+or 4), ``label``, the heading's words, ``help``, the disclosure's markup, and
+optionally ``heading_class``.
+{% endcomment %}<div class="help-heading"><h{{ level }}{% if heading_class %} class="{{ heading_class }}"{% endif %}>{{ label }}</h{{ level }}>{{ help }}</div>

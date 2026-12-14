@@ -2,6 +2,7 @@
 {% load static autosave_page %}
 {% load sign_in %}
 {% load wording %}
+{% load battle_help %}
 
 {% block title %}{{ draft.name|default:"New battle" }}{% endblock %}
 
@@ -26,6 +27,7 @@ whole flow works before any JavaScript runs.
 {% endcomment %}
 {% block extra_head %}
 <link rel="stylesheet" href="{% static 'css/battle.css' %}">
+<link rel="stylesheet" href="{% static 'css/help-disclosure.css' %}">
 {% endblock %}
 
 {% block main_attrs %}class="battle-page battle-setup-main page-width-1240"{% endblock %}
@@ -56,7 +58,7 @@ whole flow works before any JavaScript runs.
 
 <section class="setup-stage" aria-labelledby="stage-terms">
     <h2 class="setup-stage-title" id="stage-terms">
-        <span class="setup-stage-numeral">I</span> The terms
+        <span class="setup-stage-numeral">I</span> {{ setup_words.terms_stage }}
     </h2>
     <div class="setup-terms">
         {% comment %}
@@ -77,23 +79,33 @@ whole flow works before any JavaScript runs.
         (start_draft), and when it refuses, the sentence is rendered here
         rather than only at the top (issue #711).
         {% endcomment %}
-        <label class="setup-field setup-field-name" data-field="name">
-            <span class="setup-field-label">
-                Battle name <span class="setup-field-required" title="Required">*</span>
-            </span>
-            <input type="text" name="name" form="setup-start-form"
+        {% comment %}
+        Each input sits in a div with a <label for> beside its (?) help
+        (tarmar-studio #333), not inside a wrapping label: a label's text is
+        its input's accessible name, and the help's button and its opened
+        text would have joined it. The help stays open until it is closed.
+        A hint under an input is tied to it by aria-describedby, so it is
+        read with the input as it was when the label wrapped both.
+        {% endcomment %}
+        <div class="setup-field setup-field-name" data-field="name">
+            {% setup_field_head "battle_name" "setup-name" required=True %}
+            {% comment %}
+            Arrives filled with the configured default (tarmar-studio #331),
+            so a battle can begin without the reader inventing a name.
+            {% endcomment %}
+            <input type="text" name="name" id="setup-name" form="setup-start-form"
                    maxlength="{{ battle_name_max_length }}" value="{{ draft.name }}" required
-                   {% if error_field == "name" %}aria-invalid="true" aria-describedby="setup-name-error" autofocus{% endif %}
+                   {% if error_field == "name" %}aria-invalid="true" aria-describedby="setup-name-error" autofocus{% else %}aria-describedby="setup-name-hint"{% endif %}
                    class="autosave" autocomplete="off">
             {% if error_field == "name" %}
             <span class="setup-field-error" id="setup-name-error" role="alert">{{ error }}</span>
             {% else %}
-            <span class="setup-field-hint">Needed before the battle can start.</span>
+            <span class="setup-field-hint" id="setup-name-hint">{{ setup_words.name_hint }}</span>
             {% endif %}
-        </label>
-        <label class="setup-field" data-field="rules_profile">
-            <span class="setup-field-label">Rules profile</span>
-            <select name="rules_profile" form="setup-start-form" class="autosave">
+        </div>
+        <div class="setup-field" data-field="rules_profile">
+            {% setup_field_head "rules_profile" "setup-rules-profile" %}
+            <select name="rules_profile" id="setup-rules-profile" form="setup-start-form" class="autosave">
                 {% for value, label in rules_profiles %}
                 <option value="{{ value }}"
                         {% if draft.rules_profile == value %}selected{% endif %}>
@@ -101,17 +113,18 @@ whole flow works before any JavaScript runs.
                 </option>
                 {% endfor %}
             </select>
-        </label>
+        </div>
         {% comment %}
         Who decides, chosen before the fight rather than inferred from it
         (#308). This is the battle's *default*: every combatant inherits it,
         and any one of them can be given its own mode from the battle page
-        once the fight is on. Claiming a seat still means "I play this one",
+        once the fight is on. Taking a place still means "I play this one",
         whatever the default says.
         {% endcomment %}
-        <label class="setup-field" data-field="control_mode">
-            <span class="setup-field-label">Who decides</span>
-            <select name="control_mode" form="setup-start-form" class="autosave">
+        <div class="setup-field" data-field="control_mode">
+            {% setup_field_head "control_mode" "setup-control-mode" %}
+            <select name="control_mode" id="setup-control-mode" form="setup-start-form" class="autosave"
+                    aria-describedby="setup-control-mode-hint">
                 {% for value, label in control_modes %}
                 <option value="{{ value }}"
                         {% if draft.control_mode == value %}selected{% endif %}>
@@ -119,8 +132,8 @@ whole flow works before any JavaScript runs.
                 </option>
                 {% endfor %}
             </select>
-            <span class="setup-field-hint">Automatic plays itself — you press Advance turn. Manual stops for each combatant's owner.</span>
-        </label>
+            <span class="setup-field-hint" id="setup-control-mode-hint">{% filled setup_words.control_mode_hint advance=control_words.advance_turn %}</span>
+        </div>
         {% if is_dm %}
         {% comment %}
         Whether this battle counts (issues #750, #751; coordinator's ruling,
@@ -130,27 +143,30 @@ whole flow works before any JavaScript runs.
         the choice at all. Saved like every other term, and the battle page
         says so whenever it is on.
         {% endcomment %}
-        <label class="setup-field setup-counts" data-field="writes_to_records">
+        <div class="setup-field setup-counts" data-field="writes_to_records">
             <input type="checkbox" name="writes_to_records" value="true"
+                   id="setup-writes-to-records"
                    form="setup-start-form" class="autosave"
-                   {% if draft.writes_to_records %}checked{% endif %}>
-            <span class="setup-field-label">This battle counts: wounds and deaths go on records</span>
-            <span class="setup-field-hint">Off for a practice fight: nobody's sheet changes.</span>
-        </label>
+                   {% if draft.writes_to_records %}checked{% endif %}
+                   aria-describedby="setup-writes-to-records-hint">
+            {% setup_field_head "writes_to_records" "setup-writes-to-records" %}
+            <span class="setup-field-hint" id="setup-writes-to-records-hint">{{ setup_words.writes_to_records_hint }}</span>
+        </div>
         {% endif %}
-        <label class="setup-field" data-field="seed">
-            <span class="setup-field-label">Seed</span>
-            <input type="number" name="seed" form="setup-start-form"
-                   min="0" max="{{ max_seed }}" placeholder="rolled for you"
+        <div class="setup-field" data-field="seed">
+            {% setup_field_head "seed" "setup-seed" %}
+            <input type="number" name="seed" id="setup-seed" form="setup-start-form"
+                   min="0" max="{{ max_seed }}" placeholder="{{ setup_words.seed_placeholder }}"
                    value="{{ draft.seed|default_if_none:'' }}"
+                   aria-describedby="setup-seed-hint"
                    class="autosave setup-seed" inputmode="numeric">
-            <span class="setup-field-hint">Same seed, same battle — leave it blank to roll one.</span>
-        </label>
+            <span class="setup-field-hint" id="setup-seed-hint">{{ setup_words.seed_hint }}</span>
+        </div>
     </div>
     <p class="setup-save-note" id="setup-save-note" data-state="idle"
        data-update-url="{% url 'battle:setup-update' draft.pk %}"
        aria-live="polite">
-        Saved with the draft as you go.
+        {{ setup_words.saved_as_you_go }}
     </p>
 </section>
 
@@ -161,11 +177,8 @@ whole flow works before any JavaScript runs.
     <div class="setup-muster">
         <div class="setup-sources">
             <div class="setup-source">
-                <h3 class="setup-source-title">Fighters</h3>
-                <p class="setup-source-hint">
-                    Generated whole from the seed — name, gear, and skills
-                    rolled when the battle starts.
-                </p>
+                {% setup_heading "fighters" %}
+                <p class="setup-source-hint">{{ setup_words.fighters_hint }}</p>
                 <div class="setup-fighter-grid">
                     {% for archetype in archetypes %}
                     <form method="post" action="{% url 'battle:setup-add' draft.pk %}">
@@ -183,13 +196,8 @@ whole flow works before any JavaScript runs.
             </div>
 
             <div class="setup-source">
-                <h3 class="setup-source-title">Saved characters</h3>
-                <p class="setup-source-hint">
-                    Seated as they stand when the battle starts — edit one
-                    first and the battle takes the edited version. The battle
-                    only ever plays a copy; nothing that happens in it touches
-                    the character sheet.
-                </p>
+                {% setup_heading "saved_characters" %}
+                <p class="setup-source-hint">{{ setup_words.saved_characters_hint }}</p>
                 {% if is_guest %}
                 {% comment %}
                 The limit is said at the control it applies to, with the way
@@ -199,11 +207,11 @@ whole flow works before any JavaScript runs.
                 {% endcomment %}
                 <p class="setup-guest-limit" id="guest-limit-characters">
                     {{ guest_notes.saved_characters }}
-                    <a href="{% sign_in_url %}">Sign in</a> to seat yours.
+                    <a href="{% sign_in_url %}">Sign in</a> {{ setup_words.guest_add_yours }}
                 </p>
                 <button type="button" class="battle-button setup-add-button"
                         aria-describedby="guest-limit-characters" disabled>
-                    Seat a saved character
+                    {{ setup_words.add_saved_character }}
                 </button>
                 {% elif shelf_picker.total %}
                 {% include "_picker.html" with picker=shelf_picker %}
@@ -222,13 +230,8 @@ whole flow works before any JavaScript runs.
             </div>
 
             <div class="setup-source">
-                <h3 class="setup-source-title">Parties</h3>
-                <p class="setup-source-hint">
-                    Import a party and it marches in as a team — its members
-                    seated together, teammates never targeting each other,
-                    victory going to the last team standing. Members you
-                    cannot see are skipped and counted.
-                </p>
+                {% setup_heading "parties" %}
+                <p class="setup-source-hint">{{ setup_words.parties_hint }}</p>
                 {% if is_guest %}
                 <p class="setup-guest-limit" id="guest-limit-parties">
                     {{ guest_notes.parties }}
@@ -259,31 +262,29 @@ whole flow works before any JavaScript runs.
                       action="{% url 'battle:setup-team-add' draft.pk %}"
                       class="setup-team-form">
                     {% csrf_token %}
-                    <label class="setup-field">
-                        <span class="setup-field-label">Or name an empty team</span>
+                    <div class="setup-field">
+                        {% setup_field_head "team_name" "setup-team-name" %}
                         {# team_name, not name: the battle-name terms input #}
                         {# already owns name on this page. #}
                         <input type="text" name="team_name" maxlength="{{ team_name_max_length }}"
-                               placeholder="e.g. The Wolves" autocomplete="off">
-                    </label>
+                               id="setup-team-name"
+                               placeholder="{{ setup_words.team_name_placeholder }}" autocomplete="off">
+                    </div>
                     <button type="submit" class="battle-button setup-add-button">
-                        New team
+                        {{ setup_words.new_team_button }}
                     </button>
                 </form>
             </div>
 
             <div class="setup-source">
-                <h3 class="setup-source-title">Beasts</h3>
-                <p class="setup-source-hint">
-                    From the bestiary — a chosen one, or a random draw with
-                    the filters you set.
-                </p>
+                {% setup_heading "beasts" %}
+                <p class="setup-source-hint">{{ setup_words.beasts_hint }}</p>
                 <form method="post" action="{% url 'battle:setup-add' draft.pk %}"
                       class="setup-beast-form">
                     {% csrf_token %}
                     <input type="hidden" name="kind" value="beast">
-                    <label class="setup-field">
-                        <span class="setup-field-label">Catalog beast</span>
+                    <div class="setup-field">
+                        {% setup_field_head "catalog_beast" "setup-catalog-beast" %}
                         {% comment %}
                         Grouped by the category the bestiary already stores
                         (issue #706). This was one flat list of 239 options
@@ -293,7 +294,7 @@ whole flow works before any JavaScript runs.
                         draw. An <optgroup> is what a browser's own dropdown
                         knows how to jump around, and it needs no script.
                         {% endcomment %}
-                        <select name="slug">
+                        <select name="slug" id="setup-catalog-beast">
                             {% for group in catalog_beast_groups %}
                             <optgroup label="{{ group.label }}">
                                 {% for beast in group.beasts %}
@@ -304,67 +305,65 @@ whole flow works before any JavaScript runs.
                             </optgroup>
                             {% endfor %}
                         </select>
-                    </label>
+                    </div>
                     <button type="submit" class="battle-button setup-add-button"
                             {% if muster_full %}disabled{% endif %}>
-                        Add this beast
+                        {{ setup_words.add_beast }}
                     </button>
                 </form>
                 <form method="post" action="{% url 'battle:setup-add' draft.pk %}"
                       class="setup-beast-form">
                     {% csrf_token %}
                     <input type="hidden" name="kind" value="random_beast">
-                    <label class="setup-field">
-                        <span class="setup-field-label">Random category</span>
-                        <select name="category">
-                            <option value="">Any category</option>
+                    <div class="setup-field">
+                        {% setup_field_head "random_category" "setup-random-category" %}
+                        <select name="category" id="setup-random-category">
+                            <option value="">{{ setup_words.any_category }}</option>
                             {% for key, label in beast_categories %}
                             <option value="{{ key }}">{{ label }}</option>
                             {% endfor %}
                         </select>
-                    </label>
-                    <label class="setup-field">
-                        <span class="setup-field-label">Random difficulty</span>
-                        <select name="difficulty">
-                            <option value="">Any difficulty</option>
+                    </div>
+                    <div class="setup-field">
+                        {% setup_field_head "random_difficulty" "setup-random-difficulty" %}
+                        <select name="difficulty" id="setup-random-difficulty">
+                            <option value="">{{ setup_words.any_difficulty }}</option>
                             {% for band in difficulty_bands %}
                             <option value="{{ band }}">{{ band|title }}</option>
                             {% endfor %}
                         </select>
-                    </label>
+                    </div>
                     <button type="submit" class="battle-button setup-add-button"
                             {% if muster_full %}disabled{% endif %}>
-                        Add a random beast
+                        {{ setup_words.add_random_beast }}
                     </button>
                 </form>
             </div>
 
             <div class="setup-source">
-                <h3 class="setup-source-title">Open seats</h3>
-                <p class="setup-source-hint">
-                    Any open seat makes this a lobby: players claim seats and
-                    bring or generate their own combatants before the fight.
-                </p>
+                {% setup_heading "open_places" %}
+                <p class="setup-source-hint">{{ setup_words.open_places_hint }}</p>
                 <form method="post" action="{% url 'battle:setup-add' draft.pk %}">
                     {% csrf_token %}
                     <input type="hidden" name="kind" value="open_seat">
                     <button type="submit" class="battle-button setup-add-button"
                             {% if muster_full %}disabled{% endif %}>
-                        Add an open seat
+                        {{ setup_words.add_open_place }}
                     </button>
                 </form>
-                <label class="setup-auto-start" data-field="auto_start">
+                <div class="setup-auto-start" data-field="auto_start">
                     <input type="checkbox" name="auto_start" value="true"
+                           id="setup-auto-start"
                            form="setup-start-form" class="autosave"
                            {% if draft.auto_start %}checked{% endif %}>
-                    Start on its own once every seat is claimed and ready
-                </label>
+                    {% setup_field_head "auto_start" "setup-auto-start" label_class="" %}
+                </div>
             </div>
         </div>
 
         <div class="setup-ledger">
             <div class="setup-ledger-head">
-                <h3 class="setup-source-title">{{ setup_words.roster_heading }}</h3>
+                {% setup_heading "roster" %}
                 <p class="setup-capacity">{{ capacity_html }}</p>
                 <div class="setup-capacity-bar"
                      role="img"
@@ -409,7 +408,7 @@ whole flow works before any JavaScript runs.
             {% endfor %}
             <section class="muster-team muster-team-free">
                 <header class="muster-team-head">
-                    <h4 class="muster-team-name">Free-for-all</h4>
+                    <h4 class="muster-team-name">{{ free_for_all }}</h4>
                 </header>
                 {% if free_rows %}
                 <ol class="muster-roll">
@@ -439,7 +438,7 @@ whole flow works before any JavaScript runs.
 
 <section class="setup-stage setup-march" aria-labelledby="stage-march">
     <h2 class="setup-stage-title" id="stage-march">
-        <span class="setup-stage-numeral">III</span> The march
+        <span class="setup-stage-numeral">III</span> {{ setup_words.march_stage }}
     </h2>
     <form method="post" action="{% url 'battle:setup-start' draft.pk %}"
           id="setup-start-form" class="setup-start-form">

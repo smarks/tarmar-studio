@@ -32,6 +32,7 @@ from battle.limits import (
 from battle.models import Battle, BattleCombatant, BattleDraft
 from battle.refusal_words import refusal_words
 from battle.services import claim_seat, create_battle, seatable_characters
+from battle.wording import words
 from characters.models import Character, characters_visible_to
 from common.guest import GUEST_KEY_SESSION_FIELD
 from common.test_helpers import TEST_PASSWORD, BaseTestCase, create_character
@@ -222,7 +223,7 @@ class GuestCannotSaveOrChooseTest(GuestClientMixin):
     def test_the_setup_page_says_why_rather_than_hiding_the_control(self):
         draft = self.open_draft()
         response = self.client.get(reverse("battle:setup", args=[draft.pk]))
-        self.assertContains(response, "Seat a saved character")
+        self.assertContains(response, words().battle_setup.add_saved_character)
         self.assertContains(
             response, escape(refusal_words().guest_notes.saved_characters)
         )
@@ -409,7 +410,7 @@ class GuestJourneyTest(GuestClientMixin):
         # The claimed seat is no longer on offer to the next passer-by.
         stranger = Client()
         offered = stranger.get(reverse("battle:detail", args=[battle.pk]))
-        self.assertNotContains(offered, "Claim this seat")
+        self.assertNotContains(offered, words().lobby.take_place)
         # Ready, then start: the guest's own seat survives the lobby close.
         self.client.post(
             reverse("battle:seat-ready", args=[battle.pk, seat.pk]), {"ready": "1"}

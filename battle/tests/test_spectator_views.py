@@ -35,6 +35,7 @@ from battle.services import (
     set_seat_ready,
     start_battle,
 )
+from battle.wording import words
 from common.test_helpers import BaseTestCase
 
 
@@ -104,7 +105,7 @@ class SpectatorReadTest(SpectatorTestMixin):
         response = self.client.get(reverse("battle:detail", args=[battle.pk]))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Watching")
-        self.assertNotContains(response, "Advance turn")
+        self.assertNotContains(response, escape(words().control.advance_turn))
         self.assertNotContains(response, "data-rename-url")
         self.assertNotContains(response, "battle-start-form")
         self.assertNotContains(response, 'id="restart-battle"')
@@ -285,7 +286,10 @@ class WatchableListTest(SpectatorTestMixin):
         self.login_as(self.watcher)
         response = self.client.get(reverse("battle:list"))
         self.assertContains(response, "starting soon")
-        self.assertContains(response, "1 of 2 seats claimed")
+        self.assertContains(
+            response,
+            words().battle_list.places_taken.format(taken=1, total=2),
+        )
         self.assertContains(response, ">Join<")
 
     def test_the_action_verb_follows_the_viewers_stake(self):

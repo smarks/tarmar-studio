@@ -31,13 +31,16 @@ unclaimed seat, which reads as "that seat is yours".
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 from django.db.models import Q, QuerySet
 
 from common.guest import ensure_guest_key, peek_guest_key
+from common.helpers import column_length
 
 from .models import Battle, BattleCombatant, BattleDraft
+from .wording import words
 
 
 def claimed_seat_q(prefix: str = "") -> Q:
@@ -178,6 +181,12 @@ def deletable_battles(actor: Actor) -> QuerySet[Battle]:
     """
     if actor.is_dm:
         return Battle.objects.all()
+    return made_battles(actor)
+
+
+def made_battles(actor: Actor) -> QuerySet[Battle]:
+    """The battles ``actor`` made, deleted ones included: by account, or by
+    guest session before there is an account."""
     if actor.user is not None:
         return Battle.objects.filter(created_by=actor.user)
     if not actor.guest_key:
@@ -231,6 +240,69 @@ def own_drafts(actor: Actor) -> QuerySet[BattleDraft]:
     return BattleDraft.objects.filter(
         created_by__isnull=True, guest_key=actor.guest_key
     )
+
+
+def default_battle_name(actor: Actor) -> str:
+    """The name a new draft of ``actor``'s arrives with (tarmar-studio #331).
+
+    The configured ``[battle_setup] default_name`` with its ``{number}`` one
+    past the highest number ``actor`` already holds under that pattern, among
+    the battles they made and the drafts on their desk; 1 when they hold none.
+    Counting rows instead would hand out a number twice once a draft is
+    discarded. Only the names the pattern could have made are read: the
+    database matches them (:func:`default_name_regex`). It is only a starting
+    value: the reader keeps it or writes their own, and names need not be
+    unique.
+
+    Args:
+        actor: Who is opening the draft.
+
+    Returns:
+        The name, cut to the length a draft's name may be.
+    """
+    pattern = words().battle_setup.default_name
+    matcher = default_name_regex(pattern)
+    held = [
+        *made_battles(actor).filter(name__regex=matcher).values_list("name", flat=True),
+        *own_drafts(actor).filter(name__regex=matcher).values_list("name", flat=True),
+    ]
+    compiled = re.compile(matcher)
+    number = max(
+        (int(found.group(1)) for name in held if (found := compiled.match(name))),
+        default=0,
+    )
+    return pattern.format(number=number + 1)[: column_length(BattleDraft, "name")]
+
+
+#: Stands for the number while the default name's pattern is turned into a
+#: regular expression: a character no configured name holds.
+NUMBER_SENTINEL = "\x00"
+#: A run of digits, in the syntax SQLite's (Python's) and Postgres's regular
+#: expressions both read.
+DIGITS_GROUP = "([0-9]+)"
+#: The start and the very end of the whole string, in both syntaxes: ``$``
+#: would also match before a trailing newline in Python's.
+WHOLE_NAME = r"\A{}\Z"
+
+
+def default_name_regex(pattern: str) -> str:
+    """A whole-name regular expression for the names ``pattern`` makes.
+
+    The pattern is configuration, so the match is built from it: formatted
+    with a sentinel for its number, as a name is formatted, so escaped braces
+    (``{{``) come out as the name has them; its words then taken literally
+    and the number a run of digits, captured. Anchored to the whole string
+    and written so the database's ``__regex`` lookup reads it the same way on
+    SQLite and on Postgres.
+
+    Args:
+        pattern: ``[battle_setup] default_name``.
+
+    Returns:
+        The expression.
+    """
+    pieces = pattern.format(number=NUMBER_SENTINEL).split(NUMBER_SENTINEL)
+    return WHOLE_NAME.format(DIGITS_GROUP.join(re.escape(piece) for piece in pieces))
 
 
 def detail_visible_ids(actor: Actor, battle: Battle) -> frozenset[int]:

@@ -139,6 +139,26 @@ print('PAST_BY_RULING', json.dumps({'menu': past, 'log': capfirst(past)}))
 }
 
 /**
+ * What the magic-bounds panel's (?) says under the loaded canon
+ * (tarmar-studio #335): the configured help, naming the bounds it offers and
+ * its Hold again button, filled as the page fills it.
+ * @returns {string}
+ */
+function magicBoundsHelp() {
+    return readDjangoJson(`
+import json
+from battle import magic_bounds
+from battle.wording import words
+bounds_words = words().magic_bounds
+text = bounds_words.help.format(
+    bounds=magic_bounds.bound_words(magic_bounds.offered_bounds()),
+    hold_again=bounds_words.hold_again,
+)
+print('BOUNDS_HELP', json.dumps(text))
+`, 'BOUNDS_HELP');
+}
+
+/**
  * One of the battle's own lines (config/battle-rulings.toml, issue #136), as
  * the server would write it.
  * @param {string} table The file's table ("services", "control").
@@ -191,5 +211,5 @@ module.exports = {
     ownManualLine,
     battleLineParts,
     RULING_WORDS_MODULE, rulingWords, battleWord, hthWholeBattleLogLine, magicBoundsLogLine, offeredBounds, boundKeys,
-    magicBoundsFields, pastByRuling,
+    magicBoundsFields, pastByRuling, magicBoundsHelp,
 };

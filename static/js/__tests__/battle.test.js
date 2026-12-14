@@ -819,6 +819,36 @@ describe('initBattlePage', () => {
         expect(document.getElementById('battle-magic-bounds')).toBeNull();
     });
 
+    test('an open (?) on a repainted panel stays open, and keeps the focus (tarmar-studio #335)', async () => {
+        const withHelp = (record, line) => rulingPanel('battle-hth-agreement', record, line)
+            .replace('</div>', '<details class="help" data-help="hth_agreement">'
+                + '<summary aria-label="Help for Hand-to-hand">?</summary>'
+                + '<div class="help-body">A Game Master\'s tool.</div></details></div>');
+        mountDetailPage();
+        document.body.insertAdjacentHTML('beforeend', withHelp('[]', 'No pair is marked.'));
+        battle.initBattlePage();
+        require('../api.js');
+        const opened = document.querySelector('#battle-hth-agreement details.help');
+        opened.open = true;
+        opened.querySelector('summary').focus();
+        // A Game Master marks a pair: the record changes and the panel is
+        // drawn again from the server's rendering, its help shut.
+        global.fetch = jest.fn().mockResolvedValue(respondWithRulings({
+            'battle-hth-agreement': withHelp('[[1, 2]]', 'Aldwin and Mira may close.'),
+        }));
+
+        document.getElementById('advance-turn').click();
+        await new Promise((resolve) => { setTimeout(resolve, 0); });
+
+        const repainted = document.getElementById('battle-hth-agreement');
+        expect(repainted.querySelector('.ruling-line').textContent)
+            .toBe('Aldwin and Mira may close.');
+        const help = repainted.querySelector('details.help');
+        expect(help).not.toBe(opened);
+        expect(help.open).toBe(true);
+        expect(document.activeElement).toBe(help.querySelector('summary'));
+    });
+
     test('an advance repaints the working-grants panel when what it draws changes (tarmar-studio #208)', async () => {
         mountDetailPage();
         // The record the server keys the panel by: the grants, and each
@@ -1224,12 +1254,12 @@ describe('inline rename', () => {
 
         function redrawKeeps(selector, seatMap) {
             const { roster, state, options } = roster2();
-            battle.renderRoster(roster, state, options, seatMap);
+            battle.renderRoster(roster, state, options, seatMap, undefined, PANEL_WORDS);
             const before = roster.querySelector(selector);
             before.focus();
             expect(document.activeElement).toBe(before);
 
-            battle.renderRoster(roster, state, options, seatMap);
+            battle.renderRoster(roster, state, options, seatMap, undefined, PANEL_WORDS);
 
             const after = roster.querySelector(selector);
             expect(after).not.toBe(before);
@@ -4336,10 +4366,11 @@ describe('teams (#275)', () => {
             sampleCombatant({ combatant_id: 1, team: 'Red' }),
             sampleCombatant({ combatant_id: 2, team: '' }),
             sampleCombatant({ combatant_id: 3, team: 'Red' }),
-        ]));
+        ]), undefined, undefined, undefined, PANEL_WORDS);
         const heads = [...roster.querySelectorAll('.roster-team-head')];
+        // The free pool's name is the page's word (tarmar-studio #334).
         expect(heads.map((head) => head.textContent)).toEqual(
-            ['Red', 'Free-for-all']
+            ['Red', PANEL_WORDS.free_for_all]
         );
         // The Red header wears the team's swatch; the free pool none.
         expect(heads[0].querySelector('.roster-team-swatch')).not.toBeNull();
@@ -4350,7 +4381,15 @@ describe('teams (#275)', () => {
                 ? node.textContent
                 : node.dataset.combatant
         );
-        expect(order).toEqual(['Red', '1', '3', 'Free-for-all', '2']);
+        expect(order).toEqual(['Red', '1', '3', PANEL_WORDS.free_for_all, '2']);
+    });
+
+    test('a free pool drawn without the panel words fails loudly', () => {
+        const roster = document.createElement('div');
+        expect(() => battle.renderRoster(roster, sampleState([
+            sampleCombatant({ combatant_id: 1, team: 'Red' }),
+            sampleCombatant({ combatant_id: 2, team: '' }),
+        ]))).toThrow('no turn panel words');
     });
 });
 
@@ -4885,6 +4924,8 @@ describe('seat hand-offs on the roster (issue #853)', () => {
             sampleCombatant({ combatant_id: 2, name: 'Mira' }),
             sampleCombatant({ combatant_id: 3, name: 'Wolf' }),
         ]);
+        // The buttons' words are the turn panel's, carried once by the page
+        // (tarmar-studio #334), not by each seat.
         battle.renderRoster(roster, state, undefined, {
             1: {
                 control_line: 'Manual — played by alice',
@@ -4897,16 +4938,27 @@ describe('seat hand-offs on the roster (issue #853)', () => {
                 return_seat_url: '/tarmar/battles/1/seats/2/return/',
             },
             3: { control_line: 'Automatic — played by the AI' },
-        });
+        }, undefined, PANEL_WORDS);
         const button = (id) => roster.querySelector(
             `[data-combatant="${id}"] .seat-hand-off`
         );
-        expect(button(1).textContent).toBe('Take this seat (owner absent)');
+        expect(button(1).textContent).toBe(PANEL_WORDS.take_for_owner);
         expect(button(1).dataset.seatUrl).toBe('/tarmar/battles/1/seats/1/take/');
         expect(button(1).dataset.seatHandOff).toBe('take');
-        expect(button(2).textContent).toBe('Give the seat back to its owner');
+        expect(button(1).dataset.seatAction).toBe(PANEL_WORDS.taking_over);
+        expect(button(2).textContent).toBe(PANEL_WORDS.give_back);
         expect(button(2).dataset.seatHandOff).toBe('return');
+        expect(button(2).dataset.seatAction).toBe(PANEL_WORDS.giving_back);
         expect(button(3)).toBeNull();
+    });
+
+    test('a hand-off offered without the panel words fails loudly', () => {
+        document.body.innerHTML = '<div id="roster"></div>';
+        const roster = document.getElementById('roster');
+        const state = sampleState([sampleCombatant({ combatant_id: 1 })]);
+        expect(() => battle.renderRoster(roster, state, undefined, {
+            1: { control_line: 'Manual', take_seat_url: '/take/', return_seat_url: '' },
+        })).toThrow('no turn panel words');
     });
 });
 
@@ -5584,7 +5636,19 @@ describe('the turn panel writes only the server\'s words (#94)', () => {
         const arena = document.getElementById('arena');
         battle.renderArena(arena, sampleState([sampleCombatant()]),
             battle.destinationPicker(moves[0], null, PANEL_WORDS, () => {}));
-        const words = `${drawn}\n${seen(arena)}`;
+        // The roster's seat hand-offs take their buttons' words, and what a
+        // failed press was doing, from the same block (tarmar-studio #334).
+        document.body.innerHTML = '<div id="roster"></div>';
+        const roster = document.getElementById('roster');
+        battle.renderRoster(roster, sampleState([
+            sampleCombatant({ combatant_id: 1, team: 'Red' }),
+            sampleCombatant({ combatant_id: 2 }),
+        ]), undefined, {
+            1: { take_seat_url: '/take/' }, 2: { return_seat_url: '/return/' },
+        }, undefined, PANEL_WORDS);
+        const pressing = Array.from(roster.querySelectorAll('[data-seat-action]'))
+            .map((button) => button.dataset.seatAction);
+        const words = [drawn, seen(arena), seen(roster), ...pressing].join('\n');
         Object.keys(PANEL_WORDS).forEach((key) => {
             // Whole keys: "costs" is not found inside "costs_nothing".
             const drawnKey = new RegExp(`turn_panel\\.${key}(?!\\w)`);

@@ -41,7 +41,7 @@ class BattleAccessTest(BaseTestCase):
         self.login_as(player)
         response = self.client.get(reverse("battle:detail", args=[battle.pk]))
         self.assertEqual(response.status_code, 200)
-        self.assertNotContains(response, "Advance turn")
+        self.assertNotContains(response, escape(words().control.advance_turn))
 
     def test_anonymous_visitors_reach_the_list(self):
         """The arena is playable on arrival (#305) — no account, no gate."""

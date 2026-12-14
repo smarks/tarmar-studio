@@ -16,11 +16,11 @@ const {
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { startCoverage, stopCoverage } = require('./coverage');
-const { offeredBounds, magicBoundsFields } = require('./rulings');
+const { battleWord, offeredBounds, magicBoundsFields } = require('./rulings');
 
 /** Claim the page's one open seat with a generated archer. */
 async function claimTheOpenSeat(page) {
-    await page.locator('.lobby-seat.is-open summary:has-text("Claim this seat")').click();
+    await page.locator(`.lobby-seat.is-open summary:has-text(${JSON.stringify(battleWord('lobby', 'take_place'))})`).click();
     await page.selectOption('select[name="archetype"]', 'archer');
     await page.click('button:has-text("Join with a generated fighter")');
     await expect(page.locator('.lobby-seat.is-you')).toBeVisible();
@@ -50,7 +50,7 @@ test.describe('A released seat', () => {
 
         // The Game Master lifts a bound for the figure in it.
         await adminPage.goto(battleUrl);
-        const release = adminPage.locator('form:has(button:has-text("Release this seat"))');
+        const release = adminPage.locator(`form:has(button:has-text(${JSON.stringify(battleWord('lobby', 'release_place'))}))`);
         const seatId = Number(
             (await release.getAttribute('action')).match(/\/seats\/(\d+)\//)[1]
         );
@@ -72,8 +72,8 @@ test.describe('A released seat', () => {
         expect(lifted.payload.rulings_html['battle-magic-bounds']).toContain('magic-bounds-lifting');
 
         // The Game Master releases the seat and claims it with another figure.
-        await adminPage.click('button:has-text("Release this seat")');
-        await adminPage.locator('.notice-confirm button:has-text("Release the seat")').click();
+        await adminPage.click(`button:has-text(${JSON.stringify(battleWord('lobby', 'release_place'))})`);
+        await adminPage.locator(`.notice-confirm button:has-text(${JSON.stringify(battleWord('lobby', 'release_confirm_button'))})`).click();
         await expect(adminPage.locator('.lobby-seat.is-open')).toHaveCount(1);
         await claimTheOpenSeat(adminPage);
         await adminPage.click('button:has-text("I\'m ready")');

@@ -81,6 +81,7 @@ function renderedTab({ live = true } = {}) {
                     <input type="number" name="tier" value="3">
                     <button type="submit" id="grant" data-focus-key="working-grant">Grant</button>
                 </form>
+                <details class="help" data-help="hth_agreement"><summary aria-label="Help for Hand-to-hand">?</summary><div class="help-body">A Game Master's tool.</div></details>
             </div>
         </section>`;
 }
@@ -711,6 +712,25 @@ describe('the tab drawn again in place (#89)', () => {
 
         expect(document.getElementById('agree').disabled).toBe(false);
         expect(document.activeElement).toBe(document.getElementById(fieldId));
+    });
+
+    test('an open (?) stays open through a redraw, and keeps the focus (tarmar-studio #335)', async () => {
+        setUpSession({ withBoard: true });
+        const opened = section.querySelector('details.help');
+        opened.open = true;
+        opened.querySelector('summary').focus();
+        global.fetch.mockReturnValueOnce(htmlResponse(renderedTab({ live: false })));
+
+        section.querySelector('#gm-battle').dispatchEvent(
+            new CustomEvent('battle-rewound', { bubbles: true, cancelable: true })
+        );
+        await flushPromises();
+        await flushPromises();
+
+        const help = section.querySelector('details.help');
+        expect(help).not.toBe(opened);
+        expect(help.open).toBe(true);
+        expect(document.activeElement).toBe(help.querySelector('summary'));
     });
 
     test('a restart made elsewhere draws the tab again, not the page', async () => {

@@ -15,8 +15,8 @@
 guest_saved_characters = "Sign in to bring saved characters — a guest's battle is fought with generated fighters and catalog beasts"
 character_twice = "A character cannot fight twice in the same battle"
 # {ids}: the record numbers of the characters refused.
-not_seatable_characters = "Not characters you can seat (they may have died or been deleted): {ids}"
-combatant_count = "A battle needs between {fewest} and {most} combatants (characters, beasts, and player seats together); got {total}"
+not_seatable_characters = "Not characters you can add (they may have died or been deleted): {ids}"
+combatant_count = "A battle needs between {fewest} and {most} combatants (characters, beasts, and places for players together); got {total}"
 team_needs_name = "A team needs a name"
 no_such_team = "No such team on this draft"
 no_such_muster_entry = "No such entry on the roster"
@@ -29,7 +29,7 @@ unknown_archetype = "Unknown archetype"
 no_such_beast = "No catalog beast matches that request"
 unknown_beast_category = "Unknown beast category"
 unknown_difficulty_band = "Unknown difficulty band"
-not_a_seatable_character = "Not a character you can seat"
+not_a_seatable_character = "Not a character you can add"
 already_on_muster = "{name} is already on the roster"
 unknown_roster_entry_kind = "Unknown roster entry kind"
 battle_needs_name = "A battle needs a name"
@@ -42,21 +42,22 @@ quick_start_guest = "Quick start brings one of your saved characters, and saving
 # {name} is the character.
 quick_start_no_beast = "No catalog beast suits {name} for a quick start. Set up the battle yourself to choose the foe."
 
-# The lobby: claiming, releasing and readying seats, and starting.
+# The lobby: taking, releasing and readying places, and starting (a place
+# on the roster, never a "seat", wherever a player reads it: tarmar-studio #334).
 choose_character_or_archetype = "Choose a character or an archetype to generate"
 no_guest_session = "This browser has no guest session — reload and try again"
-guest_own_character = "Sign in to bring one of your own characters to a seat"
+guest_own_character = "Sign in to bring one of your own characters to a place"
 not_open_for_joining = "This battle is no longer open for joining"
-already_hold_a_seat = "You already hold a seat in this battle"
-seat_already_taken = "That seat is already taken"
+already_hold_a_seat = "You have already taken a place in this battle"
+seat_already_taken = "That place is already taken"
 not_your_living_character = "That is not one of your living characters"
-not_an_occupied_seat = "That is not an occupied seat"
-release_seat_player_or_dm = "Only the seat's player or a Game Master can release it"
-not_your_seat = "That is not your seat"
-died_since_claiming = "{name} has died since claiming a seat; the seat must be released before the battle can start"
+not_an_occupied_seat = "Nobody has taken that place"
+release_seat_player_or_dm = "Only the player who took the place or a Game Master can release it"
+not_your_seat = "That is not your place"
+died_since_claiming = "{name} has died since taking a place; the place must be released before the battle can start"
 already_started = "This battle has already started"
-every_player_ready = "Every seated player must be ready first"
-too_few_combatants = "A battle needs at least {fewest} combatants; wait for more seats to fill"
+every_player_ready = "Every player who took a place must be ready first"
+too_few_combatants = "A battle needs at least {fewest} combatants; wait for more places to fill"
 
 # A fight that writes to the character records, and restarting one.
 results_recorded = "This fight has already hurt or killed a character on their record; only a Game Master can restart it"
@@ -69,16 +70,17 @@ pools_already_held = "Every figure already holds its record's pools"
 no_starting_snapshot = "This battle has no starting snapshot to restart from"
 no_such_combatant = "No such combatant in this battle"
 
-# A Game Master standing in for an absent player's seat, and handing it back.
-take_seat_game_master_only = "Only the Game Master running this fight takes a seat, and only for a player who is absent"
-withdrawn_seat = "{name} was withdrawn from this session by the player who owns the character; the seat is theirs alone"
-return_seat_owner_or_game_master = "Only the character's owner or the Game Master running this fight hands a seat back"
-no_seat_to_return = "Nobody has taken {name}'s seat, so there is none to give back"
-no_seat_to_take = "Nobody sits in {name}'s seat, so there is no absent player to stand in for"
+# A Game Master playing a saved character for its absent owner, and handing it
+# back (tarmar-studio #334: no "seat" where a player reads it).
+take_seat_game_master_only = "Only the Game Master running this fight plays another's figure, and only for a player who is absent"
+withdrawn_seat = "{name} was withdrawn from this session by the player who owns the character; only they play it"
+return_seat_owner_or_game_master = "Only the character's owner or the Game Master running this fight gives a figure back"
+no_seat_to_return = "Nobody has taken {name} over, so there is nothing to give back"
+no_seat_to_take = "Nobody plays {name}, so there is no absent player to stand in for"
 already_play_seat = "You already play {name}"
 owner_already_plays = "{owner} already plays {name}"
 battle_over = "This battle is over"
-no_owner_to_stand_in_for = "Only a saved character's seat has an owner to stand in for"
+no_owner_to_stand_in_for = "Only a saved character has an owner to stand in for"
 
 # A player's choice at a paused turn.
 no_input_pending = "No player input is pending"
@@ -92,7 +94,7 @@ stale_menu = "That choice was made on {name}'s menu before it changed. Choose ag
 # comes only from a page loaded before the update that added the menu's name,
 # which cannot send one however often it chooses (#215 review).
 page_from_before_update = "This page is from before an update. Reload it, then choose."
-hand_choice_to_ai_denied = "Only the player sitting in this seat, or a Game Master, can hand its choice to the AI; whoever runs the battle decides for a figure nobody sits in"
+hand_choice_to_ai_denied = "Only the player who plays this figure, or a Game Master, can hand its choice to the AI; whoever runs the battle decides for a figure no player has taken"
 no_pending_menu = "No pending menu to choose from"
 not_your_combatant = "That is not your combatant"
 option_not_on_menu = "That option is not on the pending menu"
@@ -112,7 +114,7 @@ combatant_control_denied = "Only this battle's Game Master, the person who made 
 # A figure another player is seated in (issue #180, Spencer's decision of
 # 2026-11-10): its holder acts for it, a Game Master may override, and the
 # battle's maker may not.
-seat_belongs_to_holder = "That figure is another player's seat: only the player sitting in it, or a Game Master, can act for it"
+seat_belongs_to_holder = "That figure is another player's: only the player who plays it, or a Game Master, can act for it"
 start_denied = "Only this battle's Game Master or the person who made it can start it"
 
 # The setup page's terms and muster.
@@ -142,8 +144,8 @@ numeric_after_marker = "A numeric after marker is required"
 
 [guest_notes]
 # Beside a disabled control, and as the refusal when a guest posts to it anyway.
-saved_characters = "Signed-in players can seat their saved characters here. As a guest you fight with generated fighters and catalog beasts."
-claim_character = "Signed-in players can bring one of their own characters to a seat. As a guest, generate a fighter below — it fights exactly the same, it just is not kept afterwards."
+saved_characters = "Signed-in players can add their saved characters here. As a guest you fight with generated fighters and catalog beasts."
+claim_character = "Signed-in players can bring one of their own characters to a place. As a guest, generate a fighter below — it fights exactly the same, it just is not kept afterwards."
 parties = "Parties are saved teams, and saving needs an account. Teams you name on this roster still work — they last as long as the battle."
 keep = "Nothing here is saved to an account: the fighters this battle rolls exist only inside it. Sign in before you start and the battle is kept under your name."
 

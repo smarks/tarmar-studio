@@ -51,7 +51,7 @@ test.describe('Battle setup', () => {
         await beastForm.locator('button').click();
         await adminPage.waitForURL(setupUrl);
         const shelfRow = adminPage.locator('.setup-character', { hasText: characterName });
-        await shelfRow.locator('button:has-text("Seat")').click();
+        await shelfRow.locator(`button:has-text("${battleWord('battle_setup', 'add_character')}")`).click();
         await adminPage.waitForURL(setupUrl);
         await expect(adminPage.locator('.muster-entry')).toHaveCount(3);
         await expect(adminPage.locator('.setup-capacity-count')).toHaveText('3');
@@ -110,22 +110,22 @@ test.describe('Battle setup', () => {
         await adminPage.waitForURL(setupUrl);
         await expect(adminPage.locator('.muster-entry')).toHaveCount(1);
         const shelfRow = adminPage.locator('.setup-character', { hasText: characterName });
-        await shelfRow.locator('button:has-text("Seat")').click();
+        await shelfRow.locator(`button:has-text("${battleWord('battle_setup', 'add_character')}")`).click();
         await adminPage.waitForURL(setupUrl);
         await expect(adminPage.locator('.muster-entry')).toHaveCount(2);
 
-        // Striking a figure asks first; backing out keeps it, confirming
-        // strikes it (issue #339, item 19).
+        // Removing a figure asks first; backing out keeps it, confirming
+        // removes it (issue #339, item 19; "Remove", not "Strike", #336).
         const question = adminPage.locator('.notice-confirm');
-        await adminPage.locator('.muster-entry').last().locator('button:has-text("Strike")').click();
+        await adminPage.locator('.muster-entry').last().locator(`button:has-text("${battleWord('battle_setup', 'remove_button')}")`).click();
         await expect(question).toContainText(
-            battleWord('battle_setup', 'strike_entry', { name: characterName })
+            battleWord('battle_setup', 'remove_entry', { name: characterName })
         );
         await question.locator('button:has-text("Cancel")').click();
         await expect(question).toHaveCount(0);
         await expect(adminPage.locator('.muster-entry')).toHaveCount(2);
-        await adminPage.locator('.muster-entry').last().locator('button:has-text("Strike")').click();
-        await question.locator('button:has-text("Strike")').click();
+        await adminPage.locator('.muster-entry').last().locator(`button:has-text("${battleWord('battle_setup', 'remove_button')}")`).click();
+        await question.locator(`button:has-text("${battleWord('battle_setup', 'remove_button')}")`).click();
         await expect(adminPage.locator('.muster-entry')).toHaveCount(1);
 
         // Tidy the draft away rather than leaving it on the desk. That asks too.
@@ -155,7 +155,7 @@ test.describe('Battle setup', () => {
 
         const listRow = await battleRowOnList(playerPage, battleName);
         await listRow.locator('a', { hasText: battleName }).first().click();
-        await playerPage.click('summary:has-text("Claim this seat")');
+        await playerPage.click(`summary:has-text(${JSON.stringify(battleWord('lobby', 'take_place'))})`);
         await playerPage.selectOption(
             'select[name="character_id"]',
             { label: characterName }

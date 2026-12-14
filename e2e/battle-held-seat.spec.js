@@ -26,6 +26,7 @@ const { runDjangoShell } = require('./django');
 const { specAccount, specAccountsScript, deleteSpecAccountsScript } = require('./accounts');
 const { uniqueName } = require('./unique-name');
 const { battleIdFromUrl } = require('./battle-turn');
+const { battleWord } = require('./rulings');
 
 const makerFor = (testInfo) => specAccount('seatmaker', 'seatmaker-pass-180', testInfo);
 const holderFor = (testInfo) => specAccount('seatholder', 'seatholder-pass-180', testInfo);
@@ -88,7 +89,7 @@ test('the holder renames their lobby seat; the maker may not, a Game Master may'
         await submitPassphrase(holderPage);
         await loginAs(holderPage, holder);
         await holderPage.goto(`/tarmar/battles/${battleId}/`);
-        await holderPage.click('summary:has-text("Claim this seat")');
+        await holderPage.click(`summary:has-text(${JSON.stringify(battleWord('lobby', 'take_place'))})`);
         await holderPage.selectOption('select[name="archetype"]', 'archer');
         await holderPage.click('button:has-text("Join with a generated fighter")');
         await expect(holderPage.locator('.lobby-seat.is-you')).toBeVisible();

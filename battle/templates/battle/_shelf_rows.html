@@ -1,4 +1,4 @@
-{% comment %}The setup shelf's rows (issue #864): one page of the characters this viewer may seat, rendered by common.pickers for the page and for each search. data-filter-text lets picker.js narrow the rows on screen while the server is asked.{% endcomment %}
+{% comment %}The setup shelf's rows (issue #864): one page of the characters this viewer may add, rendered by common.pickers for the page and for each search. data-filter-text lets picker.js narrow the rows on screen while the server is asked.{% endcomment %}
 <ul class="setup-character-list" id="setup-character-list">
     {% for character in picker.rows %}
     <li class="setup-character"
@@ -14,7 +14,7 @@
         <div class="setup-character-actions">
             <a class="battle-button battle-button-quiet setup-character-edit"
                href="{% url 'characters:edit' character.pk %}?next={{ setup_url|urlencode }}">
-                Edit
+                {{ setup_words.edit_button }}
             </a>
             <form method="post" action="{% url 'battle:setup-add' draft.pk %}">
                 {% csrf_token %}
@@ -23,7 +23,7 @@
                 <button type="submit"
                         class="battle-button setup-add-button"
                         {% if muster_full %}disabled{% endif %}>
-                    Seat
+                    {{ setup_words.add_character }}
                 </button>
             </form>
         </div>

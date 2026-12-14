@@ -19,6 +19,7 @@
 
 const { expect, seedCharacterFromExport, searchPicker } = require('./fixtures');
 const { readDjangoJson, runDjangoShell } = require('./django');
+const { battleWord } = require('./rulings');
 
 /** The True level a seeded mage holds, and the spell it knows by its recipe. */
 const TRUE_LEVEL = 2;
@@ -159,7 +160,7 @@ async function seedATrueMage(page, account, name, facts) {
  */
 async function claimWithCharacter(page, name) {
     const open = page.locator('.lobby-seat.is-open').first();
-    await open.locator('summary:has-text("Claim this seat")').click();
+    await open.locator(`summary:has-text(${JSON.stringify(battleWord('lobby', 'take_place'))})`).click();
     const search = open.locator('.picker-search');
     await searchPicker(page, `#${await search.getAttribute('id')}`, name);
     await open.locator('select[name="character_id"]').selectOption({ label: name });

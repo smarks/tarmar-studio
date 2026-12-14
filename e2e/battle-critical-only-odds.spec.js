@@ -13,7 +13,7 @@ const { test, expect, createBattleViaSetup, escaped, advanceTurn } = require('./
 const { uniqueName } = require('./unique-name');
 const { readDjangoJson } = require('./django');
 const { menuWords, sentencePattern, menuLine } = require('./turn-menu');
-const { battleIdFromUrl, optionRow } = require('./battle-turn');
+const { battleIdFromUrl, optionRow, waitingOn } = require('./battle-turn');
 
 /** The hits the foe's plate stops: the most a dagger's one die can roll. */
 const PLATE_STOPS = 6;
@@ -63,7 +63,7 @@ test.describe('A blow only a critical gets through', () => {
         const { stabber, plated } = daggerAgainstPlate(battleId);
         await page.reload();
         await advanceTurn(page);
-        await expect(page.locator('#advance-turn')).toHaveText(`Waiting on ${stabber}'s move`);
+        await expect(page.locator('#advance-turn')).toHaveText(waitingOn(stabber));
 
         const attack = optionRow(page, 'ATTACK');
         await expect(attack).toHaveCount(1);

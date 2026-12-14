@@ -10,7 +10,7 @@
  */
 
 const { refusal } = require('./refusals');
-const { battleLineParts } = require('./rulings');
+const { battleLineParts, battleWord } = require('./rulings');
 const { test, expect, loginAs, TEST_ADMIN, advanceTurn, confirmTurn } = require('./fixtures');
 const { uniqueStamp } = require('./unique-name');
 const { readDjangoShell } = require('./django');
@@ -123,7 +123,7 @@ test.describe('Battle page — a fight whose records moved under it', () => {
             refusal('battle', 'services', 'stale_pools', { names: name })
         );
         await expect(page.locator('#advance-turn')).toBeDisabled();
-        await expect(page.locator('#advance-turn')).toHaveText(/Pools changed on the records/);
+        await expect(page.locator('#advance-turn')).toHaveText(battleWord('control', 'pools_changed'));
         await page.screenshot({ path: testInfo.outputPath('stale-pools.png'), fullPage: true });
 
         // The notice stays until something changes the state it reads.
@@ -180,7 +180,7 @@ test.describe('Battle page — a fight whose records moved under it', () => {
         );
         await expect(page.locator('#resnapshot-pools')).toBeVisible();
         await expect(page.locator('#advance-turn')).toBeDisabled();
-        await expect(page.locator('#advance-turn')).toHaveText(/Pools changed on the records/);
+        await expect(page.locator('#advance-turn')).toHaveText(battleWord('control', 'pools_changed'));
         // Rendered as a refusal, not reported as a failed request: a page
         // that only the poll repaints says "Sending the action failed".
         await expect(page.locator('#notice-region .notice-text', {

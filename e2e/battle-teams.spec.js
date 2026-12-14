@@ -87,7 +87,10 @@ test.describe('Battle teams', () => {
         await archerEntry
             .locator('select[name="team"]')
             .selectOption(partyName);
-        await archerEntry.locator('button:has-text("Move")').click();
+        // The whole configured name: "Move" is inside "Remove" too.
+        await archerEntry.getByRole('button', {
+            name: battleWord('battle_setup', 'move_button'), exact: true,
+        }).click();
         await adminPage.waitForURL(setupUrl);
         await expect(
             adminPage.locator(`.muster-team[data-team="${partyName}"] .muster-entry`)

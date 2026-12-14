@@ -19,6 +19,7 @@ const { specAccountsScript } = require('./accounts');
 const { startCoverage, stopCoverage } = require('./coverage');
 const { uniqueStamp } = require('./unique-name');
 const { rosterCard } = require('./battle-turn');
+const { battleWord } = require('./rulings');
 
 const WORKER = Number(process.env.TEST_PARALLEL_INDEX || 0);
 const ACCOUNT_PREFIX = `seat60-p${WORKER}-`;
@@ -30,8 +31,8 @@ const VIEWPORTS = [
     { width: 1024, height: 768 },
     { width: 768, height: 1024 },
 ];
-const RETURN_LABEL = 'Give the seat back to its owner';
-const TAKE_LABEL = 'Take this seat (owner absent)';
+const RETURN_LABEL = battleWord('turn_panel', 'give_back');
+const TAKE_LABEL = battleWord('turn_panel', 'take_for_owner');
 
 /**
  * Seed a Game Master and a newcomer with two characters: one in the

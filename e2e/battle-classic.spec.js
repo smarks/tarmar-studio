@@ -18,7 +18,7 @@ const {
     confirmTurn,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
-const { chosenBy, ownManualLine } = require('./rulings');
+const { battleWord, chosenBy, ownManualLine } = require('./rulings');
 const { startCoverage, stopCoverage } = require('./coverage');
 
 test.describe('Classic-profile battle', () => {
@@ -147,7 +147,7 @@ test.describe('Classic-profile battle', () => {
         await loginAs(playerPage, TEST_USER);
         await playerPage.goto(battleUrl);
         await expect(playerPage.locator('.lobby-rules')).toContainText('Classic Melee');
-        await playerPage.click('summary:has-text("Claim this seat")');
+        await playerPage.click(`summary:has-text(${JSON.stringify(battleWord('lobby', 'take_place'))})`);
         await playerPage.selectOption('select[name="archetype"]', 'archer');
         await playerPage.click('button:has-text("Join with a generated fighter")');
         await expect(playerPage.locator('.lobby-seat.is-you')).toBeVisible();

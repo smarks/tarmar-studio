@@ -13,7 +13,9 @@ const { uniqueName } = require('./unique-name');
 const { chosenBy } = require('./rulings');
 const { readDjangoShell } = require('./django');
 const { menuWords, menuLine, sentencePattern, classicOdds } = require('./turn-menu');
-const { awaited, battleIdFromUrl, optionRow } = require('./battle-turn');
+const {
+    awaited, battleIdFromUrl, optionRow, waitingOnAnyone,
+} = require('./battle-turn');
 
 /**
  * Stand the two classic figures side by side, facing each other, so the
@@ -55,7 +57,7 @@ test.describe('Choosing a classic turn by hand', () => {
         await page.reload();
 
         await advanceTurn(page);
-        await expect(page.locator('#advance-turn')).toHaveText(/^Waiting on .+'s move$/);
+        await expect(page.locator('#advance-turn')).toHaveText(waitingOnAnyone());
         const panel = page.locator('#turn-panel');
         const options = panel.locator('.turn-option');
         await expect(options.first()).toBeVisible();

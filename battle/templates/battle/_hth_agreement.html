@@ -16,8 +16,11 @@ lets the GM chat's Battle tab, drawn again after a post (issue #89), give the
 keyboard focus back to the same control. The words are configuration
 (``battle.wording``, config/battle-rulings.toml).
 {% endcomment %}
+{% load help_disclosure %}
 <div class="battle-panel battle-agreement-panel" id="{{ hth_agreement.panel_id }}" data-record="{{ hth_agreement.record }}">
-    <h2>{{ hth_agreement.words.heading }}</h2>
+    {% comment %}What the panel is for, behind a (?) that stays open until it is closed
+    (tarmar-studio #335): a Game Master's tool, which every viewer may read about.{% endcomment %}
+    {% help_heading 2 hth_agreement.words.heading "hth_agreement" hth_agreement.words.help %}
     <p class="agreement-line">{{ hth_agreement.line }}</p>
     {% if hth_agreement.can_rule %}
     <form method="post" action="{% url 'battle:hth-agreement' battle.pk %}" class="agreement-battle-form">

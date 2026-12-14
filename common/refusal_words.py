@@ -87,6 +87,14 @@ class LoginWords:
 
 
 @dataclass(frozen=True)
+class HelpWords:
+    """The help disclosure every page draws beside a labelled thing
+    (``templates/_help_disclosure.html``; tarmar-studio #201, #333)."""
+
+    button: str = sentence("label", required=("label",))
+
+
+@dataclass(frozen=True)
 class CommonRefusalWords:
     """The whole file: one table per module, and the sentences every app shares."""
 
@@ -96,6 +104,7 @@ class CommonRefusalWords:
     requests: RequestsWords
     gate: GateWords
     login: LoginWords
+    help: HelpWords
 
 
 def load_refusal_words(path: Path) -> CommonRefusalWords:

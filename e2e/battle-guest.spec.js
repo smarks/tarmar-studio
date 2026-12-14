@@ -75,7 +75,7 @@ test.describe('Guest arena', () => {
         );
         await expect(characterLimit.locator('a')).toHaveText('Sign in');
         await expect(
-            page.locator('button:has-text("Seat a saved character")')
+            page.locator(`button:has-text("${battleWord('battle_setup', 'add_saved_character')}")`)
         ).toBeDisabled();
         const partyLimit = page.locator('#guest-limit-parties');
         await expect(partyLimit).toBeVisible();

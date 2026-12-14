@@ -10,6 +10,7 @@ const { readDjangoJson } = require('./django');
 const {
     POSTS, untilAnswered, untilLoadedAfter, requestSavingField, saveCell, advanceTurn, confirmTurn,
 } = require('./answered');
+const { battleWord } = require('./rulings');
 
 // baseURL is 127.0.0.1; the classic arena is the same server under another
 // name. Chromium resolves any *.localhost name to loopback with no DNS, so the
@@ -335,7 +336,7 @@ async function createBattleViaSetup(page, options) {
     }
     for (const characterName of characterNames) {
         await page.click(
-            `.setup-character:has-text(${JSON.stringify(characterName)}) button:has-text("Seat")`
+            `.setup-character:has-text(${JSON.stringify(characterName)}) button:has-text(${JSON.stringify(battleWord('battle_setup', 'add_character'))})`
         );
         await page.waitForURL(/\/setup\/\d+\/$/);
     }
@@ -346,7 +347,7 @@ async function createBattleViaSetup(page, options) {
         await page.waitForURL(/\/setup\/\d+\/$/);
     }
     for (let seat = 0; seat < playerSeats; seat += 1) {
-        await page.click('button:has-text("Add an open seat")');
+        await page.click(`button:has-text(${JSON.stringify(battleWord('battle_setup', 'add_open_place'))})`);
         await page.waitForURL(/\/setup\/\d+\/$/);
     }
 

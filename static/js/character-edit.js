@@ -37,6 +37,7 @@
  */
 if (typeof module !== 'undefined' && module.exports) {
     require('./api.js');
+    require('./help-disclosure.js');
 }
 
 // Everything Django hands this page. CharacterEditView builds the dict; the
@@ -103,7 +104,11 @@ function refreshFatigueBodyInjury(data) {
         // without a reload.
         const section = document.getElementById('injury-thresholds');
         if (section) {
-            section.innerHTML = data.injury_thresholds_html;
+            // Its (?) stays open, and keeps the focus, across the swap
+            // (tarmar-studio #333).
+            window.helpDisclosure.keepOpenHelps(section, () => {
+                section.innerHTML = data.injury_thresholds_html;
+            });
             // The survival save's control (issue #839) comes and goes with
             // this block; a swapped-in one is wired like those at load.
             section.querySelectorAll('.sheet-roll-btn').forEach(bindSheetRoll);

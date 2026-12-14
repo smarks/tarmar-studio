@@ -121,14 +121,15 @@ class SetupPageTest(BaseTestCase):
         make_beast()
         response = self.client.get(self.setup_url())
         for expected in (
-            "The terms",
+            words().battle_setup.terms_stage,
             words().battle_setup.roster_stage,
-            "The march",
-            "Fighters",
-            "Saved characters",
-            "Beasts",
-            "Open seats",
-            words().battle_setup.roster_heading,
+            words().battle_setup.march_stage,
+            words().battle_setup.saved_as_you_go,
+            words().setup_labels.fighters,
+            words().setup_labels.saved_characters,
+            words().setup_labels.beasts,
+            words().setup_labels.open_places,
+            words().setup_labels.roster,
             "Test Wolf",
         ):
             self.assertContains(response, expected)
@@ -296,7 +297,7 @@ class SetupRosterEndpointsTest(BaseTestCase):
         character.save()
         response = self.client.get(reverse("battle:setup", args=[self.draft.pk]))
         self.assertContains(response, "Unavailable character")
-        self.assertContains(response, escape(words().battle_setup.strike_unavailable))
+        self.assertContains(response, escape(words().battle_setup.remove_unavailable))
 
 
 class SetupStartTest(BaseTestCase):

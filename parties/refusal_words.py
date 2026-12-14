@@ -46,11 +46,22 @@ class ViewsWords:
 
 
 @dataclass(frozen=True)
+class DetailPageWords:
+    """The party page's own lines: an empty member list, and nothing left to
+    add (tarmar-studio #334)."""
+
+    no_members: str = sentence()
+    no_members_manager: str = sentence()
+    nothing_to_add: str = sentence()
+
+
+@dataclass(frozen=True)
 class PartiesRefusalWords:
-    """The whole file: one table per module."""
+    """The whole file: one table per module, and the party page's lines."""
 
     models: ModelsWords
     views: ViewsWords
+    detail_page: DetailPageWords
 
 
 def load_refusal_words(path: Path) -> PartiesRefusalWords:

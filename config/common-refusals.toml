@@ -62,3 +62,9 @@ help_line = "Still shut out? Email {address}."
 # guessing, which is why the message says so.
 lockout_headline = "Too many sign-in attempts."
 lockout_message = "Too many failed sign-in attempts from this address. The count is per address, not per account, so a shared network can reach it without anyone guessing."
+
+[help]
+# The (?) beside a labelled thing on any page, whose help stays open until the
+# reader closes it (tarmar-studio #201, #333): the button's name for a screen
+# reader. {label} is the words on screen the help is for.
+button = "Help for {label}"

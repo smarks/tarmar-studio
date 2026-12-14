@@ -5,7 +5,7 @@ _muster_rows dict), plus the page's ``draft``, ``teams``, ``setup_url``,
 carries a move form — a select over the free pool and every team, submitted
 without JavaScript.
 {% endcomment %}
-{% load wording %}
+{% load wording battle_help %}
 <li class="muster-entry{% if row.stale %} is-stale{% endif %}">
     <span class="muster-index">{{ counter }}</span>
     <div class="muster-words">
@@ -18,12 +18,11 @@ without JavaScript.
               class="muster-team-form">
             {% csrf_token %}
             <input type="hidden" name="index" value="{{ row.index }}">
-            <label class="sr-only" for="entry-team-{{ row.index }}">
-                Team for {{ row.label }}
-            </label>
+            {% filled setup_words.entry_team_label number=counter name=row.label as team_label %}
+            <label class="sr-only" for="entry-team-{{ row.index }}">{{ team_label }}</label>
             <select name="team" id="entry-team-{{ row.index }}">
                 <option value="" {% if not row.team %}selected{% endif %}>
-                    Free-for-all
+                    {{ free_for_all }}
                 </option>
                 {% for team in teams %}
                 <option value="{{ team }}"
@@ -33,23 +32,26 @@ without JavaScript.
                 {% endfor %}
             </select>
             <button type="submit" class="battle-button battle-button-quiet">
-                Move
+                {{ setup_words.move_button }}
             </button>
+            {# Named for its entry, so twenty rows' buttons are told apart. #}
+            {% setup_help "entry_team" team_label %}
         </form>
         {% endif %}
         {% if row.edit_target %}
         <a class="battle-button battle-button-quiet"
            href="{% url 'characters:edit' row.edit_target %}?next={{ setup_url|urlencode }}">
-            Edit
+            {{ setup_words.edit_button }}
         </a>
         {% endif %}
         <form method="post" action="{% url 'battle:setup-remove' draft.pk %}"
-              data-confirm="{% filled setup_words.strike_entry name=row.label %}"
-              data-confirm-label="Strike">
+              data-confirm="{% filled setup_words.remove_entry name=row.label %}"
+              data-confirm-label="{{ setup_words.remove_button }}">
             {% csrf_token %}
             <input type="hidden" name="index" value="{{ row.index }}">
+            {# "Remove", never "Strike": that is an attack (tarmar-studio #336). #}
             <button type="submit" class="battle-button muster-strike">
-                Strike
+                {{ setup_words.remove_button }}
             </button>
         </form>
     </div>

@@ -17,6 +17,10 @@ the_game_masters_call = "the Game Master's call"
 a_game_masters_call = "a Game Master's call"
 
 [services]
+# Why a player may not add prior experience to a character in play (#803):
+# prior experience comes before play. "Taken into a battle", never "seated"
+# (tarmar-studio #334).
+in_play = "This character has entered play (taken into a battle, or played in an {ai_game_master} session); prior experience comes before play, so only a {game_master} can add years now"
 # What the sheet prints beside a value only a Game Master sets, for a player,
 # and what a player's update of it is told (issue #748).
 # {dice}: the canon's attribute dice; {points}: its point-buy total (#68).
