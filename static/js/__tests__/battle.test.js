@@ -1347,10 +1347,13 @@ describe('inline rename', () => {
         const renamedView = sampleState([
             sampleCombatant({ name: 'Torin Blackbriar' }),
         ]);
+        // The rename answers with the whole battle payload (#340).
         global.fetch = jest.fn().mockResolvedValue({
             ok: true,
             json: async () => ({
-                success: true, name: 'Torin Blackbriar', view: renamedView,
+                success: true, name: 'Torin Blackbriar',
+                status: 'paused', turn: 0, view: renamedView,
+                events: [], turns_html: [], seats: [], pending: null,
             }),
         });
         require('../api.js');
@@ -1365,6 +1368,67 @@ describe('inline rename', () => {
             .toBe('Torin Blackbriar');
         expect(document.querySelector('#battle-arena text').textContent)
             .toBe('Torin Blackbriar');
+    });
+
+    test('a rename while the page waits repaints the menu from its answer, and a choice names the new menu (#340)', async () => {
+        // A menu that names a figure: its rationale is the server's words.
+        const menuNaming = (name, menu) => ({
+            combatant_id: 1, turn: 1, menu, display_name: 'Duel 1 Armoured Fighter',
+            player: 'playeruser', is_you: true,
+            candidates: [{ letter: 'c', rules_letter: 'c', name: 'DODGE', score: 0.9,
+                           rationale: `Stay clear of ${name}`, target_id: null,
+                           spell_key: '' }],
+        });
+        const figure = (name) => sampleState([
+            sampleCombatant({ combatant_id: 2, name }),
+        ]);
+        document.body.innerHTML = `
+            <strong id="battle-status">Awaiting players</strong>
+            <span id="battle-turn">0</span>
+            <div id="battle-roster" data-rename-url="/tarmar/battles/1/rename/"></div>
+            <svg id="battle-arena"></svg>
+            <div id="battle-log"></div>
+            <div id="turn-panel" hidden
+                 data-act-url="/tarmar/battles/1/act/"
+                 data-state-url="/tarmar/battles/1/state/"></div>
+            <script id="battle-view" type="application/json">${JSON.stringify(figure('Kestra Duskmere'))}</script>
+            <script id="battle-seats" type="application/json">[]</script>
+            <script id="battle-status-labels" type="application/json">${JSON.stringify(STATUS_CHOICES)}</script>
+            <script id="battle-pending" type="application/json">${JSON.stringify(menuNaming('Kestra Duskmere', 'old-menu'))}</script>
+            <script id="battle-turn-panel-words" type="application/json">${JSON.stringify(PANEL_WORDS)}</script>
+        `;
+        battle.initBattlePage();
+        const panel = document.getElementById('turn-panel');
+        expect(panel.textContent).toContain('Stay clear of Kestra Duskmere');
+        global.fetch = jest.fn().mockResolvedValue({
+            ok: true,
+            json: async () => ({
+                success: true, name: 'Torin Blackbriar',
+                status: 'awaiting', turn: 0, view: figure('Torin Blackbriar'),
+                events: [], turns_html: [], seats: [],
+                pending: menuNaming('Torin Blackbriar', 'new-menu'),
+            }),
+        });
+        require('../api.js');
+
+        document.querySelector('.combatant-name').click();
+        const input = document.querySelector('.combatant-rename-input');
+        input.value = 'Torin Blackbriar';
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+        await flush();
+
+        // Repainted from the answer, before any poll.
+        expect(panel.textContent).toContain('Stay clear of Torin Blackbriar');
+        expect(panel.textContent).not.toContain('Kestra Duskmere');
+
+        panel.querySelector('.turn-option').click();
+        panel.querySelector('.turn-confirm').click();
+        await flush();
+
+        const acted = global.fetch.mock.calls.find(
+            ([url]) => url === '/tarmar/battles/1/act/'
+        );
+        expect(JSON.parse(acted[1].body).menu).toBe('new-menu');
     });
 });
 

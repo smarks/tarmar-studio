@@ -71,6 +71,7 @@ from tarmar_engine.state import BattleState, CombatantState
 from common.signed_numbers import signed
 
 from . import magic_bounds, profiles, workings
+from .classic_adaptation import figure_by_id as classic_figure_by_id
 from .magic_rules import loaded_spell, magic_rules, totals_in_words
 from .persistence import TARMAR_PROFILE
 from .wording import (
@@ -951,7 +952,7 @@ class DescribedCandidate(Candidate):
             classic figure's.
         destination_bearings: Each of ``destinations`` named as the engine
             names a far hex, by how far and which way it lies from the
-            figure (``tarmar_engine.hexes.bearing``, tarmar-engine #97), in
+            figure (``battle.profiles.tarmar_hex_bearing``, tarmar-engine #97), in
             the same order: the words the picker reads for it.
         borrowed: The mana a borrowing cast borrows (tarmar-engine #28,
             :func:`borrowed_mana`), for the battle screen's borrow control
@@ -1077,7 +1078,7 @@ def stored_menu(
         if cells and DESTINATION_BEARINGS_KEY not in entry:
             start = origin()
             entry[DESTINATION_BEARINGS_KEY] = [
-                hexes.bearing(start, tuple(cell)).text for cell in cells
+                profiles.tarmar_hex_bearing(start, tuple(cell)) for cell in cells
             ]
         filled.append(entry)
     return filled
@@ -1171,7 +1172,7 @@ def describe(
         borrowed=borrowed_mana(actor, candidate),
         destinations=destinations,
         destination_bearings=tuple(
-            hexes.bearing(actor.position, cell).text for cell in destinations
+            profiles.tarmar_hex_bearing(actor.position, cell) for cell in destinations
         ),
     )
 
@@ -1276,7 +1277,7 @@ def _classic_rehearsed_blow(
             option its own menu offered.
     """
     rehearsal = GameState.from_dict(game.to_dict())
-    charger = _classic_figure(rehearsal, figure.uid)
+    charger = classic_figure_by_id(rehearsal, figure.uid)
     if charger is None:
         raise LookupError(f"{figure.name} is missing from a copy of the game")
     classic_ai.apply(rehearsal, charger, plan)
@@ -1290,7 +1291,7 @@ def _classic_rehearsed_blow(
         if option in _CLASSIC_STRIKES and not grapples
         else None
     )
-    struck = _classic_figure(game, blow.target.uid)
+    struck = classic_figure_by_id(game, blow.target.uid)
     if struck is None:
         raise LookupError(f"{blow.target.name} is missing from the game")
     return _ClassicBlow(
@@ -1312,13 +1313,6 @@ def _classic_dice(damage: DamageDice) -> str:
     """ "2d6", "1d6+2", "1d6-1": a classic damage expression in the page's words."""
     modifier = f"{damage.modifier:+d}" if damage.modifier else ""
     return f"{_classic_roll(damage.count)}{modifier}"
-
-
-def _classic_figure(game: GameState, uid: object) -> Figure | None:
-    """The classic figure whose uid a candidate names, or None."""
-    if not uid:
-        return None
-    return next((figure for figure in game.figures if figure.uid == uid), None)
 
 
 def _classic_forecast(
@@ -1681,7 +1675,7 @@ def describe_classic(
     game: GameState, figure: Figure, candidate: Candidate, *, ai_choice: bool
 ) -> DescribedCandidate:
     """One classic option as the turn panel draws it (issue #890)."""
-    target = _classic_figure(game, candidate.target_id)
+    target = classic_figure_by_id(game, candidate.target_id)
     plain, cost = _classic_plain_line(game, figure, candidate, target)
     return DescribedCandidate(
         **_base_fields(candidate),

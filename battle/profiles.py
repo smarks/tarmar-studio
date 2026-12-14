@@ -43,6 +43,7 @@ from typing import Any
 
 from django.db.models import Max
 from hexarena.dice import Dice
+from tarmar_engine import hexes
 from tarmar_engine.policy import Decision
 from tarmar_engine.profile import TarmarProfile as EngineTarmarProfile
 
@@ -155,6 +156,24 @@ class FigureVitals:
     body: int | None = None
     mana: int | None = None
     debt: int | None = None
+
+
+def tarmar_hex_bearing(origin: tuple[int, int], target: tuple[int, int]) -> str:
+    """Where ``target`` lies from ``origin`` on the Tarmar board, in words.
+
+    The one place a Tarmar hex is named to a player (tarmar-engine #97): the
+    hex picker's words for each hex an option offers
+    (:mod:`battle.turn_menu`), and a refused hex
+    (:meth:`TarmarProfile.hex_bearing`).
+
+    Args:
+        origin: The hex counted from, axial ``(q, r)``.
+        target: The hex named.
+
+    Returns:
+        ``"3 hexes north-east"`` and the like.
+    """
+    return hexes.bearing(origin, target).text
 
 
 class BattleProfile:
@@ -333,6 +352,30 @@ class BattleProfile:
         """Rename one combatant in the state — the engine's only name source."""
         raise NotImplementedError
 
+    def hex_bearing(
+        self, state, combatant_id: int, page_hex: tuple[int, int]
+    ) -> str | None:
+        """Where ``page_hex`` lies from one combatant, as a player is told.
+
+        Since tarmar-engine #97 a hex is named to a player by its bearing
+        from the figure ("3 hexes north-east"), never by coordinates; this is
+        that naming for a hex the page sent (tarmar-studio #326). A hex off
+        this battle's board is named by nothing: the engine counts a bearing
+        out step by step, so a hex sent from far off the board would cost
+        time in its distance, under the battle's lock.
+
+        Args:
+            state: This profile's state.
+            combatant_id: The figure counted from.
+            page_hex: The hex as the page names it, axial ``(q, r)``
+                (:mod:`.viewmodel`'s ``q`` and ``r``).
+
+        Returns:
+            The engine's words for the bearing, or None for a hex off the
+            board.
+        """
+        raise NotImplementedError
+
     def lay_dead(self, state, combatant_id: int) -> None:
         """Put one combatant on the board dead (issue #854).
 
@@ -488,6 +531,14 @@ class TarmarProfile(BattleProfile):
 
     def rename(self, state: BattleState, combatant_id: int, new_name: str) -> None:
         state.by_id(combatant_id).name = new_name
+
+    def hex_bearing(
+        self, state: BattleState, combatant_id: int, page_hex: tuple[int, int]
+    ) -> str | None:
+        # The page's (q, r) is the engine's own axial hex on this board.
+        if not hexes.in_arena(page_hex, state.arena_radius):
+            return None
+        return tarmar_hex_bearing(state.by_id(combatant_id).position, page_hex)
 
     def lay_dead(self, state: BattleState, combatant_id: int) -> None:
         state.by_id(combatant_id).alive = False
@@ -734,22 +785,41 @@ class ClassicProfile(BattleProfile):
         """
         return state.turn_number - 1
 
-    def lay_dead(self, state, combatant_id: int) -> None:
-        """ST -1 is dead in classic (p.3): the hits that put it there."""
-        figure = next(
-            (one for one in state.figures if one.uid == str(combatant_id)), None
-        )
+    @staticmethod
+    def _figure(state, combatant_id: int):
+        """The classic figure for ``combatant_id``.
+
+        Raises:
+            ValueError: no figure of that id in this battle's state.
+        """
+        from .classic_adaptation import figure_by_id
+
+        figure = figure_by_id(state, combatant_id)
         if figure is None:
             raise ValueError(f"no combatant {combatant_id} in this battle's state")
+        return figure
+
+    def lay_dead(self, state, combatant_id: int) -> None:
+        """ST -1 is dead in classic (p.3): the hits that put it there."""
+        figure = self._figure(state, combatant_id)
         figure.damage_taken = max(figure.damage_taken, figure.strength + 1)
 
     def rename(self, state, combatant_id: int, new_name: str) -> None:
-        figure = next(
-            (one for one in state.figures if one.uid == str(combatant_id)), None
-        )
-        if figure is None:
-            raise ValueError(f"no combatant {combatant_id} in this battle's state")
-        figure.name = new_name
+        self._figure(state, combatant_id).name = new_name
+
+    def hex_bearing(
+        self, state, combatant_id: int, page_hex: tuple[int, int]
+    ) -> str | None:
+        # The page's (q, r) is the layout's cube x and z
+        # (viewmodel._classic_figure); the arena names the bearing on its own
+        # layout, as the classic map is drawn. On the board is within the
+        # map's columns and rows, a wall's hex included.
+        arena = state.arena
+        cube_x, cube_z = page_hex
+        target = arena.layout.from_cube(cube_x, -cube_x - cube_z, cube_z)
+        if not (1 <= target.col <= arena.cols and 1 <= target.row <= arena.rows):
+            return None
+        return arena.bearing(self._figure(state, combatant_id).position, target).text
 
     def caster_magic(
         self, state, combatant_id: int, candidates: Collection[dict] = ()

@@ -97,7 +97,10 @@ class ServicesWords:
     no_pending_menu: str = sentence()
     not_your_combatant: str = sentence()
     option_not_on_menu: str = sentence()
-    destination_not_marked: str = sentence("option", "name", "hex")
+    destination_not_marked: str = sentence(
+        "option", "name", "bearing", required=("bearing",)
+    )
+    destination_off_arena: str = sentence("option", "name")
     unnamed_option: str = sentence()
     name_taken: str = sentence()
     still_in_lobby: str = sentence()

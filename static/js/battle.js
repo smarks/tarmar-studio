@@ -2817,17 +2817,13 @@ if (typeof module !== 'undefined' && module.exports) {
         const openDetail = new Set();
 
         // Click-to-rename options for roster cards, when the template
-        // supplies the endpoint. A saved rename re-renders roster and arena
-        // from the server-returned state (state-driven, house rules).
+        // supplies the endpoint. A saved rename answers with the whole
+        // battle payload, applied as a poll's is (state-driven, house
+        // rules): a rename while the battle waits rewrites the pause's menu
+        // and turn so far as well as the board (tarmar-studio #340).
         const renameOptions = roster.dataset.renameUrl ? {
             url: roster.dataset.renameUrl,
-            onRenamed: (data) => {
-                if (data && data.view) { view = data.view; }
-                drawArena();
-                renderRoster(
-                    roster, view, renameOptions, seatsById(seats), openDetail, panelWords
-                );
-            },
+            onRenamed: (data) => applyBattleResponse(data),
         } : undefined;
 
         /** The selected option, while the awaited figure is this viewer's. */

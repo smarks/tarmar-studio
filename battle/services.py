@@ -5007,6 +5007,39 @@ def _stale_choice_message(
     )
 
 
+def _unmarked_destination(
+    battle: Battle, seat: BattleCombatant, option: dict, destination: tuple[int, int]
+) -> str:
+    """The refusal of a hex the chosen option does not offer (#326).
+
+    The hex is named by its bearing from the figure on the board the menu
+    was built on, never by coordinates (tarmar-engine #97); a hex off that
+    board is not named at all, since counting the way to it would cost time
+    in its distance under the battle's lock.
+
+    Args:
+        battle: The battle, locked by the caller.
+        seat: The awaited figure.
+        option: The menu entry the choice names.
+        destination: The hex the choice asked for, as the page names it.
+
+    Returns:
+        The refusal's words.
+    """
+    said = refusal_words().services
+    option_name = option.get("name", said.unnamed_option)
+    bearing = profiles.for_battle(battle).hex_bearing(
+        profiles.shown_state(battle), seat.pk, destination
+    )
+    if bearing is None:
+        return said.destination_off_arena.format(
+            option=option_name, name=seat.display_name
+        )
+    return said.destination_not_marked.format(
+        option=option_name, name=seat.display_name, bearing=bearing
+    )
+
+
 def record_player_action(
     battle_id: int,
     user,
@@ -5175,13 +5208,7 @@ def record_player_action(
                 turn_menu.DESTINATIONS_KEY, []
             ):
                 raise BattleRefusal(
-                    refusal_words().services.destination_not_marked.format(
-                        option=matched.get(
-                            "name", refusal_words().services.unnamed_option
-                        ),
-                        name=seat.display_name,
-                        hex=tuple(destination),
-                    )
+                    _unmarked_destination(battle, seat, matched, destination)
                 )
         # Asked under the lock, before the choice is stored (#133): the
         # resumed advance would refuse it, and a stored choice outlived the
@@ -5239,10 +5266,10 @@ def rename_combatant(
 ) -> tuple[Battle, BattleCombatant]:
     """Rename one combatant: its row and the state_json display name.
 
-    A pause's stored board is renamed with the state (tarmar-studio #330),
-    since the page draws that board while the battle waits; the turn so
-    far and the menu, already written, keep the name they were written
-    with, as the log does.
+    A battle waiting on a person is parked again from the renamed state
+    (tarmar-studio #340), by :func:`_repark_after_rename`, so the board the
+    page draws, the turn so far and the menu's lines all carry the new name;
+    the saved log keeps the name its lines were written with.
 
     Future engine events (the state is the engine's only name source) use
     the new name; already-written ``BattleEvent`` text stays historical.
@@ -5285,12 +5312,44 @@ def rename_combatant(
             state = profile.load(battle.state_json)
             profile.rename(state, combatant_id, new_name)
             battle.state_json = dump_state(state)
-            # A battle waiting on a player draws the board stored at the
-            # pause (#330), which takes the new name too.
-            _rewrite_paused_board(
-                battle,
-                profile,
-                lambda paused: profile.rename(paused, combatant_id, new_name),
-            )
+            if battle.status == Battle.STATUS_AWAITING:
+                _repark_after_rename(battle, profile, combatant_id, new_name)
             battle.save()
     return battle, combatant
+
+
+def _repark_after_rename(
+    battle: Battle, profile: profiles.BattleProfile, combatant_id: int, new_name: str
+) -> None:
+    """Park a waiting battle again after a rename (tarmar-studio #340).
+
+    The pause's menu lines, its turn so far and its board were written
+    with the old name. They are built again the way a control change
+    builds them (:func:`_clear_seated_choices`): the turn run on a copy of
+    the renamed board with the same seed and every stored choice standing,
+    parked on the seat it stops at. A name decides no roll and no choice,
+    so the run stops on the same seat with the same options and odds; only
+    their words change, and with them the menu's token, so a page still
+    holding the old menu is told it changed (``stale_menu``) and its next
+    poll draws the new one.
+
+    Where the turn cannot be run (the records moved under a record-writing
+    fight, which the next advance refuses until they are settled), the
+    stored board alone takes the new name (#330), as it did before.
+
+    Args:
+        battle: The battle, locked by the caller, which saves it; its
+            ``state_json`` already renamed.
+        profile: The battle's profile.
+        combatant_id: The renamed figure.
+        new_name: Its new name.
+    """
+    run = _dry_run_turn(battle, battle.turn_inputs_json or {})
+    if run is None or run.needed is None:
+        _rewrite_paused_board(
+            battle,
+            profile,
+            lambda paused: profile.rename(paused, combatant_id, new_name),
+        )
+        return
+    _park_on_awaited_seat(battle, run.needed)
