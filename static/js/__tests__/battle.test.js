@@ -4,6 +4,7 @@
  */
 
 const { flush } = require('./test-helpers');
+const hexGeometry = require('../hex-geometry.js');
 // The turn panel's own words (#94), as the page's #battle-turn-panel-words
 // carries them, in the shape of the server's fixed test words
 // (battle/tests/rulings_words.py): each sentence is its own key followed by
@@ -98,43 +99,12 @@ beforeEach(() => {
 afterEach(() => stopPagePolls());
 
 describe('geometry helpers', () => {
-    test('axialToPixel maps the origin to (0, 0)', () => {
-        expect(battle.axialToPixel(0, 0, 'pointy')).toEqual({ x: 0, y: 0 });
-        expect(battle.axialToPixel(0, 0, 'flat')).toEqual({ x: 0, y: 0 });
-    });
-
-    test('axialToPixel moves right along +q in both orientations', () => {
-        const pointy = battle.axialToPixel(2, 0, 'pointy');
-        expect(pointy.x).toBeGreaterThan(0);
-        expect(pointy.y).toBe(0);
-        const flat = battle.axialToPixel(2, 0, 'flat');
-        expect(flat.x).toBeGreaterThan(0);
-    });
-
-    test('a flat-top column steps down, a pointy-top row steps across', () => {
-        // The one thing orientation changes: which axis the offset runs on.
-        expect(battle.axialToPixel(0, 1, 'flat').x).toBe(0);
-        expect(battle.axialToPixel(0, 1, 'pointy').x).toBeGreaterThan(0);
-    });
-
-    test('hexCorners returns six points in either orientation', () => {
-        expect(battle.hexCorners(0, 0, 10, 'pointy').split(' ')).toHaveLength(6);
-        expect(battle.hexCorners(0, 0, 10, 'flat').split(' ')).toHaveLength(6);
-    });
-
-    test('a pointy hex is wider than tall and a flat one taller than wide', () => {
-        expect(battle.hexHalfSize('pointy').x)
-            .toBeLessThan(battle.hexHalfSize('pointy').y);
-        expect(battle.hexHalfSize('flat').x)
-            .toBeGreaterThan(battle.hexHalfSize('flat').y);
-    });
-
     test('arenaViewBox frames the cells it is given', () => {
         // Four numbers, and a box wide enough to hold the far cell.
         const box = battle.arenaViewBox([[0, 0], [3, 0]], 'pointy')
             .split(' ').map(Number);
         expect(box).toHaveLength(4);
-        const far = battle.axialToPixel(3, 0, 'pointy');
+        const far = hexGeometry.axialToPixel(3, 0, 'pointy');
         expect(box[0]).toBeLessThan(0);
         expect(box[0] + box[2]).toBeGreaterThan(far.x);
     });

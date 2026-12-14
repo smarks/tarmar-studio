@@ -40,7 +40,7 @@ from itertools import groupby
 from django.db import transaction
 from django.utils.text import capfirst
 
-from battle import profiles
+from battle import profiles, viewmodel
 from battle.magic_bounds import event_past_by_ruling
 from battle.models import Battle, BattleEvent
 from battle.services import VERDICT_KEYS, WINNING_TEAM_KEY
@@ -206,7 +206,7 @@ def combatant_line(combatant: dict) -> str:
     wounds = sum(
         max(0, int(pool["maximum"]) - int(pool["current"]))
         for pool in combatant["pools"]
-        if pool["key"] == "body"
+        if pool["key"] == viewmodel.BODY_POOL
     )
     wounded = f" (wounds: {wounds} body)" if wounds else ""
     return f"{combatant['name']}: {state}; {pools}{wounded}"

@@ -712,6 +712,8 @@ class ChatPageBattleTabTest(BaseTestCase):
         # The fight's foes are the Game Master's, and so is its restart
         # (#762): the player who started it advances it and plays Aldwin.
         self.assertNotContains(response, 'id="restart-battle"')
+        # battle.js draws the arena with hex-geometry.js's geometry (#339).
+        self.assertContains(response, "js/hex-geometry.js")
         self.assertContains(response, "js/battle.js")
         self.assertContains(response, "js/gm-panel-battle.js")
         # The turn panel's words reach the tab as they reach the battle page

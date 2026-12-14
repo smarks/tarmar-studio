@@ -354,6 +354,7 @@ async function createBattleViaSetup(page, options) {
         characterNames = [],
         autoStart = false,
         controlMode = '',
+        linePlays = [],
         origin = '',
     } = options;
     await page.goto(`${origin}/tarmar/battles/`);
@@ -412,6 +413,14 @@ async function createBattleViaSetup(page, options) {
             } else if (!characterLines.has(index)) {
                 await chooseLinePlayer(page, index, players.runner);
             }
+        }
+    }
+    // Or one line at a time (#339): linePlays[index] is who plays roster
+    // line index, one of linePlayers()'s values; a line it leaves out keeps
+    // the choice above.
+    for (const [index, plays] of linePlays.entries()) {
+        if (plays) {
+            await chooseLinePlayer(page, index, plays);
         }
     }
     if (autoStart) {
