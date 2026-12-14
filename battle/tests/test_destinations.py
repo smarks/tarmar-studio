@@ -301,8 +301,10 @@ class PickedDestinationTest(BaseTestCase):
 
     @with_fixed_refusals
     def test_a_hex_the_option_cannot_take_is_refused(self):
+        """Was: (99, 99) got ``destination_not_marked``; a hex off the arena
+        now gets its own sentence, which names no hex (#326)."""
         battle, _seat, move = self.pending_move()
-        with self.assertRaisesMessage(ValueError, "services.destination_not_marked"):
+        with self.assertRaisesMessage(ValueError, "services.destination_off_arena"):
             self.act(battle, move, (99, 99))
         defend = next(
             entry

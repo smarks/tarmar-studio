@@ -114,6 +114,27 @@ TEAM_SIDE_PREFIX = "team:"
 NAMELESS_SIDE_LABEL = "Side {position}"
 
 
+def figure_by_id(game, combatant_id: int | str | None) -> Figure | None:
+    """The classic figure whose uid names ``combatant_id``, or None.
+
+    The one lookup of a classic figure by its id: a figure's ``uid`` is its
+    combatant row's id as text, and a candidate names its target by that
+    uid. A caller that must have the figure raises on None itself.
+
+    Args:
+        game: The classic game state.
+        combatant_id: A combatant row's id, or a uid; None or ``""`` names
+            no figure.
+
+    Returns:
+        The figure, or None when there is none of that id.
+    """
+    if combatant_id is None or combatant_id == "":
+        return None
+    wanted = str(combatant_id)
+    return next((figure for figure in game.figures if figure.uid == wanted), None)
+
+
 def classic_side(team: str, combatant_id: int) -> str:
     """The classic side a studio combatant crosses with (#930).
 
@@ -578,7 +599,7 @@ def classic_caster_magic(state, combatant_id: int) -> dict | None:
     from tarmar_engine.classic.spells import SPELLS, spell_cost_for
     from tarmar_engine.classic.state import cast_block_reason
 
-    figure = next((one for one in state.figures if one.uid == str(combatant_id)), None)
+    figure = figure_by_id(state, combatant_id)
     if figure is None or not figure.spells_known:
         return None
     offers: dict[str, list] = {}

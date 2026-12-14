@@ -103,8 +103,11 @@ hand_choice_to_ai_denied = "Only the player who plays this figure, or a Game Mas
 no_pending_menu = "No pending menu to choose from"
 not_your_combatant = "That is not your combatant"
 option_not_on_menu = "That option is not on the pending menu"
-# {hex}: the hex asked for, as (q, r).
-destination_not_marked = "{option} cannot move {name} to hex {hex}: pick one of the marked hexes, or none"
+# {bearing}: where the hex asked for lies from the figure, as the engine names
+# a far hex ("3 hexes north-east"; tarmar-engine #97), never its coordinates.
+destination_not_marked = "{option} cannot move {name} {bearing}: pick one of the marked hexes, or none"
+# The same refusal for a hex off the arena, which is not named.
+destination_off_arena = "{option} cannot move {name} off the arena: pick one of the marked hexes, or none"
 # {option} above, for an option with no name.
 unnamed_option = "That option"
 name_taken = "Another combatant already has that name"

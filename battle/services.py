@@ -5007,6 +5007,39 @@ def _stale_choice_message(
     )
 
 
+def _unmarked_destination(
+    battle: Battle, seat: BattleCombatant, option: dict, destination: tuple[int, int]
+) -> str:
+    """The refusal of a hex the chosen option does not offer (#326).
+
+    The hex is named by its bearing from the figure on the board the menu
+    was built on, never by coordinates (tarmar-engine #97); a hex off that
+    board is not named at all, since counting the way to it would cost time
+    in its distance under the battle's lock.
+
+    Args:
+        battle: The battle, locked by the caller.
+        seat: The awaited figure.
+        option: The menu entry the choice names.
+        destination: The hex the choice asked for, as the page names it.
+
+    Returns:
+        The refusal's words.
+    """
+    said = refusal_words().services
+    option_name = option.get("name", said.unnamed_option)
+    bearing = profiles.for_battle(battle).hex_bearing(
+        profiles.shown_state(battle), seat.pk, destination
+    )
+    if bearing is None:
+        return said.destination_off_arena.format(
+            option=option_name, name=seat.display_name
+        )
+    return said.destination_not_marked.format(
+        option=option_name, name=seat.display_name, bearing=bearing
+    )
+
+
 def record_player_action(
     battle_id: int,
     user,
@@ -5175,13 +5208,7 @@ def record_player_action(
                 turn_menu.DESTINATIONS_KEY, []
             ):
                 raise BattleRefusal(
-                    refusal_words().services.destination_not_marked.format(
-                        option=matched.get(
-                            "name", refusal_words().services.unnamed_option
-                        ),
-                        name=seat.display_name,
-                        hex=tuple(destination),
-                    )
+                    _unmarked_destination(battle, seat, matched, destination)
                 )
         # Asked under the lock, before the choice is stored (#133): the
         # resumed advance would refuse it, and a stored choice outlived the
