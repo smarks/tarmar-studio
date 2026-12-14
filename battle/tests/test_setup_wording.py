@@ -223,7 +223,9 @@ class SetupHelpTest(BaseTestCase):
         # Each entry's team help is named for the entry, as its menu is.
         labels = {
             "entry_team": words().battle_setup.entry_team_label.format(
-                number=1, name=self.row_label(page)
+                entry=words().battle_setup.entry_numbered.format(
+                    number=1, name=self.row_label(page)
+                )
             )
         }
         for word_field in fields(SetupFieldWords):
@@ -276,6 +278,8 @@ class SetupHelpTest(BaseTestCase):
             "tarmar": profile_names[TARMAR_PROFILE],
             "classic": profile_names[CLASSIC_PROFILE],
             "advance": words().control.advance_turn,
+            # Who plays a "Played by" menu's AI choice (#338).
+            "ai": words().control.ai_owner,
             "free_for_all": words().turn_panel.free_for_all,
             "remove": setup_words.remove_button,
             "edit": setup_words.edit_button,

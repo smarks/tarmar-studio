@@ -674,7 +674,10 @@ class BattleSetupWords:
     saved_other_note: str = sentence("owner")
     edit_button: str = sentence()
     move_button: str = sentence()
-    entry_team_label: str = sentence("number", "name")
+    entry_team_label: str = sentence("entry", required=("entry",))
+    entry_numbered: str = sentence("number", "name", required=("number", "name"))
+    entry_player_label: str = sentence("entry", required=("entry",))
+    open_place_player: str = sentence()
     writes_to_records_hint: str = sentence()
     beasts_hint: str = sentence()
     fighters_hint: str = sentence()
@@ -694,6 +697,7 @@ SETUP_HELP_PLACEHOLDERS = (
     "tarmar",
     "classic",
     "advance",
+    "ai",
     "free_for_all",
     "remove",
     "edit",
@@ -736,6 +740,7 @@ class SetupFieldWords:
     auto_start: str = _setup_field()
     roster: str = _setup_field()
     entry_team: str = _setup_field()
+    played_by: str = _setup_field()
 
 
 @dataclass(frozen=True)

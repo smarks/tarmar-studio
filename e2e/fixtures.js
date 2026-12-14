@@ -324,30 +324,23 @@ print('PLAYS ' + json.dumps({
 }
 
 /**
- * Name who plays each listed roster line, through the setup's own endpoint
- * (battle:setup-entry-player). A line left out keeps its default
- * (battle.services.default_plays).
+ * Choose who plays one roster line from its "Played by" menu, as a player
+ * would (#338), and wait for the page's autosave to mark it kept. A menu
+ * already showing ``plays`` is left as it is: the autosave sends only a
+ * change, so there is no save to wait for.
  * @param {import('@playwright/test').Page} page - on the draft's setup page
- * @param {{index: number, plays: string}[]} lines
+ * @param {number} index - the line's roster position
+ * @param {string} plays - one of linePlayers()'s values
  */
-async function setLinePlayers(page, lines) {
-    const { key } = linePlayers();
-    const answers = await page.evaluate(async ({ wanted, key }) => {
-        const token = document.querySelector('meta[name="csrf-token"]').content;
-        const url = `${window.location.pathname}entry-player/`;
-        const statuses = [];
-        for (const { index, plays } of wanted) {
-            const body = new URLSearchParams({ index: String(index), [key]: plays });
-            const response = await fetch(url, {
-                method: 'POST',
-                headers: { 'X-CSRFToken': token },
-                body,
-            });
-            statuses.push(response.ok);
-        }
-        return statuses;
-    }, { wanted: lines, key });
-    expect(answers.every(Boolean)).toBe(true);
+async function chooseLinePlayer(page, index, plays) {
+    const field = page.locator(`[data-field="${linePlayers().key}-${index}"]`);
+    const menu = field.locator('select');
+    if (await menu.inputValue() === plays) {
+        return;
+    }
+    await menu.selectOption(plays);
+    await expect(field).toHaveClass(/\bsaved\b/);
+    await expect(menu).toHaveValue(plays);
 }
 
 async function createBattleViaSetup(page, options) {
@@ -413,15 +406,13 @@ async function createBattleViaSetup(page, options) {
             characterNames.map((_name, index) => archetypes.length + index)
         );
         const lines = archetypes.length + characterNames.length + beasts.length;
-        const wanted = [];
         for (let index = 0; index < lines; index += 1) {
             if (controlMode === 'automatic') {
-                wanted.push({ index, plays: players.ai });
+                await chooseLinePlayer(page, index, players.ai);
             } else if (!characterLines.has(index)) {
-                wanted.push({ index, plays: players.runner });
+                await chooseLinePlayer(page, index, players.runner);
             }
         }
-        await setLinePlayers(page, wanted);
     }
     if (autoStart) {
         await page.check('input[name="auto_start"]');
@@ -599,6 +590,8 @@ module.exports = {
     advanceTurn,
     confirmTurn,
     createBattleViaSetup,
+    chooseLinePlayer,
+    linePlayers,
     seedCharactersFromExport,
     seedCharacterFromExport,
     submitPassphrase,

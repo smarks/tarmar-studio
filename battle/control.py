@@ -145,12 +145,26 @@ def owner_label(battle, combatant) -> str:
     return words().control.guest_owner
 
 
+def ai_choice_label() -> str:
+    """The AI as a player menu offers it: ``[control] ai_owner``, capitalised
+    to open the menu's line ("The AI"). The setup page's "Played by" menus
+    (#338) and the battle page's player menus (#337) both read it here."""
+    return capfirst(words().control.ai_owner)
+
+
+def you_choice_label() -> str:
+    """The reader as a player menu offers them: ``[control] you``, capitalised
+    to open the menu's line ("You"). Read by both pages' menus, as
+    :func:`ai_choice_label` is."""
+    return capfirst(words().control.you)
+
+
 def person_label(battle, combatant, *, viewer_is_person: bool) -> str:
     """The person a figure's player menu offers, as one viewer reads it (#337).
 
     The one :func:`owner_label` names, who plays the figure when it is
-    manual: ``[control] you``, capitalised to open the menu's line, to that
-    person; their name, as it is spelt, to anyone else.
+    manual: :func:`you_choice_label` to that person; their name, as it is
+    spelt, to anyone else.
 
     Args:
         battle: The battle.
@@ -161,7 +175,7 @@ def person_label(battle, combatant, *, viewer_is_person: bool) -> str:
         The words for the menu's person choice.
     """
     if viewer_is_person:
-        return capfirst(words().control.you)
+        return you_choice_label()
     return owner_label(battle, combatant)
 
 

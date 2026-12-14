@@ -840,12 +840,21 @@ unavailable_note = "Died or was deleted since you added it — remove it"
 saved_own_note = "Saved your character — snapshotted when the battle starts"
 saved_other_note = "Saved {owner}'s character — snapshotted when the battle starts"
 # An entry's buttons: open a saved character in the editor, and move the entry
-# to the team its menu names. The menu's label names the entry by its number
-# on the roster and its name ({number}, {name}), so two entries of one name
-# are told apart.
+# to the team its menu names. The menu's label names the entry as
+# entry_numbered does ({entry}), so two entries of one name are told apart.
 edit_button = "Edit"
 move_button = "Move"
-entry_team_label = "Team for {number}. {name}"
+entry_team_label = "Team for {entry}"
+# A roster entry as its controls name it, by its number on the roster and its
+# name ({number}, {name}), so two entries of one name are told apart.
+entry_numbered = "{number}. {name}"
+# Each entry's "Played by" menu (#338): its name for a screen reader, which
+# begins with the menu's visible label ([setup_labels] played_by) and names
+# the entry as entry_numbered does ({entry}); and what an open place says
+# instead of a menu. Without script the menu's button is [control]
+# set_who_plays, named for the entry the same way.
+entry_player_label = "Played by: {entry}"
+open_place_player = "Played by whoever takes the place"
 # Under This battle counts.
 writes_to_records_hint = "Off for a practice fight: nobody's sheet changes."
 # Under Beasts.
@@ -882,11 +891,13 @@ open_places = "Places for players"
 auto_start = "Start on its own once every open place is taken and its player is ready"
 roster = "Roster"
 entry_team = "Team"
+played_by = "Played by"
 
 [setup_help]
 # Each may name another configured word, filled where the page draws it:
 # {tarmar} and {classic} are the rules profiles' names, {advance} is [control]
-# advance_turn, {free_for_all} is [turn_panel] free_for_all, and {remove},
+# advance_turn, {ai} is [control] ai_owner,
+# {free_for_all} is [turn_panel] free_for_all, and {remove},
 # {edit}, {move}, {add_beast}, {add_random_beast}, {any_category} and
 # {any_difficulty} are the [battle_setup] buttons and choices of those names.
 battle_name = "What the battle is called on the battle list and at the top of its page. One is filled in for you: keep it or write your own. The name changes nothing in the fight."
@@ -905,6 +916,7 @@ open_places = "Leaves a place on the roster for a player to fill with a characte
 auto_start = "On, the battle starts by itself the moment every open place is taken and every player in one has said they are ready. Off, whoever set up the battle starts it from the lobby."
 roster = "Everyone who will fight. {remove} takes an entry off the roster, and {edit} opens a saved character in the character editor before the battle starts. Once the roster has teams, each entry's team menu moves it onto a team or back to {free_for_all}."
 entry_team = "Which side this entry fights on. Pick a team, or {free_for_all}, and press {move}. Teammates never attack each other, and once there are teams, the last team standing wins."
+played_by = "Who plays this entry once the battle starts. The choice is kept as soon as you make it, or when you press its button where the page shows one. Given to {ai}, the entry is chosen for at its turn and pressing {advance} plays straight on; played by a person, the battle waits at its turn until they choose. Your own saved character goes to you or to {ai}. In a Game Master's battle another player's character starts with its owner, who sits in it and plays it, and the Game Master running the battle may play it instead or give it to {ai}; in a player's battle it is a copy, played by {ai} or by you. Once the battle starts, a figure's player can still be changed on the battle page."
 
 # The lobby's panel, where players take the open places (tarmar-studio #200,
 # #334).

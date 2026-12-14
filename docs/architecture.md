@@ -1025,7 +1025,11 @@ and `create_battle` refuses a player's battle that would seat another
 account. A Game Master's battle gives his player's character to its owner by
 default, which seats the owner when the battle starts; that default is the
 coordinator's reading of #337 over the words of #252 ruling 3 (2026-12-13),
-and is Spencer's to confirm. Who may
+and is Spencer's to confirm. The setup page draws each entry's choices as
+its "Played by" menu (#338), an autosave field posted to `setup-update` as
+`{"field": "plays", "index": n, "value": ...}` and held to the same
+`set_draft_entry_player` as the no-script form's `setup-entry-player`; an
+open place has no menu, since whoever takes it plays it. Who may
 act for a figure is `battle/access.py::decides_for`, the one statement every
 writing path asks (#180, Spencer's decision of 2026-11-10): a seat that
 someone has actually taken (`player_id` or `guest_key` set) belongs to its

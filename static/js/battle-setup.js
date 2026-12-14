@@ -4,7 +4,8 @@
  * Thin on purpose: the setup's state lives on the server-side draft, so the
  * page's JavaScript only wires the shared autosave onto the terms fields —
  * the draft saves on blur, and the round trip through the character editor
- * loses nothing. The saved-character shelf and the party select are
+ * loses nothing — and onto each roster line's "Played by" menu (#338),
+ * which saves as it is chosen. The saved-character shelf and the party select are
  * searchable pickers (picker.js, issue #864): typing asks the server, and
  * roster-filter.js narrows the rows on screen meanwhile. Roster changes are
  * plain form posts the server re-renders; nothing here holds state a reload
@@ -85,12 +86,38 @@ if (typeof module !== 'undefined' && module.exports) {
         }
     }
 
+    /**
+     * What one autosave sends to the setup's update endpoint.
+     *
+     * A terms field is sent by its name, as every autosave field is. A
+     * roster line's "Played by" menu is one field per line on the page
+     * (data-field is unique to the line) but one field on the server: its
+     * container names that field (data-entry-field) and the line's roster
+     * position (data-entry-index), and the body carries both (#338).
+     *
+     * @param {string} field - the container's data-field
+     * @param {*} value - what the field holds
+     * @returns {object}
+     */
+    function setupSaveBody(field, value) {
+        const container = document.querySelector(`[data-field="${field}"]`);
+        if (container && container.dataset.entryField) {
+            return {
+                field: container.dataset.entryField,
+                index: Number(container.dataset.entryIndex),
+                value,
+            };
+        }
+        return { field, value };
+    }
+
     function initBattleSetup() {
         guardSingleStart(document.getElementById('setup-start-form'));
         const saveNote = document.getElementById('setup-save-note');
         if (!saveNote || !saveNote.dataset.updateUrl) { return; }
         initAutosave({
             updateUrl: saveNote.dataset.updateUrl,
+            buildBody: setupSaveBody,
         });
     }
 
@@ -100,7 +127,8 @@ if (typeof module !== 'undefined' && module.exports) {
 
     if (typeof module !== 'undefined' && module.exports) {
         module.exports = {
-            filterCharacters, guardSingleStart, initBattleSetup, START_REARM_MS,
+            filterCharacters, guardSingleStart, initBattleSetup, setupSaveBody,
+            START_REARM_MS,
         };
     }
     root.battleSetupPage = { initBattleSetup, filterCharacters, guardSingleStart };

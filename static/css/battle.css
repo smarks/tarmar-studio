@@ -1938,6 +1938,31 @@
     font-size: 0.78rem;
 }
 
+/* Who plays the entry (#338): under its name, a label, the menu, its (?). */
+.muster-player {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.3rem;
+    margin-top: 0.2rem;
+}
+
+.muster-player-label {
+    font-size: 0.75rem;
+    color: var(--colour-ink-breadcrumb);
+}
+
+.muster-player select {
+    max-width: 11rem;
+    font-size: 0.78rem;
+}
+
+.muster-player-open {
+    font-size: 0.75rem;
+    color: var(--colour-ink-breadcrumb);
+    font-style: italic;
+}
+
 .setup-party-form,
 .setup-team-form {
     display: flex;

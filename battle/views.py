@@ -119,6 +119,7 @@ from .services import (
     NO_MENU_SENT,
     OPEN_SEAT_ENTRY,
     RANDOM_BEAST_ENTRY,
+    DraftPlayers,
     StalePools,
     add_draft_entry,
     add_draft_team,
@@ -495,14 +496,56 @@ def _beast_muster_note(beast: Beast) -> str:
 RANDOM_BEAST_FILTER_SEPARATOR = ", "
 
 
+def _player_choices(
+    players: DraftPlayers, entry: dict, owner_name: str, viewer_id: int | None
+) -> list[dict]:
+    """A roster line's "Played by" menu: exactly what it is offered (#338).
+
+    Args:
+        players: The draft's :class:`battle.services.DraftPlayers`.
+        entry: The roster line.
+        owner_name: The saved character's owner's username, for a character
+            line; ``""`` otherwise.
+        viewer_id: The account reading the page; the draft's maker.
+
+    Returns:
+        One ``{"value", "label", "selected"}`` per choice, in the order
+        :func:`battle.services.offered_plays` gives them. The AI and the
+        maker are named as the battle page's menus name them
+        (:func:`battle.control.ai_choice_label`,
+        :func:`battle.control.you_choice_label`), the owner too when that is
+        the maker; any other owner is named.
+    """
+    you = control.you_choice_label()
+    owner_is_viewer = (
+        viewer_id is not None
+        and players.owners.get(entry.get("character_id")) == viewer_id
+    )
+    labels = {
+        control.PLAYS_AI: control.ai_choice_label(),
+        control.PLAYS_RUNNER: you,
+        control.PLAYS_OWNER: you if owner_is_viewer else owner_name,
+    }
+    chosen = players.plays(entry)
+    return [
+        {"value": plays, "label": labels[plays], "selected": plays == chosen}
+        for plays in players.offered(entry)
+    ]
+
+
 def _muster_rows(draft: BattleDraft, actor: Actor) -> list[dict]:
     """The draft's roster entries dressed for the muster-roll ledger.
 
     Character entries resolve to live rows *as this user may currently see
     them* — one that died or was deleted since it was added comes back
     flagged ``stale`` so the page can say why the battle will not start.
+    Every line but an open place carries its "Played by" menu
+    (``player_choices``, #338); an open place is played by whoever takes it,
+    and a stale character's line, which blocks the start, has none.
     """
     roster = draft.roster_json or []
+    players = DraftPlayers.of(draft, roster)
+    viewer_id = actor.user.pk if actor.user is not None else None
     slugs = [entry.get("slug") for entry in roster if entry.get("kind") == BEAST_ENTRY]
     beasts = {beast.slug: beast for beast in Beast.objects.filter(slug__in=slugs)}
     character_ids = [
@@ -522,6 +565,7 @@ def _muster_rows(draft: BattleDraft, actor: Actor) -> list[dict]:
             "stale": False,
             "edit_target": None,
             "team": entry.get("team", ""),
+            "player_choices": [],
         }
         if kind == FIGHTER_ENTRY:
             row["label"] = entry.get("archetype", "").title()
@@ -568,9 +612,14 @@ def _muster_rows(draft: BattleDraft, actor: Actor) -> list[dict]:
                     )
                 )
                 row["edit_target"] = character.pk
+                row["player_choices"] = _player_choices(
+                    players, entry, character.user.username, viewer_id
+                )
         else:
             row["label"] = words().battle_setup.open_place_entry
             row["note"] = words().battle_setup.open_place_note
+        if kind in (FIGHTER_ENTRY, BEAST_ENTRY, RANDOM_BEAST_ENTRY):
+            row["player_choices"] = _player_choices(players, entry, "", viewer_id)
         rows.append(row)
     return rows
 
@@ -713,6 +762,14 @@ def _setup_context(
         "setup_url": setup_url,
         "max_seed": MAX_SEED - 1,
         "has_open_seats": any(row["kind"] == OPEN_SEAT_ENTRY for row in rows),
+        # Each line's "Played by" menu (#338): what it saves as, and the
+        # line kind that has none.
+        "plays_key": control.PLAYS_KEY,
+        "played_by_label": words().setup_labels.played_by,
+        # Where the page runs no script, the menu's button: the battle
+        # page's own word and per-figure name for setting a figure's player.
+        "control_words": words().control,
+        "open_seat_kind": OPEN_SEAT_ENTRY,
     }
 
 
@@ -897,7 +954,8 @@ def _draft_gone_is_404(view):
 @require_POST
 @internal_errors_logged(json_only=True)
 def battle_setup_update(request, pk):
-    """Autosave one terms field (name, seed, rules profile, auto-start).
+    """Autosave one terms field (name, seed, rules profile, auto-start), or
+    one roster line's "Played by" menu (#338).
 
     A draft that is not this visitor's, or no longer exists, is a JSON 404
     rather than the HTML one, so the autosave can say why the save failed.
@@ -911,6 +969,8 @@ def battle_setup_update(request, pk):
     if err:
         return err
     field = data.get("field")
+    if field == control.PLAYS_KEY:
+        return _autosave_entry_player(draft, data)
     # A list is unhashable, so ``in`` the dict raised TypeError (#767).
     if not isinstance(field, str) or field not in DRAFT_FIELD_CLEANERS:
         return _json_error(refusal_words().views.unknown_setup_field)
@@ -921,6 +981,34 @@ def battle_setup_update(request, pk):
     except BattleDraft.NotUpdated:
         return _json_error(refusal_words().views.draft_gone, status=404)
     return JsonResponse({"success": True, "value": getattr(draft, field)})
+
+
+def _autosave_entry_player(draft: BattleDraft, data: dict) -> JsonResponse:
+    """The autosave of one roster line's "Played by" menu (#338).
+
+    The body names the line by roster position (``index``) beside the
+    choice (``value``); :func:`battle.services.set_draft_entry_player` holds
+    it to what the line is offered, as the no-script form's post is.
+
+    Args:
+        draft: The maker's draft, already checked.
+        data: The parsed body.
+
+    Returns:
+        The autosave's answer: the choice kept, or the refusal.
+    """
+    index = data.get("index")
+    if isinstance(index, bool) or not isinstance(index, int):
+        return _json_error(refusal_words().views.numeric_entry_index)
+    value = data.get("value")
+    try:
+        set_draft_entry_player(draft, index, value if isinstance(value, str) else "")
+    except BattleRefusal as player_error:
+        return _json_error(str(player_error))
+    except BattleDraft.DoesNotExist:
+        # Begun or discarded while the save was on its way (#832).
+        return _json_error(refusal_words().views.draft_gone, status=404)
+    return JsonResponse({"success": True, "value": value})
 
 
 @require_POST
@@ -1421,7 +1509,7 @@ def players_panel(seats: list[dict]) -> dict:
         ),
         "person_mode": control.MANUAL,
         "ai_mode": control.AUTOMATIC,
-        "ai_option": capfirst(said.ai_owner),
+        "ai_option": control.ai_choice_label(),
     }
 
 
