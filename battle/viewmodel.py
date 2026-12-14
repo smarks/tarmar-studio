@@ -76,6 +76,13 @@ POINTY = "pointy"
 #: Flat-top hexes — vertices left and right, columns offset. The classic map.
 FLAT = "flat"
 
+#: The roster's pool keys: each card's bar is classed by its key, and its
+#: colour is the key's (static/js/battle.js POOL_COLOURS). Named once so the
+#: end-to-end check of the roster against the engine (#339) reads them.
+FATIGUE_POOL = "fatigue"
+BODY_POOL = "body"
+ST_POOL = "st"
+
 
 def _arena_disc(radius: int) -> list[list[int]]:
     """Every axial cell within ``radius`` of the origin, in a stable order."""
@@ -428,8 +435,8 @@ def _tarmar_combatant(
             f"{combatant.archetype} — {combatant.weapon.name}",
         ),
         "pools": _pools(
-            ("fatigue", "fatigue", combatant.fatigue, combatant.max_fatigue),
-            ("body", "body", combatant.body, combatant.max_body),
+            (FATIGUE_POOL, "fatigue", combatant.fatigue, combatant.max_fatigue),
+            (BODY_POOL, "body", combatant.body, combatant.max_body),
         ),
         # The rolls that killed it, for the roster card's links into the log.
         "fatal_chain": list(combatant.fatal_chain),
@@ -631,7 +638,7 @@ def _classic_figure(figure, layout, detail_ids: frozenset[int]) -> dict:
             not figure.collapsed and not figure.is_dead,
             f"{kind} — {weapon.name}" if weapon else f"{kind} — unarmed",
         ),
-        "pools": _pools(("st", "ST", figure.current_st, figure.strength)),
+        "pools": _pools((ST_POOL, "ST", figure.current_st, figure.strength)),
         # The classic runner logs lines rather than roll records, so a dead
         # figure has no chain of rolls to cite. Empty, not absent: the card
         # asks every combatant the same question.

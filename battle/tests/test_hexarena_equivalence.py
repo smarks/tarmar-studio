@@ -127,8 +127,8 @@ def _reference_reachable(
 
 def _reference_axial_pixel(q: int, r: int, size: float) -> tuple[float, float]:
     """Independent pointy-top axial-to-pixel formula, matching
-    static/js/battle.js's axialToPixel() (the frontend's own independent
-    implementation, never touched by this issue)."""
+    static/js/hex-geometry.js's axialToPixel() (the frontend's own independent
+    implementation, never touched by this issue; battle.js's until #339)."""
     sqrt3 = math.sqrt(3.0)
     return size * (sqrt3 * q + (sqrt3 / 2) * r), size * 1.5 * r
 
@@ -251,7 +251,7 @@ class PixelCenterEquivalenceTest(SimpleTestCase):
             self.assertAlmostEqual(actual_y, expected_y, places=9)
 
     def test_pinned_pixel_center_values(self):
-        # Literal golden values (HEX_SIZE = 10, as static/js/battle.js uses).
+        # Literal golden values (HEX_SIZE = 10, as static/js/hex-geometry.js uses).
         size = 10.0
         sqrt3 = math.sqrt(3.0)
         cases = {
