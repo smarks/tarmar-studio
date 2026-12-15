@@ -25,6 +25,7 @@ aimed is under [Aiming a Spell](../casting-spells#aiming-a-spell).
 | Spell | Effect | The target's armour |
 | ----- | ------ | ------------------- |
 | Missile | 1d6 damage to Fatigue | Its stops come off |
+| Ball | 2d6 damage to Fatigue in the hex it lands in, half that around it: see [The Ball](#the-ball) | Its stops come off |
 | Bolt | 3d6 damage to Fatigue | Its stops come off |
 | Fatigue | 1d6+1 damage to Fatigue | No help |
 | Wound | 1d6 damage to Body | No help |
@@ -35,6 +36,50 @@ aimed is under [Aiming a Spell](../casting-spells#aiming-a-spell).
 Where armour's stops come off, a shield's come off with them. Shield and Blur
 are continuing spells: they last until the caster stops
 [renewing](../casting-spells#renewing-spells) them.
+
+### The Ball
+
+A Ball bursts where it lands and strikes everyone there at the same moment:
+enemies, friends and you, standing or unconscious. Roll its damage once, for
+all of them.
+
+| Where a figure is | What it takes |
+| ----------------- | ------------- |
+| The hex the Ball lands in | All of the damage |
+| The six hexes around that one | Half, rounded down |
+
+Halve first, then take off each figure's own stops. Of a roll of 9, a figure
+beside the burst is dealt 4, and armour that stops 2 leaves 2.
+
+Aim at a figure and the Ball lands in the hex it stands in. If it fills several
+hexes, that is the one nearest you. Such a figure is struck once, and takes all
+of the damage if any part of it is in the hex the Ball lands in.
+
+**A Ball that misses still bursts,** away from the hex you aimed at. How far
+away depends on how badly the aim roll missed. A roll of 14 against DEX 12
+missed by 2.
+
+| The aim roll missed by | The Ball lands |
+| ---------------------- | -------------- |
+| 1–3 | 1 hex away |
+| 4–6 | 2 hexes away |
+| 7 or more | 3 hexes away |
+
+Then roll 1d6 for the direction. It goes that way in a straight line of hexes:
+
+| 1d6 | Direction |
+| --- | --------- |
+| 1 | East |
+| 2 | North-east |
+| 3 | North-west |
+| 4 | West |
+| 5 | South-west |
+| 6 | South-east |
+
+On a map of your own, choose one of the six ways out of a hex as 1 before the
+fight, and number the rest counter-clockwise from it. A Ball may land off the
+map. It still bursts, and strikes whoever is in those of its seven hexes that
+are on the map.
 
 ## Elemental
 
@@ -49,7 +94,7 @@ wall of stone into an exact form is technique, not insight.
 | Spell | Lvl | Affinity | Why | Description |
 | ----- | --- | -------- | --- | ------------ |
 | Missile | 1 | INT | Precise single-target force needs technical control. | A small, fast dart of your chosen element, flung at one target. The bread-and-butter attack spell — cheap, quick to cast, and (per [Casting Spells](../casting-spells)) needs a hit roll on top of the casting roll, since it has to land as well as form. |
-| Ball | 2 | INT | Same technique, shaped to spread instead of pierce. | A globe of your element that expands to strike everyone in a small area, not just one target. Costs more to hold its shape as it grows — friendly fire is a real risk in a tight formation. |
+| Ball | 2 | INT | Same technique, shaped to spread instead of pierce. | A globe of your element that expands to strike everyone in a small area, not just one target ([The Ball](#the-ball) says who, and where a miss lands). Costs more to hold its shape as it grows — friendly fire is a real risk in a tight formation. |
 | Bolt | 3 | INT | A stronger, single-line application of the same control. | A punishing line of your element, faster and harder-hitting than a Missile, still aimed at one target. The step up in level buys raw power, not new tricks. |
 | Shield (Elemental) | 4 | INT | Holding a precise, constantly-adjusting ward around yourself. | A personal ward that dampens or deflects incoming attacks of the caster's chosen element. It has to track and cancel force in real time, which is why it costs more than the offensive spells beneath it. Distinct from Protection's **Shield**, below — this one only stops its own element. |
 | Barrier | 5 | INT | Shaping a standing, lasting structure out of raw element. | A wall or dome of the chosen element, large enough to block movement and line of sight, or to box enemies in. Holds its shape without the caster's continued attention once it's up, though it still needs renewal to persist past the turn it's cast. |

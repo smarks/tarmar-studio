@@ -36,7 +36,6 @@ release that changes it.
 
 | # | Subject | The page says | The engine does | State |
 | - | ------- | ------------- | --------------- | ----- |
-| D1 | Ball's area | `magic/spell-descriptions.md`, Elemental: strikes "everyone in a small area, not just one target" | One target | changing, #368 |
 | D3 | Whom Heal heals, and what | `magic/spell-descriptions.md`, Mending: Fatigue "(and, on a strong casting roll, some Body) to the target" | The caster only, Fatigue only | changing, #372 |
 | D5 | Shield (Protection) | `magic/spell-descriptions.md`, Protection: helps "the target" against an attack, "mundane or magical" | Protects the caster only, and only against weapons and bare hands: an aimed spell ignores it | changing, #372 |
 | D10 | A held figure's shield | `hand-to-hand-and-grappling.md`, Being Grappled: no "benefit from a shield" | The Target Number bonus goes; the shield's stops still come off damage | changing, #372 |
@@ -48,6 +47,7 @@ release that changes it.
 
 | # | Subject | The ruling | Page and heading | Authority |
 | - | ------- | ---------- | ---------------- | --------- |
+| D1 | Ball's area | A Ball does all its damage where it lands and half in the six hexes around, to everyone there; one that misses lands 1 to 3 hexes off and bursts there | `spell-descriptions.md`, The Ball | Spencer, #368, 2026-12-15 |
 | D2 | Bolt in a line | Bolt strikes one target (#368) | `spell-descriptions.md`, Elemental | Spencer, #368, 2026-12-15 |
 | D4 | Wound against Fatigue | Keep the game: 1d6 straight to Body, which is the harder hit | `spell-descriptions.md`, Control and Spells in a Fight | Spencer's ruling, #372, 2026-12-15 |
 | D6 | Dodging an aimed spell | Dodge works against aimed spells: 4 off the caster's aim | `casting-spells.md`, Aiming a Spell; `special-combat-situations.md`, Defending and Dodging; `action-options.md`, row c | Spencer's ruling, #372, 2026-12-15 |
@@ -106,7 +106,7 @@ Every page here is in `combat/action-options/`.
 | A29a | Target down, nobody else in reach | A blow is lost | `engine._attack_out_of_reach` | `action-options.md`, When Your Action Comes | yes, #370 | unrecorded |
 | A29b | Target standing, and out of reach by your action | A blow is lost, even with another enemy beside you; at an enemy that disengaged it is struck, less the difference in adjDEX | `engine.melee_attack` | `action-options.md`, When Your Action Comes | yes, #370 | unrecorded |
 | A29c | Target of a hand-to-hand strike down | The strike is lost | `engine.hth_strike` | `action-options.md`, When Your Action Comes | yes, #370 | unrecorded |
-| A30 | A shot or aimed spell that misses | Strikes nobody else | `engine.resolve_attack`, `_resolve_cast` | `attack-rolls.md`, Natural Rolls; `casting-spells.md`, Aiming a Spell | yes, #370; for Ball changing, #368 | unrecorded |
+| A30 | A shot, Missile or Bolt that misses | Strikes nobody else | `engine.resolve_attack`, `_resolve_cast` | `attack-rolls.md`, Natural Rolls; `casting-spells.md`, Aiming a Spell | yes, #370 | unrecorded |
 | A31 | Where a thrown weapon lands | In the target's hex, hit or miss | `engine.missile_attack` | `attack-rolls.md`, Natural Rolls | yes, #370 | marked, `thrown_weapon_lands` |
 
 ## Criticals and fumbles
@@ -159,10 +159,14 @@ The special results of a casting roll are in the Game Master's rows below.
 | S10a | Whom a Missile or Bolt aimed at a hex strikes | The living figure in the hex when it lands, whoever it is, or nobody. No other target is taken in its place | `engine._land_spell` | `casting-spells.md`, Aiming a Spell; `action-options.md`, When Your Action Comes | yes, #365 | marked, `spell_aimed_at_a_hex` |
 | S10b | A dodge in the hex aimed at | Counts as if the figure had been named; one fallen unconscious dodges nothing | `combat_math.dodge_against_spell` | `casting-spells.md`, Aiming a Spell | yes, #365 | marked, `spell_aimed_at_a_hex` |
 | S11 | Missile | 1d6, off Fatigue | `spells.SPELLS` | `spell-descriptions.md`, Spells in a Fight | yes, #370 | marked, `spell_magnitudes` |
-| S12 | Ball | 2d6 to one target, off Fatigue | `spells.SPELLS` | `spell-descriptions.md`, Elemental: an area, with no number | changing, #368 (D1) | marked, `spell_magnitudes` |
-| S13 | Ball's scatter on a miss | None | `engine._resolve_cast` | no page | changing, #368 | Spencer, 2026-12-15 |
+| S12 | Ball's damage | 2d6, off Fatigue | `spells.SPELLS` | `spell-descriptions.md`, Spells in a Fight | yes, #368 | marked, `spell_magnitudes` |
+| S12a | Whom a Ball strikes | Every living figure in the hex it lands in, for all of it, and in the six around, for half: the caster and friends too | `spells.BurstRules`, `burst.burst_at` | `spell-descriptions.md`, The Ball | yes, #368 | Spencer, #368, 2026-12-15 |
+| S12b | A Ball's shares | One roll for everyone; half rounds down; each figure's stops come off after the halving | `engine._land_spell` | `spell-descriptions.md`, The Ball | yes, #368 | marked, `ball_damage_shares` |
+| S12c | A figure of several hexes | Struck once, for all of it if any part is in the hex the Ball lands in. Aimed at, its hex nearest the caster is the one | `burst.burst_at`, `center_on` | `spell-descriptions.md`, The Ball | yes, #368 | marked, `ball_strikes_at_once`, `ball_centered_on_a_figure` |
+| S13 | How far a missed Ball goes | Missed by 1–3, 1 hex; 4–6, 2; 7 or more, 3 | `spells.BurstRules.scatter_distance` | `spell-descriptions.md`, The Ball | yes, #368 | Spencer, #368, 2026-12-15; "missed by" is marked, `ball_missed_by` |
+| S13a | Which way it goes | 1d6: 1 east, then counter-clockwise. It may land off the board | `engine._burst_strikes`, `hexes.DIRECTION_NAMES` | `spell-descriptions.md`, The Ball | yes, #368 | Spencer, #368, 2026-12-15; the numbering is marked, `ball_scatter_directions` |
 | S14 | Bolt | 3d6 to one target, off Fatigue | `spells.SPELLS` | `spell-descriptions.md`, Spells in a Fight | yes, #370 | marked, `spell_magnitudes` |
-| S15 | Armour against Missile, Ball and Bolt | Stops come off, as from a weapon | `engine._resolve_cast` | `spell-descriptions.md`, Spells in a Fight | yes, #370; for Ball changing, #368 | marked, `spell_damage_armour` |
+| S15 | Armour against Missile, Ball and Bolt | Stops come off, as from a weapon | `engine._resolve_cast` | `spell-descriptions.md`, Spells in a Fight | yes, #370 | marked, `spell_damage_armour` |
 | S16 | Fatigue | 1d6+1, off Fatigue | `spells.SPELLS` | `spell-descriptions.md`, Spells in a Fight | yes, #370 | marked, `spell_magnitudes` |
 | S17 | Wound | 1d6, off Body alone | `spells.SPELLS` | `spell-descriptions.md`, Spells in a Fight | yes | Spencer's ruling, #372, 2026-12-15 |
 | S18 | Armour against Fatigue and Wound | Ignored | `spells.SPELLS` | `spell-descriptions.md`, Spells in a Fight | yes, #370 | unrecorded |

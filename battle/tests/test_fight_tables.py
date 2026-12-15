@@ -12,6 +12,7 @@ and skill tables, ``characters/tests/``.
 """
 
 import ast
+import itertools
 import math
 import re
 import tomllib
@@ -128,7 +129,6 @@ class SpellTablesTest(SimpleTestCase):
             row[0]: (row[1], row[2])
             for row in body_rows(SPELL_PAGE, "## Spells in a Fight")
         }
-        self.waiting = FIGHT_TABLES["waiting"]["spell_damage"]
 
     def _documented(self, key: str) -> tuple[str, str]:
         """The effect and armour cells the catalog's numbers call for."""
@@ -138,6 +138,12 @@ class SpellTablesTest(SimpleTestCase):
         if spell.damage is not None:
             pool = "Body" if spell.damage_pool == BODY_POOL else "Fatigue"
             armour = "No help" if spell.ignores_armour else "Its stops come off"
+            if getattr(spell, "burst", None) is not None:
+                return (
+                    f"{spell.damage} damage to {pool} in the hex it lands in, half "
+                    "that around it: see [The Ball](#the-ball)",
+                    armour,
+                )
             return f"{spell.damage} damage to {pool}", armour
         if spell.tn_bonus:
             return f"+{spell.tn_bonus} to the Target Number", "—"
@@ -147,19 +153,9 @@ class SpellTablesTest(SimpleTestCase):
         expected = {
             spell_name(key): self._documented(key)
             for key, spell in SPELLS.items()
-            if not spell.generic_counter and spell_name(key) not in self.waiting
+            if not spell.generic_counter
         }
         self.assertEqual(self.rows, expected)
-
-    def test_the_spells_waiting_on_a_ruling_are_still_spells(self):
-        self.assertLessEqual(set(self.waiting), {spell_name(key) for key in SPELLS})
-
-    def test_a_burst_ends_the_wait_for_balls_numbers(self):
-        # #368 gives the engine's Ball a ``burst``. The page owes its table then.
-        self.assertIsNone(
-            getattr(SPELLS["fire_ball"], "burst", None),
-            "Ball bursts now: write its row and drop it from fight-tables.toml",
-        )
 
     def test_wound_takes_body_and_leaves_fatigue(self):
         self.assertIn(
@@ -407,6 +403,161 @@ class SpellTablesTest(SimpleTestCase):
         caster.mana, caster.active_spells, caster.conscious = 9, ["blur"], False
         engine.TurnRunner(state, ScriptedRoller(), lambda _: None).phase_renew_spells()
         self.assertEqual(caster.active_spells, [])
+
+
+class BallTablesTest(SimpleTestCase):
+    """spell-descriptions.md's The Ball: whom it strikes and where a miss lands
+    (Spencer's ruling on #368)."""
+
+    HEADING = "### The Ball"
+    DAMAGE = 9
+
+    def _table(self, first_column: str) -> dict[str, str]:
+        """The table of the section whose first column has this heading."""
+        section = page_text(SPELL_PAGE).split(self.HEADING, 1)[1]
+        lines = section[section.index(f"| {first_column} |") :].splitlines()
+        rows: dict[str, str] = {}
+        for line in itertools.takewhile(lambda each: each.startswith("|"), lines[2:]):
+            situation, answer = (cell.strip() for cell in line.strip("|").split("|"))
+            rows[situation] = answer
+        return rows
+
+    def _cast(
+        self,
+        state: BattleState,
+        *,
+        missed_by: int = 0,
+        direction: int = 1,
+        dexterity: int = 10,
+        target_hex: tuple[int, int] | None = (0, 0),
+    ) -> tuple[dict, dict[int, dict]]:
+        """Figure 1 casts a Fire Ball; where it burst, and each figure's damage."""
+        caster = state.by_id(1)
+        caster.dexterity = dexterity
+        caster.mana = caster.max_mana = 9
+        caster.spells, caster.chosen_spell = ["fire_ball"], "fire_ball"
+        caster.spell_skill_levels, caster.chosen_letter = {"fire_ball": 1}, "r"
+        setattr(caster, "chosen_target_hex", target_hex)
+        aim = dexterity + missed_by
+        faces = [min(6, aim - 2), 1, 1]
+        faces[1] += min(5, aim - sum(faces))
+        faces[2] += aim - sum(faces)
+        rolls = [[3, 3, 3], faces, *([[direction]] if missed_by > 0 else []), [4, 5]]
+        events: list[dict] = []
+        engine.TurnRunner(state, ScriptedRoller(rolls), events.append).cast_spell(
+            caster
+        )
+        bursts = [e["payload"] for e in events if e["payload"].get("burst")]
+        self.assertEqual(len(bursts), 1, "a Ball bursts, hit or miss")
+        damage = {
+            e["payload"]["target"]: e["payload"]
+            for e in events
+            if e["event_type"] == "damage"
+        }
+        return bursts[0], damage
+
+    def _crowd(self) -> BattleState:
+        """The caster out of the way, a figure in (0, 0), one in each hex round
+        it and one two hexes off."""
+        state = duel_state()
+        around = hexes.neighbors((0, 0))
+        places = [(-4, 0), (0, 0), *around, (2, 0)]
+        state.combatants = [
+            make_combatant(
+                identifier, q=q, r=r, fatigue=60, max_fatigue=60, stops=2, team="near"
+            )
+            for identifier, (q, r) in enumerate(places, start=1)
+        ]
+        state.by_id(4).team = "far"
+        state.by_id(5).conscious = False
+        return state
+
+    def test_whom_it_strikes_and_for_how_much(self):
+        shares = self._table("Where a figure is")
+        self.assertEqual(shares["The hex the Ball lands in"], "All of the damage")
+        self.assertEqual(shares["The six hexes around that one"], "Half, rounded down")
+        burst, damage = self._cast(self._crowd())
+        self.assertEqual(burst["center"], [0, 0])
+        self.assertEqual(len(burst["hexes"]), 7)
+        self.assertEqual(
+            {who: payload["raw"] for who, payload in damage.items()},
+            {2: self.DAMAGE, **dict.fromkeys(range(3, 9), self.DAMAGE // 2)},
+            "friend and enemy, standing and unconscious; not the one two hexes off",
+        )
+        stated = re.search(
+            r"Of a roll of (\d+), a figure beside the burst is dealt (\d+), and "
+            r"armour that stops (\d+) leaves (\d+)",
+            prose(SPELL_PAGE),
+        )
+        assert stated is not None
+        edge = damage[3]
+        self.assertEqual(
+            [int(each) for each in stated.groups()],
+            [self.DAMAGE, edge["raw"], edge["stopped"], edge["net"]],
+        )
+
+    def test_it_strikes_its_caster(self):
+        self.assertIn("enemies, friends and you", prose(SPELL_PAGE))
+        _burst, damage = self._cast(duel_state())
+        self.assertEqual(damage[1]["raw"], self.DAMAGE)
+        self.assertEqual(damage[2]["raw"], self.DAMAGE // 2)
+
+    def test_a_figure_of_several_hexes(self):
+        page = prose(SPELL_PAGE)
+        self.assertIn("that is the one nearest you", page)
+        self.assertIn("is struck once, and takes all of the damage if any part", page)
+        state = duel_state()
+        state.by_id(1).position = (-4, 0)
+        big = state.by_id(2)
+        big.position, big.facing, big.size_hexes = (1, 0), 0, 2
+        nearest, *rest = sorted(
+            big.footprint, key=lambda cell: hexes.distance((-4, 0), cell)
+        )
+        self.assertTrue(rest)
+        state.by_id(1).chosen_target = 2
+        burst, damage = self._cast(state, target_hex=None)
+        self.assertEqual(burst["center"], list(nearest))
+        self.assertEqual(burst["struck"], [2])
+        self.assertEqual(damage[2]["raw"], self.DAMAGE)
+
+    def test_how_far_a_miss_goes(self):
+        example = re.search(
+            r"A roll of (\d+) against DEX (\d+) missed by (\d+)", prose(SPELL_PAGE)
+        )
+        assert example is not None
+        rolled, dexterity, missed_by = (int(each) for each in example.groups())
+        self.assertEqual(rolled - dexterity, missed_by)
+        last = 0
+        for band, lands in self._table("The aim roll missed by").items():
+            low, *high = (int(each) for each in re.findall(r"\d+", band))
+            self.assertEqual(low, last + 1, "the bands leave no miss out")
+            last = high[0] if high else 8
+            for missed in range(low, last + 1):
+                burst, _damage = self._cast(self._crowd(), missed_by=missed)
+                self.assertEqual(burst["scattered"], number(lands.split()[0]), missed)
+
+    def test_which_way_a_miss_goes(self):
+        directions = self._table("1d6")
+        self.assertEqual([int(face) for face in directions], [1, 2, 3, 4, 5, 6])
+        self.assertIn("number the rest counter-clockwise", prose(SPELL_PAGE))
+        for face, words in directions.items():
+            burst, damage = self._cast(self._crowd(), missed_by=4, direction=int(face))
+            straight = [(0, 0)]
+            for _step in range(2):
+                toward = hexes.DIRECTION_NAMES.index(words.lower())
+                straight.append(hexes.add(straight[-1], toward))
+            self.assertEqual(tuple(burst["center"]), straight[-1])
+            self.assertNotIn(2, damage, "two hexes off spares the hex aimed at")
+
+    def test_it_may_land_off_the_map(self):
+        self.assertIn("those of its seven hexes that are on the map", prose(SPELL_PAGE))
+        state = duel_state()
+        rim = (state.arena_radius, 0)
+        state.by_id(2).position = rim
+        burst, damage = self._cast(state, missed_by=1, target_hex=rim)
+        self.assertFalse(hexes.in_arena(tuple(burst["center"]), state.arena_radius))
+        self.assertLess(len(burst["hexes"]), 7)
+        self.assertEqual(damage[2]["raw"], self.DAMAGE // 2)
 
 
 class AttackTablesTest(SimpleTestCase):
@@ -1044,6 +1195,7 @@ HURT_ROWS: dict[str, frozenset[str]] = {
     "Damage, from a weapon or a spell": frozenset({"damage", "spell damage"}),
     "Healing": frozenset({"healing"}),
     "The 1d6 on a fumble": frozenset({"fumble"}),
+    "The 1d6 for which way a missed Ball goes": frozenset({"spell scatter"}),
     "A survival save": frozenset({"survival"}),
 }
 
@@ -1066,8 +1218,8 @@ class RollsBeingHurtCountsAgainstTest(SimpleTestCase):
             actor.fatigue = actor.max_fatigue // 2 if hurt else actor.max_fatigue
             actor.chosen_target = 2
             actor.mana = actor.max_mana = 9
-            actor.spells = ["fire_missile", "heal"]
-            actor.spell_skill_levels = {"fire_missile": 1, "heal": 1}
+            actor.spells = ["fire_missile", "fire_ball", "heal"]
+            actor.spell_skill_levels = dict.fromkeys(actor.spells, 1)
             for field, value in fields.items():
                 setattr(actor, field, value)
             if action == "attempt_grapple":
@@ -1108,6 +1260,7 @@ class RollsBeingHurtCountsAgainstTest(SimpleTestCase):
             spare_weapons=[services._catalog_weapon("dagger")],
         )
         fought("cast_spell", [3, 3, 3], [3, 3, 3], chosen_spell="fire_missile")
+        fought("cast_spell", [3, 3, 3], [6, 6, 6], [3], chosen_spell="fire_ball")
         fought("cast_spell", [3, 3, 3], chosen_spell="heal")
         fought("push_back")
         return rolls

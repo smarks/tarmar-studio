@@ -35,6 +35,7 @@ SAID_AS = {
     "Damage, from a weapon or a spell": ("damage",),
     "Healing": ("healing",),
     "The 1d6 on a fumble": ("1d6 on a fumble",),
+    "The 1d6 for which way a missed Ball goes": ("which way a missed Ball goes",),
     "A survival save": ("survival save",),
 }
 

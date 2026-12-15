@@ -25,6 +25,7 @@ These apply to both Fatigue and Body (whichever is worse):
 | Damage, from a weapon or a spell | No |
 | Healing | No |
 | The 1d6 on a fumble | No |
+| The 1d6 for which way a missed Ball goes | No |
 | A survival save | No |
 
 **When you save:** at the very end of the turn, after Forced Retreat, starting with the turn you fall that far.

@@ -24,6 +24,7 @@ index_page = "combat/fight-by-hand"
 "casting" = "magic/casting-spells"
 "spell aim" = "magic/casting-spells#aiming-a-spell"
 "spell damage" = "magic/spell-descriptions#spells-in-a-fight"
+"spell scatter" = "magic/spell-descriptions#the-ball"
 "healing" = "magic/spell-descriptions#spells-in-a-fight"
 
 # The Game Master's magic: the public page that tells a player the rule exists.
@@ -92,8 +93,3 @@ purposes = ["cast", "craft", "craft on", "fight in close"]
 "dice" = "the limits of a dice expression"
 "policy" = "what a computer-run figure prefers; its two rules are listed above"
 "profile" = "the classic game's phases"
-
-# The pages are silent on these until Spencer settles what they should say. The
-# test fails once a page states one, so the entry cannot outlive the silence.
-[waiting]
-spell_damage = { "Ball" = "#368: the burst" }
