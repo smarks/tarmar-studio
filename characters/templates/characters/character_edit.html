@@ -913,6 +913,8 @@ runs.
         holding one is told why instead of hunting for it.
         {% endcomment %}
         <p class="attack-footnote" id="attack-gm-adjudicated"{% if not attack_gm_adjudicated_weapons %} hidden{% endif %}>{{ attack_panel_words.not_listed }} <span id="attack-gm-adjudicated-names">{% for name in attack_gm_adjudicated_weapons %}{{ name }}{% if not forloop.last %}, {% endif %}{% endfor %}</span> {% filled attack_panel_words.not_listed_reason %}</p>
+        {# A weapon used mounted only, until a Game Master readies it (#372). #}
+        <p class="attack-footnote" id="attack-mounted-only"{% if not attack_mounted_only_weapons %} hidden{% endif %}>{{ attack_panel_words.not_listed }} <span id="attack-mounted-only-names">{% for name in attack_mounted_only_weapons %}{{ name }}{% if not forloop.last %}, {% endif %}{% endfor %}</span> {% filled attack_panel_words.mounted_only_reason %}</p>
 
         <!-- Server-rendered combat log, newest first. This is the state-driven
              half: the result above is this page's copy of the last response,

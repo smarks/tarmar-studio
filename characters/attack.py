@@ -36,8 +36,9 @@ from common.helpers import whole_number
 
 from . import combat, dice
 from .constants import MAX_ARMOR_STOPS
-from .equipment import get_item, get_shield_bonus
+from .equipment import barred_on_foot, get_item, get_shield_bonus
 from .equipment_rules import equipment_rules
+from .equipment_service import mounted_only_refusal
 from .refusal_words import refusal_words
 from .services import append_dice_log
 from .skill_checks import injury_penalty, unconscious_refusal
@@ -223,6 +224,9 @@ def _selected_weapon(character, weapon_index):
     # ValueError out of the dice parser — a 500, not a 400.
     if not damage_is_rollable(item_data):
         raise AttackValidationError(words.damage_not_rollable)
+    # Used mounted only, and no Game Master has put it in this hand (#372).
+    if barred_on_foot(item):
+        raise AttackValidationError(mounted_only_refusal(item["item_id"]))
     return index, item, item_data, weapon_class
 
 

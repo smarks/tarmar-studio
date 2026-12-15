@@ -66,8 +66,9 @@ from tarmar_engine.policy import (
 )
 from tarmar_engine.resolution import DIE_FACES
 from tarmar_engine.spells import Spell
-from tarmar_engine.state import BattleState, CombatantState
+from tarmar_engine.state import BattleState, CombatantState, WeaponState
 
+from characters.equipment import is_mounted_only
 from common.signed_numbers import signed
 
 from . import magic_bounds, profiles, workings
@@ -89,6 +90,11 @@ from .wording import (
 #: (:func:`stored_menu`).
 DESTINATIONS_KEY = "destinations"
 DESTINATION_BEARINGS_KEY = "destination_bearings"
+#: The pending menu's key on a PICK UP WEAPON that would take up a weapon used
+#: mounted only: its catalog id. Only a Game Master may choose it (Spencer's
+#: ruling of 2026-12-15, #372); ``battle.services.record_player_action`` holds
+#: everyone else to it.
+MOUNTED_ONLY_KEY = "mounted_only"
 RULES_LETTER_KEY = "rules_letter"
 
 
@@ -215,6 +221,21 @@ def _dropped(weapon_name: str) -> str:
 def _drops_weapon_in_hand(actor: CombatantState) -> str:
     """:func:`_dropped` for the weapon a Tarmar figure holds."""
     return _dropped(actor.weapon.name)
+
+
+def _picked_up(state: BattleState, actor: CombatantState) -> WeaponState | None:
+    """The weapon PICK UP WEAPON (q) would take up, the engine's own pick."""
+    return best_weapon(actor, weapons_in_reach(state, actor))
+
+
+def _mounted_only_pick_up(
+    state: BattleState, actor: CombatantState, candidate: Candidate
+) -> str:
+    """The id of the mounted-only weapon this option picks up, or "" (#372)."""
+    if candidate.letter != "q":
+        return ""
+    choice = _picked_up(state, actor)
+    return choice.item_id if choice and is_mounted_only(choice.item_id) else ""
 
 
 def _defend_line(actor: CombatantState) -> str:
@@ -893,7 +914,7 @@ def _plain_line(
         plain = tarmar.grapple.format(aimed=aimed)
         cost = _dropped_to_close(actor)
     elif option == "q":
-        choice = best_weapon(actor, weapons_in_reach(state, actor))
+        choice = _picked_up(state, actor)
         plain = (
             shared.pick_up.format(weapon=choice.name) if choice else tarmar.pick_up_any
         )
@@ -979,6 +1000,8 @@ class DescribedCandidate(Candidate):
             for the continuation of one that stands the mana still to
             gather less the pool. That is not the ``owed`` a continuation's
             cost names, which is what this turn's share alone borrows.
+        mounted_only_weapon: The catalog id of the mounted-only weapon a PICK
+            UP WEAPON would take up (:data:`MOUNTED_ONLY_KEY`), or "".
     """
 
     ai_choice: bool = False
@@ -989,6 +1012,7 @@ class DescribedCandidate(Candidate):
     destinations: tuple[tuple[int, int], ...] = ()
     destination_bearings: tuple[str, ...] = ()
     borrowed: int = 0
+    mounted_only_weapon: str = ""
 
     def to_payload(self) -> dict:
         payload = super().to_payload()
@@ -1014,6 +1038,8 @@ class DescribedCandidate(Candidate):
         if self.destinations:
             payload[DESTINATIONS_KEY] = [list(cell) for cell in self.destinations]
             payload[DESTINATION_BEARINGS_KEY] = list(self.destination_bearings)
+        if self.mounted_only_weapon:
+            payload[MOUNTED_ONLY_KEY] = self.mounted_only_weapon
         return payload
 
 
@@ -1190,6 +1216,7 @@ def describe(
         destination_bearings=tuple(
             profiles.tarmar_hex_bearing(actor.position, cell) for cell in destinations
         ),
+        mounted_only_weapon=_mounted_only_pick_up(state, actor, candidate),
     )
 
 
