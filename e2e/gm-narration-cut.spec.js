@@ -28,10 +28,7 @@ const { SERVER_SLACK_MS } = require('./fake-ollama-pauses');
 /** The fake's narration, and the notice a cut one carries. */
 const NARRATION = 'The crypt is quiet, and nothing stirs.';
 const CUT_OFF = refusal('gm', 'views', 'narration_cut');
-/**
- * The cut narration's two options, and "Something else…" for its third: the
- * fake ends its list that way until #341 is fixed (see e2e/fake-ollama.js).
- */
+/** The cut narration's two options and the bar's own "Something else…". */
 const CHOICE_BUTTONS = 3;
 
 /** This worker's and this repeat's own account (issue #889). */

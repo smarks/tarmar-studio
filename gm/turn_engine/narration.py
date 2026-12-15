@@ -21,6 +21,8 @@ import re
 from bisect import bisect_right
 from collections.abc import Iterable, Sequence
 
+from gm.open_choices import open_choices
+
 from .state import (
     AGE_TOPIC,
     BODY_TOPIC,
@@ -97,19 +99,6 @@ class PlanLeakFilter:
         return held
 
 
-#: What the Game Master's own guidance promises a player: a numbered list is
-#: never the whole of what they may do (``gm.engine``'s guidelines section).
-CHOICES_ARE_NOT_EXHAUSTIVE = (
-    "You may also describe any other action — these choices are not the only ones."
-)
-
-#: Ways the narration may already have said it, so the line is not doubled.
-_ALREADY_SAID = re.compile(
-    r"anything else|something else|any other|other action|not limited|"
-    r"not the only|your own idea|or do something",
-    re.IGNORECASE,
-)
-
 #: A numbered choice. The model writes "1.", "1)", "**1.**" and "**1**."
 #: on different turns, and the live transcript that prompted this used
 #: the third.
@@ -133,6 +122,37 @@ def offers_a_menu(text: str) -> bool:
     return len(_NUMBERED_ITEM.findall(text)) >= _MENU_LENGTH
 
 
+def _above_closing_menu(text: str) -> tuple[str, str]:
+    """``text`` split where the numbered list it closes on begins.
+
+    The list closes the reply when only blank lines and lines that say its
+    choices are open follow it, as the chat page reads it
+    (``parseChoicePrompt`` in chat.js), so what the server adds above it
+    leaves its choice buttons in place (issue #341).
+
+    Args:
+        text: The narration.
+
+    Returns:
+        What stands above the list, and the list with what follows it; the
+        whole text and an empty string when no list closes it.
+    """
+    words = open_choices()
+    lines = text.rstrip().split("\n")
+    first_item = len(lines)
+    items = 0
+    for index in range(len(lines) - 1, -1, -1):
+        line = lines[index]
+        if _NUMBERED_ITEM.match(line):
+            first_item = index
+            items += 1
+        elif line.strip() and (items or not words.says_choices_are_open(line)):
+            break
+    if items < _MENU_LENGTH:
+        return text, ""
+    return "\n".join(lines[:first_item]), "\n".join(lines[first_item:])
+
+
 def with_open_choices(text: str) -> str:
     """Promise the player the list is not exhaustive, if it does not already.
 
@@ -145,10 +165,15 @@ def with_open_choices(text: str) -> str:
 
     Only for a turn that is running the game. The aide answers and stops, and
     is told not to offer menus at all.
+
+    The line and the ways a reply may already say it are configuration
+    (``config/gm-open-choices.toml``), the same words the chat page reads to
+    keep the choice buttons under a list this line follows (issue #341).
     """
-    if not text.strip() or not offers_a_menu(text) or _ALREADY_SAID.search(text):
+    words = open_choices()
+    if not text.strip() or not offers_a_menu(text) or words.says_choices_are_open(text):
         return text
-    return f"{text.rstrip()}\n\n{CHOICES_ARE_NOT_EXHAUSTIVE}"
+    return f"{text.rstrip()}\n\n{words.line}"
 
 
 #: How a message names each ledger figure. Only wordings that can be about a
@@ -605,8 +630,9 @@ def with_record_figure(
     got wrong. The record is never wrong; what varies is whether the
     narration quotes it. Prompting harder is what was already tried, twice,
     with two five-run measurements that moved the wrong way, so the server
-    appends the figure instead (issue #622, the shape of #342's open-choices
-    line).
+    adds the figure instead (issue #622, the shape of #342's open-choices
+    line). It ends the reply, or stands above the numbered choices the reply
+    closes on: below them it would hide their buttons (issue #341).
 
     Deliberately narrow, in three ways. It appends nothing when the turn
     raised no figure; nothing when the narration already states that figure
@@ -629,7 +655,7 @@ def with_record_figure(
             character (issue #649).
 
     Returns:
-        The narration, with at most one line appended. One: a reply followed
+        The narration, with at most one line added. One: a reply followed
         by a column of figures reads as a sheet, not as an answer.
     """
     if not text.strip() or not topics:
@@ -642,5 +668,7 @@ def with_record_figure(
         figure = held.get(topic)
         if figure is None or _states_figure(text, figure):
             continue
-        return f"{text.rstrip()}\n\n{line.name}'s record: {figure.phrase}."
+        above, menu = _above_closing_menu(text)
+        record = f"{line.name}'s record: {figure.phrase}."
+        return "\n\n".join(part for part in (above.rstrip(), record, menu) if part)
     return text

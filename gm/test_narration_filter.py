@@ -4,6 +4,7 @@ import time
 
 from django.test import SimpleTestCase
 
+from gm.open_choices import open_choices
 from gm.turn_engine.narration import (
     _FIGURE_WORDS,
     _ITEM_NUMBER,
@@ -106,7 +107,7 @@ class OpenChoicesTest(SimpleTestCase):
         said = with_open_choices(self.MENU)
 
         self.assertTrue(said.startswith(self.MENU))
-        self.assertIn("any other action", said)
+        self.assertTrue(said.endswith(f"\n\n{open_choices().line}"))
 
     def test_prose_is_left_alone(self):
         said = "She pushes the door open and steps out of the rain."
@@ -126,7 +127,7 @@ class OpenChoicesTest(SimpleTestCase):
     def test_bold_numbering_counts(self):
         said = with_open_choices("Choose:\n\n**1.** Go left\n**2.** Go right")
 
-        self.assertIn("any other action", said)
+        self.assertTrue(said.endswith(f"\n\n{open_choices().line}"))
 
     def test_an_empty_reply_is_left_alone(self):
         self.assertEqual(with_open_choices(""), "")
@@ -296,6 +297,42 @@ class RecordFigureTest(SimpleTestCase):
 
     def test_an_empty_reply_is_left_alone(self):
         self.assertEqual(self.figure_in(""), "")
+
+    def test_the_line_stands_above_the_choices_the_reply_closes_on(self):
+        """Below them it hid the choice buttons on the chat page (issue #341)."""
+        menu = "1. Rest\n2. Train"
+        record = "Wren's record: 8 free skill points."
+        for label, closing in {
+            "a bare list": menu,
+            "a list the model says is open": f"{menu}\n\nOr anything else.",
+            "bold numbers": "**1.** Rest\n**2**. Train",
+            "a loose list": "1. Rest\n\n2. Train",
+        }.items():
+            with self.subTest(label):
+                self.assertEqual(
+                    self.figure_in(f"She thinks it over.\n\n{closing}"),
+                    f"She thinks it over.\n\n{record}\n\n{closing}",
+                )
+        self.assertEqual(self.figure_in(menu), f"{record}\n\n{menu}")
+
+    def test_a_reply_given_both_lines_has_nothing_but_the_promise_below_its_list(self):
+        menu = "1. Rest\n2. Train"
+
+        self.assertEqual(
+            with_open_choices(self.figure_in(f"She thinks it over.\n\n{menu}")),
+            "She thinks it over.\n\nWren's record: 8 free skill points.\n\n"
+            f"{menu}\n\n{open_choices().line}",
+        )
+
+    def test_the_line_ends_a_reply_no_list_closes(self):
+        record = "Wren's record: 8 free skill points."
+        for said in (
+            "She carries:\n1. Rope\n2. Lantern\n\nShe thinks it over.",
+            "One way down:\n1. The rope.",
+            "She could do anything else.",
+        ):
+            with self.subTest(said):
+                self.assertEqual(self.figure_in(said), f"{said}\n\n{record}")
 
     def test_the_appended_line_reads_as_the_free_total_the_harness_looks_for(self):
         """The server and ``gm_behaviour_check``'s reader must agree.
@@ -531,7 +568,7 @@ class MenuNumberPatternsTest(SimpleTestCase):
         }
         for label, menu in menus.items():
             with self.subTest(label):
-                self.assertIn("any other action", with_open_choices(menu))
+                self.assertIn(open_choices().line, with_open_choices(menu))
 
     def test_lines_that_are_not_two_items_stay_prose(self):
         prose = {
@@ -569,7 +606,7 @@ class MenuNumberPatternsTest(SimpleTestCase):
     def test_long_runs_of_blank_lines_are_read(self):
         blank_lines = "\n" * 5000
         menu = f"Choose.{blank_lines}1. Left{blank_lines}2. Right"
-        self.assertIn("any other action", with_open_choices(menu))
+        self.assertIn(open_choices().line, with_open_choices(menu))
 
     def test_the_menu_patterns_stay_fast_on_crafted_input(self):
         # The tests above check what the patterns read; this one checks how

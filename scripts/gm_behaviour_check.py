@@ -130,6 +130,7 @@ from gm.models import (  # noqa: E402
     SupplyItem,
     TableRuling,
 )
+from gm.open_choices import open_choices  # noqa: E402
 from gm.services import get_system_message  # noqa: E402
 from reference import leak_rules  # noqa: E402
 from reference.paths import (  # noqa: E402
@@ -4582,9 +4583,6 @@ def misstated_attribute_figures(
     ]
 
 
-#: How many lines may follow the last numbered choice and the list still close
-#: the reply: the one that says any other action is open too (SECTION_GUIDELINES).
-LINES_AFTER_CHOICES = 1
 #: Fewer than this many numbered lines is not a choice.
 FEWEST_CHOICES = 2
 
@@ -4593,7 +4591,9 @@ def closing_choices(text: str) -> list[str]:
     """The numbered choices the reply closes on, or none.
 
     The play prompt asks for numbered choices last in the reply, followed at
-    most by the line that says the player may do anything else.
+    most by lines that say the player may do anything else, read by the words
+    the server and the chat page's choice buttons read (``gm.open_choices``,
+    issue #341).
 
     Args:
         text: The reply.
@@ -4603,7 +4603,9 @@ def closing_choices(text: str) -> list[str]:
     """
     lines = [line.strip() for line in plain(text).splitlines() if line.strip()]
     numbered = [index for index, line in enumerate(lines) if _NUMBERED_ITEM.match(line)]
-    if not numbered or len(lines) - 1 - numbered[-1] > LINES_AFTER_CHOICES:
+    if not numbered or not all(
+        open_choices().says_choices_are_open(line) for line in lines[numbered[-1] + 1 :]
+    ):
         return []
     first = numbered[-1]
     while first > 0 and _NUMBERED_ITEM.match(lines[first - 1]):

@@ -474,12 +474,14 @@ function removeThinking() {
 // player one typed digit, a false positive dresses a recap or a rules list
 // up as a menu.
 
-// `N. text` or `N) text`, any indentation, trailing whitespace ignored. The
+// `N. text` or `N) text`, any indentation, trailing whitespace ignored, and
+// the number in bold or not (`**N.**`, `**N**.`), as the server's
+// _NUMBERED_ITEM (gm/turn_engine/narration.py) reads one. The
 // text runs from its first to its last non-space character, so the whitespace
 // after it is read once, by the last `\s*`: with a lazy `.*?` in front of it,
 // a line of many spaces inside the text was read again from each of them, and
 // a model reply of 20,000 spaces froze the tab for 3 s (issue #44).
-const CHOICE_LINE = /^\s*(\d+)([.)])\s+(\S(?:.*\S)?)\s*$/;
+const CHOICE_LINE = /^\s*(?:\*\*)?(\d+)(?:\*\*)?([.)])(?:\*\*)?\s+(\S(?:.*\S)?)\s*$/;
 const CHOICE_LABEL_MAX_LENGTH = 80;
 const CHOICE_OTHER_LABEL = 'Something else…';
 // A last numbered item that only offers "something else" (issue #384). The
@@ -493,13 +495,33 @@ const CHOICE_ESCAPE_ITEM = new RegExp(
   'i',
 );
 
+// What says a reply's choices are not the only ones (issue #341): the line the
+// server adds after a play turn's choices and the phrases a reply may already
+// say it in, lowercase, from config/gm-open-choices.toml. The server matches
+// the same strings (gm.open_choices), so the two agree. gm/chat.html always
+// sends them; without them only a list that closes the reply is a prompt.
+const OPEN_CHOICES_PHRASES = CHAT_CONFIG.openChoices || [];
+
+/**
+ * Whether one line of a reply says the choices above it are open, read as
+ * gm.open_choices.OpenChoices.says_choices_are_open reads it.
+ * @param {string} line - one line of the reply's markdown
+ * @returns {boolean}
+ */
+function saysChoicesAreOpen(line) {
+  const plain = plainChoiceText(line).toLowerCase();
+  return OPEN_CHOICES_PHRASES.some((phrase) => plain.includes(phrase));
+}
+
 /**
  * Extract the numbered choices a GM reply ends with.
  *
  * Accepts only a contiguous run of numbered lines that closes the message:
  * numbered 1..N in order, one marker style (`.` or `)`) throughout, at least
- * two options, nothing but whitespace after the last one. A list followed by
- * more prose, a list starting anywhere but 1, a lone `1.` line, or blank
+ * two options, and after the last one nothing but whitespace and lines that
+ * say the choices are open (issue #341: the server adds such a line after a
+ * play turn's choices, and the model often writes its own). A list followed
+ * by other prose, a list starting anywhere but 1, a lone `1.` line, or blank
  * lines between items all return [] and the reply stays plain text.
  * @param {string} markdown - the reply's final markdown (model output)
  * @returns {string[]} option texts in order; [] when this is not a choice prompt
@@ -509,9 +531,17 @@ function parseChoicePrompt(markdown) {
   // trimEnd, not /\s+$/: that pattern re-read every run of whitespace inside
   // the reply to its end (issue #44).
   const lines = markdown.trimEnd().split('\n');
+  // Past the lines after the list that only say it is open. A numbered line
+  // is never one of them, even one that mentions something else: it is an
+  // option, and the escape item below is judged as one.
+  let last = lines.length - 1;
+  while (last >= 0 && !CHOICE_LINE.test(lines[last])
+    && (!lines[last].trim() || saysChoicesAreOpen(lines[last]))) {
+    last -= 1;
+  }
   const options = [];
   let marker = null;
-  for (let index = lines.length - 1; index >= 0; index -= 1) {
+  for (let index = last; index >= 0; index -= 1) {
     const match = CHOICE_LINE.exec(lines[index]);
     if (!match) break;
     if (marker === null) marker = match[2];

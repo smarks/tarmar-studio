@@ -1,0 +1,30 @@
+# What a play turn's reply says after its numbered choices: that they are not
+# the only things a player may do (issues #342, #372, #341).
+#
+# The Games Master's guidelines tell the model to say so, and it does about
+# two turns in three. When a reply offers two or more numbered choices and
+# says nothing like any phrase below, the server adds `line` after them. The
+# chat page reads the same words: a reply whose numbered list is followed only
+# by lines that say the choices are open still gets its choice buttons, live
+# and after a reload.
+#
+# Read once at startup (gm.open_choices.load_open_choices); a missing or empty
+# value stops the server there. GM_OPEN_CHOICES_FILE names another file.
+# Change the words freely: `line` is sent as written, on one line of its own,
+# and counts as already said wherever it appears. The phrases are matched
+# anywhere in the text, ignoring case.
+
+# The line the server adds after the choices.
+line = "You may also describe any other action — these choices are not the only ones."
+
+# Ways a reply may already say it, so the line is not added twice.
+already_said = [
+    "anything else",
+    "something else",
+    "any other",
+    "other action",
+    "not limited",
+    "not the only",
+    "your own idea",
+    "or do something",
+]

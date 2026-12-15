@@ -75,6 +75,7 @@ from common.role_names import (  # noqa: E402
 from common.services import ollama_client  # noqa: E402
 from gm.address_words import load_address_words  # noqa: E402
 from gm.model_config import GMModelConfig, GMRetrievalConfig  # noqa: E402
+from gm.open_choices import load_open_choices  # noqa: E402
 from gm.refusal_words import load_refusal_words as load_gm_refusal_words  # noqa: E402
 from parties.refusal_words import (  # noqa: E402
     load_refusal_words as load_parties_refusal_words,
@@ -801,6 +802,17 @@ GM_ADDRESS_WORDS_FILE = BASE_DIR / (
     os.environ.get("GM_ADDRESS_WORDS_FILE") or "config/gm-address-words.toml"
 )
 GM_ADDRESS_WORDS = load_address_words(GM_ADDRESS_WORDS_FILE)
+
+# --- The line that says a play turn's numbered choices are open (#342, #341) ---
+# The server adds it after a reply's choices unless the reply already says so,
+# and the chat page still offers those choices as buttons when only such lines
+# follow them (gm.open_choices). Content, not code: a TOML file read once here,
+# so a missing line or an empty phrase list refuses to start.
+# GM_OPEN_CHOICES_FILE names another file, resolved as GM_ADDRESS_WORDS_FILE is.
+GM_OPEN_CHOICES_FILE = BASE_DIR / (
+    os.environ.get("GM_OPEN_CHOICES_FILE") or "config/gm-open-choices.toml"
+)
+GM_OPEN_CHOICES = load_open_choices(GM_OPEN_CHOICES_FILE)
 
 # --- GM turn waiting and timeout messages (issue #64) ---
 # Ollama on the production host answers one request at a time, so a turn sent

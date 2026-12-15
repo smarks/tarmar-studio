@@ -1858,18 +1858,23 @@ text is committed — #622 first, so the answer and the record it comes from sta
 together.
 
 - **Issue #342, the open-choices line.**
-  `narration.with_open_choices(text)` appends "You may also describe any other
-  action — these choices are not the only ones." when three checks pass: the
-  text is non-empty, `offers_a_menu` finds at least two numbered items, and
-  `_ALREADY_SAID` does not already match. It is skipped in aide mode. The client
-  half turns that trailing run of numbered lines into buttons with
-  "Something else…" last (`parseChoicePrompt`, `offerChoices` in `chat.js`).
+  `narration.with_open_choices(text)` appends the configured line saying the
+  choices are not the only ones when three checks pass: the text is non-empty,
+  `offers_a_menu` finds at least two numbered items, and the text does not
+  already say so. It is skipped in aide mode. The line and the phrases that
+  already say it are `config/gm-open-choices.toml` (`GM_OPEN_CHOICES_FILE`,
+  `gm.open_choices`). The client half turns the closing run of numbered lines
+  into buttons with "Something else…" last (`parseChoicePrompt`,
+  `offerChoices` in `chat.js`); it is sent the same phrases in `chat_config`
+  and reads past lines that hold one, so neither the server's line nor the
+  model's own hides the buttons (issue #341).
 - **Issue #622, the record figure line.** `figures_raised(message, actions)`
   decides which topics the turn is about — skill points, XP, level, years of
   experience, age, Fatigue, Body — from the question's wording or from a
   `spend_skill_points` action having been planned.
-  `with_record_figure(text, topics, lines, message)` then appends at most one
-  line, `"<name>'s record: <phrase>."`, taking the value straight off
+  `with_record_figure(text, topics, lines, message)` then adds at most one
+  line, `"<name>'s record: <phrase>."`, at the end or above the numbered
+  choices the reply closes on (issue #341), taking the value straight off
   `state.ledger_figures(character)`. It stays silent when the message does not
   identify exactly one character, when the topic has no figure, or when the text
   already states the number. Since issue #727 "already states" means the number

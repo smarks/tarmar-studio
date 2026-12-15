@@ -3852,6 +3852,7 @@ def test_choices_that_do_not_close_the_reply_are_not_closing_choices():
         )
         == []
     )
+    assert harness.closing_choices("1. Go left\n2. Go right\n\nA bell rings.") == []
     assert harness.closing_choices(
         "A road.\n\n1. Go left\n2. Go right\n\nOr anything else."
     ) == [

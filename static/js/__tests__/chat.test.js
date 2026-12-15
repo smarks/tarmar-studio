@@ -1170,6 +1170,54 @@ describe('parseChoicePrompt', () => {
         expect(parseChoicePrompt(reply)).toEqual([]);
     });
 
+    // A line that says the list is open does not hide it (issue #341). The
+    // words are the page's config, so these are not the product's.
+    describe('lines that say the choices are open', () => {
+        const LINE = 'Any deed at all is yours.';
+        const LIST = '1. Left\n2. Right';
+        let parseWithWords;
+
+        beforeAll(() => {
+            jest.resetModules();
+            setUpDom({ openChoices: [LINE.toLowerCase(), 'or else'] });
+            parseWithWords = require('../chat.js').parseChoicePrompt;
+        });
+
+        test.each([
+            ['the configured line', `${LIST}\n\n${LINE}`],
+            ['a phrase of the model\'s own, in any case', `${LIST}\nOR ELSE try the cellar.`],
+            ['a phrase broken by bold markers', `${LIST}\n\n**Or** else, *your own way*.`],
+            ['several such lines', `${LIST}\n\nOr else wait.\n\n${LINE}\n`],
+        ])('are read past: %s', (_label, reply) => {
+            expect(parseWithWords(reply)).toEqual(['Left', 'Right']);
+        });
+
+        test('do not excuse other prose after the list', () => {
+            expect(parseWithWords(`${LIST}\n\nWhat do you do?`)).toEqual([]);
+            expect(parseWithWords(`${LIST}\n\nA bell rings.\n\n${LINE}`)).toEqual([]);
+        });
+
+        test('are never an option that holds the same words', () => {
+            expect(parseWithWords(`${LIST}\n3. Pay up, or else fight`))
+                .toEqual(['Left', 'Right', 'Pay up, or else fight']);
+        });
+
+        test('make no prompt of a reply without a list', () => {
+            expect(parseWithWords(`The hall is dark.\n\n${LINE}`)).toEqual([]);
+            expect(parseWithWords(LINE)).toEqual([]);
+        });
+
+        test('hide the list on a page that was sent no words', () => {
+            expect(parseChoicePrompt(`${LIST}\n\n${LINE}`)).toEqual([]);
+        });
+    });
+
+    // The server counts these as a menu's items too (_NUMBERED_ITEM).
+    test('accepts a number in bold', () => {
+        expect(parseChoicePrompt('**1.** Left\n**2.** Right')).toEqual(['Left', 'Right']);
+        expect(parseChoicePrompt('**1**. Left\n**2**. Right')).toEqual(['Left', 'Right']);
+    });
+
     // The reply is the model's, and a player can steer it. These pin what the
     // parser reads at the edges of the pattern, then hold it to a second on
     // replies of 100,000 spaces, which took the old code 6 to 25 s on each
