@@ -434,8 +434,8 @@ class WeaponLengthTest(SimpleTestCase):
         self.page = prose(SITUATIONS)
 
     @staticmethod
-    def _armed(item_id: str, length: str) -> WeaponState:
-        """One of the catalog's weapons, of this length."""
+    def _armed(item_id: str, length: str | None) -> WeaponState:
+        """One of the catalog's weapons, of this length, or of none."""
         weapon = services._catalog_weapon(item_id)
         setattr(weapon, "length", length)
         return weapon
@@ -540,7 +540,7 @@ class WeaponLengthTest(SimpleTestCase):
 
     def test_stepping_inside_draws_a_blow_that_may_stop_it(self):
         self.assertIn(
-            "| STEP INSIDE | Shift/still |",
+            "| y | STEP INSIDE | Shift/still |",
             re.sub(" +", " ", page_text(ACTION_OPTIONS)),
         )
         self.assertIn("If it misses, or your armour stops all of it", self.page)
@@ -570,6 +570,21 @@ class WeaponLengthTest(SimpleTestCase):
         self.assertIn(second.position, crowded.by_id(2).front_hexes)
         self.assertEqual(self._step(crowded, [2]), (1, True))
         self.assertEqual(self._step(crowded, stepper_id=3), (0, True))
+
+    def test_nobody_steps_inside_a_weapon_that_is_not_longer(self):
+        self.assertIn("If an enemy next to you has a longer weapon", self.page)
+        self.assertIn("nobody can step inside a beast", self.page)
+        self.assertIn(
+            "Nobody steps inside a figure holding a weapon with no length", self.page
+        )
+        enemies = {
+            "the same length": {"weapon": self._armed("dagger", "short")},
+            "no length": {"weapon": self._armed("longbow", None)},
+            "a beast": {"is_beast": True},
+        }
+        for label, fields in enemies.items():
+            with self.subTest(label):
+                self.assertEqual(self._step(self._approach(**fields)), (0, False))
 
     def test_the_free_attack_counts_for_forced_retreat(self):
         self.assertIn(

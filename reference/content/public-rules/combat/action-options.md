@@ -25,7 +25,7 @@
 | m      | CHANGE WEAPON  | Shift/still | Drop current, ready new non-missile        |
 | n      | DISENGAGE      | Shift/still | Move 1 hex any direction instead of attack |
 | o      | ATTEMPT HTH    | Shift/still | Close with an enemy beside you, hands free or dagger  |
-|        | STEP INSIDE    | Shift/still | Get inside a longer weapon than yours; its holder strikes first |
+| y      | STEP INSIDE    | Shift/still | Get inside a longer weapon than yours; its holder strikes first |
 | p      | STAND UP       | Still       | Rise from prone/kneeling (entire turn)     |
 | q      | PICK UP WEAPON | Still       | Drop yours, grab from hex/adjacent         |
 | r      | CAST SPELL     | Shift/still | Attempt any spell                          |

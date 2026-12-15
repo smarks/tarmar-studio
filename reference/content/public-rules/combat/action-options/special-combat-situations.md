@@ -69,6 +69,9 @@ blow. Going into hand-to-hand in one of the other ways draws none.
 A beast's teeth and claws have no length. A beast can't step inside, and nobody
 can step inside a beast. Use the other ways in.
 
+Nobody steps inside a figure holding a weapon with no length, such as a bow: its
+weapon isn't longer than yours. Use the other ways in.
+
 ## Hand-to-Hand Combat
 
 Other than by [stepping inside](#stepping-inside), a figure may go into hand-to-hand with an enemy beside it if:
