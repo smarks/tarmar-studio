@@ -281,6 +281,22 @@ class SpellTablesTest(SimpleTestCase):
                 with self.subTest(label=label, **fields):
                     target = self._anchor_target(**{**pools, **fields})
                     self.assertEqual(unhurt - target, rows[label])
+        odd_pools = {"fatigue": 41, "max_fatigue": 41, "body": 31, "max_body": 31}
+        for starting, edges in (
+            (pools, [{"fatigue": 21}, {"body": 16}]),
+            (odd_pools, [{"fatigue": 21}, {"body": 16}]),
+        ):
+            for fields in edges:
+                with self.subTest("just above half", **{**starting, **fields}):
+                    self.assertEqual(
+                        self._anchor_target(**{**starting, **fields}), unhurt
+                    )
+        for fields in ({"fatigue": 20}, {"body": 15}):
+            with self.subTest("half of an odd pool rounds down", **fields):
+                target = self._anchor_target(**{**odd_pools, **fields})
+                self.assertEqual(
+                    unhurt - target, rows["Hurt, with Fatigue or Body down to half"]
+                )
         both_hurt = self._anchor_target(**{**pools, "fatigue": 20, "body": 5})
         self.assertEqual(unhurt - both_hurt, 2, "only the worse of the two counts")
         example = re.search(
