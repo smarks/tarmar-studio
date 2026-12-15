@@ -31,15 +31,8 @@ public rules.
 Spencer ruled on D1 to D19 on 2026-12-15 (#368 and #372). Line numbers are
 those of main at `3be8b8c5`.
 
-**Still to change.** The game changes for these, and each page changes with the
-release that changes it.
-
-| # | Subject | The page says | The engine does | State |
-| - | ------- | ------------- | --------------- | ----- |
-| D18 | The Cavalry Lance on foot | `equipment/weapons.md`, Pole Weapons, line 57: "Mounted only" | A figure on foot is seated with it and strikes for its full 3d6−1 (run and confirmed). The board has no mounts and does not read the note | changing, #372 |
-
 **Settled.** Page and engine say the same. For D1, D3, D5, D10, D13 and
-D14 the engine changed, and for the others the page.
+D14 the engine changed, for D18 the studio, and for the others the page.
 
 | # | Subject | The ruling | Page and heading | Authority |
 | - | ------- | ---------- | ---------------- | --------- |
@@ -60,6 +53,7 @@ D14 the engine changed, and for the others the page.
 | D15 | Facing when you attack or cast | Turning to face your target is free | `movement.md`, Facing | Spencer's ruling, #372, 2026-12-15 |
 | D16 | Where hand-to-hand happens | Side by side, each in its own hex | `hand-to-hand-and-grappling.md`; `special-combat-situations.md`, Hand-to-Hand Combat; `action-options.md`, row o | Spencer's ruling, #372, 2026-12-15 |
 | D17 | What Squeeze ignores | A squeeze ignores every defence the held figure has against being hit | `hand-to-hand-and-grappling.md`, Being Grappled | Spencer's ruling, #372, 2026-12-15 |
+| D18 | The Cavalry Lance on foot | It can't be used on foot | `weapons.md`, Pole Weapons | Spencer's ruling, #372, 2026-12-15 |
 | D19 | The Anchor Roll as a Runaway goes on | The roll to regain control is the same every round | `runaway.md`, Runaway | Spencer's ruling, #372, 2026-12-15 |
 
 ## The attack roll
@@ -132,6 +126,7 @@ Every page here is in `combat/action-options/`.
 | - | --------------------- | -------------------- | ------------------- | ---------------- | ----- | --------- |
 | W1 | Weapon damage | Each weapon's dice in the catalog | the catalog | `weapons.md`, every table | yes | page |
 | W2 | Weapons the board cannot seat (club, cestus, lasso, bola, torch) | Nothing: each is passed over. The torch's dice are on its page, but the board cannot read "1d6 fire" | `characters/models.py` `board_can_seat_weapon` | `weapons.md`: "Varies", "By STR", no dice for the bola, and "1d6 fire" | yes: left to the Game Master, and the torch is 1d6 | page |
+| W2a | The Cavalry Lance | On foot, nothing: it is passed over, and the board has no mounts | `characters/models.py` `board_can_seat_weapon` | `weapons.md`, Pole Weapons | yes, #372 | Spencer's ruling, #372, 2026-12-15 |
 | W3 | STR on damage | Ladder bonus, once; the better of STR and DEX for Piercing; none for crossbows, bare hands or beasts | `combat_math.blow_damage_bonus` | `attack-rolls.md`, STR and Damage | yes | page |
 | W4 | Bare-handed damage, STR to 50 | The ten bands | `state.BARE_HANDED_DAMAGE_TABLE` | `special-combat-situations.md`, Bare-Handed Damage by STR | yes | page |
 | W5 | Bare-handed damage, STR 51 and up | 3d6+1, the last band | `state.bare_handed_damage` | `special-combat-situations.md`, Bare-Handed Damage by STR | yes, #370 | unrecorded |

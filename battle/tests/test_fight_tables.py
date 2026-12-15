@@ -47,7 +47,7 @@ from battle.engine.state import (
 )
 from battle.spells import DODGE_DEX_CHECK_PENALTY, SPELLS
 from characters.equipment_rules import equipment_catalog
-from characters.models import Character
+from characters.models import Character, board_can_seat_weapon
 from characters.weapon_skill import (
     ARCHERY_SKILL,
     resolve_weapon_skill,
@@ -1605,7 +1605,20 @@ class RollsBeingHurtCountsAgainstTest(SimpleTestCase):
 
 
 class ThrownAndShieldTest(SimpleTestCase):
-    """Spencer's rulings on D8 and D9, #372."""
+    """Spencer's rulings on D8, D9 and D18, #372."""
+
+    def test_the_lance_is_for_a_mounted_fighter(self):
+        page = prose("equipment/weapons")
+        self.assertIn("The Cavalry Lance** is for a mounted fighter only", page)
+        self.assertIn("nobody there has one in hand", page)
+        mounted = {
+            weapon_id
+            for weapon_id, weapon in equipment_catalog().weapons.items()
+            if weapon.notes == "Mounted only"
+        }
+        self.assertEqual(mounted, {"cavalry_lance"})
+        for weapon_id in mounted:
+            self.assertFalse(board_can_seat_weapon({"item_id": weapon_id}), weapon_id)
 
     def test_a_thrown_weapon_keeps_its_class(self):
         page = prose(ATTACK_ROLLS)

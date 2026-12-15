@@ -3005,6 +3005,10 @@ MU (Monetary Unit) is the standard measure of value. In most regions, 1 MU = 1 g
 | Cavalry Lance       | 3d6−1  | 13  | 100  | 20.0     | Mounted only        |
 | Pike†               | 2d6+1  | 12  | 50   | 12.0     | 5 yards             |
 
+**The Cavalry Lance** is for a mounted fighter only. On foot you can carry one,
+but you can't fight with it or Defend with it. The battle board has no mounts,
+so nobody there has one in hand.
+
 ### Unusual Weapons
 
 | Weapon       | Damage   | STR | Cost | Wt (lbs) | Notes |
