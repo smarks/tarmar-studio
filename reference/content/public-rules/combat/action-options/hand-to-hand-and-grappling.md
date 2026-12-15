@@ -157,8 +157,19 @@ The grappler, meanwhile, chooses each turn between:
   DEX-dodge, its shield, the Shield spell, Blur, Dodge and Defend.
 - **Release** — a free action that ends the grapple immediately.
 
-The hold takes nothing from the grappler's own defences. Against other
-enemies, the held figure keeps its DEX-dodge and any spell protecting it.
+The hold takes nothing from the grappler's own defences. The held figure is
+easier to hurt, and how much easier depends on who strikes it:
+
+| What the held figure has | Against a Squeeze | Against anyone else |
+| ------------------------ | ----------------- | ------------------- |
+| The armour it wears | Its stops come off the damage | Its stops come off the damage |
+| A shield | No help: it adds nothing to the Target Number and stops no damage | No help |
+| Dodge or Defend, even one taken before the hold | No help | No help, against weapons or aimed spells |
+| Its DEX-dodge | No help | Adds to the Target Number |
+| The Shield spell, or Blur | No help | Works as usual |
+
+A main-gauche counts as a shield here. If the blow is a Heavy Striking weapon's
+against Heavy armour, take the shield's stops away first and halve what is left.
 
 ## Escaping
 
@@ -181,4 +192,4 @@ Grappling doesn't add phases; it changes what happens inside the existing
 | 3. Initial Movement | Neither combatant moves — both are locked in place, side by side, until the grapple ends. |
 | 4. Final Movement | Same as above — a grapple has no movement to yield or take. |
 | 5. Actions | Grapple, Strike, Squeeze, Struggle Free, Strike Back, Hold Still, and Release are all resolved here, in adjDEX order, with the HTH +4 applying to both sides. |
-| 6. Forced Retreat | Not available against — or to — a grappled figure; there's no hex to push someone into while you're holding them. Retreat becomes available again the turn after the grapple ends. |
+| 6. Forced Retreat | Not available against — or to — a grappled figure; there's no hex to push someone into while you're holding them. Retreat becomes available again the turn after the grapple ends, however it ended: until then neither of the two forces a retreat or is forced into one. |

@@ -111,10 +111,12 @@ def spell_name(key: str) -> str:
     return "Shield (Protection)" if spell.name == "Shield" else spell.name
 
 
-def run_action(state: BattleState, action: str, actor: CombatantState) -> list[dict]:
+def run_action(
+    state: BattleState, action: str, actor: CombatantState, *faces: list[int]
+) -> list[dict]:
     """Have ``actor`` take one of the runner's actions; the events it logs."""
     events: list[dict] = []
-    runner = engine.TurnRunner(state, ScriptedRoller(), events.append)
+    runner = engine.TurnRunner(state, ScriptedRoller(list(faces)), events.append)
     getattr(runner, action)(actor)
     return events
 
@@ -1133,6 +1135,137 @@ class CloseQuartersTablesTest(SimpleTestCase):
             (blow,) = [e["payload"] for e in events if "attack_roll" in e["payload"]]
             numbers.append((blow["to_hit_bonus"], blow["target_number"]))
         self.assertEqual(numbers[0], numbers[1])
+
+    def _held(self, **fields: object) -> tuple[BattleState, CombatantState]:
+        """Figure 1 holding figure 2, with a third figure beside them."""
+        state = duel_state()
+        state.combatants.append(make_combatant(3, q=0, r=1))
+        holder, held = state.by_id(1), state.by_id(2)
+        holder.grappling, held.grappled_by = 2, 1
+        for field, value in fields.items():
+            setattr(held, field, value)
+        return state, held
+
+    def test_what_still_guards_a_held_figure(self):
+        """Spencer's rulings on D10 (#372) and tarmar-engine #127."""
+        rows = {row[0]: row[1:] for row in body_rows(GRAPPLING, "## Being Grappled")}
+        guards: dict[str, dict[str, object]] = {
+            "The armour it wears": {"stops": 3},
+            "A shield": {"stops": 2, "shield_stops": 2, "shield_bonus": 2},
+            "Dodge or Defend, even one taken before the hold": {
+                "defending": True,
+                "dodging": True,
+            },
+            "Its DEX-dodge": {"dexterity": 16},
+            "The Shield spell, or Blur": {"active_spells": ["shield", "blur"]},
+        }
+        self.assertEqual(set(rows), set(guards))
+
+        def blow(striker: int, action: str, fields: dict[str, object]) -> list[int]:
+            state, held = self._held(dexterity=10)
+            for field, value in fields.items():
+                setattr(held, field, value)
+            actor = state.by_id(striker)
+            actor.chosen_target = 2
+            events: list[dict] = []
+            runner = engine.TurnRunner(
+                state, ScriptedRoller([[19], [6, 6]]), events.append
+            )
+            getattr(runner, action)(actor)
+            (attack,) = [e["payload"] for e in events if "attack_roll" in e["payload"]]
+            (hurt,) = [e["payload"] for e in events if e["event_type"] == "damage"]
+            return [
+                attack["target_number"] - attack["to_hit_bonus"],
+                hurt["stopped"],
+            ]
+
+        for guard, fields in guards.items():
+            for answer, striker, action in zip(
+                rows[guard], (1, 3), ("grapple_squeeze", "melee_attack"), strict=True
+            ):
+                with self.subTest(guard=guard, action=action):
+                    helps = blow(striker, action, fields) != blow(striker, action, {})
+                    self.assertEqual(helps, not answer.startswith("No help"))
+
+    def test_a_held_figures_dodge_spoils_no_aim(self):
+        """Spencer's ruling on tarmar-engine #127."""
+        self.assertIn("nor does one held in a grapple", prose(CASTING))
+        targets = []
+        for dodging in (False, True):
+            state, _held = self._held(dodging=dodging)
+            caster = state.by_id(3)
+            caster.mana = caster.max_mana = 1
+            caster.spells, caster.chosen_spell = ["fire_missile"], "fire_missile"
+            caster.spell_skill_levels = {"fire_missile": 1}
+            caster.chosen_letter, caster.chosen_target = "r", 2
+            events = run_action(state, "cast_spell", caster)
+            (aim,) = [e for e in events if e["payload"].get("purpose") == "spell aim"]
+            targets.append(aim["payload"]["target_number"])
+        self.assertEqual(targets[0], targets[1])
+
+    def test_weapon_parry_adds_to_a_defend(self):
+        """Spencer's ruling on D14, #372."""
+        rows = dict(body_rows(SITUATIONS, "### Weapon Parry"))
+        self.assertEqual(list(rows), ["None", "1", "2", "3 or more"])
+        self.assertIn(
+            "each level adds +1 to your Target Number, up to +3",
+            prose("characters/prior-experience/skills-glossary"),
+        )
+        sword = make_combatant(2).weapon
+
+        def added(level: int, **fields: object) -> int:
+            defender = make_combatant(2, **fields)
+            setattr(defender, "weapon_parry_level", level)
+            numbers = []
+            for defending in (False, True):
+                defender.defending = defending
+                numbers.append(
+                    combat_math.attack_numbers(
+                        make_combatant(1), defender
+                    ).target_number
+                )
+            return numbers[1] - numbers[0]
+
+        for level in range(6):
+            row = rows[
+                "None" if level == 0 else str(level) if level < 3 else "3 or more"
+            ]
+            self.assertEqual(added(level, weapon=sword), number(row), level)
+        page = prose(SITUATIONS)
+        self.assertIn("One you could throw, such as a dagger or a spear, will do", page)
+        self.assertIn("Bare hands won't, nor will a bow", page)
+        for weapon, words in {
+            "dagger": "3 or more",
+            "spear_1h": "3 or more",
+            "longbow": "None",
+        }.items():
+            catalog_weapon = services._catalog_weapon(weapon)
+            self.assertEqual(added(3, weapon=catalog_weapon), number(rows[words]))
+        self.assertEqual(added(3, weapon=WeaponState()), number(rows["None"]))
+        self.assertIn("or while you are held in a grapple", page)
+        self.assertEqual(added(3, weapon=sword, grappled_by=1), 0)
+
+    def test_no_retreat_in_the_turn_a_hold_ends(self):
+        """Spencer's ruling on D13, #372."""
+        self.assertIn("forces no retreat and is forced into none", prose(SITUATIONS))
+        self.assertIn("the turn after the grapple ends", prose(GRAPPLING))
+        for pusher_id, victim_id in ((1, 2), (2, 1), (1, 3), (3, 1), (2, 3), (3, 2)):
+            state, held = self._held()
+            where = held.position
+            run_action(state, "grapple_struggle_free", held, [1, 1, 1, 1])
+            self.assertIsNone(held.grappled_by)
+            held.position = where
+            pusher, victim = state.by_id(pusher_id), state.by_id(victim_id)
+            pusher.team, victim.team = "near", "far"
+            before = victim.position
+            for same_turn in (True, False):
+                pusher.chosen_target = victim_id
+                pusher.dealt_physical_hit_this_turn = True
+                run_action_phase_six(state)
+                with self.subTest(pair=(pusher_id, victim_id), same_turn=same_turn):
+                    self.assertEqual(victim.position == before, same_turn)
+                for figure in state.combatants:
+                    figure.reset_for_turn()
 
     def test_every_bare_handed_fumble_is_off_balance(self):
         """Spencer's ruling on D12, #372."""

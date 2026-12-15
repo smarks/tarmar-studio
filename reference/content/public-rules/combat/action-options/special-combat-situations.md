@@ -76,6 +76,24 @@ A dodge also takes 4 off the DEX a caster rolls against to
 | Dodge  | Disengaged | Aimed spells               | −4 to the caster's DEX for the aim roll |
 | Defend | Engaged    | Melee and non-missile only | +4 to your Target Number |
 
+### Weapon Parry
+
+The [Weapon Parry](../../../characters/prior-experience/skills-glossary#combat-skills)
+skill adds to a Defend made with a melee weapon in hand:
+
+| Your level in Weapon Parry | Defend adds |
+| -------------------------- | ----------- |
+| None | +4 |
+| 1 | +5 |
+| 2 | +6 |
+| 3 or more | +7 |
+
+It counts against everything a Defend does: a weapon's blow, a bare-handed
+strike or an attempt to grapple you. What matters is the weapon you are holding
+when the blow comes. One you could throw, such as a dagger or a spear, will do.
+Bare hands won't, nor will a bow or any other missile weapon. It adds nothing
+to a Dodge, or while you are held in a grapple.
+
 ## Forced Retreat
 
 If you dealt physical hits and took none:
@@ -87,6 +105,10 @@ If you dealt physical hits and took none:
 You push the enemy you chose this turn, if they are next to you, whether or
 not it was they who took the hit, and even if they are unconscious. Figures
 push in the order of the [list for ties](../../turn-sequence).
+
+**After a grapple:** a figure that was held this turn, or was holding someone,
+forces no retreat and is forced into none, however the hold ended. Next turn it
+may again.
 
 ## Beasts
 

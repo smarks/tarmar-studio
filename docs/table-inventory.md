@@ -36,13 +36,10 @@ release that changes it.
 
 | # | Subject | The page says | The engine does | State |
 | - | ------- | ------------- | --------------- | ----- |
-| D10 | A held figure's shield | `hand-to-hand-and-grappling.md`, Being Grappled: no "benefit from a shield" | The Target Number bonus goes; the shield's stops still come off damage | changing, #372 |
-| D13 | Forced retreat after a grapple | `hand-to-hand-and-grappling.md`, The Six-Phase Turn: available again "the turn after the grapple ends" | Available in the same turn, once the hold is broken | changing, #372 |
-| D14 | Weapon Parry | `characters/prior-experience/skills-glossary.md`, Combat skills: "Adds to your defense roll when parrying" | There is no defence roll and no parry. The skill does nothing on the board, and no page gives the roll it adds to | changing, #372 |
 | D18 | The Cavalry Lance on foot | `equipment/weapons.md`, Pole Weapons, line 57: "Mounted only" | A figure on foot is seated with it and strikes for its full 3d6−1 (run and confirmed). The board has no mounts and does not read the note | changing, #372 |
 
-**Settled.** Page and engine say the same. For D1, D3 and D5 the engine changed,
-and for the others the page.
+**Settled.** Page and engine say the same. For D1, D3, D5, D10, D13 and
+D14 the engine changed, and for the others the page.
 
 | # | Subject | The ruling | Page and heading | Authority |
 | - | ------- | ---------- | ---------------- | --------- |
@@ -55,8 +52,11 @@ and for the others the page.
 | D7 | Spell Mastery 4 and 5 | No discount at levels 4 and 5 until there are numbers | `spell-mastery.md` | Spencer's ruling, #372, 2026-12-15 |
 | D8 | The matrix row of a thrown weapon | A thrown weapon keeps its own class | `attack-rolls.md`, Weapon Classes | Spencer's ruling, #372, 2026-12-15 |
 | D9 | A shield's stops: an ambiguity | A shield adds to the Target Number and stops damage | `attack-rolls.md`, Damage and Armour; `dex-adjustments.md`, Armour and Shields | Spencer's ruling, #372, 2026-12-15 |
+| D10 | A held figure's shield | No benefit at all: nothing on the Target Number and no stops | `hand-to-hand-and-grappling.md`, Being Grappled | Spencer's ruling, #372, 2026-12-15 |
 | D11 | Which rolls being hurt counts against | List the rolls being hurt counts against | `injury-thresholds-death.md` | Spencer's ruling, #372, 2026-12-15 |
 | D12 | A bare-handed fumble of 4 to 6 | A bare-handed fumble of any number is off-balance | `hand-to-hand-and-grappling.md`, Unarmed Strikes | Spencer's ruling, #372, 2026-12-15 |
+| D13 | Forced retreat after a grapple | Not until the turn after the hold ends | `hand-to-hand-and-grappling.md`, The Six-Phase Turn; `special-combat-situations.md`, Forced Retreat | Spencer's ruling, #372, 2026-12-15 |
+| D14 | Weapon Parry | Each level adds +1 to the Target Number of a Defend with a melee weapon in hand, up to +3 | `special-combat-situations.md`, Weapon Parry; `skills-glossary.md`, Combat skills | Spencer's ruling, #372, 2026-12-15 |
 | D15 | Facing when you attack or cast | Turning to face your target is free | `movement.md`, Facing | Spencer's ruling, #372, 2026-12-15 |
 | D16 | Where hand-to-hand happens | Side by side, each in its own hex | `hand-to-hand-and-grappling.md`; `special-combat-situations.md`, Hand-to-Hand Combat; `action-options.md`, row o | Spencer's ruling, #372, 2026-12-15 |
 | D17 | What Squeeze ignores | A squeeze ignores every defence the held figure has against being hit | `hand-to-hand-and-grappling.md`, Being Grappled | Spencer's ruling, #372, 2026-12-15 |
@@ -82,6 +82,7 @@ Every page here is in `combat/action-options/`.
 | A9a | A shield beside a weapon that takes both hands | Gives nothing: no Target Number, no stops. Bows, the sling and crossbows take both hands | `battle/services.py` `_shield_bonus`; `characters/models.py` `shield_in_use_index` | `armor-and-shields.md`, below the shields | yes, #370 | unrecorded |
 | A9b | Two shields | One counts | `characters/models.py` `shield_in_use_index` | `armor-and-shields.md`, below the shields | yes, #370 | unrecorded |
 | A10 | Defend | +4 to the Target Number against melee, from the defender's action to the turn's end | `hexes.DEFEND_DODGE_TN_BONUS` | `special-combat-situations.md`, Defending and Dodging | yes | page |
+| A10a | Weapon Parry on a Defend | +1 a level, +3 at most, with a melee weapon in hand when the blow comes; nothing while held | `combat_math.weapon_parry_bonus` | `special-combat-situations.md`, Weapon Parry | yes, #372 | Spencer's ruling, #372, 2026-12-15; its reach is marked, `weapon_parry_reach` |
 | A11 | Dodge against missiles and throws | +4, the same way | `hexes.DEFEND_DODGE_TN_BONUS` | `special-combat-situations.md`, Defending and Dodging | yes | page |
 | A12 | Side and rear | +2, +4 | `hexes.SIDE_HEX_BONUS`, `REAR_HEX_BONUS` | `dex-adjustments.md`, Positional Advantage | yes | page |
 | A13 | Side and rear for a shot or throw | The same +2 and +4, at any range | `combat_math.attack_numbers` | `dex-adjustments.md`, Positional Advantage | yes, #370 | unrecorded |
@@ -135,7 +136,7 @@ Every page here is in `combat/action-options/`.
 | W4 | Bare-handed damage, STR to 50 | The ten bands | `state.BARE_HANDED_DAMAGE_TABLE` | `special-combat-situations.md`, Bare-Handed Damage by STR | yes | page |
 | W5 | Bare-handed damage, STR 51 and up | 3d6+1, the last band | `state.bare_handed_damage` | `special-combat-situations.md`, Bare-Handed Damage by STR | yes, #370 | unrecorded |
 | W6 | Armour stops | Off the damage, never below 0 | `tarmar_rules` `damage_after_armour` | `attack-rolls.md`, Damage and Armour; `armor-and-shields.md` | yes | page |
-| W7 | A shield's stops | Added to the armour's | `characters/models.py` `armor_stops_without_modifiers` | `attack-rolls.md`, Damage and Armour; `dex-adjustments.md`, Armour and Shields | yes; for a held figure changing, #372 (D10) | Spencer's ruling, #372, 2026-12-15 |
+| W7 | A shield's stops | Added to the armour's | `characters/models.py` `armor_stops_without_modifiers` | `attack-rolls.md`, Damage and Armour; `dex-adjustments.md`, Armour and Shields | yes; for a held figure, R7a | Spencer's ruling, #372, 2026-12-15 |
 | W8 | Plate-cracking | Heavy classes against Heavy armour: half the stops | `resolution.applied_armour_stops` | `attack-rolls.md`, Damage and Armour | yes | page |
 | W9 | Plate-cracking an odd number of stops | Those still counting round down: 5 stops leave 2 | `resolution.applied_armour_stops` | `attack-rolls.md`, Damage and Armour | yes, #370 | marked, `plate_cracking_rounding` |
 | W10 | Which pool loses it | Fatigue; Body as well on a confirmed critical | `engine.apply_damage` | `attack-rolls.md`, Damage and Armour; `derived-pools.md` | yes | page |
@@ -213,13 +214,16 @@ public page states is given; everything else is *Game Master's*.
 | R4 | Bare-handed strike | Striking row, no weapon skill, +4 | `engine.hth_strike` | `hand-to-hand-and-grappling.md`, Unarmed Strikes | yes | page |
 | R5 | Grapple | Attack roll on the Flexible / Snare row, no skill, +4; a hit holds | `engine.attempt_grapple` | `hand-to-hand-and-grappling.md`, Initiating a Grapple | yes | page |
 | R6 | Natural 20 to grapple | Holds, and the target is off-balance; no confirm | `engine.attempt_grapple` | `hand-to-hand-and-grappling.md`, Initiating a Grapple | yes | page |
-| R7 | Squeeze | A bare-handed strike against armour alone: the DEX dodge, shield, Shield spell, Blur, Dodge and Defend all count for nothing | `engine.grapple_squeeze` | `hand-to-hand-and-grappling.md`, Being Grappled | yes; its stops changing, #372 (D10) | Spencer's ruling, #372, 2026-12-15 |
+| R7 | Squeeze | A bare-handed strike against armour alone: the DEX dodge, shield, Shield spell, Blur, Dodge and Defend all count for nothing | `engine.grapple_squeeze` | `hand-to-hand-and-grappling.md`, Being Grappled | yes | Spencer's ruling, #372, 2026-12-15 |
+| R7a | A held figure's shield | Adds nothing to the Target Number and stops nothing, whoever strikes. What it wears still stops damage | `combat_math.stops_counted` | `hand-to-hand-and-grappling.md`, Being Grappled | yes, #372 | Spencer's ruling, #372, 2026-12-15; a main-gauche as a shield, and the shield's stops going before a halving, are marked, `held_figure_shield_stops` |
+| R7b | A held figure's Dodge or Defend | Counts for nothing, against a weapon or an aimed spell | `combat_math.dodge_counts`, `defend_bonus` | `hand-to-hand-and-grappling.md`, Being Grappled; `casting-spells.md`, Aiming a Spell | yes, #372 | Spencer's ruling, tarmar-engine #127, 2026-12-15 |
 | R8 | Strike Back | A bare-handed or dagger strike, +4 | `engine.grapple_strike_back` | `hand-to-hand-and-grappling.md`, Being Grappled | yes | page |
 | R8a | What a held figure keeps, and its holder | Held: against everyone but the holder's Squeeze, its DEX dodge and its spells. The holder keeps every defence | `combat_math.attack_numbers` | `hand-to-hand-and-grappling.md`, Being Grappled | yes, #370 | marked, `squeeze_defences`, for the held figure; the holder is unrecorded |
 | R9 | Struggle Free, and hand-to-hand Disengage | 4d6 ≤ DEX, less being hurt and off-balance | `engine._escape_roll` | `hand-to-hand-and-grappling.md`, Escaping; `special-combat-situations.md`, Disengaging | yes | page |
 | R9a | Whom a hand-to-hand Disengage leaves | Every partner at once, even with no clear hex to step to. A slower one gets no parting strike | `engine.hth_disengage` | `special-combat-situations.md`, Disengaging | yes, #370 | marked, `hth_disengage_leaves_every_partner` |
 | R10 | Draw Dagger | 3d6 ≤ DEX, less the same | `engine.draw_dagger` | `action-options.md`, row u | yes | page |
-| R11 | Who may force a retreat | Landed a weapon or bare-handed blow past armour on anyone this turn, and took none from anyone; spells do not count | `retreat.pusher_eligible` | `special-combat-situations.md`, Forced Retreat; `turn-sequence.md`, row 6 | yes; after a grapple changing, #372 (D13) | marked, `forced_retreat_physical_hits` |
+| R11 | Who may force a retreat | Landed a weapon or bare-handed blow past armour on anyone this turn, and took none from anyone; spells do not count | `retreat.pusher_eligible` | `special-combat-situations.md`, Forced Retreat; `turn-sequence.md`, row 6 | yes | marked, `forced_retreat_physical_hits` |
+| R11b | A retreat in the turn a hold ends | Neither figure of the grapple forces one or is forced into one, whichever way it ended | `retreat.fresh_from_a_hold` | `special-combat-situations.md`, Forced Retreat; `hand-to-hand-and-grappling.md`, The Six-Phase Turn | yes, #372 | Spencer's ruling, #372, 2026-12-15 |
 | R11a | Who is pushed | The enemy the pusher chose this turn, if it is adjacent, whether or not it took the blow; one lying unconscious too | `retreat.victim_of` | `special-combat-situations.md`, Forced Retreat | yes, #370 | unrecorded |
 | R12 | Where the enemy goes | Any clear hex beside it, the pusher's choice | `retreat.retreat_hexes` | `special-combat-situations.md`, Forced Retreat | yes | page |
 | R13 | No hex to retreat to | 3d6 ≤ DEX, less being hurt, or fall | `engine.push_back` | `special-combat-situations.md`, Forced Retreat | yes | page |

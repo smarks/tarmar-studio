@@ -68,7 +68,7 @@ in full.
 | Skill | Governs | Rolled on | What it does |
 | ----- | ------- | --------- | ------------ |
 | Weapon | DEX | Merchant 1 · Campaigner 2, 4, 6 · Laborer 1 · Underworld 1, 3 · Civil Service 1 · Craft 1 · Hunter/Gatherer 1, 3 | Taken for one **specific weapon**. Adds your full skill level to attacks with that weapon, and **half (rounded down)** with any other weapon of the same class (Unusual weapons excepted). See [Weapon Classes](#weapon-classes). |
-| Weapon Parry | DEX | Merchant 2 · Campaigner 1, 3, 5, 7 · Laborer 2 · Underworld 2, 4 · Craft 2 · Hunter/Gatherer 2, 4 | Adds to your defense roll when parrying a melee attack with a weapon. |
+| Weapon Parry | DEX | Merchant 2 · Campaigner 1, 3, 5, 7 · Laborer 2 · Underworld 2, 4 · Craft 2 · Hunter/Gatherer 2, 4 | When you Defend with a melee weapon in hand, each level adds +1 to your Target Number, up to +3. See [Weapon Parry](../../../combat/action-options/special-combat-situations#weapon-parry). |
 | Archery | DEX | Hunter/Gatherer 5, 6, 7 | Adds to ranged attack rolls with bows, crossbows, and slings (the two Missile classes). |
 | Poison | INT | Underworld 15 · Hunter/Gatherer 16 | Adds to rolls to brew, coat, and safely apply poisons (and to recognize them). |
 

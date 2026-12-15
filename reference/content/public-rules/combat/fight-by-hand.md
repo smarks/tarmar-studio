@@ -57,6 +57,7 @@ three turns this way.
 | The number to reach | [Base Target Number Matrix](../action-options/attack-rolls#base-target-number-matrix) |
 | What a shield adds to it | [Armour and Shields](../action-options/dex-adjustments#armour-and-shields) |
 | What Defend and Dodge add to it | [Defending and Dodging](../action-options/special-combat-situations#defending-and-dodging) |
+| What skill with a weapon adds to a Defend | [Weapon Parry](../action-options/special-combat-situations#weapon-parry) |
 | Criticals, fumbles and the fumble roll | [Natural Rolls](../action-options/attack-rolls#natural-rolls) |
 | Damage, and what armour stops | [Damage and Armour](../action-options/attack-rolls#damage-and-armour) |
 | Striking a figure that disengages | [Disengaging](../action-options/special-combat-situations#disengaging) |
@@ -69,7 +70,7 @@ three turns this way.
 | Bare-handed damage | [Bare-Handed Damage by STR](../action-options/special-combat-situations#bare-handed-damage-by-str) |
 | Punches and kicks | [Unarmed Strikes](../action-options/hand-to-hand-and-grappling#unarmed-strikes) |
 | Seizing an enemy | [Initiating a Grapple](../action-options/hand-to-hand-and-grappling#initiating-a-grapple) |
-| What a held figure and its holder can do | [Being Grappled](../action-options/hand-to-hand-and-grappling#being-grappled) |
+| What a held figure and its holder can do, and what still guards the one held | [Being Grappled](../action-options/hand-to-hand-and-grappling#being-grappled) |
 | Breaking free | [Escaping](../action-options/hand-to-hand-and-grappling#escaping) |
 | Drawing a dagger | [Hand-to-Hand Combat options](../action-options#hand-to-hand-combat) |
 

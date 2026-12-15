@@ -1260,7 +1260,7 @@ in full.
 | Skill | Governs | Rolled on | What it does |
 | ----- | ------- | --------- | ------------ |
 | Weapon | DEX | Merchant 1 · Campaigner 2, 4, 6 · Laborer 1 · Underworld 1, 3 · Civil Service 1 · Craft 1 · Hunter/Gatherer 1, 3 | Taken for one **specific weapon**. Adds your full skill level to attacks with that weapon, and **half (rounded down)** with any other weapon of the same class (Unusual weapons excepted). See [Weapon Classes](#weapon-classes). |
-| Weapon Parry | DEX | Merchant 2 · Campaigner 1, 3, 5, 7 · Laborer 2 · Underworld 2, 4 · Craft 2 · Hunter/Gatherer 2, 4 | Adds to your defense roll when parrying a melee attack with a weapon. |
+| Weapon Parry | DEX | Merchant 2 · Campaigner 1, 3, 5, 7 · Laborer 2 · Underworld 2, 4 · Craft 2 · Hunter/Gatherer 2, 4 | When you Defend with a melee weapon in hand, each level adds +1 to your Target Number, up to +3. See [Weapon Parry](../../../combat/action-options/special-combat-situations#weapon-parry). |
 | Archery | DEX | Hunter/Gatherer 5, 6, 7 | Adds to ranged attack rolls with bows, crossbows, and slings (the two Missile classes). |
 | Poison | INT | Underworld 15 · Hunter/Gatherer 16 | Adds to rolls to brew, coat, and safely apply poisons (and to recognize them). |
 
@@ -1452,7 +1452,8 @@ The aim roll is not an [attack roll](../../combat/action-options/attack-rolls). 
 - Blur
 
 **A target that takes DODGE** is harder to aim at: take 4 off the DEX you roll against. With DEX 12 you need 3d6 ≤ 8. It is as hard to aim at the hex the
-target stands in. A target that has fallen unconscious no longer dodges.
+target stands in. A target that has fallen unconscious no longer dodges, nor does one held in a
+grapple.
 
 **A target with a Shield (Protection) on it** is harder to aim at too: take 1
 off the DEX you roll against, whether you aim at the target or at its hex. This
@@ -1911,7 +1912,7 @@ nobody is hurt.
 | Option | Name           | Move        | Action                                     |
 | ------ | -------------- | ----------- | ------------------------------------------ |
 | j      | ATTACK         | Shift/still | Melee attack (non-missile)                 |
-| k      | DEFEND         | Shift/still | +4 to your Target Number (melee/non-missile) |
+| k      | DEFEND         | Shift/still | +4 to your Target Number (melee/non-missile), more with Weapon Parry |
 | l      | ONE LAST SHOT  | Still       | Fire missile (if ready before engaged)     |
 | m      | CHANGE WEAPON  | Shift/still | Drop current, ready new non-missile        |
 | n      | DISENGAGE      | Shift/still | Move 1 hex any direction instead of attack |
@@ -2424,6 +2425,24 @@ A dodge also takes 4 off the DEX a caster rolls against to
 | Dodge  | Disengaged | Aimed spells               | −4 to the caster's DEX for the aim roll |
 | Defend | Engaged    | Melee and non-missile only | +4 to your Target Number |
 
+#### Weapon Parry
+
+The [Weapon Parry](../../../characters/prior-experience/skills-glossary#combat-skills)
+skill adds to a Defend made with a melee weapon in hand:
+
+| Your level in Weapon Parry | Defend adds |
+| -------------------------- | ----------- |
+| None | +4 |
+| 1 | +5 |
+| 2 | +6 |
+| 3 or more | +7 |
+
+It counts against everything a Defend does: a weapon's blow, a bare-handed
+strike or an attempt to grapple you. What matters is the weapon you are holding
+when the blow comes. One you could throw, such as a dagger or a spear, will do.
+Bare hands won't, nor will a bow or any other missile weapon. It adds nothing
+to a Dodge, or while you are held in a grapple.
+
 ### Forced Retreat
 
 If you dealt physical hits and took none:
@@ -2435,6 +2454,10 @@ If you dealt physical hits and took none:
 You push the enemy you chose this turn, if they are next to you, whether or
 not it was they who took the hit, and even if they are unconscious. Figures
 push in the order of the [list for ties](../../turn-sequence).
+
+**After a grapple:** a figure that was held this turn, or was holding someone,
+forces no retreat and is forced into none, however the hold ended. Next turn it
+may again.
 
 ### Beasts
 
@@ -2611,8 +2634,19 @@ The grappler, meanwhile, chooses each turn between:
   DEX-dodge, its shield, the Shield spell, Blur, Dodge and Defend.
 - **Release** — a free action that ends the grapple immediately.
 
-The hold takes nothing from the grappler's own defences. Against other
-enemies, the held figure keeps its DEX-dodge and any spell protecting it.
+The hold takes nothing from the grappler's own defences. The held figure is
+easier to hurt, and how much easier depends on who strikes it:
+
+| What the held figure has | Against a Squeeze | Against anyone else |
+| ------------------------ | ----------------- | ------------------- |
+| The armour it wears | Its stops come off the damage | Its stops come off the damage |
+| A shield | No help: it adds nothing to the Target Number and stops no damage | No help |
+| Dodge or Defend, even one taken before the hold | No help | No help, against weapons or aimed spells |
+| Its DEX-dodge | No help | Adds to the Target Number |
+| The Shield spell, or Blur | No help | Works as usual |
+
+A main-gauche counts as a shield here. If the blow is a Heavy Striking weapon's
+against Heavy armour, take the shield's stops away first and halve what is left.
 
 ### Escaping
 
@@ -2635,7 +2669,7 @@ Grappling doesn't add phases; it changes what happens inside the existing
 | 3. Initial Movement | Neither combatant moves — both are locked in place, side by side, until the grapple ends. |
 | 4. Final Movement | Same as above — a grapple has no movement to yield or take. |
 | 5. Actions | Grapple, Strike, Squeeze, Struggle Free, Strike Back, Hold Still, and Release are all resolved here, in adjDEX order, with the HTH +4 applying to both sides. |
-| 6. Forced Retreat | Not available against — or to — a grappled figure; there's no hex to push someone into while you're holding them. Retreat becomes available again the turn after the grapple ends. |
+| 6. Forced Retreat | Not available against — or to — a grappled figure; there's no hex to push someone into while you're holding them. Retreat becomes available again the turn after the grapple ends, however it ended: until then neither of the two forces a retreat or is forced into one. |
 
 ---
 
@@ -2700,6 +2734,7 @@ three turns this way.
 | The number to reach | [Base Target Number Matrix](../action-options/attack-rolls#base-target-number-matrix) |
 | What a shield adds to it | [Armour and Shields](../action-options/dex-adjustments#armour-and-shields) |
 | What Defend and Dodge add to it | [Defending and Dodging](../action-options/special-combat-situations#defending-and-dodging) |
+| What skill with a weapon adds to a Defend | [Weapon Parry](../action-options/special-combat-situations#weapon-parry) |
 | Criticals, fumbles and the fumble roll | [Natural Rolls](../action-options/attack-rolls#natural-rolls) |
 | Damage, and what armour stops | [Damage and Armour](../action-options/attack-rolls#damage-and-armour) |
 | Striking a figure that disengages | [Disengaging](../action-options/special-combat-situations#disengaging) |
@@ -2712,7 +2747,7 @@ three turns this way.
 | Bare-handed damage | [Bare-Handed Damage by STR](../action-options/special-combat-situations#bare-handed-damage-by-str) |
 | Punches and kicks | [Unarmed Strikes](../action-options/hand-to-hand-and-grappling#unarmed-strikes) |
 | Seizing an enemy | [Initiating a Grapple](../action-options/hand-to-hand-and-grappling#initiating-a-grapple) |
-| What a held figure and its holder can do | [Being Grappled](../action-options/hand-to-hand-and-grappling#being-grappled) |
+| What a held figure and its holder can do, and what still guards the one held | [Being Grappled](../action-options/hand-to-hand-and-grappling#being-grappled) |
 | Breaking free | [Escaping](../action-options/hand-to-hand-and-grappling#escaping) |
 | Drawing a dagger | [Hand-to-Hand Combat options](../action-options#hand-to-hand-combat) |
 
