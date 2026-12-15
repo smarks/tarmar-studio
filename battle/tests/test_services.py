@@ -19,8 +19,8 @@ from battle.services import (
     starting_positions,
 )
 from battle.wording import words
+from characters.equipment import board_can_fight_with
 from characters.equipment_rules import equipment_catalog
-from characters.models import board_can_seat_weapon
 from characters.skills import points_for_level
 from characters.weapon_skill import resolve_weapon_skill
 from common.rolling import Roller
@@ -163,7 +163,7 @@ class SeatedFieldsTest(BaseTestCase):
         # catalog weapon the resolver gives a level above 0, and no other.
         expected = {}
         for item_id in equipment_catalog().weapons:
-            if not board_can_seat_weapon({"item_id": item_id}):
+            if not board_can_fight_with(item_id):
                 continue
             level = resolve_weapon_skill(_character.skills, item_id).effective_level
             if level:

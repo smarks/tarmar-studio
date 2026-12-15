@@ -1404,12 +1404,21 @@ function refreshAttackWeapons(data, options = {}) {
     if (form) form.hidden = weapons.length === 0;
     const noWeapons = document.getElementById('attack-no-weapons');
     if (noWeapons) noWeapons.hidden = weapons.length > 0;
-    const footnote = document.getElementById('attack-gm-adjudicated');
-    const footnoteNames = document.getElementById('attack-gm-adjudicated-names');
-    if (footnote && footnoteNames && Array.isArray(data.attack_gm_adjudicated_weapons)) {
-        footnoteNames.textContent = data.attack_gm_adjudicated_weapons.join(', ');
-        footnote.hidden = data.attack_gm_adjudicated_weapons.length === 0;
-    }
+    paintAttackFootnote('attack-gm-adjudicated', data.attack_gm_adjudicated_weapons);
+    paintAttackFootnote('attack-mounted-only', data.attack_mounted_only_weapons);
+}
+
+/**
+ * Name the weapons one of the Attack panel's footnotes lists, or hide it.
+ * @param {string} footnoteId - The footnote's id; its names' is this and "-names".
+ * @param {string[]|undefined} names - The weapons the select leaves out.
+ */
+function paintAttackFootnote(footnoteId, names) {
+    const footnote = document.getElementById(footnoteId);
+    const footnoteNames = document.getElementById(`${footnoteId}-names`);
+    if (!footnote || !footnoteNames || !Array.isArray(names)) return;
+    footnoteNames.textContent = names.join(', ');
+    footnote.hidden = names.length === 0;
 }
 
 // ---- Filter / sort state, persisted in localStorage ----

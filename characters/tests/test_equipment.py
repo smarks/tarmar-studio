@@ -445,9 +445,11 @@ class EquipmentViewsTest(BaseTestCase):
 
         updated = self.post_json(f"{base}/update/", {"index": 0, "quantity": 2}).json()
         self.character.refresh_from_db()
-        weapons, gm_adjudicated = attack_weapon_choices(self.character)
-        self.assertEqual(updated["attack_weapons"], weapons)
-        self.assertEqual(updated["attack_gm_adjudicated_weapons"], gm_adjudicated)
+        choices = attack_weapon_choices(self.character)
+        self.assertEqual(updated["attack_weapons"], choices.offered)
+        self.assertEqual(
+            updated["attack_gm_adjudicated_weapons"], choices.gm_adjudicated
+        )
 
         removed = self.post_json(f"{base}/remove/", {"index": 0}).json()
         self.assertEqual(

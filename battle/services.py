@@ -39,12 +39,14 @@ from bestiary.generation import (
 from bestiary.models import CATEGORY_CHOICES, Beast
 from characters import services as character_services
 from characters.equipment import (
+    board_can_fight_with,
     get_armour_tier,
     get_item,
     get_shield_bonus,
     is_worn_armour,
 )
 from characters.equipment_rules import equipment_catalog, equipment_rules
+from characters.equipment_service import mounted_only_refusal
 from characters.magic import battle_loadout, current_mana, spell_mastery
 from characters.models import (
     Character,
@@ -242,7 +244,7 @@ def _weapon_skill_levels(character: Character) -> dict[str, int]:
     """
     levels: dict[str, int] = {}
     for item_id in equipment_catalog().weapons:
-        if not board_can_seat_weapon({"item_id": item_id}):
+        if not board_can_fight_with(item_id):
             continue
         level = resolve_weapon_skill(character.skills, item_id).effective_level
         if level:
@@ -273,7 +275,8 @@ def _seated_arms(character: Character) -> SeatedArms:
     spares: list[WeaponState] = []
     weapon_skills = _weapon_skill_levels(character)
     for item in equipment:
-        # The same test the sheet's default weapon in hand uses (#846).
+        # The same test the sheet's default weapon in hand uses (#846), which
+        # leaves out a mounted-only weapon no Game Master has readied (#372).
         if not board_can_seat_weapon(item):
             continue
         item_id = item["item_id"]
@@ -5112,7 +5115,8 @@ def record_player_action(
     Raises:
         ValueError: nothing pending, a choice composed for a different
             combatant or turn, not your combatant, an option that is not
-            on the pending menu, or a hex that option cannot take.
+            on the pending menu, a hex that option cannot take, or a pick-up
+            of a weapon only a Game Master may put in a hand.
         StalePools: a record-writing fight whose records moved; the choice
             is not left stored, so nothing replays it (#133).
     """
@@ -5175,6 +5179,7 @@ def record_player_action(
             # for a weapon lying on the ground (tarmar-engine #115); every
             # other option of the AI's names none, and makes its own move.
             destination = top.get("destination")
+            chosen = top
         else:
             if not decides_for(actor, battle, seat):
                 raise BattleRefusal(refusal_words().services.not_your_combatant)
@@ -5209,6 +5214,12 @@ def record_player_action(
                 raise BattleRefusal(
                     _unmarked_destination(battle, seat, matched, destination)
                 )
+            chosen = matched
+        # A weapon used mounted only is a Game Master's to put in a hand
+        # (#372), whether the player picks it up or hands the choice over.
+        mounted_only = chosen.get(turn_menu.MOUNTED_ONLY_KEY)
+        if mounted_only and not actor.is_dm:
+            raise BattleRefusal(mounted_only_refusal(mounted_only))
         # Asked under the lock, before the choice is stored (#133): the
         # resumed advance would refuse it, and a stored choice outlived the
         # refusal and played once the pools were taken from the records.

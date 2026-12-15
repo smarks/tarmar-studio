@@ -36,6 +36,7 @@ class CommonWords:
 
     the_game_masters_call: str = sentence()
     a_game_masters_call: str = sentence()
+    mounted_only: str = sentence("weapon", *ROLE_PLACEHOLDERS, required=("weapon",))
 
 
 @dataclass(frozen=True)
@@ -451,6 +452,7 @@ class AttackPanelWords:
     no_weapons: str = sentence()
     not_listed: str = sentence()
     not_listed_reason: str = sentence(*ROLE_PLACEHOLDERS)
+    mounted_only_reason: str = sentence(*ROLE_PLACEHOLDERS)
     recent_attacks: str = sentence()
     no_attacks: str = sentence()
     log_roll: str = sentence(

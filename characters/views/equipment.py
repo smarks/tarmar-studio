@@ -29,12 +29,18 @@ from ..constants import (
     strip_control_characters,
     too_long,
 )
-from ..equipment import catalog_by_group, get_item, settle_worn_armour
+from ..equipment import (
+    barred_on_foot,
+    catalog_by_group,
+    get_item,
+    settle_worn_armour,
+)
 from ..equipment_service import (
     HELD_CATEGORIES,
     build_catalog_equipment_item,
     build_custom_equipment_item,
     item_modifiers_named,
+    mounted_only_refusal,
     ready_in_hand,
     unequip_all_armor,
     validate_equipment_index,
@@ -466,6 +472,9 @@ def equipment_update(request, pk):
                         "weapon first"
                     )
                 )
+            # Nor does a player ready a weapon used mounted only (#372).
+            if barred_on_foot(item) and not is_game_master:
+                raise ChangeRefused(_json_error(mounted_only_refusal(item["item_id"])))
             ready_in_hand(current_equipment, index, item_category)
 
         stamped = _stamp_item_modifiers(request, item, named)
