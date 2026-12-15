@@ -38,6 +38,7 @@ from common.test_helpers import BaseTestCase
 from .rulings_words import with_fixed_words
 from .test_dice_fidelity import make_runner
 from .test_engine import (
+    ScriptedRoller,
     SeededStubRoller,
     duel_state,
     events_of_type,
@@ -208,13 +209,98 @@ class MarkedOutcomeTest(SimpleTestCase):
                 )
                 self.assertEqual((marked.word, marked.won), (outcome, won))
 
-    def test_a_grapples_line_says_its_outcome_in_prose_and_is_plain(self):
-        event = logged(
-            BattleEvent.ACTION,
-            "Ulfa grapples and holds Ravan",
-            {"attack_roll": 3, "outcome": "hit"},
+    def test_the_line_that_says_what_a_grapple_did_is_marked_at_its_verb(self):
+        """Was: left plain, its outcome being told in prose. With the dice
+        switched off that left a grapple's result with no mark at all.
+
+        Each line is the engine's own, for each way an attempt comes out."""
+        for faces, said, won in (
+            ([[9]], "grapples and <strong>holds</strong> ", True),
+            ([[20]], " <strong>grapples</strong> ", True),
+            ([[8]], " <strong>fails</strong> to grapple ", False),
+            ([[1], [2]], " <strong>fumbles</strong> the grapple ", False),
+        ):
+            with self.subTest(said=said):
+                state = duel_state()
+                state.by_id(1).chosen_target = 2
+                # The way in "Entering Hand-to-Hand" asks for: a slower foe.
+                state.by_id(2).movement_modifier = -1
+                runner, events = make_runner(state)
+                runner.roller = ScriptedRoller(faces)
+                runner.attempt_grapple(state.by_id(1))
+                (line,) = events_of_type(events, "action")
+                marked = marked_outcome(
+                    logged("action", line["message"], line["payload"])
+                )
+                assert marked is not None
+                self.assertIs(marked.won, won)
+                self.assertEqual(
+                    marked.before + marked.word + marked.after, line["message"]
+                )
+                self.assertIn(
+                    said,
+                    f"{marked.before}<strong>{marked.word}</strong>{marked.after}",
+                )
+
+    def test_a_casts_line_is_marked_by_whether_it_stored_a_success(self):
+        seen = set()
+        for seed in range(40):
+            events = a_cast(seed)
+            (roll,) = [
+                event["payload"]
+                for event in events_of_type(events, "roll")
+                if event["payload"]["purpose"] == "casting"
+            ]
+            (line,) = events_of_type(events, "action")
+            marked = marked_outcome(logged("action", line["message"], line["payload"]))
+            assert marked is not None
+            with self.subTest(seed=seed, message=line["message"]):
+                self.assertIs(marked.won, succeeded_by_its_dice(roll))
+                self.assertEqual(marked.word, roll["outcome"])
+                self.assertEqual(
+                    marked.before + marked.word + marked.after, line["message"]
+                )
+            seen.add(marked.won)
+        self.assertEqual(seen, {True, False})
+
+    def test_a_casts_line_is_judged_by_its_payload_not_its_words(self):
+        """The last place the word stands is the one marked: a figure's name
+        comes before it. A sentence without it has it added."""
+        payload = {"success": False, "casting_roll": 3}
+        named = logged("action", "failure casts Dart: failure (no mana spent)", payload)
+        marked = marked_outcome(named)
+        assert marked is not None
+        self.assertEqual(
+            (marked.before, marked.word, marked.after, marked.won),
+            ("failure casts Dart: ", "failure", " (no mana spent)", False),
         )
-        self.assertIsNone(marked_outcome(event))
+        other = marked_outcome(logged("action", "Ulfa casts Dart: success", payload))
+        assert other is not None
+        self.assertEqual(
+            (other.before, other.word, other.after, other.won),
+            ("Ulfa casts Dart: success — ", "failure", "", False),
+        )
+
+    def test_a_casts_line_that_stored_no_result_is_plain(self):
+        for payload in ({}, {"spell": "dart"}):
+            with self.subTest(payload=payload):
+                event = logged("action", "Ulfa casts Dart: failure", payload)
+                self.assertIsNone(marked_outcome(event))
+
+    def test_the_rest_of_a_line_follows_its_word_as_it_was(self):
+        (shown,) = readable_log(
+            [
+                logged(
+                    "action",
+                    "Ulfa casts Dart: success (1 mana, 9 left)",
+                    {"success": True},
+                )
+            ]
+        )
+        self.assertIn(
+            'Dart: <strong class="event-outcome is-won">success</strong> (1 mana,',
+            rendered(shown),
+        )
 
     def test_an_outcome_of_no_roll_is_plain(self):
         """A line that stores an ``outcome`` but neither what was rolled nor

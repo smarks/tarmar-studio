@@ -17,8 +17,10 @@ The item's number is its place in the turn as it was played (event.played,
 battle.log_lines.phases_newest_first, tarmar-studio #364).
 A line that says how a roll came out marks its outcome word, and no more of
 the line, as won or lost for the figure that rolled (event.outcome,
-battle.roll_outcomes, tarmar-studio #363); so does the roll that won
-initiative. The word is always printed, so the colour is never the only sign.
+battle.roll_outcomes, tarmar-studio #363), and so do the lines that say what a
+blow, a grapple or a cast came to, which stay while the dice are hidden, and
+the roll that won initiative. The word is always printed, so the colour is
+never the only sign.
 An event of the turn so far (battle/_turn_so_far.html, tarmar-studio #330) is
 an unsaved line with no sequence: it takes no event-N id, so nothing anchors
 to it or polls after it, and a death among them links no fatal rolls, whose
@@ -53,7 +55,7 @@ constants), never spelled here.
     </span>
     {% endif %}
     {% elif event.outcome %}
-    {{ event.outcome.before }}<strong class="event-outcome {% if event.outcome.won %}is-won{% else %}is-lost{% endif %}">{{ event.outcome.word }}</strong>
+    {{ event.outcome.before }}<strong class="event-outcome {% if event.outcome.won %}is-won{% else %}is-lost{% endif %}">{{ event.outcome.word }}</strong>{{ event.outcome.after }}
     {% else %}
     {{ event.message }}
     {% endif %}

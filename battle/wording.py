@@ -446,6 +446,10 @@ class TrueMagicLogWords:
         "channel",
         required=("working", "roll"),
     )
+    # The word of those sentences that says how the working came out, marked as
+    # a roll's outcome is (tarmar-studio #363).
+    completed_word: str = sentence()
+    failed_word: str = sentence()
     narrated: str = sentence(
         "name", "working", "tier", "magnitude", required=("working", "magnitude")
     )

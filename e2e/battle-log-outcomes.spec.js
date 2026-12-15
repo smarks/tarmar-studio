@@ -28,9 +28,11 @@ const AI_MOVES_FIRST_SEED = 1;
  * What each saved roll of a battle came to, from its dice, and who moved
  * first each turn.
  * @param {number} battleId
- * @returns {{won: string[], lost: string[], plain: string[], first: string[]}}
+ * @returns {{won: string[], lost: string[], plain: string[], first: string[],
+ *     actions: Object<string, string>}}
  *     The rolls' element ids, those with no target in ``plain``; ``first``
- *     holds each turn's first mover by name.
+ *     holds each turn's first mover by name; ``actions`` sorts each line that
+ *     says what a roll came to, a blow's or a cast's, as that roll is sorted.
  */
 function rollFacts(battleId) {
     return readDjangoJson(`
@@ -38,11 +40,16 @@ import json
 from battle.models import Battle
 battle = Battle.objects.get(pk=${battleId})
 names = dict(battle.combatants.values_list("pk", "display_name"))
-facts = {"won": [], "lost": [], "plain": [], "first": []}
+facts = {"won": [], "lost": [], "plain": [], "first": [], "actions": {}}
 for event in battle.events.all():
     stored = event.payload
     if "order" in stored:
         facts["first"].append(names[stored["order"][0]])
+    if event.event_type == event.ACTION:
+        rolled = stored.get("attack_roll", stored.get("casting_roll"))
+        for sort in ("won", "lost"):
+            if f"event-{rolled}" in facts[sort]:
+                facts["actions"][f"event-{event.sequence}"] = sort
     if event.event_type != event.ROLL:
         continue
     if stored["target_number"] is None:
@@ -127,6 +134,20 @@ test.describe('The battle log marks how its rolls came out', () => {
             expect(sorted(await rollMarks(adminPage, initiativeWon))).toEqual(sorted(facts));
             await adminPage.reload();
             expect(sorted(await rollMarks(adminPage, initiativeWon))).toEqual(sorted(facts));
+
+            // With the dice hidden, the lines that say what they came to
+            // still say it in the mark, and they are the only marks left.
+            expect(new Set(Object.values(facts.actions))).toEqual(new Set(['won', 'lost']));
+            const dice = adminPage.locator('#battle-log-dice');
+            await dice.uncheck();
+            await expect(adminPage.locator(`#${facts.won[0]}`)).toBeHidden();
+            const left = await adminPage.locator('#battle-log .event-outcome:visible')
+                .evaluateAll((words) => Object.fromEntries(words.map((word) => [
+                    word.closest('[id]').id,
+                    word.classList.contains('is-won') ? 'won' : 'lost',
+                ])));
+            expect(left).toEqual(facts.actions);
+            await dice.check();
 
             // Green and red, bold, on the word alone.
             const won = adminPage.locator(`#${facts.won[0]} .event-outcome`);

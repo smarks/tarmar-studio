@@ -488,6 +488,12 @@ completed = "{name} completes {working}: {roll}, a success ({mana} mana gathered
 failed_handed_back = "{name}'s {working} fails: {roll}; the {mana_returned} mana gathered is handed back ({mana_left} left; Channel {channel})"
 debt_handed_back = "{line}, and {debt_returned} comes off the debt, leaving a debt of {debt}"
 failed_spent = "{name}'s {working} fails: {roll}; the {mana} mana gathered is spent ({mana_left} left; Channel {channel})"
+# The word that says how the working came out, printed green where it succeeded
+# (the one in completed) and red where it failed (the one in failed_handed_back
+# and failed_spent). Keep each to a word its sentences use: a sentence without
+# it has it added at the end.
+completed_word = "success"
+failed_word = "fails"
 # A working whose effect the rules leave to whoever runs the fight: a Game
 # Master at a table, the AI-Game Master in its own session, so the wording
 # names neither. {magnitude} is magnitude_clause where the effect rolls dice,

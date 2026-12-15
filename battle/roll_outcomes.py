@@ -5,13 +5,17 @@ A roll somebody can win or lose ends in its outcome word: "... = 11 vs INT 9
 the roll succeeded for the figure that made it, red and bold where it failed
 (``battle/_event.html``); the word stays, so colour is never the only signal.
 A roll nobody wins or loses (damage, the fumble table, healing, a working's
-magnitude) is left plain.
+magnitude) is left plain. The lines that say what a blow, a grapple, a cast or
+a completed working came to are marked as their rolls are, so a reader who has
+switched the dice off still sees it.
 
 The outcome is read from the event's stored payload, never from its sentence:
 ``purpose`` says what the roll was for and ``outcome`` how it came out, as the
-Tarmar engine's ``emit_roll`` writes them. An event without them is plain, so
-a roll saved before outcomes were stored stays as it was, and so does every
-line of a classic battle: the classic engine hands over text alone
+Tarmar engine's ``emit_roll`` writes them, and a cast's line says whether it
+succeeded in ``success``. Where the sentence prints the outcome decides only
+which word is coloured, never whether it is green or red. An event without them
+is plain, so a roll saved before outcomes were stored stays as it was, and so
+does every line of a classic battle: the classic engine hands over text alone
 (tarmar-studio #371). Nothing here asks which rules profile wrote an event, so
 a classic line that comes to carry the two keys is marked like any other. Its
 sentence need not end in the word; where it does not, the word follows it.
@@ -19,20 +23,25 @@ sentence need not end in the word; where it does not, the word follows it.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from .models import BattleEvent
+from .true_magic_narration import WORKING
 from .wording import words
 
 #: The payload keys an outcome is read from: what a roll was for, how it came
 #: out and its total, as the engine's ``emit_roll`` writes them; on the line
-#: that says what a blow did, the number of the attack roll behind it; and on
-#: the "Movement order" line, the figures in the order they move.
+#: that says what a blow did, the number of the attack roll behind it; on the
+#: line of a cast or a completed working, whether it succeeded, and that it was
+#: a working; and on the "Movement order" line, the figures in the order they
+#: move.
 PURPOSE_KEY = "purpose"
 OUTCOME_KEY = "outcome"
 TOTAL_KEY = "total"
 ATTACK_ROLL_KEY = "attack_roll"
+CAST_SUCCEEDED_KEY = "success"
 ORDER_KEY = "order"
 
 #: The purposes of the rolls this module names.
@@ -71,17 +80,36 @@ WINNING_OUTCOMES: Mapping[str, frozenset[str]] = {
     "counter": frozenset({"gets through", "counters"}),
 }
 
+#: The engine's word for how a cast came out, by whether it succeeded: its
+#: casting roll's outcome, and what its cast line says.
+CAST_WORDS: Mapping[bool, str] = {True: "success", False: "failure"}
+
+#: The verb of the engine's grapple lines that says how each stored outcome
+#: came out. A grapple's line says it in prose ("Wulf fails to grapple Sara"),
+#: and stores the outcome of the attempt's roll under a blow's words.
+GRAPPLE_VERBS: Mapping[str, str] = {
+    "critical grapple": "grapples",
+    "hit": "holds",
+    "miss": "fails",
+    "fumble": "fumbles",
+}
+
+#: The outcomes of a grapple that take hold.
+GRAPPLES_HELD = frozenset({"critical grapple", "hit"})
+
 
 @dataclass(frozen=True)
 class MarkedOutcome:
     """A log line split at its outcome word, for the word to be marked."""
 
-    #: The line up to the word, its separator included.
+    #: The line up to the word.
     before: str
     #: The outcome word, the only part that is coloured.
     word: str
     #: Whether the roll succeeded for the figure that made it.
     won: bool
+    #: What the line says after the word.
+    after: str = ""
 
 
 def _judged(message: str, separator: str, outcome: str, purpose: str) -> MarkedOutcome:
@@ -102,14 +130,47 @@ def _judged(message: str, separator: str, outcome: str, purpose: str) -> MarkedO
     )
 
 
+def _split_at_word(message: str, spoken: Sequence[str], won: bool) -> MarkedOutcome:
+    """``message`` split at the word in it that says the outcome.
+
+    Args:
+        message: The line.
+        spoken: The words the line may say it in, the likeliest first. The
+            last place a word stands is the one marked, since a figure's and
+            a spell's names come before it. A line that holds none of them (a
+            sentence reworded since) takes the first after it.
+        won: The stored outcome.
+    """
+    for word in spoken:
+        places = list(re.finditer(rf"\b{re.escape(word)}\b", message))
+        if places:
+            start, end = places[-1].span()
+            return MarkedOutcome(message[:start], word, won, message[end:])
+    return MarkedOutcome(f"{message}{ROLL_SEPARATOR}", spoken[0], won)
+
+
+def _cast_outcome(message: str, payload: Mapping[str, object]) -> MarkedOutcome:
+    """A cast's line, or a completed working's, split at its outcome.
+
+    A cast's is the engine's line and its word. A working's is this app's
+    (``battle.true_magic_narration``), whose words are configured beside its
+    sentences; one stored before those were written is still the engine's.
+    """
+    succeeded = bool(payload[CAST_SUCCEEDED_KEY])
+    spoken = [CAST_WORDS[succeeded]]
+    if payload.get(WORKING):
+        said = words().true_magic_log
+        spoken.insert(0, said.completed_word if succeeded else said.failed_word)
+    return _split_at_word(message, spoken, succeeded)
+
+
 def marked_outcome(event: BattleEvent) -> MarkedOutcome | None:
     """The outcome ``event`` carries, or None for a line with none to mark.
 
-    Two kinds of line carry one: a roll's, and the line that says what a blow
-    did ("Wulf attacks Sara with Saber ...: hit"), which repeats its attack
-    roll's outcome and stays on screen while the dice are hidden. A grapple's
-    line also stores one, but says it in prose with no word to mark, so it is
-    left plain and the roll above it speaks.
+    A roll's line carries one, and so do the lines that say what came of it
+    and stay on screen while the dice are hidden: what a blow did ("Wulf
+    attacks Sara with Saber ...: hit"), what a grapple did ("Wulf fails to
+    grapple Sara"), and how a cast or a completed working came out.
 
     Args:
         event: The event, saved or not.
@@ -119,15 +180,21 @@ def marked_outcome(event: BattleEvent) -> MarkedOutcome | None:
         outcome, or the roll is one nobody wins or loses.
     """
     payload = event.payload or {}
+    if event.event_type == BattleEvent.ACTION and CAST_SUCCEEDED_KEY in payload:
+        return _cast_outcome(event.message, payload)
     outcome = payload.get(OUTCOME_KEY)
     if not outcome:
         return None
     if payload.get(PURPOSE_KEY) in WINNING_OUTCOMES:
         return _judged(event.message, ROLL_SEPARATOR, outcome, payload[PURPOSE_KEY])
-    if ATTACK_ROLL_KEY in payload and event.message.endswith(
-        f"{BLOW_SEPARATOR}{outcome}"
-    ):
+    if ATTACK_ROLL_KEY not in payload:
+        return None
+    if event.message.endswith(f"{BLOW_SEPARATOR}{outcome}"):
         return _judged(event.message, BLOW_SEPARATOR, outcome, ATTACK_PURPOSE)
+    if outcome in GRAPPLE_VERBS:
+        return _split_at_word(
+            event.message, [GRAPPLE_VERBS[outcome]], outcome in GRAPPLES_HELD
+        )
     return None
 
 
