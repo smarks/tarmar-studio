@@ -13,8 +13,10 @@
  * - the roster: one card per figure, down or not and its pools as the board
  *   has them;
  * - the log: the "Turn N so far" section holds the turn's unsaved events
- *   (pending_input_json's events_so_far), or is absent when there are none,
- *   and the turn's saved group holds only what was saved before it began;
+ *   (pending_input_json's events_so_far), or is absent when there are none;
+ *   the paused turn has no saved group, so that section's is the one heading
+ *   naming it; and what was filed before the first turn (a classic battle's
+ *   re-arming note) sits in the setup's own group above it (#351);
  * - the menu: the options the engine offered, in its order, with their
  *   letters; and the advance button names the awaited figure.
  *
@@ -75,7 +77,8 @@ const PLAYER = 'player';
  * played by the maker, ``fighters[AI_LINE]`` by the AI. ``aiActsFirst``: the
  * AI's figure decides and moves before the maker's is asked; ``engaged``:
  * the maker's figure is then engaged, its menu without a disengaged option;
- * ``landsHit``: the turn damages a figure and moves its pools.
+ * ``landsHit``: the turn damages a figure and moves its pools;
+ * ``reArmed``: the battle's setup holds a classic re-arming note (#351).
  */
 const CASES = [
     {
@@ -87,6 +90,7 @@ const CASES = [
         aiActsFirst: true,
         engaged: true,
         landsHit: true,
+        reArmed: false,
     },
     {
         title: 'Tarmar, the maker acts first',
@@ -97,6 +101,7 @@ const CASES = [
         aiActsFirst: false,
         engaged: false,
         landsHit: false,
+        reArmed: false,
     },
     {
         title: 'Classic Melee, the AI acts first',
@@ -107,6 +112,7 @@ const CASES = [
         aiActsFirst: true,
         engaged: false,
         landsHit: false,
+        reArmed: true,
     },
     {
         title: 'Classic Melee, the maker acts first',
@@ -117,6 +123,7 @@ const CASES = [
         aiActsFirst: false,
         engaged: false,
         landsHit: false,
+        reArmed: true,
     },
     {
         title: 'Tarmar, from a player\'s own page, the AI acts first and closes in',
@@ -127,6 +134,7 @@ const CASES = [
         aiActsFirst: true,
         engaged: true,
         landsHit: true,
+        reArmed: false,
     },
 ];
 
@@ -173,14 +181,18 @@ function looseEventTypes() {
  * engaged on that board and whether the menu holds only what an engaged
  * figure may do (by the engine's own option tables), and the saved log of
  * the turn being played (``logTurn``: the paused turn while a person is
- * awaited, else the battle's latest). Pools are keyed as the roster keys
- * them (battle.viewmodel's pool keys).
+ * awaited, else the battle's latest) and of the setup, filed before the
+ * first turn (BattleEvent.SETUP_TURN, #351), with the log's headings for
+ * both. Pools are keyed as the roster keys them (battle.viewmodel's pool
+ * keys).
  * @param {number} battleId
  * @returns {{
  *   status: string, turn: number, logTurn: number, orientation: string,
  *   awaited: ({id: number, name: string, engaged: boolean,
  *       menuEngagedOnly: boolean}|null),
- *   soFarHeading: string,
+ *   soFarHeading: string, logHeading: string, setupTurn: number,
+ *   setupHeading: string,
+ *   setup: Array<{type: string, message: string, crossing: boolean}>,
  *   figures: Array<{id: number, name: string, byHand: boolean, q: number,
  *       r: number, alive: boolean, conscious: boolean,
  *       pools: Object<string, number[]>}>,
@@ -197,10 +209,11 @@ from tarmar_engine.actions import DISENGAGED_OPTIONS, ENGAGED_OPTIONS
 from tarmar_engine.classic.options import options_for
 from tarmar_engine.combat_math import is_engaged
 from battle import control, profiles, viewmodel
-from battle.models import Battle
+from battle.models import Battle, BattleEvent
 from battle.persistence import TARMAR_PROFILE
 from battle.profiles import EVENTS_SO_FAR_KEY, PAUSED_BOARD_KEY
 from battle.turn_menu import rules_letter
+from battle.views import turn_heading
 from battle.wording import words
 battle = Battle.objects.get(pk=${battleId})
 profile = profiles.for_battle(battle)
@@ -273,6 +286,17 @@ print("truth " + json.dumps({
         else None
     ),
     "soFarHeading": words().battle_log.so_far_heading.format(turn=log_turn),
+    "logHeading": turn_heading(log_turn),
+    "setupTurn": BattleEvent.SETUP_TURN,
+    "setupHeading": turn_heading(BattleEvent.SETUP_TURN),
+    "setup": [
+        {
+            "type": event.event_type,
+            "message": event.message,
+            "crossing": bool(event.payload.get("crossing")),
+        }
+        for event in battle.events.filter(turn=BattleEvent.SETUP_TURN).order_by("sequence")
+    ],
     "figures": shown,
     "saved": {
         figure["id"]: [figure["q"], figure["r"]]
@@ -427,21 +451,36 @@ function expectLogAgrees(shown, events) {
 }
 
 /**
- * The log's group for the turn being played holds what the engine saved of
- * it, and there is no group when it saved nothing. Paused, that is only
- * what was saved before the turn began (a classic battle's re-arming line
- * at its start); the turn's own events are not saved until it ends.
+ * The log's group for ``turn`` holds ``saved``, what the engine saved under
+ * that turn, under ``heading``; there is no group when it saved nothing.
  * @param {import('@playwright/test').Page} page
- * @param {ReturnType<typeof engineTruth>} truth
+ * @param {number} turn
+ * @param {string} heading
+ * @param {Array<{type: string, message: string}>} saved
  */
-async function expectTurnGroupAgrees(page, truth) {
-    const group = page.locator(`#battle-log .turn-group[data-turn="${truth.logTurn}"]`);
-    if (!truth.log.length) {
+async function expectGroupAgrees(page, turn, heading, saved) {
+    const group = page.locator(`#battle-log .turn-group[data-turn="${turn}"]`);
+    if (!saved.length) {
         await expect(group).toHaveCount(0);
         return;
     }
     await expect(group).toHaveCount(1);
-    expectLogAgrees(await logEntries(group.locator('ol.turn-events')), truth.log);
+    await expect(group.locator('h3')).toHaveText(heading);
+    expectLogAgrees(await logEntries(group.locator('ol.turn-events')), saved);
+}
+
+/**
+ * The log's group for the turn being played holds what the engine saved of
+ * it: paused, nothing, since the turn's own events are not saved until it
+ * ends, so there is no group, and nothing saved before the turn began is
+ * filed under it (#351). The setup's group, above it, holds what was filed
+ * before the first turn.
+ * @param {import('@playwright/test').Page} page
+ * @param {ReturnType<typeof engineTruth>} truth
+ */
+async function expectTurnGroupAgrees(page, truth) {
+    await expectGroupAgrees(page, truth.logTurn, truth.logHeading, truth.log);
+    await expectGroupAgrees(page, truth.setupTurn, truth.setupHeading, truth.setup);
 }
 
 /**
@@ -466,6 +505,12 @@ async function expectPauseAgrees(page, truth) {
         await expect(soFar).toHaveCount(0);
     }
     await expectTurnGroupAgrees(page, truth);
+    // One heading names the paused turn: its "so far" section's, when the
+    // turn has done anything yet, and none when it has not (#351).
+    const headings = await page.locator('#battle-log h3').allTextContents();
+    expect(headings.map((heading) => heading.trim()).filter((heading) =>
+        heading === truth.logHeading || heading === truth.soFarHeading))
+        .toEqual(truth.soFar.length ? [truth.soFarHeading] : []);
 
     const options = page.locator('#turn-panel .turn-option');
     await expect(options).toHaveCount(truth.menu.length);
@@ -533,6 +578,11 @@ async function playCase(page, battleCase) {
     expect(truth.awaited.engaged, 'the maker\'s figure is engaged').toBe(battleCase.engaged);
     expect(truth.awaited.menuEngagedOnly, 'the menu holds only engaged options')
         .toBe(battleCase.engaged);
+    // A classic battle re-arms a figure the classic table lacks a weapon for,
+    // and files the note as its setup, not as turn 1 (#351).
+    expect(truth.setup.some((event) => event.crossing), 'the setup holds the crossing note')
+        .toBe(battleCase.reArmed);
+    expect(truth.log, 'nothing is saved under the paused turn').toEqual([]);
 
     await expectPauseAgrees(page, truth);
     await page.reload();

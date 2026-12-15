@@ -387,15 +387,19 @@ class GoldenSeedsStillFinishTest(BaseTestCase):
         )
         # The crossing note alone changed, for #867: the brawler now brings
         # a dagger the classic table has by name, so it is no longer among
-        # the re-armed (it was given the table's dagger before).
+        # the re-armed (it was given the table's dagger before). Re-pinned
+        # for #351, which files the note as the battle's setup, turn 0, not
+        # turn 1: with its turn read as 1 again the stream hashes to the
+        # earlier pin, 7d4f6ae6e5477d315c240fe6e9eb453fea983b44cf288d23c6a0bc
+        # 501cbaf2cb, so nothing else in it moved.
         self.assertEqual(
             lines[0],
-            "1|0|0|info||Re-armed from the classic weapon table: Ulfan Ashvale, "
+            "0|0|0|info||Re-armed from the classic weapon table: Ulfan Ashvale, "
             "Dorra Redfen.",
         )
         self.assertEqual(
             stream_hash(battle),
-            "7d4f6ae6e5477d315c240fe6e9eb453fea983b44cf288d23c6a0bc501cbaf2cb",
+            "4f5b416b094be67c596c7839e1ddc9dc3e827cc5a1f5c69beb8ea38c99493c38",
         )
 
 

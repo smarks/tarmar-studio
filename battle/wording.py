@@ -525,6 +525,10 @@ class BattleLogWords:
     # beneath it.
     so_far_heading: str = sentence("turn", required=("turn",))
     so_far_note: str = sentence()
+    # Each turn group's heading, and the one over the lines filed before the
+    # first turn, the battle's setup (tarmar-studio #351).
+    turn_heading: str = sentence("turn", required=("turn",))
+    setup_heading: str = sentence()
 
 
 @dataclass(frozen=True)

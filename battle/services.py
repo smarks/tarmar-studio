@@ -145,11 +145,6 @@ WINNING_TEAM_KEY = "winner_team"
 STALEMATE_KEY = "stalemate"
 VERDICT_KEYS = (WINNER_KEY, WINNING_TEAM_KEY, STALEMATE_KEY)
 
-#: The turn the crossing notes are filed under. A classic ``GameState``
-#: opens on turn 1, so the notes share it rather than inventing a turn 0 the
-#: state never had.
-OPENING_TURN = 1
-
 #: How many consecutive full turns may pass hurting nobody — no combatant's
 #: pools lower at the turn's end than at its start, and no death or collapse —
 #: before the battle is declared a stalemate rather than advanced forever
@@ -648,7 +643,9 @@ def _record_crossing(battle: Battle, roster) -> list[BattleEvent]:
     so nothing of the studio's magic crosses — the caster is rebuilt, not
     translated). Both are worth knowing and neither should be a banner that
     vanishes — they go in the battle log, where they stay as long as the
-    battle does: each note's payload carries ``{"crossing": true}``, and
+    battle does. They are the battle's setup, not turn 1's play, so they
+    carry :attr:`BattleEvent.SETUP_TURN` and the log heads them apart
+    (tarmar-studio #351). Each note's payload carries ``{"crossing": true}``, and
     :func:`restart_battle` keeps the marked rows when it clears the rest of
     the log (#288). They cannot be *rewritten* at restart because the
     pre-crossing roster they describe is not persisted — a battle created
@@ -669,7 +666,9 @@ def _record_crossing(battle: Battle, roster) -> list[BattleEvent]:
     return BattleEvent.objects.bulk_create(
         BattleEvent(
             battle=battle,
-            turn=OPENING_TURN,
+            # Filed before any turn is played: the battle's setup (#351),
+            # which the log heads apart from turn 1's play.
+            turn=BattleEvent.SETUP_TURN,
             phase=profiles.CLASSIC_LINE_PHASE,
             sequence=index,
             event_type=BattleEvent.INFO,
@@ -693,7 +692,7 @@ def _playable_state(battle: Battle, state: BattleState):
     (:func:`create_battle`) and a lobby closing over its settled seats
     (:func:`_start_locked`). Both hand over a Tarmar ``BattleState`` and get
     back whatever the battle's own profile plays, with what the crossing
-    cost filed as opening events by :func:`_record_crossing`.
+    cost filed as setup events by :func:`_record_crossing`.
 
     Written as one function on purpose: a second copy of the crossing in the
     lobby path is how the two would drift apart.
@@ -904,7 +903,7 @@ def create_battle(
     same beasts, from the same seed — and then either snapshotted as Tarmar
     state or crossed into classic figures by
     :func:`battle.classic_adaptation.classic_state`, whose losses (a weapon
-    with no classic twin, a caster's spells) are filed as opening events
+    with no classic twin, a caster's spells) are filed as setup events
     rather than announced and forgotten.
 
     Raises:
