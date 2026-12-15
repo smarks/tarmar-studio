@@ -32,13 +32,17 @@ Master), so nothing here may read them while it imports.
 
 import functools
 from collections.abc import Mapping
-from dataclasses import fields
+from dataclasses import fields, replace
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
 from tarmar_engine.engine import CASTING_DICE, SURVIVAL_SAVE_DICE
 
-from characters.constants import CORE_ATTRIBUTE_FIELDS
+from characters.constants import (
+    CORE_ATTRIBUTE_FIELDS,
+    MINOR_INJURY_ROLL_PENALTY,
+    SEVERE_INJURY_ROLL_PENALTY,
+)
 from characters.equipment_rules import equipment_rules
 from characters.rules import (
     LITERACY_ATTRIBUTE,
@@ -50,12 +54,13 @@ from characters.skills import ARCANE_SKILL_NAME
 from common.number_words import number_in_words
 from common.prose_list import listed_in_words
 from common.roles import with_role_names
+from common.signed_numbers import signed
 from reference.rules_file import derived_from_rules
 
 if TYPE_CHECKING:
     # Only for annotations: this module is imported where there are no
     # Django settings (the command-line Games Master).
-    from characters.refusal_words import HelpTextWords
+    from characters.refusal_words import HelpTextWords, InjuryTableWords
 
 #: What ends the ``[help_text]`` key of an entry that states no number a rules
 #: file holds: ``body_help`` is the help beside Body, whole.
@@ -458,3 +463,27 @@ def help_text() -> Mapping[str, str]:
     if wording not in built:
         built[wording] = _build_help(*wording)
     return built[wording]
+
+
+def injury_table_words() -> "InjuryTableWords":
+    """The injury table's words with its two rows' penalties filled in (#372).
+
+    One source for the sheet's readout and the export's table; the row that
+    says where the pools stand now is ``CurrentCondition.state``.
+
+    Returns:
+        The configured ``[injury_table]`` words, ``minus_one_row`` and
+        ``minus_two_row`` ready to print.
+    """
+    from characters.refusal_words import refusal_words
+
+    words = refusal_words().injury_table
+    return replace(
+        words,
+        minus_one_row=words.minus_one_row.format(
+            penalty=signed(MINOR_INJURY_ROLL_PENALTY)
+        ),
+        minus_two_row=words.minus_two_row.format(
+            penalty=signed(SEVERE_INJURY_ROLL_PENALTY)
+        ),
+    )

@@ -140,11 +140,14 @@ class GenerateCharacterMarkdownTest(TestCase):
         # Body 40.
         self.assertIn("### Injury Thresholds", md)
         self.assertIn("| As a pool falls | Fatigue | Body |", md)
-        self.assertIn("| -1 to all rolls at or below | 30 | 20 |", md)
+        self.assertIn("| −1 to most rolls at or below | 30 | 20 |", md)
         self.assertIn("| Unconscious at | 0 | 0 |", md)
         self.assertIn("| Survival save each turn at or below | -30 | -20 |", md)
         self.assertIn("| Saves penalized at or below | -60 | -40 |", md)
         self.assertIn("3d6 <= 15 (CON)", md)
+        # Which rolls the penalty counts against (#372).
+        self.assertIn("\nBeing hurt counts against initiative", md)
+        self.assertNotIn("all rolls", md)
 
     def test_the_survival_save_is_the_engines_dice(self):
         """The export names the dice the engine rolls the save on (#168)."""
@@ -169,7 +172,7 @@ class GenerateCharacterMarkdownTest(TestCase):
             fatigue_roll=2,
         )
         md = generate_character_markdown(tiny)
-        self.assertIn("| -1 to all rolls at or below | - | - |", md)
+        self.assertIn("| −1 to most rolls at or below | - | - |", md)
 
     def test_includes_physical_description(self):
         """Verify markdown includes physical description."""

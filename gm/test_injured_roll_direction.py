@@ -19,6 +19,7 @@ from unittest.mock import patch
 from characters.refusal_words import game_master_call_note
 from common.test_helpers import create_character
 
+from .character_sheet import CharacterSheet, pools_line
 from .engine import MODE_AIDE, MODE_PLAY
 from .refusal_words import refusal_words
 from .test_aide_roll_condition import hurt_to
@@ -55,6 +56,17 @@ class InjuredCharacterTestCase(ExecutorTestCase):
         outcome, yielded, _model, _turn = self.play(plan(*actions))
         rejected = [event for event in yielded if event.kind == events.PLAN_REJECTED]
         return outcome, rejected
+
+
+class TheHurtCharactersLineTest(InjuredCharacterTestCase):
+    """The prompt's own words for an injury, which the sheet's rewording
+    (#372) leaves as they are until the behaviour checks are run on new ones."""
+
+    def test_the_prompt_says_what_its_own_injury_table_says(self):
+        self.assertTrue(pools_line(self.dain).endswith("(-1 to all rolls)"))
+        self.assertEqual(
+            CharacterSheet.from_character(self.dain).condition, "-1 to all rolls"
+        )
 
 
 class ABackwardsDirectionIsNoBonusTest(InjuredCharacterTestCase):

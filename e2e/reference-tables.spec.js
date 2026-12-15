@@ -9,6 +9,7 @@
  */
 
 const { test, expect } = require('./fixtures');
+const { SMALL_PHONE_SCREEN, inEitherFont } = require('./phone-layout');
 
 const SKILL_TRACKS_PATH =
     '/tarmar/reference/public-rules/characters/prior-experience/skill-tracks/';
@@ -44,7 +45,86 @@ async function widestHorizontalOverflow(page) {
     });
 }
 
+const RULES_INDEX_PATH = '/tarmar/reference/';
+const PUBLIC_RULES_PATH = `${RULES_INDEX_PATH}public-rules/`;
+/** The phones every rules page is held to. */
+const PHONE_WIDTHS = [SMALL_PHONE_SCREEN.width, 375];
+/** The least of its cell a piece of text that wraps must spread across. */
+const LEAST_SHARE_OF_CELL = 0.5;
+
+/**
+ * Every public rules page, read from the links the pages themselves show.
+ * @param {import('@playwright/test').Page} page
+ * @returns {Promise<string[]>}
+ */
+async function publicRulesPages(page) {
+    await page.goto(RULES_INDEX_PATH);
+    const paths = await page.evaluate(
+        prefix => [...document.querySelectorAll('a[href]')]
+            .map(link => new URL(link.href).pathname)
+            .filter(path => path.startsWith(prefix)),
+        PUBLIC_RULES_PATH
+    );
+    return [...new Set(paths)].sort();
+}
+
+/**
+ * The cells whose words are squeezed into a column narrower than the cell.
+ *
+ * A sentence with a link in it is three pieces. Laid out as text, a piece that
+ * wraps runs to the cell's edge; laid out as columns side by side, each piece
+ * wraps in its own sliver.
+ * @param {import('@playwright/test').Page} page
+ * @returns {Promise<string[]>} the start of each such cell's text
+ */
+async function crushedCells(page) {
+    return page.evaluate(leastShare => {
+        const crushed = [];
+        for (const cell of document.querySelectorAll('.content td')) {
+            const style = getComputedStyle(cell);
+            const room = cell.clientWidth
+                - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+            const pieces = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+            while (pieces.nextNode()) {
+                const range = document.createRange();
+                range.selectNodeContents(pieces.currentNode);
+                const lines = new Set(
+                    [...range.getClientRects()].map(line => Math.round(line.top))
+                );
+                const spread = range.getBoundingClientRect().width;
+                if (lines.size > 2 && spread < room * leastShare) {
+                    crushed.push(cell.textContent.trim().slice(0, 60));
+                    break;
+                }
+            }
+        }
+        return crushed;
+    }, LEAST_SHARE_OF_CELL);
+}
+
 test.describe('Reference rules tables', () => {
+    for (const width of PHONE_WIDTHS) {
+        test(`every rules page fits a phone ${width} pixels wide`, async ({ page }) => {
+            test.slow();
+            await page.setViewportSize({ width, height: SMALL_PHONE_SCREEN.height });
+            const paths = await publicRulesPages(page);
+            expect(paths.length).toBeGreaterThan(20);
+            for (const path of paths) {
+                await page.goto(path);
+                await inEitherFont(page, async font => {
+                    expect.soft(
+                        await widestHorizontalOverflow(page),
+                        `${path} scrolls sideways${font}`
+                    ).toBeLessThanOrEqual(1);
+                    expect.soft(
+                        await crushedCells(page),
+                        `${path} crushes a cell${font}`
+                    ).toEqual([]);
+                });
+            }
+        });
+    }
+
     test('skill-track table is annotated with its columns', async ({ page }) => {
         await page.goto(SKILL_TRACKS_PATH);
         const table = page.locator('.content table').first();

@@ -878,8 +878,8 @@ wheels = [
 
 [[package]]
 name = "tarmar-engine"
-version = "0.9.31"
-source = { git = "https://github.com/smarks/tarmar-engine.git?rev=v0.9.31#9c07dba23888f31c5c46ba0ab0baa2af23672c94" }
+version = "0.9.32"
+source = { git = "https://github.com/smarks/tarmar-engine.git?rev=v0.9.32#daf3e1b45381c3a35311838a1952aa66857dc00c" }
 dependencies = [
     { name = "hexarena" },
     { name = "tarmar-rules" },
@@ -943,7 +943,7 @@ requires-dist = [
     { name = "origami-common", git = "https://github.com/smarks/origami-common.git?rev=v0.2.3" },
     { name = "python-dotenv", specifier = ">=1.0.0" },
     { name = "speak-friend", git = "https://github.com/smarks/speak-friend.git" },
-    { name = "tarmar-engine", git = "https://github.com/smarks/tarmar-engine.git?rev=v0.9.31" },
+    { name = "tarmar-engine", git = "https://github.com/smarks/tarmar-engine.git?rev=v0.9.32" },
     { name = "tarmar-rules", git = "https://github.com/smarks/tarmar-rules.git?rev=v0.4.0" },
     { name = "weasyprint", specifier = ">=70.0" },
     { name = "whitenoise", specifier = ">=6.11.0" },

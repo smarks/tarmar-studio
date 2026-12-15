@@ -58,9 +58,9 @@ class CurrentPoolsModelTest(BaseTestCase):
 
     def test_the_bands_follow_the_injury_table(self):
         self.assertEqual(self.condition_at(29, 40).roll_penalty, -1)
-        self.assertEqual(self.condition_at(29, 40).state, "-1 to all rolls")
+        self.assertEqual(self.condition_at(29, 40).state, "−1 to most rolls")
         self.assertEqual(self.condition_at(30, 40).roll_penalty, 0)
-        self.assertEqual(self.condition_at(59, 5).state, "-2 to all rolls")
+        self.assertEqual(self.condition_at(59, 5).state, "−2 to most rolls")
         self.assertEqual(self.condition_at(1, 40).roll_penalty, -2)
 
     def test_either_pool_at_zero_is_unconscious(self):
@@ -145,7 +145,7 @@ class RecordFightTest(BaseTestCase):
         self.assertEqual(entry["old"], "Fatigue 59/59, Body 40/40")
         self.assertEqual(
             entry["new"],
-            "Fatigue 29/59, Body 38/40 (-1 to all rolls), "
+            "Fatigue 29/59, Body 38/40 (−1 to most rolls), "
             "at the end of Wolf Road, turn 3",
         )
         self.assertEqual(entry["by"], "system")
@@ -374,7 +374,7 @@ class SheetShowsCurrentPoolsTest(BaseTestCase):
         response = self.client.get(self.url)
         self.assertContains(response, '<strong id="current-fatigue">29</strong> / 59')
         self.assertContains(response, '<strong id="current-body">40</strong> / 40')
-        self.assertContains(response, "-1 to all rolls")
+        self.assertContains(response, "−1 to most rolls")
         self.assertNotContains(response, 'class="current-pool-input"')
         # The line that said the sheet does not track damage is gone with the gap.
         self.assertNotContains(response, "Damage is not tracked here")
@@ -413,12 +413,12 @@ class ExportCarriesCurrentPoolsTest(BaseTestCase):
     def test_markdown_prints_them(self):
         markdown = generate_character_markdown(self.character)
         self.assertIn(
-            "- **Now:** Fatigue 29/59, Body 35/40 (-1 to all rolls)\n", markdown
+            "- **Now:** Fatigue 29/59, Body 35/40 (−1 to most rolls)\n", markdown
         )
         self.character.free_spell_points = 5
         self.character.mana_spent = 2
         self.assertIn(
-            "- **Now:** Fatigue 29/59, Body 35/40 (-1 to all rolls); Mana 3/5",
+            "- **Now:** Fatigue 29/59, Body 35/40 (−1 to most rolls); Mana 3/5",
             generate_character_markdown(self.character),
         )
         self.assertNotIn("current damage is not tracked", markdown)

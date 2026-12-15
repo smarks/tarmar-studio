@@ -15,6 +15,7 @@ from tarmar_engine.engine import SURVIVAL_SAVE_DICE
 from battle.magic_rules import magic_schools
 from common.helpers import column_length, whole_number
 from common.roles import DM, GAME_MASTER
+from common.signed_numbers import signed
 
 from .constants import (
     ATTRIBUTE_BONUS_FIELDS,
@@ -482,7 +483,7 @@ class PoolReading:
 
     @property
     def roll_penalty(self) -> int:
-        """The table's -1 or -2 to all rolls, or 0; 0 again once at or below 0."""
+        """The table's -1 or -2, or 0; 0 again once at or below 0."""
         if self.current <= 0:
             return 0
         if self.current <= self.thresholds["minus_two_at"]:
@@ -517,8 +518,9 @@ class CurrentCondition:
         body: Current Body.
         body_maximum: Body's starting value.
         conscious: Both pools above 0.
-        roll_penalty: -1 or -2 to all rolls, or 0 (0 as well while
-            unconscious, when the character takes no rolls for it to touch).
+        roll_penalty: -1 or -2 on the rolls injury-thresholds-death.md lists
+            as counting being hurt, or 0 (0 as well while unconscious, when
+            the character takes no rolls for it to touch).
         survival_save_penalty: ``None`` when no survival save is due, else
             its penalty (0 while unpenalized).
         survival_save_target: The CON the save rolls
@@ -591,9 +593,12 @@ class CurrentCondition:
             self.fatigue, self.fatigue_maximum, self.body, self.body_maximum
         )
 
-    @property
-    def state(self) -> str:
-        """The injury table's row for these pools, in words."""
+    def state_saying(self, roll_penalty_text: str) -> str:
+        """The injury table's row for these pools, in words.
+
+        Args:
+            roll_penalty_text: What to say while a roll penalty applies.
+        """
         if not self.alive:
             return "dead"
         if self.survival_save_penalty is not None:
@@ -608,12 +613,25 @@ class CurrentCondition:
         if not self.conscious:
             return "unconscious"
         if self.roll_penalty:
-            return f"{self.roll_penalty} to all rolls"
+            return roll_penalty_text
         return "unhurt" if self.unhurt else "hurt, no penalty yet"
 
     @property
+    def state(self) -> str:
+        """The table's row as the sheet and its export say it: "−1 to most rolls".
+
+        Being hurt does not count against every roll (Spencer's ruling of
+        2026-12-15, #372).
+        """
+        return self.state_saying(
+            refusal_words().injury_table.roll_penalty.format(
+                penalty=signed(self.roll_penalty)
+            )
+        )
+
+    @property
     def summary(self) -> str:
-        """``Fatigue 27/44, Body 30/30 (-1 to all rolls)``."""
+        """``Fatigue 27/44, Body 30/30 (−1 to most rolls)``."""
         return f"{self.pools} ({self.state})"
 
 
@@ -1517,9 +1535,9 @@ class Character(models.Model):
 
         Source: ``reference/content/public-rules/characters/injury-thresholds-death.md``.
         A pool (Fatigue or Body) at or below half its starting value costs −1 on
-        all rolls while it is still above 5; from 5 down to 1 the penalty is −2;
-        0 is unconscious; at minus half the starting value the character makes a
-        survival save (3d6 ≤ CON) every turn; past minus the full starting value
+        the rolls the page lists while it is still above 5; from 5 down to 1 the
+        penalty is −2; 0 is unconscious; at minus half the starting value the
+        character makes a survival save (3d6 ≤ CON) every turn; past minus the full starting value
         those saves are penalized by how far past the threshold they are.
 
         Rounding (the md gives only the even example Body 30): each threshold is

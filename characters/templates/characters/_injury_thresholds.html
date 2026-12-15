@@ -17,6 +17,7 @@ turn commits, and a Game Master (`can_set_pools`) may set them here, saved when
 an input loses focus like every other field on the sheet. Spent Mana stays spent
 the same way (`character`, for a character with a Mana Pool).
 {% endcomment %}
+{% injury_table_words as injury_words %}
 {% if not thresholds %}
 <p class="injury-unknown" id="injury-unknown">Recorded once the attributes and the Fatigue roll are in.</p>
 {% else %}
@@ -94,12 +95,12 @@ the same way (`character`, for a character with a Mana Pool).
     </thead>
     <tbody>
         <tr>
-            <th>&minus;1 to all rolls at or below</th>
+            <th>{{ injury_words.minus_one_row }}</th>
             <td id="injury-fatigue-minus_one_at">{{ thresholds.fatigue.minus_one_at|default:"—" }}</td>
             <td id="injury-body-minus_one_at">{{ thresholds.body.minus_one_at|default:"—" }}</td>
         </tr>
         <tr>
-            <th>&minus;2 to all rolls from</th>
+            <th>{{ injury_words.minus_two_row }}</th>
             <td id="injury-fatigue-minus_two_at">{{ thresholds.fatigue.minus_two_at }}</td>
             <td id="injury-body-minus_two_at">{{ thresholds.body.minus_two_at }}</td>
         </tr>
@@ -125,5 +126,10 @@ the same way (`character`, for a character with a Mana Pool).
     <span id="injury-fatigue-survival_save_target">{{ thresholds.fatigue.survival_save_target }}</span>
     (CON), penalized past the last row by how far past it you are.
     Whichever pool is worse governs.
+</p>
+{# Which rolls the penalty counts against, as Spencer ruled it (#372). #}
+<p class="injury-note" id="injury-counts-against">
+    {{ injury_words.counts_against }}
+    <a href="{% url 'reference:view' 'public-rules/characters/injury-thresholds-death' %}">{{ injury_words.rules_link }}</a>.
 </p>
 {% endif %}

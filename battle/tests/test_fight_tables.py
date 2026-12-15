@@ -1,0 +1,1260 @@
+"""Every table the engine rolls against is on a rules page, and agrees (#370).
+
+A Game Master with the rules pages and dice should get the engine's numbers.
+Two things could break that: a page and the engine drifting apart, and the
+engine gaining a roll or a number no page states. This module guards the
+tables #370 added against the first and the whole engine against the second.
+The tables that were on a page already are guarded where they were:
+``test_rules_drift.py``, ``test_dice_fidelity.py`` and, for the weapon, armour
+and skill tables, ``characters/tests/``.
+
+``fight-tables.toml`` names the page of each roll and number.
+"""
+
+import ast
+import math
+import re
+import tomllib
+from dataclasses import replace
+from functools import cache
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+from unittest import mock
+
+import tarmar_engine
+import tarmar_rules
+from django.test import SimpleTestCase
+from tarmar_engine.magic import RollUnderRule
+from tarmar_engine.movement import in_hand_to_hand
+from tarmar_engine.profile import TarmarProfile
+from tarmar_engine.reactions import TarmarReactions
+from tarmar_engine.resolution import applied_armour_stops
+from tarmar_rules import combat as combat_rules
+
+from battle import services
+from battle.adaptation import beast_attack, beast_movement_modifier
+from battle.engine import combat_math, engine, hexes
+from battle.engine.state import (
+    BARE_HANDED_DAMAGE_TABLE,
+    BODY_POOL,
+    BattleState,
+    CombatantState,
+    RunawayState,
+    WeaponState,
+    bare_handed_damage,
+)
+from battle.spells import DODGE_DEX_CHECK_PENALTY, SPELLS
+from characters.equipment_rules import equipment_catalog
+from characters.models import Character
+from characters.weapon_skill import (
+    ARCHERY_SKILL,
+    resolve_weapon_skill,
+    weapon_skill_name,
+)
+from reference.markdown_tables import table_rows_under_heading
+from reference.paths import PUBLIC_RULES_DIR
+from reference.tests.test_rules_links import rendered_page, target_of
+
+from .magic_fixtures import DEFAULT_MAGIC_RULES
+from .test_engine import ScriptedRoller, duel_state
+from .test_state import make_combatant
+
+FIGHT_TABLES_FILE = Path(__file__).parent / "fight-tables.toml"
+FIGHT_TABLES: dict[str, Any] = tomllib.loads(FIGHT_TABLES_FILE.read_text())
+
+PUBLIC_RULES_PATH = "public-rules"
+ACTION_OPTIONS = "combat/action-options"
+ATTACK_ROLLS = f"{ACTION_OPTIONS}/attack-rolls"
+MODIFIERS = f"{ACTION_OPTIONS}/dex-adjustments"
+SITUATIONS = f"{ACTION_OPTIONS}/special-combat-situations"
+GRAPPLING = f"{ACTION_OPTIONS}/hand-to-hand-and-grappling"
+TURN_SEQUENCE = "combat/turn-sequence"
+INJURY = "characters/injury-thresholds-death"
+CASTING = "magic/casting-spells"
+SPELL_PAGE = "magic/spell-descriptions"
+
+
+def page_text(page: str) -> str:
+    """A public rules page's markdown, by its path without the suffix."""
+    return (PUBLIC_RULES_DIR / f"{page}.md").read_text()
+
+
+def prose(page: str) -> str:
+    """A page's markdown with every run of white space made one space."""
+    return " ".join(page_text(page).split())
+
+
+def body_rows(page: str, heading: str) -> list[list[str]]:
+    """The rows of the first table under ``heading``, its header dropped."""
+    return table_rows_under_heading(page_text(page), heading)[1:]
+
+
+def number(cell: str) -> int:
+    """The signed whole number a cell holds, whichever minus it is typed with."""
+    return int(cell.replace("−", "-"))
+
+
+def spell_name(key: str) -> str:
+    """A catalog spell's name as the page's table has it: the element left off."""
+    spell = SPELLS[key]
+    if spell.element is not None:
+        return spell.name.split()[-1]
+    return "Shield (Protection)" if spell.name == "Shield" else spell.name
+
+
+def run_action(state: BattleState, action: str, actor: CombatantState) -> list[dict]:
+    """Have ``actor`` take one of the runner's actions; the events it logs."""
+    events: list[dict] = []
+    runner = engine.TurnRunner(state, ScriptedRoller(), events.append)
+    getattr(runner, action)(actor)
+    return events
+
+
+def attacked(events: list[dict]) -> list[int]:
+    """The figures the logged attacks were aimed at, one entry for each attack."""
+    return [
+        event["payload"]["target"]
+        for event in events
+        if event["event_type"] == "action" and "attack_roll" in event["payload"]
+    ]
+
+
+class SpellTablesTest(SimpleTestCase):
+    """spell-descriptions.md's Spells in a Fight, casting-spells.md's aim table."""
+
+    def setUp(self) -> None:
+        self.rows = {
+            row[0]: (row[1], row[2])
+            for row in body_rows(SPELL_PAGE, "## Spells in a Fight")
+        }
+        self.waiting = FIGHT_TABLES["waiting"]["spell_damage"]
+
+    def _documented(self, key: str) -> tuple[str, str]:
+        """The effect and armour cells the catalog's numbers call for."""
+        spell = SPELLS[key]
+        if spell.heals:
+            return f"Restores {spell.damage} Fatigue, never past the full amount", "—"
+        if spell.damage is not None:
+            pool = "Body" if spell.damage_pool == BODY_POOL else "Fatigue"
+            armour = "No help" if spell.ignores_armour else "Its stops come off"
+            return f"{spell.damage} damage to {pool}", armour
+        if spell.tn_bonus:
+            return f"+{spell.tn_bonus} to the Target Number", "—"
+        return f"−{spell.attacker_penalty} to hit the caster", "—"
+
+    def test_every_spell_with_a_number_is_in_the_table_as_the_engine_has_it(self):
+        expected = {
+            spell_name(key): self._documented(key)
+            for key, spell in SPELLS.items()
+            if not spell.generic_counter and spell_name(key) not in self.waiting
+        }
+        self.assertEqual(self.rows, expected)
+
+    def test_the_spells_waiting_on_a_ruling_are_still_spells(self):
+        self.assertLessEqual(set(self.waiting), {spell_name(key) for key in SPELLS})
+
+    def test_a_burst_ends_the_wait_for_balls_numbers(self):
+        # #368 gives the engine's Ball a ``burst``. The page owes its table then.
+        self.assertIsNone(
+            getattr(SPELLS["fire_ball"], "burst", None),
+            "Ball bursts now: write its row and drop it from fight-tables.toml",
+        )
+
+    def test_wound_takes_body_and_leaves_fatigue(self):
+        self.assertIn(
+            "straight from Body and leaves Fatigue alone",
+            prose(SPELL_PAGE),
+        )
+        state = duel_state()
+        caster, target = state.by_id(1), state.by_id(2)
+        caster.mana = caster.max_mana = 3
+        caster.spells, caster.spell_skill_levels = ["wound"], {"wound": 1}
+        caster.chosen_spell, caster.chosen_target = "wound", 2
+        engine.TurnRunner(
+            state, ScriptedRoller([[3, 3, 3], [5]]), lambda _: None
+        ).cast_spell(caster)
+        self.assertEqual(target.body, target.max_body - 5)
+        self.assertEqual(target.fatigue, target.max_fatigue)
+
+    def test_a_dodge_spoils_the_aim_by_what_the_pages_say(self):
+        """Spencer's ruling on D6, #372: Dodge works against aimed spells."""
+        stated = re.search(
+            r"takes DODGE\*\* is harder to aim at: take (\d+) off the DEX you roll "
+            r"against\. With DEX (\d+) you need 3d6 ≤ (\d+)",
+            prose(CASTING),
+        )
+        assert stated is not None
+        less, dexterity, needed = (int(group) for group in stated.groups())
+        self.assertEqual(less, DODGE_DEX_CHECK_PENALTY)
+        self.assertEqual(self._aim_target(), dexterity)
+        self.assertEqual(self._aim_target(dodging=True), needed)
+        self.assertEqual(self._aim_target(defending=True), dexterity)
+        effects = {
+            row[2]: row[3] for row in body_rows(SITUATIONS, "## Defending and Dodging")
+        }
+        self.assertEqual(number(effects["Aimed spells"].split()[0]), -less)
+        self.assertIn(
+            f"{less} off a caster's roll to aim a spell at you", prose(ACTION_OPTIONS)
+        )
+
+    def test_mastery_does_not_lower_the_cost(self):
+        """Spencer's ruling on D7, #372: no discount until there are numbers."""
+        page = prose("magic/spell-mastery")
+        self.assertIn(
+            "a spell costs mana equal to its own level at every mastery", page
+        )
+        self.assertNotRegex(page, r"(?i)reduced")
+        spell = SPELLS["fire_bolt"]
+        for mastery in range(1, 6):
+            state = duel_state()
+            caster = state.by_id(1)
+            caster.mana = caster.max_mana = 9
+            caster.spells = ["fire_bolt"]
+            caster.spell_skill_levels = {"fire_bolt": mastery}
+            caster.chosen_spell, caster.chosen_target = "fire_bolt", 2
+            run_action(state, "cast_spell", caster)
+            self.assertEqual(caster.mana, 9 - spell.level, mastery)
+
+    def test_the_anchor_roll_is_the_same_however_long_a_runaway_lasts(self):
+        """Spencer's ruling on D19, #372: no round's roll is harder than the last."""
+        page = prose("magic/runaway")
+        stated = re.search(
+            r"\*\*Anchor Roll:\*\*.*?rolling (\d+d\d+) ≤ (\w+)\. "
+            r"The roll is the same every round",
+            page,
+        )
+        assert stated is not None, page
+        self.assertNotIn("harder", page)
+        runaway = DEFAULT_MAGIC_RULES.runaway
+        assert runaway is not None
+        self.assertEqual(
+            runaway.self_anchor,
+            RollUnderRule(dice=stated.group(1), attribute=stated.group(2)),
+        )
+        targets = []
+        for turns_running in (0, 1, 9):
+            state = duel_state()
+            caster = state.by_id(1)
+            caster.chosen_anchor = caster.combatant_id
+            caster.runaway = RunawayState(
+                spell_key="fire_missile",
+                original_cost=1,
+                turns_running=turns_running,
+            )
+            events: list[dict] = []
+            runner = engine.TurnRunner(
+                state,
+                ScriptedRoller([[6, 6, 6]]),
+                events.append,
+                profile=TarmarProfile(magic=DEFAULT_MAGIC_RULES),
+            )
+            runner.anchor_runaway(caster)
+            (anchor,) = [e["payload"] for e in events if e["event_type"] == "roll"]
+            targets.append(anchor["target_number"])
+        self.assertEqual(targets, [caster.wisdom] * 3)
+
+    def test_the_continuing_spells_are_named(self):
+        self.assertIn("Shield and Blur are continuing spells", prose(SPELL_PAGE))
+        self.assertEqual(
+            {spell.name for spell in SPELLS.values() if spell.continuing},
+            {"Shield", "Blur"},
+        )
+
+    def test_the_aim_table_names_every_damaging_spell(self):
+        documented = {
+            name: cells[1] == "Yes"
+            for cells in body_rows(CASTING, "## Aiming a Spell")
+            for name in cells[0].split(", ")
+        }
+        expected = {
+            spell_name(key): spell.targeted
+            for key, spell in SPELLS.items()
+            if spell.damage is not None and not spell.heals
+        }
+        self.assertEqual(documented, expected)
+
+    def _aim_target(self, **defender_fields: object) -> int:
+        """The number a Fire Missile is aimed against at this defender."""
+        state = duel_state()
+        caster, defender = state.by_id(1), state.by_id(2)
+        caster.mana = caster.max_mana = 1
+        caster.spells, caster.spell_skill_levels = ["fire_missile"], {"fire_missile": 1}
+        caster.chosen_spell, caster.chosen_target = "fire_missile", 2
+        for field, value in defender_fields.items():
+            setattr(defender, field, value)
+        events = run_action(state, "cast_spell", caster)
+        (aim,) = [e for e in events if e["payload"].get("purpose") == "spell aim"]
+        self.assertEqual(caster.mana, 0)
+        return aim["payload"]["target_number"]
+
+    def test_what_the_page_says_makes_no_difference_to_an_aim_makes_none(self):
+        page = prose(CASTING)
+        plain = self._aim_target()
+        self.assertEqual(plain, 12, "3d6 ≤ the caster's own DEX")
+        for phrase, fields in {
+            "how far away the target is": {"q": 6},
+            "striking from the side or the rear": {"facing": 0},
+            "the target's DEX, and the bonus its shield gives": {
+                "dexterity": 18,
+                "shield_bonus": 3,
+            },
+            "- Blur": {"active_spells": ["blur"]},
+        }.items():
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, page)
+                self.assertEqual(self._aim_target(**fields), plain)
+
+    def test_a_spell_that_misses_has_cost_its_mana(self):
+        self.assertIn(
+            "A spell that forms and then misses has still cost its mana", prose(CASTING)
+        )
+        # 18 misses any DEX under it; _aim_target asserts the mana is gone.
+        state = duel_state()
+        caster = state.by_id(1)
+        caster.mana = caster.max_mana = 1
+        caster.spells, caster.spell_skill_levels = ["fire_missile"], {"fire_missile": 1}
+        caster.chosen_spell, caster.chosen_target = "fire_missile", 2
+        events: list[dict] = []
+        engine.TurnRunner(
+            state, ScriptedRoller([[3, 3, 3], [6, 6, 6]]), events.append
+        ).cast_spell(caster)
+        self.assertEqual(caster.mana, 0)
+        self.assertEqual(state.by_id(2).fatigue, state.by_id(2).max_fatigue)
+
+    def test_an_unconscious_casters_spells_end_in_phase_two(self):
+        self.assertIn(
+            "An unconscious caster cannot renew, so their spells end in the next "
+            "Phase 2",
+            prose(CASTING),
+        )
+        state = duel_state()
+        caster = state.by_id(1)
+        caster.mana, caster.active_spells, caster.conscious = 9, ["blur"], False
+        engine.TurnRunner(state, ScriptedRoller(), lambda _: None).phase_renew_spells()
+        self.assertEqual(caster.active_spells, [])
+
+
+class AttackTablesTest(SimpleTestCase):
+    """The attack rows attack-rolls.md and dex-adjustments.md gained."""
+
+    def test_missile_range_in_hexes(self):
+        bands = body_rows(MODIFIERS, "## Range (Missile Weapons)")
+        *closed, continuing = bands
+        last = 0
+        for _megahexes, penalty, span in closed:
+            low, high = (int(end) for end in span.split("–"))
+            self.assertEqual(low, last + 1, "the bands leave no hex out")
+            for distance in range(low, high + 1):
+                self.assertEqual(
+                    hexes.missile_range_penalty(distance), number(penalty), distance
+                )
+            last = high
+        step_match = re.fullmatch(r"−1 per (\d+) hexes", continuing[2])
+        assert step_match is not None, continuing
+        step = int(step_match.group(1))
+        final_penalty = number(closed[-1][1])
+        for distance in (last + 1, last + step):
+            self.assertEqual(hexes.missile_range_penalty(distance), final_penalty - 1)
+        self.assertEqual(
+            hexes.missile_range_penalty(last + step + 1), final_penalty - 2
+        )
+        self.assertIn(
+            f"A megahex of range is {hexes.HEXES_PER_MEGAHEX_STEP} hexes",
+            page_text(MODIFIERS),
+        )
+
+    def test_side_and_rear_count_for_a_shot(self):
+        self.assertIn(
+            "side and rear bonuses count for a shot or a throw", prose(MODIFIERS)
+        )
+        archer = make_combatant(1, weapon=services._catalog_weapon("longbow"))
+        bonuses = {}
+        for facing in range(6):
+            target = make_combatant(2, q=5, r=0, facing=facing)
+            numbers = combat_math.attack_numbers(archer, target, ranged=True)
+            bonuses[numbers.arc] = numbers.situational
+        self.assertEqual(
+            bonuses,
+            {"front": 0, "side": hexes.SIDE_HEX_BONUS, "rear": hexes.REAR_HEX_BONUS},
+        )
+
+    def test_a_large_figure_is_measured_to_its_nearest_hex(self):
+        self.assertIn("count the distance between the two nearest", prose(MODIFIERS))
+        small, large = make_combatant(1), make_combatant(2, q=4, r=0, size_hexes=7)
+        self.assertEqual(
+            combat_math.attack_numbers(small, large).distance,
+            min(hexes.distance(small.position, cell) for cell in large.footprint),
+        )
+
+    def test_a_prone_enemy_is_struck_as_from_the_rear(self):
+        rows = dict(body_rows(MODIFIERS, "## Positional Advantage"))
+        (prone_row,) = [name for name in rows if "prone or crawling" in name]
+        state = duel_state()
+        attacker, defender = state.by_id(1), state.by_id(2)
+        for ranged in (False, True):
+            for facing in range(6):
+                defender.facing, defender.prone = 3, False
+                standing = combat_math.attack_numbers(
+                    attacker, defender, ranged=ranged
+                ).bonus
+                defender.facing, defender.prone = facing, True
+                down = combat_math.attack_numbers(
+                    attacker, defender, ranged=ranged
+                ).bonus
+                self.assertEqual(down - standing, number(rows[prone_row]), facing)
+
+    def test_off_balance_takes_what_the_pages_say(self):
+        stated = re.findall(
+            r"off-balance \(−(\d+) to (?:your|their) next action\)",
+            prose(ATTACK_ROLLS) + " " + prose(GRAPPLING),
+        )
+        self.assertEqual(len(stated), 3)
+        bonuses = []
+        for off_balance in (False, True):
+            state = duel_state()
+            attacker = state.by_id(1)
+            attacker.chosen_target, attacker.off_balance = 2, off_balance
+            events = run_action(state, "melee_attack", attacker)
+            (blow,) = [e["payload"] for e in events if "attack_roll" in e["payload"]]
+            bonuses.append(blow["to_hit_bonus"])
+        self.assertEqual({int(each) for each in stated}, {bonuses[0] - bonuses[1]})
+        self.assertEqual(
+            combat_math.OFF_BALANCE_PENALTY, -combat_rules.OFF_BALANCE_PENALTY
+        )
+
+    def test_a_beast_in_hand_to_hand_has_neither_modifier(self):
+        self.assertIn("with no +4 and no −4", prose(MODIFIERS))
+        state = duel_state()
+        figure, beast = state.by_id(1), state.by_id(2)
+        beast.is_beast, beast.hth_with, figure.hth_with = True, [1], [2]
+        beast.chosen_target = 1
+        self.assertFalse(in_hand_to_hand(state, beast))
+        events = run_action(state, "melee_attack", beast)
+        (blow,) = [e for e in events if "attack_roll" in e["payload"]]
+        self.assertEqual(
+            blow["payload"]["to_hit_bonus"],
+            combat_rules.attribute_bonus(beast.dexterity),
+        )
+
+    def test_plate_cracking_rounds_what_still_counts_down(self):
+        match = re.search(r"of (\d+) stops, (\d+) still come off", prose(ATTACK_ROLLS))
+        assert match is not None
+        stops, counting = int(match.group(1)), int(match.group(2))
+        self.assertEqual(stops % 2, 1, "the example is of an odd number")
+        self.assertEqual(
+            applied_armour_stops(stops, "Heavy Striking", "Heavy"), counting
+        )
+
+    def test_a_beast_is_off_balance_on_every_fumble(self):
+        self.assertIn("off-balance, whatever the 1d6 shows", prose(ATTACK_ROLLS))
+        for face in range(1, combat_rules.FUMBLE_DIE_SIDES + 1):
+            state = duel_state()
+            beast = state.by_id(1)
+            beast.is_beast, beast.chosen_target = True, 2
+            runner = engine.TurnRunner(
+                state, ScriptedRoller([[1], [face]]), lambda _: None
+            )
+            runner.melee_attack(beast)
+            self.assertTrue(beast.off_balance, face)
+            self.assertEqual(beast.weapon.item_id, "broadsword", face)
+
+    def test_bleeding_is_left_to_the_game_master(self):
+        self.assertIn("**Bleeding** has no number", page_text(ATTACK_ROLLS))
+        self.assertIn("Game Master", engine.BLEEDING_ADJUDICATION)
+
+    def test_a_thrown_weapon_lands_in_the_targets_hex_hit_or_miss(self):
+        self.assertIn("lands in the target's hex, hit or miss", prose(ATTACK_ROLLS))
+        for face in (2, 19):
+            state = duel_state()
+            thrower, target = state.by_id(1), state.by_id(2)
+            target.position = (3, 0)
+            thrower.weapon = services._catalog_weapon("dagger")
+            thrower.chosen_target = 2
+            engine.TurnRunner(
+                state, ScriptedRoller([[face]]), lambda _: None
+            ).missile_attack(thrower)
+            (lying,) = state.ground_weapons
+            self.assertEqual(lying.position, target.position)
+
+    def test_archery_counts_in_full_and_two_skills_never_add(self):
+        page = prose(ATTACK_ROLLS)
+        self.assertIn("**Archery** counts in full with every bow, sling", page)
+        self.assertIn("only the one worth more counts", page)
+        bow_skill = weapon_skill_name("longbow")
+        three_levels, one_level = 6, 1
+        for weapon_id in ("longbow", "sling", "light_crossbow"):
+            skill = resolve_weapon_skill({ARCHERY_SKILL: three_levels}, weapon_id)
+            self.assertEqual(skill.bonus, 3, weapon_id)
+        both = {ARCHERY_SKILL: three_levels, bow_skill: one_level}
+        self.assertEqual(resolve_weapon_skill(both, "longbow").bonus, 3)
+
+
+class WhenYourActionComesTest(SimpleTestCase):
+    """action-options.md's table of what becomes of an overtaken choice."""
+
+    HEADING = "## When Your Action Comes"
+
+    def _trio(self) -> BattleState:
+        """The actor (1), its chosen enemy (2) beside it, and another beside it."""
+        state = duel_state()
+        state.combatants.append(make_combatant(3, q=0, r=1))
+        for combatant in state.combatants:
+            combatant.team = "near" if combatant.combatant_id == 1 else "far"
+        state.by_id(1).chosen_target = 2
+        return state
+
+    def _row_says(self, situation: str) -> str:
+        """What the one row whose situation holds these words says to do."""
+        (answer,) = [
+            row[1]
+            for row in body_rows(ACTION_OPTIONS, self.HEADING)
+            if situation in row[0]
+        ]
+        return answer
+
+    def test_the_table_has_the_rows_tested_here(self):
+        self.assertEqual(len(body_rows(ACTION_OPTIONS, self.HEADING)), 8)
+
+    def test_a_spell_at_a_fallen_enemy_goes_at_the_nearest(self):
+        self.assertIn(
+            "at the nearest enemy", self._row_says("chose for a spell is dead")
+        )
+        for spell in ("fire_missile", "wound"):
+            state = self._trio()
+            caster = state.by_id(1)
+            caster.mana = caster.max_mana = 9
+            caster.spells, caster.chosen_spell = [spell], spell
+            caster.spell_skill_levels = {spell: 1}
+            state.by_id(2).conscious = False
+            state.by_id(3).position = (-4, 0)
+            events: list[dict] = []
+            engine.TurnRunner(
+                state, ScriptedRoller([[3, 3, 3], [3, 3, 3]]), events.append
+            ).cast_spell(caster)
+            hurt = [
+                event["payload"]["target"]
+                for event in events
+                if event["event_type"] == "damage"
+            ]
+            self.assertEqual(hurt, [3], spell)
+
+    def test_a_shot_chosen_before_hand_to_hand_is_lost(self):
+        self.assertEqual(
+            self._row_says("came into hand-to-hand with you"), "Your turn is lost"
+        )
+        state = duel_state()
+        archer, enemy = state.by_id(1), state.by_id(2)
+        archer.weapon = services._catalog_weapon("longbow")
+        archer.chosen_letter, archer.chosen_target = "f", 2
+        archer.hth_with, enemy.hth_with = [2], [1]
+        self.assertEqual(attacked(run_action(state, "_execute_option", archer)), [])
+        self.assertFalse(archer.defending)
+
+    def test_a_blow_at_an_enemy_that_disengages_is_struck_at_a_minus(self):
+        self.assertIn(
+            "unless the enemy took DISENGAGE (`n`): then you still strike at it",
+            self._row_says("strike is no longer next to you"),
+        )
+        self.assertIn(
+            "Slower enemies attack at penalty = difference in adjDEX", prose(SITUATIONS)
+        )
+        bonuses = []
+        for gap in (0, 3):
+            state = duel_state()
+            striker, leaver = state.by_id(1), state.by_id(2)
+            striker.chosen_target = 2
+            leaver.dexterity = striker.dexterity + gap
+            leaver.position = (2, 0)
+            leaver.disengaged_from = [1]
+            events = run_action(state, "melee_attack", striker)
+            (blow,) = [e["payload"] for e in events if "attack_roll" in e["payload"]]
+            bonuses.append(blow["to_hit_bonus"])
+        self.assertEqual(bonuses[0] - bonuses[1], 3)
+
+    def test_a_shot_at_a_fallen_enemy_goes_at_the_nearest(self):
+        self.assertIn(
+            "shoot at the nearest enemy", self._row_says("chose to shoot is dead")
+        )
+        state = self._trio()
+        archer = state.by_id(1)
+        archer.weapon = services._catalog_weapon("longbow")
+        state.by_id(2).conscious = False
+        state.by_id(3).position = (-4, 0)
+        self.assertEqual(attacked(run_action(state, "missile_attack", archer)), [3])
+
+    def test_a_blow_at_a_fallen_enemy_lands_on_the_next_or_is_lost(self):
+        self.assertIn(
+            "if one is next to you; if not", self._row_says("chose to strike is dead")
+        )
+        for position, struck in (((0, 1), [3]), ((-4, 0), [])):
+            state = self._trio()
+            state.by_id(2).conscious = False
+            state.by_id(3).position = position
+            events = run_action(state, "melee_attack", state.by_id(1))
+            self.assertEqual(attacked(events), struck, position)
+
+    def test_a_blow_at_an_enemy_who_moved_off_is_lost(self):
+        self.assertIn(
+            "lost, even with another enemy beside you",
+            self._row_says("strike is no longer next to you"),
+        )
+        state = self._trio()
+        state.by_id(2).position = (4, 0)
+        events = run_action(state, "melee_attack", state.by_id(1))
+        self.assertEqual(attacked(events), [])
+
+    def test_a_hand_to_hand_strike_at_a_fallen_enemy_is_lost(self):
+        self.assertEqual(
+            self._row_says("hand-to-hand strike is dead"), "The strike is lost"
+        )
+        state = self._trio()
+        state.by_id(1).weapon = WeaponState()
+        state.by_id(2).conscious = False
+        events = run_action(state, "hth_strike", state.by_id(1))
+        self.assertEqual(attacked(events), [])
+
+    def test_an_archer_engaged_first_has_one_shot_then_defends(self):
+        self.assertIn(
+            "ONE LAST SHOT if you still have it", self._row_says("shoot a loaded bow")
+        )
+        state = duel_state()
+        archer = state.by_id(1)
+        archer.weapon = services._catalog_weapon("longbow")
+        archer.dexterity = archer.weapon.double_shot_dex
+        archer.chosen_target = 2
+        self.assertEqual(attacked(run_action(state, "missile_attack", archer)), [2])
+        self.assertFalse(archer.defending)
+        self.assertEqual(attacked(run_action(state, "missile_attack", archer)), [])
+        self.assertTrue(archer.defending)
+
+    def test_a_thrower_or_an_unloaded_crossbow_defends(self):
+        self.assertEqual(self._row_says("before you could throw"), "You DEFEND")
+        crossbow = services._catalog_weapon("light_crossbow")
+        for weapon in (
+            services._catalog_weapon("dagger"),
+            replace(crossbow, reload_turns_left=1),
+        ):
+            state = duel_state()
+            shooter = state.by_id(1)
+            shooter.weapon, shooter.chosen_target = weapon, 2
+            events = run_action(state, "missile_attack", shooter)
+            self.assertEqual(attacked(events), [], weapon.name)
+            self.assertTrue(shooter.defending, weapon.name)
+
+    def test_turning_to_face_a_target_is_free(self):
+        """Spencer's ruling on D15, #372."""
+        page = prose(f"{ACTION_OPTIONS}/movement")
+        self.assertIn("turning to face your target is free", page)
+        self.assertIn("An attack leaves you facing your target", page)
+        state = duel_state()
+        actor, enemy = state.by_id(1), state.by_id(2)
+        actor.chosen_target = 2
+        towards = hexes.direction_towards(actor.position, enemy.position)
+        actor.facing = (towards + 3) % 6
+        self.assertEqual(attacked(run_action(state, "melee_attack", actor)), [2])
+        self.assertEqual(actor.facing, towards)
+
+    def test_a_figure_that_is_down_can_only_stand_up(self):
+        self.assertIn(
+            "the battle board gives you STAND UP and nothing", prose(ACTION_OPTIONS)
+        )
+        for engaged in (False, True):
+            letters = engine.actions.legal_actions(
+                engaged=engaged,
+                prone=True,
+                has_missile=True,
+                has_spells=True,
+                has_melee_target=True,
+            )
+            self.assertEqual(
+                {engine.actions.ALL_OPTIONS[letter] for letter in letters}, {"STAND UP"}
+            )
+
+
+#: Wording that puts two hand-to-hand fighters in one hex. Spencer ruled they
+#: stand side by side (D16, #372).
+ONE_HEX_WORDING = re.compile(
+    r"(?i)enemy(['’]s)? hex|sharing a hex|shared hex|attacker['’]s hex"
+)
+
+
+class CloseQuartersTablesTest(SimpleTestCase):
+    """special-combat-situations.md's additions, and the grappling page's."""
+
+    def test_hand_to_hand_is_side_by_side_on_every_page(self):
+        for path in PUBLIC_RULES_DIR.rglob("*.md"):
+            with self.subTest(page=str(path.relative_to(PUBLIC_RULES_DIR))):
+                self.assertNotRegex(" ".join(path.read_text().split()), ONE_HEX_WORDING)
+        for page in (SITUATIONS, GRAPPLING):
+            self.assertIn("side by side, each in", prose(page))
+        state = duel_state()
+        seizer, enemy = state.by_id(1), state.by_id(2)
+        seizer.weapon = enemy.weapon = WeaponState()
+        seizer.chosen_target = 2
+        before = (seizer.position, enemy.position)
+        engine.TurnRunner(
+            state, ScriptedRoller([[20]]), lambda _: None
+        ).attempt_grapple(seizer)
+        self.assertEqual(seizer.grappling, 2)
+        self.assertEqual((seizer.position, enemy.position), before)
+        self.assertEqual(hexes.distance(*before), 1)
+
+    def test_a_squeeze_ignores_every_defence(self):
+        """Spencer's ruling on D17, #372."""
+        self.assertIn(
+            "ignores every defence the held figure has against being hit: its "
+            "DEX-dodge, its shield, the Shield spell, Blur, Dodge and Defend",
+            prose(GRAPPLING),
+        )
+        numbers = []
+        for defences in (
+            {},
+            {
+                "dexterity": 18,
+                "shield_bonus": 3,
+                "active_spells": ["shield", "blur"],
+                "dodging": True,
+                "defending": True,
+            },
+        ):
+            state = duel_state()
+            holder, held = state.by_id(1), state.by_id(2)
+            holder.grappling, held.grappled_by = 2, 1
+            for field, value in defences.items():
+                setattr(held, field, value)
+            events = run_action(state, "grapple_squeeze", holder)
+            (blow,) = [e["payload"] for e in events if "attack_roll" in e["payload"]]
+            numbers.append((blow["to_hit_bonus"], blow["target_number"]))
+        self.assertEqual(numbers[0], numbers[1])
+
+    def test_every_bare_handed_fumble_is_off_balance(self):
+        """Spencer's ruling on D12, #372."""
+        self.assertIn(
+            f"**1–{combat_rules.FUMBLE_DIE_SIDES}**, you are off-balance "
+            f"(−{abs(combat_rules.OFF_BALANCE_PENALTY)} to your next action)",
+            prose(GRAPPLING),
+        )
+        for face in range(1, combat_rules.FUMBLE_DIE_SIDES + 1):
+            state = duel_state()
+            striker = state.by_id(1)
+            striker.weapon, striker.chosen_target = WeaponState(), 2
+            engine.TurnRunner(
+                state, ScriptedRoller([[1], [face]]), lambda _: None
+            ).melee_attack(striker)
+            self.assertTrue(striker.off_balance, face)
+            self.assertFalse(striker.prone, face)
+
+    def test_str_past_the_last_row_uses_the_last_row(self):
+        last_top, last_damage = BARE_HANDED_DAMAGE_TABLE[-1]
+        self.assertIn(f"STR above {last_top} uses the last row", page_text(SITUATIONS))
+        self.assertEqual(bare_handed_damage(last_top + 30), last_damage)
+
+    def test_what_counts_as_a_wall_and_as_agreeing(self):
+        rows = dict(body_rows(SITUATIONS, "Two of those need a word more:"))
+        self.assertIn("edge of the battle board", rows["Back to a wall"])
+        agreeing = rows["Enemy agrees"]
+        state = duel_state()
+        actor, enemy = state.by_id(1), state.by_id(2)
+        self.assertIsNone(combat_math.hth_entry_reason(state, actor, enemy))
+
+        self.assertIn("neither of you has anything in hand", agreeing)
+        sword = actor.weapon
+        actor.weapon = enemy.weapon = WeaponState()
+        self.assertIsNotNone(combat_math.hth_entry_reason(state, actor, enemy))
+        actor.weapon = enemy.weapon = sword
+
+        self.assertIn("close with each other this turn", agreeing)
+        enemy.chosen_letter, enemy.chosen_target = "t", actor.combatant_id
+        self.assertIsNotNone(combat_math.hth_entry_reason(state, actor, enemy))
+        enemy.chosen_letter = ""
+
+        self.assertIn("the Game Master says so", agreeing)
+        actor.hth_agreed_with = [enemy.combatant_id]
+        self.assertIsNotNone(combat_math.hth_entry_reason(state, actor, enemy))
+        actor.hth_agreed_with = []
+
+        enemy.position, enemy.facing = (state.arena_radius, 0), 3
+        actor.position = (state.arena_radius - 1, 0)
+        self.assertIsNotNone(combat_math.hth_entry_reason(state, actor, enemy))
+
+    def test_who_engages(self):
+        page = prose(f"{ACTION_OPTIONS}/movement")
+        self.assertIn("An enemy that is down engages nobody", page)
+        self.assertIn("A beast counts as armed", page)
+        enemy = make_combatant(2, weapon=WeaponState())
+        self.assertFalse(combat_math.engages(enemy))
+        enemy.is_beast = True
+        self.assertTrue(combat_math.engages(enemy))
+        enemy.prone = True
+        self.assertFalse(combat_math.engages(enemy))
+
+    def test_a_disengage_leaves_every_partner(self):
+        self.assertIn(
+            "Success leaves every enemy you were in HTH with", prose(SITUATIONS)
+        )
+        state = duel_state()
+        state.combatants.append(make_combatant(3, q=0, r=1))
+        leaver = state.by_id(1)
+        leaver.hth_with = [2, 3]
+        state.by_id(2).hth_with, state.by_id(3).hth_with = [1], [1]
+        leaver.chosen_letter = engine.actions.HTH_DISENGAGE_OPTION
+        engine.TurnRunner(
+            state, ScriptedRoller([[1, 1, 1, 1]]), lambda _: None
+        ).hth_disengage(leaver)
+        self.assertEqual([figure.hth_with for figure in state.combatants], [[], [], []])
+
+    def test_the_chosen_enemy_is_pushed_whoever_took_the_blow(self):
+        self.assertIn("whether or not it was they who took the hit", prose(SITUATIONS))
+        state = duel_state()
+        pusher, chosen = state.by_id(1), state.by_id(2)
+        pusher.chosen_target, pusher.dealt_physical_hit_this_turn = 2, True
+        before = chosen.position
+        self.assertFalse(chosen.took_physical_hit_this_turn)
+        engine.TurnRunner(
+            state, ScriptedRoller(), lambda _: None
+        ).phase_forced_retreat()
+        self.assertNotEqual(chosen.position, before)
+
+    def test_a_hold_costs_the_grappler_no_defence(self):
+        self.assertIn(
+            "takes nothing from the grappler's own defences", prose(GRAPPLING)
+        )
+        third = make_combatant(3, q=0, r=1)
+        grappler = make_combatant(
+            1, dexterity=16, shield_bonus=2, active_spells=["shield"]
+        )
+        held = make_combatant(2, dexterity=16, active_spells=["shield"])
+        free_numbers = [
+            combat_math.attack_numbers(third, figure).target_number
+            for figure in (grappler, held)
+        ]
+        grappler.grappling, held.grappled_by = 2, 1
+        self.assertEqual(
+            [
+                combat_math.attack_numbers(third, figure).target_number
+                for figure in (grappler, held)
+            ],
+            free_numbers,
+        )
+
+    def _beast(self, *attacks: dict) -> Any:
+        """As much of a bestiary entry as ``beast_attack`` reads."""
+        return SimpleNamespace(attacks=list(attacks), strength=16)
+
+    def test_the_beasts_table(self):
+        which, without_dice, slower = (
+            row[1] for row in body_rows(SITUATIONS, "## Beasts")
+        )
+        breath = {"name": "Breath", "damage": "3d6", "weapon_class": "Missile — Bows"}
+        hug = {"name": "Hug", "damage": "crushing", "weapon_class": "Flexible / Snare"}
+        bite = {"name": "Bite", "damage": "2d6", "weapon_class": "Piercing"}
+
+        self.assertIn("made in melee and whose damage starts with dice", which)
+        weapon = beast_attack(self._beast(breath, hug, bite)).weapon
+        self.assertEqual((weapon.name, weapon.damage), ("Bite", "2d6"))
+        web = {"name": "Web", "damage": "holds, then 1d6", "weapon_class": "Piercing"}
+        weapon = beast_attack(self._beast(web, bite)).weapon
+        self.assertEqual((weapon.name, weapon.damage), ("Bite", "2d6"))
+
+        self.assertIn("if it names one set of them", without_dice)
+        weapon = beast_attack(self._beast(web)).weapon
+        self.assertEqual((weapon.name, weapon.damage), ("Web", "1d6"))
+        web["damage"] = "holds, then 1d6 or 2d6"
+        weapon = beast_attack(self._beast(web)).weapon
+        self.assertEqual(weapon.damage, bare_handed_damage(16))
+
+        self.assertIn("row of its own attack", without_dice)
+        weapon = beast_attack(self._beast(breath, hug)).weapon
+        self.assertEqual(weapon.damage, bare_handed_damage(16))
+        self.assertEqual(weapon.weapon_class, hug["weapon_class"])
+        self.assertIn("the Striking row if it has no melee attack", without_dice)
+        for attacks in ([], [breath]):
+            weapon = beast_attack(self._beast(*attacks)).weapon
+            self.assertEqual(weapon.damage, bare_handed_damage(16))
+            self.assertIn("Striking", weapon.weapon_class)
+
+        less = re.search(r"full move less (\d+)", slower)
+        assert less is not None
+        self.assertEqual(beast_movement_modifier(20), 20 - int(less.group(1)))
+
+
+class TurnAndInjuryTablesTest(SimpleTestCase):
+    """turn-sequence.md's ties and injury-thresholds-death.md's halves."""
+
+    def test_ties_and_retreats_go_by_the_list(self):
+        page = prose(TURN_SEQUENCE)
+        self.assertIn("the one higher on the list goes first", page)
+        self.assertIn("the order for Forced Retreat and survival saves", page)
+        state = duel_state()
+        runner = engine.TurnRunner(state, ScriptedRoller(), lambda _: None)
+        for order in (
+            runner._in_action_order(),
+            runner._in_renewal_order(lambda _: True),
+            runner.phase_initiative(),
+        ):
+            self.assertEqual([figure.combatant_id for figure in order], [1, 2])
+
+    def test_the_stalemate(self):
+        match = re.search(r"after (\d+) turns in a row", prose(TURN_SEQUENCE))
+        assert match is not None
+        self.assertEqual(int(match.group(1)), services.STALEMATE_TURNS)
+
+    def test_half_of_an_odd_pool(self):
+        reactions = TarmarReactions()
+        rows = body_rows(INJURY, "**Half of an odd number:**")
+        self.assertEqual({int(row[0]) % 2 for row in rows}, {0, 1})
+        for row in rows:
+            full, hurt_at, save_at = (number(cell) for cell in row)
+            figure = make_combatant(max_fatigue=full, max_body=999, body=999)
+            for fatigue, penalty in ((hurt_at + 1, 0), (hurt_at, 1)):
+                figure.fatigue = fatigue
+                self.assertEqual(reactions.injury_penalty(figure), penalty, row)
+            for fatigue, save in ((save_at + 1, None), (save_at, 0)):
+                figure.fatigue = fatigue
+                self.assertEqual(reactions.survival_save_penalty(figure), save, row)
+
+    def test_a_minus_makes_a_roll_under_harder(self):
+        match = re.search(
+            r"at −(\d+), a 3d6 ≤ INT roll with INT (\d+) needs (\d+) or less",
+            prose(INJURY),
+        )
+        assert match is not None
+        penalty, intelligence, needed = (int(group) for group in match.groups())
+        state = duel_state()
+        caster = state.by_id(1)
+        caster.intelligence, caster.mana, caster.max_mana = intelligence, 2, 2
+        caster.spells, caster.chosen_spell = ["blur"], "blur"
+        caster.spell_skill_levels = {"blur": 1}
+        caster.fatigue = math.floor(caster.max_fatigue / 2)
+        self.assertEqual(TarmarReactions().injury_penalty(caster), penalty)
+        events = run_action(state, "cast_spell", caster)
+        (casting,) = [e for e in events if e["payload"].get("purpose") == "casting"]
+        self.assertEqual(casting["payload"]["target_number"], needed)
+
+    def test_the_save_comes_last_in_the_turn_the_figure_falls(self):
+        self.assertIn("very end of the turn, after Forced Retreat", prose(INJURY))
+        state = duel_state()
+        dying = state.by_id(2)
+        dying.fatigue, dying.conscious = -dying.max_fatigue, False
+        pusher = state.by_id(1)
+        pusher.chosen_target, pusher.dealt_physical_hit_this_turn = 2, True
+        events = run_action_phase_six(state)
+        kinds = [
+            event["payload"].get("purpose") or event["event_type"] for event in events
+        ]
+        self.assertLess(kinds.index("movement"), kinds.index("survival"))
+
+
+def run_action_phase_six(state: BattleState) -> list[dict]:
+    """Phase 6 on its own; the events it logs."""
+    events: list[dict] = []
+    engine.TurnRunner(state, ScriptedRoller(), events.append).phase_forced_retreat()
+    return events
+
+
+#: Each row of injury-thresholds-death.md's list of rolls, to the engine's
+#: purposes it covers. A skill or attribute check is made off the board:
+#: ``characters/tests/test_injury_penalty_off_board.py`` holds it.
+HURT_ROWS: dict[str, frozenset[str]] = {
+    "Initiative": frozenset({"initiative"}),
+    "An attack, and the roll to confirm a critical": frozenset({"attack", "confirm"}),
+    "A grapple attempt": frozenset({"grapple attempt"}),
+    "Breaking free of a hold, or disengaging from hand-to-hand": frozenset({"escape"}),
+    "Drawing a dagger in hand-to-hand": frozenset({"draw dagger"}),
+    "Casting a spell, and aiming it": frozenset({"casting", "spell aim"}),
+    "Keeping your feet when you are pushed with nowhere to go": frozenset(
+        {"retreat save"}
+    ),
+    "A skill or attribute check": frozenset(),
+    "Damage, from a weapon or a spell": frozenset({"damage", "spell damage"}),
+    "Healing": frozenset({"healing"}),
+    "The 1d6 on a fumble": frozenset({"fumble"}),
+    "A survival save": frozenset({"survival"}),
+}
+
+
+class RollsBeingHurtCountsAgainstTest(SimpleTestCase):
+    """Spencer's ruling on D11, #372: the page lists the rolls, and is right."""
+
+    HEADING = "**Which rolls being hurt counts against:**"
+
+    def _rolls(self, *, hurt: bool) -> dict[str, tuple[int, int | None]]:
+        """Every roll a player's figure makes: its modifier and its target.
+
+        Figure 1 makes each of them, at full Fatigue or at half of it.
+        """
+        rolls: dict[str, tuple[int, int | None]] = {}
+
+        def fought(action: str, *faces: list[int], **fields: object) -> None:
+            state = duel_state()
+            actor, other = state.by_id(1), state.by_id(2)
+            actor.fatigue = actor.max_fatigue // 2 if hurt else actor.max_fatigue
+            actor.chosen_target = 2
+            actor.mana = actor.max_mana = 9
+            actor.spells = ["fire_missile", "heal"]
+            actor.spell_skill_levels = {"fire_missile": 1, "heal": 1}
+            for field, value in fields.items():
+                setattr(actor, field, value)
+            if action == "attempt_grapple":
+                # Two figures with nothing in hand may always close.
+                other.weapon = WeaponState()
+            if actor.hth_with:
+                other.hth_with = [1]
+            events: list[dict] = []
+            runner = engine.TurnRunner(
+                state, ScriptedRoller(list(faces)), events.append
+            )
+            if action == "push_back":
+                with mock.patch.object(
+                    type(runner.profile.retreat), "retreat_hexes", return_value=[]
+                ):
+                    runner.push_back(other, actor)
+            elif action in ("phase_initiative", "survival_saves"):
+                getattr(runner, action)()
+            else:
+                getattr(runner, action)(actor)
+            for event in events:
+                payload = event["payload"]
+                if event["event_type"] == "roll" and event["actor"] == actor.name:
+                    rolls[payload["purpose"]] = (
+                        payload["modifier"],
+                        payload["target_number"],
+                    )
+
+        fought("phase_initiative")
+        fought("melee_attack", [20], [19])
+        fought("melee_attack", [1], [2])
+        fought("attempt_grapple", [10], weapon=WeaponState())
+        fought("hth_disengage", hth_with=[2])
+        fought(
+            "draw_dagger",
+            hth_with=[2],
+            weapon=WeaponState(),
+            spare_weapons=[services._catalog_weapon("dagger")],
+        )
+        fought("cast_spell", [3, 3, 3], [3, 3, 3], chosen_spell="fire_missile")
+        fought("cast_spell", [3, 3, 3], chosen_spell="heal")
+        fought("push_back")
+        return rolls
+
+    def test_the_list_covers_every_roll_a_player_makes(self):
+        labels = [row[0] for row in body_rows(INJURY, self.HEADING)]
+        self.assertEqual(labels, list(HURT_ROWS))
+        covered = [purpose for purposes in HURT_ROWS.values() for purpose in purposes]
+        self.assertCountEqual(covered, FIGHT_TABLES["rolls"])
+
+    def test_the_engine_counts_it_where_the_list_says(self):
+        fresh, hurt = self._rolls(hurt=False), self._rolls(hurt=True)
+        for label, answer in body_rows(INJURY, self.HEADING):
+            for purpose in HURT_ROWS[label] - {"survival"}:
+                with self.subTest(purpose=purpose):
+                    self.assertEqual(fresh[purpose] != hurt[purpose], answer == "Yes")
+
+    def test_a_survival_save_takes_nothing_for_being_hurt(self):
+        answers = dict(body_rows(INJURY, self.HEADING))
+        self.assertEqual(answers["A survival save"], "No")
+        state = duel_state()
+        dying = state.by_id(1)
+        dying.fatigue, dying.conscious = -(dying.max_fatigue // 2), False
+        events: list[dict] = []
+        engine.TurnRunner(state, ScriptedRoller(), events.append).survival_saves()
+        (save,) = [e["payload"] for e in events if e["event_type"] == "roll"]
+        self.assertEqual(save["target_number"], dying.constitution)
+
+
+class ThrownAndShieldTest(SimpleTestCase):
+    """Spencer's rulings on D8 and D9, #372."""
+
+    def test_a_thrown_weapon_keeps_its_class(self):
+        page = prose(ATTACK_ROLLS)
+        stated = re.search(
+            r"thrown (\w+) is (\w+), a thrown (\w+) (\w+), a thrown (\w+) (\w+)\.", page
+        )
+        assert stated is not None
+        words = stated.groups()
+        catalog = equipment_catalog().weapons
+        for name, weapon_class in zip(words[::2], words[1::2], strict=True):
+            with self.subTest(weapon=name):
+                weapon = services._catalog_weapon(name)
+                self.assertTrue(catalog[name].throwable)
+                self.assertEqual(weapon.weapon_class, weapon_class)
+                target = make_combatant(2, q=2, r=0, dexterity=10, armour_tier="Heavy")
+                thrower = make_combatant(1, weapon=weapon)
+                self.assertEqual(
+                    combat_math.attack_numbers(
+                        thrower, target, ranged=True
+                    ).target_number,
+                    combat_rules.target_number(weapon_class, "Heavy"),
+                )
+
+    def test_the_bows_row_lists_the_weapons_the_catalog_gives_it(self):
+        self.assertIn(
+            "bows, slings, the thrown rock, the boomerang: fade hard",
+            prose(ATTACK_ROLLS),
+        )
+        names = {
+            weapon.name
+            for weapon in equipment_catalog().weapons.values()
+            if weapon.weapon_class == "Missile — Bows"
+        }
+        others = {name for name in names if not re.search(r"(?i)bow|sling", name)}
+        self.assertEqual(others, {"Thrown Rock", "Boomerang"})
+
+    def test_a_shields_stops_are_added_to_the_armours(self):
+        self.assertIn(
+            "are added to the armour's and subtracted with them", prose(ATTACK_ROLLS)
+        )
+        catalog = equipment_catalog()
+        armour, shield = catalog.armour["plate_armor"], catalog.shields["small_shield"]
+        figure = Character(
+            dexterity=12,
+            equipment=[
+                {
+                    "item_id": item.identifier,
+                    "category": item.category,
+                    "equipped": True,
+                }
+                for item in (armour, shield)
+            ],
+        )
+        self.assertGreater(shield.stops, 0)
+        self.assertEqual(
+            figure.armor_stops_without_modifiers, armour.stops + shield.stops
+        )
+        self.assertEqual(services._shield_bonus(figure), shield.shield_bonus)
+
+
+class ShieldInUseTest(SimpleTestCase):
+    """armor-and-shields.md: one shield, and none beside a two-handed weapon."""
+
+    def test_the_page_states_the_rule_and_every_shooting_weapon_is_two_handed(self):
+        page = prose("equipment/armor-and-shields")
+        self.assertIn("**One shield counts at a time**", page)
+        self.assertIn("includes every bow, sling and crossbow", page)
+        for identifier, weapon in equipment_catalog().weapons.items():
+            if weapon.subcategory == "missile" and not weapon.throwable:
+                with self.subTest(weapon=identifier):
+                    self.assertTrue(weapon.two_handed)
+
+
+# --- every roll and number the engine has ----------------------------------
+
+
+def engine_modules() -> dict[str, Path]:
+    """The source of each module a Tarmar fight runs on, by module name.
+
+    ``tarmar_engine/classic/`` is the other game and not read.
+    """
+    engine_dir = Path(tarmar_engine.__file__).parent
+    modules = {path.stem: path for path in engine_dir.glob("*.py")}
+    modules["combat"] = Path(tarmar_rules.__file__).parent / "combat.py"
+    modules.pop("__init__", None)
+    return modules
+
+
+@cache
+def parsed(path: Path) -> ast.Module:
+    """A module's syntax tree."""
+    return ast.parse(path.read_text())
+
+
+def holds_a_number(node: ast.AST) -> bool:
+    """Whether an expression has a number written in it."""
+    return any(
+        isinstance(inner, ast.Constant)
+        and isinstance(inner.value, int | float)
+        and not isinstance(inner.value, bool)
+        for inner in ast.walk(node)
+    )
+
+
+def module_numbers(module: str, path: Path) -> set[str]:
+    """``module.NAME`` for each top-level name assigned something with a number."""
+    names: set[str] = set()
+    for statement in parsed(path).body:
+        if isinstance(statement, ast.Assign):
+            targets: list[ast.expr] = statement.targets
+        elif isinstance(statement, ast.AnnAssign) and statement.value is not None:
+            targets = [statement.target]
+        else:
+            continue
+        assert statement.value is not None
+        if holds_a_number(statement.value):
+            names |= {
+                f"{module}.{target.id}"
+                for target in targets
+                if isinstance(target, ast.Name)
+            }
+    return names
+
+
+def roll_purposes(path: Path) -> set[str]:
+    """Every purpose written out in a call in this module."""
+    return {
+        keyword.value.value
+        for node in ast.walk(parsed(path))
+        if isinstance(node, ast.Call)
+        for keyword in node.keywords
+        if keyword.arg == "purpose"
+        and isinstance(keyword.value, ast.Constant)
+        and isinstance(keyword.value.value, str)
+    }
+
+
+class EveryEngineTableHasAPageTest(SimpleTestCase):
+    """The engine's rolls and numbers against ``fight-tables.toml``."""
+
+    def test_every_roll_is_listed(self):
+        found: set[str] = set()
+        for path in engine_modules().values():
+            found |= roll_purposes(path)
+        listed = (
+            set(FIGHT_TABLES["rolls"])
+            | set(FIGHT_TABLES["game_master_rolls"])
+            | set(FIGHT_TABLES["not_rolls"]["purposes"])
+        )
+        self.assertEqual(found, listed, "give each roll a page in fight-tables.toml")
+
+    def test_every_number_is_listed(self):
+        unscanned = set(FIGHT_TABLES["unscanned_modules"])
+        modules = engine_modules()
+        self.assertLessEqual(unscanned, set(modules), "a module that is gone")
+        found: set[str] = set()
+        for module, path in modules.items():
+            if module not in unscanned:
+                found |= module_numbers(module, path)
+        listed = set(FIGHT_TABLES["numbers"]) | set(FIGHT_TABLES["not_rules"])
+        by_hand = {name for name in listed if name.split(".")[0] in unscanned}
+        for name in by_hand:
+            module = name.split(".")[0]
+            self.assertIn(name, module_numbers(module, modules[module]))
+        self.assertEqual(
+            found, listed - by_hand, "give each number a page in fight-tables.toml"
+        )
+
+    def test_every_listed_page_and_heading_exists_and_the_index_links_it(self):
+        index = FIGHT_TABLES["index_page"]
+        index_path = f"{PUBLIC_RULES_PATH}/{index}"
+        linked: set[str] = set()
+        for href in rendered_page(index_path).hrefs:
+            target = target_of(index_path, href)
+            assert target is not None and target.page_path is not None, href
+            page = target.page_path.removeprefix(f"{PUBLIC_RULES_PATH}/")
+            linked.add(f"{page}#{target.fragment}" if target.fragment else page)
+        for section in ("rolls", "game_master_rolls", "numbers"):
+            for name, target in FIGHT_TABLES[section].items():
+                with self.subTest(name=name):
+                    page, _, fragment = target.partition("#")
+                    anchors = rendered_page(f"{PUBLIC_RULES_PATH}/{page}")
+                    if fragment:
+                        self.assertIn(fragment, anchors.heading_ids)
+                    self.assertIn(target, linked)
+
+    def test_the_index_holds_no_numbers_of_its_own(self):
+        # Links, not copies. "Phase 1" and "Phases 3 and 4" name the turn's
+        # phases; a digit in a table cell would be a copied rule.
+        text = page_text(FIGHT_TABLES["index_page"])
+        for line in text.splitlines():
+            if line.startswith("|"):
+                self.assertNotRegex(line, r"\d", line)

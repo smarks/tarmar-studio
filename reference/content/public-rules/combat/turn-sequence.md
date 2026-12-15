@@ -17,3 +17,15 @@ order. This supersedes the older side-based roll in which the winner chose
 to move first or second — that tactical choice survives as yielding: any
 combatant may hold their Initial Movement and move in Final Movement
 instead.
+
+**Ties in Renew Spells and Actions:** nobody rolls. Write the figures down in
+a list before the fight and keep it to the end; of two that tie, the one
+higher on the list goes first. That list is the stable order for initiative
+too, and the order for Forced Retreat and survival saves.
+
+**adjDEX** is your DEX after [aging](../../characters/prior-experience/aging),
+less the DEX penalty of your [armour and shield](../../equipment/armor-and-shields),
+and never below 0. Being hurt does not change it.
+
+**Stalemate:** the battle board ends a fight after 50 turns in a row in which
+nobody is hurt.

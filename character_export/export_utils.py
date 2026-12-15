@@ -9,6 +9,7 @@ from tarmar_engine.engine import SURVIVAL_SAVE_DICE
 from battle.magic_rules import CASTING_DICE
 from characters.constants import CHARACTER_ATTRIBUTE_FIELDS, CHARACTER_EXPORT_FORMAT
 from characters.equipment import format_pounds
+from characters.help_text import injury_table_words
 from characters.magic import known_spells
 from characters.purse import format_purse
 from characters.refusal_words import refusal_words as characters_words
@@ -275,17 +276,18 @@ def generate_character_markdown(character) -> str:
     injury = character.injury_thresholds
     fatigue_thresholds = injury["fatigue"]
     body_thresholds = injury["body"]
+    injury_words = injury_table_words()
     lines.append("### Injury Thresholds")
     lines.append("")
     lines.append("| As a pool falls | Fatigue | Body |")
     lines.append("|-----------------|---------|------|")
     lines.append(
-        f"| -1 to all rolls at or below | "
+        f"| {injury_words.minus_one_row} | "
         f"{_injury_cell(fatigue_thresholds['minus_one_at'])} | "
         f"{_injury_cell(body_thresholds['minus_one_at'])} |"
     )
     lines.append(
-        f"| -2 to all rolls from | {fatigue_thresholds['minus_two_at']} | "
+        f"| {injury_words.minus_two_row} | {fatigue_thresholds['minus_two_at']} | "
         f"{body_thresholds['minus_two_at']} |"
     )
     lines.append(
@@ -304,11 +306,13 @@ def generate_character_markdown(character) -> str:
     )
     lines.append("")
     lines.append(
-        "The -2 band runs from 5 down to 1. Survival save is "
+        "The −2 band runs from 5 down to 1. Survival save is "
         f"{SURVIVAL_SAVE_DICE} <= "
         f"{fatigue_thresholds['survival_save_target']} (CON), penalized past the "
         "last row by how far past it you are. Whichever pool is worse governs."
     )
+    lines.append("")
+    lines.append(injury_words.counts_against)
     lines.append("")
 
     # Physical Description

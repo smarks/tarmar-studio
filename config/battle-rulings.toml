@@ -96,10 +96,12 @@ charge = "Charge {aimed}: {gait} up to {hexes} hexes and attack with {weapon}"
 # dagger (tarmar-engine #116); {weapon} is the dagger, or bare hands.
 charge_close = "Charge {aimed} into hand-to-hand: {gait} up to {hexes} hexes and strike with {weapon}"
 # What Dodge and Defend guard against, in the rules page's words (a drift
-# test holds these to special-combat-situations.md).
-dodge_guards = "missiles and thrown weapons only"
+# test holds these, and the numbers in the two lines, to
+# special-combat-situations.md). A dodge also spoils a spell aimed at the
+# dodger (Spencer's ruling of 2026-12-15, #372).
+dodge_guards = "missiles, thrown weapons and aimed spells"
 defend_guards = "melee and non-missile attacks only"
-dodge = "Dodge: +4 to your Target Number against {guards}"
+dodge = "Dodge {guards} (+4 to your Target Number; a spell's caster aims at −4 DEX)"
 dodge_standing = "{line}, {standing}"
 dodge_toward = "{line}, jogging toward {aimed}"
 defend = "Defend: +4 to your Target Number against {guards}"

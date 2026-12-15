@@ -5,6 +5,8 @@ from django.utils.safestring import SafeString, mark_safe
 
 from battle.services import unarmed_line
 from characters.help_text import help_text
+from characters.help_text import injury_table_words as filled_injury_table_words
+from characters.refusal_words import InjuryTableWords
 from common.templatetags.help_disclosure import help_disclosure
 
 register = template.Library()
@@ -34,6 +36,12 @@ def help_for(key: str, label: str = "") -> SafeString:
     if not text:
         return SafeString("")
     return help_disclosure(key, label or key.replace("_", " "), mark_safe(text))
+
+
+@register.simple_tag
+def injury_table_words() -> InjuryTableWords:
+    """The injury table's configured words, for the sheet's readout (#372)."""
+    return filled_injury_table_words()
 
 
 @register.simple_tag

@@ -107,11 +107,11 @@ def point_buy_budget_note(spent: int) -> str | None:
     return note.format(spent=spent, off=abs(spent - budget), budget=budget)
 
 
-# Injury thresholds. Both pools take -2 to all rolls from 5 down to 1 -- a flat
+# Injury thresholds. Both pools take -2 from 5 down to 1 -- a flat
 # band, not a fraction of the pool -- so it is the same number for every
 # character. See reference/content/public-rules/characters/injury-thresholds-death.md.
 SEVERE_INJURY_BAND_TOP = 5
-# The table's penalty to all rolls: down to half a pool (but above the severe
+# The table's penalty, on the rolls that page lists: down to half a pool (but above the severe
 # band), and inside the severe band.
 MINOR_INJURY_ROLL_PENALTY = -1
 SEVERE_INJURY_ROLL_PENALTY = -2
