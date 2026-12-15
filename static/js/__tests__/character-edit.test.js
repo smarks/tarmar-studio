@@ -2624,8 +2624,8 @@ describe('current Fatigue and Body (#751)', () => {
     test('a changed pool is saved when it loses focus, and the readout repainted', async () => {
         await loadPage({}, [jsonResponse({
             success: true,
-            note: 'set by the Game Master to Fatigue 12/30, Body 20/20 (-1 to all rolls)',
-            injury_thresholds_html: '<p id="current-pools-state">-1 to all rolls</p>',
+            note: 'set by the Game Master to Fatigue 12/30, Body 20/20 (−1 to most rolls)',
+            injury_thresholds_html: '<p id="current-pools-state">−1 to most rolls</p>',
         })]);
         addPoolInputs();
         fetch.mockClear();
@@ -2640,7 +2640,7 @@ describe('current Fatigue and Body (#751)', () => {
         );
         // The server's re-render replaces the readout, inputs and all.
         expect(document.getElementById('current-pools-state').textContent)
-            .toBe('-1 to all rolls');
+            .toBe('−1 to most rolls');
         expect(document.getElementById('current-fatigue')).toBeNull();
     });
 
@@ -2648,8 +2648,8 @@ describe('current Fatigue and Body (#751)', () => {
         const help = '<details class="help" data-help="survival_save"><summary aria-label="Help for Survival save">?</summary><div class="help-body">When it is rolled.</div></details>';
         await loadPage({}, [jsonResponse({
             success: true,
-            note: 'set by the Game Master to Fatigue 12/30, Body 20/20 (-1 to all rolls)',
-            injury_thresholds_html: `<p id="current-pools-state">-1 to all rolls</p>${help}`,
+            note: 'set by the Game Master to Fatigue 12/30, Body 20/20 (−1 to most rolls)',
+            injury_thresholds_html: `<p id="current-pools-state">−1 to most rolls</p>${help}`,
         })]);
         addPoolInputs();
         const section = document.getElementById('injury-thresholds');
@@ -2665,7 +2665,7 @@ describe('current Fatigue and Body (#751)', () => {
 
         const repainted = section.querySelector('details.help');
         expect(document.getElementById('current-pools-state').textContent)
-            .toBe('-1 to all rolls');
+            .toBe('−1 to most rolls');
         expect(repainted).not.toBe(opened);
         expect(repainted.open).toBe(true);
         expect(document.activeElement).toBe(repainted.querySelector('summary'));

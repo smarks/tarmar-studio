@@ -253,6 +253,8 @@ REFERENCE_NAV = [
                             },
                         ],
                     },
+                    {"title": "Running a Fight by Hand", "slug": "fight-by-hand"},
+                    {"title": "A Worked Fight", "slug": "worked-fight"},
                 ],
             },
             {

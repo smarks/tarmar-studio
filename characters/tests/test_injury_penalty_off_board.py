@@ -1,7 +1,7 @@
 """Off-board rolls take the injury penalty (#840); the illiterate read nothing (#863).
 
-injury-thresholds-death.md: "Down to 1/2 (but above 5) — −1 to all rolls;
-Between 1 and 5 — −2 to all rolls", the worse pool governing. The board
+injury-thresholds-death.md: "Down to 1/2 (but above 5)" is −1 and
+"Between 1 and 5" is −2, on the rolls the page lists, the worse pool governing. The board
 applied it; the sheet's attack panel and the skill check rolled as if the
 character were unhurt.
 """

@@ -549,6 +549,18 @@ class CombatTileWords:
 
 
 @dataclass(frozen=True)
+class InjuryTableWords:
+    """What being hurt costs a character's rolls (#372), on the sheet, in its
+    history and in its export."""
+
+    roll_penalty: str = sentence("penalty", required=("penalty",))
+    minus_one_row: str = sentence("penalty", required=("penalty",))
+    minus_two_row: str = sentence("penalty", required=("penalty",))
+    counts_against: str = sentence()
+    rules_link: str = sentence()
+
+
+@dataclass(frozen=True)
 class ModelsWords:
     """``characters.models``' refusals: why a one-roll record
     (``Character.rolled_fields``) is not valid (issue #157)."""
@@ -578,6 +590,7 @@ class CharactersRefusalWords:
     attack_panel: AttackPanelWords
     attack_breakdown: AttackBreakdownWords
     combat_tiles: CombatTileWords
+    injury_table: InjuryTableWords
     models: ModelsWords
 
 

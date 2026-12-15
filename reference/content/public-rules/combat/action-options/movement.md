@@ -42,8 +42,11 @@ Each figure faces one hex side, determining front, side, and rear hexes.
 
 ![Facing diagram](/static/images/facing.png)
 
-- Physical attacks: Only into your front hexes
-- Spells: Your hex, adjacent hexes, or any hex "in front"
+- Physical attacks: Only into your front hexes, but turning to face your target
+  is free, so you can attack an enemy on any side of you. An attack leaves you
+  facing your target
+- Spells: Your hex, adjacent hexes, or any hex "in front", with the same free
+  turn to face your target
 - Prone/crawling: All hexes count as rear
 
 ## Engagement
@@ -51,7 +54,9 @@ Each figure faces one hex side, determining front, side, and rear hexes.
 | Figure Type    | Engaged When...                                       |
 | -------------- | ----------------------------------------------------- |
 | One-hex figure | In an armed enemy's front hex                         |
-| 3–6 hex figure | In front hexes of 2+ one-hex figures (or 1 multi-hex) |
+| 2–6 hex figure | In front hexes of 2+ one-hex figures (or 1 multi-hex) |
 | 7-hex figure   | In front hexes of 3+ one-hex figures (or 1 multi-hex) |
 
 Figures **stop immediately** when engaged.
+
+An enemy that is down engages nobody. A beast counts as armed.

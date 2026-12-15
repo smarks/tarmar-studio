@@ -7,6 +7,7 @@ years in one go — a run simply repeats the year below and stops the moment a
 survival roll fails.
 
 For every year of prior experience:
+
 - Survival roll required (death possible)
 - Gain skill from track table (d20 roll)
 - Gain XP based on track

@@ -149,7 +149,7 @@ class DefendDodgeAgreementDriftGuard(SimpleTestCase):
 
     Row k once read "+4 to your Target Number (melee/thrown)" while
     special-combat-situations.md said Defend is "Melee and non-missile only"
-    and Dodge "Missiles and thrown only": a throw cannot be both. The engine
+    and Dodge "Missiles and thrown": a throw cannot be both. The engine
     follows the second page (``combat_math.attack_numbers`` applies Defend
     only to an attack that is not ranged, and a throw is ranged).
     """
@@ -316,7 +316,7 @@ class GrappleDriftGuard(SimpleTestCase):
 
     def test_movement_lock_matches_the_page(self):
         self.assertIn(
-            "Neither combatant moves — both are locked to the shared hex",
+            "Neither combatant moves — both are locked in place, side by side",
             self.markdown,
         )
 

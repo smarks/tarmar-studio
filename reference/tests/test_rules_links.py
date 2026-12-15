@@ -21,6 +21,7 @@ link ``#the-dragons`` above ``## 5. The dragons``, whose id is
 no page serves them through it (tarmar-canon#9).
 """
 
+import re
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
@@ -223,6 +224,38 @@ def test_every_link_in_the_public_rules_opens_a_page_a_player_can_open():
 
     assert links, "the sweep found no links to check"
     assert broken == []
+
+
+def markup_left_as_text(markdown_text: str) -> list[str]:
+    """Each line of a page that renders as its own markup instead of a list or link.
+
+    A list with no blank line before it is read as part of the paragraph above,
+    its hyphens and numbers printed; ``[[page]]`` is Obsidian's link, which the
+    site does not read.
+    """
+    html = render_reference_markdown(markdown_text)
+    run_on = [
+        line
+        for paragraph in re.findall(r"<p>(.*?)</p>", html, re.DOTALL)
+        for line in paragraph.splitlines()[1:]
+        if re.match(r"(?:[-*]|\d+\.) ", line)
+    ]
+    return run_on + re.findall(r"\[\[[^\]]*\]\]", html)
+
+
+def test_a_list_without_a_blank_line_and_a_wiki_link_are_caught():
+    assert markup_left_as_text("Roll:\n- high\n- low") == ["- high", "- low"]
+    assert markup_left_as_text("See [[attack-rolls]].") == ["[[attack-rolls]]"]
+    assert markup_left_as_text("Roll:\n\n- high\n- low") == []
+
+
+def test_no_public_rules_page_prints_its_own_markup():
+    failures = {
+        str(path.relative_to(PUBLIC_RULES_DIR)): left
+        for path in sorted(PUBLIC_RULES_DIR.rglob("*.md"))
+        if (left := markup_left_as_text(path.read_text()))
+    }
+    assert failures == {}
 
 
 def section_link_failures(

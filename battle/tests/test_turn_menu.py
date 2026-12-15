@@ -16,6 +16,7 @@ which each sentence is its own key followed by what filled it
 filled it, never the shipped wording.
 """
 
+import re
 from dataclasses import replace
 from pathlib import Path
 
@@ -23,6 +24,7 @@ from django.conf import settings
 from django.test import SimpleTestCase
 from tarmar_engine import actions, combat_math, movement, policy
 from tarmar_engine.resolution import DIE_FACES
+from tarmar_engine.spells import DODGE_DEX_CHECK_PENALTY
 
 from battle import control, turn_menu
 from battle.engine import hexes
@@ -1110,12 +1112,13 @@ class ChargeRowsReadTheEngineReachTest(BaseTestCase):
 class DefendAndDodgeDriftTest(SimpleTestCase):
     """DODGE and DEFEND say what the rules page says they guard against.
 
-    The words are the shipped configuration's (``dodge_guards`` and
-    ``defend_guards``, #90): a rewording that drops a word of the rules
-    page's cell fails here.
+    The words are the shipped configuration's (``dodge``, ``dodge_guards``
+    and ``defend_guards``, #90): a rewording that drops a word of the rules
+    page's cells, or a number of its effects, fails here.
 
     special-combat-situations.md's "Defending and Dodging" table: Dodge
-    "Missiles and thrown only", Defend "Melee and non-missile only". The
+    "Missiles and thrown" and, on a second row, "Aimed spells" (Spencer's
+    ruling, #372); Defend "Melee and non-missile only". The
     first plain lines said Defend guarded against thrown attacks, which it
     does not (the engine applies it only to an attack that is not ranged,
     and a throw is ranged). Review of #788.
@@ -1127,17 +1130,47 @@ class DefendAndDodgeDriftTest(SimpleTestCase):
         / "special-combat-situations.md"
     )
 
-    def table_row(self, action: str) -> str:
-        """The "Defends Against" cell of ``action``'s row."""
+    def table_rows(self, action: str) -> list[tuple[str, str]]:
+        """The "Defends Against" and "Effect" cells of each of ``action``'s rows."""
+        rows = []
         for line in self.PAGE.read_text().splitlines():
             cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
             if cells and cells[0] == action:
-                return cells[2]
-        self.fail(f"no {action} row in {self.PAGE}")
+                rows.append((cells[2], cells[3]))
+        self.assertTrue(rows, f"no {action} row in {self.PAGE}")
+        return rows
+
+    def assertCarriesThePagesWords(self, action: str, text: str) -> None:
+        """Every word of the page's cells is in ``text``, "only" included."""
+        said = re.findall(r"[\w-]+", text.lower())
+        for guards, _effect in self.table_rows(action):
+            for word in guards.lower().split():
+                self.assertIn(word, said, (guards, text))
 
     def test_the_page_still_says_what_the_lines_were_written_from(self):
-        self.assertEqual(self.table_row("Dodge"), "Missiles and thrown only")
-        self.assertEqual(self.table_row("Defend"), "Melee and non-missile only")
+        self.assertEqual(
+            self.table_rows("Dodge"),
+            [
+                (
+                    "Missiles and thrown",
+                    f"{signed(hexes.DEFEND_DODGE_TN_BONUS)} to your Target Number",
+                ),
+                (
+                    "Aimed spells",
+                    f"{signed(-DODGE_DEX_CHECK_PENALTY)} to the caster's DEX "
+                    "for the aim roll",
+                ),
+            ],
+        )
+        self.assertEqual(
+            self.table_rows("Defend"),
+            [
+                (
+                    "Melee and non-missile only",
+                    f"{signed(hexes.DEFEND_DODGE_TN_BONUS)} to your Target Number",
+                )
+            ],
+        )
 
     def test_the_plain_lines_carry_the_pages_words(self):
         tarmar = words().tarmar_menu
@@ -1146,15 +1179,12 @@ class DefendAndDodgeDriftTest(SimpleTestCase):
             ("Defend", tarmar.defend_guards),
         ):
             with self.subTest(action=action):
-                row = self.table_row(action).lower().split()
-                # Every word of the cell is in the line, "only" included.
-                self.assertTrue(
-                    all(word in guards.split() for word in row), (row, guards)
-                )
+                self.assertCarriesThePagesWords(action, guards)
 
     def test_the_rendered_lines_carry_the_pages_words(self):
         """The Dodge and Defend lines as the menu draws them, not only the
-        guard words: a sentence that dropped or reworded them fails here."""
+        guard words: a sentence that dropped or reworded them, or stated
+        another number than the page's effect, fails here."""
         bare = WeaponState(damage="1d6")
         actor = figure(1, "Aldwin", (0, 0), weapon=bare)
         state = BattleState(
@@ -1167,9 +1197,12 @@ class DefendAndDodgeDriftTest(SimpleTestCase):
                     actor,
                     Candidate(letter, action.upper(), 0.0, ""),
                     ai_choice=False,
-                ).plain.lower()
-                row = self.table_row(action).lower().split()
-                self.assertTrue(all(word in line.split() for word in row), (row, line))
+                ).plain
+                self.assertCarriesThePagesWords(action, line)
+                self.assertEqual(
+                    re.findall(r"[+−]\d+", line),
+                    [effect.split()[0] for _guards, effect in self.table_rows(action)],
+                )
 
 
 @with_fixed_words

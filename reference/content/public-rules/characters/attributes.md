@@ -44,6 +44,7 @@ takes +5**, the modifier of the nearest row.
 **Strength (STR)** governs how heavy a weapon you can wield. Strength has bearing on physical tasks, adds its bonus on the combat [attribute ladder](../../combat/action-options/attack-rolls#the-attribute-ladder) to the damage of armed blows (not crossbows) and sets bare-handed damage, and governs what weapons you can use successfully.
 
 **Dexterity (DEX)** governs how agile a character is:
+
 - The order in which figures act, and their initiative roll
 - How likely a figure is to hit an enemy with a physical attack, and to dodge one
 - How hard a dagger or rapier strikes, when DEX's ladder value beats STR's (finesse)
@@ -52,12 +53,14 @@ takes +5**, the modifier of the nearest row.
 - Certain talents require a minimum DEX before they can be learned
 
 **Intelligence (INT)** governs a character's "smarts"--the ability to perceive or infer information, retain it as knowledge, and apply it. However, knowing *when* to apply intelligence is an aspect of Wisdom.
+
 - Perception
 - The arcane (spell casting rolls)
 - Learning skills
 - Resistance to certain effects
 
 **Wisdom (WIS)** encompasses the ability to apply knowledge and experience to make sound judgments and decisions, often involving insight, discernment, and deep understanding.
+
 - Insight
 - Soft skills like persuasion
 - Judgment
@@ -67,6 +70,7 @@ takes +5**, the modifier of the nearest row.
 - Anchor Rolls during magical Runaway
 
 **Charisma (CHR)** governs the ability to attract, influence, and inspire others through a magnetic and charming personality.
+
 - Soft skills like persuasion
 - Morale
 - Leadership

@@ -17,6 +17,25 @@ insight, or endurance — reading a mind, reading the weather, sensing what a
 wound or a threat needs. Most schools lean one way; a few split spell by
 spell.
 
+## Spells in a Fight
+
+The numbers for the spells a fight most often turns on. Which of them must be
+aimed is under [Aiming a Spell](../casting-spells#aiming-a-spell).
+
+| Spell | Effect | The target's armour |
+| ----- | ------ | ------------------- |
+| Missile | 1d6 damage to Fatigue | Its stops come off |
+| Bolt | 3d6 damage to Fatigue | Its stops come off |
+| Fatigue | 1d6+1 damage to Fatigue | No help |
+| Wound | 1d6 damage to Body | No help |
+| Heal | Restores 1d6 Fatigue, never past the full amount | — |
+| Shield (Protection) | +1 to the Target Number | — |
+| Blur | −2 to hit the caster | — |
+
+Where armour's stops come off, a shield's come off with them. Shield and Blur
+are continuing spells: they last until the caster stops
+[renewing](../casting-spells#renewing-spells) them.
+
 ## Elemental
 
 Common school. Each of the five elements — **water, fire, lightning,
@@ -31,7 +50,7 @@ wall of stone into an exact form is technique, not insight.
 | ----- | --- | -------- | --- | ------------ |
 | Missile | 1 | INT | Precise single-target force needs technical control. | A small, fast dart of your chosen element, flung at one target. The bread-and-butter attack spell — cheap, quick to cast, and (per [Casting Spells](../casting-spells)) needs a hit roll on top of the casting roll, since it has to land as well as form. |
 | Ball | 2 | INT | Same technique, shaped to spread instead of pierce. | A globe of your element that expands to strike everyone in a small area, not just one target. Costs more to hold its shape as it grows — friendly fire is a real risk in a tight formation. |
-| Bolt | 3 | INT | A stronger, single-line application of the same control. | A punishing line of your element, faster and harder-hitting than a Missile, still aimed at one target or in a line through several. The step up in level buys raw power, not new tricks. |
+| Bolt | 3 | INT | A stronger, single-line application of the same control. | A punishing line of your element, faster and harder-hitting than a Missile, still aimed at one target. The step up in level buys raw power, not new tricks. |
 | Shield (Elemental) | 4 | INT | Holding a precise, constantly-adjusting ward around yourself. | A personal ward that dampens or deflects incoming attacks of the caster's chosen element. It has to track and cancel force in real time, which is why it costs more than the offensive spells beneath it. Distinct from Protection's **Shield**, below — this one only stops its own element. |
 | Barrier | 5 | INT | Shaping a standing, lasting structure out of raw element. | A wall or dome of the chosen element, large enough to block movement and line of sight, or to box enemies in. Holds its shape without the caster's continued attention once it's up, though it still needs renewal to persist past the turn it's cast. |
 | Elemental | 6 | INT | The school's capstone: total command of the medium. | The full expression of the school — a lasting, powerful manifestation of the caster's element, closer to summoning a localized force of nature than throwing a spell. Game Masters should treat its exact effect as a set-piece, not a fixed stat block. |
@@ -119,7 +138,7 @@ sense-impression or raw compulsion (technique, so **INT**).
 | Enrage | 1 | WIS | The same insight, aimed the other direction. | Calm's opposite number: pushes a target toward anger or aggression, useful for turning a calm negotiation hostile or a wavering line into a charge. |
 | Minor Illusion | 2 | INT | Crafting a false sense-impression is exacting technique. | Produces a small false sight, sound, or sensation — a flicker, a whisper, a shape at the edge of vision. Covers effects in the spirit of Passage's **Blur**, though built through a different school and less durable than a dedicated Passage spell. |
 | Fatigue | 2 | INT | A direct, technical drain, closer to a weapon than a mind-effect. | Saps the target's Fatigue points directly, the spell-equivalent of exhausting someone through pure magical force rather than a blow. |
-| Wound | 3 | INT | A direct, technical drain reaching further than Fatigue. | As Fatigue, but hits harder and can reach Body as well — the school's answer to a straightforward damage spell. |
+| Wound | 3 | INT | A direct, technical drain reaching further than Fatigue. | As Fatigue, but it takes its damage straight from Body and leaves Fatigue alone. Body is the smaller pool, so that is the harder hit — the school's answer to a straightforward damage spell. |
 | Effect Mental State/Senses | 3 | WIS | Reading a mind precisely enough to override one of its senses or states. | A family of single-effect spells at this level: **Sleep**, **Confusion**, **Blind**, **Deafen**, **Laugh** — each imposes exactly what it says on the target's mind or senses for the duration. The caster learns them individually; treat each as level 3. |
 | Persuade Major | 4 | WIS | The stronger form of the same mind-reading judgment. | As Persuade Minor, but the suggestion can run against the target's own interests and still land, given a strong enough casting roll. |
 | Illusion | 4 | INT | A larger, more convincing crafted sense-impression. | Produces a more complete and durable false sight or sound than Minor Illusion — a real phantom rather than a flicker. Can approximate Passage's **Transparency** on an unwilling target, at the cost of a higher level and less certainty. |

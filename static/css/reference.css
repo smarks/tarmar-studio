@@ -206,9 +206,10 @@ main.reference-page > .breadcrumb {
         background: var(--colour-surface-section);
     }
     .content td {
-        display: flex;
-        gap: 0.75rem;
-        align-items: baseline;
+        /* A block that holds its floated label, not a flex row: in a flex row
+           each run of text and each link in the cell becomes an item of its
+           own, and a sentence with a link in it breaks into slivers. */
+        display: flow-root;
         border: none;
         border-bottom: 1px solid var(--colour-hairline);
         padding: 0.4rem 0.7rem;
@@ -216,9 +217,16 @@ main.reference-page > .breadcrumb {
     .content tr td:last-child {
         border-bottom: none;
     }
+    .content td[data-label] {
+        --label-width: 7.5rem;
+        --label-gap: 0.75rem;
+        padding-left: calc(0.7rem + var(--label-width) + var(--label-gap));
+    }
     .content td[data-label]::before {
         content: attr(data-label);
-        flex: 0 0 7.5rem;
+        float: left;
+        width: var(--label-width);
+        margin-left: calc(-1 * (var(--label-width) + var(--label-gap)));
         font-weight: 500;
         color: var(--colour-ink-secondary);
     }

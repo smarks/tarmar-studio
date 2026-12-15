@@ -172,7 +172,7 @@ any_attribute = "an attribute"
 # them (#168): {survival_save_dice} in injury_thresholds_help and
 # survival_save_help, {casting_dice} in free_spell_points_help.
 body_help = "Hit-point pool that absorbs physical damage. 2/3 of Fatigue, rounded up. At zero Body you are unconscious; dying starts once you pass minus half your starting Body (see Injury Thresholds)."
-injury_thresholds_help = "Breakpoints for either pool as it drops: -1 to all rolls at or below half its starting value, -2 from 5 down to 1, unconscious at 0, a survival save ({survival_save_dice} ≤ CON) every turn past minus half, and penalized saves past minus the full starting value. Whichever pool is worse governs. The line above the table shows where your pools stand now."
+injury_thresholds_help = "Breakpoints for either pool as it drops: -1 to most rolls at or below half its starting value, -2 from 5 down to 1 (the note under the table says which rolls), unconscious at 0, a survival save ({survival_save_dice} ≤ CON) every turn past minus half, and penalized saves past minus the full starting value. Whichever pool is worse governs. The line above the table shows where your pools stand now."
 survival_save_help = "Roll {survival_save_dice} each turn against CON. Past minus your full starting pool the roll is penalized by how far past that mark you are, so at -35 with a starting 30 you need {survival_save_dice} ≤ CON - 5. Saves continue every turn until you are healed above the threshold or you fail one and die."
 physical_help = "Composite of bodily prowess. Half the sum of effective STR, DEX, and CON, rounded up."
 mental_help = "Composite of mental acuity. Half the sum of effective WIS, INT, and CHA, rounded up."
@@ -638,6 +638,21 @@ strength_damage_title = "STR Damage"
 strength_damage_detail = "Added once to each blow's damage"
 weapon_critical_title = "Weapon Critical"
 weapon_critical_detail = "Critical modifier"
+
+# What being hurt costs a character's rolls (Spencer's ruling of 2026-12-15,
+# #372): the sheet's Injury Thresholds readout, its history lines and its
+# export. {penalty} is the injury table's -1 or -2.
+[injury_table]
+# Where the pools stand now, while a penalty applies.
+roll_penalty = "{penalty} to most rolls"
+# The table's two penalty rows; the pools' numbers follow in their columns.
+minus_one_row = "{penalty} to most rolls at or below"
+minus_two_row = "{penalty} to most rolls from"
+# Which rolls, in short, under the table. A drift test holds it to the list on
+# injury-thresholds-death.md: each roll that counts before "It doesn't count",
+# each that doesn't after.
+counts_against = "Being hurt counts against initiative, attacks, grapples and breaking free, drawing a dagger in hand-to-hand, casting and aiming spells, keeping your feet when pushed, and skill and attribute checks. It doesn't count against damage, healing, the 1d6 on a fumble or a survival save."
+rules_link = "Read the full rules for injuries"
 
 # characters.models' words (issue #157): why a one-roll record is refused,
 # which a Game Master importing a file that states a bad one reads.

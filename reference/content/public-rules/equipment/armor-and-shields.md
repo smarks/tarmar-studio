@@ -13,3 +13,7 @@
 | Large Shield  | 2     | −1  | 50    | 20.0     | —                    |
 | Tower Shield  | 3     | −2  | 70    | 35.0     | —                    |
 | Main-Gauche   | 1     | −1  | 20    | 0.5      | —                    |
+
+**One shield counts at a time**, and it must be out of your pack. Beside a
+weapon that takes both hands (marked † on [Weapons](../weapons)), and that
+includes every bow, sling and crossbow, a shield gives you nothing.

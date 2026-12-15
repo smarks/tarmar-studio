@@ -208,7 +208,7 @@ class SkillCheck:
             natural decided it.
         focus_bonus: The canon's bonus for a check in a focused Knowledge
             field (+1 on the public pages, #808).
-        injury_penalty: The injury table's -1 or -2 to all rolls, or 0
+        injury_penalty: The injury table's -1 or -2, or 0
             (issue #840).
         game_master_call: What a Game Master called the check past, which a
             player could not (``"unconscious"``, ``"not known to read"``);
@@ -267,11 +267,12 @@ class SkillCheck:
 def injury_penalty(character: Character) -> int:
     """The injury table's penalty on a roll the character makes (issue #840).
 
-    injury-thresholds-death.md: "Down to 1/2 (but above 5) — −1 to all rolls;
-    Between 1 and 5 — −2 to all rolls", the worse pool governing. The record
-    knows where the pools stand (``Character.condition``, #751), and the board
-    applies it (``TarmarReactions.injury_penalty``); a roll made off the board
-    applies the same number.
+    injury-thresholds-death.md: "Down to 1/2 (but above 5)" is −1 and
+    "Between 1 and 5" is −2, the worse pool governing, and a skill or
+    attribute check is on that page's list of rolls it counts against. The
+    record knows where the pools stand (``Character.condition``, #751), and the
+    board applies it (``TarmarReactions.injury_penalty``); a roll made off the
+    board applies the same number.
 
     Returns:
         -1, -2, or 0 (0 too for a character whose pools are not yet known).

@@ -1,0 +1,99 @@
+# Which rules page states each roll and each number the battle engine decides a
+# fight with (issue #370). battle/tests/test_fight_tables.py reads the rolls and
+# numbers out of the installed engine and fails on one that is not listed here,
+# on a page or heading that is gone, and on one the index page
+# (combat/fight-by-hand.md) does not link.
+#
+# A target is a page under reference/content/public-rules/, with "#" and the
+# heading's id for a section.
+
+index_page = "combat/fight-by-hand"
+
+# Every die the engine throws, by the purpose it gives the roll.
+[rolls]
+"initiative" = "combat/turn-sequence"
+"attack" = "combat/action-options/attack-rolls#to-hit-bonus"
+"confirm" = "combat/action-options/attack-rolls#natural-rolls"
+"fumble" = "combat/action-options/attack-rolls#natural-rolls"
+"damage" = "combat/action-options/attack-rolls#damage-and-armour"
+"grapple attempt" = "combat/action-options/hand-to-hand-and-grappling#initiating-a-grapple"
+"escape" = "combat/action-options/hand-to-hand-and-grappling#escaping"
+"draw dagger" = "combat/action-options#hand-to-hand-combat"
+"retreat save" = "combat/action-options/special-combat-situations#forced-retreat"
+"survival" = "characters/injury-thresholds-death"
+"casting" = "magic/casting-spells"
+"spell aim" = "magic/casting-spells#aiming-a-spell"
+"spell damage" = "magic/spell-descriptions#spells-in-a-fight"
+"healing" = "magic/spell-descriptions#spells-in-a-fight"
+
+# The Game Master's magic: the public page that tells a player the rule exists.
+[game_master_rolls]
+"control" = "magic/push-boosting"
+"debt" = "magic/push-boosting"
+"anchor" = "magic/runaway"
+"counter" = "magic/counterspell"
+"concentration" = "magic/true-magic"
+"working magnitude" = "magic/true-magic"
+
+# "purpose" arguments that name why a weapon is dropped, not a roll.
+[not_rolls]
+purposes = ["cast", "craft", "craft on", "fight in close"]
+
+# Every number at the top of an engine module.
+[numbers]
+"combat.MATRIX" = "combat/action-options/attack-rolls#base-target-number-matrix"
+"combat.DIE_FACES" = "combat/action-options/attack-rolls#to-hit-bonus"
+"combat.FUMBLE_DIE_SIDES" = "combat/action-options/attack-rolls#natural-rolls"
+"combat.CRIT_DAMAGE_ROLLS" = "combat/action-options/attack-rolls#natural-rolls"
+"combat.SEVERE_CRIT_DAMAGE_ROLLS" = "combat/action-options/attack-rolls#natural-rolls"
+"combat.OFF_BALANCE_PENALTY" = "combat/action-options/attack-rolls#natural-rolls"
+"combat.FUMBLE_TABLE" = "combat/action-options/attack-rolls#natural-rolls"
+"combat.ATTRIBUTE_BONUS_HIGH_BASE" = "combat/action-options/attack-rolls#the-attribute-ladder"
+"combat.ATTRIBUTE_BONUS_LOW_BASE" = "combat/action-options/attack-rolls#the-attribute-ladder"
+"combat.ATTRIBUTE_BONUS_STEP" = "combat/action-options/attack-rolls#the-attribute-ladder"
+"combat.SKILL_BONUS_PER_LEVEL" = "combat/action-options/attack-rolls#to-hit-bonus"
+"combat.SAME_CLASS_LEVEL_DIVISOR" = "combat/action-options/attack-rolls#to-hit-bonus"
+"combat.SHORTFALL_PENALTY_PER_POINT" = "combat/action-options/attack-rolls#to-hit-bonus"
+"combat_math.OFF_BALANCE_PENALTY" = "combat/action-options/attack-rolls#natural-rolls"
+"engine.PHASES" = "combat/turn-sequence"
+"engine.WALK_SLOW_MAX" = "combat/action-options/movement"
+"hexes.HEXES_PER_MEGAHEX_STEP" = "combat/action-options/dex-adjustments#range-missile-weapons"
+"hexes.SIDE_HEX_BONUS" = "combat/action-options/dex-adjustments#positional-advantage-add-to-attackers-to-hit-roll"
+"hexes.REAR_HEX_BONUS" = "combat/action-options/dex-adjustments#positional-advantage-add-to-attackers-to-hit-roll"
+"hexes.HTH_TO_HIT_BONUS" = "combat/action-options/dex-adjustments#positional-advantage-add-to-attackers-to-hit-roll"
+"hexes.RANGE_ZERO_TO_HIT" = "combat/action-options/dex-adjustments#your-conditions-subtract-from-attackers-to-hit-roll"
+"hexes.DEFEND_DODGE_TN_BONUS" = "combat/action-options/special-combat-situations#defending-and-dodging"
+"movement.RUN_FATIGUE_COST" = "combat/action-options/movement"
+"movement.SPRINT_FATIGUE_COST" = "combat/action-options/movement"
+"policy.HTH_NO_GESTURE_MASTERY" = "magic/spell-mastery"
+"policy.GRAPPLE_CAST_MASTERY" = "combat/action-options/hand-to-hand-and-grappling#being-grappled"
+"reactions.SEVERE_INJURY_BAND_TOP" = "characters/injury-thresholds-death"
+"spells.DODGE_DEX_CHECK_PENALTY" = "magic/casting-spells#aiming-a-spell"
+"spells.SPELLS" = "magic/spell-descriptions#spells-in-a-fight"
+"state.BARE_HANDED_DAMAGE_TABLE" = "combat/action-options/special-combat-situations#bare-handed-damage-by-str"
+"weapons.PICK_UP_REACH" = "combat/action-options"
+
+# Numbers that are not a rule of the Tarmar fight, each with what it is.
+[not_rules]
+"combat_math.HIT_CHANCE_TOLERANCE" = "rounding in the odds the board prints"
+"engine.PREFERRED_STANDOFF" = "where a computer-run archer likes to stand"
+"hexes._DEGREES_PER_DIRECTION" = "drawing the compass"
+"hexes._DEGREES_PER_COMPASS_POINT" = "drawing the compass"
+"magic.LIFTED_COUNTER_MINIMUM" = "a bound a Game Master has lifted"
+"magic.UNRECORDED_SKILL_LEVEL" = "a skill the record does not hold"
+"movement.CHARGE_REACH" = "one hex: a charge ends beside its target"
+"spells._ELEMENTAL_TIERS" = "builds spells.SPELLS"
+"spells._GENERIC_COUNTER_LEVELS" = "builds spells.SPELLS"
+"weapons._CYCLE_WORDS" = "reads the Notes column of weapons.md"
+
+# Engine modules whose numbers are not looked at, each with why.
+[unscanned_modules]
+"house_rulings" = "prose: the readings behind the numbers"
+"dice" = "the limits of a dice expression"
+"policy" = "what a computer-run figure prefers; its two rules are listed above"
+"profile" = "the classic game's phases"
+
+# The pages are silent on these until Spencer settles what they should say. The
+# test fails once a page states one, so the entry cannot outlive the silence.
+[waiting]
+spell_damage = { "Ball" = "#368: the burst" }

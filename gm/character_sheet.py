@@ -16,7 +16,7 @@ from dataclasses import dataclass
 
 from characters.constants import CORE_ATTRIBUTE_FIELDS
 from characters.magic import known_spells
-from characters.models import Character, mana_owed_text
+from characters.models import Character, CurrentCondition, mana_owed_text
 from characters.purse import format_purse
 from characters.rules import social_class_display
 from characters.skills import calculate_attribute_modifier, format_skill_level
@@ -198,7 +198,7 @@ class CharacterSheet:
             # pools and the injury table's row for them.
             current_fatigue=condition.fatigue if condition is not None else None,
             current_body=condition.body if condition is not None else None,
-            condition=condition.state if condition is not None else None,
+            condition=prompt_state(condition) if condition is not None else None,
             # The Mana Pool is the Spell Points earned through the Magic
             # track (gm/engine.py, "Derived Pools"); the model stores them as
             # free_spell_points.
@@ -235,6 +235,16 @@ class CharacterSheet:
         )
 
 
+def prompt_state(condition: CurrentCondition) -> str:
+    """The injury table's row for a character's pools, as the prompt says it.
+
+    The prompt's own injury table still reads "to all rolls", where the sheet
+    says "most rolls" (Spencer's ruling of 2026-12-15, #372). Both lines of
+    the prompt change together, with the behaviour checks a prompt change needs.
+    """
+    return condition.state_saying(f"{condition.roll_penalty} to all rolls")
+
+
 def pools_line(character: Character) -> str:
     """Fatigue and Body as a turn's character line writes them (issue #751).
 
@@ -251,7 +261,7 @@ def pools_line(character: Character) -> str:
         return f"Fatigue roll {character.fatigue_roll}"
     # Spent mana stays spent between fights, like a wound.
     mana = f", {character.mana_text}" if character.mana_text else ""
-    return f"{condition.summary}{mana}"
+    return f"{condition.pools} ({prompt_state(condition)}){mana}"
 
 
 def sheets_for(characters: Iterable[Character]) -> list[CharacterSheet]:

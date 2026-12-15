@@ -405,7 +405,7 @@ def resolve(character, params, roller: AttackRoller | ModuleType = dice) -> dict
     strength_fit_penalty = combat.strength_fit_penalty(
         character.effective_strength, item_data.get("str_req")
     )
-    # The injury table's -1 or -2 to all rolls (issue #840), as the board's
+    # The injury table's -1 or -2 (issue #840), as the board's
     # attack roll takes it (tarmar_engine's _attack_roll_penalty).
     injured = injury_penalty(character)
     core_bonus = (

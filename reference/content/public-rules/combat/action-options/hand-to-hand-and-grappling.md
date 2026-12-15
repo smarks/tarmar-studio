@@ -1,7 +1,7 @@
 # Hand-to-Hand & Grappling
 
 Fighting bare-handed and grappling are both **Hand-to-Hand (HTH)** actions —
-they only happen once you and an enemy share the tight, in-close range HTH
+they only happen once you and an enemy are side by side at the close range HTH
 requires. This page covers unarmed strikes, initiating and resisting a
 grapple, and how armour changes both. For the conditions that put you in
 HTH range in the first place, and the base bare-handed damage table, see
@@ -9,13 +9,14 @@ HTH range in the first place, and the base bare-handed damage table, see
 
 ## Entering Hand-to-Hand
 
-You may move into an enemy's hex — the HTH option `o` **ATTEMPT HTH** from
-[Action Options](../../action-options) — only if one of these holds: the
-enemy has their back to a wall, is down/prone/kneeling, has a lower
-movement modifier than you, you're attacking from their rear, or they
-simply agree. Once you're sharing a hex, **both combatants get +4** to
-their to-hit rolls with bare hands or a dagger (see
-[DEX Adjustments](../dex-adjustments)) — grappling range cuts both ways.
+You may go into hand-to-hand with an enemy beside you — the HTH option `o`
+**ATTEMPT HTH** from [Action Options](../../action-options) — only if one of
+these holds: the enemy has their back to a wall, is down/prone/kneeling, has
+a lower movement modifier than you, you're attacking from their rear, or they
+simply agree. You stay side by side, each in your own hex. Once you are in
+hand-to-hand, **both combatants get +4** to their to-hit rolls with bare hands
+or a dagger (see [DEX Adjustments](../dex-adjustments)) — grappling range cuts
+both ways.
 
 A **CHARGE ATTACK** (option `b`) can end the same way, as **CHARGE ATTACK
 (HTH)**: the charge jogs in and its attack is a hand-to-hand **strike** with
@@ -29,7 +30,7 @@ striking in it (`t`), takes **hands free or a dagger in hand**. If you hold
 any other weapon, you have three choices:
 
 - **Drop it.** Dropping the weapon is **free** and done in the same turn:
-  you drop it and fight hand-to-hand straight away. The weapon lies in the
+  you drop it and fight hand-to-hand straight away. The weapon lies in your
   hex, to be picked up later like any dropped weapon.
 - **Sheathe it** with **SHEATHE WEAPON** (`w`, or `x` in hand-to-hand).
   Sheathing keeps the weapon but takes your action for the turn. A figure held in a grapple is not
@@ -99,8 +100,9 @@ An unarmed strike (HTH option `t`, bare hands) uses the normal
   damage and adds its finesse bonus like any Piercing weapon.
 - **Naturals:** the usual [Natural Rolls](../attack-rolls#natural-rolls)
   apply — a natural 20 still confirms for a severe crit, a natural 1 still
-  fumbles. Read "weapon takes stress" on the fumble table as "you jam or
-  wrench something" — no weapon to break.
+  fumbles. With no weapon to drop or break, every number on the fumble table
+  means the same to bare hands: **1–6**, you are off-balance (−2 to your next
+  action).
 
 ## Initiating a Grapple
 
@@ -129,8 +131,8 @@ weapon" as "you overextend and end up prone" and "weapon takes stress" as
 
 ## Being Grappled
 
-While grappled, you are held in your attacker's hex and your options
-shrink to three, chosen in the Actions phase like anything else:
+While grappled, you are held where you are, beside your attacker, and your
+options shrink to three, chosen in the Actions phase like anything else:
 
 - **Struggle Free** — see [Escaping](#escaping), below.
 - **Strike Back** — a normal unarmed strike (or dagger, if already drawn)
@@ -151,8 +153,12 @@ The grappler, meanwhile, chooses each turn between:
 - **Maintain** — keep the hold; nothing else happens this turn.
 - **Squeeze** — a bare-handed strike against the held target, using the
   same Bare-Handed Damage table and armour `stops` as any unarmed strike.
-  The target gets no Dodge/Defend bonus against it — they're already held.
+  It ignores every defence the held figure has against being hit: its
+  DEX-dodge, its shield, the Shield spell, Blur, Dodge and Defend.
 - **Release** — a free action that ends the grapple immediately.
+
+The hold takes nothing from the grappler's own defences. Against other
+enemies, the held figure keeps its DEX-dodge and any spell protecting it.
 
 ## Escaping
 
@@ -172,7 +178,7 @@ Grappling doesn't add phases; it changes what happens inside the existing
 | ----- | --------------------------- |
 | 1. Initiative | Rolled normally by both combatants — it decides action order in Phase 5, not whether the grapple holds. |
 | 2. Renew Spells | A grappled caster can only renew a spell that needs no gestures (Spell Mastery 2+); anything else lapses. |
-| 3. Initial Movement | Neither combatant moves — both are locked to the shared hex until the grapple ends. |
+| 3. Initial Movement | Neither combatant moves — both are locked in place, side by side, until the grapple ends. |
 | 4. Final Movement | Same as above — a grapple has no movement to yield or take. |
 | 5. Actions | Grapple, Strike, Squeeze, Struggle Free, Strike Back, Hold Still, and Release are all resolved here, in adjDEX order, with the HTH +4 applying to both sides. |
 | 6. Forced Retreat | Not available against — or to — a grappled figure; there's no hex to push someone into while you're holding them. Retreat becomes available again the turn after the grapple ends. |
