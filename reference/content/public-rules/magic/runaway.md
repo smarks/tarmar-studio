@@ -6,7 +6,15 @@ The experience is terrifying. The spell destabilizes. You feel your reserves dra
 
 Those who survive Runaway often bear permanent marks: white streaks in their hair, strange scars, a haunted look. Those who don't survive… the kindest outcome is a quick death.
 
-**Anchor Roll:** Each round, you attempt to regain control by rolling 3d6 ≤ WIS. The roll is the same every round, however long the Runaway has lasted.
+**Anchor Roll:** Each round, you attempt to regain control by rolling 3d6 ≤ WIS. The roll is the same every round, however long the Runaway has lasted: the Runaway itself never makes it harder. Your own state can. Take these off the WIS you roll against:
+
+| Your state | Off your WIS |
+| ---------- | ------------ |
+| [Hurt](../../characters/injury-thresholds-death), with Fatigue or Body down to half | 1 |
+| [Hurt](../../characters/injury-thresholds-death), with Fatigue or Body between 1 and 5 | 2 |
+| [Off-balance](../../combat/action-options/attack-rolls#natural-rolls) | 2 |
+
+Only the worse of the two for being hurt counts, and being off-balance adds to it. With WIS 12, Fatigue at half and off-balance, you need 9 or less.
 
 When your Pool empties, you fall unconscious, and the magic begins consuming your Body instead. When your Body fails, you die.
 

@@ -221,38 +221,78 @@ class SpellTablesTest(SimpleTestCase):
         page = prose("magic/runaway")
         stated = re.search(
             r"\*\*Anchor Roll:\*\*.*?rolling (\d+d\d+) ≤ (\w+)\. "
-            r"The roll is the same every round",
+            r"The roll is the same every round, however long the Runaway has "
+            r"lasted: the Runaway itself never makes it harder\.(.*)",
             page,
         )
         assert stated is not None, page
-        self.assertNotIn("harder", page)
+        self.assertNotIn("harder", stated.group(3))
         runaway = DEFAULT_MAGIC_RULES.runaway
         assert runaway is not None
         self.assertEqual(
             runaway.self_anchor,
             RollUnderRule(dice=stated.group(1), attribute=stated.group(2)),
         )
-        targets = []
-        for turns_running in (0, 1, 9):
-            state = duel_state()
-            caster = state.by_id(1)
-            caster.chosen_anchor = caster.combatant_id
-            caster.runaway = RunawayState(
-                spell_key="fire_missile",
-                original_cost=1,
-                turns_running=turns_running,
-            )
-            events: list[dict] = []
-            runner = engine.TurnRunner(
-                state,
-                ScriptedRoller([[6, 6, 6]]),
-                events.append,
-                profile=TarmarProfile(magic=DEFAULT_MAGIC_RULES),
-            )
-            runner.anchor_runaway(caster)
-            (anchor,) = [e["payload"] for e in events if e["event_type"] == "roll"]
-            targets.append(anchor["target_number"])
-        self.assertEqual(targets, [caster.wisdom] * 3)
+        targets = [self._anchor_target(turns_running=turns) for turns in (0, 1, 9)]
+        self.assertEqual(targets, [12] * 3)
+
+    @staticmethod
+    def _anchor_target(*, turns_running: int = 1, **state_of_caster: object) -> int:
+        """What a WIS 12 caster's Anchor Roll needs, its other fields as given."""
+        state = duel_state()
+        caster = state.by_id(1)
+        caster.wisdom, caster.chosen_anchor = 12, caster.combatant_id
+        for field, value in state_of_caster.items():
+            setattr(caster, field, value)
+        caster.runaway = RunawayState(
+            spell_key="fire_missile", original_cost=1, turns_running=turns_running
+        )
+        events: list[dict] = []
+        runner = engine.TurnRunner(
+            state,
+            ScriptedRoller([[6, 6, 6]]),
+            events.append,
+            profile=TarmarProfile(magic=DEFAULT_MAGIC_RULES),
+        )
+        runner.anchor_runaway(caster)
+        (anchor,) = [e["payload"] for e in events if e["event_type"] == "roll"]
+        return anchor["target_number"]
+
+    def test_what_a_caster_s_own_state_takes_off_the_anchor_roll(self):
+        """Spencer's ruling on the Anchor Roll, #372: being hurt or off-balance
+        counts against it."""
+        pools = {"fatigue": 40, "max_fatigue": 40, "body": 30, "max_body": 30}
+        half = [{"fatigue": 20}, {"fatigue": 6}, {"body": 15}, {"body": 6}]
+        nearly_out = [{"fatigue": 5}, {"fatigue": 1}, {"body": 5}, {"body": 1}]
+        states = {
+            "Hurt, with Fatigue or Body down to half": half,
+            "Hurt, with Fatigue or Body between 1 and 5": nearly_out,
+            "Off-balance": [{"off_balance": True}],
+        }
+        rows = {
+            re.sub(r"\[([^]]+)\]\([^)]+\)", r"\1", row[0]): number(row[1])
+            for row in body_rows("magic/runaway", "# Runaway")
+        }
+        self.assertEqual(set(rows), set(states))
+        unhurt = self._anchor_target(**pools)
+        self.assertEqual(unhurt, 12)
+        for label, examples in states.items():
+            for fields in examples:
+                with self.subTest(label=label, **fields):
+                    target = self._anchor_target(**{**pools, **fields})
+                    self.assertEqual(unhurt - target, rows[label])
+        both_hurt = self._anchor_target(**{**pools, "fatigue": 20, "body": 5})
+        self.assertEqual(unhurt - both_hurt, 2, "only the worse of the two counts")
+        example = re.search(
+            r"With WIS (\d+), Fatigue at half and off-balance, you need (\d+) or less",
+            prose("magic/runaway"),
+        )
+        assert example is not None
+        self.assertEqual(int(example.group(1)), unhurt)
+        self.assertEqual(
+            self._anchor_target(**{**pools, "fatigue": 20, "off_balance": True}),
+            int(example.group(2)),
+        )
 
     def test_the_continuing_spells_are_named(self):
         self.assertIn("Shield and Blur are continuing spells", prose(SPELL_PAGE))
