@@ -758,7 +758,7 @@ class ChatPageBattleTabTest(BaseTestCase):
 
         self.assertTemplateUsed(response, "gm/_panel_battle.html")
         self.assertTemplateNotUsed(response, "gm/chat.html")
-        for key in ("panel_battle", "battle_live", "panel_verdict", "can_control"):
+        for key in ("panel_battle", "battle_live", "panel_party", "can_control"):
             with self.subTest(key=key):
                 self.assertEqual(response.context[key], page.context[key])
         self.assertEqual(response.context["active_session"], self.session)

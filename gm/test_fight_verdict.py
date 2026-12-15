@@ -24,7 +24,7 @@ from battle.services import advance_turn, restart_battle
 from common.test_helpers import BaseTestCase, create_character, says
 
 from . import summary
-from .battle_report import ending_of, fight_verdict, file_fight_verdict
+from .battle_report import ending_of, fight_verdict, file_fight_verdict, party_pools
 from .fight import FOE_TEAM, PARTY_TEAM, start_fight
 from .models import GMSession
 from .refusal_words import refusal_words
@@ -74,7 +74,14 @@ class FightVerdictTest(BaseTestCase):
         self.assertIsNone(fight_verdict(self.battle))
         self.assertIsNone(file_fight_verdict(self.session))
         self.assertEqual(
-            self.ask(), {"ok": True, "verdict": None, "battle_id": None, "notice": None}
+            self.ask(),
+            {
+                "ok": True,
+                "verdict": None,
+                "party": None,
+                "battle_id": None,
+                "notice": None,
+            },
         )
         self.assertEqual(self.verdicts(), [])
 
@@ -139,8 +146,18 @@ class FightVerdictTest(BaseTestCase):
         self.assertEqual([m["content"] for m in shown], [verdict])
         key = f"{self.battle.pk}:{ending_of(Battle.objects.get(pk=self.battle.pk))}"
         self.assertContains(page, f'data-battle-verdict="{key}"')
-        self.assertContains(page, 'id="gm-battle-verdict"')
-        self.assertEqual(page.context["panel_verdict"], verdict)
+        # The pane says how the party was left, and leaves the winner to the
+        # arena's result. Was: the whole verdict, naming the winner twice.
+        party = page.context["panel_party"]
+        assert verdict is not None
+        opening, *told = verdict.splitlines()
+        self.assertEqual(party.splitlines(), told)
+        self.assertTrue(party.startswith("Aldwin: "), party)
+        self.assertNotIn(opening, party)
+        self.assertContains(
+            page, '<p class="gm-battle-party" id="gm-battle-party" role="status">'
+        )
+        self.assertEqual(self.ask()["party"], party)
         # The arena's own account of it (tarmar-studio #366).
         self.assertEqual(
             page.context["battle_result"],
@@ -188,8 +205,9 @@ class FightVerdictTest(BaseTestCase):
         self.assertEqual(after.updated_at, old)
         self.assertEqual(after.message_count, before.message_count)
         self.assertEqual(self.verdicts(), [])
-        # The pane still says how it ended, read from the battle.
-        self.assertEqual(page.context["panel_verdict"], fight_verdict(battle))
+        # The pane still says how the party was left, read from the battle.
+        self.assertTrue(page.context["panel_party"])
+        self.assertEqual(page.context["panel_party"], party_pools(battle))
 
     def test_a_battle_no_session_holds_files_nothing(self):
         other = create_character(self.game_master, name="Loner")
@@ -230,8 +248,21 @@ class FightVerdictTest(BaseTestCase):
 
     def test_the_pane_says_nothing_before_the_end(self):
         page = self.client.get(f"{CHAT_URL}?session={self.session.pk}")
-        self.assertIsNone(page.context["panel_verdict"])
-        self.assertContains(page, 'id="gm-battle-verdict" role="status" hidden')
+        self.assertEqual(page.context["panel_party"], "")
+        self.assertContains(page, 'id="gm-battle-party" role="status" hidden')
+
+    def test_the_pane_says_nothing_of_a_fight_without_the_party(self):
+        battle = self.fight_to_the_end()
+        for figure in battle.state_json["combatants"]:
+            figure["team"] = ""
+        battle.save(update_fields=["state_json"])
+        page = self.client.get(f"{CHAT_URL}?session={self.session.pk}")
+        self.assertContains(page, 'id="gm-battle-party" role="status" hidden')
+        self.assertEqual(self.ask()["party"], "")
+        # The notice is the verdict's line alone.
+        text = fight_verdict(battle)
+        assert text is not None
+        self.assertEqual(len(text.splitlines()), 1)
 
     def test_another_players_session_is_not_found(self):
         stranger = self.create_player(username="verdict-stranger")
@@ -403,7 +434,8 @@ class VerdictAfterRestartTest(BaseTestCase):
         # The pane and the page's read-back follow the latest ending.
         self.login_as(self.game_master)
         page = self.client.get(f"{CHAT_URL}?session={self.session.pk}")
-        self.assertEqual(page.context["panel_verdict"], told[1]["content"])
+        self.assertEqual(page.context["panel_party"], party_pools(second_end))
+        self.assertIn(page.context["panel_party"], told[1]["content"])
         answer = self.client.get(VERDICT_URL, {"session_id": self.session.pk}).json()
         self.assertEqual(answer["verdict"], told[1]["content"])
         self.assertEqual(

@@ -1005,8 +1005,8 @@ body.gm-panel-resizing, body.gm-panel-resizing-rows { user-select: none; }
     text-overflow: ellipsis;
     white-space: nowrap;
 }
-/* How the fight ended (issue #785): it stays until the next fight. */
-.gm-battle-verdict {
+/* How the fight left the party (issue #785): it stays until the next fight. */
+.gm-battle-party {
     margin: 0 0 0.75rem;
     padding: 0.5rem 0.65rem;
     border-left: 3px solid var(--colour-border-input);
