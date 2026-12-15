@@ -30,6 +30,7 @@ SAID_AS = {
     "Breaking free of a hold, or disengaging from hand-to-hand": ("breaking free",),
     "Drawing a dagger in hand-to-hand": ("drawing a dagger in hand-to-hand",),
     "Casting a spell, and aiming it": ("casting", "aiming"),
+    "The Anchor Roll, to regain control of a Runaway": ("Anchor Roll",),
     "Keeping your feet when you are pushed with nowhere to go": ("keeping your feet",),
     "A skill or attribute check": ("skill and attribute checks",),
     "Damage, from a weapon or a spell": ("damage",),

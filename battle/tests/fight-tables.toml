@@ -26,12 +26,12 @@ index_page = "combat/fight-by-hand"
 "spell damage" = "magic/spell-descriptions#spells-in-a-fight"
 "spell scatter" = "magic/spell-descriptions#the-ball"
 "healing" = "magic/spell-descriptions#spells-in-a-fight"
+"anchor" = "magic/runaway"
 
 # The Game Master's magic: the public page that tells a player the rule exists.
 [game_master_rolls]
 "control" = "magic/push-boosting"
 "debt" = "magic/push-boosting"
-"anchor" = "magic/runaway"
 "counter" = "magic/counterspell"
 "concentration" = "magic/true-magic"
 "working magnitude" = "magic/true-magic"

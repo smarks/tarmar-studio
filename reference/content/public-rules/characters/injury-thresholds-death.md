@@ -20,6 +20,7 @@ These apply to both Fatigue and Body (whichever is worse):
 | Breaking free of a hold, or disengaging from hand-to-hand | Yes |
 | Drawing a dagger in hand-to-hand | Yes |
 | Casting a spell, and aiming it | Yes |
+| The Anchor Roll, to regain control of a Runaway | Yes |
 | Keeping your feet when you are pushed with nowhere to go | Yes |
 | A skill or attribute check | Yes |
 | Damage, from a weapon or a spell | No |

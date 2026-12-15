@@ -1660,6 +1660,7 @@ HURT_ROWS: dict[str, frozenset[str]] = {
     "Breaking free of a hold, or disengaging from hand-to-hand": frozenset({"escape"}),
     "Drawing a dagger in hand-to-hand": frozenset({"draw dagger"}),
     "Casting a spell, and aiming it": frozenset({"casting", "spell aim"}),
+    "The Anchor Roll, to regain control of a Runaway": frozenset({"anchor"}),
     "Keeping your feet when you are pushed with nowhere to go": frozenset(
         {"retreat save"}
     ),
@@ -1701,7 +1702,10 @@ class RollsBeingHurtCountsAgainstTest(SimpleTestCase):
                 other.hth_with = [1]
             events: list[dict] = []
             runner = engine.TurnRunner(
-                state, ScriptedRoller(list(faces)), events.append
+                state,
+                ScriptedRoller(list(faces)),
+                events.append,
+                profile=TarmarProfile(magic=DEFAULT_MAGIC_RULES),
             )
             if action == "push_back":
                 with mock.patch.object(
@@ -1734,6 +1738,12 @@ class RollsBeingHurtCountsAgainstTest(SimpleTestCase):
         fought("cast_spell", [3, 3, 3], [3, 3, 3], chosen_spell="fire_missile")
         fought("cast_spell", [3, 3, 3], [6, 6, 6], [3], chosen_spell="fire_ball")
         fought("cast_spell", [3, 3, 3], chosen_spell="heal")
+        fought(
+            "anchor_runaway",
+            [6, 6, 6],
+            chosen_anchor=1,
+            runaway=RunawayState(spell_key="fire_missile", original_cost=1),
+        )
         fought("push_back")
         return rolls
 
