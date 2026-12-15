@@ -177,6 +177,33 @@ describe('renderArena', () => {
             .toBe('1 Armoured Fighter');
     });
 
+    const DOWN = [
+        sampleCombatant(),
+        sampleCombatant({ combatant_id: 2, q: 1, conscious: false }),
+        sampleCombatant({ combatant_id: 3, q: 1, alive: false, conscious: false }),
+    ];
+
+    /** Each token drawn, in drawing order, with the state word on it. */
+    function tokens(svg) {
+        return [...svg.querySelectorAll('.arena-combatant')].map((token) => {
+            const state = token.querySelector('.arena-state');
+            return [Number(token.dataset.combatant), state && state.textContent];
+        });
+    }
+
+    test('a figure that is down says so in words on its token (#366)', () => {
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        battle.renderArena(svg, sampleState(DOWN));
+        expect(tokens(svg)).toEqual([[1, null], [2, 'Unconscious']]);
+    });
+
+    test('the dead are drawn, under the living, once the battle is over (#366)', () => {
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        battle.renderArena(svg, sampleState(DOWN), null, true);
+        expect(tokens(svg)).toEqual([[3, 'Dead'], [1, null], [2, 'Unconscious']]);
+        expect(svg.querySelectorAll('.arena-combatant.is-down')).toHaveLength(2);
+    });
+
     test('re-render replaces previous content (state-driven)', () => {
         document.body.innerHTML = '<svg id="arena"></svg>';
         const svg = document.getElementById('arena');
@@ -799,6 +826,57 @@ describe('initBattlePage', () => {
         expect(document.getElementById('advance-turn').disabled).toBe(true);
         expect(document.querySelector('.combatant-card').textContent)
             .toContain('fatigue 12/40');
+    });
+
+    test('the result appears as the battle ends and goes with a restart (#366)', async () => {
+        mountDetailPage();
+        document.body.insertAdjacentHTML('beforeend', `
+            <div id="battle-result" hidden></div>
+            <p id="battle-players-lede">1 of 2 wait for a person.</p>
+        `);
+        battle.initBattlePage();
+        const result = document.getElementById('battle-result');
+        const lede = document.getElementById('battle-players-lede');
+        const fallen = sampleCombatant({ combatant_id: 2, alive: false });
+        const answer = async (status, resultHtml) => {
+            global.fetch = jest.fn().mockResolvedValue({
+                ok: true,
+                json: async () => ({
+                    status,
+                    turn: 1,
+                    view: sampleState([sampleCombatant(), fallen]),
+                    events: [],
+                    advance: { label: 'Advance turn', enabled: true, waiting_on: '' },
+                    result_html: resultHtml,
+                }),
+            });
+            document.getElementById('advance-turn').click();
+            await new Promise((resolve) => { setTimeout(resolve, 0); });
+        };
+        require('../api.js');
+
+        await answer('paused', '');
+        expect([result.hidden, lede.hidden]).toEqual([true, false]);
+        expect(document.querySelectorAll('.arena-combatant')).toHaveLength(1);
+
+        await answer('finished', '<p>Doris wins.</p>');
+        expect([result.hidden, lede.hidden]).toEqual([false, true]);
+        expect(result.textContent).toBe('Doris wins.');
+        expect(document.querySelectorAll('.arena-combatant')).toHaveLength(2);
+
+        await answer('setup', '');
+        expect([result.hidden, lede.hidden]).toEqual([true, false]);
+        expect(result.textContent).toBe('');
+    });
+
+    test('a finished battle opens with its dead on the board (#366)', () => {
+        mountDetailPage();
+        document.getElementById('battle-status').textContent = 'Finished';
+        document.getElementById('battle-view').textContent = JSON.stringify(
+            sampleState([sampleCombatant({ alive: false })])
+        );
+        battle.initBattlePage();
+        expect(document.querySelector('.arena-state').textContent).toBe('Dead');
     });
 
     test('an applied answer swaps the turn so far for the saved turn (#330)', async () => {

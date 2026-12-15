@@ -73,7 +73,15 @@ from common.pickers import NO_SUCH_PICKER, asked_for, picker_body_response
 from common.refusal_words import refusal_words as common_refusal_words
 from common.seeds import InvalidSeed, parse_seed
 
-from . import agreement, control, magic_bounds, profiles, turn_menu, working_grants
+from . import (
+    agreement,
+    battle_result,
+    control,
+    magic_bounds,
+    profiles,
+    turn_menu,
+    working_grants,
+)
 from .access import (
     Actor,
     actor_of,
@@ -1435,6 +1443,24 @@ def rendered_turn_so_far(battle) -> str:
     return render_to_string("battle/_turn_so_far.html", {TURN_SO_FAR_CONTEXT: group})
 
 
+#: The battle page's name for how the battle came out, and the payload's for
+#: the same thing rendered (tarmar-studio #366).
+BATTLE_RESULT_CONTEXT = "battle_result"
+BATTLE_RESULT_HTML_KEY = "result_html"
+
+
+def rendered_result(battle) -> str:
+    """How the battle came out, as ``battle/_battle_result_lines.html`` renders
+    it, for battle.js to put in place; "" while it is still being fought,
+    which takes the one on the page away after a restart."""
+    result = battle_result.result_of(battle)
+    if result is None:
+        return ""
+    return render_to_string(
+        "battle/_battle_result_lines.html", {BATTLE_RESULT_CONTEXT: result}
+    )
+
+
 def serialize_event(event) -> dict:
     return {
         "turn": event.turn,
@@ -1795,6 +1821,7 @@ def battle_payload(
         # Whether the fight is still on (#868): a Games Master panel's Fight
         # form repaints from this when the board applies a response.
         "live": not battle.is_over,
+        BATTLE_RESULT_HTML_KEY: rendered_result(battle),
         # Who fights, or would fight, bare-handed (#844): the figures while
         # the fight is on, the session's attached characters once it is over,
         # repainted with the board so the line follows either.
@@ -2045,6 +2072,8 @@ def arena_context(battle, actor: Actor, *, show_all_turns: bool = False) -> dict
         TURN_PANEL_WORDS_CONTEXT: asdict(words().turn_panel),
         BATTLE_LOG_WORDS_CONTEXT: words().battle_log,
         "advance": advance_control(battle, actor),
+        # Who won and what felled the rest, once it is over (#366).
+        BATTLE_RESULT_CONTEXT: battle_result.result_of(battle),
         HTH_AGREEMENT_CONTEXT: hth_agreement_panel(battle, actor),
         MAGIC_BOUNDS_CONTEXT: magic_bounds_panel(battle, actor),
         WORKING_GRANTS_CONTEXT: working_grants_panel(battle, actor),

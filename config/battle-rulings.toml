@@ -638,6 +638,41 @@ initiative_won = "wins initiative"
 "STRIKE BACK" = "{name} decides to strike back at {target}"
 "STRUGGLE FREE" = "{name} decides to struggle free of {target}"
 
+# A figure's state in a word: in the sentences of [battle_result] as it stands
+# here, and with a capital letter on its roster card and on its token.
+[figure_state]
+standing = "standing"
+unconscious = "unconscious"
+dead = "dead"
+
+# How a finished battle came out (tarmar-studio #366): the headline, then a
+# sentence for each figure that is down.
+[battle_result]
+# {name} is the last figure standing; {team} the last team, and {names} those
+# of it still standing.
+winner = "{name} wins."
+winning_team = "{team} won. Still standing: {names}."
+draw = "Nobody wins: no one is left standing."
+# {turns} is how many turns in a row hurt nobody.
+stalemate = "Nobody wins: {turns} turns in a row hurt no one. Still standing: {names}."
+# {state} is a word of [figure_state]. {cause} is one of the clauses below;
+# a figure whose fall the log cannot explain gets the first sentence.
+fallen = "{name} is {state}."
+fallen_because = "{name} is {state}: {cause}."
+# What put the figure down. {name} here is whoever did it, or whom a Runaway
+# was caught from. "They" and "them" are the figure that is down.
+blow = "{name} struck them down with {weapon}"
+spell = "{name}'s {spell} struck them down"
+own_runaway = "their own runaway {spell} drained them"
+caught_runaway = "the runaway {spell} they caught from {name} drained them"
+# The figure's own effort: {cost} and {pool} are what it spent, and {reason}
+# the engine's words for what on ("running").
+spent = "they spent their last strength, {cost} {pool} {reason}"
+# A figure that died of a failed survival save: alone, and after {cause}, the
+# clause for what knocked it unconscious first.
+failed_save = "they failed a survival save"
+failed_save_after = "{cause}, and they failed a survival save"
+
 # The battle's own lines that are not a ruling (issue #136): the battle log's
 # lines and the notes a fight's roster and seats carry. A cast option's cost is
 # [cast_stage] mana_cost.

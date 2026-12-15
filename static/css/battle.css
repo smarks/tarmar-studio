@@ -17,6 +17,35 @@
 /* The old 600px column is what made the page feel clustered: the arena, the
    roster, and the log were all competing for it. */
 
+/* --- The result (tarmar-studio #366) ------------------------------------ */
+
+.battle-result[hidden] {
+    display: none;
+}
+
+.battle-result {
+    margin: 0.75rem 0 1.25rem;
+    padding: 0.75rem 1rem;
+    border: 1px solid var(--colour-border-breadcrumb-link);
+    border-left: 3px solid var(--colour-accent-gold);
+    border-radius: 6px;
+    background: var(--colour-surface-warm);
+    color: var(--colour-ink-deep);
+    overflow-wrap: anywhere;
+}
+
+.battle-result-headline {
+    margin: 0;
+    font-size: 1.15rem;
+    font-weight: 600;
+}
+
+.battle-result-fallen {
+    margin: 0.35rem 0 0;
+    padding: 0;
+    list-style: none;
+}
+
 /* --- Command bar ------------------------------------------------------- */
 
 .battle-command-bar {
@@ -287,6 +316,14 @@
     font-size: 0.75rem;
 }
 
+/* "Unconscious" or "Dead" (tarmar-studio #366): the card's first fact, over
+   gauges that may still be long. */
+.combatant-card.is-down .combatant-status {
+    color: var(--colour-ink-deep);
+    font-size: 0.95rem;
+    font-weight: 700;
+}
+
 .combatant-name {
     cursor: text;
     border-bottom: 1px dashed var(--colour-underline-dotted);
@@ -427,6 +464,17 @@
    panel they may not is not, and says so by not changing the cursor. */
 .arena-combatant.is-selectable {
     cursor: pointer;
+}
+
+/* "Unconscious" or "Dead" across a fallen figure's token (#366), edged in the
+   board's ground so it reads over the marker and whatever lies beside it. */
+.arena-state {
+    fill: var(--colour-ink-deep);
+    font-weight: 700;
+    paint-order: stroke;
+    stroke: var(--colour-surface);
+    stroke-width: 1.2px;
+    stroke-linejoin: round;
 }
 
 .fatal-chain {

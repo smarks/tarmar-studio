@@ -539,6 +539,39 @@ class BattleLogWords:
 
 
 @dataclass(frozen=True)
+class FigureStateWords:
+    """A figure's state in a word (tarmar-studio #366): inside a sentence as
+    it stands, and with a capital on its roster card and its token."""
+
+    standing: str = sentence()
+    unconscious: str = sentence()
+    dead: str = sentence()
+
+
+@dataclass(frozen=True)
+class BattleResultWords:
+    """How a finished battle came out (tarmar-studio #366,
+    :mod:`battle.battle_result`): the headline, a sentence for each figure
+    that is down, and the clauses that say what did it."""
+
+    winner: str = sentence("name", required=("name",))
+    winning_team: str = sentence("team", "names", required=("team",))
+    draw: str = sentence()
+    stalemate: str = sentence("turns", "names")
+    fallen: str = sentence("name", "state", required=("name", "state"))
+    fallen_because: str = sentence(
+        "name", "state", "cause", required=("name", "state", "cause")
+    )
+    blow: str = sentence("name", "weapon", required=("name",))
+    spell: str = sentence("name", "spell", required=("name",))
+    own_runaway: str = sentence("spell")
+    caught_runaway: str = sentence("spell", "name", required=("name",))
+    spent: str = sentence("cost", "pool", "reason", required=("reason",))
+    failed_save: str = sentence()
+    failed_save_after: str = sentence("cause", required=("cause",))
+
+
+@dataclass(frozen=True)
 class ServicesWords:
     """``battle.services``'s words that are not refusals (issue #136): the
     battle log's lines and the notes a fight's roster and seats carry. A cast
@@ -809,6 +842,8 @@ class RulingsWording:
     true_magic_log: TrueMagicLogWords
     cast_stage: CastStageWords
     battle_log: BattleLogWords
+    figure_state: FigureStateWords
+    battle_result: BattleResultWords
     services: ServicesWords
     control: ControlWords
     battle_list: BattleListWords

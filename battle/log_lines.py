@@ -168,18 +168,13 @@ def _warn_once(message: str, value: str) -> None:
     logger.warning(message, value)
 
 
-def _spell_name(named: str, spell_key: str) -> str | None:
-    """The spell a decision casts, crafts or anchors, or None.
+def spell_name(spell_key: str) -> str | None:
+    """The name of the spell or working a log line's key names, or None.
 
-    A classic cast, an anchor and a craft print it after the option's name;
-    a Tarmar cast carries only its key, named under the loaded canon. A key
-    the canon no longer holds (a battle fought under an earlier one) names
-    nothing, and the line falls back to the option's own name.
+    Named under the loaded canon. A key the canon no longer holds (a battle
+    fought under an earlier one) names nothing, so a line that would name the
+    spell says what it can without it.
     """
-    if named:
-        return named
-    if not spell_key:
-        return None
     try:
         return loaded_spell(spell_key).name
     except KeyError:
@@ -214,6 +209,9 @@ def decision_play_line(
     target_pk = _combatant_id(chosen.get(TARGET_ID_KEY))
     target = names.get(target_pk) if target_pk is not None else None
     option = chosen_option(printed, said.options)
+    # A classic cast, an anchor and a craft print the spell after the
+    # option's name; a Tarmar cast carries only its key.
+    spell_key = str(chosen.get(SPELL_KEY_KEY) or "")
     if option.key is None:
         _warn_once(
             "The battle log has no line for option %r: [battle_log.options] "
@@ -225,9 +223,8 @@ def decision_play_line(
         filling = {
             NAME_PLACEHOLDER: actor,
             TARGET_PLACEHOLDER: target,
-            SPELL_PLACEHOLDER: _spell_name(
-                option.named, str(chosen.get(SPELL_KEY_KEY) or "")
-            ),
+            SPELL_PLACEHOLDER: option.named
+            or (spell_name(spell_key) if spell_key else None),
         }
         used = {
             placeholder

@@ -146,8 +146,13 @@ if (typeof module !== 'undefined' && module.exports) {
      * places the figure (#819, #866): ``{hexes, chosen, onPick, label}``,
      * every hex the server listed for the option, drawn on top so each is a
      * button named by ``label(hex)``, the chosen one marked.
+     *
+     * A figure that is down says so in words on its token (#366), since its
+     * gauges may still be long. The dead leave the board while the fight goes
+     * on, whose living may stand where they fell; ``showDead`` draws them, under
+     * the living, once it is over and the board is its result.
      */
-    function renderArena(svg, view, picker) {
+    function renderArena(svg, view, picker, showDead = false) {
         svg.textContent = '';
         const arena = view.arena || {};
         const orientation = arena.orientation;
@@ -166,15 +171,18 @@ if (typeof module !== 'undefined' && module.exports) {
         });
 
         const teamOrder = teamOrderOf(view);
-        (view.combatants || []).forEach((combatant) => {
-            if (!combatant.alive) { return; }
+        const combatants = view.combatants || [];
+        const dead = combatants.filter((combatant) => !combatant.alive);
+        const living = combatants.filter((combatant) => combatant.alive);
+        (showDead ? dead : []).concat(living).forEach((combatant) => {
+            const isDown = !combatant.alive || !combatant.conscious;
             const { x, y } = axialToPixel(combatant.q, combatant.r, orientation);
             // A teamed combatant wears its team's tint (#275); the free
             // pool keeps the historic character blue and beast brown.
             const bodyColour = teamTint(teamOrder, combatant.team)
                 || (combatant.is_beast ? '#8a5a2b' : '#4a6da7');
             const group = svgElement('g', {
-                class: `arena-combatant${combatant.conscious ? '' : ' is-down'}`
+                class: `arena-combatant${isDown ? ' is-down' : ''}`
                     + (combatant.is_beast ? ' is-beast' : '')
                     // Only a figure this viewer may read is offered as a
                     // target for the click that opens its panel (#302).
@@ -220,7 +228,7 @@ if (typeof module !== 'undefined' && module.exports) {
             }));
             group.appendChild(svgElement('circle', {
                 cx: x, cy: y, r: HEX_SIZE * 0.5,
-                fill: combatant.conscious ? bodyColour : '#777',
+                fill: isDown ? '#777' : bodyColour,
                 stroke: '#222', 'stroke-width': '0.5',
             }));
             group.appendChild(Object.assign(svgElement('text', {
@@ -244,6 +252,15 @@ if (typeof module !== 'undefined' && module.exports) {
                     fill: POOL_COLOURS[pool.key] || DEFAULT_POOL_COLOUR,
                 }));
             });
+            if (isDown) {
+                // The roster card's own word: the server's, for both rules.
+                group.appendChild(Object.assign(svgElement('text', {
+                    class: 'arena-state',
+                    x, y: y + HEX_SIZE * 0.12,
+                    'text-anchor': 'middle',
+                    'font-size': '3.4',
+                }), { textContent: combatant.status }));
+            }
             svg.appendChild(group);
         });
         renderGroundWeapons(svg, view, orientation);
@@ -2786,6 +2803,8 @@ if (typeof module !== 'undefined' && module.exports) {
         const panelWords = panelWordsScript ? JSON.parse(panelWordsScript.textContent) : null;
         const isDm = Boolean(panel && panel.dataset.isDm);
         const staleSlot = byId('battle-stale-slot');
+        const resultSlot = byId('battle-result');
+        const playersLede = byId('battle-players-lede');
 
         /**
          * Whether ``html``, a stale-pools notice the server rendered (or
@@ -2835,6 +2854,21 @@ if (typeof module !== 'undefined' && module.exports) {
             const back = staleSlot.querySelector('input[name="next"]');
             if (back) {
                 back.value = `${window.location.pathname}${window.location.search}`;
+            }
+        }
+
+        /**
+         * Say how the battle came out, from the server's rendering, and take
+         * away the count of who it waits for; a restart, whose rendering is
+         * empty, puts both back (#366).
+         */
+        function renderResult(html) {
+            if (resultSlot && typeof html === 'string') {
+                resultSlot.innerHTML = html;
+                resultSlot.hidden = !html;
+            }
+            if (playersLede) {
+                playersLede.hidden = TERMINAL_STATUSES.includes(currentStatus);
             }
         }
 
@@ -2952,7 +2986,7 @@ if (typeof module !== 'undefined' && module.exports) {
                     renderPanel();
                     drawArena(hex);
                 },
-            ));
+            ), TERMINAL_STATUSES.includes(currentStatus));
             const again = held && arena.querySelector(`[data-hex="${held}"]`);
             if (again) { again.focus(); }
         }
@@ -3103,6 +3137,7 @@ if (typeof module !== 'undefined' && module.exports) {
                 craftPick = null;
                 destination = null;
             }
+            renderResult(data.result_html);
             drawArena();
             renderPanel();
             refusedMoveNotices(data.events || [], seats).forEach(
@@ -3264,6 +3299,11 @@ if (typeof module !== 'undefined' && module.exports) {
             }
         }
 
+        currentStatus = statusChip.textContent.trim().toLowerCase();
+        currentStatus = Object.keys(statusLabels).find(
+            (key) => statusLabels[key].toLowerCase() === currentStatus
+        ) || currentStatus;
+        currentTurn = Number(turnLabel.textContent) || 0;
         drawArena();
         renderRoster(roster, view, renameOptions, seatsById(seats), openDetail, panelWords);
 
@@ -3287,11 +3327,6 @@ if (typeof module !== 'undefined' && module.exports) {
             card.scrollIntoView({ block: 'nearest' });
         });
 
-        currentStatus = statusChip.textContent.trim().toLowerCase();
-        currentStatus = Object.keys(statusLabels).find(
-            (key) => statusLabels[key].toLowerCase() === currentStatus
-        ) || currentStatus;
-        currentTurn = Number(turnLabel.textContent) || 0;
         renderPanel();
         // The poll's id, so an arena drawn again in this one's place stops
         // this one's poll (#89).

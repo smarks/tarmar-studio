@@ -18,6 +18,7 @@ from unittest.mock import patch
 from django.urls import reverse
 from django.utils import timezone
 
+from battle.battle_result import result_of
 from battle.models import Battle
 from battle.services import advance_turn, restart_battle
 from common.test_helpers import BaseTestCase, create_character, says
@@ -140,6 +141,11 @@ class FightVerdictTest(BaseTestCase):
         self.assertContains(page, f'data-battle-verdict="{key}"')
         self.assertContains(page, 'id="gm-battle-verdict"')
         self.assertEqual(page.context["panel_verdict"], verdict)
+        # The arena's own account of it (tarmar-studio #366).
+        self.assertEqual(
+            page.context["battle_result"],
+            result_of(Battle.objects.get(pk=self.battle.pk)),
+        )
         # The app speaking, not the Game Master (#339 item 11).
         html = page.content.decode()
         notice = html[html.index(f'data-battle-verdict="{key}"') :]

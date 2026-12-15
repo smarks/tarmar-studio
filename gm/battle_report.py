@@ -196,12 +196,7 @@ def _pool_text(pool: dict) -> str:
 
 def combatant_line(combatant: dict) -> str:
     """``name: state; pools`` for one figure of the closing summary."""
-    if not combatant["alive"]:
-        state = "dead"
-    elif not combatant["conscious"]:
-        state = "unconscious"
-    else:
-        state = "standing"
+    state = viewmodel.state_word(combatant["alive"], combatant["conscious"])
     pools = ", ".join(_pool_text(pool) for pool in combatant["pools"])
     wounds = sum(
         max(0, int(pool["maximum"]) - int(pool["current"]))
