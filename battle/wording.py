@@ -30,7 +30,7 @@ from typing import Any
 from django.conf import settings
 
 from common.prose_list import listed_in_words
-from common.wording import load_wording, sentence, sentences
+from common.wording import load_wording, phrase_lists, sentence, sentences
 
 
 @dataclass(frozen=True)
@@ -536,6 +536,9 @@ class BattleLogWords:
     # What the initiative roll that won says after its total
     # (tarmar-studio #363).
     initiative_won: str = sentence()
+    # What a Classic line says each outcome in, keyed by the outcome its
+    # engine stores (tarmar-studio #371).
+    classic_outcomes: dict[str, list[str]] = phrase_lists()
 
 
 @dataclass(frozen=True)

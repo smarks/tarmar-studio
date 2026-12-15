@@ -588,6 +588,23 @@ so_far_note = "Not settled yet: the turn is recorded when it finishes."
 # a roll that succeeded: "Wulf initiative 1d6: [5] +1 = 6 — wins initiative".
 initiative_won = "wins initiative"
 
+# A Classic battle's lines tell a roll's outcome in prose, each its own way
+# ("... and connects for 3", "... who dodges clear"), and the engine says
+# beside the line which of these four outcomes it was. The words listed for
+# that outcome are looked for in the line in the order given, and the first one
+# found there is printed green where the roll succeeded for the figure that
+# made it, red where it failed. A line that says none of them has the first one
+# added after it ("... — hits"), so keep the plainest word first. Changing a
+# word here changes which part of the line is coloured, never the colour.
+# The colour tells how the roll came out, not what came of it: "turns it aside"
+# is green because the roll hit and the armour then stopped it all, as a Tarmar
+# hit stays green when armour does.
+[battle_log.classic_outcomes]
+hits = ["hits", "connects", "crushing blow", "turns it aside", "slams"]
+misses = ["misses", "dodges clear", "slips aside", "fumbles", "shatters"]
+success = ["success", "connects", "takes hold", "turns it aside", "wrenches free", "shrugs off", "twists free", "keeps its feet"]
+failure = ["failure", "goes wide", "fizzles", "can't", "down it goes"]
+
 # One line per option either rules profile can choose, keyed by the engine's
 # name for it (the key must match exactly). {name} is the figure choosing,
 # {target} the figure the option is aimed at, {spell} the spell or working

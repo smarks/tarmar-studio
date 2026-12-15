@@ -63,6 +63,7 @@ from .engine.state import BODY_POOL, FATIGUE_POOL, BattleState
 from .magic_rules import magic_rules
 from .models import BattleEvent
 from .persistence import CLASSIC_PROFILE, TARMAR_PROFILE, dump_state, load_state
+from .roll_outcomes import OUTCOME_KEY
 from .wording import words
 
 #: A classic figure's ``uid`` is its ``BattleCombatant`` row's pk as a string.
@@ -607,6 +608,11 @@ class ClassicProfile(BattleProfile):
         movement of every figure that acted before it among them.
         :meth:`_finished_events` puts them after the decisions and numbers
         the lot.
+
+        A line that tells of a to-hit, cast, save or escape roll carries the
+        roll's outcome beside its sentence, which its event stores for the log
+        to mark (``battle.roll_outcomes``, tarmar-studio #371). Text has none,
+        and neither has any line of an engine from before outcomes.
         """
         from tarmar_engine.profile import get_profile
 
@@ -635,14 +641,15 @@ class ClassicProfile(BattleProfile):
             return decision.chosen
 
         def log_line(line: str) -> None:
+            outcome = getattr(line, "outcome", None)
             produced.append(
                 {
                     "turn": turn,
                     "phase": CLASSIC_LINE_PHASE,
                     "event_type": BattleEvent.INFO,
                     "actor": "",
-                    "payload": {},
-                    "message": line,
+                    "payload": {} if outcome is None else {OUTCOME_KEY: outcome},
+                    "message": str(line),
                 }
             )
 

@@ -35,7 +35,8 @@ from battle.services import advance_turn, create_battle, rename_combatant
 from battle.views import event_turns
 from common.test_helpers import BaseTestCase
 
-from .rulings_words import with_fixed_words
+from .classic_engine import classic_engine_telling
+from .rulings_words import with_fixed_words, with_shipped_words
 from .test_dice_fidelity import make_runner
 from .test_engine import (
     ScriptedRoller,
@@ -345,9 +346,8 @@ class MarkedOutcomeTest(SimpleTestCase):
         self.assertIsNone(marked_outcome(event))
 
     def test_an_event_with_an_outcome_is_marked_whatever_the_profile(self):
-        """Nothing asks who wrote it: a classic line is an ``info`` event in
-        prose, and one that carries an outcome prints it after the prose
-        (tarmar-studio #371)."""
+        """Nothing asks who wrote it: an ``info`` event in prose that carries
+        the two keys prints the outcome after the prose."""
         prose = "Ulfa swings at Ravan — and misses (needed 9 or less, rolled 12)."
         event = logged(
             BattleEvent.INFO, prose, {"purpose": ATTACK_PURPOSE, "outcome": "miss"}
@@ -519,8 +519,12 @@ class SavedBattleTest(BaseTestCase):
                 self.assertEqual(winner.actor, first.display_name)
         self.assertGreater(ties, 0)
 
-    def test_a_classic_battles_lines_are_unmarked(self):
-        """Its engine hands over text alone (tarmar-studio #371)."""
+    @with_shipped_words
+    def test_a_classic_battles_lines_are_unmarked_where_its_engine_sends_no_outcomes(
+        self,
+    ):
+        """Every classic battle saved before its engine sent them is such a
+        one (tarmar-studio #371)."""
         battle = create_battle(
             self.create_dm(),
             name="Classic",
@@ -528,8 +532,9 @@ class SavedBattleTest(BaseTestCase):
             seed=7,
             rules_profile=CLASSIC_PROFILE,
         )
-        for _turn in range(4):
-            advance_turn(battle.pk)
+        with classic_engine_telling(str):
+            for _turn in range(4):
+                advance_turn(battle.pk)
         events = list(BattleEvent.objects.filter(battle=battle))
         shown = readable_log(events)
         self.assertTrue(shown)
@@ -541,14 +546,19 @@ class SavedBattleTest(BaseTestCase):
                 if event.event_type == BattleEvent.INFO:
                     self.assertIn(" ".join(event.message.split()), unescape(html))
 
-    def test_a_classic_battles_page_is_unmarked_and_newest_first(self):
-        """Both profiles' logs read the latest turn first (tarmar-studio #364)."""
+    @with_shipped_words
+    def test_a_classic_battles_page_is_newest_first_and_unmarked_without_outcomes(
+        self,
+    ):
+        """Both profiles' logs read the latest turn first (tarmar-studio #364).
+        An engine that sends no outcomes leaves nothing to mark (#371)."""
         owner = self.create_dm()
         battle = create_battle(
             owner, name="Classic", count=2, seed=7, rules_profile=CLASSIC_PROFILE
         )
-        for _turn in range(3):
-            advance_turn(battle.pk)
+        with classic_engine_telling(str):
+            for _turn in range(3):
+                advance_turn(battle.pk)
         self.login_as(owner)
         page = self.client.get(reverse("battle:detail", args=[battle.pk]))
         self.assertNotContains(page, "event-outcome")

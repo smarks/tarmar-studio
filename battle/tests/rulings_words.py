@@ -37,7 +37,12 @@ SHIPPED_WORDS = load_rulings_wording(
 with_shipped_words = override_settings(BATTLE_RULINGS_WORDING=SHIPPED_WORDS)
 
 
-def rulings_text(tables: Mapping[str, Mapping[str, str | Mapping[str, str]]]) -> str:
+#: One key's value in the rulings file: a sentence, or a table of sentences or
+#: of lists of phrases.
+RulingsValue = str | Mapping[str, str] | Mapping[str, list[str]]
+
+
+def rulings_text(tables: Mapping[str, Mapping[str, RulingsValue]]) -> str:
     """``tables`` written as a rulings file, for a test to load.
 
     Args:
@@ -45,8 +50,7 @@ def rulings_text(tables: Mapping[str, Mapping[str, str | Mapping[str, str]]]) ->
             file; a table of sentences (``[battle_log.options]``) is a dict.
 
     Returns:
-        The file's text: a sentence as a basic string, a table of sentences
-        inline.
+        The file's text: a sentence as a basic string, a table inline.
     """
     return "\n".join(
         f"[{name}]\n"
@@ -55,8 +59,9 @@ def rulings_text(tables: Mapping[str, Mapping[str, str | Mapping[str, str]]]) ->
     )
 
 
-def _toml_value(value: str | Mapping[str, str]) -> str:
-    """``value`` as TOML; JSON's string escapes are TOML's basic string's."""
+def _toml_value(value: RulingsValue) -> str:
+    """``value`` as TOML; JSON's string escapes are TOML's basic string's, and
+    its list of strings TOML's array."""
     if isinstance(value, str):
         return json.dumps(value)
     entries = ", ".join(

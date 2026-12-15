@@ -11,7 +11,11 @@ from django.core.exceptions import ImproperlyConfigured
 from django.test import SimpleTestCase, override_settings
 
 from battle import control, wording
-from battle.tests.rulings_words import rulings_text, with_fixed_words
+from battle.tests.rulings_words import (
+    RulingsValue,
+    rulings_text,
+    with_fixed_words,
+)
 from common.tests.refusal_scan import literal_refusals, literal_returns
 from common.wording import sentence_pattern
 
@@ -28,11 +32,11 @@ class LoadRulingsWordingTest(SimpleTestCase):
         return path
 
     def shipped_with(
-        self, table: str, key: str | None, value: str | dict[str, str] | None
+        self, table: str, key: str | None, value: RulingsValue | None
     ) -> str:
         """The shipped file's text with one key changed, or dropped (None), or
-        with a whole table dropped (``key`` None). A table of sentences (a
-        dict) is written inline."""
+        with a whole table dropped (``key`` None). A table (a dict) is
+        written inline."""
         raw = tomllib.loads(SHIPPED.read_text(encoding="utf-8"))
         if key is None:
             del raw[table]
@@ -174,6 +178,42 @@ class LoadRulingsWordingTest(SimpleTestCase):
                     "options",
                     {},
                     "[battle_log] options is not a table of sentences",
+                ),
+                "outcome words as a sentence": (
+                    "battle_log",
+                    "classic_outcomes",
+                    "hits",
+                    "[battle_log] classic_outcomes is not a table of phrase lists",
+                ),
+                "no outcome words": (
+                    "battle_log",
+                    "classic_outcomes",
+                    {},
+                    "[battle_log] classic_outcomes is not a table of phrase lists",
+                ),
+                "an outcome's words as a sentence": (
+                    "battle_log",
+                    "classic_outcomes",
+                    {"hits": "connects"},
+                    "[battle_log] classic_outcomes.hits is not a list of phrases",
+                ),
+                "an outcome with no words": (
+                    "battle_log",
+                    "classic_outcomes",
+                    {"hits": []},
+                    "[battle_log] classic_outcomes.hits is not a list of phrases",
+                ),
+                "an outcome with a blank word": (
+                    "battle_log",
+                    "classic_outcomes",
+                    {"hits": ["connects", " "]},
+                    "[battle_log] classic_outcomes.hits is not a list of phrases",
+                ),
+                "an outcome's word twice": (
+                    "battle_log",
+                    "classic_outcomes",
+                    {"hits": ["connects", "connects"]},
+                    "[battle_log] classic_outcomes.hits gives a phrase twice",
                 ),
             }.items():
                 path = self.write(directory, self.shipped_with(table, key, value))

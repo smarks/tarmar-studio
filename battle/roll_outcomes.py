@@ -14,20 +14,24 @@ The outcome is read from the event's stored payload, never from its sentence:
 Tarmar engine's ``emit_roll`` writes them, and a cast's line says whether it
 succeeded in ``success``. Where the sentence prints the outcome decides only
 which word is coloured, never whether it is green or red. An event without them
-is plain, so a roll saved before outcomes were stored stays as it was, and so
-does every line of a classic battle: the classic engine hands over text alone
-(tarmar-studio #371). Nothing here asks which rules profile wrote an event, so
-a classic line that comes to carry the two keys is marked like any other. Its
-sentence need not end in the word; where it does not, the word follows it.
+is plain, so a roll saved before outcomes were stored stays as it was. Nothing
+here asks which rules profile wrote an event: one that carries the two keys is
+marked, and where its sentence does not end in the word, the word follows it.
+
+A classic battle's line carries an ``outcome`` and no ``purpose``, since its
+engine says how the roll came out and not what it was for (tarmar-studio #371).
+Its sentence tells the outcome in prose, so the words to mark are configured
+for each outcome (``[battle_log.classic_outcomes]``). A classic line saved
+before its engine said so holds neither key and stays plain.
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 
-from .models import BattleEvent
+from .models import BattleCombatant, BattleEvent
 from .true_magic_narration import WORKING
 from .wording import words
 
@@ -96,6 +100,15 @@ GRAPPLE_VERBS: Mapping[str, str] = {
 
 #: The outcomes of a grapple that take hold.
 GRAPPLES_HELD = frozenset({"critical grapple", "hit"})
+
+#: The outcomes the classic engine stores for a roll that succeeded for the
+#: figure that made it; "misses" and "failure" are its others. The words are
+#: ``tarmar_engine.classic.log_line``'s.
+CLASSIC_WINS = frozenset({"hits", "success"})
+
+#: A figure's side as the classic engine prints it after the name, "(red)",
+#: and not the roll's own brackets, "(needed 12 or less, rolled 15)".
+SIDE_IN_BRACKETS = r"\((?!needed -?\d)[^)]*\)"
 
 
 @dataclass(frozen=True)
@@ -184,16 +197,91 @@ def _cast_outcome(message: str, payload: Mapping[str, object]) -> MarkedOutcome:
     return _added(message, spoken[0], succeeded)
 
 
-def marked_outcome(event: BattleEvent) -> MarkedOutcome | None:
+def _without_figures(message: str, names: Collection[str], *, sided: bool) -> str:
+    """``message`` with its figures blanked out, each place keeping its length.
+
+    The classic engine prints a teamed figure as its name and its side in
+    brackets, "Wulf (Red)", a teamless one by its name alone, and the name
+    that opens the line with a capital.
+
+    Args:
+        message: A classic line.
+        names: The names the line may print.
+        sided: Whether to blank only a figure printed with its side.
+    """
+    # The longest first, so a name is not cut where a shorter one begins it.
+    ordered = sorted(filter(None, names), key=len, reverse=True)
+    if not ordered:
+        return message
+    anywhere = "|".join(re.escape(name) for name in ordered)
+    opening = "|".join(re.escape(name[0].upper() + name[1:]) for name in ordered)
+    side = f" {SIDE_IN_BRACKETS}" if sided else f"(?: {SIDE_IN_BRACKETS})?"
+    return re.sub(
+        rf"(?:^(?:{opening})|(?<!\w)(?:{anywhere}))(?!\w){side}",
+        lambda figure: "\0" * len(figure.group()),
+        message,
+    )
+
+
+def _classic_outcome(
+    message: str, outcome: str, names: Collection[str]
+) -> MarkedOutcome:
+    """A classic line split at the word it tells ``outcome`` in.
+
+    The word is the first configured for the outcome that the line holds
+    outside its figures, since a player names a figure and may call it
+    "Lady misses". A figure called "misses" and no more hides the verb with
+    itself ("Wulf swings a Dagger at misses — and misses"): then the last
+    place of any of the words is marked, the verb following the names in most
+    such lines. A line that holds none of the words takes the first after it.
+
+    Args:
+        message: The line.
+        outcome: A key of ``[battle_log.classic_outcomes]``.
+        names: The names the line may print.
+    """
+    spoken = words().battle_log.classic_outcomes[outcome]
+    won = outcome in CLASSIC_WINS
+    searched = _without_figures(message, names, sided=False)
+    for word in spoken:
+        places = _places(searched, word)
+        if places:
+            return _split_at(message, places[0], word, won)
+    searched = _without_figures(message, names, sided=True)
+    hidden = [(place, word) for word in spoken for place in _places(searched, word)]
+    if hidden:
+        return _split_at(message, *max(hidden), won)
+    return _added(message, spoken[0], won)
+
+
+def _tells_a_classic_outcome(payload: Mapping[str, object]) -> bool:
+    """Whether ``payload`` is a classic line's that tells of a roll.
+
+    The classic engine stores how the roll came out and nothing of what it was
+    for. An outcome with no words configured is not one it writes.
+    """
+    return (
+        PURPOSE_KEY not in payload
+        and ATTACK_ROLL_KEY not in payload
+        and payload.get(OUTCOME_KEY) in words().battle_log.classic_outcomes
+    )
+
+
+def marked_outcome(
+    event: BattleEvent, names: Collection[str] = ()
+) -> MarkedOutcome | None:
     """The outcome ``event`` carries, or None for a line with none to mark.
 
     A roll's line carries one, and so do the lines that say what came of it
     and stay on screen while the dice are hidden: what a blow did ("Wulf
     attacks Sara with Saber ...: hit"), what a grapple did ("Wulf fails to
-    grapple Sara"), and how a cast or a completed working came out.
+    grapple Sara"), and how a cast or a completed working came out. A classic
+    line tells of its roll and what came of it in one.
 
     Args:
         event: The event, saved or not.
+        names: The names of the battle's figures, which a classic line may
+            print.
 
     Returns:
         The line split at its outcome word; None where the payload holds no
@@ -210,6 +298,8 @@ def marked_outcome(event: BattleEvent) -> MarkedOutcome | None:
         return None
     if payload.get(PURPOSE_KEY) in WINNING_OUTCOMES:
         return _judged(event.message, ROLL_SEPARATOR, outcome, payload[PURPOSE_KEY])
+    if _tells_a_classic_outcome(payload):
+        return _classic_outcome(event.message, outcome, names)
     if ATTACK_ROLL_KEY not in payload:
         return None
     if event.message.endswith(f"{BLOW_SEPARATOR}{outcome}"):
@@ -260,6 +350,27 @@ def initiative_winner(events: Sequence[BattleEvent], index: int) -> int | None:
     return first + seated.index(order[0])
 
 
+def _classic_figures(events: Sequence[BattleEvent]) -> set[str]:
+    """The names a classic battle's lines may print, if any line tells a roll.
+
+    The figures as the roster names them now, and as their own choices named
+    them then, which a rename leaves behind.
+
+    Args:
+        events: One battle's events.
+
+    Returns:
+        The names; none, and nothing read, where no classic line tells of a
+        roll.
+    """
+    if not any(_tells_a_classic_outcome(event.payload or {}) for event in events):
+        return set()
+    roster = BattleCombatant.objects.filter(battle_id=events[0].battle_id)
+    return {event.actor for event in events if event.actor} | set(
+        roster.values_list("display_name", flat=True)
+    )
+
+
 def mark_outcomes(events: Sequence[BattleEvent]) -> None:
     """Give every event its ``outcome``, for ``battle/_event.html`` to mark.
 
@@ -270,8 +381,9 @@ def mark_outcomes(events: Sequence[BattleEvent]) -> None:
     Args:
         events: One battle's events, in the order they were logged.
     """
+    names = _classic_figures(events)
     for event in events:
-        event.outcome = marked_outcome(event)
+        event.outcome = marked_outcome(event, names)
     for index, event in enumerate(events):
         if ORDER_KEY not in (event.payload or {}):
             continue
