@@ -1739,13 +1739,13 @@
   {
    "letter": "k",
    "target_id": 2,
-   "plain": "Defend: +4 to your Target Number against melee and non-missile attacks only",
+   "plain": "Defend: 0 to your Target Number against melee and non-missile attacks only",
    "cost": ""
   },
   {
    "letter": "k",
    "target_id": null,
-   "plain": "Defend: +4 to your Target Number against melee and non-missile attacks only",
+   "plain": "Defend: 0 to your Target Number against melee and non-missile attacks only",
    "cost": ""
   },
   {

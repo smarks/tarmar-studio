@@ -73,7 +73,11 @@ defend_guards = "melee and non-missile attacks only"
 dodge = "Dodge: +4 to your Target Number against {guards}"
 dodge_standing = "{line}, {standing}"
 dodge_toward = "{line}, jogging toward {aimed}"
-defend = "Defend: +4 to your Target Number against {guards}"
+# {bonus} is the engine's: the +4 every Defend gives and the Weapon Parry
+# skill's on top. {parts} names the two when the skill adds anything, in the
+# words the battle log uses.
+defend = "Defend: {bonus} to your Target Number against {guards}"
+defend_parts = "{line} ({parts})"
 # {gait} is the engine's for a placed drop (jog).
 drop = "Drop prone where you stand, or first {gait} up to {hexes} hexes to a hex you pick"
 leaves_hand = "the {weapon} leaves your hand"

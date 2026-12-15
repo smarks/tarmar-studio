@@ -217,6 +217,22 @@ def _drops_weapon_in_hand(actor: CombatantState) -> str:
     return _dropped(actor.weapon.name)
 
 
+def _defend_line(actor: CombatantState) -> str:
+    """ "Defend: +6 to your Target Number against ... (+4 Defend, +2 Weapon
+    Parry)": what this figure's DEFEND adds, skill included (#372).
+
+    Both the number and its parts are the engine's, so the line says what the
+    log says when the figure defends. A figure without the skill reads the
+    plain +4 and no parts.
+    """
+    tarmar = _tarmar()
+    line = tarmar.defend.format(
+        bonus=signed(combat_math.defend_bonus(actor)), guards=tarmar.defend_guards
+    )
+    parts = combat_math.defend_parts_text(actor)
+    return tarmar.defend_parts.format(line=line, parts=parts) if parts else line
+
+
 def _dropped_to_close(actor: CombatantState) -> str:
     """The cost of going into or striking in hand-to-hand: "the Broadsword
     is dropped" for a weapon in hand that is no dagger, else nothing.
@@ -853,7 +869,7 @@ def _plain_line(
             )
         plain = _with_odds(plain, forecast)
     elif option == "k":
-        plain = tarmar.defend.format(guards=tarmar.defend_guards)
+        plain = _defend_line(actor)
     elif option == "l":
         plain = _with_odds(
             shared.last_shot.format(aimed=aimed, weapon=weapon), forecast
