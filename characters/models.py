@@ -41,6 +41,7 @@ from .dice import (
     wealth_gives_coin,
 )
 from .equipment import (
+    STOPS_FIELD,
     combine_movement_restrictions,
     describe_movement_restrictions,
     entry_category,
@@ -49,6 +50,7 @@ from .equipment import (
     get_item,
     get_restrictive_armor_names,
     is_worn_armour,
+    own_number,
 )
 from .equipment_rules import equipment_rules
 from .movement import compute_gaits
@@ -2461,17 +2463,14 @@ class Character(models.Model):
         total = 0
         for index, item in enumerate(self.equipment):
             modifier = item.get(mod_field, 0) if include_modifiers else 0
-            item_data = get_item(item.get("item_id", ""))
-            category = item_data.get("category") if item_data else item.get("category")
+            category = self._item_category(item)
             if category == "armor" and not is_worn_armour(item):
                 continue
             if category == "shield" and index != shield_index:
                 continue
             if category not in ("armor", "shield"):
                 continue
-            # A custom item carries its own numbers.
-            base = (item_data or item).get(base_field, 0)
-            total += base + modifier
+            total += own_number(item, base_field) + modifier
         return total
 
     @property
@@ -2486,7 +2485,22 @@ class Character(models.Model):
         "The items' own numbers" include a custom item's, which its owner
         typed (#845).
         """
-        return self._sum_armor_field("stops", "stops_mod", include_modifiers=False)
+        return self._sum_armor_field(STOPS_FIELD, "stops_mod", include_modifiers=False)
+
+    @property
+    def shield_stops_without_modifiers(self) -> int:
+        """The shield's share of :attr:`armor_stops_without_modifiers`, or 0.
+
+        Read from the same shield, the one in use
+        (:attr:`shield_in_use_index`), so it is never more than the stops it
+        is a part of. The battle board seats it, because a held figure keeps
+        its armour's stops and loses its shield's (Spencer's ruling of
+        2026-12-15, #372).
+        """
+        index = self.shield_in_use_index
+        if index is None:
+            return 0
+        return own_number((self.equipment or [])[index], STOPS_FIELD)
 
     @property
     def combat_dexterity_without_modifiers(self) -> int | None:
@@ -2511,7 +2525,7 @@ class Character(models.Model):
     @property
     def armor_stops(self):
         """Total stops from equipped armor and shields."""
-        return self._sum_armor_field("stops", "stops_mod")
+        return self._sum_armor_field(STOPS_FIELD, "stops_mod")
 
     def _sum_weapon_mod(self, mod_field: str) -> int:
         """A modifier of the weapon in hand, or 0 with none (issue #846).

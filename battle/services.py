@@ -53,7 +53,7 @@ from characters.models import (
 )
 from characters.services import FightReport, record_entry_into_play
 from characters.skills import glossary_skill_level
-from characters.weapon_skill import resolve_weapon_skill
+from characters.weapon_skill import WEAPON_PARRY_SKILL, resolve_weapon_skill
 from common.helpers import column_length
 from common.roles import GAME_MASTER
 
@@ -500,6 +500,11 @@ def snapshot_character(
         weapon_skills=arms.weapon_skills,
         armour_tier=_armour_tier(character),
         stops=character.armor_stops_without_modifiers,
+        # The shield's share of those stops, which a held figure loses, and
+        # Weapon Parry, which adds to a Defend (Spencer's rulings of
+        # 2026-12-15, #372).
+        shield_stops=character.shield_stops_without_modifiers,
+        weapon_parry_level=glossary_skill_level(character.skills, WEAPON_PARRY_SKILL),
         shield_bonus=_shield_bonus(character, arms.weapon),
         move_walk=gaits.walk,
         move_jog=gaits.jog,

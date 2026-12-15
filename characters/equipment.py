@@ -143,6 +143,15 @@ def is_worn_armour(item: dict) -> bool:
     )
 
 
+#: The catalog's name, and a custom item's, for what an item stops.
+STOPS_FIELD = "stops"
+
+
+def own_number(item: dict, field: str) -> int:
+    """An equipment entry's own number: the catalog's, or a custom item's as typed."""
+    return (get_item(item.get("item_id", "")) or item).get(field, 0)
+
+
 def settle_worn_armour(item: dict) -> None:
     """Take equipped armour out of the pack, so the two flags never both hold.
 
