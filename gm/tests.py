@@ -28,6 +28,7 @@ from reference.paths import CANON_NAME, TARMAR_CANON_NAME
 
 from .engine import GM_ONLY_HEADING
 from .models import GMSession
+from .open_choices import open_choices
 from .refusal_words import refusal_words
 from .services import (
     build_roll_message,
@@ -527,8 +528,12 @@ class GMViewTest(BaseTestCase):
                 # Where the conversation is asked for as stored, from a turn
                 # on, to show it without a reload (issue #89).
                 "historyUrlTemplate",
+                # What says a reply's choices are open, so a line saying it
+                # does not hide their buttons (issue #341).
+                "openChoices",
             },
         )
+        self.assertEqual(config["openChoices"], list(open_choices().phrases))
         # Only a Game Master is given somewhere to send a review (issue #402).
         self.assertIsNone(config["reviewUrl"])
         # The Transcript button's download (issue #389), as a pattern the page

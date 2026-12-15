@@ -1310,20 +1310,43 @@ def battle_setup_discard(request, pk):
 
 
 def event_turns(events) -> list[dict]:
-    """Events grouped by turn, in the order given: ``[{turn, events}, ...]``.
+    """Events grouped by turn, in the order given:
+    ``[{turn, heading, events}, ...]``.
 
     The one grouping the battle page's log and the endpoints' turn fragments
     are both rendered from (#504). The events are the log's as a player reads
     them (:func:`battle.log_lines.readable_log`, tarmar-studio #205): each
     decision and phase banner carries the line it reads as, and a banner for
-    a phase in which nothing happened is left out.
+    a phase in which nothing happened is left out. Each group's heading is
+    :func:`turn_heading`'s.
     """
     return [
-        {"turn": turn, "events": list(turn_events)}
+        {"turn": turn, "heading": turn_heading(turn), "events": list(turn_events)}
         for turn, turn_events in groupby(
             readable_log(list(events)), key=lambda event: event.turn
         )
     ]
+
+
+def turn_heading(turn: int) -> str:
+    """The heading over one turn's lines in the log.
+
+    The lines filed before the first turn was played, under
+    :attr:`BattleEvent.SETUP_TURN`, are the battle's setup, not a turn, and
+    are headed so (tarmar-studio #351): a classic battle's crossing notes
+    used to sit under a "Turn 1" of their own above the turn 1 so far, and a
+    control change made before the first Advance under a "Turn 0".
+
+    Args:
+        turn: The group's turn.
+
+    Returns:
+        The heading, in [battle_log]'s words.
+    """
+    said = words().battle_log
+    if turn == BattleEvent.SETUP_TURN:
+        return said.setup_heading
+    return said.turn_heading.format(turn=turn)
 
 
 def rendered_turns(events) -> list[dict]:
@@ -1907,14 +1930,17 @@ def windowed_events(battle, *, show_all: bool) -> tuple[list, int]:
         ``(events, earlier_turns)`` — the rows to render, and the number of
         distinct turns *before* the window, which is zero for a battle short
         enough to fit in it (and is reported whether or not the whole log is
-        being shown, so the page can offer the way back).
+        being shown, so the page can offer the way back). The setup's lines
+        (:attr:`BattleEvent.SETUP_TURN`) are held back with the turns before
+        the window but are not a turn, so they are not counted as one
+        (tarmar-studio #351).
     """
     latest = battle.events.aggregate(latest=Max("turn"))["latest"]
     if latest is None:
         return [], 0
     first_shown = latest - LOG_TURN_WINDOW + 1
     earlier_turns = (
-        battle.events.filter(turn__lt=first_shown)
+        battle.events.filter(turn__gt=BattleEvent.SETUP_TURN, turn__lt=first_shown)
         .values_list("turn", flat=True)
         .distinct()
         .count()

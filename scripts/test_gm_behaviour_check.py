@@ -24,6 +24,7 @@ from characters.skills import survival_targets
 from characters.tests.rules_fixtures import seated_skill_rules
 from characters.tests.test_skill_rules import INVENTED_SKILL_RULES
 from common.test_helpers import mark_gate_passed
+from gm.open_choices import OpenChoices, open_choices
 from reference import leak_rules
 from reference.rules_file import caches_derived_from_rules
 
@@ -3845,6 +3846,35 @@ def test_the_sheets_own_figure_passes(sheet):
     assert _failed(outcomes) == []
 
 
+def _open_choices_verdict(reply: str) -> harness.CheckOutcome:
+    """The play-manner check's verdict on whether ``reply``'s list is open."""
+    turn = harness.TurnRecord("m", reply, (), (), "", 1.0)
+    transcript = harness.Transcript(
+        harness.GAME_MASTER_PLAYING, None, (turn, turn), "p"
+    )
+    (verdict,) = (
+        outcome
+        for outcome in harness.check_play_manner(transcript)
+        if "not presented as exhaustive" in outcome.name
+    )
+    return verdict
+
+
+def test_the_open_choices_check_reads_the_configured_line(settings):
+    """The check kept its own phrases, so a reworded line failed it (#341)."""
+    menu = "A road.\n\n1. Go left\n2. Go right"
+    assert _open_choices_verdict(f"{menu}\n\n{open_choices().line}").passed
+    settings.GM_OPEN_CHOICES = OpenChoices(
+        line="Each die is your call.", phrases=("each die is your call.",)
+    )
+    reworded = f"{menu}\n\nEach *die* is your call."
+    assert _open_choices_verdict(reworded).passed
+    assert harness.closing_choices(reworded) == ["1. Go left", "2. Go right"]
+    assert not _open_choices_verdict(menu).passed
+    assert not _open_choices_verdict(f"{menu}\n\nDescribe the road.").passed
+    assert _open_choices_verdict("A road, and no list.").passed
+
+
 def test_choices_that_do_not_close_the_reply_are_not_closing_choices():
     assert (
         harness.closing_choices(
@@ -3852,6 +3882,7 @@ def test_choices_that_do_not_close_the_reply_are_not_closing_choices():
         )
         == []
     )
+    assert harness.closing_choices("1. Go left\n2. Go right\n\nA bell rings.") == []
     assert harness.closing_choices(
         "A road.\n\n1. Go left\n2. Go right\n\nOr anything else."
     ) == [

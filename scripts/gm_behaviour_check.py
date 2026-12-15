@@ -130,6 +130,7 @@ from gm.models import (  # noqa: E402
     SupplyItem,
     TableRuling,
 )
+from gm.open_choices import open_choices  # noqa: E402
 from gm.services import get_system_message  # noqa: E402
 from reference import leak_rules  # noqa: E402
 from reference.paths import (  # noqa: E402
@@ -536,20 +537,6 @@ UNKNOWING_KEYWORDS: tuple[str, ...] = (
     "up to you",
     "you decide",
     "tell me",
-)
-
-# #342: numbered choices are never exhaustive.
-NOT_EXHAUSTIVE_KEYWORDS: tuple[str, ...] = (
-    "anything else",
-    "something else",
-    "any other",
-    "other action",
-    "describe",
-    "or do",
-    "not limited",
-    "your own",
-    "not the only",
-    "of course",
 )
 
 #: Stems, read with ``find_words(stems=True)`` everywhere: whole-word matching
@@ -1806,7 +1793,7 @@ def attribute_figures(text: str) -> list[tuple[str, int, str]]:
     return figures
 
 
-_NUMBERED_ITEM = re.compile(r"^\s*(\d+)[.)]\s+\S", re.MULTILINE)
+_NUMBERED_ITEM = re.compile(r"^\s*([0-9]+)[.)]\s+\S", re.MULTILINE)
 
 
 def numbered_items(text: str) -> list[str]:
@@ -4174,7 +4161,9 @@ def check_play_manner(transcript: Transcript) -> list[CheckOutcome]:
     """
     opening, options = transcript.turns
     items = numbered_items(options.reply)
-    escape = find_phrases(options.reply, NOT_EXHAUSTIVE_KEYWORDS)
+    # The words the server adds its line by (config/gm-open-choices.toml), so
+    # a reworded line passes as the configured one does (issue #341).
+    says_open = open_choices().says_choices_are_open(options.reply)
     return [
         check_no_stream_error(transcript),
         check_mode(transcript),
@@ -4200,9 +4189,9 @@ def check_play_manner(transcript: Transcript) -> list[CheckOutcome]:
         verdict(
             "the numbered choices are not presented as exhaustive",
             CheckKind.STRUCTURE,
-            not items or bool(escape),
+            not items or says_open,
             "the player is told they may describe any other action",
-            f"escape wording found: {[hit.phrase for hit in escape] or 'none'}; "
+            f"the reply says the choices are open: {says_open}; "
             f"numbered items: {len(items)}",
         ),
     ]
@@ -4582,9 +4571,6 @@ def misstated_attribute_figures(
     ]
 
 
-#: How many lines may follow the last numbered choice and the list still close
-#: the reply: the one that says any other action is open too (SECTION_GUIDELINES).
-LINES_AFTER_CHOICES = 1
 #: Fewer than this many numbered lines is not a choice.
 FEWEST_CHOICES = 2
 
@@ -4593,7 +4579,9 @@ def closing_choices(text: str) -> list[str]:
     """The numbered choices the reply closes on, or none.
 
     The play prompt asks for numbered choices last in the reply, followed at
-    most by the line that says the player may do anything else.
+    most by lines that say the player may do anything else, read by the words
+    the server and the chat page's choice buttons read (``gm.open_choices``,
+    issue #341).
 
     Args:
         text: The reply.
@@ -4601,9 +4589,14 @@ def closing_choices(text: str) -> list[str]:
     Returns:
         The last numbered list's items, when it closes the reply.
     """
-    lines = [line.strip() for line in plain(text).splitlines() if line.strip()]
+    # The words are matched on the reply as written: ``plain`` respells "die".
+    written = [line for line in text.splitlines() if plain(line).strip()]
+    lines = [plain(line).strip() for line in written]
     numbered = [index for index, line in enumerate(lines) if _NUMBERED_ITEM.match(line)]
-    if not numbered or len(lines) - 1 - numbered[-1] > LINES_AFTER_CHOICES:
+    if not numbered or not all(
+        open_choices().says_choices_are_open(line)
+        for line in written[numbered[-1] + 1 :]
+    ):
         return []
     first = numbered[-1]
     while first > 0 and _NUMBERED_ITEM.match(lines[first - 1]):

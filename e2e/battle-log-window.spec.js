@@ -16,6 +16,30 @@
 const { test, expect, createBattleViaSetup, advanceTurn, escaped } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { rulingWords } = require('./rulings');
+const { readDjangoJson } = require('./django');
+const { battleIdFromUrl } = require('./battle-turn');
+
+/**
+ * The log's headings for a battle, from the server (battle.views.turn_heading):
+ * each of ``turns``', and the setup's when the battle filed anything before
+ * its first turn (#351), as a classic battle's crossing notes are.
+ * @param {number} battleId
+ * @param {number[]} turns
+ * @returns {{setup: (string|null), turns: string[]}}
+ */
+function logHeadings(battleId, turns) {
+    return readDjangoJson(`
+import json
+from battle.models import Battle, BattleEvent
+from battle.views import turn_heading
+battle = Battle.objects.get(pk=${battleId})
+has_setup = battle.events.filter(turn=BattleEvent.SETUP_TURN).exists()
+print("headings " + json.dumps({
+    "setup": turn_heading(BattleEvent.SETUP_TURN) if has_setup else None,
+    "turns": [turn_heading(turn) for turn in ${JSON.stringify(turns)}],
+}))
+`, 'headings');
+}
 
 /**
  * Whether ``text`` reads as one of the configured option lines, whatever fills
@@ -100,17 +124,23 @@ test.describe('The battle event log', () => {
                 rulesProfile: 'classic-melee',
             });
             const log = adminPage.locator('#battle-log');
+            const turns = [1, 2];
+            const headings = logHeadings(battleIdFromUrl(adminPage), turns);
+            // The premise: this seed re-arms a figure, so the battle's setup
+            // holds the crossing note, headed apart from turn 1 (#351).
+            expect(headings.setup, 'the battle filed a setup').not.toBeNull();
             // The classic engine ends a turn with "— Turn 2 —" for the next;
             // the log's heading marks that turn already, live and on reload.
             const engineMarker = /— Turn \d+ —/;
-            for (const turn of [1, 2]) {
+            for (const [index, turn] of turns.entries()) {
                 await advanceTurn(adminPage);
                 await expect(log.locator(`.turn-group[data-turn="${turn}"] h3`))
-                    .toHaveText(`Turn ${turn}`);
+                    .toHaveText(headings.turns[index]);
                 expect(await log.innerText()).not.toMatch(engineMarker);
             }
             await adminPage.reload();
-            await expect(log.locator('.turn-group h3')).toHaveText(['Turn 1', 'Turn 2']);
+            await expect(log.locator('.turn-group h3'))
+                .toHaveText([headings.setup, ...headings.turns]);
             expect(await log.innerText()).not.toMatch(engineMarker);
         });
 

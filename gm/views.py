@@ -91,6 +91,7 @@ from .models import (
     SupplyItem,
     name_from_history,
 )
+from .open_choices import open_choices
 from .pickers import (
     SESSION_PICKER_SOURCES,
     attachable_picker,
@@ -1002,6 +1003,10 @@ class GMChatView(BreadcrumbMixin, ActivePageMixin, LoginRequiredMixin, TemplateV
                     "sessionToolsHeldOpen": (
                         refusal_words().views.session_tools_held_open
                     ),
+                    # The words that say a reply's choices are open (issue
+                    # #341): a list followed only by lines saying them keeps
+                    # its choice buttons, as the server's own line follows it.
+                    "openChoices": open_choices().phrases,
                 },
             }
         )

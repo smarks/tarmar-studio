@@ -36,10 +36,12 @@
  * long enough for a spec to reload or close the page while the turn runs.
  * "what level" is narrated instead with prose whose only number is a weapon
  * modifier, so a spec can see the record line fire beside it (issue #727).
- * "run on and on" ends its narration with numbered options (two, then
- * "Something else", until #341 is fixed) and then done_reason "length", as
- * Ollama ends a reply cut at its num_predict cap (tarmar-studio #251); every
- * other reply ends with done_reason "stop".
+ * "what can I do" ends its narration with numbered options and nothing after
+ * them, as the model does about one turn in three, and "what else can I do"
+ * follows them with a line of the model's own saying the list is open
+ * (issue #341). "run on and on" ends its narration with numbered options and
+ * then done_reason "length", as Ollama ends a reply cut at its num_predict
+ * cap (tarmar-studio #251); every other reply ends with done_reason "stop".
  *
  * Usage: node e2e/fake-ollama.js <port>
  */
@@ -54,6 +56,11 @@ function lastUserMessage(messages) {
     const users = (messages || []).filter((message) => message.role === 'user');
     return users.length ? String(users[users.length - 1].content || '') : '';
 }
+
+// The list a narration asked for options ends with, and the line the model
+// sometimes writes after it itself (issue #341).
+const NUMBERED_OPTIONS = '\n\n1. Light a torch\n2. Wait in the dark';
+const MODELS_OWN_OPEN_LINE = '\n\nOr try something else entirely.';
 
 const LATEST_MESSAGE = 'Latest message: ';
 
@@ -321,13 +328,15 @@ async function answerChat(request, response, payload) {
     response.write(chunk('The crypt is quiet, and nothing stirs.', false));
     if (/run on and on/i.test(latestMessage(said))) {
         // Options the player can still pick from once the reply is reloaded.
-        // The last says the list is open, so the server adds no line after
-        // it and the list stays the reply's end: a play-mode reply the
-        // server adds that line to gets no choice bar at all (#341). Drop
-        // "Something else" once #341 is fixed.
-        response.write(chunk('\n\n1. Light a torch\n2. Wait in the dark\n3. Something else', false));
+        response.write(chunk(NUMBERED_OPTIONS, false));
         response.end(chunk('', true, DONE_REASON_LENGTH));
         return;
+    }
+    if (/what (?:else )?can I do/i.test(latestMessage(said))) {
+        response.write(chunk(NUMBERED_OPTIONS, false));
+        if (/what else/i.test(latestMessage(said))) {
+            response.write(chunk(MODELS_OWN_OPEN_LINE, false));
+        }
     }
     response.end(chunk('', true));
 }

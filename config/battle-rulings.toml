@@ -571,6 +571,12 @@ dice_switch = "Show every die roll"
 # turn's number. The note says these lines are not yet the turn's record:
 # the turn is saved, and its lines written for good, when it finishes.
 so_far_heading = "Turn {turn} so far"
+# The heading over each turn's lines in the log; {turn} is the turn's number.
+turn_heading = "Turn {turn}"
+# The heading over what was filed before the first turn was played: the
+# battle's setup, such as a classic battle's notes on what crossing into its
+# rules cost, or a figure handed to a player before the first Advance.
+setup_heading = "Before the first turn"
 so_far_note = "Not settled yet: the turn is recorded when it finishes."
 
 # One line per option either rules profile can choose, keyed by the engine's

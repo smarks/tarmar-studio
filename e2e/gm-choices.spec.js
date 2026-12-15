@@ -4,7 +4,9 @@
  *
  * The GM stream endpoint talks to Ollama, which the e2e run never has, so
  * every test stubs `gm/stream/` with a canned SSE body through page.route —
- * the same frames gm_stream emits, minus the model.
+ * the same frames gm_stream emits, minus the model. What the server itself
+ * writes after a reply's choices therefore never reaches these tests;
+ * e2e/gm-choices-served.spec.js plays those turns through it (issue #341).
  */
 
 const { test, expect, TEST_USER } = require('./fixtures');

@@ -1,0 +1,58 @@
+# What a play turn's reply says after its numbered choices: that they are not
+# the only things a player may do (issues #342, #372, #341).
+#
+# The Games Master's guidelines tell the model to say so, and it does about
+# two turns in three. When a reply offers two or more numbered choices and
+# says nothing like any phrase below, the server adds `line` after them. The
+# chat page reads the same words: a reply whose numbered list is followed only
+# by lines that say the choices are open still gets its choice buttons, live
+# and after a reload.
+#
+# Read once at startup (gm.open_choices.load_open_choices); a missing or empty
+# value stops the server there. GM_OPEN_CHOICES_FILE names another file.
+# Change the words freely: `line` is sent as written, on one line of its own,
+# and counts as already said wherever it appears. The phrases are matched
+# anywhere in the text, ignoring case.
+
+# The line the server adds after the choices.
+line = "You may also describe any other action — these choices are not the only ones."
+
+# Ways a reply may already say it, so the line is not added twice. Keep each
+# long enough that only an invitation holds it: "anything else" alone is also
+# in "Is there anything else you want to know?", "any other" in "Any other
+# questions?" and "not limited" in "This is not limited to fighters.". A way
+# that is missing costs the buttons under a list that line follows.
+already_said = [
+    "or anything else",
+    "do anything else",
+    "try anything else",
+    "attempt anything else",
+    "describe anything else",
+    "say anything else",
+    "tell me anything else",
+    "suggest anything else",
+    "anything else you can",
+    "anything else you like",
+    "anything else you wish",
+    "anything else you want to do",
+    "anything else you want to try",
+    "anything else you would like to do",
+    "anything else you'd like to do",
+    "anything else you’d like to do",
+    "something else",
+    "other action",
+    "any other approach",
+    "any other course",
+    "any other idea",
+    "any other option",
+    "any other plan",
+    "any other way",
+    "not limited to these",
+    "not limited to those",
+    "not limited to this list",
+    "not limited to the choices",
+    "not limited to the options",
+    "not the only",
+    "your own idea",
+    "or do something",
+]

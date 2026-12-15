@@ -828,10 +828,10 @@ class TurnEngine:
             # carry it. The model states one about two turns in three and
             # otherwise answers in prose with no number in it, so the server
             # quotes the record (issue #622). Both manners: the aide is
-            # asked for these figures more often than the game is. Before
-            # the open-choices line, so the answer and the record it comes
-            # from stay together and the promise about the menu ends the
-            # reply, where a player looking at the menu will read it.
+            # asked for these figures more often than the game is. Above a
+            # menu the reply closes on, so the answer and the record it comes
+            # from stay together and the menu, with the promise about it,
+            # ends the reply, where the page offers it as buttons (#341).
             # The roster and the people this session has recorded settle
             # whose record a question is about -- and whether it is about a
             # record at all: "level" and "body" name the dungeon and a

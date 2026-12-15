@@ -450,6 +450,13 @@ class BattleEvent(models.Model):
     #: The battle-global number's field (:data:`EVENT_SEQUENCE`).
     SEQUENCE = EVENT_SEQUENCE
 
+    #: The turn a line filed before the first turn is played carries: the
+    #: battle's setup (tarmar-studio #351). ``turn`` names the last turn
+    #: completed when the line was filed, so a line from before any turn
+    #: (a classic crossing's notes, a control change made before the first
+    #: Advance) is turn 0, and the log heads it as the setup, not as a turn.
+    SETUP_TURN = 0
+
     EVENT_TYPES = [
         (ROLL, "Roll"),
         (DECISION, "Decision"),
