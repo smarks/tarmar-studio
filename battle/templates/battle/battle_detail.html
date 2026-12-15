@@ -75,6 +75,14 @@ so, and whoever runs it can put it back from here.
     {% endif %}
 </div>
 {% endif %}
+{% comment %}
+The command bar and, once the battle has started, the turn panel: one block,
+pinned to the top of the window while the page scrolls under it, so the
+choice the battle waits for is never off the screen (tarmar-studio #359).
+battle.css caps its height and unpins it on a phone or a very short window,
+where #menu-return below is the way back to the menu.
+{% endcomment %}
+<div class="battle-pinned" id="battle-pinned">
 <div class="battle-command-bar">
     <div class="battle-identity">
         <h1>{{ battle.name }}</h1>
@@ -146,6 +154,8 @@ so, and whoever runs it can put it back from here.
         {% endif %}
     </div>
     {% endif %}
+</div>
+{% if battle.status != "lobby" %}{% include "battle/_turn_panel.html" %}{% endif %}
 </div>
 
 {% if battle.status == "lobby" %}
@@ -426,6 +436,13 @@ is drawn from stored state, so the reload the post causes is the update.
 {% if hth_agreement %}{% include "battle/_hth_agreement.html" %}{% endif %}
 {% if magic_bounds %}{% include "battle/_magic_bounds.html" %}{% endif %}
 {% if working_grants %}{% include "battle/_working_grants.html" %}{% endif %}
+{% comment %}
+The way back to the action menu where it is not pinned (tarmar-studio #359).
+battle.js shows it while the battle waits on this viewer and their menu is
+off the screen, and writes its words.
+{% endcomment %}
+<button type="button" id="menu-return"
+        class="battle-button battle-button-primary battle-menu-return" hidden></button>
 {% endif %}
 {% endblock %}
 

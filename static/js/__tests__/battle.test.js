@@ -2897,6 +2897,282 @@ function mountPage(pending) {
     return document.getElementById('turn-panel');
 }
 
+/**
+ * The battle page while it waits on `pending`, with the block battle.css
+ * pins and the way back to the menu (tarmar-studio #359). jsdom lays nothing
+ * out and has neither observer, so each test says where the panel stands and
+ * when an observer speaks.
+ *
+ * @param {Object|null} pending
+ * @param {{label: string, enabled: boolean, waiting_on: string}} [readout] -
+ *     what the server wrote on the Advance button
+ * @returns {Object} the page's parts, `stand(top, bottom)` for where the
+ *     panel is in the window, and `cross(inView)` for the observer's word
+ */
+function mountWaitingPage(pending, readout = {
+    label: 'Waiting', enabled: false, waiting_on: pending ? pending.display_name : '',
+}) {
+    const resized = [];
+    const crossed = [];
+    global.ResizeObserver = class {
+        constructor(callback) { this.callback = callback; }
+
+        observe(element) { resized.push({ element, callback: this.callback }); }
+    };
+    global.IntersectionObserver = class {
+        constructor(callback) { this.callback = callback; }
+
+        observe(element) { crossed.push({ element, callback: this.callback }); }
+    };
+    document.body.innerHTML = `
+        <div id="battle-pinned">
+            <button type="button" id="advance-turn" data-url="/tarmar/battles/1/advance/"
+                data-waiting-on="${readout.waiting_on}" ${readout.enabled ? '' : 'disabled'}>${readout.label}</button>
+            <div id="turn-panel" hidden
+                 data-act-url="/tarmar/battles/1/act/"
+                 data-state-url="/tarmar/battles/1/state/"></div>
+        </div>
+        <strong id="battle-status">Awaiting players</strong>
+        <span id="battle-turn">0</span>
+        <div id="battle-roster"></div>
+        <svg id="battle-arena"></svg>
+        <div id="battle-log"></div>
+        <button type="button" id="menu-return" hidden></button>
+        <script id="battle-view" type="application/json">${JSON.stringify(sampleState([sampleCombatant()]))}</script>
+        <script id="battle-seats" type="application/json">[]</script>
+        <script id="battle-status-labels" type="application/json">${JSON.stringify(STATUS_CHOICES)}</script>
+        <script id="battle-pending" type="application/json">${JSON.stringify(pending)}</script>
+        <script id="battle-turn-panel-words" type="application/json">${JSON.stringify(PANEL_WORDS)}</script>
+    `;
+    const panel = document.getElementById('turn-panel');
+    panel.scrollIntoView = jest.fn();
+    const stand = (top, bottom) => {
+        panel.getBoundingClientRect = () => ({ top, bottom });
+    };
+    global.fetch = jest.fn();
+    battle.initBattlePage();
+    return {
+        panel,
+        stand,
+        resized,
+        advance: document.getElementById('advance-turn'),
+        menuReturn: document.getElementById('menu-return'),
+        cross: (inView) => {
+            expect(crossed.map(({ element }) => element)).toEqual([panel]);
+            crossed[0].callback([{ isIntersecting: !inView }, { isIntersecting: inView }]);
+        },
+    };
+}
+
+describe('the menu is never out of reach (#359)', () => {
+    const TO_MENU = 'turn_panel.to_menu Kestra';
+    const pendingFor = (isYou, overrides = {}) => ({
+        combatant_id: 1, turn: 1, display_name: 'Kestra', player: 'sam', is_you: isYou,
+        candidates: isYou ? [
+            { letter: 'a', rules_letter: 'a', name: 'MOVE', score: 0.5, rationale: '', target_id: null, spell_key: '' },
+            { letter: 'c', rules_letter: 'c', name: 'DODGE', score: 0.9, rationale: '', target_id: null, spell_key: '' },
+        ] : [],
+        ...overrides,
+    });
+
+    afterEach(() => {
+        delete global.ResizeObserver;
+        delete global.IntersectionObserver;
+        document.documentElement.removeAttribute('style');
+    });
+
+    test('the waiting button leads the awaited player to the menu and posts nothing', () => {
+        const { advance, panel } = mountWaitingPage(pendingFor(true));
+        expect(advance.disabled).toBe(false);
+        expect(advance.title).toBe(TO_MENU);
+        expect(advance.classList.contains('is-way-to-menu')).toBe(true);
+
+        advance.click();
+
+        const first = panel.querySelector('.turn-option');
+        expect(document.activeElement).toBe(first);
+        expect(first.classList.contains('is-led-to')).toBe(true);
+        expect(global.fetch).not.toHaveBeenCalled();
+        expect(advance.disabled).toBe(false);
+    });
+
+    test('it leads to the option already chosen', () => {
+        const { advance, panel } = mountWaitingPage(pendingFor(true));
+        panel.querySelectorAll('.turn-option')[1].click();
+        advance.click();
+        expect(document.activeElement.dataset.focusKey).toBe('option-1');
+    });
+
+    test('the page scrolls to a menu off the screen, and not to one on it', () => {
+        const { advance, panel, stand } = mountWaitingPage(pendingFor(true));
+        stand(0, 300);
+        advance.click();
+        expect(panel.scrollIntoView).not.toHaveBeenCalled();
+        stand(-400, -100);
+        advance.click();
+        expect(panel.scrollIntoView).toHaveBeenCalledTimes(1);
+        stand(window.innerHeight - 20, window.innerHeight + 300);
+        advance.click();
+        expect(panel.scrollIntoView).toHaveBeenCalledTimes(2);
+    });
+
+    test('a viewer who is not awaited keeps the disabled statement and no way back', () => {
+        const { advance, menuReturn, cross } = mountWaitingPage(pendingFor(false));
+        expect(advance.disabled).toBe(true);
+        expect(advance.hasAttribute('title')).toBe(false);
+        expect(advance.classList.contains('is-way-to-menu')).toBe(false);
+        cross(false);
+        expect(menuReturn.hidden).toBe(true);
+    });
+
+    test('a button that waits on nobody still advances the turn', async () => {
+        const { advance, menuReturn } = mountWaitingPage(
+            null, { label: 'Advance turn', enabled: true, waiting_on: '' }
+        );
+        expect(menuReturn.hidden).toBe(true);
+        global.fetch = jest.fn().mockResolvedValue({ ok: false, json: async () => ({ error: 'no' }) });
+        advance.click();
+        await flush();
+        expect(global.fetch.mock.calls[0][0]).toBe('/tarmar/battles/1/advance/');
+    });
+
+    test('the way back shows while the menu is off the screen, and leads to it', () => {
+        const { menuReturn, panel, cross } = mountWaitingPage(pendingFor(true));
+        cross(true);
+        expect(menuReturn.hidden).toBe(true);
+        cross(false);
+        expect(menuReturn.hidden).toBe(false);
+        expect(menuReturn.textContent).toBe(TO_MENU);
+        menuReturn.click();
+        expect(document.activeElement).toBe(panel.querySelector('.turn-option'));
+    });
+
+    test('the button follows the pause from this viewer to another', async () => {
+        jest.useFakeTimers();
+        try {
+            const { advance, menuReturn, cross } = mountWaitingPage(pendingFor(true));
+            cross(false);
+            const theirs = pendingFor(false, { combatant_id: 2, display_name: 'Bram' });
+            global.fetch = jest.fn().mockResolvedValue({
+                ok: true,
+                json: async () => ({
+                    status: 'awaiting', turn: 0, view: sampleState([sampleCombatant()]),
+                    events: [], turns_html: [], seats: [], pending: theirs,
+                    advance: { label: 'Waiting on Bram', enabled: false, waiting_on: 'Bram' },
+                }),
+            });
+            await jest.advanceTimersByTimeAsync(2100);
+            expect(advance.textContent).toBe('Waiting on Bram');
+            expect(advance.dataset.waitingOn).toBe('Bram');
+            expect(advance.disabled).toBe(true);
+            expect(advance.hasAttribute('title')).toBe(false);
+            expect(menuReturn.hidden).toBe(true);
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+
+    test.each([
+        ['on the screen', [0, 300], true],
+        ['off the screen', [-400, -100], false],
+    ])('a menu that arrives %s is judged by where it stands, not by the last word of it', async (_where, at, hidden) => {
+        // The observer spoke of an empty panel, and speaks of the menu only
+        // a frame after it is drawn: waiting for it flashed the way back
+        // over a menu in plain sight.
+        jest.useFakeTimers();
+        try {
+            const { menuReturn, cross, stand } = mountWaitingPage(pendingFor(false));
+            cross(!hidden);
+            stand(...at);
+            global.fetch = jest.fn().mockResolvedValue({
+                ok: true,
+                json: async () => ({
+                    status: 'awaiting', turn: 0, view: sampleState([sampleCombatant()]),
+                    events: [], turns_html: [], seats: [],
+                    pending: pendingFor(true, { combatant_id: 2 }),
+                    advance: { label: 'Waiting on Kestra', enabled: false, waiting_on: 'Kestra' },
+                }),
+            });
+            await jest.advanceTimersByTimeAsync(2100);
+            expect(menuReturn.hidden).toBe(hidden);
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+
+    test('the pinned block publishes its height for the arena to stand under', () => {
+        const { resized } = mountWaitingPage(pendingFor(true));
+        const pinned = document.getElementById('battle-pinned');
+        expect(resized.map(({ element }) => element)).toEqual([pinned]);
+        Object.defineProperty(pinned, 'offsetHeight', { value: 412 });
+        resized[0].callback();
+        expect(document.documentElement.style.getPropertyValue('--battle-pinned-height')).toBe('412px');
+    });
+
+    test('the action is taken from the footer, outside what scrolls', () => {
+        const { panel } = mountWaitingPage(pendingFor(true));
+        const parts = Array.from(panel.children).map((part) => part.classList[0]);
+        expect(parts).toEqual(['turn-prompt', 'turn-choices', 'turn-footer']);
+        expect(panel.querySelector('.turn-footer .turn-confirm')).not.toBeNull();
+        expect(panel.querySelector('.turn-choices .turn-options')).not.toBeNull();
+    });
+
+    test('a repaint keeps the spells where they stood when the options above them grow', () => {
+        const { panel } = mountWaitingPage(null);
+        const pending = pendingFor(true, {
+            candidates: [
+                { letter: 'a', rules_letter: 'a', name: 'MOVE', score: 0.5, rationale: '', target_id: null, spell_key: '' },
+                { letter: 'h', rules_letter: 'h', name: 'CAST SPELL Bolt', score: 1, rationale: '', target_id: 2, spell_key: 'bolt' },
+            ],
+            magic: {
+                pool_label: 'Mana', pool: 8, max_pool: 10,
+                spells: [{ key: 'bolt', target_id: 2, name: 'Bolt', cost: '1 mana', note: '', castable: true, reason: '' }],
+            },
+        });
+        // MOVE's card is half off the top of the choices, and the spell is in
+        // view below it; the scoring makes MOVE's card 50 pixels taller.
+        let spellTop = 40;
+        const measure = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+            .mockImplementation(function rect() {
+                if (this.classList.contains('turn-choices')) { return { top: 0, bottom: 100 }; }
+                if (this.classList.contains('turn-spell')) { return { top: spellTop, bottom: spellTop + 30 }; }
+                return { top: -20, bottom: 30 };
+            });
+        const draw = (showScoring) => battle.renderTurnPanel(
+            panel, pending, { words: PANEL_WORDS, castOpen: true, showScoring }
+        );
+        try {
+            draw(false);
+            const choices = panel.querySelector('.turn-choices');
+            choices.scrollTop = 120;
+            // The spell as it stands keeps its place; the one drawn next is
+            // 50 lower in a box that starts at its top.
+            choices.querySelector('.turn-spell').getBoundingClientRect = () => ({ top: 40, bottom: 70 });
+            spellTop = 90;
+            draw(true);
+            expect(panel.querySelector('.turn-choices').scrollTop).toBe(50);
+        } finally {
+            measure.mockRestore();
+        }
+    });
+
+    test('a repaint of the same menu takes focus back without scrolling the page', () => {
+        const { panel } = mountWaitingPage(pendingFor(true));
+        const focus = jest.spyOn(HTMLElement.prototype, 'focus');
+        const draw = (pending) => battle.renderTurnPanel(panel, pending, { words: PANEL_WORDS });
+        try {
+            panel.querySelector('.turn-option').focus();
+            draw(pendingFor(true));
+            expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
+            // Another turn's menu is news, and is brought to the reader.
+            draw(pendingFor(true, { turn: 2 }));
+            expect(focus).toHaveBeenLastCalledWith({ preventScroll: false });
+        } finally {
+            focus.mockRestore();
+        }
+    });
+});
+
 describe('pushing mana into a cast (#960)', () => {
     // A caster's menu as the engine builds it with Push rules: the plain
     // Fire Missile (the AI's pick), then one pushed copy per amount the
@@ -5680,7 +5956,10 @@ describe('the turn panel writes only the server\'s words (#94)', () => {
         }, undefined, PANEL_WORDS);
         const pressing = Array.from(roster.querySelectorAll('[data-seat-action]'))
             .map((button) => button.dataset.seatAction);
-        const words = [drawn, seen(arena), seen(roster), ...pressing].join('\n');
+        // The way back to the menu is the battle page's own, outside the
+        // panel (tarmar-studio #359).
+        const { menuReturn } = mountWaitingPage(choosing(moves));
+        const words = [drawn, seen(arena), seen(roster), ...pressing, menuReturn.textContent].join('\n');
         Object.keys(PANEL_WORDS).forEach((key) => {
             // Whole keys: "costs" is not found inside "costs_nothing".
             const drawnKey = new RegExp(`turn_panel\\.${key}(?!\\w)`);

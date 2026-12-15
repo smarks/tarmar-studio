@@ -9,10 +9,16 @@ stops at each manual one, so between presses it has to name whose move the
 battle is sitting on. The server computes both label and enabled-ness
 (views.advance_control) so a reload says exactly what the page said before
 it.
+
+While it waits on a figure (data-waiting-on, its name) the server sends it
+disabled, and battle.js turns it, for the person playing that figure and
+nobody else, into the way to their action menu (tarmar-studio #359): the
+menu is drawn from the same stored pause.
 {% endcomment %}
 <button type="button" id="advance-turn"
         class="battle-button battle-button-primary"
         data-url="{% url 'battle:advance' battle.pk %}"
+        data-waiting-on="{{ advance.waiting_on }}"
         {% if not advance.enabled %}disabled{% endif %}>
     {{ advance.label }}
 </button>

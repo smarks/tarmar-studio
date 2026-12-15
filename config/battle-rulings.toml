@@ -318,6 +318,10 @@ move_hex = "Move {bearing}"
 pick_hex = "Pick one of the {count} marked hexes on the board to move there, or leave it and this action moves as it says."
 leave_hex = "Leave the hex unpicked"
 confirm = "Take this action"
+# The way to the action menu of {name}, the figure the battle waits on, for the
+# person playing it: the button shown while the menu is off the screen, and
+# what the Advance button does when it says the battle waits on them.
+to_menu = "Choose {name}'s action"
 # The roster card's hand-off of a saved character (#853): the Game Master
 # running the fight plays it while its owner is absent, and either hands it
 # back (tarmar-studio #334). The buttons, and what a failed press was doing.

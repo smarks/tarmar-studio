@@ -52,6 +52,7 @@
     "pick_hex": "turn_panel.pick_hex {count}",
     "leave_hex": "turn_panel.leave_hex",
     "confirm": "turn_panel.confirm",
+    "to_menu": "turn_panel.to_menu {name}",
     "take_for_owner": "turn_panel.take_for_owner",
     "give_back": "turn_panel.give_back",
     "taking_over": "turn_panel.taking_over",

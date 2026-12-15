@@ -113,7 +113,15 @@ test.describe('GM panel — Battle tab', () => {
         const panel = page.locator('#turn-panel');
         await expect(panel).toBeVisible();
         await expect(panel).toContainText('Aldwin the Bold');
-        await expect(page.locator('#advance-turn')).toBeDisabled();
+        // Nothing is pinned in this tab, which scrolls as a whole: the waiting
+        // button is the way to the menu (#359).
+        expect(await page.locator('#gm-panel-battle').evaluate((tab) => [...tab.querySelectorAll('*')]
+            .filter((node) => ['sticky', 'fixed'].includes(getComputedStyle(node).position))
+            .map((node) => node.id || node.className))).toEqual([]);
+        // no answer awaited: the press leads to the menu and posts nothing
+        await page.locator('#advance-turn').click();
+        await expect(panel.locator('.turn-option').first()).toBeFocused();
+        await expect(panel.locator('.turn-option').first()).toBeInViewport();
         await panel.locator('.turn-option').first().click();
         await confirmTurn(panel.locator('.turn-confirm'));
 

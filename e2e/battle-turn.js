@@ -79,6 +79,19 @@ async function awaited(page, previous) {
 }
 
 /**
+ * The Advance button waits on ``name``, whom this page's viewer plays: there
+ * is no turn to advance, and pressing it leads to the figure's menu (#359).
+ *
+ * @param {import('@playwright/test').Page} page
+ * @param {string} name
+ */
+async function expectWaitingOnViewer(page, name) {
+    const button = page.locator('#advance-turn');
+    await expect(button).toHaveText(waitingOn(name));
+    await expect(button).toHaveAttribute('title', battleWord('turn_panel', 'to_menu', { name }));
+}
+
+/**
  * Start a two-duelist battle played by hand and stop at the first figure.
  *
  * @param {import('@playwright/test').Page} page - a Game Master's page
@@ -148,6 +161,7 @@ module.exports = {
     awaited,
     waitingOn,
     waitingOnAnyone,
+    expectWaitingOnViewer,
     firstManualTurn,
     optionRow,
     chooseOption,

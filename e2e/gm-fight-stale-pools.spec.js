@@ -13,6 +13,7 @@ const { refusal } = require('./refusals');
 const { battleLineParts, battleWord } = require('./rulings');
 const { test, expect, loginAs, TEST_ADMIN, advanceTurn, confirmTurn } = require('./fixtures');
 const { uniqueStamp } = require('./unique-name');
+const { expectWaitingOnViewer } = require('./battle-turn');
 const { readDjangoShell } = require('./django');
 
 /** Heal a character on the record, as a Game Master's sheet would. */
@@ -207,7 +208,7 @@ test.describe('Battle page — a fight whose records moved under it', () => {
         // No menu is left from the old pools: the first seat, whose stored
         // choice went with the take, is asked again at once, with no Advance
         // to press (#215).
-        await expect(page.locator('#advance-turn')).toBeDisabled();
+        await expectWaitingOnViewer(page, chosenName);
         const panel = page.locator('#turn-panel');
         await expect(panel.locator('.turn-option').first()).toBeVisible();
         // The prompt's own name, not an option row naming the figure.

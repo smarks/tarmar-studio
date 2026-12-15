@@ -1,0 +1,329 @@
+/**
+ * The action menu stays on the screen while the battle waits on you
+ * (tarmar-studio #359).
+ *
+ * The command bar was pinned and the menu under it was not: scrolled down to
+ * the board or the log, the page showed a disabled "Waiting on X's move" and
+ * no way to make it. The bar and the menu are one pinned block now, capped so
+ * the board and the log are still there to use. A phone and a very short
+ * window have no room for that, so there the way back to the menu is what
+ * stays on the screen.
+ *
+ * Only a browser lays the page out, so each claim here is read from where
+ * things stand in the window.
+ */
+
+const { test, expect, createBattleViaSetup, advanceTurn, confirmTurn } = require('./fixtures');
+const { battleWord } = require('./rulings');
+const { uniqueName } = require('./unique-name');
+const {
+    awaited, firstManualTurn, optionRow, secondFigureHolds, waitingOn,
+} = require('./battle-turn');
+const { openTheWizardsStage } = require('./wizard-stage');
+
+/** The window the issue was reported from. */
+const REPORTED = { width: 1147, height: 1064 };
+/** A laptop's screen. */
+const LAPTOP = { width: 1280, height: 720 };
+const PHONE = { width: 390, height: 844 };
+/** The same phone on its side: wide enough to pin, far too short. */
+const PHONE_SIDEWAYS = { width: 844, height: 390 };
+/** The least height of board or log that is worth having under the menu. */
+const USABLE_HEIGHT = 280;
+
+/**
+ * Scroll the window to the event log, as a reader following the fight does:
+ * its top under whatever is pinned, or at the window's top.
+ * @param {import('@playwright/test').Page} page
+ */
+async function scrollToLog(page) {
+    await page.locator('.battle-log-panel').evaluate((panel) => {
+        panel.scrollIntoView();
+        const block = document.querySelector('.battle-pinned').getBoundingClientRect();
+        const below = Math.max(0, block.bottom + 12);
+        window.scrollBy(0, panel.getBoundingClientRect().top - below);
+    });
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+}
+
+/**
+ * Whether the whole of ``locator`` is in the window with nothing drawn over
+ * its middle.
+ * @param {import('@playwright/test').Locator} locator
+ * @returns {Promise<boolean>}
+ */
+function whollyOnScreen(locator) {
+    return locator.evaluate((node) => {
+        const { top, bottom, left, right } = node.getBoundingClientRect();
+        const there = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+        return top >= 0 && bottom <= window.innerHeight
+            && Boolean(there) && (node.contains(there) || there.contains(node));
+    });
+}
+
+/**
+ * Assert that the menu, its button and a usable board and log share the
+ * window.
+ * @param {import('@playwright/test').Page} page
+ */
+async function expectMenuOverUsableBoard(page) {
+    const panel = page.locator('#turn-panel');
+    expect(await whollyOnScreen(panel)).toBe(true);
+    expect(await whollyOnScreen(panel.locator('.turn-confirm'))).toBe(true);
+    const boxes = await page.evaluate(() => Object.fromEntries(
+        ['.battle-pinned', '#battle-arena', '#battle-log'].map((selector) => {
+            const { top, bottom } = document.querySelector(selector).getBoundingClientRect();
+            return [selector, { top, bottom }];
+        })
+    ));
+    const block = boxes['.battle-pinned'];
+    for (const selector of ['#battle-arena', '#battle-log']) {
+        const box = boxes[selector];
+        expect(box.top, `${selector} starts below the menu`).toBeGreaterThanOrEqual(block.bottom);
+        expect(box.bottom, `${selector} ends in the window`)
+            .toBeLessThanOrEqual(page.viewportSize().height);
+    }
+    const arena = boxes['#battle-arena'];
+    expect(arena.bottom - arena.top).toBeGreaterThan(USABLE_HEIGHT);
+}
+
+test.describe('The action menu while the battle waits on you (#359)', () => {
+    for (const { rules, rulesProfile } of [
+        { rules: 'Tarmar' }, { rules: 'classic', rulesProfile: 'classic-melee' },
+    ]) {
+        for (const viewport of [REPORTED, LAPTOP]) {
+            test(`stays over the board and the log, ${rules} at ${viewport.width}x${viewport.height}`,
+                async ({ adminPage: page }) => {
+                    await page.setViewportSize(viewport);
+                    await createBattleViaSetup(page, {
+                        name: uniqueName('E2E MenuInView'), fighters: 6, seed: 5,
+                        controlMode: 'manual', rulesProfile,
+                    });
+                    await advanceTurn(page);
+                    const mover = await awaited(page, '');
+                    await scrollToLog(page);
+                    await expectMenuOverUsableBoard(page);
+
+                    // A move is finished on the board: pick the option, the
+                    // hex and take the action without scrolling anywhere.
+                    const scrolledTo = await page.evaluate(() => window.scrollY);
+                    const placing = rulesProfile
+                        ? page.locator('#turn-panel .turn-option').first()
+                        : optionRow(page, 'MOVE');
+                    await placing.click();
+                    if (!rulesProfile) {
+                        const hexes = page.locator('#battle-arena .arena-destination');
+                        await expect(hexes.first()).toBeVisible();
+                        for (const hex of await hexes.all()) {
+                            expect(await whollyOnScreen(hex)).toBe(true);
+                        }
+                        await hexes.first().click();
+                        const bearing = page.locator('#turn-panel .turn-destination-line');
+                        await expect(page.locator('.arena-destination.is-chosen')).toHaveCount(1);
+                        expect(await whollyOnScreen(bearing)).toBe(true);
+                    }
+                    await expectMenuOverUsableBoard(page);
+                    expect(await page.evaluate(() => window.scrollY)).toBe(scrolledTo);
+                    await confirmTurn(page.locator('#turn-panel .turn-confirm'));
+
+                    // The next figure's menu is there in its place.
+                    await awaited(page, mover);
+                    await expect(page.locator('#turn-panel .turn-option').first()).toBeVisible();
+                    await expectMenuOverUsableBoard(page);
+                    await expect(page.locator('#menu-return')).toBeHidden();
+                });
+        }
+    }
+
+    test('holds the open spells and the scoring, and the page stays where it was',
+        async ({ adminPage, browser }) => {
+            test.setTimeout(60000);
+            const page = await openTheWizardsStage(
+                adminPage, browser, uniqueName('E2E SpellsInView'), { fighters: 5 }
+            );
+            const panel = page.locator('#turn-panel');
+            const castOption = panel.locator('.turn-option-cast');
+            const firstSpell = panel.locator('.turn-spell').first();
+            const scoring = panel.locator('.turn-scoring-toggle');
+            for (const viewport of [REPORTED, LAPTOP]) {
+                await page.setViewportSize(viewport);
+                await scrollToLog(page);
+                const scrolledTo = await page.evaluate(() => window.scrollY);
+
+                // The spells open into view, under the option that opens
+                // them, and the scoring written above them leaves them there.
+                await castOption.click();
+                await expect(panel.locator('.turn-cast-stage')).toHaveCount(0);
+                await castOption.click();
+                expect(await whollyOnScreen(castOption)).toBe(true);
+                await expect(firstSpell).toBeInViewport();
+                for (const shown of ['true', 'false']) {
+                    await scoring.click();
+                    await expect(scoring).toHaveAttribute('aria-pressed', shown);
+                    await expect(firstSpell).toBeInViewport();
+                    await expectMenuOverUsableBoard(page);
+                }
+
+                // The last spell of the list is reached inside the block,
+                // which stays at it when the choice repaints the menu.
+                const ready = panel.locator('.turn-spell:not(:disabled)').last();
+                await ready.click();
+                await expect(ready).toHaveAttribute('aria-pressed', 'true');
+                expect(await whollyOnScreen(ready)).toBe(true);
+                await expect(panel.locator('.turn-confirm')).toBeEnabled();
+                await expectMenuOverUsableBoard(page);
+                expect(await page.evaluate(() => window.scrollY)).toBe(scrolledTo);
+                await ready.click();
+            }
+            await page.context().close();
+        });
+
+    test('never covers what the keyboard has reached', async ({ adminPage: page }) => {
+        await page.setViewportSize(LAPTOP);
+        await firstManualTurn(page, 'MenuFocus');
+        // The last control on the page under the board: a Game Master's ruling.
+        const start = page.locator('main :is(button, select):visible').last();
+        await start.focus();
+        await expect(start).toBeFocused();
+
+        // Up the page from its end, which is the way focus meets the block's
+        // bottom edge, then on up through the menu itself.
+        const hidden = [];
+        const walk = [];
+        let inMenu = 0;
+        let reached = 0;
+        for (let press = 0; press < 80 && inMenu < 4; press += 1) {
+            await page.keyboard.press('Shift+Tab');
+            const at = await page.evaluate(() => {
+                const node = document.activeElement;
+                const block = document.querySelector('.battle-pinned');
+                const { top, bottom } = node.getBoundingClientRect();
+                return {
+                    name: node.id || node.textContent.trim().slice(0, 40),
+                    inMenu: block.contains(node),
+                    covered: !block.contains(node)
+                        && document.querySelector('main').contains(node)
+                        && (top < block.getBoundingClientRect().bottom || bottom > window.innerHeight),
+                    reached: node.matches('#battle-roster *, .battle-log-panel *'),
+                };
+            });
+            walk.push(at.name);
+            if (at.inMenu) { inMenu += 1; }
+            if (at.covered) { hidden.push(at.name); }
+            if (at.reached) { reached += 1; }
+        }
+        expect(hidden, `walked: ${walk.join(' < ')}`).toEqual([]);
+        // The walk went through the log and the roster, and into the menu.
+        expect(reached).toBeGreaterThan(2);
+        expect(inMenu).toBe(4);
+        const scrolledTo = await page.evaluate(() => window.scrollY);
+        await page.keyboard.press('Shift+Tab');
+        expect(await page.evaluate(() => window.scrollY)).toBe(scrolledTo);
+    });
+
+    test('never covers what a press on the board or a link in the log opens',
+        async ({ adminPage: page }) => {
+            await page.setViewportSize(LAPTOP);
+            const mover = await firstManualTurn(page, 'MenuLinks');
+            await scrollToLog(page);
+
+            // A figure's press opens its roster card, which is up the page.
+            const figure = page.locator('#battle-arena [data-combatant]').last();
+            const opened = page.locator('#battle-roster details[open]');
+            await expect(opened).toHaveCount(0);
+            await figure.click();
+            await expect(opened).toHaveCount(1);
+            const clearOfMenu = (locator) => locator.evaluate((node) => (
+                node.getBoundingClientRect().top
+                >= document.querySelector('.battle-pinned').getBoundingClientRect().bottom
+            ));
+            expect(await clearOfMenu(page.locator('#battle-roster [data-combatant]', { has: page.locator('details[open]') })))
+                .toBe(true);
+
+            // A death in the log links to the rolls that made it. The turn is
+            // played out for a log to link into, and the next one begun for
+            // a menu to be over it.
+            await secondFigureHolds(page, '');
+            await secondFigureHolds(page, mover);
+            await expect(page.locator('.turn-group[data-turn="1"]')).toBeVisible();
+            await advanceTurn(page);
+            await awaited(page, '');
+            const line = page.locator('.battle-event[id^="event-"]').first();
+            const id = await line.getAttribute('id');
+            await page.evaluate((hash) => { window.location.hash = hash; }, id);
+            await expect.poll(() => clearOfMenu(line)).toBe(true);
+            await expect(line).toBeInViewport();
+        });
+
+    for (const viewport of [PHONE, PHONE_SIDEWAYS]) {
+        test(`is one press away where it cannot be pinned, at ${viewport.width}x${viewport.height}`,
+            async ({ adminPage: page }) => {
+                await page.setViewportSize(viewport);
+                const mover = await firstManualTurn(page, 'MenuReturn');
+                const panel = page.locator('#turn-panel');
+                const firstOption = panel.locator('.turn-option').first();
+                const wayBack = page.locator('#menu-return');
+
+                // The waiting button is no dead end: it leads to the menu.
+                await page.evaluate(() => window.scrollTo(0, 0));
+                const waiting = page.locator('#advance-turn');
+                await expect(waiting).toHaveText(waitingOn(mover));
+                await waiting.click();
+                await expect(firstOption).toBeFocused();
+                expect(await whollyOnScreen(firstOption)).toBe(true);
+                await expect(wayBack).toBeHidden();
+
+                // Down at the log the menu is gone, and the log has the
+                // window; the way back is there, and goes when it has led.
+                await scrollToLog(page);
+                await expect(panel).not.toBeInViewport();
+                await expect(wayBack).toHaveText(
+                    battleWord('turn_panel', 'to_menu', { name: mover })
+                );
+                expect(await whollyOnScreen(wayBack)).toBe(true);
+                await wayBack.click();
+                await expect(firstOption).toBeFocused();
+                expect(await whollyOnScreen(firstOption)).toBe(true);
+                await expect(wayBack).toBeHidden();
+
+                // A choice already made is what it leads back to, clear of
+                // the button under it that takes the choice.
+                const lastOption = panel.locator('.turn-option').last();
+                await lastOption.click();
+                await scrollToLog(page);
+                await wayBack.click();
+                await expect(lastOption).toBeFocused();
+                const [option, footer] = await Promise.all(
+                    [lastOption, panel.locator('.turn-footer')].map((part) => part.boundingBox())
+                );
+                expect(option.y).toBeGreaterThanOrEqual(0);
+                expect(option.y + option.height).toBeLessThanOrEqual(footer.y);
+                expect(await whollyOnScreen(panel.locator('.turn-confirm'))).toBe(true);
+                await confirmTurn(panel.locator('.turn-confirm'));
+                await awaited(page, mover);
+            });
+    }
+
+    test('someone who is not awaited is told so and led nowhere',
+        async ({ adminPage, browser }) => {
+            const playerPage = await openTheWizardsStage(
+                adminPage, browser, uniqueName('E2E NotAwaited')
+            );
+            // The Game Master running it: the player's move, not theirs.
+            const waiting = adminPage.locator('#advance-turn');
+            await expect(waiting).toHaveText(new RegExp(battleWord('control', 'waiting_on_move', { name: '.+' })));
+            await expect(waiting).toBeDisabled();
+            await adminPage.setViewportSize(PHONE);
+            await scrollToLog(adminPage);
+            await expect(adminPage.locator('#turn-panel')).not.toBeInViewport();
+            await expect(adminPage.locator('#menu-return')).toBeHidden();
+
+            // The player has no Advance button, and is led back all the same.
+            await playerPage.setViewportSize(PHONE);
+            await scrollToLog(playerPage);
+            await expect(playerPage.locator('#advance-turn')).toHaveCount(0);
+            await playerPage.locator('#menu-return').click();
+            await expect(playerPage.locator('#turn-panel .turn-option-cast')).toBeInViewport();
+            await playerPage.context().close();
+        });
+});

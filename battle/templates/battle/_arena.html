@@ -1,8 +1,8 @@
 {% comment %}
-The arena for a started battle (issue #345): the turn panel, the hex map,
-the roster, the event log, and the json_script blocks battle.js reads. The
-battle page includes it below its command bar and control desk; the GM
-chat's Battle tab includes the same partial (with _arena_advance.html and
+The arena for a started battle (issue #345): the hex map, the roster, the
+event log, and the json_script blocks battle.js reads. The battle page
+includes it below its command bar and turn panel (_turn_panel.html); the GM
+chat's Battle tab includes the same partials (with _arena_advance.html and
 _arena_restart.html for the two buttons) inside the side panel, so the
 board beside the chat is this board. Both render from
 battle.views.arena_context.
@@ -11,14 +11,6 @@ battle.js finds every element here by id within the scope it was given
 (initBattlePage(container)); at load it scans the document, which is why
 one arena per page is the rule and the ids need no prefix.
 {% endcomment %}
-<div id="turn-panel" class="battle-turn-panel"
-     data-act-url="{% url 'battle:act' battle.pk %}"
-     data-state-url="{% url 'battle:state' battle.pk %}"
-     {# The browser's name for "may run this battle" — ownership now, not #}
-     {# role (#305). The attribute keeps its name so battle.js is unchanged. #}
-     {% if can_control %}data-is-dm="true"{% endif %}
-     hidden></div>
-
 <div class="battle-layout">
     <div class="battle-panel battle-arena-panel">
         <h2>Arena</h2>
