@@ -37,6 +37,10 @@ The aim roll is not an [attack roll](../../combat/action-options/attack-rolls). 
 **A target that takes DODGE** is harder to aim at: take 4 off the DEX you roll against. With DEX 12 you need 3d6 ≤ 8. It is as hard to aim at the hex the
 target stands in. A target that has fallen unconscious no longer dodges.
 
+**A target with a Shield (Protection) on it** is harder to aim at too: take 1
+off the DEX you roll against, whether you aim at the target or at its hex. This
+and a Dodge both count.
+
 A spell that forms and then misses has still cost its mana. A Missile or a Bolt that misses strikes nobody else. A Ball bursts wherever it lands, hit or miss: [The Ball](../spell-descriptions#the-ball) says whom it strikes.
 
 What each spell does when it lands is under [Spells in a Fight](../spell-descriptions#spells-in-a-fight).

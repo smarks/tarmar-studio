@@ -76,6 +76,13 @@ CASTING = "magic/casting-spells"
 SPELL_PAGE = "magic/spell-descriptions"
 
 
+#: What a strong casting roll's Heal gives Body, and what a Shield spell takes
+#: off the DEX of a spell aimed at its wearer (Spencer's rulings on D3 and D5,
+#: #372). FriendSpellsTest holds the engine to both.
+STRONG_HEAL_BODY = 1
+SHIELD_OFF_AIM = 1
+
+
 def page_text(page: str) -> str:
     """A public rules page's markdown, by its path without the suffix."""
     return (PUBLIC_RULES_DIR / f"{page}.md").read_text()
@@ -134,7 +141,11 @@ class SpellTablesTest(SimpleTestCase):
         """The effect and armour cells the catalog's numbers call for."""
         spell = SPELLS[key]
         if spell.heals:
-            return f"Restores {spell.damage} Fatigue, never past the full amount", "—"
+            return (
+                f"Restores {spell.damage} Fatigue, and on a strong casting roll "
+                f"{STRONG_HEAL_BODY} Body too, never past the full amount",
+                "—",
+            )
         if spell.damage is not None:
             pool = "Body" if spell.damage_pool == BODY_POOL else "Fatigue"
             armour = "No help" if spell.ignores_armour else "Its stops come off"
@@ -146,7 +157,11 @@ class SpellTablesTest(SimpleTestCase):
                 )
             return f"{spell.damage} damage to {pool}", armour
         if spell.tn_bonus:
-            return f"+{spell.tn_bonus} to the Target Number", "—"
+            return (
+                f"+{spell.tn_bonus} to the Target Number, and {SHIELD_OFF_AIM} off "
+                "the DEX an aimed spell is rolled against",
+                "—",
+            )
         return f"−{spell.attacker_penalty} to hit the caster", "—"
 
     def test_every_spell_with_a_number_is_in_the_table_as_the_engine_has_it(self):
@@ -403,6 +418,172 @@ class SpellTablesTest(SimpleTestCase):
         caster.mana, caster.active_spells, caster.conscious = 9, ["blur"], False
         engine.TurnRunner(state, ScriptedRoller(), lambda _: None).phase_renew_spells()
         self.assertEqual(caster.active_spells, [])
+
+
+class FriendSpellsTest(SimpleTestCase):
+    """Heal and Shield on a friend (Spencer's rulings on D3 and D5, #372)."""
+
+    CASTER, FRIEND, ENEMY = 1, 2, 3
+
+    def setUp(self) -> None:
+        self.page = prose(SPELL_PAGE)
+
+    def _state(self) -> BattleState:
+        """A caster with a friend beside it, and an enemy mage beside neither."""
+        state = duel_state()
+        state.combatants.append(make_combatant(self.ENEMY, q=-3, r=0))
+        for figure in state.combatants:
+            figure.team = "far" if figure.combatant_id == self.ENEMY else "near"
+            figure.mana = figure.max_mana = 20
+            figure.intelligence = figure.wisdom = 12
+            figure.spells = ["heal", "shield", "fire_missile", "fire_ball", "wound"]
+            figure.spell_skill_levels = dict.fromkeys(figure.spells, 1)
+        return state
+
+    def _cast(
+        self,
+        state: BattleState,
+        caster_id: int,
+        spell: str,
+        target_id: int | None,
+        *rolls: list[int],
+        target_hex: tuple[int, int] | None = None,
+    ) -> list[dict]:
+        caster = state.by_id(caster_id)
+        caster.chosen_letter, caster.chosen_spell = "r", spell
+        caster.chosen_target = target_id
+        setattr(caster, "chosen_target_hex", target_hex)
+        events: list[dict] = []
+        engine.TurnRunner(
+            state,
+            ScriptedRoller(list(rolls) or [[3, 4, 4], [3, 3, 3]]),
+            events.append,
+            profile=TarmarProfile(magic=DEFAULT_MAGIC_RULES),
+        ).cast_spell(caster)
+        return events
+
+    def _aimed_at(self, state: BattleState, **aim: Any) -> int:
+        """The DEX the enemy's Missile is rolled against at the friend."""
+        events = self._cast(
+            state, self.ENEMY, "fire_missile", aim.pop("target_id", self.FRIEND), **aim
+        )
+        (roll,) = [e for e in events if e["payload"].get("purpose") == "spell aim"]
+        return roll["payload"]["target_number"]
+
+    def _renewed(self, state: BattleState) -> None:
+        engine.TurnRunner(state, ScriptedRoller(), lambda _: None).phase_renew_spells()
+
+    def test_heal_restores_the_friend_beside_the_caster(self):
+        self.assertIn("a friend in a hex next to you, conscious or not", self.page)
+        for conscious in (True, False):
+            state = self._state()
+            friend = state.by_id(self.FRIEND)
+            friend.fatigue, friend.conscious = 10, conscious
+            self._cast(state, self.CASTER, "heal", self.FRIEND, [3, 4, 4], [5])
+            self.assertEqual(friend.fatigue, 15, conscious)
+            caster = state.by_id(self.CASTER)
+            caster.fatigue = 10
+            self._cast(state, self.CASTER, "heal", self.CASTER, [3, 4, 4], [5])
+            self.assertEqual((caster.fatigue, friend.fatigue), (15, 15))
+
+    def test_a_strong_roll_heals_body_too(self):
+        self.assertIn(
+            "the Game Master settles which casting rolls are strong", self.page
+        )
+
+        def strong(total: int) -> bool:
+            tier = DEFAULT_MAGIC_RULES.success_tier(total)
+            return tier is not None and tier.effect_bonus > 0
+
+        kinds = {strong(total) for total in range(3, 12)}
+        self.assertEqual(kinds, {True, False})
+        for total in range(3, 12):
+            state = self._state()
+            friend = state.by_id(self.FRIEND)
+            friend.fatigue, friend.body = 10, friend.max_body - 2
+            faces = [1, 1, 1]
+            for die in range(3):
+                faces[die] += min(5, total - sum(faces))
+            self._cast(state, self.CASTER, "heal", self.FRIEND, faces, [2])
+            healed = friend.body - (friend.max_body - 2)
+            self.assertEqual(healed, STRONG_HEAL_BODY if strong(total) else 0)
+
+    def test_heal_goes_past_neither_full_amount(self):
+        self.assertIn("never past the full amount", self.page)
+        state = self._state()
+        friend = state.by_id(self.FRIEND)
+        friend.fatigue = friend.max_fatigue - 1
+        self._cast(state, self.CASTER, "heal", self.FRIEND, [1, 1, 1], [6])
+        self.assertEqual(
+            (friend.fatigue, friend.body), (friend.max_fatigue, friend.max_body)
+        )
+        friend.fatigue = 10
+        self._cast(state, self.CASTER, "heal", self.FRIEND, [3, 4, 4], [5])
+        self.assertEqual(friend.fatigue, 15, "the spell reached the friend")
+
+    def test_a_shield_guards_the_friend_against_blows_and_aimed_spells(self):
+        page = prose(CASTING)
+        self.assertIn(f"take {SHIELD_OFF_AIM} off the DEX you roll against", page)
+        self.assertIn("whether you aim at the target or at its hex", page)
+        self.assertIn("This and a Dodge both count", page)
+        state = self._state()
+        friend, enemy = state.by_id(self.FRIEND), state.by_id(self.ENEMY)
+        bare = combat_math.attack_numbers(enemy, friend).target_number
+        unshielded = self._aimed_at(state)
+        self._cast(state, self.CASTER, "shield", self.FRIEND)
+        self.assertEqual(
+            combat_math.attack_numbers(enemy, friend).target_number - bare,
+            SPELLS["shield"].tn_bonus,
+        )
+        shielded = unshielded - SHIELD_OFF_AIM
+        self.assertEqual(self._aimed_at(state), shielded)
+        self.assertEqual(
+            self._aimed_at(state, target_id=None, target_hex=friend.position), shielded
+        )
+        friend.dodging = True
+        self.assertEqual(self._aimed_at(state), shielded - DODGE_DEX_CHECK_PENALTY)
+
+    def test_two_shields_count_as_one(self):
+        self.assertIn("Two Shields on one figure count as one", self.page)
+        state = self._state()
+        unshielded = self._aimed_at(state)
+        self._cast(state, self.CASTER, "shield", self.FRIEND)
+        self._cast(state, self.FRIEND, "shield", self.FRIEND)
+        self.assertEqual(self._aimed_at(state), unshielded - SHIELD_OFF_AIM)
+
+    def test_a_shield_takes_nothing_off_a_burst_or_an_unaimed_spell(self):
+        self.assertIn("takes nothing off a Ball's burst, or off a spell", self.page)
+        taken = []
+        for shielded in (False, True):
+            state = self._state()
+            friend = state.by_id(self.FRIEND)
+            if shielded:
+                self._cast(state, self.CASTER, "shield", self.FRIEND)
+                self.assertEqual(self._aimed_at(state), 12 - SHIELD_OFF_AIM)
+            friend.fatigue, friend.body = friend.max_fatigue, friend.max_body
+            hit = [[3, 4, 4], [3, 3, 3], [4, 4]]
+            self._cast(state, self.ENEMY, "fire_ball", self.FRIEND, *hit)
+            self._cast(state, self.ENEMY, "wound", self.FRIEND, [3, 4, 4], [4])
+            taken.append((friend.fatigue, friend.body))
+        self.assertEqual(taken[0], taken[1])
+
+    def test_a_shield_outlasts_a_walk_and_ends_with_its_casters_mana(self):
+        self.assertIn("stays on a friend who walks away", self.page)
+        self.assertIn("You pay to renew it", self.page)
+        state = self._state()
+        caster, friend = state.by_id(self.CASTER), state.by_id(self.FRIEND)
+        unshielded = self._aimed_at(state)
+        self._cast(state, self.CASTER, "shield", self.FRIEND)
+        friend.position = (4, 0)
+        before = (caster.mana, friend.mana)
+        self._renewed(state)
+        self.assertEqual(
+            (caster.mana, friend.mana), (before[0] - SPELLS["shield"].level, before[1])
+        )
+        self.assertEqual(self._aimed_at(state), unshielded - SHIELD_OFF_AIM)
+        caster.mana = 0
+        self._renewed(state)
+        self.assertEqual(self._aimed_at(state), unshielded)
 
 
 class BallTablesTest(SimpleTestCase):

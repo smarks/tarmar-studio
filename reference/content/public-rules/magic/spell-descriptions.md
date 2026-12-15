@@ -29,13 +29,26 @@ aimed is under [Aiming a Spell](../casting-spells#aiming-a-spell).
 | Bolt | 3d6 damage to Fatigue | Its stops come off |
 | Fatigue | 1d6+1 damage to Fatigue | No help |
 | Wound | 1d6 damage to Body | No help |
-| Heal | Restores 1d6 Fatigue, never past the full amount | — |
-| Shield (Protection) | +1 to the Target Number | — |
+| Heal | Restores 1d6 Fatigue, and on a strong casting roll 1 Body too, never past the full amount | — |
+| Shield (Protection) | +1 to the Target Number, and 1 off the DEX an aimed spell is rolled against | — |
 | Blur | −2 to hit the caster | — |
 
 Where armour's stops come off, a shield's come off with them. Shield and Blur
 are continuing spells: they last until the caster stops
 [renewing](../casting-spells#renewing-spells) them.
+
+### Heal and Shield on a Friend
+
+Cast Heal or Shield (Protection) on yourself, or on a friend in a hex next to
+you, conscious or not.
+
+- **Heal:** the Game Master settles which casting rolls are strong.
+- **Shield** stays on a friend who walks away: you need to be next to each
+  other only when you cast it. You pay to renew it. It ends when the friend
+  dies, as well as when any continuing spell of yours would.
+- Two Shields on one figure count as one.
+- A Shield makes its wearer harder to aim at. It takes nothing off a Ball's
+  burst, or off a spell that needs no aim roll.
 
 ### The Ball
 

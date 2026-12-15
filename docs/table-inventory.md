@@ -36,20 +36,21 @@ release that changes it.
 
 | # | Subject | The page says | The engine does | State |
 | - | ------- | ------------- | --------------- | ----- |
-| D3 | Whom Heal heals, and what | `magic/spell-descriptions.md`, Mending: Fatigue "(and, on a strong casting roll, some Body) to the target" | The caster only, Fatigue only | changing, #372 |
-| D5 | Shield (Protection) | `magic/spell-descriptions.md`, Protection: helps "the target" against an attack, "mundane or magical" | Protects the caster only, and only against weapons and bare hands: an aimed spell ignores it | changing, #372 |
 | D10 | A held figure's shield | `hand-to-hand-and-grappling.md`, Being Grappled: no "benefit from a shield" | The Target Number bonus goes; the shield's stops still come off damage | changing, #372 |
 | D13 | Forced retreat after a grapple | `hand-to-hand-and-grappling.md`, The Six-Phase Turn: available again "the turn after the grapple ends" | Available in the same turn, once the hold is broken | changing, #372 |
 | D14 | Weapon Parry | `characters/prior-experience/skills-glossary.md`, Combat skills: "Adds to your defense roll when parrying" | There is no defence roll and no parry. The skill does nothing on the board, and no page gives the roll it adds to | changing, #372 |
 | D18 | The Cavalry Lance on foot | `equipment/weapons.md`, Pole Weapons, line 57: "Mounted only" | A figure on foot is seated with it and strikes for its full 3d6−1 (run and confirmed). The board has no mounts and does not read the note | changing, #372 |
 
-**Settled.** The engine was right, and the page now says what it does.
+**Settled.** Page and engine say the same. For D1, D3 and D5 the engine changed,
+and for the others the page.
 
 | # | Subject | The ruling | Page and heading | Authority |
 | - | ------- | ---------- | ---------------- | --------- |
 | D1 | Ball's area | A Ball does all its damage where it lands and half in the six hexes around, to everyone there; one that misses lands 1 to 3 hexes off and bursts there | `spell-descriptions.md`, The Ball | Spencer, #368, 2026-12-15 |
 | D2 | Bolt in a line | Bolt strikes one target (#368) | `spell-descriptions.md`, Elemental | Spencer, #368, 2026-12-15 |
+| D3 | Whom Heal heals, and what | Yourself or a friend beside you: 1d6 Fatigue, and 1 Body on a strong casting roll | `spell-descriptions.md`, Spells in a Fight; Heal and Shield on a Friend | Spencer's ruling, #372, 2026-12-15 |
 | D4 | Wound against Fatigue | Keep the game: 1d6 straight to Body, which is the harder hit | `spell-descriptions.md`, Control and Spells in a Fight | Spencer's ruling, #372, 2026-12-15 |
+| D5 | Shield (Protection) | Yourself or a friend beside you: +1 to the Target Number, and 1 off an aimed spell's chance to hit | `spell-descriptions.md`, Spells in a Fight; Heal and Shield on a Friend; `casting-spells.md`, Aiming a Spell | Spencer's ruling, #372, 2026-12-15 |
 | D6 | Dodging an aimed spell | Dodge works against aimed spells: 4 off the caster's aim | `casting-spells.md`, Aiming a Spell; `special-combat-situations.md`, Defending and Dodging; `action-options.md`, row c | Spencer's ruling, #372, 2026-12-15 |
 | D7 | Spell Mastery 4 and 5 | No discount at levels 4 and 5 until there are numbers | `spell-mastery.md` | Spencer's ruling, #372, 2026-12-15 |
 | D8 | The matrix row of a thrown weapon | A thrown weapon keeps its own class | `attack-rolls.md`, Weapon Classes | Spencer's ruling, #372, 2026-12-15 |
@@ -96,7 +97,7 @@ Every page here is in `combat/action-options/`.
 | A21 | A slower enemy striking one who disengages | −(difference in adjDEX), no hand-to-hand modifier | `engine._strike_at_disengager` | `special-combat-situations.md`, Disengaging | yes | page; who qualifies is marked, `slower_enemy_strikes_disengager` |
 | A22 | Being hurt | −1 or −2 (H2) | `reactions.injury_penalty` | `injury-thresholds-death.md` | yes | Spencer's ruling, #372, 2026-12-15 |
 | A23 | Blur on the target | −2 to hit | `spells.SPELLS` | `spell-descriptions.md`, Spells in a Fight | yes, #370 | marked, `spell_magnitudes` |
-| A24 | Shield (Protection) on the target | +1 to the Target Number | `spells.SPELLS` | `spell-descriptions.md`, Spells in a Fight | yes, #370; changing, #372 (D5) | marked, `spell_magnitudes` |
+| A24 | Shield (Protection) on the target | +1 to the Target Number | `spells.SPELLS` | `spell-descriptions.md`, Spells in a Fight | yes, #370 | marked, `spell_magnitudes` |
 | A25 | Weapon length and reach | Nothing: every melee weapon strikes the next hex | `engine.melee_attack` | `weapons.md`, Pole Weapons gives lengths and no rule | changing, #369 | Spencer, 2026-12-15 |
 | A26 | Rate of fire and reloading | A second shot at the bow's adjDEX; a crossbow every 2nd or 3rd turn, quicker at its adjDEX | `weapons.missile_rate_from_note` | `weapons.md`, Missile Weapons | yes | page; that it reloads during other options is marked, `reload_alongside_other_options` |
 | A27 | One Last Shot | One shot, with any bow at any DEX; another only after starting a turn with no enemy engaging you | `engine.missile_attack` | `action-options.md`, When Your Action Comes | yes, #370 | marked, `one_last_shot_per_engagement`; one arrow whatever the DEX is unrecorded |
@@ -153,7 +154,8 @@ The special results of a casting roll are in the Game Master's rows below.
 | S6 | Aim roll | 3d6 ≤ DEX (armour's penalty in it), less being hurt and off-balance | `engine._resolve_cast` | `casting-spells.md`, Casting Spells: "an additional DEX roll" | yes | page |
 | S7 | Which spells need the aim roll | Missile, Ball, Bolt. Not Fatigue or Wound | `spells.SPELLS` | `casting-spells.md`, Aiming a Spell | yes, #370 | unrecorded |
 | S8 | Aiming at a dodging figure | −4 to the DEX rolled against | `spells.DODGE_DEX_CHECK_PENALTY` | `casting-spells.md`, Aiming a Spell; `special-combat-situations.md`, Defending and Dodging | yes | Spencer's ruling, #372, 2026-12-15 |
-| S9 | What else changes the aim roll | Nothing: not range, side or rear, a shield, the target's DEX, Blur or Shield | `engine._resolve_cast` | `casting-spells.md`, Aiming a Spell | yes, #370 | unrecorded |
+| S9 | What else changes the aim roll | Nothing but S8 and S9b: not range, side or rear, a shield in hand, the target's DEX or Blur | `engine._resolve_cast` | `casting-spells.md`, Aiming a Spell | yes, #370 | unrecorded |
+| S9b | Aiming at a figure with a Shield spell | −1 to the DEX rolled against, at the figure or its hex; with a dodge, both. Nothing off a burst or a spell that needs no aim | release that brings D5 | `casting-spells.md`, Aiming a Spell; `spell-descriptions.md`, Heal and Shield on a Friend | yes, #372 | Spencer's ruling, #372, 2026-12-15; the hex and the burst are marked, spell-aim interface |
 | S9a | An aimed spell that misses | Has still cost its mana | `engine._resolve_cast` | `casting-spells.md`, Aiming a Spell | yes, #370 | Spencer, 2026-12-15 |
 | S10 | Aiming a spell at a hex | Any hex on the board, at any range, for Missile, Ball and Bolt; the same cost and rolls | `policy.aim_refusal`, `engine.cast_spell` | `casting-spells.md`, Aiming a Spell | yes, #365 | Spencer, 2026-12-15 |
 | S10a | Whom a Missile or Bolt aimed at a hex strikes | The living figure in the hex when it lands, whoever it is, or nobody. No other target is taken in its place | `engine._land_spell` | `casting-spells.md`, Aiming a Spell; `action-options.md`, When Your Action Comes | yes, #365 | marked, `spell_aimed_at_a_hex` |
@@ -170,7 +172,9 @@ The special results of a casting roll are in the Game Master's rows below.
 | S16 | Fatigue | 1d6+1, off Fatigue | `spells.SPELLS` | `spell-descriptions.md`, Spells in a Fight | yes, #370 | marked, `spell_magnitudes` |
 | S17 | Wound | 1d6, off Body alone | `spells.SPELLS` | `spell-descriptions.md`, Spells in a Fight | yes | Spencer's ruling, #372, 2026-12-15 |
 | S18 | Armour against Fatigue and Wound | Ignored | `spells.SPELLS` | `spell-descriptions.md`, Spells in a Fight | yes, #370 | unrecorded |
-| S19 | Heal | 1d6 Fatigue to the caster, to its maximum | `engine._resolve_cast` | `spell-descriptions.md`, Spells in a Fight | changing, #372 (D3) | marked, `spell_magnitudes` |
+| S19 | Heal | 1d6 Fatigue, and 1 Body on a strong casting roll, each to its maximum. The Game Master settles which rolls are strong | `engine._resolve_cast` | `spell-descriptions.md`, Spells in a Fight; Heal and Shield on a Friend | yes, #372 | Spencer's ruling, #372, 2026-12-15; the 1d6 is marked, `spell_magnitudes` |
+| S19a | On whom Heal and Shield may be cast | The caster, or a friend in a hex next to the caster when it is cast, conscious or not | release that brings D3 and D5 | `spell-descriptions.md`, Heal and Shield on a Friend | yes, #372 | Spencer's ruling, #372, 2026-12-15; "conscious or not" is marked, spell-aim interface |
+| S19b | How long a Shield on a friend lasts | The caster pays its renewal; it ends with the caster's renewals, or when the friend dies. Two on one figure count once | release that brings D5 | `spell-descriptions.md`, Heal and Shield on a Friend | yes, #372 | marked, spell-aim interface |
 | S20 | Casting in a grapple | Spell Mastery 3 to cast, 2 to renew, for both figures | `policy.GRAPPLE_CAST_MASTERY`, `HTH_NO_GESTURE_MASTERY` | `hand-to-hand-and-grappling.md`, Being Grappled | yes | marked, `grappled_casting_mastery` |
 
 ## Magic the Game Master settles

@@ -1454,6 +1454,10 @@ The aim roll is not an [attack roll](../../combat/action-options/attack-rolls). 
 **A target that takes DODGE** is harder to aim at: take 4 off the DEX you roll against. With DEX 12 you need 3d6 ≤ 8. It is as hard to aim at the hex the
 target stands in. A target that has fallen unconscious no longer dodges.
 
+**A target with a Shield (Protection) on it** is harder to aim at too: take 1
+off the DEX you roll against, whether you aim at the target or at its hex. This
+and a Dodge both count.
+
 A spell that forms and then misses has still cost its mana. A Missile or a Bolt that misses strikes nobody else. A Ball bursts wherever it lands, hit or miss: [The Ball](../spell-descriptions#the-ball) says whom it strikes.
 
 What each spell does when it lands is under [Spells in a Fight](../spell-descriptions#spells-in-a-fight).
@@ -1653,13 +1657,26 @@ aimed is under [Aiming a Spell](../casting-spells#aiming-a-spell).
 | Bolt | 3d6 damage to Fatigue | Its stops come off |
 | Fatigue | 1d6+1 damage to Fatigue | No help |
 | Wound | 1d6 damage to Body | No help |
-| Heal | Restores 1d6 Fatigue, never past the full amount | — |
-| Shield (Protection) | +1 to the Target Number | — |
+| Heal | Restores 1d6 Fatigue, and on a strong casting roll 1 Body too, never past the full amount | — |
+| Shield (Protection) | +1 to the Target Number, and 1 off the DEX an aimed spell is rolled against | — |
 | Blur | −2 to hit the caster | — |
 
 Where armour's stops come off, a shield's come off with them. Shield and Blur
 are continuing spells: they last until the caster stops
 [renewing](../casting-spells#renewing-spells) them.
+
+#### Heal and Shield on a Friend
+
+Cast Heal or Shield (Protection) on yourself, or on a friend in a hex next to
+you, conscious or not.
+
+- **Heal:** the Game Master settles which casting rolls are strong.
+- **Shield** stays on a friend who walks away: you need to be next to each
+  other only when you cast it. You pay to renew it. It ends when the friend
+  dies, as well as when any continuing spell of yours would.
+- Two Shields on one figure count as one.
+- A Shield makes its wearer harder to aim at. It takes nothing off a Ball's
+  burst, or off a spell that needs no aim roll.
 
 #### The Ball
 
@@ -2708,6 +2725,7 @@ three turns this way.
 | Which spells are aimed, and the roll | [Aiming a Spell](../../magic/casting-spells#aiming-a-spell) |
 | What to do if your target has fallen | [When Your Action Comes](../action-options#when-your-action-comes) |
 | Damage, healing and protection | [Spells in a Fight](../../magic/spell-descriptions#spells-in-a-fight) |
+| Healing or shielding a friend | [Heal and Shield on a Friend](../../magic/spell-descriptions#heal-and-shield-on-a-friend) |
 | Whom a Ball strikes, and where a miss lands | [The Ball](../../magic/spell-descriptions#the-ball) |
 | Casting without hands or words | [Spell Mastery](../../magic/spell-mastery) |
 | Putting more mana into a spell, or mana you do not have | [Push (Boosting)](../../magic/push-boosting) |
