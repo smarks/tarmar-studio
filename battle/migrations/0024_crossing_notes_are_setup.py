@@ -13,7 +13,10 @@ line it filed, a hash of that line's turn and words
 (``gm.battle_report.event_mark``), to notice a restart that replaced it. A
 session whose last filed line is a crossing note would read the moved note
 as replaced and tell the model the fight was restarted, so each such mark is
-moved with its note.
+moved with its note, and the entry's turn with it. Each session is read,
+changed and saved under its row lock: production deploys blue/green against
+one database, so the release still serving may append to a session's
+history meanwhile, and an unlocked rewrite would drop what it appended.
 
 The values below are this migration's own, as they stood on its day.
 """
@@ -34,6 +37,7 @@ BATTLE_KIND = "battle"
 BATTLE_ID_KEY = "battle_id"
 SEQUENCE_KEY = "battle_sequence"
 MARK_KEY = "battle_mark"
+TURN_KEY = "battle_turn"
 #: A mark's length in hex digits (``gm.battle_report.MARK_LENGTH``).
 MARK_LENGTH = 16
 
@@ -63,7 +67,15 @@ def move_crossing_notes(apps, from_turn: int, to_turn: int) -> None:
     notes.update(turn=to_turn)
     if not moved_marks:
         return
-    for session in gm_session.objects.filter(history_json__contains=MARK_KEY):
+    session_ids = list(
+        gm_session.objects.filter(history_json__contains=MARK_KEY).values_list(
+            "pk", flat=True
+        )
+    )
+    for session_id in session_ids:
+        # Read under the row lock, held to the migration's commit, so nothing
+        # appended to the history meanwhile is written over.
+        session = gm_session.objects.select_for_update().get(pk=session_id)
         history = json.loads(session.history_json)
         changed = False
         for entry in history:
@@ -73,6 +85,8 @@ def move_crossing_notes(apps, from_turn: int, to_turn: int) -> None:
             marks = moved_marks.get(key)
             if marks is not None and entry.get(MARK_KEY) == marks[0]:
                 entry[MARK_KEY] = marks[1]
+                if entry.get(TURN_KEY) == from_turn:
+                    entry[TURN_KEY] = to_turn
                 changed = True
         if changed:
             session.history_json = json.dumps(history)

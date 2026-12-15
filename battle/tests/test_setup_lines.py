@@ -269,18 +269,23 @@ class CrossingMigrationTest(BaseTestCase):
             mark=battle_report.event_mark(event),
         )
 
-    def marks(self) -> list[str]:
+    def history(self) -> list[dict]:
         self.session.refresh_from_db()
-        return [
-            entry.get(MIGRATION.MARK_KEY)
-            for entry in json.loads(self.session.history_json)
-        ]
+        return json.loads(self.session.history_json)
 
-    def test_the_mark_function_is_the_session_s(self):
-        self.assertEqual(
-            MIGRATION.line_mark(self.note.turn, self.note.message),
-            battle_report.event_mark(self.note),
-        )
+    def marks(self) -> list[str | None]:
+        return [entry.get(MIGRATION.MARK_KEY) for entry in self.history()]
+
+    def turns(self) -> list[int | None]:
+        return [entry.get(MIGRATION.TURN_KEY) for entry in self.history()]
+
+    def test_the_mark_is_pinned_as_the_session_wrote_it_on_the_day(self):
+        """The migration's own copy of ``event_mark``, pinned to the hashes
+        the sessions held when it was written, so a later change to the live
+        function cannot pass or fail it."""
+        line = "Re-armed from the classic weapon table: Ada."
+        self.assertEqual(MIGRATION.line_mark(1, line), "312490ff0a79601b")
+        self.assertEqual(MIGRATION.line_mark(0, line), "1404667a9759df10")
 
     def test_forwards_moves_the_note_and_its_mark_and_nothing_else(self):
         play_mark = battle_report.event_mark(self.play_line)
@@ -294,17 +299,20 @@ class CrossingMigrationTest(BaseTestCase):
         self.assertEqual(
             self.marks(), [None, battle_report.event_mark(self.note), play_mark]
         )
+        self.assertEqual(self.turns(), [None, BattleEvent.SETUP_TURN, 1])
         position = battle_report.FiledPosition(
-            sequence=self.note.sequence, mark=self.marks()[1], ended=False
+            sequence=self.note.sequence,
+            mark=battle_report.event_mark(self.note),
+            ended=False,
         )
         self.assertFalse(battle_report.restarted_since(self.battle, position))
 
     def test_backwards_restores_both(self):
-        before = self.marks()
+        before = self.history()
 
         MIGRATION.forwards(apps, None)
         MIGRATION.backwards(apps, None)
 
         self.note.refresh_from_db()
         self.assertEqual(self.note.turn, MIGRATION.OPENING_TURN)
-        self.assertEqual(self.marks(), before)
+        self.assertEqual(self.history(), before)
