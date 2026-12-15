@@ -17,13 +17,38 @@
 # The line the server adds after the choices.
 line = "You may also describe any other action — these choices are not the only ones."
 
-# Ways a reply may already say it, so the line is not added twice.
+# Ways a reply may already say it, so the line is not added twice. Keep each
+# long enough that only an invitation holds it: "anything else" alone is also
+# in "Is there anything else you want to know?", "any other" in "Any other
+# questions?" and "not limited" in "This is not limited to fighters.". A way
+# that is missing costs the buttons under a list that line follows.
 already_said = [
-    "anything else",
+    "or anything else",
+    "do anything else",
+    "try anything else",
+    "attempt anything else",
+    "describe anything else",
+    "say anything else",
+    "tell me anything else",
+    "anything else you can",
+    "anything else you like",
+    "anything else you wish",
+    "anything else you want to do",
+    "anything else you want to try",
+    "anything else you would like to do",
     "something else",
-    "any other",
     "other action",
-    "not limited",
+    "any other approach",
+    "any other course",
+    "any other idea",
+    "any other option",
+    "any other plan",
+    "any other way",
+    "not limited to these",
+    "not limited to those",
+    "not limited to this list",
+    "not limited to the choices",
+    "not limited to the options",
     "not the only",
     "your own idea",
     "or do something",

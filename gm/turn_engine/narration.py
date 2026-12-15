@@ -21,7 +21,7 @@ import re
 from bisect import bisect_right
 from collections.abc import Iterable, Sequence
 
-from gm.open_choices import open_choices
+from gm.open_choices import open_choices, plain_words
 
 from .state import (
     AGE_TOPIC,
@@ -110,7 +110,7 @@ class PlanLeakFilter:
 #: match now starts on the item's own line rather than at the blank lines
 #: above it, which leaves the count the same.
 _NUMBERED_ITEM = re.compile(
-    r"^[^\S\n]*(?:\*\*)?\d+(?:\*\*)?[.)](?:\*\*)?\s+\S", re.MULTILINE
+    r"^[^\S\n]*(?:\*\*)?([0-9]+)(?:\*\*)?([.)])(?:\*\*)?\s+\S", re.MULTILINE
 )
 
 #: Below this, a list is prose ("1. " in a sentence), not a menu.
@@ -123,34 +123,48 @@ def offers_a_menu(text: str) -> bool:
 
 
 def _above_closing_menu(text: str) -> tuple[str, str]:
-    """``text`` split where the numbered list it closes on begins.
+    """``text`` split above the numbered list it closes on.
 
-    The list closes the reply when only blank lines and lines that say its
-    choices are open follow it, as the chat page reads it
-    (``parseChoicePrompt`` in chat.js), so what the server adds above it
-    leaves its choice buttons in place (issue #341).
+    The list closes the reply as the chat page reads it (``parseChoicePrompt``
+    in chat.js): an unbroken run of lines numbered from 1 in order with one
+    marker, followed only by blank lines and lines that say its choices are
+    open. What the server adds above it then leaves its choice buttons in
+    place (issue #341).
+
+    A paragraph directly above the list that ends in a colon leads into it
+    ("You could spend them on:") and stays with it.
 
     Args:
         text: The narration.
 
     Returns:
-        What stands above the list, and the list with what follows it; the
-        whole text and an empty string when no list closes it.
+        What stands above the list and its lead-in, and the two with what
+        follows them; the whole text and an empty string when no list closes
+        it.
     """
     words = open_choices()
     lines = text.rstrip().split("\n")
-    first_item = len(lines)
-    items = 0
-    for index in range(len(lines) - 1, -1, -1):
-        line = lines[index]
-        if _NUMBERED_ITEM.match(line):
-            first_item = index
-            items += 1
-        elif line.strip() and (items or not words.says_choices_are_open(line)):
-            break
-    if items < _MENU_LENGTH:
+    end = len(lines)
+    while end and not _NUMBERED_ITEM.match(lines[end - 1]):
+        if lines[end - 1].strip() and not words.says_choices_are_open(lines[end - 1]):
+            return text, ""
+        end -= 1
+    start = end
+    items: list[tuple[str, str]] = []
+    while start and (item := _NUMBERED_ITEM.match(lines[start - 1])):
+        items.append((item[1].lstrip("0"), item[2]))
+        start -= 1
+    in_order = [(str(place), items[0][1]) for place in range(len(items), 0, -1)]
+    if len(items) < _MENU_LENGTH or items != in_order:
         return text, ""
-    return "\n".join(lines[:first_item]), "\n".join(lines[first_item:])
+    lead_in_end = start
+    while lead_in_end and not lines[lead_in_end - 1].strip():
+        lead_in_end -= 1
+    if lead_in_end and plain_words(lines[lead_in_end - 1]).endswith(":"):
+        start = lead_in_end
+        while start and lines[start - 1].strip():
+            start -= 1
+    return "\n".join(lines[:start]), "\n".join(lines[start:])
 
 
 def with_open_choices(text: str) -> str:
@@ -354,7 +368,7 @@ def _about(
 #: before it either way, so the sentences and words read around each number
 #: are the same.
 _ITEM_NUMBER = re.compile(
-    r"^[^\S\n]*(?:\*\*)?\d+(?:\*\*)?[.)](?:\*\*)?(?=\s)", re.MULTILINE
+    r"^[^\S\n]*(?:\*\*)?[0-9]+(?:\*\*)?[.)](?:\*\*)?(?=\s)", re.MULTILINE
 )
 
 #: A whole number as prose writes it, thousands separators included, so
@@ -632,7 +646,8 @@ def with_record_figure(
     with two five-run measurements that moved the wrong way, so the server
     adds the figure instead (issue #622, the shape of #342's open-choices
     line). It ends the reply, or stands above the numbered choices the reply
-    closes on: below them it would hide their buttons (issue #341).
+    closes on and the line leading into them: below them it would hide their
+    buttons (issue #341).
 
     Deliberately narrow, in three ways. It appends nothing when the turn
     raised no figure; nothing when the narration already states that figure

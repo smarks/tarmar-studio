@@ -23,6 +23,7 @@ from common.test_helpers import (
 
 from . import engine as prompts
 from .models import GMEvent, GMSession, GMTurnRecord
+from .open_choices import open_choices
 from .refusal_words import refusal_words
 from .testing import FIXED_GM_REFUSALS, add_character, with_fixed_gm_refusals
 from .turn_engine import events
@@ -1405,6 +1406,22 @@ class RecordFigureInATurnTest(SimpleTestCase):
         )
 
         self.assertIn("Wren's record: 8 free skill points.", said)
+
+    def test_the_record_stands_above_the_choices_in_either_manner(self):
+        """Below them it hid the page's choice buttons (issue #341)."""
+        choices = "You could spend them on:\n\n1. Sword\n2. Bow"
+        kept = (
+            f"She thinks it over.\n\nWren's record: 8 free skill points.\n\n{choices}"
+        )
+        for label, policy, expected in (
+            ("play", PLAYER, f"{kept}\n\n{open_choices().line}"),
+            ("aide", GAME_MASTER, kept),
+        ):
+            with self.subTest(label):
+                said = self.narration_for(
+                    f"She thinks it over.\n\n{choices}", self.ASKED, policy=policy
+                )
+                self.assertEqual(said, expected)
 
     def test_a_character_with_no_ledger_figures_is_left_alone(self):
         """Twain's line carries no figures one by one; nothing is invented."""

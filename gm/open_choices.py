@@ -27,12 +27,12 @@ from django.core.exceptions import ImproperlyConfigured
 LINE_KEY = "line"
 ALREADY_SAID_KEY = "already_said"
 
-#: The bold and code markers dropped before the words are matched, as the chat
+#: The bold, italic and code markers dropped before the words are matched, as the chat
 #: page's ``plainChoiceText`` drops them: "**any** other action" says it too.
-_EMPHASIS = re.compile(r"\*\*|__|`")
+_EMPHASIS = re.compile(r"\*|__|`")
 
 
-def _plain(text: str) -> str:
+def plain_words(text: str) -> str:
     """``text`` as the phrases are matched: no markers, lowercase, trimmed."""
     return _EMPHASIS.sub("", text).strip().lower()
 
@@ -55,7 +55,7 @@ class OpenChoices:
     def says_choices_are_open(self, text: str) -> bool:
         """Whether ``text`` says the choices are not the only ones.
 
-        Case and bold or code markers are ignored, as the chat page's
+        Case and bold, italic or code markers are ignored, as the chat page's
         ``saysChoicesAreOpen`` ignores them.
 
         Args:
@@ -64,7 +64,7 @@ class OpenChoices:
         Returns:
             True when the text holds one of the phrases.
         """
-        plain = _plain(text)
+        plain = plain_words(text)
         return any(phrase in plain for phrase in self.phrases)
 
 
@@ -93,7 +93,7 @@ def load_open_choices(path: Path) -> OpenChoices:
     # so a line that broke in two would hide the choices above it (#341).
     if (
         not isinstance(line, str)
-        or not _plain(line)
+        or not plain_words(line)
         or len(line.strip().splitlines()) > 1
     ):
         raise ImproperlyConfigured(
@@ -104,7 +104,8 @@ def load_open_choices(path: Path) -> OpenChoices:
         not isinstance(already_said, list)
         or not already_said
         or any(
-            not isinstance(phrase, str) or not _plain(phrase) for phrase in already_said
+            not isinstance(phrase, str) or not plain_words(phrase)
+            for phrase in already_said
         )
     ):
         raise ImproperlyConfigured(
@@ -113,7 +114,7 @@ def load_open_choices(path: Path) -> OpenChoices:
         )
     return OpenChoices(
         line=line.strip(),
-        phrases=(_plain(line), *(_plain(phrase) for phrase in already_said)),
+        phrases=(plain_words(line), *(plain_words(phrase) for phrase in already_said)),
     )
 
 

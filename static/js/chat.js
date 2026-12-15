@@ -561,14 +561,15 @@ function parseChoicePrompt(markdown) {
 }
 
 /**
- * The option text as plain words: strong/bold and code markers the model
+ * The option text as plain words: bold, italic and code markers the model
  * likes to wrap options in are dropped so neither the button nor the
- * transcript line reads `**Bribe the guard**`.
+ * transcript line reads `**Bribe the guard**`. The server drops the same ones
+ * (gm.open_choices.plain_words).
  * @param {string} text - one option's markdown
  * @returns {string}
  */
 function plainChoiceText(text) {
-  return text.replace(/\*\*|__|`/g, '').trim();
+  return text.replace(/\*|__|`/g, '').trim();
 }
 
 /**

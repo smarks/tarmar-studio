@@ -1874,8 +1874,8 @@ together.
   `spend_skill_points` action having been planned.
   `with_record_figure(text, topics, lines, message)` then adds at most one
   line, `"<name>'s record: <phrase>."`, at the end or above the numbered
-  choices the reply closes on (issue #341), taking the value straight off
-  `state.ledger_figures(character)`. It stays silent when the message does not
+  choices the reply closes on and their lead-in (issue #341), taking the value
+  straight off `state.ledger_figures(character)`. It stays silent when the message does not
   identify exactly one character, when the topic has no figure, or when the text
   already states the number. Since issue #727 "already states" means the number
   stands within a few words of the topic's own wording, in the same sentence,

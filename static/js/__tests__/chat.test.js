@@ -1187,6 +1187,7 @@ describe('parseChoicePrompt', () => {
             ['the configured line', `${LIST}\n\n${LINE}`],
             ['a phrase of the model\'s own, in any case', `${LIST}\nOR ELSE try the cellar.`],
             ['a phrase broken by bold markers', `${LIST}\n\n**Or** else, *your own way*.`],
+            ['a phrase broken by italics', `${LIST}\n\nAny deed *at all* is yours.`],
             ['several such lines', `${LIST}\n\nOr else wait.\n\n${LINE}\n`],
         ])('are read past: %s', (_label, reply) => {
             expect(parseWithWords(reply)).toEqual(['Left', 'Right']);

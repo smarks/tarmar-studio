@@ -75,6 +75,6 @@ class ConfiguredLineTest(SimpleTestCase):
         self.assertEqual(with_open_choices(said), said)
 
     def test_case_and_markers_do_not_hide_a_phrase(self):
-        said = f"{MENU}\n\nOr **ANY** other deed."
+        said = f"{MENU}\n\nOr **ANY** *other* action."
 
         self.assertEqual(with_open_choices(said), said)

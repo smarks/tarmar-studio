@@ -132,12 +132,40 @@ class OpenChoicesTest(SimpleTestCase):
     def test_an_empty_reply_is_left_alone(self):
         self.assertEqual(with_open_choices(""), "")
 
-    def test_every_wording_the_harness_accepts_counts_as_already_said(self):
-        """The server and the check must agree on what the promise is."""
-        for wording in ("anything else", "something else", "any other", "not the only"):
-            with self.subTest(wording=wording):
-                already = f"{self.MENU}\n\nYou may do {wording}."
+    def test_the_ways_the_model_says_it_count_as_already_said(self):
+        """Was: the phrases the harness accepted, each in "You may do ...".
+
+        The harness now reads the server's own words (issue #341), and the
+        phrases are narrower, so these are sentences as the model writes them.
+        """
+        for already_said in (
+            "Or anything else you can think of.",
+            "You may do something else.",
+            "You can describe any *other* action.",
+            "Any other approach is open to you.",
+            "These are not the only paths.",
+            "You are not limited to these options.",
+        ):
+            with self.subTest(already_said):
+                already = f"{self.MENU}\n\n{already_said}"
                 self.assertEqual(with_open_choices(already), already)
+
+    def test_a_sentence_that_only_sounds_open_does_not_count(self):
+        for said in (
+            "Is there anything else you want to know?",
+            "This is not limited to fighters.",
+            "Do you have any other questions?",
+        ):
+            with self.subTest(said):
+                reply = f"{self.MENU}\n\n{said}"
+                self.assertEqual(
+                    with_open_choices(reply), f"{reply}\n\n{open_choices().line}"
+                )
+
+    def test_only_the_pages_digits_number_a_menu(self):
+        said = "Choose.\n\n\u0661. Left\n\u0662. Right"
+
+        self.assertEqual(with_open_choices(said), said)
 
 
 class RecordFigureTest(SimpleTestCase):
@@ -306,7 +334,6 @@ class RecordFigureTest(SimpleTestCase):
             "a bare list": menu,
             "a list the model says is open": f"{menu}\n\nOr anything else.",
             "bold numbers": "**1.** Rest\n**2**. Train",
-            "a loose list": "1. Rest\n\n2. Train",
         }.items():
             with self.subTest(label):
                 self.assertEqual(
@@ -324,11 +351,40 @@ class RecordFigureTest(SimpleTestCase):
             f"{menu}\n\n{open_choices().line}",
         )
 
+    def test_the_line_stands_above_what_leads_into_the_choices(self):
+        record = "Wren's record: 8 free skill points."
+        for label, lead_in in {
+            "a paragraph of its own": "You could spend\nthem on:\n\n",
+            "no blank line before the list": "You could spend them on:\n",
+            "bold": "**You could spend them on:**\n\n",
+        }.items():
+            with self.subTest(label):
+                closing = f"{lead_in}1. Sword\n2. Bow"
+                self.assertEqual(
+                    self.figure_in(f"She thinks it over.\n\n{closing}"),
+                    f"She thinks it over.\n\n{record}\n\n{closing}",
+                )
+                self.assertEqual(self.figure_in(closing), f"{record}\n\n{closing}")
+
+    def test_only_the_last_list_is_kept_below_the_line(self):
+        """An open line above the list is not read past to an earlier list."""
+        above = "1. Rope\n2. Lantern\nOr anything else she can carry."
+        menu = "1. Rest\n2. Train"
+
+        self.assertEqual(
+            self.figure_in(f"{above}\n{menu}"),
+            f"{above}\n\nWren's record: 8 free skill points.\n\n{menu}",
+        )
+
     def test_the_line_ends_a_reply_no_list_closes(self):
         record = "Wren's record: 8 free skill points."
         for said in (
             "She carries:\n1. Rope\n2. Lantern\n\nShe thinks it over.",
             "One way down:\n1. The rope.",
+            # The page offers no buttons for a list with blank lines in it.
+            "Choose.\n\n1. Rest\n\n2. Train",
+            "Choose.\n\n1. Rest\n\n2. Train\n3. Go",
+            "Choose.\n\n1. Rest\n2) Train",
             "She could do anything else.",
         ):
             with self.subTest(said):
