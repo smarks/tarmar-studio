@@ -357,6 +357,31 @@ class ComposedResultTest(BaseTestCase):
             "nothing logged": [],
             "a fall with nothing before it": [self.fall()],
             "a runaway with no beginning": [self.runaway()[1], self.fall()],
+            "damage with its rolls missing": [
+                (
+                    BattleEvent.DAMAGE,
+                    self.winner.display_name,
+                    {"target": self.loser.pk, "chain": None},
+                ),
+                self.fall(),
+            ],
+            "a cost from no pool": [
+                (
+                    BattleEvent.STATUS,
+                    self.loser.display_name,
+                    {"cost": 3, "reason": "running"},
+                ),
+                self.fall(),
+            ],
+            "a runaway of no spell": [
+                self.runaway()[0],
+                (
+                    BattleEvent.STATUS,
+                    self.loser.display_name,
+                    {"runaway_drain": True},
+                ),
+                self.fall(),
+            ],
             "damage with no roll": [
                 (
                     BattleEvent.DAMAGE,

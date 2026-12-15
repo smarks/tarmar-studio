@@ -219,8 +219,8 @@ class _Record:
             return self._damage_cause(self.events[fall.sequence - 1])
         if payload.get(RUNAWAY_DRAIN_KEY):
             return self._runaway_cause(pk, fall, payload)
-        if COST_KEY in payload and REASON_KEY in payload:
-            pool = next(pool for pool in CASTER_POOLS if pool in payload)
+        pool = next((pool for pool in CASTER_POOLS if pool in payload), None)
+        if pool and COST_KEY in payload and REASON_KEY in payload:
             return words().battle_result.spent.format(
                 cost=payload[COST_KEY], pool=pool, reason=payload[REASON_KEY]
             )
@@ -229,7 +229,7 @@ class _Record:
     def _damage_cause(self, damage: BattleEvent) -> str | None:
         """The blow or the spell behind ``damage``, and whose it was."""
         attacker = self._named(damage.actor)
-        roll = next(iter(damage.payload[CHAIN_KEY]), None)
+        roll = next(iter(damage.payload[CHAIN_KEY] or ()), None)
         if attacker is None or roll is None:
             return None
         said = words().battle_result
@@ -241,7 +241,7 @@ class _Record:
             if payload.get(ATTACK_ROLL_KEY) == roll and WEAPON_KEY in payload:
                 return said.blow.format(name=name, weapon=payload[WEAPON_KEY])
             if payload.get(CASTING_ROLL_KEY) == roll:
-                spell = spell_name(payload[SPELL_KEY])
+                spell = spell_name(str(payload.get(SPELL_KEY)))
                 return (
                     None if spell is None else said.spell.format(name=name, spell=spell)
                 )
@@ -256,7 +256,7 @@ class _Record:
             for begins in self.begun
             if begins.sequence < mark.sequence and self._named(begins.actor) == pk
         ]
-        spell = spell_name(str(payload[SPELL_KEY]))
+        spell = spell_name(str(payload.get(SPELL_KEY)))
         if not begun or spell is None:
             return None
         said = words().battle_result

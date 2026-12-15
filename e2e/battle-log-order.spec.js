@@ -19,12 +19,16 @@ const {
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { readDjangoJson } = require('./django');
-const { asPlayed } = require('./battle-turn');
+const { asPlayed, waitingOnAnyone } = require('./battle-turn');
 
 /** One turn more than the log opens on, and one to spare. */
 const PAST_THE_WINDOW = 12;
 /** How far a kept line may land from where it was, for part pixels. */
 const A_PIXEL = 1;
+/** How far above the pinned block's foot a heading hidden behind it ends. */
+const JUST_HIDDEN = 2;
+/** How far below that foot a line at the top of the screen is read. */
+const JUST_BELOW = 10;
 /** A scroll too small to take the log's first heading off the screen. */
 const A_NUDGE = 4;
 
@@ -134,9 +138,50 @@ async function readALineOf(page, turn) {
     return { id, top: await topOf(page, id) };
 }
 
-/** Where a line stands on the screen. */
+/**
+ * Give the page ``window.coveredTo()``: how far down the window something
+ * pinned over the page covers what scrolls beneath it, 0 where nothing is. It
+ * asks what is drawn at the window's top, not for a block by name, so it
+ * answers for whatever the page pins there.
+ * @param {import('@playwright/test').Page} page
+ */
+async function measurePinned(page) {
+    await page.addInitScript(() => {
+        window.coveredTo = () => {
+            let foot = 0;
+            let element = document.elementFromPoint(window.innerWidth / 2, 0);
+            for (; element; element = element.parentElement) {
+                if (getComputedStyle(element).position === 'sticky') {
+                    foot = element.getBoundingClientRect().bottom;
+                }
+            }
+            return foot;
+        };
+    });
+}
+
+/**
+ * Scroll the page until an element's edge stands ``offset`` below the foot of
+ * what is pinned over it.
+ * @param {import('@playwright/test').Locator} locator
+ * @param {'top'|'bottom'} edge
+ * @param {number} offset
+ */
+async function scrollToFoot(locator, edge, offset) {
+    // Twice: the first scroll is what pins the block.
+    for (let scroll = 0; scroll < 2; scroll += 1) {
+        await locator.evaluate((element, to) => {
+            window.scrollBy(0, element.getBoundingClientRect()[to.edge]
+                - window.coveredTo() - to.offset);
+        }, { edge, offset });
+    }
+}
+
+/** Where a line stands, from the foot of whatever is pinned over the page. */
 async function topOf(page, id) {
-    return page.locator(`#${id}`).evaluate((line) => line.getBoundingClientRect().top);
+    return page.locator(`#${id}`).evaluate(
+        (line) => line.getBoundingClientRect().top - window.coveredTo()
+    );
 }
 
 /** The line is where it was, once the page has settled a frame or two. */
@@ -145,6 +190,15 @@ async function expectKept(page, { id, top }) {
         requestAnimationFrame(() => requestAnimationFrame(settled));
     }));
     expect(Math.abs((await topOf(page, id)) - top)).toBeLessThanOrEqual(A_PIXEL);
+}
+
+/** The log's first heading is behind what is pinned over the page, or is not. */
+async function expectFirstHeading(page, { hidden }) {
+    const below = await page.locator('#battle-log h3').first().evaluate(
+        (heading) => heading.getBoundingClientRect().bottom - window.coveredTo()
+    );
+    expect(below <= 0, `the newest heading ends ${below}px below the pinned block`)
+        .toBe(hidden);
 }
 
 /**
@@ -166,9 +220,12 @@ async function expectTheLogServes(page, aTurnArrives) {
     // scrolled box by itself, so the nudge also proves it does not here.
     await log.evaluate((box, nudge) => {
         box.scrollIntoView({ block: 'start' });
+        // Clear of what is pinned over the page, which covers the heading.
+        scrollerOf(box).scrollTop -= window.coveredTo();
         box.scrollTop = nudge;
         scrollerOf(box).scrollTop += nudge;
     }, A_NUDGE);
+    await expectFirstHeading(page, { hidden: false });
     const { top } = await log.evaluate((box) => box.getBoundingClientRect());
     const next = await aTurnArrives();
     await expectNewestFirst(page, next);
@@ -203,6 +260,7 @@ test.describe('The battle log, newest first', () => {
                     const { battle } = seedLongFight(PAST_THE_WINDOW);
                     await loginAs(page, signIn);
                     await page.setViewportSize(size);
+                    await measurePinned(page);
                     await page.goto(`/tarmar/battles/${battle}/`);
                     await expectTheLogServes(page, () => plays(page, battle));
 
@@ -213,8 +271,62 @@ test.describe('The battle log, newest first', () => {
         }
     }
 
+    for (const size of [
+        { width: 800, height: 900 }, { width: 768, height: 1024 }, { width: 1280, height: 800 },
+    ]) {
+        test(`at ${size.width}x${size.height}, a reader is held once the newest heading is behind the pinned block`,
+            async ({ adminPage: page }) => {
+                test.setTimeout(90000);
+                const { battle } = seedLongFight(PAST_THE_WINDOW);
+                await measurePinned(page);
+                await page.setViewportSize(size);
+                await page.goto(`/tarmar/battles/${battle}/`);
+                const heading = page.locator('#battle-log h3').first();
+                await scrollToFoot(heading, 'bottom', -JUST_HIDDEN);
+                await expectFirstHeading(page, { hidden: true });
+                const id = await page.locator('#battle-log li.battle-event')
+                    .first().getAttribute('id');
+                const reading = { id, top: await topOf(page, id) };
+                expect(reading.top).toBeGreaterThanOrEqual(-JUST_HIDDEN);
+                await pressAdvance(page);
+                await expectKept(page, reading);
+            });
+    }
+
+    for (const size of [{ width: 1280, height: 800 }, { width: 800, height: 900 }]) {
+        test(`at ${size.width}x${size.height}, the menu's arrival leaves the line being read in sight`,
+            async ({ adminPage: page }) => {
+                test.setTimeout(90000);
+                const { battle } = seedLongFight(PAST_THE_WINDOW);
+                readDjangoJson(`
+from battle import control
+from battle.models import Battle
+from battle.services import set_combatant_control_mode
+battle = Battle.objects.get(pk=${battle})
+set_combatant_control_mode(battle.pk, battle.combatants.earliest("pk").pk, control.MANUAL)
+print("manual 1")
+`, 'manual');
+                await measurePinned(page);
+                await page.setViewportSize(size);
+                await page.goto(`/tarmar/battles/${battle}/`);
+                // The line just under the pinned block, the log's top gone
+                // behind it: the first a block that grew would cover.
+                const { id } = await readALineOf(page, PAST_THE_WINDOW - 4);
+                await scrollToFoot(page.locator(`#${id}`), 'top', JUST_BELOW);
+                await expectFirstHeading(page, { hidden: true });
+                const reading = { id, top: await topOf(page, id) };
+                expect(Math.abs(reading.top - JUST_BELOW)).toBeLessThanOrEqual(A_PIXEL);
+                await untilAnswered(page, POSTS.advance, () => (
+                    page.locator('#advance-turn').evaluate((button) => button.click())
+                ));
+                await expect(page.locator('#advance-turn')).toHaveText(waitingOnAnyone());
+                await expectKept(page, reading);
+            });
+    }
+
     test('in the Game Master page\'s Battle tab, at its own height', async ({ adminPage }) => {
         test.setTimeout(90000);
+        await measurePinned(adminPage);
         const { battle, session } = seedLongFight(PAST_THE_WINDOW);
         await adminPage.goto(`/tarmar/gm/?session=${session}`);
         await adminPage.click('#gm-panel-tab-battle');

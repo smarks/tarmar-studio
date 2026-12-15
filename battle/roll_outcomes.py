@@ -130,23 +130,36 @@ def _judged(message: str, separator: str, outcome: str, purpose: str) -> MarkedO
     )
 
 
-def _split_at_word(message: str, spoken: Sequence[str], won: bool) -> MarkedOutcome:
-    """``message`` split at the word in it that says the outcome.
+def _places(message: str, word: str, start: int = 0) -> list[int]:
+    """Where ``word`` stands by itself in ``message``, from ``start`` on."""
+    pattern = re.compile(rf"\b{re.escape(word)}\b")
+    return [place.start() for place in pattern.finditer(message, start)]
 
-    Args:
-        message: The line.
-        spoken: The words the line may say it in, the likeliest first. The
-            last place a word stands is the one marked, since a figure's and
-            a spell's names come before it. A line that holds none of them (a
-            sentence reworded since) takes the first after it.
-        won: The stored outcome.
+
+def _split_at(message: str, place: int, word: str, won: bool) -> MarkedOutcome:
+    """``message`` split at the ``word`` that stands at ``place``."""
+    return MarkedOutcome(message[:place], word, won, message[place + len(word) :])
+
+
+def _added(message: str, word: str, won: bool) -> MarkedOutcome:
+    """``message`` followed by ``word``, for a sentence that does not hold it."""
+    return MarkedOutcome(f"{message}{ROLL_SEPARATOR}", word, won)
+
+
+def _grapple_outcome(event: BattleEvent, outcome: str) -> MarkedOutcome:
+    """A grapple's line split at its verb.
+
+    The verb is the first after the name of the figure that grappled, which
+    opens the line: the other's name follows it, and either name may hold the
+    same word ("Wulf grapples and holds Who holds").
     """
-    for word in spoken:
-        places = list(re.finditer(rf"\b{re.escape(word)}\b", message))
-        if places:
-            start, end = places[-1].span()
-            return MarkedOutcome(message[:start], word, won, message[end:])
-    return MarkedOutcome(f"{message}{ROLL_SEPARATOR}", spoken[0], won)
+    verb = GRAPPLE_VERBS[outcome]
+    won = outcome in GRAPPLES_HELD
+    named = len(event.actor) if event.message.startswith(event.actor) else 0
+    places = _places(event.message, verb, named)
+    if not places:
+        return _added(event.message, verb, won)
+    return _split_at(event.message, places[0], verb, won)
 
 
 def _cast_outcome(message: str, payload: Mapping[str, object]) -> MarkedOutcome:
@@ -155,13 +168,20 @@ def _cast_outcome(message: str, payload: Mapping[str, object]) -> MarkedOutcome:
     A cast's is the engine's line and its word. A working's is this app's
     (``battle.true_magic_narration``), whose words are configured beside its
     sentences; one stored before those were written is still the engine's.
+    The last place the word stands is the one marked, since a figure's and a
+    spell's names come before it. A line that holds none of the words (a
+    sentence reworded since) takes the likeliest after it.
     """
     succeeded = bool(payload[CAST_SUCCEEDED_KEY])
     spoken = [CAST_WORDS[succeeded]]
     if payload.get(WORKING):
         said = words().true_magic_log
         spoken.insert(0, said.completed_word if succeeded else said.failed_word)
-    return _split_at_word(message, spoken, succeeded)
+    for word in spoken:
+        places = _places(message, word)
+        if places:
+            return _split_at(message, places[-1], word, succeeded)
+    return _added(message, spoken[0], succeeded)
 
 
 def marked_outcome(event: BattleEvent) -> MarkedOutcome | None:
@@ -180,7 +200,10 @@ def marked_outcome(event: BattleEvent) -> MarkedOutcome | None:
         outcome, or the roll is one nobody wins or loses.
     """
     payload = event.payload or {}
-    if event.event_type == BattleEvent.ACTION and CAST_SUCCEEDED_KEY in payload:
+    if (
+        event.event_type == BattleEvent.ACTION
+        and payload.get(CAST_SUCCEEDED_KEY) is not None
+    ):
         return _cast_outcome(event.message, payload)
     outcome = payload.get(OUTCOME_KEY)
     if not outcome:
@@ -192,9 +215,7 @@ def marked_outcome(event: BattleEvent) -> MarkedOutcome | None:
     if event.message.endswith(f"{BLOW_SEPARATOR}{outcome}"):
         return _judged(event.message, BLOW_SEPARATOR, outcome, ATTACK_PURPOSE)
     if outcome in GRAPPLE_VERBS:
-        return _split_at_word(
-            event.message, [GRAPPLE_VERBS[outcome]], outcome in GRAPPLES_HELD
-        )
+        return _grapple_outcome(event, outcome)
     return None
 
 
@@ -216,9 +237,12 @@ def initiative_winner(events: Sequence[BattleEvent], index: int) -> int | None:
 
     Returns:
         The winning roll's place in ``events``; None where one figure rolled
-        alone, or the rolls are not all there or do not bear the order out.
+        alone, or the order or a roll's total is not there, or the rolls are
+        not all there or do not bear the order out.
     """
     order = events[index].payload[ORDER_KEY]
+    if not order:
+        return None
     first = index - len(order)
     if len(order) < 2 or first < 0:
         return None
@@ -230,8 +254,8 @@ def initiative_winner(events: Sequence[BattleEvent], index: int) -> int | None:
     ):
         return None
     seated = sorted(order)
-    totals = [rolls[seated.index(figure)].payload[TOTAL_KEY] for figure in order]
-    if totals != sorted(totals, reverse=True):
+    totals = [rolls[seated.index(figure)].payload.get(TOTAL_KEY) for figure in order]
+    if None in totals or totals != sorted(totals, reverse=True):
         return None
     return first + seated.index(order[0])
 
