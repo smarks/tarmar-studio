@@ -9,6 +9,7 @@ reached: the model's answer is a mocked ``chat``.
 """
 
 import json
+import re
 import time
 from unittest.mock import MagicMock, patch
 
@@ -17,7 +18,7 @@ from django.conf import settings
 from django.test import SimpleTestCase
 
 from battle import control
-from battle.models import Battle
+from battle.models import Battle, BattleEvent
 from battle.services import (
     MAX_COMBATANTS,
     advance_turn,
@@ -769,6 +770,43 @@ class ChatPageBattleTabTest(BaseTestCase):
         # them again when it wires the tab drawn from this.
         self.assertContains(response, 'id="battle-turn-panel-words"')
         self.assertContains(response, 'id="gm-fight-start" disabled')
+
+    def test_the_tabs_log_reads_newest_first_and_the_report_does_not(self):
+        """One log, one order, on the board's own page and in the tab
+        (tarmar-studio #364); what the Game Master's model is told of the
+        fight still runs as it was played."""
+        battle = start_fight(self.session, foes_text="gray wolf").battle
+        for _turn in range(2):
+            play_turn(battle, self.user)
+
+        for address in (
+            f"/tarmar/gm/?session={self.session.pk}",
+            f"/tarmar/gm/sessions/{self.session.pk}/battle/",
+        ):
+            with self.subTest(address=address):
+                page = self.client.get(address).content.decode()
+                turns = [
+                    int(turn)
+                    for turn in re.findall(
+                        r'class="turn-group" data-turn="(\d+)"', page
+                    )
+                ]
+                self.assertEqual(turns[:2], [2, 1])
+                self.assertEqual(turns, sorted(turns, reverse=True))
+
+        entries = pending_battle_entries([], self.session)
+        as_played = [
+            line
+            for event in battle.events.filter(turn=2).order_by(BattleEvent.SEQUENCE)
+            for line in battle_report.event_lines(event)
+        ]
+        self.assertGreater(len(as_played), 1)
+        (told,) = [
+            entry["content"]
+            for entry in entries
+            if entry["content"].startswith(f"{LOG_PREAMBLE} — {battle.name}, turn 2:")
+        ]
+        self.assertEqual(told.splitlines()[1:], as_played)
 
     def test_the_tab_rendered_alone_says_when_the_fight_is_over(self):
         battle = start_fight(self.session, foes_text="gray wolf").battle

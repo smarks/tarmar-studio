@@ -142,7 +142,47 @@ async function secondFigureHolds(page, mover) {
     await chooseOption(page, offered.includes('DODGE') ? 'DODGE' : 'DEFEND');
 }
 
+/**
+ * What ``entries`` (a section's ``.battle-event`` elements, or anything read
+ * off them one for one) come to in the order they were played. The log prints
+ * them newest first (#364): the phases last to first, each under its heading,
+ * and a phase's lines last to first.
+ *
+ * @template Entry
+ * @param {import('@playwright/test').Locator} section - a turn of the log
+ * @param {Entry[]} entries - one per ``.battle-event`` of it, as printed
+ * @returns {Promise<Entry[]>}
+ */
+async function asPlayed(section, entries) {
+    const order = await section.locator('.battle-event').evaluateAll((elements) => {
+        const phases = new Map();
+        elements.forEach((element, index) => {
+            const phase = element.closest('.turn-phase');
+            phases.set(phase, phases.get(phase) || { banner: [], lines: [] });
+            phases.get(phase)[element.matches('h4') ? 'banner' : 'lines'].push(index);
+        });
+        return [...phases.values()].reverse()
+            .flatMap(({ banner, lines }) => [...banner, ...lines.reverse()]);
+    });
+    expect(order).toHaveLength(entries.length);
+    return order.map((index) => entries[index]);
+}
+
+/**
+ * The newest saved line of the log about the running of the battle (who
+ * plays a figure, a pause, a resume): the first, since the log reads newest
+ * first (#364). The turn so far, above the saved turns, is not searched.
+ *
+ * @param {import('@playwright/test').Page} page
+ * @returns {import('@playwright/test').Locator}
+ */
+function newestRuling(page) {
+    return page.locator('.turn-group .event-status').first();
+}
+
 module.exports = {
+    asPlayed,
+    newestRuling,
     battleIdFromUrl,
     rosterCard,
     awaited,

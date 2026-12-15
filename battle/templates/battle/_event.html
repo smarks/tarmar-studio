@@ -1,8 +1,8 @@
 {% comment %}
-One battle log entry (#504). The only place an event's markup is written:
-_turn_group.html includes it for the battle page and for the turn fragments
-the advance, restart, act and poll endpoints return, so the live log and a
-reloaded page cannot disagree. A candidate prints score_text, the width its
+One battle log entry (#504). The only place an event's markup is written,
+but for a phase banner's (_phase_heading.html): _turn_phases.html includes it
+for the battle page and for the turn fragments the advance, restart, act and
+poll endpoints return, so the live log and a reloaded page cannot disagree. A candidate prints score_text, the width its
 rationale was written to (#301); decisions logged before that field existed
 fall back to the raw score. A decision that withheld casts past the caster's
 Channel (#960) says so beneath it, in the engine's words, outside the
@@ -13,10 +13,8 @@ A decision leads with the line it reads as in play (event.play_line,
 battle.log_lines, tarmar-studio #205); the engine's own message, the AI's
 working, and the scored candidates follow in .event-working, which the log's
 scoring switch shows (battle.js, SCORING_PREFERENCE_KEY; hidden until asked).
-A phase banner shows its name (event.play_line) and keeps the engine's detail
-("— adjusted-DEX order, high to low", event.working_tail) behind the same
-switch; battle.log_lines leaves out a banner for a phase in which nothing
-happened.
+The item's number is its place in the turn as it was played (event.played,
+battle.log_lines.phases_newest_first, tarmar-studio #364).
 A line that says how a roll came out marks its outcome word, and no more of
 the line, as won or lost for the figure that rolled (event.outcome,
 battle.roll_outcomes, tarmar-studio #363); so does the roll that won
@@ -28,7 +26,7 @@ numbers name no row yet. Event types are read off the event (BattleEvent's
 constants), never spelled here.
 {% endcomment %}
 {% load battle_rulings %}
-<li {% if event.sequence is not None %}id="event-{{ event.sequence }}" {% endif %}class="battle-event event-{{ event.event_type }}{% if event.payload.destination_refused %} is-refused{% endif %}">
+<li{% if event.played %} value="{{ event.played }}"{% endif %} {% if event.sequence is not None %}id="event-{{ event.sequence }}" {% endif %}class="battle-event event-{{ event.event_type }}{% if event.payload.destination_refused %} is-refused{% endif %}">
     {% if event.event_type == event.DECISION %}
     <span class="event-play">{{ event.play_line }}</span>
     <details class="event-working">
@@ -45,8 +43,6 @@ constants), never spelled here.
     {% for reason in event.payload.withheld %}
     <span class="event-withheld">{{ reason }}</span>
     {% endfor %}
-    {% elif event.event_type == event.PHASE %}
-    {{ event.play_line }}{% if event.working_tail %}<span class="event-working">{{ event.working_tail }}</span>{% endif %}
     {% elif event.event_type == event.DEATH %}
     {{ event.message }}
     {% if event.payload.fatal_chain and event.sequence is not None %}

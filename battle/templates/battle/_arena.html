@@ -58,12 +58,27 @@ one arena per page is the rule and the ids need no prefix.
                 </label>
             </p>
             {% comment %}
+            The log reads newest first (tarmar-studio #364): the turn so far
+            while the battle waits on a player, then the latest turn down to
+            what was filed before the first. battle.js keeps it so.
+            {% endcomment %}
+            <div id="battle-log" class="scoring-hidden">
+                {% if turn_so_far %}{% include "battle/_turn_so_far.html" %}{% endif %}
+                {% for group in event_turns %}
+                {% include "battle/_turn_group.html" %}
+                {% empty %}
+                {% include "battle/_log_empty.html" %}
+                {% endfor %}
+            </div>
+            {% comment %}
             The log opens on its last few turns (#662): a long battle writes
             thousands of events and every viewer used to be sent all of them
             on every load. Which end of the window a reader is on is a URL,
             not a control that forgets itself — the link below survives a
             reload, and nothing is held back without the page saying how
-            much.
+            much. It follows the log, whose oldest turn is at its foot
+            (tarmar-studio #364), so the offer stands where the reader who
+            wants it runs out of turns.
             {% endcomment %}
             {% if earlier_turns %}
             <p class="battle-log-window">
@@ -76,14 +91,6 @@ one arena per page is the rule and the ids need no prefix.
                 {% endif %}
             </p>
             {% endif %}
-            <div id="battle-log" class="scoring-hidden">
-                {% for group in event_turns %}
-                {% include "battle/_turn_group.html" %}
-                {% empty %}
-                {% include "battle/_log_empty.html" %}
-                {% endfor %}
-                {% if turn_so_far %}{% include "battle/_turn_so_far.html" %}{% endif %}
-            </div>
         </div>
     </div>
 </div>

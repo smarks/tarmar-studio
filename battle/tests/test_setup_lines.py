@@ -39,6 +39,8 @@ from common.test_helpers import BaseTestCase, sentence_parts
 from gm import battle_report
 from gm.models import GMSession
 
+from .test_event_partials import lines_played
+
 #: The seed under which a classic battle of two crosses with a re-armed
 #: figure, and its first figure, played by hand, is asked after the AI's
 #: has acted (the #339 classic case).
@@ -107,7 +109,7 @@ class ClassicCrossingIsSetupTest(BaseTestCase):
         groups = event_turns(battle.events.all())
 
         self.assertEqual([group["turn"] for group in groups], [BattleEvent.SETUP_TURN])
-        lines = groups[0]["events"]
+        lines = lines_played(groups[0])
         self.assertTrue(is_re_arm(lines[0]))
         self.assertEqual(lines[-1].event_type, BattleEvent.STATUS)
 
@@ -126,12 +128,16 @@ class ClassicCrossingIsSetupTest(BaseTestCase):
         so_far = SO_FAR_HEADING.findall(html)
         self.assertEqual(so_far, [words().battle_log.so_far_heading.format(turn=1)])
         self.assertIn(re_armed_opening(), html)
-        # The setup group sits above the turn so far.
+        # The turn so far heads the log; the setup is its oldest, so its last.
+        # Was: the setup above it, the log reading oldest first (#364).
         self.assertLess(
-            html.index('data-turn="0"'), html.index('id="battle-turn-so-far"')
+            html.index('id="battle-turn-so-far"'),
+            html.index('class="turn-group" data-turn="0"'),
         )
 
-    def test_a_finished_battle_reads_the_setup_then_each_turn_once(self):
+    def test_a_finished_battle_reads_each_turn_once_down_to_the_setup(self):
+        """Was: the setup, then each turn; the log now reads newest first
+        (tarmar-studio #364)."""
         battle = create_battle(
             self.dm, name="Gold", count=4, seed=42, rules_profile=CLASSIC_PROFILE
         )
@@ -141,15 +147,17 @@ class ClassicCrossingIsSetupTest(BaseTestCase):
         turns = [group["turn"] for group in groups]
 
         self.assertEqual(
-            turns, list(range(BattleEvent.SETUP_TURN, battle.turn_number + 1))
+            turns, list(range(battle.turn_number, BattleEvent.SETUP_TURN - 1, -1))
         )
-        self.assertEqual(groups[0]["heading"], words().battle_log.setup_heading)
-        self.assertTrue(all(is_re_arm(line) for line in groups[0]["events"]))
+        self.assertEqual(groups[-1]["heading"], words().battle_log.setup_heading)
+        self.assertTrue(all(is_re_arm(line) for line in lines_played(groups[-1])))
         self.assertFalse(
-            any(is_re_arm(line) for group in groups[1:] for line in group["events"])
+            any(
+                is_re_arm(line) for group in groups[:-1] for line in lines_played(group)
+            )
         )
         self.assertEqual(
-            groups[1]["heading"], words().battle_log.turn_heading.format(turn=1)
+            groups[-2]["heading"], words().battle_log.turn_heading.format(turn=1)
         )
 
     def test_a_restart_keeps_the_notes_as_the_setup(self):

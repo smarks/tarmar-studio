@@ -32,7 +32,7 @@ const { readDjangoJson } = require('./django');
 /** ``text`` with its first letter capitalised, as Django's capfirst does. */
 const capitalised = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 const {
-    awaited, battleIdFromUrl, waitingOn, waitingOnAnyone,
+    awaited, battleIdFromUrl, newestRuling, waitingOn, waitingOnAnyone,
 } = require('./battle-turn');
 
 /**
@@ -134,7 +134,7 @@ test.describe('Battle control modes', () => {
         // The change is in the log, where a reader can find out why this
         // figure is about to behave differently.
         for (const part of battleLineParts('control', 'played_by_hand')) {
-            await expect(adminPage.locator('.event-status').last()).toContainText(part);
+            await expect(newestRuling(adminPage)).toContainText(part);
         }
 
         // One press runs the AI figures and stops at the manual one.
@@ -201,7 +201,7 @@ test.describe('Battle control modes', () => {
         await expect(nowWaiting).toHaveText(waitingOnAnyone());
         await expect(nowWaiting).not.toContainText(awaitedFigure);
         await expect(nowWaiting).toBeDisabled();
-        const handed = adminPage.locator('.event-status').last();
+        const handed = newestRuling(adminPage);
         await expect(handed).toContainText(battleLine('control', 'ai_owner'));
         for (const part of battleLineParts('control', 'hands_to_ai')) {
             await expect(handed).toContainText(part);
@@ -244,7 +244,7 @@ test.describe('Battle control modes', () => {
         // goes and the log says whose; the first seat's choice stands, and the
         // third seat is asked again with no Advance (#154 review, #215).
         await expect(advance).toHaveText(waitingOn(third));
-        const handed = adminPage.locator('.event-status').last();
+        const handed = newestRuling(adminPage);
         await expect(handed).toContainText(
             battleLine('services', 'later_choices_cleared', { names: second })
         );

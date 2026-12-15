@@ -15,6 +15,7 @@ from html import unescape
 
 from django.template.loader import render_to_string
 from django.test import SimpleTestCase
+from django.urls import reverse
 from tarmar_engine import engine as tarmar_engine_module
 from tarmar_rules import combat as combat_rules
 
@@ -42,6 +43,7 @@ from .test_engine import (
     events_of_type,
     run_one_turn,
 )
+from .test_event_partials import lines_played
 
 #: The rolls nobody wins or loses. Initiative is won by the movement order,
 #: not by an outcome of its own.
@@ -370,7 +372,7 @@ class SavedBattleTest(BaseTestCase):
             shown = [
                 event
                 for group in event_turns(BattleEvent.objects.filter(battle=battle))
-                for event in group["events"]
+                for event in lines_played(group)
             ]
             with self.subTest(seed=seed):
                 (winner,) = [
@@ -402,3 +404,31 @@ class SavedBattleTest(BaseTestCase):
                 self.assertNotIn("event-outcome", html)
                 if event.event_type == BattleEvent.INFO:
                     self.assertIn(" ".join(event.message.split()), unescape(html))
+
+    def test_a_classic_battles_page_is_unmarked_and_newest_first(self):
+        """Both profiles' logs read the latest turn first (tarmar-studio #364)."""
+        owner = self.create_dm()
+        battle = create_battle(
+            owner, name="Classic", count=2, seed=7, rules_profile=CLASSIC_PROFILE
+        )
+        for _turn in range(3):
+            advance_turn(battle.pk)
+        self.login_as(owner)
+        page = self.client.get(reverse("battle:detail", args=[battle.pk]))
+        self.assertNotContains(page, "event-outcome")
+        html = page.content.decode()
+        turns = [
+            int(turn) for turn in re.findall(r'"turn-group" data-turn="(\d+)"', html)
+        ]
+        self.assertEqual(turns[:3], [3, 2, 1])
+        for turn in turns:
+            with self.subTest(turn=turn):
+                section = html.split(f'"turn-group" data-turn="{turn}"')[1]
+                section = section.split("</section>")[0]
+                lines = re.findall(r'<li value="(\d+)" id="event-(\d+)"', section)
+                self.assertEqual(
+                    [int(number) for number, _sequence in lines],
+                    list(range(len(lines), 0, -1)),
+                )
+                sequences = [int(sequence) for _number, sequence in lines]
+                self.assertEqual(sequences, sorted(sequences, reverse=True))

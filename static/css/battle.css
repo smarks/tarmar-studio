@@ -462,9 +462,9 @@
     border-top: 1px solid var(--colour-border-breadcrumb-link);
 }
 
-/* The turn so far (tarmar-studio #330): beneath the saved turns, set apart
-   by a dashed rule because its lines are not yet the turn's record. */
-.turn-so-far {
+/* The turn so far (tarmar-studio #330): above the saved turns, set apart by
+   a dashed rule because its lines are not yet the turn's record. */
+.turn-so-far + .turn-group {
     margin-top: 1rem;
     padding-top: 0.75rem;
     border-top: 1px dashed var(--colour-border-breadcrumb-link);
@@ -488,9 +488,15 @@
     letter-spacing: 0.06em;
 }
 
+/* Wide enough for a number of two digits, the usual count of a turn's
+   lines, outside the text. */
 .turn-events {
     margin: 0;
-    padding-left: 1.2rem;
+    padding-left: 1.8rem;
+}
+
+.turn-phase + .turn-phase {
+    margin-top: 0.5rem;
 }
 
 .battle-event {
@@ -501,7 +507,6 @@
 
 .event-phase {
     font-weight: bold;
-    margin-top: 0.5rem;
 }
 
 .battle-log-controls {
@@ -519,12 +524,12 @@
     cursor: pointer;
 }
 
-/* How much of the log is on screen (#662). A line above the log, not a
+/* How much of the log is on screen (#662). A line beneath the log, not a
    control that vanishes: it says what is being shown and links to the
    other end, and the link is a URL so a reload keeps the reader's
    choice. */
 .battle-log-window {
-    margin: 0 0 0.4rem;
+    margin: 0.4rem 0 0;
     font-size: 0.8rem;
     color: var(--colour-ink-breadcrumb);
 }

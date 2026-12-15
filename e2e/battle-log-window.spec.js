@@ -140,7 +140,7 @@ test.describe('The battle event log', () => {
             }
             await adminPage.reload();
             await expect(log.locator('.turn-group h3'))
-                .toHaveText([headings.setup, ...headings.turns]);
+                .toHaveText([...headings.turns].reverse().concat(headings.setup));
             expect(await log.innerText()).not.toMatch(engineMarker);
         });
 
@@ -170,7 +170,7 @@ test.describe('The battle event log', () => {
                 'this seed ended the fight inside the window'
             );
 
-            // Everything played so far is on the page — it was appended as
+            // Everything played so far is on the page — it was put in as
             // it happened. A reload is where the window applies.
             await adminPage.goto(battleUrl);
             const window = adminPage.locator('.battle-log-window');
@@ -179,6 +179,9 @@ test.describe('The battle event log', () => {
             await expect(adminPage.locator('.turn-group')).toHaveCount(10);
             await expect(adminPage.locator('.turn-group[data-turn="1"]'))
                 .toHaveCount(0);
+            // The offer follows the log, whose oldest turn is last (#364).
+            await expect(adminPage.locator('#battle-log + .battle-log-window'))
+                .toHaveCount(1);
 
             // Following the offer shows the whole log.
             await window.locator('a').click();

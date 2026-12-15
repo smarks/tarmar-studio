@@ -279,6 +279,54 @@ def _is_turn_marker(event: BattleEvent) -> bool:
     )
 
 
+@dataclass(frozen=True)
+class LogPhase:
+    """One stretch of a turn as the log prints it (tarmar-studio #364)."""
+
+    #: The banner that heads it ("Phase 5: Actions"), or None for lines no
+    #: phase wrote: a Game Master's ruling filed between turns, the battle's
+    #: verdict, and every line of a classic turn, whose engine has no phases.
+    banner: BattleEvent | None
+    #: Its lines, the newest first.
+    lines: list[BattleEvent]
+
+
+def phases_newest_first(events: Sequence[BattleEvent]) -> list[LogPhase]:
+    """One turn's lines as the log prints them: the newest first.
+
+    The phases run from the last to the first, and the lines of each from the
+    last to the first, with the phase's banner still above its own lines, as
+    the heading it is. Every line carries ``played``, its place in the turn as
+    it was played, counted from 1 over the lines (a banner is a heading and
+    has none), so the numbers count down the page and say which came first.
+
+    Only the order shown is made here: the events themselves, and everything
+    else that reads them, stay oldest first.
+
+    Args:
+        events: One turn's events from :func:`readable_log`, in log order.
+
+    Returns:
+        The turn's phases, newest first; none for no events.
+    """
+    phases: list[LogPhase] = []
+    played = 0
+    for event in events:
+        if event.event_type == BattleEvent.PHASE:
+            phases.append(LogPhase(banner=event, lines=[]))
+            continue
+        played += 1
+        event.played = played
+        banner = phases[-1].banner if phases else None
+        strays = banner is not None and (
+            event.phase != banner.phase or _is_verdict(event)
+        )
+        if not phases or strays:
+            phases.append(LogPhase(banner=None, lines=[]))
+        phases[-1].lines.insert(0, event)
+    return phases[::-1]
+
+
 def turn_so_far(battle: Battle) -> list[BattleEvent]:
     """What the turn has done before the pause, as the log shows it (#330).
 

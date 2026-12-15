@@ -1276,7 +1276,7 @@ sequenceDiagram
     end
     V->>V: battle_payload: view, events,<br/>turns_html rendered server-side, seats,<br/>pending, advance
     V-->>JS: JSON
-    JS->>JS: applyBattleResponse, appendTurns
+    JS->>JS: applyBattleResponse, insertTurns
     loop every 2000 ms while not terminal
         JS->>V: GET battle:state?after=lastSequence
         V-->>JS: the same payload shape
@@ -1287,7 +1287,12 @@ The arena polls; it does not stream. `POLL_INTERVAL_MS = 2000` in
 `static/js/battle.js`, and `TERMINAL_STATUSES = ['finished','stalemate']` stops
 it. SSE in this repo belongs to the GM chat alone. New log markup is rendered
 server-side by `views.rendered_turns` into `battle/_turn_group.html` and
-inserted by `appendTurns` — the browser does not build event HTML.
+put in place by `insertTurns` — the browser does not build event HTML. The log
+reads newest first, on the battle page and in the Game Master page's Battle tab
+alike: `views.event_turns` and `log_lines.phases_newest_first` order it, a turn
+that gains a line is sent whole, and `holdReadersPlace` keeps a reader partway
+down where they were. Only that display is reversed; the stored events, the
+battle report, transcripts and exports run oldest first.
 
 A human's choice does not bypass the AI: `services._human_decider` lets the
 policy build the menu and then replaces the chosen option, rewriting the

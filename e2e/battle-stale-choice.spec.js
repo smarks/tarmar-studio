@@ -26,7 +26,9 @@ const { uniqueName } = require('./unique-name');
 const { menuWords, sentencePattern } = require('./turn-menu');
 const { readDjangoJson, runDjangoShell } = require('./django');
 const { battleLine } = require('./rulings');
-const { battleIdFromUrl, waitingOn, waitingOnAnyone } = require('./battle-turn');
+const {
+    battleIdFromUrl, newestRuling, waitingOn, waitingOnAnyone,
+} = require('./battle-turn');
 
 /**
  * Lay both classic figures down side by side, facing each other: a CRAWL is
@@ -165,7 +167,7 @@ print("SEAT", json.dumps({"name": seat.display_name, "offered": offered}))
 
             await expect(advance).toHaveText(waitingOn(seat.name));
             await expect(adminPage.locator('#battle-turn')).toHaveText('0');
-            await expect(adminPage.locator('.event-status').last()).toContainText(
+            await expect(newestRuling(adminPage)).toContainText(
                 battleLine('services', 'play_resumed')
                 + battleLine('services', 'stale_choice_dropped', { name: seat.name })
             );
