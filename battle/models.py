@@ -384,11 +384,16 @@ class BattleCombatant(models.Model):
     control_mode = models.CharField(
         max_length=10, choices=MODE_CHOICES, default=AUTOMATIC
     )
-    # Position-free engine snapshot (``asdict(CombatantState)`` with q/r/
-    # facing placeholders) for combatants of a lobby battle, frozen at
-    # generation or claim time. Empty for classic battles, which snapshot
-    # straight into ``Battle.state_json`` at creation.
+    # Position-free engine snapshot (the engine's own, with q/r/facing
+    # placeholders; ``battle.persistence.store_seat``) for combatants of a
+    # lobby battle, frozen at generation or claim time. Empty for classic
+    # battles, which snapshot straight into ``Battle.state_json`` at creation.
     snapshot_json = models.JSONField(default=dict, blank=True)
+    # What that snapshot holds that the release before this one can't read,
+    # kept apart so a rollback still opens the lobby (#372). Set and cleared
+    # with it, by ``store_seat`` alone, and marked with the snapshot it
+    # belongs to, since that release changes the one without the other.
+    snapshot_additions_json = models.JSONField(default=dict, blank=True, db_default={})
 
     class Meta:
         ordering = ["id"]

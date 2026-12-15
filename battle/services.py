@@ -13,7 +13,7 @@ import hashlib
 import json
 import random
 from collections.abc import Callable, Collection, Mapping
-from dataclasses import asdict, dataclass, replace
+from dataclasses import dataclass, replace
 from types import SimpleNamespace
 from typing import Any, Concatenate
 
@@ -96,8 +96,11 @@ from .models import SEED_RANGE, Battle, BattleCombatant, BattleDraft, BattleEven
 from .persistence import (
     CLASSIC_PROFILE,
     PROFILE_CHOICES,
+    SEAT_SNAPSHOT_FIELDS,
     TARMAR_PROFILE,
     dump_state,
+    lobby_snapshot,
+    store_seat,
     tarmar_state,
 )
 from .profiles import EVENTS_SO_FAR_KEY, PAUSED_BOARD_KEY
@@ -1043,8 +1046,8 @@ def create_battle(
         snapshot = snapshot_combatant(generated, combatant.id, position, facing)
         snapshot.team = combatant.team
         if is_lobby:
-            combatant.snapshot_json = asdict(snapshot)
-            combatant.save(update_fields=["snapshot_json"])
+            store_seat(combatant, snapshot)
+            combatant.save(update_fields=SEAT_SNAPSHOT_FIELDS)
         state.combatants.append(snapshot)
     for picked_index, character in enumerate(picked_characters):
         display_name = picked_names[picked_index]
@@ -1077,8 +1080,8 @@ def create_battle(
         )
         snapshot.team = combatant.team
         if is_lobby:
-            combatant.snapshot_json = asdict(snapshot)
-            combatant.save(update_fields=["snapshot_json"])
+            store_seat(combatant, snapshot)
+            combatant.save(update_fields=SEAT_SNAPSHOT_FIELDS)
         state.combatants.append(snapshot)
     for beast_index, (beast, display_name) in enumerate(
         zip(beasts, display_names, strict=True)
@@ -1095,8 +1098,8 @@ def create_battle(
         snapshot = snapshot_beast(beast, combatant.id, display_name, position, facing)
         snapshot.team = combatant.team
         if is_lobby:
-            combatant.snapshot_json = asdict(snapshot)
-            combatant.save(update_fields=["snapshot_json"])
+            store_seat(combatant, snapshot)
+            combatant.save(update_fields=SEAT_SNAPSHOT_FIELDS)
         state.combatants.append(snapshot)
     for seat_index in range(player_seats):
         BattleCombatant.objects.create(
@@ -2014,7 +2017,7 @@ def claim_seat(
         # point at, and the snapshot below is the whole figure.
         seat.character = character if character.pk else None
         seat.display_name = display_name
-        seat.snapshot_json = asdict(snapshot)
+        store_seat(seat, snapshot)
         seat.is_saved_character = bool(character_id)
         seat.is_ready = False
         # A ruling made on the seat while it stood empty named no figure,
@@ -2068,7 +2071,7 @@ def release_seat(
         # for the figure: an empty seat has nobody to play it, and goes back
         # to the AI until somebody claims it (#308, #211, #337).
         changed = _drop_seat_rulings(battle, seat)
-        seat.snapshot_json = {}
+        store_seat(seat, None)
         seat.display_name = _display_name_for(
             battle, words().services.open_seat.format(number=rank + 1)
         )
@@ -2209,7 +2212,9 @@ def _start_locked(battle: Battle) -> Battle:
         entry["q"], entry["r"] = position
         entry["facing"] = hexes.direction_towards(position, (0, 0))
         entries.append(entry)
-    state = tarmar_state({"arena_radius": arena_radius, "combatants": entries})
+    state = tarmar_state(
+        {"arena_radius": arena_radius, **lobby_snapshot(combatants, entries)}
+    )
     playable = _playable_state(battle, state)
     battle.status = Battle.STATUS_SETUP
     battle.state_json = dump_state(playable)

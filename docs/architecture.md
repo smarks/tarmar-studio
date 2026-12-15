@@ -2133,6 +2133,7 @@ erDiagram
         bool is_ready
         string control_mode "automatic or manual"
         json snapshot_json
+        json snapshot_additions_json "what the release before can't read"
     }
     BATTLEEVENT {
         int battle_id FK

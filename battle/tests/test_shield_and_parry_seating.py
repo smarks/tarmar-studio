@@ -8,14 +8,23 @@ both (tarmar-engine, ``CombatantState.shield_stops`` and
 
 from dataclasses import asdict
 
+from tarmar_engine.snapshot_baseline import FIELDS_BEFORE_ADDITIONS
+from tarmar_engine.state import FIGURE_ADDITIONS_KEY
+
 from battle.engine.state import CombatantState
-from battle.models import Battle
-from battle.persistence import TARMAR_PROFILE, load_state
+from battle.models import Battle, BattleCombatant
+from battle.persistence import ADDITIONS_FIELDS_KEY, TARMAR_PROFILE, load_state
 from battle.services import (
     advance_turn,
+    claim_seat,
     create_battle,
+    release_seat,
+    rename_combatant,
+    set_seat_ready,
     snapshot_character,
+    start_battle,
 )
+from battle.working_grants import engine_figures
 from characters.equipment import get_item
 from characters.skills import points_for_level
 from characters.weapon_skill import WEAPON_PARRY_SKILL
@@ -24,6 +33,8 @@ from common.test_helpers import BaseTestCase, create_character, make_beast
 #: The two fields, as a saved battle names them.
 SHIELD_STOPS = "shield_stops"
 WEAPON_PARRY_LEVEL = "weapon_parry_level"
+#: Every field of a figure the release before this one knows.
+KNOWN_BEFORE = FIELDS_BEFORE_ADDITIONS[CombatantState.__name__]
 
 CHAINMAIL = {"item_id": "chainmail", "quantity": 1, "equipped": True}
 LARGE_SHIELD = {"item_id": "large_shield", "quantity": 1}
@@ -192,9 +203,12 @@ class SavedBattlesTest(BaseTestCase):
 
     def test_a_battle_saved_before_the_fields_loads_and_replays(self):
         saved = self.battle.state_json
-        for entry in saved["combatants"]:
-            entry.pop(SHIELD_STOPS, None)
-            entry.pop(WEAPON_PARRY_LEVEL, None)
+        # The engine keeps both beside the figures, where the release before
+        # it passes them over.
+        self.assertEqual(
+            [set(held) for held in saved.pop(FIGURE_ADDITIONS_KEY).values()],
+            [{SHIELD_STOPS, WEAPON_PARRY_LEVEL}],
+        )
         self.battle.save(update_fields=["state_json"])
 
         knight = next(
@@ -218,12 +232,119 @@ class SavedBattlesTest(BaseTestCase):
             [event.message for event in first], [event.message for event in again]
         )
 
-    def test_a_stored_snapshot_with_both_fields_loads(self):
-        """A lobby seat stores every field of the snapshot (``asdict``)."""
-        entry = asdict(load_state(self.battle.state_json, TARMAR_PROFILE).combatants[0])
-        self.assertIn(SHIELD_STOPS, entry)
-        self.assertIn(WEAPON_PARRY_LEVEL, entry)
-        rebuilt = load_state(
-            {**self.battle.state_json, "combatants": [entry]}, TARMAR_PROFILE
+
+class SavedLobbiesTest(BaseTestCase):
+    """A lobby keeps both fields, and the release before still opens it.
+
+    That release refuses a figure with a field it doesn't know, so what the
+    engine has added since stays out of the figure's own snapshot.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.game_master = self.create_dm()
+        self.knight = create_character(
+            self.game_master,
+            name="Knight",
+            skills={WEAPON_PARRY_SKILL: points_for_level(2)},
+            equipment=[BROADSWORD, CHAINMAIL, LARGE_SHIELD],
         )
-        self.assertEqual(rebuilt.combatants[0].shield_stops, entry[SHIELD_STOPS])
+        self.held = {SHIELD_STOPS: own_stops("large_shield"), WEAPON_PARRY_LEVEL: 2}
+
+    def lobby(self, *, seated: bool) -> Battle:
+        """A lobby with one open seat, the knight and a beast already in it
+        when ``seated``, and generated fighters when not."""
+        return create_battle(
+            self.game_master,
+            name="Lobby",
+            count=0 if seated else 2,
+            seed=7,
+            character_ids=(self.knight.pk,) if seated else (),
+            beast_slugs=(make_beast().slug,) if seated else (),
+            player_seats=1,
+        )
+
+    def claimed(self) -> BattleCombatant:
+        """The knight, claimed into a lobby's open seat."""
+        battle = self.lobby(seated=False)
+        seat = battle.combatants.get(is_open_seat=True)
+        return claim_seat(
+            battle.pk, seat.pk, self.game_master, character_id=self.knight.pk
+        )
+
+    def figure(self, battle: Battle) -> CombatantState:
+        """The knight on the board of a started battle."""
+        state = load_state(battle.state_json, TARMAR_PROFILE)
+        return next(one for one in state.combatants if one.name == "Knight")
+
+    def test_no_seat_names_a_field_the_release_before_does_not_know(self):
+        for battle in (self.lobby(seated=True), self.claimed().battle):
+            rows = battle.combatants.exclude(snapshot_json={})
+            self.assertGreaterEqual(rows.count(), 2)
+            for row in rows:
+                with self.subTest(row=row.display_name):
+                    self.assertLessEqual(set(row.snapshot_json), KNOWN_BEFORE)
+
+    def test_what_it_does_not_know_is_kept_beside_and_reaches_the_board(self):
+        seat = self.claimed()
+        self.assertEqual(seat.snapshot_additions_json[ADDITIONS_FIELDS_KEY], self.held)
+        in_lobby = engine_figures(seat.battle)[seat.pk]
+        set_seat_ready(seat.battle_id, seat.pk, self.game_master, ready=True)
+        on_board = self.figure(start_battle(seat.battle_id))
+        for figure in (in_lobby, on_board):
+            self.assertEqual(
+                (figure.shield_stops, figure.weapon_parry_level),
+                tuple(self.held.values()),
+            )
+
+    def test_a_seat_given_up_keeps_nothing_of_its_figure(self):
+        seat = self.claimed()
+        released = release_seat(seat.battle_id, seat.pk, self.game_master)
+        released.refresh_from_db()
+        self.assertEqual(
+            (released.snapshot_json, released.snapshot_additions_json), ({}, {})
+        )
+
+    def test_a_figure_renamed_in_the_lobby_keeps_both(self):
+        seat = self.claimed()
+        rename_combatant(seat.battle_id, seat.pk, "Sir Knight")
+        figure = engine_figures(Battle.objects.get(pk=seat.battle_id))[seat.pk]
+        self.assertEqual(figure.name, "Sir Knight")
+        self.assertEqual(
+            (figure.shield_stops, figure.weapon_parry_level),
+            tuple(self.held.values()),
+        )
+
+    def test_a_seat_the_release_before_claimed_again_inherits_nothing(self):
+        """That release fills a seat and leaves the column it doesn't know."""
+        seat = self.claimed()
+        left = seat.snapshot_additions_json
+        release_seat(seat.battle_id, seat.pk, self.game_master)
+        archer = create_character(self.game_master, name="Archer")
+        seat = claim_seat(
+            seat.battle_id, seat.pk, self.game_master, character_id=archer.pk
+        )
+        seat.snapshot_additions_json = left
+        seat.save(update_fields=["snapshot_additions_json"])
+        figure = engine_figures(Battle.objects.get(pk=seat.battle_id))[seat.pk]
+        self.assertEqual(figure.name, "Archer")
+        self.assertEqual((figure.shield_stops, figure.weapon_parry_level), (0, 0))
+
+    def test_a_lobby_saved_before_the_fields_starts(self):
+        """The release before stored every field it had, set or not."""
+        seat = self.claimed()
+        for row in seat.battle.combatants.all():
+            figure = engine_figures(seat.battle)[row.pk]
+            row.snapshot_json = {
+                name: value
+                for name, value in asdict(figure).items()
+                if name in KNOWN_BEFORE
+            }
+            row.snapshot_additions_json = {}
+            row.save()
+        set_seat_ready(seat.battle_id, seat.pk, self.game_master, ready=True)
+        figure = self.figure(start_battle(seat.battle_id))
+        self.assertEqual((figure.shield_stops, figure.weapon_parry_level), (0, 0))
+        self.assertEqual(
+            figure.stops, own_stops("chainmail") + own_stops("large_shield")
+        )
