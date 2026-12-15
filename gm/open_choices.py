@@ -27,8 +27,9 @@ from django.core.exceptions import ImproperlyConfigured
 LINE_KEY = "line"
 ALREADY_SAID_KEY = "already_said"
 
-#: The bold, italic and code markers dropped before the words are matched, as the chat
-#: page's ``plainChoiceText`` drops them: "**any** other action" says it too.
+#: The bold, italic and code markers dropped before the words are matched, as
+#: the chat page's ``saysChoicesAreOpen`` drops them: "**any** other action"
+#: says it too.
 _EMPHASIS = re.compile(r"\*|__|`")
 
 

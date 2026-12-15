@@ -504,12 +504,14 @@ const OPEN_CHOICES_PHRASES = CHAT_CONFIG.openChoices || [];
 
 /**
  * Whether one line of a reply says the choices above it are open, read as
- * gm.open_choices.OpenChoices.says_choices_are_open reads it.
+ * gm.open_choices.OpenChoices.says_choices_are_open reads it: every emphasis
+ * and code marker is dropped (gm.open_choices.plain_words), where a button's
+ * own text keeps a `*` that is not emphasis (plainChoiceText).
  * @param {string} line - one line of the reply's markdown
  * @returns {boolean}
  */
 function saysChoicesAreOpen(line) {
-  const plain = plainChoiceText(line).toLowerCase();
+  const plain = line.replace(/\*|__|`/g, '').toLowerCase();
   return OPEN_CHOICES_PHRASES.some((phrase) => plain.includes(phrase));
 }
 
@@ -560,16 +562,20 @@ function parseChoicePrompt(markdown) {
   return texts.length >= 2 ? texts : [];
 }
 
+// `*text*` in italics: the pair hugs its text and stands clear of letters and
+// digits outside it, so the stars of "2*3 and 4*5" or "5 * 2" are no pair.
+const ITALIC_TEXT = /(^|[^\p{L}\p{N}*])\*([^\s*](?:[^*]*[^\s*])?)\*(?![\p{L}\p{N}*])/gu;
+
 /**
  * The option text as plain words: bold, italic and code markers the model
  * likes to wrap options in are dropped so neither the button nor the
- * transcript line reads `**Bribe the guard**`. The server drops the same ones
- * (gm.open_choices.plain_words).
+ * transcript line reads `**Bribe the guard**`. A `*` that is not emphasis
+ * stays: "Roll 2*3 dice" is what the player sends.
  * @param {string} text - one option's markdown
  * @returns {string}
  */
 function plainChoiceText(text) {
-  return text.replace(/\*|__|`/g, '').trim();
+  return text.replace(/\*\*|__|`/g, '').replace(ITALIC_TEXT, '$1$2').trim();
 }
 
 /**

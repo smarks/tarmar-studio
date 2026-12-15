@@ -140,6 +140,9 @@ class OpenChoicesTest(SimpleTestCase):
         """
         for already_said in (
             "Or anything else you can think of.",
+            "Is there anything else you'd like to do?",
+            "Is there anything else you’d like to do?",
+            "Feel free to suggest anything else.",
             "You may do something else.",
             "You can describe any *other* action.",
             "Any other approach is open to you.",
@@ -334,6 +337,7 @@ class RecordFigureTest(SimpleTestCase):
             "a bare list": menu,
             "a list the model says is open": f"{menu}\n\nOr anything else.",
             "bold numbers": "**1.** Rest\n**2**. Train",
+            "numbers with a leading zero": "01. Rest\n02. Train",
         }.items():
             with self.subTest(label):
                 self.assertEqual(

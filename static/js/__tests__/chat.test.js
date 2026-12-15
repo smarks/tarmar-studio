@@ -1188,6 +1188,7 @@ describe('parseChoicePrompt', () => {
             ['a phrase of the model\'s own, in any case', `${LIST}\nOR ELSE try the cellar.`],
             ['a phrase broken by bold markers', `${LIST}\n\n**Or** else, *your own way*.`],
             ['a phrase broken by italics', `${LIST}\n\nAny deed *at all* is yours.`],
+            ['a phrase broken by a stray star', `${LIST}\n\nAny deed* at all is yours.`],
             ['several such lines', `${LIST}\n\nOr else wait.\n\n${LINE}\n`],
         ])('are read past: %s', (_label, reply) => {
             expect(parseWithWords(reply)).toEqual(['Left', 'Right']);
@@ -1246,6 +1247,8 @@ describe('parseChoicePrompt', () => {
             'spaces inside the prose': `Look.${spaces}Think.\n1. A\n2. B`,
             'spaces between the options': `1. A\n${spaces}\n2. B`,
             'guard: spaces after the last option': `1. A\n2. B${spaces}`,
+            'guard: unpaired stars in the last option': `1. A\n2. ${'*a '.repeat(50000)}`,
+            'guard: a star before spaces in the last option': `1. A\n2. B *a${spaces}* C`,
             'a leading run of spaces': `${spaces}1. A\n2. B`,
         };
         for (const [label, reply] of Object.entries(crafted)) {
@@ -1387,6 +1390,29 @@ describe('choice bar', () => {
         expect(first.title).toBe(longOption);
         // A short label is not truncated and carries no title.
         expect(bar.querySelectorAll('.choice-btn')[1].title).toBe('');
+    });
+
+    // Emphasis is dropped; a star that is not emphasis is the option's own.
+    test.each([
+        ['Roll 2*3 dice', 'Roll 2*3 dice'],
+        ['Roll 2*3 and 4*5', 'Roll 2*3 and 4*5'],
+        ['Roll 5 * 2 or 6 * 3', 'Roll 5 * 2 or 6 * 3'],
+        ['Try 2*3 rooms in 5* inns', 'Try 2*3 rooms in 5* inns'],
+        ['Cut the *2 by 2*4 beam', 'Cut the *2 by 2*4 beam'],
+        ['Sell the *gear*', 'Sell the gear'],
+        ['*Sell* the *old gear*, 2*3 of it', 'Sell the old gear, 2*3 of it'],
+        ['**Bold** and `code`', 'Bold and code'],
+        ['***Both*** at once', 'Both at once'],
+    ])('labels and sends %j as %j', async (option, plain) => {
+        const bar = await streamChoiceReply(`Pick:\n1. ${option}\n2. Stay`);
+        const button = bar.querySelector('.choice-btn[data-choice="1"]');
+        expect(button.querySelector('.choice-label').textContent).toBe(plain);
+
+        fetch.mockResolvedValueOnce(doneFrameResponse('So be it.'));
+        button.click();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        const [, request] = fetch.mock.calls.find(([, init]) => init?.body?.includes('1. '));
+        expect(JSON.parse(request.body).message).toBe(`1. ${plain}`);
     });
 
     test('clicking an option sends its number and plain text, echoes it, and removes the bar', async () => {
