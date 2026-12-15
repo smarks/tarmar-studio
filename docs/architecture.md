@@ -1023,9 +1023,8 @@ battle fights another player's character as a copy and never seats its
 owner (#252 ruling 3): that line offers the AI, its default, or the maker,
 and `create_battle` refuses a player's battle that would seat another
 account. A Game Master's battle gives his player's character to its owner by
-default, which seats the owner when the battle starts; that default is the
-coordinator's reading of #337 over the words of #252 ruling 3 (2026-12-13),
-and is Spencer's to confirm. The setup page draws each entry's choices as
+default, which seats the owner when the battle starts: Spencer's choice of
+2026-12-15 (#252). The setup page draws each entry's choices as
 its "Played by" menu (#338), an autosave field posted to `setup-update` as
 `{"field": "plays", "index": n, "value": ...}` and held to the same
 `set_draft_entry_player` as the no-script form's `setup-entry-player`; an

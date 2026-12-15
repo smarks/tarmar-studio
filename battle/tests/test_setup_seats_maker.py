@@ -22,11 +22,11 @@ stands whoever plays the maker's own. Point 3 stands in a player's battle:
 another player's character is fought there only as a copy, nobody is
 seated in it, and its line offers only the AI or the maker, never the owner
 (``create_battle`` refuses a player's battle that would seat another
-account). In a Game Master's battle the coordinator's ruling of 2026-12-13
-gives his player's character to its owner by default, which seats the owner
-when the battle starts; he may give it to the AI, or play it himself,
-instead, and either leaves it unseated. That default is a reading of #337
-over point 3's words for a Game Master's table, and is Spencer's to confirm.
+account). In a Game Master's battle his player's character goes to its owner
+by default, which seats the owner when the battle starts; he may give it to
+the AI, or play it himself, instead, and either leaves it unseated. Spencer
+chose that default on 2026-12-15 (#252), replacing point 3 for a Game
+Master's battle.
 """
 
 from importlib import import_module
@@ -342,7 +342,7 @@ class GeneratedFightersStayUnseatedTest(BaseTestCase):
 class GameMasterSetupSeatsOnlyHisOwnTest(BaseTestCase):
     """A Game Master's table: his own seated to him (point 1); his player's
     to its owner by default, or unseated if he gives it to the AI or plays it
-    himself (the coordinator's reading of #337 over point 3, see above)."""
+    himself (Spencer's ruling of 2026-12-15, see above)."""
 
     def setUp(self):
         super().setUp()

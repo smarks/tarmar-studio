@@ -1176,12 +1176,12 @@ def offered_plays(
     give a generated fighter or a beast to the AI or play it by hand. The
     maker's own character goes to the maker or the AI. In a Game Master's
     battle his player's character goes to its owner, to him, or to the AI,
-    its owner by default, which seats the owner when the battle starts. That
-    default is the coordinator's reading of #337 over the words of #252
-    ruling 3 (2026-12-13), and is Spencer's to confirm. In a player's battle another player's character fights only as a copy
-    and seats nobody (Spencer's #252 ruling 3): the AI plays it, or the
-    maker does, since a copy writes to no record. Whoever takes an open
-    place plays it, so an open place offers nothing.
+    its owner by default, which seats the owner when the battle starts:
+    Spencer's choice of 2026-12-15 (#252). In a player's battle another
+    player's character fights only as a copy and seats nobody (Spencer's
+    #252 ruling 3): the AI plays it, or the maker does, since a copy writes
+    to no record. Whoever takes an open place plays it, so an open place
+    offers nothing.
 
     Args:
         kind: The entry's ``kind``.
