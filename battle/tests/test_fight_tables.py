@@ -288,6 +288,80 @@ class SpellTablesTest(SimpleTestCase):
         self.assertEqual(caster.mana, 0)
         return aim["payload"]["target_number"]
 
+    def _cast_at_hex(
+        self, target_hex: tuple[int, int], *aim_faces: int, **target_fields: object
+    ) -> tuple[BattleState, list[dict]]:
+        """A Fire Missile cast at a hex by figure 1, with figure 2 beside it."""
+        state = duel_state()
+        caster, target = state.by_id(1), state.by_id(2)
+        caster.mana = caster.max_mana = 1
+        caster.spells, caster.spell_skill_levels = ["fire_missile"], {"fire_missile": 1}
+        caster.chosen_spell, caster.chosen_target = "fire_missile", None
+        caster.chosen_letter = "r"
+        setattr(caster, "chosen_target_hex", target_hex)
+        for field, value in target_fields.items():
+            setattr(target, field, value)
+        events: list[dict] = []
+        engine.TurnRunner(
+            state, ScriptedRoller([[3, 3, 3], list(aim_faces), [4]]), events.append
+        ).cast_spell(caster)
+        self.assertEqual(caster.mana, 0, "the cost is the same")
+        return state, events
+
+    @staticmethod
+    def _struck(events: list[dict]) -> list[int]:
+        return [e["payload"]["target"] for e in events if e["event_type"] == "damage"]
+
+    def test_a_spell_may_be_aimed_at_any_hex_on_the_board(self):
+        """Spencer's ruling on #365."""
+        self.assertIn(
+            "any hex on the board, however far off and however many enemies there "
+            "are: an empty hex, a friend's, or your own",
+            prose(CASTING),
+        )
+        radius = duel_state().arena_radius
+        span = range(-radius, radius + 1)
+        board = [(q, r) for q in span for r in span if hexes.in_arena((q, r), radius)]
+        for target_hex in board:
+            _state, events = self._cast_at_hex(target_hex, 3, 3, 3)
+            (aim,) = [e for e in events if e["payload"].get("purpose") == "spell aim"]
+            self.assertEqual(aim["payload"].get("target_hex"), list(target_hex))
+            self.assertEqual(aim["payload"]["target_number"], 12, target_hex)
+
+    def test_whom_a_spell_aimed_at_a_hex_strikes(self):
+        (_, at_an_enemy), (_, at_a_hex) = body_rows(CASTING, "**Aim where you like.**")
+        self.assertEqual(at_an_enemy, "That enemy")
+        self.assertIn("friend, enemy or you, standing or unconscious", at_a_hex)
+        self.assertIn("If nobody is there, nobody", at_a_hex)
+        self.assertEqual(
+            WhenYourActionComesTest()._row_says("the hex you aimed a spell at"),
+            "The spell goes at that hex all the same",
+        )
+        for fields in ({}, {"team": "near"}, {"conscious": False}):
+            _state, events = self._cast_at_hex((1, 0), 3, 3, 3, **fields)
+            self.assertEqual(self._struck(events), [2], fields)
+        _state, events = self._cast_at_hex((0, 0), 3, 3, 3)
+        self.assertEqual(self._struck(events), [1], "the caster's own hex")
+        _state, events = self._cast_at_hex((-3, 0), 3, 3, 3)
+        self.assertEqual(self._struck(events), [], "the enemy beside it is not struck")
+        _state, events = self._cast_at_hex((1, 0), 6, 6, 6)
+        self.assertEqual(self._struck(events), [], "a miss strikes nobody")
+
+    def test_aiming_at_a_dodgers_hex_is_as_hard(self):
+        page = prose(CASTING)
+        self.assertIn("as hard to aim at the hex the target stands in", page)
+        self.assertIn("fallen unconscious no longer dodges", page)
+        targets = []
+        for fields in (
+            {},
+            {"dodging": True},
+            {"dodging": True, "conscious": False},
+        ):
+            _state, events = self._cast_at_hex((1, 0), 3, 3, 3, **fields)
+            (aim,) = [e for e in events if e["payload"].get("purpose") == "spell aim"]
+            targets.append(aim["payload"]["target_number"])
+        self.assertEqual(targets, [12, 12 - DODGE_DEX_CHECK_PENALTY, 12])
+
     def test_what_the_page_says_makes_no_difference_to_an_aim_makes_none(self):
         page = prose(CASTING)
         plain = self._aim_target()
@@ -514,7 +588,7 @@ class WhenYourActionComesTest(SimpleTestCase):
         return answer
 
     def test_the_table_has_the_rows_tested_here(self):
-        self.assertEqual(len(body_rows(ACTION_OPTIONS, self.HEADING)), 8)
+        self.assertEqual(len(body_rows(ACTION_OPTIONS, self.HEADING)), 9)
 
     def test_a_spell_at_a_fallen_enemy_goes_at_the_nearest(self):
         self.assertIn(

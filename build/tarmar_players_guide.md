@@ -1433,6 +1433,16 @@ Once the casting roll succeeds, a spell that must hit is aimed: roll **3d6 ≤ y
 | Missile, Ball, Bolt | Yes      |
 | Fatigue, Wound      | No       |
 
+**Aim where you like.** You may aim at an enemy or at any hex on the board,
+however far off and however many enemies there are: an empty hex, a friend's,
+or your own. The cost and the rolls are the same. What you aim at decides whom
+a Missile or a Bolt strikes when the aim roll succeeds:
+
+| You aim at | It strikes |
+| ---------- | ---------- |
+| An enemy   | That enemy |
+| A hex      | Whoever is in it when the spell lands: friend, enemy or you, standing or unconscious. If nobody is there, nobody |
+
 The aim roll is not an [attack roll](../../combat/action-options/attack-rolls). These change an attack and make no difference here:
 
 - how far away the target is
@@ -1440,7 +1450,8 @@ The aim roll is not an [attack roll](../../combat/action-options/attack-rolls). 
 - the target's DEX, and the bonus its shield gives against weapons
 - Blur
 
-**A target that takes DODGE** is harder to aim at: take 4 off the DEX you roll against. With DEX 12 you need 3d6 ≤ 8.
+**A target that takes DODGE** is harder to aim at: take 4 off the DEX you roll against. With DEX 12 you need 3d6 ≤ 8. It is as hard to aim at the hex the
+target stands in. A target that has fallen unconscious no longer dodges.
 
 A spell that forms and then misses has still cost its mana. A Missile or a Bolt that misses strikes nobody else.
 
@@ -1878,6 +1889,7 @@ the time you take it:
 | ----------------- | ----------- |
 | The enemy you chose to shoot is dead or unconscious | You shoot at the nearest enemy still conscious |
 | The enemy you chose for a spell is dead or unconscious | The spell goes at the nearest enemy still conscious |
+| Someone has come into the hex you aimed a spell at, or left it | The spell goes at that hex all the same |
 | The enemy you chose to strike is dead or unconscious | You strike the nearest enemy still conscious if one is next to you; if not, the blow is lost |
 | The enemy you chose to strike is no longer next to you | The blow is lost, even with another enemy beside you, unless the enemy took DISENGAGE (`n`): then you still strike at it, with the minus in [Disengaging](special-combat-situations#disengaging) |
 | The enemy you chose for a hand-to-hand strike is dead or unconscious | The strike is lost |

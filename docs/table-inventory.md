@@ -155,7 +155,9 @@ The special results of a casting roll are in the Game Master's rows below.
 | S8 | Aiming at a dodging figure | −4 to the DEX rolled against | `spells.DODGE_DEX_CHECK_PENALTY` | `casting-spells.md`, Aiming a Spell; `special-combat-situations.md`, Defending and Dodging | yes | Spencer's ruling, #372, 2026-12-15 |
 | S9 | What else changes the aim roll | Nothing: not range, side or rear, a shield, the target's DEX, Blur or Shield | `engine._resolve_cast` | `casting-spells.md`, Aiming a Spell | yes, #370 | unrecorded |
 | S9a | An aimed spell that misses | Has still cost its mana | `engine._resolve_cast` | `casting-spells.md`, Aiming a Spell | yes, #370 | Spencer, 2026-12-15 |
-| S10 | Aiming a spell at a hex | Not offered | `engine._resolve_cast` | no page | changing, #368 | Spencer, 2026-12-15 |
+| S10 | Aiming a spell at a hex | Any hex on the board, at any range, for Missile, Ball and Bolt; the same cost and rolls | `policy.aim_refusal`, `engine.cast_spell` | `casting-spells.md`, Aiming a Spell | yes, #365 | Spencer, 2026-12-15 |
+| S10a | Whom a Missile or Bolt aimed at a hex strikes | The living figure in the hex when it lands, whoever it is, or nobody. No other target is taken in its place | `engine._land_spell` | `casting-spells.md`, Aiming a Spell; `action-options.md`, When Your Action Comes | yes, #365 | marked, `spell_aimed_at_a_hex` |
+| S10b | A dodge in the hex aimed at | Counts as if the figure had been named; one fallen unconscious dodges nothing | `combat_math.dodge_against_spell` | `casting-spells.md`, Aiming a Spell | yes, #365 | marked, `spell_aimed_at_a_hex` |
 | S11 | Missile | 1d6, off Fatigue | `spells.SPELLS` | `spell-descriptions.md`, Spells in a Fight | yes, #370 | marked, `spell_magnitudes` |
 | S12 | Ball | 2d6 to one target, off Fatigue | `spells.SPELLS` | `spell-descriptions.md`, Elemental: an area, with no number | changing, #368 (D1) | marked, `spell_magnitudes` |
 | S13 | Ball's scatter on a miss | None | `engine._resolve_cast` | no page | changing, #368 | Spencer, 2026-12-15 |
