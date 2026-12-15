@@ -24,6 +24,7 @@ subject matter:
 import re
 import sys
 from pathlib import Path
+from unittest import skipUnless
 
 from django.conf import settings
 from django.test import SimpleTestCase
@@ -39,6 +40,7 @@ from reference.paths import PUBLIC_RULES_DIR
 from .rules_fixtures import (
     DEFAULT_CHARACTER_RULES,
     DEFAULT_EQUIPMENT_CATALOG,
+    DEFAULT_EQUIPMENT_RULES,
     DEFAULT_SKILL_RULES,
     seated_character_rules,
     seated_skill_rules,
@@ -292,7 +294,7 @@ class DerivedPoolFormulaTest(SimpleTestCase):
 
 
 class WeaponTableDocTest(SimpleTestCase):
-    """weapons.md's Damage and STR columns vs the equipment catalog.
+    """weapons.md's Damage, STR and Length columns vs the equipment catalog.
 
     Every row of every weapon table — the unrollable entries (club "Varies",
     cestus "By STR", torch "1d6 fire", lasso "Varies", bola "—") included,
@@ -353,6 +355,55 @@ class WeaponTableDocTest(SimpleTestCase):
                     int(str_cell),
                     f"{name}: str_req drifted between weapons.md and the catalog",
                 )
+
+    def _documented_lengths(self) -> dict[str, str | None]:
+        """Each weapon's length in the page's tables, by its catalog name.
+
+        ``None`` for a weapon the page gives no length: a "—", or a table with
+        no Length column, as Missile Weapons is.
+        """
+        markdown = WEAPONS_MD.read_text()
+        lengths: dict[str, str | None] = {}
+        for heading in self.WEAPON_TABLE_HEADINGS:
+            header, *rows = _table_rows(markdown, heading)
+            column = header.index("Length") if "Length" in header else None
+            for row in rows:
+                doc_name = self._doc_name(row[0])
+                cell = "—" if column is None else row[column]
+                lengths[self.NAME_OVERRIDES.get(doc_name, doc_name)] = (
+                    None if cell == "—" else cell.lower()
+                )
+        return lengths
+
+    def test_every_melee_weapon_has_a_length_and_no_other_has(self):
+        """Weapon reach (#369): a missile weapon and ammunition have none."""
+        lengths = self._documented_lengths()
+        for weapon in DEFAULT_EQUIPMENT_CATALOG.weapons.values():
+            is_melee = (
+                weapon.weapon_class is not None
+                and weapon.weapon_class not in DEFAULT_EQUIPMENT_RULES.missile_classes
+            )
+            with self.subTest(weapon=weapon.name):
+                self.assertIn(
+                    lengths[weapon.name],
+                    ("long", "medium", "short") if is_melee else (None,),
+                )
+
+    @skipUnless(
+        any(
+            getattr(weapon, "length", None)
+            for weapon in DEFAULT_EQUIPMENT_CATALOG.weapons.values()
+        ),
+        "the default canon gives no weapon lengths yet (#369)",
+    )
+    def test_every_documented_length_matches_the_catalog(self):
+        self.assertEqual(
+            self._documented_lengths(),
+            {
+                weapon.name: getattr(weapon, "length")
+                for weapon in DEFAULT_EQUIPMENT_CATALOG.weapons.values()
+            },
+        )
 
 
 class ArmourShieldTableDocTest(SimpleTestCase):

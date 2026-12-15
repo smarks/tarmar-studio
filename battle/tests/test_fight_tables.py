@@ -53,6 +53,7 @@ from characters.weapon_skill import (
     resolve_weapon_skill,
     weapon_skill_name,
 )
+from common.signed_numbers import signed
 from reference.markdown_tables import table_rows_under_heading
 from reference.paths import PUBLIC_RULES_DIR
 from reference.tests.test_rules_links import rendered_page, target_of
@@ -72,6 +73,7 @@ SITUATIONS = f"{ACTION_OPTIONS}/special-combat-situations"
 GRAPPLING = f"{ACTION_OPTIONS}/hand-to-hand-and-grappling"
 TURN_SEQUENCE = "combat/turn-sequence"
 INJURY = "characters/injury-thresholds-death"
+WEAPONS = "equipment/weapons"
 CASTING = "magic/casting-spells"
 SPELL_PAGE = "magic/spell-descriptions"
 
@@ -420,6 +422,162 @@ class SpellTablesTest(SimpleTestCase):
         caster.mana, caster.active_spells, caster.conscious = 9, ["blur"], False
         engine.TurnRunner(state, ScriptedRoller(), lambda _: None).phase_renew_spells()
         self.assertEqual(caster.active_spells, [])
+
+
+class WeaponLengthTest(SimpleTestCase):
+    """What long, medium and short weapons do, and STEP INSIDE (#369)."""
+
+    LENGTH, STEPPING = "## Weapon Length", "### Stepping Inside"
+    OPTION = "STEP INSIDE"
+
+    def setUp(self) -> None:
+        self.page = prose(SITUATIONS)
+
+    @staticmethod
+    def _armed(item_id: str, length: str) -> WeaponState:
+        """One of the catalog's weapons, of this length."""
+        weapon = services._catalog_weapon(item_id)
+        setattr(weapon, "length", length)
+        return weapon
+
+    def _to_hit(self, weapon: WeaponState, *, inside: bool, at: int = 2) -> int | None:
+        """The bonus of a blow with ``weapon``, or ``None`` for no blow."""
+        state = duel_state()
+        state.combatants.append(make_combatant(3, q=0, r=1))
+        striker, partner = state.by_id(1), state.by_id(2)
+        striker.weapon, striker.chosen_target = weapon, at
+        striker.chosen_letter = "j"
+        if inside:
+            striker.hth_with, partner.hth_with = [2], [1]
+        events = run_action(state, "_execute_option", striker, [10])
+        blows = [e["payload"] for e in events if "attack_roll" in e["payload"]]
+        return blows[0]["to_hit_bonus"] if blows else None
+
+    def test_what_each_length_does_at_each_distance(self):
+        rows = {row[0]: row[1:] for row in body_rows(SITUATIONS, self.LENGTH)}
+        weapons = {
+            "Long": self._armed("great_sword", "long"),
+            "Medium": self._armed("broadsword", "medium"),
+            "Short, or bare hands": self._armed("dagger", "short"),
+        }
+        self.assertEqual(set(rows), set(weapons))
+        for length, weapon in weapons.items():
+            outside, inside = rows[length]
+            with self.subTest(length=length):
+                self.assertEqual(outside, "Strikes as usual")
+                usual = self._to_hit(weapon, inside=False)
+                assert usual is not None
+                found = self._to_hit(weapon, inside=True)
+                if found is None:
+                    self.assertEqual(inside, "Can't strike anyone")
+                else:
+                    self.assertEqual(inside, f"{signed(found - usual)} to hit")
+
+    def test_a_long_weapon_inside_strikes_no_neighbour_either(self):
+        self.assertIn("or anyone else beside you", self.page)
+        sword = self._armed("great_sword", "long")
+        self.assertIsNotNone(self._to_hit(sword, inside=False, at=3))
+        self.assertIsNone(self._to_hit(sword, inside=True, at=3))
+        answers = [
+            answer
+            for situation, answer in body_rows(
+                ACTION_OPTIONS, "## When Your Action Comes"
+            )
+            if "before you could strike with a long weapon" in situation
+        ]
+        self.assertEqual(answers, ["The blow is lost"])
+
+    def test_a_long_weapon_inside_does_not_parry(self):
+        self.assertIn("nor a long weapon once you are in hand-to-hand", self.page)
+        bonuses = []
+        for length in ("medium", "long"):
+            defender = make_combatant(2, defending=True, hth_with=[1])
+            defender.weapon = self._armed("broadsword", length)
+            setattr(defender, "weapon_parry_level", 3)
+            bonuses.append(
+                combat_math.attack_numbers(make_combatant(1), defender).target_number
+            )
+        self.assertEqual(bonuses[0] - bonuses[1], 3)
+
+    def _option(self) -> str:
+        """The engine's key for STEP INSIDE."""
+        keys = [
+            key
+            for options in vars(engine.actions).values()
+            if isinstance(options, dict)
+            for key, name in options.items()
+            if name == self.OPTION
+        ]
+        self.assertTrue(keys, f"the engine has no {self.OPTION} yet")
+        return keys[0]
+
+    def _step(
+        self, state: BattleState, *faces: list[int], stepper_id: int = 1
+    ) -> tuple[int, bool]:
+        """A figure steps inside figure 2: the blows it drew, and if it is in."""
+        stepper = state.by_id(stepper_id)
+        stepper.chosen_letter, stepper.chosen_target = self._option(), 2
+        events = run_action(state, "_execute_option", stepper, *faces)
+        self.assertTrue(
+            all(
+                e["actor"] != stepper.name
+                for e in events
+                if "attack_roll" in e["payload"]
+            ),
+            "no attack is made with it",
+        )
+        return len(attacked(events)), stepper.hth_with == [2]
+
+    def _approach(self, **enemy_fields: object) -> BattleState:
+        """Figure 1 with a dagger in front of figure 2's Great Sword."""
+        state = duel_state()
+        state.by_id(1).weapon = self._armed("dagger", "short")
+        enemy = state.by_id(2)
+        enemy.weapon = self._armed("great_sword", "long")
+        for field, value in enemy_fields.items():
+            setattr(enemy, field, value)
+        return state
+
+    def test_stepping_inside_draws_a_blow_that_may_stop_it(self):
+        self.assertIn(
+            "| STEP INSIDE | Shift/still |",
+            re.sub(" +", " ", page_text(ACTION_OPTIONS)),
+        )
+        self.assertIn("If it misses, or your armour stops all of it", self.page)
+        self.assertIn("you are stopped and stay at weapon's length", self.page)
+        miss, hit = [2], [19]
+        self.assertEqual(self._step(self._approach(), miss), (1, True))
+        self.assertEqual(self._step(self._approach(), hit, [4, 4, 4]), (1, False))
+        armoured = self._approach()
+        armoured.by_id(1).stops = 60
+        self.assertEqual(self._step(armoured, hit, [4, 4, 4]), (1, True))
+
+    def test_when_the_enemy_gets_no_free_attack(self):
+        self.assertIn(
+            "if the enemy is down, unconscious or held in a grapple, if you aren't in "
+            "one of the hexes in front of it, or if it has already made one this turn",
+            self.page,
+        )
+        for fields in ({"prone": True}, {"grappled_by": 3}, {"facing": 0}):
+            with self.subTest(**fields):
+                state = self._approach(**fields)
+                state.combatants.append(make_combatant(3, q=2, r=0))
+                self.assertEqual(self._step(state), (0, True))
+        crowded = self._approach(facing=3)
+        second = make_combatant(3, q=1, r=-1)
+        second.weapon = self._armed("dagger", "short")
+        crowded.combatants.append(second)
+        self.assertIn(second.position, crowded.by_id(2).front_hexes)
+        self.assertEqual(self._step(crowded, [2]), (1, True))
+        self.assertEqual(self._step(crowded, stepper_id=3), (0, True))
+
+    def test_the_free_attack_counts_for_forced_retreat(self):
+        self.assertIn(
+            "The free attack counts for [Forced Retreat](#forced-retreat)", self.page
+        )
+        state = self._approach()
+        self._step(state, [19], [4, 4, 4])
+        self.assertTrue(state.by_id(2).dealt_physical_hit_this_turn)
 
 
 class FriendSpellsTest(SimpleTestCase):
@@ -922,7 +1080,7 @@ class WhenYourActionComesTest(SimpleTestCase):
         return answer
 
     def test_the_table_has_the_rows_tested_here(self):
-        self.assertEqual(len(body_rows(ACTION_OPTIONS, self.HEADING)), 9)
+        self.assertEqual(len(body_rows(ACTION_OPTIONS, self.HEADING)), 10)
 
     def test_a_spell_at_a_fallen_enemy_goes_at_the_nearest(self):
         self.assertIn(
@@ -949,7 +1107,7 @@ class WhenYourActionComesTest(SimpleTestCase):
 
     def test_a_shot_chosen_before_hand_to_hand_is_lost(self):
         self.assertEqual(
-            self._row_says("came into hand-to-hand with you"), "Your turn is lost"
+            self._row_says("before you could shoot or throw"), "Your turn is lost"
         )
         state = duel_state()
         archer, enemy = state.by_id(1), state.by_id(2)
@@ -1608,7 +1766,7 @@ class ThrownAndShieldTest(SimpleTestCase):
     """Spencer's rulings on D8, D9 and D18, #372."""
 
     def test_the_lance_is_for_a_mounted_fighter(self):
-        page = prose("equipment/weapons")
+        page = prose(WEAPONS)
         self.assertIn("The Cavalry Lance** is for a mounted fighter only", page)
         self.assertIn("nobody there has one in hand", page)
         mounted = {

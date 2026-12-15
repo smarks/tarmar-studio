@@ -17,8 +17,8 @@ public rules.
 - Pages are under `reference/content/public-rules/`. Engine places are under
   `tarmar_engine/`, unless they name `tarmar_rules` or a studio file.
 - **Agree** is *yes*; *yes, #370* where no page had the row until #370 wrote
-  it; *no* with the disagreement's number; *no page*; or *changing* with the
-  issue that is about to rewrite the row.
+  it; *no* with the disagreement's number; or *no page*. *Yes* with any other
+  issue's number: that issue changed the rule and the page together.
 - **Authority** is *page*; *Spencer* for his own ruling; *marked* for a reading
   still marked for Spencer, with its key in the engine's `house_rulings.py`; or
   *unrecorded* for a reading the engine makes that no page states and no
@@ -82,9 +82,9 @@ Every page here is in `combat/action-options/`.
 | A13 | Side and rear for a shot or throw | The same +2 and +4, at any range | `combat_math.attack_numbers` | `dex-adjustments.md`, Positional Advantage | yes, #370 | unrecorded |
 | A14 | Target down | +4 from every side: all its hexes are rear | `hexes.arc_to_hit_bonus` | `movement.md`, Facing; `dex-adjustments.md`, Positional Advantage | yes | page |
 | A14a | Distance and side of a figure of several hexes | Distance is between the two nearest hexes; front, side or rear is judged from the one hex its position is kept by | `combat_math.figure_distance`, `hexes.arc_of` | `dex-adjustments.md`, Positional Advantage | yes, #370 | unrecorded |
-| A15 | Hand-to-hand, bare hands or dagger | +4, both figures | `hexes.HTH_TO_HIT_BONUS` | `dex-adjustments.md`, Positional Advantage | yes | page |
-| A15a | A beast in hand-to-hand | Its own attack has neither the +4 nor the −4. A figure striking it with bare hands or a dagger has the +4 | `movement.in_hand_to_hand`, `engine.hth_strike` | `dex-adjustments.md`, Positional Advantage | yes, #370 | unrecorded |
-| A16 | Another weapon in hand-to-hand | −4, and no +4 | `hexes.RANGE_ZERO_TO_HIT` | `dex-adjustments.md`, Your Conditions | yes | page |
+| A15 | Hand-to-hand, bare hands or a short weapon | +4, both figures | `hexes.HTH_TO_HIT_BONUS` | `dex-adjustments.md`, Positional Advantage | yes | page |
+| A15a | A beast in hand-to-hand | Its own attack has neither the +4 nor the −4. A figure striking it with bare hands or a short weapon has the +4 | `movement.in_hand_to_hand`, `engine.hth_strike` | `dex-adjustments.md`, Positional Advantage | yes, #370 | unrecorded |
+| A16 | A medium weapon in hand-to-hand | −4, and no +4 | `hexes.RANGE_ZERO_TO_HIT` | `dex-adjustments.md`, Your Conditions | yes | page |
 | A17 | Thrown range | −1 a hex | `hexes.thrown_range_penalty` | `dex-adjustments.md`, Range (Thrown Weapons) | yes | page |
 | A18 | Missile range | 0 to 2 megahexes, then −1 for each 2 more | `hexes.missile_range_penalty` | `dex-adjustments.md`, Range (Missile Weapons) | yes | page |
 | A19 | How many hexes a megahex of range is | 3, rounded up: hexes 1–6 are 0, 7–12 −1, 13–18 −2, 19–24 −3 | `hexes.HEXES_PER_MEGAHEX_STEP` | `dex-adjustments.md`, Range (Missile Weapons) | yes, #370 | marked, `megahex_step` |
@@ -93,7 +93,9 @@ Every page here is in `combat/action-options/`.
 | A22 | Being hurt | −1 or −2 (H2) | `reactions.injury_penalty` | `injury-thresholds-death.md` | yes | Spencer's ruling, #372, 2026-12-15 |
 | A23 | Blur on the target | −2 to hit | `spells.SPELLS` | `spell-descriptions.md`, Spells in a Fight | yes, #370 | marked, `spell_magnitudes` |
 | A24 | Shield (Protection) on the target | +1 to the Target Number | `spells.SPELLS` | `spell-descriptions.md`, Spells in a Fight | yes, #370 | marked, `spell_magnitudes` |
-| A25 | Weapon length and reach | Nothing: every melee weapon strikes the next hex | `engine.melee_attack` | `weapons.md`, Pole Weapons gives lengths and no rule | changing, #369 | Spencer, 2026-12-15 |
+| A25 | Each weapon's length | Long, medium or short for a melee weapon, bare hands short, and none for a missile weapon or a beast | the catalog's `length` | `weapons.md`, every table; `special-combat-situations.md`, Weapon Length | yes, #369 | marked, weapon-reach interface |
+| A25a | What each length does | At weapon's length nothing changes. In hand-to-hand a long weapon strikes nobody, a medium one is A16 and a short one A15 | release that brings #369 | `special-combat-situations.md`, Weapon Length | yes, #369 | Spencer, #369, 2026-12-15 |
+| A25b | A blow chosen with a long weapon before the enemy came in | Lost | release that brings #369 | `action-options.md`, When Your Action Comes; `hand-to-hand-and-grappling.md`, Hands Free or a Dagger | yes, #369 | marked, weapon-reach interface |
 | A26 | Rate of fire and reloading | A second shot at the bow's adjDEX; a crossbow every 2nd or 3rd turn, quicker at its adjDEX | `weapons.missile_rate_from_note` | `weapons.md`, Missile Weapons | yes | page; that it reloads during other options is marked, `reload_alongside_other_options` |
 | A27 | One Last Shot | One shot, with any bow at any DEX; another only after starting a turn with no enemy engaging you | `engine.missile_attack` | `action-options.md`, When Your Action Comes | yes, #370 | marked, `one_last_shot_per_engagement`; one arrow whatever the DEX is unrecorded |
 | A28 | Engaged before shooting | Takes One Last Shot with a loaded bow, sling or crossbow not yet used for it. Otherwise Defends: always so for a figure about to throw, or with an unloaded crossbow | `engine.missile_attack`, `weapons.has_last_shot` | `action-options.md`, When Your Action Comes | yes, #370 | unrecorded |
@@ -206,6 +208,8 @@ public page states is given; everything else is *Game Master's*.
 | R1 | Way into hand-to-hand | Enemy down, from its rear, its back to a wall, slower by movement modifier, or agreed | `combat_math.hth_entry_reason` | `special-combat-situations.md`, Hand-to-Hand Combat | yes | page; side by side is Spencer's ruling, #372, 2026-12-15 |
 | R2 | What counts as a wall | The edge of the board | `combat_math.hth_entry_reason` | `special-combat-situations.md`, Hand-to-Hand Combat | yes, #370 | marked, `arena_edge_is_a_wall` |
 | R3 | What counts as agreeing | Both closing, both bare-handed, or the Game Master says so | `combat_math.hth_entry_reason` | `special-combat-situations.md`, Hand-to-Hand Combat | yes, #370 | marked, `hth_by_agreement`; the Game Master's part is Spencer's |
+| R1a | Stepping inside a longer weapon | The turn's action, with none of R1's conditions and no attack. The enemy has one free melee attack; damage stops the step, and otherwise the two are in hand-to-hand | release that brings #369 | `special-combat-situations.md`, Stepping Inside | yes, #369 | Spencer, #369, 2026-12-15: the longer weapon strikes first; the rest is marked, weapon-reach interface |
+| R1b | Who gets that free attack | An enemy that is standing, conscious and not held, with the figure in one of its front hexes, once a turn | release that brings #369 | `special-combat-situations.md`, Stepping Inside | yes, #369 | marked, weapon-reach interface |
 | R4 | Bare-handed strike | Striking row, no weapon skill, +4 | `engine.hth_strike` | `hand-to-hand-and-grappling.md`, Unarmed Strikes | yes | page |
 | R5 | Grapple | Attack roll on the Flexible / Snare row, no skill, +4; a hit holds | `engine.attempt_grapple` | `hand-to-hand-and-grappling.md`, Initiating a Grapple | yes | page |
 | R6 | Natural 20 to grapple | Holds, and the target is off-balance; no confirm | `engine.attempt_grapple` | `hand-to-hand-and-grappling.md`, Initiating a Grapple | yes | page |

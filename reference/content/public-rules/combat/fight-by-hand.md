@@ -66,6 +66,8 @@ three turns this way.
 
 | What you need | Where it is |
 | ------------- | ----------- |
+| What a long, medium or short weapon can do | [Weapon Length](../action-options/special-combat-situations#weapon-length) |
+| Getting inside a longer weapon, and the blow it costs | [Stepping Inside](../action-options/special-combat-situations#stepping-inside) |
 | Who may close with whom | [Hand-to-Hand Combat](../action-options/special-combat-situations#hand-to-hand-combat) |
 | Bare-handed damage | [Bare-Handed Damage by STR](../action-options/special-combat-situations#bare-handed-damage-by-str) |
 | Punches and kicks | [Unarmed Strikes](../action-options/hand-to-hand-and-grappling#unarmed-strikes) |

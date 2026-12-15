@@ -25,6 +25,7 @@
 | m      | CHANGE WEAPON  | Shift/still | Drop current, ready new non-missile        |
 | n      | DISENGAGE      | Shift/still | Move 1 hex any direction instead of attack |
 | o      | ATTEMPT HTH    | Shift/still | Close with an enemy beside you, hands free or dagger  |
+|        | STEP INSIDE    | Shift/still | Get inside a longer weapon than yours; its holder strikes first |
 | p      | STAND UP       | Still       | Rise from prone/kneeling (entire turn)     |
 | q      | PICK UP WEAPON | Still       | Drop yours, grab from hex/adjacent         |
 | r      | CAST SPELL     | Shift/still | Attempt any spell                          |
@@ -47,9 +48,11 @@ and done in the same turn, and fight hand-to-hand, or sheathe it with
 SHEATHE WEAPON (`w`, or `x` in hand-to-hand). Sheathing keeps the weapon
 but takes your action for the turn. Casting a spell in hand-to-hand with a
 weapon in hand drops the weapon, free, and casts, unless the spell needs no
-gestures. If you keep it, your attack on an enemy in hand-to-hand with you
-is a melee attack with the weapon you hold, at range zero, −4 to hit, without the HTH +4 (which is for
-bare hands and daggers). Held in a grapple, you have no such attack. See
+gestures. If you keep a medium weapon, your attack on an enemy in hand-to-hand
+with you is a melee attack with it at −4 to hit, without the HTH +4 (which is
+for bare hands and short weapons). If you keep a long one, you can't strike.
+[Weapon Length](special-combat-situations#weapon-length) has the table. A cestus
+is a short weapon, and counts here as a dagger does. Held in a grapple, you have no such attack. See
 [Hand-to-Hand & Grappling](hand-to-hand-and-grappling).
 
 ## When Your Action Comes
@@ -66,6 +69,7 @@ the time you take it:
 | The enemy you chose to strike is no longer next to you | The blow is lost, even with another enemy beside you, unless the enemy took DISENGAGE (`n`): then you still strike at it, with the minus in [Disengaging](special-combat-situations#disengaging) |
 | The enemy you chose for a hand-to-hand strike is dead or unconscious | The strike is lost |
 | An enemy came into hand-to-hand with you before you could shoot or throw | Your turn is lost |
+| An enemy came into hand-to-hand with you before you could strike with a long weapon | The blow is lost |
 | An enemy engaged you before you could shoot a loaded bow, sling or crossbow | You take ONE LAST SHOT if you still have it; if not, you DEFEND |
 | An enemy engaged you before you could throw, or before you could shoot a crossbow that is not loaded | You DEFEND |
 

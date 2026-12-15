@@ -1917,6 +1917,7 @@ nobody is hurt.
 | m      | CHANGE WEAPON  | Shift/still | Drop current, ready new non-missile        |
 | n      | DISENGAGE      | Shift/still | Move 1 hex any direction instead of attack |
 | o      | ATTEMPT HTH    | Shift/still | Close with an enemy beside you, hands free or dagger  |
+|        | STEP INSIDE    | Shift/still | Get inside a longer weapon than yours; its holder strikes first |
 | p      | STAND UP       | Still       | Rise from prone/kneeling (entire turn)     |
 | q      | PICK UP WEAPON | Still       | Drop yours, grab from hex/adjacent         |
 | r      | CAST SPELL     | Shift/still | Attempt any spell                          |
@@ -1939,9 +1940,11 @@ and done in the same turn, and fight hand-to-hand, or sheathe it with
 SHEATHE WEAPON (`w`, or `x` in hand-to-hand). Sheathing keeps the weapon
 but takes your action for the turn. Casting a spell in hand-to-hand with a
 weapon in hand drops the weapon, free, and casts, unless the spell needs no
-gestures. If you keep it, your attack on an enemy in hand-to-hand with you
-is a melee attack with the weapon you hold, at range zero, −4 to hit, without the HTH +4 (which is for
-bare hands and daggers). Held in a grapple, you have no such attack. See
+gestures. If you keep a medium weapon, your attack on an enemy in hand-to-hand
+with you is a melee attack with it at −4 to hit, without the HTH +4 (which is
+for bare hands and short weapons). If you keep a long one, you can't strike.
+[Weapon Length](special-combat-situations#weapon-length) has the table. A cestus
+is a short weapon, and counts here as a dagger does. Held in a grapple, you have no such attack. See
 [Hand-to-Hand & Grappling](hand-to-hand-and-grappling).
 
 ### When Your Action Comes
@@ -1958,6 +1961,7 @@ the time you take it:
 | The enemy you chose to strike is no longer next to you | The blow is lost, even with another enemy beside you, unless the enemy took DISENGAGE (`n`): then you still strike at it, with the minus in [Disengaging](special-combat-situations#disengaging) |
 | The enemy you chose for a hand-to-hand strike is dead or unconscious | The strike is lost |
 | An enemy came into hand-to-hand with you before you could shoot or throw | Your turn is lost |
+| An enemy came into hand-to-hand with you before you could strike with a long weapon | The blow is lost |
 | An enemy engaged you before you could shoot a loaded bow, sling or crossbow | You take ONE LAST SHOT if you still have it; if not, you DEFEND |
 | An enemy engaged you before you could throw, or before you could shoot a crossbow that is not loaded | You DEFEND |
 
@@ -2277,7 +2281,7 @@ or the **defender's Target Number** (see [Attack Rolls](../attack-rolls)). All a
 | Crossbow fired from prone | +1 |
 | Waiting for an opening (1 turn) | +1 |
 | Waiting for an opening (2+ turns) | +2 |
-| HTH combat, bare hands or dagger | +4 (both) |
+| HTH combat, bare hands or a short weapon | +4 (both) |
 
 The side and rear bonuses count for a shot or a throw as they do for a blow,
 at any range.
@@ -2287,7 +2291,10 @@ nearest hexes. Judge front, side or rear from its main hex, the one its
 position is marked by.
 
 **A beast in hand-to-hand** attacks as it always does, with no +4 and no −4. A
-figure striking it with bare hands or a dagger has the +4.
+figure striking it with bare hands or a short weapon has the +4.
+
+**A long weapon in hand-to-hand** can't strike at all: see
+[Weapon Length](../special-combat-situations#weapon-length).
 
 ### Target Conditions (subtract from attacker's to-hit roll)
 
@@ -2305,7 +2312,7 @@ figure striking it with bare hands or a dagger has the +4.
 | --------- | ------ |
 | In shadow hex or firing through shadow | −6 |
 | Two-weapon fighting | −4 on both |
-| Melee attack in HTH with a weapon other than a dagger (range zero; no HTH +4) | −4 |
+| Melee attack in HTH with a medium weapon (no HTH +4) | −4 |
 | Sweeping blow (all 3 front hexes) | −4 |
 | Standing in fire | −2 |
 | Standing on a body | −2 |
@@ -2358,7 +2365,8 @@ armour's:
 - Faster enemies (higher adjDEX) can still strike
 - Slower enemies attack at penalty = difference in adjDEX
 - That attack is an ordinary melee attack, even from an enemy in HTH with
-  someone else: no range-zero −4, no HTH +4
+  someone else: no −4 and no +4 for HTH. Such an enemy can't make it with a
+  long weapon
 
 **From HTH (option v):**
 
@@ -2372,9 +2380,54 @@ armour's:
 - Success leaves every enemy you were in HTH with, even if there is no empty
   hex to move to, and none of them gets a strike at you as you go
 
+### Weapon Length
+
+Two fighters next to each other are either at weapon's length or inside it.
+Inside is [hand-to-hand](#hand-to-hand-combat), and anything else is weapon's
+length. The [weapon tables](../../../equipment/weapons) say whether yours is
+long, medium or short.
+
+| Your weapon | At weapon's length | Inside, in hand-to-hand |
+| ----------- | ------------------ | ----------------------- |
+| Long | Strikes as usual | Can't strike anyone |
+| Medium | Strikes as usual | −4 to hit |
+| Short, or bare hands | Strikes as usual | +4 to hit |
+
+With a long weapon inside, you can't strike the enemy who is in hand-to-hand
+with you or anyone else beside you, and you can't parry with it. You can drop
+it, which is free, and strike bare-handed at +4 in the same turn, or use your
+action to draw a dagger, sheathe the weapon or disengage.
+
+Whatever moves the two of you apart puts you back at weapon's length: one of
+you disengages, or is driven back in Forced Retreat.
+
+#### Stepping Inside
+
+If an enemy next to you has a longer weapon than yours, you can try to step
+inside it. Choose **STEP INSIDE** as your action. It needs none of the
+conditions for [hand-to-hand](#hand-to-hand-combat), and you make no attack
+with it.
+
+1. The enemy gets a free melee attack at you as you come: an ordinary attack
+   roll, at weapon's length. It still has its own action this turn.
+2. If that blow does you any damage, you are stopped and stay at weapon's
+   length.
+3. If it misses, or your armour stops all of it, the two of you are in
+   hand-to-hand.
+
+There is no free attack, and you are simply inside, if the enemy is down,
+unconscious or held in a grapple, if you aren't in one of the hexes in front of
+it, or if it has already made one this turn.
+
+The free attack counts for [Forced Retreat](#forced-retreat) like any other
+blow. Going into hand-to-hand in one of the other ways draws none.
+
+A beast's teeth and claws have no length. A beast can't step inside, and nobody
+can step inside a beast. Use the other ways in.
+
 ### Hand-to-Hand Combat
 
-A figure may go into hand-to-hand with an enemy beside it if:
+Other than by [stepping inside](#stepping-inside), a figure may go into hand-to-hand with an enemy beside it if:
 
 - Enemy has back to wall
 - Enemy is down, prone, or kneeling
@@ -2391,14 +2444,15 @@ Two of those need a word more:
 | Back to a wall | A wall, or the edge of the battle board, in the hex directly behind the enemy |
 | Enemy agrees | Both of you choose to close with each other this turn; or neither of you has anything in hand; or the Game Master says so |
 
-**Both combatants get +4 DEX adjustment** on bare-handed and dagger strikes.
+**Both combatants get +4 DEX adjustment** on strikes with bare hands or a short
+weapon: a dagger or a cestus.
 
-Hand-to-hand takes hands free or a dagger in hand. A figure holding any
+Hand-to-hand takes hands free or a short weapon in hand. A figure holding any
 other weapon drops it (free, in the same turn) or sheathes it with SHEATHE
 WEAPON (`w`, or `x` in hand-to-hand), which keeps the weapon but takes its
-action for the turn, to fight hand-to-hand; one
-that keeps it makes a melee attack with the weapon it holds, at range zero,
-−4 to hit, with no +4. See [Hand-to-Hand & Grappling](../hand-to-hand-and-grappling#hands-free-or-a-dagger).
+action for the turn, to fight hand-to-hand. One that keeps a medium weapon
+makes a melee attack with it at −4 to hit, with no +4. One that keeps a long
+weapon can't strike. See [Hand-to-Hand & Grappling](../hand-to-hand-and-grappling#hands-free-or-a-dagger).
 
 #### Bare-Handed Damage by STR
 
@@ -2440,8 +2494,8 @@ skill adds to a Defend made with a melee weapon in hand:
 It counts against everything a Defend does: a weapon's blow, a bare-handed
 strike or an attempt to grapple you. What matters is the weapon you are holding
 when the blow comes. One you could throw, such as a dagger or a spear, will do.
-Bare hands won't, nor will a bow or any other missile weapon. It adds nothing
-to a Dodge, or while you are held in a grapple.
+Bare hands won't, nor will a bow or any other missile weapon, nor a long weapon
+once you are in hand-to-hand. It adds nothing to a Dodge, or while you are held in a grapple.
 
 ### Forced Retreat
 
@@ -2490,10 +2544,15 @@ You may go into hand-to-hand with an enemy beside you — the HTH option `o`
 **ATTEMPT HTH** from [Action Options](../../action-options) — only if one of
 these holds: the enemy has their back to a wall, is down/prone/kneeling, has
 a lower movement modifier than you, you're attacking from their rear, or they
-simply agree. You stay side by side, each in your own hex. Once you are in
+simply agree. If their weapon is longer than yours you may also
+[step inside it](../special-combat-situations#stepping-inside), whatever they are
+doing. You stay side by side, each in your own hex. Once you are in
 hand-to-hand, **both combatants get +4** to their to-hit rolls with bare hands
 or a dagger (see [DEX Adjustments](../dex-adjustments)) — grappling range cuts
 both ways.
+
+**A cestus** is a short weapon like a dagger. What this page says of a dagger in
+your hand goes for a cestus too.
 
 A **CHARGE ATTACK** (option `b`) can end the same way, as **CHARGE ATTACK
 (HTH)**: the charge jogs in and its attack is a hand-to-hand **strike** with
@@ -2512,11 +2571,13 @@ any other weapon, you have three choices:
 - **Sheathe it** with **SHEATHE WEAPON** (`w`, or `x` in hand-to-hand).
   Sheathing keeps the weapon but takes your action for the turn. A figure held in a grapple is not
   offered it.
-- **Keep it.** With an enemy in hand-to-hand with you, your attack is **a
-  melee attack with the weapon you hold, at range zero, −4 to hit** (see
-  [DEX Adjustments](../dex-adjustments)). The HTH +4 is for bare hands and
-  daggers, so it does not offset the −4. An attack at an enemy no longer
-  beside you, as when you strike at one stepping away with DISENGAGE, is an
+- **Keep it.** What it can do depends on its
+  [length](../special-combat-situations#weapon-length). With a **long** weapon
+  you can't strike anyone. With a **medium** one, your attack on an enemy in
+  hand-to-hand with you is **a melee attack with the weapon you hold, −4 to
+  hit** (see [DEX Adjustments](../dex-adjustments)). The HTH +4 is for bare
+  hands and daggers, so it does not offset the −4. An attack at an enemy no
+  longer beside you, as when you strike at one stepping away with DISENGAGE, is an
   ordinary melee attack: no −4 and no +4.
 
 The choice is yours each time. Held in a grapple, you have no such attack:
@@ -2528,18 +2589,17 @@ cast, as for a strike.
 
 The same holds when an enemy comes into hand-to-hand with you. You do not
 keep your sword and punch beside it: to strike bare-handed you drop the
-sword first (free); otherwise your attack is a melee attack with it at range
-zero, at −4. What you chose before the enemy came in plays out like this:
+sword first (free). Keep it and your attack is a melee attack with it at −4,
+or nothing at all if it is a long one. What you chose before the enemy came in plays out like this:
 
-- **A melee attack** with a weapon other than a dagger is not lost: it is
-  made at range zero, at −4. With a dagger it is a dagger strike, with the
-  HTH +4.
+- **A melee attack** with a medium weapon is made at −4. With a dagger it is a
+  dagger strike, with the HTH +4. With a long weapon it is lost.
 - **A missile shot** (MISSILE ATTACK with a bow, sling, crossbow or thrown
   weapon, or ONE LAST SHOT) is refused, and your turn is lost.
 - **READY WEAPON, CHANGE WEAPON or PICK UP WEAPON** still readies the
-  weapon. If it is not a dagger, on later turns you may make a melee attack
-  with it at range zero, at −4, or drop it, free; a dagger strikes with the
-  HTH +4.
+  weapon. On later turns a medium one makes a melee attack at −4 and a dagger
+  strikes with the HTH +4. A long one can't strike. You may drop any of them,
+  free.
 - **DISENGAGE** (`n`) is made as the hand-to-hand DISENGAGE (`v`): roll
   4d6 ≤ DEX. On a success you step to an adjacent empty hex and are out of
   hand-to-hand; on a failure you stay in close.
@@ -2743,6 +2803,8 @@ three turns this way.
 
 | What you need | Where it is |
 | ------------- | ----------- |
+| What a long, medium or short weapon can do | [Weapon Length](../action-options/special-combat-situations#weapon-length) |
+| Getting inside a longer weapon, and the blow it costs | [Stepping Inside](../action-options/special-combat-situations#stepping-inside) |
 | Who may close with whom | [Hand-to-Hand Combat](../action-options/special-combat-situations#hand-to-hand-combat) |
 | Bare-handed damage | [Bare-Handed Damage by STR](../action-options/special-combat-situations#bare-handed-damage-by-str) |
 | Punches and kicks | [Unarmed Strikes](../action-options/hand-to-hand-and-grappling#unarmed-strikes) |
@@ -2806,6 +2868,11 @@ left.
 Mara starts 2 hexes from Garrick, and Tess 8 hexes from Ivo. Weigh what each
 carries: Mara has 45 lbs on STR 16, and Garrick 60 lbs on STR 13. Both are
 Overloaded, so neither can do more than walk 1 hex a turn.
+
+Mara's Great Sword is a long weapon and Garrick's Broadsword a medium one. They
+fight at weapon's length from start to finish, so
+[length](../action-options/special-combat-situations#weapon-length) changes none
+of the numbers below. Garrick could have tried to step inside.
 
 Worked out once, before anyone rolls:
 
@@ -2950,33 +3017,37 @@ MU (Monetary Unit) is the standard measure of value. In most regions, 1 MU = 1 g
 
 **Legend:** †† = May be thrown | † = Two-handed weapon
 
+**Length** is how far a weapon reaches in a melee: what each length can do is in
+[Weapon Length](../../combat/action-options/special-combat-situations#weapon-length).
+Bare hands are Short. Missile weapons have no length.
+
 ### Knives and Swords
 
-| Weapon                   | Damage | STR | Cost | Wt (lbs) |
-| ------------------------ | ------ | --- | ---- | -------- |
-| Dagger††                 | 1d6−1  | —   | 10   | 0.2      |
-| Rapier                   | 1d6    | 9   | 40   | 1.0      |
-| Saber                    | 2d6−2  | 10  | 50   | 3.0      |
-| Shortsword               | 2d6−1  | 11  | 60   | 4.0      |
-| Broadsword               | 2d6    | 12  | 80   | 5.0      |
-| Bastard Sword (1 hand)   | 2d6+1  | 13  | 100  | 7.0      |
-| Bastard Sword (2 hands)† | 3d6−2  | 13  | 100  | 7.0      |
-| 2-Handed Sword†          | 3d6−1  | 14  | 120  | 10.0     |
-| Great Sword†             | 3d6+1  | 16  | 150  | 15.0     |
+| Weapon                   | Damage | STR | Cost | Wt (lbs) | Length |
+| ------------------------ | ------ | --- | ---- | -------- | ------ |
+| Dagger††                 | 1d6−1  | —   | 10   | 0.2      | Short  |
+| Rapier                   | 1d6    | 9   | 40   | 1.0      | Medium |
+| Saber                    | 2d6−2  | 10  | 50   | 3.0      | Medium |
+| Shortsword               | 2d6−1  | 11  | 60   | 4.0      | Medium |
+| Broadsword               | 2d6    | 12  | 80   | 5.0      | Medium |
+| Bastard Sword (1 hand)   | 2d6+1  | 13  | 100  | 7.0      | Medium |
+| Bastard Sword (2 hands)† | 3d6−2  | 13  | 100  | 7.0      | Long   |
+| 2-Handed Sword†          | 3d6−1  | 14  | 120  | 10.0     | Long   |
+| Great Sword†             | 3d6+1  | 16  | 150  | 15.0     | Long   |
 
 ### Axes/Hammers/Maces
 
-| Weapon        | Damage | STR | Cost | Wt (lbs) |
-| ------------- | ------ | --- | ---- | -------- |
-| Club††        | Varies | —   | 10   | 3+       |
-| Hatchet††     | 1d6    | 9   | 15   | 2.0      |
-| Hammer††      | 1d6+1  | 10  | 25   | 4.0      |
-| Mace††        | 2d6−1  | 11  | 40   | 6.0      |
-| Small Ax      | 1d6+2  | 11  | 30   | 5.0      |
-| War Ax        | 2d6    | 12  | 60   | 8.0      |
-| Morningstar   | 2d6+1  | 13  | 100  | 12.0     |
-| Great Hammer† | 2d6+2  | 14  | 110  | 16.0     |
-| Battle Axe†   | 3d6    | 15  | 130  | 22.0     |
+| Weapon        | Damage | STR | Cost | Wt (lbs) | Length |
+| ------------- | ------ | --- | ---- | -------- | ------ |
+| Club††        | Varies | —   | 10   | 3+       | Medium |
+| Hatchet††     | 1d6    | 9   | 15   | 2.0      | Medium |
+| Hammer††      | 1d6+1  | 10  | 25   | 4.0      | Medium |
+| Mace††        | 2d6−1  | 11  | 40   | 6.0      | Medium |
+| Small Ax      | 1d6+2  | 11  | 30   | 5.0      | Medium |
+| War Ax        | 2d6    | 12  | 60   | 8.0      | Medium |
+| Morningstar   | 2d6+1  | 13  | 100  | 12.0     | Medium |
+| Great Hammer† | 2d6+2  | 14  | 110  | 16.0     | Long   |
+| Battle Axe†   | 3d6    | 15  | 130  | 22.0     | Long   |
 
 ### Missile Weapons
 
@@ -2994,16 +3065,16 @@ MU (Monetary Unit) is the standard measure of value. In most regions, 1 MU = 1 g
 
 ### Pole Weapons
 
-| Weapon              | Damage | STR | Cost | Wt (lbs) | Notes               |
-| ------------------- | ------ | --- | ---- | -------- | ------------------- |
-| Javelin††           | 1d6−1  | 9   | 20   | 3.0      | Too short for 2-hex |
-| Spear††             | 1d6    | 11  | 40   | 6.0      | 2-2.5 yards         |
-| Spear (2 hands)††,† | 1d6+1  | 11  | 40   | 6.0      | 2-2.5 yards         |
-| Halberd†            | 2d6    | 13  | 70   | 16.0     | 2-2.5 yards         |
-| Pike Axe†           | 2d6+2  | 15  | 100  | 22.0     | 2.5-3 yards         |
-| Trident             | 1d6    | 10  | 30   | 4.0      | Too short for 2-hex |
-| Cavalry Lance       | 3d6−1  | 13  | 100  | 20.0     | Mounted only        |
-| Pike†               | 2d6+1  | 12  | 50   | 12.0     | 5 yards             |
+| Weapon              | Damage | STR | Cost | Wt (lbs) | Length | Notes               |
+| ------------------- | ------ | --- | ---- | -------- | ------ | ------------------- |
+| Javelin††           | 1d6−1  | 9   | 20   | 3.0      | Medium | Too short for 2-hex |
+| Spear††             | 1d6    | 11  | 40   | 6.0      | Long   | 2-2.5 yards         |
+| Spear (2 hands)††,† | 1d6+1  | 11  | 40   | 6.0      | Long   | 2-2.5 yards         |
+| Halberd†            | 2d6    | 13  | 70   | 16.0     | Long   | 2-2.5 yards         |
+| Pike Axe†           | 2d6+2  | 15  | 100  | 22.0     | Long   | 2.5-3 yards         |
+| Trident             | 1d6    | 10  | 30   | 4.0      | Medium | Too short for 2-hex |
+| Cavalry Lance       | 3d6−1  | 13  | 100  | 20.0     | Long   | Mounted only        |
+| Pike†               | 2d6+1  | 12  | 50   | 12.0     | Long   | 5 yards             |
 
 **The Cavalry Lance** is for a mounted fighter only. On foot you can carry one,
 but you can't fight with it or Defend with it. The battle board has no mounts,
@@ -3011,17 +3082,17 @@ so nobody there has one in hand.
 
 ### Unusual Weapons
 
-| Weapon       | Damage   | STR | Cost | Wt (lbs) | Notes |
-| ------------ | -------- | --- | ---- | -------- | ----- |
-| Quarterstaff†| 1d6+2    | 11  | 20   | 5.0      |       |
-| Net††        | 1d6−3    | 10  | 40   | 2.0      |       |
-| Cestus       | By STR   | —   | 20   | 2.0      |       |
-| Whip         | 1d6−1    | 8   | 30   | 1.0      |       |
-| Lasso††      | Varies   | 8   | 10   | 1.0      |       |
-| Boomerang††  | 2d6−1    | 11  | 20   | 3.0      |       |
-| Nunchaku     | 1d6+1    | 9   | 35   | 4.0      |       |
-| Torch        | 1d6 fire | —   | 1 cp | 1.0      |       |
-| Bola††       | —        | 9   | 15   | 1.0      |       |
+| Weapon       | Damage   | STR | Cost | Wt (lbs) | Length | Notes |
+| ------------ | -------- | --- | ---- | -------- | ------ | ----- |
+| Quarterstaff†| 1d6+2    | 11  | 20   | 5.0      | Long   |       |
+| Net††        | 1d6−3    | 10  | 40   | 2.0      | Medium |       |
+| Cestus       | By STR   | —   | 20   | 2.0      | Short  |       |
+| Whip         | 1d6−1    | 8   | 30   | 1.0      | Long   |       |
+| Lasso††      | Varies   | 8   | 10   | 1.0      | Medium |       |
+| Boomerang††  | 2d6−1    | 11  | 20   | 3.0      | —      |       |
+| Nunchaku     | 1d6+1    | 9   | 35   | 4.0      | Medium |       |
+| Torch        | 1d6 fire | —   | 1 cp | 1.0      | Medium |       |
+| Bola††       | —        | 9   | 15   | 1.0      | Medium |       |
 
 ---
 

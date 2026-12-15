@@ -13,10 +13,15 @@ You may go into hand-to-hand with an enemy beside you — the HTH option `o`
 **ATTEMPT HTH** from [Action Options](../../action-options) — only if one of
 these holds: the enemy has their back to a wall, is down/prone/kneeling, has
 a lower movement modifier than you, you're attacking from their rear, or they
-simply agree. You stay side by side, each in your own hex. Once you are in
+simply agree. If their weapon is longer than yours you may also
+[step inside it](../special-combat-situations#stepping-inside), whatever they are
+doing. You stay side by side, each in your own hex. Once you are in
 hand-to-hand, **both combatants get +4** to their to-hit rolls with bare hands
 or a dagger (see [DEX Adjustments](../dex-adjustments)) — grappling range cuts
 both ways.
+
+**A cestus** is a short weapon like a dagger. What this page says of a dagger in
+your hand goes for a cestus too.
 
 A **CHARGE ATTACK** (option `b`) can end the same way, as **CHARGE ATTACK
 (HTH)**: the charge jogs in and its attack is a hand-to-hand **strike** with
@@ -35,11 +40,13 @@ any other weapon, you have three choices:
 - **Sheathe it** with **SHEATHE WEAPON** (`w`, or `x` in hand-to-hand).
   Sheathing keeps the weapon but takes your action for the turn. A figure held in a grapple is not
   offered it.
-- **Keep it.** With an enemy in hand-to-hand with you, your attack is **a
-  melee attack with the weapon you hold, at range zero, −4 to hit** (see
-  [DEX Adjustments](../dex-adjustments)). The HTH +4 is for bare hands and
-  daggers, so it does not offset the −4. An attack at an enemy no longer
-  beside you, as when you strike at one stepping away with DISENGAGE, is an
+- **Keep it.** What it can do depends on its
+  [length](../special-combat-situations#weapon-length). With a **long** weapon
+  you can't strike anyone. With a **medium** one, your attack on an enemy in
+  hand-to-hand with you is **a melee attack with the weapon you hold, −4 to
+  hit** (see [DEX Adjustments](../dex-adjustments)). The HTH +4 is for bare
+  hands and daggers, so it does not offset the −4. An attack at an enemy no
+  longer beside you, as when you strike at one stepping away with DISENGAGE, is an
   ordinary melee attack: no −4 and no +4.
 
 The choice is yours each time. Held in a grapple, you have no such attack:
@@ -51,18 +58,17 @@ cast, as for a strike.
 
 The same holds when an enemy comes into hand-to-hand with you. You do not
 keep your sword and punch beside it: to strike bare-handed you drop the
-sword first (free); otherwise your attack is a melee attack with it at range
-zero, at −4. What you chose before the enemy came in plays out like this:
+sword first (free). Keep it and your attack is a melee attack with it at −4,
+or nothing at all if it is a long one. What you chose before the enemy came in plays out like this:
 
-- **A melee attack** with a weapon other than a dagger is not lost: it is
-  made at range zero, at −4. With a dagger it is a dagger strike, with the
-  HTH +4.
+- **A melee attack** with a medium weapon is made at −4. With a dagger it is a
+  dagger strike, with the HTH +4. With a long weapon it is lost.
 - **A missile shot** (MISSILE ATTACK with a bow, sling, crossbow or thrown
   weapon, or ONE LAST SHOT) is refused, and your turn is lost.
 - **READY WEAPON, CHANGE WEAPON or PICK UP WEAPON** still readies the
-  weapon. If it is not a dagger, on later turns you may make a melee attack
-  with it at range zero, at −4, or drop it, free; a dagger strikes with the
-  HTH +4.
+  weapon. On later turns a medium one makes a melee attack at −4 and a dagger
+  strikes with the HTH +4. A long one can't strike. You may drop any of them,
+  free.
 - **DISENGAGE** (`n`) is made as the hand-to-hand DISENGAGE (`v`): roll
   4d6 ≤ DEX. On a success you step to an adjacent empty hex and are out of
   hand-to-hand; on a failure you stay in close.
