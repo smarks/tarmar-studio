@@ -88,6 +88,7 @@ async function awaited(page, previous) {
 async function expectWaitingOnViewer(page, name) {
     const button = page.locator('#advance-turn');
     await expect(button).toHaveText(waitingOn(name));
+    await expect(button).toBeEnabled();
     await expect(button).toHaveAttribute('title', battleWord('turn_panel', 'to_menu', { name }));
 }
 

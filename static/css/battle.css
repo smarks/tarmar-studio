@@ -29,6 +29,8 @@
     flex-direction: column;
     margin: -0.5rem 0 1.75rem;
     background: var(--colour-surface);
+    /* A name of one long word breaks before it widens the page. */
+    overflow-wrap: break-word;
 }
 
 /* --- Command bar ------------------------------------------------------- */
@@ -82,6 +84,12 @@
     white-space: nowrap;
 }
 
+/* In the bar a fact too wide for a phone in large text breaks, as its buttons'
+   words do. */
+.battle-identity .battle-chip {
+    white-space: normal;
+}
+
 .battle-chip-label {
     color: var(--colour-ink-breadcrumb);
     text-transform: uppercase;
@@ -98,12 +106,14 @@
    to the two that throw the log away or leave the page. */
 .battle-actions {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 1rem;
+    gap: 0.5rem 1rem;
 }
 
 .battle-actions-secondary {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 0.5rem;
     padding-left: 1rem;
@@ -164,6 +174,13 @@
 .battle-button:disabled {
     opacity: 0.45;
     cursor: not-allowed;
+}
+
+/* These name figures and grow with the reader's text: one too long for its row
+   breaks rather than widening the page (#359). */
+.battle-actions .battle-button,
+.turn-footer .battle-button {
+    white-space: normal;
 }
 
 /* Restart asks before it clears the log — inline, in place, no modal
@@ -647,20 +664,38 @@
 
 /* --- Pinned, or not (tarmar-studio #359) ------------------------------- */
 
+/* Not pinned: the menu runs its full length, and what takes the choice keeps
+   to the window's bottom edge while any of the menu is on the screen. */
+.battle-pinned .turn-footer {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    margin-top: 0.6rem;
+    padding: 0.5rem 0;
+    border-top: 1px solid var(--colour-border-breadcrumb-link);
+    background: var(--colour-surface-warm);
+}
+
 /* Pinned: on anything but a phone or a very short window, where a block this
    tall would leave no room to read the page through (there #menu-return
-   leads back to the menu instead). The block takes half the window at most
-   and its choices scroll inside it, between the prompt and "Take this
-   action", which stay. The board takes what is left, since a move, a
-   disengage or a spell is finished by picking a hex on it.
+   leads back to the menu instead). The sizes are in em, so a reader whose
+   text is larger needs the larger window it takes. They are only the first
+   guess: battle.js takes .may-pin off the block while the bar and a usable
+   menu would not fit in its half of the window (keepToItsHalf), as with
+   long names or a notice in the bar.
 
-   --battle-pinned-height is the block's height as it stands (battle.js keeps
-   it), for the arena to stick under. What the keyboard reaches behind the
-   block is battle.js's to bring out (uncover): a scroll-padding would do it,
-   but it also counts the block's own controls as covered, and then the page
-   jumps at every press on the menu. */
-@media (min-width: 641px) and (min-height: 600px) {
-    .battle-pinned {
+   The block takes half the window at most and its choices scroll inside it,
+   between the prompt and "Take this action", which stay. The board takes
+   what is left, since a move, a disengage or a spell is finished by picking
+   a hex on it.
+
+   --battle-pinned-height is the pinned block's height as it stands (battle.js
+   keeps it; 0 while it is not pinned), for the arena to stick under. What the
+   keyboard or a link reaches behind the block is battle.js's to bring out
+   (uncover): a scroll-padding would do it, but it also counts the block's own
+   controls as covered, and then the page jumps at every press on the menu. */
+@media (width > 40em) and (height >= 37.5em) {
+    .may-pin {
         position: sticky;
         top: 0;
         z-index: 20;
@@ -669,29 +704,31 @@
     }
     /* Always on the screen, so its facts run in lines, beside its buttons
        where both fit. */
-    .battle-pinned .battle-command-bar {
+    .may-pin .battle-command-bar {
         gap: 0.5rem 1.5rem;
         padding: 0.6rem 0;
     }
-    .battle-pinned .battle-identity {
+    .may-pin .battle-identity {
         flex: 1 1 24rem;
         flex-flow: row wrap;
         align-items: baseline;
         gap: 0.2rem 1rem;
     }
-    .battle-pinned .battle-identity h1 {
+    .may-pin .battle-identity h1 {
         font-size: 1.2rem;
     }
-    .battle-pinned .battle-counts-note {
+    .may-pin .battle-counts-note {
         margin: 0;
         max-width: none;
     }
-    .battle-pinned .battle-turn-panel:not([hidden]) {
+    .may-pin .battle-turn-panel:not([hidden]) {
         display: flex;
         flex-direction: column;
         min-height: 0;
     }
-    .battle-pinned .turn-choices {
+    /* Its least height is the least the block stays pinned for (battle.js,
+       keepToItsHalf). */
+    .may-pin .turn-choices {
         position: relative;
         min-height: 4rem;
         overflow-y: auto;
@@ -699,61 +736,55 @@
         margin: 0 -0.3rem;
         padding: 0.3rem;
     }
-    .battle-pinned .turn-options {
-        grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    .may-pin .turn-options {
+        grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr));
         gap: 0.4rem;
         margin: 0;
     }
-    .battle-pinned .turn-cast-stage {
+    .may-pin .turn-cast-stage {
         gap: 0.4rem;
         margin: 0.5rem 0 0 0.6rem;
         padding: 0.3rem 0 0.3rem 0.6rem;
     }
-    .battle-pinned .turn-option,
-    .battle-pinned .turn-spell,
-    .battle-pinned .turn-craft-tier {
+    .may-pin .turn-option,
+    .may-pin .turn-spell,
+    .may-pin .turn-craft-tier {
         align-content: start;
         padding: 0.35rem 0.55rem;
     }
     /* The open cast option heads the spells it opened, on a line of its own:
        in a row of options as tall as their scoring, it would push them out
        of the box. */
-    .battle-pinned .turn-option-cast[aria-pressed="true"] {
+    .may-pin .turn-option-cast[aria-pressed="true"] {
         grid-column: 1 / -1;
     }
-    .battle-pinned .turn-footer {
-        padding-top: 0.5rem;
-        border-top: 1px solid var(--colour-border-breadcrumb-link);
+    .may-pin .turn-footer {
+        position: static;
+        margin-top: 0;
+        padding-bottom: 0;
+        background: none;
     }
-    .battle-arena-panel {
+}
+
+/* Pinned, with the board and the log side by side under it. Only the battle
+   page has the block, so the Game Master page's Battle tab keeps its own
+   heights (chat.css). */
+@media (width > 53.75em) and (height >= 37.5em) {
+    .may-pin ~ .battle-layout .battle-arena-panel {
         top: calc(var(--battle-pinned-height, 0px) + 0.75rem);
     }
     /* Under the pinned block, with its heading above it and a margin below. */
-    #battle-arena {
+    .may-pin ~ .battle-layout #battle-arena {
         max-height: min(68vh, 100vh - var(--battle-pinned-height, 0px) - 3.5rem);
     }
     /* With its heading and switches, as tall as the board beside it: no
        taller, so the log's end and the whole board are on the screen
        together, and no shorter, or the board, which can stick no lower than
        the row they share, would slide up behind the block. */
-    #battle-log {
+    .may-pin ~ .battle-layout #battle-log {
         --log-height: min(58vh, 100vh - var(--battle-pinned-height, 0px) - 6.5rem);
         min-height: var(--log-height);
         max-height: var(--log-height);
-    }
-}
-
-/* Not pinned: the menu runs its full length, and what takes the choice keeps
-   to the window's bottom edge while any of the menu is on the screen. */
-@media (max-width: 640px), (max-height: 599px) {
-    .battle-pinned .turn-footer {
-        position: sticky;
-        bottom: 0;
-        z-index: 1;
-        margin-top: 0.6rem;
-        padding: 0.5rem 0;
-        border-top: 1px solid var(--colour-border-breadcrumb-link);
-        background: var(--colour-surface-warm);
     }
 }
 
@@ -761,7 +792,7 @@
 
 /* One column, and the arena not sticky: pinned as well as the block above it,
    it would leave the log a slot to read through. */
-@media (max-width: 860px) {
+@media (max-width: 53.75em) {
     .battle-layout {
         grid-template-columns: minmax(0, 1fr);
     }
@@ -772,18 +803,17 @@
         max-height: none;
     }
     #battle-log {
-        min-height: 0;
         max-height: none;
     }
 }
 
-@media (max-width: 640px) {
+@media (max-width: 40em) {
     .battle-command-bar {
         align-items: stretch;
         gap: 0.9rem;
     }
     .battle-actions {
-        flex-direction: column;
+        flex-flow: column nowrap;
         align-items: stretch;
         gap: 0.6rem;
         width: 100%;
@@ -1038,7 +1068,7 @@
 }
 
 .turn-option:focus-visible,
-.turn-option.is-led-to:focus {
+.battle-turn-panel .is-led-to:focus {
     outline: 2px solid var(--colour-accent-gold-strong);
     outline-offset: 2px;
 }
@@ -1111,13 +1141,20 @@
     gap: 0.4rem 1rem;
 }
 
+/* First in its row, where it stays when an option brings its instruction;
+   the instruction comes before it on the page, to be read before it. */
+.turn-confirm {
+    order: -1;
+}
+
 .turn-scoring-toggle {
     margin-left: auto;
 }
 
 /* The way back to a menu that has scrolled away (#359): it keeps to the
-   window's bottom edge, and is there only while the battle waits on you and
-   the menu is off the screen. */
+   window's bottom edge, and is there only while the battle waits on you, or
+   on a figure you may have the AI choose for, and what takes the choice is
+   off the screen. */
 .battle-menu-return[hidden] {
     display: none;
 }
@@ -1126,7 +1163,14 @@
     position: sticky;
     bottom: 0.75rem;
     z-index: 20;
-    display: flex;
+    /* Three lines at most: a long name in large text must not make the button
+       taller than a phone, and it is whole in the menu it leads to. */
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    width: fit-content;
     margin: 1rem auto 0;
     max-width: 100%;
     white-space: normal;
@@ -1419,7 +1463,7 @@
     font-weight: 600;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 40em) {
     .lobby-seats,
     .turn-options,
     .turn-cast-stage,

@@ -1269,6 +1269,13 @@ if (typeof module !== 'undefined' && module.exports) {
     ];
 
     /**
+     * The class of the control the way to the menu has led to (#359). A
+     * press of a mouse or a finger leaves the browser's own focus ring off,
+     * and battle.css draws this one to say where the press led.
+     */
+    const LED_TO_CLASS = 'is-led-to';
+
+    /**
      * Focus the rebuilt control that ``key`` names, or the nearest thing
      * that still makes sense. A spell row and the stand-down button both
      * disappear when the cast stage closes; their reader belongs on the
@@ -1280,10 +1287,11 @@ if (typeof module !== 'undefined' && module.exports) {
      *
      * @param {HTMLElement} panel
      * @param {string} key
-     * @param {boolean} sameMenu - whether the panel was rebuilt for the
-     *     menu it already showed
+     * @param {{sameMenu: boolean, ledTo: boolean}} before - whether the
+     *     panel was rebuilt for the menu it already showed, and whether the
+     *     focus it held was one the page had led to, whose ring stays
      */
-    function restoreTurnPanelFocus(panel, key, sameMenu) {
+    function restoreTurnPanelFocus(panel, key, { sameMenu, ledTo }) {
         if (!key) { return; }
         panel.dataset.lastFocusKey = key;
         const byKey = (wanted) => elementByFocusKey(panel, wanted);
@@ -1295,6 +1303,7 @@ if (typeof module !== 'undefined' && module.exports) {
             target = byKey('cast');
         }
         if (target && !target.disabled) {
+            target.classList.toggle(LED_TO_CLASS, ledTo && target === itself);
             target.focus({ preventScroll: sameMenu && target === itself });
         }
     }
@@ -2136,6 +2145,10 @@ if (typeof module !== 'undefined' && module.exports) {
         const menuOf = pending ? `${pending.combatant_id}-${pending.turn}` : '';
         const sameMenu = panel.dataset.menuOf === menuOf;
         const onView = choicesOnView(panel, sameMenu);
+        const before = {
+            sameMenu,
+            ledTo: Boolean(panel.querySelector(`.${LED_TO_CLASS}:focus`)),
+        };
         panel.dataset.menuOf = menuOf;
         panel.textContent = '';
         if (!pending) {
@@ -2173,7 +2186,7 @@ if (typeof module !== 'undefined' && module.exports) {
                 });
                 panel.appendChild(aiButton);
             }
-            restoreTurnPanelFocus(panel, focusKey, sameMenu);
+            restoreTurnPanelFocus(panel, focusKey, before);
             return;
         }
 
@@ -2377,13 +2390,16 @@ if (typeof module !== 'undefined' && module.exports) {
                 opts.onConfirm(pending.candidates[opts.selectedIndex]);
             }
         });
-        footer.appendChild(confirm);
 
+        // What the option does with a hex comes before the button that takes
+        // it, to be read first (#359); battle.css keeps the button first in
+        // the row, so it does not move when the instruction arrives.
         const selected = opts.selectedIndex == null
             ? null : pending.candidates[opts.selectedIndex];
         if (selected && (selected.destinations || []).length) {
             footer.appendChild(buildDestinationNote(selected, opts));
         }
+        footer.appendChild(confirm);
 
         // The AI's scoring behind a switch the reader holds (#788): every
         // number is still on the page for anyone who wants the working, but
@@ -2411,7 +2427,7 @@ if (typeof module !== 'undefined' && module.exports) {
         const opening = castable && opts.castOpen && !onView.stageWasOpen;
         const held = elementByFocusKey(panel, opening ? 'cast' : onView.key);
         if (held) { scrollChoicesTo(choices, held, opening ? 0 : onView.down); }
-        restoreTurnPanelFocus(panel, focusKey, sameMenu);
+        restoreTurnPanelFocus(panel, focusKey, before);
     }
 
     /**
@@ -2729,35 +2745,97 @@ if (typeof module !== 'undefined' && module.exports) {
      */
     const PINNED_HEIGHT_PROPERTY = '--battle-pinned-height';
 
-    /**
-     * The share of the window at its top and at its bottom that does not
-     * count: a menu with no more than a sliver there is off the screen.
-     */
-    const MENU_VIEW_MARGIN = 0.1;
+    /** The class battle.css pins the block by, where the window allows it. */
+    const MAY_PIN_CLASS = 'may-pin';
+
+    /** The share of the window the pinned block may take, as battle.css caps it. */
+    const PINNED_SHARE = 0.5;
 
     /**
-     * Whether ``panel`` is on the screen, by MENU_VIEW_MARGIN.
-     * @param {HTMLElement} panel
+     * How many times the choices' least height there must be room for before
+     * the block is pinned: about a row of options. Once pinned over a menu it
+     * stays while the least height fits, so the instruction an option brings
+     * to the footer does not unpin it under the person reading it.
+     */
+    const ROOM_TO_PIN = 1.75;
+
+    /** Whether ``element`` sticks to the window's edge, as battle.css has it. */
+    const sticks = (element) => getComputedStyle(element).position === 'sticky';
+
+    /** A difference in position that is the browser's rounding, in pixels. */
+    const ROUNDING = 1;
+
+    /**
+     * Whether the whole of ``control`` is in the window's height.
+     * @param {Element} control
      * @returns {boolean}
      */
-    function menuOnScreen(panel) {
-        const { top, bottom } = panel.getBoundingClientRect();
-        const margin = window.innerHeight * MENU_VIEW_MARGIN;
-        return bottom > margin && top < window.innerHeight - margin;
+    function inWindow(control) {
+        const { top, bottom } = control.getBoundingClientRect();
+        return top >= -ROUNDING && bottom <= window.innerHeight + ROUNDING;
     }
 
     /**
-     * Keep ``element``'s height in a custom property of the page, through
-     * every repaint and resize that changes it.
-     * @param {HTMLElement} element
-     * @param {string} property
+     * Whether the pinned block fits in its share of the window with ``room``
+     * times their least height for the choices. Measured as it stands pinned,
+     * at its full height, whatever it was before, so the answer depends on
+     * the window and the block's contents alone and cannot swing between two.
+     * @param {HTMLElement} block - with MAY_PIN_CLASS on
+     * @param {number} room
+     * @returns {boolean}
      */
-    function publishHeight(element, property) {
-        new ResizeObserver(() => {
+    function fitsPinned(block, room) {
+        const choices = block.querySelector(`.${CHOICES_CLASS}`);
+        const scrolled = choices ? choices.scrollTop : 0;
+        block.style.maxHeight = 'none';
+        let height = block.offsetHeight;
+        if (choices) {
+            const least = parseFloat(getComputedStyle(choices).minHeight) || 0;
+            height -= Math.max(0, choices.offsetHeight - least * room);
+        }
+        block.style.maxHeight = '';
+        if (choices) { choices.scrollTop = scrolled; }
+        return height <= window.innerHeight * PINNED_SHARE;
+    }
+
+    /**
+     * Keep the block pinned only while it fits its share of the window
+     * (#359): a window the stylesheet pins it in may still be too short for a
+     * long name, a notice in the bar or larger text, and the menu would run
+     * out of the block over the board, "Take this action" with it.
+     *
+     * @param {HTMLElement} block - #battle-pinned
+     * @param {function(): void} [decided] - run after every decision, for
+     *     what depends on where the menu now stands
+     * @returns {function(): void} decides afresh and publishes the height;
+     *     for the caller to run when it has changed what the block holds
+     */
+    function keepToItsHalf(block, decided = () => {}) {
+        let pinnedOver = null;
+        const decide = () => {
+            const panel = block.querySelector('#turn-panel');
+            const menuOf = (panel && panel.dataset.menuOf) || '';
+            const { scrollX, scrollY } = window;
+            block.classList.add(MAY_PIN_CLASS);
+            const pinned = sticks(block)
+                && fitsPinned(block, pinnedOver === menuOf ? 1 : ROOM_TO_PIN);
+            block.classList.toggle(MAY_PIN_CLASS, pinned);
+            pinnedOver = pinned ? menuOf : null;
             document.documentElement.style.setProperty(
-                property, `${element.offsetHeight}px`
+                PINNED_HEIGHT_PROPERTY, `${pinned ? block.offsetHeight : 0}px`
             );
-        }).observe(element);
+            // Trying it pinned may have made the page too short for where
+            // the reader was.
+            if (window.scrollY !== scrollY) { window.scrollTo(scrollX, scrollY); }
+            decided();
+        };
+        decide();
+        window.addEventListener('resize', decide);
+        // Whatever else changes its height: a font that arrives, a notice in
+        // the bar. Its parts as well, since the block itself stops at its cap.
+        const observer = new ResizeObserver(decide);
+        [block, ...block.children].forEach((part) => observer.observe(part));
+        return decide;
     }
 
     /** The room left between a control and what would cover it, in pixels. */
@@ -2776,8 +2854,7 @@ if (typeof module !== 'undefined' && module.exports) {
      */
     function uncover(element, covers) {
         covers.forEach(({ node, edge }) => {
-            if (!node || node.hidden || node.contains(element)
-                    || getComputedStyle(node).position !== 'sticky') {
+            if (!node || node.hidden || node.contains(element) || !sticks(node)) {
                 return;
             }
             const at = element.getBoundingClientRect();
@@ -2807,7 +2884,12 @@ if (typeof module !== 'undefined' && module.exports) {
         const byId = (id) => root.querySelector(`#${id}`);
         const viewScript = byId('battle-view');
         const arena = byId('battle-arena');
-        if (!viewScript || !arena) { return; }
+        const pinned = byId('battle-pinned');
+        if (!viewScript || !arena) {
+            // The lobby has the bar alone.
+            if (pinned) { keepToItsHalf(pinned); }
+            return;
+        }
         if (arena.dataset.wired) { return; }
         arena.dataset.wired = 'true';
         const roster = byId('battle-roster');
@@ -2830,8 +2912,9 @@ if (typeof module !== 'undefined' && module.exports) {
         const panelWords = panelWordsScript ? JSON.parse(panelWordsScript.textContent) : null;
         const isDm = Boolean(panel && panel.dataset.isDm);
         const staleSlot = byId('battle-stale-slot');
-        const pinned = byId('battle-pinned');
         const menuReturn = byId('menu-return');
+        // Set once the panel is first drawn: see keepToItsHalf.
+        let fitPinned = () => {};
         // What the Advance button last said, as the server drew it.
         let advance = button ? {
             label: button.textContent.trim(),
@@ -2947,14 +3030,13 @@ if (typeof module !== 'undefined' && module.exports) {
             if (top < 0 || top > window.innerHeight / 2) {
                 panel.scrollIntoView({ block: 'start' });
             }
-            const option = panel.querySelector('.turn-option[aria-pressed="true"]')
-                || panel.querySelector('.turn-option:not(:disabled)');
-            if (!option) { return; }
-            // A press of a mouse or a finger leaves the browser's own focus
-            // ring off, and the ring is what says where the press led.
-            option.classList.add('is-led-to');
-            option.focus();
-            uncover(option, covers());
+            const control = panel.querySelector('.turn-option[aria-pressed="true"]')
+                || panel.querySelector('.turn-option:not(:disabled)')
+                || panel.querySelector('.turn-ai-choose');
+            if (!control) { return; }
+            control.classList.add(LED_TO_CLASS);
+            control.focus();
+            uncover(control, covers());
         }
 
         /** What battle.css may stick over the page: see uncover. */
@@ -2967,18 +3049,19 @@ if (typeof module !== 'undefined' && module.exports) {
         }
 
         /**
-         * The way back to a menu that is off the screen (#359). Measured as
-         * it is painted: the observer below speaks a frame later, and of a
-         * menu that has just appeared it knows only that there was none.
-         * @param {boolean} [inView] - whether the menu is on the screen,
-         *     from the observer that has just seen it cross
+         * The way back to a choice that cannot be taken from here (#359): it
+         * shows while the control that takes it, the awaited player's "Take
+         * this action" or a runner's "Have the AI choose", is not wholly in
+         * the window, whatever else of the menu is.
          */
-        function paintMenuReturn(inView = menuReturn && menuOnScreen(panel)) {
+        function paintMenuReturn() {
             if (!menuReturn) { return; }
-            menuReturn.hidden = !yourMove() || inView;
-            if (yourMove()) {
+            const takes = panel.querySelector('.turn-confirm, .turn-ai-choose');
+            menuReturn.hidden = !takes || inWindow(takes);
+            if (takes) {
                 menuReturn.textContent = filledWords(
-                    panelWords.to_menu, { name: pending.display_name }
+                    yourMove() ? panelWords.to_menu : panelWords.to_ai_choice,
+                    { name: pending.display_name }
                 );
             }
         }
@@ -3196,6 +3279,7 @@ if (typeof module !== 'undefined' && module.exports) {
                     ai: true,
                 }),
             });
+            fitPinned();
         }
 
         // Advance, restart, act, and the state poll all answer in the same
@@ -3270,7 +3354,7 @@ if (typeof module !== 'undefined' && module.exports) {
                     waiting_on: '',
                 });
             }
-            paintMenuReturn();
+            fitPinned();
         }
 
         /**
@@ -3417,9 +3501,8 @@ if (typeof module !== 'undefined' && module.exports) {
         currentTurn = Number(turnLabel.textContent) || 0;
         renderPanel();
         if (button) { paintAdvance(advance); }
-        paintMenuReturn();
         if (pinned) {
-            publishHeight(pinned, PINNED_HEIGHT_PROPERTY);
+            fitPinned = keepToItsHalf(pinned, paintMenuReturn);
             // Reached by the keyboard, not pressed: moving the page under a
             // pointer would take the press off its target.
             document.addEventListener('focusin', (event) => {
@@ -3427,19 +3510,28 @@ if (typeof module !== 'undefined' && module.exports) {
                     uncover(event.target, covers());
                 }
             });
-            // A log line another links to by its number (battle/_event.html).
-            window.addEventListener('hashchange', () => {
+            // A log line another links to by its number (battle/_event.html),
+            // which the browser has just scrolled to: the first time its link
+            // is followed, again with the number already in the address, and
+            // when the page is opened at it. A scroll-margin on the lines
+            // would be taken by the log's own box, where it has one, and put
+            // the line out of that.
+            const uncoverLinkedLine = () => requestAnimationFrame(() => {
                 const line = document.querySelector('.battle-event:target');
                 if (line) { uncover(line, covers()); }
             });
+            window.addEventListener('hashchange', uncoverLinkedLine);
+            document.addEventListener('click', (event) => {
+                const link = event.target.closest('a[href^="#"]');
+                if (link && link.hash === window.location.hash) { uncoverLinkedLine(); }
+            });
+            window.addEventListener('load', uncoverLinkedLine);
         }
         if (menuReturn) {
             menuReturn.addEventListener('click', goToMenu);
-            // The turn panel itself, not its place on the page: pinned, it
-            // is on the screen however far the page is scrolled.
-            new IntersectionObserver((entries) => {
-                paintMenuReturn(entries[entries.length - 1].isIntersecting);
-            }, { rootMargin: `${-100 * MENU_VIEW_MARGIN}% 0px` }).observe(panel);
+            // Heard before the frame that shows the scroll, so the button is
+            // never drawn over a menu in plain sight.
+            window.addEventListener('scroll', paintMenuReturn, { passive: true });
         }
         // The poll's id, so an arena drawn again in this one's place stops
         // this one's poll (#89).

@@ -17,9 +17,10 @@ const { test, expect, createBattleViaSetup, advanceTurn, confirmTurn } = require
 const { battleWord } = require('./rulings');
 const { uniqueName } = require('./unique-name');
 const {
-    awaited, firstManualTurn, optionRow, secondFigureHolds, waitingOn,
+    awaited, battleIdFromUrl, firstManualTurn, optionRow, secondFigureHolds, waitingOn,
 } = require('./battle-turn');
 const { openTheWizardsStage } = require('./wizard-stage');
+const { runDjangoShell } = require('./django');
 
 /** The window the issue was reported from. */
 const REPORTED = { width: 1147, height: 1064 };
@@ -85,6 +86,24 @@ async function expectMenuOverUsableBoard(page) {
     }
     const arena = boxes['#battle-arena'];
     expect(arena.bottom - arena.top).toBeGreaterThan(USABLE_HEIGHT);
+}
+
+/**
+ * Rename a figure other than ``mover`` from elsewhere, and wait for this
+ * page's poll to bring it.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} mover
+ */
+async function renameTheOther(page, mover) {
+    const renamed = uniqueName('Renamed');
+    runDjangoShell(`
+from battle.models import Battle
+from battle.services import rename_combatant
+battle = Battle.objects.get(pk=${battleIdFromUrl(page)})
+other = battle.combatants.exclude(display_name=${JSON.stringify(mover)}).first()
+rename_combatant(battle.pk, other.pk, ${JSON.stringify(renamed)})
+`);
+    await expect(page.locator('#battle-roster')).toContainText(renamed, { timeout: 10000 });
 }
 
 test.describe('The action menu while the battle waits on you (#359)', () => {
@@ -250,9 +269,32 @@ test.describe('The action menu while the battle waits on you (#359)', () => {
             await awaited(page, '');
             const line = page.locator('.battle-event[id^="event-"]').first();
             const id = await line.getAttribute('id');
-            await page.evaluate((hash) => { window.location.hash = hash; }, id);
-            await expect.poll(() => clearOfMenu(line)).toBe(true);
-            await expect(line).toBeInViewport();
+            const broughtOut = async () => {
+                await expect.poll(() => clearOfMenu(line)).toBe(true);
+                await expect(line).toBeInViewport();
+            };
+            // Followed, followed again with the number already in the
+            // address, and with the page opened at it.
+            for (const _time of ['first', 'second']) {
+                await scrollToLog(page);
+                await page.locator('#battle-log').evaluate((log, hash) => {
+                    const link = document.createElement('a');
+                    link.href = `#${hash}`;
+                    log.append(link);
+                    link.click();
+                    link.remove();
+                }, id);
+                await broughtOut();
+                expect(new URL(page.url()).hash).toBe(`#${id}`);
+            }
+            await page.reload();
+            await page.goto('about:blank');
+            await page.goBack();
+            await broughtOut();
+            const address = page.url();
+            await page.goto('about:blank');
+            await page.goto(address);
+            await broughtOut();
         });
 
     for (const viewport of [PHONE, PHONE_SIDEWAYS]) {
@@ -272,6 +314,13 @@ test.describe('The action menu while the battle waits on you (#359)', () => {
                 await expect(firstOption).toBeFocused();
                 expect(await whollyOnScreen(firstOption)).toBe(true);
                 await expect(wayBack).toBeHidden();
+                // What it led to is ringed, and stays so when the poll draws
+                // the menu again for something that changed elsewhere.
+                const ring = () => firstOption.evaluate((option) => getComputedStyle(option).outlineStyle);
+                expect(await ring()).toBe('solid');
+                await renameTheOther(page, mover);
+                await expect(firstOption).toBeFocused();
+                expect(await ring()).toBe('solid');
 
                 // Down at the log the menu is gone, and the log has the
                 // window; the way back is there, and goes when it has led.
@@ -304,7 +353,7 @@ test.describe('The action menu while the battle waits on you (#359)', () => {
             });
     }
 
-    test('someone who is not awaited is told so and led nowhere',
+    test('whoever runs the battle is led to what they can do about the wait, and the player to the menu',
         async ({ adminPage, browser }) => {
             const playerPage = await openTheWizardsStage(
                 adminPage, browser, uniqueName('E2E NotAwaited')
@@ -314,9 +363,20 @@ test.describe('The action menu while the battle waits on you (#359)', () => {
             await expect(waiting).toHaveText(new RegExp(battleWord('control', 'waiting_on_move', { name: '.+' })));
             await expect(waiting).toBeDisabled();
             await adminPage.setViewportSize(PHONE);
+            // They can have the AI choose, and on a phone are led back to it.
+            const aiChoose = adminPage.locator('.turn-ai-choose');
+            const toAiChoice = adminPage.locator('#menu-return');
+            await aiChoose.scrollIntoViewIfNeeded();
+            await expect(toAiChoice).toBeHidden();
             await scrollToLog(adminPage);
-            await expect(adminPage.locator('#turn-panel')).not.toBeInViewport();
-            await expect(adminPage.locator('#menu-return')).toBeHidden();
+            await expect(aiChoose).not.toBeInViewport();
+            await expect(toAiChoice).toHaveText(
+                new RegExp(battleWord('turn_panel', 'to_ai_choice', { name: '.+' }))
+            );
+            await toAiChoice.click();
+            await expect(aiChoose).toBeFocused();
+            expect(await whollyOnScreen(aiChoose)).toBe(true);
+            await expect(toAiChoice).toBeHidden();
 
             // The player has no Advance button, and is led back all the same.
             await playerPage.setViewportSize(PHONE);

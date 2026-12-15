@@ -79,10 +79,11 @@ so, and whoever runs it can put it back from here.
 The command bar and, once the battle has started, the turn panel: one block,
 pinned to the top of the window while the page scrolls under it, so the
 choice the battle waits for is never off the screen (tarmar-studio #359).
-battle.css caps its height and unpins it on a phone or a very short window,
-where #menu-return below is the way back to the menu.
+battle.css caps its height. On a phone or a very short window, and wherever
+battle.js finds no room for it (it takes may-pin off), it is not pinned, and
+#menu-return below is the way back to the menu.
 {% endcomment %}
-<div class="battle-pinned" id="battle-pinned">
+<div class="battle-pinned may-pin" id="battle-pinned">
 <div class="battle-command-bar">
     <div class="battle-identity">
         <h1>{{ battle.name }}</h1>
@@ -438,8 +439,9 @@ is drawn from stored state, so the reload the post causes is the update.
 {% if working_grants %}{% include "battle/_working_grants.html" %}{% endif %}
 {% comment %}
 The way back to the action menu where it is not pinned (tarmar-studio #359).
-battle.js shows it while the battle waits on this viewer and their menu is
-off the screen, and writes its words.
+battle.js shows it while the battle waits on this viewer, or on a figure they
+may have the AI choose for, and what takes that choice is off the screen; it
+writes its words.
 {% endcomment %}
 <button type="button" id="menu-return"
         class="battle-button battle-button-primary battle-menu-return" hidden></button>

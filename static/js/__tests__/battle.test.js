@@ -2900,35 +2900,30 @@ function mountPage(pending) {
 /**
  * The battle page while it waits on `pending`, with the block battle.css
  * pins and the way back to the menu (tarmar-studio #359). jsdom lays nothing
- * out and has neither observer, so each test says where the panel stands and
- * when an observer speaks.
+ * out and has no ResizeObserver, so each test says where things stand.
  *
  * @param {Object|null} pending
  * @param {{label: string, enabled: boolean, waiting_on: string}} [readout] -
  *     what the server wrote on the Advance button
+ * @param {{isDm: boolean}} [viewer]
  * @returns {Object} the page's parts, `stand(top, bottom)` for where the
- *     panel is in the window, and `cross(inView)` for the observer's word
+ *     panel is in the window, and `standAt(top, bottom)` for where the button
+ *     that takes the choice is, the page having been scrolled there
  */
 function mountWaitingPage(pending, readout = {
     label: 'Waiting', enabled: false, waiting_on: pending ? pending.display_name : '',
-}) {
+}, { isDm = false } = {}) {
     const resized = [];
-    const crossed = [];
     global.ResizeObserver = class {
         constructor(callback) { this.callback = callback; }
 
         observe(element) { resized.push({ element, callback: this.callback }); }
     };
-    global.IntersectionObserver = class {
-        constructor(callback) { this.callback = callback; }
-
-        observe(element) { crossed.push({ element, callback: this.callback }); }
-    };
     document.body.innerHTML = `
-        <div id="battle-pinned">
+        <div id="battle-pinned" class="may-pin">
             <button type="button" id="advance-turn" data-url="/tarmar/battles/1/advance/"
                 data-waiting-on="${readout.waiting_on}" ${readout.enabled ? '' : 'disabled'}>${readout.label}</button>
-            <div id="turn-panel" hidden
+            <div id="turn-panel" hidden ${isDm ? 'data-is-dm="true"' : ''}
                  data-act-url="/tarmar/battles/1/act/"
                  data-state-url="/tarmar/battles/1/state/"></div>
         </div>
@@ -2957,9 +2952,10 @@ function mountWaitingPage(pending, readout = {
         resized,
         advance: document.getElementById('advance-turn'),
         menuReturn: document.getElementById('menu-return'),
-        cross: (inView) => {
-            expect(crossed.map(({ element }) => element)).toEqual([panel]);
-            crossed[0].callback([{ isIntersecting: !inView }, { isIntersecting: inView }]);
+        standAt: (top, bottom) => {
+            panel.querySelector('.turn-confirm, .turn-ai-choose')
+                .getBoundingClientRect = () => ({ top, bottom });
+            window.dispatchEvent(new Event('scroll'));
         },
     };
 }
@@ -2977,7 +2973,6 @@ describe('the menu is never out of reach (#359)', () => {
 
     afterEach(() => {
         delete global.ResizeObserver;
-        delete global.IntersectionObserver;
         document.documentElement.removeAttribute('style');
     });
 
@@ -3017,12 +3012,29 @@ describe('the menu is never out of reach (#359)', () => {
     });
 
     test('a viewer who is not awaited keeps the disabled statement and no way back', () => {
-        const { advance, menuReturn, cross } = mountWaitingPage(pendingFor(false));
+        const { advance, menuReturn } = mountWaitingPage(pendingFor(false));
         expect(advance.disabled).toBe(true);
         expect(advance.hasAttribute('title')).toBe(false);
         expect(advance.classList.contains('is-way-to-menu')).toBe(false);
-        cross(false);
+        window.dispatchEvent(new Event('scroll'));
         expect(menuReturn.hidden).toBe(true);
+    });
+
+    test('whoever runs the battle is led back to having the AI choose', () => {
+        const { advance, menuReturn, panel, standAt } = mountWaitingPage(
+            pendingFor(false), undefined, { isDm: true }
+        );
+        standAt(10, 40);
+        expect(menuReturn.hidden).toBe(true);
+        standAt(-60, -30);
+        expect(menuReturn.hidden).toBe(false);
+        expect(menuReturn.textContent).toBe('turn_panel.to_ai_choice Kestra');
+        menuReturn.click();
+        const aiChoose = panel.querySelector('.turn-ai-choose');
+        expect(document.activeElement).toBe(aiChoose);
+        expect(aiChoose.classList.contains('is-led-to')).toBe(true);
+        // The wait is not theirs to answer from the Advance button.
+        expect(advance.disabled).toBe(true);
     });
 
     test('a button that waits on nobody still advances the turn', async () => {
@@ -3036,32 +3048,46 @@ describe('the menu is never out of reach (#359)', () => {
         expect(global.fetch.mock.calls[0][0]).toBe('/tarmar/battles/1/advance/');
     });
 
-    test('the way back shows while the menu is off the screen, and leads to it', () => {
-        const { menuReturn, panel, cross } = mountWaitingPage(pendingFor(true));
-        cross(true);
-        expect(menuReturn.hidden).toBe(true);
-        cross(false);
-        expect(menuReturn.hidden).toBe(false);
+    test.each([
+        ['wholly in the window', [100, 140], true],
+        ['cut off by its bottom', [window.innerHeight - 20, window.innerHeight + 20], false],
+        ['below it', [window.innerHeight + 200, window.innerHeight + 240], false],
+        ['above it', [-140, -100], false],
+        ['at its edge, but for rounding', [window.innerHeight - 40, window.innerHeight + 0.4], true],
+    ])('the way back answers to the button that takes the action, %s', (_where, at, hidden) => {
+        // Where the panel is does not come into it: the panel was on the
+        // screen, and its button under the window's bottom edge (#359).
+        const { menuReturn, panel, stand, standAt } = mountWaitingPage(pendingFor(true));
+        stand(0, 2 * window.innerHeight);
+        standAt(...at);
+        expect(menuReturn.hidden).toBe(hidden);
         expect(menuReturn.textContent).toBe(TO_MENU);
         menuReturn.click();
         expect(document.activeElement).toBe(panel.querySelector('.turn-option'));
     });
 
+    /** Answer the next poll with ``pending`` awaited, and wait for it. */
+    async function pollBrings(pending) {
+        global.fetch = jest.fn().mockResolvedValue({
+            ok: true,
+            json: async () => ({
+                status: 'awaiting', turn: 0, view: sampleState([sampleCombatant()]),
+                events: [], turns_html: [], seats: [], pending,
+                advance: {
+                    label: `Waiting on ${pending.display_name}`, enabled: false,
+                    waiting_on: pending.display_name,
+                },
+            }),
+        });
+        await jest.advanceTimersByTimeAsync(2100);
+    }
+
     test('the button follows the pause from this viewer to another', async () => {
         jest.useFakeTimers();
         try {
-            const { advance, menuReturn, cross } = mountWaitingPage(pendingFor(true));
-            cross(false);
-            const theirs = pendingFor(false, { combatant_id: 2, display_name: 'Bram' });
-            global.fetch = jest.fn().mockResolvedValue({
-                ok: true,
-                json: async () => ({
-                    status: 'awaiting', turn: 0, view: sampleState([sampleCombatant()]),
-                    events: [], turns_html: [], seats: [], pending: theirs,
-                    advance: { label: 'Waiting on Bram', enabled: false, waiting_on: 'Bram' },
-                }),
-            });
-            await jest.advanceTimersByTimeAsync(2100);
+            const { advance, menuReturn, standAt } = mountWaitingPage(pendingFor(true));
+            standAt(-140, -100);
+            await pollBrings(pendingFor(false, { combatant_id: 2, display_name: 'Bram' }));
             expect(advance.textContent).toBe('Waiting on Bram');
             expect(advance.dataset.waitingOn).toBe('Bram');
             expect(advance.disabled).toBe(true);
@@ -3073,40 +3099,259 @@ describe('the menu is never out of reach (#359)', () => {
     });
 
     test.each([
-        ['on the screen', [0, 300], true],
-        ['off the screen', [-400, -100], false],
-    ])('a menu that arrives %s is judged by where it stands, not by the last word of it', async (_where, at, hidden) => {
-        // The observer spoke of an empty panel, and speaks of the menu only
-        // a frame after it is drawn: waiting for it flashed the way back
-        // over a menu in plain sight.
+        ['on the screen', { top: 100, bottom: 140 }, true],
+        ['off the screen', { top: -140, bottom: -100 }, false],
+    ])('a menu that arrives %s is judged as it is drawn', async (_where, at, hidden) => {
+        // Waiting a frame for an observer flashed the way back over a menu
+        // in plain sight.
         jest.useFakeTimers();
+        const measure = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+            .mockReturnValue(at);
         try {
-            const { menuReturn, cross, stand } = mountWaitingPage(pendingFor(false));
-            cross(!hidden);
-            stand(...at);
-            global.fetch = jest.fn().mockResolvedValue({
-                ok: true,
-                json: async () => ({
-                    status: 'awaiting', turn: 0, view: sampleState([sampleCombatant()]),
-                    events: [], turns_html: [], seats: [],
-                    pending: pendingFor(true, { combatant_id: 2 }),
-                    advance: { label: 'Waiting on Kestra', enabled: false, waiting_on: 'Kestra' },
-                }),
-            });
-            await jest.advanceTimersByTimeAsync(2100);
+            const { menuReturn } = mountWaitingPage(pendingFor(false));
+            expect(menuReturn.hidden).toBe(true);
+            await pollBrings(pendingFor(true, { combatant_id: 2 }));
             expect(menuReturn.hidden).toBe(hidden);
         } finally {
+            measure.mockRestore();
             jest.useRealTimers();
         }
     });
 
-    test('the pinned block publishes its height for the arena to stand under', () => {
-        const { resized } = mountWaitingPage(pendingFor(true));
-        const pinned = document.getElementById('battle-pinned');
-        expect(resized.map(({ element }) => element)).toEqual([pinned]);
-        Object.defineProperty(pinned, 'offsetHeight', { value: 412 });
-        resized[0].callback();
-        expect(document.documentElement.style.getPropertyValue('--battle-pinned-height')).toBe('412px');
+    test('a repaint keeps the ring on what the page led to, and on nothing else', () => {
+        const { advance, panel } = mountWaitingPage(pendingFor(true));
+        const draw = (selectedIndex) => battle.renderTurnPanel(
+            panel, pendingFor(true), { words: PANEL_WORDS, selectedIndex }
+        );
+        const ringed = () => Array.from(panel.querySelectorAll('.is-led-to'),
+            (control) => control.dataset.focusKey);
+        advance.click();
+        draw(null);
+        expect(ringed()).toEqual(['option-0']);
+        // Gone on to another by the reader's own hand.
+        panel.querySelectorAll('.turn-option')[1].focus();
+        draw(1);
+        expect(document.activeElement.dataset.focusKey).toBe('option-1');
+        expect(ringed()).toEqual([]);
+    });
+
+    describe('pinned only where it fits', () => {
+        /** What each part of the block takes, in pixels; the choices' share scrolls. */
+        const BAR_AND_FOOTER = 200;
+        const CHOICES = 500;
+        const LEAST = 64;
+        let windowHeight;
+        let sticky;
+        let chrome;
+
+        beforeEach(() => {
+            windowHeight = window.innerHeight;
+            sticky = true;
+            chrome = BAR_AND_FOOTER;
+            const ownStyle = window.getComputedStyle;
+            jest.spyOn(window, 'getComputedStyle').mockImplementation((element, ...rest) => {
+                if (element.id === 'battle-pinned') {
+                    return { position: sticky && element.classList.contains('may-pin') ? 'sticky' : 'static' };
+                }
+                if (element.classList.contains('turn-choices')) { return { minHeight: `${LEAST}px` }; }
+                return ownStyle.call(window, element, ...rest);
+            });
+            jest.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function height() {
+                if (this.classList.contains('turn-choices')) { return CHOICES; }
+                if (this.id !== 'battle-pinned') { return 0; }
+                const whole = chrome + (this.querySelector('.turn-choices') ? CHOICES : 0);
+                const capped = this.style.maxHeight !== 'none' && this.classList.contains('may-pin');
+                return capped ? Math.min(whole, window.innerHeight / 2) : whole;
+            });
+        });
+
+        afterEach(() => {
+            jest.restoreAllMocks();
+            window.innerHeight = windowHeight;
+        });
+
+        const block = () => document.getElementById('battle-pinned');
+        const published = () => document.documentElement.style
+            .getPropertyValue('--battle-pinned-height');
+        const resizeTo = (height) => {
+            window.innerHeight = height;
+            window.dispatchEvent(new Event('resize'));
+        };
+        /** The window's height that just holds the block with this much to choose from. */
+        const holding = (choices) => 2 * (chrome + choices);
+
+        test('it is pinned with room for a row of options, and says how tall it is', () => {
+            window.innerHeight = holding(LEAST * 1.75);
+            mountWaitingPage(pendingFor(true));
+            expect(block().classList.contains('may-pin')).toBe(true);
+            expect(published()).toBe(`${window.innerHeight / 2}px`);
+            expect(block().style.maxHeight).toBe('');
+        });
+
+        test('it is not with less, and takes none of the window', () => {
+            window.innerHeight = holding(LEAST * 1.75) - 2;
+            mountWaitingPage(pendingFor(true));
+            expect(block().classList.contains('may-pin')).toBe(false);
+            expect(published()).toBe('0px');
+        });
+
+        test('once pinned it stays while the least of the choices fits, and one height has one answer', () => {
+            window.innerHeight = holding(CHOICES);
+            const { resized } = mountWaitingPage(pendingFor(true));
+            const pinnedAt = (height) => {
+                resizeTo(height);
+                const first = block().classList.contains('may-pin');
+                resized.forEach(({ callback }) => callback());
+                expect(block().classList.contains('may-pin')).toBe(first);
+                return first;
+            };
+            expect(pinnedAt(holding(LEAST))).toBe(true);
+            expect(pinnedAt(holding(LEAST) - 2)).toBe(false);
+            // Not back for the pixels it was let go for.
+            expect(pinnedAt(holding(LEAST))).toBe(false);
+            expect(pinnedAt(holding(LEAST * 1.75))).toBe(true);
+        });
+
+        test('a notice that fills the bar lets it go, and its going pins it again', () => {
+            window.innerHeight = holding(LEAST * 1.75);
+            const { resized } = mountWaitingPage(pendingFor(true));
+            expect(resized.map(({ element }) => element.id)).toEqual(
+                ['battle-pinned', 'advance-turn', 'turn-panel']
+            );
+            chrome += 150;
+            resized[1].callback();
+            expect(block().classList.contains('may-pin')).toBe(false);
+            chrome -= 150;
+            resized[1].callback();
+            expect(block().classList.contains('may-pin')).toBe(true);
+        });
+
+        test('a window the stylesheet does not pin it in is left to the stylesheet', () => {
+            sticky = false;
+            window.innerHeight = 4000;
+            mountWaitingPage(pendingFor(true));
+            expect(block().classList.contains('may-pin')).toBe(false);
+            expect(published()).toBe('0px');
+        });
+
+        test('measuring it moves neither the page nor the choices', () => {
+            window.innerHeight = holding(LEAST * 1.75);
+            const { panel, resized } = mountWaitingPage(pendingFor(true));
+            const choices = panel.querySelector('.turn-choices');
+            const scrollTo = jest.spyOn(window, 'scrollTo').mockImplementation(() => {});
+            const measured = jest.spyOn(HTMLElement.prototype, 'offsetHeight', 'get');
+            const height = measured.getMockImplementation();
+            // Grown to its full height it scrolls nothing, and a page that
+            // is shorter for a moment is scrolled back by the browser.
+            window.scrollY = 900;
+            choices.scrollTop = 40;
+            measured.mockImplementation(function shorter() {
+                window.scrollY = 300;
+                if (this.style.maxHeight === 'none') { choices.scrollTop = 0; }
+                return height.call(this);
+            });
+            try {
+                resized[0].callback();
+                expect(choices.scrollTop).toBe(40);
+                expect(scrollTo.mock.calls).toEqual([[0, 900]]);
+            } finally {
+                window.scrollY = 0;
+            }
+        });
+
+        test('an answer that fills the bar is fitted at once, not when the observer speaks', async () => {
+            const longName = 'Kestra of the Long Name';
+            jest.useFakeTimers();
+            try {
+                window.innerHeight = holding(LEAST * 1.75);
+                const { advance } = mountWaitingPage(pendingFor(true));
+                expect(block().classList.contains('may-pin')).toBe(true);
+                // The button that names who is awaited is drawn last of all.
+                const measured = jest.spyOn(HTMLElement.prototype, 'offsetHeight', 'get');
+                const height = measured.getMockImplementation();
+                measured.mockImplementation(function named() {
+                    chrome = BAR_AND_FOOTER + (advance.textContent.includes(longName) ? 150 : 0);
+                    return height.call(this);
+                });
+                await pollBrings(pendingFor(true, { display_name: longName }));
+                expect(block().classList.contains('may-pin')).toBe(false);
+            } finally {
+                jest.useRealTimers();
+            }
+        });
+
+        test('the lobby, with a bar and no menu, is measured alike', () => {
+            mountWaitingPage(null);
+            const lobby = () => {
+                document.body.innerHTML = '<div id="battle-pinned" class="may-pin"><div></div></div>';
+                battle.initBattlePage();
+                return block().classList.contains('may-pin');
+            };
+            window.innerHeight = 2 * BAR_AND_FOOTER;
+            expect(lobby()).toBe(true);
+            window.innerHeight = 2 * BAR_AND_FOOTER - 2;
+            expect(lobby()).toBe(false);
+        });
+    });
+
+    describe('a log line reached by its number', () => {
+        const nextFrame = () => new Promise((resolve) => { requestAnimationFrame(resolve); });
+        let moved;
+
+        /** A page whose block is stuck over the line the address names. */
+        function coveredLine() {
+            const page = mountWaitingPage(pendingFor(true));
+            const log = document.getElementById('battle-log');
+            log.innerHTML = '<a href="#event-3">3</a><a href="#event-4">4</a>'
+                + '<div class="battle-event" id="event-3"></div>';
+            log.querySelector('.battle-event').getBoundingClientRect = () => ({ top: 5, bottom: 25 });
+            const block = document.getElementById('battle-pinned');
+            block.style.position = 'sticky';
+            block.getBoundingClientRect = () => ({ top: 0, bottom: 300 });
+            return page;
+        }
+
+        beforeEach(() => {
+            moved = jest.spyOn(window, 'scrollBy').mockImplementation(() => {});
+        });
+
+        afterEach(() => {
+            moved.mockRestore();
+            window.history.replaceState(null, '', window.location.pathname);
+        });
+
+        test('is brought out when its link is followed, and followed again', async () => {
+            coveredLine();
+            const link = document.querySelector('a[href="#event-3"]');
+            window.location.hash = '#event-3';
+            window.dispatchEvent(new HashChangeEvent('hashchange'));
+            await nextFrame();
+            expect(moved).toHaveBeenCalledWith(0, 5 - 300 - 12);
+            // The address does not change the second time, so no hashchange.
+            await nextFrame();
+            moved.mockClear();
+            link.click();
+            await nextFrame();
+            expect(moved).toHaveBeenCalledTimes(1);
+        });
+
+        test('is brought out when the page opens at it', async () => {
+            window.history.replaceState(null, '', '#event-3');
+            coveredLine();
+            window.dispatchEvent(new Event('load'));
+            await nextFrame();
+            expect(moved).toHaveBeenCalledWith(0, 5 - 300 - 12);
+        });
+    });
+
+    test('what an option does with a hex is read before the button that takes it', () => {
+        const { panel } = mountWaitingPage(null);
+        const pending = pendingFor(true);
+        pending.candidates[0].destinations = [{ q: 0, r: 1 }];
+        battle.renderTurnPanel(panel, pending, { words: PANEL_WORDS, selectedIndex: 0 });
+        const footer = Array.from(panel.querySelector('.turn-footer').children, (part) => part.className);
+        expect(footer[0]).toBe('turn-destination');
+        expect(footer[1]).toContain('turn-confirm');
     });
 
     test('the action is taken from the footer, outside what scrolls', () => {
@@ -5956,10 +6201,13 @@ describe('the turn panel writes only the server\'s words (#94)', () => {
         }, undefined, PANEL_WORDS);
         const pressing = Array.from(roster.querySelectorAll('[data-seat-action]'))
             .map((button) => button.dataset.seatAction);
-        // The way back to the menu is the battle page's own, outside the
-        // panel (tarmar-studio #359).
-        const { menuReturn } = mountWaitingPage(choosing(moves));
-        const words = [drawn, seen(arena), seen(roster), ...pressing, menuReturn.textContent].join('\n');
+        // The way back to the menu, or to having the AI choose, is the battle
+        // page's own, outside the panel (tarmar-studio #359).
+        const waysBack = [
+            mountWaitingPage(choosing(moves)),
+            mountWaitingPage({ ...choosing(moves), is_you: false }, undefined, { isDm: true }),
+        ].map(({ menuReturn }) => menuReturn.textContent);
+        const words = [drawn, seen(arena), seen(roster), ...pressing, ...waysBack].join('\n');
         Object.keys(PANEL_WORDS).forEach((key) => {
             // Whole keys: "costs" is not found inside "costs_nothing".
             const drawnKey = new RegExp(`turn_panel\\.${key}(?!\\w)`);

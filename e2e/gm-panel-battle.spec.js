@@ -118,6 +118,24 @@ test.describe('GM panel — Battle tab', () => {
         expect(await page.locator('#gm-panel-battle').evaluate((tab) => [...tab.querySelectorAll('*')]
             .filter((node) => ['sticky', 'fixed'].includes(getComputedStyle(node).position))
             .map((node) => node.id || node.className))).toEqual([]);
+        // Nor do the battle page's heights for a board and a log side by side
+        // under the block reach in here: the log is as tall as its lines, up
+        // to the tab's own cap of 18rem (chat.css).
+        const asLoaded = page.viewportSize();
+        for (const size of [{ width: 1440, height: 900 }, { width: 861, height: 700 }]) {
+            await page.setViewportSize(size);
+            const { height, floor, cap } = await page.locator('#battle-log').evaluate((log) => {
+                const style = getComputedStyle(log);
+                return {
+                    height: log.offsetHeight,
+                    floor: style.minHeight,
+                    cap: 18 * parseFloat(getComputedStyle(document.documentElement).fontSize),
+                };
+            });
+            expect(height, `the log at ${size.width}x${size.height}`).toBeLessThanOrEqual(cap);
+            expect(parseFloat(floor) || 0).toBe(0);
+        }
+        await page.setViewportSize(asLoaded);
         // no answer awaited: the press leads to the menu and posts nothing
         await page.locator('#advance-turn').click();
         await expect(panel.locator('.turn-option').first()).toBeFocused();
