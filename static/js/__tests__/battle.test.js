@@ -3049,17 +3049,17 @@ describe('the menu is never out of reach (#359)', () => {
     });
 
     test.each([
-        ['wholly in the window', [100, 140], true],
-        ['cut off by its bottom', [window.innerHeight - 20, window.innerHeight + 20], false],
-        ['below it', [window.innerHeight + 200, window.innerHeight + 240], false],
-        ['above it', [-140, -100], false],
-        ['at its edge, but for rounding', [window.innerHeight - 40, window.innerHeight + 0.4], true],
+        ['wholly in the window', () => [100, 140], true],
+        ['cut off by its bottom', (foot) => [foot - 20, foot + 20], false],
+        ['below it', (foot) => [foot + 200, foot + 240], false],
+        ['above it', () => [-140, -100], false],
+        ['at its edge, but for rounding', (foot) => [foot - 40, foot + 0.4], true],
     ])('the way back answers to the button that takes the action, %s', (_where, at, hidden) => {
         // Where the panel is does not come into it: the panel was on the
         // screen, and its button under the window's bottom edge (#359).
         const { menuReturn, panel, stand, standAt } = mountWaitingPage(pendingFor(true));
         stand(0, 2 * window.innerHeight);
-        standAt(...at);
+        standAt(...at(window.innerHeight));
         expect(menuReturn.hidden).toBe(hidden);
         expect(menuReturn.textContent).toBe(TO_MENU);
         menuReturn.click();
