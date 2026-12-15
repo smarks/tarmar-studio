@@ -58,6 +58,14 @@ CERTBOT_LINES = (
     "ssl_certificate_key /etc/letsencrypt/live/origamisoftware.com/privkey.pem; # managed by Certbot",
 )
 SCANNER_INCLUDE = "include /etc/nginx/snippets/tarmar-scanner-block.conf;"
+#: What every HTTPS block answers for /robots.txt itself (#355): crawlers that
+#: honour it are turned away from the whole site.
+ROBOTS_LOCATION = (
+    "    location = /robots.txt {\n"
+    "        default_type text/plain;\n"
+    '        return 200 "User-agent: *\\nDisallow: /\\n";\n'
+    "    }"
+)
 
 #: Paths this app serves that are not URL patterns of its own.
 PATHS_OUTSIDE_THE_URLCONF = (
@@ -181,6 +189,16 @@ class SiteConfTest(SimpleTestCase):
                 self.assertIn("proxy_pass http://tarmar_backend;", block)
                 self.assertIn("location /static/ {", block)
                 self.assertIn("include /etc/letsencrypt/options-ssl-nginx.conf;", block)
+
+    def test_both_https_blocks_answer_robots_txt_with_disallow_all(self):
+        for block in self.blocks[1:]:
+            with self.subTest(block=block.splitlines()[0]):
+                self.assertEqual(block.count("location = /robots.txt"), 1)
+                self.assertIn(ROBOTS_LOCATION, block)
+
+    def test_robots_txt_is_not_dropped_by_the_scanner_block(self):
+        expression = scanner_expression(SCANNER_CONF.read_text())
+        self.assertIsNone(expression.search("/robots.txt"))
 
     def test_the_redirect_block_only_redirects(self):
         self.assertNotIn("location", self.blocks[0])
