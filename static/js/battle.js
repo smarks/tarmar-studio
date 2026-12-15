@@ -2488,6 +2488,20 @@ if (typeof module !== 'undefined' && module.exports) {
         return turnSoFarKey(html) !== lastKey;
     }
 
+    /** What the battle page keeps at the top of the window as it scrolls. */
+    const PINNED_BLOCK = '.battle-command-bar';
+
+    /**
+     * How far down the window the pinned block covers the page: its foot
+     * while it is pinned, 0 on a page without one or a screen too narrow to
+     * pin it.
+     */
+    function pinnedFoot() {
+        const block = document.querySelector(PINNED_BLOCK);
+        if (!block || getComputedStyle(block).position !== 'sticky') { return 0; }
+        return Math.max(0, block.getBoundingClientRect().bottom);
+    }
+
     /**
      * Where a reader partway down the log is, to be kept while it changes
      * (tarmar-studio #364). New lines go in at the top, above whoever is
@@ -2499,7 +2513,10 @@ if (typeof module !== 'undefined' && module.exports) {
      * Master page's panel, and with the page itself on a phone, so a reader
      * may be down it by either: the box is put back first, and whatever the
      * page then lacks is made up by scrolling the page, only if the log's top
-     * had already gone off it.
+     * had already gone off it. What the pinned block covers is off the screen
+     * too, and the reader's place is kept from its foot: a block that grows,
+     * as when a menu arrives in it, would cover a line held still in the
+     * window.
      *
      * @param {Element} log - #battle-log, before it changes
      * @returns {function(): void} puts the reader back, once it has changed
@@ -2509,7 +2526,7 @@ if (typeof module !== 'undefined' && module.exports) {
         const wholePage = page === document.scrollingElement
             || page === document.documentElement;
         const frame = wholePage
-            ? { top: 0, bottom: root.innerHeight } : page.getBoundingClientRect();
+            ? { top: pinnedFoot(), bottom: root.innerHeight } : page.getBoundingClientRect();
         const box = log.getBoundingClientRect();
         const topGone = box.top < frame.top;
         const onScreen = (element) => {
@@ -2523,14 +2540,15 @@ if (typeof module !== 'undefined' && module.exports) {
         if (!firstHeading || notYetDown || onScreen(firstHeading)) { return () => {}; }
         const { find, edge } = readersPlace(log, onScreen);
         const place = () => find().getBoundingClientRect()[edge];
-        const before = place();
-        const beforeInLog = before - box.top;
+        const beforeInLog = place() - box.top;
+        const coveredTo = wholePage ? pinnedFoot : () => 0;
+        const before = place() - coveredTo();
         return () => {
             // Gone altogether, as when a restart empties the log: there is
             // no place left to keep.
             if (!find()) { return; }
             log.scrollTop += place() - log.getBoundingClientRect().top - beforeInLog;
-            if (topGone) { page.scrollTop += place() - before; }
+            if (topGone) { page.scrollTop += place() - coveredTo() - before; }
         };
     }
 
@@ -3457,6 +3475,7 @@ if (typeof module !== 'undefined' && module.exports) {
 
     if (typeof module !== 'undefined' && module.exports) {
         module.exports = {
+            PINNED_BLOCK,
             arenaViewBox,
             poolFraction,
             shortName,

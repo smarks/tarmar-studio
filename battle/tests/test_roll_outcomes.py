@@ -242,6 +242,40 @@ class MarkedOutcomeTest(SimpleTestCase):
                     f"{marked.before}<strong>{marked.word}</strong>{marked.after}",
                 )
 
+    def test_a_grapples_verb_is_found_between_the_two_names(self):
+        """Either figure's name may hold the word. Was: the last place it
+        stood, which is in the other figure's name."""
+        for actor, message, outcome, before, word in (
+            (
+                "Wulf",
+                "Wulf grapples and holds Who holds",
+                "hit",
+                "Wulf grapples and ",
+                "holds",
+            ),
+            (
+                "Who holds",
+                "Who holds grapples and holds Wulf",
+                "hit",
+                "Who holds grapples and ",
+                "holds",
+            ),
+            (
+                "He who fails",
+                "He who fails fails to grapple One fails",
+                "miss",
+                "He who fails ",
+                "fails",
+            ),
+        ):
+            with self.subTest(message=message):
+                line = logged("action", message, {"outcome": outcome, "attack_roll": 3})
+                line.actor = actor
+                marked = marked_outcome(line)
+                assert marked is not None
+                self.assertEqual((marked.before, marked.word), (before, word))
+                self.assertEqual(marked.before + marked.word + marked.after, message)
+
     def test_a_casts_line_is_marked_by_whether_it_stored_a_success(self):
         seen = set()
         for seed in range(40):
@@ -282,7 +316,7 @@ class MarkedOutcomeTest(SimpleTestCase):
         )
 
     def test_a_casts_line_that_stored_no_result_is_plain(self):
-        for payload in ({}, {"spell": "dart"}):
+        for payload in ({}, {"spell": "dart"}, {"success": None}):
             with self.subTest(payload=payload):
                 event = logged("action", "Ulfa casts Dart: failure", payload)
                 self.assertIsNone(marked_outcome(event))
@@ -421,6 +455,22 @@ class InitiativeWinnerTest(SimpleTestCase):
         first.turn = 1
         first.payload = {PURPOSE_KEY: "damage", "total": 3}
         self.assertEqual(winners([first, second, line]), [])
+
+    def test_an_order_or_a_total_that_is_missing_marks_nobody(self):
+        """A line the engine would not write leaves the page standing."""
+        for order in (None, []):
+            with self.subTest(order=order):
+                events = initiative(3, 6, order=[9, 7])
+                events[-1].payload = {ORDER_KEY: order}
+                self.assertEqual(winners(events), [])
+        for payload in (
+            {PURPOSE_KEY: INITIATIVE_PURPOSE},
+            {PURPOSE_KEY: INITIATIVE_PURPOSE, "total": None},
+        ):
+            with self.subTest(payload=payload):
+                events = initiative(3, 6, order=[9, 7])
+                events[0].payload = payload
+                self.assertEqual(winners(events), [])
 
     def test_the_winners_line_says_so_in_words(self):
         shown = readable_log(initiative(3, 6, order=[9, 7]))

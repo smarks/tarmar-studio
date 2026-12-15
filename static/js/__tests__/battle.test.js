@@ -686,6 +686,72 @@ describe('holdReadersPlace', () => {
         expect(log.getBoundingClientRect().bottom).toBe(-50);
     });
 
+    /** The battle page's pinned block, ``height`` tall; it answers its new height. */
+    function pinned(height, position = 'sticky') {
+        const block = document.createElement('div');
+        block.className = battle.PINNED_BLOCK.slice(1);
+        block.style.position = position;
+        let tall = height;
+        block.getBoundingClientRect = () => span(0, tall);
+        document.body.prepend(block);
+        return (newHeight) => { tall = newHeight; };
+    }
+
+    test('a newest heading hidden behind the pinned block is off the screen', () => {
+        const log = laidOut(null);
+        pinned(80);
+        battle.insertTurns(log, [turnOfLines(1, 1, 50)]);
+        // The heading ends 2px above the block's foot.
+        pageScroll = LOG_TOP + LINE - 78;
+        const reading = topOf(log, 'event-50');
+        expect(reading).toBe(78);
+        const keep = battle.holdReadersPlace(log);
+        battle.insertTurns(log, [turnOfLines(2, 51, 10)]);
+        keep();
+        expect(topOf(log, 'event-50')).toBe(reading);
+    });
+
+    test('a newest heading that shows below the pinned block is on it', () => {
+        const log = laidOut(null);
+        pinned(80);
+        battle.insertTurns(log, [turnOfLines(1, 1, 50)]);
+        pageScroll = LOG_TOP + LINE - 82;
+        const scrolled = pageScroll;
+        const keep = battle.holdReadersPlace(log);
+        battle.insertTurns(log, [turnOfLines(2, 51, 10)]);
+        keep();
+        expect(pageScroll).toBe(scrolled);
+    });
+
+    test('a block that is not pinned on this screen covers nothing', () => {
+        const log = laidOut(null);
+        pinned(80, 'static');
+        battle.insertTurns(log, [turnOfLines(1, 1, 50)]);
+        pageScroll = LOG_TOP + LINE - 78;
+        const scrolled = pageScroll;
+        const keep = battle.holdReadersPlace(log);
+        battle.insertTurns(log, [turnOfLines(2, 51, 10)]);
+        keep();
+        expect(pageScroll).toBe(scrolled);
+    });
+
+    test('a pinned block that grows does not cover the line being read', () => {
+        const log = laidOut(null);
+        const grow = pinned(80);
+        battle.insertTurns(log, [turnOfLines(1, 1, 50)]);
+        pageScroll = 300;
+        const reading = topOf(log, 'event-40');
+        expect(reading).toBe(20);
+        pageScroll = 220;
+        expect(topOf(log, 'event-40')).toBe(80 + 20);
+        const keep = battle.holdReadersPlace(log);
+        grow(200);
+        aboveTheLog += 120;
+        battle.insertTurns(log, [turnOfLines(2, 51, 10)]);
+        keep();
+        expect(topOf(log, 'event-40')).toBe(200 + 20);
+    });
+
     test('a reader of the turn so far keeps their place in the saved turn', () => {
         const log = laidOut(100);
         const soFar = turnSoFarFragment('Turn 2 so far', Array(20).fill('line'), 2);
