@@ -47,6 +47,7 @@ from .equipment_rules import (
     equipment_rules,
     validate_armour_restriction_codes,
     validate_missile_classes,
+    validate_weapon_lengths,
 )
 from .models import CHARACTER_TABLE_FIELDS, Character
 from .rules import (
@@ -192,12 +193,14 @@ def check_skill_rules(
 
 
 def _catalog_against_rules() -> None:
-    """Load the catalog and check its classes, tiers and armour codes.
+    """Load the catalog and check its classes, tiers, armour codes and
+    weapon lengths.
 
     Raises:
         EquipmentCatalogError: The catalog is refused, names a weapon class
             or armour tier the combat matrix lacks, or an armour restriction
-            code the rules do not give.
+            code the rules do not give, or gives lengths to some melee
+            weapons and not others or to a weapon that is not one.
     """
     catalog = equipment_catalog()
     validate_catalog_classes(catalog, EQUIPMENT_CATALOG_FILE)
@@ -205,9 +208,10 @@ def _catalog_against_rules() -> None:
         rules = equipment_rules()
     except EquipmentRulesError:
         # The rules' own refusal is characters.E004's to report; with no
-        # rules there is nothing to check the codes against.
+        # rules there is nothing to check the codes or the lengths against.
         return
     validate_armour_restriction_codes(catalog, rules, EQUIPMENT_CATALOG_FILE)
+    validate_weapon_lengths(catalog, rules, EQUIPMENT_CATALOG_FILE)
 
 
 def _rules_against_catalog() -> None:
@@ -235,10 +239,12 @@ def check_equipment_catalog(
     the rules.
 
     Each weapon class and armour tier must be one the combat matrix has
-    (:func:`characters.combat.validate_catalog_classes`), and each armour's
+    (:func:`characters.combat.validate_catalog_classes`), each armour's
     ``movement_restriction`` a code the equipment rules give
     (:func:`characters.equipment_rules.validate_armour_restriction_codes`),
-    which the catalog's loader alone cannot see.
+    and a ``length`` given to every melee weapon and no other, or to none
+    (:func:`characters.equipment_rules.validate_weapon_lengths`), which the
+    catalog's loader alone cannot see.
 
     Args:
         app_configs: The apps being checked, or ``None`` for all; the canon
