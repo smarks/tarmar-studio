@@ -534,6 +534,25 @@
     font-size: 0.78rem;
 }
 
+/* A roll's outcome word (tarmar-studio #363), green where the roll succeeded
+   for the figure that made it and red where it failed. Only the word, which
+   is always printed, so the colour is never the only sign. Both read on the
+   log's ground and on a line the page is anchored to. The word is in the
+   page's own face on every line, a roll's monospaced one included: Monaco,
+   the face a Mac without SF Mono sets those in, has no bold, and the one a
+   browser makes up for it cannot be told from the plain at this size. */
+.event-outcome {
+    font-family: var(--font-body);
+}
+
+.event-outcome.is-won {
+    color: var(--colour-status-success-ink);
+}
+
+.event-outcome.is-lost {
+    color: var(--colour-sheet-negative);
+}
+
 /* Set by the "Show every die roll" checkbox. The roll events stay in the
    DOM and in the database either way — this hides them, it never drops
    them. */

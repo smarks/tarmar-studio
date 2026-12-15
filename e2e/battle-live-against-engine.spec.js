@@ -51,6 +51,7 @@ const {
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { readDjangoJson, readDjangoJsonOnce } = require('./django');
+const { rulingWords } = require('./rulings');
 const { battleIdFromUrl, awaited, chooseOption } = require('./battle-turn');
 const { axialToPixel } = require('../static/js/hex-geometry.js');
 
@@ -67,6 +68,16 @@ const CENTRE_TOLERANCE = 0.01;
  * cast's reason (battle/_event.html).
  */
 const ENTRY_ADDITIONS = '.fatal-chain, .event-past-by-ruling, .event-withheld';
+
+/**
+ * The page's mark on the roll that won initiative, which the engine's message
+ * does not say (battle/roll_outcomes.py, #363): it ends the line, after a
+ * dash. battle-log-outcomes.spec.js holds it to the engine's movement order.
+ * @returns {string}
+ */
+function initiativeMark() {
+    return ` — ${rulingWords().battle_log.initiative_won}`;
+}
 
 /** Who plays the maker's side: a Game Master, or a player of their own. */
 const GAME_MASTER = 'gameMaster';
@@ -412,7 +423,7 @@ async function expectRosterAgrees(page, truth) {
  */
 async function logEntries(list) {
     return list.locator(':scope > li.battle-event').evaluateAll(
-        (entries, { additions, decision }) => entries.map((entry) => {
+        (entries, { additions, decision, won }) => entries.map((entry) => {
             const type = Array.from(entry.classList)
                 .find((name) => name.startsWith('event-'))
                 .slice('event-'.length);
@@ -421,9 +432,14 @@ async function logEntries(list) {
             }
             const copy = entry.cloneNode(true);
             copy.querySelectorAll(additions).forEach((addition) => addition.remove());
-            return { type, message: copy.textContent };
+            const message = copy.textContent.trim();
+            return { type, message: message.endsWith(won) ? message.slice(0, -won.length) : message };
         }),
-        { additions: ENTRY_ADDITIONS, decision: serverNames().events.decision }
+        {
+            additions: ENTRY_ADDITIONS,
+            decision: serverNames().events.decision,
+            won: initiativeMark(),
+        }
     );
 }
 

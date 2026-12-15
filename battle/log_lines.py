@@ -42,6 +42,7 @@ from tarmar_engine.classic.options import CATALOG as CLASSIC_CATALOG
 from .magic_rules import loaded_spell
 from .models import Battle, BattleCombatant, BattleEvent
 from .profiles import EVENTS_SO_FAR_KEY
+from .roll_outcomes import mark_outcomes
 from .services import VERDICT_KEYS
 from .wording import words
 
@@ -309,11 +310,13 @@ def readable_log(events: Sequence[BattleEvent]) -> list[BattleEvent]:
 
     Each decision carries ``play_line``. Each phase banner carries
     ``play_line``, its name ("Phase 5: Actions"), and ``working_tail``, the
-    engine's detail after it ("" when it has none). A banner for a phase in
-    which nothing happened is left out, and so is the classic engine's turn
-    marker, which repeats the next turn's heading. The names of the figures
-    aimed at are read once, from the battle of the first decision: every
-    caller hands over one battle's events.
+    engine's detail after it ("" when it has none). Every event carries
+    ``outcome``, the roll's outcome to mark or None
+    (:func:`battle.roll_outcomes.mark_outcomes`, tarmar-studio #363). A banner
+    for a phase in which nothing happened is left out, and so is the classic
+    engine's turn marker, which repeats the next turn's heading. The names of
+    the figures aimed at are read once, from the battle of the first
+    decision: every caller hands over one battle's events.
 
     Args:
         events: One battle's events, in log order.
@@ -333,6 +336,7 @@ def readable_log(events: Sequence[BattleEvent]) -> list[BattleEvent]:
             or _phase_logged_something(events, index)
         )
     ]
+    mark_outcomes(shown)
     for event in shown:
         if event.event_type == BattleEvent.PHASE:
             head, separator, detail = event.message.partition(PHASE_DETAIL_SEPARATOR)

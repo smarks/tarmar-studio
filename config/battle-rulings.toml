@@ -578,6 +578,9 @@ turn_heading = "Turn {turn}"
 # rules cost, or a figure handed to a player before the first Advance.
 setup_heading = "Before the first turn"
 so_far_note = "Not settled yet: the turn is recorded when it finishes."
+# Follows the initiative roll of the figure that moves first, in the green of
+# a roll that succeeded: "Wulf initiative 1d6: [5] +1 = 6 — wins initiative".
+initiative_won = "wins initiative"
 
 # One line per option either rules profile can choose, keyed by the engine's
 # name for it (the key must match exactly). {name} is the figure choosing,

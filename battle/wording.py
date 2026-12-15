@@ -529,6 +529,9 @@ class BattleLogWords:
     # first turn, the battle's setup (tarmar-studio #351).
     turn_heading: str = sentence("turn", required=("turn",))
     setup_heading: str = sentence()
+    # What the initiative roll that won says after its total
+    # (tarmar-studio #363).
+    initiative_won: str = sentence()
 
 
 @dataclass(frozen=True)
