@@ -859,6 +859,29 @@ describe('holdReadersPlace', () => {
         }
     );
 
+    /**
+     * The map's panel in a row with the log (_arena.html), its board 130 tall
+     * from top to foot: beside the log, sticking, down to the foot of both; or
+     * above it in one column, going off with the page. It answers the board.
+     */
+    function boardWith(log, { position = 'sticky' } = {}) {
+        const row = document.createElement('div');
+        row.className = 'battle-layout';
+        row.innerHTML = `<div class="battle-arena-panel" style="position: ${position}">`
+            + '<svg id="battle-arena"></svg></div><div class="battle-log-panel"></div>';
+        document.body.append(row);
+        row.lastElementChild.append(log);
+        const [panel, board] = [row.firstElementChild, row.querySelector('#battle-arena')];
+        const logBox = () => log.getBoundingClientRect();
+        const foot = () => (position === 'sticky' ? logBox().bottom : logBox().top);
+        row.getBoundingClientRect = () => span(0, logBox().bottom);
+        row.lastElementChild.getBoundingClientRect = () => span(logBox().top, logBox().height);
+        [panel, board].forEach((part) => {
+            part.getBoundingClientRect = () => span(foot() - 130, 130);
+        });
+        return board;
+    }
+
     // The log is 100 tall, and the board 130 from its top to the foot of the
     // row they share: it can begin no lower than 30 above the log, which is at
     // 90 before the block changes.
@@ -870,22 +893,11 @@ describe('holdReadersPlace', () => {
         ['is covered no further, where it was already, as the heading comes out', 70, 100, 30, 120],
     ])('the board beside a reader at the log\'s top %s', (_what, was, now, pushed, top) => {
         const log = laidOut(100);
-        const row = document.createElement('div');
-        row.className = 'battle-layout';
-        row.innerHTML = '<div class="battle-arena-panel" style="position: sticky">'
-            + '<svg id="battle-arena"></svg></div><div class="battle-log-panel"></div>';
-        document.body.append(row);
-        row.lastElementChild.append(log);
-        const [panel, board] = [row.firstElementChild, row.querySelector('#battle-arena')];
-        row.getBoundingClientRect = () => span(0, log.getBoundingClientRect().bottom);
-        [panel, board].forEach((part) => {
-            part.getBoundingClientRect = () => span(log.getBoundingClientRect().bottom - 130, 130);
-        });
+        const board = boardWith(log);
         const resize = pinned(was);
         battle.insertTurns(log, [turnOfLines(1, 1, 30)]);
         pageScroll = 10;
         expect(board.getBoundingClientRect().top).toBe(60);
-        row.lastElementChild.getBoundingClientRect = () => span(log.getBoundingClientRect().top, 100);
         const keep = battle.holdReadersPlace(log);
         resize(now);
         aboveTheLog += pushed;
@@ -894,6 +906,47 @@ describe('holdReadersPlace', () => {
         expect(log.getBoundingClientRect().top).toBe(top);
         expect(board.getBoundingClientRect().top - now)
             .toBeGreaterThanOrEqual(Math.min(0, 60 - was));
+    });
+
+    // Neither is brought out: the log is at 90, and a block ending above that
+    // leaves its heading in sight. A board at 60 would have to move.
+    test.each([
+        ['covered already goes further behind the block', 'sticky', 70, 85],
+        ['above the log in one column does not count', 'static', 20, 70],
+    ])('a board %s, and the log\'s top stays put', (_what, position, was, now) => {
+        const log = laidOut(100);
+        boardWith(log, { position });
+        const resize = pinned(was);
+        battle.insertTurns(log, [turnOfLines(1, 1, 30)]);
+        pageScroll = 10;
+        const keep = battle.holdReadersPlace(log);
+        resize(now);
+        aboveTheLog += now - was;
+        battle.insertTurns(log, [turnOfLines(2, 31, 5)]);
+        keep();
+        expect(log.getBoundingClientRect().top).toBe(90);
+    });
+
+    test('a reader down the log is brought out with room for its heading, and no more', () => {
+        const log = laidOut(100);
+        const headingTall = 20;
+        const panel = document.createElement('div');
+        document.body.append(panel);
+        panel.append(log);
+        panel.getBoundingClientRect = () => span(
+            log.getBoundingClientRect().top - headingTall, headingTall + 100
+        );
+        const resize = pinned(20);
+        battle.insertTurns(log, [turnOfLines(1, 1, 30)]);
+        pageScroll = 50;
+        log.scrollTop = 11 * LINE;
+        expect(topOf(log, 'event-20')).toBe(50);
+        const keep = battle.holdReadersPlace(log);
+        resize(150);
+        aboveTheLog += 130;
+        battle.insertTurns(log, [turnOfLines(2, 31, 5)]);
+        keep();
+        expect(topOf(log, 'event-20')).toBe(150 + headingTall);
     });
 
     test('a reader of the turn so far keeps their place in the saved turn', () => {
