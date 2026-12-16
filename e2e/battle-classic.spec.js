@@ -18,6 +18,7 @@ const {
     confirmTurn,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
+const { canAdvance } = require('./battle-turn');
 const { battleWord, chosenBy, ownManualLine } = require('./rulings');
 const { startCoverage, stopCoverage } = require('./coverage');
 
@@ -102,7 +103,7 @@ test.describe('Classic-profile battle', () => {
             if (await adminPage.locator('#battle-log').filter({ hasText: spellNames }).count()) {
                 break;
             }
-            if (await adminPage.locator('#advance-turn').isDisabled()) { break; }
+            if (!(await canAdvance(adminPage))) { break; }
             await advanceTurn(adminPage);
             await expect(adminPage.locator('#battle-turn')).toHaveText(String(turn + 1));
         }

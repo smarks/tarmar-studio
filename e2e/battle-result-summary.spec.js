@@ -9,7 +9,7 @@
 const { test, expect, advanceTurn, untilAnswered, POSTS } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { battleWord } = require('./rulings');
-const { awaited } = require('./battle-turn');
+const { awaited, expectOver } = require('./battle-turn');
 const { WINDOWS } = require('./battle-windows');
 const { measurePinned, scrollToFoot, placeOf, expectKept } = require('./reading-place');
 const { seedRunawayEnding } = require('./runaway-ending');
@@ -145,9 +145,8 @@ for (const size of [
                 box.getBoundingClientRect().bottom > window.coveredTo()
             ));
             expect(await inSight()).toBe(false);
-            const over = page.getByRole('button', { name: battleWord('control', 'battle_over') });
-            await expect(over).toHaveAttribute('title', battleWord('turn_panel', 'to_result'));
-            await over.click();
+            await expectOver(page);
+            await page.getByRole('button', { name: battleWord('control', 'battle_over') }).click();
             await expect(result).toBeInViewport({ ratio: 1 });
             await expect(result).toBeFocused();
             const shown = await placeOf(page, 'battle-result');
