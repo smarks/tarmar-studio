@@ -56,6 +56,12 @@ D14 the engine changed, for D18 the studio, and for the others the page.
 | D18 | The Cavalry Lance on foot | It can't be used on foot. The board has no mounts, so only a Game Master can put one in a fighter's hand there | `weapons.md`, Pole Weapons | Spencer's ruling, #372, 2026-12-15 |
 | D19 | The Anchor Roll as a Runaway goes on | The roll to regain control is the same every round | `runaway.md`, Runaway | Spencer's ruling, #372, 2026-12-15 |
 
+**Open.** Waiting for a ruling.
+
+| # | Subject | The page | The engine | Page and heading | Authority |
+| - | ------- | -------- | ---------- | ---------------- | --------- |
+| D20 | A Shift with DISENGAGE (`n`) | Shift 1 hex or stand still during movement, then move 1 hex in any direction instead of attacking: up to 2 hexes | Only the 1 hex instead of attacking; `n` is not in `movement.SHIFT_OPTIONS` | `action-options.md`, row n; `special-combat-situations.md`, Disengaging | unrecorded |
+
 ## The attack roll
 
 Every page here is in `combat/action-options/`.
@@ -97,7 +103,7 @@ Every page here is in `combat/action-options/`.
 | A25a | What each length does | At weapon's length nothing changes. In hand-to-hand a long weapon strikes nobody, a medium one is A16 and a short one A15 | release that brings #369 | `special-combat-situations.md`, Weapon Length | yes, #369 | Spencer, #369, 2026-12-15 |
 | A25b | A blow chosen with a long weapon before the enemy came in | Lost | release that brings #369 | `action-options.md`, When Your Action Comes; `hand-to-hand-and-grappling.md`, Hands Free or a Dagger | yes, #369 | marked, weapon-reach interface |
 | A25c | A blow chosen by a figure whose free attack's fumble took its weapon | Lost | release that brings #369 | `action-options.md`, When Your Action Comes; `special-combat-situations.md`, Stepping Inside | yes, #369 | marked, weapon-reach interface |
-| A25d | Where an engaged figure may shift | 1 clear hex that keeps every engagement; with ATTACK, ATTEMPT HTH or STEP INSIDE, beside the enemy chosen, and with a spell for a friend, beside the friend | `movement.legal_destinations`; beside the enemy in the release that brings #369 | `action-options.md`, Engaged Figures | yes, #369 | beside the enemy is Spencer's, 2026-12-15 (tarmar-engine #132); keeping every engagement is marked |
+| A25d | Where an engaged figure may shift | 1 clear hex that keeps every engagement; with ATTACK, ATTEMPT HTH or STEP INSIDE, beside the enemy chosen, and with a spell for a friend, beside the friend | `movement.legal_destinations`; beside the enemy in the release that brings #369 | `action-options.md`, Engaged Figures | yes, #369 | beside the enemy is Spencer's, 2026-12-15 (tarmar-engine #132); keeping every engagement is marked, and so is beside the friend, `shift_ends_beside_its_target`. DISENGAGE is D20 |
 | A26 | Rate of fire and reloading | A second shot at the bow's adjDEX; a crossbow every 2nd or 3rd turn, quicker at its adjDEX | `weapons.missile_rate_from_note` | `weapons.md`, Missile Weapons | yes | page; that it reloads during other options is marked, `reload_alongside_other_options` |
 | A27 | One Last Shot | One shot, with any bow at any DEX; another only after starting a turn with no enemy engaging you | `engine.missile_attack` | `action-options.md`, When Your Action Comes | yes, #370 | marked, `one_last_shot_per_engagement`; one arrow whatever the DEX is unrecorded |
 | A28 | Engaged before shooting | Takes One Last Shot with a loaded bow, sling or crossbow not yet used for it. Otherwise Defends: always so for a figure about to throw, or with an unloaded crossbow | `engine.missile_attack`, `weapons.has_last_shot` | `action-options.md`, When Your Action Comes | yes, #370 | unrecorded |
