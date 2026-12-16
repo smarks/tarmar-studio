@@ -9,40 +9,66 @@ Master who wants one in hand readies it again. Only that mark changes: the
 lance stays among the character's equipment, and nothing else on the record is
 written. It prints the ids of the characters it changed, when it changed any.
 
+Players go on using the release before while this runs. So each character is
+read again and written by itself, under the lock the sheet's own edits take,
+and an edit made meanwhile is kept. A lance readied on that release after its
+character was passed stays in hand: accepted, since it lasts only the minutes
+both releases run (coordinator's ruling on #372).
+
 The item's id is written here rather than read from the canon: a migration is
 a record of one change, and must do the same thing whenever it runs.
 """
 
-from django.db import migrations
+from django.db import migrations, transaction
 
 CAVALRY_LANCE = "cavalry_lance"
 
 
+def lances_in_hand(equipment) -> list[dict]:
+    """The Cavalry Lances of an equipment list that are marked as in hand."""
+    return [
+        item
+        for item in equipment or []
+        if isinstance(item, dict)
+        and item.get("item_id") == CAVALRY_LANCE
+        and item.get("equipped")
+    ]
+
+
 def put_lances_down(apps, schema_editor) -> None:
     """Forward: no stored Cavalry Lance is in hand."""
-    character_model = apps.get_model("characters", "Character")
+    characters = apps.get_model("characters", "Character").objects.using(
+        schema_editor.connection.alias
+    )
+    with_one_in_hand = [
+        pk
+        for pk, equipment in characters.values_list("pk", "equipment").iterator()
+        if lances_in_hand(equipment)
+    ]
     changed = []
-    for character in character_model.objects.only("equipment").iterator():
-        lances = [
-            item
-            for item in character.equipment or []
-            if isinstance(item, dict)
-            and item.get("item_id") == CAVALRY_LANCE
-            and item.get("equipped")
-        ]
-        for lance in lances:
-            lance["equipped"] = False
-        if lances:
-            changed.append(character)
-    character_model.objects.bulk_update(changed, ["equipment"])
+    for pk in with_one_in_hand:
+        with transaction.atomic(using=schema_editor.connection.alias):
+            character = characters.select_for_update().filter(pk=pk).first()
+            lances = lances_in_hand(character.equipment) if character else []
+            if not lances:
+                continue  # deleted or put down since it was read
+            for lance in lances:
+                lance["equipped"] = False
+            # The one column, so the record's last-saved time stays as it was.
+            characters.filter(pk=pk).update(equipment=character.equipment)
+            changed.append(pk)
     # Quiet when nothing changed, as on every test database and gate run. Ids
     # and no names: a deploy's output is kept in logs.
     if changed:
-        ids = ", ".join(str(character.pk) for character in changed)
+        ids = ", ".join(str(pk) for pk in changed)
         print(f"  Put down the Cavalry Lance of character ids: {ids}.")
 
 
 class Migration(migrations.Migration):
+    # Each character is its own transaction, so a lock is held only while that
+    # one is written. Stopped partway, it can simply run again.
+    atomic = False
+
     dependencies = [("characters", "0033_consult_dm_origin")]
 
     operations = [

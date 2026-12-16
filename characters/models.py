@@ -666,10 +666,7 @@ def board_can_seat_weapon(item: dict) -> bool:
     The one answer ``battle.services._seated_arms`` and the sheet's default
     weapon in hand share (review of #846).
 
-    Once a Game Master has put a lance in hand, a figure the AI plays may drop
-    it and pick it up again by itself. The engine knows no weapon as mounted
-    only, so the studio can't refuse that, and it can't happen unless a Game
-    Master readied the lance first (left so, coordinator's ruling on #372).
+    What a figure takes up once the fight is on is :mod:`battle.mounted_only`'s.
     """
     return board_can_fight_with(item.get("item_id", "")) and not barred_on_foot(item)
 

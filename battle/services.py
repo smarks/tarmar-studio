@@ -43,6 +43,7 @@ from characters.equipment import (
     get_armour_tier,
     get_item,
     get_shield_bonus,
+    is_mounted_only,
     is_worn_armour,
 )
 from characters.equipment_rules import equipment_catalog, equipment_rules
@@ -63,6 +64,7 @@ from . import (
     agreement,
     control,
     magic_bounds,
+    mounted_only,
     policy,
     profiles,
     turn_menu,
@@ -2145,6 +2147,22 @@ def _with_current_pools(combatant: BattleCombatant, entry: dict) -> dict:
     return entry
 
 
+def _readied_a_mounted_only_weapon(combatant: BattleCombatant) -> bool:
+    """Whether the sheet behind a seat has a mounted-only weapon in hand.
+
+    Only a Game Master readies one (#372), so the sheet says whether the one
+    in a seat's snapshot is his ruling. A figure with no character has no sheet
+    he could have ruled on.
+    """
+    character = combatant.character
+    if character is None:
+        return False
+    index = character.weapon_in_hand_index
+    return index is not None and is_mounted_only(
+        (character.equipment or [])[index].get("item_id", "")
+    )
+
+
 def dead_seats(battle: Battle) -> list[BattleCombatant]:
     """Claimed seats whose saved character has died since the claim.
 
@@ -2205,6 +2223,9 @@ def _start_locked(battle: Battle) -> Battle:
         entry["facing"] = hexes.direction_towards(position, (0, 0))
         entries.append(entry)
     state = tarmar_state({"arena_radius": arena_radius, "combatants": entries})
+    mounted_only.put_down(
+        state, {row.pk for row in combatants if _readied_a_mounted_only_weapon(row)}
+    )
     playable = _playable_state(battle, state)
     battle.status = Battle.STATUS_SETUP
     battle.state_json = dump_state(playable)
@@ -4160,7 +4181,12 @@ def _human_decider(profile, controllers: dict, inputs: dict):
         if recorded is None:
             raise PlayerInputNeeded(combatant_id, menu)
         chosen = _match_candidate(menu, recorded)
-        if chosen is None:
+        # A choice of another weapon that would now take up a mounted-only one
+        # (the other is gone, or the menu was stored before #372) is asked
+        # again: nobody who may choose that did.
+        if chosen is None or (
+            chosen.mounted_only_weapon and not recorded.get(turn_menu.MOUNTED_ONLY_KEY)
+        ):
             raise PlayerInputNeeded(combatant_id, menu, stale=True)
         # The hex the person picked (#819, #866), checked against the menu
         # when it was recorded; the engine checks it again on the board as
@@ -5115,8 +5141,8 @@ def record_player_action(
     Raises:
         ValueError: nothing pending, a choice composed for a different
             combatant or turn, not your combatant, an option that is not
-            on the pending menu, a hex that option cannot take, or a pick-up
-            of a weapon only a Game Master may put in a hand.
+            on the pending menu, a hex that option cannot take, or an option
+            that takes up a weapon only a Game Master may put in a hand.
         StalePools: a record-writing fight whose records moved; the choice
             is not left stored, so nothing replays it (#133).
     """
@@ -5216,10 +5242,10 @@ def record_player_action(
                 )
             chosen = matched
         # A weapon used mounted only is a Game Master's to put in a hand
-        # (#372), whether the player picks it up or hands the choice over.
-        mounted_only = chosen.get(turn_menu.MOUNTED_ONLY_KEY)
-        if mounted_only and not actor.is_dm:
-            raise BattleRefusal(mounted_only_refusal(mounted_only))
+        # (#372), whether the player takes it up or hands the choice over.
+        barred_weapon = chosen.get(turn_menu.MOUNTED_ONLY_KEY, "")
+        if barred_weapon and not actor.is_dm:
+            raise BattleRefusal(mounted_only_refusal(barred_weapon))
         # Asked under the lock, before the choice is stored (#133): the
         # resumed advance would refuse it, and a stored choice outlived the
         # refusal and played once the pools were taken from the records.
@@ -5237,6 +5263,8 @@ def record_player_action(
             **variant,
             "destination": list(destination) if destination is not None else None,
         }
+        if barred_weapon:
+            inputs[choice_key][turn_menu.MOUNTED_ONLY_KEY] = barred_weapon
         battle.turn_inputs_json = inputs
         battle.save(update_fields=["turn_inputs_json", "updated_at"])
     try:

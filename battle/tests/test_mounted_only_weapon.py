@@ -2,27 +2,40 @@
 
 Spencer's ruling of 2026-12-15 on D18: the Cavalry Lance can't be taken in
 hand on foot, and the board has no mounts. A Game Master may rule otherwise,
-by readying it on the sheet or by choosing the pick-up himself. The sheet's
+by readying it on the sheet or by choosing the option himself. The sheet's
 half is ``characters/tests/test_mounted_only_weapon.py``.
 """
 
-from battle import control
+from dataclasses import asdict
+from typing import Any
+
+from battle import control, mounted_only
 from battle.engine import hexes
-from battle.engine.state import BattleState, CombatantState, GroundWeapon, WeaponState
+from battle.engine.state import (
+    BattleState,
+    CombatantState,
+    GroundWeapon,
+    WeaponState,
+    bare_handed_damage,
+)
 from battle.generation import _WEAPON_CANDIDATES
-from battle.models import Battle, BattleEvent
+from battle.models import Battle
 from battle.persistence import dump_state
 from battle.services import (
     _catalog_weapon,
     advance_turn,
+    claim_seat,
     create_battle,
     record_player_action,
     set_combatant_control_mode,
+    set_seat_ready,
     snapshot_character,
+    start_battle,
 )
 from battle.turn_menu import MOUNTED_ONLY_KEY
 from characters.equipment_service import mounted_only_refusal
 from characters.skills import points_for_level
+from common.rolling import Roller
 from common.test_helpers import BaseTestCase, create_character
 
 LANCE_ID = "cavalry_lance"
@@ -63,35 +76,57 @@ class MountedOnlySeatingTest(BaseTestCase):
         self.assertEqual(seated.weapon_skill_level, 2)
 
 
-class MountedOnlyPickUpTest(BaseTestCase):
-    """PICK UP WEAPON, for a lance lying beside a figure with empty hands."""
+class MountedOnlyTurnTest(BaseTestCase):
+    """The options of a turn that put a weapon in hand, on a saved battle."""
 
     def setUp(self):
         super().setUp()
-        self.player = self.create_player()
+        self.player, self.dungeon_master = self.create_player(), self.create_dm()
+        self.new_battle()
+
+    def new_battle(self) -> None:
         self.battle = create_battle(
             self.player,
-            name="A lance on the ground",
+            name="A lance to hand",
             count=2,
             seed=4242,
             archetypes=("unarmoured duelist",),
         )
+
+    def arm(
+        self,
+        *,
+        in_hand: str = "",
+        spares: tuple[str, ...] = (),
+        lying: tuple[str, ...] = (),
+        apart: int = 1,
+    ) -> CombatantState:
+        """Put two figures face to face, the first armed so, and save.
+
+        READY WEAPON is for a figure no enemy stands beside (``apart``)."""
         state = BattleState.from_dict(self.battle.state_json)
-        self.chooser, foe = state.combatants
-        self.chooser.position, foe.position = (0, 0), (1, 0)
-        self.chooser.facing = hexes.direction_towards((0, 0), (1, 0))
+        chooser, foe = state.combatants
+        chooser.position, foe.position = (0, 0), (apart, 0)
+        chooser.facing = hexes.direction_towards((0, 0), (1, 0))
         foe.facing = hexes.direction_towards((1, 0), (0, 0))
-        self.chooser.weapon, self.chooser.spare_weapons = WeaponState(), []
-        state.ground_weapons.append(
-            GroundWeapon(q=0, r=0, weapon=_catalog_weapon(LANCE_ID))
-        )
+        chooser.weapon = _catalog_weapon(in_hand) if in_hand else WeaponState()
+        chooser.spare_weapons = [_catalog_weapon(item_id) for item_id in spares]
+        state.ground_weapons = [
+            GroundWeapon(q=0, r=0, weapon=_catalog_weapon(item_id)) for item_id in lying
+        ]
         self.battle.state_json = dump_state(state)
         self.battle.save(update_fields=["state_json"])
-        set_combatant_control_mode(
-            self.battle.pk, self.chooser.combatant_id, control.MANUAL
-        )
+        self.chooser_id = chooser.combatant_id
+        return chooser
+
+    def pause(self) -> dict[str, dict]:
+        """Make the first figure a person's and run to its menu, by letter."""
+        set_combatant_control_mode(self.battle.pk, self.chooser_id, control.MANUAL)
         self.battle, _events = advance_turn(self.battle.pk)
         self.assertEqual(self.battle.status, Battle.STATUS_AWAITING)
+        pending = self.battle.pending_input_json
+        assert pending is not None
+        return {entry["letter"]: entry for entry in pending["candidates"]}
 
     def choose(self, user, **choice) -> Battle:
         pending = self.battle.pending_input_json
@@ -101,56 +136,168 @@ class MountedOnlyPickUpTest(BaseTestCase):
             user,
             combatant_id=pending["combatant_id"],
             turn=pending["turn"],
-            **{"letter": "q", **choice},
+            **choice,
         )
         return battle
 
-    def mark_the_pick_up_as_the_ai_s(self) -> None:
-        """Make the pick-up the option the AI would choose."""
-        pending = self.battle.pending_input_json
-        assert pending is not None
-        for candidate in pending["candidates"]:
-            candidate["ai_choice"] = candidate["letter"] == "q"
-        self.battle.save(update_fields=["pending_input_json"])
+    def figure(self) -> CombatantState:
+        """The first figure as the battle holds it now."""
+        self.battle.refresh_from_db()
+        return BattleState.from_dict(self.battle.state_json).by_id(self.chooser_id)
 
-    def test_the_menu_marks_the_pick_up(self):
-        pending = self.battle.pending_input_json
-        assert pending is not None
-        self.assertEqual(
-            {
-                entry["letter"]: entry[MOUNTED_ONLY_KEY]
-                for entry in pending["candidates"]
-                if MOUNTED_ONLY_KEY in entry
-            },
-            {"q": LANCE_ID},
-        )
-
-    def test_a_player_may_not_pick_it_up_nor_hand_the_choice_over(self):
-        self.mark_the_pick_up_as_the_ai_s()
-        for as_ai in (False, True):
-            with self.subTest(as_ai=as_ai):
+    def test_only_a_game_master_may_take_one_up_by_any_option(self):
+        """Nothing else to take up: the option names it, and is his."""
+        options: dict[str, dict[str, Any]] = {
+            "e": {"spares": (LANCE_ID,), "apart": 3},
+            "m": {"in_hand": "saber", "spares": (LANCE_ID,)},
+            "q": {"lying": (LANCE_ID,)},
+        }
+        for letter, armed in options.items():
+            with self.subTest(letter=letter):
+                self.new_battle()
+                self.arm(**armed)
+                menu = self.pause()
+                self.assertEqual(menu[letter][MOUNTED_ONLY_KEY], LANCE_ID)
+                self.assertIn("Cavalry Lance", menu[letter]["plain"])
+                self.assertFalse(menu[letter]["ai_choice"])
                 with self.assertRaisesMessage(
                     ValueError, mounted_only_refusal(LANCE_ID)
                 ):
-                    self.choose(self.player, as_ai=as_ai)
+                    self.choose(self.player, letter=letter)
                 self.battle.refresh_from_db()
                 self.assertEqual(self.battle.status, Battle.STATUS_AWAITING)
                 self.assertEqual(self.battle.turn_inputs_json or {}, {})
-        # The figure's other choices are still the player's.
-        self.assertNotEqual(
-            self.choose(self.player, letter="k").status, Battle.STATUS_AWAITING
+                battle = self.choose(self.dungeon_master, letter=letter)
+                self.assertNotEqual(battle.status, Battle.STATUS_AWAITING)
+                self.assertEqual(self.figure().weapon.item_id, LANCE_ID)
+
+    def test_a_player_takes_up_the_weapon_beside_it(self):
+        """The engine would pick the lance, the harder blow: the player's
+        option is the saber, and the lance stays where it was."""
+        options: dict[str, dict[str, Any]] = {
+            "e": {"spares": (LANCE_ID, "saber"), "apart": 3},
+            "m": {"in_hand": "dagger", "spares": (LANCE_ID, "saber")},
+            "q": {"lying": (LANCE_ID, "saber")},
+        }
+        for letter, armed in options.items():
+            with self.subTest(letter=letter):
+                self.new_battle()
+                self.arm(**armed)
+                option = self.pause()[letter]
+                self.assertNotIn(MOUNTED_ONLY_KEY, option)
+                self.assertIn("Saber", option["plain"])
+                self.choose(self.player, letter=letter)
+                figure = self.figure()
+                self.assertEqual(figure.weapon.item_id, "saber")
+                left = (
+                    [each.weapon for each in self.board().ground_weapons]
+                    if letter == "q"
+                    else figure.spare_weapons
+                )
+                self.assertEqual(left[0].item_id, LANCE_ID)
+
+    def board(self) -> BattleState:
+        return BattleState.from_dict(self.battle.state_json)
+
+    def test_handing_the_choice_to_the_ai_takes_up_none(self):
+        self.arm(spares=(LANCE_ID,), lying=(LANCE_ID,))
+        self.pause()
+        self.choose(self.dungeon_master, letter="", as_ai=True)
+        self.assertEqual(self.figure().weapon.item_id, "")
+
+    def test_the_ai_takes_up_none(self):
+        """Bare-handed beside two of them, for as long as the fight lasts."""
+        self.arm(spares=(LANCE_ID,), lying=(LANCE_ID,))
+        for _turn in range(6):
+            self.battle, _events = advance_turn(self.battle.pk)
+            for figure in self.board().combatants:
+                self.assertNotEqual(figure.weapon.item_id, LANCE_ID)
+
+    def test_the_ai_would_take_the_same_weapon_were_it_not_mounted_only(self):
+        """So the test above doesn't pass by the AI's own preference."""
+        self.arm(spares=("saber",))
+        for _turn in range(6):
+            self.battle, _events = advance_turn(self.battle.pk)
+        self.assertEqual(self.figure().weapon.item_id, "saber")
+
+    def test_a_choice_whose_weapon_has_gone_is_asked_again(self):
+        """A player's saber, recorded, and then only the lance to take up."""
+        self.arm(spares=(LANCE_ID, "saber"), apart=3)
+        self.assertNotIn(MOUNTED_ONLY_KEY, self.pause()["e"])
+        choice = {"letter": "e", "target_id": None, "spell_key": ""}
+        self.arm(spares=(LANCE_ID,), apart=3)
+        self.battle.turn_inputs_json = {str(self.chooser_id): choice}
+        self.battle.save(update_fields=["turn_inputs_json"])
+        battle, _events = advance_turn(self.battle.pk)
+        self.assertEqual(battle.status, Battle.STATUS_AWAITING)
+        self.assertEqual(battle.turn_inputs_json, {})
+
+    def test_an_option_whose_weapon_goes_before_it_is_played_takes_up_none(self):
+        """Another figure took the saber first: the engine picks again, and
+        the lance is still no pick of its own."""
+        self.arm(spares=(LANCE_ID,), lying=(LANCE_ID,))
+        state = self.board()
+        figure = state.by_id(self.chooser_id)
+        events: list = []
+        runner = mounted_only.OnFootRunner(state, Roller(seed=1), events.append)
+        for play in (runner.ready_weapon, runner.change_weapon, runner.pick_up_weapon):
+            play(figure)
+            self.assertEqual(figure.weapon.item_id, "")
+        self.assertEqual([spare.item_id for spare in figure.spare_weapons], [LANCE_ID])
+        self.assertEqual(
+            [each.weapon.item_id for each in state.ground_weapons], [LANCE_ID]
         )
 
-    def test_a_game_master_may(self):
-        battle = self.choose(self.create_dm())
-        self.assertNotEqual(battle.status, Battle.STATUS_AWAITING)
-        self.assertTrue(
-            BattleEvent.objects.filter(
-                battle=battle,
-                event_type="action",
-                message__contains="picks up the Cavalry Lance",
-            ).exists()
+
+class MountedOnlyLobbyTest(BaseTestCase):
+    """A lobby saved before the ruling, with a lance in a seat's snapshot."""
+
+    def started(self, *equipment: dict, after_claim: list[dict] | None = None):
+        """Claim a seat with this gear, change the sheet, start the battle."""
+        dungeon_master, player = self.create_dm(), self.create_player()
+        battle = create_battle(
+            dungeon_master, name="Old lobby", count=1, seed=7, player_seats=1
         )
+        character = create_character(player, equipment=list(equipment))
+        seat = claim_seat(
+            battle.pk,
+            battle.combatants.get(is_open_seat=True).pk,
+            player,
+            character_id=character.pk,
+        )
+        self.assertEqual(seat.snapshot_json["weapon"]["item_id"], LANCE_ID)
+        # What a seat filled on the release before also carried.
+        seat.snapshot_json["spare_weapons"].append(asdict(_catalog_weapon(LANCE_ID)))
+        seat.save(update_fields=["snapshot_json"])
+        if after_claim is not None:
+            character.equipment = after_claim
+            character.save()
+        set_seat_ready(battle.pk, seat.pk, player, ready=True)
+        battle = start_battle(battle.pk)
+        for snapshot in (battle.state_json, battle.initial_state_json):
+            figure = BattleState.from_dict(snapshot).by_id(seat.pk)
+            self.assertNotIn(LANCE_ID, [each.item_id for each in figure.spare_weapons])
+        return figure
+
+    def test_one_the_migration_put_down_is_not_in_hand(self):
+        figure = self.started(
+            {**LANCE, "equipped": True},
+            DAGGER,
+            after_claim=[{**LANCE, "equipped": False}, DAGGER],
+        )
+        self.assertEqual(figure.weapon.item_id, "dagger")
+        self.assertEqual(figure.spare_weapons, [])
+
+    def test_with_nothing_else_the_figure_is_bare_handed(self):
+        figure = self.started({**LANCE, "equipped": True}, after_claim=[LANCE])
+        self.assertEqual(figure.weapon.item_id, "")
+        self.assertEqual(figure.weapon.damage, bare_handed_damage(figure.strength))
+        self.assertEqual(figure.weapon_skill_level, 0)
+
+    def test_one_a_game_master_readied_stays_in_hand(self):
+        figure = self.started({**LANCE, "equipped": True}, DAGGER)
+        self.assertEqual(figure.weapon.item_id, LANCE_ID)
+        self.assertEqual([each.item_id for each in figure.spare_weapons], ["dagger"])
 
 
 class MountedOnlyGenerationTest(BaseTestCase):

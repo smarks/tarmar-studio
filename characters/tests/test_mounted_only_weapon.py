@@ -6,11 +6,16 @@ may put it in hand, by the standing rule. The board's half is
 ``battle/tests/test_mounted_only_weapon.py``.
 """
 
+import threading
+import time
+import unittest
 from contextlib import redirect_stdout
+from importlib import import_module
 from io import StringIO
+from types import SimpleNamespace
 
 from django.conf import settings
-from django.db import connection
+from django.db import connection, transaction
 from django.db.migrations.executor import MigrationExecutor
 from django.db.migrations.state import ProjectState
 from django.test import TransactionTestCase
@@ -26,6 +31,10 @@ LANCE_ID = "cavalry_lance"
 #: The migration that puts down the lances readied before the ruling.
 BEFORE_PUTTING_DOWN = "0033_consult_dm_origin"
 WITH_LANCES_PUT_DOWN = "0034_mounted_only_weapons_put_down"
+#: Its work, to run beside an edit; a module named by number has no import.
+put_lances_down = import_module(
+    f"characters.migrations.{WITH_LANCES_PUT_DOWN}"
+).put_lances_down
 
 
 def lance(**flags: bool) -> dict:
@@ -171,3 +180,83 @@ class LancesPutDownMigrationTest(TransactionTestCase):
             output.getvalue(),
             f"  Put down the Cavalry Lance of character ids: {lancer.pk}.\n",
         )
+
+    def lancer_then(self):
+        """A character with a lance in hand, on the schema before 0034.
+
+        Returns:
+            The project state there, and the character.
+        """
+        before = self.migrate_to(BEFORE_PUTTING_DOWN)
+        owner = before.apps.get_model(settings.AUTH_USER_MODEL).objects.create(
+            username="lancer"
+        )
+        lancer = before.apps.get_model("characters", "Character").objects.create(
+            user=owner, name="Lancer", equipment=[lance(equipped=True)]
+        )
+        return before, lancer
+
+    def test_an_edit_made_while_it_runs_is_kept(self) -> None:
+        """Players go on using the release before. An edit that lands after
+        the migration has read the sheets, and before it writes this one,
+        stands, with the lance put down."""
+        before, lancer = self.lancer_then()
+        rows = before.apps.get_model("characters", "Character").objects
+        rope = {"item_id": "rope", "quantity": 1}
+        edited = []
+
+        def edit_first(execute, sql, params, many, context):
+            if not edited and lancer.pk in (params or ()):
+                edited.append(sql)
+                rows.filter(pk=lancer.pk).update(equipment=[lance(equipped=True), rope])
+            return execute(sql, params, many, context)
+
+        with redirect_stdout(StringIO()), connection.execute_wrapper(edit_first):
+            put_lances_down(before.apps, SimpleNamespace(connection=connection))
+        self.assertTrue(edited)
+        self.assertEqual(
+            rows.get(pk=lancer.pk).equipment, [lance(equipped=False), rope]
+        )
+
+    @unittest.skipUnless(
+        connection.vendor == "postgresql", "SQLite has no row locks to wait on"
+    )
+    def test_it_waits_for_an_edit_not_yet_saved(self) -> None:
+        """The sheet's edit holds the row's lock: the migration waits for it,
+        then reads what it saved."""
+        before, lancer = self.lancer_then()
+        rows = before.apps.get_model("characters", "Character").objects
+        rope = {"item_id": "rope", "quantity": 1}
+
+        def migrate() -> None:
+            try:
+                put_lances_down(before.apps, SimpleNamespace(connection=connection))
+            finally:
+                connection.close()
+
+        migration = threading.Thread(target=migrate)
+        with redirect_stdout(StringIO()):
+            with transaction.atomic():
+                sheet = rows.select_for_update().get(pk=lancer.pk)
+                migration.start()
+                self.wait_for_a_blocked_query()
+                sheet.equipment = [*sheet.equipment, rope]
+                sheet.save(update_fields=["equipment"])
+            migration.join(timeout=10)
+        self.assertFalse(migration.is_alive())
+        self.assertEqual(
+            rows.get(pk=lancer.pk).equipment, [lance(equipped=False), rope]
+        )
+
+    def wait_for_a_blocked_query(self) -> None:
+        """Until another connection waits for a lock."""
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            with connection.cursor() as cursor:
+                # pg_locks and not pg_stat_activity, which a transaction reads
+                # once and then repeats.
+                cursor.execute("SELECT count(*) FROM pg_locks WHERE NOT granted")
+                if cursor.fetchone()[0]:
+                    return
+            time.sleep(0.02)
+        self.fail("the migration never waited for the sheet's edit")

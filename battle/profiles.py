@@ -52,13 +52,12 @@ from common.rolling import Roller
 from . import (
     agreement,
     magic_bounds,
-    policy,
+    mounted_only,
     true_magic_narration,
     viewmodel,
     working_grants,
 )
 from .engine.engine import SURVIVAL_SAVER_KEY
-from .engine.engine import run_turn as run_tarmar_turn
 from .engine.state import BODY_POOL, FATIGUE_POOL, BattleState
 from .magic_rules import magic_rules
 from .models import BattleEvent
@@ -435,9 +434,9 @@ class TarmarProfile(BattleProfile):
         # every turn so a change takes effect on the next one (#867).
         agreement.fill(state, agreement.Agreement.of(self.battle))
         self._fill_magic_rulings(state)
-        run_tarmar_turn(
-            state, roller, produced.append, decide, profile=tarmar_engine_profile()
-        )
+        mounted_only.OnFootRunner(
+            state, roller, produced.append, profile=tarmar_engine_profile()
+        ).run(decide)
 
     def _finished_events(self, state: BattleState, produced: list[dict]) -> list[dict]:
         # True Magic's events in the configured words (tarmar-studio #208).
@@ -953,6 +952,7 @@ def decider_for(
     (:func:`tarmar_engine_profile`): the engine refuses a cast past the caster's
     Channel, so a menu built without them could offer one it will not run,
     and only with them does a cast gain the pushed variants a player may pick.
+    It takes up no weapon used mounted only (:mod:`battle.mounted_only`).
 
     Args:
         profile_name: The rules profile that decides.
@@ -968,7 +968,7 @@ def decider_for(
 
         return classic_policy.choose_option
     return functools.partial(
-        policy.choose_option,
+        mounted_only.choose_option,
         magic=tarmar_engine_profile().magic,
         every_target=every_target,
     )
