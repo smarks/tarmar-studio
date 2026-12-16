@@ -478,6 +478,20 @@ log_withdrawn = "{by} withdraws the working {working} from {name}"
 # is the working's key as the record holds it.
 unbuilt_working = "{key} (a working this canon no longer builds)"
 
+# A spell running away, on its caster's roster card (tarmar-engine #30): how
+# many turns it has fed, whose it was when it was caught from somebody, and
+# what it takes each turn. {line} is the sentence so far; {pool} is where the
+# {drain} points come from: mana, then, once there is too little, the pool the
+# rules name.
+[runaway_card]
+began = "Runaway {spell}: began this turn"
+fed_once = "Runaway {spell}: has fed for 1 turn"
+fed = "Runaway {spell}: has fed for {turns} turns"
+caught_from = "{line}, caught from {name}"
+drains = "{line}; it takes {drain} a turn from {pool}"
+from_mana = "mana"
+from_mana_then = "mana, then {pool}"
+
 # A spell standing countered, on its caster's roster card: the counters it has
 # met, who made them, and what casts it again (tarmar-engine #31). {aimed} is
 # the figure the spell is aimed at, and {at} where the hex is that it is aimed

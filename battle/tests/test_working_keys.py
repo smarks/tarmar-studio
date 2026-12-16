@@ -102,6 +102,7 @@ class LoadedSpellTest(SimpleTestCase):
 class RosterCardTest(SimpleTestCase):
     """The roster card's lines for a working that runs away or is countered."""
 
+    @with_fixed_words
     def test_a_working_running_away_is_named_on_its_casters_card(self) -> None:
         state = board(runaway=RunawayState(WORKING_KEY, TIER, 1))
         with seated_rules(TRUE_MAGIC_RULES):
@@ -109,7 +110,7 @@ class RosterCardTest(SimpleTestCase):
         self.assertEqual(
             (card["spell"], card["spell_key"]), (WORKING_NAME, WORKING_KEY)
         )
-        self.assertEqual(card["line"], f"Runaway {WORKING_NAME}: has fed for 1 turn")
+        self.assertEqual(card["line"], f"runaway_card.fed_once {WORKING_NAME}")
 
     def test_a_countered_working_is_named_on_its_casters_card(self) -> None:
         state = board(

@@ -374,6 +374,7 @@ class TakenOffTheBoardTest(BaseTestCase):
         self.assertEqual(runaway, RunawayState(SPELL, ORIGINAL_COST, 1))
 
 
+@with_fixed_words
 class RunawayCardTest(BaseTestCase):
     """The roster card's Runaway line, from the state and the canon's rules."""
 
@@ -393,8 +394,8 @@ class RunawayCardTest(BaseTestCase):
 
     def test_where_the_drain_comes_from_follows_the_pool(self) -> None:
         for mana, draining in (
-            (DRAIN, "mana"),
-            (DRAIN - 1, "mana, then body"),
+            (DRAIN, "runaway_card.from_mana"),
+            (DRAIN - 1, "runaway_card.from_mana_then body"),
             (0, "body"),
         ):
             with self.subTest(mana=mana):
@@ -403,8 +404,8 @@ class RunawayCardTest(BaseTestCase):
                 self.assertEqual(runaway["draining"], draining)
                 self.assertEqual(
                     runaway["line"],
-                    f"Runaway Fire Missile: has fed for 2 turns; it takes {DRAIN} "
-                    f"a turn from {draining}",
+                    f"runaway_card.drains {DRAIN} "
+                    f"runaway_card.fed Fire Missile 2 {draining}",
                 )
 
     def test_a_runaway_caught_from_a_figure_gone_from_the_board_still_shows(
@@ -414,16 +415,16 @@ class RunawayCardTest(BaseTestCase):
         self.assertIsNone(runaway["caught_from"])
         self.assertEqual(
             runaway["line"],
-            f"Runaway Fire Missile: has fed for 1 turn; it takes {DRAIN} a turn "
-            "from mana",
+            f"runaway_card.drains {DRAIN} runaway_card.fed_once Fire Missile "
+            "runaway_card.from_mana",
         )
 
     def test_a_new_and_a_caught_runaway_say_so(self) -> None:
         runaway, _nobody = self.card(DRAIN, 0, caught_from=2)
         self.assertEqual(
             runaway["line"],
-            f"Runaway Fire Missile: began this turn, caught from Ally; it takes "
-            f"{DRAIN} a turn from mana",
+            f"runaway_card.drains {DRAIN} runaway_card.caught_from "
+            "runaway_card.began Fire Missile Ally runaway_card.from_mana",
         )
 
 

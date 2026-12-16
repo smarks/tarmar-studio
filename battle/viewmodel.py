@@ -323,7 +323,8 @@ def _tarmar_runaway(state: BattleState, combatant: CombatantState) -> dict | Non
     (:meth:`~tarmar_engine.magic.RunawayRules.drain`) and where it comes
     from, mana while any is left and the injected overflow pool after, and
     whose Runaway a failed helper caught it from, when that figure is still
-    on the board. ``line`` is the sentence the card prints.
+    on the board. ``line`` is the sentence the card prints, in the configured
+    words.
     """
     running = combatant.runaway
     if running is None or not combatant.alive:
@@ -335,26 +336,26 @@ def _tarmar_runaway(state: BattleState, combatant: CombatantState) -> dict | Non
         if running.caught_from is None
         else _figure_name(state, running.caught_from)
     )
+    said = words().runaway_card
     if running.turns_running == 0:
-        fed = "began this turn"
+        line = said.began.format(spell=spell.name)
     elif running.turns_running == 1:
-        fed = "has fed for 1 turn"
+        line = said.fed_once.format(spell=spell.name)
     else:
-        fed = f"has fed for {running.turns_running} turns"
-    line = f"Runaway {spell.name}: {fed}"
+        line = said.fed.format(spell=spell.name, turns=running.turns_running)
     if caught_from is not None:
-        line += f", caught from {caught_from}"
+        line = said.caught_from.format(line=line, name=caught_from)
     drain = None
     draining = ""
     if rules is not None:
         drain = rules.drain(running.original_cost)
         if combatant.mana >= drain:
-            draining = "mana"
+            draining = said.from_mana
         elif combatant.mana > 0:
-            draining = f"mana, then {rules.overflow_pool}"
+            draining = said.from_mana_then.format(pool=rules.overflow_pool)
         else:
             draining = rules.overflow_pool
-        line += f"; it takes {drain} a turn from {draining}"
+        line = said.drains.format(line=line, drain=drain, pool=draining)
     return {
         "spell": spell.name,
         "spell_key": running.spell_key,

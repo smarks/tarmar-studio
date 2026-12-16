@@ -372,6 +372,19 @@ class WorkingGrantsWords:
 
 
 @dataclass(frozen=True)
+class RunawayCardWords:
+    """A spell running away, on its caster's roster card (tarmar-engine #30)."""
+
+    began: str = sentence("spell")
+    fed_once: str = sentence("spell")
+    fed: str = sentence("spell", "turns")
+    caught_from: str = sentence("line", "name", required=("line",))
+    drains: str = sentence("line", "drain", "pool", required=("line", "drain", "pool"))
+    from_mana: str = sentence()
+    from_mana_then: str = sentence("pool", required=("pool",))
+
+
+@dataclass(frozen=True)
 class ContestCardWords:
     """A countered spell on its caster's roster card (tarmar-engine #31)."""
 
@@ -927,6 +940,7 @@ class RulingsWording:
     hth_agreement: HthAgreementWords
     magic_bounds: MagicBoundsWords
     working_grants: WorkingGrantsWords
+    runaway_card: RunawayCardWords
     contest_card: ContestCardWords
     true_magic: TrueMagicWords
     true_magic_log: TrueMagicLogWords

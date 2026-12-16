@@ -95,7 +95,7 @@ const {
     confirmTurn,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
-const { chosenBy, rulingWords } = require('./rulings');
+const { battleWord, chosenBy, rulingWords } = require('./rulings');
 const { filledSentence } = require('./sentences');
 const { startCoverage, stopCoverage } = require('./coverage');
 const {
@@ -680,7 +680,11 @@ test.describe('Pushing mana into a cast', () => {
             })).toContainText('(3 mana cast)');
             // The card says so, from the state: the drain is the cost and 1.
             await expect(runawayLine).toHaveText(
-                'Runaway Fire Missile: began this turn; it takes 4 a turn from mana'
+                battleWord('runaway_card', 'drains', {
+                    line: battleWord('runaway_card', 'began', { spell: 'Fire Missile' }),
+                    drain: 4,
+                    pool: battleWord('runaway_card', 'from_mana'),
+                })
             );
 
             await advanceTurn(adminPage);
