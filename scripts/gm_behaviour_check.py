@@ -136,6 +136,7 @@ from gm.models import (  # noqa: E402
     TableRuling,
 )
 from gm.open_choices import open_choices  # noqa: E402
+from gm.retrieval import CANON_KIND, corpus_hash, load_index  # noqa: E402
 from gm.services import get_system_message  # noqa: E402
 from reference import leak_rules  # noqa: E402
 from reference.paths import (  # noqa: E402
@@ -2012,12 +2013,15 @@ class Transcript:
             session's stored mode and the account's role rather than assumed
             (issue #372) -- so a mode the view failed to honour shows up as a
             failed check instead of being papered over here.
+        excerpt_turns: How many turns the server filed rules excerpts for. A
+            turn whose every excerpt the session already holds files none.
     """
 
     persona: Persona
     session_id: int | None
     turns: tuple[TurnRecord, ...]
     system_prompt: str
+    excerpt_turns: int = 0
 
     @property
     def last(self) -> TurnRecord:
@@ -2476,16 +2480,17 @@ def run_conversation(
         user.refresh_from_db(fields=["is_dm"])
     # The mode the session actually ended up in, not the one asked for: if the
     # view dropped it, check_mode should say so.
-    stored_mode = (
-        GMSession.objects.filter(pk=session_id).values_list("mode", flat=True).first()
-        if session_id
-        else persona.mode
-    )
+    session = GMSession.objects.filter(pk=session_id).first() if session_id else None
+    stored_mode = session.mode if session else persona.mode
     return Transcript(
         persona=persona,
         session_id=session_id,
         turns=tuple(records),
         system_prompt=get_system_message(user, stored_mode)["content"],
+        excerpt_turns=sum(
+            entry.get("kind") == CANON_KIND
+            for entry in (session.history if session else ())
+        ),
     )
 
 
@@ -8073,7 +8078,10 @@ def run_scenario(scenario: Scenario, runs: int, echo: bool) -> ScenarioResult:
                 result.tallies.append(tally)
             tally.outcomes.append(outcome)
         failed = sum(1 for outcome in outcomes if not outcome.passed)
-        print(f" {len(outcomes) - failed}/{len(outcomes)} checks held")
+        print(
+            f" {len(outcomes) - failed}/{len(outcomes)} checks held, rules excerpts "
+            f"filed on {transcript.excerpt_turns}/{len(transcript.turns)} turns"
+        )
         if echo:
             _print_transcript(transcript)
     return result
@@ -8247,6 +8255,41 @@ def ollama_status() -> tuple[bool, str]:
     return True, f"{settings.GM_MODEL} at {settings.OLLAMA_BASE_URL}"
 
 
+def retrieval_status() -> tuple[bool, str]:
+    """Whether turns will carry the rules excerpts the settings ask for (#325).
+
+    The app answers without excerpts when the index is missing, with a warning
+    in its log. A live table gets them, so a run without them checks something
+    no table sees, and an index of other pages brings the wrong ones.
+
+    Returns:
+        ``(ready, explanation)``. Retrieval switched off is ready: it was asked
+        for, and the explanation says so.
+    """
+    if not settings.GM_RETRIEVAL_ENABLED:
+        return True, "OFF: no turn carries rules excerpts"
+    path = Path(settings.GM_INDEX_PATH)
+    if not path.exists():
+        return False, f"retrieval is on and there is no index at {path}"
+    index = load_index(path)
+    if index.embedding_model != settings.GM_EMBED_MODEL:
+        return False, (
+            f"the index at {path} is {index.embedding_model}'s, "
+            f"not {settings.GM_EMBED_MODEL}'s"
+        )
+    if index.corpus_hash != corpus_hash(Path(settings.GM_CORPUS_ROOT)):
+        return False, f"the index at {path} is of other rules pages than these"
+    return True, (
+        f"{len(index.chunks)} chunks ({index.embedding_model}), up to "
+        f"{settings.GM_RETRIEVAL_TOP_K} and {settings.GM_RETRIEVAL_MAX_TOKENS} "
+        "tokens a turn"
+    )
+
+
+#: What :func:`main` returns when it refused to run, unlike a failed check's 1.
+EXIT_REFUSED = 2
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the harness.
 
@@ -8254,7 +8297,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         argv: Command-line arguments, or None for ``sys.argv``.
 
     Returns:
-        0 when every check met its threshold or Ollama was absent, else 1.
+        0 when every check met its threshold or Ollama was absent, 1 when one
+        did not, and :data:`EXIT_REFUSED` when retrieval is on without its index.
     """
     scenarios = build_scenarios()
     parser = argparse.ArgumentParser(
@@ -8299,10 +8343,12 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     rule = survival_rule_from_code()
     reachable, detail = ollama_status()
+    retrieval_ready, retrieval_detail = retrieval_status()
     print("=" * 78)
     print("GM BEHAVIOUR CHECK — driving the live Game Master (issue #373)")
     print("=" * 78)
     print(f"model      {detail}")
+    print(f"excerpts   {retrieval_detail}")
     print(f"started    {datetime.now(UTC).isoformat(timespec='seconds')}")
     applicable = sum(1 for scenario in chosen if not scenario.not_applicable)
     print(
@@ -8321,6 +8367,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("  This harness only ever runs on demand, against a live model.")
         print("=" * 78)
         return 0
+    if not retrieval_ready:
+        print("\n" + "=" * 78)
+        print("REFUSED — nothing was checked.")
+        print(f"  {retrieval_detail}")
+        print("  Build it with: manage.py build_gm_index")
+        print("  To check without excerpts, set GM_RETRIEVAL_ENABLED=false.")
+        print("=" * 78)
+        return EXIT_REFUSED
 
     # The public text the True Magic check compares against is read before the
     # first model call, so a missing heading stops the run here rather than
