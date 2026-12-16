@@ -57,7 +57,7 @@ ready = "Ready the {weapon}"
 ready_another = "Ready another weapon"
 change_to = "Change to the {weapon}"
 change_weapons = "Change weapons"
-dropped = "the {weapon} is dropped"
+dropped = "the {weapon}, which you drop"
 pick_up = "Pick up the {weapon}"
 stand_up = "Stand up; it takes the whole turn"
 # What a hit does on average, in either profile's odds: under_one below
@@ -147,9 +147,10 @@ grapple = "Try to grapple {aimed}: a hold pins them rather than hurting them"
 # {bonus} is the hand-to-hand bonus, signed ("+4").
 close_strike = "Strike {aimed} in close with {weapon}, {bonus} to hit"
 # What a figure in hand-to-hand with a long weapon pays to strike, and why its
-# menu has no swing of that weapon (#369). This and the cost lines of #369
-# below follow turn_panel.costs ("Costs ...").
-dropped_too_long = "the {weapon}, which you drop: it is too long to strike with here"
+# menu has no swing of that weapon (#369): {dropped} is turn_menu.dropped, which
+# like this and the cost lines of #369 below follows turn_panel.costs
+# ("Costs ...").
+dropped_too_long = "{dropped}: it is too long to strike with here"
 # What an attack or a charge with a long weapon risks (#369).
 lost_if_closed = "the attack, if an enemy gets into hand-to-hand with you first: the {weapon} is too long to strike with there"
 draw_dagger = "Try to draw your dagger: 3d6 at or under your DEX"
@@ -175,7 +176,7 @@ sheathe = "Sheathe {weapon}: your hands are free, but it takes your action this 
 range_zero = "{line} at range zero, {penalty} to hit and without the hand-to-hand bonus"
 # A cast or craft in hand-to-hand that drops the weapon in hand first
 # (tarmar-engine #116): {cost} is the cast's cost, {dropped} turn_menu.dropped.
-cost_and_dropped = "{cost}; {dropped} first"
+cost_and_dropped = "{cost}, and {dropped} first"
 break_away = "Break away from hand-to-hand: 4d6 at or under your DEX"
 break_away_stuck = "{line}; {stuck}"
 break_away_steps = "{line}, then stand in a hex next to you"

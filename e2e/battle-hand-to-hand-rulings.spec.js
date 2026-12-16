@@ -273,7 +273,9 @@ test.describe("Spencer's hand-to-hand rulings", () => {
                         .toHaveText(strikeLine(laid.second, shared.bare_hands));
                     await expect(strike.locator('.turn-option-cost')).toHaveText(
                         filledSentence(panel.costs, {
-                            cost: filledSentence(tarmar.dropped_too_long, { weapon: laid.weapon }),
+                            cost: filledSentence(tarmar.dropped_too_long, {
+                                dropped: filledSentence(shared.dropped, { weapon: laid.weapon }),
+                            }),
                         })
                     );
                 },
@@ -334,7 +336,7 @@ test.describe("Spencer's hand-to-hand rulings", () => {
                 { name: laid.first, target: laid.second }
             ));
             expect(lines).toContain(
-                `${laid.second} gets a free strike as ${laid.first} steps in`
+                `${laid.second} gets a free attack as ${laid.first} steps in`
             );
             const outcome = page.locator('.turn-group[data-turn="1"] .battle-event', {
                 hasText: new RegExp(`${escaped(laid.first)} (steps inside|is stopped)`),

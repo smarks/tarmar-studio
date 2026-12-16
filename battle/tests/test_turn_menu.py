@@ -968,7 +968,7 @@ class PlainLineTest(BaseTestCase):
         menu = turn_menu.player_menu(TARMAR_PROFILE, self.state, self.actor)
         self.assertNotIn("j", [entry.letter for entry in menu])
         strike = next(entry for entry in menu if entry.letter == "t")
-        self.assertEqual(strike.cost, "tarmar_menu.dropped_too_long Great Sword")
+        self.assertEqual(strike.cost, f"tarmar_menu.dropped_too_long {dropped}")
 
     def test_bare_hands_and_nothing_to_ready(self):
         self.actor.weapon = WeaponState(damage="1d6-2")

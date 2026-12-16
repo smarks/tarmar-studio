@@ -214,7 +214,7 @@ def _close_weapon_phrase(actor: CombatantState) -> str:
 
 
 def _dropped(weapon_name: str) -> str:
-    """ "the Broadsword is dropped": the cost of an option that leaves the
+    """ "the Broadsword, which you drop": the cost of an option that leaves the
     weapon in hand on the ground, in either profile."""
     return _shared().dropped.format(weapon=weapon_name)
 
@@ -262,8 +262,8 @@ def _defend_line(actor: CombatantState) -> str:
 
 
 def _dropped_to_close(state: BattleState, actor: CombatantState) -> str:
-    """The cost of going into or striking in hand-to-hand: "the Broadsword
-    is dropped" for a weapon in hand that is not a short one, else nothing.
+    """The cost of going into or striking in hand-to-hand: "the Broadsword,
+    which you drop" for a weapon in hand that is not a short one, else nothing.
 
     Hand-to-hand needs free hands or a short weapon in hand, and a figure
     holding another drops it, free, the same turn, to grapple (o), strike in
@@ -274,9 +274,10 @@ def _dropped_to_close(state: BattleState, actor: CombatantState) -> str:
     """
     if not weapons.holds_weapon_unusable_in_close(actor):
         return ""
+    dropped = _drops_weapon_in_hand(actor)
     if weapons.too_long_in_close(actor) and movement.in_hand_to_hand(state, actor):
-        return _tarmar().dropped_too_long.format(weapon=actor.weapon.name)
-    return _drops_weapon_in_hand(actor)
+        return _tarmar().dropped_too_long.format(dropped=dropped)
+    return dropped
 
 
 def _lost_if_closed(state: BattleState, actor: CombatantState) -> str:

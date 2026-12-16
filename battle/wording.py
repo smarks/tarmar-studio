@@ -127,7 +127,7 @@ class TarmarMenuWords:
     no_step_away: str = sentence("threat")
     grapple: str = sentence("aimed")
     close_strike: str = sentence("aimed", "weapon", "bonus")
-    dropped_too_long: str = sentence("weapon")
+    dropped_too_long: str = sentence("dropped", required=("dropped",))
     lost_if_closed: str = sentence("weapon")
     draw_dagger: str = sentence()
     step_inside: str = sentence(

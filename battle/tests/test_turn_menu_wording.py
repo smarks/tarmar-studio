@@ -99,6 +99,9 @@ The every-letter boards describe STEP INSIDE (y) too, with the frozen words'
 new ``step_inside``, what each weapon does inside, ``free_attack`` and
 ``no_free_attack``, and the engine offers it on the two boards whose figure
 holds a Dagger beside a Broadsword.
+The weapon an option drops now reads after the panel's "Costs": "the
+Broadsword, which you drop" where it read "the Broadsword is dropped", and a
+cast that drops it joins the two with "and".
 
 The shipped file is Spencer's to reword, so this test reads the frozen copy,
 never the shipped tables, and goes on passing when he does. The boards seat

@@ -76,25 +76,25 @@
    "letter": "charge_hth",
    "target_id": 2,
    "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "charge_hth",
    "target_id": null,
    "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "charge_hth_yield",
    "target_id": 2,
    "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit, moving in Final Movement instead",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "charge_hth_yield",
    "target_id": null,
    "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit, moving in Final Movement instead",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "c",
@@ -220,13 +220,13 @@
    "letter": "m",
    "target_id": 2,
    "plain": "Change to the Dagger",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "m",
    "target_id": null,
    "plain": "Change to the Dagger",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "n",
@@ -244,37 +244,37 @@
    "letter": "o",
    "target_id": 2,
    "plain": "Try to grapple Foe: a hold pins them rather than hurting them",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "o",
    "target_id": null,
    "plain": "Try to grapple : a hold pins them rather than hurting them",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "q",
    "target_id": 2,
    "plain": "Pick up the Mace",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "q",
    "target_id": null,
    "plain": "Pick up the Mace",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "t",
    "target_id": 2,
    "plain": "Strike Foe in close with bare hands, +4 to hit",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "t",
    "target_id": null,
    "plain": "Strike  in close with bare hands, +4 to hit",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "u",
@@ -618,13 +618,13 @@
    "letter": "m",
    "target_id": 2,
    "plain": "Change weapons",
-   "cost": "the Dagger is dropped"
+   "cost": "the Dagger, which you drop"
   },
   {
    "letter": "m",
    "target_id": null,
    "plain": "Change weapons",
-   "cost": "the Dagger is dropped"
+   "cost": "the Dagger, which you drop"
   },
   {
    "letter": "n",
@@ -654,13 +654,13 @@
    "letter": "q",
    "target_id": 2,
    "plain": "Pick up the Mace",
-   "cost": "the Dagger is dropped"
+   "cost": "the Dagger, which you drop"
   },
   {
    "letter": "q",
    "target_id": null,
    "plain": "Pick up the Mace",
-   "cost": "the Dagger is dropped"
+   "cost": "the Dagger, which you drop"
   },
   {
    "letter": "t",
@@ -1270,25 +1270,25 @@
    "letter": "charge_hth",
    "target_id": 2,
    "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "charge_hth",
    "target_id": null,
    "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "charge_hth_yield",
    "target_id": 2,
    "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit, moving in Final Movement instead",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "charge_hth_yield",
    "target_id": null,
    "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit, moving in Final Movement instead",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "c",
@@ -1414,13 +1414,13 @@
    "letter": "m",
    "target_id": 2,
    "plain": "Change to the Dagger",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "m",
    "target_id": null,
    "plain": "Change to the Dagger",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "n",
@@ -1438,37 +1438,37 @@
    "letter": "o",
    "target_id": 2,
    "plain": "Try to grapple Foe: a hold pins them rather than hurting them",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "o",
    "target_id": null,
    "plain": "Try to grapple : a hold pins them rather than hurting them",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "q",
    "target_id": 2,
    "plain": "Pick up the Mace",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "q",
    "target_id": null,
    "plain": "Pick up the Mace",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "t",
    "target_id": 2,
    "plain": "Strike Foe in close with bare hands, +4 to hit",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "t",
    "target_id": null,
    "plain": "Strike  in close with bare hands, +4 to hit",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "u",
@@ -1668,25 +1668,25 @@
    "letter": "charge_hth",
    "target_id": 2,
    "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit",
-   "cost": "the Great Sword is dropped"
+   "cost": "the Great Sword, which you drop"
   },
   {
    "letter": "charge_hth",
    "target_id": null,
    "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit",
-   "cost": "the Great Sword is dropped"
+   "cost": "the Great Sword, which you drop"
   },
   {
    "letter": "charge_hth_yield",
    "target_id": 2,
    "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit, moving in Final Movement instead",
-   "cost": "the Great Sword is dropped"
+   "cost": "the Great Sword, which you drop"
   },
   {
    "letter": "charge_hth_yield",
    "target_id": null,
    "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit, moving in Final Movement instead",
-   "cost": "the Great Sword is dropped"
+   "cost": "the Great Sword, which you drop"
   },
   {
    "letter": "c",
@@ -1812,13 +1812,13 @@
    "letter": "m",
    "target_id": 2,
    "plain": "Change to the Dagger",
-   "cost": "the Great Sword is dropped"
+   "cost": "the Great Sword, which you drop"
   },
   {
    "letter": "m",
    "target_id": null,
    "plain": "Change to the Dagger",
-   "cost": "the Great Sword is dropped"
+   "cost": "the Great Sword, which you drop"
   },
   {
    "letter": "n",
@@ -1836,37 +1836,37 @@
    "letter": "o",
    "target_id": 2,
    "plain": "Try to grapple Foe: a hold pins them rather than hurting them",
-   "cost": "the Great Sword is dropped"
+   "cost": "the Great Sword, which you drop"
   },
   {
    "letter": "o",
    "target_id": null,
    "plain": "Try to grapple : a hold pins them rather than hurting them",
-   "cost": "the Great Sword is dropped"
+   "cost": "the Great Sword, which you drop"
   },
   {
    "letter": "q",
    "target_id": 2,
    "plain": "Pick up the Mace",
-   "cost": "the Great Sword is dropped"
+   "cost": "the Great Sword, which you drop"
   },
   {
    "letter": "q",
    "target_id": null,
    "plain": "Pick up the Mace",
-   "cost": "the Great Sword is dropped"
+   "cost": "the Great Sword, which you drop"
   },
   {
    "letter": "t",
    "target_id": 2,
    "plain": "Strike Foe in close with bare hands, +4 to hit",
-   "cost": "the Great Sword is dropped"
+   "cost": "the Great Sword, which you drop"
   },
   {
    "letter": "t",
    "target_id": null,
    "plain": "Strike  in close with bare hands, +4 to hit",
-   "cost": "the Great Sword is dropped"
+   "cost": "the Great Sword, which you drop"
   },
   {
    "letter": "u",
@@ -2210,13 +2210,13 @@
    "letter": "m",
    "target_id": 2,
    "plain": "Change to the Dagger",
-   "cost": "the Great Sword is dropped"
+   "cost": "the Great Sword, which you drop"
   },
   {
    "letter": "m",
    "target_id": null,
    "plain": "Change to the Dagger",
-   "cost": "the Great Sword is dropped"
+   "cost": "the Great Sword, which you drop"
   },
   {
    "letter": "n",
@@ -2246,13 +2246,13 @@
    "letter": "q",
    "target_id": 2,
    "plain": "Pick up the Mace",
-   "cost": "the Great Sword is dropped"
+   "cost": "the Great Sword, which you drop"
   },
   {
    "letter": "q",
    "target_id": null,
    "plain": "Pick up the Mace",
-   "cost": "the Great Sword is dropped"
+   "cost": "the Great Sword, which you drop"
   },
   {
    "letter": "t",
@@ -2464,25 +2464,25 @@
    "letter": "charge_hth",
    "target_id": 2,
    "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "charge_hth",
    "target_id": null,
    "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "charge_hth_yield",
    "target_id": 2,
    "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit, moving in Final Movement instead",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "charge_hth_yield",
    "target_id": null,
    "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit, moving in Final Movement instead",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "c",
@@ -2608,13 +2608,13 @@
    "letter": "m",
    "target_id": 2,
    "plain": "Change to the Dagger",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "m",
    "target_id": null,
    "plain": "Change to the Dagger",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "n",
@@ -2632,37 +2632,37 @@
    "letter": "o",
    "target_id": 2,
    "plain": "Try to grapple Foe: a hold pins them rather than hurting them",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "o",
    "target_id": null,
    "plain": "Try to grapple : a hold pins them rather than hurting them",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "q",
    "target_id": 2,
    "plain": "Pick up the Mace",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "q",
    "target_id": null,
    "plain": "Pick up the Mace",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "t",
    "target_id": 2,
    "plain": "Strike Foe in close with bare hands, +4 to hit",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "t",
    "target_id": null,
    "plain": "Strike  in close with bare hands, +4 to hit",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "u",
@@ -2862,25 +2862,25 @@
    "letter": "charge_hth",
    "target_id": 2,
    "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "charge_hth",
    "target_id": null,
    "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "charge_hth_yield",
    "target_id": 2,
    "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit, moving in Final Movement instead",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "charge_hth_yield",
    "target_id": null,
    "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit, moving in Final Movement instead",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "c",
@@ -3006,13 +3006,13 @@
    "letter": "m",
    "target_id": 2,
    "plain": "Change to the Dagger",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "m",
    "target_id": null,
    "plain": "Change to the Dagger",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "n",
@@ -3030,37 +3030,37 @@
    "letter": "o",
    "target_id": 2,
    "plain": "Try to grapple Foe: a hold pins them rather than hurting them",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "o",
    "target_id": null,
    "plain": "Try to grapple : a hold pins them rather than hurting them",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "q",
    "target_id": 2,
    "plain": "Pick up the Mace",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "q",
    "target_id": null,
    "plain": "Pick up the Mace",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "t",
    "target_id": 2,
    "plain": "Strike Foe in close with bare hands, +4 to hit",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "t",
    "target_id": null,
    "plain": "Strike  in close with bare hands, +4 to hit",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "u",
@@ -3260,25 +3260,25 @@
    "letter": "charge_hth",
    "target_id": 2,
    "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "charge_hth",
    "target_id": null,
    "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "charge_hth_yield",
    "target_id": 2,
    "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit, moving in Final Movement instead",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "charge_hth_yield",
    "target_id": null,
    "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit, moving in Final Movement instead",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "c",
@@ -3404,13 +3404,13 @@
    "letter": "m",
    "target_id": 2,
    "plain": "Change to the Dagger",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "m",
    "target_id": null,
    "plain": "Change to the Dagger",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "n",
@@ -3428,37 +3428,37 @@
    "letter": "o",
    "target_id": 2,
    "plain": "Try to grapple Foe: a hold pins them rather than hurting them",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "o",
    "target_id": null,
    "plain": "Try to grapple : a hold pins them rather than hurting them",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "q",
    "target_id": 2,
    "plain": "Pick up the Mace",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "q",
    "target_id": null,
    "plain": "Pick up the Mace",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "t",
    "target_id": 2,
    "plain": "Strike Foe in close with bare hands, +4 to hit",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "t",
    "target_id": null,
    "plain": "Strike  in close with bare hands, +4 to hit",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "u",
@@ -3802,13 +3802,13 @@
    "letter": "m",
    "target_id": 2,
    "plain": "Change weapons",
-   "cost": "the Dagger is dropped"
+   "cost": "the Dagger, which you drop"
   },
   {
    "letter": "m",
    "target_id": null,
    "plain": "Change weapons",
-   "cost": "the Dagger is dropped"
+   "cost": "the Dagger, which you drop"
   },
   {
    "letter": "n",
@@ -3838,13 +3838,13 @@
    "letter": "q",
    "target_id": 2,
    "plain": "Pick up a weapon",
-   "cost": "the Dagger is dropped"
+   "cost": "the Dagger, which you drop"
   },
   {
    "letter": "q",
    "target_id": null,
    "plain": "Pick up a weapon",
-   "cost": "the Dagger is dropped"
+   "cost": "the Dagger, which you drop"
   },
   {
    "letter": "t",
@@ -5056,13 +5056,13 @@
    "letter": "pick_up",
    "target_id": "f1",
    "plain": "Pick up the Dagger",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "pick_up",
    "target_id": null,
    "plain": "Pick up the Dagger",
-   "cost": "the Broadsword is dropped"
+   "cost": "the Broadsword, which you drop"
   },
   {
    "letter": "do_nothing",
