@@ -198,7 +198,25 @@ def _tarmar_reach(weapon) -> str:
     return "Melee"
 
 
-def _tarmar_detail(combatant: CombatantState) -> dict:
+def _spells_in_effect(state: BattleState, combatant: CombatantState) -> list[str]:
+    """The spells up on this combatant: its own, then each a friend keeps up
+    on it (a Shield, #372), naming the friend, who pays for it. One whose
+    friend a Game Master has taken off the board stands until the engine ends
+    it, as the next turn's renewals come."""
+    said = words().common
+    return [
+        *combatant.active_spells,
+        *(
+            said.spell_kept_by.format(
+                spell=kept.spell_key,
+                caster=_figure_name(state, kept.caster_id) or said.unknown_figure,
+            )
+            for kept in combatant.friend_spells
+        ),
+    ]
+
+
+def _tarmar_detail(state: BattleState, combatant: CombatantState) -> dict:
     """The sheet-level numbers this Tarmar combatant is being fought with.
 
     Grouped the way a DM reads them mid-fight rather than the way the
@@ -228,8 +246,9 @@ def _tarmar_detail(combatant: CombatantState) -> dict:
         magic.append(_row("Mana", f"{combatant.mana} / {combatant.max_mana}"))
         if combatant.spells:
             magic.append(_row("Spells", ", ".join(combatant.spells)))
-        if combatant.active_spells:
-            magic.append(_row("In effect", ", ".join(combatant.active_spells)))
+    in_effect = _spells_in_effect(state, combatant)
+    if in_effect:
+        magic.append(_row("In effect", ", ".join(in_effect)))
     return {
         "groups": [
             {
@@ -458,7 +477,9 @@ def _tarmar_combatant(
         # numbers; ``None`` — not an empty panel — for everyone else, so
         # the page draws no disclosure at all rather than an empty one.
         "detail": (
-            _tarmar_detail(combatant) if combatant.combatant_id in detail_ids else None
+            _tarmar_detail(state, combatant)
+            if combatant.combatant_id in detail_ids
+            else None
         ),
     }
 

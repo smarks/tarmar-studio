@@ -41,6 +41,7 @@ class CommonWords:
     and_word: str = sentence()
     or_word: str = sentence()
     unknown_figure: str = sentence()
+    spell_kept_by: str = sentence("spell", "caster", required=("spell", "caster"))
     undo_named: str = sentence("button", "line", required=("button", "line"))
 
 

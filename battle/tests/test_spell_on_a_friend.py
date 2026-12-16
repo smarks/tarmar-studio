@@ -1,15 +1,24 @@
 """Heal and Shield go on the caster or a friend beside them (#372).
 
 Spencer's rulings of 2026-12-15 on D3 and D5. The menu names whom each goes
-on, where it once named nobody.
+on, where it once named nobody, and a Shield a friend keeps up is recorded on
+the figure it protects (tarmar-engine, ``CombatantState.friend_spells``).
 """
 
+from tarmar_engine.state import FriendSpell
+
+from battle import viewmodel
+from battle.engine.state import BattleState
 from battle.models import Battle
 from battle.services import advance_turn
+from battle.tests.test_combatant_detail import group_named, rows_of
 from battle.tests.test_lobby import started_battle_with_player
+from battle.tests.test_viewmodel import tarmar_combatant
+from battle.wording import words
 from common.test_helpers import BaseTestCase
 
 from .magic_fixtures import seated_rules
+from .rulings_words import with_fixed_words
 
 
 class ChoiceStoredBeforeTheMenuNamedTheCasterTest(BaseTestCase):
@@ -76,3 +85,64 @@ class ChoiceStoredBeforeTheMenuNamedTheCasterTest(BaseTestCase):
         """Only a spell that may go on the caster means the caster."""
         battle, _caster_id, _events = self.replayed("heal", spell_key="fire_missile")
         self.assertEqual(battle.status, Battle.STATUS_AWAITING)
+
+
+@with_fixed_words
+class SpellKeptUpByAFriendTest(BaseTestCase):
+    """A figure's panel names a friend's Shield on it, and who keeps it up."""
+
+    def detail_of(self, **protected) -> dict:
+        state = BattleState(
+            arena_radius=4,
+            combatants=[
+                tarmar_combatant(combatant_id=1, **protected),
+                tarmar_combatant(
+                    combatant_id=2,
+                    name="Bram",
+                    q=1,
+                    mana=4,
+                    max_mana=6,
+                    spells=["shield"],
+                ),
+            ],
+        )
+        view = viewmodel.tarmar_view(
+            state, next_sequence=1, detail_ids=frozenset({1, 2})
+        )
+        return {
+            combatant["combatant_id"]: combatant["detail"]
+            for combatant in view["combatants"]
+        }
+
+    def kept(self, spell: str, caster: str) -> str:
+        return words().common.spell_kept_by.format(spell=spell, caster=caster)
+
+    def test_a_fighter_with_no_magic_shows_the_shield_and_no_mana(self):
+        details = self.detail_of(friend_spells=[FriendSpell("shield", 2)])
+        self.assertEqual(
+            rows_of(details[1], "Magic"), {"In effect": self.kept("shield", "Bram")}
+        )
+        # It is on the fighter, not on the one who keeps it up.
+        self.assertNotIn("In effect", rows_of(details[2], "Magic"))
+
+    def test_it_is_listed_after_the_figures_own_spells(self):
+        details = self.detail_of(
+            mana=3,
+            max_mana=5,
+            spells=["blur"],
+            active_spells=["blur"],
+            friend_spells=[FriendSpell("shield", 2)],
+        )
+        rows = rows_of(details[1], "Magic")
+        self.assertEqual(rows["In effect"], f"blur, {self.kept('shield', 'Bram')}")
+        self.assertEqual(rows["Mana"], "3 / 5")
+
+    def test_a_friend_taken_off_the_board_is_not_named(self):
+        details = self.detail_of(friend_spells=[FriendSpell("shield", 9)])
+        self.assertEqual(
+            rows_of(details[1], "Magic"),
+            {"In effect": self.kept("shield", words().common.unknown_figure)},
+        )
+
+    def test_a_figure_with_no_spell_on_it_has_no_magic(self):
+        self.assertIsNone(group_named(self.detail_of()[1], "Magic"))

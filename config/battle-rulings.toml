@@ -17,6 +17,9 @@ and_word = "and"
 or_word = "or"
 # A figure no longer in the battle.
 unknown_figure = "?"
+# A spell up on a figure that a friend cast and pays for, in the list of those
+# in effect on the figure's panel.
+spell_kept_by = "{spell} (kept up by {caster})"
 # What a screen reader calls the button that undoes one recorded ruling, so
 # two of them on a panel are told apart: {button} is the button's own word
 # (magic_bounds.hold_again, working_grants.withdraw_button) and {line} the
