@@ -1046,3 +1046,8 @@ shield_of_stops_alone = "no Target Number bonus; its {stops} counted in Stops"
 # {weapon} is the weapon in hand (tarmar-studio #373).
 shield_beside_two_hands = "out of use: the {weapon} takes both hands"
 shield_of_a_held_figure = "no use while somebody holds them"
+# The row of a caster's card that lists the spells they keep up on other
+# figures, and each one there: {figure} is whom it is on, and {mana} what the
+# caster pays to renew it at the start of each turn (tarmar-studio #372).
+kept_on_others_label = "Kept on others"
+spell_kept_on = "{spell} on {figure}, {mana} mana each turn"

@@ -833,11 +833,16 @@ class QuickStartWords:
 
 @dataclass(frozen=True)
 class CardWords:
-    """A figure's card: what is said under a Shield of +0 (#373)."""
+    """A figure's card: what is said under a Shield of +0 (#373), and the
+    spells the figure keeps up on others (#372)."""
 
     shield_of_stops_alone: str = sentence("stops")
     shield_beside_two_hands: str = sentence("weapon")
     shield_of_a_held_figure: str = sentence()
+    kept_on_others_label: str = sentence()
+    spell_kept_on: str = sentence(
+        "spell", "figure", "mana", required=("spell", "figure", "mana")
+    )
 
 
 @dataclass(frozen=True)

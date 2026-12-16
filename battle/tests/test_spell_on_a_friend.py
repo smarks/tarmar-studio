@@ -5,16 +5,19 @@ on, where it once named nobody, and a Shield a friend keeps up is recorded on
 the figure it protects (tarmar-engine, ``CombatantState.friend_spells``).
 """
 
+from tarmar_engine.engine import TurnRunner
 from tarmar_engine.state import FriendSpell
 
 from battle import viewmodel
 from battle.engine.state import BattleState
+from battle.magic_rules import loaded_spell
 from battle.models import Battle
 from battle.services import advance_turn
 from battle.tests.test_combatant_detail import group_named, rows_of
 from battle.tests.test_lobby import started_battle_with_player
 from battle.tests.test_viewmodel import tarmar_combatant
 from battle.wording import words
+from common.rolling import Roller
 from common.test_helpers import BaseTestCase
 
 from .magic_fixtures import seated_rules
@@ -89,10 +92,12 @@ class ChoiceStoredBeforeTheMenuNamedTheCasterTest(BaseTestCase):
 
 @with_fixed_words
 class SpellKeptUpByAFriendTest(BaseTestCase):
-    """A figure's panel names a friend's Shield on it, and who keeps it up."""
+    """A figure's panel names a friend's Shield on it, and who keeps it up. The
+    friend's own panel says whom it is on and what it costs, as they pay."""
 
-    def detail_of(self, **protected) -> dict:
-        state = BattleState(
+    def board(self, **protected) -> BattleState:
+        """A fighter, ``protected``, beside Bram, who knows Shield."""
+        return BattleState(
             arena_radius=4,
             combatants=[
                 tarmar_combatant(combatant_id=1, **protected),
@@ -106,9 +111,14 @@ class SpellKeptUpByAFriendTest(BaseTestCase):
                 ),
             ],
         )
-        view = viewmodel.tarmar_view(
-            state, next_sequence=1, detail_ids=frozenset({1, 2})
-        )
+
+    def detail_of(self, **protected) -> dict:
+        return self.details(self.board(**protected))
+
+    def details(self, state: BattleState) -> dict:
+        """Every figure's panel, by its id."""
+        ids = frozenset(figure.combatant_id for figure in state.combatants)
+        view = viewmodel.tarmar_view(state, next_sequence=1, detail_ids=ids)
         return {
             combatant["combatant_id"]: combatant["detail"]
             for combatant in view["combatants"]
@@ -117,13 +127,70 @@ class SpellKeptUpByAFriendTest(BaseTestCase):
     def kept(self, spell: str, caster: str) -> str:
         return words().common.spell_kept_by.format(spell=spell, caster=caster)
 
+    def mana_each_turn(self, spell: str) -> int:
+        return loaded_spell(spell).level
+
+    def kept_on(self, spell: str, figure: str) -> str:
+        return words().card.spell_kept_on.format(
+            spell=spell, figure=figure, mana=self.mana_each_turn(spell)
+        )
+
     def test_a_fighter_with_no_magic_shows_the_shield_and_no_mana(self):
         details = self.detail_of(friend_spells=[FriendSpell("shield", 2)])
         self.assertEqual(
             rows_of(details[1], "Magic"), {"In effect": self.kept("shield", "Bram")}
         )
-        # It is on the fighter, not on the one who keeps it up.
-        self.assertNotIn("In effect", rows_of(details[2], "Magic"))
+
+    def test_the_one_who_keeps_it_up_sees_whom_it_is_on_and_its_cost(self):
+        """Listed apart from what is in effect on the caster: it protects the
+        fighter, and the caster pays for it."""
+        details = self.detail_of(name="Alda", friend_spells=[FriendSpell("shield", 2)])
+        rows = rows_of(details[2], "Magic")
+        self.assertNotIn("In effect", rows)
+        self.assertEqual(
+            rows[words().card.kept_on_others_label], self.kept_on("shield", "Alda")
+        )
+        self.assertNotIn(
+            words().card.kept_on_others_label, rows_of(details[1], "Magic")
+        )
+
+    def test_the_cost_shown_is_what_the_engine_takes(self):
+        """The panel's number against a turn's renewals, played."""
+        state = self.board(name="Alda", friend_spells=[FriendSpell("shield", 2)])
+        for figure in state.combatants:
+            figure.team = "red"
+        caster = state.by_id(2)
+        before = caster.mana
+        shown = rows_of(self.details(state)[2], "Magic")
+        TurnRunner(state, Roller(seed=1), lambda _event: None).phase_renew_spells()
+        self.assertGreater(before, caster.mana)
+        self.assertEqual(
+            shown[words().card.kept_on_others_label],
+            words().card.spell_kept_on.format(
+                spell="shield", figure="Alda", mana=before - caster.mana
+            ),
+        )
+
+    def test_a_shield_on_the_caster_itself_is_not_on_another(self):
+        details = self.detail_of(
+            mana=3, max_mana=5, spells=["shield"], active_spells=["shield"]
+        )
+        rows = rows_of(details[1], "Magic")
+        self.assertEqual(rows["In effect"], "shield")
+        self.assertNotIn(words().card.kept_on_others_label, rows)
+
+    def test_every_figure_it_is_kept_on_is_named(self):
+        state = self.board(name="Alda", friend_spells=[FriendSpell("shield", 2)])
+        state.combatants.append(
+            tarmar_combatant(
+                combatant_id=3, name="Cole", friend_spells=[FriendSpell("shield", 2)]
+            )
+        )
+        rows = rows_of(self.details(state)[2], "Magic")
+        self.assertEqual(
+            rows[words().card.kept_on_others_label],
+            f"{self.kept_on('shield', 'Alda')}; {self.kept_on('shield', 'Cole')}",
+        )
 
     def test_it_is_listed_after_the_figures_own_spells(self):
         details = self.detail_of(
