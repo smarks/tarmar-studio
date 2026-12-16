@@ -138,6 +138,11 @@ def is_mounted_only(item_id: str) -> bool:
     return MOUNTED_ONLY_NOTE in str((get_item(item_id) or {}).get("notes")).casefold()
 
 
+def is_two_handed(item_id: str) -> bool:
+    """Whether a catalog weapon takes both hands; an unknown one doesn't."""
+    return bool((get_item(item_id) or {}).get("two_handed"))
+
+
 def barred_on_foot(item: dict) -> bool:
     """Whether an equipment entry is a weapon its character can't hold on foot.
 

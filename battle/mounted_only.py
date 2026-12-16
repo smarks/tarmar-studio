@@ -42,8 +42,7 @@ from tarmar_engine.state import (
     bare_handed_damage,
 )
 
-from characters.equipment import is_mounted_only
-from characters.equipment_rules import equipment_catalog
+from characters.equipment import is_mounted_only, is_two_handed
 
 from . import policy
 
@@ -223,17 +222,16 @@ def _next_in_hand(figure: CombatantState) -> WeaponState:
     spares = figure.spare_weapons
     if not spares:
         return WeaponState(damage=bare_handed_damage(figure.strength))
-    catalog = equipment_catalog().weapons
     place = next(
         (
             index
             for index, spare in enumerate(spares)
-            if figure.shield_bonus and not catalog[spare.item_id].two_handed
+            if figure.shield_bonus and not is_two_handed(spare.item_id)
         ),
         0,
     )
     chosen = spares.pop(place)
-    if catalog[chosen.item_id].two_handed:
+    if is_two_handed(chosen.item_id):
         figure.shield_bonus = 0
     return chosen
 

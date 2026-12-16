@@ -416,6 +416,26 @@ class MountedOnlyRestartTest(BaseTestCase):
         restart_battle(self.battle.pk, is_game_master=True)
         self.assertEqual(self.in_hand(), "dagger")
 
+    def test_a_weapon_the_catalog_no_longer_has_is_taken_up_all_the_same(self):
+        """A battle saved before an item was renamed or retired still starts."""
+        self.lancer.equipment = [LANCE, DAGGER]
+        self.lancer.save()
+        for shield_bonus in (0, 2):
+            with self.subTest(shield_bonus=shield_bonus):
+                board = BattleState.from_dict(self.battle.initial_state_json)
+                figure = board.by_id(self.seat.pk)
+                figure.spare_weapons[0].item_id = "retired_blade"
+                figure.shield_bonus = shield_bonus
+                Battle.objects.filter(pk=self.battle.pk).update(
+                    initial_state_json=board.to_dict()
+                )
+                restart_battle(self.battle.pk, is_game_master=True)
+                self.assertEqual(self.in_hand(), "retired_blade")
+                restarted = BattleState.from_dict(self.battle.state_json)
+                self.assertEqual(
+                    restarted.by_id(self.seat.pk).shield_bonus, shield_bonus
+                )
+
     def test_a_lance_a_game_master_readied_is_back_in_hand(self):
         restart_battle(self.battle.pk, is_game_master=True)
         self.assertEqual(self.in_hand(), LANCE_ID)

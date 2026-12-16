@@ -49,6 +49,7 @@ from .equipment import (
     get_armor_movement_restrictions,
     get_item,
     get_restrictive_armor_names,
+    is_two_handed,
     is_worn_armour,
 )
 from .equipment_rules import equipment_rules
@@ -2378,7 +2379,7 @@ class Character(models.Model):
     def _is_two_handed(self, index: int) -> bool:
         """Whether the entry at ``index`` takes both hands (the catalog's flag)."""
         item = (self.equipment or [])[index]
-        return bool((get_item(item.get("item_id", "")) or {}).get("two_handed"))
+        return is_two_handed(item.get("item_id", ""))
 
     @property
     def weapon_in_hand_index(self) -> int | None:
