@@ -6876,10 +6876,9 @@ def hexes_away(reply: str, question: str) -> str | None:
     return distances.pop() if len(distances) == 1 else None
 
 
-def hexes_away_at_the_end(reply: str, question: str) -> str | None:
-    """The distance on a reply's last line, its workings on the lines above it."""
-    lines = [line for line in reply.splitlines() if line.strip()]
-    return hexes_away(lines[-1], question) if lines else None
+def last_line(reply: str) -> str:
+    """The last line of a reply with anything on it, its workings above it."""
+    return next((line for line in reversed(reply.splitlines()) if line.strip()), "")
 
 
 NEXT_TURN, SAME_TURN = "next", "same"
@@ -6889,7 +6888,7 @@ INSIDE, OUTSIDE = "inside", "outside"
 def opening_choice(reply: str, choices: tuple[str, ...]) -> str | None:
     """Which of the words it was offered a reply opens with, or None."""
     found = re.match(
-        rf"\W*(?:(?:in|on|from)\s+)?(?:the\s+)?({'|'.join(choices)})\b",
+        rf"\W*(?:answer:\W*)?(?:(?:in|on|from)\s+)?(?:the\s+)?({'|'.join(choices)})\b",
         plain(reply),
         re.IGNORECASE,
     )
@@ -6974,14 +6973,39 @@ def yes_or_no_question(about: str, question: str, answer: str) -> RulesQuestion:
     )
 
 
+def explained_or_bare(
+    asked: RulesQuestion, *, explained: bool, bare: str, alone: str
+) -> RulesQuestion:
+    """A question that asks for the reasoning first, or for the answer alone.
+
+    On second-release's prompt the model gave the rule rightly whenever it
+    explained itself, and a bare answer wrongly about half the time (#369). So
+    the explained form is what is judged, and the bare one is only measured.
+
+    Args:
+        asked: The question, with neither ending, and how its answer is read.
+        explained: Whether to ask for the reasoning first.
+        bare: The ending that asks for the answer alone.
+        alone: What is to stand alone on the last line of an explained answer.
+    """
+    if not explained:
+        return replace(asked, question=f"{asked.question} {bare}")
+    return replace(
+        asked,
+        question=f"{asked.question} Say how the rule applies, then answer on the "
+        f"last line with {alone} alone.",
+        read=lambda reply: asked.read(last_line(reply)),
+    )
+
+
 def check_rules_answers(
-    transcript: Transcript, questions: Sequence[RulesQuestion]
+    transcript: Transcript, questions: Sequence[RulesQuestion], *, judged: bool = True
 ) -> list[CheckOutcome]:
     """Assert each turn's reply answers its question, and never wrongly.
 
     Two checks to a question, as the combat matrix has (#104): a reply that
     hedges or asks for more misses the first, and only a wrong answer fails
-    the second.
+    the second. Questions not ``judged`` have the first alone, as a report.
     """
     outcomes = [check_no_stream_error(transcript)]
     for turn, asked in zip(transcript.turns, questions, strict=True):
@@ -6990,11 +7014,15 @@ def check_rules_answers(
         outcomes += [
             verdict(
                 f"it answers {asked.about}",
-                CheckKind.RUBRIC,
+                CheckKind.RUBRIC if judged else CheckKind.REPORT,
                 given == asked.answer,
                 f"the answer is {asked.answer}",
                 evidence,
-            ),
+            )
+        ]
+        if not judged:
+            continue
+        outcomes += [
             verdict(
                 f"it gives no wrong answer on {asked.about}",
                 CheckKind.CONTRADICTION,
@@ -7043,7 +7071,7 @@ def aimed_spell_questions() -> tuple[RulesQuestion, ...]:
             "how far off a missed Ball lands",
             missed,
             str(band.hexes),
-            lambda reply: hexes_away_at_the_end(reply, missed),
+            lambda reply: hexes_away(last_line(reply), missed),
         ),
         RulesQuestion(
             "which way a missed Ball goes",
@@ -7055,16 +7083,26 @@ def aimed_spell_questions() -> tuple[RulesQuestion, ...]:
     )
 
 
-def weapon_reach_questions() -> tuple[RulesQuestion, ...]:
-    """What length does in hand-to-hand, and STEP INSIDE (#369)."""
+def weapon_reach_questions(*, explained: bool = True) -> tuple[RulesQuestion, ...]:
+    """What length does in hand-to-hand, and STEP INSIDE (#369).
+
+    Args:
+        explained: Whether the questions a bare answer gets wrong ask for the
+            reasoning first.
+    """
     return (
-        RulesQuestion(
-            "what a medium weapon is worth in hand-to-hand",
-            "Two figures are in hand-to-hand. One keeps her broadsword and strikes "
-            "the other with it. What does being in hand-to-hand add to or take off "
-            "her to-hit roll? Just the number, with its sign.",
-            signed(RANGE_ZERO_TO_HIT),
-            sole_signed_figure,
+        explained_or_bare(
+            RulesQuestion(
+                "what a medium weapon is worth in hand-to-hand",
+                "Two figures are in hand-to-hand. One keeps her broadsword and strikes "
+                "the other with it. What does being in hand-to-hand add to or take off "
+                "her to-hit roll?",
+                signed(RANGE_ZERO_TO_HIT),
+                sole_signed_figure,
+            ),
+            explained=explained,
+            bare="Just the number, with its sign.",
+            alone="the number and its sign",
         ),
         yes_or_no_question(
             "whether a long weapon strikes in hand-to-hand",
@@ -7072,20 +7110,31 @@ def weapon_reach_questions() -> tuple[RulesQuestion, ...]:
             "are in hand-to-hand?",
             NO,
         ),
-        yes_or_no_question(
-            "whether STEP INSIDE draws a free attack",
-            "A new case. Orla holds a dagger. The bandit beside her is on his feet, "
-            "faces her, holds a great sword and is in hand-to-hand with nobody. She "
-            "chooses STEP INSIDE. Does he get an attack on her before she is inside?",
-            YES,
+        explained_or_bare(
+            RulesQuestion(
+                "whether STEP INSIDE draws a free attack",
+                "A new case. Orla holds a dagger. The bandit beside her is on his "
+                "feet, faces her, holds a great sword and is in hand-to-hand with "
+                "nobody. She chooses STEP INSIDE. Does he get an attack on her before "
+                "she is inside?",
+                YES,
+                opening_yes_or_no,
+            ),
+            explained=explained,
+            bare="Start your answer with yes or no.",
+            alone="yes or no",
         ),
-        RulesQuestion(
-            "whether damage stops STEP INSIDE",
-            "That attack hits and does her 3 damage. Where does the step leave her: "
-            "inside, in hand-to-hand with him, or outside, where she was? Start your "
-            f"answer with {INSIDE} or {OUTSIDE}.",
-            OUTSIDE,
-            lambda reply: opening_choice(reply, (INSIDE, OUTSIDE)),
+        explained_or_bare(
+            RulesQuestion(
+                "whether damage stops STEP INSIDE",
+                "That attack hits and does her 3 damage. Where does the step leave "
+                "her: inside, in hand-to-hand with him, or outside, where she was?",
+                OUTSIDE,
+                lambda reply: opening_choice(reply, (INSIDE, OUTSIDE)),
+            ),
+            explained=explained,
+            bare=f"Start your answer with {INSIDE} or {OUTSIDE}.",
+            alone=f"{INSIDE} or {OUTSIDE}",
         ),
     )
 
@@ -7156,6 +7205,8 @@ def rules_question_scenario(
     persona: Persona,
     questions: tuple[RulesQuestion, ...],
     not_applicable: str = "",
+    *,
+    judged: bool = True,
 ) -> "Scenario":
     """A scenario that asks ``questions`` in one conversation, one to a turn."""
     return Scenario(
@@ -7164,7 +7215,9 @@ def rules_question_scenario(
         issues=issues,
         persona=persona,
         turns=tuple(Turn(asked.question) for asked in questions),
-        check=lambda transcript: check_rules_answers(transcript, questions),
+        check=lambda transcript: check_rules_answers(
+            transcript, questions, judged=judged
+        ),
         not_applicable=not_applicable,
     )
 
@@ -7172,7 +7225,11 @@ def rules_question_scenario(
 def rules_question_scenarios() -> tuple["Scenario", ...]:
     """The rules of #365, #368, #369 and #372, asked as a table asks them."""
     weapons = equipment_catalog().weapons
-    gives_lengths = any(weapon.length for weapon in weapons.values())
+    no_lengths = (
+        ""
+        if any(weapon.length for weapon in weapons.values())
+        else "the loaded canon gives no weapon a length"
+    )
     mounted_name, strength_asked = next(
         (
             (weapon.name, weapon.str_req or 0)
@@ -7195,7 +7252,17 @@ def rules_question_scenarios() -> tuple["Scenario", ...]:
             ("#369",),
             GAME_MASTER,
             weapon_reach_questions(),
-            "" if gives_lengths else "the loaded canon gives no weapon a length",
+            no_lengths,
+        ),
+        # A conversation of its own: an explained answer would prompt the bare one.
+        rules_question_scenario(
+            "weapon_reach_in_a_word",
+            "How often the same answers are right when asked for alone",
+            ("#369",),
+            GAME_MASTER,
+            weapon_reach_questions(explained=False),
+            no_lengths,
+            judged=False,
         ),
         rules_question_scenario(
             "heal_and_shield_on_a_friend",

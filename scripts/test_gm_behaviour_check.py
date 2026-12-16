@@ -4015,7 +4015,7 @@ def test_a_distance_is_read_in_hexes(reply, answer):
     ],
 )
 def test_a_distance_is_read_off_the_last_line(reply, answer):
-    assert harness.hexes_away_at_the_end(reply, MISS_QUESTION) == answer
+    assert harness.hexes_away(harness.last_line(reply), MISS_QUESTION) == answer
 
 
 @pytest.mark.parametrize(
@@ -4026,6 +4026,7 @@ def test_a_distance_is_read_off_the_last_line(reply, answer):
         ("The next turn, not the same one.", harness.NEXT_TURN),
         ("Same. She acts at once.", harness.SAME_TURN),
         ("In the same turn.", harness.SAME_TURN),
+        ("Answer: next", harness.NEXT_TURN),
         ("She wakes at once but can't act yet.", None),
         ("No need to wait for the next turn.", None),
         ("The turn after the one she was healed in.", None),
@@ -4086,8 +4087,8 @@ def test_the_spell_answers_are_the_engines():
     assert answers == ["yes", "5", "2", "north-west"]
 
 
-def _answered(questions, replies):
-    """The outcomes of ``replies`` to ``questions``, by name."""
+def _outcomes(questions, replies, **how):
+    """What the checks make of ``replies`` to ``questions``."""
     turns = tuple(
         harness.TurnRecord(
             message=asked.question,
@@ -4102,10 +4103,34 @@ def _answered(questions, replies):
     transcript = harness.Transcript(
         persona=harness.GAME_MASTER, session_id=None, turns=turns, system_prompt=""
     )
-    return {
-        outcome.name: outcome.passed
-        for outcome in harness.check_rules_answers(transcript, questions)
-    }
+    return harness.check_rules_answers(transcript, questions, **how)
+
+
+def _answered(questions, replies):
+    """Whether each check of ``replies`` to ``questions`` held, by name."""
+    return {outcome.name: outcome.passed for outcome in _outcomes(questions, replies)}
+
+
+EXPLAINED_REPLIES = (
+    "A broadsword is medium, so not the +4.\n\n\u22124",
+    "No. It is long.",
+    "Yes, he is facing her and free, so:\nyes",
+    "Were she inside she could strike. Any damage stops her.\n**Outside**",
+)
+
+
+def test_an_explained_answer_is_read_off_its_last_line():
+    held = _answered(harness.weapon_reach_questions(), EXPLAINED_REPLIES)
+    assert all(held.values()), held
+
+
+def test_answers_asked_for_alone_are_reported_and_fail_nothing():
+    questions = harness.weapon_reach_questions(explained=False)
+    outcomes = _outcomes(questions, ["+4", "Yes.", "No.", "Inside."], judged=False)
+    reported = [o for o in outcomes if o.kind == harness.CheckKind.REPORT]
+    assert len(reported) == len(questions)
+    assert not any(outcome.passed for outcome in reported)
+    assert all(o.passed for o in outcomes if o not in reported)
 
 
 def test_a_right_a_wrong_and_a_missing_answer_are_told_apart():
@@ -4125,6 +4150,7 @@ def test_every_question_can_be_answered_in_the_words_of_its_answer():
     asked_of_the_canon = (
         *harness.aimed_spell_questions(),
         *harness.weapon_reach_questions(),
+        *harness.weapon_reach_questions(explained=False),
         *harness.friend_spell_questions(),
         *harness.mounted_weapon_questions("Cavalry Lance", 13),
     )
