@@ -54,6 +54,7 @@
     "confirm": "turn_panel.confirm",
     "to_menu": "turn_panel.to_menu {name}",
     "to_ai_choice": "turn_panel.to_ai_choice {name}",
+    "to_result": "turn_panel.to_result",
     "take_for_owner": "turn_panel.take_for_owner",
     "give_back": "turn_panel.give_back",
     "taking_over": "turn_panel.taking_over",

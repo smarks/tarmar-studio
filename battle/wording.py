@@ -252,6 +252,7 @@ class TurnPanelWords:
     confirm: str = sentence()
     to_menu: str = sentence("name", required=("name",))
     to_ai_choice: str = sentence("name", required=("name",))
+    to_result: str = sentence()
     #: The roster card's hand-off of a saved character (#853,
     #: tarmar-studio #334): its two buttons, and what a failed press was doing.
     take_for_owner: str = sentence()

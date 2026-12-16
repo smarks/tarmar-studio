@@ -1140,6 +1140,7 @@
 }
 
 .turn-option:focus-visible,
+.battle-result:focus,
 .battle-turn-panel .is-led-to:focus {
     outline: 2px solid var(--colour-accent-gold-strong);
     outline-offset: 2px;
@@ -1250,13 +1251,16 @@
 }
 
 /* Waiting on you: the Advance button leads down to the menu under it, and
-   leaves the gold to "Take this action". */
+   leaves the gold to "Take this action". Once the battle is over it leads to
+   the result (#366), up or down from wherever the reader is. */
+.battle-button-primary.is-way-to-result,
 .battle-button-primary.is-way-to-menu {
     background: var(--colour-surface);
     border-color: var(--colour-accent-gold);
     color: var(--colour-ink-deep);
 }
 
+.battle-button-primary.is-way-to-result:hover:not(:disabled),
 .battle-button-primary.is-way-to-menu:hover:not(:disabled) {
     background: var(--colour-surface-gold-pressed);
 }

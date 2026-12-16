@@ -13,7 +13,8 @@ it.
 While it waits on a figure (data-waiting-on, its name) the server sends it
 disabled, and battle.js turns it, for the person playing that figure and
 nobody else, into the way to their action menu (tarmar-studio #359): the
-menu is drawn from the same stored pause.
+menu is drawn from the same stored pause. Once the battle is over it is sent
+disabled too, and battle.js makes it the way to the result (#366).
 {% endcomment %}
 <button type="button" id="advance-turn"
         class="battle-button battle-button-primary"

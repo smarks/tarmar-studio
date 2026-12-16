@@ -137,5 +137,20 @@ for (const size of [
             await expect(page.locator('#menu-return')).toBeHidden();
             expect((await pinned.boundingBox()).height).toBeLessThan(withMenu);
             await expectKept(page, reading);
+
+            // The result came in above them, off the screen or behind the bar.
+            // "Battle over" leads up to it.
+            const result = page.locator('#battle-result');
+            const inSight = () => result.evaluate((box) => (
+                box.getBoundingClientRect().bottom > window.coveredTo()
+            ));
+            expect(await inSight()).toBe(false);
+            const over = page.getByRole('button', { name: battleWord('control', 'battle_over') });
+            await expect(over).toHaveAttribute('title', battleWord('turn_panel', 'to_result'));
+            await over.click();
+            await expect(result).toBeInViewport({ ratio: 1 });
+            await expect(result).toBeFocused();
+            const shown = await placeOf(page, 'battle-result');
+            expect(shown.top).toBeGreaterThanOrEqual(shown.foot);
         });
 }

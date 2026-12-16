@@ -914,12 +914,18 @@ describe('initBattlePage', () => {
         document.body.insertAdjacentHTML('beforeend', `
             <div id="battle-result" hidden></div>
             <p id="battle-players-lede">1 of 2 wait for a person.</p>
+            <div id="restart-group" data-confirming="false">
+                <button id="restart-battle" data-url="/tarmar/battles/1/restart/"></button>
+                <button id="restart-confirm"></button>
+                <button id="restart-cancel"></button>
+            </div>
+            <script id="battle-turn-panel-words" type="application/json">${JSON.stringify(PANEL_WORDS)}</script>
         `);
         battle.initBattlePage();
         const result = document.getElementById('battle-result');
         const lede = document.getElementById('battle-players-lede');
         const fallen = sampleCombatant({ combatant_id: 2, alive: false });
-        const answer = async (status, resultHtml) => {
+        const answer = async (status, resultHtml, pressed = 'advance-turn') => {
             global.fetch = jest.fn().mockResolvedValue({
                 ok: true,
                 json: async () => ({
@@ -931,7 +937,7 @@ describe('initBattlePage', () => {
                     result_html: resultHtml,
                 }),
             });
-            document.getElementById('advance-turn').click();
+            document.getElementById(pressed).click();
             await new Promise((resolve) => { setTimeout(resolve, 0); });
         };
         require('../api.js');
@@ -945,7 +951,7 @@ describe('initBattlePage', () => {
         expect(result.textContent).toBe('Doris wins.');
         expect(document.querySelectorAll('.arena-combatant')).toHaveLength(2);
 
-        await answer('setup', '');
+        await answer('setup', '', 'restart-confirm');
         expect([result.hidden, lede.hidden]).toEqual([true, false]);
         expect(result.textContent).toBe('');
     });
@@ -3287,14 +3293,15 @@ function mountPage(pending) {
  * @param {Object|null} pending
  * @param {{label: string, enabled: boolean, waiting_on: string}} [readout] -
  *     what the server wrote on the Advance button
- * @param {{isDm: boolean}} [viewer]
+ * @param {{isDm: boolean, status: string, result: string}} [page] - whether the
+ *     viewer is a Game Master, the battle's status, and how it came out
  * @returns {Object} the page's parts, `stand(top, bottom)` for where the
  *     panel is in the window, and `standAt(top, bottom)` for where the button
  *     that takes the choice is, the page having been scrolled there
  */
 function mountWaitingPage(pending, readout = {
     label: 'Waiting', enabled: false, waiting_on: pending ? pending.display_name : '',
-}, { isDm = false } = {}) {
+}, { isDm = false, status = 'Awaiting players', result = '' } = {}) {
     const resized = [];
     global.ResizeObserver = class {
         constructor(callback) { this.callback = callback; }
@@ -3309,7 +3316,8 @@ function mountWaitingPage(pending, readout = {
                  data-act-url="/tarmar/battles/1/act/"
                  data-state-url="/tarmar/battles/1/state/"></div>
         </div>
-        <strong id="battle-status">Awaiting players</strong>
+        <div id="battle-result" tabindex="-1" ${result ? '' : 'hidden'}>${result}</div>
+        <strong id="battle-status">${status}</strong>
         <span id="battle-turn">0</span>
         <div id="battle-roster"></div>
         <svg id="battle-arena"></svg>
@@ -3323,6 +3331,7 @@ function mountWaitingPage(pending, readout = {
     `;
     const panel = document.getElementById('turn-panel');
     panel.scrollIntoView = jest.fn();
+    document.getElementById('battle-result').scrollIntoView = jest.fn();
     const stand = (top, bottom) => {
         panel.getBoundingClientRect = () => ({ top, bottom });
     };
@@ -3391,6 +3400,29 @@ describe('the menu is never out of reach (#359)', () => {
         stand(window.innerHeight - 20, window.innerHeight + 300);
         advance.click();
         expect(panel.scrollIntoView).toHaveBeenCalledTimes(2);
+    });
+
+    test('once the battle is over it leads to the result and posts nothing (#366)', () => {
+        const { advance } = mountWaitingPage(null, {
+            label: 'Battle over', enabled: false, waiting_on: '',
+        }, { status: 'Finished', result: 'Doris wins.' });
+        const result = document.getElementById('battle-result');
+        expect(advance.disabled).toBe(false);
+        expect(advance.title).toBe('turn_panel.to_result');
+        expect(advance.classList.contains('is-way-to-result')).toBe(true);
+        expect(advance.classList.contains('is-way-to-menu')).toBe(false);
+        advance.click();
+        expect(result.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+        expect(document.activeElement).toBe(result);
+        expect(global.fetch).not.toHaveBeenCalled();
+    });
+
+    test('a battle over with no result to lead to leaves the button a statement', () => {
+        const { advance } = mountWaitingPage(null, {
+            label: 'Battle over', enabled: false, waiting_on: '',
+        }, { status: 'Finished' });
+        expect(advance.disabled).toBe(true);
+        expect(advance.hasAttribute('title')).toBe(false);
     });
 
     test('a viewer who is not awaited keeps the disabled statement and no way back', () => {
@@ -6589,6 +6621,10 @@ describe('the turn panel writes only the server\'s words (#94)', () => {
             mountWaitingPage(choosing(moves)),
             mountWaitingPage({ ...choosing(moves), is_you: false }, undefined, { isDm: true }),
         ].map(({ menuReturn }) => menuReturn.textContent);
+        // So is the way to the result of a battle that is over (#366).
+        waysBack.push(mountWaitingPage(
+            null, undefined, { status: 'Finished', result: 'Over.' }
+        ).advance.title);
         const words = [drawn, seen(arena), seen(roster), ...pressing, ...waysBack].join('\n');
         Object.keys(PANEL_WORDS).forEach((key) => {
             // Whole keys: "costs" is not found inside "costs_nothing".

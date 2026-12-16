@@ -3162,20 +3162,34 @@ if (typeof module !== 'undefined' && module.exports) {
         }
 
         /**
+         * Whether the Advance button is the way to the result (#366): the
+         * battle is over, and how it came out is said above the board, which
+         * a reader down the log has scrolled past.
+         */
+        function advanceGoesToResult() {
+            return TERMINAL_STATUSES.includes(currentStatus)
+                && Boolean(resultSlot) && !resultSlot.hidden;
+        }
+
+        /**
          * The Advance button, from the server's readout
-         * (views.advance_control) and whose move it is.
+         * (views.advance_control), whose move it is and whether it is over.
          * @param {{label: string, enabled: boolean, waiting_on: string}} readout
          */
         function paintAdvance(readout) {
             if (!button) { return; }
             advance = readout;
             const toMenu = advanceGoesToMenu();
+            const toResult = advanceGoesToResult();
             button.textContent = advance.label;
             button.dataset.waitingOn = advance.waiting_on;
-            button.disabled = !advance.enabled && !toMenu;
+            button.disabled = !advance.enabled && !toMenu && !toResult;
             button.classList.toggle('is-way-to-menu', toMenu);
+            button.classList.toggle('is-way-to-result', toResult);
             if (toMenu) {
                 button.title = filledWords(panelWords.to_menu, { name: pending.display_name });
+            } else if (toResult) {
+                button.title = panelWords.to_result;
             } else {
                 button.removeAttribute('title');
             }
@@ -3194,6 +3208,13 @@ if (typeof module !== 'undefined' && module.exports) {
             control.classList.add(LED_TO_CLASS);
             control.focus();
             uncover(control, covers());
+        }
+
+        /** Bring how the battle came out on screen and put focus on it (#366). */
+        function goToResult() {
+            resultSlot.scrollIntoView({ block: 'nearest' });
+            resultSlot.focus({ preventScroll: true });
+            uncover(resultSlot, covers());
         }
 
         /** What battle.css may stick over the page: see uncover. */
@@ -3706,6 +3727,10 @@ if (typeof module !== 'undefined' && module.exports) {
             button.addEventListener('click', async () => {
                 if (advanceGoesToMenu()) {
                     goToMenu();
+                    return;
+                }
+                if (advanceGoesToResult()) {
+                    goToResult();
                     return;
                 }
                 button.disabled = true;
