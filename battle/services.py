@@ -2447,8 +2447,11 @@ def resnapshot_pools(battle_id: int, *, is_game_master: bool) -> Battle:
     whose move was awaited is asked again at once
     (:func:`_clear_seated_choices`).
 
+    A battle that is over takes nothing: its board is how the fight came out
+    (tarmar-studio #366), and a record healed since would rewrite that.
+
     Raises:
-        ValueError: A player asking, or nothing to take.
+        ValueError: A player asking, a battle that is over, or nothing to take.
     """
     if not is_game_master:
         raise BattleRefusal(refusal_words().services.resnapshot_game_master_only)
@@ -2456,6 +2459,8 @@ def resnapshot_pools(battle_id: int, *, is_game_master: bool) -> Battle:
         battle = Battle.objects.select_for_update().get(pk=battle_id)
         if not battle.state_json:
             raise BattleRefusal(refusal_words().services.not_started)
+        if battle.is_over:
+            raise BattleRefusal(refusal_words().services.battle_over)
         profile = profiles.for_battle(battle)
         state = profile.load(battle.state_json)
         moved = _moved_figures(battle, state)
