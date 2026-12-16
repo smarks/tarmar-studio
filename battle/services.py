@@ -2942,6 +2942,43 @@ def _cast_at_hex(state, actor, cast: Candidate, target_hex) -> Candidate | None:
     )
 
 
+def _forecast_after_the_shift(
+    profile_name: str, state, actor, cast: Candidate, named: dict
+) -> Candidate:
+    """A chosen cast with the forecast the log gives of it read from the hex
+    it is cast from (#365): whom a burst would strike, and so what it is
+    worth, turns on the Shift made before it.
+
+    The menu prices its casts where the caster stands. This is the engine's
+    own price of the same cast on the board after the Shift
+    (``spell_aim.cast_from``).
+
+    Args:
+        profile_name: The battle's rules profile.
+        state: The board as the choice is made.
+        actor: The caster.
+        cast: The chosen option, its Shift on it.
+        named: The recorded choice, as :func:`names_option` reads one.
+
+    Returns:
+        The cast; ``cast`` itself for another option, for one with no Shift,
+        and where the menu after it has no such cast, as for a friend it
+        leaves behind, which the engine refuses in the log.
+    """
+    if base_option(cast.letter) not in CAST_OPTIONS:
+        return cast
+    board, caster = spell_aim.cast_from(state, actor, cast)
+    if caster is actor:
+        return cast
+    advice = profiles.decider_for(profile_name, every_target=True)(board, caster)
+    after = _match_candidate(advice.candidates, named)
+    if after is None:
+        return cast
+    return replace(
+        cast, score=after.score, forecast=after.forecast, rationale=after.rationale
+    )
+
+
 def _hex_refusal(
     state, actor, letter: str, spell_key: str | None, target_hex
 ) -> str | None:
@@ -4246,9 +4283,8 @@ def _human_decider(profile, controllers: dict, inputs: dict):
         recorded = inputs.get(str(combatant_id))
         if recorded is None:
             raise PlayerInputNeeded(combatant_id, menu)
-        chosen = _match_candidate(
-            menu, turn_menu.naming_the_caster(recorded, combatant_id)
-        )
+        named = turn_menu.naming_the_caster(recorded, combatant_id)
+        chosen = _match_candidate(menu, named)
         # A choice of another weapon that would now take up a mounted-only one
         # (the other is gone, or the menu was stored before #372) is asked
         # again: nobody who may choose that did.
@@ -4272,6 +4308,10 @@ def _human_decider(profile, controllers: dict, inputs: dict):
             chosen = _cast_at_hex(state, actor, chosen, target_hex)
             if chosen is None:
                 raise PlayerInputNeeded(combatant_id, menu, stale=True)
+        else:
+            chosen = _forecast_after_the_shift(
+                profile.name, state, actor, chosen, named
+            )
         picked = replace(
             chosen,
             rationale=words().services.chosen_by.format(

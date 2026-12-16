@@ -8,14 +8,15 @@ choice, is worked out with the caster in the hex they would cast from.
 from django.test import SimpleTestCase
 from django.urls import reverse
 from tarmar_engine import movement, policy
+from tarmar_engine.policy import Candidate
 from tarmar_engine.state import WeaponState
 
-from battle import spell_aim, turn_menu
+from battle import profiles, spell_aim, turn_menu
 from battle.engine.state import BattleState
 from battle.log_lines import readable_log
-from battle.models import BattleEvent
+from battle.models import Battle, BattleEvent
 from battle.persistence import TARMAR_PROFILE
-from battle.services import advance_turn, caster_magic
+from battle.services import _human_decider, advance_turn, caster_magic
 from battle.tests.choice_bodies import pause_answered
 from battle.tests.test_lobby import started_battle_with_player
 from battle.tests.test_viewmodel import tarmar_combatant
@@ -199,6 +200,81 @@ class PreviewAfterAShiftTest(SimpleTestCase):
         # is from where the caster stands.
         cast.destination = (1, 0)
         self.assertEqual(spell_aim.cast_from(state, actor, cast), (state, actor))
+
+
+@with_fixed_words
+class ForecastAfterAShiftTest(SimpleTestCase):
+    """What the log keeps of a Ball aimed at a figure: its worth, which falls
+    when the Shift puts the caster in the burst (#365)."""
+
+    def setUp(self):
+        super().setUp()
+        self.enterContext(seated_rules())
+
+    def board(self, position: tuple[int, int] = (0, 0)) -> BattleState:
+        """Finn, a second enemy, beside :data:`SOUTH_EAST` and clear of where
+        Garrick stands."""
+        state = engaged_board(q=position[0], r=position[1])
+        bram = state.by_id(2)
+        bram.name, bram.team, bram.position = "Finn", "Blue", (-1, 2)
+        return state
+
+    def menus(self, state: BattleState, push_mana: int = 0) -> Candidate:
+        """The menu's Ball at Finn."""
+        [ball] = [
+            option
+            for option in turn_menu.player_menu(TARMAR_PROFILE, state, state.by_id(1))
+            if (option.spell_key, option.target_id, option.push_mana)
+            == ("fire_ball", 2, push_mana)
+        ]
+        return ball
+
+    def chosen(
+        self, destination: tuple[int, int] | None, push_mana: int = 0
+    ) -> Candidate:
+        """The Ball at Finn as a player's choice of it is played and logged."""
+        state = self.board()
+        recorded = {
+            "letter": ENGAGED_CAST,
+            "target_id": 2,
+            "spell_key": "fire_ball",
+            "push_mana": push_mana,
+            "destination": list(destination) if destination else None,
+        }
+        profile = profiles.for_battle(Battle(rules_profile=TARMAR_PROFILE))
+        decide = _human_decider(profile, {1: "sam"}, {"1": recorded})
+        return decide(state, state.by_id(1)).chosen
+
+    def test_it_is_the_engines_from_the_hex_shifted_to(self):
+        # Only there does a share of his own count against it.
+        there = self.menus(self.board(SOUTH_EAST))
+        self.assertIn("less Garrick", there.rationale)
+        picked = self.chosen(SOUTH_EAST)
+        self.assertEqual(picked.score, there.score)
+        self.assertEqual(picked.forecast, there.forecast)
+        self.assertIn(there.rationale, picked.rationale)
+
+    def test_it_is_the_same_cast_with_its_shift(self):
+        for push_mana in (0, 1):
+            with self.subTest(push_mana=push_mana):
+                picked = self.chosen(SOUTH_EAST, push_mana)
+                self.assertEqual(
+                    (picked.spell_key, picked.target_id, picked.destination),
+                    ("fire_ball", 2, SOUTH_EAST),
+                )
+                self.assertEqual(picked.push_mana, push_mana)
+                priced = self.menus(self.board(SOUTH_EAST), push_mana)
+                self.assertIn(priced.rationale, picked.rationale)
+
+    def test_its_worth_falls_with_his_own_share(self):
+        here = self.menus(self.board())
+        self.assertLess(self.chosen(SOUTH_EAST).score, here.score)
+
+    def test_with_no_shift_it_is_the_menus(self):
+        here = self.menus(self.board())
+        picked = self.chosen(None)
+        self.assertEqual(picked.score, here.score)
+        self.assertIn(here.rationale, picked.rationale)
 
 
 class LogAfterAShiftTest(BaseTestCase):
