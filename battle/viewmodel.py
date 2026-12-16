@@ -235,6 +235,19 @@ def _spells_in_effect(state: BattleState, combatant: CombatantState) -> list[str
     ]
 
 
+def _spells_kept_on_others(state: BattleState, caster: CombatantState) -> list[str]:
+    """Each spell this caster keeps up on another figure, whom it is on and the
+    mana that renewing it takes, which the engine charges the caster: the
+    spell's own level."""
+    return [
+        words().card.spell_kept_on.format(
+            spell=key, figure=figure.name, mana=loaded_spell(key).level
+        )
+        for key, figure in state.spells_kept_by(caster)
+        if figure is not caster
+    ]
+
+
 def _tarmar_detail(state: BattleState, combatant: CombatantState) -> dict:
     """The sheet-level numbers this Tarmar combatant is being fought with.
 
@@ -268,6 +281,9 @@ def _tarmar_detail(state: BattleState, combatant: CombatantState) -> dict:
     in_effect = _spells_in_effect(state, combatant)
     if in_effect:
         magic.append(_row("In effect", ", ".join(in_effect)))
+    kept_on_others = _spells_kept_on_others(state, combatant)
+    if kept_on_others:
+        magic.append(_row(words().card.kept_on_others_label, "; ".join(kept_on_others)))
     return {
         "groups": [
             {
