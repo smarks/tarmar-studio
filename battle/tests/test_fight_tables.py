@@ -1159,7 +1159,7 @@ class EngagedShiftTest(SimpleTestCase):
         """The actor (1) behind its chosen enemy (2), engaged by another (3)."""
         state = duel_state()
         state.by_id(2).facing = 0
-        state.combatants.append(make_combatant(3, q=0, r=1, facing=2))
+        state.combatants.append(make_combatant(3, q=0, r=-1, facing=5))
         for figure in state.combatants:
             figure.team = "near" if figure.combatant_id == 1 else "far"
         return state
@@ -1180,6 +1180,7 @@ class EngagedShiftTest(SimpleTestCase):
             for cell in keeps_engagements
             if hexes.distance(cell, enemy.position) == 1
         }
+        self.assertTrue(beside, "no hex keeps the enemy")
         self.assertTrue(keeps_engagements - beside, "no hex loses the enemy")
         for letter in self.AIMED_LETTERS:
             with self.subTest(letter=letter):
@@ -1196,6 +1197,7 @@ class EngagedShiftTest(SimpleTestCase):
         self.assertLess(
             offered, legal_destinations(state, caster, self.UNAIMED_LETTER, 2)
         )
+        self.assertTrue(offered)
         for cell in offered:
             self.assertEqual(hexes.distance(cell, friend.position), 1)
 
