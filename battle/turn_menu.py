@@ -1081,8 +1081,8 @@ class DescribedCandidate(Candidate):
             alone.
         destinations: The hexes this option may place the figure at, from
             ``tarmar_engine.movement.legal_destinations`` on the live state
-            (#819, #866), for the target it names (#369); empty for an option that takes none and for a
-            classic figure's.
+            (#819, #866), for the target it names (#369); empty for an option
+            that takes none and for a classic figure's.
         destination_bearings: Each of ``destinations`` named as the engine
             names a far hex, by how far and which way it lies from the
             figure (``battle.profiles.tarmar_hex_bearing``, tarmar-engine #97), in

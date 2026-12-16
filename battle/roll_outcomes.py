@@ -205,10 +205,10 @@ def _refusal_outcome(
 ) -> MarkedOutcome | None:
     """The line of a refused choice, split at the words that say it is lost.
 
-    The last place they stand is the one marked, since the figures' and the
-    weapon's names come before it. A line that holds none of them, or a reason
-    this module does not know, is plain: it says what happened in its own
-    words, and nothing is added to it.
+    The last place they stand is the one marked, since the name of the figure
+    that chose, and in most lines every other name, comes before it. A line
+    that holds none of them, or a reason this module does not know, is plain:
+    it says what happened in its own words, and nothing is added to it.
 
     Args:
         message: The line.
@@ -252,7 +252,8 @@ def marked_outcome(event: BattleEvent) -> MarkedOutcome | None:
     attacks Sara with Saber ...: hit"), what a grapple did ("Wulf fails to
     grapple Sara"), and how a cast or a completed working came out. So does the
     line of a choice refused as the figure acted ("loses the attack chosen",
-    "is too far from Sara to step inside"), and of a figure that got inside a longer weapon or was stopped outside it.
+    "is too far from Sara to step inside"), and of a figure that got inside a
+    longer weapon or was stopped outside it.
 
     Args:
         event: The event, saved or not.
