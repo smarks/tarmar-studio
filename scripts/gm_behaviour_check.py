@@ -6978,9 +6978,15 @@ def explained_or_bare(
 ) -> RulesQuestion:
     """A question that asks for the reasoning first, or for the answer alone.
 
-    On second-release's prompt the model gave the rule rightly whenever it
-    explained itself, and a bare answer wrongly about half the time (#369). So
-    the explained form is what is judged, and the bare one is only measured.
+    The explained form is judged and the bare one only measured (#369). Right
+    answers on 2026-12-16 with the prompt of 7f1a8ac5, in batches of five runs:
+
+    - damage stops STEP INSIDE: explained 10 of 10; alone 4 of 10, and 1 of 5
+      when it was asked as yes or no;
+    - STEP INSIDE draws a free attack: explained 9 of 10, alone 12 of 15;
+    - a medium weapon's -4: explained 4 of 5, alone 14 of 20.
+
+    Only the first differs by more than so few runs can.
 
     Args:
         asked: The question, with neither ending, and how its answer is read.
