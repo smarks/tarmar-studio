@@ -96,8 +96,9 @@ fatigue_if_moving = "{fatigue} Fatigue, only if you move"
 # {gait} is the engine's for a charge (jog).
 charge = "Charge {aimed}: {gait} up to {hexes} hexes and attack with {weapon}"
 # CHARGE ATTACK (HTH): the same jog ending in a strike with bare hands or a
-# dagger (tarmar-engine #116); {weapon} is the dagger, or bare hands.
-charge_close = "Charge {aimed} into hand-to-hand: {gait} up to {hexes} hexes and strike with {weapon}"
+# short weapon (tarmar-engine #116, #369); {weapon} is the short weapon in
+# hand, or bare hands, and {bonus} the hand-to-hand bonus, signed ("+4").
+charge_close = "Charge {aimed} into hand-to-hand: {gait} up to {hexes} hexes and strike with {weapon}, {bonus} to hit"
 # What Dodge and Defend guard against, in the rules page's words (a drift
 # test holds these, and the numbers in the two lines, to
 # special-combat-situations.md). A dodge also spoils a spell aimed at the
@@ -112,6 +113,9 @@ dodge_toward = "{line}, jogging toward {aimed}"
 # words the battle log uses.
 defend = "Defend: {bonus} to your Target Number against {guards}"
 defend_parts = "{line} ({parts})"
+# The same with a long weapon in hand, which parries nothing in hand-to-hand
+# (#369): {line} is defend_parts.
+defend_no_parry_inside = "{line}; the {weapon} is too long to parry with if an enemy gets into hand-to-hand with you"
 # {gait} is the engine's for a placed drop (jog).
 drop = "Drop prone where you stand, or first {gait} up to {hexes} hexes to a hex you pick"
 leaves_hand = "the {weapon} leaves your hand"
@@ -140,13 +144,19 @@ step_away = "Step one hex away instead of attacking"
 step_away_stuck = "{line}: {stuck}"
 no_step_away = "with no hex picked you stay where you are, since no hex straight back from {threat} or to either flank is clear"
 grapple = "Try to grapple {aimed}: a hold pins them rather than hurting them"
-close_strike = "Strike {aimed} in close with {weapon}"
+# {bonus} is the hand-to-hand bonus, signed ("+4").
+close_strike = "Strike {aimed} in close with {weapon}, {bonus} to hit"
+# What a figure in hand-to-hand with a long weapon pays to strike, and why its
+# menu has no swing of that weapon (#369): {dropped} is turn_menu.dropped.
+dropped_too_long = "{dropped}: it is too long to strike with here"
+# What an attack or a charge with a long weapon risks (#369).
+lost_if_closed = "lost if an enemy gets into hand-to-hand with you first, where the {weapon} is too long to strike with"
 draw_dagger = "Try to draw your dagger: 3d6 at or under your DEX"
 # SHEATHE WEAPON, w engaged and x in hand-to-hand (tarmar-engine #116);
 # {weapon} is turn_menu.the_weapon.
 sheathe = "Sheathe {weapon}: your hands are free, but it takes your action this turn"
-# A melee attack made in hand-to-hand with a weapon that is no dagger
-# (tarmar-engine #116): {line} is turn_menu.attack, {penalty} the engine's
+# A melee attack made in hand-to-hand with a medium weapon
+# (tarmar-engine #116, #369): {line} is turn_menu.attack, {penalty} the engine's
 # range-zero penalty to hit, signed ("−4").
 range_zero = "{line} at range zero, {penalty} to hit and without the hand-to-hand bonus"
 # A cast or craft in hand-to-hand that drops the weapon in hand first

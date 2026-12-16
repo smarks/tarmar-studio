@@ -207,9 +207,10 @@ def _weapon_phrase(actor: CombatantState) -> str:
 
 
 def _close_weapon_phrase(actor: CombatantState) -> str:
-    """What an HTH strike (t) is made with: "Bare hands or dagger", so a
+    """What an HTH strike (t) is made with: a short weapon in hand, the
+    dagger or another the catalog calls short (#369), else bare hands, so a
     sword in hand strikes with bare hands (tarmar-engine #19)."""
-    return _weapon_words(actor.weapon.name if actor.weapon.hth_usable else None)
+    return _weapon_words(actor.weapon.name if weapons.has_short_weapon(actor) else None)
 
 
 def _dropped(weapon_name: str) -> str:
@@ -244,28 +245,48 @@ def _defend_line(actor: CombatantState) -> str:
 
     Both the number and its parts are the engine's, so the line says what the
     log says when the figure defends. A figure without the skill reads the
-    plain +4 and no parts.
+    plain +4 and no parts. A long weapon parries nothing in hand-to-hand, so
+    one that parries now says that an enemy who gets inside ends it (#369).
     """
     tarmar = _tarmar()
     line = tarmar.defend.format(
         bonus=signed(combat_math.defend_bonus(actor)), guards=tarmar.defend_guards
     )
     parts = combat_math.defend_parts_text(actor)
-    return tarmar.defend_parts.format(line=line, parts=parts) if parts else line
+    if not parts:
+        return line
+    line = tarmar.defend_parts.format(line=line, parts=parts)
+    if weapons.too_long_in_close(actor):
+        line = tarmar.defend_no_parry_inside.format(line=line, weapon=actor.weapon.name)
+    return line
 
 
-def _dropped_to_close(actor: CombatantState) -> str:
+def _dropped_to_close(state: BattleState, actor: CombatantState) -> str:
     """The cost of going into or striking in hand-to-hand: "the Broadsword
-    is dropped" for a weapon in hand that is no dagger, else nothing.
+    is dropped" for a weapon in hand that is not a short one, else nothing.
 
-    Hand-to-hand needs free hands or a dagger in hand, and a figure holding
-    another weapon drops it, free, the same turn, to grapple (o), strike in
+    Hand-to-hand needs free hands or a short weapon in hand, and a figure
+    holding another drops it, free, the same turn, to grapple (o), strike in
     close (t) or charge into hand-to-hand (Spencer's rulings of 2026-12-08,
-    tarmar-engine #116; ``weapons.holds_weapon_unusable_in_close``).
+    tarmar-engine #116; ``weapons.holds_weapon_unusable_in_close``). To a
+    figure in hand-to-hand with a long weapon the cost says why the menu has
+    no swing of it: it is too long to strike with there (#369).
     """
     if not weapons.holds_weapon_unusable_in_close(actor):
         return ""
-    return _drops_weapon_in_hand(actor)
+    dropped = _drops_weapon_in_hand(actor)
+    if weapons.too_long_in_close(actor) and movement.in_hand_to_hand(state, actor):
+        return _tarmar().dropped_too_long.format(dropped=dropped)
+    return dropped
+
+
+def _lost_if_closed(state: BattleState, actor: CombatantState) -> str:
+    """What a swing of the weapon in hand risks: a long one chosen now is
+    lost if an enemy gets into hand-to-hand with the figure before it is made
+    (#369). Nothing for any other weapon, which swings there too."""
+    if not weapons.too_long_in_close(actor) or movement.in_hand_to_hand(state, actor):
+        return ""
+    return _tarmar().lost_if_closed.format(weapon=actor.weapon.name)
 
 
 def _dropped_to_cast(
@@ -293,9 +314,9 @@ def _swings_at_range_zero(
 ) -> bool:
     """Is the figure's melee attack (j) at ``target`` made at range zero?
 
-    A figure in hand-to-hand that keeps a weapon that is no dagger swings
-    it at range zero, at a figure beside it (Spencer's rulings of
-    2026-12-08 and 16 of 2026-12-09, tarmar-engine #116), as the engine
+    A figure in hand-to-hand that keeps a medium weapon swings it at range
+    zero, at a figure beside it (Spencer's rulings of 2026-12-08 and 16 of
+    2026-12-09, tarmar-engine #116; #369), as the engine
     reads it (``combat_math.blow_lands_in_close``,
     ``combat_math.swings_at_range_zero``).
     """
@@ -790,20 +811,22 @@ def _plain_line(
             ),
             forecast,
         )
+        cost = _lost_if_closed(state, actor)
     elif option == actions.CHARGE_HTH_OPTION:
-        # A strike with bare hands or a dagger under HTH ATTACK's entry
-        # conditions, a weapon that is no dagger dropped first (Spencer's
-        # rulings of 2026-12-08, tarmar-engine #116).
+        # A strike with bare hands or a short weapon under HTH ATTACK's entry
+        # conditions, any other weapon dropped first (Spencer's rulings of
+        # 2026-12-08, tarmar-engine #116).
         plain = _with_odds(
             tarmar.charge_close.format(
                 aimed=aimed,
                 gait=movement.option_gait(candidate.letter),
                 hexes=movement.option_allowance(actor, candidate.letter),
                 weapon=_close_weapon_phrase(actor),
+                bonus=signed(hexes.HTH_TO_HIT_BONUS),
             ),
             forecast,
         )
-        cost = _dropped_to_close(actor)
+        cost = _dropped_to_close(state, actor)
     elif option == "c":
         plain = tarmar.dodge.format(guards=tarmar.dodge_guards)
         if stands:
@@ -889,6 +912,7 @@ def _plain_line(
                 line=plain, penalty=signed(hexes.RANGE_ZERO_TO_HIT)
             )
         plain = _with_odds(plain, forecast)
+        cost = _lost_if_closed(state, actor)
     elif option == "k":
         plain = _defend_line(actor)
     elif option == "l":
@@ -912,7 +936,7 @@ def _plain_line(
             plain = tarmar.step_away_stuck.format(line=plain, stuck=stuck)
     elif option == "o":
         plain = tarmar.grapple.format(aimed=aimed)
-        cost = _dropped_to_close(actor)
+        cost = _dropped_to_close(state, actor)
     elif option == "q":
         choice = _picked_up(state, actor)
         plain = (
@@ -922,10 +946,14 @@ def _plain_line(
             cost = _drops_weapon_in_hand(actor)
     elif option == "t":
         plain = _with_odds(
-            tarmar.close_strike.format(aimed=aimed, weapon=_close_weapon_phrase(actor)),
+            tarmar.close_strike.format(
+                aimed=aimed,
+                weapon=_close_weapon_phrase(actor),
+                bonus=signed(hexes.HTH_TO_HIT_BONUS),
+            ),
             forecast,
         )
-        cost = _dropped_to_close(actor)
+        cost = _dropped_to_close(state, actor)
     elif option == "u":
         plain = tarmar.draw_dagger
     elif option in actions.SHEATHE_OPTIONS:

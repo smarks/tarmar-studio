@@ -65,7 +65,7 @@ fatigue = "{fatigue} Fatigue"
 fatigue_if_moving = "{fatigue} Fatigue, only if you move"
 # {gait} is the engine's for a charge (jog).
 charge = "Charge {aimed}: {gait} up to {hexes} hexes and attack with {weapon}"
-charge_close = "Charge {aimed} into hand-to-hand: {gait} up to {hexes} hexes and strike with {weapon}"
+charge_close = "Charge {aimed} into hand-to-hand: {gait} up to {hexes} hexes and strike with {weapon}, {bonus} to hit"
 # What Dodge and Defend guard against, in the rules page's words (a drift
 # test holds these to special-combat-situations.md).
 dodge_guards = "missiles and thrown weapons only"
@@ -78,6 +78,7 @@ dodge_toward = "{line}, jogging toward {aimed}"
 # words the battle log uses.
 defend = "Defend: {bonus} to your Target Number against {guards}"
 defend_parts = "{line} ({parts})"
+defend_no_parry_inside = "{line}; the {weapon} is too long to parry with if an enemy gets into hand-to-hand with you"
 # {gait} is the engine's for a placed drop (jog).
 drop = "Drop prone where you stand, or first {gait} up to {hexes} hexes to a hex you pick"
 leaves_hand = "the {weapon} leaves your hand"
@@ -106,7 +107,9 @@ step_away = "Step one hex away instead of attacking"
 step_away_stuck = "{line}: {stuck}"
 no_step_away = "with no hex picked you stay where you are, since no hex straight back from {threat} or to either flank is clear"
 grapple = "Try to grapple {aimed}: a hold pins them rather than hurting them"
-close_strike = "Strike {aimed} in close with {weapon}"
+close_strike = "Strike {aimed} in close with {weapon}, {bonus} to hit"
+dropped_too_long = "{dropped}: it is too long to strike with here"
+lost_if_closed = "lost if an enemy gets into hand-to-hand with you first, where the {weapon} is too long to strike with"
 draw_dagger = "Try to draw your dagger: 3d6 at or under your DEX"
 sheathe = "Sheathe {weapon}: your hands are free, but it takes your action this turn"
 range_zero = "{line} at range zero, {penalty} to hit and without the hand-to-hand bonus"

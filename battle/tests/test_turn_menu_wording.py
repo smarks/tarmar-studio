@@ -88,6 +88,14 @@ Parry counted in, and a held figure's Defend counts for nothing: its forced
 row reads "Defend: 0" where it read "+4". The engine offers a held figure no
 DEFEND, so nobody at the board was shown either.
 
+Recaptured for #369, with the frozen words' new ``{bonus}`` in
+``close_strike`` and ``charge_close``, ``dropped_too_long`` and
+``lost_if_closed``: every strike in close (t) and charge into hand-to-hand
+names the +4 it takes. No other line, option or cost on a board already here
+changed. Two boards are new, a Great Sword beside a foe and in hand-to-hand
+with one: a long weapon's attack says it is lost if an enemy gets inside
+first, and the strike in close that it is too long to strike with there.
+
 The shipped file is Spencer's to reword, so this test reads the frozen copy,
 never the shipped tables, and goes on passing when he does. The boards seat
 invented magic rules and real catalog weapons, so the lines are the same
@@ -281,6 +289,15 @@ def _tarmar_letter_boards() -> dict[str, list[Line]]:
     actor.hth_with = [foe.combatant_id]
     foe.hth_with = [actor.combatant_id]
     boards["tarmar every letter in hand-to-hand"] = _every_letter(state, actor)
+
+    state, actor, foe = plain_line_board()
+    actor.weapon = _catalog_weapon("great_sword")
+    boards["tarmar every letter with a long weapon"] = _every_letter(state, actor)
+    actor.hth_with = [foe.combatant_id]
+    foe.hth_with = [actor.combatant_id]
+    boards["tarmar every letter with a long weapon in hand-to-hand"] = _every_letter(
+        state, actor
+    )
 
     state, actor, foe = plain_line_board()
     actor.grappled_by = 2

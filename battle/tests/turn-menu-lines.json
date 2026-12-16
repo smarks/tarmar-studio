@@ -75,25 +75,25 @@
   {
    "letter": "charge_hth",
    "target_id": 2,
-   "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands",
+   "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit",
    "cost": "the Broadsword is dropped"
   },
   {
    "letter": "charge_hth",
    "target_id": null,
-   "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands",
+   "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit",
    "cost": "the Broadsword is dropped"
   },
   {
    "letter": "charge_hth_yield",
    "target_id": 2,
-   "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands, moving in Final Movement instead",
+   "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit, moving in Final Movement instead",
    "cost": "the Broadsword is dropped"
   },
   {
    "letter": "charge_hth_yield",
    "target_id": null,
-   "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands, moving in Final Movement instead",
+   "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit, moving in Final Movement instead",
    "cost": "the Broadsword is dropped"
   },
   {
@@ -267,13 +267,13 @@
   {
    "letter": "t",
    "target_id": 2,
-   "plain": "Strike Foe in close with bare hands",
+   "plain": "Strike Foe in close with bare hands, +4 to hit",
    "cost": "the Broadsword is dropped"
   },
   {
    "letter": "t",
    "target_id": null,
-   "plain": "Strike  in close with bare hands",
+   "plain": "Strike  in close with bare hands, +4 to hit",
    "cost": "the Broadsword is dropped"
   },
   {
@@ -461,25 +461,25 @@
   {
    "letter": "charge_hth",
    "target_id": 2,
-   "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with the Dagger",
+   "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with the Dagger, +4 to hit",
    "cost": ""
   },
   {
    "letter": "charge_hth",
    "target_id": null,
-   "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with the Dagger",
+   "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with the Dagger, +4 to hit",
    "cost": ""
   },
   {
    "letter": "charge_hth_yield",
    "target_id": 2,
-   "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with the Dagger, moving in Final Movement instead",
+   "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with the Dagger, +4 to hit, moving in Final Movement instead",
    "cost": ""
   },
   {
    "letter": "charge_hth_yield",
    "target_id": null,
-   "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with the Dagger, moving in Final Movement instead",
+   "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with the Dagger, +4 to hit, moving in Final Movement instead",
    "cost": ""
   },
   {
@@ -653,13 +653,13 @@
   {
    "letter": "t",
    "target_id": 2,
-   "plain": "Strike Foe in close with the Dagger",
+   "plain": "Strike Foe in close with the Dagger, +4 to hit",
    "cost": ""
   },
   {
    "letter": "t",
    "target_id": null,
-   "plain": "Strike  in close with the Dagger",
+   "plain": "Strike  in close with the Dagger, +4 to hit",
    "cost": ""
   },
   {
@@ -847,25 +847,25 @@
   {
    "letter": "charge_hth",
    "target_id": 2,
-   "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands",
+   "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit",
    "cost": ""
   },
   {
    "letter": "charge_hth",
    "target_id": null,
-   "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands",
+   "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit",
    "cost": ""
   },
   {
    "letter": "charge_hth_yield",
    "target_id": 2,
-   "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands, moving in Final Movement instead",
+   "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit, moving in Final Movement instead",
    "cost": ""
   },
   {
    "letter": "charge_hth_yield",
    "target_id": null,
-   "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands, moving in Final Movement instead",
+   "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit, moving in Final Movement instead",
    "cost": ""
   },
   {
@@ -1039,13 +1039,13 @@
   {
    "letter": "t",
    "target_id": 2,
-   "plain": "Strike Foe in close with bare hands",
+   "plain": "Strike Foe in close with bare hands, +4 to hit",
    "cost": ""
   },
   {
    "letter": "t",
    "target_id": null,
-   "plain": "Strike  in close with bare hands",
+   "plain": "Strike  in close with bare hands, +4 to hit",
    "cost": ""
   },
   {
@@ -1233,25 +1233,25 @@
   {
    "letter": "charge_hth",
    "target_id": 2,
-   "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands",
+   "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit",
    "cost": "the Broadsword is dropped"
   },
   {
    "letter": "charge_hth",
    "target_id": null,
-   "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands",
+   "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit",
    "cost": "the Broadsword is dropped"
   },
   {
    "letter": "charge_hth_yield",
    "target_id": 2,
-   "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands, moving in Final Movement instead",
+   "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit, moving in Final Movement instead",
    "cost": "the Broadsword is dropped"
   },
   {
    "letter": "charge_hth_yield",
    "target_id": null,
-   "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands, moving in Final Movement instead",
+   "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit, moving in Final Movement instead",
    "cost": "the Broadsword is dropped"
   },
   {
@@ -1425,13 +1425,13 @@
   {
    "letter": "t",
    "target_id": 2,
-   "plain": "Strike Foe in close with bare hands",
+   "plain": "Strike Foe in close with bare hands, +4 to hit",
    "cost": "the Broadsword is dropped"
   },
   {
    "letter": "t",
    "target_id": null,
-   "plain": "Strike  in close with bare hands",
+   "plain": "Strike  in close with bare hands, +4 to hit",
    "cost": "the Broadsword is dropped"
   },
   {
@@ -1480,6 +1480,778 @@
    "letter": "x",
    "target_id": null,
    "plain": "Sheathe the Broadsword: your hands are free, but it takes your action this turn",
+   "cost": ""
+  },
+  {
+   "letter": "hold_still",
+   "target_id": 2,
+   "plain": "Hold still in Foe's grip",
+   "cost": ""
+  },
+  {
+   "letter": "hold_still",
+   "target_id": null,
+   "plain": "Hold still in 's grip",
+   "cost": ""
+  },
+  {
+   "letter": "squeeze",
+   "target_id": 2,
+   "plain": "Squeeze Foe",
+   "cost": ""
+  },
+  {
+   "letter": "squeeze",
+   "target_id": null,
+   "plain": "Squeeze ",
+   "cost": ""
+  },
+  {
+   "letter": "maintain",
+   "target_id": 2,
+   "plain": "Keep your hold on Foe",
+   "cost": ""
+  },
+  {
+   "letter": "maintain",
+   "target_id": null,
+   "plain": "Keep your hold on ",
+   "cost": ""
+  },
+  {
+   "letter": "release",
+   "target_id": 2,
+   "plain": "Let Foe go",
+   "cost": ""
+  },
+  {
+   "letter": "release",
+   "target_id": null,
+   "plain": "Let  go",
+   "cost": ""
+  },
+  {
+   "letter": "zz",
+   "target_id": 2,
+   "plain": "Zz",
+   "cost": ""
+  },
+  {
+   "letter": "zz",
+   "target_id": null,
+   "plain": "Zz",
+   "cost": ""
+  }
+ ],
+ "tarmar every letter with a long weapon": [
+  {
+   "letter": "a",
+   "target_id": 2,
+   "plain": "Stand where you are, since no clear run gets nearer to Foe",
+   "cost": "1 Fatigue, only if you move"
+  },
+  {
+   "letter": "a",
+   "target_id": null,
+   "plain": "Run up to 12 hexes toward the nearest enemy",
+   "cost": "1 Fatigue"
+  },
+  {
+   "letter": "a_yield",
+   "target_id": 2,
+   "plain": "Stand where you are, since no clear run gets nearer to Foe, unless a way opens by Final Movement",
+   "cost": "1 Fatigue, only if you move"
+  },
+  {
+   "letter": "a_yield",
+   "target_id": null,
+   "plain": "Run up to 12 hexes toward the nearest enemy, moving in Final Movement instead",
+   "cost": "1 Fatigue"
+  },
+  {
+   "letter": "sprint",
+   "target_id": 2,
+   "plain": "Stand where you are, since no clear sprint gets nearer to Foe",
+   "cost": "6 Fatigue, only if you move"
+  },
+  {
+   "letter": "sprint",
+   "target_id": null,
+   "plain": "Sprint up to 0 hexes toward the nearest enemy",
+   "cost": "6 Fatigue"
+  },
+  {
+   "letter": "sprint_yield",
+   "target_id": 2,
+   "plain": "Stand where you are, since no clear sprint gets nearer to Foe, unless a way opens by Final Movement",
+   "cost": "6 Fatigue, only if you move"
+  },
+  {
+   "letter": "sprint_yield",
+   "target_id": null,
+   "plain": "Sprint up to 0 hexes toward the nearest enemy, moving in Final Movement instead",
+   "cost": "6 Fatigue"
+  },
+  {
+   "letter": "b",
+   "target_id": 2,
+   "plain": "Charge Foe: jog up to 7 hexes and attack with the Great Sword",
+   "cost": "lost if an enemy gets into hand-to-hand with you first, where the Great Sword is too long to strike with"
+  },
+  {
+   "letter": "b",
+   "target_id": null,
+   "plain": "Charge : jog up to 7 hexes and attack with the Great Sword",
+   "cost": "lost if an enemy gets into hand-to-hand with you first, where the Great Sword is too long to strike with"
+  },
+  {
+   "letter": "b_yield",
+   "target_id": 2,
+   "plain": "Charge Foe: jog up to 7 hexes and attack with the Great Sword, moving in Final Movement instead",
+   "cost": "lost if an enemy gets into hand-to-hand with you first, where the Great Sword is too long to strike with"
+  },
+  {
+   "letter": "b_yield",
+   "target_id": null,
+   "plain": "Charge : jog up to 7 hexes and attack with the Great Sword, moving in Final Movement instead",
+   "cost": "lost if an enemy gets into hand-to-hand with you first, where the Great Sword is too long to strike with"
+  },
+  {
+   "letter": "charge_hth",
+   "target_id": 2,
+   "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit",
+   "cost": "the Great Sword is dropped"
+  },
+  {
+   "letter": "charge_hth",
+   "target_id": null,
+   "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit",
+   "cost": "the Great Sword is dropped"
+  },
+  {
+   "letter": "charge_hth_yield",
+   "target_id": 2,
+   "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit, moving in Final Movement instead",
+   "cost": "the Great Sword is dropped"
+  },
+  {
+   "letter": "charge_hth_yield",
+   "target_id": null,
+   "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit, moving in Final Movement instead",
+   "cost": "the Great Sword is dropped"
+  },
+  {
+   "letter": "c",
+   "target_id": 2,
+   "plain": "Dodge: +4 to your Target Number against missiles and thrown weapons only, standing, since no clear jog gets nearer to Foe",
+   "cost": ""
+  },
+  {
+   "letter": "c",
+   "target_id": null,
+   "plain": "Dodge: +4 to your Target Number against missiles and thrown weapons only",
+   "cost": ""
+  },
+  {
+   "letter": "c_yield",
+   "target_id": 2,
+   "plain": "Dodge: +4 to your Target Number against missiles and thrown weapons only, standing, since no clear jog gets nearer to Foe, unless a way opens by Final Movement",
+   "cost": ""
+  },
+  {
+   "letter": "c_yield",
+   "target_id": null,
+   "plain": "Dodge: +4 to your Target Number against missiles and thrown weapons only, moving in Final Movement instead",
+   "cost": ""
+  },
+  {
+   "letter": "d",
+   "target_id": 2,
+   "plain": "Drop prone where you stand, or first jog up to 7 hexes to a hex you pick",
+   "cost": ""
+  },
+  {
+   "letter": "d",
+   "target_id": null,
+   "plain": "Drop prone where you stand, or first jog up to 7 hexes to a hex you pick",
+   "cost": ""
+  },
+  {
+   "letter": "e",
+   "target_id": 2,
+   "plain": "Ready the Longbow",
+   "cost": ""
+  },
+  {
+   "letter": "e",
+   "target_id": null,
+   "plain": "Ready the Longbow",
+   "cost": ""
+  },
+  {
+   "letter": "f",
+   "target_id": 2,
+   "plain": "Shoot Foe with the Great Sword",
+   "cost": ""
+  },
+  {
+   "letter": "f",
+   "target_id": null,
+   "plain": "Shoot  with the Great Sword",
+   "cost": ""
+  },
+  {
+   "letter": "g",
+   "target_id": 2,
+   "plain": "Stand up; it takes the whole turn",
+   "cost": ""
+  },
+  {
+   "letter": "g",
+   "target_id": null,
+   "plain": "Stand up; it takes the whole turn",
+   "cost": ""
+  },
+  {
+   "letter": "p",
+   "target_id": 2,
+   "plain": "Stand up; it takes the whole turn",
+   "cost": ""
+  },
+  {
+   "letter": "p",
+   "target_id": null,
+   "plain": "Stand up; it takes the whole turn",
+   "cost": ""
+  },
+  {
+   "letter": "j",
+   "target_id": 2,
+   "plain": "Attack Foe with the Great Sword",
+   "cost": "lost if an enemy gets into hand-to-hand with you first, where the Great Sword is too long to strike with"
+  },
+  {
+   "letter": "j",
+   "target_id": null,
+   "plain": "Attack  with the Great Sword",
+   "cost": "lost if an enemy gets into hand-to-hand with you first, where the Great Sword is too long to strike with"
+  },
+  {
+   "letter": "k",
+   "target_id": 2,
+   "plain": "Defend: +4 to your Target Number against melee and non-missile attacks only",
+   "cost": ""
+  },
+  {
+   "letter": "k",
+   "target_id": null,
+   "plain": "Defend: +4 to your Target Number against melee and non-missile attacks only",
+   "cost": ""
+  },
+  {
+   "letter": "l",
+   "target_id": 2,
+   "plain": "One last shot at Foe with the Great Sword",
+   "cost": ""
+  },
+  {
+   "letter": "l",
+   "target_id": null,
+   "plain": "One last shot at  with the Great Sword",
+   "cost": ""
+  },
+  {
+   "letter": "m",
+   "target_id": 2,
+   "plain": "Change to the Dagger",
+   "cost": "the Great Sword is dropped"
+  },
+  {
+   "letter": "m",
+   "target_id": null,
+   "plain": "Change to the Dagger",
+   "cost": "the Great Sword is dropped"
+  },
+  {
+   "letter": "n",
+   "target_id": 2,
+   "plain": "Step one hex away instead of attacking",
+   "cost": ""
+  },
+  {
+   "letter": "n",
+   "target_id": null,
+   "plain": "Step one hex away instead of attacking",
+   "cost": ""
+  },
+  {
+   "letter": "o",
+   "target_id": 2,
+   "plain": "Try to grapple Foe: a hold pins them rather than hurting them",
+   "cost": "the Great Sword is dropped"
+  },
+  {
+   "letter": "o",
+   "target_id": null,
+   "plain": "Try to grapple : a hold pins them rather than hurting them",
+   "cost": "the Great Sword is dropped"
+  },
+  {
+   "letter": "q",
+   "target_id": 2,
+   "plain": "Pick up the Mace",
+   "cost": "the Great Sword is dropped"
+  },
+  {
+   "letter": "q",
+   "target_id": null,
+   "plain": "Pick up the Mace",
+   "cost": "the Great Sword is dropped"
+  },
+  {
+   "letter": "t",
+   "target_id": 2,
+   "plain": "Strike Foe in close with bare hands, +4 to hit",
+   "cost": "the Great Sword is dropped"
+  },
+  {
+   "letter": "t",
+   "target_id": null,
+   "plain": "Strike  in close with bare hands, +4 to hit",
+   "cost": "the Great Sword is dropped"
+  },
+  {
+   "letter": "u",
+   "target_id": 2,
+   "plain": "Try to draw your dagger: 3d6 at or under your DEX",
+   "cost": ""
+  },
+  {
+   "letter": "u",
+   "target_id": null,
+   "plain": "Try to draw your dagger: 3d6 at or under your DEX",
+   "cost": ""
+  },
+  {
+   "letter": "v",
+   "target_id": 2,
+   "plain": "Break away from hand-to-hand: 4d6 at or under your DEX, then stand in a hex next to you",
+   "cost": ""
+  },
+  {
+   "letter": "v",
+   "target_id": null,
+   "plain": "Break away from hand-to-hand: 4d6 at or under your DEX, then stand in a hex next to you",
+   "cost": ""
+  },
+  {
+   "letter": "w",
+   "target_id": 2,
+   "plain": "Sheathe the Great Sword: your hands are free, but it takes your action this turn",
+   "cost": ""
+  },
+  {
+   "letter": "w",
+   "target_id": null,
+   "plain": "Sheathe the Great Sword: your hands are free, but it takes your action this turn",
+   "cost": ""
+  },
+  {
+   "letter": "x",
+   "target_id": 2,
+   "plain": "Sheathe the Great Sword: your hands are free, but it takes your action this turn",
+   "cost": ""
+  },
+  {
+   "letter": "x",
+   "target_id": null,
+   "plain": "Sheathe the Great Sword: your hands are free, but it takes your action this turn",
+   "cost": ""
+  },
+  {
+   "letter": "hold_still",
+   "target_id": 2,
+   "plain": "Hold still in Foe's grip",
+   "cost": ""
+  },
+  {
+   "letter": "hold_still",
+   "target_id": null,
+   "plain": "Hold still in 's grip",
+   "cost": ""
+  },
+  {
+   "letter": "squeeze",
+   "target_id": 2,
+   "plain": "Squeeze Foe",
+   "cost": ""
+  },
+  {
+   "letter": "squeeze",
+   "target_id": null,
+   "plain": "Squeeze ",
+   "cost": ""
+  },
+  {
+   "letter": "maintain",
+   "target_id": 2,
+   "plain": "Keep your hold on Foe",
+   "cost": ""
+  },
+  {
+   "letter": "maintain",
+   "target_id": null,
+   "plain": "Keep your hold on ",
+   "cost": ""
+  },
+  {
+   "letter": "release",
+   "target_id": 2,
+   "plain": "Let Foe go",
+   "cost": ""
+  },
+  {
+   "letter": "release",
+   "target_id": null,
+   "plain": "Let  go",
+   "cost": ""
+  },
+  {
+   "letter": "zz",
+   "target_id": 2,
+   "plain": "Zz",
+   "cost": ""
+  },
+  {
+   "letter": "zz",
+   "target_id": null,
+   "plain": "Zz",
+   "cost": ""
+  }
+ ],
+ "tarmar every letter with a long weapon in hand-to-hand": [
+  {
+   "letter": "a",
+   "target_id": 2,
+   "plain": "Stand where you are, since no clear run gets nearer to Foe",
+   "cost": "1 Fatigue, only if you move"
+  },
+  {
+   "letter": "a",
+   "target_id": null,
+   "plain": "Run up to 12 hexes toward the nearest enemy",
+   "cost": "1 Fatigue"
+  },
+  {
+   "letter": "a_yield",
+   "target_id": 2,
+   "plain": "Stand where you are, since no clear run gets nearer to Foe, unless a way opens by Final Movement",
+   "cost": "1 Fatigue, only if you move"
+  },
+  {
+   "letter": "a_yield",
+   "target_id": null,
+   "plain": "Run up to 12 hexes toward the nearest enemy, moving in Final Movement instead",
+   "cost": "1 Fatigue"
+  },
+  {
+   "letter": "sprint",
+   "target_id": 2,
+   "plain": "Stand where you are, since no clear sprint gets nearer to Foe",
+   "cost": "6 Fatigue, only if you move"
+  },
+  {
+   "letter": "sprint",
+   "target_id": null,
+   "plain": "Sprint up to 0 hexes toward the nearest enemy",
+   "cost": "6 Fatigue"
+  },
+  {
+   "letter": "sprint_yield",
+   "target_id": 2,
+   "plain": "Stand where you are, since no clear sprint gets nearer to Foe, unless a way opens by Final Movement",
+   "cost": "6 Fatigue, only if you move"
+  },
+  {
+   "letter": "sprint_yield",
+   "target_id": null,
+   "plain": "Sprint up to 0 hexes toward the nearest enemy, moving in Final Movement instead",
+   "cost": "6 Fatigue"
+  },
+  {
+   "letter": "b",
+   "target_id": 2,
+   "plain": "Charge Foe: jog up to 7 hexes and attack with the Great Sword",
+   "cost": ""
+  },
+  {
+   "letter": "b",
+   "target_id": null,
+   "plain": "Charge : jog up to 7 hexes and attack with the Great Sword",
+   "cost": ""
+  },
+  {
+   "letter": "b_yield",
+   "target_id": 2,
+   "plain": "Charge Foe: jog up to 7 hexes and attack with the Great Sword, moving in Final Movement instead",
+   "cost": ""
+  },
+  {
+   "letter": "b_yield",
+   "target_id": null,
+   "plain": "Charge : jog up to 7 hexes and attack with the Great Sword, moving in Final Movement instead",
+   "cost": ""
+  },
+  {
+   "letter": "charge_hth",
+   "target_id": 2,
+   "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit",
+   "cost": "the Great Sword is dropped: it is too long to strike with here"
+  },
+  {
+   "letter": "charge_hth",
+   "target_id": null,
+   "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit",
+   "cost": "the Great Sword is dropped: it is too long to strike with here"
+  },
+  {
+   "letter": "charge_hth_yield",
+   "target_id": 2,
+   "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit, moving in Final Movement instead",
+   "cost": "the Great Sword is dropped: it is too long to strike with here"
+  },
+  {
+   "letter": "charge_hth_yield",
+   "target_id": null,
+   "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit, moving in Final Movement instead",
+   "cost": "the Great Sword is dropped: it is too long to strike with here"
+  },
+  {
+   "letter": "c",
+   "target_id": 2,
+   "plain": "Dodge: +4 to your Target Number against missiles and thrown weapons only, standing, since no clear jog gets nearer to Foe",
+   "cost": ""
+  },
+  {
+   "letter": "c",
+   "target_id": null,
+   "plain": "Dodge: +4 to your Target Number against missiles and thrown weapons only",
+   "cost": ""
+  },
+  {
+   "letter": "c_yield",
+   "target_id": 2,
+   "plain": "Dodge: +4 to your Target Number against missiles and thrown weapons only, standing, since no clear jog gets nearer to Foe, unless a way opens by Final Movement",
+   "cost": ""
+  },
+  {
+   "letter": "c_yield",
+   "target_id": null,
+   "plain": "Dodge: +4 to your Target Number against missiles and thrown weapons only, moving in Final Movement instead",
+   "cost": ""
+  },
+  {
+   "letter": "d",
+   "target_id": 2,
+   "plain": "Drop prone where you stand, or first jog up to 7 hexes to a hex you pick",
+   "cost": ""
+  },
+  {
+   "letter": "d",
+   "target_id": null,
+   "plain": "Drop prone where you stand, or first jog up to 7 hexes to a hex you pick",
+   "cost": ""
+  },
+  {
+   "letter": "e",
+   "target_id": 2,
+   "plain": "Ready the Longbow",
+   "cost": ""
+  },
+  {
+   "letter": "e",
+   "target_id": null,
+   "plain": "Ready the Longbow",
+   "cost": ""
+  },
+  {
+   "letter": "f",
+   "target_id": 2,
+   "plain": "Shoot Foe with the Great Sword",
+   "cost": ""
+  },
+  {
+   "letter": "f",
+   "target_id": null,
+   "plain": "Shoot  with the Great Sword",
+   "cost": ""
+  },
+  {
+   "letter": "g",
+   "target_id": 2,
+   "plain": "Stand up; it takes the whole turn",
+   "cost": ""
+  },
+  {
+   "letter": "g",
+   "target_id": null,
+   "plain": "Stand up; it takes the whole turn",
+   "cost": ""
+  },
+  {
+   "letter": "p",
+   "target_id": 2,
+   "plain": "Stand up; it takes the whole turn",
+   "cost": ""
+  },
+  {
+   "letter": "p",
+   "target_id": null,
+   "plain": "Stand up; it takes the whole turn",
+   "cost": ""
+  },
+  {
+   "letter": "j",
+   "target_id": 2,
+   "plain": "Attack Foe with the Great Sword",
+   "cost": ""
+  },
+  {
+   "letter": "j",
+   "target_id": null,
+   "plain": "Attack  with the Great Sword",
+   "cost": ""
+  },
+  {
+   "letter": "k",
+   "target_id": 2,
+   "plain": "Defend: +4 to your Target Number against melee and non-missile attacks only",
+   "cost": ""
+  },
+  {
+   "letter": "k",
+   "target_id": null,
+   "plain": "Defend: +4 to your Target Number against melee and non-missile attacks only",
+   "cost": ""
+  },
+  {
+   "letter": "l",
+   "target_id": 2,
+   "plain": "One last shot at Foe with the Great Sword",
+   "cost": ""
+  },
+  {
+   "letter": "l",
+   "target_id": null,
+   "plain": "One last shot at  with the Great Sword",
+   "cost": ""
+  },
+  {
+   "letter": "m",
+   "target_id": 2,
+   "plain": "Change to the Dagger",
+   "cost": "the Great Sword is dropped"
+  },
+  {
+   "letter": "m",
+   "target_id": null,
+   "plain": "Change to the Dagger",
+   "cost": "the Great Sword is dropped"
+  },
+  {
+   "letter": "n",
+   "target_id": 2,
+   "plain": "Step one hex away instead of attacking",
+   "cost": ""
+  },
+  {
+   "letter": "n",
+   "target_id": null,
+   "plain": "Step one hex away instead of attacking",
+   "cost": ""
+  },
+  {
+   "letter": "o",
+   "target_id": 2,
+   "plain": "Try to grapple Foe: a hold pins them rather than hurting them",
+   "cost": "the Great Sword is dropped: it is too long to strike with here"
+  },
+  {
+   "letter": "o",
+   "target_id": null,
+   "plain": "Try to grapple : a hold pins them rather than hurting them",
+   "cost": "the Great Sword is dropped: it is too long to strike with here"
+  },
+  {
+   "letter": "q",
+   "target_id": 2,
+   "plain": "Pick up the Mace",
+   "cost": "the Great Sword is dropped"
+  },
+  {
+   "letter": "q",
+   "target_id": null,
+   "plain": "Pick up the Mace",
+   "cost": "the Great Sword is dropped"
+  },
+  {
+   "letter": "t",
+   "target_id": 2,
+   "plain": "Strike Foe in close with bare hands, +4 to hit",
+   "cost": "the Great Sword is dropped: it is too long to strike with here"
+  },
+  {
+   "letter": "t",
+   "target_id": null,
+   "plain": "Strike  in close with bare hands, +4 to hit",
+   "cost": "the Great Sword is dropped: it is too long to strike with here"
+  },
+  {
+   "letter": "u",
+   "target_id": 2,
+   "plain": "Try to draw your dagger: 3d6 at or under your DEX",
+   "cost": ""
+  },
+  {
+   "letter": "u",
+   "target_id": null,
+   "plain": "Try to draw your dagger: 3d6 at or under your DEX",
+   "cost": ""
+  },
+  {
+   "letter": "v",
+   "target_id": 2,
+   "plain": "Break away from hand-to-hand: 4d6 at or under your DEX, then stand in a hex next to you",
+   "cost": ""
+  },
+  {
+   "letter": "v",
+   "target_id": null,
+   "plain": "Break away from hand-to-hand: 4d6 at or under your DEX, then stand in a hex next to you",
+   "cost": ""
+  },
+  {
+   "letter": "w",
+   "target_id": 2,
+   "plain": "Sheathe the Great Sword: your hands are free, but it takes your action this turn",
+   "cost": ""
+  },
+  {
+   "letter": "w",
+   "target_id": null,
+   "plain": "Sheathe the Great Sword: your hands are free, but it takes your action this turn",
+   "cost": ""
+  },
+  {
+   "letter": "x",
+   "target_id": 2,
+   "plain": "Sheathe the Great Sword: your hands are free, but it takes your action this turn",
+   "cost": ""
+  },
+  {
+   "letter": "x",
+   "target_id": null,
+   "plain": "Sheathe the Great Sword: your hands are free, but it takes your action this turn",
    "cost": ""
   },
   {
@@ -1619,25 +2391,25 @@
   {
    "letter": "charge_hth",
    "target_id": 2,
-   "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands",
+   "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit",
    "cost": "the Broadsword is dropped"
   },
   {
    "letter": "charge_hth",
    "target_id": null,
-   "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands",
+   "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit",
    "cost": "the Broadsword is dropped"
   },
   {
    "letter": "charge_hth_yield",
    "target_id": 2,
-   "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands, moving in Final Movement instead",
+   "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit, moving in Final Movement instead",
    "cost": "the Broadsword is dropped"
   },
   {
    "letter": "charge_hth_yield",
    "target_id": null,
-   "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands, moving in Final Movement instead",
+   "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit, moving in Final Movement instead",
    "cost": "the Broadsword is dropped"
   },
   {
@@ -1811,13 +2583,13 @@
   {
    "letter": "t",
    "target_id": 2,
-   "plain": "Strike Foe in close with bare hands",
+   "plain": "Strike Foe in close with bare hands, +4 to hit",
    "cost": "the Broadsword is dropped"
   },
   {
    "letter": "t",
    "target_id": null,
-   "plain": "Strike  in close with bare hands",
+   "plain": "Strike  in close with bare hands, +4 to hit",
    "cost": "the Broadsword is dropped"
   },
   {
@@ -2005,25 +2777,25 @@
   {
    "letter": "charge_hth",
    "target_id": 2,
-   "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands",
+   "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit",
    "cost": "the Broadsword is dropped"
   },
   {
    "letter": "charge_hth",
    "target_id": null,
-   "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands",
+   "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit",
    "cost": "the Broadsword is dropped"
   },
   {
    "letter": "charge_hth_yield",
    "target_id": 2,
-   "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands, moving in Final Movement instead",
+   "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit, moving in Final Movement instead",
    "cost": "the Broadsword is dropped"
   },
   {
    "letter": "charge_hth_yield",
    "target_id": null,
-   "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands, moving in Final Movement instead",
+   "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit, moving in Final Movement instead",
    "cost": "the Broadsword is dropped"
   },
   {
@@ -2197,13 +2969,13 @@
   {
    "letter": "t",
    "target_id": 2,
-   "plain": "Strike Foe in close with bare hands",
+   "plain": "Strike Foe in close with bare hands, +4 to hit",
    "cost": "the Broadsword is dropped"
   },
   {
    "letter": "t",
    "target_id": null,
-   "plain": "Strike  in close with bare hands",
+   "plain": "Strike  in close with bare hands, +4 to hit",
    "cost": "the Broadsword is dropped"
   },
   {
@@ -2391,25 +3163,25 @@
   {
    "letter": "charge_hth",
    "target_id": 2,
-   "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands",
+   "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit",
    "cost": "the Broadsword is dropped"
   },
   {
    "letter": "charge_hth",
    "target_id": null,
-   "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands",
+   "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit",
    "cost": "the Broadsword is dropped"
   },
   {
    "letter": "charge_hth_yield",
    "target_id": 2,
-   "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands, moving in Final Movement instead",
+   "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit, moving in Final Movement instead",
    "cost": "the Broadsword is dropped"
   },
   {
    "letter": "charge_hth_yield",
    "target_id": null,
-   "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands, moving in Final Movement instead",
+   "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit, moving in Final Movement instead",
    "cost": "the Broadsword is dropped"
   },
   {
@@ -2583,13 +3355,13 @@
   {
    "letter": "t",
    "target_id": 2,
-   "plain": "Strike Foe in close with bare hands",
+   "plain": "Strike Foe in close with bare hands, +4 to hit",
    "cost": "the Broadsword is dropped"
   },
   {
    "letter": "t",
    "target_id": null,
-   "plain": "Strike  in close with bare hands",
+   "plain": "Strike  in close with bare hands, +4 to hit",
    "cost": "the Broadsword is dropped"
   },
   {
@@ -2777,25 +3549,25 @@
   {
    "letter": "charge_hth",
    "target_id": 2,
-   "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with the Dagger",
+   "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with the Dagger, +4 to hit",
    "cost": ""
   },
   {
    "letter": "charge_hth",
    "target_id": null,
-   "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with the Dagger",
+   "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with the Dagger, +4 to hit",
    "cost": ""
   },
   {
    "letter": "charge_hth_yield",
    "target_id": 2,
-   "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with the Dagger, moving in Final Movement instead",
+   "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with the Dagger, +4 to hit, moving in Final Movement instead",
    "cost": ""
   },
   {
    "letter": "charge_hth_yield",
    "target_id": null,
-   "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with the Dagger, moving in Final Movement instead",
+   "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with the Dagger, +4 to hit, moving in Final Movement instead",
    "cost": ""
   },
   {
@@ -2969,13 +3741,13 @@
   {
    "letter": "t",
    "target_id": 2,
-   "plain": "Strike Foe in close with the Dagger",
+   "plain": "Strike Foe in close with the Dagger, +4 to hit",
    "cost": ""
   },
   {
    "letter": "t",
    "target_id": null,
-   "plain": "Strike  in close with the Dagger",
+   "plain": "Strike  in close with the Dagger, +4 to hit",
    "cost": ""
   },
   {
@@ -3317,7 +4089,7 @@
   {
    "letter": "t",
    "target_id": 2,
-   "plain": "Strike Foe in close with the Dagger: 16 in 20 to hit, 1d6 (about 4 a hit)",
+   "plain": "Strike Foe in close with the Dagger, +4 to hit: 16 in 20 to hit, 1d6 (about 4 a hit)",
    "cost": ""
   },
   {
