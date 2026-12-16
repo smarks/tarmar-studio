@@ -147,6 +147,30 @@ async function walkDown(page, where) {
     return { wrongs, pinned };
 }
 
+/** The window's width, in the reader's text size, at which a long word of a
+ *  name may be wider than its card: a 320px phone with the largest text. */
+const WORDS_MAY_BREAK_EM = 10;
+
+/**
+ * The actions' names with a word broken over two lines, where the window has
+ * room for every word.
+ * @param {import('@playwright/test').Page} page
+ * @param {number} textSize
+ * @returns {Promise<string[]>}
+ */
+async function brokenNames(page, textSize) {
+    if (page.viewportSize().width <= WORDS_MAY_BREAK_EM * textSize) { return []; }
+    return page.locator('#turn-panel .turn-option-name').evaluateAll((names) => names
+        .filter((name) => Array.from(name.textContent.matchAll(/[^\s-]+/g)).some((word) => {
+            const range = document.createRange();
+            range.setStart(name.firstChild, word.index);
+            range.setEnd(name.firstChild, word.index + word[0].length);
+            const tops = Array.from(range.getClientRects(), ({ top }) => Math.round(top));
+            return new Set(tops).size > 1;
+        }))
+        .map((name) => name.textContent));
+}
+
 for (const { textSize, font } of LETTERING) {
     for (const crowded of [false, true]) {
         const holding = crowded ? 'long names and a notice in the bar' : 'an ordinary fight';
@@ -175,6 +199,9 @@ for (const { textSize, font } of LETTERING) {
                         await expectFont(page, font);
                         await expect(page.locator('#battle-stale-pools')).toHaveCount(crowded ? 1 : 0);
 
+                        (await brokenNames(page, textSize)).forEach((name) => {
+                            wrongs.push(`${where}: "${name}" breaks inside a word`);
+                        });
                         const asOpened = await walkDown(page, where);
                         wrongs.push(...asOpened.wrongs);
                         if (asOpened.pinned) { pinnedAt.push(where); }

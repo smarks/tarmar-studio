@@ -1129,7 +1129,7 @@
    state (aria-pressed) with the gold border — nothing transient. */
 .turn-option {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-columns: auto 1fr auto;
     align-items: baseline;
     gap: 0.2rem 0.5rem;
     padding: 0.55rem 0.7rem;
@@ -1178,12 +1178,13 @@
     border: 1px solid var(--colour-border-breadcrumb-link);
     border-radius: 3px;
     padding: 0 0.3rem;
+    /* A classic option's is a word, which gives way to the name beside it. */
+    overflow-wrap: anywhere;
 }
 
 .turn-option-name {
     font-weight: 600;
     letter-spacing: 0.02em;
-    overflow-wrap: anywhere;
 }
 
 .turn-option-ai-pick {
@@ -1195,8 +1196,16 @@
 }
 
 /* Large text on a phone: the name and the tag take a line each, since beside
-   the letter and each other there is too little of the card for one word. */
+   the letter and each other there is too little of the card for one word. A
+   word too long even for that breaks, here and nowhere wider: an action's
+   name is read whole. */
 @media (max-width: 15em) {
+    .turn-option {
+        grid-template-columns: auto minmax(0, 1fr) auto;
+    }
+    .turn-option-name {
+        overflow-wrap: anywhere;
+    }
     .turn-option-name,
     .turn-option-ai-pick {
         grid-column: 1 / -1;
