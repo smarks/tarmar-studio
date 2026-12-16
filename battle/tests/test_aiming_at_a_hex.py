@@ -16,6 +16,7 @@ from tarmar_engine.state import ContestState
 
 from battle import turn_menu
 from battle.engine.state import BattleState
+from battle.log_lines import readable_log
 from battle.models import Battle
 from battle.persistence import TARMAR_PROFILE
 from battle.services import TARGET_HEX_KEY, advance_turn, start_battle
@@ -28,6 +29,7 @@ from common.test_helpers import BaseTestCase
 from .fixed_refusals import with_fixed_refusals
 from .magic_fixtures import seated_rules
 from .rulings_words import with_fixed_words
+from .test_log_lines import with_option_words
 from .test_spell_on_a_friend import CAST, HEALER
 
 EMPTY_HEX = [2, -2]
@@ -73,12 +75,37 @@ class AimingAtAHexTest(BaseTestCase):
         )
         return decision.payload["chosen"]
 
+    def logged(self) -> str:
+        """The caster's decision as the log leads with it."""
+        [line] = [
+            event.play_line
+            for event in readable_log(list(self.battle.events.all()))
+            if event.event_type == "decision" and event.actor == self.seat.display_name
+        ]
+        return line
+
+    @with_option_words
     def test_any_hex_on_the_board_may_be_aimed_at(self):
-        for name, cell in (
-            ("an empty hex", EMPTY_HEX),
-            ("the enemy's", [-4, 0]),
-            ("the caster's own", [0, 0]),
+        enemy = self.battle.combatants.exclude(pk=self.seat.pk).get()
+        for name, cell, at in (
+            (
+                "an empty hex",
+                EMPTY_HEX,
+                "spell_aim.hex_from 2 hexes north-east spell_aim.from_them",
+            ),
+            (
+                "the enemy's",
+                [-4, 0],
+                "spell_aim.at_hex spell_aim.hex_where 4 hexes west"
+                f" spell_aim.stands {enemy.display_name}",
+            ),
+            (
+                "the caster's own",
+                [0, 0],
+                "spell_aim.at_hex spell_aim.their_own_hex",
+            ),
         ):
+            line = f"battle_log.cast_aimed {at} {self.seat.display_name} Fire Missile"
             with self.subTest(name), transaction.atomic():
                 response = self.act(target_hex=cell)
                 self.assertEqual(response.status_code, 200, response.content)
@@ -87,6 +114,7 @@ class AimingAtAHexTest(BaseTestCase):
                 chosen = self.chosen()
                 self.assertEqual(chosen[TARGET_HEX_KEY], cell)
                 self.assertIsNone(chosen["target_id"])
+                self.assertEqual(self.logged(), line)
                 transaction.set_rollback(True)
             self.battle.refresh_from_db()
 

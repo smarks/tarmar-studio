@@ -154,6 +154,15 @@ test.describe('Aiming a spell from the board', () => {
         await confirmTurn(confirm);
         await expect(page.locator('#battle-turn')).toHaveText('1');
         await expect(page.locator('.arena-aim')).toHaveCount(0);
+        // Everyone reads in the log where it went, from the caster.
+        const { battle_log: log, spell_aim: said } = rulingWords();
+        await expect(page.locator('#battle-log .event-play').filter({ hasText: 'Fire Ball' }))
+            .toHaveText(menuLine(log.cast_aimed, {
+                name: escaped(figures.wizard.name),
+                spell: 'Fire Ball',
+                at: escaped(said.hex_from.replace('{bearing}', '1 hex north-east')
+                    .replace('{origin}', said.from_them)),
+            }));
         expect(recordedCast(aiming.battleId)).toEqual({
             spell_key: 'fire_ball', target_id: null, target_hex: BESIDE_ALL_THREE,
         });

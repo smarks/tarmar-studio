@@ -96,6 +96,8 @@ DESTINATION_BEARINGS_KEY = "destination_bearings"
 #: ruling of 2026-12-15, #372); ``battle.services.record_player_action`` holds
 #: everyone else to it.
 MOUNTED_ONLY_KEY = "mounted_only"
+#: The key, on a decision's cast aimed at a hex, for where that was (#365).
+AIMED_AT_KEY = "aimed_at"
 RULES_LETTER_KEY = "rules_letter"
 
 
@@ -1050,6 +1052,10 @@ class DescribedCandidate(Candidate):
             cost names, which is what this turn's share alone borrows.
         mounted_only_weapon: The catalog id of the mounted-only weapon a PICK
             UP WEAPON would take up (:data:`MOUNTED_ONLY_KEY`), or "".
+        aimed_at: Where the hex is that a cast is aimed at, as the battle
+            log says it (:func:`battle.spell_aim.aimed_where`), or "": the
+            decision keeps the hex, and not where its caster then stood or
+            who was in it.
     """
 
     ai_choice: bool = False
@@ -1061,6 +1067,7 @@ class DescribedCandidate(Candidate):
     destination_bearings: tuple[str, ...] = ()
     borrowed: int = 0
     mounted_only_weapon: str = ""
+    aimed_at: str = ""
 
     def to_payload(self) -> dict:
         payload = super().to_payload()
@@ -1071,6 +1078,8 @@ class DescribedCandidate(Candidate):
             payload["target_name"] = self.target_name
         if self.borrowed:
             payload["borrowed"] = self.borrowed
+        if self.aimed_at:
+            payload[AIMED_AT_KEY] = self.aimed_at
         return payload
 
     def menu_payload(self) -> dict:
@@ -1272,6 +1281,11 @@ def describe(
             profiles.tarmar_hex_bearing(actor.position, cell) for cell in destinations
         ),
         mounted_only_weapon=_mounted_only_pick_up(state, actor, candidate),
+        aimed_at=(
+            aimed_where(state, actor, candidate.target_hex, in_the_log=True)
+            if candidate.target_hex is not None
+            else ""
+        ),
     )
 
 

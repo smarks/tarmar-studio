@@ -27,6 +27,7 @@ from tarmar_engine.classic.narrative import narrate_turn
 from battle import log_lines, turn_menu
 from battle.engine.state import BattleState, RunawayState
 from battle.log_lines import (
+    CAST_NAMES,
     PHASE_DETAIL_SEPARATOR,
     SPELL_PLACEHOLDER,
     TARGET_PLACEHOLDER,
@@ -76,6 +77,16 @@ def option_line(option: str) -> str:
     line uses, "battle_log.options.ATTACK {name} {target}"; so the shipped
     choice of what each line names meets real decisions, in fixed words."""
     return fixed_sentence(f"battle_log.options.{option}", line_placeholders(option))
+
+
+def openings(option: str) -> tuple[str, ...]:
+    """How a decision for ``option`` may open: its line, or one that says on
+    whom a cast goes."""
+    own = f"battle_log.options.{option} "
+    if option not in CAST_NAMES:
+        return (own,)
+    said = ("cast_at", "cast_on", "cast_on_themselves")
+    return (own, *(f"battle_log.{key} " for key in said))
 
 
 #: The fixed words, with a fixed line for every option an engine can choose.
@@ -164,8 +175,9 @@ class DecisionPlayLineTest(BaseTestCase):
 
     def test_an_attack_names_no_target_the_engine_may_change(self):
         """Whom a blow lands on is the engine's to settle when it lands, so
-        the shipped line for an attack, a shot, a charge and a cast names
-        none; the dice beneath it say whom it struck."""
+        the shipped line for an attack, a shot and a charge names none; the
+        dice beneath it say whom it struck. Nor does a cast's, which is for
+        one that names nobody."""
         for option in (
             "ATTACK",
             "CHARGE ATTACK",
@@ -258,11 +270,11 @@ class DecisionPlayLineTest(BaseTestCase):
                 {"name": "CAST SPELL Glimmerfall", "target_id": "7", "spell_key": "g"},
                 NAMES,
             ),
-            "battle_log.options.CAST SPELL Ulfa Glimmerfall",
+            "battle_log.cast_at Ulfa Glimmerfall Ravan",
         )
 
     def test_a_tarmar_cast_names_its_spell_from_the_loaded_canon(self):
-        spell = SimpleNamespace(name="Glimmerfall")
+        spell = SimpleNamespace(name="Glimmerfall", friend_beside=False)
         with mock.patch("battle.log_lines.loaded_spell", return_value=spell) as found:
             line = decision_play_line(
                 "Ulfa",
@@ -270,10 +282,38 @@ class DecisionPlayLineTest(BaseTestCase):
                 NAMES,
             )
         found.assert_called_once_with("g")
-        self.assertEqual(line, "battle_log.options.CAST SPELL Ulfa Glimmerfall")
+        self.assertEqual(line, "battle_log.cast_at Ulfa Glimmerfall Ravan")
+
+    def test_a_cast_says_on_whom_or_where(self):
+        at = "at the hex where Ravan stands"
+        for friend_beside, chosen, line in (
+            (True, {"target_id": 7}, "cast_on Ulfa Glimmerfall Ravan"),
+            (True, {"target_id": 9}, "cast_on_themselves Ulfa Glimmerfall"),
+            # Stored before the menu named the caster.
+            (True, {"target_id": None}, "cast_on_themselves Ulfa Glimmerfall"),
+            (False, {"target_id": 9}, "cast_on_themselves Ulfa Glimmerfall"),
+            (
+                False,
+                {"target_id": None, "target_hex": [1, 0], "aimed_at": at},
+                f"cast_aimed {at} Ulfa Glimmerfall",
+            ),
+        ):
+            spell = SimpleNamespace(name="Glimmerfall", friend_beside=friend_beside)
+            with (
+                self.subTest(friend_beside=friend_beside, chosen=chosen),
+                mock.patch("battle.log_lines.loaded_spell", return_value=spell),
+            ):
+                self.assertEqual(
+                    decision_play_line(
+                        "Ulfa",
+                        {"name": "CAST SPELL", "spell_key": "g", **chosen},
+                        NAMES,
+                    ),
+                    f"battle_log.{line}",
+                )
 
     def test_a_tarmar_cast_with_no_target_still_names_its_spell(self):
-        spell = SimpleNamespace(name="Glimmerfall")
+        spell = SimpleNamespace(name="Glimmerfall", friend_beside=False)
         with mock.patch("battle.log_lines.loaded_spell", return_value=spell):
             line = decision_play_line(
                 "Ulfa",
@@ -331,10 +371,9 @@ class DecisionPlayLineTest(BaseTestCase):
             chosen = event.payload["chosen"]
             option = chosen_option(chosen["name"], chosen_option_names()).key
             with self.subTest(sequence=event.sequence, option=option):
-                self.assertIsNotNone(option)
+                assert option is not None
                 self.assertTrue(
-                    event.play_line.startswith(f"battle_log.options.{option} "),
-                    event.play_line,
+                    event.play_line.startswith(openings(option)), event.play_line
                 )
                 self.assertIn(event.actor, event.play_line)
             for candidate in event.payload["candidates"]:
@@ -342,9 +381,7 @@ class DecisionPlayLineTest(BaseTestCase):
                 line = decision_play_line(event.actor, candidate, names)
                 with self.subTest(sequence=event.sequence, offered=candidate["name"]):
                     assert offered is not None, candidate["name"]
-                    self.assertTrue(
-                        line.startswith(f"battle_log.options.{offered} "), line
-                    )
+                    self.assertTrue(line.startswith(openings(offered)), line)
                     if TARGET_PLACEHOLDER in line_placeholders(offered):
                         self.assertIn(names[int(candidate["target_id"])], line)
                         aimed += 1
@@ -683,11 +720,9 @@ class EveryShippedLineIsMetByTheEnginesTest(BaseTestCase):
             for candidate in menu.candidates:
                 option = chosen_option(candidate["name"], options).key
                 with self.subTest(board=menu.board, offered=candidate["name"]):
-                    self.assertIsNotNone(option)
+                    assert option is not None
                     line = decision_play_line(menu.actor, candidate, menu.names)
-                    self.assertTrue(
-                        line.startswith(f"battle_log.options.{option} "), line
-                    )
+                    self.assertTrue(line.startswith(openings(option)), line)
                 if option is not None:
                     met.add(option)
         self.assertLessEqual(needing_what_a_decision_carries(), met)

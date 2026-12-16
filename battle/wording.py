@@ -599,13 +599,18 @@ class BattleLogWords:
     the option's name (:func:`battle.log_lines.chosen_option_names`);
     ``decision`` and ``decision_aimed`` are the fallback for an option it
     does not name, or one whose line needs a target or a spell the decision
-    does not carry.
+    does not carry. The ``cast_`` lines stand in for the cast's own when the
+    decision says on whom or where.
     """
 
     decision: str = sentence("name", "option", required=("name", "option"))
     decision_aimed: str = sentence(
         "name", "option", "target", required=("name", "option")
     )
+    cast_at: str = sentence("name", "spell", "target", required=("name", "spell"))
+    cast_on: str = sentence("name", "spell", "target", required=("name", "spell"))
+    cast_on_themselves: str = sentence("name", "spell", required=("name", "spell"))
+    cast_aimed: str = sentence("name", "spell", "at", required=("name", "spell"))
     dice_switch: str = sentence()
     options: dict[str, str] = sentences("name", "target", "spell", required=("name",))
     # The turn so far, while a player is awaited partway through it
