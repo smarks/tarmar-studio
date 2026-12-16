@@ -50,8 +50,8 @@ data-popout-empty is what the disabled control says instead.
                 </span>
             </p>
         </header>
-        {% comment %}How the fight ended (issue #785), from the battle as it stands; the chat carries the same line as a notice. Filled in by gm-panel-battle.js when the fight ends while the page is open.{% endcomment %}
-        <p class="gm-battle-verdict" id="gm-battle-verdict" role="status"{% if not panel_verdict %} hidden{% endif %}>{{ panel_verdict|default:"" }}</p>
+        {% comment %}How the fight left the party (issue #785), from the battle as it stands; who won is said by battle/_battle_result.html, and the chat's notice says both. Filled in by gm-panel-battle.js when the fight ends while the page is open.{% endcomment %}
+        <p class="gm-battle-party" id="gm-battle-party" role="status"{% if not panel_party %} hidden{% endif %}>{{ panel_party }}</p>
         {% if can_control %}
         <div class="battle-actions gm-battle-actions">
             {% include "battle/_arena_advance.html" %}

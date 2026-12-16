@@ -23,7 +23,7 @@ from common.decorators import internal_errors_logged, rate_limit
 from common.helpers import _json_error, _parse_json_body, database_integer
 
 from . import hand_records
-from .battle_report import filed_verdict, notice_key
+from .battle_report import filed_verdict, notice_key, party_pools
 from .models import GMSession
 from .refusal_words import refusal_words
 
@@ -50,8 +50,10 @@ def gm_fight_verdict(request: HttpRequest) -> JsonResponse:
     and the Battle tab asks for it then, to show it without a reload.
 
     Returns:
-        ``{"ok": true, "verdict", "battle_id", "notice"}``, each null
-        while the fight goes on.
+        ``{"ok": true, "verdict", "party", "battle_id", "notice"}``: the
+        chat's notice, and the Battle tab's line of how the party was left,
+        empty for a fight with none of them in it. Each is null while the
+        fight goes on.
     """
     session = _own_session(request, request.GET.get("session_id"))
     if session is None:
@@ -61,6 +63,7 @@ def gm_fight_verdict(request: HttpRequest) -> JsonResponse:
         {
             "ok": True,
             "verdict": notice["content"] if notice else None,
+            "party": party_pools(session.battle) if notice else None,
             "battle_id": notice.get("battle_id") if notice else None,
             # Which of the battle's notices this is, as the page marks it.
             "notice": notice_key(notice) if notice else None,

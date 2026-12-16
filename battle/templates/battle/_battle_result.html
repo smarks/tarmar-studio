@@ -1,0 +1,10 @@
+{% comment %}
+How a finished battle came out (tarmar-studio #366): who won, and what put each
+loser down, so the gauges are not read as the result. Drawn from
+battle.battle_result, so a reload says what the page said as the fight ended.
+
+The element is always there, hidden while the battle is fought: battle.js fills
+it the moment the battle ends and empties it on a restart, and a screen reader
+hears a status whose element was already on the page.
+{% endcomment %}
+<div id="battle-result" class="battle-result" role="status"{% if not battle_result %} hidden{% endif %}>{% if battle_result %}{% include "battle/_battle_result_lines.html" %}{% endif %}</div>

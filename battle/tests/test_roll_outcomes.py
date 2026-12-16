@@ -1,0 +1,570 @@
+"""A roll's outcome word is marked as won or lost (tarmar-studio #363).
+
+The outcome comes from the event's stored payload. These tests judge real
+engine turns by their dice and hold the marks to that, hold the engine's own
+vocabulary to the table that reads it, and pin which initiative roll won, what
+stays plain, and the markup.
+
+Run under fixed words (``rulings_words``), so each proves which sentence was
+printed, not the shipped file's wording.
+"""
+
+import inspect
+import re
+from html import unescape
+
+from django.template.loader import render_to_string
+from django.test import SimpleTestCase
+from django.urls import reverse
+from tarmar_engine import engine as tarmar_engine_module
+from tarmar_rules import combat as combat_rules
+
+from battle.log_lines import readable_log
+from battle.models import BattleEvent
+from battle.persistence import CLASSIC_PROFILE
+from battle.roll_outcomes import (
+    ATTACK_PURPOSE,
+    INITIATIVE_PURPOSE,
+    ORDER_KEY,
+    PURPOSE_KEY,
+    WINNING_OUTCOMES,
+    mark_outcomes,
+    marked_outcome,
+)
+from battle.services import advance_turn, create_battle, rename_combatant
+from battle.views import event_turns
+from common.test_helpers import BaseTestCase
+
+from .rulings_words import with_fixed_words
+from .test_dice_fidelity import make_runner
+from .test_engine import (
+    ScriptedRoller,
+    SeededStubRoller,
+    duel_state,
+    events_of_type,
+    run_one_turn,
+)
+from .test_event_partials import lines_played
+
+#: The rolls nobody wins or loses. Initiative is won by the movement order,
+#: not by an outcome of its own.
+PLAIN_PURPOSES = frozenset(
+    {
+        INITIATIVE_PURPOSE,
+        "fumble",
+        "damage",
+        "healing",
+        "spell damage",
+        "working magnitude",
+    }
+)
+
+#: What a failure of each purpose says in the engine, bands named by the canon
+#: among them: "Minor deviation" stands for any label the engine was handed.
+LOSING_OUTCOMES = {
+    ATTACK_PURPOSE: ("miss", "fumble"),
+    "confirm": ("not confirmed, ordinary critical",),
+    "grapple attempt": ("slips free", "natural 1, fumbled"),
+    "escape": ("still held", "still in"),
+    "retreat save": ("falls",),
+    "survival": ("dies",),
+    "draw dagger": ("fumbles the draw",),
+    "casting": ("failure",),
+    "spell aim": ("misses",),
+    "control": ("Minor deviation", "Runaway"),
+    "concentration": ("Minor deviation", "Runaway"),
+    "debt": ("failed",),
+    "anchor": ("failed",),
+    "counter": ("countered", "overcome"),
+}
+
+#: What the fixed words print for the initiative winner.
+WINS_INITIATIVE = "battle_log.initiative_won"
+
+
+def logged(
+    event_type: str, message: str, payload: dict | None = None, *, turn: int = 1
+) -> BattleEvent:
+    """An event as the log reads one, never saved."""
+    return BattleEvent(
+        event_type=event_type, message=message, payload=payload or {}, turn=turn
+    )
+
+
+def rolled(purpose: str, outcome: str | None, *, total: int = 11) -> BattleEvent:
+    """A roll's event, its message ending in the outcome as the engine's does."""
+    message = f"Ulfa {purpose} 3d6: [5, 5, 1] = {total}"
+    if outcome:
+        message += f" — {outcome}"
+    return logged(
+        BattleEvent.ROLL,
+        message,
+        {"purpose": purpose, "outcome": outcome, "total": total},
+    )
+
+
+def initiative(
+    *totals: int, order: list[int], turn: int = 1, named: str = "Figure"
+) -> list[BattleEvent]:
+    """The turn's initiative rolls, then the line of the movement order."""
+    rolls = [
+        logged(
+            BattleEvent.ROLL,
+            f"{named} initiative 1d6: [{total}] = {total}",
+            {"purpose": INITIATIVE_PURPOSE, "outcome": None, "total": total},
+            turn=turn,
+        )
+        for total in totals
+    ]
+    line = logged(
+        BattleEvent.INFO, "Movement order: ...", {ORDER_KEY: order}, turn=turn
+    )
+    return [*rolls, line]
+
+
+def winners(events: list[BattleEvent]) -> list[int]:
+    """The places of the events marked as having won initiative."""
+    mark_outcomes(events)
+    return [
+        place
+        for place, event in enumerate(events)
+        if event.outcome and event.outcome.word == WINS_INITIATIVE
+    ]
+
+
+def rendered(event: BattleEvent) -> str:
+    """The event as the log prints it, whitespace squeezed."""
+    return " ".join(render_to_string("battle/_event.html", {"event": event}).split())
+
+
+def a_cast(seed: int) -> list[dict]:
+    """The events of one spell cast at a fighter, its casting roll and its
+    aim both as likely to fail as not."""
+    state = duel_state()
+    caster = state.by_id(1)
+    caster.mana = 10
+    caster.intelligence = caster.dexterity = 11
+    caster.chosen_spell = "fire_missile"
+    caster.chosen_target = 2
+    runner, events = make_runner(state)
+    runner.roller = SeededStubRoller(seed)
+    runner.cast_spell(caster)
+    return events
+
+
+def succeeded_by_its_dice(payload: dict) -> bool:
+    """Whether a roll met its target, judged from the dice it stored."""
+    if payload["specification"] == "1d20" and payload["faces"][0] in (1, 20):
+        return payload["faces"][0] == 20
+    if payload["roll_under"]:
+        return payload["total"] <= payload["target_number"]
+    return payload["total"] >= payload["target_number"]
+
+
+@with_fixed_words
+class MarkedOutcomeTest(SimpleTestCase):
+    def test_each_purposes_outcomes_are_won_or_lost(self):
+        self.assertEqual(LOSING_OUTCOMES.keys(), WINNING_OUTCOMES.keys())
+        for purpose, winning in WINNING_OUTCOMES.items():
+            cases = [(outcome, True) for outcome in winning]
+            cases += [(outcome, False) for outcome in LOSING_OUTCOMES[purpose]]
+            for outcome, won in cases:
+                with self.subTest(purpose=purpose, outcome=outcome):
+                    marked = marked_outcome(rolled(purpose, outcome))
+                    assert marked is not None
+                    self.assertEqual(marked.word, outcome)
+                    self.assertIs(marked.won, won)
+                    self.assertEqual(
+                        marked.before, f"Ulfa {purpose} 3d6: [5, 5, 1] = 11 — "
+                    )
+
+    def test_a_roll_nobody_wins_or_loses_is_plain(self):
+        for purpose in PLAIN_PURPOSES:
+            with self.subTest(purpose=purpose):
+                self.assertIsNone(marked_outcome(rolled(purpose, "fumble")))
+
+    def test_a_roll_saved_without_an_outcome_is_plain(self):
+        """Its sentence is not read for one, however it ends."""
+        event = rolled("casting", None)
+        event.message += " — failure"
+        self.assertIsNone(marked_outcome(event))
+        del event.payload["outcome"]
+        self.assertIsNone(marked_outcome(event))
+        event.payload = None
+        self.assertIsNone(marked_outcome(event))
+
+    def test_the_line_that_says_what_a_blow_did_is_marked_as_its_roll_is(self):
+        for outcome, won in (("hit", True), ("severe critical", True), ("miss", False)):
+            with self.subTest(outcome=outcome):
+                marked = marked_outcome(
+                    logged(
+                        BattleEvent.ACTION,
+                        f"Ulfa attacks Ravan (d20 +3 vs TN 14): {outcome}",
+                        {"attack_roll": 3, "outcome": outcome},
+                    )
+                )
+                assert marked is not None
+                self.assertEqual(
+                    marked.before, "Ulfa attacks Ravan (d20 +3 vs TN 14): "
+                )
+                self.assertEqual((marked.word, marked.won), (outcome, won))
+
+    def test_the_line_that_says_what_a_grapple_did_is_marked_at_its_verb(self):
+        """Was: left plain, its outcome being told in prose. With the dice
+        switched off that left a grapple's result with no mark at all.
+
+        Each line is the engine's own, for each way an attempt comes out."""
+        for faces, said, won in (
+            ([[9]], "grapples and <strong>holds</strong> ", True),
+            ([[20]], " <strong>grapples</strong> ", True),
+            ([[8]], " <strong>fails</strong> to grapple ", False),
+            ([[1], [2]], " <strong>fumbles</strong> the grapple ", False),
+        ):
+            with self.subTest(said=said):
+                state = duel_state()
+                state.by_id(1).chosen_target = 2
+                # The way in "Entering Hand-to-Hand" asks for: a slower foe.
+                state.by_id(2).movement_modifier = -1
+                runner, events = make_runner(state)
+                runner.roller = ScriptedRoller(faces)
+                runner.attempt_grapple(state.by_id(1))
+                (line,) = events_of_type(events, "action")
+                marked = marked_outcome(
+                    logged("action", line["message"], line["payload"])
+                )
+                assert marked is not None
+                self.assertIs(marked.won, won)
+                self.assertEqual(
+                    marked.before + marked.word + marked.after, line["message"]
+                )
+                self.assertIn(
+                    said,
+                    f"{marked.before}<strong>{marked.word}</strong>{marked.after}",
+                )
+
+    def test_a_grapples_verb_is_found_between_the_two_names(self):
+        """Either figure's name may hold the word. Was: the last place it
+        stood, which is in the other figure's name."""
+        for actor, message, outcome, before, word in (
+            (
+                "Wulf",
+                "Wulf grapples and holds Who holds",
+                "hit",
+                "Wulf grapples and ",
+                "holds",
+            ),
+            (
+                "Who holds",
+                "Who holds grapples and holds Wulf",
+                "hit",
+                "Who holds grapples and ",
+                "holds",
+            ),
+            (
+                "He who fails",
+                "He who fails fails to grapple One fails",
+                "miss",
+                "He who fails ",
+                "fails",
+            ),
+        ):
+            with self.subTest(message=message):
+                line = logged("action", message, {"outcome": outcome, "attack_roll": 3})
+                line.actor = actor
+                marked = marked_outcome(line)
+                assert marked is not None
+                self.assertEqual((marked.before, marked.word), (before, word))
+                self.assertEqual(marked.before + marked.word + marked.after, message)
+
+    def test_a_casts_line_is_marked_by_whether_it_stored_a_success(self):
+        seen = set()
+        for seed in range(40):
+            events = a_cast(seed)
+            (roll,) = [
+                event["payload"]
+                for event in events_of_type(events, "roll")
+                if event["payload"]["purpose"] == "casting"
+            ]
+            (line,) = events_of_type(events, "action")
+            marked = marked_outcome(logged("action", line["message"], line["payload"]))
+            assert marked is not None
+            with self.subTest(seed=seed, message=line["message"]):
+                self.assertIs(marked.won, succeeded_by_its_dice(roll))
+                self.assertEqual(marked.word, roll["outcome"])
+                self.assertEqual(
+                    marked.before + marked.word + marked.after, line["message"]
+                )
+            seen.add(marked.won)
+        self.assertEqual(seen, {True, False})
+
+    def test_a_casts_line_is_judged_by_its_payload_not_its_words(self):
+        """The last place the word stands is the one marked: a figure's name
+        comes before it. A sentence without it has it added."""
+        payload = {"success": False, "casting_roll": 3}
+        named = logged("action", "failure casts Dart: failure (no mana spent)", payload)
+        marked = marked_outcome(named)
+        assert marked is not None
+        self.assertEqual(
+            (marked.before, marked.word, marked.after, marked.won),
+            ("failure casts Dart: ", "failure", " (no mana spent)", False),
+        )
+        other = marked_outcome(logged("action", "Ulfa casts Dart: success", payload))
+        assert other is not None
+        self.assertEqual(
+            (other.before, other.word, other.after, other.won),
+            ("Ulfa casts Dart: success — ", "failure", "", False),
+        )
+
+    def test_a_casts_line_that_stored_no_result_is_plain(self):
+        for payload in ({}, {"spell": "dart"}, {"success": None}):
+            with self.subTest(payload=payload):
+                event = logged("action", "Ulfa casts Dart: failure", payload)
+                self.assertIsNone(marked_outcome(event))
+
+    def test_the_rest_of_a_line_follows_its_word_as_it_was(self):
+        (shown,) = readable_log(
+            [
+                logged(
+                    "action",
+                    "Ulfa casts Dart: success (1 mana, 9 left)",
+                    {"success": True},
+                )
+            ]
+        )
+        self.assertIn(
+            'Dart: <strong class="event-outcome is-won">success</strong> (1 mana,',
+            rendered(shown),
+        )
+
+    def test_an_outcome_of_no_roll_is_plain(self):
+        """A line that stores an ``outcome`` but neither what was rolled nor
+        the attack roll behind it is not judged as a blow."""
+        event = logged(
+            BattleEvent.STATUS, "The gate: miss", {"outcome": "miss", "gate": 4}
+        )
+        self.assertIsNone(marked_outcome(event))
+
+    def test_an_event_with_an_outcome_is_marked_whatever_the_profile(self):
+        """Nothing asks who wrote it: a classic line is an ``info`` event in
+        prose, and one that carries an outcome prints it after the prose
+        (tarmar-studio #371)."""
+        prose = "Ulfa swings at Ravan — and misses (needed 9 or less, rolled 12)."
+        event = logged(
+            BattleEvent.INFO, prose, {"purpose": ATTACK_PURPOSE, "outcome": "miss"}
+        )
+        (shown,) = readable_log([event])
+        self.assertIn(
+            f'{prose} — <strong class="event-outcome is-lost">miss</strong>',
+            rendered(shown),
+        )
+
+    def test_only_the_word_is_marked(self):
+        (won,) = readable_log([rolled("casting", "success")])
+        (lost,) = readable_log([rolled("control", "Minor deviation", total=14)])
+        (plain,) = readable_log([rolled("damage", None)])
+        self.assertIn(
+            "Ulfa casting 3d6: [5, 5, 1] = 11 — "
+            '<strong class="event-outcome is-won">success</strong>',
+            rendered(won),
+        )
+        self.assertIn(
+            '= 14 — <strong class="event-outcome is-lost">Minor deviation</strong>',
+            rendered(lost),
+        )
+        self.assertNotIn("event-outcome", rendered(plain))
+
+    def test_a_marked_line_is_escaped(self):
+        event = rolled("casting", "success")
+        event.message = event.message.replace("Ulfa", "<b>Ulfa</b>")
+        (shown,) = readable_log([event])
+        self.assertIn("&lt;b&gt;Ulfa&lt;/b&gt; casting", rendered(shown))
+
+
+class EngineVocabularyTest(SimpleTestCase):
+    """The table reads the engine's own words, so it is held to them."""
+
+    def test_every_roll_the_engine_makes_is_won_or_lost_or_plain(self):
+        """A roll an engine release adds fails here until it is placed."""
+        source = inspect.getsource(tarmar_engine_module)
+        # A roll names its purpose beside its dice; the other use of the
+        # keyword, what a weapon is dropped for, comes with a payload key.
+        purposes = set(re.findall(r'purpose="([^"]+)"(?!, payload_key)', source))
+        self.assertTrue(purposes)
+        self.assertEqual(purposes, WINNING_OUTCOMES.keys() | PLAIN_PURPOSES)
+
+    def test_every_winning_outcome_is_one_the_engine_writes(self):
+        source = inspect.getsource(tarmar_engine_module) + inspect.getsource(
+            combat_rules
+        )
+        for purpose, winning in WINNING_OUTCOMES.items():
+            for outcome in winning:
+                with self.subTest(purpose=purpose, outcome=outcome):
+                    self.assertIn(f'"{outcome}"', source)
+
+    def test_real_turns_are_marked_as_their_dice_fell(self):
+        """Over many seeds of a duel's turn and of a cast: each roll with a
+        target is marked by whether its dice met it, and every other roll is
+        plain."""
+        seen: dict[str, set[bool]] = {}
+        for seed in range(40):
+            duel = run_one_turn(duel_state(), SeededStubRoller(seed))
+            for events in (duel, a_cast(seed)):
+                for event in events_of_type(events, "roll"):
+                    payload = event["payload"]
+                    marked = marked_outcome(logged("roll", event["message"], payload))
+                    with self.subTest(seed=seed, message=event["message"]):
+                        if payload["target_number"] is None:
+                            self.assertIsNone(marked)
+                            continue
+                        assert marked is not None
+                        self.assertIs(marked.won, succeeded_by_its_dice(payload))
+                        self.assertEqual(marked.before + marked.word, event["message"])
+                        seen.setdefault(payload["purpose"], set()).add(marked.won)
+        for purpose in (ATTACK_PURPOSE, "casting", "spell aim"):
+            self.assertEqual(seen.get(purpose), {True, False}, purpose)
+
+
+@with_fixed_words
+class InitiativeWinnerTest(SimpleTestCase):
+    def test_the_roll_of_the_first_to_move_is_marked(self):
+        self.assertEqual(winners(initiative(3, 6, order=[9, 7])), [1])
+        self.assertEqual(winners(initiative(6, 3, order=[7, 9])), [0])
+
+    def test_a_tie_goes_to_whom_the_order_names(self):
+        self.assertEqual(winners(initiative(5, 5, order=[9, 7])), [1])
+        self.assertEqual(winners(initiative(5, 5, order=[7, 9])), [0])
+
+    def test_of_three_or_more_the_first_to_move_alone_wins(self):
+        self.assertEqual(winners(initiative(4, 2, 6, 4, order=[8, 5, 9, 6])), [2])
+
+    def test_each_turns_order_marks_its_own_turns_roll(self):
+        events = initiative(3, 6, order=[9, 7]) + initiative(6, 2, order=[7, 9], turn=2)
+        self.assertEqual(winners(events), [1, 3])
+
+    def test_a_figure_that_rolls_alone_wins_against_nobody(self):
+        self.assertEqual(winners(initiative(4, order=[7])), [])
+
+    def test_rolls_that_do_not_bear_the_order_out_mark_nobody(self):
+        self.assertEqual(winners(initiative(6, 3, order=[9, 7])), [])
+
+    def test_rolls_that_are_not_all_there_mark_nobody(self):
+        self.assertEqual(winners(initiative(3, 6, order=[9, 7])[1:]), [])
+        (first, second, line) = initiative(3, 6, order=[9, 7])
+        first.turn = 0
+        self.assertEqual(winners([first, second, line]), [])
+        first.turn = 1
+        first.payload = {PURPOSE_KEY: "damage", "total": 3}
+        self.assertEqual(winners([first, second, line]), [])
+
+    def test_an_order_or_a_total_that_is_missing_marks_nobody(self):
+        """A line the engine would not write leaves the page standing."""
+        for order in (None, []):
+            with self.subTest(order=order):
+                events = initiative(3, 6, order=[9, 7])
+                events[-1].payload = {ORDER_KEY: order}
+                self.assertEqual(winners(events), [])
+        for payload in (
+            {PURPOSE_KEY: INITIATIVE_PURPOSE},
+            {PURPOSE_KEY: INITIATIVE_PURPOSE, "total": None},
+        ):
+            with self.subTest(payload=payload):
+                events = initiative(3, 6, order=[9, 7])
+                events[0].payload = payload
+                self.assertEqual(winners(events), [])
+
+    def test_the_winners_line_says_so_in_words(self):
+        shown = readable_log(initiative(3, 6, order=[9, 7]))
+        self.assertIn(
+            "Figure initiative 1d6: [6] = 6 — "
+            f'<strong class="event-outcome is-won">{WINS_INITIATIVE}</strong>',
+            rendered(shown[1]),
+        )
+        self.assertNotIn("event-outcome", rendered(shown[0]))
+        self.assertNotIn("event-outcome", rendered(shown[2]))
+
+
+@with_fixed_words
+class SavedBattleTest(BaseTestCase):
+    """The marks on battles the app ran, read back from their rows."""
+
+    def test_the_initiative_mark_agrees_with_the_movement_order(self):
+        """Over several seeds, three figures each, a tie for first among
+        them; and still after a rename, which the saved rolls do not follow."""
+        game_master = self.create_dm()
+        ties = 0
+        for seed in range(1, 13):
+            battle = create_battle(game_master, name="Three", count=3, seed=seed)
+            advance_turn(battle.pk)
+            events = list(BattleEvent.objects.filter(battle=battle))
+            (line,) = [event for event in events if ORDER_KEY in event.payload]
+            first = battle.combatants.get(pk=line.payload[ORDER_KEY][0])
+            totals = sorted(
+                event.payload["total"]
+                for event in events
+                if event.payload.get(PURPOSE_KEY) == INITIATIVE_PURPOSE
+            )
+            ties += totals[-1] == totals[-2]
+            rename_combatant(battle.pk, first.pk, "Renamed Since")
+            shown = [
+                event
+                for group in event_turns(BattleEvent.objects.filter(battle=battle))
+                for event in lines_played(group)
+            ]
+            with self.subTest(seed=seed):
+                (winner,) = [
+                    event
+                    for event in shown
+                    if event.outcome and event.outcome.word == WINS_INITIATIVE
+                ]
+                self.assertEqual(winner.actor, first.display_name)
+        self.assertGreater(ties, 0)
+
+    def test_a_classic_battles_lines_are_unmarked(self):
+        """Its engine hands over text alone (tarmar-studio #371)."""
+        battle = create_battle(
+            self.create_dm(),
+            name="Classic",
+            count=2,
+            seed=7,
+            rules_profile=CLASSIC_PROFILE,
+        )
+        for _turn in range(4):
+            advance_turn(battle.pk)
+        events = list(BattleEvent.objects.filter(battle=battle))
+        shown = readable_log(events)
+        self.assertTrue(shown)
+        for event in shown:
+            with self.subTest(message=event.message):
+                self.assertIsNone(event.outcome)
+                html = rendered(event)
+                self.assertNotIn("event-outcome", html)
+                if event.event_type == BattleEvent.INFO:
+                    self.assertIn(" ".join(event.message.split()), unescape(html))
+
+    def test_a_classic_battles_page_is_unmarked_and_newest_first(self):
+        """Both profiles' logs read the latest turn first (tarmar-studio #364)."""
+        owner = self.create_dm()
+        battle = create_battle(
+            owner, name="Classic", count=2, seed=7, rules_profile=CLASSIC_PROFILE
+        )
+        for _turn in range(3):
+            advance_turn(battle.pk)
+        self.login_as(owner)
+        page = self.client.get(reverse("battle:detail", args=[battle.pk]))
+        self.assertNotContains(page, "event-outcome")
+        html = page.content.decode()
+        turns = [
+            int(turn) for turn in re.findall(r'"turn-group" data-turn="(\d+)"', html)
+        ]
+        self.assertEqual(turns[:3], [3, 2, 1])
+        for turn in turns:
+            with self.subTest(turn=turn):
+                section = html.split(f'"turn-group" data-turn="{turn}"')[1]
+                section = section.split("</section>")[0]
+                lines = re.findall(r'<li value="(\d+)" id="event-(\d+)"', section)
+                self.assertEqual(
+                    [int(number) for number, _sequence in lines],
+                    list(range(len(lines), 0, -1)),
+                )
+                sequences = [int(sequence) for _number, sequence in lines]
+                self.assertEqual(sequences, sorted(sequences, reverse=True))

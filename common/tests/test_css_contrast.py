@@ -18,6 +18,7 @@ from django.test import SimpleTestCase
 
 from common.css_contrast import (
     DECORATIVE_COMPONENTS,
+    _blend,
     audit_conditionals,
     audit_faded,
     audit_modified_descendants,
@@ -266,6 +267,37 @@ class TheDarkenedTextColoursClearTheirGroundsTest(SimpleTestCase):
                 self.assertGreaterEqual(
                     self.ratio_of_token("--colour-ink-faint", ground), 4.5
                 )
+
+
+class TheLogsOutcomeWordsReadOnEveryGroundTest(SimpleTestCase):
+    """A roll's outcome is a green or red word in the battle log (#363).
+
+    The flat audit measures ``.event-outcome`` against the page, since nothing
+    in its selector says it stands in ``#battle-log``, whose panel is warm, or
+    in a line the page is anchored to (``.battle-event:target``), whose
+    translucent gold lies over that. Both are measured here, from the sheet's
+    own rules, so another token on the word is measured too.
+    """
+
+    def declared(self, selector: str, property_name: str) -> str:
+        """The custom property battle.css gives ``selector``'s property."""
+        (block,) = re.findall(
+            rf"^{re.escape(selector)} \{{([^}}]*)\}}", stylesheet("battle.css"), re.M
+        )
+        (token,) = re.findall(rf"\b{property_name}: var\((--[\w-]+)\);", block)
+        return token
+
+    def test_won_and_lost_read_on_the_panel_and_on_an_anchored_line(self):
+        palette = custom_properties(stylesheet("base.css"))
+        panel = palette[self.declared("#battle-log", "background")].strip()
+        highlight = palette[self.declared(".battle-event:target", "background")].strip()
+        self.assertRegex(highlight, r"^#[0-9a-f]{8}$", "a translucent highlight")
+        anchored = _blend(highlight[:7], panel, int(highlight[7:], 16) / 255)
+        for outcome in ("won", "lost"):
+            ink = palette[self.declared(f".event-outcome.is-{outcome}", "color")]
+            for ground in (panel, anchored):
+                with self.subTest(outcome=outcome, ground=ground):
+                    self.assertGreaterEqual(contrast_ratio(ink.strip(), ground), 4.5)
 
 
 class ThePaintedComponentsClearTheirOwnFillsTest(SimpleTestCase):

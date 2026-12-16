@@ -1276,7 +1276,7 @@ sequenceDiagram
     end
     V->>V: battle_payload: view, events,<br/>turns_html rendered server-side, seats,<br/>pending, advance
     V-->>JS: JSON
-    JS->>JS: applyBattleResponse, appendTurns
+    JS->>JS: applyBattleResponse, insertTurns
     loop every 2000 ms while not terminal
         JS->>V: GET battle:state?after=lastSequence
         V-->>JS: the same payload shape
@@ -1287,7 +1287,12 @@ The arena polls; it does not stream. `POLL_INTERVAL_MS = 2000` in
 `static/js/battle.js`, and `TERMINAL_STATUSES = ['finished','stalemate']` stops
 it. SSE in this repo belongs to the GM chat alone. New log markup is rendered
 server-side by `views.rendered_turns` into `battle/_turn_group.html` and
-inserted by `appendTurns` — the browser does not build event HTML.
+put in place by `insertTurns` — the browser does not build event HTML. The log
+reads newest first, on the battle page and in the Game Master page's Battle tab
+alike: `views.event_turns` and `log_lines.phases_newest_first` order it, a turn
+that gains a line is sent whole, and `holdReadersPlace` keeps a reader partway
+down where they were. Only that display is reversed; the stored events, the
+battle report, transcripts and exports run oldest first.
 
 A human's choice does not bypass the AI: `services._human_decider` lets the
 policy build the menu and then replaces the chosen option, rewriting the
@@ -2388,6 +2393,7 @@ player can read.
 | How a turn is persisted or paused | `battle/services.py::advance_turn`, `_advance_turn_once`, `_human_decider` |
 | Who may control a seat | `battle/access.py::decides_for` / `can_control`, `battle/control.py` |
 | A new rules profile | `battle/profiles.py` (`BattleProfile` subclass), `battle/persistence.py::PROFILE_CHOICES`, `battle/viewmodel.py` |
+| What a finished battle says of its winner and its fallen | `battle/battle_result.py`, `[battle_result]` and `[figure_state]` in `config/battle-rulings.toml` |
 | What the arena draws | `battle/viewmodel.py` for the payload, `static/js/battle.js` for the drawing, `battle/templates/battle/_arena.html` |
 | The GM's system prompt | `gm/engine.py` — the `SECTION_*` constants, the `section_*()` builders that state the canon's rules numbers (`section_core()`, `section_character_creation()`, `section_combat()`, `section_magic()`, `section_equipment()`, `section_plan_schema()`, `section_dm_authority()`; issues #68, #48) and `system_prompt_sections()`. The player prompts carry the canon's world section less its GM-only background (`world_section_for_players()`, #221); the Game Master prompts add that background (`SECTION_GM_ONLY_BACKGROUND`) after the shared prompt, so all four still open with the same bytes |
 | Adding a GM action | `gm/turn_engine/policy.py::ACTION_NAMES`, `plan.py::_read_action`, `executor.py::RecordsExecutor.run`, `gm/engine.py::section_plan_schema` |

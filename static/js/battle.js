@@ -10,7 +10,7 @@
  * both without knowing which rules produced them. The event log is
  * server-rendered for existing turns, and new turns arrive from the endpoints
  * already rendered by the same battle/_turn_group.html partial (#504), which
- * appendTurns() inserts. Nothing is transient: every roll and decision stays
+ * insertTurns() inserts. Nothing is transient: every roll and decision stays
  * on the page until the user navigates away.
  *
  * postJson/postForSuccess/bindCommitKeys/uiNotify and the inline field-error
@@ -146,8 +146,13 @@ if (typeof module !== 'undefined' && module.exports) {
      * places the figure (#819, #866): ``{hexes, chosen, onPick, label}``,
      * every hex the server listed for the option, drawn on top so each is a
      * button named by ``label(hex)``, the chosen one marked.
+     *
+     * A figure that is down says so in words on its token (#366), since its
+     * gauges may still be long. The dead leave the board while the fight goes
+     * on, whose living may stand where they fell; ``showDead`` draws them, under
+     * the living, once it is over and the board is its result.
      */
-    function renderArena(svg, view, picker) {
+    function renderArena(svg, view, picker, showDead = false) {
         svg.textContent = '';
         const arena = view.arena || {};
         const orientation = arena.orientation;
@@ -166,15 +171,18 @@ if (typeof module !== 'undefined' && module.exports) {
         });
 
         const teamOrder = teamOrderOf(view);
-        (view.combatants || []).forEach((combatant) => {
-            if (!combatant.alive) { return; }
+        const combatants = view.combatants || [];
+        const dead = combatants.filter((combatant) => !combatant.alive);
+        const living = combatants.filter((combatant) => combatant.alive);
+        (showDead ? dead : []).concat(living).forEach((combatant) => {
+            const isDown = !combatant.alive || !combatant.conscious;
             const { x, y } = axialToPixel(combatant.q, combatant.r, orientation);
             // A teamed combatant wears its team's tint (#275); the free
             // pool keeps the historic character blue and beast brown.
             const bodyColour = teamTint(teamOrder, combatant.team)
                 || (combatant.is_beast ? '#8a5a2b' : '#4a6da7');
             const group = svgElement('g', {
-                class: `arena-combatant${combatant.conscious ? '' : ' is-down'}`
+                class: `arena-combatant${isDown ? ' is-down' : ''}`
                     + (combatant.is_beast ? ' is-beast' : '')
                     // Only a figure this viewer may read is offered as a
                     // target for the click that opens its panel (#302).
@@ -220,7 +228,7 @@ if (typeof module !== 'undefined' && module.exports) {
             }));
             group.appendChild(svgElement('circle', {
                 cx: x, cy: y, r: HEX_SIZE * 0.5,
-                fill: combatant.conscious ? bodyColour : '#777',
+                fill: isDown ? '#777' : bodyColour,
                 stroke: '#222', 'stroke-width': '0.5',
             }));
             group.appendChild(Object.assign(svgElement('text', {
@@ -244,6 +252,15 @@ if (typeof module !== 'undefined' && module.exports) {
                     fill: POOL_COLOURS[pool.key] || DEFAULT_POOL_COLOUR,
                 }));
             });
+            if (isDown) {
+                // The roster card's own word: the server's, for both rules.
+                group.appendChild(Object.assign(svgElement('text', {
+                    class: 'arena-state',
+                    x, y: y + HEX_SIZE * 0.12,
+                    'text-anchor': 'middle',
+                    'font-size': '3.4',
+                }), { textContent: combatant.status }));
+            }
             svg.appendChild(group);
         });
         renderGroundWeapons(svg, view, orientation);
@@ -2343,17 +2360,46 @@ if (typeof module !== 'undefined' && module.exports) {
     /** The id of the no-turns notice (battle/_log_empty.html). */
     const LOG_EMPTY_ID = 'battle-log-empty';
 
+    /** Which turn a section of the log is of, as a number to order it by. */
+    const turnOf = (section) => Number(section.dataset.turn);
+
+    /** What a line of the log offers the keyboard. */
+    const LINE_CONTROLS = 'summary, a[href]';
+
     /**
-     * Append the turn sections the server rendered (#504).
+     * Put a turn's section in place of the one the log holds, with what the
+     * reader was doing in it: a line whose working they had opened stays
+     * open, and the keyboard's focus stays on the line it was on.
+     */
+    function replaceTurn(existing, incoming) {
+        existing.querySelectorAll('.battle-event[id] > details[open]')
+            .forEach(({ parentElement: { id } }) => {
+                incoming.querySelector(`#${id} > details`).open = true;
+            });
+        const active = document.activeElement;
+        const line = existing.contains(active) && active.closest('.battle-event[id]');
+        const focused = line
+            ? Array.from(line.querySelectorAll(LINE_CONTROLS)).indexOf(active) : -1;
+        existing.replaceWith(incoming);
+        if (focused >= 0) {
+            incoming.querySelector(`#${line.id}`)
+                .querySelectorAll(LINE_CONTROLS)[focused].focus({ preventScroll: true });
+        }
+    }
+
+    /**
+     * Put the turn sections the server rendered (#504) in their places.
      *
      * Each entry is ``{turn, html}``: one battle/_turn_group.html section
-     * holding that turn's new events, the same partial the page renders, so
-     * this file writes no event markup of its own. A turn not yet on the page
-     * is appended whole; a turn already there (a paused turn resumed by an
-     * act or a poll) takes the new events into its existing list, so each
-     * turn keeps one section.
+     * holding the whole of a turn that has something new, the same partial
+     * the page renders, so this file writes no event markup of its own. The
+     * log reads newest first (tarmar-studio #364): a turn not yet on the page
+     * goes above the turns before it, beneath the turn so far (#330), which
+     * heads the log. A turn already there (a ruling filed after it was
+     * drawn) is replaced (replaceTurn), so each turn keeps one section and
+     * the server's numbering.
      */
-    function appendTurns(log, turns) {
+    function insertTurns(log, turns) {
         const emptyNotice = log.querySelector(`#${LOG_EMPTY_ID}`);
         if (emptyNotice && turns.length) { emptyNotice.remove(); }
         turns.forEach(({ turn, html }) => {
@@ -2362,15 +2408,13 @@ if (typeof module !== 'undefined' && module.exports) {
             const incoming = fragment.content.querySelector('.turn-group');
             if (!incoming) { return; }
             const existing = log.querySelector(`.turn-group[data-turn="${turn}"]`);
-            if (!existing) {
-                // Saved turns sit above the turn so far (#330), which stays
-                // at the foot of the log.
-                log.insertBefore(incoming, log.querySelector(`#${TURN_SO_FAR_ID}`));
+            if (existing) {
+                replaceTurn(existing, incoming);
                 return;
             }
-            const list = existing.querySelector('.turn-events');
-            Array.from(incoming.querySelectorAll('.turn-events > .battle-event'))
-                .forEach((item) => { list.appendChild(item); });
+            const earlier = Array.from(log.querySelectorAll('.turn-group'))
+                .find((group) => turnOf(group) < turnOf(incoming));
+            log.insertBefore(incoming, earlier || null);
         });
     }
 
@@ -2379,16 +2423,16 @@ if (typeof module !== 'undefined' && module.exports) {
      * before the pause, while the battle waits on a player. ``html`` is a
      * response's ``turn_so_far_html``, rendered from
      * battle/_turn_so_far.html; it replaces the section the log holds, at
-     * the log's foot beneath the saved turns, and "" takes that section away,
+     * the log's top above the saved turns, and "" takes that section away,
      * as when the turn finishes and its saved lines arrive in its place. A
      * response without the key leaves the section as it is. The section's
      * lines carry no event ids, so nothing anchors to them or polls after
      * them.
      *
      * A log with no saved turn yet holds the no-turns notice; it is hidden
-     * while a turn so far shows beneath it, which would contradict it, and
+     * while a turn so far shows above it, which would contradict it, and
      * shown again if the section goes with no saved turn arriving
-     * (appendTurns removes it when one does). The page renders it hidden
+     * (insertTurns removes it when one does). The page renders it hidden
      * in the same case (battle/_log_empty.html).
      *
      * @param {Element} log - #battle-log
@@ -2399,7 +2443,7 @@ if (typeof module !== 'undefined' && module.exports) {
         const current = log.querySelector(`#${TURN_SO_FAR_ID}`);
         if (current) { current.remove(); }
         const incoming = turnSoFarSection(html);
-        if (incoming) { log.appendChild(incoming); }
+        if (incoming) { log.prepend(incoming); }
         const emptyNotice = log.querySelector(`#${LOG_EMPTY_ID}`);
         if (emptyNotice) { emptyNotice.hidden = Boolean(incoming); }
     }
@@ -2442,6 +2486,99 @@ if (typeof module !== 'undefined' && module.exports) {
     function turnSoFarChanged(lastKey, html) {
         if (typeof html !== 'string') { return false; }
         return turnSoFarKey(html) !== lastKey;
+    }
+
+    /** What the battle page keeps at the top of the window as it scrolls. */
+    const PINNED_BLOCK = '.battle-command-bar';
+
+    /**
+     * How far down the window the pinned block covers the page: its foot
+     * while it is pinned, 0 on a page without one or a screen too narrow to
+     * pin it.
+     */
+    function pinnedFoot() {
+        const block = document.querySelector(PINNED_BLOCK);
+        if (!block || getComputedStyle(block).position !== 'sticky') { return 0; }
+        return Math.max(0, block.getBoundingClientRect().bottom);
+    }
+
+    /**
+     * Where a reader partway down the log is, to be kept while it changes
+     * (tarmar-studio #364). New lines go in at the top, above whoever is
+     * reading further down, and must not push what they are reading away. A
+     * reader whose screen still holds the log's first heading is at the top,
+     * there for the newest, and gets it.
+     *
+     * The log scrolls in a box of its own on a wide page and in the Game
+     * Master page's panel, and with the page itself on a phone, so a reader
+     * may be down it by either: the box is put back first, and whatever the
+     * page then lacks is made up by scrolling the page, only if the log's top
+     * had already gone off it. What the pinned block covers is off the screen
+     * too, and the reader's place is kept from its foot: a block that grows,
+     * as when a menu arrives in it, would cover a line held still in the
+     * window.
+     *
+     * @param {Element} log - #battle-log, before it changes
+     * @returns {function(): void} puts the reader back, once it has changed
+     */
+    function holdReadersPlace(log) {
+        const page = scrollerOf(log);
+        const wholePage = page === document.scrollingElement
+            || page === document.documentElement;
+        const frame = wholePage
+            ? { top: pinnedFoot(), bottom: root.innerHeight } : page.getBoundingClientRect();
+        const box = log.getBoundingClientRect();
+        const topGone = box.top < frame.top;
+        const onScreen = (element) => {
+            const { top, bottom, height } = element.getBoundingClientRect();
+            return height > 0
+                && bottom > Math.max(box.top, frame.top)
+                && top < Math.min(box.bottom, frame.bottom);
+        };
+        const firstHeading = log.querySelector('h3');
+        const notYetDown = log.scrollTop <= 0 && !topGone;
+        if (!firstHeading || notYetDown || onScreen(firstHeading)) { return () => {}; }
+        const { find, edge } = readersPlace(log, onScreen);
+        const place = () => find().getBoundingClientRect()[edge];
+        const beforeInLog = place() - box.top;
+        const coveredTo = wholePage ? pinnedFoot : () => 0;
+        const before = place() - coveredTo();
+        return () => {
+            // Gone altogether, as when a restart empties the log: there is
+            // no place left to keep.
+            if (!find()) { return; }
+            log.scrollTop += place() - log.getBoundingClientRect().top - beforeInLog;
+            if (topGone) { page.scrollTop += place() - coveredTo() - before; }
+        };
+    }
+
+    /**
+     * What a reader of the log is looking at, as something to measure before
+     * the log changes and find again after it.
+     *
+     * A saved line is found by its id. The turn so far's lines have none, and
+     * the saved turn that replaces them opens with more at its top and ends in
+     * the same lines, so a reader among those is held by the section's foot.
+     * A reader below the log altogether is held by the log's own.
+     *
+     * @param {Element} log - #battle-log
+     * @param {function(Element): boolean} onScreen - whether any of an
+     *     element is in the part of the log on screen
+     * @returns {{find: function(): Element|null, edge: string}} the element,
+     *     looked up afresh, and which of its edges to hold still
+     */
+    function readersPlace(log, onScreen) {
+        const line = Array.from(log.querySelectorAll('.battle-event[id]')).find(onScreen);
+        if (line) {
+            const { id } = line;
+            return { find: () => log.querySelector(`#${id}`), edge: 'top' };
+        }
+        const soFar = log.querySelector(`#${TURN_SO_FAR_ID}`);
+        if (soFar && onScreen(soFar)) {
+            const { turn } = soFar.dataset;
+            return { find: () => log.querySelector(`[data-turn="${turn}"]`), edge: 'bottom' };
+        }
+        return { find: () => log, edge: 'bottom' };
     }
 
     /**
@@ -2684,6 +2821,8 @@ if (typeof module !== 'undefined' && module.exports) {
         const panelWords = panelWordsScript ? JSON.parse(panelWordsScript.textContent) : null;
         const isDm = Boolean(panel && panel.dataset.isDm);
         const staleSlot = byId('battle-stale-slot');
+        const resultSlot = byId('battle-result');
+        const playersLede = byId('battle-players-lede');
 
         /**
          * Whether ``html``, a stale-pools notice the server rendered (or
@@ -2733,6 +2872,21 @@ if (typeof module !== 'undefined' && module.exports) {
             const back = staleSlot.querySelector('input[name="next"]');
             if (back) {
                 back.value = `${window.location.pathname}${window.location.search}`;
+            }
+        }
+
+        /**
+         * Say how the battle came out, from the server's rendering, and take
+         * away the count of who it waits for; a restart, whose rendering is
+         * empty, puts both back (#366).
+         */
+        function renderResult(html) {
+            if (resultSlot && typeof html === 'string') {
+                resultSlot.innerHTML = html;
+                resultSlot.hidden = !html;
+            }
+            if (playersLede) {
+                playersLede.hidden = TERMINAL_STATUSES.includes(currentStatus);
             }
         }
 
@@ -2850,7 +3004,7 @@ if (typeof module !== 'undefined' && module.exports) {
                     renderPanel();
                     drawArena(hex);
                 },
-            ));
+            ), TERMINAL_STATUSES.includes(currentStatus));
             const again = held && arena.querySelector(`[data-hex="${held}"]`);
             if (again) { again.focus(); }
         }
@@ -2975,9 +3129,10 @@ if (typeof module !== 'undefined' && module.exports) {
         // shape — status, turn, view, events, seats, pending — so one
         // function applies any of them to the page.
         function applyBattleResponse(data) {
+            const keepPlace = holdReadersPlace(log);
             view = data.view;
             seats = data.seats || seats;
-            appendTurns(log, data.turns_html || []);
+            insertTurns(log, data.turns_html || []);
             renderTurnSoFar(log, data.turn_so_far_html);
             if (typeof data.turn_so_far_html === 'string') {
                 lastTurnSoFar = turnSoFarKey(data.turn_so_far_html);
@@ -3000,6 +3155,7 @@ if (typeof module !== 'undefined' && module.exports) {
                 craftPick = null;
                 destination = null;
             }
+            renderResult(data.result_html);
             drawArena();
             renderPanel();
             refusedMoveNotices(data.events || [], seats).forEach(
@@ -3044,6 +3200,8 @@ if (typeof module !== 'undefined' && module.exports) {
                         || data.status === 'awaiting';
                 }
             }
+            // Last, once everything above the log has its new height too.
+            keepPlace();
         }
 
         /**
@@ -3159,6 +3317,11 @@ if (typeof module !== 'undefined' && module.exports) {
             }
         }
 
+        currentStatus = statusChip.textContent.trim().toLowerCase();
+        currentStatus = Object.keys(statusLabels).find(
+            (key) => statusLabels[key].toLowerCase() === currentStatus
+        ) || currentStatus;
+        currentTurn = Number(turnLabel.textContent) || 0;
         drawArena();
         renderRoster(roster, view, renameOptions, seatsById(seats), openDetail, panelWords);
 
@@ -3182,11 +3345,6 @@ if (typeof module !== 'undefined' && module.exports) {
             card.scrollIntoView({ block: 'nearest' });
         });
 
-        currentStatus = statusChip.textContent.trim().toLowerCase();
-        currentStatus = Object.keys(statusLabels).find(
-            (key) => statusLabels[key].toLowerCase() === currentStatus
-        ) || currentStatus;
-        currentTurn = Number(turnLabel.textContent) || 0;
         renderPanel();
         // The poll's id, so an arena drawn again in this one's place stops
         // this one's poll (#89).
@@ -3317,6 +3475,7 @@ if (typeof module !== 'undefined' && module.exports) {
 
     if (typeof module !== 'undefined' && module.exports) {
         module.exports = {
+            PINNED_BLOCK,
             arenaViewBox,
             poolFraction,
             shortName,
@@ -3335,7 +3494,8 @@ if (typeof module !== 'undefined' && module.exports) {
             renderRoster,
             detailPanel,
             renderTurnPanel,
-            appendTurns,
+            insertTurns,
+            holdReadersPlace,
             renderTurnSoFar,
             turnSoFarChanged,
             turnSoFarKey,

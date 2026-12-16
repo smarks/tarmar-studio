@@ -25,6 +25,12 @@
  * control asks for. A page asked for twice is fetched once.
  */
 
+/* scrollerOf comes from api.js, which base.html loads in <head>; Node/Jest has
+ * no shared script scope, so require it there. */
+if (typeof module !== 'undefined' && module.exports) {
+  require('./api.js');
+}
+
 (function (root) {
   /** A "Show earlier" control, its button, and its error line. */
   const CONTROL = '[data-earlier]';
@@ -35,22 +41,6 @@
 
   /** The loads on their way, by the page each asks for. */
   const loading = new Map();
-
-  /**
-   * The element that scrolls the content around ``element``: the chat's
-   * message list, the panel, or the page.
-   * @param {Element} element
-   * @returns {Element}
-   */
-  function scroller(element) {
-    for (let node = element.parentElement; node; node = node.parentElement) {
-      const overflow = root.getComputedStyle(node).overflowY;
-      if ((overflow === 'auto' || overflow === 'scroll') && node.scrollHeight > node.clientHeight) {
-        return node;
-      }
-    }
-    return root.document.scrollingElement || root.document.documentElement;
-  }
 
   /**
    * The control on the page now that asks for ``url``: ``control`` while it
@@ -169,7 +159,7 @@
     renderReplies(fragment);
     const loaded = Array.from(fragment.children);
     const nextButton = fragment.querySelector(CONTROL_BUTTONS);
-    const scrolling = scroller(control);
+    const scrolling = scrollerOf(control);
     const heightBefore = scrolling.scrollHeight;
     const topBefore = scrolling.scrollTop;
     // The focus follows the page only from where the press left it: a page

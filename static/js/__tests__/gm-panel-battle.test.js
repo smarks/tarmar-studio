@@ -303,26 +303,29 @@ describe('the verdict when the fight ends', () => {
             .setAttribute('data-verdict-url', '/tarmar/gm/fight/verdict/');
         document.getElementById('gm-battle').insertAdjacentHTML(
             'beforeend',
-            '<p id="gm-battle-verdict" hidden></p>',
+            '<p id="gm-battle-party" hidden></p>',
         );
         document.body.insertAdjacentHTML('beforeend', '<div id="messages"></div>');
     }
 
-    const VERDICT = 'The fight is over: The foes stand victorious — Gray Wolf left on the field.\nAldwin: unconscious; Fatigue 0/12, Body 3/10.';
+    const PARTY = 'Aldwin: unconscious; Fatigue 0/12, Body 3/10.';
+    const VERDICT = `The fight is over: The foes stand victorious — Gray Wolf left on the field.\n${PARTY}`;
 
-    test('shows the verdict in the tab and once in the chat', async () => {
+    test('shows the party in the tab, and the verdict once in the chat', async () => {
         setUpVerdictDom();
         loadTab();
-        global.fetch.mockReturnValue(jsonResponse({ ok: true, verdict: VERDICT, battle_id: 4, notice: '4:90' }));
+        global.fetch.mockReturnValue(jsonResponse({ ok: true, verdict: VERDICT, party: PARTY, battle_id: 4, notice: '4:90' }));
 
         await expect(panelBattle.showVerdict()).resolves.toBe(true);
 
         // Read back, never filed from the page (review of #785).
         expect(global.fetch.mock.calls[0][0]).toBe('/tarmar/gm/fight/verdict/?session_id=12');
         expect(global.fetch.mock.calls[0][1].method).toBeUndefined();
-        const pane = document.getElementById('gm-battle-verdict');
+        const pane = document.getElementById('gm-battle-party');
         expect(pane.hidden).toBe(false);
-        expect(pane.textContent).toBe(VERDICT);
+        // Was: the whole verdict, whose winner the battle's result now names
+        // in the same tab (tarmar-studio #366).
+        expect(pane.textContent).toBe(PARTY);
         const notices = document.querySelectorAll('#messages [data-battle-verdict="4:90"]');
         expect(notices).toHaveLength(1);
         expect(notices[0].classList.contains('notice')).toBe(true);
@@ -338,18 +341,18 @@ describe('the verdict when the fight ends', () => {
     test('an ending after a restart is a second notice; the first stays', async () => {
         setUpVerdictDom();
         loadTab();
-        global.fetch.mockReturnValue(jsonResponse({ ok: true, verdict: VERDICT, battle_id: 4, notice: '4:90' }));
+        global.fetch.mockReturnValue(jsonResponse({ ok: true, verdict: VERDICT, party: PARTY, battle_id: 4, notice: '4:90' }));
         await panelBattle.showVerdict();
         global.fetch.mockReturnValue(jsonResponse({
-            ok: true, verdict: 'After the restart, the fight is over: x.', battle_id: 4, notice: '4:120',
+            ok: true, verdict: 'After the restart, the fight is over: x.', party: 'Aldwin: standing.', battle_id: 4, notice: '4:120',
         }));
 
         await panelBattle.showVerdict();
 
         const notices = document.querySelectorAll('#messages [data-battle-verdict]');
         expect(Array.from(notices).map((n) => n.dataset.battleVerdict)).toEqual(['4:90', '4:120']);
-        expect(document.getElementById('gm-battle-verdict').textContent)
-            .toBe('After the restart, the fight is over: x.');
+        expect(document.getElementById('gm-battle-party').textContent)
+            .toBe('Aldwin: standing.');
     });
 
     test('a notice the page already rendered is not added again', async () => {
@@ -357,7 +360,7 @@ describe('the verdict when the fight ends', () => {
         document.getElementById('messages').innerHTML =
             '<div class="message assistant notice" data-battle-verdict="4"></div>';
         loadTab();
-        global.fetch.mockReturnValue(jsonResponse({ ok: true, verdict: VERDICT, battle_id: 4, notice: '4:90' }));
+        global.fetch.mockReturnValue(jsonResponse({ ok: true, verdict: VERDICT, party: PARTY, battle_id: 4, notice: '4:90' }));
 
         await panelBattle.showVerdict();
 
@@ -367,11 +370,11 @@ describe('the verdict when the fight ends', () => {
     test('a fight still going shows nothing', async () => {
         setUpVerdictDom();
         loadTab();
-        global.fetch.mockReturnValue(jsonResponse({ ok: true, verdict: null, battle_id: null, notice: null }));
+        global.fetch.mockReturnValue(jsonResponse({ ok: true, verdict: null, party: null, battle_id: null, notice: null }));
 
         await expect(panelBattle.showVerdict()).resolves.toBe(false);
 
-        expect(document.getElementById('gm-battle-verdict').hidden).toBe(true);
+        expect(document.getElementById('gm-battle-party').hidden).toBe(true);
         expect(document.getElementById('messages').children).toHaveLength(0);
     });
 
@@ -392,14 +395,38 @@ describe('the verdict when the fight ends', () => {
     test('the board ending the fight asks for the verdict', async () => {
         setUpVerdictDom();
         loadTab();
-        global.fetch.mockReturnValue(jsonResponse({ ok: true, verdict: VERDICT, battle_id: 4, notice: '4:90' }));
+        global.fetch.mockReturnValue(jsonResponse({ ok: true, verdict: VERDICT, party: PARTY, battle_id: 4, notice: '4:90' }));
 
         document.dispatchEvent(new CustomEvent('battle-applied', { detail: { status: 'finished' } }));
         await flushPromises();
         await flushPromises();
 
         expect(global.fetch.mock.calls.map((call) => call[0])).toContain('/tarmar/gm/fight/verdict/?session_id=12');
-        expect(document.getElementById('gm-battle-verdict').textContent).toBe(VERDICT);
+        expect(document.getElementById('gm-battle-party').textContent).toBe(PARTY);
+    });
+
+    test('a fight with nobody of the party says nothing of them', async () => {
+        setUpVerdictDom();
+        loadTab();
+        global.fetch.mockReturnValue(jsonResponse({ ok: true, verdict: VERDICT, party: '', battle_id: 4, notice: '4:90' }));
+
+        await expect(panelBattle.showVerdict()).resolves.toBe(true);
+
+        expect(document.getElementById('gm-battle-party').hidden).toBe(true);
+        expect(document.querySelectorAll('#messages [data-battle-verdict]')).toHaveLength(1);
+    });
+
+    test('a restarted fight no longer says how the last one left the party', () => {
+        setUpVerdictDom();
+        const party = document.getElementById('gm-battle-party');
+        party.textContent = PARTY;
+        party.hidden = false;
+        loadTab();
+
+        document.dispatchEvent(new CustomEvent('battle-applied', { detail: { status: 'setup' } }));
+
+        expect(party.hidden).toBe(true);
+        expect(party.textContent).toBe('');
     });
 
     test('a turn that leaves the fight going asks for nothing', async () => {

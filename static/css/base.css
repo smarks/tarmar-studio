@@ -136,6 +136,7 @@
     --colour-grounding-border: #e8d5a8;
     --colour-grounding-rule: #c9922f;
     --colour-grounding-ink: #6b4e17;
+    --font-body: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; /* The page's text. */
     --font-mono: "SF Mono", Monaco, "Courier New", monospace; /* Dice logs, seeds and roll notation. */
 }
 
@@ -145,7 +146,7 @@
     padding: 0;
 }
 body {
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-family: var(--font-body);
     background: var(--colour-surface);
     color: var(--colour-ink);
 }

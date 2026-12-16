@@ -387,7 +387,8 @@ a post causes *is* the update. Nothing here appears or vanishes on a timer.
 {% endcomment %}
 <div class="battle-panel battle-control-panel" id="battle-control">
     {% help_heading 2 control_words.players_heading "players" players_help %}
-    <p class="control-lede"><span class="control-count">{{ players_lede }}</span></p>
+    {# Who is waited for means nothing once the battle is over (#366); battle.js hides and shows it as the battle ends and is restarted. #}
+    <p class="control-lede" id="battle-players-lede"{% if battle.is_over %} hidden{% endif %}><span class="control-count">{{ players_lede }}</span></p>
     {% comment %}
     Closed by default (issue #695). Eight figures meant eight copies of the
     same select-and-Set row above the board, which put the board below the
