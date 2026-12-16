@@ -30,6 +30,7 @@ from tarmar_engine.magic import (
     RunawayRules,
     SpellEffectKind,
 )
+from tarmar_engine.spells import SPELLS, BurstRules, MissBand
 
 from battle.magic_rules import SchoolTable, load_magic_schools, magic_schools
 from battle.tests.magic_fixtures import (
@@ -110,19 +111,24 @@ from .turn_engine.policy import TurnPolicy
 #: 1a609457...): which rolls being hurt counts against, the free turn to face a
 #: target, a fumble with no weapon, a Dodge against an aimed spell,
 #: hand-to-hand from one's own hex, a thrown weapon's one class, and what
-#: takes both hands and leaves a shield nothing.
+#: takes both hands and leaves a shield nothing. They changed again for the
+#: rules that release brings (before: 48d8e6e7..., fc15dea1... and
+#: 8b963598...): a healed figure waking; aiming at any hex, the Ball's burst,
+#: Heal and Shield on a friend (#365, #368); weapon lengths and stepping
+#: inside (#369); Weapon Parry, a held figure's defences and no forced retreat
+#: after a grapple (#372).
 DEFAULT_SECTION_HASHES: dict[Callable[[], str], str] = {
     engine.section_core: (
-        "48d8e6e734264b1df4c5feff164acf9ed8706e8c473c9894581e730e0bb958da"
+        "9bf19aa05e39131e979b1ee01466c0be5af93a2d29008bd246ddf2a08b3b12c6"
     ),
     engine.section_character_creation: (
         "092d60e285794d1a4d3ae9b0d3972d83f0327f88956a4c88df4398530dbd8cb9"
     ),
     engine.section_combat: (
-        "fc15dea1d15b15965bdf76f4eba27f5ac00bf1b2854bd7d9c1ebfe8743417fe9"
+        "44fbeedf07948957930a232eae37a8a5ce9658a06e74110d8e9195de3f9378f8"
     ),
     engine.section_equipment: (
-        "8b963598fd7748d63fc87d346bfab4f0bb428916c8c06a40d2c8ff34b1c0656d"
+        "87b3877481af6db76ceff7ca4f7951740018138ebe1ac331640413c57805e7d2"
     ),
     engine.section_plan_schema: (
         "6079ce1926fe063cb347da2bba480195067841c2d2fe1f67bbb9c636f39105ad"
@@ -534,7 +540,9 @@ class DefaultCanonTextTest(SimpleTestCase):
         ):
             with self.subTest(sentence=sentence):
                 self.assertIn(sentence, combat)
-        self.assertIn("Javelin 1d6−1 (9, Thrusting, may be", engine.section_equipment())
+        self.assertIn(
+            "Javelin 1d6−1 (9, Thrusting, medium, may be", engine.section_equipment()
+        )
 
     def test_the_plan_calls_rules_line_is_the_pinned_text(self) -> None:
         self.assertEqual(
@@ -648,7 +656,7 @@ class InventedRulesTest(SimpleTestCase):
         with seated_equipment_catalog(UNLIKE_THE_DEFAULT_CATALOG):
             equipment = engine.section_equipment()
         for sentence in (
-            "### Weapons (damage; minimum STR; class; notes)\n"
+            "### Weapons (damage; minimum STR; class; length; notes)\n"
             "Glaive 2d4+1 (9, Flexible / Snare, both hands; Reach.). In a "
             "missile weapon's notes, a number with no attribute named is adjDEX.\n",
             "### Armor and Shields (stops; DEX penalty)\n"
@@ -1468,13 +1476,16 @@ class SchoolsLineFollowsTheTableTest(SimpleTestCase):
 
 #: The engine's constants the prompt states (#167), each unlike the engine's
 #: own value, by its name in :mod:`gm.engine`.
-INVENTED_ENGINE_NUMBERS: dict[str, int] = {
+INVENTED_ENGINE_NUMBERS: dict[str, int | str] = {
     "SIDE_HEX_BONUS": 3,
     "REAR_HEX_BONUS": 5,
     "HTH_TO_HIT_BONUS": 7,
     "RANGE_ZERO_TO_HIT": -6,
     "DEFEND_DODGE_TN_BONUS": 9,
     "DODGE_DEX_CHECK_PENALTY": 11,
+    "WEAPON_PARRY_TN_PER_LEVEL": 2,
+    "WEAPON_PARRY_TN_MOST": 12,
+    "AIM_DICE": "5d4",
     "MINOR_INJURY_ROLL_PENALTY": -3,
     "SEVERE_INJURY_ROLL_PENALTY": -8,
     "SPRINT_FATIGUE_COST": 8,
@@ -1529,7 +1540,7 @@ class EngineNumbersTest(SimpleTestCase):
             "higher adjDEX)\n2. Actions: adjusted DEX order (high to low)\n\n"
             "### Attack Rolls",
             "Side hex +3; rear hex +5; pole weapon",
-            "hand-to-hand +7 for both, with bare hands or a dagger.",
+            "hand-to-hand +7 for both, with bare hands or a short weapon.",
             "Thrown weapons −3 per hex of range.",
             "Missiles: 0-2 megahexes 0, 3-5 −1, 6-8 −2, 9-11 −3, then −1 per "
             "further 3 megahexes. (Armour",
@@ -1537,12 +1548,51 @@ class EngineNumbersTest(SimpleTestCase):
             "Fatigue/turn, no action);",
             "Slow walk up to 1 hex (may cast,",
             "adds +9 to your own Target Number",
-            "a Dodge also takes 11 off the DEX a spell is aimed at you with.",
-            "both then get +7 to hit with bare hands or a dagger.",
-            "at range zero, −6 to hit and without the hand-to-hand bonus;",
+            "A Dodge also takes 11 off the DEX a spell is aimed at you with; a "
+            "Defend with a melee weapon in hand adds +2 a level of Weapon Parry, "
+            "up to +12.",
+            "Short, or bare hands: +7 to hit. Medium: −6. Long: it can't strike",
+            "Aim roll: 5d4 ≤ DEX.",
         ):
             with self.subTest(sentence=sentence):
                 self.assertIn(sentence, combat)
+
+    def test_the_spells_numbers_are_the_engines(self) -> None:
+        """#368: how a burst spreads, and what Heal and Shield give."""
+        ball = replace(
+            SPELLS["fire_ball"],
+            burst=BurstRules(
+                edge_divisor=3,
+                edge_radius=2,
+                scatter_dice="1d6",
+                miss_bands=(MissBand(1, 2), MissBand(5, 4)),
+            ),
+        )
+        invented = {
+            "ball": ball,
+            "heal": replace(SPELLS["heal"], damage="4d4", body_when_strong=6),
+            "shield": replace(SPELLS["shield"], tn_bonus=8, aim_penalty=9),
+        }
+        with patch.object(engine, "SPELLS", invented):
+            forget_values_derived_from_rules()
+            combat = engine.section_combat()
+        for sentence in (
+            "A Ball bursts where it lands, hit or miss:",
+            "and 1/3 of it (round down, then each one's stops) everyone within 2 "
+            "hexes. Missing the aim roll by 1-4 lands it 2 hexes away, 5+ 4, 1d6 "
+            "for the way: east,",
+            "Heal: 4d4 Fatigue, and 6 Body too on a strong casting roll.",
+            "Shield: +8 TN, and 9 off the DEX a spell is aimed at its wearer with;",
+        ):
+            with self.subTest(sentence=sentence):
+                self.assertIn(sentence, combat)
+
+    def test_one_sentence_tells_every_elements_burst(self) -> None:
+        """Every spell that bursts is a Ball, and all of them burst alike."""
+        bursting = [spell for spell in SPELLS.values() if spell.burst is not None]
+        self.assertEqual({spell.name.split()[-1] for spell in bursting}, {"Ball"})
+        self.assertEqual(len({spell.burst for spell in bursting}), 1)
+        self.assertEqual(engine.section_combat().count("bursts where it lands"), 1)
 
     def test_the_core_section_states_the_injury_bands_edge(self) -> None:
         self.assertIn(
