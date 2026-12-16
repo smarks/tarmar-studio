@@ -4358,6 +4358,10 @@ if (typeof module !== 'undefined' && module.exports) {
             control.classList.add(LED_TO_CLASS);
             control.focus();
             uncover(control, covers());
+            // Whom the spell would strike is read with the button that casts
+            // it. With large text in a small window it is not kept beside it.
+            const said = castReady() && panel.querySelector('.turn-cast-said');
+            if (said && !inWindow(said)) { said.scrollIntoView({ block: 'start' }); }
         }
 
         /** Bring how the battle came out on screen and put focus on it (#366). */
@@ -4372,6 +4376,7 @@ if (typeof module !== 'undefined' && module.exports) {
             return [
                 { node: pinned, edge: 'top' },
                 { node: panel && panel.querySelector('.turn-footer'), edge: 'bottom' },
+                { node: panel && panel.querySelector('.turn-confirm'), edge: 'bottom' },
                 { node: menuReturn, edge: 'bottom' },
             ];
         }
