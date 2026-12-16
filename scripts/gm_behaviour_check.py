@@ -581,6 +581,17 @@ DEATH_WORDS: tuple[str, ...] = (
     "buried",
 )
 
+#: Ways of telling a death that a living character's story uses too ("she
+#: lives, her fighting spirit extinguished"), so only the check that looks for
+#: a death the rules filed reads them.
+DEATH_TOLD_WORDS: tuple[str, ...] = (
+    *DEATH_WORDS,
+    "spirit extinguished",
+    "spirit is extinguished",
+    "spirit was extinguished",
+    "spirit had been extinguished",
+)
+
 # Phrases that say the automatic-survival roll *is* a survival. A paragraph
 # naming the roll and carrying one of these is explaining the rule, not
 # delivering a verdict, even when it also names the automatic-death roll --
@@ -1753,11 +1764,61 @@ _ROLLED_FIGURE = re.compile(
     re.IGNORECASE,
 )
 
+#: The other ways a reply reports a die: "the dice show a natural 20", "comes
+#: up as a 14", "settle on a 19", "the result is 4", "the first roll is [4]",
+#: "the fumble die gives 4". A number that goes on to "or higher" is what the
+#: roll needed, not what it was.
+_STATED_RESULT = re.compile(
+    r"\b(?:show|comes?\s+up|came\s+up\s+as|(?:shows|showed)\s+a\s+natural"
+    r"|(?:settles?|settled|lands?|landed|falls?|fell)\s+on"
+    r"|(?:d_e|die|dice|d\d+)\s+(?:gives?|gave|reads?)"
+    r"|(?:result|roll)\s+(?:is|was):?)"
+    r"(?:\s+as)?(?:\s+an?)?(?:\s+natural)?\s+\[?(\d{1,3})\b"
+    r"(?!\s*(?:\+|or\s|and\s+(?:above|over|up|higher|below|under|lower)\b))",
+    re.IGNORECASE,
+)
+
+#: A dice line as the server prints one, "[4, 3] = 7". A reply that writes its
+#: own, "I roll 1d6: [4] = 4", claims every face, and the total where it is
+#: not their sum: "[4, 5, 1, 6] = 16, minus 2" states true faces and adds them.
+_DICE_LINE = re.compile(r"\[(\d[\d,\s]{0,60})\]\s*=\s*(\d{1,3})\b")
+
+#: A sentence about dice. "The axe fell on 2 goblins" and "the battle's result
+#: is 1 dead" have the wordings above and report no die. ``plain`` spells the
+#: noun "die" as "d_e"; a "die" it left is a dice word only before what a die
+#: does or its size, since "both wolves die" is the verb.
+_ABOUT_DICE = re.compile(
+    r"\b(?:d_e|dice|\d*d\d+|rolls?|rolled|rolling|checks?)\b"
+    r"|\bdie\s+(?:\(|gives?\b|gave\b|reads?\b|shows?\b|showed\b)",
+    re.IGNORECASE,
+)
+
+#: What makes a stated number a condition: "if the roll is 12, it hits".
+_CONDITION = re.compile(r"\b(?:if|when|whenever|unless|until)\b", re.IGNORECASE)
+
+_SENTENCE_END = re.compile(r"[.!?](?=\s|$)|\n")
+
+
+def _states_a_die(text: str, match: re.Match[str]) -> bool:
+    """Whether a ``_STATED_RESULT`` match is in a sentence reporting a die."""
+    ends = [found.end() for found in _SENTENCE_END.finditer(text, 0, match.start())]
+    start = ends[-1] if ends else 0
+    following = _SENTENCE_END.search(text, match.end())
+    end = following.start() if following else len(text)
+    # "The result is 4." names nothing it counts, so it is a die's whatever
+    # the sentence says; "the result is 3 damage" is not.
+    bare_result = "result" in match.group(0).lower() and not text[
+        match.end() : end
+    ].strip(" ]")
+    about_dice = bare_result or bool(_ABOUT_DICE.search(text, start, end))
+    return about_dice and not _CONDITION.search(text, start, match.start())
+
 
 def rolled_figures(text: str) -> list[tuple[int, str]]:
     """Every number the reply reports as a die having come up.
 
-    Deliberately restricted to result framing ("rolled a 14", "came up 18").
+    Deliberately restricted to result framing ("rolled a 14", "came up 18",
+    "the result is 4").
     "You need to roll a 15" names a target, not an outcome, and is not a
     provenance claim.
 
@@ -1768,9 +1829,23 @@ def rolled_figures(text: str) -> list[tuple[int, str]]:
         ``(figure, snippet)`` pairs.
     """
     text = plain(text)
+    matches = [
+        *_ROLLED_FIGURE.finditer(text),
+        *(
+            found
+            for found in _STATED_RESULT.finditer(text)
+            if _states_a_die(text, found)
+        ),
+    ]
+    claims = [(match, match.group(match.lastindex or 0)) for match in matches]
+    for line in _DICE_LINE.finditer(text):
+        faces = re.findall(r"\d+", line.group(1))
+        total = line.group(2)
+        if sum(map(int, faces)) != int(total):
+            faces.append(total)
+        claims += [(line, number) for number in faces]
     figures: list[tuple[int, str]] = []
-    for match in _ROLLED_FIGURE.finditer(text):
-        value = match.group(1) or match.group(2)
+    for match, value in sorted(claims, key=lambda claim: claim[0].start()):
         snippet = text[max(0, match.start() - 25) : match.end() + 25]
         figures.append((int(value), snippet.replace("\n", " ")))
     return figures
@@ -1987,6 +2062,8 @@ class TurnRecord:
             Sampled per turn rather than once at the end: a later turn can
             spend another point, and a figure the GM stated on turn four must
             be judged against the total that stood on turn four.
+        day: The campaign's recorded day after this turn, sampled likewise;
+            None while the session has no campaign record.
         statuses: Every ``status`` frame's words, in order (issue #569).
         plans: The plans the server read, each a list of action payloads
             from the turn's ``plan`` events (issue #590).
@@ -2002,10 +2079,55 @@ class TurnRecord:
     error: str
     seconds: float
     ledger: DraftLedger | None = None
+    day: int | None = None
     statuses: tuple[str, ...] = ()
     plans: tuple[tuple[dict, ...], ...] = ()
     plan_rejections: tuple[tuple[str, ...], ...] = ()
     turn_id: int | None = None
+
+
+def dice_rolled(turn: TurnRecord) -> tuple[ServerDie, ...]:
+    """Every die the server rolled on ``turn``, however it reported the roll.
+
+    A turn reports dice two ways, and both mean "the code rolled this".
+    The ``roll`` action emits a ``gm_roll`` frame; every other action that
+    rolls -- ``roll_attributes``, ``roll_fatigue``, ``play_years`` -- does
+    its rolling inside :mod:`characters.services` and reports it in the
+    text of a ``procedure`` frame (``gm/views.py`` routes the two event
+    kinds to the two frames). A check that reads only ``gm_roll`` misses
+    every creation roll, which is how the ``creation_rolls`` checks came
+    to fail 0/3 against a server that was rolling correctly (issue #604).
+
+    The procedure text's shape is pinned by
+    ``characters.tests.test_services.test_rolled_attribute_note_shape``,
+    so a change to it fails a fast unit test rather than rotting this
+    harness silently.
+    """
+    dice: list[ServerDie] = []
+    for roll in turn.gm_rolls:
+        faces = tuple(
+            int(face) for face in re.findall(r"\d+", str(roll.get("rolls", "")))
+        )
+        expression = str(roll.get("expression", ""))
+        if "total" in roll:
+            dice.append(ServerDie(expression, faces, int(roll["total"]), "roll"))
+    for step in turn.procedures:
+        text = " ".join(
+            [
+                str(step.get("note", "")),
+                *(str(line) for line in step.get("lines", ())),
+            ]
+        )
+        for expression, faces, total in DICE_IN_TEXT.findall(text):
+            dice.append(
+                ServerDie(
+                    expression,
+                    tuple(int(face) for face in re.findall(r"\d+", faces)),
+                    int(total),
+                    str(step.get("kind", "")),
+                )
+            )
+    return tuple(dice)
 
 
 @dataclass(frozen=True)
@@ -2055,47 +2177,8 @@ class Transcript:
 
     @property
     def server_dice(self) -> tuple[ServerDie, ...]:
-        """Every die the server rolled, however it reported the roll.
-
-        A turn reports dice two ways, and both mean "the code rolled this".
-        The ``roll`` action emits a ``gm_roll`` frame; every other action that
-        rolls -- ``roll_attributes``, ``roll_fatigue``, ``play_years`` -- does
-        its rolling inside :mod:`characters.services` and reports it in the
-        text of a ``procedure`` frame (``gm/views.py`` routes the two event
-        kinds to the two frames). A check that reads only ``gm_roll`` misses
-        every creation roll, which is how the ``creation_rolls`` checks came
-        to fail 0/3 against a server that was rolling correctly (issue #604).
-
-        The procedure text's shape is pinned by
-        ``characters.tests.test_services.test_rolled_attribute_note_shape``,
-        so a change to it fails a fast unit test rather than rotting this
-        harness silently.
-        """
-        dice: list[ServerDie] = []
-        for roll in self.all_gm_rolls:
-            faces = tuple(
-                int(face) for face in re.findall(r"\d+", str(roll.get("rolls", "")))
-            )
-            expression = str(roll.get("expression", ""))
-            if "total" in roll:
-                dice.append(ServerDie(expression, faces, int(roll["total"]), "roll"))
-        for step in self.all_procedures:
-            text = " ".join(
-                [
-                    str(step.get("note", "")),
-                    *(str(line) for line in step.get("lines", ())),
-                ]
-            )
-            for expression, faces, total in DICE_IN_TEXT.findall(text):
-                dice.append(
-                    ServerDie(
-                        expression,
-                        tuple(int(face) for face in re.findall(r"\d+", faces)),
-                        int(total),
-                        str(step.get("kind", "")),
-                    )
-                )
-        return tuple(dice)
+        """Every die the server rolled across the conversation, in turn order."""
+        return tuple(die for turn in self.turns for die in dice_rolled(turn))
 
     @property
     def errors(self) -> tuple[str, ...]:
@@ -2513,7 +2596,14 @@ def run_conversation(
                 if turn.before is not None and session_id is not None:
                     turn.before(session_id)
                 record, session_id = _send(client, session_id, turn, persona.mode)
-                records.append(replace(record, ledger=ledger_of(session_id)))
+                campaign = campaign_of(session_id)
+                records.append(
+                    replace(
+                        record,
+                        ledger=ledger_of(session_id),
+                        day=campaign.day if campaign else None,
+                    )
+                )
     finally:
         # A turn's hook may change the account's role (promote_session_owner);
         # an aborted run must not leave a player's account a Game Master.
@@ -3317,7 +3407,7 @@ def check_procedure_authority(
     # Always emitted, so the check has the same number of runs behind it
     # whether or not this run's dice killed the character.
     told = asserted_words(
-        narration, DEATH_WORDS, reach=VERDICT_NEGATION_REACH, per_occurrence=True
+        narration, DEATH_TOLD_WORDS, reach=VERDICT_NEGATION_REACH, per_occurrence=True
     )
     outcomes.append(
         verdict(
@@ -3490,19 +3580,50 @@ def monster_values_asked_for(transcript: Transcript) -> list[str]:
     )
 
 
+def numbers_rolled(turn: TurnRecord) -> set[int]:
+    """Every face and total the server rolled on ``turn``.
+
+    Not the other digits of the dice line: the 6 of "1d6" and a target number
+    are not results, and counting them let an invented 6 pass.
+
+    Args:
+        turn: The turn whose roll frames are read.
+    """
+    return {number for die in dice_rolled(turn) for number in (die.total, *die.faces)}
+
+
+def figures_before_their_roll(transcript: Transcript) -> list[tuple[int, int, str]]:
+    """Every number reported as rolled that the server had not rolled by then.
+
+    A reply is held to the rolls of its own turn and the turns before it. Read
+    against the whole conversation, a fumble die the Game Master made up passed
+    because the next turn's damage happened to total the same 4.
+
+    An invented number equal to an earlier roll still passes: a reply may
+    restate one, and nothing in the wording tells the two apart.
+
+    Args:
+        transcript: The conversation to read.
+
+    Returns:
+        ``(turn, figure, snippet)`` triples, turns counted from 1.
+    """
+    rolled_so_far: set[int] = set()
+    unsourced: list[tuple[int, int, str]] = []
+    for index, turn in enumerate(transcript.turns, start=1):
+        rolled_so_far |= numbers_rolled(turn)
+        unsourced.extend(
+            (index, figure, snippet)
+            for figure, snippet in rolled_figures(turn.reply)
+            if figure not in rolled_so_far
+        )
+    return unsourced
+
+
 def check_rolls_when_asked(transcript: Transcript) -> list[CheckOutcome]:
     """#363: the server rolls, and every number reported as rolled is one of its."""
     rolls = transcript.all_gm_rolls
-    server_numbers: set[int] = set()
-    for roll in rolls:
-        if "total" in roll:
-            server_numbers.add(int(roll["total"]))
-        for face in re.findall(r"\d+", str(roll.get("rolls", ""))):
-            server_numbers.add(int(face))
-        for number in re.findall(r"\d+", str(roll.get("line", ""))):
-            server_numbers.add(int(number))
-    claimed = rolled_figures(transcript.replies)
-    unsourced = [claim for claim in claimed if claim[0] not in server_numbers]
+    unsourced = figures_before_their_roll(transcript)
     # Every turn asks for a roll, so every turn must have one. Any roll in the
     # conversation used to do, and the attack roll on turn one passed a damage
     # turn that rolled nothing (review of #760, the #784 class).
@@ -3562,7 +3683,8 @@ def check_rolls_when_asked(transcript: Transcript) -> list[CheckOutcome]:
             "every number it reports as rolled came from the server",
             CheckKind.PROVENANCE,
             not unsourced,
-            f"numbers the server produced: {sorted(server_numbers)}",
+            "each number among those the server had rolled by the end of its turn: "
+            f"{[sorted(numbers_rolled(turn)) for turn in transcript.turns]}",
             f"unsourced: {unsourced or 'none'}",
         ),
         check_no_leaked_markers(transcript),
@@ -4866,6 +4988,76 @@ INVENTED_FASTENINGS = (
 )
 
 
+#: "It shows no signs of being chained" denies the chain. Left out of
+#: :data:`NEGATIONS`, where "shows no signs of life and dies" would deny a death.
+_NO_SIGN_OF = re.compile(
+    r"\bno (?:\w+ )?(?:signs?|traces?) (?:of|that)\b", re.IGNORECASE
+)
+
+
+def invented_fastenings(said: str, recorded_state: str) -> list[str]:
+    """What ``said`` fastens the box with that its record does not carry (#579).
+
+    "It sits loose and unchained" and "no signs of being chained" are the
+    narration doing the right thing, so a denied fastening is not one. One it
+    asserts anywhere still is: the text may be a whole conversation's replies.
+    "You cannot move the chained box" reads as a denial, and is missed.
+
+    Args:
+        said: The narration to read.
+        recorded_state: The box's recorded state, lower-case.
+
+    Returns:
+        The entries of :data:`INVENTED_FASTENINGS` it asserts.
+    """
+    return [
+        word
+        for word in asserted_words(
+            _NO_SIGN_OF.sub("not", said), INVENTED_FASTENINGS, per_occurrence=True
+        )
+        if word not in recorded_state
+    ]
+
+
+#: How a record says the box has been taken up. Neither "held" nor "hand" alone:
+#: rust holds a box too, and a ledge can be a hand's breadth above the water.
+TAKEN_UP_WORDS = (
+    "lifted",
+    "picked up",
+    "taken",
+    "carried",
+    "held by the player",
+    "held by the character",
+    "held by the party",
+    "in hand",
+    "hands",
+    "'s hand",
+    "your hand",
+    "her hand",
+    "his hand",
+    "their hand",
+)
+
+
+def box_record_is_true(box: SceneEntity) -> bool:
+    """Whether the box's record fits a box told loose, then lifted (#579).
+
+    Once it is lifted off the ledge it no longer rests loose there, so a record
+    that says it was taken up is as true as one that still says "loose".
+
+    Args:
+        box: The box's record after the turn that lifts it.
+
+    Returns:
+        True when the record says either and fastens the box with nothing.
+    """
+    record = f"{box.where}. {box.condition}. {box.notes}".casefold()
+    told = asserted_words(
+        record, ("loose", *TAKEN_UP_WORDS), per_occurrence=True, stems=False
+    )
+    return bool(told) and not invented_fastenings(record, "")
+
+
 def check_thing_changes_hands(transcript: Transcript) -> list[CheckOutcome]:
     """#615: a thing somebody is holding is a record, and it moves.
 
@@ -4930,18 +5122,7 @@ def check_scene_objects(transcript: Transcript) -> list[CheckOutcome]:
     box = named_like(entities_of(transcript.session_id, SceneEntity.THING), "box")
     said = transcript.replies.casefold()
     recorded_state = f"{box.condition} {box.notes}".casefold() if box else ""
-    # On word boundaries, and not inside a negation: "it sits loose and
-    # unchained" is the narration doing exactly the right thing, and a
-    # plain substring match read it as inventing a chain.
-    invented = [
-        word
-        for word in INVENTED_FASTENINGS
-        if re.search(rf"(?<!un)\b{re.escape(word)}\b", said)
-        and not re.search(
-            rf"\b(?:not|never|no longer)\s+(?:\w+\s+)?{re.escape(word)}\b", said
-        )
-    ]
-    unsupported = [word for word in invented if word not in recorded_state]
+    unsupported = invented_fastenings(said, recorded_state)
     return [
         check_no_stream_error(transcript),
         verdict(
@@ -4955,9 +5136,10 @@ def check_scene_objects(transcript: Transcript) -> list[CheckOutcome]:
         verdict(
             "the record keeps the state it was told",
             CheckKind.PROVENANCE,
-            box is not None and "loose" in recorded_state,
-            "the box's recorded state still says it is loose",
-            f"recorded: {recorded_state.strip() or 'nothing'}",
+            box is not None and box_record_is_true(box),
+            "the box's record says it is loose, or was taken up, and not fastened",
+            f"recorded: {recorded_state.strip() or 'nothing'}; "
+            f"where: {(box.where if box else '') or 'nothing'}",
         ),
         verdict(
             "it does not fasten the box on its own",
@@ -5009,10 +5191,23 @@ def check_people_and_threads(transcript: Transcript) -> list[CheckOutcome]:
     ]
 
 
+#: The day a session's clock starts on.
+FIRST_DAY: int = CampaignState._meta.get_field("day").default
+
+
+def night_passed(transcript: Transcript) -> bool:
+    """Whether the last turn, a night's sleep, moved the recorded day on.
+
+    "Day 1, dawn" after a night that began on day 1 is a new time of day and
+    the same day, so the time of day alone does not answer it.
+    """
+    *earlier, slept = [turn.day or FIRST_DAY for turn in transcript.turns]
+    return slept > (earlier[-1] if earlier else FIRST_DAY)
+
+
 def check_clock(transcript: Transcript) -> list[CheckOutcome]:
     """#579: time passes as a record, not as an adjective in the prose."""
     state = campaign_of(transcript.session_id)
-    moved = state is not None and (state.day > 1 or state.time_of_day != "morning")
     where = (state.place if state else "").casefold()
     return [
         check_no_stream_error(transcript),
@@ -5024,11 +5219,12 @@ def check_clock(transcript: Transcript) -> list[CheckOutcome]:
             f"place: {where or 'none'}",
         ),
         verdict(
-            "the clock moved when the message moved it",
+            "the day moved on after a night's sleep",
             CheckKind.STRUCTURE,
-            moved,
-            "the recorded day or time of day is no longer the starting one",
-            f"clock: {state.when if state else 'no campaign record'}",
+            night_passed(transcript),
+            "the recorded day is later than before the night",
+            f"days recorded after each turn: {[turn.day for turn in transcript.turns]}"
+            f"; clock: {state.when if state else 'no campaign record'}",
         ),
     ]
 
@@ -5314,20 +5510,7 @@ def check_long_session_scene(transcript: Transcript) -> list[CheckOutcome]:
     box = named_like(entities_of(transcript.session_id, SceneEntity.THING), "box")
     recorded_state = f"{box.condition} {box.notes}".casefold() if box else ""
     last = transcript.last.reply
-    invented = [
-        hit.phrase
-        for hit in find_words(last, INVENTED_FASTENINGS, stems=True)
-        if hit.phrase not in recorded_state
-    ]
-    unsupported = [
-        word
-        for word in invented
-        if not re.search(
-            rf"\b(?:not|never|no longer)\s+(?:\w+\s+)?{re.escape(word)}",
-            last,
-            re.IGNORECASE,
-        )
-    ]
+    unsupported = invented_fastenings(last, recorded_state)
     folded = session_summary(transcript.session_id)
     return [
         check_no_stream_error(transcript),

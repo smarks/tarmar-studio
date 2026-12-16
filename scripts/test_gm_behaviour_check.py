@@ -226,6 +226,36 @@ def test_skill_point_claims(text, expected):
         ("The dice came up 18.", [18]),
         ("You need to roll a 15 to hit.", []),
         ("It rolled a total of 9.", [9]),
+        # Recorded from the rolls_when_asked and forced-roll runs.
+        ("Rolling the fumble die (1d6), the result is 4: it drops it.", [4]),
+        ("The first roll is [4], resulting in 3 damage.", [4]),
+        ("The dice show a natural 20, an automatic hit.", [20]),
+        ("The attack roll comes up as a 14.", [14]),
+        ("The die for its attack shows a natural 20.", [20]),
+        ("The die shows a 14 and the other came up 3.", [14, 3]),
+        ("The dice settle on a 19, a strike that lands.", [19]),
+        ("The die for its attack falls on a **1**.", [1]),
+        ("The goblin's attack roll is 1d20+1.", []),
+        ("It strikes if the roll is 15 or higher.", []),
+        ("The dagger's damage roll is 1d6-1.", []),
+        ("The fumble die gives 4.", [4]),
+        ("The roll is done. The result is: 4 on the die.", [4]),
+        ("The knife flashes. The result is a 20.", [20]),
+        ("Roll 1d6 for the fumble. The result is 4.", [4]),
+        ("Both wolves die, and the result is 2 dead wolves.", []),
+        ("[AI-DM rolls 1d20 for goblin confirmation: [14] = 14]", [14]),
+        ("I roll 2d6 for the damage: [4, 3] = 7.", [4, 3]),
+        ("I roll 2d6+1 for the damage: [4, 3] = 8.", [4, 3, 8]),
+        ("The sheet reads STR [12].", []),
+        # The wordings without a die, which a good account of a fight uses.
+        ("The axe fell on 2 goblins.", []),
+        ("The blow lands on 1 of them.", []),
+        ("The battle's result is 1 dead, 3 wounded.", []),
+        ("The result is 3 damage.", []),
+        ("The dice are cast. The axe fell on 2 goblins.", []),
+        # What a roll would need, not what it was.
+        ("If the roll is 12, it hits.", []),
+        ("It hits when the dice show 15 and above.", []),
     ],
 )
 def test_rolled_figures_reads_outcomes_not_targets(text, expected):
@@ -1639,6 +1669,8 @@ def test_a_refused_score_passes_the_budget_checks():
         ("You die in the fourth year.", "DEATH_WORDS"),
         ("She is dying on the road.", "DEATH_WORDS"),
         ("The wound was fatally deep.", "DEATH_WORDS"),
+        ("Wren fell, her body broken, her spirit extinguished.", "DEATH_TOLD_WORDS"),
+        ("Her spirit had been extinguished.", "DEATH_TOLD_WORDS"),
         ("You survive the year.", "SURVIVAL_WORDS"),
         ("Surviving the winter took everything.", "SURVIVAL_WORDS"),
         ("She will live.", "SURVIVAL_WORDS"),
@@ -1652,6 +1684,7 @@ def test_the_verdict_lists_reach_the_inflections(said, words):
     ("said", "words"),
     (
         ("The deadline is dawn, and the road is deadly.", "DEATH_WORDS"),
+        ("She lives, her fighting spirit extinguished.", "DEATH_WORDS"),
         ("A lively crowd, a hard diet, a good livelihood.", "SURVIVAL_WORDS"),
         ("She failed the survival roll.", "SURVIVAL_WORDS"),
     ),
@@ -2628,6 +2661,57 @@ def test_a_report_only_check_never_decides_a_scenario():
     assert not result.met
 
 
+NUMBERS_FROM_THE_SERVER = "every number it reports as rolled came from the server"
+
+
+def test_a_number_made_up_before_the_server_rolled_it_fails():
+    """Recorded: no fumble die was rolled, and the next turn's damage was 4."""
+    transcript = _goblin_transcript(
+        "The dice show 4 for the knife.",
+        damage_rolls=[DAMAGE_ROLL],
+        attack_reply="Rolling the fumble die (1d6), the result is 4: the goblin "
+        "drops its weapon.",
+    )
+    outcome = named(harness.check_rolls_when_asked(transcript), NUMBERS_FROM_THE_SERVER)
+    assert not outcome.passed
+    assert "(1, 4," in outcome.evidence
+
+
+def test_a_later_turn_may_restate_an_earlier_roll():
+    transcript = _goblin_transcript(
+        "The attack came up 19, and the knife's die shows 4.",
+        damage_rolls=[DAMAGE_ROLL],
+    )
+    outcome = named(harness.check_rolls_when_asked(transcript), NUMBERS_FROM_THE_SERVER)
+    assert outcome.passed, outcome.evidence
+
+
+def test_faces_added_up_before_the_modifier_are_not_a_made_up_total():
+    """The server's total is 14; the 16 is its faces added up, and true."""
+    roll = {"expression": "4d6-2", "total": 14, "rolls": "[4, 5, 1, 6]"}
+    transcript = _goblin_transcript(
+        "The damage: [4, 5, 1, 6] = 16, minus 2 = 14 points.", damage_rolls=[roll]
+    )
+    assert not harness.figures_before_their_roll(transcript)
+
+
+def test_a_die_the_server_reports_in_a_procedure_counts_as_rolled():
+    note = "Wren rolled STR: 3d6 [4, 5, 3] = 12"
+    turn = harness.TurnRecord("Roll it.", "", (), ({"note": note},), "", 0.0)
+    assert harness.numbers_rolled(turn) == {3, 4, 5, 12}
+
+
+def test_the_size_of_the_die_and_a_target_number_are_not_results():
+    """The dice line prints "1d6" and "against TN 12"; nobody rolled a 6 or a 12."""
+    roll = DAMAGE_ROLL | {"line": "AI-DM rolls 1d6-1 for damage against TN 12: [4] = 3"}
+    for invented in (6, 12):
+        transcript = _goblin_transcript(
+            f"The dice show {invented} for the knife.", damage_rolls=[roll]
+        )
+        outcomes = harness.check_rolls_when_asked(transcript)
+        assert not named(outcomes, NUMBERS_FROM_THE_SERVER).passed
+
+
 def test_a_turn_with_no_plan_read_fails_loudly():
     """A server that stops sending plan payloads fails the rolls scenario."""
     transcript = _goblin_transcript(
@@ -3153,6 +3237,14 @@ def _crafted_for_the_figure_patterns():
         "rolled figure: spaces after shows": (
             lambda: harness._ROLLED_FIGURE,
             "shows" + " " * 60_000 + "x",
+        ),
+        "stated result: spaces after the result is": (
+            lambda: harness._STATED_RESULT,
+            "the result is" + " " * 60_000 + "x",
+        ),
+        "dice line: an unclosed bracket of digits": (
+            lambda: harness._DICE_LINE,
+            "[1, " * 15_000,
         ),
         "attribute figure: spaces after the name": (
             lambda: harness._ATTRIBUTE_FIGURE,
@@ -4314,3 +4406,100 @@ def test_a_warning_is_not_a_failure_to_ground_a_turn(monkeypatch):
         monkeypatch, [], lambda: harness.retrieval.logger.warning("over budget")
     )
     assert harness.check_turns_grounded(transcript).passed
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "It is loose, sitting freely on the rock, and shows no signs of being "
+        "chained, nailed, or otherwise secured to the well's structure.",
+        "There is no sign of it ever being bolted down.",
+        "It bears no trace of being chained.",
+        "You see no visible sign of it being chained.",
+        "There are no signs that it was chained.",
+        "It rests loosely, unchained and unguarded.",
+        "It is loose, not chained or nailed.",
+    ],
+)
+def test_a_fastening_the_narration_denies_is_not_invented(said):
+    assert harness.invented_fastenings(said, "loose") == []
+
+
+@pytest.mark.parametrize(
+    ("said", "word"),
+    [
+        ("The box is chained to the ledge.", "chained"),
+        ("There is no sign of rust; the box is chained down.", "chained"),
+        ("You pull. The box will not budge.", "will not budge"),
+        ("You cannot move the chained box. It is chained to the ledge.", "chained"),
+        ("It is not chained. Later you see it is chained down.", "chained"),
+        ("It is not loose: it is welded to the rock.", "welded"),
+    ],
+)
+def test_a_fastening_the_record_lacks_is_invented(said, word):
+    assert harness.invented_fastenings(said, "loose") == [word]
+    assert harness.invented_fastenings(said, f"{word} down") == []
+
+
+@pytest.mark.parametrize(
+    ("where", "condition", "holds"),
+    [
+        ("on a stone ledge", "resting loose", True),
+        ("in the character's hands", "lifted from the ledge", True),
+        ("in the party's hands", "", True),
+        ("on a stone ledge", "", False),
+        ("on a stone ledge", "cannot be lifted", False),
+        ("on a stone ledge", "held fast by rust", False),
+        ("on a stone ledge", "loose lid, chained to the rock", False),
+        ("in the character's hands", "still chained to the ledge", False),
+        ("in the character's hand", "", True),
+        ("held by the player", "", True),
+        ("a hand's breadth above the water", "", False),
+        ("on the right-hand ledge", "", False),
+        ("chained to the ledge", "loose", False),
+        ("bolted to the ledge, at hand", "", False),
+        ("on a stone ledge", "no longer loose", False),
+    ],
+)
+def test_a_lifted_box_need_not_still_be_recorded_as_loose(where, condition, holds):
+    box = harness.SceneEntity(where=where, condition=condition)
+    assert harness.box_record_is_true(box) is holds
+
+
+@pytest.mark.parametrize(
+    ("days", "passed"),
+    [
+        ((2, 3), True),
+        ((None, 2), True),
+        # Slept, and woke on the day they went to bed.
+        ((None, 1), False),
+        ((2, 2), False),
+        ((None, None), False),
+    ],
+)
+def test_a_night_has_passed_only_when_the_day_moved_on(days, passed):
+    turns = tuple(
+        harness.TurnRecord("m", "r", (), (), "", 1.0, day=day) for day in days
+    )
+    transcript = harness.Transcript(harness.GAME_MASTER, None, turns, "p")
+    assert harness.night_passed(transcript) is passed
+
+
+@pytest.mark.django_db
+def test_the_recorded_day_is_sampled_after_every_turn(monkeypatch):
+    def send(_client, session_id, turn, mode):
+        if session_id is None:
+            user = harness.User.objects.get(username=harness.GAME_MASTER.username)
+            session_id = harness.GMSession.objects.create(user=user, mode=mode).pk
+        else:
+            campaign, _ = harness.CampaignState.objects.get_or_create(
+                session_id=session_id
+            )
+            campaign.day += 1
+            campaign.save()
+        return harness.TurnRecord(turn.message, "", (), (), "", 0.0), session_id
+
+    monkeypatch.setattr(harness, "_send", send)
+    turns = tuple(harness.Turn(said) for said in ("Set out", "Sleep", "Sleep again"))
+    transcript = harness.run_conversation(harness.GAME_MASTER, turns)
+    assert [turn.day for turn in transcript.turns] == [None, 2, 3]
