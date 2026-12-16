@@ -1512,7 +1512,7 @@ When your Pool empties, you fall unconscious, and the magic begins consuming you
 
 ### Intervention
 
-Another mage can attempt to help a caster caught in Runaway—but this is not without risk. If the intervention fails, both mages are caught in the magical maelstrom.
+Another mage can attempt to help a caster caught in Runaway—but this is not without risk. If the intervention fails, both mages are caught in the magical maelstrom. Being hurt or off-balance counts against the helper just as it counts against a caster's own Anchor Roll.
 
 Those who intervene successfully earn deep gratitude. Those who try and fail… well, at least they tried.
 
