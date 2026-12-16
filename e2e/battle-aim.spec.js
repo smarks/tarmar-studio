@@ -236,7 +236,8 @@ test.describe('Aiming a spell from the board', () => {
         };
     }
 
-    /** The cast sent has both choices, and the log counts from the new hex. */
+    /** The cast sent has both choices, and the log, which prints the choice
+     * before the Shift, counts from the hex the caster will stand in. */
     async function expectCastFromTheShift({ page, battleId, figures, confirm }) {
         await confirmTurn(confirm);
         await expect(page.locator('#battle-turn')).toHaveText('1');
@@ -250,7 +251,7 @@ test.describe('Aiming a spell from the board', () => {
                 name: escaped(figures.wizard.name),
                 spell: 'Fire Ball',
                 at: escaped(said.hex_from.replace('{bearing}', '1 hex south-east')
-                    .replace('{origin}', said.from_them)),
+                    .replace('{origin}', said.from_them_moved)),
             }));
     }
 

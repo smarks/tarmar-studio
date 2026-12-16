@@ -712,22 +712,25 @@ stand = "{names} stand"
 lies = "{names} lies"
 lie = "{names} lie"
 # The caster's own hex, to the caster, to one who would move there before the
-# cast, and in the battle log.
+# cast, and in the battle log, which says their_moved_hex of one who will
+# first move there: it prints the choice before the move.
 your_own_hex = "your own hex"
 your_moved_hex = "the hex you would move to"
 their_own_hex = "their own hex"
+their_moved_hex = "the hex they will stand in"
 # Where a spell aimed at a hex goes, after "Aimed". at_hex is for one of the
 # hexes above. The others are for an empty hex: {bearing} is "1 hex north-east",
 # and one off the six lines is given by the two legs that reach it ("3 hexes
 # from you (2 north-east, 1 east)"). {origin} is from_you to the caster,
-# from_you_moved to one who would move before the cast, and from_them in the
-# battle log.
+# from_you_moved to one who would move before the cast, and in the battle log
+# from_them, or from_them_moved of one who will move before the cast.
 at_hex = "at {hex}"
 hex_from = "{bearing} of {origin}"
 hex_from_off_line = "{distance} from {origin} ({hexes} {direction}, {aside_hexes} {aside})"
 from_you = "you"
 from_you_moved = "where you would stand"
 from_them = "where they stand"
+from_them_moved = "where they will stand"
 # A spell that strikes one figure.
 strikes = "Strikes whoever is there when it lands: now, {names}."
 strikes_nobody = "Strikes whoever is there when it lands: now, nobody."

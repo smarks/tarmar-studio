@@ -91,6 +91,9 @@ class Told(Enum):
     CASTER_WHO_SHIFTS = auto()
     #: Everyone, in the log.
     EVERYONE = auto()
+    #: Everyone, of a caster who will first Shift to where the board read has
+    #: them. The log prints the choice before the Shift.
+    EVERYONE_BEFORE_THE_SHIFT = auto()
 
 
 def aim_payload(
@@ -231,6 +234,7 @@ def hex_name(
             Told.CASTER: said.your_own_hex,
             Told.CASTER_WHO_SHIFTS: said.your_moved_hex,
             Told.EVERYONE: said.their_own_hex,
+            Told.EVERYONE_BEFORE_THE_SHIFT: said.their_moved_hex,
         }[told]
         return said.own_hex_where.format(hex=own, who=who) if who else own
     where = profiles.tarmar_hex_bearing(actor.position, cell)
@@ -260,6 +264,7 @@ def aimed_where(
         Told.CASTER: said.from_you,
         Told.CASTER_WHO_SHIFTS: said.from_you_moved,
         Told.EVERYONE: said.from_them,
+        Told.EVERYONE_BEFORE_THE_SHIFT: said.from_them_moved,
     }[told]
     bearing = hexes.bearing(actor.position, cell)
     if bearing.aside is None or bearing.compass is not None:
@@ -272,6 +277,29 @@ def aimed_where(
         aside_hexes=bearing.aside_hexes,
         aside=bearing.aside,
     )
+
+
+def cast_aimed_where(
+    state: BattleState, actor: CombatantState, cast: Candidate, *, to_caster: bool
+) -> str:
+    """Where a chosen cast aimed at a hex goes (:func:`aimed_where`), counted
+    from the hex it is made from (:func:`cast_from`), or "" when it is aimed
+    at none.
+
+    Args:
+        state: The board, before any Shift chosen with the cast.
+        actor: The caster on it.
+        cast: The cast.
+        to_caster: Whether the caster reads it, and not everyone in the log.
+    """
+    if cast.target_hex is None:
+        return ""
+    board, caster = cast_from(state, actor, cast)
+    if caster is actor:
+        told = Told.CASTER if to_caster else Told.EVERYONE
+    else:
+        told = Told.CASTER_WHO_SHIFTS if to_caster else Told.EVERYONE_BEFORE_THE_SHIFT
+    return aimed_where(board, caster, cast.target_hex, told)
 
 
 def _area(

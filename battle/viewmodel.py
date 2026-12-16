@@ -79,7 +79,7 @@ from .engine.state import BattleState, CombatantState, WeaponLength
 from .magic_rules import loaded_spell, magic_rules
 from .persistence import CLASSIC_PROFILE, TARMAR_PROFILE
 from .spell_aim import Told, aimed_where
-from .wording import words
+from .wording import listed, words
 
 #: Pointy-top hexes — vertices up and down, rows offset. The Tarmar arena.
 POINTY = "pointy"
@@ -459,7 +459,7 @@ def _tarmar_contest(state: BattleState, combatant: CombatantState) -> dict | Non
     else:
         line = said.countered_times.format(spell=spell.name, times=contest.turns)
     if defenders:
-        line = said.countered_by.format(line=line, defenders=", ".join(defenders))
+        line = said.countered_by.format(line=line, defenders=listed(defenders))
     if contest.target_hex is not None:
         at = aimed_where(state, combatant, contest.target_hex, Told.EVERYONE)
         line = said.press_hex.format(line=line, at=at)

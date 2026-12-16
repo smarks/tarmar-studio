@@ -5,6 +5,7 @@ the page says of the cast before it is sent, and the log's line for the
 choice, is worked out with the caster in the hex they would cast from.
 """
 
+from django.db import transaction
 from django.test import SimpleTestCase
 from django.urls import reverse
 from tarmar_engine import movement, policy
@@ -23,7 +24,7 @@ from battle.tests.test_viewmodel import tarmar_combatant
 from common.test_helpers import BaseTestCase
 
 from .magic_fixtures import seated_rules
-from .rulings_words import with_fixed_words
+from .rulings_words import with_fixed_words, with_shipped_words
 from .test_log_lines import with_option_words
 from .test_spell_on_a_friend import HEALER
 
@@ -201,6 +202,34 @@ class PreviewAfterAShiftTest(SimpleTestCase):
         cast.destination = (1, 0)
         self.assertEqual(spell_aim.cast_from(state, actor, cast), (state, actor))
 
+    def test_a_chosen_cast_says_whose_hex_it_counts_from(self):
+        # The caster is told in the words they chose it by, and the log tells
+        # everyone else before the Shift is made.
+        refused = (1, 0)
+        for destination, cell, to_the_caster, to_everyone in (
+            (None, (0, 2), "from_you", "from_them"),
+            (SOUTH_EAST, (0, 2), "from_you_moved", "from_them_moved"),
+            (refused, (0, 2), "from_you", "from_them"),
+            (None, (0, 0), "your_own_hex", "their_own_hex"),
+            (SOUTH_EAST, SOUTH_EAST, "your_moved_hex", "their_moved_hex"),
+        ):
+            with self.subTest(destination=destination, cell=cell):
+                state = engaged_board()
+                actor = state.by_id(1)
+                [cast] = [
+                    option
+                    for option in turn_menu.player_menu(TARMAR_PROFILE, state, actor)
+                    if option.spell_key == "fire_ball" and not option.push_mana
+                ]
+                cast.destination = destination
+                cast.target_id, cast.target_hex = None, cell
+                described = turn_menu.describe(state, actor, cast, ai_choice=False)
+                self.assertIn(f"spell_aim.{to_the_caster} ", f"{described.plain} ")
+                self.assertTrue(
+                    described.aimed_at.endswith(f"spell_aim.{to_everyone}"),
+                    described.aimed_at,
+                )
+
 
 @with_fixed_words
 class ForecastAfterAShiftTest(SimpleTestCase):
@@ -326,20 +355,38 @@ class LogAfterAShiftTest(BaseTestCase):
         self.assertEqual(
             decision.play_line,
             "battle_log.cast_aimed spell_aim.hex_from 1 hex south-east"
-            f" spell_aim.from_them {self.seat.display_name} Fire Ball",
+            f" spell_aim.from_them_moved {self.seat.display_name} Fire Ball",
         )
-        # The engine's own working agrees, and with the line of the burst.
-        self.assertIn("Aimed 1 hex south-east of where they stand", decision.message)
+        # The engine's own working agrees. The log prints both before the
+        # Shift, and the line of the burst after it.
+        self.assertIn(
+            "Aimed 1 hex south-east of where they will stand", decision.message
+        )
         [burst] = [
             event for event in self.battle.events.all() if event.payload.get("burst")
         ]
         self.assertEqual(burst.payload["center"], [0, 2], "the cast did not land")
         self.assertIn("bursts 1 hex south-east of where they stand", burst.message)
 
+    @with_shipped_words
+    def test_the_log_and_the_engines_working_say_it_alike(self):
+        for cell, at in (
+            ((0, 2), "1 hex south-east of where they will stand"),
+            (SOUTH_EAST, "at the hex they will stand in"),
+        ):
+            with self.subTest(at), transaction.atomic():
+                decision = self.cast(
+                    destination=list(SOUTH_EAST), target_hex=list(cell)
+                )
+                self.assertIn(f"aimed {at}", decision.play_line)
+                self.assertIn(f"Aimed {at}", decision.message)
+                transaction.set_rollback(True)
+            self.battle.refresh_from_db()
+
     @with_option_words
     def test_with_no_shift_it_counts_from_where_they_stand(self):
         decision = self.cast()
-        self.assertIn("2 hexes south-east", decision.play_line)
+        self.assertIn("2 hexes south-east spell_aim.from_them ", decision.play_line)
         self.assertIn("2 hexes south-east", decision.message)
 
     def test_what_the_page_foretold_is_what_the_burst_does(self):

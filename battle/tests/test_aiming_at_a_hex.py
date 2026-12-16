@@ -28,7 +28,7 @@ from common.test_helpers import BaseTestCase
 
 from .fixed_refusals import with_fixed_refusals
 from .magic_fixtures import seated_rules
-from .rulings_words import with_fixed_words
+from .rulings_words import with_fixed_words, with_shipped_words
 from .test_log_lines import with_option_words
 from .test_spell_on_a_friend import CAST, HEALER
 
@@ -310,6 +310,14 @@ class AimedHexWordsTest(SimpleTestCase):
             pressed.plain,
             "tarmar_menu.press_again_hex"
             " spell_aim.hex_from 2 hexes north-east spell_aim.from_you Fire Missile",
+        )
+
+    @with_shipped_words
+    def test_the_contest_card_joins_those_who_countered_it_as_the_log_does(self):
+        contest = ContestState("fire_missile", 3, [3, 2], 1)
+        view = tarmar_view(self.board(contest=contest), next_sequence=1)
+        self.assertIn(
+            "countered once by Ebba and Bram", view["combatants"][0]["contest"]["line"]
         )
 
     def test_the_contest_card_says_what_casts_it_again(self):

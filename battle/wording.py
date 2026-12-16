@@ -611,6 +611,7 @@ class SpellAimWords:
     your_own_hex: str = sentence()
     your_moved_hex: str = sentence()
     their_own_hex: str = sentence()
+    their_moved_hex: str = sentence()
     at_hex: str = sentence("hex", required=("hex",))
     hex_from: str = sentence("bearing", "origin", required=("bearing",))
     hex_from_off_line: str = sentence(
@@ -625,6 +626,7 @@ class SpellAimWords:
     from_you: str = sentence()
     from_you_moved: str = sentence()
     from_them: str = sentence()
+    from_them_moved: str = sentence()
     stands: str = sentence("names", required=("names",))
     stand: str = sentence("names", required=("names",))
     lies: str = sentence("names", required=("names",))
