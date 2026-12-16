@@ -1801,9 +1801,10 @@ if (typeof module !== 'undefined' && module.exports) {
      * @param {object} split - the menu's castings (:func:`splitCastCandidates`)
      * @returns {Array<{key: string, spell: object, offers: Array<{key: string,
      *     target: object, plain: object|undefined, pushes: object[],
-     *     borrows: object[], entries: object[]}>}>} each target's cast paid
-     *     from the pool, if the menu has one, its pushed and borrowing
-     *     copies, and all of them
+     *     borrows: object[], entries: object[], onMenu: object|undefined}>}>}
+     *     each target's cast paid from the pool, if the menu has one, its
+     *     pushed and borrowing copies, and all of them; and one the menu has
+     *     at that target, though the Shift picked may leave them behind
      */
     function castRows(magic, split) {
         const recipe = castingsByKey(split);
@@ -1820,9 +1821,11 @@ if (typeof module !== 'undefined' && module.exports) {
                 const pushes = (plain && castings.pushes.get(key)) || [];
                 // Nobody the Shift leaves behind may be named, however it is
                 // paid for (:func:`pauseFrom`).
-                const borrows = (!target.left_behind && castings.borrows.get(key)) || [];
+                const allBorrows = castings.borrows.get(key) || [];
+                const borrows = target.left_behind ? [] : allBorrows;
                 return {
                     key, target, plain, pushes, borrows,
+                    onMenu: castings.casts.get(key) || allBorrows[0],
                     entries: (plain ? [plain] : []).concat(pushes, borrows),
                 };
             }),
@@ -1903,14 +1906,32 @@ if (typeof module !== 'undefined' && module.exports) {
     const openOffers = (row) => row.offers.filter(({ entries }) => entries.length);
 
     /**
-     * The option of a spell's row that says which hexes its caster may Shift
-     * to first (``destinations``): any, since the Shift comes before the cast
-     * and is the same whomever it names. Null where there is none to choose.
+     * The hexes a spell's caster may Shift to first. A spell put on a friend
+     * may go only with a Shift to a hex beside them, so they are the named
+     * target's own; with none named, they are every target's, those the Shift
+     * already picked leaves behind included, so that another may be picked in
+     * its place.
+     *
+     * @param {object|undefined} row - one of :func:`castRows`
+     * @param {object} pick - :func:`castPickOf`
+     * @returns {{destinations: number[][], destination_bearings: string[]}|null}
+     *     as an option of the menu lists them, or null where there are none
      */
-    function shiftOption(row) {
-        const [offer] = row ? openOffers(row) : [];
-        const { candidate } = offer ? offer.entries[0] : {};
-        return candidate && (candidate.destinations || []).length ? candidate : null;
+    function shiftsOf(row, pick) {
+        if (!row) { return null; }
+        const named = openOffers(row).filter(({ key }) => key === pick.target);
+        const bearings = new Map();
+        (named.length ? named : row.offers).filter(({ onMenu }) => onMenu)
+            .forEach(({ onMenu: { candidate } }) => {
+                (candidate.destinations || []).forEach((hex) => {
+                    bearings.set(hexKey(hex), [hex, hexBearing(candidate, hex)]);
+                });
+            });
+        const hexes = Array.from(bearings.values());
+        return hexes.length ? {
+            destinations: hexes.map(([hex]) => hex),
+            destination_bearings: hexes.map(([, bearing]) => bearing),
+        } : null;
     }
 
     /**
@@ -1997,9 +2018,9 @@ if (typeof module !== 'undefined' && module.exports) {
     function castStillHeld(words, pause, held) {
         const { magic, candidates } = pause;
         const { destination: wanted = null, pick } = held;
-        const option = shiftOption(castRows(
+        const option = shiftsOf(castRows(
             magic, splitCastCandidates(candidates, magic)
-        ).find(({ key }) => key === pick.row));
+        ).find(({ key }) => key === pick.row), pick);
         const destination = wanted && option
             && option.destinations.some((hex) => sameHex(hex, wanted)) ? wanted : null;
         const still = aimStillHeld(
@@ -2348,7 +2369,7 @@ if (typeof module !== 'undefined' && module.exports) {
             }
             controls.appendChild(targets);
         }
-        if (takesHex && shiftOption(row)) {
+        if (takesHex && shiftsOf(row, pick)) {
             controls.appendChild(buildBoardControl(words, spell, opts));
         }
         const offer = offerOf(row, pick);
@@ -3402,7 +3423,7 @@ if (typeof module !== 'undefined' && module.exports) {
             ? casting.rows.find(({ key }) => key === casting.pick.row) : undefined;
         const selected = opts.selectedIndex == null
             ? null : pending.candidates[opts.selectedIndex];
-        const placing = openRow ? shiftOption(openRow) : selected;
+        const placing = openRow ? shiftsOf(openRow, casting.pick) : selected;
         if (placing && (placing.destinations || []).length
                 && (opts.destination || !aiming || opts.pickingShift)) {
             footer.appendChild(buildDestinationNote(placing, opts));
@@ -4506,9 +4527,8 @@ if (typeof module !== 'undefined' && module.exports) {
          * @param {boolean} aims - whether the spell is aimed on the board too
          */
         function drawnPicker(aims) {
-            const row = openRow();
             const picker = destinationPicker(
-                row ? shiftOption(row) : selectedCandidate(), destination, panelWords,
+                openRow() ? openShifts() : selectedCandidate(), destination, panelWords,
                 (hex) => {
                     const picked = sameHex(hex, destination) ? null : hex;
                     if (aims) {
@@ -4534,6 +4554,12 @@ if (typeof module !== 'undefined' && module.exports) {
             const casting = openCasting();
             const row = casting && casting.rows.find(({ key }) => key === casting.pick.row);
             return row || null;
+        }
+
+        /** The hexes the open spell's caster may Shift to first, or null. */
+        function openShifts() {
+            const casting = openCasting();
+            return casting && shiftsOf(openRow(), casting.pick);
         }
 
         /**
@@ -4765,8 +4791,7 @@ if (typeof module !== 'undefined' && module.exports) {
             // names and whatever mana goes in; any other option's with the
             // option.
             const keepShift = (wasOpen) => {
-                const row = wasOpen && openRow();
-                const option = row && shiftOption(row);
+                const option = wasOpen && openShifts();
                 if (!destination || !option
                         || !option.destinations.some((hex) => sameHex(hex, destination))) {
                     destination = null;

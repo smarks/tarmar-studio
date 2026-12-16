@@ -7726,6 +7726,70 @@ describe('aiming a spell with a Shift to choose (#365)', () => {
         expect(panel.querySelector('.turn-confirm').disabled).toBe(false);
     });
 
+    describe('where a friend may be cast on only from a hex beside them', () => {
+        /**
+         * A Shield for Bram (5), from 0,1 alone, or Cato (9), from -1,0
+         * alone, and not for Ivo, who has one up: the first target is closed.
+         */
+        function openShield() {
+            const page = mountAiming({
+                shifts: true,
+                change: ({ candidates, magic }) => {
+                    const onFriend = (id, hex) => ({
+                        ...candidates.find(({ spell_key: spell }) => spell === 'heal'),
+                        name: 'CAST SPELL shield', spell_key: 'shield', target_id: id,
+                        destinations: [hex], destination_bearings: [`${hex} off`],
+                    });
+                    candidates.push(onFriend(5, [0, 1]), onFriend(9, [-1, 0]));
+                    const target = (id, name, castable) => ({
+                        key: 'shield', name: 'Shield', target_id: id, target_name: name,
+                        cost: '1', note: '61%', castable, reason: castable ? '' : 'already up',
+                    });
+                    magic.casts.push(...castsFrom([
+                        target(4, 'Ivo', false), target(5, 'Bram', true), target(9, 'Cato', true),
+                    ]));
+                    magic.shifts['0,1'].left_behind = { 9: 'left behind' };
+                    magic.shifts['-1,0'].left_behind = { 5: 'left behind' };
+                },
+            });
+            openSpell(page.panel, 'Shield');
+            return page;
+        }
+        const offered = (arena) => Array.from(
+            arena.querySelectorAll('.arena-destination'), (hex) => hex.dataset.hex
+        ).sort();
+
+        test('the one named has the hexes beside them, and no other\'s', () => {
+            const { panel, arena } = openShield();
+            named(panel, 'Cato').click();
+            expect(offered(arena)).toEqual(['-1,0']);
+            expect(moving(panel)).toBe('turn_panel.pick_hex 1');
+            click(shiftHex(arena, '-1,0'));
+            expect(moving(panel)).toBe('turn_panel.moving_to -1,0 off');
+            expect(named(panel, 'Cato').getAttribute('aria-pressed')).toBe('true');
+            expect(lost(panel)).toEqual([]);
+            panel.querySelector('.turn-destination-clear').click();
+            named(panel, 'Bram').click();
+            expect(offered(arena)).toEqual(['0,1']);
+        });
+
+        test('with nobody named yet, every target\'s hexes may be picked', () => {
+            const { panel, arena } = openShield();
+            expect(offered(arena)).toEqual(['-1,0', '0,1']);
+            expect(moving(panel)).toBe('turn_panel.pick_hex 2');
+            click(shiftHex(arena, '0,1'));
+            expect(named(panel, 'Cato').disabled).toBe(true);
+            // Still both: the other is a change of mind away.
+            expect(offered(arena)).toEqual(['-1,0', '0,1']);
+            click(shiftHex(arena, '-1,0'));
+            expect(moving(panel)).toBe('turn_panel.moving_to -1,0 off');
+            expect(named(panel, 'Bram').disabled).toBe(true);
+            named(panel, 'Cato').click();
+            expect(moving(panel)).toBe('turn_panel.moving_to -1,0 off');
+            expect(offered(arena)).toEqual(['-1,0']);
+        });
+    });
+
     test('a friend it leaves behind may not be named by borrowing either', () => {
         const { panel, arena } = mountAiming({
             shifts: true,
