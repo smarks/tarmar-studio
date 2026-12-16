@@ -299,6 +299,7 @@ class TurnPanelWords:
     confirm: str = sentence()
     to_menu: str = sentence("name", required=("name",))
     to_cast: str = sentence("spell", required=("spell",))
+    to_cast_own_side: str = sentence()
     to_ai_choice: str = sentence("name", required=("name",))
     to_result: str = sentence()
     #: The roster card's hand-off of a saved character (#853,

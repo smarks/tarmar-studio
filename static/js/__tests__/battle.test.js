@@ -7264,7 +7264,7 @@ describe('aiming a spell (#365, #368)', () => {
         expect(menuReturn.textContent).toBe(toMenu);
         menuReturn.click();
         expect(document.activeElement).not.toBe(panel.querySelector('.turn-confirm'));
-        clickHex(0, 1);
+        clickHex(0, -2);
         expect(menuReturn.textContent).toBe('turn_panel.to_cast Ball');
         menuReturn.click();
         expect(document.activeElement).toBe(panel.querySelector('.turn-confirm'));
@@ -7390,6 +7390,16 @@ describe('aiming a spell (#365, #368)', () => {
             expect(document.activeElement).toBe(panel.querySelector('.turn-spell-group .turn-spell'));
             expect(scrolled).toBe(1500 - CLEARANCE);
         });
+    });
+
+    test('the way back says when the spell would strike its caster or a friend', () => {
+        const { panel, menuReturn, clickHex } = mountAiming();
+        openSpell(panel, 'Ball');
+        clickHex(0, 1);
+        expect(menuReturn.textContent)
+            .toBe('turn_panel.to_cast Ball turn_panel.to_cast_own_side');
+        clickHex(0, -2);
+        expect(menuReturn.textContent).toBe('turn_panel.to_cast Ball');
     });
 
     test('standing down takes the aim off the board', () => {

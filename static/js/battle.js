@@ -4535,7 +4535,8 @@ if (typeof module !== 'undefined' && module.exports) {
          * shows while the control that takes it, the awaited player's "Take
          * this action" or a runner's "Have the AI choose", is not wholly in
          * the window, whatever else of the menu is. With a spell ready to
-         * cast it says so (#365). Once the battle is over it says that and
+         * cast it says so, and whether that would strike the caster's own
+         * side (#365). Once the battle is over it says that and
          * leads to the result (#366), while who won is out of sight and no
          * Advance button in the window says the same.
          */
@@ -4561,6 +4562,13 @@ if (typeof module !== 'undefined' && module.exports) {
                         yourMove() ? panelWords.to_menu : panelWords.to_ai_choice,
                         { name: pending.display_name }
                     );
+                const { landing } = (ready && openCasting().aiming) || {};
+                if (landing && landing.own) {
+                    const warning = document.createElement('span');
+                    warning.className = 'battle-menu-return-warning';
+                    warning.textContent = filledWords(panelWords.to_cast_own_side);
+                    menuReturn.append(' ', warning);
+                }
             }
         }
 

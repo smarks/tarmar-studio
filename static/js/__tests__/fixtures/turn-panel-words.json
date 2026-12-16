@@ -79,6 +79,7 @@
     "confirm": "turn_panel.confirm",
     "to_menu": "turn_panel.to_menu {name}",
     "to_cast": "turn_panel.to_cast {spell}",
+    "to_cast_own_side": "turn_panel.to_cast_own_side",
     "to_ai_choice": "turn_panel.to_ai_choice {name}",
     "to_result": "turn_panel.to_result",
     "take_for_owner": "turn_panel.take_for_owner",

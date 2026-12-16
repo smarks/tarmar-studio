@@ -20,9 +20,12 @@ const { startOn } = require('./two-fighters-board');
 const {
     trueMagicFacts, seedATrueMage, claimWithCharacter, placeTheMage,
 } = require('./true-magic');
+const { battleWord } = require('./rulings');
 const { FONTS, expectFont, inFont, wearFont } = require('./fonts');
 
 const PHONES = [{ width: 390, height: 844 }, { width: 844, height: 390 }];
+/** A hex beside the foe and nobody else (placeToAim). */
+const PAST_THE_FOE = [3, -2];
 /** Names that take what a spell would do onto as many lines as they come to. */
 const LONG_NAMES = {
     friend: 'Bartholomew of the Three Bridges, Sworn to Wend',
@@ -196,6 +199,16 @@ test.describe('What a player has chosen, on a phone', () => {
             await ball.row.click();
             await ball.aHex.click();
             await hexAt(BESIDE_ALL_THREE).click();
+            // The board may fill the window, so what leads back says there
+            // that the caster and a friend would be struck, and not once
+            // only the foe would be.
+            const warning = page.locator('#menu-return .battle-menu-return-warning');
+            await expect(warning).toHaveText(battleWord('turn_panel', 'to_cast_own_side'));
+            expect(await whollyOnScreen(warning)).toBe(true);
+            await hexAt(PAST_THE_FOE).click();
+            await expect(warning).toHaveCount(0);
+            await hexAt(BESIDE_ALL_THREE).click();
+            await expect(warning).toBeVisible();
             await goBack();
 
             await ball.targets.first().click();

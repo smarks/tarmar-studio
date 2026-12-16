@@ -434,9 +434,8 @@ test.describe('Aiming a spell from the board', () => {
 
             // Back to the button that casts it, and what it would do beside it.
             const wayBack = page.locator('#menu-return');
-            await expect(wayBack).toHaveText(
-                menuLine(menuWords().panel.to_cast, { spell: 'Fire Ball' })
-            );
+            const { to_cast: toCast, to_cast_own_side: ownSide } = menuWords().panel;
+            await expect(wayBack).toHaveText(menuLine(`${toCast} ${ownSide}`, { spell: 'Fire Ball' }));
             await wayBack.click();
             await expect(confirm).toBeFocused();
             expect(await whollyOnScreen(confirm)).toBe(true);

@@ -424,6 +424,10 @@ confirm = "Take this action"
 to_menu = "Choose {name}'s action"
 # The button while they have a spell ready to cast: it leads to confirm above.
 to_cast = "Back to cast {spell}"
+# Beside to_cast while the spell, landing where it is aimed, would strike them
+# or somebody on their side: the board can fill a phone held sideways, with
+# the line that names whom out of sight.
+to_cast_own_side = "It would hit you or a friend"
 # The same button for whoever runs the battle while it waits on somebody else's
 # figure: it leads to ai_choose above.
 to_ai_choice = "Choose for {name}"
