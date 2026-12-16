@@ -1027,9 +1027,11 @@
     .may-pin ~ .battle-layout .battle-arena-panel {
         top: calc(var(--battle-pinned-height, 0px) + 0.75rem);
     }
-    /* Under the pinned block, with its heading above it and a margin below. */
+    /* Under the pinned block, with its heading above it and a margin below;
+       no taller than the log with its own heading, in any font, or its top
+       edge would stand behind the block. */
     .may-pin ~ .battle-layout #battle-arena {
-        max-height: min(68vh, 100vh - var(--battle-pinned-height, 0px) - var(--arena-beneath, 0rem) - 3.5rem);
+        max-height: min(68vh, 100vh - var(--battle-pinned-height, 0px) - var(--arena-beneath, 0rem) - 3.75rem);
     }
     /* The row of buttons that move an aim, and its margin, are beneath the
        board on a touch screen. */

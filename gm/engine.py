@@ -112,7 +112,6 @@ from characters.constants import (
 from characters.dice import format_height, roll_expression, roll_expression_record
 from characters.equipment import combine_movement_restrictions, list_gaits
 from characters.equipment_rules import (
-    MEDIUM_WEAPON,
     EncumbranceLevel,
     GaitRules,
     Weapon,
@@ -921,21 +920,17 @@ def _render_missile_range_fragment() -> str:
 
 
 def _render_miss_bands(bands: tuple[MissBand, ...]) -> str:
-    """How far a missed burst goes, by how much the roll missed: "by 1-3, it lands
-    1 hex away; by 4-6, 2 hexes; by 7 or more, 3 hexes"."""
+    """How far a missed burst goes, a line to each band of how much the roll
+    missed by: "- Missed by 1 to 3: 1 hex away"."""
     spans = [
-        _span_text(band.missed_by, following.missed_by - 1)
+        str(band.missed_by)
+        if following.missed_by == band.missed_by + 1
+        else f"{band.missed_by} to {following.missed_by - 1}"
         for band, following in itertools.pairwise(bands)
     ] + [f"{bands[-1].missed_by} or more"]
-    first, *rest = (
-        (f"by {span}", _hexes(band.hexes))
+    return "\n".join(
+        f"- Missed by {span}: {_hexes(band.hexes)} away"
         for span, band in zip(spans, bands, strict=True)
-    )
-    return "; ".join(
-        (
-            f"{first[0]}, it lands {first[1]} away",
-            *(f"{span}, {distance}" for span, distance in rest),
-        )
     )
 
 
@@ -972,9 +967,10 @@ def _render_bursts() -> str:
         f"A {kind} bursts where it lands, hit or miss. Its damage is rolled once: "
         "everyone in that hex takes it, friends and the caster too, and everyone in "
         f"the hexes around it{_burst_reach(burst.edge_radius)} takes "
-        f"1/{burst.edge_divisor}, rounded down. If the aim roll misses "
-        f"{_render_miss_bands(burst.miss_bands)}. Roll "
-        f"{burst.scatter_dice} for the direction: {directions}."
+        f"1/{burst.edge_divisor}, rounded down. If the aim roll misses, it lands "
+        "off its mark:\n"
+        f"{_render_miss_bands(burst.miss_bands)}\n"
+        f"Then roll {burst.scatter_dice} for the direction: {directions}."
         for kind, burst in bursts.items()
     )
 
@@ -1017,12 +1013,12 @@ def _render_aimed_and_shared_spells_fragment() -> str:
         "no help. These and True Magic workings go at a figure, never at a hex.\n"
         f"{heal.name} and {shield.name} go on the caster or a friend in an "
         "adjacent hex, conscious or not; if the friend has died or moved away by "
-        "then, the action is lost but no mana is spent. "
+        "then, the action is lost but no mana is spent. If the caster falls, a "
+        f"{shield.name} on a friend ends at once, even in the middle of a turn. "
         f"{heal.name}: {heal.damage} Fatigue, and {heal.body_when_strong} Body too "
         "on a casting roll that is strong or better. "
         f"{shield.name}: {signed(shield.tn_bonus)} TN, and {shield.aim_penalty} off "
-        "the DEX a spell is aimed at its wearer with; on a friend it ends at once "
-        "if its caster falls."
+        "the DEX a spell is aimed at its wearer with."
     )
 
 
@@ -1129,12 +1125,12 @@ def section_combat() -> str:
         "makes a free attack first (one a turn), unless down, held, in "
         "hand-to-hand already or not facing it, and any damage stops the step.\n"
         "In hand-to-hand a weapon's length decides. Short, or bare hands: "
-        f"{signed(HTH_TO_HIT_BONUS)} to hit. Medium: {signed(RANGE_ZERO_TO_HIT)}. "
-        "Long: it can't strike anyone or parry. To enter or grapple "
-        "(ATTEMPT HTH), to CHARGE ATTACK (HTH), which is a strike and not a grapple, "
-        "or to strike at "
-        f"{signed(HTH_TO_HIT_BONUS)} once inside, a figure holding a medium or long "
-        "weapon drops it, free, the same turn. SHEATHE WEAPON keeps it but "
+        f"{signed(HTH_TO_HIT_BONUS)} to hit. Medium: {signed(RANGE_ZERO_TO_HIT)} to hit, "
+        "and the figure keeps it. Long: it can't strike anyone or parry. A figure "
+        "holding a medium or long weapon drops it, free, the same turn, to enter or "
+        "grapple (ATTEMPT HTH), to CHARGE ATTACK (HTH), which is a strike and not a "
+        f"grapple, or to strike bare-handed at {signed(HTH_TO_HIT_BONUS)} once "
+        "inside. SHEATHE WEAPON keeps it but "
         "takes the action. Casting in hand-to-hand drops a weapon too, "
         "unless the spell needs no gestures. If an enemy gets inside before your "
         "action, a missile shot or a long weapon's attack you chose is lost, a "
@@ -2220,7 +2216,7 @@ def _render_weapon(weapon: Weapon) -> str:
         str(weapon.str_req) if weapon.str_req is not None else "—",
         str(weapon.weapon_class),
     ]
-    if weapon.length is not None and weapon.length != MEDIUM_WEAPON:
+    if weapon.length is not None:
         details.append(weapon.length)
     if weapon.two_handed:
         details.append("both hands")
@@ -2228,14 +2224,6 @@ def _render_weapon(weapon: Weapon) -> str:
         details.append("may be thrown")
     notes = f"; {weapon.notes}" if weapon.notes else ""
     return f"{weapon.name} {damage} ({', '.join(details)}{notes})"
-
-
-def _render_unsaid_lengths() -> str:
-    """What a weapon listed with no length is (#369): most are medium, so the
-    list says so once. Nothing under a canon that gives no lengths."""
-    if not any(weapon.length for weapon in equipment_catalog().weapons.values()):
-        return ""
-    return " No length given: medium, or none for a missile weapon."
 
 
 def _render_weapons_fragment() -> str:
@@ -2299,7 +2287,7 @@ def section_equipment() -> str:
         "gp/month; decent living 100 gp/month; bare daily survival about 3 "
         "silver, comfortable about 3 gp a day.\n\n"
         "### Weapons (damage; minimum STR; class; length; notes)\n"
-        f"{_render_weapons_fragment()}{_render_unsaid_lengths()} In a missile weapon's notes, a number "
+        f"{_render_weapons_fragment()} In a missile weapon's notes, a number "
         "with no attribute named is adjDEX.\n\n"
         "### Armor and Shields (stops; DEX penalty)\n"
         f"{_render_armour_fragment()} Beside a weapon that takes both hands a "
