@@ -68,6 +68,9 @@ test.describe('Aiming a spell on a small phone with the largest text', () => {
                 // What casts it is in sight beside them, and not over them.
                 expect(await whollyOnScreen(confirm)).toBe(true);
                 expect(await whollyOnScreen(ball.row)).toBe(true);
+                // Nothing is aimed yet, and the menu does not show through it.
+                await expect(confirm).toBeDisabled();
+                await expect(confirm).toHaveCSS('opacity', '1');
 
                 // To the board, where a hex and a button that moves the aim
                 // are on the screen with it.

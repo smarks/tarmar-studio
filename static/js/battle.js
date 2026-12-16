@@ -4178,8 +4178,8 @@ if (typeof module !== 'undefined' && module.exports) {
      * @param {Element} element
      * @param {Array<{node: (Element|null), edge: string}>} covers - what may
      *     stick, and whether to the window's 'top' or 'bottom'; it covers
-     *     nothing where battle.css leaves it in its place on the page, nor
-     *     what is inside it
+     *     nothing where battle.css leaves it in its place on the page or
+     *     gives it no box of its own, nor what is inside it
      */
     function uncover(element, covers) {
         covers.forEach(({ node, edge }) => {
@@ -4188,7 +4188,8 @@ if (typeof module !== 'undefined' && module.exports) {
             }
             const at = element.getBoundingClientRect();
             const cover = node.getBoundingClientRect();
-            if (at.top >= cover.bottom || at.bottom <= cover.top) { return; }
+            if (cover.bottom <= cover.top
+                    || at.top >= cover.bottom || at.bottom <= cover.top) { return; }
             window.scrollBy(0, edge === 'top'
                 ? at.top - cover.bottom - CLEARANCE
                 : at.bottom - cover.top + CLEARANCE);

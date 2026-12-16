@@ -914,13 +914,15 @@
     background: var(--colour-surface-warm);
 }
 
-/* Large text in a small window: what an aimed spell would do runs to more
-   lines than the window holds (.turn-cast-room), and kept to the bottom edge
-   it lay over the whole menu. There it is part of the menu, and only the
-   button that takes the choice keeps to the edge. The line beneath the board
-   is as long, so the buttons that move the aim come before it, next to the
-   board they move it on. */
-@media (max-width: 15em), (max-height: 20em) {
+/* Large text in a small window, or a very low one: what an aimed spell would
+   do runs to more lines than there is room for (.turn-cast-room), and kept to
+   the bottom edge it lay over the whole menu. There it is part of the menu,
+   and only the button that takes the choice keeps to the edge. The line
+   beneath the board is as long, so the buttons that move the aim come before
+   it, next to the board they move it on. A phone on its side at ordinary text
+   has room for those lines by the button, until the browser's own bars take
+   it. */
+@media (max-width: 15em), (max-width: 45em) and (max-height: 19em), (max-height: 12em) {
     .battle-pinned .turn-footer:has(.turn-cast-room) {
         display: contents;
     }
@@ -933,6 +935,14 @@
         z-index: 1;
         display: flex;
         width: fit-content;
+    }
+    /* The menu scrolls beneath it, so what it cannot do yet is said without
+       letting the menu's words show through. */
+    .turn-footer:has(.turn-cast-room) > .turn-confirm:disabled {
+        opacity: 1;
+        border-color: var(--colour-border-breadcrumb-link);
+        background: var(--colour-surface-warm);
+        color: var(--colour-ink-breadcrumb);
     }
     .arena-aim-steps {
         order: -1;

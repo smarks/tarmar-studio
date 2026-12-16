@@ -33,6 +33,14 @@ const { FONTS, expectFont, inFont, wearFont } = require('./fonts');
 
 const LAPTOP = { width: 1280, height: 720 };
 const PHONE = { width: 390, height: 844 };
+const PHONE_ON_ITS_SIDE = { width: 568, height: 320 };
+/** The same with the browser's own bars on the screen: too low for both. */
+const UNDER_THE_BROWSERS_BARS = { width: 568, height: 232 };
+/** Names that take the line of whom a spell would strike onto more lines. */
+const LONG_NAMES = {
+    friend: 'Bartholomew of the Three Bridges, Sworn to Wend',
+    foe: 'Marguerite Undershaw, Warden of the Lower Gates',
+};
 
 /**
  * The cast the battle's first turn recorded, the wizard's: nobody else on the
@@ -338,6 +346,51 @@ test.describe('Aiming a spell from the board', () => {
         await expectCastFromTheShift(aiming);
         await page.context().close();
     });
+
+    for (const font of FONTS) {
+        test(`on a phone on its side, the choices and whom it would strike are both in reach${inFont(font)}`, async ({ adminPage, browser }) => {
+            test.setTimeout(120000);
+            const aiming = await openToAim(adminPage, browser, 'E2E Aim sideways', {
+                names: LONG_NAMES,
+            });
+            const { page, panel, figures, ball, confirm, note, hexAt } = aiming;
+            await page.setViewportSize(PHONE_ON_ITS_SIDE);
+            await wearFont(page.context(), font);
+            await page.reload();
+            await expectFont(page, font);
+            await panel.locator('.turn-option-cast').click();
+            await ball.row.click();
+
+            // Each choice can be brought out above the line and its button.
+            const everyChoicePresses = async () => {
+                const choices = panel.locator('.turn-choices button:enabled');
+                expect(await choices.count()).toBeGreaterThan(5);
+                for (const choice of await choices.all()) {
+                    await choice.click({ trial: true, timeout: 5000 });
+                }
+            };
+            await everyChoicePresses();
+
+            await ball.aHex.click();
+            await hexAt(BESIDE_ALL_THREE).click();
+            const wayBack = page.locator('#menu-return');
+            await wayBack.click();
+            await expect(wayBack).toBeHidden();
+            await everyChoicePresses();
+            // And wherever the menu is, the warning is there with the button.
+            await ball.row.scrollIntoViewIfNeeded();
+            await expect(note).toHaveText(allThreeShare(figures));
+            await expect(note).toHaveClass(/is-own-side/);
+            expect(await whollyOnScreen(note)).toBe(true);
+            expect(await whollyOnScreen(confirm)).toBe(true);
+
+            // Lower still, the choices come first, and the button stays.
+            await page.setViewportSize(UNDER_THE_BROWSERS_BARS);
+            await everyChoicePresses();
+            expect(await whollyOnScreen(confirm)).toBe(true);
+            await page.context().close();
+        });
+    }
 
     // Where the board comes to rest turns on the height of all above it.
     for (const font of FONTS) {

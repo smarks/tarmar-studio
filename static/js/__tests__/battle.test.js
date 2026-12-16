@@ -4010,6 +4010,9 @@ describe('the menu is never out of reach (#359)', () => {
 
         afterEach(() => {
             moved.mockRestore();
+            // This page still hears the next one's keyboard: its block covers
+            // nothing there.
+            document.getElementById('battle-pinned').style.position = '';
             window.history.replaceState(null, '', window.location.pathname);
         });
 
@@ -4035,6 +4038,29 @@ describe('the menu is never out of reach (#359)', () => {
             await nextFrame();
             expect(moved).toHaveBeenCalledWith(0, 5 - 300 - 12);
         });
+    });
+
+    test('a footer with no box of its own lies over nothing', () => {
+        // As battle.css has it in a small window with a spell open: still
+        // "sticky", and at 0 to 0 as it is drawn through its parts.
+        const { panel } = mountWaitingPage(pendingFor(true));
+        const moved = jest.spyOn(window, 'scrollBy').mockImplementation(() => {});
+        const footer = panel.querySelector('.turn-footer');
+        footer.style.position = 'sticky';
+        const option = panel.querySelector('.turn-option');
+        option.getBoundingClientRect = () => ({ top: -0.4, bottom: 89.6 });
+        try {
+            footer.getBoundingClientRect = () => ({ top: 0, bottom: 0 });
+            option.focus();
+            expect(moved).not.toHaveBeenCalled();
+            option.blur();
+            // With a box over the option, it is brought out from behind it.
+            footer.getBoundingClientRect = () => ({ top: 60, bottom: 100 });
+            option.focus();
+            expect(moved).toHaveBeenCalledWith(0, 89.6 - 60 + 12);
+        } finally {
+            moved.mockRestore();
+        }
     });
 
     test('what an option does with a hex is read before the button that takes it', () => {
