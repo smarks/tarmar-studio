@@ -40,6 +40,7 @@ from .dice import (
     wealth_gives_coin,
 )
 from .equipment import (
+    STOPS_FIELD,
     barred_on_foot,
     board_can_fight_with,
     combine_movement_restrictions,
@@ -49,8 +50,10 @@ from .equipment import (
     get_armor_movement_restrictions,
     get_item,
     get_restrictive_armor_names,
+    get_shield_bonus,
     is_two_handed,
     is_worn_armour,
+    own_number,
 )
 from .equipment_rules import equipment_rules
 from .movement import compute_gaits
@@ -418,6 +421,35 @@ def validate_combat_log_size(value):
             f"Too many combat log entries ({len(value)}); "
             f"max is {MAX_COMBAT_LOG_ENTRIES}."
         )
+
+
+@dataclass(frozen=True)
+class BoardProtection:
+    """What a character wears and carries, as the battle board seats it (#373).
+
+    The shield is the one carried ready, whatever weapon is in hand: the
+    engine decides at each moment whether it counts beside that weapon, its
+    Target Number bonus, its stops and its DEX penalty together. The items'
+    own numbers and no modifier at all (issue #752): the engine has no place
+    for a weapon's to-hit or damage modifier, so reading the armour's and not
+    the weapon's made one character fight half-modified. A custom item's own
+    are the ones its owner typed (#845).
+
+    Attributes:
+        dexterity: Combat DEX with the armour's and the shield's penalty
+            taken off, or None while the character has no DEX.
+        stops: The armour's stops and the shield's.
+        shield_bonus: What the shield adds to the Target Number.
+        shield_stops: The shield's share of ``stops``.
+        shield_dex_penalty: The shield's share of what ``dexterity`` lost, 0
+            or less.
+    """
+
+    dexterity: int | None
+    stops: int
+    shield_bonus: int
+    shield_stops: int
+    shield_dex_penalty: int
 
 
 @dataclass(frozen=True)
@@ -2424,6 +2456,12 @@ class Character(models.Model):
         """
         if self.weapon_in_hand_is_two_handed:
             return None
+        return self._shield_carried_index
+
+    @property
+    def _shield_carried_index(self) -> int | None:
+        """The equipment index of the shield carried ready, or None: the one in
+        use, or the one that would be with the weapon in hand out of the way."""
         return self._held_index("shield")
 
     #: Why a carried shield is not the one in use, when the hand is the reason.
@@ -2445,67 +2483,101 @@ class Character(models.Model):
     def _sum_armor_field(
         self, base_field: str, mod_field: str, *, include_modifiers: bool = True
     ) -> int:
-        """Sum base+mod for a field across equipped armor and the shield in use.
+        """Sum base+mod for a field across equipped armor and the shield in use
+        (:attr:`shield_in_use_index`, issue #804)."""
+        return self._sum_armor_field_with(
+            self.shield_in_use_index,
+            base_field,
+            mod_field,
+            include_modifiers=include_modifiers,
+        )
+
+    def _sum_armor_field_with(
+        self,
+        shield_index: int | None,
+        base_field: str,
+        mod_field: str,
+        *,
+        include_modifiers: bool = True,
+    ) -> int:
+        """Sum base+mod for a field across equipped armor and one shield.
 
         Armour counts only when worn, equipped and out of the pack
-        (:func:`characters.equipment.is_worn_armour`, issue #869); a shield
-        only when it is the one in use (:attr:`shield_in_use_index`, issue #804). Custom items (no
-        catalog entry) use their stored base value.
+        (:func:`characters.equipment.is_worn_armour`, issue #869). Custom items
+        (no catalog entry) use their stored base value.
 
         Args:
+            shield_index: The equipment index of the one shield that counts,
+                or None for no shield.
             base_field: The item's own number, e.g. ``"stops"``.
             mod_field: The per-item modifier a Game Master may grant, e.g.
                 ``"stops_mod"`` (issue #752).
             include_modifiers: False sums the base numbers alone, which is
-                what the battle board seats (see :attr:`armor_stops_without_modifiers`).
+                what the battle board seats (see :class:`BoardProtection`).
         """
         if not self.equipment:
             return 0
-        shield_index = self.shield_in_use_index
         total = 0
         for index, item in enumerate(self.equipment):
             modifier = item.get(mod_field, 0) if include_modifiers else 0
-            item_data = get_item(item.get("item_id", ""))
-            category = item_data.get("category") if item_data else item.get("category")
+            category = self._item_category(item)
             if category == "armor" and not is_worn_armour(item):
                 continue
             if category == "shield" and index != shield_index:
                 continue
             if category not in ("armor", "shield"):
                 continue
-            # A custom item carries its own numbers.
-            base = (item_data or item).get(base_field, 0)
-            total += base + modifier
+            total += own_number(item, base_field) + modifier
         return total
 
     @property
-    def armor_stops_without_modifiers(self) -> int:
-        """Stops from equipped armour and shields, without item modifiers.
+    def board_protection(self) -> BoardProtection:
+        """What the battle board seats of the armour and the shield (#373)."""
+        shield_index = self._shield_carried_index
+        shield = None if shield_index is None else (self.equipment or [])[shield_index]
+        dexterity = self._board_dexterity_with(shield_index)
+        unshielded = self._board_dexterity_with(None)
+        return BoardProtection(
+            dexterity=dexterity,
+            stops=self._sum_armor_field_with(
+                shield_index, STOPS_FIELD, "stops_mod", include_modifiers=False
+            ),
+            shield_bonus=(
+                0 if shield is None else get_shield_bonus(shield.get("item_id", ""))
+            ),
+            shield_stops=0 if shield is None else own_number(shield, STOPS_FIELD),
+            # What DEX would be without the shield is what it goes back to, so
+            # a penalty that DEX was too low to pay in full is not repaid.
+            shield_dex_penalty=(
+                0 if dexterity is None or unshielded is None else dexterity - unshielded
+            ),
+        )
 
-        The battle board reads the items' own numbers and no modifier at all
-        (issue #752): the engine has no place for a weapon's to-hit or damage
-        modifier, so reading the armour's and not the weapon's made one
-        character fight half-modified. The rules give equipment no modifiers;
-        they are a Game Master's grant, which the sheet shows and applies.
-        "The items' own numbers" include a custom item's, which its owner
-        typed (#845).
+    def _board_dexterity_with(self, shield_index: int | None) -> int | None:
+        """Combat DEX under the armour worn and one shield, no modifiers.
+
+        Args:
+            shield_index: The equipment index of the shield, or None for none.
         """
-        return self._sum_armor_field("stops", "stops_mod", include_modifiers=False)
+        effective = self.effective_dexterity
+        if effective is None:
+            return None
+        penalty = self._sum_armor_field_with(
+            shield_index, "dex_penalty", "dex_mod", include_modifiers=False
+        )
+        return max(0, effective + penalty)
 
     @property
     def combat_dexterity_without_modifiers(self) -> int | None:
         """:attr:`combat_dexterity` with the armour's own DEX penalty only.
 
-        The battle board's DEX, for the reason
-        :attr:`armor_stops_without_modifiers` gives (issue #752).
+        Under the shield the sheet has in use. The battle board may fight with
+        another: it seats a weapon the sheet doesn't have in hand when it can't
+        seat that one, and the weapon may change, so it takes its DEX from
+        :attr:`board_protection` (#373). :class:`BoardProtection` says why no
+        modifier counts (issue #752).
         """
-        effective = self.effective_dexterity
-        if effective is None:
-            return None
-        penalty = self._sum_armor_field(
-            "dex_penalty", "dex_mod", include_modifiers=False
-        )
-        return max(0, effective + penalty)
+        return self._board_dexterity_with(self.shield_in_use_index)
 
     @property
     def armor_dex_penalty(self):
@@ -2515,7 +2587,7 @@ class Character(models.Model):
     @property
     def armor_stops(self):
         """Total stops from equipped armor and shields."""
-        return self._sum_armor_field("stops", "stops_mod")
+        return self._sum_armor_field(STOPS_FIELD, "stops_mod")
 
     def _sum_weapon_mod(self, mod_field: str) -> int:
         """A modifier of the weapon in hand, or 0 with none (issue #846).

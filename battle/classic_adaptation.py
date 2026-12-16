@@ -57,6 +57,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from . import policy
+from .engine.combat_math import stops_counted
 from .engine.state import CombatantState, WeaponState
 from .wording import words
 
@@ -401,10 +402,11 @@ def classic_figure(snapshot: CombatantState, *, position, facing: int):
     common = {
         "name": snapshot.name,
         "strength": strength,
-        "dexterity": max(MIN_CLASSIC_ATTRIBUTE, snapshot.dexterity),
+        # Without the shield's penalty when the figure takes none with it.
+        "dexterity": max(MIN_CLASSIC_ATTRIBUTE, snapshot.adjusted_dexterity),
         "side": classic_side(snapshot.team, snapshot.combatant_id),
         "intelligence": max(MIN_CLASSIC_ATTRIBUTE, snapshot.intelligence),
-        "armor": classic_armor(snapshot.armour_tier, snapshot.stops),
+        "armor": classic_armor(snapshot.armour_tier, stops_counted(snapshot)),
         "weapons": carried,
         "char_class": snapshot.archetype,
         "position": position,
@@ -421,7 +423,9 @@ def classic_figure(snapshot: CombatantState, *, position, facing: int):
     # the shield and readied weapon a wizard would have given up. Stripping
     # those for a figure that cannot cast would send it in unarmed.
     return Figure(
-        shield=classic_shield(snapshot.shield_bonus),
+        # Classic has no shield carried but out of use: one seated with a
+        # weapon that takes both hands comes in with none (#373).
+        shield=classic_shield(snapshot.shield_bonus if snapshot.shield_counts else 0),
         ready_weapon=weapon,
         **common,
     )

@@ -259,7 +259,7 @@ SEAT_FIELDS_WITHOUT_RULINGS: dict[str, str] = {
     "guest_key": "the guest who holds the seat, cleared by a release",
     "is_ready": "the holder's own lobby ready flag, cleared by a release",
     "snapshot_json": "the figure's engine snapshot, replaced by a claim",
-    "snapshot_additions_json": "the rest of that snapshot, which nothing writes yet",
+    "snapshot_additions_json": "the rest of that snapshot, replaced with it",
 }
 
 

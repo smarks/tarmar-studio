@@ -41,6 +41,7 @@ class CommonWords:
     and_word: str = sentence()
     or_word: str = sentence()
     unknown_figure: str = sentence()
+    spell_kept_by: str = sentence("spell", "caster", required=("spell", "caster"))
     undo_named: str = sentence("button", "line", required=("button", "line"))
 
 
@@ -98,7 +99,8 @@ class TarmarMenuWords:
     dodge: str = sentence("guards", required=("guards",))
     dodge_standing: str = sentence("line", "standing", required=("line", "standing"))
     dodge_toward: str = sentence("line", "aimed", required=("line",))
-    defend: str = sentence("guards", required=("guards",))
+    defend: str = sentence("bonus", "guards", required=("bonus", "guards"))
+    defend_parts: str = sentence("line", "parts", required=("line", "parts"))
     drop: str = sentence("gait", "hexes")
     leaves_hand: str = sentence("weapon")
     press_again: str = sentence("spell")
@@ -830,6 +832,15 @@ class QuickStartWords:
 
 
 @dataclass(frozen=True)
+class CardWords:
+    """A figure's card: what is said under a Shield of +0 (#373)."""
+
+    shield_of_stops_alone: str = sentence("stops")
+    shield_beside_two_hands: str = sentence("weapon")
+    shield_of_a_held_figure: str = sentence()
+
+
+@dataclass(frozen=True)
 class RulingsWording:
     """The whole file: one table per ruling, and the words they share."""
 
@@ -855,6 +866,7 @@ class RulingsWording:
     setup_help: SetupFieldWords
     lobby: LobbyWords
     quick_start: QuickStartWords
+    card: CardWords
 
 
 def load_rulings_wording(path: Path) -> RulingsWording:

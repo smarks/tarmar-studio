@@ -13,7 +13,7 @@ import hashlib
 import json
 import random
 from collections.abc import Callable, Collection, Mapping
-from dataclasses import asdict, dataclass, replace
+from dataclasses import dataclass, replace
 from types import SimpleNamespace
 from typing import Any, Concatenate
 
@@ -25,7 +25,7 @@ from tarmar_engine.magic import (
     MagicRules,
     casting_success_ceiling,
 )
-from tarmar_engine.spells import Spell
+from tarmar_engine.spells import SPELLS, Spell
 from tarmar_engine.weapons import missile_rate_from_note
 
 from accounts.models import User
@@ -42,7 +42,6 @@ from characters.equipment import (
     board_can_fight_with,
     get_armour_tier,
     get_item,
-    get_shield_bonus,
     is_mounted_only,
     is_worn_armour,
 )
@@ -56,7 +55,7 @@ from characters.models import (
 )
 from characters.services import FightReport, record_entry_into_play
 from characters.skills import glossary_skill_level
-from characters.weapon_skill import resolve_weapon_skill
+from characters.weapon_skill import WEAPON_PARRY_SKILL, resolve_weapon_skill
 from common.helpers import column_length
 from common.roles import GAME_MASTER
 
@@ -98,8 +97,11 @@ from .models import SEED_RANGE, Battle, BattleCombatant, BattleDraft, BattleEven
 from .persistence import (
     CLASSIC_PROFILE,
     PROFILE_CHOICES,
+    SEAT_SNAPSHOT_FIELDS,
     TARMAR_PROFILE,
     dump_state,
+    lobby_snapshot,
+    store_seat,
     tarmar_state,
 )
 from .profiles import EVENTS_SO_FAR_KEY, PAUSED_BOARD_KEY
@@ -231,6 +233,7 @@ def _catalog_weapon(item_id: str) -> WeaponState:
         is_missile=is_missile,
         is_thrown=bool(item_data.get("throwable")),
         hth_usable=item_id in HTH_WEAPON_IDS,
+        two_handed=bool(item_data.get("two_handed")),
         double_shot_dex=rate.double_shot_dex,
         reload_turns=rate.reload_turns,
         quick_reload_dex=rate.quick_reload_dex,
@@ -379,24 +382,6 @@ def _armour_tier(character: Character) -> str:
     return best
 
 
-def _shield_bonus(character: Character, weapon: WeaponState | None = None) -> int:
-    """TN bonus from the shield in use, the one the sheet counts (issue #804).
-
-    One shield, carried outside the pack, and none beside a two-handed
-    weapon: every shield in inventory used to count, stacked, even packed.
-    ``weapon`` is the one the board seats; when the weapon in hand is one
-    the board cannot seat and it falls back to a two-handed one, that one
-    takes the shield's hand (review of #846).
-    """
-    index = character.shield_in_use_index
-    if index is None:
-        return 0
-    if weapon is not None and weapon.item_id:
-        if (get_item(weapon.item_id) or {}).get("two_handed"):
-            return 0
-    return get_shield_bonus((character.equipment or [])[index].get("item_id", ""))
-
-
 def _channel_skill_levels(character: Character) -> dict[str, int]:
     """The general skills the canon's Channel rules read, at the record's levels.
 
@@ -458,8 +443,8 @@ def snapshot_character(
     # five attributes it does not cover, which are None for the same row
     # (issue #630) rather than the zeroes they used to read.
     strength = character.effective_strength
-    # The items' own numbers, no modifiers: the board reads all or none (#752).
-    dexterity = character.combat_dexterity_without_modifiers
+    protection = character.board_protection
+    dexterity = protection.dexterity
     intelligence = character.effective_intelligence
     wisdom = character.effective_wisdom
     constitution = character.effective_constitution
@@ -508,8 +493,16 @@ def snapshot_character(
         spare_weapons=list(arms.spare_weapons),
         weapon_skills=arms.weapon_skills,
         armour_tier=_armour_tier(character),
-        stops=character.armor_stops_without_modifiers,
-        shield_bonus=_shield_bonus(character, arms.weapon),
+        stops=protection.stops,
+        # The shield carried ready, whatever is in hand: the engine decides
+        # when it counts. A held figure loses its stops, and beside a weapon
+        # that takes both hands it gives and costs nothing (Spencer's rulings
+        # of 2026-12-15, #372 and #373).
+        shield_bonus=protection.shield_bonus,
+        shield_stops=protection.shield_stops,
+        shield_dex_penalty=protection.shield_dex_penalty,
+        # Weapon Parry adds to a Defend (Spencer's ruling of 2026-12-15, #372).
+        weapon_parry_level=glossary_skill_level(character.skills, WEAPON_PARRY_SKILL),
         move_walk=gaits.walk,
         move_jog=gaits.jog,
         move_run=gaits.run,
@@ -1044,8 +1037,8 @@ def create_battle(
         snapshot = snapshot_combatant(generated, combatant.id, position, facing)
         snapshot.team = combatant.team
         if is_lobby:
-            combatant.snapshot_json = asdict(snapshot)
-            combatant.save(update_fields=["snapshot_json"])
+            store_seat(combatant, snapshot)
+            combatant.save(update_fields=SEAT_SNAPSHOT_FIELDS)
         state.combatants.append(snapshot)
     for picked_index, character in enumerate(picked_characters):
         display_name = picked_names[picked_index]
@@ -1078,8 +1071,8 @@ def create_battle(
         )
         snapshot.team = combatant.team
         if is_lobby:
-            combatant.snapshot_json = asdict(snapshot)
-            combatant.save(update_fields=["snapshot_json"])
+            store_seat(combatant, snapshot)
+            combatant.save(update_fields=SEAT_SNAPSHOT_FIELDS)
         state.combatants.append(snapshot)
     for beast_index, (beast, display_name) in enumerate(
         zip(beasts, display_names, strict=True)
@@ -1096,8 +1089,8 @@ def create_battle(
         snapshot = snapshot_beast(beast, combatant.id, display_name, position, facing)
         snapshot.team = combatant.team
         if is_lobby:
-            combatant.snapshot_json = asdict(snapshot)
-            combatant.save(update_fields=["snapshot_json"])
+            store_seat(combatant, snapshot)
+            combatant.save(update_fields=SEAT_SNAPSHOT_FIELDS)
         state.combatants.append(snapshot)
     for seat_index in range(player_seats):
         BattleCombatant.objects.create(
@@ -1185,12 +1178,12 @@ def offered_plays(
     give a generated fighter or a beast to the AI or play it by hand. The
     maker's own character goes to the maker or the AI. In a Game Master's
     battle his player's character goes to its owner, to him, or to the AI,
-    its owner by default, which seats the owner when the battle starts. That
-    default is the coordinator's reading of #337 over the words of #252
-    ruling 3 (2026-12-13), and is Spencer's to confirm. In a player's battle another player's character fights only as a copy
-    and seats nobody (Spencer's #252 ruling 3): the AI plays it, or the
-    maker does, since a copy writes to no record. Whoever takes an open
-    place plays it, so an open place offers nothing.
+    its owner by default, which seats the owner when the battle starts:
+    Spencer's choice of 2026-12-15 (#252). In a player's battle another
+    player's character fights only as a copy and seats nobody (Spencer's
+    #252 ruling 3): the AI plays it, or the maker does, since a copy writes
+    to no record. Whoever takes an open place plays it, so an open place
+    offers nothing.
 
     Args:
         kind: The entry's ``kind``.
@@ -2015,8 +2008,7 @@ def claim_seat(
         # point at, and the snapshot below is the whole figure.
         seat.character = character if character.pk else None
         seat.display_name = display_name
-        seat.snapshot_json = asdict(snapshot)
-        seat.snapshot_additions_json = {}
+        store_seat(seat, snapshot)
         seat.is_saved_character = bool(character_id)
         seat.is_ready = False
         # A ruling made on the seat while it stood empty named no figure,
@@ -2070,8 +2062,7 @@ def release_seat(
         # for the figure: an empty seat has nobody to play it, and goes back
         # to the AI until somebody claims it (#308, #211, #337).
         changed = _drop_seat_rulings(battle, seat)
-        seat.snapshot_json = {}
-        seat.snapshot_additions_json = {}
+        store_seat(seat, None)
         seat.display_name = _display_name_for(
             battle, words().services.open_seat.format(number=rank + 1)
         )
@@ -2236,7 +2227,9 @@ def _start_locked(battle: Battle) -> Battle:
         entry["q"], entry["r"] = position
         entry["facing"] = hexes.direction_towards(position, (0, 0))
         entries.append(entry)
-    state = tarmar_state({"arena_radius": arena_radius, "combatants": entries})
+    state = tarmar_state(
+        {"arena_radius": arena_radius, **lobby_snapshot(combatants, entries)}
+    )
     _put_lances_down(state, combatants)
     playable = _playable_state(battle, state)
     battle.status = Battle.STATUS_SETUP
@@ -2898,6 +2891,29 @@ def names_option(option: dict, recorded: dict) -> bool:
         and (option.get("spell_key") or "") == (recorded.get("spell_key") or "")
         and option_variant(option) == option_variant(recorded)
     )
+
+
+def _naming_the_caster(recorded: dict, caster_id: int | str) -> dict:
+    """A recorded choice, its Heal or Shield on the caster when it names nobody.
+
+    A spell that may go on a friend beside the caster
+    (:attr:`~tarmar_engine.spells.Spell.friend_beside`, #372) is on the menu
+    once for each figure it may go on, the caster among them, and the option
+    names that figure. A choice stored before that names nobody. It was the
+    caster's own, and the engine still reads it so
+    (``policy.same_recipient``); without this the player would be asked again.
+
+    Args:
+        recorded: The choice, as ``Battle.turn_inputs_json`` stores it. It is
+            left as it is.
+        caster_id: The figure whose choice it is.
+    """
+    spell = SPELLS.get(recorded.get("spell_key") or "")
+    if spell is None or not spell.friend_beside:
+        return recorded
+    if recorded.get("target_id") is not None:
+        return recorded
+    return {**recorded, "target_id": caster_id}
 
 
 def _match_candidate(candidates: list, recorded: dict):
@@ -4202,7 +4218,7 @@ def _human_decider(profile, controllers: dict, inputs: dict):
         recorded = inputs.get(str(combatant_id))
         if recorded is None:
             raise PlayerInputNeeded(combatant_id, menu)
-        chosen = _match_candidate(menu, recorded)
+        chosen = _match_candidate(menu, _naming_the_caster(recorded, combatant_id))
         # A choice of another weapon that would now take up a mounted-only one
         # (the other is gone, or the menu was stored before #372) is asked
         # again: nobody who may choose that did.

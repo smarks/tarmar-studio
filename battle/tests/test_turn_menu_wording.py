@@ -82,6 +82,12 @@ hand-to-hand (``charge_hth`` and its yielded copy) and SHEATHE WEAPON (w on
 the Engaged Figures table, x on the Hand-to-Hand table). No other line,
 option or cost changed.
 
+Recaptured for #372, two lines, with the frozen words' new ``{bonus}`` in
+``defend`` and ``defend_parts``. DEFEND's number is now the engine's, Weapon
+Parry counted in, and a held figure's Defend counts for nothing: its forced
+row reads "Defend: 0" where it read "+4". The engine offers a held figure no
+DEFEND, so nobody at the board was shown either.
+
 The shipped file is Spencer's to reword, so this test reads the frozen copy,
 never the shipped tables, and goes on passing when he does. The boards seat
 invented magic rules and real catalog weapons, so the lines are the same

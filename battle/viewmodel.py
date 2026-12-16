@@ -67,7 +67,11 @@ from django.utils.text import capfirst
 from . import workings
 from .classic_adaptation import classic_team
 from .engine import hexes
-from .engine.combat_math import blow_damage_expression
+from .engine.combat_math import (
+    blow_damage_expression,
+    shield_protects,
+    stops_counted,
+)
 from .engine.state import BattleState, CombatantState
 from .magic_rules import loaded_spell, magic_rules
 from .persistence import CLASSIC_PROFILE, TARMAR_PROFILE
@@ -213,7 +217,25 @@ def _tarmar_reach(weapon) -> str:
     return "Melee"
 
 
-def _tarmar_detail(combatant: CombatantState) -> dict:
+def _spells_in_effect(state: BattleState, combatant: CombatantState) -> list[str]:
+    """The spells up on this combatant: its own, then each a friend keeps up
+    on it (a Shield, #372), naming the friend, who pays for it. One whose
+    friend a Game Master has taken off the board stands until the engine ends
+    it, as the next turn's renewals come."""
+    said = words().common
+    return [
+        *combatant.active_spells,
+        *(
+            said.spell_kept_by.format(
+                spell=kept.spell_key,
+                caster=_figure_name(state, kept.caster_id) or said.unknown_figure,
+            )
+            for kept in combatant.friend_spells
+        ),
+    ]
+
+
+def _tarmar_detail(state: BattleState, combatant: CombatantState) -> dict:
     """The sheet-level numbers this Tarmar combatant is being fought with.
 
     Grouped the way a DM reads them mid-fight rather than the way the
@@ -243,8 +265,9 @@ def _tarmar_detail(combatant: CombatantState) -> dict:
         magic.append(_row("Mana", f"{combatant.mana} / {combatant.max_mana}"))
         if combatant.spells:
             magic.append(_row("Spells", ", ".join(combatant.spells)))
-        if combatant.active_spells:
-            magic.append(_row("In effect", ", ".join(combatant.active_spells)))
+    in_effect = _spells_in_effect(state, combatant)
+    if in_effect:
+        magic.append(_row("In effect", ", ".join(in_effect)))
     return {
         "groups": [
             {
@@ -253,7 +276,7 @@ def _tarmar_detail(combatant: CombatantState) -> dict:
                     _row("STR", str(combatant.strength)),
                     _row(
                         "DEX",
-                        str(combatant.dexterity),
+                        str(combatant.adjusted_dexterity),
                         "armour penalty included",
                     ),
                     _row("INT", str(combatant.intelligence)),
@@ -266,19 +289,40 @@ def _tarmar_detail(combatant: CombatantState) -> dict:
                 "label": "Defence",
                 "rows": [
                     _row("Armour", combatant.armour_tier or "None"),
-                    _row("Stops", str(combatant.stops)),
-                    _row(
-                        "Shield",
-                        _signed(combatant.shield_bonus)
-                        if combatant.shield_bonus
-                        else "None",
-                    ),
+                    _row("Stops", str(stops_counted(combatant))),
+                    _tarmar_shield_row(combatant),
                 ],
             },
             {"label": "Movement", "rows": movement},
             *_group("Magic", magic),
         ],
     }
+
+
+def _tarmar_shield_row(combatant: CombatantState) -> dict:
+    """What the shield adds to the Target Number now.
+
+    One that adds nothing to it, as a custom shield does, says what it stops.
+    A shield carried that doesn't count reads +0, with why: the weapon in hand
+    takes both hands (#373), or somebody holds the figure (#372). Its stops are
+    left out of the Stops row and, beside a two-handed weapon, its penalty out
+    of DEX, by the engine's own reading.
+    """
+    if not combatant.has_shield:
+        return _row("Shield", "None")
+    notes = words().card
+    if shield_protects(combatant):
+        note = (
+            ""
+            if combatant.shield_bonus
+            else notes.shield_of_stops_alone.format(stops=combatant.shield_stops)
+        )
+        return _row("Shield", _signed(combatant.shield_bonus), note)
+    if combatant.shield_counts:
+        note = notes.shield_of_a_held_figure
+    else:
+        note = notes.shield_beside_two_hands.format(weapon=combatant.weapon.name)
+    return _row("Shield", _signed(0), note)
 
 
 def _figure_name(state: BattleState, combatant_id: int | str | None) -> str | None:
@@ -473,7 +517,9 @@ def _tarmar_combatant(
         # numbers; ``None`` — not an empty panel — for everyone else, so
         # the page draws no disclosure at all rather than an empty one.
         "detail": (
-            _tarmar_detail(combatant) if combatant.combatant_id in detail_ids else None
+            _tarmar_detail(state, combatant)
+            if combatant.combatant_id in detail_ids
+            else None
         ),
     }
 

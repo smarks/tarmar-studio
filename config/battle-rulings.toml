@@ -17,6 +17,9 @@ and_word = "and"
 or_word = "or"
 # A figure no longer in the battle.
 unknown_figure = "?"
+# A spell up on a figure that a friend cast and pays for, in the list of those
+# in effect on the figure's panel.
+spell_kept_by = "{spell} (kept up by {caster})"
 # What a screen reader calls the button that undoes one recorded ruling, so
 # two of them on a panel are told apart: {button} is the button's own word
 # (magic_bounds.hold_again, working_grants.withdraw_button) and {line} the
@@ -104,7 +107,11 @@ defend_guards = "melee and non-missile attacks only"
 dodge = "Dodge {guards} (+4 to your Target Number; a spell's caster aims at −4 DEX)"
 dodge_standing = "{line}, {standing}"
 dodge_toward = "{line}, jogging toward {aimed}"
-defend = "Defend: +4 to your Target Number against {guards}"
+# {bonus} is the engine's: the +4 every Defend gives and the Weapon Parry
+# skill's on top. {parts} names the two when the skill adds anything, in the
+# words the battle log uses.
+defend = "Defend: {bonus} to your Target Number against {guards}"
+defend_parts = "{line} ({parts})"
 # {gait} is the engine's for a placed drop (jog).
 drop = "Drop prone where you stand, or first {gait} up to {hexes} hexes to a hex you pick"
 leaves_hand = "the {weapon} leaves your hand"
@@ -1029,3 +1036,13 @@ full_setup = "Set up a battle"
 # The battle's name on the list.
 battle_name = "{character} against {beast}"
 
+
+# A figure's card on the battle page: the small print under a Shield of +0.
+[card]
+# A shield with no Target Number bonus, as a custom one has; {stops} is its own,
+# already counted in the card's Stops.
+shield_of_stops_alone = "no Target Number bonus; its {stops} counted in Stops"
+# The other two are for a shield that gives the figure nothing now.
+# {weapon} is the weapon in hand (tarmar-studio #373).
+shield_beside_two_hands = "out of use: the {weapon} takes both hands"
+shield_of_a_held_figure = "no use while somebody holds them"

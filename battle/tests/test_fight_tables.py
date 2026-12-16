@@ -1245,10 +1245,9 @@ class ThrownAndShieldTest(SimpleTestCase):
             ],
         )
         self.assertGreater(shield.stops, 0)
-        self.assertEqual(
-            figure.armor_stops_without_modifiers, armour.stops + shield.stops
-        )
-        self.assertEqual(services._shield_bonus(figure), shield.shield_bonus)
+        seated = figure.board_protection
+        self.assertEqual(seated.stops, armour.stops + shield.stops)
+        self.assertEqual(seated.shield_bonus, shield.shield_bonus)
 
 
 class ShieldInUseTest(SimpleTestCase):

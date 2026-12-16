@@ -726,7 +726,7 @@ class PlainLineTest(BaseTestCase):
             "e": ("turn_menu.ready Longbow", ""),
             "g": ("turn_menu.stand_up", ""),
             "p": ("turn_menu.stand_up", ""),
-            "k": ("tarmar_menu.defend tarmar_menu.defend_guards", ""),
+            "k": ("tarmar_menu.defend +4 tarmar_menu.defend_guards", ""),
             "m": ("turn_menu.change_to Dagger", "turn_menu.dropped Broadsword"),
             "n": ("tarmar_menu.step_away", ""),
             # Hand-to-hand takes free hands or a dagger, so the Broadsword in
@@ -755,6 +755,25 @@ class PlainLineTest(BaseTestCase):
         for letter, wanted in expected.items():
             with self.subTest(letter=letter):
                 self.assertEqual(self.line(letter), wanted)
+
+    def test_a_defend_counts_weapon_parry_and_names_both_parts(self):
+        """The number and its parts are the engine's, +1 a level to
+        its most, and nothing with no melee weapon to parry with (#372)."""
+        guards = "tarmar_menu.defend_guards"
+        for level, weapon, wanted in (
+            (2, "broadsword", (6, "+4 Defend, +2 Weapon Parry")),
+            (9, "broadsword", (7, "+4 Defend, +3 Weapon Parry")),
+            (2, "longbow", (4, "")),
+        ):
+            with self.subTest(level=level, weapon=weapon):
+                self.actor.weapon_parry_level = level
+                self.actor.weapon = _catalog_weapon(weapon)
+                bonus, parts = wanted
+                line = f"tarmar_menu.defend +{bonus} {guards}"
+                if parts:
+                    line = f"tarmar_menu.defend_parts {line} {parts}"
+                self.assertEqual(self.line("k"), (line, ""))
+                self.assertEqual(combat_math.defend_bonus(self.actor), bonus)
 
     def block_the_step_away(self) -> list[CombatantState]:
         """Stand Aldwin's own side in every hex the engine would step him

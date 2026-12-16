@@ -54,7 +54,7 @@ from common.helpers import whole_number
 from . import magic_bounds
 from .figure_rulings import COMBATANT_ID, FigureRulings
 from .magic_rules import loaded_spell, magic_rules
-from .persistence import tarmar_state
+from .persistence import lobby_snapshot, tarmar_state
 from .refusals import BattleRefusal
 from .wording import words
 
@@ -185,13 +185,8 @@ def engine_figures(battle: Battle) -> dict[int, CombatantState]:
     if battle.state_json:
         snapshot = battle.state_json
     else:
-        snapshot = {
-            "combatants": [
-                row.snapshot_json
-                for row in battle.combatants.all()
-                if row.snapshot_json
-            ]
-        }
+        rows = [row for row in battle.combatants.all() if row.snapshot_json]
+        snapshot = lobby_snapshot(rows, [row.snapshot_json for row in rows])
     state = tarmar_state(snapshot)
     magic_bounds.fill(state, magic_bounds.LiftedBounds.of(battle))
     return {figure.combatant_id: figure for figure in state.combatants}
