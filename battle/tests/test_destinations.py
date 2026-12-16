@@ -100,7 +100,7 @@ class DestinationMenuTest(BaseTestCase):
             with self.subTest(key=key):
                 self.assertEqual(turn_menu.rules_letter(key), letter)
                 stored = turn_menu.menu_payload(Candidate(key, key.upper(), 0.0, ""))
-                (served,) = turn_menu.stored_menu([stored], lambda: (0, 0))
+                (served,) = turn_menu.stored_menu([stored], lambda: (0, 0), 1)
                 self.assertEqual(served[turn_menu.RULES_LETTER_KEY], letter)
                 # Served only: the stored entry, and so the menu's token and
                 # the decision the log records, hold the engine's option.

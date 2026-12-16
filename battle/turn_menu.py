@@ -65,7 +65,7 @@ from tarmar_engine.policy import (
     weapons_in_reach,
 )
 from tarmar_engine.resolution import DIE_FACES
-from tarmar_engine.spells import Spell
+from tarmar_engine.spells import SPELLS, Spell
 from tarmar_engine.state import BattleState, CombatantState, WeaponState
 
 from characters.equipment import is_mounted_only
@@ -377,6 +377,36 @@ def _cast_line(spell_name: str, aimed: str) -> str:
     if aimed:
         return shared.cast_at.format(spell=spell_name, aimed=aimed)
     return shared.cast.format(spell=spell_name)
+
+
+def recipient_name(actor: CombatantState, recipient: CombatantState) -> str:
+    """Whom a Heal or a Shield goes on, to the one casting it (#372): a
+    friend by name, the caster as "yourself"."""
+    return _tarmar().yourself if recipient is actor else recipient.name
+
+
+def naming_the_caster(choice: dict, caster_id: int | str) -> dict:
+    """A menu option or a recorded choice, its Heal or Shield on the caster
+    when it names nobody.
+
+    A spell that may go on a friend beside the caster
+    (:attr:`~tarmar_engine.spells.Spell.friend_beside`, #372) is on the menu
+    once for each figure it may go on, the caster among them, and the option
+    names that figure. A menu and a choice stored before that name nobody. It
+    was the caster's own, and the engine still reads it so
+    (``policy.same_recipient``); without this the player would be asked again.
+
+    Args:
+        choice: The option's payload or the choice, as the battle stores it.
+            It is left as it is.
+        caster_id: The figure whose choice it is.
+    """
+    spell = SPELLS.get(choice.get("spell_key") or "")
+    if spell is None or not spell.friend_beside:
+        return choice
+    if choice.get("target_id") is not None:
+        return choice
+    return {**choice, "target_id": caster_id}
 
 
 def _no_step_away(state: BattleState, actor: CombatantState, letter: str) -> str:
@@ -837,7 +867,12 @@ def _plain_line(
         plain = shared.stand_up
     elif option in ("h", "r") and candidate.spell_key:
         spell = loaded_spell(candidate.spell_key)
-        if not candidate.escalate:
+        if spell.friend_beside:
+            on = tarmar.press_again_on if candidate.escalate else tarmar.cast_on
+            plain = on.format(
+                spell=spell.name, recipient=recipient_name(actor, target or actor)
+            )
+        elif not candidate.escalate:
             plain = _cast_line(spell.name, aimed)
         elif aimed:
             plain = tarmar.press_again_at.format(spell=spell.name, aimed=aimed)
@@ -1083,7 +1118,9 @@ def menu_payload(candidate: Candidate) -> dict:
 
 
 def stored_menu(
-    candidates: list[dict], origin: Callable[[], tuple[int, int]]
+    candidates: list[dict],
+    origin: Callable[[], tuple[int, int]],
+    figure_id: int | str,
 ) -> list[dict]:
     """A pending menu as the page reads it, from the menu as stored.
 
@@ -1102,19 +1139,24 @@ def stored_menu(
     are, so a choice made on the page is checked against the menu as
     stored.
 
+    One stored before a Heal or a Shield could go on a friend names nobody
+    for it, and is read as naming the caster (:func:`naming_the_caster`), as
+    the cast stage's rows name everyone (#372).
+
     Args:
         candidates: The menu, as ``pending_input_json`` stores it.
         origin: The awaited figure's hex, called only for a stored menu
             with hexes and no bearings. A figure moves in Initial Movement
             only after its own choice, so its hex at the pause is its hex on
             the stored board.
+        figure_id: The awaited figure.
 
     Returns:
         The menu with every key the page reads.
     """
     filled = []
     for candidate in candidates:
-        entry = dict(candidate)
+        entry = {**naming_the_caster(candidate, figure_id)}
         entry[RULES_LETTER_KEY] = rules_letter(entry["letter"])
         cells = entry.get(DESTINATIONS_KEY)
         if cells and DESTINATION_BEARINGS_KEY not in entry:

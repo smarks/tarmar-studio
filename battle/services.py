@@ -25,7 +25,7 @@ from tarmar_engine.magic import (
     MagicRules,
     casting_success_ceiling,
 )
-from tarmar_engine.spells import SPELLS, Spell
+from tarmar_engine.spells import Spell
 from tarmar_engine.weapons import missile_rate_from_note
 
 from accounts.models import User
@@ -2867,29 +2867,6 @@ def names_option(option: dict, recorded: dict) -> bool:
     )
 
 
-def _naming_the_caster(recorded: dict, caster_id: int | str) -> dict:
-    """A recorded choice, its Heal or Shield on the caster when it names nobody.
-
-    A spell that may go on a friend beside the caster
-    (:attr:`~tarmar_engine.spells.Spell.friend_beside`, #372) is on the menu
-    once for each figure it may go on, the caster among them, and the option
-    names that figure. A choice stored before that names nobody. It was the
-    caster's own, and the engine still reads it so
-    (``policy.same_recipient``); without this the player would be asked again.
-
-    Args:
-        recorded: The choice, as ``Battle.turn_inputs_json`` stores it. It is
-            left as it is.
-        caster_id: The figure whose choice it is.
-    """
-    spell = SPELLS.get(recorded.get("spell_key") or "")
-    if spell is None or not spell.friend_beside:
-        return recorded
-    if recorded.get("target_id") is not None:
-        return recorded
-    return {**recorded, "target_id": caster_id}
-
-
 def _match_candidate(candidates: list, recorded: dict):
     """The replayed candidate a recorded player choice names, or None."""
     for candidate in candidates:
@@ -4192,7 +4169,9 @@ def _human_decider(profile, controllers: dict, inputs: dict):
         recorded = inputs.get(str(combatant_id))
         if recorded is None:
             raise PlayerInputNeeded(combatant_id, menu)
-        chosen = _match_candidate(menu, _naming_the_caster(recorded, combatant_id))
+        chosen = _match_candidate(
+            menu, turn_menu.naming_the_caster(recorded, combatant_id)
+        )
         if chosen is None:
             raise PlayerInputNeeded(combatant_id, menu, stale=True)
         # The hex the person picked (#819, #866), checked against the menu
@@ -4532,8 +4511,7 @@ def _stage_row(
     actor: CombatantState,
     spell: Spell,
     *,
-    target_id: int | str | None,
-    target_name: str | None,
+    target: CombatantState | None,
     one_of_several: bool,
     note: str,
     castable: bool,
@@ -4545,16 +4523,15 @@ def _stage_row(
     True cast or as a working's craft, at one figure or at none.
 
     The stage's one row, so every kind of casting reads alike: the row names
-    its target when the spell has a row for more than one, says what the
+    its target when the spell has a row for more than one, and always whom a
+    spell that may go on a friend goes on (#372), says what the
     spell costs, and for a casting only borrowing pays for says what it would
     borrow. Nothing here decides what may be cast; the caller says.
 
     Args:
         actor: The caster.
         spell: The spell cast, or the working crafted.
-        target_id: The figure the casting names, or ``None``.
-        target_name: That figure's name, or ``None`` with no figure on the
-            board to name.
+        target: The figure the casting names, or ``None``.
         one_of_several: Whether the stage has a row for this spell at more
             than one figure.
         note: The row's note, already worded.
@@ -4569,14 +4546,15 @@ def _stage_row(
     """
     stage = words().cast_stage
     borrowable = bool(borrowed)
+    name = spell.name
+    if target is not None and spell.friend_beside:
+        name = cast_row_name(spell.name, turn_menu.recipient_name(actor, target))
+    elif target is not None and one_of_several:
+        name = cast_row_name(spell.name, target.name)
     return {
         "key": spell.key,
-        "target_id": target_id,
-        "name": (
-            cast_row_name(spell.name, target_name)
-            if target_name is not None and one_of_several
-            else spell.name
-        ),
+        "target_id": target.combatant_id if target is not None else None,
+        "name": name,
         "cost": stage.mana_cost.format(school=spell.school, level=spell.level),
         "note": note,
         "castable": castable,
@@ -4668,7 +4646,7 @@ def _offered_rows(
             note and the fields its kind of casting adds to the row.
     """
     rules = magic_rules()
-    names = {str(figure.combatant_id): figure.name for figure in state.combatants}
+    figures = {str(figure.combatant_id): figure for figure in state.combatants}
     targets_of: dict[str, int] = {}
     for casting in castings:
         targets_of[casting.spell_key] = targets_of.get(casting.spell_key, 0) + 1
@@ -4679,8 +4657,7 @@ def _offered_rows(
         row = _stage_row(
             actor,
             spell,
-            target_id=casting.target_id,
-            target_name=names.get(str(casting.target_id)),
+            target=figures.get(str(casting.target_id)),
             one_of_several=targets_of[casting.spell_key] > 1,
             note=note,
             castable=casting.plain,
@@ -4939,26 +4916,26 @@ def caster_magic(
     # first) — a spell with nobody to aim at is not offered, so the row has
     # to say so rather than claim castable.
     enemies = policy.enemies_by_distance(state, actor)
+    # Whom each spell the caster keeps up is on, by the engine's own list: a
+    # spell that may go on a friend is withheld for whoever it is already on
+    # and offered for the rest (#372).
+    kept_up = {
+        (spell_key, figure.combatant_id)
+        for spell_key, figure in state.spells_kept_by(actor)
+    }
     stage = words().cast_stage
     rows = []
     for spell in cast_spells:
         key = spell.key
         aimed = spell.damage is not None and not spell.heals
         spell_channel, channel_refusal = _channel_reading(rules, actor, spell)
-        other_reason = ""
-        if spell.continuing and key in actor.active_spells:
-            other_reason = stage.renews
-        elif aimed and not enemies:
-            other_reason = stage.nothing_to_aim_at
-        elif channel_refusal:
-            other_reason = channel_refusal
+        note = _cast_chance_note(rules, actor, spell)
         shortfall = turn_menu.mana_short(actor, spell.level)
         # A borrowing casting's bound is the engine's own
         # (:meth:`~tarmar_engine.magic.MagicRules.channel_bound`), cost
         # included, lifted (#37) or not; nothing here restates it.
-        borrowable = (
+        may_borrow = (
             bool(shortfall)
-            and not other_reason
             and rules.borrowing is not None
             and spell.level
             <= rules.borrowing.borrowing_ceiling(
@@ -4967,31 +4944,39 @@ def caster_magic(
                 rules.channel_bound(actor, spell, borrowing=True),
             )
         )
-        if borrowable:
-            withheld = ""
-        elif shortfall:
-            withheld = stage.mana_short.format(level=spell.level, mana=actor.mana)
-        else:
-            withheld = other_reason
-        note = _cast_chance_note(rules, actor, spell)
-        targets: list[CombatantState | None] = (
-            list(enemies) if aimed and enemies else [None]
-        )
-        rows.extend(
-            _stage_row(
-                actor,
-                spell,
-                target_id=target.combatant_id if target is not None else None,
-                target_name=target.name if target is not None else None,
-                one_of_several=len(targets) > 1,
-                note=note,
-                castable=not borrowable and not withheld,
-                withheld=withheld,
-                borrowed=shortfall if borrowable else 0,
-                channel=spell_channel,
+        targets: list[CombatantState | None] = [None]
+        if spell.friend_beside:
+            targets = list(policy.spell_recipients(state, actor, spell))
+        elif aimed and enemies:
+            targets = list(enemies)
+        for target in targets:
+            other_reason = ""
+            if (key, (target or actor).combatant_id) in kept_up:
+                other_reason = stage.renews
+            elif aimed and not enemies:
+                other_reason = stage.nothing_to_aim_at
+            elif channel_refusal:
+                other_reason = channel_refusal
+            borrowable = may_borrow and not other_reason
+            if borrowable:
+                withheld = ""
+            elif shortfall:
+                withheld = stage.mana_short.format(level=spell.level, mana=actor.mana)
+            else:
+                withheld = other_reason
+            rows.append(
+                _stage_row(
+                    actor,
+                    spell,
+                    target=target,
+                    one_of_several=len(targets) > 1,
+                    note=note,
+                    castable=not borrowable and not withheld,
+                    withheld=withheld,
+                    borrowed=shortfall if borrowable else 0,
+                    channel=spell_channel,
+                )
             )
-            for target in targets
-        )
     return {
         "pool_label": stage.mana_pool,
         "pool": actor.mana,
@@ -5231,11 +5216,14 @@ def record_player_action(
                 "spell_key": spell_key or "",
                 **variant,
             }
+            named = turn_menu.naming_the_caster(recorded, combatant_id)
             matched = next(
                 (
                     candidate
                     for candidate in candidates
-                    if names_option(candidate, recorded)
+                    if names_option(
+                        turn_menu.naming_the_caster(candidate, combatant_id), named
+                    )
                 ),
                 None,
             )

@@ -5,20 +5,36 @@ on, where it once named nobody, and a Shield a friend keeps up is recorded on
 the figure it protects (tarmar-engine, ``CombatantState.friend_spells``).
 """
 
+from django.db import transaction
+from django.test import SimpleTestCase
 from tarmar_engine.state import FriendSpell
 
-from battle import viewmodel
+from battle import turn_menu, viewmodel
+from battle.access import Actor
 from battle.engine.state import BattleState
 from battle.models import Battle
-from battle.services import advance_turn
+from battle.persistence import TARMAR_PROFILE
+from battle.services import advance_turn, caster_magic, record_player_action
+from battle.tests.test_cast_flow import assert_stage_agrees_with_menu
 from battle.tests.test_combatant_detail import group_named, rows_of
 from battle.tests.test_lobby import started_battle_with_player
 from battle.tests.test_viewmodel import tarmar_combatant
+from battle.views import pending_payload
 from battle.wording import words
 from common.test_helpers import BaseTestCase
 
 from .magic_fixtures import seated_rules
 from .rulings_words import with_fixed_words
+
+#: What makes a seated fighter a caster of both spells.
+HEALER = {
+    "spells": ["heal", "shield", "fire_missile"],
+    "spell_skill_levels": {"heal": 2, "shield": 2, "fire_missile": 2},
+    "mana": 6,
+    "max_mana": 6,
+}
+#: The engine's letter for a cast by a figure nobody engages.
+CAST = "h"
 
 
 class ChoiceStoredBeforeTheMenuNamedTheCasterTest(BaseTestCase):
@@ -36,13 +52,7 @@ class ChoiceStoredBeforeTheMenuNamedTheCasterTest(BaseTestCase):
         battle, seat = started_battle_with_player(self)
         for entry in battle.state_json["combatants"]:
             if entry["combatant_id"] == seat.pk:
-                entry.update(
-                    spells=["heal", "shield", "fire_missile"],
-                    spell_skill_levels={"heal": 2, "shield": 2, "fire_missile": 2},
-                    mana=6,
-                    max_mana=6,
-                    fatigue=entry["max_fatigue"] - 2,
-                )
+                entry.update(HEALER)
         battle.save(update_fields=["state_json"])
         battle, _events = advance_turn(battle.pk)
         option = next(
@@ -85,6 +95,149 @@ class ChoiceStoredBeforeTheMenuNamedTheCasterTest(BaseTestCase):
         """Only a spell that may go on the caster means the caster."""
         battle, _caster_id, _events = self.replayed("heal", spell_key="fire_missile")
         self.assertEqual(battle.status, Battle.STATUS_AWAITING)
+
+
+class MenuStoredBeforeItNamedTheCasterTest(BaseTestCase):
+    """A battle parked on a caster's menu across the update.
+
+    The menu stays as the release before built it, its Heal naming nobody,
+    while the stage beside it names everyone it lists."""
+
+    def setUp(self):
+        super().setUp()
+        self.enterContext(seated_rules())
+        self.dm = self.create_dm()
+        self.player = self.create_player()
+        battle, self.seat = started_battle_with_player(self)
+        for entry in battle.state_json["combatants"]:
+            if entry["combatant_id"] == self.seat.pk:
+                entry.update(HEALER)
+        battle.save(update_fields=["state_json"])
+        self.battle, _events = advance_turn(battle.pk)
+        for option in self.battle.pending_input_json["candidates"]:
+            if option["spell_key"] == "heal":
+                option.update(target_id=None, target_name="")
+        self.battle.save(update_fields=["pending_input_json"])
+
+    def test_the_page_pairs_the_stages_row_with_the_menus_heal(self):
+        pending = pending_payload(self.battle, Actor.for_user_or_guest(self.player, ""))
+        assert pending is not None
+        [row] = [row for row in pending["magic"]["spells"] if row["key"] == "heal"]
+        offered = {
+            option["target_id"]
+            for option in pending["candidates"]
+            if option["spell_key"] == "heal"
+        }
+        self.assertEqual(offered, {row["target_id"]})
+
+    def test_it_may_be_chosen_from_the_page_before_or_after_the_update(self):
+        for target_id in (None, self.seat.pk):
+            with self.subTest(target_id=target_id), transaction.atomic():
+                battle, _events = record_player_action(
+                    self.battle.pk,
+                    self.player,
+                    combatant_id=self.seat.pk,
+                    turn=1,
+                    letter=CAST,
+                    spell_key="heal",
+                    target_id=target_id,
+                )
+                self.assertEqual(battle.turn_number, 1)
+                transaction.set_rollback(True)
+
+
+@with_fixed_words
+class WhomASpellMayGoOnTest(SimpleTestCase):
+    """The cast stage has a row for each person, and the menu the same."""
+
+    def setUp(self):
+        super().setUp()
+        self.enterContext(seated_rules())
+
+    def board(self, **caster) -> BattleState:
+        """A caster with a friend on each side, one friend out of reach and
+        an enemy beside."""
+        fields = {
+            "team": "Red",
+            "mana": 6,
+            "max_mana": 6,
+            "spells": ["heal", "shield"],
+            "spell_skill_levels": {"heal": 2, "shield": 2},
+        }
+        others = (
+            (2, "Bram", "Red", (1, 0)),
+            (3, "Cara", "Red", (-1, 0)),
+            (4, "Dorn", "Red", (3, 0)),
+            (5, "Ebba", "Blue", (0, 1)),
+        )
+        return BattleState(
+            arena_radius=5,
+            combatants=[
+                tarmar_combatant(
+                    combatant_id=1, name="Garrick", q=0, r=0, **fields | caster
+                ),
+                *(
+                    tarmar_combatant(combatant_id=pk, name=name, team=team, q=q, r=r)
+                    for pk, name, team, (q, r) in others
+                ),
+            ],
+        )
+
+    def rows(self, state: BattleState, spell_key: str) -> list[dict]:
+        magic = caster_magic(state, 1)
+        assert magic is not None
+        return [row for row in magic["spells"] if row["key"] == spell_key]
+
+    def test_the_caster_and_each_friend_beside_them_is_named(self):
+        for spell_key, name in (("heal", "Heal"), ("shield", "Shield")):
+            with self.subTest(spell_key=spell_key):
+                self.assertEqual(
+                    [
+                        (row["target_id"], row["name"], row["castable"])
+                        for row in self.rows(self.board(), spell_key)
+                    ],
+                    [
+                        (1, f"cast_stage.row_at {name} tarmar_menu.yourself", True),
+                        (2, f"cast_stage.row_at {name} Bram", True),
+                        (3, f"cast_stage.row_at {name} Cara", True),
+                    ],
+                )
+
+    def test_the_rows_are_the_menus_whoever_is_already_shielded(self):
+        boards = {"nobody shielded": self.board(), "no mana": self.board(mana=0)}
+        boards["the caster"] = self.board(active_spells=["shield"])
+        boards["a friend"] = self.board()
+        boards["a friend"].by_id(2).friend_spells = [FriendSpell("shield", 1)]
+        boards["a friend, by another"] = self.board()
+        boards["a friend, by another"].by_id(2).friend_spells = [
+            FriendSpell("shield", 3)
+        ]
+        for label, state in boards.items():
+            with self.subTest(label):
+                assert_stage_agrees_with_menu(self, state)
+
+    def test_one_the_caster_shields_already_is_withheld_and_says_why(self):
+        state = self.board()
+        state.by_id(2).friend_spells = [FriendSpell("shield", 1)]
+        self.assertEqual(
+            [(row["target_id"], row["reason"]) for row in self.rows(state, "shield")],
+            [(1, ""), (2, "cast_stage.renews"), (3, "")],
+        )
+
+    def test_the_menus_lines_say_on_whom(self):
+        state = self.board()
+        menu = turn_menu.player_menu(TARMAR_PROFILE, state, state.by_id(1))
+        self.assertEqual(
+            [
+                option.plain
+                for option in menu
+                if option.spell_key == "heal" and not option.push_mana
+            ],
+            [
+                f"tarmar_menu.cast_on {whom} Heal"
+                for whom in ("tarmar_menu.yourself", "Bram", "Cara")
+            ],
+        )
 
 
 @with_fixed_words

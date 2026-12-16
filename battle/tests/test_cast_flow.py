@@ -310,10 +310,13 @@ class CasterMagicTest(SimpleTestCase):
                 f"cast_stage.row_at Fire Missile {far.name}",
             ],
         )
-        # A spell aimed at nobody keeps its one row and its own name.
-        shield = [row for row in magic["spells"] if row["key"] == "shield"]
+
+    def test_a_spell_on_the_caster_alone_has_one_row_and_its_own_name(self):
+        magic = caster_magic(wizard_state(spells=["blur"]), 1)
+        assert magic is not None
         self.assertEqual(
-            [(row["target_id"], row["name"]) for row in shield], [(None, "Shield")]
+            [(row["target_id"], row["name"]) for row in magic["spells"]],
+            [(None, "Blur")],
         )
 
     def test_a_dead_or_missing_combatant_has_no_magic(self):

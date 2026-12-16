@@ -9,6 +9,11 @@
  * standing down puts the wizard back to the plain menu with no lingering
  * selection. Then the cast is taken, logged, and survives a reload.
  *
+ * A Heal on a friend (#372): a wizard beside a friend has a Heal row for each
+ * of them, itself included, and healing the friend is the cast recorded. The
+ * friend is hurt before the turn and the spec asserts whom the Heal went on,
+ * not what it healed, so no die is asserted.
+ *
  * True casts (tarmar-studio #208), in the last two tests: a True mage, a
  * saved character with a level in the True skill (e2e/true-magic.js), is
  * offered beside its own spell's recipe cast a True cast of that spell's rung
@@ -63,6 +68,40 @@ battle.save(update_fields=["state_json"])
 print("FOES " + json.dumps([{"id": foe.combatant_id, "name": foe.name} for foe in foes]))
 `);
     return JSON.parse(output.match(/^FOES (.*)$/m)[1]);
+}
+
+/**
+ * Stand the battle's wizard at the centre, able to cast Heal, with a hurt
+ * friend on the next hex and a foe four hexes off, neither able to move;
+ * print the friend's id and name.
+ *
+ * @param {number} battleId
+ * @returns {{id: number, name: string}} the friend
+ */
+function placeTheWizardByAHurtFriend(battleId) {
+    const output = readDjangoShell(`
+import json
+from battle.models import Battle
+from battle.persistence import dump_state, load_state
+battle = Battle.objects.get(pk=${battleId})
+state = load_state(battle.state_json, battle.rules_profile)
+wizard = next(figure for figure in state.combatants if figure.spells)
+friend, foe = [figure for figure in state.combatants if figure is not wizard]
+wizard.position = (0, 0)
+wizard.spells = ["heal", "fire_missile"]
+wizard.spell_skill_levels = {"heal": 2, "fire_missile": 2}
+wizard.mana = wizard.max_mana = 6
+wizard.team = friend.team = "The wizard's side"
+friend.position = (1, 0)
+friend.fatigue = friend.max_fatigue - 3
+foe.position = (-4, 0)
+for figure in (friend, foe):
+    figure.move_walk = figure.move_jog = figure.move_run = figure.move_sprint = 0
+battle.state_json = dump_state(state)
+battle.save(update_fields=["state_json"])
+print("FRIEND " + json.dumps({"id": friend.combatant_id, "name": friend.name}))
+`);
+    return JSON.parse(output.match(/^FRIEND (.*)$/m)[1]);
 }
 
 /**
@@ -264,6 +303,51 @@ test.describe('Wizard cast flow', () => {
         await stopCoverage(playerPage, `${testInfo.title} (player context)`);
         await playerPage.context().close();
     });
+
+    test('a wizard beside a hurt friend heals the friend (#372)', async ({ adminPage, browser }, testInfo) => {
+        test.setTimeout(120000);
+        let battleId = 0;
+        let friend = null;
+        const playerPage = await openTheWizardsStage(
+            adminPage, browser, uniqueName('E2E Heal a friend'), {
+                fighters: 2,
+                beforeTurn: (id) => {
+                    battleId = id;
+                    friend = placeTheWizardByAHurtFriend(id);
+                },
+            }
+        );
+        const stage = playerPage.locator('#turn-panel .turn-cast-stage');
+        await expect(stage).toBeVisible();
+
+        // One Heal for each person it can go on, each named, the caster first.
+        const healOn = (recipient) => menuLine(menuWords().stage.row_at, {
+            spell: 'Heal', target: escaped(recipient),
+        });
+        const healRows = stage.locator('.turn-spell', {
+            has: playerPage.locator('.turn-spell-name', { hasText: /^Heal/ }),
+        });
+        await expect(healRows.locator('.turn-spell-name')).toHaveText([
+            healOn(menuWords().tarmar.yourself), healOn(friend.name),
+        ]);
+
+        await healRows.nth(1).click();
+        await expect(healRows.nth(1)).toHaveAttribute('aria-pressed', 'true');
+        await expect(healRows.nth(0)).toHaveAttribute('aria-pressed', 'false');
+        await confirmTurn(playerPage.locator('#turn-panel .turn-confirm'));
+        await expect(playerPage.locator('#battle-turn')).toHaveText('1');
+        const decision = playerPage.locator('.event-decision', {
+            hasText: chosenBy(TEST_USER.username),
+        });
+        await expect(decision).toContainText('Heal');
+        expect(theRecordedCast(battleId)).toEqual({
+            spell_key: 'heal', target_id: friend.id,
+        });
+
+        await stopCoverage(playerPage, `${testInfo.title} (player context)`);
+        await playerPage.context().close();
+    });
+
     test.describe('True casts (tarmar-studio #208)', () => {
         /** Why both skip when the catalog holds no other element's rung. */
         const NO_OTHER_ELEMENT = "the catalog has no other element's rung of Fire Missile to True cast";

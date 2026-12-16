@@ -1678,7 +1678,9 @@ def pending_payload(battle, actor: Actor) -> dict | None:
         # before the hexes' bearings (tarmar-engine v0.9.31) gets them, so a
         # battle parked across the update still draws its hex picker.
         payload["candidates"] = turn_menu.stored_menu(
-            pending.get("candidates", []), lambda: state.by_id(seat.pk).position
+            pending.get("candidates", []),
+            lambda: state.by_id(seat.pk).position,
+            seat.pk,
         )
         payload["magic"] = profile.caster_magic(state, seat.pk, payload["candidates"])
     return payload
