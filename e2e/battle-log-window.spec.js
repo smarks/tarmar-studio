@@ -17,7 +17,7 @@ const { test, expect, createBattleViaSetup, advanceTurn, escaped } = require('./
 const { uniqueName } = require('./unique-name');
 const { rulingWords } = require('./rulings');
 const { readDjangoJson } = require('./django');
-const { battleIdFromUrl } = require('./battle-turn');
+const { battleIdFromUrl, canAdvance } = require('./battle-turn');
 
 /**
  * The log's headings for a battle, from the server (battle.views.turn_heading):
@@ -155,9 +155,8 @@ test.describe('The battle event log', () => {
             });
             const battleUrl = adminPage.url();
 
-            const advance = adminPage.locator('#advance-turn');
             for (let turn = 1; turn <= TURNS_TO_PLAY; turn += 1) {
-                if (await advance.isDisabled()) { break; } // the fight ended
+                if (!(await canAdvance(adminPage))) { break; } // the fight ended
                 await advanceTurn(adminPage);
                 await expect(adminPage.locator(`.turn-group[data-turn="${turn}"]`))
                     .toBeVisible();

@@ -21,7 +21,7 @@ const { uniqueName } = require('./unique-name');
 const { readDjangoJson } = require('./django');
 const { asPlayed, waitingOnAnyone } = require('./battle-turn');
 const {
-    A_PIXEL, measurePinned, scrollToFoot, placeOf, expectKept,
+    A_PIXEL, measurePinned, scrollToFoot, placeOf, expectKept, expectInSight,
 } = require('./reading-place');
 
 /** One turn more than the log opens on, and one to spare. */
@@ -31,6 +31,8 @@ const JUST_HIDDEN = 2;
 /** How far below that foot a line at the top of the screen is read: less than
  *  a menu's height, and no closer, or a short page cannot scroll to it. */
 const JUST_BELOW = 60;
+/** How far below it the log's own box begins, its whole top on the screen. */
+const BOX_BELOW = 80;
 /** A scroll too small to take the log's first heading off the screen. */
 const A_NUDGE = 4;
 
@@ -70,6 +72,18 @@ for _turn in range(${turns}):
 session = GMSession.objects.create(user=owner, name="Log order", battle=battle)
 print("seeded " + json.dumps({"battle": battle.pk, "session": session.pk}))
 `, 'seeded');
+}
+
+/** Hand the battle's first figure to a person, so each turn waits on them. */
+function playOneByHand(battle) {
+    readDjangoJson(`
+from battle import control
+from battle.models import Battle
+from battle.services import set_combatant_control_mode
+battle = Battle.objects.get(pk=${battle})
+set_combatant_control_mode(battle.pk, battle.combatants.earliest("pk").pk, control.MANUAL)
+print("manual 1")
+`, 'manual');
 }
 
 /**
@@ -246,14 +260,7 @@ test.describe('The battle log, newest first', () => {
             async ({ adminPage: page }) => {
                 test.setTimeout(90000);
                 const { battle } = seedLongFight(PAST_THE_WINDOW);
-                readDjangoJson(`
-from battle import control
-from battle.models import Battle
-from battle.services import set_combatant_control_mode
-battle = Battle.objects.get(pk=${battle})
-set_combatant_control_mode(battle.pk, battle.combatants.earliest("pk").pk, control.MANUAL)
-print("manual 1")
-`, 'manual');
+                playOneByHand(battle);
                 await measurePinned(page);
                 await page.setViewportSize(size);
                 await page.goto(`/tarmar/battles/${battle}/`);
@@ -270,6 +277,58 @@ print("manual 1")
                 await expect(page.locator('#advance-turn')).toHaveText(waitingOnAnyone());
                 await expectKept(page, reading);
                 await expect(page.locator(`#${id}`)).toBeInViewport();
+            });
+    }
+
+    for (const size of [
+        { width: 1280, height: 720 }, { width: 1280, height: 800 },
+        { width: 1147, height: 1064 }, { width: 1920, height: 1200 },
+    ]) {
+        test(`at ${size.width}x${size.height}, menus come and go over a reader down the log's own box, who stays on their line`,
+            async ({ adminPage: page }) => {
+                test.setTimeout(90000);
+                const { battle } = seedLongFight(PAST_THE_WINDOW);
+                playOneByHand(battle);
+                await measurePinned(page);
+                await page.setViewportSize(size);
+                await page.goto(`/tarmar/battles/${battle}/`);
+                // The box's top on the screen, and the reader down the box.
+                const log = page.locator('#battle-log');
+                await scrollToFoot(log, 'top', BOX_BELOW);
+                const id = await page.locator('#battle-log li.battle-event')
+                    .nth(15).getAttribute('id');
+                await log.evaluate((box, [line, under]) => {
+                    box.scrollTop += document.getElementById(line).getBoundingClientRect().top
+                        - box.getBoundingClientRect().top - under;
+                }, [id, JUST_BELOW]);
+                await expectInSight(page, id);
+                let reading = await placeOf(page, id);
+                expect((await placeOf(page, 'battle-log')).top).toBeGreaterThan(reading.foot);
+
+                const feet = [];
+                for (let turn = 0; turn < 2; turn += 1) {
+                    // The menu arrives. It may push the line down, the once.
+                    await untilAnswered(page, POSTS.advance, () => (
+                        page.locator('#advance-turn').evaluate((button) => button.click())
+                    ));
+                    await expect(page.locator('#advance-turn')).toHaveText(waitingOnAnyone());
+                    const withMenu = await expectKept(page, reading);
+                    await expectInSight(page, id);
+                    if (turn) { expect(Math.abs(withMenu.top - reading.top)).toBeLessThanOrEqual(A_PIXEL); }
+                    feet.push(withMenu.foot - reading.foot);
+
+                    // The choice is made and the menu goes.
+                    await page.locator('#turn-panel .turn-option:not(:disabled)').first()
+                        .evaluate((button) => button.click());
+                    await untilAnswered(page, POSTS.act, () => (
+                        page.locator('.turn-confirm').evaluate((button) => button.click())
+                    ));
+                    await expect(page.locator('#turn-panel')).toBeHidden();
+                    reading = await expectKept(page, withMenu);
+                    await expectInSight(page, id);
+                }
+                // The premise: each menu would have covered the line.
+                expect(Math.min(...feet)).toBeGreaterThan(BOX_BELOW + JUST_BELOW);
             });
     }
 

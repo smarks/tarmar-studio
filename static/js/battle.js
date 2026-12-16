@@ -3327,6 +3327,20 @@ if (typeof module !== 'undefined' && module.exports) {
     }
 
     /**
+     * The line each log's reader was last left on, with how far the log and
+     * the page were scrolled then: while neither has moved, they are still on
+     * it, whatever else has come on the screen above it since.
+     */
+    const leftOn = new WeakMap();
+
+    /** The line the reader was left on, if they have not scrolled since. */
+    function stillOn(log, page) {
+        const left = leftOn.get(log);
+        return left && left.logScroll === log.scrollTop && left.pageScroll === page.scrollTop
+            ? lineById(log, left.id) : null;
+    }
+
+    /**
      * Where a reader partway down the log is, to be kept while it changes
      * (tarmar-studio #364). New lines go in at the top, above whoever is
      * reading further down, and must not push what they are reading away. A
@@ -3337,10 +3351,9 @@ if (typeof module !== 'undefined' && module.exports) {
      * Master page's panel, and with the page itself on a phone, so a reader
      * may be down it by either: the box is put back first, and whatever the
      * page then lacks is made up by scrolling the page, only if the log's top
-     * had already gone off it. What the pinned block covers is off the screen
-     * too. What is being read stays where it was in the window, and moves
-     * down only by what the block has grown, as when a menu arrives in it,
-     * which would otherwise cover the first lines of it.
+     * had already gone off it.
+     *
+     * Where the battle page pins its block (#359), see keepClearOfTheBlock.
      *
      * @param {Element} log - #battle-log, before it changes
      * @returns {function(): void} puts the reader back, once it has changed
@@ -3349,8 +3362,10 @@ if (typeof module !== 'undefined' && module.exports) {
         const page = scrollerOf(log);
         const wholePage = page === document.scrollingElement
             || page === document.documentElement;
+        const coveredTo = wholePage ? pinnedFoot : () => 0;
+        const foot = coveredTo();
         const frame = wholePage
-            ? { top: pinnedFoot(), bottom: root.innerHeight } : page.getBoundingClientRect();
+            ? { top: foot, bottom: root.innerHeight } : page.getBoundingClientRect();
         const box = log.getBoundingClientRect();
         const topGone = box.top < frame.top;
         const onScreen = (element) => {
@@ -3360,24 +3375,80 @@ if (typeof module !== 'undefined' && module.exports) {
                 && top < Math.min(box.bottom, frame.bottom);
         };
         const firstHeading = log.querySelector('h3');
+        if (!firstHeading) { return () => {}; }
+        const left = stillOn(log, page);
+        const held = left && onScreen(left) ? left : null;
+        leftOn.delete(log);
         const notYetDown = log.scrollTop <= 0 && !topGone;
-        if (!firstHeading || notYetDown || onScreen(firstHeading)) { return () => {}; }
-        const { find, edge } = readersPlace(log, onScreen);
+        const atTop = !held && (notYetDown || onScreen(firstHeading));
+        // A page nobody has scrolled is left to grow down from its top.
+        if (atTop && (page.scrollTop <= 0 || !onScreen(log))) { return () => {}; }
+        const { id, find, edge } = atTop
+            ? { find: () => log, edge: 'top' } : readersPlace(log, onScreen, held);
         const place = () => find().getBoundingClientRect()[edge];
-        const beforeInLog = place() - box.top;
-        const coveredTo = wholePage ? pinnedFoot : () => 0;
         const before = place();
-        const foot = coveredTo();
+        const beforeInLog = before - box.top;
+        const shown = {
+            top: Math.max(box.top, frame.top), bottom: Math.min(box.bottom, frame.bottom),
+        };
+        const read = held ? before : shown.top;
         return () => {
             // Gone altogether, as when a restart empties the log: there is
             // no place left to keep.
             if (!find()) { return; }
+            const footNow = coveredTo();
+            const pinned = foot || footNow;
+            // The browser holds a page with no pinned block still by itself.
+            if (atTop && !pinned) { return; }
             log.scrollTop += place() - log.getBoundingClientRect().top - beforeInLog;
-            if (!topGone) { return; }
-            const grown = Math.max(0, coveredTo() - foot);
-            page.scrollTop += place() - before - grown;
+            if (pinned && shown.top < shown.bottom) {
+                keepClearOfTheBlock(log, page, footNow, { read, shown, before, place });
+            } else if (topGone) {
+                page.scrollTop += place() - before - Math.max(0, footNow - foot);
+            }
+            if (id) {
+                leftOn.set(log, { id, logScroll: log.scrollTop, pageScroll: page.scrollTop });
+            }
         };
     }
+
+    /**
+     * Leave the reader of a log under the pinned block on what they were
+     * reading, after the log, the block and so the log's own box have changed
+     * their heights: at the same place in the window, or, where the block has
+     * come down over that, lower by as much as brings it out.
+     *
+     * The page is moved as little as keeps the log's box around the lines that
+     * were on the screen, and the box is scrolled to put them where they were.
+     * The browser's own way of holding a page still is off here (battle.css):
+     * it knows nothing of the block, and would hold a line behind it.
+     *
+     * @param {Element} log
+     * @param {Element} page - what scrolls the log's box
+     * @param {number} foot - how far down the window the block now reaches
+     * @param {{read: number, shown: {top: number, bottom: number},
+     *     before: number, place: function(): number}} reader - as it all
+     *     stood before: where what must stay in sight began and the part of
+     *     the window the log showed in; and the line held, where it was and
+     *     where it is
+     */
+    function keepClearOfTheBlock(log, page, foot, { read, shown, before, place }) {
+        const { top, height } = log.getBoundingClientRect();
+        // Brought out from behind the block, the log keeps its heading and
+        // switches in sight if it had to move that far anyway.
+        const headed = foot + top - log.parentElement.getBoundingClientRect().top;
+        const clear = Math.max(foot, Math.min(top, headed));
+        const lower = read >= foot ? 0 : clear - read;
+        const first = read + lower;
+        const last = Math.min(shown.bottom + lower, first + height, root.innerHeight);
+        const boxTop = Math.min(first, Math.max(top, last - height));
+        page.scrollTop += top - boxTop;
+        log.scrollTop += place() - before - lower;
+        page.scrollTop += place() - before - lower;
+    }
+
+    /** The saved line of the log with this element id, if it is there. */
+    const lineById = (log, id) => log.querySelector(`#${id}`);
 
     /**
      * What a reader of the log is looking at, as something to measure before
@@ -3391,14 +3462,17 @@ if (typeof module !== 'undefined' && module.exports) {
      * @param {Element} log - #battle-log
      * @param {function(Element): boolean} onScreen - whether any of an
      *     element is in the part of the log on screen
-     * @returns {{find: function(): Element|null, edge: string}} the element,
-     *     looked up afresh, and which of its edges to hold still
+     * @param {Element|null} held - the saved line they are known to be on
+     * @returns {{id: string|undefined, find: function(): Element|null,
+     *     edge: string}} the element, looked up afresh, which of its edges to
+     *     hold still, and a saved line's id
      */
-    function readersPlace(log, onScreen) {
-        const line = Array.from(log.querySelectorAll('.battle-event[id]')).find(onScreen);
+    function readersPlace(log, onScreen, held) {
+        const line = held
+            || Array.from(log.querySelectorAll('.battle-event[id]')).find(onScreen);
         if (line) {
             const { id } = line;
-            return { find: () => log.querySelector(`#${id}`), edge: 'top' };
+            return { id, find: () => lineById(log, id), edge: 'top' };
         }
         const soFar = log.querySelector(`#${TURN_SO_FAR_ID}`);
         if (soFar && onScreen(soFar)) {
@@ -3891,11 +3965,12 @@ if (typeof module !== 'undefined' && module.exports) {
         }
 
         /**
-         * Whether the Advance button is the way to the result (#366): the
-         * battle is over, and how it came out is said above the board, which
-         * a reader down the log has scrolled past.
+         * Whether there is a result to lead to (#366): the battle is over,
+         * and how it came out is said above the board, which a reader down
+         * the log has scrolled past. The Advance button does, for whoever
+         * runs the battle, and #menu-return for anyone.
          */
-        function advanceGoesToResult() {
+        function resultToSee() {
             return TERMINAL_STATUSES.includes(currentStatus)
                 && Boolean(resultSlot) && !resultSlot.hidden;
         }
@@ -3909,7 +3984,7 @@ if (typeof module !== 'undefined' && module.exports) {
             if (!button) { return; }
             advance = readout;
             const toMenu = advanceGoesToMenu();
-            const toResult = advanceGoesToResult();
+            const toResult = resultToSee();
             button.textContent = advance.label;
             button.dataset.waitingOn = advance.waiting_on;
             button.disabled = !advance.enabled && !toMenu && !toResult;
@@ -3961,10 +4036,22 @@ if (typeof module !== 'undefined' && module.exports) {
          * shows while the control that takes it, the awaited player's "Take
          * this action" or a runner's "Have the AI choose", is not wholly in
          * the window, whatever else of the menu is. With a spell ready to
-         * cast it says so (#365).
+         * cast it says so (#365). Once the battle is over it says that and
+         * leads to the result (#366), while who won is out of sight and no
+         * Advance button in the window says the same.
          */
         function paintMenuReturn() {
             if (!menuReturn) { return; }
+            if (resultToSee()) {
+                menuReturn.textContent = menuReturn.dataset[currentStatus];
+                menuReturn.title = panelWords.to_result;
+                const { top } = resultSlot.getBoundingClientRect();
+                menuReturn.hidden = Boolean(button && inWindow(button))
+                    || (top >= pinnedFoot() - ROUNDING
+                        && inWindow(resultSlot.firstElementChild || resultSlot));
+                return;
+            }
+            menuReturn.removeAttribute('title');
             const takes = panel.querySelector('.turn-confirm, .turn-ai-choose');
             menuReturn.hidden = !takes || inWindow(takes);
             if (takes) {
@@ -4458,6 +4545,8 @@ if (typeof module !== 'undefined' && module.exports) {
             fitPinned();
             // Last, once everything above the log has its new height too.
             keepPlace();
+            // Where that left the reader says whether they need a way back.
+            paintMenuReturn();
         }
 
         /**
@@ -4634,7 +4723,10 @@ if (typeof module !== 'undefined' && module.exports) {
             window.addEventListener('load', uncoverLinkedLine);
         }
         if (menuReturn) {
-            menuReturn.addEventListener('click', goToMenu);
+            menuReturn.addEventListener('click', () => (
+                resultToSee() ? goToResult() : goToMenu()
+            ));
+            paintMenuReturn();
             // Heard before the frame that shows the scroll, so the button is
             // never drawn over a menu in plain sight.
             window.addEventListener('scroll', paintMenuReturn, { passive: true });
@@ -4653,7 +4745,7 @@ if (typeof module !== 'undefined' && module.exports) {
                     goToMenu();
                     return;
                 }
-                if (advanceGoesToResult()) {
+                if (resultToSee()) {
                     goToResult();
                     return;
                 }

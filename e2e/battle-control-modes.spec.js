@@ -32,7 +32,7 @@ const { readDjangoJson } = require('./django');
 /** ``text`` with its first letter capitalised, as Django's capfirst does. */
 const capitalised = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 const {
-    awaited, battleIdFromUrl, expectWaitingOnViewer, newestRuling, waitingOn,
+    awaited, battleIdFromUrl, canAdvance, expectWaitingOnViewer, newestRuling, waitingOn,
 } = require('./battle-turn');
 
 /**
@@ -89,7 +89,7 @@ test.describe('Battle control modes', () => {
 
         // Six presses, no prompt, no pause: the only control is the button.
         for (let turn = 1; turn <= 6; turn += 1) {
-            if (await adminPage.locator('#advance-turn').isDisabled()) {
+            if (!(await canAdvance(adminPage))) {
                 break; // the fight ended, which is the other legal stop
             }
             await advanceTurn(adminPage);

@@ -93,6 +93,32 @@ async function expectWaitingOnViewer(page, name) {
 }
 
 /**
+ * Whether there is a turn for the Advance button to run. Its words say so,
+ * not whether it can be pressed: a battle that is over leaves it the way to
+ * the result (#366).
+ *
+ * @param {import('@playwright/test').Page} page
+ * @returns {Promise<boolean>}
+ */
+async function canAdvance(page) {
+    const label = await page.locator('#advance-turn').textContent();
+    return label.trim() === battleWord('control', 'advance_turn');
+}
+
+/**
+ * The battle is over: there is no turn to advance, and the Advance button
+ * says so and leads to the result (#366).
+ *
+ * @param {import('@playwright/test').Page} page
+ */
+async function expectOver(page) {
+    const button = page.locator('#advance-turn');
+    await expect(button).toHaveText(battleWord('control', 'battle_over'));
+    await expect(button).toBeEnabled();
+    await expect(button).toHaveAttribute('title', battleWord('turn_panel', 'to_result'));
+}
+
+/**
  * Start a two-duelist battle played by hand and stop at the first figure.
  *
  * @param {import('@playwright/test').Page} page - a Game Master's page
@@ -219,6 +245,8 @@ module.exports = {
     waitingOn,
     waitingOnAnyone,
     expectWaitingOnViewer,
+    canAdvance,
+    expectOver,
     firstManualTurn,
     optionRow,
     chooseOption,
