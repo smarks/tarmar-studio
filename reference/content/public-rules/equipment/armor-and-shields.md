@@ -17,3 +17,9 @@
 **One shield counts at a time**, and it must be out of your pack. Beside a
 weapon that takes both hands (marked † on [Weapons](../weapons)), and that
 includes every bow, sling and crossbow, a shield gives you nothing.
+
+What goes is all of it together: the shield's bonus to your Target Number, its
+stops and its DEX penalty. All three come back as soon as you have a one-handed
+weapon in hand, or nothing. Changing weapons may take your action, but losing
+the shield's numbers or getting them back never costs you another. A main-gauche
+is a shield here too.

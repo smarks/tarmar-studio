@@ -825,7 +825,7 @@ Fatigue tracks the depletion of physical or mental energy due to exertion, stres
 
 - Fatigue = CON + WIS + INT + (DEX or STR, whichever is higher) + 2d6
 - Normal hits reduce Fatigue only.
-- At 0 Fatigue your character is unconscious. Below 0, survival saving throws begin — see [Injury Thresholds & Death](../injury-thresholds-death) for the exact thresholds (negative ½ to start, negative full to add a penalty).
+- At 0 Fatigue your character is unconscious, until healed above 0: see [Coming Round](../injury-thresholds-death#coming-round). Below 0, survival saving throws begin — see [Injury Thresholds & Death](../injury-thresholds-death) for the exact thresholds (negative ½ to start, negative full to add a penalty).
 
 ### Body Points
 
@@ -833,7 +833,7 @@ Body points represent how many wounds a character can sustain before dying.
 
 - Body = 2/3 x Fatigue (round up)
 - Severe critical hits — a confirmed natural 20 (see [Attack Rolls](../../combat/action-options/attack-rolls)) — reduce both Fatigue AND Body.
-- At 0 Body your character is unconscious. Below 0, survival saving throws begin — see [Injury Thresholds & Death](../injury-thresholds-death) for the exact thresholds (negative ½ to start, negative full to add a penalty).
+- At 0 Body your character is unconscious, until healed above 0 in the same way. Below 0, survival saving throws begin — see [Injury Thresholds & Death](../injury-thresholds-death) for the exact thresholds (negative ½ to start, negative full to add a penalty).
 
 ### Physical
 
@@ -875,11 +875,13 @@ These apply to both Fatigue and Body (whichever is worse):
 | Breaking free of a hold, or disengaging from hand-to-hand | Yes |
 | Drawing a dagger in hand-to-hand | Yes |
 | Casting a spell, and aiming it | Yes |
+| The Anchor Roll, to regain control of a Runaway | Yes |
 | Keeping your feet when you are pushed with nowhere to go | Yes |
 | A skill or attribute check | Yes |
 | Damage, from a weapon or a spell | No |
 | Healing | No |
 | The 1d6 on a fumble | No |
+| The 1d6 for which way a missed Ball goes | No |
 | A survival save | No |
 
 **When you save:** at the very end of the turn, after Forced Retreat, starting with the turn you fall that far.
@@ -898,6 +900,27 @@ These apply to both Fatigue and Body (whichever is worse):
 **Survival saves continue each turn** until the character is healed above the threshold or fails a save and dies.
 
 *Example: A character with Body 30 goes unconscious at 0. At −15, they begin making survival saves (3d6 ≤ CON). At −30, saves continue but are now penalized. At −35, the penalty is −5 (3d6 ≤ CON − 5). Each turn they must save again until healed above −15 or they fail and die.*
+
+### Coming Round
+
+An unconscious character wakes when healing leaves nothing that keeps them
+down. That takes all of these:
+
+- Fatigue above 0.
+- Body above 0.
+- Mana that no [Runaway](../../magic/runaway) has emptied.
+
+So a friend down to 0 Fatigue, with Body left, wakes at the first
+[Heal](../../magic/spell-descriptions#heal-and-shield-on-a-friend) that brings
+Fatigue above 0. One who is still at −3 after it, or has no Body left, is healed
+and stays down. The Game Master may keep a figure down whatever its numbers. The
+dead don't wake.
+
+In a fight, you wake lying where you fell, with whatever is still in your hand.
+You can act from the next turn, not the one you were healed in. An enemy may
+strike you from the moment you wake. What ended when you fell stays ended: your
+Dodge or Defend, your hand-to-hand, a hold, and a Shield you kept up on a
+friend.
 
 ---
 
@@ -1259,7 +1282,7 @@ in full.
 | Skill | Governs | Rolled on | What it does |
 | ----- | ------- | --------- | ------------ |
 | Weapon | DEX | Merchant 1 · Campaigner 2, 4, 6 · Laborer 1 · Underworld 1, 3 · Civil Service 1 · Craft 1 · Hunter/Gatherer 1, 3 | Taken for one **specific weapon**. Adds your full skill level to attacks with that weapon, and **half (rounded down)** with any other weapon of the same class (Unusual weapons excepted). See [Weapon Classes](#weapon-classes). |
-| Weapon Parry | DEX | Merchant 2 · Campaigner 1, 3, 5, 7 · Laborer 2 · Underworld 2, 4 · Craft 2 · Hunter/Gatherer 2, 4 | Adds to your defense roll when parrying a melee attack with a weapon. |
+| Weapon Parry | DEX | Merchant 2 · Campaigner 1, 3, 5, 7 · Laborer 2 · Underworld 2, 4 · Craft 2 · Hunter/Gatherer 2, 4 | When you Defend with a melee weapon in hand, each level adds +1 to your Target Number, up to +3. See [Weapon Parry](../../../combat/action-options/special-combat-situations#weapon-parry). |
 | Archery | DEX | Hunter/Gatherer 5, 6, 7 | Adds to ranged attack rolls with bows, crossbows, and slings (the two Missile classes). |
 | Poison | INT | Underworld 15 · Hunter/Gatherer 16 | Adds to rolls to brew, coat, and safely apply poisons (and to recognize them). |
 
@@ -1433,6 +1456,16 @@ Once the casting roll succeeds, a spell that must hit is aimed: roll **3d6 ≤ y
 | Missile, Ball, Bolt | Yes      |
 | Fatigue, Wound      | No       |
 
+**Aim where you like.** You may aim at an enemy or at any hex on the board,
+however far off and however many enemies there are: an empty hex, a friend's,
+or your own. The cost and the rolls are the same. What you aim at decides whom
+a Missile or a Bolt strikes when the aim roll succeeds:
+
+| You aim at | It strikes |
+| ---------- | ---------- |
+| An enemy   | That enemy |
+| A hex      | Whoever is in it when the spell lands: friend, enemy or you, standing or unconscious. If nobody is there, nobody |
+
 The aim roll is not an [attack roll](../../combat/action-options/attack-rolls). These change an attack and make no difference here:
 
 - how far away the target is
@@ -1440,15 +1473,21 @@ The aim roll is not an [attack roll](../../combat/action-options/attack-rolls). 
 - the target's DEX, and the bonus its shield gives against weapons
 - Blur
 
-**A target that takes DODGE** is harder to aim at: take 4 off the DEX you roll against. With DEX 12 you need 3d6 ≤ 8.
+**A target that takes DODGE** is harder to aim at: take 4 off the DEX you roll against. With DEX 12 you need 3d6 ≤ 8. It is as hard to aim at the hex the
+target stands in. A target that has fallen unconscious no longer dodges, nor does one held in a
+grapple.
 
-A spell that forms and then misses has still cost its mana. A Missile or a Bolt that misses strikes nobody else.
+**A target with a Shield (Protection) on it** is harder to aim at too: take 1
+off the DEX you roll against, whether you aim at the target or at its hex. This
+and a Dodge both count.
+
+A spell that forms and then misses has still cost its mana. A Missile or a Bolt that misses strikes nobody else. A Ball bursts wherever it lands, hit or miss: [The Ball](../spell-descriptions#the-ball) says whom it strikes.
 
 What each spell does when it lands is under [Spells in a Fight](../spell-descriptions#spells-in-a-fight).
 
 ### Renewing Spells
 
-Continuing spells require mana payment each turn during Phase 2 of combat. Unrenewed spells end immediately. An unconscious caster cannot renew, so their spells end in the next Phase 2.
+Continuing spells require mana payment each turn during Phase 2 of combat. Unrenewed spells end immediately. An unconscious caster cannot renew, so their spells end in the next Phase 2, unless they have [come round](../../characters/injury-thresholds-death#coming-round) by then. A Shield (Protection) on a friend ends at once when its caster falls.
 
 ---
 
@@ -1645,16 +1684,77 @@ aimed is under [Aiming a Spell](../casting-spells#aiming-a-spell).
 | Spell | Effect | The target's armour |
 | ----- | ------ | ------------------- |
 | Missile | 1d6 damage to Fatigue | Its stops come off |
+| Ball | 2d6 damage to Fatigue in the hex it lands in, half that around it: see [The Ball](#the-ball) | Its stops come off |
 | Bolt | 3d6 damage to Fatigue | Its stops come off |
 | Fatigue | 1d6+1 damage to Fatigue | No help |
 | Wound | 1d6 damage to Body | No help |
-| Heal | Restores 1d6 Fatigue, never past the full amount | — |
-| Shield (Protection) | +1 to the Target Number | — |
+| Heal | Restores 1d6 Fatigue, and on a strong casting roll 1 Body too, never past the full amount | — |
+| Shield (Protection) | +1 to the Target Number, and 1 off the DEX an aimed spell is rolled against | — |
 | Blur | −2 to hit the caster | — |
 
 Where armour's stops come off, a shield's come off with them. Shield and Blur
 are continuing spells: they last until the caster stops
 [renewing](../casting-spells#renewing-spells) them.
+
+#### Heal and Shield on a Friend
+
+Cast Heal or Shield (Protection) on yourself, or on a friend in a hex next to
+you, conscious or not.
+
+- **Heal:** the Game Master settles which casting rolls are strong.
+- **Heal wakes a friend** who is unconscious, if it leaves nothing that keeps
+  them down: see [Coming Round](../../characters/injury-thresholds-death#coming-round).
+- **Shield** stays on a friend who walks away: you need to be next to each
+  other only when you cast it. You pay to renew it. It ends at once when
+  the friend dies, when you fall, or when the two of you are no longer on the
+  same side, as well as when you stop renewing it.
+- Two Shields on one figure count as one.
+- A Shield makes its wearer harder to aim at. It takes nothing off a Ball's
+  burst, or off a spell that needs no aim roll.
+
+#### The Ball
+
+A Ball bursts where it lands and strikes everyone there at the same moment:
+enemies, friends and you, standing or unconscious. Roll its damage once, for
+all of them.
+
+| Where a figure is | What it takes |
+| ----------------- | ------------- |
+| The hex the Ball lands in | All of the damage |
+| The six hexes around that one | Half, rounded down |
+
+Halve first, then take off each figure's own stops. Of a roll of 9, a figure
+beside the burst is dealt 4, and armour that stops 2 leaves 2.
+
+Aim at a figure and the Ball lands in the hex it stands in. If it fills several
+hexes, that is the one nearest you. Such a figure is struck once, and takes all
+of the damage if any part of it is in the hex the Ball lands in.
+
+**A Ball that misses still bursts,** away from the hex you aimed at. How far
+away depends on how badly the aim roll missed. A roll of 14 against DEX 12
+missed by 2.
+
+| The aim roll missed by | The Ball lands |
+| ---------------------- | -------------- |
+| 1–3 | 1 hex away |
+| 4–6 | 2 hexes away |
+| 7 or more | 3 hexes away |
+
+Then roll 1d6 for the direction. It goes that way in a straight line of hexes:
+
+| 1d6 | Direction |
+| --- | --------- |
+| 1 | East |
+| 2 | North-east |
+| 3 | North-west |
+| 4 | West |
+| 5 | South-west |
+| 6 | South-east |
+
+On a map of your own, choose one of the six ways out of a hex as 1 before the
+fight, and number the rest counter-clockwise from it. A Ball may land off the
+map. It still bursts, and strikes whoever is in those of its seven hexes that
+are on the map.
 
 ### Elemental
 
@@ -1669,7 +1769,7 @@ wall of stone into an exact form is technique, not insight.
 | Spell | Lvl | Affinity | Why | Description |
 | ----- | --- | -------- | --- | ------------ |
 | Missile | 1 | INT | Precise single-target force needs technical control. | A small, fast dart of your chosen element, flung at one target. The bread-and-butter attack spell — cheap, quick to cast, and (per [Casting Spells](../casting-spells)) needs a hit roll on top of the casting roll, since it has to land as well as form. |
-| Ball | 2 | INT | Same technique, shaped to spread instead of pierce. | A globe of your element that expands to strike everyone in a small area, not just one target. Costs more to hold its shape as it grows — friendly fire is a real risk in a tight formation. |
+| Ball | 2 | INT | Same technique, shaped to spread instead of pierce. | A globe of your element that expands to strike everyone in a small area, not just one target ([The Ball](#the-ball) says who, and where a miss lands). Costs more to hold its shape as it grows — friendly fire is a real risk in a tight formation. |
 | Bolt | 3 | INT | A stronger, single-line application of the same control. | A punishing line of your element, faster and harder-hitting than a Missile, still aimed at one target. The step up in level buys raw power, not new tricks. |
 | Shield (Elemental) | 4 | INT | Holding a precise, constantly-adjusting ward around yourself. | A personal ward that dampens or deflects incoming attacks of the caster's chosen element. It has to track and cancel force in real time, which is why it costs more than the offensive spells beneath it. Distinct from Protection's **Shield**, below — this one only stops its own element. |
 | Barrier | 5 | INT | Shaping a standing, lasting structure out of raw element. | A wall or dome of the chosen element, large enough to block movement and line of sight, or to box enemies in. Holds its shape without the caster's continued attention once it's up, though it still needs renewal to persist past the turn it's cast. |
@@ -1845,16 +1945,23 @@ nobody is hurt.
 | Option | Name           | Move        | Action                                     |
 | ------ | -------------- | ----------- | ------------------------------------------ |
 | j      | ATTACK         | Shift/still | Melee attack (non-missile)                 |
-| k      | DEFEND         | Shift/still | +4 to your Target Number (melee/non-missile) |
+| k      | DEFEND         | Shift/still | +4 to your Target Number (melee/non-missile), more with Weapon Parry |
 | l      | ONE LAST SHOT  | Still       | Fire missile (if ready before engaged)     |
 | m      | CHANGE WEAPON  | Shift/still | Drop current, ready new non-missile        |
 | n      | DISENGAGE      | Shift/still | Move 1 hex any direction instead of attack |
 | o      | ATTEMPT HTH    | Shift/still | Close with an enemy beside you, hands free or dagger  |
+| y      | STEP INSIDE    | Shift/still | Get inside a longer weapon than yours; its holder strikes first |
 | p      | STAND UP       | Still       | Rise from prone/kneeling (entire turn)     |
 | q      | PICK UP WEAPON | Still       | Drop yours, grab from hex/adjacent         |
 | r      | CAST SPELL     | Shift/still | Attempt any spell                          |
 | s      | DISBELIEVE     | Shift/still | See through one illusion                   |
 | w      | SHEATHE WEAPON | Shift/still | Sling weapon in hand; hands free (takes turn) |
+
+**Shift/still** means you may move 1 hex during movement, or stay where you are.
+The hex must be clear, and every enemy who engages you must still engage you
+there. With ATTACK, ATTEMPT HTH or STEP INSIDE the hex must also be beside the
+enemy you chose, and with a spell for a friend, beside that friend. If there is
+no such hex, you act from where you stand.
 
 ### Hand-to-Hand Combat
 
@@ -1872,9 +1979,11 @@ and done in the same turn, and fight hand-to-hand, or sheathe it with
 SHEATHE WEAPON (`w`, or `x` in hand-to-hand). Sheathing keeps the weapon
 but takes your action for the turn. Casting a spell in hand-to-hand with a
 weapon in hand drops the weapon, free, and casts, unless the spell needs no
-gestures. If you keep it, your attack on an enemy in hand-to-hand with you
-is a melee attack with the weapon you hold, at range zero, −4 to hit, without the HTH +4 (which is for
-bare hands and daggers). Held in a grapple, you have no such attack. See
+gestures. If you keep a medium weapon, your attack on an enemy in hand-to-hand
+with you is a melee attack with it at −4 to hit, without the HTH +4 (which is
+for bare hands and short weapons). If you keep a long one, you can't strike.
+[Weapon Length](special-combat-situations#weapon-length) has the table. A cestus
+is a short weapon, and counts here as a dagger does. Held in a grapple, you have no such attack. See
 [Hand-to-Hand & Grappling](hand-to-hand-and-grappling).
 
 ### When Your Action Comes
@@ -1886,10 +1995,14 @@ the time you take it:
 | ----------------- | ----------- |
 | The enemy you chose to shoot is dead or unconscious | You shoot at the nearest enemy still conscious |
 | The enemy you chose for a spell is dead or unconscious | The spell goes at the nearest enemy still conscious |
+| The friend you chose for a Heal or a Shield has died, or is no longer beside you | The action is lost. The spell costs no mana and goes to nobody else |
+| Someone has come into the hex you aimed a spell at, or left it | The spell goes at that hex all the same |
 | The enemy you chose to strike is dead or unconscious | You strike the nearest enemy still conscious if one is next to you; if not, the blow is lost |
 | The enemy you chose to strike is no longer next to you | The blow is lost, even with another enemy beside you, unless the enemy took DISENGAGE (`n`): then you still strike at it, with the minus in [Disengaging](special-combat-situations#disengaging) |
 | The enemy you chose for a hand-to-hand strike is dead or unconscious | The strike is lost |
 | An enemy came into hand-to-hand with you before you could shoot or throw | Your turn is lost |
+| An enemy came into hand-to-hand with you before you could strike with a long weapon | The blow is lost |
+| You made a free attack at an enemy [stepping inside](special-combat-situations#stepping-inside), fumbled it and lost your weapon | A blow you chose is lost |
 | An enemy engaged you before you could shoot a loaded bow, sling or crossbow | You take ONE LAST SHOT if you still have it; if not, you DEFEND |
 | An enemy engaged you before you could throw, or before you could shoot a crossbow that is not loaded | You DEFEND |
 
@@ -1954,7 +2067,8 @@ Each figure faces one hex side, determining front, side, and rear hexes.
   is free, so you can attack an enemy on any side of you. An attack leaves you
   facing your target
 - Spells: Your hex, adjacent hexes, or any hex "in front", with the same free
-  turn to face your target
+  turn to face your target. A spell you aim may go at any hex on the board:
+  see [Aiming a Spell](../../../magic/casting-spells#aiming-a-spell)
 - Prone/crawling: All hexes count as rear
 
 ### Engagement
@@ -2209,7 +2323,7 @@ or the **defender's Target Number** (see [Attack Rolls](../attack-rolls)). All a
 | Crossbow fired from prone | +1 |
 | Waiting for an opening (1 turn) | +1 |
 | Waiting for an opening (2+ turns) | +2 |
-| HTH combat, bare hands or dagger | +4 (both) |
+| HTH combat, bare hands or a short weapon | +4 (both) |
 
 The side and rear bonuses count for a shot or a throw as they do for a blow,
 at any range.
@@ -2219,7 +2333,10 @@ nearest hexes. Judge front, side or rear from its main hex, the one its
 position is marked by.
 
 **A beast in hand-to-hand** attacks as it always does, with no +4 and no −4. A
-figure striking it with bare hands or a dagger has the +4.
+figure striking it with bare hands or a short weapon has the +4.
+
+**A long weapon in hand-to-hand** can't strike at all: see
+[Weapon Length](../special-combat-situations#weapon-length).
 
 ### Target Conditions (subtract from attacker's to-hit roll)
 
@@ -2237,7 +2354,7 @@ figure striking it with bare hands or a dagger has the +4.
 | --------- | ------ |
 | In shadow hex or firing through shadow | −6 |
 | Two-weapon fighting | −4 on both |
-| Melee attack in HTH with a weapon other than a dagger (range zero; no HTH +4) | −4 |
+| Melee attack in HTH with a medium weapon (no HTH +4) | −4 |
 | Sweeping blow (all 3 front hexes) | −4 |
 | Standing in fire | −2 |
 | Standing on a body | −2 |
@@ -2290,7 +2407,8 @@ armour's:
 - Faster enemies (higher adjDEX) can still strike
 - Slower enemies attack at penalty = difference in adjDEX
 - That attack is an ordinary melee attack, even from an enemy in HTH with
-  someone else: no range-zero −4, no HTH +4
+  someone else: no −4 and no +4 for HTH. Such an enemy can't make it with a
+  long weapon
 
 **From HTH (option v):**
 
@@ -2304,9 +2422,60 @@ armour's:
 - Success leaves every enemy you were in HTH with, even if there is no empty
   hex to move to, and none of them gets a strike at you as you go
 
+### Weapon Length
+
+Two fighters next to each other are either at weapon's length or inside it.
+Inside is [hand-to-hand](#hand-to-hand-combat), and anything else is weapon's
+length. The [weapon tables](../../../equipment/weapons) say whether yours is
+long, medium or short.
+
+| Your weapon | At weapon's length | Inside, in hand-to-hand |
+| ----------- | ------------------ | ----------------------- |
+| Long | Strikes as usual | Can't strike anyone |
+| Medium | Strikes as usual | −4 to hit |
+| Short, or bare hands | Strikes as usual | +4 to hit |
+
+With a long weapon inside, you can't strike the enemy who is in hand-to-hand
+with you or anyone else beside you, and you can't parry with it. You can drop
+it, which is free, and strike bare-handed at +4 in the same turn, or use your
+action to draw a dagger, sheathe the weapon or disengage.
+
+Whatever moves the two of you apart puts you back at weapon's length: one of
+you disengages, or is driven back in Forced Retreat.
+
+#### Stepping Inside
+
+If an enemy next to you has a longer weapon than yours, you can try to step
+inside it. Choose **STEP INSIDE** as your action. It needs none of the
+conditions for [hand-to-hand](#hand-to-hand-combat), and you make no attack
+with it.
+
+1. The enemy gets a free melee attack at you as you come: an ordinary attack
+   roll, at weapon's length. It still has its own action this turn.
+2. If that blow does you any damage, you are stopped and stay at weapon's
+   length.
+3. If it misses, or your armour stops all of it, the two of you are in
+   hand-to-hand.
+
+There is no free attack, and you are simply inside, if the enemy is down,
+unconscious, held in a grapple or already in hand-to-hand with someone else, if
+you aren't in one of the hexes in front of it, or if it has already made one
+this turn.
+
+The free attack counts for [Forced Retreat](#forced-retreat) like any other
+blow. Going into hand-to-hand in one of the other ways draws none. If the enemy
+fumbles it and drops or breaks its weapon, a blow it chose for this turn is lost
+too.
+
+A beast's teeth and claws have no length. A beast can't step inside, and nobody
+can step inside a beast. Use the other ways in.
+
+Nobody steps inside a figure holding a weapon with no length, such as a bow: its
+weapon isn't longer than yours. Use the other ways in.
+
 ### Hand-to-Hand Combat
 
-A figure may go into hand-to-hand with an enemy beside it if:
+Other than by [stepping inside](#stepping-inside), a figure may go into hand-to-hand with an enemy beside it if:
 
 - Enemy has back to wall
 - Enemy is down, prone, or kneeling
@@ -2323,14 +2492,15 @@ Two of those need a word more:
 | Back to a wall | A wall, or the edge of the battle board, in the hex directly behind the enemy |
 | Enemy agrees | Both of you choose to close with each other this turn; or neither of you has anything in hand; or the Game Master says so |
 
-**Both combatants get +4 DEX adjustment** on bare-handed and dagger strikes.
+**Both combatants get +4 DEX adjustment** on strikes with bare hands or a short
+weapon: a dagger or a cestus.
 
-Hand-to-hand takes hands free or a dagger in hand. A figure holding any
+Hand-to-hand takes hands free or a short weapon in hand. A figure holding any
 other weapon drops it (free, in the same turn) or sheathes it with SHEATHE
 WEAPON (`w`, or `x` in hand-to-hand), which keeps the weapon but takes its
-action for the turn, to fight hand-to-hand; one
-that keeps it makes a melee attack with the weapon it holds, at range zero,
-−4 to hit, with no +4. See [Hand-to-Hand & Grappling](../hand-to-hand-and-grappling#hands-free-or-a-dagger).
+action for the turn, to fight hand-to-hand. One that keeps a medium weapon
+makes a melee attack with it at −4 to hit, with no +4. One that keeps a long
+weapon can't strike. See [Hand-to-Hand & Grappling](../hand-to-hand-and-grappling#hands-free-or-a-dagger).
 
 #### Bare-Handed Damage by STR
 
@@ -2357,6 +2527,24 @@ A dodge also takes 4 off the DEX a caster rolls against to
 | Dodge  | Disengaged | Aimed spells               | −4 to the caster's DEX for the aim roll |
 | Defend | Engaged    | Melee and non-missile only | +4 to your Target Number |
 
+#### Weapon Parry
+
+The [Weapon Parry](../../../characters/prior-experience/skills-glossary#combat-skills)
+skill adds to a Defend made with a melee weapon in hand:
+
+| Your level in Weapon Parry | Defend adds |
+| -------------------------- | ----------- |
+| None | +4 |
+| 1 | +5 |
+| 2 | +6 |
+| 3 or more | +7 |
+
+It counts against everything a Defend does: a weapon's blow, a bare-handed
+strike or an attempt to grapple you. What matters is the weapon you are holding
+when the blow comes. One you could throw, such as a dagger or a spear, will do.
+Bare hands won't, nor will a bow or any other missile weapon, nor a long weapon
+once you are in hand-to-hand. It adds nothing to a Dodge, or while you are held in a grapple.
+
 ### Forced Retreat
 
 If you dealt physical hits and took none:
@@ -2368,6 +2556,10 @@ If you dealt physical hits and took none:
 You push the enemy you chose this turn, if they are next to you, whether or
 not it was they who took the hit, and even if they are unconscious. Figures
 push in the order of the [list for ties](../../turn-sequence).
+
+**After a grapple:** a figure that was held this turn, or was holding someone,
+forces no retreat and is forced into none, however the hold ended. Next turn it
+may again.
 
 ### Beasts
 
@@ -2400,10 +2592,15 @@ You may go into hand-to-hand with an enemy beside you — the HTH option `o`
 **ATTEMPT HTH** from [Action Options](../../action-options) — only if one of
 these holds: the enemy has their back to a wall, is down/prone/kneeling, has
 a lower movement modifier than you, you're attacking from their rear, or they
-simply agree. You stay side by side, each in your own hex. Once you are in
+simply agree. If their weapon is longer than yours you may also
+[step inside it](../special-combat-situations#stepping-inside), whatever they are
+doing. You stay side by side, each in your own hex. Once you are in
 hand-to-hand, **both combatants get +4** to their to-hit rolls with bare hands
 or a dagger (see [DEX Adjustments](../dex-adjustments)) — grappling range cuts
 both ways.
+
+**A cestus** is a short weapon like a dagger. What this page says of a dagger in
+your hand goes for a cestus too.
 
 A **CHARGE ATTACK** (option `b`) can end the same way, as **CHARGE ATTACK
 (HTH)**: the charge jogs in and its attack is a hand-to-hand **strike** with
@@ -2422,12 +2619,14 @@ any other weapon, you have three choices:
 - **Sheathe it** with **SHEATHE WEAPON** (`w`, or `x` in hand-to-hand).
   Sheathing keeps the weapon but takes your action for the turn. A figure held in a grapple is not
   offered it.
-- **Keep it.** With an enemy in hand-to-hand with you, your attack is **a
-  melee attack with the weapon you hold, at range zero, −4 to hit** (see
-  [DEX Adjustments](../dex-adjustments)). The HTH +4 is for bare hands and
-  daggers, so it does not offset the −4. An attack at an enemy no longer
-  beside you, as when you strike at one stepping away with DISENGAGE, is an
-  ordinary melee attack: no −4 and no +4.
+- **Keep it.** What it can do depends on its
+  [length](../special-combat-situations#weapon-length). With a **long** weapon
+  you can't strike anyone. With a **medium** one, your attack on an enemy in
+  hand-to-hand with you is **a melee attack with the weapon you hold, −4 to
+  hit** (see [DEX Adjustments](../dex-adjustments)). The HTH +4 is for bare
+  hands and daggers, so it does not offset the −4. With a medium weapon, an
+  attack at an enemy no longer beside you, as when you strike at one stepping
+  away with DISENGAGE, is an ordinary melee attack: no −4 and no +4.
 
 The choice is yours each time. Held in a grapple, you have no such attack:
 your choices are the three under [Being Grappled](#being-grappled).
@@ -2438,18 +2637,17 @@ cast, as for a strike.
 
 The same holds when an enemy comes into hand-to-hand with you. You do not
 keep your sword and punch beside it: to strike bare-handed you drop the
-sword first (free); otherwise your attack is a melee attack with it at range
-zero, at −4. What you chose before the enemy came in plays out like this:
+sword first (free). Keep it and your attack is a melee attack with it at −4,
+or nothing at all if it is a long one. What you chose before the enemy came in plays out like this:
 
-- **A melee attack** with a weapon other than a dagger is not lost: it is
-  made at range zero, at −4. With a dagger it is a dagger strike, with the
-  HTH +4.
+- **A melee attack** with a medium weapon is made at −4. With a dagger it is a
+  dagger strike, with the HTH +4. With a long weapon it is lost.
 - **A missile shot** (MISSILE ATTACK with a bow, sling, crossbow or thrown
   weapon, or ONE LAST SHOT) is refused, and your turn is lost.
 - **READY WEAPON, CHANGE WEAPON or PICK UP WEAPON** still readies the
-  weapon. If it is not a dagger, on later turns you may make a melee attack
-  with it at range zero, at −4, or drop it, free; a dagger strikes with the
-  HTH +4.
+  weapon. On later turns a medium one makes a melee attack at −4 and a dagger
+  strikes with the HTH +4. A long one can't strike. You may drop any of them,
+  free.
 - **DISENGAGE** (`n`) is made as the hand-to-hand DISENGAGE (`v`): roll
   4d6 ≤ DEX. On a success you step to an adjacent empty hex and are out of
   hand-to-hand; on a failure you stay in close.
@@ -2544,8 +2742,19 @@ The grappler, meanwhile, chooses each turn between:
   DEX-dodge, its shield, the Shield spell, Blur, Dodge and Defend.
 - **Release** — a free action that ends the grapple immediately.
 
-The hold takes nothing from the grappler's own defences. Against other
-enemies, the held figure keeps its DEX-dodge and any spell protecting it.
+The hold takes nothing from the grappler's own defences. The held figure is
+easier to hurt, and how much easier depends on who strikes it:
+
+| What the held figure has | Against a Squeeze | Against anyone else |
+| ------------------------ | ----------------- | ------------------- |
+| The armour it wears | Its stops come off the damage | Its stops come off the damage |
+| A shield | No help: it adds nothing to the Target Number and stops no damage | No help |
+| Dodge or Defend, even one taken before the hold | No help | No help, against weapons or aimed spells |
+| Its DEX-dodge | No help | Adds to the Target Number |
+| The Shield spell, or Blur | No help | Works as usual |
+
+A main-gauche counts as a shield here. If the blow is a Heavy Striking weapon's
+against Heavy armour, take the shield's stops away first and halve what is left.
 
 ### Escaping
 
@@ -2568,7 +2777,7 @@ Grappling doesn't add phases; it changes what happens inside the existing
 | 3. Initial Movement | Neither combatant moves — both are locked in place, side by side, until the grapple ends. |
 | 4. Final Movement | Same as above — a grapple has no movement to yield or take. |
 | 5. Actions | Grapple, Strike, Squeeze, Struggle Free, Strike Back, Hold Still, and Release are all resolved here, in adjDEX order, with the HTH +4 applying to both sides. |
-| 6. Forced Retreat | Not available against — or to — a grappled figure; there's no hex to push someone into while you're holding them. Retreat becomes available again the turn after the grapple ends. |
+| 6. Forced Retreat | Not available against — or to — a grappled figure; there's no hex to push someone into while you're holding them. Retreat becomes available again the turn after the grapple ends, however it ended: until then neither of the two forces a retreat or is forced into one. |
 
 ---
 
@@ -2633,6 +2842,7 @@ three turns this way.
 | The number to reach | [Base Target Number Matrix](../action-options/attack-rolls#base-target-number-matrix) |
 | What a shield adds to it | [Armour and Shields](../action-options/dex-adjustments#armour-and-shields) |
 | What Defend and Dodge add to it | [Defending and Dodging](../action-options/special-combat-situations#defending-and-dodging) |
+| What skill with a weapon adds to a Defend | [Weapon Parry](../action-options/special-combat-situations#weapon-parry) |
 | Criticals, fumbles and the fumble roll | [Natural Rolls](../action-options/attack-rolls#natural-rolls) |
 | Damage, and what armour stops | [Damage and Armour](../action-options/attack-rolls#damage-and-armour) |
 | Striking a figure that disengages | [Disengaging](../action-options/special-combat-situations#disengaging) |
@@ -2641,11 +2851,13 @@ three turns this way.
 
 | What you need | Where it is |
 | ------------- | ----------- |
+| What a long, medium or short weapon can do | [Weapon Length](../action-options/special-combat-situations#weapon-length) |
+| Getting inside a longer weapon, and the blow it costs | [Stepping Inside](../action-options/special-combat-situations#stepping-inside) |
 | Who may close with whom | [Hand-to-Hand Combat](../action-options/special-combat-situations#hand-to-hand-combat) |
 | Bare-handed damage | [Bare-Handed Damage by STR](../action-options/special-combat-situations#bare-handed-damage-by-str) |
 | Punches and kicks | [Unarmed Strikes](../action-options/hand-to-hand-and-grappling#unarmed-strikes) |
 | Seizing an enemy | [Initiating a Grapple](../action-options/hand-to-hand-and-grappling#initiating-a-grapple) |
-| What a held figure and its holder can do | [Being Grappled](../action-options/hand-to-hand-and-grappling#being-grappled) |
+| What a held figure and its holder can do, and what still guards the one held | [Being Grappled](../action-options/hand-to-hand-and-grappling#being-grappled) |
 | Breaking free | [Escaping](../action-options/hand-to-hand-and-grappling#escaping) |
 | Drawing a dagger | [Hand-to-Hand Combat options](../action-options#hand-to-hand-combat) |
 
@@ -2658,6 +2870,9 @@ three turns this way.
 | Which spells are aimed, and the roll | [Aiming a Spell](../../magic/casting-spells#aiming-a-spell) |
 | What to do if your target has fallen | [When Your Action Comes](../action-options#when-your-action-comes) |
 | Damage, healing and protection | [Spells in a Fight](../../magic/spell-descriptions#spells-in-a-fight) |
+| Healing or shielding a friend | [Heal and Shield on a Friend](../../magic/spell-descriptions#heal-and-shield-on-a-friend) |
+| Waking an unconscious friend | [Coming Round](../../characters/injury-thresholds-death#coming-round) |
+| Whom a Ball strikes, and where a miss lands | [The Ball](../../magic/spell-descriptions#the-ball) |
 | Casting without hands or words | [Spell Mastery](../../magic/spell-mastery) |
 | Putting more mana into a spell, or mana you do not have | [Push (Boosting)](../../magic/push-boosting) |
 | Stopping an enemy's spell | [Counterspell](../../magic/counterspell) |
@@ -2702,6 +2917,11 @@ left.
 Mara starts 2 hexes from Garrick, and Tess 8 hexes from Ivo. Weigh what each
 carries: Mara has 45 lbs on STR 16, and Garrick 60 lbs on STR 13. Both are
 Overloaded, so neither can do more than walk 1 hex a turn.
+
+Mara's Great Sword is a long weapon and Garrick's Broadsword a medium one. They
+fight at weapon's length from start to finish, so
+[length](../action-options/special-combat-situations#weapon-length) changes none
+of the numbers below. Garrick could have tried to step inside.
 
 Worked out once, before anyone rolls:
 
@@ -2846,33 +3066,37 @@ MU (Monetary Unit) is the standard measure of value. In most regions, 1 MU = 1 g
 
 **Legend:** †† = May be thrown | † = Two-handed weapon
 
+**Length** is how far a weapon reaches in a melee: what each length can do is in
+[Weapon Length](../../combat/action-options/special-combat-situations#weapon-length).
+Bare hands are Short. Missile weapons have no length.
+
 ### Knives and Swords
 
-| Weapon                   | Damage | STR | Cost | Wt (lbs) |
-| ------------------------ | ------ | --- | ---- | -------- |
-| Dagger††                 | 1d6−1  | —   | 10   | 0.2      |
-| Rapier                   | 1d6    | 9   | 40   | 1.0      |
-| Saber                    | 2d6−2  | 10  | 50   | 3.0      |
-| Shortsword               | 2d6−1  | 11  | 60   | 4.0      |
-| Broadsword               | 2d6    | 12  | 80   | 5.0      |
-| Bastard Sword (1 hand)   | 2d6+1  | 13  | 100  | 7.0      |
-| Bastard Sword (2 hands)† | 3d6−2  | 13  | 100  | 7.0      |
-| 2-Handed Sword†          | 3d6−1  | 14  | 120  | 10.0     |
-| Great Sword†             | 3d6+1  | 16  | 150  | 15.0     |
+| Weapon                   | Damage | STR | Cost | Wt (lbs) | Length |
+| ------------------------ | ------ | --- | ---- | -------- | ------ |
+| Dagger††                 | 1d6−1  | —   | 10   | 0.2      | Short  |
+| Rapier                   | 1d6    | 9   | 40   | 1.0      | Medium |
+| Saber                    | 2d6−2  | 10  | 50   | 3.0      | Medium |
+| Shortsword               | 2d6−1  | 11  | 60   | 4.0      | Medium |
+| Broadsword               | 2d6    | 12  | 80   | 5.0      | Medium |
+| Bastard Sword (1 hand)   | 2d6+1  | 13  | 100  | 7.0      | Medium |
+| Bastard Sword (2 hands)† | 3d6−2  | 13  | 100  | 7.0      | Long   |
+| 2-Handed Sword†          | 3d6−1  | 14  | 120  | 10.0     | Long   |
+| Great Sword†             | 3d6+1  | 16  | 150  | 15.0     | Long   |
 
 ### Axes/Hammers/Maces
 
-| Weapon        | Damage | STR | Cost | Wt (lbs) |
-| ------------- | ------ | --- | ---- | -------- |
-| Club††        | Varies | —   | 10   | 3+       |
-| Hatchet††     | 1d6    | 9   | 15   | 2.0      |
-| Hammer††      | 1d6+1  | 10  | 25   | 4.0      |
-| Mace††        | 2d6−1  | 11  | 40   | 6.0      |
-| Small Ax      | 1d6+2  | 11  | 30   | 5.0      |
-| War Ax        | 2d6    | 12  | 60   | 8.0      |
-| Morningstar   | 2d6+1  | 13  | 100  | 12.0     |
-| Great Hammer† | 2d6+2  | 14  | 110  | 16.0     |
-| Battle Axe†   | 3d6    | 15  | 130  | 22.0     |
+| Weapon        | Damage | STR | Cost | Wt (lbs) | Length |
+| ------------- | ------ | --- | ---- | -------- | ------ |
+| Club††        | Varies | —   | 10   | 3+       | Medium |
+| Hatchet††     | 1d6    | 9   | 15   | 2.0      | Medium |
+| Hammer††      | 1d6+1  | 10  | 25   | 4.0      | Medium |
+| Mace††        | 2d6−1  | 11  | 40   | 6.0      | Medium |
+| Small Ax      | 1d6+2  | 11  | 30   | 5.0      | Medium |
+| War Ax        | 2d6    | 12  | 60   | 8.0      | Medium |
+| Morningstar   | 2d6+1  | 13  | 100  | 12.0     | Medium |
+| Great Hammer† | 2d6+2  | 14  | 110  | 16.0     | Long   |
+| Battle Axe†   | 3d6    | 15  | 130  | 22.0     | Long   |
 
 ### Missile Weapons
 
@@ -2890,30 +3114,34 @@ MU (Monetary Unit) is the standard measure of value. In most regions, 1 MU = 1 g
 
 ### Pole Weapons
 
-| Weapon              | Damage | STR | Cost | Wt (lbs) | Notes               |
-| ------------------- | ------ | --- | ---- | -------- | ------------------- |
-| Javelin††           | 1d6−1  | 9   | 20   | 3.0      | Too short for 2-hex |
-| Spear††             | 1d6    | 11  | 40   | 6.0      | 2-2.5 yards         |
-| Spear (2 hands)††,† | 1d6+1  | 11  | 40   | 6.0      | 2-2.5 yards         |
-| Halberd†            | 2d6    | 13  | 70   | 16.0     | 2-2.5 yards         |
-| Pike Axe†           | 2d6+2  | 15  | 100  | 22.0     | 2.5-3 yards         |
-| Trident             | 1d6    | 10  | 30   | 4.0      | Too short for 2-hex |
-| Cavalry Lance       | 3d6−1  | 13  | 100  | 20.0     | Mounted only        |
-| Pike†               | 2d6+1  | 12  | 50   | 12.0     | 5 yards             |
+| Weapon              | Damage | STR | Cost | Wt (lbs) | Length | Notes               |
+| ------------------- | ------ | --- | ---- | -------- | ------ | ------------------- |
+| Javelin††           | 1d6−1  | 9   | 20   | 3.0      | Medium | Too short for 2-hex |
+| Spear††             | 1d6    | 11  | 40   | 6.0      | Long   | 2-2.5 yards         |
+| Spear (2 hands)††,† | 1d6+1  | 11  | 40   | 6.0      | Long   | 2-2.5 yards         |
+| Halberd†            | 2d6    | 13  | 70   | 16.0     | Long   | 2-2.5 yards         |
+| Pike Axe†           | 2d6+2  | 15  | 100  | 22.0     | Long   | 2.5-3 yards         |
+| Trident             | 1d6    | 10  | 30   | 4.0      | Medium | Too short for 2-hex |
+| Cavalry Lance       | 3d6−1  | 13  | 100  | 20.0     | Long   | Mounted only        |
+| Pike†               | 2d6+1  | 12  | 50   | 12.0     | Long   | 5 yards             |
+
+**The Cavalry Lance** is for a mounted fighter only. On foot you can carry one,
+but you can't fight with it or Defend with it. The battle board has no mounts,
+so only a Game Master can put one in a fighter's hand there.
 
 ### Unusual Weapons
 
-| Weapon       | Damage   | STR | Cost | Wt (lbs) | Notes |
-| ------------ | -------- | --- | ---- | -------- | ----- |
-| Quarterstaff†| 1d6+2    | 11  | 20   | 5.0      |       |
-| Net††        | 1d6−3    | 10  | 40   | 2.0      |       |
-| Cestus       | By STR   | —   | 20   | 2.0      |       |
-| Whip         | 1d6−1    | 8   | 30   | 1.0      |       |
-| Lasso††      | Varies   | 8   | 10   | 1.0      |       |
-| Boomerang††  | 2d6−1    | 11  | 20   | 3.0      |       |
-| Nunchaku     | 1d6+1    | 9   | 35   | 4.0      |       |
-| Torch        | 1d6 fire | —   | 1 cp | 1.0      |       |
-| Bola††       | —        | 9   | 15   | 1.0      |       |
+| Weapon       | Damage   | STR | Cost | Wt (lbs) | Length | Notes |
+| ------------ | -------- | --- | ---- | -------- | ------ | ----- |
+| Quarterstaff†| 1d6+2    | 11  | 20   | 5.0      | Long   |       |
+| Net††        | 1d6−3    | 10  | 40   | 2.0      | Medium |       |
+| Cestus       | By STR   | —   | 20   | 2.0      | Short  |       |
+| Whip         | 1d6−1    | 8   | 30   | 1.0      | Long   |       |
+| Lasso††      | Varies   | 8   | 10   | 1.0      | Medium |       |
+| Boomerang††  | 2d6−1    | 11  | 20   | 3.0      | —      |       |
+| Nunchaku     | 1d6+1    | 9   | 35   | 4.0      | Medium |       |
+| Torch        | 1d6 fire | —   | 1 cp | 1.0      | Medium |       |
+| Bola††       | —        | 9   | 15   | 1.0      | Medium |       |
 
 ---
 
@@ -2938,6 +3166,12 @@ MU (Monetary Unit) is the standard measure of value. In most regions, 1 MU = 1 g
 **One shield counts at a time**, and it must be out of your pack. Beside a
 weapon that takes both hands (marked † on [Weapons](../weapons)), and that
 includes every bow, sling and crossbow, a shield gives you nothing.
+
+What goes is all of it together: the shield's bonus to your Target Number, its
+stops and its DEX penalty. All three come back as soon as you have a one-handed
+weapon in hand, or nothing. Changing weapons may take your action, but losing
+the shield's numbers or getting them back never costs you another. A main-gauche
+is a shield here too.
 
 ---
 

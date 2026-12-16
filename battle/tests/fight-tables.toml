@@ -24,13 +24,14 @@ index_page = "combat/fight-by-hand"
 "casting" = "magic/casting-spells"
 "spell aim" = "magic/casting-spells#aiming-a-spell"
 "spell damage" = "magic/spell-descriptions#spells-in-a-fight"
+"spell scatter" = "magic/spell-descriptions#the-ball"
 "healing" = "magic/spell-descriptions#spells-in-a-fight"
+"anchor" = "magic/runaway"
 
 # The Game Master's magic: the public page that tells a player the rule exists.
 [game_master_rolls]
 "control" = "magic/push-boosting"
 "debt" = "magic/push-boosting"
-"anchor" = "magic/runaway"
 "counter" = "magic/counterspell"
 "concentration" = "magic/true-magic"
 "working magnitude" = "magic/true-magic"
@@ -54,6 +55,8 @@ purposes = ["cast", "craft", "craft on", "fight in close"]
 "combat.SKILL_BONUS_PER_LEVEL" = "combat/action-options/attack-rolls#to-hit-bonus"
 "combat.SAME_CLASS_LEVEL_DIVISOR" = "combat/action-options/attack-rolls#to-hit-bonus"
 "combat.SHORTFALL_PENALTY_PER_POINT" = "combat/action-options/attack-rolls#to-hit-bonus"
+"combat_math.WEAPON_PARRY_TN_MOST" = "combat/action-options/special-combat-situations#weapon-parry"
+"combat_math.WEAPON_PARRY_TN_PER_LEVEL" = "combat/action-options/special-combat-situations#weapon-parry"
 "combat_math.OFF_BALANCE_PENALTY" = "combat/action-options/attack-rolls#natural-rolls"
 "engine.PHASES" = "combat/turn-sequence"
 "engine.WALK_SLOW_MAX" = "combat/action-options/movement"
@@ -92,8 +95,3 @@ purposes = ["cast", "craft", "craft on", "fight in close"]
 "dice" = "the limits of a dice expression"
 "policy" = "what a computer-run figure prefers; its two rules are listed above"
 "profile" = "the classic game's phases"
-
-# The pages are silent on these until Spencer settles what they should say. The
-# test fails once a page states one, so the entry cannot outlive the silence.
-[waiting]
-spell_damage = { "Ball" = "#368: the burst" }

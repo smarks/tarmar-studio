@@ -15,7 +15,7 @@ or the **defender's Target Number** (see [Attack Rolls](../attack-rolls)). All a
 | Crossbow fired from prone | +1 |
 | Waiting for an opening (1 turn) | +1 |
 | Waiting for an opening (2+ turns) | +2 |
-| HTH combat, bare hands or dagger | +4 (both) |
+| HTH combat, bare hands or a short weapon | +4 (both) |
 
 The side and rear bonuses count for a shot or a throw as they do for a blow,
 at any range.
@@ -25,7 +25,10 @@ nearest hexes. Judge front, side or rear from its main hex, the one its
 position is marked by.
 
 **A beast in hand-to-hand** attacks as it always does, with no +4 and no −4. A
-figure striking it with bare hands or a dagger has the +4.
+figure striking it with bare hands or a short weapon has the +4.
+
+**A long weapon in hand-to-hand** can't strike at all: see
+[Weapon Length](../special-combat-situations#weapon-length).
 
 ## Target Conditions (subtract from attacker's to-hit roll)
 
@@ -43,7 +46,7 @@ figure striking it with bare hands or a dagger has the +4.
 | --------- | ------ |
 | In shadow hex or firing through shadow | −6 |
 | Two-weapon fighting | −4 on both |
-| Melee attack in HTH with a weapon other than a dagger (range zero; no HTH +4) | −4 |
+| Melee attack in HTH with a medium weapon (no HTH +4) | −4 |
 | Sweeping blow (all 3 front hexes) | −4 |
 | Standing in fire | −2 |
 | Standing on a body | −2 |
