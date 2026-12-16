@@ -3044,6 +3044,19 @@ def seat_return(request, pk, combatant_id):
     )
 
 
+def _posted_hex(posted: object) -> tuple[int, int] | None:
+    """A hex off a request's JSON, ``[q, r]``, or ``None`` when none was sent.
+
+    Raises:
+        ValueError: it is not a pair of whole numbers.
+    """
+    if posted is None:
+        return None
+    if not isinstance(posted, list) or len(posted) != 2:
+        raise ValueError("Not a hex")
+    return whole_number(posted[0]), whole_number(posted[1])
+
+
 @require_POST
 @internal_errors_logged(json_only=True)
 def battle_act(request, pk):
@@ -3118,18 +3131,14 @@ def battle_act(request, pk):
             counter_mana = whole_number(counter_mana_raw)
         except ValueError:
             return _json_error(refusal_words().views.numeric_counter_mana)
-    destination_raw = data.get("destination")
-    destination = None
-    if destination_raw is not None:
-        if not isinstance(destination_raw, list) or len(destination_raw) != 2:
-            return _json_error(refusal_words().views.destination_is_hex)
-        try:
-            destination = (
-                whole_number(destination_raw[0]),
-                whole_number(destination_raw[1]),
-            )
-        except ValueError:
-            return _json_error(refusal_words().views.destination_is_hex)
+    try:
+        destination = _posted_hex(data.get("destination"))
+    except ValueError:
+        return _json_error(refusal_words().views.destination_is_hex)
+    try:
+        target_hex = _posted_hex(data.get("target_hex"))
+    except ValueError:
+        return _json_error(refusal_words().views.target_hex_is_hex)
     try:
         battle, events = record_player_action(
             battle.pk,
@@ -3146,6 +3155,7 @@ def battle_act(request, pk):
             counter_mana=counter_mana,
             true_cast=true_cast,
             destination=destination,
+            target_hex=target_hex,
             as_ai=as_ai,
             # The menu the page composed the choice on (#215 review). A body
             # without one comes from a tab still running a battle.js from

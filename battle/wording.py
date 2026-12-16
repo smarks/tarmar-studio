@@ -108,6 +108,7 @@ class TarmarMenuWords:
     cast_on: str = sentence("spell", "recipient", required=("recipient",))
     press_again_on: str = sentence("spell", "recipient", required=("recipient",))
     yourself: str = sentence()
+    your_own_hex: str = sentence()
     pushing: str = sentence("line", "pushed", required=("line",))
     push_cost: str = sentence("total", "level", "pushed", "paid", required=("paid",))
     cast_cost: str = sentence("mana", "paid", required=("paid",))
@@ -345,6 +346,19 @@ class WorkingGrantsWords:
     log_granted: str = sentence("by", "name", "working", required=("working",))
     log_withdrawn: str = sentence("by", "name", "working", required=("working",))
     unbuilt_working: str = sentence("key", required=("key",))
+
+
+@dataclass(frozen=True)
+class ContestCardWords:
+    """A countered spell on its caster's roster card (tarmar-engine #31)."""
+
+    countered_once: str = sentence("spell")
+    countered_times: str = sentence("spell", "times")
+    countered_by: str = sentence("line", "defenders", required=("line",))
+    press: str = sentence("line", required=("line",))
+    press_at: str = sentence("line", "aimed", required=("line", "aimed"))
+    press_on: str = sentence("line", "recipient", required=("line", "recipient"))
+    themselves: str = sentence()
 
 
 @dataclass(frozen=True)
@@ -803,6 +817,7 @@ class RulingsWording:
     hth_agreement: HthAgreementWords
     magic_bounds: MagicBoundsWords
     working_grants: WorkingGrantsWords
+    contest_card: ContestCardWords
     true_magic: TrueMagicWords
     true_magic_log: TrueMagicLogWords
     cast_stage: CastStageWords

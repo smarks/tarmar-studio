@@ -385,6 +385,14 @@ def recipient_name(actor: CombatantState, recipient: CombatantState) -> str:
     return _tarmar().yourself if recipient is actor else recipient.name
 
 
+def aimed_hex_name(actor: CombatantState, cell: hexes.Hex) -> str:
+    """The hex a spell is aimed at, to the one casting it (#365): their own,
+    or the engine's words for how far and which way it lies."""
+    if cell == actor.position:
+        return _tarmar().your_own_hex
+    return hexes.aimed_hex_text(actor.position, cell)
+
+
 def naming_the_caster(choice: dict, caster_id: int | str) -> dict:
     """A menu option or a recorded choice, its Heal or Shield on the caster
     when it names nobody.
@@ -751,6 +759,8 @@ def _plain_line(
     """
     option = actions.base_option(candidate.letter)
     aimed = target.name if target is not None else ""
+    if candidate.target_hex is not None:
+        aimed = aimed_hex_name(actor, candidate.target_hex)
     weapon = _weapon_phrase(actor)
     forecast = candidate.forecast
     plain, cost = "", ""

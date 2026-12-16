@@ -101,6 +101,9 @@ class ServicesWords:
         "option", "name", "bearing", required=("bearing",)
     )
     destination_off_arena: str = sentence("option", "name")
+    cannot_aim_at_hex: str = sentence("option", "reason", required=("reason",))
+    classic_aims_at_figures: str = sentence()
+    figure_or_hex: str = sentence()
     unnamed_option: str = sentence()
     name_taken: str = sentence()
     still_in_lobby: str = sentence()
@@ -133,6 +136,7 @@ class ViewsWords:
     numeric_anchor_target: str = sentence()
     numeric_counter_mana: str = sentence()
     destination_is_hex: str = sentence()
+    target_hex_is_hex: str = sentence()
     numeric_after_marker: str = sentence()
 
 

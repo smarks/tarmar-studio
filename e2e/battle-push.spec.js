@@ -95,7 +95,8 @@ const {
     confirmTurn,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
-const { chosenBy } = require('./rulings');
+const { chosenBy, rulingWords } = require('./rulings');
+const { filledSentence } = require('./sentences');
 const { startCoverage, stopCoverage } = require('./coverage');
 const {
     BATTLE_SEED, PUSH_TURNS_SEED, WIZARD_SEED, pinTheTurns, claimAWizard, openTheWizardsStage,
@@ -883,9 +884,14 @@ test.describe('Pushing mana into a cast', () => {
         })).toHaveCount(1);
         // The caster's card shows the spell standing countered.
         const contest = playerPage.locator('.combatant-contest');
-        await expect(contest).toHaveText(
-            `Fire Missile countered once by ${defender}; cast it again at ${defender} to press it`
-        );
+        const card = rulingWords().contest_card;
+        await expect(contest).toHaveText(filledSentence(card.press_at, {
+            line: filledSentence(card.countered_by, {
+                line: filledSentence(card.countered_once, { spell: 'Fire Missile' }),
+                defenders: defender,
+            }),
+            aimed: defender,
+        }));
 
         // Turn 2: the caster presses it again; the defender does something
         // else, so no counter meets it.

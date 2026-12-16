@@ -356,8 +356,9 @@ def _tarmar_contest(state: BattleState, combatant: CombatantState) -> dict | Non
 
     Read from the engine's ``ContestState``: the spell, its target, who
     countered it last and how many times it has been countered. Casting it
-    again at the same target presses it; anything else ends the contest.
-    ``line`` is the sentence the card prints.
+    again at the same target presses it, whether that is a figure or a hex
+    (#365); anything else ends the contest. ``line`` is the sentence the card
+    prints, in the configured words.
     """
     contest = combatant.contest
     if contest is None or not combatant.alive:
@@ -371,11 +372,28 @@ def _tarmar_contest(state: BattleState, combatant: CombatantState) -> dict | Non
         )
         if name is not None
     ]
-    times = "once" if contest.turns == 1 else f"{contest.turns} times"
-    line = f"{spell.name} countered {times}"
+    said = words().contest_card
+    if contest.turns == 1:
+        line = said.countered_once.format(spell=spell.name)
+    else:
+        line = said.countered_times.format(spell=spell.name, times=contest.turns)
     if defenders:
-        line += f" by {', '.join(defenders)}"
-    line += "; cast it again" + (f" at {target}" if target else "") + " to press it"
+        line = said.countered_by.format(line=line, defenders=", ".join(defenders))
+    if contest.target_hex is not None:
+        aimed = hexes.aimed_hex_text(combatant.position, contest.target_hex)
+        line = said.press_at.format(line=line, aimed=aimed)
+    elif spell.friend_beside:
+        own = contest.target_id in (None, combatant.combatant_id)
+        recipient = said.themselves if own else target
+        line = (
+            said.press_on.format(line=line, recipient=recipient)
+            if recipient
+            else said.press.format(line=line)
+        )
+    elif target:
+        line = said.press_at.format(line=line, aimed=target)
+    else:
+        line = said.press.format(line=line)
     return {
         "spell": spell.name,
         "spell_key": contest.spell_key,

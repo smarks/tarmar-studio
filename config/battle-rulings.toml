@@ -122,6 +122,9 @@ press_again_at = "Press your countered {spell} again at {aimed}"
 cast_on = "Cast {spell} on {recipient}"
 press_again_on = "Press your countered {spell} again on {recipient}"
 yourself = "yourself"
+# The hex the caster stands in, where a spell is aimed at a hex; any other is
+# named by how far and which way it lies ("the hex 3 hexes north-east").
+your_own_hex = "your own hex"
 pushing = "{line}, pushing {pushed} more mana into it"
 push_cost = "{total} mana ({level} and {pushed} pushed), {paid}; a success makes a Control Roll"
 cast_cost = "{mana} mana, {paid}"
@@ -424,6 +427,19 @@ log_withdrawn = "{by} withdraws the working {working} from {name}"
 # What a granted working is called once the canon no longer builds it; {key}
 # is the working's key as the record holds it.
 unbuilt_working = "{key} (a working this canon no longer builds)"
+
+# A spell standing countered, on its caster's roster card: the counters it has
+# met, who made them, and what casts it again (tarmar-engine #31). {aimed} is
+# the figure or the hex the spell is aimed at; {recipient} is the figure a
+# spell for the caster or a friend goes on, or themselves.
+[contest_card]
+countered_once = "{spell} countered once"
+countered_times = "{spell} countered {times} times"
+countered_by = "{line} by {defenders}"
+press = "{line}; cast it again to press it"
+press_at = "{line}; cast it again at {aimed} to press it"
+press_on = "{line}; cast it again on {recipient} to press it"
+themselves = "themselves"
 
 # True Magic on the turn menu, the cast stage and the roster card
 # (tarmar-studio #208): a True cast of a spell, and a working crafted over

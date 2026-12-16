@@ -19,12 +19,13 @@ from typing import Any, Concatenate
 
 from django.db import transaction
 from django.utils import timezone
-from tarmar_engine.actions import CRAFT_OPTION
+from tarmar_engine.actions import CRAFT_OPTION, base_option
 from tarmar_engine.magic import (
     ChannelUnclassifiedSpell,
     MagicRules,
     casting_success_ceiling,
 )
+from tarmar_engine.policy import Candidate
 from tarmar_engine.spells import Spell
 from tarmar_engine.weapons import missile_rate_from_note
 
@@ -2793,6 +2794,13 @@ def same_target(one, other) -> bool:
     return str(one) == str(other)
 
 
+#: The hex a choice aims its spell at in place of a figure (#365): a pair of
+#: whole numbers in the act endpoint's body and in ``Battle.turn_inputs_json``,
+#: and the engine's own name for it in a decision's payload. A choice stored
+#: before it has no such key, and aims at the figure it names.
+TARGET_HEX_KEY = "target_hex"
+
+
 def option_variant(fields: dict) -> dict:
     """What sets one menu option apart from another of the same letter,
     target and spell, from a menu option or a recorded choice.
@@ -2852,16 +2860,23 @@ def names_option(option: dict, recorded: dict) -> bool:
     push, a borrowing, an anchor, a counter, a True cast or a craft the
     engine offered.
 
+    A cast aimed at a hex (#365) is the menu's cast of that spell, paid for
+    the same way, aimed elsewhere; the menu offers it at figures alone, so
+    whom the option names does not matter.
+
     Args:
         option: A menu option's fields, as :meth:`~tarmar_engine.policy.
             Candidate.to_payload` writes them.
         recorded: The choice: ``letter``, ``target_id``, ``spell_key``,
-            ``push_mana``, ``borrow``, ``anchor_target``, ``counter_mana``
-            and ``true_cast``.
+            ``push_mana``, ``borrow``, ``anchor_target``, ``counter_mana``,
+            ``true_cast`` and ``target_hex``.
     """
     return (
         option.get("letter") == recorded.get("letter")
-        and same_target(option.get("target_id"), recorded.get("target_id"))
+        and (
+            recorded.get(TARGET_HEX_KEY) is not None
+            or same_target(option.get("target_id"), recorded.get("target_id"))
+        )
         and (option.get("spell_key") or "") == (recorded.get("spell_key") or "")
         and option_variant(option) == option_variant(recorded)
     )
@@ -2873,6 +2888,34 @@ def _match_candidate(candidates: list, recorded: dict):
         if names_option(candidate.to_payload(), recorded):
             return candidate
     return None
+
+
+def _cast_at_hex(state, actor, cast: Candidate, target_hex) -> Candidate | None:
+    """A cast off the menu aimed at the hex the player named (#365), described
+    as the menu's options are, or ``None`` when the engine would refuse it.
+
+    The engine makes it (``policy.aimed_at_hex``). The hex was checked when
+    it was recorded, so ``None`` means the board changed under the choice,
+    and its player is asked again.
+    """
+    if _hex_refusal(state, actor, cast.letter, cast.spell_key, target_hex):
+        return None
+    return turn_menu.describe(
+        state,
+        actor,
+        policy.aimed_at_hex(state, actor, cast, target_hex),
+        ai_choice=False,
+    )
+
+
+def _hex_refusal(
+    state, actor, letter: str, spell_key: str | None, target_hex
+) -> str | None:
+    """Why a Tarmar option may not be aimed at a hex, in the engine's words,
+    or ``None`` for a cast that may."""
+    if base_option(letter) not in policy.AIMING_OPTIONS or not spell_key:
+        return policy.ONLY_SPELLS_AIM
+    return policy.aim_refusal(state, actor, spell_key, target_hex)
 
 
 def manual_controllers(battle: Battle) -> dict:
@@ -4172,6 +4215,9 @@ def _human_decider(profile, controllers: dict, inputs: dict):
         chosen = _match_candidate(
             menu, turn_menu.naming_the_caster(recorded, combatant_id)
         )
+        target_hex = recorded.get(TARGET_HEX_KEY)
+        if chosen is not None and target_hex is not None:
+            chosen = _cast_at_hex(state, actor, chosen, target_hex)
         if chosen is None:
             raise PlayerInputNeeded(combatant_id, menu, stale=True)
         # The hex the person picked (#819, #866), checked against the menu
@@ -5060,6 +5106,44 @@ def _unmarked_destination(
     )
 
 
+def _refuse_unaimable_hex(
+    battle: Battle, seat: BattleCombatant, option: dict, target_hex: tuple[int, int]
+) -> None:
+    """Refuse a hex the chosen option may not be aimed at (#365).
+
+    The hex itself is not named, only why it will not do: one off the board
+    has no bearing worth counting out (:func:`_unmarked_destination`).
+
+    Args:
+        battle: The battle, locked by the caller.
+        seat: The awaited figure.
+        option: The menu entry the choice names.
+        target_hex: The hex the choice aims at.
+
+    Raises:
+        BattleRefusal: the option is no spell that is aimed at a hex, or the
+            hex is off the board.
+    """
+    said = refusal_words().services
+    if battle.rules_profile == TARMAR_PROFILE:
+        state = profiles.shown_state(battle)
+        reason = _hex_refusal(
+            state,
+            state.by_id(seat.pk),
+            option["letter"],
+            option.get("spell_key"),
+            target_hex,
+        )
+    else:
+        reason = said.classic_aims_at_figures
+    if reason is not None:
+        raise BattleRefusal(
+            said.cannot_aim_at_hex.format(
+                option=option.get("name", said.unnamed_option), reason=reason
+            )
+        )
+
+
 def record_player_action(
     battle_id: int,
     user,
@@ -5076,6 +5160,7 @@ def record_player_action(
     counter_mana: int | None = None,
     true_cast: bool = False,
     destination: tuple[int, int] | None = None,
+    target_hex: tuple[int, int] | None = None,
     as_ai: bool = False,
     menu: str | None = None,
 ) -> tuple[Battle, list[BattleEvent]]:
@@ -5127,14 +5212,20 @@ def record_player_action(
     produced on the same board; the engine checks it again when the move is
     made.
 
+    ``target_hex`` is the hex the player aims a spell at in place of a figure
+    (#365), with ``target_id`` left out: any hex on the board, for a spell
+    that makes an aim roll. The menu has the cast at each enemy and lists no
+    hexes, so the cast is matched by its spell and how it is paid for, and
+    the engine is asked about the hex here and again when the turn is played.
+
     Returns ``advance_turn``'s shape: the battle plus any events the resumed
     turn committed (empty when it paused again on another player).
 
     Raises:
         ValueError: nothing pending, a choice composed for a different
             combatant or turn, not your combatant, an option that is not
-            on the pending menu, a hex that option cannot take, or a pick-up
-            of a weapon only a Game Master may put in a hand.
+            on the pending menu, a hex that option cannot move to or aim
+            at, a figure and a hex both aimed at, or a pick-up of a weapon only a Game Master may put in a hand.
         StalePools: a record-writing fight whose records moved; the choice
             is not left stored, so nothing replays it (#133).
     """
@@ -5197,6 +5288,8 @@ def record_player_action(
             # for a weapon lying on the ground (tarmar-engine #115); every
             # other option of the AI's names none, and makes its own move.
             destination = top.get("destination")
+            # It aims at figures alone.
+            target_hex = None
             chosen = top
         else:
             if not decides_for(actor, battle, seat):
@@ -5210,10 +5303,13 @@ def record_player_action(
                     "true_cast": true_cast,
                 }
             )
+            if target_id is not None and target_hex is not None:
+                raise BattleRefusal(refusal_words().services.figure_or_hex)
             recorded = {
                 "letter": letter,
                 "target_id": target_id,
                 "spell_key": spell_key or "",
+                TARGET_HEX_KEY: target_hex,
                 **variant,
             }
             named = turn_menu.naming_the_caster(recorded, combatant_id)
@@ -5235,6 +5331,8 @@ def record_player_action(
                 raise BattleRefusal(
                     _unmarked_destination(battle, seat, matched, destination)
                 )
+            if target_hex is not None:
+                _refuse_unaimable_hex(battle, seat, matched, target_hex)
             chosen = matched
         # A weapon used mounted only is a Game Master's to put in a hand
         # (#372), whether the player picks it up or hands the choice over.
@@ -5257,6 +5355,7 @@ def record_player_action(
             "spell_key": spell_key or "",
             **variant,
             "destination": list(destination) if destination is not None else None,
+            TARGET_HEX_KEY: list(target_hex) if target_hex is not None else None,
         }
         battle.turn_inputs_json = inputs
         battle.save(update_fields=["turn_inputs_json", "updated_at"])
