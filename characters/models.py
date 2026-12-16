@@ -2573,9 +2573,11 @@ class Character(models.Model):
     def combat_dexterity_without_modifiers(self) -> int | None:
         """:attr:`combat_dexterity` with the armour's own DEX penalty only.
 
-        The DEX the battle board fights with for as long as the weapon in hand
-        stays the same: :class:`BoardProtection` says why no modifier counts
-        (issue #752).
+        Under the shield the sheet has in use. The battle board may fight with
+        another: it seats a weapon the sheet doesn't have in hand when it can't
+        seat that one, and the weapon may change, so it takes its DEX from
+        :attr:`board_protection` (#373). :class:`BoardProtection` says why no
+        modifier counts (issue #752).
         """
         return self._board_dexterity_with(self.shield_in_use_index)
 

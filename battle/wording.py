@@ -790,8 +790,9 @@ class QuickStartWords:
 
 @dataclass(frozen=True)
 class CardWords:
-    """A figure's card: why the shield it carries gives nothing now (#373)."""
+    """A figure's card: what is said under a Shield of +0 (#373)."""
 
+    shield_of_stops_alone: str = sentence("stops")
     shield_beside_two_hands: str = sentence("weapon")
     shield_of_a_held_figure: str = sentence()
 

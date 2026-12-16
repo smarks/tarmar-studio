@@ -287,6 +287,7 @@ def _tarmar_detail(state: BattleState, combatant: CombatantState) -> dict:
 def _tarmar_shield_row(combatant: CombatantState) -> dict:
     """What the shield adds to the Target Number now.
 
+    One that adds nothing to it, as a custom shield does, says what it stops.
     A shield carried that doesn't count reads +0, with why: the weapon in hand
     takes both hands (#373), or somebody holds the figure (#372). Its stops are
     left out of the Stops row and, beside a two-handed weapon, its penalty out
@@ -294,9 +295,14 @@ def _tarmar_shield_row(combatant: CombatantState) -> dict:
     """
     if not combatant.has_shield:
         return _row("Shield", "None")
-    if shield_protects(combatant):
-        return _row("Shield", _signed(combatant.shield_bonus))
     notes = words().card
+    if shield_protects(combatant):
+        note = (
+            ""
+            if combatant.shield_bonus
+            else notes.shield_of_stops_alone.format(stops=combatant.shield_stops)
+        )
+        return _row("Shield", _signed(combatant.shield_bonus), note)
     if combatant.shield_counts:
         note = notes.shield_of_a_held_figure
     else:

@@ -984,9 +984,12 @@ full_setup = "Set up a battle"
 battle_name = "{character} against {beast}"
 
 
-# A figure's card on the battle page: the small print under a Shield of +0,
-# when the figure carries one that gives it nothing now.
+# A figure's card on the battle page: the small print under a Shield of +0.
 [card]
+# A shield with no Target Number bonus, as a custom one has; {stops} is its own,
+# already counted in the card's Stops.
+shield_of_stops_alone = "no Target Number bonus; its {stops} counted in Stops"
+# The other two are for a shield that gives the figure nothing now.
 # {weapon} is the weapon in hand (tarmar-studio #373).
 shield_beside_two_hands = "out of use: the {weapon} takes both hands"
 shield_of_a_held_figure = "no use while somebody holds them"

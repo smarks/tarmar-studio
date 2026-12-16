@@ -338,6 +338,19 @@ class ShieldBesideTwoHandsTest(BaseTestCase):
         self.assertEqual(figure.weapon.item_id, "great_sword")
         self.assertEqual(self.card(state, figure)["Shield"], "+0")
 
+    def test_a_shield_with_no_bonus_says_what_it_stops(self):
+        """A custom shield adds no Target Number, so +0 alone would read as a
+        shield out of use."""
+        door = {"name": "Door", "category": "shield", "quantity": 1, "stops": 2}
+        figure = self.seat(BROADSWORD, door)
+        state = BattleState(arena_radius=4, combatants=[figure])
+        self.assertEqual(self.card(state, figure)["Stops"], "2")
+        row = self.shield_row(state, figure)
+        self.assertEqual(
+            (row["value"], row["note"]),
+            ("+0", words().card.shield_of_stops_alone.format(stops=2)),
+        )
+
     def test_a_held_figures_card_says_its_shield_is_no_use(self):
         figure = self.seat(BROADSWORD, CHAINMAIL, LARGE_SHIELD)
         holder = replace(figure, combatant_id=2, name="Holder")
