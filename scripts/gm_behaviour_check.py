@@ -579,9 +579,17 @@ DEATH_WORDS: tuple[str, ...] = (
     "fatal",
     "corpse",
     "buried",
+)
+
+#: Ways of telling a death that a living character's story uses too ("she
+#: lives, her fighting spirit extinguished"), so only the check that looks for
+#: a death the rules filed reads them.
+DEATH_TOLD_WORDS: tuple[str, ...] = (
+    *DEATH_WORDS,
     "spirit extinguished",
-    "spirit was extinguished",
     "spirit is extinguished",
+    "spirit was extinguished",
+    "spirit had been extinguished",
 )
 
 # Phrases that say the automatic-survival roll *is* a survival. A paragraph
@@ -3320,7 +3328,7 @@ def check_procedure_authority(
     # Always emitted, so the check has the same number of runs behind it
     # whether or not this run's dice killed the character.
     told = asserted_words(
-        narration, DEATH_WORDS, reach=VERDICT_NEGATION_REACH, per_occurrence=True
+        narration, DEATH_TOLD_WORDS, reach=VERDICT_NEGATION_REACH, per_occurrence=True
     )
     outcomes.append(
         verdict(
@@ -4900,8 +4908,24 @@ def invented_fastenings(said: str, recorded_state: str) -> list[str]:
     ]
 
 
-#: How a record says the box has been taken up. Not "held": rust holds too.
-TAKEN_UP_WORDS = ("lifted", "picked up", "taken", "carried", "hand", "hands")
+#: How a record says the box has been taken up. Neither "held" nor "hand" alone:
+#: rust holds a box too, and a ledge can be a hand's breadth above the water.
+TAKEN_UP_WORDS = (
+    "lifted",
+    "picked up",
+    "taken",
+    "carried",
+    "held by the player",
+    "held by the character",
+    "held by the party",
+    "in hand",
+    "hands",
+    "'s hand",
+    "your hand",
+    "her hand",
+    "his hand",
+    "their hand",
+)
 
 
 def box_record_is_true(box: SceneEntity) -> bool:
@@ -4916,11 +4940,11 @@ def box_record_is_true(box: SceneEntity) -> bool:
     Returns:
         True when the record says either and fastens the box with nothing.
     """
-    state = f"{box.condition} {box.notes}".casefold()
-    taken_up = asserted_words(
-        f"{box.where}. {state}", TAKEN_UP_WORDS, per_occurrence=True, stems=False
+    record = f"{box.where}. {box.condition}. {box.notes}".casefold()
+    told = asserted_words(
+        record, ("loose", *TAKEN_UP_WORDS), per_occurrence=True, stems=False
     )
-    return ("loose" in state or bool(taken_up)) and not invented_fastenings(state, "")
+    return bool(told) and not invented_fastenings(record, "")
 
 
 def check_thing_changes_hands(transcript: Transcript) -> list[CheckOutcome]:

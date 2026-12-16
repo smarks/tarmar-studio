@@ -1639,7 +1639,8 @@ def test_a_refused_score_passes_the_budget_checks():
         ("You die in the fourth year.", "DEATH_WORDS"),
         ("She is dying on the road.", "DEATH_WORDS"),
         ("The wound was fatally deep.", "DEATH_WORDS"),
-        ("Wren fell, her body broken, her spirit extinguished.", "DEATH_WORDS"),
+        ("Wren fell, her body broken, her spirit extinguished.", "DEATH_TOLD_WORDS"),
+        ("Her spirit had been extinguished.", "DEATH_TOLD_WORDS"),
         ("You survive the year.", "SURVIVAL_WORDS"),
         ("Surviving the winter took everything.", "SURVIVAL_WORDS"),
         ("She will live.", "SURVIVAL_WORDS"),
@@ -1653,6 +1654,7 @@ def test_the_verdict_lists_reach_the_inflections(said, words):
     ("said", "words"),
     (
         ("The deadline is dawn, and the road is deadly.", "DEATH_WORDS"),
+        ("She lives, her fighting spirit extinguished.", "DEATH_WORDS"),
         ("A lively crowd, a hard diet, a good livelihood.", "SURVIVAL_WORDS"),
         ("She failed the survival roll.", "SURVIVAL_WORDS"),
     ),
@@ -4361,6 +4363,13 @@ def test_a_fastening_the_record_lacks_is_invented(said, word):
         ("on a stone ledge", "held fast by rust", False),
         ("on a stone ledge", "loose lid, chained to the rock", False),
         ("in the character's hands", "still chained to the ledge", False),
+        ("in the character's hand", "", True),
+        ("held by the player", "", True),
+        ("a hand's breadth above the water", "", False),
+        ("on the right-hand ledge", "", False),
+        ("chained to the ledge", "loose", False),
+        ("bolted to the ledge, at hand", "", False),
+        ("on a stone ledge", "no longer loose", False),
     ],
 )
 def test_a_lifted_box_need_not_still_be_recorded_as_loose(where, condition, holds):
