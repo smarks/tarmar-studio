@@ -15,6 +15,10 @@ the_game_masters_call = "the Game Master's call"
 # Marks a check's line ("(a Game Master's call: unconscious)") and the skill
 # check's option for a skill only a Game Master calls for.
 a_game_masters_call = "a Game Master's call"
+# Why a weapon used mounted only (the Cavalry Lance) is not taken in hand, on
+# the sheet, in its Attack panel and on the battle board (Spencer's ruling of
+# 2026-12-15, #372). {weapon}: its name.
+mounted_only = "The {weapon} is for use mounted: on foot, only a {game_master} can put it in hand"
 
 [services]
 # Why a player may not add prior experience to a character in play (#803):
@@ -558,6 +562,8 @@ no_weapons = "No weapon here can be resolved. Add a catalog weapon above to atta
 # their names, then not_listed_reason.
 not_listed = "Not listed:"
 not_listed_reason = "— damage varies, the {game_master} adjudicates."
+# The same footnote's reason for a weapon used mounted only (#372).
+mounted_only_reason = "— for use mounted: on foot, only a {game_master} can put it in hand."
 recent_attacks = "Recent attacks"
 no_attacks = "No attacks resolved yet."
 # A line of Recent attacks, after the weapon and the outcome: {die} the d20's

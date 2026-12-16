@@ -119,16 +119,16 @@ class AdapterLookupTest(BaseTestCase):
     def test_each_profile_brings_its_own_policy(self):
         from tarmar_engine.classic import policy as classic_policy
 
-        from battle import policy as tarmar_policy
+        from battle import mounted_only
         from battle.magic_rules import magic_rules
 
         dm = self.create_dm()
         tarmar = create_battle(dm, name="T", count=2, seed=7)
-        # The Tarmar policy, building its menu with the canon's magic rules
-        # (issue #960).
+        # The Tarmar policy, taking up no mounted-only weapon (#372) and
+        # building its menu with the canon's magic rules (issue #960).
         tarmar_decider = profiles.decider(tarmar)
         assert isinstance(tarmar_decider, functools.partial)
-        self.assertIs(tarmar_decider.func, tarmar_policy.choose_option)
+        self.assertIs(tarmar_decider.func, mounted_only.choose_option)
         self.assertEqual(
             tarmar_decider.keywords, {"magic": magic_rules(), "every_target": False}
         )
@@ -136,7 +136,7 @@ class AdapterLookupTest(BaseTestCase):
         # (tarmar-engine #21), on the same magic rules.
         seated = profiles.decider(tarmar, every_target=True)
         assert isinstance(seated, functools.partial)
-        self.assertIs(seated.func, tarmar_policy.choose_option)
+        self.assertIs(seated.func, mounted_only.choose_option)
         self.assertEqual(
             seated.keywords, {"magic": magic_rules(), "every_target": True}
         )

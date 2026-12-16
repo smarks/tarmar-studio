@@ -37,10 +37,11 @@ from .dice import (
     demon_die_to_height_inches,
     format_height,
     location_literacy_modifier,
-    parse_dice_expression,
     wealth_gives_coin,
 )
 from .equipment import (
+    barred_on_foot,
+    board_can_fight_with,
     combine_movement_restrictions,
     describe_movement_restrictions,
     entry_category,
@@ -48,6 +49,7 @@ from .equipment import (
     get_armor_movement_restrictions,
     get_item,
     get_restrictive_armor_names,
+    is_two_handed,
     is_worn_armour,
 )
 from .equipment_rules import equipment_rules
@@ -659,22 +661,15 @@ class CharacterQuerySet(models.QuerySet):
 def board_can_seat_weapon(item: dict) -> bool:
     """Whether the battle board can seat this equipment entry as a weapon.
 
-    A catalog weapon with a class and a rollable damage expression; a custom
-    weapon, or "varies" / "by STR" damage, the board passes over. The one
-    answer ``battle.services._seated_arms`` and the sheet's default weapon
-    in hand share (review of #846).
+    A weapon the board can fight with (:func:`board_can_fight_with`) that its
+    character may hold: one used mounted only is passed over until a Game
+    Master readies it (:func:`~characters.equipment.barred_on_foot`, #372).
+    The one answer ``battle.services._seated_arms`` and the sheet's default
+    weapon in hand share (review of #846).
+
+    What a figure takes up once the fight is on is :mod:`battle.mounted_only`'s.
     """
-    item_data = get_item(item.get("item_id", ""))
-    if not item_data or item_data.get("category") != "weapons":
-        return False
-    damage = item_data.get("damage")
-    if not item_data.get("weapon_class") or not isinstance(damage, str):
-        return False
-    try:
-        parse_dice_expression(damage)
-    except ValueError:
-        return False
-    return True
+    return board_can_fight_with(item.get("item_id", "")) and not barred_on_foot(item)
 
 
 def carries_a_weapon(equipment: list | None) -> bool:
@@ -2356,13 +2351,22 @@ class Character(models.Model):
         those, the one whose ``equipped`` flag the player set is in hand;
         without a choice, the first carried. READY WEAPON in action-options.md
         ("Re-sling current, ready new weapon/shield") is the rule: one weapon
-        and one shield at a time (issues #804, #846).
+        and one shield at a time (issues #804, #846). A weapon used mounted
+        only is never the one by default: a Game Master readies it or it stays
+        out of the hand (#372).
         """
         carried = self._carried_indices(category)
         for index in carried:
             if (self.equipment or [])[index].get("equipped"):
                 return index
-        return carried[0] if carried else None
+        return next(
+            (
+                index
+                for index in carried
+                if not barred_on_foot((self.equipment or [])[index])
+            ),
+            None,
+        )
 
     def _carried_indices(self, category: str) -> list[int]:
         """Indices of the entries of ``category`` carried outside the pack."""
@@ -2375,7 +2379,7 @@ class Character(models.Model):
     def _is_two_handed(self, index: int) -> bool:
         """Whether the entry at ``index`` takes both hands (the catalog's flag)."""
         item = (self.equipment or [])[index]
-        return bool((get_item(item.get("item_id", "")) or {}).get("two_handed"))
+        return is_two_handed(item.get("item_id", ""))
 
     @property
     def weapon_in_hand_index(self) -> int | None:

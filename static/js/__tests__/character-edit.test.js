@@ -274,6 +274,7 @@ function pageHtml(config) {
             </div>
             <p id="attack-no-weapons">No weapon here can be resolved.</p>
             <p id="attack-gm-adjudicated" hidden>Not listed: <span id="attack-gm-adjudicated-names"></span></p>
+            <p id="attack-mounted-only" hidden>Not listed: <span id="attack-mounted-only-names"></span></p>
         </div>
 
         <div class="add-equipment-control">
@@ -817,6 +818,18 @@ describe('updateEquipmentDisplay', () => {
         expect(document.getElementById('attack-no-weapons').hidden).toBe(true);
         expect(document.getElementById('attack-gm-adjudicated').hidden).toBe(false);
         expect(document.getElementById('attack-gm-adjudicated-names').textContent).toBe('Club');
+    });
+
+    test('names the weapons used mounted only apart, until none is left out (#372)', () => {
+        const footnote = document.getElementById('attack-mounted-only');
+        characterEdit.refreshAttackWeapons({ attack_weapons: [], attack_mounted_only_weapons: ['Cavalry Lance'] });
+        expect(footnote.hidden).toBe(false);
+        expect(document.getElementById('attack-mounted-only-names').textContent).toBe('Cavalry Lance');
+        // A response without the list leaves the footnote as it was.
+        characterEdit.refreshAttackWeapons({ attack_weapons: [] });
+        expect(footnote.hidden).toBe(false);
+        characterEdit.refreshAttackWeapons({ attack_weapons: [], attack_mounted_only_weapons: [] });
+        expect(footnote.hidden).toBe(true);
     });
 
     test('keeps the chosen weapon selected when it survives the refresh', async () => {

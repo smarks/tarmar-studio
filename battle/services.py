@@ -39,12 +39,15 @@ from bestiary.generation import (
 from bestiary.models import CATEGORY_CHOICES, Beast
 from characters import services as character_services
 from characters.equipment import (
+    board_can_fight_with,
     get_armour_tier,
     get_item,
     get_shield_bonus,
+    is_mounted_only,
     is_worn_armour,
 )
 from characters.equipment_rules import equipment_catalog, equipment_rules
+from characters.equipment_service import mounted_only_refusal
 from characters.magic import battle_loadout, current_mana, spell_mastery
 from characters.models import (
     Character,
@@ -61,6 +64,7 @@ from . import (
     agreement,
     control,
     magic_bounds,
+    mounted_only,
     policy,
     profiles,
     turn_menu,
@@ -246,7 +250,7 @@ def _weapon_skill_levels(character: Character) -> dict[str, int]:
     """
     levels: dict[str, int] = {}
     for item_id in equipment_catalog().weapons:
-        if not board_can_seat_weapon({"item_id": item_id}):
+        if not board_can_fight_with(item_id):
             continue
         level = resolve_weapon_skill(character.skills, item_id).effective_level
         if level:
@@ -277,7 +281,8 @@ def _seated_arms(character: Character) -> SeatedArms:
     spares: list[WeaponState] = []
     weapon_skills = _weapon_skill_levels(character)
     for item in equipment:
-        # The same test the sheet's default weapon in hand uses (#846).
+        # The same test the sheet's default weapon in hand uses (#846), which
+        # leaves out a mounted-only weapon no Game Master has readied (#372).
         if not board_can_seat_weapon(item):
             continue
         item_id = item["item_id"]
@@ -2011,6 +2016,7 @@ def claim_seat(
         seat.character = character if character.pk else None
         seat.display_name = display_name
         seat.snapshot_json = asdict(snapshot)
+        seat.snapshot_additions_json = {}
         seat.is_saved_character = bool(character_id)
         seat.is_ready = False
         # A ruling made on the seat while it stood empty named no figure,
@@ -2065,6 +2071,7 @@ def release_seat(
         # to the AI until somebody claims it (#308, #211, #337).
         changed = _drop_seat_rulings(battle, seat)
         seat.snapshot_json = {}
+        seat.snapshot_additions_json = {}
         seat.display_name = _display_name_for(
             battle, words().services.open_seat.format(number=rank + 1)
         )
@@ -2146,6 +2153,30 @@ def _with_current_pools(combatant: BattleCombatant, entry: dict) -> dict:
     return entry
 
 
+def _readied_a_mounted_only_weapon(combatant: BattleCombatant) -> bool:
+    """Whether the sheet behind a seat has a mounted-only weapon in hand.
+
+    Only a Game Master readies one (#372), so the sheet says whether the one
+    in a seat's snapshot is his ruling. A figure with no character has no sheet
+    he could have ruled on.
+    """
+    character = combatant.character
+    if character is None:
+        return False
+    index = character.weapon_in_hand_index
+    return index is not None and is_mounted_only(
+        (character.equipment or [])[index].get("item_id", "")
+    )
+
+
+def _put_lances_down(state: BattleState, rows: Collection[BattleCombatant]) -> None:
+    """Start every figure without a mounted-only weapon, but for one whose
+    sheet a Game Master has readied it on (#372)."""
+    mounted_only.put_down(
+        state, {row.pk for row in rows if _readied_a_mounted_only_weapon(row)}
+    )
+
+
 def dead_seats(battle: Battle) -> list[BattleCombatant]:
     """Claimed seats whose saved character has died since the claim.
 
@@ -2206,6 +2237,7 @@ def _start_locked(battle: Battle) -> Battle:
         entry["facing"] = hexes.direction_towards(position, (0, 0))
         entries.append(entry)
     state = tarmar_state({"arena_radius": arena_radius, "combatants": entries})
+    _put_lances_down(state, combatants)
     playable = _playable_state(battle, state)
     battle.status = Battle.STATUS_SETUP
     battle.state_json = dump_state(playable)
@@ -2679,8 +2711,13 @@ def restart_battle(battle_id: int, *, is_game_master: bool = False) -> Battle:
             else starting
         )
         abandoned_turn = battle.turn_number
-        for combatant in battle.combatants.all():
+        combatants = list(battle.combatants.select_related("character"))
+        for combatant in combatants:
             profile.rename(state, combatant.pk, combatant.display_name)
+        if isinstance(state, BattleState):
+            # A restart is a start, so it follows the lobby's rule
+            # (coordinator's ruling on #372).
+            _put_lances_down(state, combatants)
         laid_dead = _lay_recorded_dead(battle, profile, state)
         kept_off = _leave_withdrawn_off(battle, state)
         # Two steps because a JSON key lookup is NULL (not false) for rows
@@ -4166,7 +4203,12 @@ def _human_decider(profile, controllers: dict, inputs: dict):
         if recorded is None:
             raise PlayerInputNeeded(combatant_id, menu)
         chosen = _match_candidate(menu, recorded)
-        if chosen is None:
+        # A choice of another weapon that would now take up a mounted-only one
+        # (the other is gone, or the menu was stored before #372) is asked
+        # again: nobody who may choose that did.
+        if chosen is None or (
+            chosen.mounted_only_weapon and not recorded.get(turn_menu.MOUNTED_ONLY_KEY)
+        ):
             raise PlayerInputNeeded(combatant_id, menu, stale=True)
         # The hex the person picked (#819, #866), checked against the menu
         # when it was recorded; the engine checks it again on the board as
@@ -5121,7 +5163,8 @@ def record_player_action(
     Raises:
         ValueError: nothing pending, a choice composed for a different
             combatant or turn, not your combatant, an option that is not
-            on the pending menu, or a hex that option cannot take.
+            on the pending menu, a hex that option cannot take, or an option
+            that takes up a weapon only a Game Master may put in a hand.
         StalePools: a record-writing fight whose records moved; the choice
             is not left stored, so nothing replays it (#133).
     """
@@ -5184,6 +5227,7 @@ def record_player_action(
             # for a weapon lying on the ground (tarmar-engine #115); every
             # other option of the AI's names none, and makes its own move.
             destination = top.get("destination")
+            chosen = top
         else:
             if not decides_for(actor, battle, seat):
                 raise BattleRefusal(refusal_words().services.not_your_combatant)
@@ -5218,6 +5262,12 @@ def record_player_action(
                 raise BattleRefusal(
                     _unmarked_destination(battle, seat, matched, destination)
                 )
+            chosen = matched
+        # A weapon used mounted only is a Game Master's to put in a hand
+        # (#372), whether the player takes it up or hands the choice over.
+        barred_weapon = chosen.get(turn_menu.MOUNTED_ONLY_KEY, "")
+        if barred_weapon and not actor.is_dm:
+            raise BattleRefusal(mounted_only_refusal(barred_weapon))
         # Asked under the lock, before the choice is stored (#133): the
         # resumed advance would refuse it, and a stored choice outlived the
         # refusal and played once the pools were taken from the records.
@@ -5235,6 +5285,8 @@ def record_player_action(
             **variant,
             "destination": list(destination) if destination is not None else None,
         }
+        if barred_weapon:
+            inputs[choice_key][turn_menu.MOUNTED_ONLY_KEY] = barred_weapon
         battle.turn_inputs_json = inputs
         battle.save(update_fields=["turn_inputs_json", "updated_at"])
     try:
