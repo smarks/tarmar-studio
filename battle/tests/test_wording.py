@@ -2,7 +2,7 @@
 
 import tempfile
 import tomllib
-from dataclasses import replace
+from dataclasses import fields, replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -11,9 +11,13 @@ from django.core.exceptions import ImproperlyConfigured
 from django.test import SimpleTestCase, override_settings
 
 from battle import control, wording
-from battle.tests.rulings_words import rulings_text, with_fixed_words
+from battle.tests.rulings_words import (
+    RulingsValue,
+    rulings_text,
+    with_fixed_words,
+)
 from common.tests.refusal_scan import literal_refusals, literal_returns
-from common.wording import sentence_pattern
+from common.wording import PHRASE_TABLE, sentence_pattern
 
 ROOT = Path(settings.BASE_DIR)
 SHIPPED = ROOT / "config" / "battle-rulings.toml"
@@ -28,11 +32,11 @@ class LoadRulingsWordingTest(SimpleTestCase):
         return path
 
     def shipped_with(
-        self, table: str, key: str | None, value: str | dict[str, str] | None
+        self, table: str, key: str | None, value: RulingsValue | None
     ) -> str:
         """The shipped file's text with one key changed, or dropped (None), or
-        with a whole table dropped (``key`` None). A table of sentences (a
-        dict) is written inline."""
+        with a whole table dropped (``key`` None). A table (a dict) is
+        written inline."""
         raw = tomllib.loads(SHIPPED.read_text(encoding="utf-8"))
         if key is None:
             del raw[table]
@@ -76,9 +80,11 @@ class LoadRulingsWordingTest(SimpleTestCase):
                     self.assertRaisesMessage(ImproperlyConfigured, str(path)),
                 ):
                     wording.load_rulings_wording(path)
-            shipped_options = tomllib.loads(SHIPPED.read_text(encoding="utf-8"))[
+            shipped_log = tomllib.loads(SHIPPED.read_text(encoding="utf-8"))[
                 "battle_log"
-            ]["options"]
+            ]
+            shipped_options = shipped_log["options"]
+            shipped_outcomes = shipped_log["classic_outcomes"]
             for label, (table, key, value, message) in {
                 "missing key": ("magic_bounds", "heading", None, "missing keys"),
                 "unknown key": ("magic_bounds", "headline", "x", "unknown keys"),
@@ -175,6 +181,43 @@ class LoadRulingsWordingTest(SimpleTestCase):
                     {},
                     "[battle_log] options is not a table of sentences",
                 ),
+                "outcome words as a sentence": (
+                    "battle_log",
+                    "classic_outcomes",
+                    "hits",
+                    "[battle_log] classic_outcomes is not a table of phrase lists",
+                ),
+                "no outcome words": (
+                    "battle_log",
+                    "classic_outcomes",
+                    {},
+                    "[battle_log] classic_outcomes: unknown keys [], missing keys "
+                    "['failure', 'hits', 'misses', 'success']",
+                ),
+                "an outcome's words as a sentence": (
+                    "battle_log",
+                    "classic_outcomes",
+                    shipped_outcomes | {"hits": "connects"},
+                    "[battle_log] classic_outcomes.hits is not a list of phrases",
+                ),
+                "an outcome with no words": (
+                    "battle_log",
+                    "classic_outcomes",
+                    shipped_outcomes | {"hits": []},
+                    "[battle_log] classic_outcomes.hits is not a list of phrases",
+                ),
+                "an outcome with a blank word": (
+                    "battle_log",
+                    "classic_outcomes",
+                    shipped_outcomes | {"hits": ["connects", " "]},
+                    "[battle_log] classic_outcomes.hits is not a list of phrases",
+                ),
+                "an outcome's word twice": (
+                    "battle_log",
+                    "classic_outcomes",
+                    shipped_outcomes | {"hits": ["connects", "connects"]},
+                    "[battle_log] classic_outcomes.hits gives a phrase twice",
+                ),
             }.items():
                 path = self.write(directory, self.shipped_with(table, key, value))
                 with (
@@ -182,6 +225,39 @@ class LoadRulingsWordingTest(SimpleTestCase):
                     self.assertRaisesMessage(ImproperlyConfigured, message),
                 ):
                     wording.load_rulings_wording(path)
+
+    def test_a_table_of_words_to_look_for_holds_its_own_keys_and_no_others(self):
+        """Nothing else would say so: a line whose list is not found is left
+        unmarked, or has a word added, with no error."""
+        shipped = wording.load_rulings_wording(SHIPPED).battle_log
+        tables = [
+            entry.name
+            for entry in fields(wording.BattleLogWords)
+            if PHRASE_TABLE in entry.metadata
+        ]
+        self.assertEqual(tables, ["classic_outcomes", "told_won", "told_lost"])
+        with tempfile.TemporaryDirectory() as scratch:
+            for table in tables:
+                words = getattr(shipped, table)
+                for key in words:
+                    others = {name: said for name, said in words.items() if name != key}
+                    mistyped = f"{key}z"
+                    for held, unknown in (
+                        (others, []),
+                        (others | {mistyped: words[key]}, [mistyped]),
+                    ):
+                        path = self.write(
+                            Path(scratch), self.shipped_with("battle_log", table, held)
+                        )
+                        with (
+                            self.subTest(table=table, key=key, unknown=unknown),
+                            self.assertRaisesMessage(
+                                ImproperlyConfigured,
+                                f"[battle_log] {table}: unknown keys {unknown}, "
+                                f"missing keys {[key]}",
+                            ),
+                        ):
+                            wording.load_rulings_wording(path)
 
     def test_a_sentence_may_leave_out_a_name(self):
         with tempfile.TemporaryDirectory() as scratch:
