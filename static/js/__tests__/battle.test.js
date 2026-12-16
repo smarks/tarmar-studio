@@ -7393,11 +7393,21 @@ describe('aiming a spell (#365, #368)', () => {
     });
 
     test('the way back says when the spell would strike its caster or a friend', () => {
+        const listens = jest.spyOn(window, 'addEventListener');
         const { panel, menuReturn, clickHex } = mountAiming();
+        // This page's own: those of the tests before it listen still.
+        const [, scrolls] = listens.mock.calls.find(([name]) => name === 'scroll');
+        listens.mockRestore();
         openSpell(panel, 'Ball');
         clickHex(0, 1);
         expect(menuReturn.textContent)
             .toBe('turn_panel.to_cast Ball turn_panel.to_cast_own_side');
+        // It is painted again at every scroll, and what is pressed on it must
+        // still be there when the finger lifts.
+        const [...painted] = menuReturn.childNodes;
+        scrolls();
+        expect([...menuReturn.childNodes].map((node, index) => node === painted[index]))
+            .toEqual(painted.map(() => true));
         clickHex(0, -2);
         expect(menuReturn.textContent).toBe('turn_panel.to_cast Ball');
     });

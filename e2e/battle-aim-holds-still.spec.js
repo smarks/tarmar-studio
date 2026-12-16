@@ -13,7 +13,7 @@ const { test, expect } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { openTheWizardsStage, stageSpell } = require('./wizard-stage');
 const { BESIDE_ALL_THREE, FOE_AT, FRIEND_AT, placeToAim } = require('./place-to-aim');
-const { whollyOnScreen } = require('./battle-turn');
+const { settled, whollyOnScreen } = require('./battle-turn');
 const { menuWords, menuLine } = require('./turn-menu');
 
 /** Names that take the line onto more lines than one. */
@@ -57,11 +57,6 @@ const placeOf = (board) => board.evaluate((node) => {
     const { left, top, width, height } = node.getBoundingClientRect();
     return [left, top, width, height];
 });
-
-/** Once the page has been laid out and measured again after a change. */
-const settled = (page) => page.evaluate(() => new Promise((resolve) => {
-    requestAnimationFrame(() => requestAnimationFrame(resolve));
-}));
 
 async function openWithLongNames(adminPage, browser, name, placing = {}) {
     const page = await openTheWizardsStage(adminPage, browser, uniqueName(name), {

@@ -24,7 +24,7 @@ const { openTheWizardsStage, stageSpell } = require('./wizard-stage');
 const {
     BESIDE_ALL_THREE, FOE_AT, FRIEND_AT, PAST_THE_SHIFT, SHIFT_TO, placeToAim, takeSpellAway,
 } = require('./place-to-aim');
-const { whollyOnScreen } = require('./battle-turn');
+const { settled, whollyOnScreen } = require('./battle-turn');
 const { menuWords, menuLine, sentencePattern } = require('./turn-menu');
 const { rulingWords } = require('./rulings');
 const { readDjangoShell } = require('./django');
@@ -285,10 +285,12 @@ test.describe('Aiming a spell from the board', () => {
         await toShifts.click();
         await expect(moving).toBeVisible();
         const arena = page.locator('#battle-arena');
+        await settled(page);
         const before = await arena.boundingBox();
         const box = await shiftHex.boundingBox();
         await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
         await expect(shiftHex).toHaveClass(/is-chosen/);
+        await settled(page);
         expect((await arena.boundingBox()).y).toBeCloseTo(before.y, 0);
 
         // And the board aims again, the Ball told from where he would stand.

@@ -4530,6 +4530,28 @@ if (typeof module !== 'undefined' && module.exports) {
             ];
         }
 
+        /** What the way back says as it stands, or null before it says any. */
+        let wayBackSays = null;
+
+        /**
+         * Write what the way back says, where it says something else now. It
+         * is painted at every scroll, and a press begun on words that are
+         * taken away under it, even for the same ones, is not heard.
+         * @param {string} words
+         * @param {string} [warning] - what is said under them
+         */
+        function sayOnWayBack(words, warning = '') {
+            const says = JSON.stringify([words, warning]);
+            if (says === wayBackSays) { return; }
+            wayBackSays = says;
+            menuReturn.textContent = words;
+            if (!warning) { return; }
+            const line = document.createElement('span');
+            line.className = 'battle-menu-return-warning';
+            line.textContent = warning;
+            menuReturn.append(' ', line);
+        }
+
         /**
          * The way back to a choice that cannot be taken from here (#359): it
          * shows while the control that takes it, the awaited player's "Take
@@ -4543,7 +4565,7 @@ if (typeof module !== 'undefined' && module.exports) {
         function paintMenuReturn() {
             if (!menuReturn) { return; }
             if (resultToSee()) {
-                menuReturn.textContent = menuReturn.dataset[currentStatus];
+                sayOnWayBack(menuReturn.dataset[currentStatus]);
                 menuReturn.title = panelWords.to_result;
                 const { top } = resultSlot.getBoundingClientRect();
                 menuReturn.hidden = Boolean(button && inWindow(button))
@@ -4556,19 +4578,16 @@ if (typeof module !== 'undefined' && module.exports) {
             menuReturn.hidden = !takes || inWindow(takes);
             if (takes) {
                 const ready = castReady();
-                menuReturn.textContent = ready
-                    ? filledWords(panelWords.to_cast, { spell: ready.name })
-                    : filledWords(
-                        yourMove() ? panelWords.to_menu : panelWords.to_ai_choice,
-                        { name: pending.display_name }
-                    );
                 const { landing } = (ready && openCasting().aiming) || {};
-                if (landing && landing.own) {
-                    const warning = document.createElement('span');
-                    warning.className = 'battle-menu-return-warning';
-                    warning.textContent = filledWords(panelWords.to_cast_own_side);
-                    menuReturn.append(' ', warning);
-                }
+                sayOnWayBack(
+                    ready
+                        ? filledWords(panelWords.to_cast, { spell: ready.name })
+                        : filledWords(
+                            yourMove() ? panelWords.to_menu : panelWords.to_ai_choice,
+                            { name: pending.display_name }
+                        ),
+                    landing && landing.own ? filledWords(panelWords.to_cast_own_side) : ''
+                );
             }
         }
 
