@@ -25,7 +25,7 @@ from tarmar_engine.magic import (
     MagicRules,
     casting_success_ceiling,
 )
-from tarmar_engine.spells import Spell
+from tarmar_engine.spells import SPELLS, Spell
 from tarmar_engine.weapons import missile_rate_from_note
 
 from accounts.models import User
@@ -2867,6 +2867,29 @@ def names_option(option: dict, recorded: dict) -> bool:
     )
 
 
+def _naming_the_caster(recorded: dict, caster_id: int | str) -> dict:
+    """A recorded choice, its Heal or Shield on the caster when it names nobody.
+
+    A spell that may go on a friend beside the caster
+    (:attr:`~tarmar_engine.spells.Spell.friend_beside`, #372) is on the menu
+    once for each figure it may go on, the caster among them, and the option
+    names that figure. A choice stored before that names nobody. It was the
+    caster's own, and the engine still reads it so
+    (``policy.same_recipient``); without this the player would be asked again.
+
+    Args:
+        recorded: The choice, as ``Battle.turn_inputs_json`` stores it. It is
+            left as it is.
+        caster_id: The figure whose choice it is.
+    """
+    spell = SPELLS.get(recorded.get("spell_key") or "")
+    if spell is None or not spell.friend_beside:
+        return recorded
+    if recorded.get("target_id") is not None:
+        return recorded
+    return {**recorded, "target_id": caster_id}
+
+
 def _match_candidate(candidates: list, recorded: dict):
     """The replayed candidate a recorded player choice names, or None."""
     for candidate in candidates:
@@ -4169,7 +4192,7 @@ def _human_decider(profile, controllers: dict, inputs: dict):
         recorded = inputs.get(str(combatant_id))
         if recorded is None:
             raise PlayerInputNeeded(combatant_id, menu)
-        chosen = _match_candidate(menu, recorded)
+        chosen = _match_candidate(menu, _naming_the_caster(recorded, combatant_id))
         if chosen is None:
             raise PlayerInputNeeded(combatant_id, menu, stale=True)
         # The hex the person picked (#819, #866), checked against the menu
