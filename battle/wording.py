@@ -292,6 +292,7 @@ class TurnPanelWords:
     board_press: str = sentence()
     board_aims: str = sentence("spell")
     board_shifts: str = sentence()
+    shift_closes: str = sentence()
     shift_gone: str = sentence()
     shift_target_lost: str = sentence("name", "spell", required=("name", "spell"))
     shift_hex_lost: str = sentence("spell", required=("spell",))

@@ -405,11 +405,14 @@ pick_hex = "Pick one of the {count} marked hexes on the board to move there, or 
 leave_hex = "Leave the hex unpicked"
 # A spell to aim that the caster may also move a hex for, before it is cast:
 # board_press and the choices after it say which of the two a press on the
-# board does. Then what is said when the hex picked can no longer be moved
-# to, and when the spell cannot go from there where it was to.
+# board does. Then why a spell is closed while a hex is picked that nobody it
+# can go on is beside (it names the button leave_hex, above), what is said
+# when the hex picked can no longer be moved to, and when the spell cannot go
+# from there where it was to.
 board_press = "A press on the board:"
 board_aims = "aims {spell}"
 board_shifts = "picks the hex you move to first"
+shift_closes = "nobody you can cast it on is beside the hex you would move to: leave the hex unpicked to choose this spell"
 shift_gone = "The battle has changed, and you can no longer move to the hex you picked."
 shift_target_lost = "{name} is not beside the hex you would move to, so {spell} needs another target."
 shift_hex_lost = "{spell} cannot be aimed at that hex from the one you would move to."

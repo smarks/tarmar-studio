@@ -208,7 +208,8 @@
 /* These name figures and grow with the reader's text: one too long for its row
    breaks rather than widening the page (#359). */
 .battle-actions .battle-button,
-.turn-footer .battle-button {
+.turn-footer .battle-button,
+.turn-cast-stage .battle-button {
     white-space: normal;
 }
 
@@ -283,6 +284,9 @@
     width: 100%;
     height: auto;
     max-height: 68vh;
+    /* Brought onto the screen to aim at, its top edge is in sight: flush with
+       the window's, a fraction of a pixel of it was not. */
+    scroll-margin-top: 0.5rem;
     border: 1px solid var(--colour-border-breadcrumb-link);
     border-radius: 6px;
     background: var(--colour-surface);
@@ -794,6 +798,7 @@
    is aimed, and the buttons that move it, for a finger wider than a hex. */
 .arena-aim-bar:not([hidden]) {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 0.5rem;
     margin-top: 0.6rem;
 }
@@ -853,6 +858,8 @@
    has: unseen, they keep its room, and no aim moves the board. */
 .turn-cast-room {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    overflow-wrap: anywhere;
     align-items: center;
     flex: 1 1 18rem;
 }
@@ -860,6 +867,10 @@
 .turn-cast-said,
 .turn-cast-unseen {
     grid-area: 1 / 1;
+}
+
+.turn-cast-said {
+    scroll-margin-top: 0.5rem;
 }
 
 .turn-cast-unseen {
@@ -901,6 +912,31 @@
     padding: 0.5rem 0;
     border-top: 1px solid var(--colour-border-breadcrumb-link);
     background: var(--colour-surface-warm);
+}
+
+/* Large text in a small window: what an aimed spell would do runs to more
+   lines than the window holds (.turn-cast-room), and kept to the bottom edge
+   it lay over the whole menu. There it is part of the menu, and only the
+   button that takes the choice keeps to the edge. The line beneath the board
+   is as long, so the buttons that move the aim come before it, next to the
+   board they move it on. */
+@media (max-width: 15em), (max-height: 20em) {
+    .battle-pinned .turn-footer:has(.turn-cast-room) {
+        display: contents;
+    }
+    .turn-footer:has(.turn-cast-room) > * {
+        margin-top: 0.6rem;
+    }
+    .turn-footer:has(.turn-cast-room) > .turn-confirm {
+        position: sticky;
+        bottom: 0.5rem;
+        z-index: 1;
+        display: flex;
+        width: fit-content;
+    }
+    .arena-aim-steps {
+        order: -1;
+    }
 }
 
 /* Pinned: on anything but a phone or a very short window, where a block this
@@ -1559,6 +1595,20 @@
     background: var(--colour-surface-gold-pressed);
 }
 
+/* Large text on a phone: the cost takes a line of its own, as an action's name
+   does, and the stage gives its indent up to the words. */
+@media (max-width: 15em) {
+    .turn-cast-stage {
+        margin-left: 0;
+        padding-left: 0.5rem;
+    }
+    .turn-spell,
+    .turn-craft-tier {
+        grid-template-columns: minmax(0, 1fr);
+        overflow-wrap: anywhere;
+    }
+}
+
 /* Out of reach, and saying so: dimmed but still legible — the reason is
    the point of rendering it at all. */
 .turn-spell:disabled {
@@ -1627,6 +1677,8 @@
 .turn-spell-controls {
     flex: 1 1 20rem;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    overflow-wrap: anywhere;
     gap: 0.4rem;
 }
 

@@ -29,6 +29,7 @@ const { menuWords, menuLine, sentencePattern } = require('./turn-menu');
 const { rulingWords } = require('./rulings');
 const { readDjangoShell } = require('./django');
 const { violations, describe: describeViolations } = require('./axe');
+const { FONTS, expectFont, inFont, wearFont } = require('./fonts');
 
 const LAPTOP = { width: 1280, height: 720 };
 const PHONE = { width: 390, height: 844 };
@@ -338,48 +339,57 @@ test.describe('Aiming a spell from the board', () => {
         await page.context().close();
     });
 
-    test('on a phone, a tap and then a hex at a time', async ({ adminPage, browser }) => {
-        test.setTimeout(120000);
-        const aiming = await openToAim(adminPage, browser, 'E2E Aim phone');
-        const { page, figures, ball, confirm, note, hexAt } = aiming;
-        await page.setViewportSize(PHONE);
-        await ball.row.click();
-        await ball.aHex.click();
-        const board = page.locator('#battle-arena');
-        const bar = page.locator('#arena-aim-bar');
-        const line = bar.locator('.turn-cast-note');
-        // The menu led to the board, and what the aim would do is under it.
-        expect(await whollyOnScreen(board)).toBe(true);
-        expect(await whollyOnScreen(line)).toBe(true);
+    // Where the board comes to rest turns on the height of all above it.
+    for (const font of FONTS) {
+        test(`on a phone, a tap and then a hex at a time${inFont(font)}`, async ({ adminPage, browser }) => {
+            test.setTimeout(120000);
+            const aiming = await openToAim(adminPage, browser, 'E2E Aim phone');
+            const { page, figures, ball, confirm, note, hexAt } = aiming;
+            await page.setViewportSize(PHONE);
+            if (font) {
+                await wearFont(page.context(), font);
+                await page.reload();
+                await expectFont(page, font);
+                await page.locator('#turn-panel .turn-option-cast').click();
+            }
+            await ball.row.click();
+            await ball.aHex.click();
+            const board = page.locator('#battle-arena');
+            const bar = page.locator('#arena-aim-bar');
+            const line = bar.locator('.turn-cast-note');
+            // The menu led to the board, and what the aim would do is under it.
+            expect(await whollyOnScreen(board)).toBe(true);
+            expect(await whollyOnScreen(line)).toBe(true);
 
-        await hexAt([0, -1]).click();
-        const east = bar.getByRole('button', {
-            name: menuLine(menuWords().panel.aim_step, { direction: 'east' }),
-            exact: true,
-        });
-        expect(await whollyOnScreen(east)).toBe(true);
-        await east.click();
-        await expect(hexAt(BESIDE_ALL_THREE)).toHaveAttribute('aria-pressed', 'true');
-        await expect(line).toHaveText(allThreeShare(figures));
-        expect(await whollyOnScreen(board)).toBe(true);
+            await hexAt([0, -1]).click();
+            const east = bar.getByRole('button', {
+                name: menuLine(menuWords().panel.aim_step, { direction: 'east' }),
+                exact: true,
+            });
+            expect(await whollyOnScreen(east)).toBe(true);
+            await east.click();
+            await expect(hexAt(BESIDE_ALL_THREE)).toHaveAttribute('aria-pressed', 'true');
+            await expect(line).toHaveText(allThreeShare(figures));
+            expect(await whollyOnScreen(board)).toBe(true);
 
-        // Back to the button that casts it, and what it would do beside it.
-        const wayBack = page.locator('#menu-return');
-        await expect(wayBack).toHaveText(
-            menuLine(menuWords().panel.to_cast, { spell: 'Fire Ball' })
-        );
-        await wayBack.click();
-        await expect(confirm).toBeFocused();
-        expect(await whollyOnScreen(confirm)).toBe(true);
-        expect(await whollyOnScreen(note)).toBe(true);
-        await expect(note).toHaveText(allThreeShare(figures));
-        await confirmTurn(confirm);
-        await expect(page.locator('#battle-turn')).toHaveText('1');
-        expect(recordedCast(aiming.battleId)).toEqual({
-            spell_key: 'fire_ball', target_id: null, target_hex: BESIDE_ALL_THREE,
+            // Back to the button that casts it, and what it would do beside it.
+            const wayBack = page.locator('#menu-return');
+            await expect(wayBack).toHaveText(
+                menuLine(menuWords().panel.to_cast, { spell: 'Fire Ball' })
+            );
+            await wayBack.click();
+            await expect(confirm).toBeFocused();
+            expect(await whollyOnScreen(confirm)).toBe(true);
+            expect(await whollyOnScreen(note)).toBe(true);
+            await expect(note).toHaveText(allThreeShare(figures));
+            await confirmTurn(confirm);
+            await expect(page.locator('#battle-turn')).toHaveText('1');
+            expect(recordedCast(aiming.battleId)).toEqual({
+                spell_key: 'fire_ball', target_id: null, target_hex: BESIDE_ALL_THREE,
+            });
+            await page.context().close();
         });
-        await page.context().close();
-    });
+    }
 
     test('is kept when the Game Master has the AI take the turn, or said to be lost', async ({ adminPage, browser }) => {
         test.setTimeout(120000);

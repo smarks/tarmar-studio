@@ -72,6 +72,7 @@
     "board_press": "turn_panel.board_press",
     "board_aims": "turn_panel.board_aims {spell}",
     "board_shifts": "turn_panel.board_shifts",
+    "shift_closes": "turn_panel.shift_closes",
     "shift_gone": "turn_panel.shift_gone",
     "shift_target_lost": "turn_panel.shift_target_lost {name} {spell}",
     "shift_hex_lost": "turn_panel.shift_hex_lost {spell}",

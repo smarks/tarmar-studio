@@ -6826,6 +6826,9 @@ describe('the turn panel writes only the server\'s words (#94)', () => {
             draw(aimPending({ shifts: true }), {
                 castOpen: true, castPick: openAt('recipe-ball'),
             }),
+            draw(leftBehindByAShift(), {
+                castOpen: true, castPick: openAt('recipe-ball'), destination: [0, 1],
+            }),
             draw(aimPending(), {
                 castOpen: true, selectedIndex: 2,
                 castPick: openAt('recipe-ball', { hex: [0, 1], byHex: true }),
@@ -7055,6 +7058,14 @@ function aimPending({ pressed = null, extra = [], shifts = false, moves = false 
             } : {},
         },
     };
+}
+
+/** That menu read from a Shift which leaves everyone a Heal may go on behind. */
+function leftBehindByAShift() {
+    const pending = aimPending({ shifts: true });
+    const heal = pending.magic.casts.find(({ key }) => key === 'heal');
+    heal.targets.forEach((target) => { target.left_behind = 'left behind'; });
+    return pending;
 }
 
 /**
@@ -7806,33 +7817,51 @@ describe('aiming a spell with a Shift to choose (#365)', () => {
     });
 
     describe('where a friend may be cast on only from a hex beside them', () => {
+        const SHIELDS_FOR = { 5: ['Bram', [0, 1]], 9: ['Cato', [-1, 0]] };
         /**
-         * A Shield for Bram (5), from 0,1 alone, or Cato (9), from -1,0
-         * alone, and not for Ivo, who has one up: the first target is closed.
+         * A menu with a Shield for Bram (5), from 0,1 alone, and Cato (9),
+         * from -1,0 alone, or the one of them in `open`; whoever is not has
+         * one up, as Ivo has: the first target is closed. With `borrowing`,
+         * it is paid for by borrowing alone.
          */
-        function openShield() {
-            const page = mountAiming({
+        function mountShields(open = [5, 9], borrowing = false) {
+            return mountAiming({
                 shifts: true,
                 change: ({ candidates, magic }) => {
-                    const onFriend = (id, hex) => ({
+                    candidates.push(...open.map((id) => ({
                         ...candidates.find(({ spell_key: spell }) => spell === 'heal'),
                         name: 'CAST SPELL shield', spell_key: 'shield', target_id: id,
-                        destinations: [hex], destination_bearings: [`${hex} off`],
-                    });
-                    candidates.push(onFriend(5, [0, 1]), onFriend(9, [-1, 0]));
-                    const target = (id, name, castable) => ({
+                        ...(borrowing ? { borrow: true, borrowed: 1 } : {}),
+                        destinations: [SHIELDS_FOR[id][1]],
+                        destination_bearings: [`${SHIELDS_FOR[id][1]} off`],
+                    })));
+                    const target = (id, name) => ({
                         key: 'shield', name: 'Shield', target_id: id, target_name: name,
-                        cost: '1', note: '61%', castable, reason: castable ? '' : 'already up',
+                        cost: '1', note: '61%', castable: open.includes(id) && !borrowing,
+                        reason: open.includes(id) ? 'borrow 1' : 'already up',
                     });
                     magic.casts.push(...castsFrom([
-                        target(4, 'Ivo', false), target(5, 'Bram', true), target(9, 'Cato', true),
+                        target(4, 'Ivo'), target(5, 'Bram'), target(9, 'Cato'),
                     ]));
                     magic.shifts['0,1'].left_behind = { 9: 'left behind' };
                     magic.shifts['-1,0'].left_behind = { 5: 'left behind' };
                 },
             });
+        }
+        function openShield() {
+            const page = mountShields();
             openSpell(page.panel, 'Shield');
             return page;
+        }
+        const shieldRow = (panel) => Array.from(panel.querySelectorAll('.turn-spell'))
+            .find((row) => row.querySelector('.turn-spell-name').textContent === 'Shield');
+        const shieldNote = (panel) => shieldRow(panel)
+            .querySelector('.turn-spell-note').textContent;
+        /** Open the Ball and choose the Shift to `hex` for it. */
+        function shiftForBall({ panel, arena }, hex) {
+            openSpell(panel, 'Ball');
+            choice(panel, 'shifts').click();
+            click(shiftHex(arena, hex));
         }
         const offered = (arena) => Array.from(
             arena.querySelectorAll('.arena-destination'), (hex) => hex.dataset.hex
@@ -7866,6 +7895,44 @@ describe('aiming a spell with a Shift to choose (#365)', () => {
             named(panel, 'Cato').click();
             expect(moving(panel)).toBe('turn_panel.moving_to -1,0 off');
             expect(offered(arena)).toEqual(['-1,0']);
+        });
+
+        test('a Shift that closes the whole spell is the reason its row gives', () => {
+            const page = mountShields([5]);
+            const { panel } = page;
+            expect(shieldRow(panel).disabled).toBe(false);
+            shiftForBall(page, '-1,0');
+            expect(shieldRow(panel).disabled).toBe(true);
+            expect(shieldNote(panel)).toBe('turn_panel.shift_closes');
+            // As it says: leaving the hex unpicked opens it again.
+            panel.querySelector('.turn-destination-clear').click();
+            expect(shieldRow(panel).disabled).toBe(false);
+            expect(shieldNote(panel)).toBe('61%');
+        });
+
+        test('a spell still open to somebody says nothing of the Shift', () => {
+            const page = mountShields([5, 9], true);
+            shiftForBall(page, '-1,0');
+            expect(shieldRow(page.panel).disabled).toBe(false);
+            expect(shieldNote(page.panel)).toBe('borrow 1');
+        });
+
+        test('a Shift is no reason where the spell was closed without it', () => {
+            const page = mountShields([]);
+            expect(shieldNote(page.panel)).toBe('already up');
+            shiftForBall(page, '-1,0');
+            expect(shieldRow(page.panel).disabled).toBe(true);
+            expect(shieldNote(page.panel)).toBe('already up');
+        });
+
+        test('nor for a friend who could not be named without it', () => {
+            const page = mountShields([9]);
+            const { panel, arena } = page;
+            openSpell(panel, 'Shield');
+            click(shiftHex(arena, '-1,0'));
+            expect(named(panel, 'Bram').disabled).toBe(true);
+            expect(named(panel, 'Bram').textContent).toContain('already up');
+            expect(named(panel, 'Bram').textContent).not.toContain('left behind');
         });
     });
 
