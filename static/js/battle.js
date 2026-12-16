@@ -153,7 +153,8 @@ if (typeof module !== 'undefined' && module.exports) {
      * the living, once it is over and the board is its result.
      *
      * ``aim`` (optional) is the aiming of an open spell (#365, #368), as
-     * :func:`renderAim` reads it.
+     * :func:`renderAim` reads it. With both, one of the two is ``marksOnly``:
+     * what is chosen of it shows, and nothing of it can be pressed or focused.
      */
     function renderArena(svg, view, picker, showDead = false, aim = null) {
         svg.textContent = '';
@@ -270,8 +271,13 @@ if (typeof module !== 'undefined' && module.exports) {
             svg.appendChild(group);
         });
         renderGroundWeapons(svg, view, orientation);
-        if (picker) { renderDestinationPicker(svg, picker, orientation); }
-        if (aim) { renderAim(svg, view, aim, orientation); }
+        // What takes the press is drawn last, over the other's marks.
+        const drawPicker = () => {
+            if (picker) { renderDestinationPicker(svg, picker, orientation); }
+        };
+        const drawAim = () => { if (aim) { renderAim(svg, view, aim, orientation); } };
+        (aim && aim.marksOnly ? [drawAim, drawPicker] : [drawPicker, drawAim])
+            .forEach((draw) => draw());
     }
 
     /** Do two hexes, as ``[q, r]`` pairs, name the same cell? */
@@ -324,12 +330,15 @@ if (typeof module !== 'undefined' && module.exports) {
      * only for the MOVE and DODGE of a figure with no weapon in hand, which
      * make for a weapon on the ground (tarmar-engine #115); the option's line
      * says so, and the server keeps that hex when no hex is picked here.
+     *
+     * ``picker.marksOnly`` draws the hexes and no buttons, and
+     * ``picker.onLeave``, where there is one, is what Escape does.
      */
     function renderDestinationPicker(svg, picker, orientation) {
         const layer = svgElement('g', {
-            class: 'arena-destinations',
-            role: 'group',
-            'aria-label': picker.boardLabel,
+            class: 'arena-destinations' + (picker.marksOnly ? ` ${MARKS_ONLY_CLASS}` : ''),
+            ...(picker.marksOnly ? { 'aria-hidden': 'true' }
+                : { role: 'group', 'aria-label': picker.boardLabel }),
         });
         (picker.hexes || []).forEach((hex) => {
             const { x, y } = axialToPixel(hex[0], hex[1], orientation);
@@ -337,20 +346,28 @@ if (typeof module !== 'undefined' && module.exports) {
             const cell = svgElement('polygon', {
                 class: 'arena-destination' + (chosen ? ' is-chosen' : ''),
                 points: hexCorners(x, y, HEX_SIZE - 1.2, orientation),
-                role: 'button',
-                tabindex: '0',
-                'aria-pressed': chosen ? 'true' : 'false',
-                'aria-label': picker.label(hex),
-                'data-hex': `${hex[0]},${hex[1]}`,
+                'data-hex': hexKey(hex),
+                ...(picker.marksOnly ? {} : {
+                    role: 'button',
+                    tabindex: '0',
+                    'aria-pressed': chosen ? 'true' : 'false',
+                    'aria-label': picker.label(hex),
+                }),
             });
-            const pick = () => { if (picker.onPick) { picker.onPick(hex); } };
-            cell.addEventListener('click', pick);
-            cell.addEventListener('keydown', (event) => {
-                if (event.key === 'Enter' || event.key === ' ') {
-                    event.preventDefault();
-                    pick();
-                }
-            });
+            if (!picker.marksOnly) {
+                const pick = () => { if (picker.onPick) { picker.onPick(hex); } };
+                cell.addEventListener('click', pick);
+                cell.addEventListener('keydown', (event) => {
+                    if (isPress(event)) {
+                        event.preventDefault();
+                        // Held down on the button that led here, it picks nothing.
+                        if (!event.repeat) { pick(); }
+                    } else if (event.key === 'Escape' && picker.onLeave) {
+                        event.preventDefault();
+                        picker.onLeave();
+                    }
+                });
+            }
             layer.appendChild(cell);
             if (chosen) {
                 layer.appendChild(svgElement('circle', {
@@ -362,6 +379,9 @@ if (typeof module !== 'undefined' && module.exports) {
         });
         svg.appendChild(layer);
     }
+
+    /** The class of a layer of the board that shows and takes no press. */
+    const MARKS_ONLY_CLASS = 'is-marks-only';
 
     /** The id of the hatching of the hexes that take a share of a burst. */
     const AIM_HATCH_ID = 'arena-aim-hatch';
@@ -415,16 +435,21 @@ if (typeof module !== 'undefined' && module.exports) {
      * @param {object} view - the server's view model
      * @param {{entries: object[], isAimed: function, cursor: number[],
      *     landing: object|null, landingAt: function, label: function,
-     *     boardLabel: string, onAim: function, onLeave: function}} aim - the
+     *     boardLabel: string, onAim: function, onLeave: function, marksOnly:
+     *     boolean, shifted: {id: number, hex: number[]}|null}} aim - the
      *     hexes to aim at; whether the spell is aimed at an entry, or at the
      *     enemy there; the hex the aim moves on from; what the spell would
      *     strike as aimed (:func:`landingAt`), and for any entry; each hex's
-     *     words; and what aiming and leaving do
+     *     words; what aiming and leaving do; whether to draw what is aimed
+     *     at and no buttons; and the caster and the hex they would Shift to
+     *     first, for the ring around them
      * @param {string} orientation
      */
     function renderAim(svg, view, aim, orientation) {
         const layer = svgElement('g', {
-            class: 'arena-aim', role: 'group', 'aria-label': aim.boardLabel,
+            class: 'arena-aim' + (aim.marksOnly ? ` ${MARKS_ONLY_CLASS}` : ''),
+            ...(aim.marksOnly ? { 'aria-hidden': 'true' }
+                : { role: 'group', 'aria-label': aim.boardLabel }),
         });
         const pattern = svgElement('pattern', {
             id: AIM_HATCH_ID,
@@ -439,8 +464,24 @@ if (typeof module !== 'undefined' && module.exports) {
         layer.appendChild(pattern);
         const struck = svgElement('g', { class: 'arena-struck' });
         layer.appendChild(struck);
-        const show = (landing) => paintLanding(struck, view, landing, orientation);
+        const show = (landing) => paintLanding(
+            struck, view, landing, orientation, aim.shifted
+        );
         show(aim.landing);
+        const outline = ({ hex }, aimedAt) => {
+            const { x, y } = axialToPixel(hex[0], hex[1], orientation);
+            return svgElement('polygon', {
+                class: 'arena-aim-hex' + (aimedAt ? ' is-aimed' : ''),
+                points: hexCorners(x, y, HEX_SIZE - 0.8, orientation),
+                'data-hex': hexKey(hex),
+            });
+        };
+        if (aim.marksOnly) {
+            aim.entries.filter(aim.isAimed)
+                .forEach((entry) => layer.appendChild(outline(entry, true)));
+            svg.appendChild(layer);
+            return;
+        }
 
         const cells = new Map();
         const buttons = new Map();
@@ -449,16 +490,11 @@ if (typeof module !== 'undefined' && module.exports) {
             button.setAttribute('tabindex', key === hexKey(hex) ? '0' : '-1');
         });
         aim.entries.forEach((entry) => {
-            const { x, y } = axialToPixel(entry.hex[0], entry.hex[1], orientation);
             const aimedAt = aim.isAimed(entry);
-            const button = svgElement('polygon', {
-                class: 'arena-aim-hex' + (aimedAt ? ' is-aimed' : ''),
-                points: hexCorners(x, y, HEX_SIZE - 0.8, orientation),
-                role: 'button',
-                'aria-pressed': aimedAt ? 'true' : 'false',
-                'aria-label': aim.label(entry),
-                'data-hex': hexKey(entry.hex),
-            });
+            const button = outline(entry, aimedAt);
+            button.setAttribute('role', 'button');
+            button.setAttribute('aria-pressed', aimedAt ? 'true' : 'false');
+            button.setAttribute('aria-label', aim.label(entry));
             button.addEventListener('click', () => aim.onAim(entry));
             // A finger has no pointing to show; its tap is the aim.
             button.addEventListener('pointerenter', (event) => {
@@ -504,8 +540,10 @@ if (typeof module !== 'undefined' && module.exports) {
      *     number[]}|null} landing - as :func:`landingAt` reads it, or null to
      *     show nothing
      * @param {string} orientation
+     * @param {{id: number, hex: number[]}|null} [shifted] - a figure who
+     *     would be struck in another hex than they stand in, and the hex
      */
-    function paintLanding(group, view, landing, orientation) {
+    function paintLanding(group, view, landing, orientation, shifted = null) {
         group.textContent = '';
         if (!landing) { return; }
         const cells = new Set(((view.arena || {}).cells || []).map(hexKey));
@@ -527,7 +565,9 @@ if (typeof module !== 'undefined' && module.exports) {
         (view.combatants || []).filter((figure) => figure.alive).forEach((figure) => {
             const isFull = landing.full.includes(figure.combatant_id);
             if (!isFull && !landing.share.includes(figure.combatant_id)) { return; }
-            const { x, y } = axialToPixel(figure.q, figure.r, orientation);
+            const [q, r] = shifted && shifted.id === figure.combatant_id
+                ? shifted.hex : [figure.q, figure.r];
+            const { x, y } = axialToPixel(q, r, orientation);
             group.appendChild(svgElement('circle', {
                 class: 'arena-struck-figure' + (isFull ? '' : ' is-share'),
                 cx: x, cy: y, r: HEX_SIZE * 0.66,
@@ -1453,23 +1493,26 @@ if (typeof module !== 'undefined' && module.exports) {
      * The focus-key prefixes of the cast stage's rows, of an open spell's
      * targets (#365) and of the craft control's tiers and figures
      * (tarmar-studio #208), each followed by what the control stands for; and
-     * the keys of an open spell's two hexes.
+     * the keys of an open spell's two hexes, and of the choice of what a
+     * press on the board does.
      */
     const SPELL_FOCUS = 'spell-';
     const CAST_TARGET_FOCUS = 'cast-target-';
     const CAST_HEX_FOCUS = 'cast-hex';
     const PRESSED_HEX_FOCUS = 'cast-hex-pressed';
+    const BOARD_FOCUS = 'board-';
+    const BOARD_SHIFTS_FOCUS = `${BOARD_FOCUS}shifts`;
     const CRAFT_TIER_FOCUS = 'craft-tier-';
     const CRAFT_FIGURE_FOCUS = 'craft-target-';
 
     /**
      * The focus keys of the controls that live in the cast stage, by their
-     * prefixes: a spell row, its targets and hexes, a push or borrowing
+     * prefixes: a spell row, its targets and hexes, the board's, a push or borrowing
      * amount (a copy control's kind, :func:`buildCopyControl`), and the craft
      * control's.
      */
     const STAGE_FOCUS_PREFIXES = [
-        SPELL_FOCUS, CAST_TARGET_FOCUS, CAST_HEX_FOCUS, 'push-', 'borrow-',
+        SPELL_FOCUS, CAST_TARGET_FOCUS, CAST_HEX_FOCUS, BOARD_FOCUS, 'push-', 'borrow-',
         CRAFT_TIER_FOCUS, CRAFT_FIGURE_FOCUS,
     ];
 
@@ -1775,7 +1818,9 @@ if (typeof module !== 'undefined' && module.exports) {
                 // Pushed copies are the plain cast's; a spell the caster
                 // cannot afford has borrowing copies alone (tarmar-engine #28).
                 const pushes = (plain && castings.pushes.get(key)) || [];
-                const borrows = castings.borrows.get(key) || [];
+                // Nobody the Shift leaves behind may be named, however it is
+                // paid for (:func:`pauseFrom`).
+                const borrows = (!target.left_behind && castings.borrows.get(key)) || [];
                 return {
                     key, target, plain, pushes, borrows,
                     entries: (plain ? [plain] : []).concat(pushes, borrows),
@@ -1828,8 +1873,45 @@ if (typeof module !== 'undefined' && module.exports) {
         return NO_CAST_PICK;
     }
 
+    /**
+     * The pause as it reads with the caster casting from the hex they would
+     * Shift to first (#365): the server's reading of the aim from there, and
+     * no target in a friend it leaves behind, with the server's reason.
+     *
+     * @param {object|null} pause - the pending payload
+     * @param {number[]|null} destination - the hex the open spell's Shift
+     *     goes to, or null for none
+     * @returns {object|null} ``pause`` itself with no Shift
+     */
+    function pauseFrom(pause, destination) {
+        const shifts = (pause && pause.magic && pause.magic.shifts) || {};
+        const shift = destination ? shifts[hexKey(destination)] : undefined;
+        if (!shift) { return pause; }
+        const { magic } = pause;
+        const casts = magic.casts.map((spell) => ({
+            ...spell,
+            targets: spell.targets.map((target) => {
+                const reason = shift.left_behind[target.target_id];
+                return reason
+                    ? { ...target, castable: false, reason, left_behind: true } : target;
+            }),
+        }));
+        return { ...pause, magic: { ...magic, casts, aim: shift.aim } };
+    }
+
     /** The targets of a cast row the menu offers anything at. */
     const openOffers = (row) => row.offers.filter(({ entries }) => entries.length);
+
+    /**
+     * The option of a spell's row that says which hexes its caster may Shift
+     * to first (``destinations``): any, since the Shift comes before the cast
+     * and is the same whomever it names. Null where there is none to choose.
+     */
+    function shiftOption(row) {
+        const [offer] = row ? openOffers(row) : [];
+        const { candidate } = offer ? offer.entries[0] : {};
+        return candidate && (candidate.destinations || []).length ? candidate : null;
+    }
 
     /**
      * The offer a pick's options are read from: the target it names, or, for
@@ -1869,12 +1951,14 @@ if (typeof module !== 'undefined' && module.exports) {
      * settled about it, to be looked for on the menu of a later one (#365).
      *
      * @param {object|null} pause - the pending payload
-     * @param {object} stage - the panel's ``castOpen``, ``castPick`` and
-     *     ``selectedIndex``
+     * @param {object} stage - the panel's ``castOpen``, ``castPick``,
+     *     ``selectedIndex``, ``destination`` and ``pickingShift``
      * @returns {{combatantId: number, pick: object, spell: string, name:
-     *     string, cast: object|null}|null} whose it is, what is picked
-     *     (:func:`castPickOf`), the spell's and its target's names, and the
-     *     option selected; null when no spell is open, or it is nobody's the
+     *     string, cast: object|null, destination: number[]|null,
+     *     pickingShift: boolean}|null} whose it is, what is picked
+     *     (:func:`castPickOf`), the spell's and its target's names, the
+     *     option selected, the hex of the Shift before it, and whether the
+     *     board was turned to that; null when no spell is open, or it is nobody's the
      *     viewer plays
      */
     function heldCast(pause, stage) {
@@ -1892,6 +1976,8 @@ if (typeof module !== 'undefined' && module.exports) {
             spell: row.spell.name,
             name: offer ? offer.target.target_name : '',
             cast: stage.selectedIndex === null ? null : pause.candidates[stage.selectedIndex],
+            destination: stage.destination,
+            pickingShift: stage.pickingShift,
         };
     }
 
@@ -1905,9 +1991,42 @@ if (typeof module !== 'undefined' && module.exports) {
      * @param {object} pause - the pending payload
      * @param {object} held - :func:`heldCast`
      * @returns {{castPick: object|null, selectedIndex: number|null, castLost:
-     *     string}} for the panel, ``castLost`` empty when all of it holds
+     *     string, destination: number[]|null, pickingShift: boolean}} for the
+     *     panel, ``castLost`` empty when all of it holds
      */
-    function castStillHeld(words, pause, { pick, spell, name, cast }) {
+    function castStillHeld(words, pause, held) {
+        const { magic, candidates } = pause;
+        const { destination: wanted = null, pick } = held;
+        const option = shiftOption(castRows(
+            magic, splitCastCandidates(candidates, magic)
+        ).find(({ key }) => key === pick.row));
+        const destination = wanted && option
+            && option.destinations.some((hex) => sameHex(hex, wanted)) ? wanted : null;
+        const still = aimStillHeld(
+            words, pauseFrom(pause, destination), held, Boolean(destination)
+        );
+        if (!still.castPick) { return { ...still, destination: null, pickingShift: false }; }
+        return {
+            ...still,
+            destination,
+            pickingShift: Boolean(held.pickingShift && option),
+            castLost: [wanted && !destination ? filledWords(words.shift_gone) : '', still.castLost]
+                .filter(Boolean).join(' '),
+        };
+    }
+
+    /**
+     * The same for all but the Shift, which comes before the cast.
+     * @param {Object<string, string>} words - the panel's words (#94)
+     * @param {object} pause - the pending payload, read from the hex the spell
+     *     would be cast from (:func:`pauseFrom`)
+     * @param {object} held - :func:`heldCast`
+     * @param {boolean} shifted - whether that is the hex of a Shift, which may
+     *     be what loses the aim
+     * @returns {{castPick: object|null, selectedIndex: number|null, castLost:
+     *     string}}
+     */
+    function aimStillHeld(words, pause, { pick, spell, name, cast }, shifted) {
         const { magic, candidates } = pause;
         const rows = castRows(magic, splitCastCandidates(candidates, magic));
         const row = rows.find(({ key }) => key === pick.row);
@@ -1923,14 +2042,20 @@ if (typeof module !== 'undefined' && module.exports) {
         if (pick.hex && !(takesHex && aim.hexes.some(({ hex }) => sameHex(hex, pick.hex)))) {
             return {
                 castPick: unaimed, selectedIndex: null,
-                castLost: filledWords(words.hex_lost, { spell }),
+                castLost: filledWords(
+                    shifted ? words.shift_hex_lost : words.hex_lost, { spell }
+                ),
             };
         }
         const offer = pick.hex || pick.target ? offerOf(row, pick) : null;
         if (pick.target && !(offer && offer.entries.length)) {
             return {
                 castPick: unaimed, selectedIndex: null,
-                castLost: filledWords(words.target_lost, { spell, name }),
+                castLost: filledWords(
+                    offer && offer.target.left_behind
+                        ? words.shift_target_lost : words.target_lost,
+                    { spell, name }
+                ),
             };
         }
         // Where the figure was pressed, only while it still stands there.
@@ -2034,14 +2159,18 @@ if (typeof module !== 'undefined' && module.exports) {
      * @param {Array} rows - :func:`castRows`
      * @param {object} pick - :func:`castPickOf`
      * @param {object|null} aiming - :func:`aimingOf`
+     * @param {boolean} pickingShift - whether the board is turned to the
+     *     Shift, so that no hex on it can be aimed at
      * @returns {{text: string, own: boolean}|null} null for a spell that is
      *     open at the one figure it may go on, or at a friend
      */
-    function castNoteOf(words, rows, pick, aiming) {
+    function castNoteOf(words, rows, pick, aiming, pickingShift) {
         if (!pick.row) { return null; }
         if (!pick.target && !pick.hex) {
             return {
-                text: filledWords(aiming ? words.pick_aim : words.pick_target),
+                text: filledWords(
+                    aiming && !pickingShift ? words.pick_aim : words.pick_target
+                ),
                 own: false,
             };
         }
@@ -2109,7 +2238,8 @@ if (typeof module !== 'undefined' && module.exports) {
      * @param {object|null} aim - the payload's ``magic.aim``
      * @param {number} aiPick - the AI's pick on the menu
      * @param {object} opts - the panel's options (``selectedIndex``,
-     *     ``onSelect``, ``onCastPick``, ``onGoToBoard``)
+     *     ``onSelect``, ``onCastPick``, ``onGoToBoard``, ``pickingShift``,
+     *     ``onBoardAims``, ``onGoToShifts``)
      * @returns {HTMLElement} the row's button, or, open, the group holding it
      *     and its controls
      */
@@ -2211,11 +2341,15 @@ if (typeof module !== 'undefined' && module.exports) {
                         ? aim.hexes.find(({ hex }) => sameHex(hex, pick.hex)) : undefined,
                     pressedHex,
                     byHex: pick.byHex,
+                    pickingShift: Boolean(opts.pickingShift),
                     onPress: () => take({ ...NO_CAST_PICK, row: row.key, hex: pressedHex.hex }),
                     onGoToBoard: () => { if (opts.onGoToBoard) { opts.onGoToBoard(); } },
                 });
             }
             controls.appendChild(targets);
+        }
+        if (takesHex && shiftOption(row)) {
+            controls.appendChild(buildBoardControl(words, spell, opts));
         }
         const offer = offerOf(row, pick);
         if (offer) {
@@ -2249,12 +2383,13 @@ if (typeof module !== 'undefined' && module.exports) {
      * @param {HTMLElement} targets - the targets' group
      * @param {Object<string, string>} words - the panel's words (#94)
      * @param {{aimedAt: object|undefined, pressedHex: object|undefined,
-     *     byHex: boolean, onPress: function, onGoToBoard: function}} hexes -
-     *     the payload's entries for the two hexes, whether the board aims at
-     *     hexes alone, and what each button does
+     *     byHex: boolean, pickingShift: boolean, onPress: function,
+     *     onGoToBoard: function}} hexes - the payload's entries for the two
+     *     hexes, whether the board aims at hexes alone, whether it is turned
+     *     to the Shift and aims at nothing, and what each button does
      */
     function appendHexChoices(
-        targets, words, { aimedAt, pressedHex, byHex, onPress, onGoToBoard }
+        targets, words, { aimedAt, pressedHex, byHex, pickingShift, onPress, onGoToBoard }
     ) {
         const add = (focusKey, text, pressed, onPick) => {
             const button = document.createElement('button');
@@ -2280,12 +2415,51 @@ if (typeof module !== 'undefined' && module.exports) {
             elsewhere ? elsewhere.name : filledWords(words.cast_hex),
             Boolean(elsewhere) || (byHex && !aimedAt), onGoToBoard
         );
-        if (byHex) {
+        if (byHex && !pickingShift) {
             const note = document.createElement('span');
             note.className = 'turn-cast-hex-only';
             note.textContent = filledWords(words.cast_hex_only);
             targets.appendChild(note);
         }
+    }
+
+    /**
+     * What a press on the board does while the open spell has both an aim and
+     * a Shift to choose (#365): it aims, as it opens, or picks the hex the
+     * caster moves to first, which leads to the board.
+     *
+     * @param {Object<string, string>} words - the panel's words (#94)
+     * @param {object} spell - the stage's spell
+     * @param {object} opts - the panel's ``pickingShift``, ``onBoardAims`` and
+     *     ``onGoToShifts``
+     * @returns {HTMLDivElement}
+     */
+    function buildBoardControl(words, spell, opts) {
+        const control = document.createElement('div');
+        control.className = 'turn-board-press';
+        control.setAttribute('role', 'group');
+        control.setAttribute('aria-label', filledWords(words.board_press));
+        const label = document.createElement('span');
+        label.className = 'turn-board-press-label';
+        label.textContent = filledWords(words.board_press);
+        control.appendChild(label);
+        const add = (focusKey, text, pressed, onPick) => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'turn-board-press-choice';
+            button.dataset.focusKey = focusKey;
+            button.setAttribute('aria-pressed', pressed ? 'true' : 'false');
+            button.textContent = text;
+            button.addEventListener('click', () => { if (onPick) { onPick(); } });
+            control.appendChild(button);
+        };
+        const picking = Boolean(opts.pickingShift);
+        add(
+            `${BOARD_FOCUS}aims`, filledWords(words.board_aims, { spell: spell.name }),
+            !picking, opts.onBoardAims
+        );
+        add(BOARD_SHIFTS_FOCUS, filledWords(words.board_shifts), picking, opts.onGoToShifts);
+        return control;
     }
 
     /** A target's own words under its name: what it costs, or why it is out. */
@@ -3216,15 +3390,23 @@ if (typeof module !== 'undefined' && module.exports) {
         // What the option does with a hex comes before the button that takes
         // it, to be read first (#359); battle.css keeps the button first in
         // the row, so it does not move when the instruction arrives.
-        const selected = opts.selectedIndex == null
-            ? null : pending.candidates[opts.selectedIndex];
-        if (selected && (selected.destinations || []).length) {
-            footer.appendChild(buildDestinationNote(selected, opts));
-        }
+        // A spell's Shift may be picked before its target. While the board
+        // aims instead, no marked hex on it can be pressed, and the line
+        // speaks of none.
         const aiming = opts.castOpen
             ? aimingOf(pending.magic, casting.rows, casting.pick) : null;
         const castNote = opts.castOpen
-            ? castNoteOf(words, casting.rows, casting.pick, aiming) : null;
+            ? castNoteOf(words, casting.rows, casting.pick, aiming, opts.pickingShift)
+            : null;
+        const openRow = opts.castOpen
+            ? casting.rows.find(({ key }) => key === casting.pick.row) : undefined;
+        const selected = opts.selectedIndex == null
+            ? null : pending.candidates[opts.selectedIndex];
+        const placing = openRow ? shiftOption(openRow) : selected;
+        if (placing && (placing.destinations || []).length
+                && (opts.destination || !aiming || opts.pickingShift)) {
+            footer.appendChild(buildDestinationNote(placing, opts));
+        }
         const said = castWords(
             opts.castLost || '', castNote, longestNotes(words, aiming)
         );
@@ -4230,8 +4412,12 @@ if (typeof module !== 'undefined' && module.exports) {
         // figure it names is still to be chosen (tarmar-studio #208), or
         // null: {working, row}, as craftPickOf reads it.
         let craftPick = null;
-        // The hex picked for the selected option (#819, #866), or null.
+        // The hex picked for the selected option (#819, #866), or for the
+        // open spell's Shift, which may be picked before its target (#365);
+        // or null.
         let destination = null;
+        // Whether a press on the board picks that Shift, and does not aim.
+        let pickingShift = false;
         let showScoring = scoringPreference();
         let actionBusy = false;
         // Battle-global sequence high-water mark, for incremental polling.
@@ -4293,17 +4479,112 @@ if (typeof module !== 'undefined' && module.exports) {
          */
         function drawArena(focusOn) {
             const active = document.activeElement;
-            const held = focusOn ? `${focusOn[0]},${focusOn[1]}`
+            const onAim = Boolean(active && active.closest('.arena-aim'));
+            const held = focusOn ? hexKey(focusOn)
                 : (active && arena.contains(active) && active.getAttribute('data-hex'));
-            renderArena(arena, view, destinationPicker(
-                selectedCandidate(), destination, panelWords, (hex) => {
-                    destination = sameHex(hex, destination) ? null : hex;
-                    renderPanel();
-                    drawArena(hex);
-                },
-            ), TERMINAL_STATUSES.includes(currentStatus), drawnAim());
-            const again = held && arena.querySelector(`[data-hex="${held}"]`);
+            const aim = drawnAim();
+            renderArena(
+                arena, view, drawnPicker(Boolean(aim)),
+                TERMINAL_STATUSES.includes(currentStatus), aim
+            );
+            if (!held) { return; }
+            // A hex the Shift was picked from is also one to aim at: the
+            // keyboard goes on to where the aim is, or a second press there
+            // would aim at the caster's own hex.
+            const again = aim && !aim.marksOnly && !onAim && !focusOn
+                ? arena.querySelector(AIM_STOP)
+                : arena.querySelector(`[role="button"][data-hex="${held}"]`);
             if (again) { again.focus({ preventScroll: true }); }
+        }
+
+        /** The button of the board the Tab key stops at while it aims. */
+        const AIM_STOP = '.arena-aim-hex[tabindex="0"]';
+
+        /**
+         * The hex picker ``renderArena`` draws: for the open spell's Shift,
+         * or else for the option selected; null when neither moves the figure.
+         * @param {boolean} aims - whether the spell is aimed on the board too
+         */
+        function drawnPicker(aims) {
+            const row = openRow();
+            const picker = destinationPicker(
+                row ? shiftOption(row) : selectedCandidate(), destination, panelWords,
+                (hex) => {
+                    const picked = sameHex(hex, destination) ? null : hex;
+                    if (aims) {
+                        keepingTheBoard(() => shiftTo(picked));
+                        return;
+                    }
+                    shiftTo(picked, hex);
+                },
+            );
+            if (!picker || !aims) { return picker; }
+            return {
+                ...picker,
+                marksOnly: !pickingShift,
+                onLeave: () => {
+                    boardAims();
+                    elementByFocusKey(panel, BOARD_SHIFTS_FOCUS).focus();
+                },
+            };
+        }
+
+        /** The row of the spell the cast stage has open, or null. */
+        function openRow() {
+            const casting = openCasting();
+            const row = casting && casting.rows.find(({ key }) => key === casting.pick.row);
+            return row || null;
+        }
+
+        /**
+         * The pause as the menu shows it: read from the hex of the open
+         * spell's Shift, which comes before the cast (#365).
+         */
+        function pauseShown() {
+            return castOpen && castPick && castPick.row
+                ? pauseFrom(pending, destination) : pending;
+        }
+
+        /**
+         * Pick the hex to move to, or none, and go back to aiming. A spell is
+         * aimed again as it was from the hex it would now be cast from, and
+         * what of that may not be is said (:func:`takeUpCast`).
+         * @param {number[]|null} hex
+         * @param {number[]} [focusOn] - the hex the keyboard stays on
+         */
+        function shiftTo(hex, focusOn) {
+            const held = (castLost && halfMade) || heldCast(pauseShown(), {
+                selectedIndex, castOpen, castPick, destination, pickingShift,
+            });
+            destination = hex;
+            pickingShift = false;
+            if (held) {
+                halfMade = { ...held, destination, pickingShift };
+                takeUpCast();
+            }
+            renderPanel();
+            drawArena(focusOn);
+        }
+
+        /** Turn the board back to aiming. */
+        function boardAims() {
+            pickingShift = false;
+            renderPanel();
+            drawArena();
+        }
+
+        /**
+         * Change the menu and keep the board where it is in the window, for
+         * the hand that is on it.
+         * @param {function} change
+         */
+        function keepingTheBoard(change) {
+            const { top } = arena.getBoundingClientRect();
+            pinnedHeight.hold();
+            change();
+            // Where the menu is above the board and not pinned, it may have
+            // changed its height.
+            scrollerOf(arena).scrollTop += arena.getBoundingClientRect().top - top;
         }
 
         /**
@@ -4313,10 +4594,10 @@ if (typeof module !== 'undefined' && module.exports) {
          */
         function openCasting() {
             if (!castOpen || !yourMove()) { return null; }
-            const split = splitCastCandidates(pending.candidates, pending.magic);
-            const rows = castRows(pending.magic, split);
+            const { candidates, magic } = pauseShown();
+            const rows = castRows(magic, splitCastCandidates(candidates, magic));
             const pick = castPickOf(rows, { selectedIndex, castPick });
-            return { rows, pick, aiming: aimingOf(pending.magic, rows, pick) };
+            return { rows, pick, aiming: aimingOf(magic, rows, pick) };
         }
 
         /** The spell that only has to be confirmed (#365), or null. */
@@ -4329,6 +4610,7 @@ if (typeof module !== 'undefined' && module.exports) {
         /** Hold a pick of the open spell, with the mana put into it kept. */
         function takeAim(row, pick) {
             castPick = pick;
+            pickingShift = false;
             letGoOfLost();
             const offer = offerOf(row, pick);
             selectedIndex = offer ? sameMana(row, offer, selectedIndex) : null;
@@ -4340,13 +4622,10 @@ if (typeof module !== 'undefined' && module.exports) {
          * without one ``named``, at the hex.
          */
         function aimAt(aiming, entry, named) {
-            const { top } = arena.getBoundingClientRect();
-            pinnedHeight.hold();
-            takeAim(aiming.row, pickAt(aiming, entry, named));
-            drawArena(arena.contains(document.activeElement) ? entry.hex : null);
-            // Where the menu is above the board and not pinned, it may have
-            // changed its height.
-            scrollerOf(arena).scrollTop += arena.getBoundingClientRect().top - top;
+            keepingTheBoard(() => {
+                takeAim(aiming.row, pickAt(aiming, entry, named));
+                drawArena(arena.contains(document.activeElement) ? entry.hex : null);
+            });
         }
 
         /**
@@ -4358,7 +4637,9 @@ if (typeof module !== 'undefined' && module.exports) {
             const aiming = casting && casting.aiming;
             if (aimBar) {
                 renderAimBar(aimBar, panelWords, yourMove() ? castLost : '', aiming ? {
-                    note: castNoteOf(panelWords, casting.rows, casting.pick, aiming),
+                    note: castNoteOf(
+                        panelWords, casting.rows, casting.pick, aiming, pickingShift
+                    ),
                     aiming,
                     orientation: view.arena.orientation,
                     onAim: (entry) => aimAt(aiming, entry),
@@ -4366,6 +4647,8 @@ if (typeof module !== 'undefined' && module.exports) {
             }
             if (!aiming) { return null; }
             return {
+                marksOnly: pickingShift,
+                shifted: destination && { id: pending.combatant_id, hex: destination },
                 entries: aiming.aim.hexes,
                 isAimed: (entry) => (aiming.offer
                     ? aiming.names(entry) === aiming.offer : entry === aiming.entry),
@@ -4410,9 +4693,26 @@ if (typeof module !== 'undefined' && module.exports) {
                 byHex: true,
             });
             drawArena();
+            comeToBoard(arena.querySelector(AIM_STOP));
+        }
+
+        /** Lead from the menu to the board to pick the open spell's Shift. */
+        function goToShifts() {
+            pickingShift = true;
+            renderPanel();
+            drawArena();
+            comeToBoard(arena.querySelector('.arena-destination.is-chosen')
+                || arena.querySelector('.arena-destination'));
+        }
+
+        /**
+         * Bring the board onto the screen, where the menu had pushed it off,
+         * and the keyboard to one of its hexes.
+         * @param {SVGElement} hex
+         */
+        function comeToBoard(hex) {
             if (!inWindow(arena)) { arena.scrollIntoView({ block: 'start' }); }
             uncover(arena, covers().filter(({ edge }) => edge === 'top'));
-            const hex = arena.querySelector('.arena-aim-hex[tabindex="0"]');
             hex.focus({ preventScroll: true });
             // The board may be taller than the room there is for it.
             if (!inWindow(hex)) { hex.scrollIntoView({ block: 'center' }); }
@@ -4426,6 +4726,7 @@ if (typeof module !== 'undefined' && module.exports) {
          * (tarmar-studio #208), and stays selected.
          */
         function closeCastStage() {
+            pickingShift = false;
             castOpen = false;
             letGoOfLost();
             castPick = null;
@@ -4460,7 +4761,19 @@ if (typeof module !== 'undefined' && module.exports) {
             // has moved the battle on since (#644). The server refuses the
             // mismatch and the arena shows why.
             const answering = pending;
-            renderTurnPanel(panel, answering, {
+            // The hex of a spell's Shift goes with the spell, whomever it
+            // names and whatever mana goes in; any other option's with the
+            // option.
+            const keepShift = (wasOpen) => {
+                const row = wasOpen && openRow();
+                const option = row && shiftOption(row);
+                if (!destination || !option
+                        || !option.destinations.some((hex) => sameHex(hex, destination))) {
+                    destination = null;
+                }
+                pickingShift = false;
+            };
+            renderTurnPanel(panel, pauseShown(), {
                 words: panelWords,
                 isDm,
                 selectedIndex,
@@ -4471,11 +4784,10 @@ if (typeof module !== 'undefined' && module.exports) {
                 showScoring,
                 busy: actionBusy,
                 destination,
-                onClearDestination: () => {
-                    destination = null;
-                    drawArena();
-                    renderPanel();
-                },
+                pickingShift,
+                onClearDestination: () => shiftTo(null),
+                onBoardAims: boardAims,
+                onGoToShifts: goToShifts,
                 onToggleScoring: () => {
                     showScoring = !showScoring;
                     rememberScoringPreference(showScoring);
@@ -4483,6 +4795,7 @@ if (typeof module !== 'undefined' && module.exports) {
                     renderPanel();
                 },
                 onSelect: (index) => {
+                    const wasOpen = Boolean(openRow());
                     letGoOfLost();
                     selectedIndex = index === selectedIndex ? null : index;
                     if (selectedIndex != null) {
@@ -4499,7 +4812,7 @@ if (typeof module !== 'undefined' && module.exports) {
                         );
                         castPick = cast.row ? cast : null;
                     }
-                    destination = null;
+                    keepShift(wasOpen);
                     drawArena();
                     renderPanel();
                 },
@@ -4507,11 +4820,12 @@ if (typeof module !== 'undefined' && module.exports) {
                 // stage has open, and the option that casts it, when nothing
                 // is left to choose.
                 onCastPick: (pick, index) => {
+                    const wasOpen = Boolean(openRow());
                     castPick = pick;
                     letGoOfLost();
                     craftPick = null;
                     selectedIndex = index;
-                    destination = null;
+                    keepShift(wasOpen);
                     drawArena();
                     renderPanel();
                 },
@@ -4525,6 +4839,7 @@ if (typeof module !== 'undefined' && module.exports) {
                     castPick = null;
                     selectedIndex = index;
                     destination = null;
+                    pickingShift = false;
                     drawArena();
                     renderPanel();
                 },
@@ -4587,20 +4902,22 @@ if (typeof module !== 'undefined' && module.exports) {
             castLost = '';
             craftPick = null;
             destination = null;
+            pickingShift = false;
         }
 
         /**
          * Open the spell left half made on its figure's new menu, aimed as it
-         * was wherever that still may be (#365). While some of it may not, it
-         * is looked for again on every menu after, as it first was.
+         * was wherever that still may be (#365), with its Shift where that
+         * may still be made. While some of it may not, it is looked for again
+         * on every menu after, as it first was.
          */
         function takeUpCast() {
             if (!halfMade || !yourMove()
                     || pending.combatant_id !== halfMade.combatantId) { return; }
             castOpen = true;
-            ({ castPick, selectedIndex, castLost } = castStillHeld(
-                panelWords, pending, halfMade
-            ));
+            ({
+                castPick, selectedIndex, castLost, destination, pickingShift,
+            } = castStillHeld(panelWords, pending, halfMade));
             if (!castLost) { halfMade = null; }
         }
 
@@ -4638,8 +4955,9 @@ if (typeof module !== 'undefined' && module.exports) {
             if (!pending || awaitedMenu(pending) !== awaitedMenu(before)) {
                 pinnedHeight.release();
                 if (!castLost) {
-                    halfMade = heldCast(before, { selectedIndex, castOpen, castPick })
-                        || halfMade;
+                    halfMade = heldCast(pauseFrom(before, destination), {
+                        selectedIndex, castOpen, castPick, destination, pickingShift,
+                    }) || halfMade;
                 }
                 dropChoice();
                 takeUpCast();

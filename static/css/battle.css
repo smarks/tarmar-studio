@@ -762,6 +762,13 @@
     pointer-events: none;
 }
 
+/* While the board is turned to the spell's aim the Shift's hexes only show,
+   and the other way about: a press goes through to the layer that takes it. */
+.arena-destinations.is-marks-only,
+.arena-aim.is-marks-only {
+    pointer-events: none;
+}
+
 .arena-struck-full {
     fill: var(--colour-status-danger-ink);
     fill-opacity: 0.35;
@@ -1637,7 +1644,8 @@
 .turn-push,
 .turn-borrow,
 .turn-counter,
-.turn-craft-target {
+.turn-craft-target,
+.turn-board-press {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
@@ -1649,7 +1657,8 @@
 .turn-push-amount,
 .turn-borrow-amount,
 .turn-counter-amount,
-.turn-craft-target-figure {
+.turn-craft-target-figure,
+.turn-board-press-choice {
     padding: 0.2rem 0.55rem;
     border: 1px solid var(--colour-border-breadcrumb-link);
     border-radius: 6px;
@@ -1661,7 +1670,8 @@
 .turn-push-amount:focus-visible,
 .turn-borrow-amount:focus-visible,
 .turn-counter-amount:focus-visible,
-.turn-craft-target-figure:focus-visible {
+.turn-craft-target-figure:focus-visible,
+.turn-board-press-choice:focus-visible {
     outline: 2px solid var(--colour-accent-gold-strong);
     outline-offset: 2px;
 }
@@ -1669,7 +1679,8 @@
 .turn-push-amount[aria-pressed="true"],
 .turn-borrow-amount[aria-pressed="true"],
 .turn-counter-amount[aria-pressed="true"],
-.turn-craft-target-figure[aria-pressed="true"] {
+.turn-craft-target-figure[aria-pressed="true"],
+.turn-board-press-choice[aria-pressed="true"] {
     border-color: var(--colour-accent-gold);
     background: var(--colour-surface-gold-pressed);
 }

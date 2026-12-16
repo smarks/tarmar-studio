@@ -8,7 +8,9 @@
  * the screen together. And a click on a figure of several hexes names the
  * figure, until "A hex…" is pressed and it names the hex. An aim left half
  * made while the battle moves on is there on the next turn's menu, or the
- * page says what of it is not.
+ * page says what of it is not. A wizard with a foe beside him may move a hex
+ * first: one control says whether a press on the board aims or picks that
+ * hex, and whom the Ball would catch is told from where he would stand.
  *
  * Whom a burst strikes is the server's reading, tested against the engine's
  * in battle/tests/test_spell_aim.py; what only a browser shows is that the
@@ -20,7 +22,7 @@ const { test, expect, advanceTurn, confirmTurn, escaped } = require('./fixtures'
 const { uniqueName } = require('./unique-name');
 const { openTheWizardsStage, stageSpell } = require('./wizard-stage');
 const {
-    BESIDE_ALL_THREE, FOE_AT, FRIEND_AT, placeToAim, takeSpellAway,
+    BESIDE_ALL_THREE, FOE_AT, FRIEND_AT, PAST_THE_SHIFT, SHIFT_TO, placeToAim, takeSpellAway,
 } = require('./place-to-aim');
 const { whollyOnScreen } = require('./battle-turn');
 const { menuWords, menuLine, sentencePattern } = require('./turn-menu');
@@ -35,10 +37,11 @@ const PHONE = { width: 390, height: 844 };
  * The cast the battle's first turn recorded, the wizard's: nobody else on the
  * board has a spell.
  * @param {number} battleId
+ * @param {string[]} [more] - what else of the choice to give
  * @returns {{spell_key: string, target_id: number|null, target_hex:
  *     number[]|null}}
  */
-function recordedCast(battleId) {
+function recordedCast(battleId, more = []) {
     const output = readDjangoShell(`
 import json
 from battle.models import BattleEvent
@@ -48,7 +51,8 @@ from battle.models import BattleEvent
     if event.payload["chosen"].get("spell_key")
 ]
 print("CHOSEN " + json.dumps({
-    key: chosen.get(key) for key in ("spell_key", "target_id", "target_hex")
+    key: chosen.get(key)
+    for key in ("spell_key", "target_id", "target_hex", *${JSON.stringify(more)})
 }))
 `);
     return JSON.parse(output.match(/^CHOSEN (.*)$/m)[1]);
@@ -197,6 +201,140 @@ test.describe('Aiming a spell from the board', () => {
         expect(recordedCast(aiming.battleId)).toEqual({
             spell_key: 'fire_ball', target_id: null, target_hex: BESIDE_ALL_THREE,
         });
+        await page.context().close();
+    });
+
+    /** The stage of a wizard a foe holds, and the choice of what the board does. */
+    async function openEngaged(adminPage, browser, name) {
+        const aiming = await openToAim(adminPage, browser, name, { engaged: true });
+        const { page, panel } = aiming;
+        const words = menuWords().panel;
+        const [q, r] = SHIFT_TO;
+        return {
+            ...aiming,
+            words,
+            toShifts: panel.getByRole('button', { name: words.board_shifts, exact: true }),
+            toAim: panel.getByRole('button', {
+                name: words.board_aims.replace('{spell}', 'Fire Ball'), exact: true,
+            }),
+            shiftHex: page.locator(`.arena-destination[data-hex="${q},${r}"]`),
+            moving: panel.locator('.turn-destination-line'),
+            wouldStand: new RegExp(escaped(rulingWords().spell_aim.from_you_moved)),
+        };
+    }
+
+    /** The cast sent has both choices, and the log counts from the new hex. */
+    async function expectCastFromTheShift({ page, battleId, figures, confirm }) {
+        await confirmTurn(confirm);
+        await expect(page.locator('#battle-turn')).toHaveText('1');
+        expect(recordedCast(battleId, ['destination'])).toEqual({
+            spell_key: 'fire_ball', target_id: null,
+            target_hex: PAST_THE_SHIFT, destination: SHIFT_TO,
+        });
+        const { battle_log: log, spell_aim: said } = rulingWords();
+        await expect(page.locator('#battle-log .event-play').filter({ hasText: 'Fire Ball' }))
+            .toHaveText(menuLine(log.cast_aimed, {
+                name: escaped(figures.wizard.name),
+                spell: 'Fire Ball',
+                at: escaped(said.hex_from.replace('{bearing}', '1 hex south-east')
+                    .replace('{origin}', said.from_them)),
+            }));
+    }
+
+    test('with a mouse, and a Shift to pick before it', async ({ adminPage, browser }) => {
+        test.setTimeout(120000);
+        const aiming = await openEngaged(adminPage, browser, 'E2E Aim shift mouse');
+        const {
+            page, panel, figures, ball, note, hexAt, ringed, toShifts, toAim, shiftHex,
+            moving, wouldStand,
+        } = aiming;
+        await page.setViewportSize(LAPTOP);
+        await ball.row.click();
+
+        // It opens aiming: the Shift's hex shows, and a press there aims.
+        await expect(toAim).toHaveAttribute('aria-pressed', 'true');
+        await expect(shiftHex).toBeVisible();
+        await ball.aHex.click();
+        await hexAt(SHIFT_TO).click();
+        await expect(hexAt(SHIFT_TO)).toHaveAttribute('aria-pressed', 'true');
+        await expect(moving).toHaveCount(0);
+
+        // Two hexes off, it would reach nobody.
+        await hexAt(PAST_THE_SHIFT).click();
+        await expect(note).not.toHaveClass(/is-own-side/);
+        await page.mouse.move(0, 0);
+        expect(await ringed()).toEqual([]);
+
+        // Turned to the Shift, the same press picks the hex to move to. The
+        // click is the mouse's own, at the hex's middle, so whatever is drawn
+        // over it there is what takes it.
+        await toShifts.click();
+        await expect(moving).toBeVisible();
+        const arena = page.locator('#battle-arena');
+        const before = await arena.boundingBox();
+        const box = await shiftHex.boundingBox();
+        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+        await expect(shiftHex).toHaveClass(/is-chosen/);
+        expect((await arena.boundingBox()).y).toBeCloseTo(before.y, 0);
+
+        // And the board aims again, the Ball told from where he would stand.
+        await expect(toAim).toHaveAttribute('aria-pressed', 'true');
+        await expect(note).toHaveText(wouldStand);
+        await expect(note).toHaveClass(/is-own-side/);
+        await page.mouse.move(0, 0);
+        expect(await ringed()).toEqual(idsOf(figures.wizard));
+        const found = await violations(page);
+        expect(found, describeViolations(found)).toEqual([]);
+
+        // Left unpicked, it reaches nobody again; picked again, it does.
+        await panel.locator('.turn-destination-clear').click();
+        await expect(note).not.toHaveClass(/is-own-side/);
+        await toShifts.click();
+        await shiftHex.click();
+        await expect(note).toHaveClass(/is-own-side/);
+        await expectCastFromTheShift(aiming);
+        await page.context().close();
+    });
+
+    test('from the keyboard alone, and a Shift to pick before it', async ({ adminPage, browser }) => {
+        test.setTimeout(120000);
+        const aiming = await openEngaged(adminPage, browser, 'E2E Aim shift keys');
+        const {
+            page, ball, confirm, note, hexAt, toShifts, toAim, shiftHex, moving,
+        } = aiming;
+        await page.setViewportSize(LAPTOP);
+        await ball.row.focus();
+        await page.keyboard.press('Enter');
+
+        // Escape comes back with nothing picked.
+        await toShifts.focus();
+        await page.keyboard.press('Enter');
+        await expect(page.locator('.arena-destination:focus')).toHaveCount(1);
+        await expect(page.locator('.arena-aim-hex[tabindex]')).toHaveCount(0);
+        await page.keyboard.press('Escape');
+        await expect(toShifts).toBeFocused();
+        await expect(toAim).toHaveAttribute('aria-pressed', 'true');
+
+        await page.keyboard.press('Enter');
+        await shiftHex.focus();
+        await page.keyboard.press('Enter');
+        await expect(shiftHex).toHaveClass(/is-chosen/);
+        const moves = await moving.textContent();
+        // The keyboard is on the aim: a second press picks no other Shift,
+        // and does not aim the Ball at his own hex.
+        await expect(page.locator('.arena-aim-hex:focus')).toHaveCount(1);
+        await expect(hexAt(SHIFT_TO)).not.toBeFocused();
+        await page.keyboard.press('Enter');
+        await expect(moving).toHaveText(moves);
+        await expect(hexAt(SHIFT_TO)).toHaveAttribute('aria-pressed', 'false');
+
+        await ball.aHex.focus();
+        await page.keyboard.press('Enter');
+        await hexAt(PAST_THE_SHIFT).focus();
+        await page.keyboard.press('Enter');
+        await expect(note).toHaveClass(/is-own-side/);
+        await confirm.focus();
+        await expectCastFromTheShift(aiming);
         await page.context().close();
     });
 

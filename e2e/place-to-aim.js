@@ -12,14 +12,20 @@ const BESIDE_ALL_THREE = [1, -1];
 /** Where the friend and the foe stand; the wizard is at [0, 0]. */
 const FRIEND_AT = [1, 0];
 const FOE_AT = [2, -1];
+/** A hex the wizard may Shift to when the one beside him faces him. */
+const SHIFT_TO = [0, 1];
+/** A hex beside that one, and two from the wizard. */
+const PAST_THE_SHIFT = [0, 2];
 
 /**
  * @param {number} battleId - a started battle of the wizard and two fighters
  * @param {{spells?: string[], foeHexes?: number, names?: {friend: string,
- *     foe: string}, befriended?: boolean}} [options] - the wizard's spells,
+ *     foe: string}, befriended?: boolean, engaged?: boolean}} [options] - the wizard's spells,
  *     by their catalog keys, how many hexes the foe covers, what the other
  *     two are called, their own names unless given, and whether the one
- *     beside him is a friend, or false for a second foe
+ *     beside him is a friend, or false for a second foe; engaged turns that
+ *     foe to face him, so that he may Shift a hex before he casts, to
+ *     SHIFT_TO or its like on the other side
  * @returns {{wizard: object, friend: object, foe: object}} each figure's
  *     `id` and `name`
  */
@@ -27,7 +33,7 @@ function placeToAim(
     battleId,
     {
         spells = ['fire_missile', 'fire_ball', 'heal', 'shield'], foeHexes = 1, names = {},
-        befriended = true,
+        befriended = true, engaged = false,
     } = {}
 ) {
     const output = readDjangoShell(`
@@ -44,6 +50,9 @@ wizard.spell_skill_levels = dict.fromkeys(wizard.spells, 3)
 wizard.mana = wizard.max_mana = 12
 wizard.team = "The wizard's side"
 friend.team = wizard.team if ${befriended ? 'True' : 'False'} else foe.team
+if ${engaged ? 'True' : 'False'}:
+    friend.team = foe.team
+    friend.facing = 3
 friend.position = tuple(${JSON.stringify(FRIEND_AT)})
 foe.position = tuple(${JSON.stringify(FOE_AT)})
 foe.size_hexes = ${foeHexes}
@@ -80,4 +89,6 @@ battle.save(update_fields=["state_json"])
 `);
 }
 
-module.exports = { BESIDE_ALL_THREE, FRIEND_AT, FOE_AT, placeToAim, takeSpellAway };
+module.exports = {
+    BESIDE_ALL_THREE, FRIEND_AT, FOE_AT, PAST_THE_SHIFT, SHIFT_TO, placeToAim, takeSpellAway,
+};

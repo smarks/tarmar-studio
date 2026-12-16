@@ -19,7 +19,7 @@ from typing import Any, Concatenate
 
 from django.db import transaction
 from django.utils import timezone
-from tarmar_engine.actions import CRAFT_OPTION, base_option
+from tarmar_engine.actions import CAST_OPTIONS, CRAFT_OPTION, base_option
 from tarmar_engine.magic import (
     ChannelUnclassifiedSpell,
     MagicRules,
@@ -2906,14 +2906,17 @@ def _cast_at_hex(state, actor, cast: Candidate, target_hex) -> Candidate | None:
 
     The engine makes it (``policy.aimed_at_hex``). The hex was checked when
     it was recorded, so ``None`` means the board changed under the choice,
-    and its player is asked again.
+    and its player is asked again. A Shift chosen with the cast is made first,
+    so the engine is asked of the board after it (``spell_aim.cast_from``),
+    and its words count from the hex the spell is cast from.
     """
-    if _hex_refusal(state, actor, cast.letter, cast.spell_key, target_hex):
+    board, caster = spell_aim.cast_from(state, actor, cast)
+    if _hex_refusal(board, caster, cast.letter, cast.spell_key, target_hex):
         return None
     return turn_menu.describe(
         state,
         actor,
-        policy.aimed_at_hex(state, actor, cast, target_hex),
+        policy.aimed_at_hex(board, caster, cast, target_hex),
         ai_choice=False,
     )
 
@@ -4225,9 +4228,6 @@ def _human_decider(profile, controllers: dict, inputs: dict):
         chosen = _match_candidate(
             menu, turn_menu.naming_the_caster(recorded, combatant_id)
         )
-        target_hex = recorded.get(TARGET_HEX_KEY)
-        if chosen is not None and target_hex is not None:
-            chosen = _cast_at_hex(state, actor, chosen, target_hex)
         if chosen is None:
             raise PlayerInputNeeded(combatant_id, menu, stale=True)
         # The hex the person picked (#819, #866), checked against the menu
@@ -4239,13 +4239,17 @@ def _human_decider(profile, controllers: dict, inputs: dict):
         # (tarmar-engine #115), an option that names no enemy to close on,
         # so without its hex the figure stood where it was.
         destination = recorded.get("destination")
+        if destination is not None:
+            chosen = replace(chosen, destination=tuple(destination))
+        target_hex = recorded.get(TARGET_HEX_KEY)
+        if target_hex is not None:
+            chosen = _cast_at_hex(state, actor, chosen, target_hex)
+            if chosen is None:
+                raise PlayerInputNeeded(combatant_id, menu, stale=True)
         picked = replace(
             chosen,
             rationale=words().services.chosen_by.format(
                 owner=owner, rationale=chosen.rationale
-            ),
-            destination=(
-                tuple(destination) if destination is not None else chosen.destination
             ),
         )
         return policy.Decision(chosen=picked, candidates=menu)
@@ -4885,6 +4889,19 @@ def _craft_stage(
     }
 
 
+def _casts_shift_to(candidates: Collection[dict]) -> list[hexes.Hex]:
+    """The hexes a menu's casts may Shift to before the spell, as the menu
+    lists them; none for a caster no enemy holds."""
+    return sorted(
+        {
+            tuple(cell)
+            for option in candidates
+            if base_option(option["letter"]) in CAST_OPTIONS
+            for cell in option.get(turn_menu.DESTINATIONS_KEY, ())
+        }
+    )
+
+
 def caster_magic(
     state: BattleState, combatant_id: int, candidates: Collection[dict] = ()
 ) -> dict | None:
@@ -4917,6 +4934,13 @@ def caster_magic(
     each with its targets under it
     (:func:`battle.classic_adaptation.spell_groups`), and ``aim`` where one
     may be aimed besides (:func:`battle.spell_aim.aim_payload`).
+
+    An engaged caster may Shift a hex and then cast. ``shifts`` says, for each
+    hex the menu's casts may Shift to (by :func:`battle.spell_aim.hex_key`),
+    what reads otherwise from there: ``aim``, and ``left_behind``, the reason
+    by id for each friend listed who would no longer be beside the caster.
+    Nothing else of a row turns on where the caster stands, a spell having no
+    range.
 
     The recipe rows' castability rules restate ``policy._cast_candidates``'
     filters — the engine drops the casts it will not offer, this says out
@@ -5052,9 +5076,22 @@ def caster_magic(
             )
     # What a True mage may also do (tarmar-studio #208), read off the menu.
     true_casts = _true_cast_rows(state, actor, candidates) if true_mage else []
-    aim, area_of = spell_aim.aim_payload(
-        state, actor, [loaded_spell(row["key"]) for row in (*rows, *true_casts)]
-    )
+    offered = [loaded_spell(row["key"]) for row in (*rows, *true_casts)]
+    aim, area_of = spell_aim.aim_payload(state, actor, offered)
+    shifts = {}
+    for cell in _casts_shift_to(candidates):
+        board, caster = spell_aim.standing_in(state, actor, cell)
+        shifts[spell_aim.hex_key(cell)] = {
+            "aim": spell_aim.aim_payload(
+                board, caster, offered, spell_aim.Told.CASTER_WHO_SHIFTS
+            )[0],
+            "left_behind": {
+                str(friend.combatant_id): stage.not_beside_after
+                for friend in state.teammates_of(actor)
+                if policy.recipient_refusal(state, actor, friend) is None
+                and policy.recipient_refusal(board, caster, friend) is not None
+            },
+        }
     return {
         "pool_label": stage.mana_pool,
         "pool": actor.mana,
@@ -5063,6 +5100,7 @@ def caster_magic(
         "owed": actor.debt,
         "casts": spell_groups((*rows, *true_casts), area_of),
         "aim": aim,
+        "shifts": shifts,
         "craft": _craft_stage(state, actor, candidates) if true_mage else None,
     }
 
@@ -5138,7 +5176,11 @@ def _unmarked_destination(
 
 
 def _refuse_unaimable_hex(
-    battle: Battle, seat: BattleCombatant, option: dict, target_hex: tuple[int, int]
+    battle: Battle,
+    seat: BattleCombatant,
+    option: dict,
+    target_hex: tuple[int, int],
+    destination: tuple[int, int] | None,
 ) -> None:
     """Refuse a hex the chosen option may not be aimed at (#365).
 
@@ -5150,6 +5192,8 @@ def _refuse_unaimable_hex(
         seat: The awaited figure.
         option: The menu entry the choice names.
         target_hex: The hex the choice aims at.
+        destination: The hex the choice moves to first, one of the option's
+            own, or ``None``.
 
     Raises:
         BattleRefusal: the option is no spell that is aimed at a hex, or the
@@ -5158,9 +5202,12 @@ def _refuse_unaimable_hex(
     said = refusal_words().services
     if battle.rules_profile == TARMAR_PROFILE:
         state = profiles.shown_state(battle)
+        caster = state.by_id(seat.pk)
+        if destination is not None:
+            state, caster = spell_aim.standing_in(state, caster, destination)
         reason = _hex_refusal(
             state,
-            state.by_id(seat.pk),
+            caster,
             option["letter"],
             option.get("spell_key"),
             target_hex,
@@ -5364,7 +5411,7 @@ def record_player_action(
                     _unmarked_destination(battle, seat, matched, destination)
                 )
             if target_hex is not None:
-                _refuse_unaimable_hex(battle, seat, matched, target_hex)
+                _refuse_unaimable_hex(battle, seat, matched, target_hex, destination)
             chosen = matched
         # A weapon used mounted only is a Game Master's to put in a hand
         # (#372), whether the player picks it up or hands the choice over.

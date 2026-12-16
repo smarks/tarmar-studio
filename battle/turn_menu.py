@@ -75,7 +75,7 @@ from . import magic_bounds, profiles, workings
 from .classic_adaptation import figure_by_id as classic_figure_by_id
 from .magic_rules import loaded_spell, magic_rules, totals_in_words
 from .persistence import TARMAR_PROFILE
-from .spell_aim import aimed_where
+from .spell_aim import Told, aimed_where, cast_from
 from .wording import (
     ClassicMenuWords,
     TarmarMenuWords,
@@ -759,7 +759,7 @@ def _plain_line(
     option = actions.base_option(candidate.letter)
     aimed = target.name if target is not None else ""
     aimed_at_hex = (
-        aimed_where(state, actor, candidate.target_hex)
+        aimed_where(*cast_from(state, actor, candidate), candidate.target_hex)
         if candidate.target_hex is not None
         else ""
     )
@@ -1282,7 +1282,11 @@ def describe(
         ),
         mounted_only_weapon=_mounted_only_pick_up(state, actor, candidate),
         aimed_at=(
-            aimed_where(state, actor, candidate.target_hex, in_the_log=True)
+            aimed_where(
+                *cast_from(state, actor, candidate),
+                candidate.target_hex,
+                Told.EVERYONE,
+            )
             if candidate.target_hex is not None
             else ""
         ),

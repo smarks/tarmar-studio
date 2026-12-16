@@ -6743,6 +6743,10 @@ describe('the turn panel writes only the server\'s words (#94)', () => {
             draw(aimPending(), { castOpen: true, castPick: openAt('recipe-ball') }),
             draw(aimPending(), { castOpen: true, selectedIndex: 1 }),
             draw(aimPending(), { castOpen: true, selectedIndex: 2 }),
+            // The same spell with a Shift to choose as well.
+            draw(aimPending({ shifts: true }), {
+                castOpen: true, castPick: openAt('recipe-ball'),
+            }),
             draw(aimPending(), {
                 castOpen: true, selectedIndex: 2,
                 castPick: openAt('recipe-ball', { hex: [0, 1], byHex: true }),
@@ -6825,6 +6829,16 @@ describe('the turn panel writes only the server\'s words (#94)', () => {
         ].map((pick, index) => battle.castStillHeld(PANEL_WORDS, aimPending(), {
             ...half, pick, cast: index === 3 ? { push_mana: 9 } : null,
         }).castLost);
+        // And what the hex of a Shift before it loses.
+        const engaged = aimPending({ shifts: true });
+        engaged.magic.shifts['-1,0'].aim.hexes = [];
+        lost.push(...[
+            [openAt('recipe-ball'), [2, 2]],
+            [openAt('recipe-ball', { hex: [0, 1] }), [-1, 0]],
+            [openAt('recipe-heal', { target: 'heal\u00005' }), [-1, 0]],
+        ].map(([pick, destination]) => battle.castStillHeld(PANEL_WORDS, engaged, {
+            ...half, pick, destination,
+        }).castLost));
         const words = [
             drawn, seen(arena), seen(roster), ...pressing, ...waysBack,
             seen(aimed.arena), seen(aimed.bar), backToCast, ...lost,
@@ -6871,9 +6885,16 @@ const AIM_FIGURES = [
     facing_vector: [1, 0], footprint: [[fields.q, fields.r]], ...fields,
 }));
 
-function aimPending({ pressed = null, extra = [] } = {}) {
+/**
+ * The hexes Ivo may Shift to before a cast, with `shifts`: the first beside
+ * Bram still, the second not.
+ */
+const SHIFTS = { destinations: [[0, 1], [-1, 0]], destination_bearings: ['0,1 off', '-1,0 off'] };
+
+function aimPending({ pressed = null, extra = [], shifts = false, moves = false } = {}) {
+    const letter = shifts ? 'r' : 'h';
     const cast = (spell, target, more = {}) => ({
-        letter: 'h', rules_letter: 'h', name: `CAST SPELL ${spell}`, score: 1,
+        letter, rules_letter: letter, ...(shifts ? SHIFTS : {}), name: `CAST SPELL ${spell}`, score: 1,
         rationale: 'cast', target_id: target, spell_key: spell, ...more,
     });
     const row = (key, name, target, targetName) => ({
@@ -6883,43 +6904,60 @@ function aimPending({ pressed = null, extra = [] } = {}) {
     const away = (hex, { footprint }) => Math.min(
         ...footprint.map((cell) => aimDistance(hex, cell))
     );
-    const within = (hex, reach) => AIM_FIGURES
-        .filter((figure) => away(hex, figure) === reach)
-        .map(({ combatant_id: id }) => id);
-    const area = (bursts) => {
-        const landingIn = (hex) => {
-            const full = within(hex, 0);
-            const edge = bursts ? within(hex, 1) : [];
+    const foeAt = (hex) => AIM_FIGURES
+        .find((one) => one.combatant_id > 5 && away(hex, one) === 0);
+    /** What the server says of every aim, with Ivo casting from a hex. */
+    const aimFrom = (stands, from = '') => {
+        const figures = AIM_FIGURES.map((figure) => (
+            figure.combatant_id === 4 ? { ...figure, footprint: [stands] } : figure
+        ));
+        const within = (hex, reach) => figures
+            .filter((figure) => away(hex, figure) === reach)
+            .map(({ combatant_id: id }) => id);
+        const area = (bursts) => {
+            const landingIn = (hex) => {
+                const full = within(hex, 0);
+                const edge = bursts ? within(hex, 1) : [];
+                return {
+                    full, edge, line: `strikes ${[...full, ...edge].join(' ')}`,
+                    own: [...full, ...edge].some((id) => id < 6),
+                };
+            };
             return {
-                full, edge, line: `strikes ${[...full, ...edge].join(' ')}`,
-                own: [...full, ...edge].some((id) => id < 6),
+                bursts,
+                edge: bursts ? AIM_STEPS : [],
+                nobody: 'strikes nobody',
+                struck: Object.fromEntries(AIM_CELLS
+                    .map((hex) => [`${hex[0]},${hex[1]}`, landingIn(hex)])
+                    .filter(([, { full, edge }]) => full.length + edge.length)),
+                followed: Object.fromEntries([[6, [-2, 0]], [7, [1, -1]]].map(([id, hex]) => [
+                    id, bursts ? { hex, ...landingIn(hex) }
+                        : { hex, full: [id], edge: [], line: '', own: false },
+                ])),
             };
         };
         return {
-            bursts,
-            edge: bursts ? AIM_STEPS : [],
-            nobody: 'strikes nobody',
-            struck: Object.fromEntries(AIM_CELLS
-                .map((hex) => [`${hex[0]},${hex[1]}`, landingIn(hex)])
-                .filter(([, { full, edge }]) => full.length + edge.length)),
-            followed: Object.fromEntries([[6, [-2, 0]], [7, [1, -1]]].map(([id, hex]) => [
-                id, bursts ? { hex, ...landingIn(hex) }
-                    : { hex, full: [id], edge: [], line: '', own: false },
-            ])),
+            hexes: AIM_CELLS.map((hex) => ({
+                hex, name: `hex ${hex}${from}`, at: `at ${hex}${from}`,
+                target_id: foeAt(hex) ? foeAt(hex).combatant_id : null,
+            })),
+            steps: AIM_STEPS.map((step) => ({ step, name: `way ${step}` })),
+            areas: [area(false), area(true)],
+            pressed,
         };
     };
-    const foeAt = (hex) => AIM_FIGURES
-        .find((one) => one.combatant_id > 5 && away(hex, one) === 0);
+    const heals = shifts ? [4, 5] : [];
     return {
         combatant_id: 4, turn: 2, display_name: 'Ivo', player: 'sam', is_you: true,
         candidates: [
             { letter: 'a', rules_letter: 'a', name: 'MOVE', score: 0.1, rationale: 'Close',
-              target_id: null, spell_key: '' },
+              target_id: null, spell_key: '', ...(moves ? SHIFTS : {}) },
             cast('bolt', 6, { ai_choice: true }),                          // 1
             cast('ball', 6),                                               // 2
             cast('ball', 7),                                               // 3
             cast('ball', 6, { push_mana: 1, cost: 'pushed' }),             // 4
             cast('ball', 7, { push_mana: 1, cost: 'pushed' }),             // 5
+            ...heals.map((id) => cast('heal', id)),                        // 6, 7
             ...extra,
         ],
         magic: {
@@ -6927,16 +6965,15 @@ function aimPending({ pressed = null, extra = [] } = {}) {
             casts: castsFrom([
                 row('bolt', 'Bolt', 6, 'Cora'), row('ball', 'Ball', 6, 'Cora'),
                 row('ball', 'Ball', 7, 'Dorn'),
+                ...heals.map((id) => row('heal', 'Heal', id, id === 4 ? 'Ivo' : 'Bram')),
             ], { bolt: 0, ball: 1 }),
-            aim: {
-                hexes: AIM_CELLS.map((hex) => ({
-                    hex, name: `hex ${hex}`, at: `at ${hex}`,
-                    target_id: foeAt(hex) ? foeAt(hex).combatant_id : null,
-                })),
-                steps: AIM_STEPS.map((step) => ({ step, name: `way ${step}` })),
-                areas: [area(false), area(true)],
-                pressed,
-            },
+            aim: aimFrom([0, 0]),
+            shifts: shifts ? {
+                '0,1': { aim: aimFrom([0, 1], ' from 0,1'), left_behind: {} },
+                '-1,0': {
+                    aim: aimFrom([-1, 0], ' from -1,0'), left_behind: { 5: 'left behind' },
+                },
+            } : {},
         },
     };
 }
@@ -6948,7 +6985,9 @@ function aimPending({ pressed = null, extra = [] } = {}) {
  *     `hexAt` finds a hex of the board, `clickHex` clicks it, `line` reads the one before the confirm, `press` sends a
  *     key to what has focus, and `sent` takes the action and gives its body
  */
-function mountAiming(options) {
+function mountAiming({ change = () => {}, ...options } = {}) {
+    const pending = aimPending(options);
+    change(pending);
     global.ResizeObserver = class { observe() {} };
     const view = {
         ...sampleState(AIM_FIGURES),
@@ -6968,7 +7007,7 @@ function mountAiming(options) {
         <button type="button" id="menu-return" hidden></button>
         <script id="battle-view" type="application/json">${JSON.stringify(view)}</script>
         <script id="battle-seats" type="application/json">[]</script>
-        <script id="battle-pending" type="application/json">${JSON.stringify(aimPending(options))}</script>
+        <script id="battle-pending" type="application/json">${JSON.stringify(pending)}</script>
         <script id="battle-turn-panel-words" type="application/json">${JSON.stringify(PANEL_WORDS)}</script>
     `;
     battle.initBattlePage();
@@ -7456,6 +7495,339 @@ describe('aiming a spell (#365, #368)', () => {
  * The battle changing under a spell being aimed (#365): a Game Master's ruling
  * rebuilds the menu, or the turn moves on. The page hears of it from its poll.
  */
+/**
+ * An engaged caster may aim and may Shift a hex first (#365). One control says
+ * which of the two a press on the board is for, and everything said of the
+ * aim is read from the hex the spell would be cast from.
+ */
+describe('aiming a spell with a Shift to choose (#365)', () => {
+    afterEach(() => { delete global.ResizeObserver; });
+
+    const control = (panel) => panel.querySelector('.turn-board-press');
+    const choice = (panel, key) => panel.querySelector(`[data-focus-key="board-${key}"]`);
+    const pressedChoice = (panel) => Array.from(
+        control(panel).querySelectorAll('[aria-pressed="true"]')
+    ).map((button) => button.textContent);
+    const shiftHex = (arena, hex) => arena.querySelector(`.arena-destination[data-hex="${hex}"]`);
+    const click = (part) => part.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    const focusable = (arena, kind) => arena.querySelectorAll(
+        `${kind}[role="button"], ${kind}[tabindex]`
+    ).length;
+    const moving = (panel) => {
+        const line = panel.querySelector('.turn-destination-line');
+        return line && line.textContent;
+    };
+    const lost = (panel) => Array.from(
+        panel.querySelectorAll('.turn-cast-lost'), (one) => one.textContent
+    );
+    const named = (panel, name) => Array.from(
+        panel.querySelectorAll('.turn-craft-target-figure')
+    ).find((button) => button.firstChild.textContent === name);
+
+    /** The page with the Ball open and Shifts to choose. */
+    function open(spell = 'Ball') {
+        const page = mountAiming({ shifts: true });
+        openSpell(page.panel, spell);
+        return {
+            ...page,
+            /** Choose a Shift with the mouse, as the control has it. */
+            shiftTo: (hex) => {
+                const toShifts = choice(page.panel, 'shifts');
+                if (toShifts) { toShifts.click(); }
+                click(shiftHex(page.arena, hex));
+            },
+        };
+    }
+
+    test('there is no control for a spell with no Shift, or with no aim', () => {
+        const { panel, arena } = mountAiming();
+        openSpell(panel, 'Ball');
+        expect(control(panel)).toBeNull();
+        expect(arena.querySelector('.arena-destination')).toBeNull();
+        const heal = open('Heal');
+        expect(control(heal.panel)).toBeNull();
+        expect(focusable(heal.arena, '.arena-destination')).toBe(2);
+    });
+
+    test('it opens aiming: the Shift hexes are marked, and take no press', () => {
+        const { panel, arena, hexAt, clickHex } = open();
+        expect(pressedChoice(panel)).toEqual(['turn_panel.board_aims Ball']);
+        expect(control(panel).getAttribute('aria-label')).toBe('turn_panel.board_press');
+        expect(arena.querySelectorAll('.arena-destination')).toHaveLength(2);
+        expect(focusable(arena, '.arena-destination')).toBe(0);
+        expect(arena.querySelector('.arena-destinations.is-marks-only')).not.toBeNull();
+        expect(arena.lastChild.classList.contains('arena-aim')).toBe(true);
+        // Nothing in the menu speaks of marked hexes.
+        expect(moving(panel)).toBeNull();
+        click(shiftHex(arena, '0,1'));
+        expect(moving(panel)).toBeNull();
+        // The same hex is one to aim at.
+        clickHex(0, 1);
+        expect(hexAt(0, 1).getAttribute('aria-pressed')).toBe('true');
+        expect(moving(panel)).toBeNull();
+    });
+
+    test('turned to the Shift, the board takes that alone', () => {
+        const { panel, arena, clickHex, line } = open();
+        clickHex(0, 1);
+        choice(panel, 'shifts').click();
+        expect(pressedChoice(panel)).toEqual(['turn_panel.board_shifts']);
+        expect(focusable(arena, '.arena-destination')).toBe(2);
+        expect(focusable(arena, '.arena-aim-hex')).toBe(0);
+        expect(arena.lastChild.classList.contains('arena-destinations')).toBe(true);
+        expect(moving(panel)).toBe('turn_panel.pick_hex 2');
+        // The aim still shows: the hex, and whom it would strike.
+        expect(arena.querySelector('.arena-aim-hex.is-aimed').dataset.hex).toBe('0,1');
+        expect(arena.querySelectorAll('.arena-struck-full')).toHaveLength(1);
+        click(arena.querySelector('.arena-aim-hex.is-aimed'));
+        expect(line()).toBe('turn_panel.aimed_hex at 0,1 strikes 4 5');
+        // And back.
+        choice(panel, 'aims').click();
+        expect(focusable(arena, '.arena-aim-hex')).toBe(AIM_CELLS.length);
+        expect(focusable(arena, '.arena-destination')).toBe(0);
+        expect(moving(panel)).toBeNull();
+    });
+
+    test('with nothing aimed at, the menu asks for no hex to aim at meanwhile', () => {
+        const { panel, line } = open();
+        expect(line()).toBe('turn_panel.pick_aim');
+        choice(panel, 'shifts').click();
+        expect(line()).toBe('turn_panel.pick_target');
+        named(panel, 'turn_panel.cast_hex').click();
+        expect(pressedChoice(panel)).toEqual(['turn_panel.board_aims Ball']);
+        expect(panel.querySelector('.turn-cast-hex-only')).not.toBeNull();
+        choice(panel, 'shifts').click();
+        expect(panel.querySelector('.turn-cast-hex-only')).toBeNull();
+    });
+
+    test('from the keyboard: Enter picks the Shift, and a second Enter not again', () => {
+        const { panel, arena, press } = open();
+        choice(panel, 'shifts').focus();
+        choice(panel, 'shifts').click();
+        expect(document.activeElement).toBe(shiftHex(arena, '0,1'));
+        press('Enter');
+        expect(moving(panel)).toBe('turn_panel.moving_to 0,1 off');
+        expect(pressedChoice(panel)).toEqual(['turn_panel.board_aims Ball']);
+        // The keyboard is on the aim now, and on the hex it moves on from,
+        // not on the caster's own.
+        const on = document.activeElement;
+        expect(on.classList.contains('arena-aim-hex')).toBe(true);
+        expect(on.getAttribute('tabindex')).toBe('0');
+        expect(on.dataset.hex).not.toBe('0,1');
+        press('Enter', { repeat: true });
+        press('Enter');
+        expect(moving(panel)).toBe('turn_panel.moving_to 0,1 off');
+    });
+
+    test('Enter held down on the way picks no Shift', () => {
+        const { panel, press } = open();
+        choice(panel, 'shifts').click();
+        press('Enter', { repeat: true });
+        expect(pressedChoice(panel)).toEqual(['turn_panel.board_shifts']);
+    });
+
+    test('Escape leaves the Shift as it was, and goes back to the control', () => {
+        const { panel, press } = open();
+        choice(panel, 'shifts').click();
+        press('Escape');
+        expect(pressedChoice(panel)).toEqual(['turn_panel.board_aims Ball']);
+        expect(document.activeElement).toBe(choice(panel, 'shifts'));
+        expect(moving(panel)).toBeNull();
+    });
+
+    test('a repaint keeps the keyboard on the Shift hex it was on', () => {
+        const { panel, arena, press } = open();
+        choice(panel, 'shifts').click();
+        shiftHex(arena, '-1,0').focus();
+        // The scoring switch repaints the menu; the board repaints with a poll.
+        press('a');
+        expect(document.activeElement).toBe(shiftHex(arena, '-1,0'));
+    });
+
+    test('whom it would strike is told from the hex shifted to, and told again', () => {
+        const { panel, arena, clickHex, line, shiftTo } = open();
+        clickHex(0, 2);
+        expect(line()).toBe('turn_panel.aimed_hex at 0,2 strikes nobody');
+        const note = () => panel.querySelector('.turn-cast-note');
+        expect(note().classList.contains('is-own-side')).toBe(false);
+        shiftTo('0,1');
+        expect(line()).toBe('turn_panel.aimed_hex at 0,2 from 0,1 strikes 4');
+        expect(note().classList.contains('is-own-side')).toBe(true);
+        expect(document.getElementById('cast-status').textContent).toBe(line());
+        // The caster is ringed where he would stand.
+        const mark = arena.querySelector('.arena-destination-mark');
+        const ring = arena.querySelector('[data-struck="4"]');
+        expect([ring.getAttribute('cx'), ring.getAttribute('cy')])
+            .toEqual([mark.getAttribute('cx'), mark.getAttribute('cy')]);
+        shiftTo('-1,0');
+        expect(line()).toBe('turn_panel.aimed_hex at 0,2 from -1,0 strikes nobody');
+        panel.querySelector('.turn-destination-clear').click();
+        expect(line()).toBe('turn_panel.aimed_hex at 0,2 strikes nobody');
+        expect(moving(panel)).toBeNull();
+    });
+
+    test('the Shift may be picked first, and goes with the cast', async () => {
+        const { panel, hexAt, clickHex, shiftTo, sent } = open();
+        shiftTo('0,1');
+        expect(hexAt(0, 2).getAttribute('aria-label'))
+            .toBe('turn_panel.aim_hex at 0,2 from 0,1 strikes 4');
+        clickHex(0, 2);
+        panel.querySelectorAll('.turn-push-amount')[1].click();
+        expect(moving(panel)).toBe('turn_panel.moving_to 0,1 off');
+        expect(await sent()).toEqual({
+            combatant_id: 4, turn: 2, letter: 'r', spell_key: 'ball', push_mana: 1,
+            target_hex: [0, 2], destination: [0, 1],
+        });
+    });
+
+    test('it stays while another target or spell is chosen, and goes with the stage', () => {
+        const { panel, arena, shiftTo } = open();
+        shiftTo('0,1');
+        named(panel, 'Cora').click();
+        expect(moving(panel)).toBe('turn_panel.moving_to 0,1 off');
+        openSpell(panel, 'Heal');
+        expect(moving(panel)).toBe('turn_panel.moving_to 0,1 off');
+        panel.querySelector('.turn-cast-standdown').click();
+        expect(arena.querySelector('.arena-destination')).toBeNull();
+        panel.querySelector('.turn-option-cast').click();
+        openSpell(panel, 'Ball');
+        expect(moving(panel)).toBeNull();
+        expect(arena.querySelector('.arena-destination.is-chosen')).toBeNull();
+    });
+
+    test('a hex picked for another action is not the cast\'s', () => {
+        const { panel, arena } = mountAiming({ shifts: true, moves: true });
+        panel.querySelector('.turn-option:not(.turn-option-cast)').click();
+        click(shiftHex(arena, '0,1'));
+        expect(moving(panel)).toBe('turn_panel.moving_to 0,1 off');
+        if (!panel.querySelector('.turn-spell')) {
+            panel.querySelector('.turn-option-cast').click();
+        }
+        openSpell(panel, 'Ball');
+        expect(moving(panel)).toBeNull();
+        expect(arena.querySelector('.arena-destination.is-chosen')).toBeNull();
+    });
+
+    test('a friend it leaves behind is let go, and is back when it is cleared', () => {
+        const { panel, shiftTo } = open('Heal');
+        named(panel, 'Bram').click();
+        shiftTo('0,1');
+        expect(lost(panel)).toEqual([]);
+        expect(named(panel, 'Bram').getAttribute('aria-pressed')).toBe('true');
+        shiftTo('-1,0');
+        expect(lost(panel)).toEqual(['turn_panel.shift_target_lost Bram Heal']);
+        expect(named(panel, 'Bram').disabled).toBe(true);
+        expect(named(panel, 'Bram').textContent).toContain('left behind');
+        expect(panel.querySelector('.turn-confirm').disabled).toBe(true);
+        expect(moving(panel)).toBe('turn_panel.moving_to -1,0 off');
+        panel.querySelector('.turn-destination-clear').click();
+        expect(lost(panel)).toEqual([]);
+        expect(named(panel, 'Bram').getAttribute('aria-pressed')).toBe('true');
+        expect(panel.querySelector('.turn-confirm').disabled).toBe(false);
+    });
+
+    test('a friend it leaves behind may not be named by borrowing either', () => {
+        const { panel, arena } = mountAiming({
+            shifts: true,
+            change: ({ candidates, magic }) => {
+                const toBram = candidates.find(({ spell_key: spell, target_id: target }) => (
+                    spell === 'heal' && target === 5
+                ));
+                Object.assign(toBram, { borrow: true, borrowed: 2 });
+                magic.casts.find(({ key }) => key === 'heal').targets[1].castable = false;
+            },
+        });
+        openSpell(panel, 'Heal');
+        expect(named(panel, 'Bram').disabled).toBe(false);
+        click(shiftHex(arena, '-1,0'));
+        expect(named(panel, 'Bram').disabled).toBe(true);
+    });
+
+    test('a hex that may not be aimed at from there is let go, and said to be', () => {
+        const page = mountAiming({
+            shifts: true,
+            change: ({ magic }) => {
+                const { aim } = magic.shifts['0,1'];
+                aim.hexes = aim.hexes.filter(({ hex }) => String(hex) !== '0,2');
+            },
+        });
+        const { panel, arena, clickHex } = page;
+        openSpell(panel, 'Ball');
+        clickHex(0, 2);
+        choice(panel, 'shifts').click();
+        click(shiftHex(arena, '0,1'));
+        expect(lost(panel)).toEqual(['turn_panel.shift_hex_lost Ball']);
+        expect(panel.querySelector('.turn-confirm').disabled).toBe(true);
+        expect(arena.querySelector('.arena-aim-hex.is-aimed')).toBeNull();
+    });
+
+    describe('when the battle changes', () => {
+        beforeEach(() => jest.useFakeTimers());
+        afterEach(() => jest.useRealTimers());
+
+        async function moveOn(pending, turn = 1) {
+            global.fetch = jest.fn().mockResolvedValue({
+                ok: true,
+                json: async () => ({
+                    status: 'paused', turn, events: [], seats: [], pending,
+                    view: {
+                        ...sampleState(AIM_FIGURES),
+                        arena: { orientation: 'pointy', cells: AIM_CELLS },
+                    },
+                }),
+            });
+            await jest.advanceTimersByTimeAsync(2100);
+            expect(global.fetch).toHaveBeenCalled();
+        }
+        const later = (change = () => {}) => {
+            const pending = { ...aimPending({ shifts: true }), menu: 'the new menu' };
+            change(pending);
+            return pending;
+        };
+
+        test('the Shift is kept, and what the board was turned to', async () => {
+            const { panel, arena, clickHex, line, shiftTo } = open();
+            clickHex(0, 2);
+            shiftTo('0,1');
+            choice(panel, 'shifts').click();
+            await moveOn(later());
+            expect(moving(panel)).toBe('turn_panel.moving_to 0,1 off');
+            expect(line()).toBe('turn_panel.aimed_hex at 0,2 from 0,1 strikes 4');
+            expect(pressedChoice(panel)).toEqual(['turn_panel.board_shifts']);
+            expect(document.activeElement).toBe(shiftHex(arena, '0,1'));
+        });
+
+        test('one that can no longer be made is said to be, the aim kept', async () => {
+            const { panel, clickHex, line, shiftTo } = open();
+            clickHex(0, 2);
+            shiftTo('0,1');
+            await moveOn(later((pending) => {
+                pending.candidates.filter(({ letter }) => letter === 'r').forEach((option) => {
+                    option.destinations = [[-1, 0]];
+                    option.destination_bearings = ['-1,0 off'];
+                });
+                delete pending.magic.shifts['0,1'];
+            }));
+            expect(lost(panel)).toEqual(['turn_panel.shift_gone']);
+            expect(moving(panel)).toBeNull();
+            expect(line()).toBe('turn_panel.aimed_hex at 0,2 strikes nobody');
+        });
+
+        test('one lost with every other Shift leaves the board to the aim', async () => {
+            const { panel, arena, clickHex, shiftTo } = open();
+            clickHex(0, 2);
+            shiftTo('0,1');
+            choice(panel, 'shifts').click();
+            await moveOn({ ...aimPending(), menu: 'the new menu' });
+            expect(lost(panel)).toEqual(['turn_panel.shift_gone']);
+            expect(control(panel)).toBeNull();
+            expect(focusable(arena, '.arena-aim-hex')).toBe(AIM_CELLS.length);
+            // The keyboard is on the aim, not on what was the Shift's hex.
+            expect(document.activeElement.dataset.hex).toBe('0,2');
+        });
+    });
+});
+
 describe('a half-made cast when the battle changes (#365)', () => {
     beforeEach(() => jest.useFakeTimers());
     afterEach(() => {

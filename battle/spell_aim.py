@@ -12,13 +12,18 @@ included. It follows them, and the engine bursts one in a hex of its own
 choosing when their body covers several.
 
 All of it is the board as it stands while the player chooses. A figure may
-move before the spell lands, and the words say so.
+move before the spell lands, and the words say so. The caster's own Shift is
+not left to words: it is chosen with the cast and made first, so everything is
+read again for each hex they may Shift to (:func:`standing_in`).
 """
 
+import copy
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from enum import Enum, auto
 
-from tarmar_engine import burst, hexes, policy
+from tarmar_engine import burst, hexes, movement, policy
+from tarmar_engine.policy import Candidate
 from tarmar_engine.spells import BurstRules, Spell
 from tarmar_engine.state import BattleState, CombatantState
 
@@ -36,6 +41,37 @@ def hex_key(cell: hexes.Hex) -> str:
     return f"{cell[0]},{cell[1]}"
 
 
+def standing_in(
+    state: BattleState, actor: CombatantState, cell: hexes.Hex
+) -> tuple[BattleState, CombatantState]:
+    """The board as it would be with one figure in another hex, and that
+    figure on it. ``state`` and ``actor`` are left as they were; the two
+    boards share everyone else, so neither is one to play a turn on."""
+    moved = copy.copy(actor)
+    moved.position = cell
+    board = copy.copy(state)
+    board.combatants = [
+        moved if figure is actor else figure for figure in state.combatants
+    ]
+    return board, moved
+
+
+def cast_from(
+    state: BattleState, actor: CombatantState, cast: Candidate
+) -> tuple[BattleState, CombatantState]:
+    """The board a chosen cast is made on, and its caster on it: the caster
+    in the hex of the Shift chosen with it, which comes before the cast, or
+    ``state`` and ``actor`` themselves with none chosen or with one the engine
+    would refuse on this board, which it then does not make."""
+    cell = cast.destination
+    if (
+        cell is None
+        or movement.move_refusal(state, actor, cast.letter, cell) is not None
+    ):
+        return state, actor
+    return standing_in(state, actor, cell)
+
+
 @dataclass(frozen=True)
 class _Struck:
     """Whom a spell strikes where it lands: all of its damage, or a burst's
@@ -45,8 +81,23 @@ class _Struck:
     edge: tuple[CombatantState, ...] = ()
 
 
+class Told(Enum):
+    """To whom a hex is named, for the words of the caster's own place."""
+
+    #: The caster, choosing, who casts from where they stand.
+    CASTER = auto()
+    #: The caster, choosing, who would first Shift to where the board read
+    #: has them (:func:`standing_in`), and is still drawn in the old hex.
+    CASTER_WHO_SHIFTS = auto()
+    #: Everyone, in the log.
+    EVERYONE = auto()
+
+
 def aim_payload(
-    state: BattleState, actor: CombatantState, spells: Iterable[Spell]
+    state: BattleState,
+    actor: CombatantState,
+    spells: Iterable[Spell],
+    told: Told = Told.CASTER,
 ) -> tuple[dict | None, dict[str, int]]:
     """What the page needs to aim the caster's spells at a hex.
 
@@ -54,6 +105,7 @@ def aim_payload(
         state: The board.
         actor: The caster.
         spells: The spells on the caster's stage, as a recipe or a True cast.
+        told: Whether the caster stands in their hex or would Shift to it.
 
     Returns:
         The payload, or ``None`` when none of the spells may be aimed at a
@@ -102,8 +154,8 @@ def aim_payload(
             "hexes": [
                 {
                     "hex": list(cell),
-                    "name": hex_name(state, actor, cell),
-                    "at": aimed_where(state, actor, cell),
+                    "name": hex_name(state, actor, cell, told),
+                    "at": aimed_where(state, actor, cell, told),
                     "target_id": next(
                         (
                             enemy.combatant_id
@@ -160,8 +212,7 @@ def hex_name(
     state: BattleState,
     actor: CombatantState,
     cell: hexes.Hex,
-    *,
-    in_the_log: bool = False,
+    told: Told = Told.CASTER,
 ) -> str:
     """A hex a spell may be aimed at: by who is in it, so that nobody takes a
     spell aimed there to follow them, and by where it lies from the caster.
@@ -170,12 +221,16 @@ def hex_name(
         state: The board.
         actor: The caster.
         cell: The hex.
-        in_the_log: Whether everyone reads it, and not the caster alone.
+        told: Who reads it.
     """
     said = _words()
     who = _who_is_in(state, actor, cell)
     if cell == actor.position:
-        own = said.their_own_hex if in_the_log else said.your_own_hex
+        own = {
+            Told.CASTER: said.your_own_hex,
+            Told.CASTER_WHO_SHIFTS: said.your_moved_hex,
+            Told.EVERYONE: said.their_own_hex,
+        }[told]
         return said.own_hex_where.format(hex=own, who=who) if who else own
     where = profiles.tarmar_hex_bearing(actor.position, cell)
     return said.hex_where.format(who=who, where=where) if who else where
@@ -185,8 +240,7 @@ def aimed_where(
     state: BattleState,
     actor: CombatantState,
     cell: hexes.Hex,
-    *,
-    in_the_log: bool = False,
+    told: Told = Told.CASTER,
 ) -> str:
     """Where a spell aimed at a hex goes, as it reads after "Aimed": "at" the
     hex, when :func:`hex_name` names it by who is there or as the caster's
@@ -196,14 +250,16 @@ def aimed_where(
         state: The board.
         actor: The caster.
         cell: The hex.
-        in_the_log: Whether everyone reads it, and not the caster alone.
+        told: Who reads it.
     """
     said = _words()
     if cell == actor.position or _who_is_in(state, actor, cell):
-        return said.at_hex.format(
-            hex=hex_name(state, actor, cell, in_the_log=in_the_log)
-        )
-    origin = said.from_them if in_the_log else said.from_you
+        return said.at_hex.format(hex=hex_name(state, actor, cell, told))
+    origin = {
+        Told.CASTER: said.from_you,
+        Told.CASTER_WHO_SHIFTS: said.from_you_moved,
+        Told.EVERYONE: said.from_them,
+    }[told]
     bearing = hexes.bearing(actor.position, cell)
     if bearing.aside is None or bearing.compass is not None:
         return said.hex_from.format(bearing=bearing.text, origin=origin)

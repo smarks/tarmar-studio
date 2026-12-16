@@ -373,6 +373,16 @@ move_board = "Hexes this action can move to"
 move_hex = "Move {bearing}"
 pick_hex = "Pick one of the {count} marked hexes on the board to move there, or leave it and this action moves as it says."
 leave_hex = "Leave the hex unpicked"
+# A spell to aim that the caster may also move a hex for, before it is cast:
+# board_press and the choices after it say which of the two a press on the
+# board does. Then what is said when the hex picked can no longer be moved
+# to, and when the spell cannot go from there where it was to.
+board_press = "A press on the board:"
+board_aims = "aims {spell}"
+board_shifts = "picks the hex you move to first"
+shift_gone = "The battle has changed, and you can no longer move to the hex you picked."
+shift_target_lost = "{name} is not beside the hex you would move to, so {spell} needs another target."
+shift_hex_lost = "{spell} cannot be aimed at that hex from the one you would move to."
 confirm = "Take this action"
 # The way to the action menu of {name}, the figure the battle waits on, for the
 # person playing it: the button shown while the menu is off the screen, and
@@ -616,6 +626,8 @@ true_cast = "{line} — a True cast"
 mana_pool = "Mana"
 mana_cost = "{school} — {level} mana"
 renews = "already up — renews itself"
+# A friend beside the caster now, and not in the hex they would Shift to.
+not_beside_after = "not beside the hex you would move to"
 nothing_to_aim_at = "nothing in reach to aim at"
 no_kind_of_magic = "the rules give it no kind of magic, so no Channel for it"
 past_channel = "costs {level} mana, past a Channel of {limit} for it"
@@ -665,18 +677,22 @@ stands = "{names} stands"
 stand = "{names} stand"
 lies = "{names} lies"
 lie = "{names} lie"
-# The caster's own hex, to the caster and in the battle log.
+# The caster's own hex, to the caster, to one who would move there before the
+# cast, and in the battle log.
 your_own_hex = "your own hex"
+your_moved_hex = "the hex you would move to"
 their_own_hex = "their own hex"
 # Where a spell aimed at a hex goes, after "Aimed". at_hex is for one of the
 # hexes above. The others are for an empty hex: {bearing} is "1 hex north-east",
 # and one off the six lines is given by the two legs that reach it ("3 hexes
-# from you (2 north-east, 1 east)"). {origin} is from_you to the caster and
-# from_them in the battle log.
+# from you (2 north-east, 1 east)"). {origin} is from_you to the caster,
+# from_you_moved to one who would move before the cast, and from_them in the
+# battle log.
 at_hex = "at {hex}"
 hex_from = "{bearing} of {origin}"
 hex_from_off_line = "{distance} from {origin} ({hexes} {direction}, {aside_hexes} {aside})"
 from_you = "you"
+from_you_moved = "where you would stand"
 from_them = "where they stand"
 # A spell that strikes one figure.
 strikes = "Strikes whoever is there when it lands: now, {names}."

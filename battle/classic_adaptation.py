@@ -662,6 +662,7 @@ def classic_caster_magic(state, combatant_id: int) -> dict | None:
         "casts": spell_groups(rows, {}),
         # A classic spell is aimed at a figure (#365).
         "aim": None,
+        "shifts": {},
     }
 
 
