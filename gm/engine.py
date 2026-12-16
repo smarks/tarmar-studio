@@ -409,8 +409,7 @@ SECTION_PHILOSOPHY = (
     "- Storytelling-first: narrative, puzzle-solving, and player agency "
     "matter most\n"
     "- No endgame: a beggar surviving on the streets is as valid as a "
-    "dragon-slaying hero. Success is defined by the players\n"
-    "- Lightweight mechanics: favor generalizations over special cases"
+    "dragon-slaying hero. Success is defined by the players"
 )
 
 SECTION_NOT_DND = (
@@ -538,7 +537,7 @@ def section_core() -> str:
         "- Negative full starting value: the save is penalised by how far "
         "past that threshold the pool has gone (at −35 on a starting 30, roll "
         f"{SURVIVAL_SAVE_DICE} ≤ CON − 5)\n"
-        "A failed save is death; healing above the threshold ends them."
+        "A failed save is death; healing above the threshold ends the saves."
     )
 
 
@@ -1044,8 +1043,8 @@ def section_combat() -> str:
         "## Combat System\n"
         "Hex = 5 feet; each movement phase is about "
         "5 seconds. Megahex = 7 hexes (1 centre + 6 around it). Each figure "
-        "faces one hex side: physical attacks go only into your front hexes, and spells you don't aim reach your own hex, adjacent "
-        "hexes or any hex in front; turning to face your target is free. Prone or "
+        "faces one hex side: physical attacks go only into your front hexes, and "
+        "spells you don't aim reach your own hex, adjacent hexes or any hex in front; turning to face your target is free. Prone or "
         "crawling figures count every hex as rear. A one-hex figure is engaged "
         "when it stands in an armed enemy's front hex, and figures stop moving the "
         "moment they are engaged.\n\n"
@@ -1068,7 +1067,7 @@ def section_combat() -> str:
         "STR-fit: you MAY wield a weapon under its STR requirement, but take −1 to "
         "hit per point of STR shortfall.\n"
         "TN = base (weapon-class × armour-tier matrix below) + the shield's "
-        "(under Equipment) + defender dodge (the "
+        "TN bonus (under Equipment) + defender dodge (the "
         "defender's combat DEX on the ladder, minimum 0).\n"
         + _render_matrix_fragment(MATRIX, ARMOUR_TIERS)
         + "Damage on a hit = weapon dice + damage mod + STR bonus − armour stops "
@@ -1149,7 +1148,7 @@ def section_combat() -> str:
         f"{_render_bare_handed_fragment()}\n\n"
         f"{_render_aimed_and_shared_spells_fragment()}\n\n"
         "### Forced Retreat\n"
-        "Push the enemy back 1 hex in "
+        "If you dealt physical hits and took none: push the enemy back 1 hex in "
         "any direction, then choose to advance into the vacated hex or stand "
         "still. No retreat hex = the enemy rolls "
         f"{TARMAR.retreat.blocked_save_dice} ≤ DEX or falls. The two figures of a "

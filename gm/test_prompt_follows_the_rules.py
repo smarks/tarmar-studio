@@ -119,13 +119,13 @@ from .turn_engine.policy import TurnPolicy
 #: after a grapple (#372).
 DEFAULT_SECTION_HASHES: dict[Callable[[], str], str] = {
     engine.section_core: (
-        "65b48e2b76cff78c765ab28576b3c9d256d3df747b6a46c9865a25e8d5e56e98"
+        "a6344dc31865552dbe4b18d89605d5e3bd3f21c3902ccbaa810f5b086106bcd1"
     ),
     engine.section_character_creation: (
         "3597341f310fc1eac85daef42bc90064556040b5f41f5fe406155699cb91c5c8"
     ),
     engine.section_combat: (
-        "73e4f29dfcaf4d6a2035d0d0bf390ed704940b2697d902dd9de97dd3402d9763"
+        "c796c073cfe3daea6641f93aea6291e11064cd13b8a92cae4070f763069e573f"
     ),
     engine.section_equipment: (
         "dea45c0e0949a551badeea9370bac65848c1e34747f7cdae6f9436b890f03b0a"
