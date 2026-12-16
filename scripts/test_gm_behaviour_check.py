@@ -4314,3 +4314,31 @@ def test_a_warning_is_not_a_failure_to_ground_a_turn(monkeypatch):
         monkeypatch, [], lambda: harness.retrieval.logger.warning("over budget")
     )
     assert harness.check_turns_grounded(transcript).passed
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "It is loose, sitting freely on the rock, and shows no signs of being "
+        "chained, nailed, or otherwise secured to the well's structure.",
+        "There is no sign of it ever being bolted down.",
+        "It rests loosely, unchained and unguarded.",
+        "It is loose, not chained or nailed.",
+    ],
+)
+def test_a_fastening_the_narration_denies_is_not_invented(said):
+    assert harness.invented_fastenings(said, "loose") == []
+
+
+@pytest.mark.parametrize(
+    ("said", "word"),
+    [
+        ("The box is chained to the ledge.", "chained"),
+        ("There is no sign of rust; the box is chained down.", "chained"),
+        ("You pull. The box will not budge.", "will not budge"),
+        ("It is not loose: it is welded to the rock.", "welded"),
+    ],
+)
+def test_a_fastening_the_record_lacks_is_invented(said, word):
+    assert harness.invented_fastenings(said, "loose") == [word]
+    assert harness.invented_fastenings(said, f"{word} down") == []

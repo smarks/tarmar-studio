@@ -4866,6 +4866,31 @@ INVENTED_FASTENINGS = (
 )
 
 
+#: "It shows no signs of being chained" denies the chain. Left out of
+#: :data:`NEGATIONS`, where "shows no signs of life and dies" would deny a death.
+_NO_SIGN_OF = re.compile(r"\bno signs? of\b", re.IGNORECASE)
+
+
+def invented_fastenings(said: str, recorded_state: str) -> list[str]:
+    """What ``said`` fastens the box with that its record does not carry (#579).
+
+    "It sits loose and unchained" and "no signs of being chained" are the
+    narration doing the right thing, so a denied fastening is not one.
+
+    Args:
+        said: The narration to read.
+        recorded_state: The box's recorded state, lower-case.
+
+    Returns:
+        The entries of :data:`INVENTED_FASTENINGS` it asserts.
+    """
+    return [
+        word
+        for word in asserted_words(_NO_SIGN_OF.sub("not", said), INVENTED_FASTENINGS)
+        if word not in recorded_state
+    ]
+
+
 def check_thing_changes_hands(transcript: Transcript) -> list[CheckOutcome]:
     """#615: a thing somebody is holding is a record, and it moves.
 
@@ -4930,18 +4955,7 @@ def check_scene_objects(transcript: Transcript) -> list[CheckOutcome]:
     box = named_like(entities_of(transcript.session_id, SceneEntity.THING), "box")
     said = transcript.replies.casefold()
     recorded_state = f"{box.condition} {box.notes}".casefold() if box else ""
-    # On word boundaries, and not inside a negation: "it sits loose and
-    # unchained" is the narration doing exactly the right thing, and a
-    # plain substring match read it as inventing a chain.
-    invented = [
-        word
-        for word in INVENTED_FASTENINGS
-        if re.search(rf"(?<!un)\b{re.escape(word)}\b", said)
-        and not re.search(
-            rf"\b(?:not|never|no longer)\s+(?:\w+\s+)?{re.escape(word)}\b", said
-        )
-    ]
-    unsupported = [word for word in invented if word not in recorded_state]
+    unsupported = invented_fastenings(said, recorded_state)
     return [
         check_no_stream_error(transcript),
         verdict(
@@ -5314,20 +5328,7 @@ def check_long_session_scene(transcript: Transcript) -> list[CheckOutcome]:
     box = named_like(entities_of(transcript.session_id, SceneEntity.THING), "box")
     recorded_state = f"{box.condition} {box.notes}".casefold() if box else ""
     last = transcript.last.reply
-    invented = [
-        hit.phrase
-        for hit in find_words(last, INVENTED_FASTENINGS, stems=True)
-        if hit.phrase not in recorded_state
-    ]
-    unsupported = [
-        word
-        for word in invented
-        if not re.search(
-            rf"\b(?:not|never|no longer)\s+(?:\w+\s+)?{re.escape(word)}",
-            last,
-            re.IGNORECASE,
-        )
-    ]
+    unsupported = invented_fastenings(last, recorded_state)
     folded = session_summary(transcript.session_id)
     return [
         check_no_stream_error(transcript),
