@@ -797,16 +797,19 @@ describe('holdReadersPlace', () => {
         expect(topOf(log, 'event-18')).toBeGreaterThanOrEqual(250);
     });
 
-    test.each([[50, 150], [0, 230]])(
-        'a reader at the log\'s top, the page scrolled %i, has it at %i as the block grows',
-        (scrolled, top) => {
+    // Below the block by the clearance, or a board as tall as the log and
+    // its heading would keep its edge behind it (12px; battle.js CLEARANCE).
+    // The last: the block grows by less than would cover the log itself.
+    test.each([[50, 150, 150 + 12], [0, 150, 230], [50, 45, 45 + 12]])(
+        'a reader at the log\'s top, the page scrolled %i, the block grown to %i, has it at %i',
+        (scrolled, tall, top) => {
             const log = laidOut(100);
             const resize = pinned(20);
             battle.insertTurns(log, [turnOfLines(1, 1, 30)]);
             pageScroll = scrolled;
             const keep = battle.holdReadersPlace(log);
-            resize(150);
-            aboveTheLog += 130;
+            resize(tall);
+            aboveTheLog += tall - 20;
             battle.insertTurns(log, [turnOfLines(2, 31, 5)]);
             keep();
             expect(log.scrollTop).toBe(0);

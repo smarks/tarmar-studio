@@ -19,6 +19,7 @@ const { uniqueName } = require('./unique-name');
 const {
     awaited, battleIdFromUrl, firstManualTurn, optionRow, secondFigureHolds, waitingOn,
 } = require('./battle-turn');
+const { FONTS, expectFont, inFont, wearFont } = require('./fonts');
 const { openTheWizardsStage } = require('./wizard-stage');
 const { runDjangoShell } = require('./django');
 
@@ -111,46 +112,50 @@ test.describe('The action menu while the battle waits on you (#359)', () => {
         { rules: 'Tarmar' }, { rules: 'classic', rulesProfile: 'classic-melee' },
     ]) {
         for (const viewport of [REPORTED, LAPTOP]) {
-            test(`stays over the board and the log, ${rules} at ${viewport.width}x${viewport.height}`,
-                async ({ adminPage: page }) => {
-                    await page.setViewportSize(viewport);
-                    await createBattleViaSetup(page, {
-                        name: uniqueName('E2E MenuInView'), fighters: 6, seed: 5,
-                        controlMode: 'manual', rulesProfile,
-                    });
-                    await advanceTurn(page);
-                    const mover = await awaited(page, '');
-                    await scrollToLog(page);
-                    await expectMenuOverUsableBoard(page);
+            for (const font of FONTS) {
+                test(`stays over the board and the log, ${rules} at ${viewport.width}x${viewport.height}${inFont(font)}`,
+                    async ({ adminPage: page }) => {
+                        await wearFont(page.context(), font);
+                        await page.setViewportSize(viewport);
+                        await createBattleViaSetup(page, {
+                            name: uniqueName('E2E MenuInView'), fighters: 6, seed: 5,
+                            controlMode: 'manual', rulesProfile,
+                        });
+                        await expectFont(page, font);
+                        await advanceTurn(page);
+                        const mover = await awaited(page, '');
+                        await scrollToLog(page);
+                        await expectMenuOverUsableBoard(page);
 
-                    // A move is finished on the board: pick the option, the
-                    // hex and take the action without scrolling anywhere.
-                    const scrolledTo = await page.evaluate(() => window.scrollY);
-                    const placing = rulesProfile
-                        ? page.locator('#turn-panel .turn-option').first()
-                        : optionRow(page, 'MOVE');
-                    await placing.click();
-                    if (!rulesProfile) {
-                        const hexes = page.locator('#battle-arena .arena-destination');
-                        await expect(hexes.first()).toBeVisible();
-                        for (const hex of await hexes.all()) {
-                            expect(await whollyOnScreen(hex)).toBe(true);
+                        // A move is finished on the board: pick the option, the
+                        // hex and take the action without scrolling anywhere.
+                        const scrolledTo = await page.evaluate(() => window.scrollY);
+                        const placing = rulesProfile
+                            ? page.locator('#turn-panel .turn-option').first()
+                            : optionRow(page, 'MOVE');
+                        await placing.click();
+                        if (!rulesProfile) {
+                            const hexes = page.locator('#battle-arena .arena-destination');
+                            await expect(hexes.first()).toBeVisible();
+                            for (const hex of await hexes.all()) {
+                                expect(await whollyOnScreen(hex)).toBe(true);
+                            }
+                            await hexes.first().click();
+                            const bearing = page.locator('#turn-panel .turn-destination-line');
+                            await expect(page.locator('.arena-destination.is-chosen')).toHaveCount(1);
+                            expect(await whollyOnScreen(bearing)).toBe(true);
                         }
-                        await hexes.first().click();
-                        const bearing = page.locator('#turn-panel .turn-destination-line');
-                        await expect(page.locator('.arena-destination.is-chosen')).toHaveCount(1);
-                        expect(await whollyOnScreen(bearing)).toBe(true);
-                    }
-                    await expectMenuOverUsableBoard(page);
-                    expect(await page.evaluate(() => window.scrollY)).toBe(scrolledTo);
-                    await confirmTurn(page.locator('#turn-panel .turn-confirm'));
+                        await expectMenuOverUsableBoard(page);
+                        expect(await page.evaluate(() => window.scrollY)).toBe(scrolledTo);
+                        await confirmTurn(page.locator('#turn-panel .turn-confirm'));
 
-                    // The next figure's menu is there in its place.
-                    await awaited(page, mover);
-                    await expect(page.locator('#turn-panel .turn-option').first()).toBeVisible();
-                    await expectMenuOverUsableBoard(page);
-                    await expect(page.locator('#menu-return')).toBeHidden();
-                });
+                        // The next figure's menu is there in its place.
+                        await awaited(page, mover);
+                        await expect(page.locator('#turn-panel .turn-option').first()).toBeVisible();
+                        await expectMenuOverUsableBoard(page);
+                        await expect(page.locator('#menu-return')).toBeHidden();
+                    });
+            }
         }
     }
 
