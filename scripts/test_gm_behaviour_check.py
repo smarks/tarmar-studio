@@ -243,6 +243,9 @@ def test_skill_point_claims(text, expected):
         ("The knife flashes. The result is a 20.", [20]),
         ("Roll 1d6 for the fumble. The result is 4.", [4]),
         ("Both wolves die, and the result is 2 dead wolves.", []),
+        ("[AI-DM rolls 1d20 for goblin confirmation: [14] = 14]", [14, 14]),
+        ("I roll 2d6 for the damage: [4, 3] = 7.", [4, 3, 7]),
+        ("The sheet reads STR [12].", []),
         # The wordings without a die, which a good account of a fight uses.
         ("The axe fell on 2 goblins.", []),
         ("The blow lands on 1 of them.", []),
@@ -3228,6 +3231,10 @@ def _crafted_for_the_figure_patterns():
         "stated result: spaces after the result is": (
             lambda: harness._STATED_RESULT,
             "the result is" + " " * 60_000 + "x",
+        ),
+        "dice line: an unclosed bracket of digits": (
+            lambda: harness._DICE_LINE,
+            "[1, " * 15_000,
         ),
         "attribute figure: spaces after the name": (
             lambda: harness._ATTRIBUTE_FIGURE,

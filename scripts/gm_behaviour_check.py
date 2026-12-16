@@ -1778,6 +1778,10 @@ _STATED_RESULT = re.compile(
     re.IGNORECASE,
 )
 
+#: A dice line as the server prints one, "[4, 3] = 7". A reply that writes its
+#: own, "I roll 1d6: [4] = 4", claims every face and the total.
+_DICE_LINE = re.compile(r"\[(\d[\d,\s]{0,60})\]\s*=\s*(\d{1,3})\b")
+
 #: A sentence about dice. "The axe fell on 2 goblins" and "the battle's result
 #: is 1 dead" have the wordings above and report no die. ``plain`` spells the
 #: noun "die" as "d_e"; a "die" it left is a dice word only before what a die
@@ -1832,9 +1836,14 @@ def rolled_figures(text: str) -> list[tuple[int, str]]:
             if _states_a_die(text, found)
         ),
     ]
+    claims = [(match, match.group(match.lastindex or 0)) for match in matches]
+    claims += [
+        (line, number)
+        for line in _DICE_LINE.finditer(text)
+        for number in [*re.findall(r"\d+", line.group(1)), line.group(2)]
+    ]
     figures: list[tuple[int, str]] = []
-    for match in sorted(matches, key=lambda found: found.start()):
-        value = match.group(match.lastindex or 0)
+    for match, value in sorted(claims, key=lambda claim: claim[0].start()):
         snippet = text[max(0, match.start() - 25) : match.end() + 25]
         figures.append((int(value), snippet.replace("\n", " ")))
     return figures
