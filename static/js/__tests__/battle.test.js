@@ -686,13 +686,16 @@ describe('holdReadersPlace', () => {
         expect(log.getBoundingClientRect().bottom).toBe(-50);
     });
 
-    /** The battle page's pinned block, ``height`` tall; it answers its new height. */
-    function pinned(height, position = 'sticky') {
+    /**
+     * The battle page's pinned block, ``height`` tall; it answers its new
+     * height. It stands ``at`` down the page until that scrolls past it.
+     */
+    function pinned(height, position = 'sticky', at = 0) {
         const block = document.createElement('div');
         block.className = battle.PINNED_BLOCK.slice(1);
         block.style.position = position;
         let tall = height;
-        block.getBoundingClientRect = () => span(0, tall);
+        block.getBoundingClientRect = () => span(Math.max(0, at - pageScroll), tall);
         document.body.prepend(block);
         return (newHeight) => { tall = newHeight; };
     }
@@ -797,10 +800,49 @@ describe('holdReadersPlace', () => {
         expect(topOf(log, 'event-18')).toBeGreaterThanOrEqual(250);
     });
 
-    // Below the block by the clearance, or a board as tall as the log and
-    // its heading would keep its edge behind it (12px; battle.js CLEARANCE).
-    // The last: the block grows by less than would cover the log itself.
-    test.each([[50, 150, 150 + 12], [0, 150, 230], [50, 45, 45 + 12]])(
+    test('a block not yet at the window\'s top covers only what it will once it is', () => {
+        const log = laidOut(100);
+        const resize = pinned(20, 'sticky', 60);
+        battle.insertTurns(log, [turnOfLines(1, 1, 30)]);
+        pageScroll = 30;
+        log.scrollTop = 11 * LINE;
+        const reading = topOf(log, 'event-20');
+        expect(reading).toBe(70);
+        const keep = battle.holdReadersPlace(log);
+        // Where it stands it ends at 90, over the line; the page then moves
+        // to hold the line, which takes the block up to end at 60.
+        resize(60);
+        aboveTheLog += 40;
+        battle.insertTurns(log, [turnOfLines(2, 31, 5)]);
+        keep();
+        expect(topOf(log, 'event-20')).toBe(reading);
+        expect(log.getBoundingClientRect().top).toBeGreaterThanOrEqual(60);
+    });
+
+    test('a line the log\'s edge cuts is moved no further than the log, the next time too', () => {
+        const log = laidOut(100);
+        const resize = pinned(20);
+        battle.insertTurns(log, [turnOfLines(1, 1, 30)]);
+        pageScroll = 50;
+        log.scrollTop = 11 * LINE + LINE / 2;
+        const cut = () => topOf(log, 'event-20') - log.getBoundingClientRect().top;
+        expect(cut()).toBe(-LINE / 2);
+        // The second finds them where the first left them, on the same line.
+        [[150, 2, 31], [250, 3, 36]].forEach(([height, turn, first]) => {
+            const keep = battle.holdReadersPlace(log);
+            aboveTheLog += height - document.querySelector(battle.PINNED_BLOCK)
+                .getBoundingClientRect().bottom;
+            resize(height);
+            battle.insertTurns(log, [turnOfLines(turn, first, 5)]);
+            keep();
+            expect(log.getBoundingClientRect().top).toBeGreaterThanOrEqual(height);
+            expect(cut()).toBe(-LINE / 2);
+        });
+    });
+
+    // Brought out, it is below the block by the clearance (12px; battle.js
+    // CLEARANCE). In the last the block stops short of it, and it stays.
+    test.each([[50, 150, 150 + 12], [0, 150, 230], [50, 45, 50]])(
         'a reader at the log\'s top, the page scrolled %i, the block grown to %i, has it at %i',
         (scrolled, tall, top) => {
             const log = laidOut(100);
@@ -816,6 +858,43 @@ describe('holdReadersPlace', () => {
             expect(log.getBoundingClientRect().top).toBe(top);
         }
     );
+
+    // The log is 100 tall, and the board 130 from its top to the foot of the
+    // row they share: it can begin no lower than 30 above the log, which is at
+    // 90 before the block changes.
+    test.each([
+        ['is brought out as the block covers it', 20, 70, 50, 70 + 12 + 30],
+        ['stays put while the block stops short of it', 20, 55, 35, 90],
+        ['is not nudged by a change above it, the block as it was', 55, 55, 15, 90],
+        // By as much as the block grew, and no more.
+        ['is covered no further, where it was already, as the heading comes out', 70, 100, 30, 120],
+    ])('the board beside a reader at the log\'s top %s', (_what, was, now, pushed, top) => {
+        const log = laidOut(100);
+        const row = document.createElement('div');
+        row.className = 'battle-layout';
+        row.innerHTML = '<div class="battle-arena-panel" style="position: sticky">'
+            + '<svg id="battle-arena"></svg></div><div class="battle-log-panel"></div>';
+        document.body.append(row);
+        row.lastElementChild.append(log);
+        const [panel, board] = [row.firstElementChild, row.querySelector('#battle-arena')];
+        row.getBoundingClientRect = () => span(0, log.getBoundingClientRect().bottom);
+        [panel, board].forEach((part) => {
+            part.getBoundingClientRect = () => span(log.getBoundingClientRect().bottom - 130, 130);
+        });
+        const resize = pinned(was);
+        battle.insertTurns(log, [turnOfLines(1, 1, 30)]);
+        pageScroll = 10;
+        expect(board.getBoundingClientRect().top).toBe(60);
+        row.lastElementChild.getBoundingClientRect = () => span(log.getBoundingClientRect().top, 100);
+        const keep = battle.holdReadersPlace(log);
+        resize(now);
+        aboveTheLog += pushed;
+        battle.insertTurns(log, [turnOfLines(2, 31, 5)]);
+        keep();
+        expect(log.getBoundingClientRect().top).toBe(top);
+        expect(board.getBoundingClientRect().top - now)
+            .toBeGreaterThanOrEqual(Math.min(0, 60 - was));
+    });
 
     test('a reader of the turn so far keeps their place in the saved turn', () => {
         const log = laidOut(100);

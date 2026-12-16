@@ -2599,6 +2599,42 @@ if (typeof module !== 'undefined' && module.exports) {
     }
 
     /**
+     * The most the block can cover once the page has moved: its height, where
+     * it still stands some way down the window, since a page scrolled on takes
+     * it up to the top.
+     */
+    function pinnedFootAtTop() {
+        const foot = pinnedFoot();
+        return foot && Math.min(
+            foot, document.querySelector(PINNED_BLOCK).getBoundingClientRect().height
+        );
+    }
+
+    /** The map's panel, and the row it shares with the log (_arena.html). */
+    const BOARD_PANEL = '.battle-arena-panel';
+    const BOARD = '#battle-arena';
+    const BOARD_ROW = '.battle-layout';
+
+    /**
+     * How high in the window what a reader at the log's top has in front of
+     * them can begin, with the page where it is: the log's own heading, or the
+     * board beside it where that is higher. The board sticks under the pinned
+     * block only as far down as the row it shares with the log goes.
+     *
+     * @param {Element} log - #battle-log
+     * @returns {number}
+     */
+    function topBesideLog(log) {
+        const heading = log.parentElement.getBoundingClientRect().top;
+        const row = log.closest(BOARD_ROW);
+        const panel = row && row.querySelector(BOARD_PANEL);
+        const board = panel && panel.querySelector(BOARD);
+        if (!board || !sticks(panel)) { return heading; }
+        const reach = panel.getBoundingClientRect().bottom - board.getBoundingClientRect().top;
+        return Math.min(heading, row.getBoundingClientRect().bottom - reach);
+    }
+
+    /**
      * The line each log's reader was last left on, with how far the log and
      * the page were scrolled then: while neither has moved, they are still on
      * it, whatever else has come on the screen above it since.
@@ -2634,8 +2670,7 @@ if (typeof module !== 'undefined' && module.exports) {
         const page = scrollerOf(log);
         const wholePage = page === document.scrollingElement
             || page === document.documentElement;
-        const coveredTo = wholePage ? pinnedFoot : () => 0;
-        const foot = coveredTo();
+        const foot = wholePage ? pinnedFoot() : 0;
         const frame = wholePage
             ? { top: foot, bottom: root.innerHeight } : page.getBoundingClientRect();
         const box = log.getBoundingClientRect();
@@ -2663,21 +2698,22 @@ if (typeof module !== 'undefined' && module.exports) {
         const shown = {
             top: Math.max(box.top, frame.top), bottom: Math.min(box.bottom, frame.bottom),
         };
-        const read = held ? before : shown.top;
-        const besideBoard = atTop
-            && log.parentElement.getBoundingClientRect().top >= foot;
+        // A line held is in sight from its top, or from where that is cut off.
+        const read = held ? Math.max(before, shown.top) : shown.top;
+        const atHeading = atTop && log.parentElement.getBoundingClientRect().top >= foot;
+        const boardClear = atHeading && topBesideLog(log) >= foot;
         return () => {
             // Gone altogether, as when a restart empties the log: there is
             // no place left to keep.
             if (!find()) { return; }
-            const footNow = coveredTo();
+            const footNow = wholePage ? pinnedFootAtTop() : 0;
             const pinned = foot || footNow;
             // The browser holds a page with no pinned block still by itself.
             if (atTop && !pinned) { return; }
             log.scrollTop += place() - log.getBoundingClientRect().top - beforeInLog;
             if (pinned && shown.top < shown.bottom) {
                 keepClearOfTheBlock(
-                    log, page, footNow, { read, shown, before, place, besideBoard }
+                    log, page, footNow, { read, shown, before, place, atHeading, boardClear }
                 );
             } else if (topGone) {
                 page.scrollTop += place() - before - Math.max(0, footNow - foot);
@@ -2694,10 +2730,11 @@ if (typeof module !== 'undefined' && module.exports) {
      * their heights: at the same place in the window, or, where the block has
      * come down over that, lower by as much as brings it out.
      *
-     * The board stands beside the log, its top level with the log's heading.
-     * A reader at the log's top with both clear of the block keeps both, or a
+     * A reader at the log's top with its heading clear of the block keeps it
+     * so, and the board beside it (topBesideLog) if that was clear too, or a
      * block one line taller, for the next figure's longer name, would cover
-     * the board's edge. One further down the log keeps their line instead.
+     * the board's edge. Where either must come out, both do. One further down
+     * the log keeps their line instead.
      *
      * The page is moved as little as keeps the log's box around the lines that
      * were on the screen, and the box is scrolled to put them where they were.
@@ -2708,22 +2745,30 @@ if (typeof module !== 'undefined' && module.exports) {
      * @param {Element} page - what scrolls the log's box
      * @param {number} foot - how far down the window the block now reaches
      * @param {{read: number, shown: {top: number, bottom: number},
-     *     before: number, place: function(): number, besideBoard: boolean}}
-     *     reader - as it all stood before: where what must stay in sight
-     *     began and the part of the window the log showed in; the line held,
-     *     where it was and where it is; and whether they were at the log's
-     *     top, its heading and so the board beside it clear of the block
+     *     before: number, place: function(): number, atHeading: boolean,
+     *     boardClear: boolean}} reader - as it all stood before: where what
+     *     must stay in sight began and the part of the window the log showed
+     *     in; the line held, where it was and where it is; whether they were
+     *     at the log's top with its heading clear of the block; and whether
+     *     the board was clear of it then too
      */
     function keepClearOfTheBlock(
-        log, page, foot, { read, shown, before, place, besideBoard }
+        log, page, foot, { read, shown, before, place, atHeading, boardClear }
     ) {
         const { top, height } = log.getBoundingClientRect();
+        // How far above the log's box its heading begins, and the higher of
+        // that and the board.
+        const heading = top - log.parentElement.getBoundingClientRect().top;
+        const beside = atHeading ? top - topBesideLog(log) : heading;
+        let keptAbove = 0;
+        if (atHeading) { keptAbove = boardClear ? beside : heading; }
         // Brought out from behind the block, the log keeps its heading and
         // switches in sight if it had to move that far anyway.
-        const headed = foot + top - log.parentElement.getBoundingClientRect().top
-            + (besideBoard ? CLEARANCE : 0);
-        const clear = Math.max(foot, Math.min(top, headed));
-        const lower = read >= (besideBoard ? clear : foot) ? 0 : clear - read;
+        const clear = Math.max(
+            foot, Math.min(top, foot + beside + (atHeading ? CLEARANCE : 0))
+        );
+        const covered = read - keptAbove < foot;
+        const lower = covered ? Math.max(0, clear - read) : 0;
         const first = read + lower;
         const last = Math.min(shown.bottom + lower, first + height, root.innerHeight);
         const boxTop = Math.min(first, Math.max(top, last - height));
