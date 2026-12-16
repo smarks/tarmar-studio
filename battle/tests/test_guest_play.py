@@ -430,7 +430,9 @@ class GuestJourneyTest(GuestClientMixin):
             reverse("battle:setup-start", args=[draft.pk]), {"name": "Empty Seat"}
         )
         battle = Battle.objects.get(name="Empty Seat")
-        self.client.post(reverse("battle:start", args=[battle.pk]))
+        self.client.post(
+            reverse("battle:start", args=[battle.pk]), {"open_places": "1"}
+        )
         self.assertFalse(battle.combatants.filter(is_open_seat=True).exists())
 
 

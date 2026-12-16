@@ -958,6 +958,28 @@ def _render_spell_damage(*, aimed: bool) -> str:
     )
 
 
+def _render_armour_against_spells() -> str:
+    """Which damaging spells a target's armour helps against, from the engine's
+    own flag (#403): "Each target's stops come off Missile and Bolt; armour and
+    shields are no help against Ball, Fatigue or Wound. "."""
+    ignores_armour = {
+        _spell_kind(spell): spell.ignores_armour
+        for spell in SPELLS.values()
+        if spell.damage and not spell.heals
+    }
+    stopped = [kind for kind, ignores in ignores_armour.items() if not ignores]
+    unstopped = [kind for kind, ignores in ignores_armour.items() if ignores]
+    rules = []
+    if stopped:
+        named = listed_in_words(stopped, and_word=PROMPT_AND_WORD)
+        rules.append(f"each target's stops come off {named}")
+    if unstopped:
+        named = listed_in_words(unstopped, and_word=PROMPT_OR_WORD)
+        rules.append(f"armour and shields are no help against {named}")
+    sentence = "; ".join(rules)
+    return f"{sentence[:1].upper()}{sentence[1:]}. " if sentence else ""
+
+
 def _render_bursts() -> str:
     """Each kind of spell that strikes an area, from the engine's spells (#368)."""
     bursts = {
@@ -1009,13 +1031,13 @@ def _render_aimed_and_shared_spells_fragment() -> str:
     shield, heal = SPELLS["shield"], SPELLS["heal"]
     return (
         "### Aimed Spells, Heal and Shield\n"
-        f"The spells {_render_spell_damage(aimed=True)}: to Fatigue, less each "
-        "target's stops. "
+        f"The spells {_render_spell_damage(aimed=True)}: to Fatigue. "
+        f"{_render_armour_against_spells()}"
         f"Aimed, {AIM_DICE} ≤ the caster's DEX, at an enemy or any hex, they strike "
         "whoever is there when they land, friend or foe. "
         f"{_render_bursts()} {_render_plain_misses()}"
-        f"The spells {_render_spell_damage(aimed=False)}: no aim roll, and armour is "
-        "no help. These and True Magic workings go at a figure, never at a hex.\n"
+        f"The spells {_render_spell_damage(aimed=False)}: no aim roll. These and "
+        "True Magic workings go at a figure, never at a hex.\n"
         f"{heal.name} and {shield.name} go on the caster or a friend in an "
         "adjacent hex, conscious or not; if the friend has died or moved away by "
         "then, the action is lost but no mana is spent. If the caster falls "

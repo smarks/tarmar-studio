@@ -628,11 +628,21 @@
      * slower to answer than the poll's interval from ever arriving: on a
      * loaded machine a player stayed in the lobby of a battle that had
      * started (#210). So a poll reloads once, and stops.
+     *
+     * A page that can be the answer to a refused form passes its own address:
+     * reloading such an answer sends the form again, and a battle whose start
+     * had been refused began by itself once the lobby changed (#398). At its
+     * own address it reloads, which keeps the reader's place on the page.
      * @param {number} id
+     * @param {string} [address] - the page's own address
      */
-    function reloadFromPoll(id) {
+    function reloadFromPoll(id, address) {
         stopPagePoll(id);
-        pageNavigation.reload();
+        if (address && address !== root.location.pathname) {
+            pageNavigation.go(address);
+        } else {
+            pageNavigation.reload();
+        }
     }
 
     /** Stop every poll started through startPagePoll. */

@@ -1641,6 +1641,27 @@ def lobby_blocked_line(blocking: list[BattleCombatant]) -> str:
     return with_bold_names(sentence, [figure.display_name for figure in blocking])
 
 
+def start_question(open_places: int) -> tuple[str, str]:
+    """What the lobby asks before a start that would remove open places (#398).
+
+    Args:
+        open_places: How many places nobody has taken.
+
+    Returns:
+        The question and the words of the button that goes ahead, from
+        ``[lobby] start_open_*``; two empty strings when every place is taken.
+    """
+    if not open_places:
+        return "", ""
+    lobby_words = words().lobby
+    if open_places == 1:
+        return lobby_words.start_open_one, lobby_words.start_open_one_button
+    return (
+        lobby_words.start_open_many.format(count=open_places),
+        lobby_words.start_open_many_button,
+    )
+
+
 def seat_hand_offs(battle, combatant, actor: Actor) -> dict[str, str]:
     """The take-seat and return-seat endpoints this viewer may use (#853).
 
@@ -2473,6 +2494,13 @@ class BattleDetailView(
             # Places whose characters have died since they were taken hold
             # the start; the lobby names them in one configured sentence.
             context["blocked_line"] = lobby_blocked_line(dead_seats(battle))
+            # What starting now would cost (#398): the places still open.
+            context["open_places"] = sum(
+                seat["kind"] == "open" for seat in context["seats"]
+            )
+            context["start_question"], context["start_question_button"] = (
+                start_question(context["open_places"])
+            )
             context["archetypes"] = ARCHETYPES
             # What a claim may bring (#270): your own living, undeleted
             # characters — the same chokepoint claim_seat enforces — a page
@@ -2970,7 +2998,11 @@ def battle_rename(request, pk):
 @require_POST
 @internal_errors_logged()
 def battle_start(request, pk):
-    """Close the lobby and start the battle: its DM or its maker (#305)."""
+    """Close the lobby and start the battle: its DM or its maker (#305).
+
+    The start removes every open place, so the form posts how many the page
+    showed, and the start is refused if more are open now (#398).
+    """
     actor, battle = _actor_and_readable_battle(request, pk)
     if not can_control(actor, battle):
         return _detail_with_error(
@@ -2979,8 +3011,12 @@ def battle_start(request, pk):
             refusal_words().views.start_denied,
             status=403,
         )
+    open_places = request.POST.get("open_places", "")
     try:
-        start_battle(battle.pk)
+        start_battle(
+            battle.pk,
+            open_places_seen=int(open_places) if open_places.isdecimal() else 0,
+        )
     except BattleRefusal as start_error:
         return _detail_with_error(request, battle, str(start_error))
     return redirect("battle:detail", pk=pk)

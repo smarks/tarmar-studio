@@ -349,6 +349,15 @@ aim_board = "Aim {spell}: the arrow keys move between hexes, Enter aims, Escape 
 aim_hex = "Aim {at}. {strikes}"
 aim_figure = "Aim at {name}, in {hex}. {strikes}"
 aim_step = "Move the aim 1 hex {direction}"
+# Beside "Take this action" while it cannot be pressed (tarmar-studio #401):
+# nothing chosen; the spells open and none chosen; a working whose figure is
+# still to be named; a spell that costs {owed} more mana than the caster has,
+# until an amount to borrow is pressed; and one whose pushed amount is gone.
+needs_action = "Choose an action first."
+needs_spell = "Choose a spell first."
+needs_target = "Choose its target first."
+needs_mana = "You are {owed} mana short. Press how much to borrow first."
+needs_push = "Choose how much more mana to push first."
 push_label = "Push more mana:"
 push_label_channel = "Push more mana (Channel {channel}):"
 # The push control's first button: the cast with nothing pushed.
@@ -418,6 +427,8 @@ shift_gone = "The battle has changed, and you can no longer move to the hex you 
 shift_target_lost = "{name} is not beside the hex you would move to, so {spell} needs another target."
 shift_hex_lost = "{spell} cannot be aimed at that hex from the one you would move to."
 confirm = "Take this action"
+# The same button while the move is on its way.
+confirm_busy = "Sending your move"
 # The way to the action menu of {name}, the figure the battle waits on, for the
 # person playing it: the button shown while the menu is off the screen, and
 # what the Advance button does when it says the battle waits on them.
@@ -1252,6 +1263,13 @@ lede_full = "Every place is taken. You can watch the battle from here once it st
 # the figures, each in bold.
 blocked_one = "The battle cannot start while {names} holds its place: that character has died since taking it. Release the place to start."
 blocked_many = "The battle cannot start while {names} hold their places: those characters have died since taking them. Release the places to start."
+# Asked before a start while places are still open, since the start removes
+# them (tarmar-studio #398): one open, then {count} of them, each with the
+# words of the button that goes ahead.
+start_open_one = "One place is still open. If you start now it is removed, and nobody can take it once the battle has begun."
+start_open_one_button = "Start without it"
+start_open_many = "{count} places are still open. If you start now they are removed, and nobody can take them once the battle has begun."
+start_open_many_button = "Start without them"
 # Taking an open place, and giving it up.
 take_place = "Take this place"
 joins_as_it_stands = "Joins as it stands right now — give up the place and take it again to bring later edits."

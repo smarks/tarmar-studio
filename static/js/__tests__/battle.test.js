@@ -240,6 +240,250 @@ describe('renderArena', () => {
     });
 });
 
+/** A pause on the viewer's own figure, with one plain option to choose. */
+function ownPause(overrides = {}) {
+    return {
+        combatant_id: 1, turn: 3, display_name: 'Kestra Duskmere', player: 'playeruser',
+        is_you: true,
+        candidates: [{ letter: 'a', rules_letter: 'a', name: 'MOVE', score: 0.5,
+            rationale: 'Close the gap', target_id: 2, spell_key: '' }],
+        ...overrides,
+    };
+}
+
+describe('your own figures on the board (#399)', () => {
+    const YOURS = { combatant_id: 1, is_you: true, control_mode: 'manual' };
+    const THE_AI = { combatant_id: 2, you_decide: true, control_mode: 'automatic' };
+
+    function drawn(combatants, yours) {
+        document.body.innerHTML = '<svg id="arena"></svg>';
+        const svg = document.getElementById('arena');
+        battle.renderArena(svg, sampleState(combatants), null, true, null, yours);
+        return (id) => svg.querySelector(`[data-combatant="${id}"]`);
+    }
+
+    const fillOf = (token) => token.querySelector('circle').getAttribute('fill');
+    const two = (first = {}) => [
+        sampleCombatant({ combatant_id: 1, ...first }),
+        sampleCombatant({ combatant_id: 2, q: 1, r: 0 }),
+    ];
+
+    test('yours are the seats you hold and the figures you play by hand', () => {
+        const yours = battle.viewersFigures([
+            YOURS, THE_AI,
+            { combatant_id: 3, you_decide: true, control_mode: 'manual' },
+            { combatant_id: 4, is_you: true, control_mode: 'automatic' },
+            { combatant_id: 5, player: 'sam', control_mode: 'manual' },
+        ], null);
+        expect(Array.from(yours.ids)).toEqual(['1', '3', '4']);
+        expect(yours.moving).toBeNull();
+    });
+
+    test('the one to move is marked only when the move is yours', () => {
+        expect(battle.viewersFigures([YOURS], { combatant_id: 1, is_you: true }).moving)
+            .toBe('1');
+        expect(battle.viewersFigures([YOURS], { combatant_id: 2, is_you: false }).moving)
+            .toBeNull();
+    });
+
+    test('yours has a colour and a ring nobody else has', () => {
+        const token = drawn(two(), battle.viewersFigures([YOURS, THE_AI], null));
+        expect(fillOf(token(1))).toBe(battle.OWN_COLOUR);
+        expect(token(1).classList).toContain('is-yours');
+        expect(token(1).querySelectorAll('.own-ring')).toHaveLength(1);
+        expect(token(1).querySelector('.own-turn')).toBeNull();
+        expect(fillOf(token(2))).toBe('#4a6da7');
+        expect(token(2).classList).not.toContain('is-yours');
+        expect(token(2).querySelector('.own-ring')).toBeNull();
+    });
+
+    test('with several of yours, the one whose move it is has its centre filled', () => {
+        const token = drawn(two(), battle.viewersFigures(
+            [YOURS, { ...YOURS, combatant_id: 2 }], { combatant_id: 2, is_you: true }
+        ));
+        expect(token(1).querySelector('.own-turn')).toBeNull();
+        expect(token(2).querySelectorAll('.own-turn')).toHaveLength(1);
+    });
+
+    test('in a team yours keeps the team\'s colour and wears the ring', () => {
+        const token = drawn(two({ team: 'Red' }), battle.viewersFigures([YOURS], null));
+        expect(fillOf(token(1))).toBe(battle.teamTint(['Red'], 'Red'));
+        expect(token(1).querySelectorAll('.own-ring')).toHaveLength(1);
+    });
+
+    test('fallen, yours is grey and still wears the ring', () => {
+        const token = drawn(
+            two({ conscious: false }), battle.viewersFigures([YOURS], null)
+        );
+        expect(fillOf(token(1))).toBe('#777');
+        expect(token(1).querySelectorAll('.own-ring')).toHaveLength(1);
+    });
+
+    test('fallen, the whole of a figure that fills several hexes is grey', () => {
+        const token = drawn(
+            two({ alive: false, footprint: [[0, 0], [0, 1]] }),
+            battle.viewersFigures([YOURS], null)
+        );
+        const hexes = Array.from(token(1).querySelectorAll('.footprint-hex'));
+        expect(hexes.map((hex) => hex.getAttribute('fill'))).toEqual(['#777', '#777']);
+    });
+
+    test('your card wears the mark its token does, and no other card has one', () => {
+        document.body.innerHTML = '<div id="roster"></div>';
+        const roster = document.getElementById('roster');
+        const seats = {
+            1: { ...YOURS, control_line: 'Manual', own_control_line: 'Manual, by you' },
+            2: { ...THE_AI, control_line: 'Automatic' },
+        };
+        const markOf = (id) => roster.querySelector(`[data-combatant="${id}"] .own-mark`);
+        battle.renderRoster(roster, sampleState(two()), undefined, seats);
+        // #b3202a, as the style gives it back.
+        expect(battle.OWN_COLOUR).toBe('#b3202a');
+        expect(markOf(1).style.color).toBe('rgb(179, 32, 42)');
+        expect(markOf(1).parentElement.textContent).toBe('Manual, by you');
+        expect(markOf(2)).toBeNull();
+        battle.renderRoster(roster, sampleState(two({ team: 'Red' })), undefined, seats, undefined, PANEL_WORDS);
+        expect(markOf(1).style.color)
+            .toBe('rgb(201, 111, 42)');
+        expect(battle.teamTint(['Red'], 'Red')).toBe('#c96f2a');
+    });
+
+    test('the battle page marks them from its own seats and pause', () => {
+        const panel = mountPage(ownPause(), [YOURS]);
+        expect(panel).not.toBeNull();
+        const token = document.querySelector('#battle-arena [data-combatant="1"]');
+        expect(token.classList).toContain('is-yours');
+        expect(token.querySelector('.own-turn')).not.toBeNull();
+    });
+});
+
+describe('what "Take this action" waits for (#401)', () => {
+    const needs = (panel) => panel.querySelector('.turn-needs');
+
+    /** The line while the button cannot be pressed, read with the button. */
+    function expectNeed(panel, text) {
+        expect(needs(panel).textContent).toBe(text);
+        expect(needs(panel).classList).not.toContain('is-met');
+        const confirm = panel.querySelector('.turn-confirm');
+        expect(confirm.disabled).toBe(true);
+        expect(confirm.getAttribute('aria-describedby').split(' ')).toContain(needs(panel).id);
+    }
+
+    function expectMet(panel) {
+        const confirm = panel.querySelector('.turn-confirm');
+        expect(confirm.disabled).toBe(false);
+        expect(needs(panel) === null || needs(panel).classList.contains('is-met')).toBe(true);
+        expect(confirm.getAttribute('aria-describedby') || '').not.toContain('turn-needs');
+    }
+
+    function drawnPanel(pending, options) {
+        document.body.innerHTML = '<div id="turn-panel"></div>';
+        const panel = document.getElementById('turn-panel');
+        battle.renderTurnPanel(panel, pending, { words: PANEL_WORDS, ...options });
+        return panel;
+    }
+
+    const borrowed = (amount, index) => ({
+        letter: 'r', rules_letter: 'r', name: 'CAST SPELL Bolt', score: index, rationale: '',
+        target_id: 9, spell_key: 'bolt', borrow: true, borrowed: amount, cost: '',
+    });
+    const boltMagic = {
+        pool_label: 'Mana', pool: 1, max_pool: 10,
+        casts: castsFrom([{ key: 'bolt', target_id: 9, name: 'Bolt', cost: '', note: '',
+            castable: false, reason: 'short', channel: null, borrowable: true, shortfall: 2 }]),
+    };
+    const boltPending = () => ownPause({
+        candidates: [borrowed(4, 0), borrowed(2, 1)], magic: boltMagic,
+    });
+    const boltOpen = () => ({
+        castPick: openAt('recipe-bolt', { target: 'bolt\u00009' }), castOpen: true,
+    });
+
+    test('an action, until one is chosen', () => {
+        expectNeed(drawnPanel(ownPause(), { selectedIndex: null }), 'turn_panel.needs_action');
+        expectMet(drawnPanel(ownPause(), { selectedIndex: 0 }));
+    });
+
+    test('a spell, while the spells are open and none is', () => {
+        expectNeed(
+            drawnPanel(boltPending(), { selectedIndex: null, castOpen: true }),
+            'turn_panel.needs_spell'
+        );
+    });
+
+    test('the mana to borrow, the least that would pay for it', () => {
+        expectNeed(
+            drawnPanel(boltPending(), { ...boltOpen(), selectedIndex: null }),
+            'turn_panel.needs_mana 2'
+        );
+        expectMet(drawnPanel(boltPending(), { ...boltOpen(), selectedIndex: 1 }));
+    });
+
+    test('nothing while the move is on its way, which the button says itself', () => {
+        const panel = drawnPanel(ownPause(), { selectedIndex: 0, busy: true });
+        const confirm = panel.querySelector('.turn-confirm');
+        expect(confirm.disabled).toBe(true);
+        expect(confirm.textContent).toBe('turn_panel.confirm_busy');
+        expect(needs(panel).classList).toContain('is-met');
+        expect(needs(panel).getAttribute('aria-hidden')).toBe('true');
+    });
+
+    test('a half-made spell gone from a menu with none leaves an action to choose', () => {
+        expectNeed(
+            drawnPanel(ownPause(), { selectedIndex: null, castOpen: true, castLost: 'Gone.' }),
+            'turn_panel.needs_action'
+        );
+    });
+
+    test('a spell with a plain cast chosen keeps the line its room', () => {
+        const pending = ownPause({
+            candidates: [{ letter: 'r', rules_letter: 'r', name: 'CAST SPELL Shield', score: 1,
+                rationale: '', target_id: null, spell_key: 'shield', cost: '' }],
+            magic: { pool_label: 'Mana', pool: 1, max_pool: 10, casts: castsFrom([
+                { key: 'shield', target_id: null, name: 'Shield', cost: '', note: '',
+                    castable: true, reason: '', channel: null },
+            ]) },
+        });
+        const panel = drawnPanel(pending, { selectedIndex: 0, castOpen: true });
+        expectMet(panel);
+        expect(needs(panel)).not.toBeNull();
+    });
+
+    test('a spell with no target has the one line that says so, not two', () => {
+        const panel = drawnPanel(boltPending(), {
+            selectedIndex: null, castOpen: true, castPick: openAt('recipe-bolt'),
+        });
+        expect(needs(panel)).toBeNull();
+        expect(panel.querySelector('.turn-cast-note').textContent).toBe('turn_panel.pick_target');
+        expect(panel.querySelector('.turn-confirm').getAttribute('aria-describedby'))
+            .toBe('turn-cast-said');
+    });
+
+    /** A working at one tier that may go on either of two figures. */
+    function craftPending(borrowing) {
+        const row = (target) => ({ key: 'ward', effect: 'ward', effect_label: 'Ward', tier: 1,
+            target_id: target, cost: '', note: '', castable: !borrowing, reason: 'short' });
+        return ownPause({
+            candidates: [7, 8].map((target) => ({
+                letter: 'r', rules_letter: 'r', name: 'CRAFT', score: 0, rationale: '',
+                target_id: target, target_name: `Figure ${target}`, spell_key: 'ward', cost: '',
+                ...(borrowing ? { borrow: true, borrowed: 3 } : {}),
+            })),
+            magic: { pool_label: 'Mana', pool: 1, max_pool: 10, casts: [],
+                craft: { skill: 1, tier_cap: null, granted: [], workings: [row(7), row(8)] } },
+        });
+    }
+
+    test('whom a working is for, and then the mana to borrow for it', () => {
+        const open = (craftPick, borrowing) => drawnPanel(
+            craftPending(borrowing), { selectedIndex: null, castOpen: true, craftPick }
+        );
+        expectNeed(open({ working: 'ward', row: null }, false), 'turn_panel.needs_target');
+        expectNeed(open({ working: 'ward', row: 'ward\u00007' }, true), 'turn_panel.needs_mana 3');
+        expectMet(drawnPanel(craftPending(true), { selectedIndex: 0, castOpen: true }));
+    });
+});
+
 describe('ground weapons (#878)', () => {
     test('each hex with a weapon lying in it is drawn and named', () => {
         document.body.innerHTML = '<svg id="arena"></svg>';
@@ -3514,7 +3758,7 @@ describe('the wizard cast flow (#250)', () => {
 });
 
 /** The battle page around a pending menu, its act endpoint answering. */
-function mountPage(pending) {
+function mountPage(pending, seats = []) {
     document.body.innerHTML = `
         <strong id="battle-status">Awaiting players</strong>
         <span id="battle-turn">1</span>
@@ -3526,7 +3770,7 @@ function mountPage(pending) {
              data-state-url="/tarmar/battles/1/state/"
             ></div>
         <script id="battle-view" type="application/json">${JSON.stringify(sampleState([sampleCombatant()]))}</script>
-        <script id="battle-seats" type="application/json">[]</script>
+        <script id="battle-seats" type="application/json">${JSON.stringify(seats)}</script>
         <script id="battle-pending" type="application/json">${JSON.stringify(pending)}</script>
         <script id="battle-turn-panel-words" type="application/json">${JSON.stringify(PANEL_WORDS)}</script>
     `;
@@ -6750,6 +6994,41 @@ describe('a poll that reloads asks once (#210)', () => {
         }
     });
 
+    // The page may be the answer to a refused start, which a reload would
+    // send again (#398).
+    test('a lobby shown at another address goes to the battle\'s own', async () => {
+        jest.useFakeTimers();
+        try {
+            mountLobby();
+            document.getElementById('battle-lobby').dataset.pageUrl = '/tarmar/battles/1/';
+            global.fetch = jest.fn().mockResolvedValue(started);
+            battle.initLobbyPage();
+
+            await jest.advanceTimersByTimeAsync(polls(3));
+            expect(pageNavigation.go.mock.calls).toEqual([['/tarmar/battles/1/']]);
+            expect(pageNavigation.reload).not.toHaveBeenCalled();
+            expect(global.fetch).toHaveBeenCalledTimes(1);
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+
+    test('a lobby at its own address reloads, which keeps the reader\'s place', async () => {
+        jest.useFakeTimers();
+        try {
+            mountLobby();
+            document.getElementById('battle-lobby').dataset.pageUrl = window.location.pathname;
+            global.fetch = jest.fn().mockResolvedValue(started);
+            battle.initLobbyPage();
+
+            await jest.advanceTimersByTimeAsync(polls(1));
+            expect(pageNavigation.reload).toHaveBeenCalledTimes(1);
+            expect(pageNavigation.go).not.toHaveBeenCalled();
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+
     test('an answer that lands after the lobby reloaded asks for nothing', async () => {
         jest.useFakeTimers();
         try {
@@ -7002,8 +7281,13 @@ describe('the turn panel writes only the server\'s words (#94)', () => {
         ].map(([pick, destination]) => battle.castStillHeld(PANEL_WORDS, engaged, {
             ...half, pick, destination,
         }).castLost));
+        // While a move is on its way the button says so (#401).
+        const sending = document.createElement('div');
+        battle.renderTurnPanel(sending, choosing(moves), {
+            words: PANEL_WORDS, selectedIndex: 0, busy: true,
+        });
         const words = [
-            drawn, seen(arena), seen(roster), ...pressing, ...waysBack,
+            drawn, seen(sending), seen(arena), seen(roster), ...pressing, ...waysBack,
             seen(aimed.arena), seen(aimed.bar), backToCast, ...lost,
         ].join('\n');
         Object.keys(PANEL_WORDS).forEach((key) => {
@@ -7706,7 +7990,7 @@ describe('aiming a spell (#365, #368)', () => {
             return by && document.getElementById(by).textContent;
         };
         expect(status.textContent).toBe('');
-        expect(described()).toBeNull();
+        expect(described()).toBe('turn_panel.needs_spell');
         openSpell(panel, 'Ball');
         expect(status.textContent).toBe('turn_panel.pick_aim');
         targets(panel)[0].click();
@@ -8462,6 +8746,32 @@ describe('a half-made cast when the battle changes (#365)', () => {
         expect(pressed(panel)).toEqual(['hex 0,1']);
         expect(line()).toContain('turn_panel.aimed_hex at 0,1');
         expect(confirm(panel).disabled).toBe(true);
+        // What to press is said, and there to be pressed (#401).
+        expect(panel.querySelector('.turn-needs').textContent).toBe('turn_panel.needs_push');
+        expect(document.getElementById('cast-status').textContent)
+            .toContain('turn_panel.needs_push');
+        const amounts = panel.querySelectorAll('.turn-push-amount');
+        expect(Array.from(amounts, (button) => button.textContent))
+            .toEqual(['turn_panel.push_none']);
+        amounts[0].click();
+        expect(confirm(panel).disabled).toBe(false);
+        expect(lost(panel)).toEqual([]);
+    });
+
+    test('a spell waiting for its mana is chosen once the pool pays for it', async () => {
+        const { panel, clickHex } = mountAiming({ change: (pending) => {
+            pending.candidates.filter(({ spell_key: key }) => key === 'ball').forEach((option) => {
+                option.borrow = true;
+                option.borrowed = 2;
+            });
+        } });
+        openSpell(panel, 'Ball');
+        clickHex(0, 1);
+        expect(confirm(panel).disabled).toBe(true);
+        expect(panel.querySelector('.turn-needs').textContent).toBe('turn_panel.needs_mana 2');
+        await moveOn(aimPending());
+        expect(pressed(panel)).toContain('hex 0,1');
+        expect(confirm(panel).disabled).toBe(false);
     });
 
     test('it waits while somebody else is awaited', async () => {

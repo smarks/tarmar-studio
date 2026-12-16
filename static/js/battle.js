@@ -114,6 +114,58 @@ if (typeof module !== 'undefined' && module.exports) {
         '#3f7cac', // steel blue
     ];
 
+    // The viewer's own figures in a fight with no teams (#399): away from the
+    // character blue, the beast brown and every team tint above.
+    const OWN_COLOUR = '#b3202a';
+    const CHARACTER_COLOUR = '#4a6da7';
+    const BEAST_COLOUR = '#8a5a2b';
+    const FALLEN_COLOUR = '#777';
+
+    /**
+     * Whether the viewer plays this figure: the seat they hold, which the AI
+     * may be playing for them (#252), or a figure they are asked about by
+     * hand. Whoever runs the battle *would* decide for an automatic figure if
+     * it went manual, which is not the same as playing it.
+     *
+     * @param {object|undefined} seat - the figure's seat summary
+     * @returns {boolean}
+     */
+    function viewerPlays(seat) {
+        return Boolean(seat) && Boolean(
+            seat.is_you || (seat.you_decide && seat.control_mode === 'manual')
+        );
+    }
+
+    /**
+     * The figures the board marks as the viewer's (#399).
+     *
+     * @param {Array<object>} seats - the seat summaries
+     * @param {object|null} pending - the pause, if the battle waits on a move
+     * @returns {{ids: Set<string>, moving: string|null}} their ids, and the
+     *     one whose move it is, if the viewer makes it
+     */
+    function viewersFigures(seats, pending) {
+        return {
+            ids: new Set((seats || []).filter(viewerPlays)
+                .map((seat) => String(seat.combatant_id))),
+            moving: pending && pending.is_you ? String(pending.combatant_id) : null,
+        };
+    }
+
+    /** Whether a figure is dead or unconscious. */
+    const isFallen = (combatant) => !combatant.alive || !combatant.conscious;
+
+    /**
+     * A figure's colour: grey once it has fallen, and until then its team's,
+     * or else whose or what it is.
+     */
+    function figureColour(teamOrder, combatant, isYours) {
+        if (isFallen(combatant)) { return FALLEN_COLOUR; }
+        return teamTint(teamOrder, combatant.team)
+            || (isYours && OWN_COLOUR)
+            || (combatant.is_beast ? BEAST_COLOUR : CHARACTER_COLOUR);
+    }
+
     /** Teams in this view, in order of first appearance in the roster. */
     function teamOrderOf(view) {
         const order = [];
@@ -156,7 +208,7 @@ if (typeof module !== 'undefined' && module.exports) {
      * :func:`renderAim` reads it. With both, one of the two is ``marksOnly``:
      * what is chosen of it shows, and nothing of it can be pressed or focused.
      */
-    function renderArena(svg, view, picker, showDead = false, aim = null) {
+    function renderArena(svg, view, picker, showDead = false, aim = null, yours = null) {
         svg.textContent = '';
         // A picture has no parts to a screen reader, so a board with
         // buttons on it is a group.
@@ -182,15 +234,15 @@ if (typeof module !== 'undefined' && module.exports) {
         const dead = combatants.filter((combatant) => !combatant.alive);
         const living = combatants.filter((combatant) => combatant.alive);
         (showDead ? dead : []).concat(living).forEach((combatant) => {
-            const isDown = !combatant.alive || !combatant.conscious;
+            const isDown = isFallen(combatant);
             const { x, y } = axialToPixel(combatant.q, combatant.r, orientation);
-            // A teamed combatant wears its team's tint (#275); the free
-            // pool keeps the historic character blue and beast brown.
-            const bodyColour = teamTint(teamOrder, combatant.team)
-                || (combatant.is_beast ? '#8a5a2b' : '#4a6da7');
+            const figureId = String(combatant.combatant_id);
+            const isYours = Boolean(yours && yours.ids.has(figureId));
+            const bodyColour = figureColour(teamOrder, combatant, isYours);
             const group = svgElement('g', {
                 class: `arena-combatant${isDown ? ' is-down' : ''}`
                     + (combatant.is_beast ? ' is-beast' : '')
+                    + (isYours ? ' is-yours' : '')
                     // Only a figure this viewer may read is offered as a
                     // target for the click that opens its panel (#302).
                     + (combatant.detail ? ' is-selectable' : ''),
@@ -235,9 +287,24 @@ if (typeof module !== 'undefined' && module.exports) {
             }));
             group.appendChild(svgElement('circle', {
                 cx: x, cy: y, r: HEX_SIZE * 0.5,
-                fill: isDown ? '#777' : bodyColour,
+                fill: bodyColour,
                 stroke: '#222', 'stroke-width': '0.5',
             }));
+            // Yours wear a white ring, whatever the colour says (#399), and
+            // the one whose move it is has its centre filled.
+            if (isYours) {
+                group.appendChild(svgElement('circle', {
+                    class: 'own-ring',
+                    cx: x, cy: y, r: HEX_SIZE * 0.34,
+                    fill: 'none', stroke: '#fff', 'stroke-width': '0.9',
+                }));
+            }
+            if (yours && yours.moving === figureId) {
+                group.appendChild(svgElement('circle', {
+                    class: 'own-turn',
+                    cx: x, cy: y, r: HEX_SIZE * 0.17, fill: '#fff',
+                }));
+            }
             group.appendChild(Object.assign(svgElement('text', {
                 x, y: y - HEX_SIZE * 0.85,
                 'text-anchor': 'middle',
@@ -990,12 +1057,14 @@ if (typeof module !== 'undefined' && module.exports) {
     function drawRoster(container, view, renameOptions, seatMap, openDetail, panelWords) {
         container.textContent = '';
         const teamOrder = teamOrderOf(view);
+        const cardOf = (combatant) => combatantCard(
+            combatant, renameOptions, seatMap, openDetail, panelWords,
+            figureColour(teamOrder, combatant, true)
+        );
         if (!teamOrder.length) {
             // Free-for-all: the flat roster, exactly as before teams.
             (view.combatants || []).forEach((combatant) => {
-                container.appendChild(
-                    combatantCard(combatant, renameOptions, seatMap, openDetail, panelWords)
-                );
+                container.appendChild(cardOf(combatant));
             });
             return;
         }
@@ -1031,9 +1100,7 @@ if (typeof module !== 'undefined' && module.exports) {
             head.appendChild(document.createTextNode(group.team));
             container.appendChild(head);
             group.combatants.forEach((combatant) => {
-                container.appendChild(
-                    combatantCard(combatant, renameOptions, seatMap, openDetail, panelWords)
-                );
+                container.appendChild(cardOf(combatant));
             });
         });
     }
@@ -1104,8 +1171,13 @@ if (typeof module !== 'undefined' && module.exports) {
      */
     const STANDING_MAGIC = ['runaway', 'contest', 'crafting'];
 
-    /** One roster card (see renderRoster, which owns the grouping). */
-    function combatantCard(combatant, renameOptions, seatMap, openDetail, panelWords) {
+    /**
+     * One roster card (see renderRoster, which owns the grouping).
+     * ``ownColour`` is the figure's on the board if the viewer plays it.
+     */
+    function combatantCard(
+        combatant, renameOptions, seatMap, openDetail, panelWords, ownColour
+    ) {
         const card = document.createElement('div');
         card.className = 'combatant-card'
             + (combatant.alive && combatant.conscious ? '' : ' is-down');
@@ -1158,18 +1230,22 @@ if (typeof module !== 'undefined' && module.exports) {
                 controller.textContent = seat.is_you
                     ? 'Played by you'
                     : `Played by ${seat.player}`;
-            } else if (seat.is_you || (seat.you_decide
-                    && seat.control_mode === 'manual')) {
-                // "You" only where it is true: the seat you sit in, which
-                // the AI may be playing for you (#252), or a figure you are
-                // asked about by hand. Whoever runs the battle *would*
-                // decide for an automatic figure if it went manual, which
-                // is not the same as playing it. The server's words for it
+            } else if (viewerPlays(seat)) {
+                // "You" only where it is true. The server's words for it
                 // (issue #136); a payload from before them shows the line
                 // it carries.
                 controller.textContent = seat.own_control_line || seat.control_line;
             } else {
                 controller.textContent = seat.control_line;
+            }
+            if (viewerPlays(seat)) {
+                // The mark the figure wears on the board (#399), which the
+                // line beside it says in words.
+                const mark = document.createElement('span');
+                mark.className = 'own-mark';
+                mark.setAttribute('aria-hidden', 'true');
+                mark.style.color = ownColour;
+                controller.prepend(mark);
             }
             card.appendChild(controller);
         }
@@ -2087,7 +2163,12 @@ if (typeof module !== 'undefined' && module.exports) {
             sameHex(entry.hex, pick.at) && entry.target_id === offer.target.target_id
         )) ? pick.at : null;
         const castPick = { ...pick, at };
-        if (!cast) { return { castPick, selectedIndex: null, castLost: '' }; }
+        if (!cast) {
+            // Aimed, and waiting for its mana to be borrowed: if the pool now
+            // pays for it, it is chosen, as naming the target would choose it.
+            const paid = offer && offer.plain;
+            return { castPick, selectedIndex: paid ? paid.index : null, castLost: '' };
+        }
         const entry = paidAlike(offer, cast);
         return {
             castPick,
@@ -2385,7 +2466,9 @@ if (typeof module !== 'undefined' && module.exports) {
         if (offer) {
             // The AI picked a figure; a hex in its place is the player's own.
             const tagged = pick.hex ? -1 : aiPick;
-            if (offer.pushes.length) {
+            // With no amount picked, as when the one picked is gone from the
+            // menu, the control is there to pick even if "None" is all it has.
+            if (offer.pushes.length || (offer.plain && opts.selectedIndex == null)) {
                 controls.appendChild(buildPushControl(
                     words, { name: spell.name, channel: offer.target.channel },
                     offer.plain, offer.pushes, tagged, opts
@@ -2926,6 +3009,41 @@ if (typeof module !== 'undefined' && module.exports) {
         return line;
     }
 
+    /**
+     * What "Take this action" waits for while it cannot be pressed (#401), in
+     * every case the open spell's own line (:func:`castNoteOf`) leaves out.
+     * While a move is on its way the button says so itself.
+     *
+     * With the action chosen the line is met: unseen and unread, it keeps its
+     * room, so that choosing does not move what is under the pointer.
+     *
+     * @param {Object<string, string>} words - the panel's words (#94)
+     * @param {{rows: Array, pick: object}} casting - :func:`castRows` and
+     *     :func:`castPickOf`
+     * @param {object} crafts - the menu's workings (:func:`splitCastCandidates`)
+     * @param {boolean} staged - whether the spells are open
+     * @param {object} opts - the panel's options
+     * @returns {{text: string, met: boolean}}
+     */
+    function needsOf(words, { rows, pick }, crafts, staged, opts) {
+        const met = opts.selectedIndex != null;
+        const line = (text) => ({ text, met });
+        const toBorrow = (copies) => line(filledWords(words.needs_mana, {
+            owed: Math.min(...copies.map(({ candidate }) => candidate.borrowed)),
+        }));
+        const row = staged && rows.find(({ key }) => key === pick.row);
+        const offer = row && (pick.target || pick.hex) ? offerOf(row, pick) : undefined;
+        if (offer && offer.plain) { return line(filledWords(words.needs_push)); }
+        if (offer && offer.borrows.length) { return toBorrow(offer.borrows); }
+        const craft = craftPickOf(everyCasting(crafts), opts);
+        if (staged && craft.working) {
+            const copies = (craft.row && crafts.borrows.get(craft.row)) || [];
+            return copies.length
+                ? toBorrow(copies) : line(filledWords(words.needs_target));
+        }
+        return line(filledWords(staged ? words.needs_spell : words.needs_action));
+    }
+
     /** What of a half-made cast no longer holds (:func:`castStillHeld`). */
     function castLostLine(lost) {
         const line = document.createElement('p');
@@ -3409,7 +3527,7 @@ if (typeof module !== 'undefined' && module.exports) {
         confirm.type = 'button';
         confirm.className = 'battle-button battle-button-primary turn-confirm';
         confirm.dataset.focusKey = 'confirm';
-        confirm.textContent = filledWords(words.confirm);
+        confirm.textContent = filledWords(opts.busy ? words.confirm_busy : words.confirm);
         confirm.disabled = opts.selectedIndex == null || Boolean(opts.busy);
         confirm.addEventListener('click', () => {
             if (opts.onConfirm && opts.selectedIndex != null) {
@@ -3433,17 +3551,39 @@ if (typeof module !== 'undefined' && module.exports) {
         const selected = opts.selectedIndex == null
             ? null : pending.candidates[opts.selectedIndex];
         const placing = openRow ? shiftsOf(openRow, casting.pick) : selected;
-        if (placing && (placing.destinations || []).length
-                && (opts.destination || !aiming || opts.pickingShift)) {
+        const placed = Boolean(placing && (placing.destinations || []).length
+            && (opts.destination || !aiming || opts.pickingShift));
+        if (placed) {
             footer.appendChild(buildDestinationNote(placing, opts));
         }
         const said = castWords(
             opts.castLost || '', castNote, longestNotes(words, aiming)
         );
+        const describedBy = [];
         if (said) {
             said.lastChild.id = CAST_SAID_ID;
-            confirm.setAttribute('aria-describedby', CAST_SAID_ID);
+            describedBy.push(CAST_SAID_ID);
             footer.appendChild(said);
+        }
+        // The open spell's line says what it needs until it has a target, and
+        // an option's instruction takes the met line's room.
+        const needs = castNote && opts.selectedIndex == null
+            && !casting.pick.target && !casting.pick.hex ? null
+            : needsOf(words, casting, crafts, Boolean(castable && opts.castOpen), opts);
+        if (needs && !(needs.met && (placed || said))) {
+            const line = document.createElement('p');
+            line.className = 'turn-needs' + (needs.met ? ' is-met' : '');
+            line.id = NEEDS_ID;
+            line.textContent = needs.text;
+            if (needs.met) {
+                line.setAttribute('aria-hidden', 'true');
+            } else {
+                describedBy.push(NEEDS_ID);
+            }
+            footer.appendChild(line);
+        }
+        if (describedBy.length) {
+            confirm.setAttribute('aria-describedby', describedBy.join(' '));
         }
         footer.appendChild(confirm);
 
@@ -3488,6 +3628,8 @@ if (typeof module !== 'undefined' && module.exports) {
      * describes the button that takes it.
      */
     const CAST_SAID_ID = 'turn-cast-said';
+    /** And of the line that says what the choice still waits for (#401). */
+    const NEEDS_ID = 'turn-needs';
 
     /** The id of the no-turns notice (battle/_log_empty.html). */
     const LOG_EMPTY_ID = 'battle-log-empty';
@@ -4696,7 +4838,8 @@ if (typeof module !== 'undefined' && module.exports) {
             const aim = drawnAim();
             renderArena(
                 arena, view, drawnPicker(Boolean(aim)),
-                TERMINAL_STATUSES.includes(currentStatus), aim
+                TERMINAL_STATUSES.includes(currentStatus), aim,
+                viewersFigures(seats, pending)
             );
             if (!held) { return; }
             // A hex the Shift was picked from is also one to aim at: the
@@ -4970,8 +5113,10 @@ if (typeof module !== 'undefined' && module.exports) {
          */
         function announceCast() {
             if (!castStatus) { return; }
+            const lines = `#${CAST_SAID_ID} > p`
+                + (openRow() ? `, #${NEEDS_ID}:not(.is-met)` : '');
             const said = Array.from(
-                panel.querySelectorAll(`#${CAST_SAID_ID} > p`), (line) => line.textContent
+                panel.querySelectorAll(lines), (line) => line.textContent
             ).join(' ');
             if (castStatus.textContent !== said) { castStatus.textContent = said; }
         }
@@ -5344,7 +5489,9 @@ if (typeof module !== 'undefined' && module.exports) {
                 const rewound = new CustomEvent(
                     REWOUND_EVENT, { bubbles: true, cancelable: true }
                 );
-                if (arena.dispatchEvent(rewound)) { reloadFromPoll(pollId); }
+                if (arena.dispatchEvent(rewound)) {
+                    reloadFromPoll(pollId, panel.dataset.pageUrl);
+                }
                 return;
             }
             const changed = data.status !== currentStatus
@@ -5560,7 +5707,7 @@ if (typeof module !== 'undefined' && module.exports) {
             if (!pollRunning(lobbyPollId)) { return; }
             if (data.status !== 'lobby'
                     || JSON.stringify(data.seats) !== baseline) {
-                reloadFromPoll(lobbyPollId);
+                reloadFromPoll(lobbyPollId, lobby.dataset.pageUrl);
             }
         }, POLL_INTERVAL_MS);
     }
@@ -5588,6 +5735,8 @@ if (typeof module !== 'undefined' && module.exports) {
             castStillHeld,
             teamOrderOf,
             teamTint,
+            OWN_COLOUR,
+            viewersFigures,
             renderArena,
             renderRoster,
             detailPanel,

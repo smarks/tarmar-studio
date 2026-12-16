@@ -25,7 +25,7 @@ aimed is under [Aiming a Spell](../casting-spells#aiming-a-spell).
 | Spell | Effect | The target's armour |
 | ----- | ------ | ------------------- |
 | Missile | 1d6 damage to Fatigue | Its stops come off |
-| Ball | 2d6 damage to Fatigue in the hex it lands in, half that around it: see [The Ball](#the-ball) | Its stops come off |
+| Ball | 2d6 damage to Fatigue in the hex it lands in, half that around it: see [The Ball](#the-ball) | No help |
 | Bolt | 3d6 damage to Fatigue | Its stops come off |
 | Fatigue | 1d6+1 damage to Fatigue | No help |
 | Wound | 1d6 damage to Body | No help |
@@ -33,8 +33,14 @@ aimed is under [Aiming a Spell](../casting-spells#aiming-a-spell).
 | Shield (Protection) | +1 to the Target Number, and 1 off the DEX an aimed spell is rolled against | — |
 | Blur | −2 to hit the caster | — |
 
-Where armour's stops come off, a shield's come off with them. Shield and Blur
-are continuing spells: they last until the caster stops
+Whether armour helps depends on how the spell reaches you:
+
+- **Thrown at you** (Missile, Bolt): your armour's stops come off, and your
+  shield's with them.
+- **All round you at once** (Ball): no help, from armour or from a shield.
+- **On your body or mind directly** (Fatigue, Wound): no help either.
+
+Shield and Blur are continuing spells: they last until the caster stops
 [renewing](../casting-spells#renewing-spells) them.
 
 ### Heal and Shield on a Friend
@@ -64,8 +70,8 @@ all of them.
 | The hex the Ball lands in | All of the damage |
 | The six hexes around that one | Half, rounded down |
 
-Halve first, then take off each figure's own stops. Of a roll of 9, a figure
-beside the burst is dealt 4, and armour that stops 2 leaves 2.
+No armour helps, and no shield. Of a roll of 9, a figure beside the burst takes
+4, whatever it wears.
 
 Aim at a figure and the Ball lands in the hex it stands in. If it fills several
 hexes, that is the one nearest you. Such a figure is struck once, and takes all
