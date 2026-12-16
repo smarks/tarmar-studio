@@ -326,11 +326,12 @@ cast_hex_only = "A click on the board now aims at the hex, not at whoever is in 
 # north-east of you"), and {strikes} is whom it would strike there, from
 # [spell_aim]; the figure's line without it is for a spell that strikes only
 # the one it is aimed at. One aimed at a figure follows them, and the engine
-# turns it on the nearest enemy standing when it finds them down.
+# turns it on the nearest enemy still conscious when it finds them dead or
+# unconscious. Prone, they are still its target.
 pick_target = "Choose its target."
 pick_aim = "Choose a target, or pick any hex on the board."
-aimed_figure = "Aimed at {name} wherever they go, or at the nearest enemy still standing if they are down by then."
-aimed_figure_burst = "Aimed at {name} wherever they go, or at the nearest enemy still standing if they are down by then. {strikes}"
+aimed_figure = "Aimed at {name} wherever they go, or at the nearest enemy still conscious if they are dead or unconscious by then."
+aimed_figure_burst = "Aimed at {name} wherever they go, or at the nearest enemy still conscious if they are dead or unconscious by then. {strikes}"
 aimed_hex = "Aimed {at}. {strikes}"
 # The board and the menu may change while a spell is being aimed, when a Game
 # Master rules or the turn moves on. The aim is kept where it still may be;
@@ -703,7 +704,7 @@ special_spell = "Special"
 # A hex with someone in it, and the caster's own, {hex}, with someone else in
 # it; any other is {where} alone. A spell aimed there goes to the hex and does
 # not follow them. {who} is the lines below it, joined ("Ebba stands and Dorn
-# lies"); the unconscious and the dead lie.
+# lies"); the prone, the unconscious and the dead lie.
 hex_where = "the hex where {who}, {where}"
 own_hex_where = "{hex}, where {who}"
 stands = "{names} stands"
@@ -740,12 +741,13 @@ burst_both = "{first}; {second}"
 burst_nobody = "nobody is in it"
 half = "half"
 span = "{least} to {most}"
-# Those struck, as the caster reads them; down is unconscious.
+# Those struck, as the caster reads them; the _down lines are for a figure who
+# is unconscious. One who is only prone has the plain line.
 you = "you"
 friend = "{name} (your side)"
-friend_down = "{name} (your side, down)"
+friend_down = "{name} (your side, unconscious)"
 foe = "{name}"
-foe_down = "{name} (down)"
+foe_down = "{name} (unconscious)"
 
 # The battle log's own words (tarmar-studio #205). A decision reads as play,
 # in the line [battle_log.options] gives the option chosen. The AI's working
@@ -763,8 +765,9 @@ decision_aimed = "{name} decides to {option} against {target}"
 # A cast that names a figure, or a hex, in place of [battle_log.options]'s
 # line: at an enemy, on a friend beside the caster, on the caster, and at a
 # hex, where {at} is the [spell_aim] sentence for where it is from the caster
-# ("2 hexes west of where they stand"). A spell aimed at a figure who is down
-# by the time it lands goes at the nearest enemy; the lines beneath say so.
+# ("2 hexes west of where they stand"). A spell aimed at a figure who is dead
+# or unconscious by the time it lands goes at the nearest enemy still
+# conscious; the lines beneath say so.
 cast_at = "{name} decides to cast {spell} at {target}"
 cast_on = "{name} decides to cast {spell} on {target}"
 cast_on_themselves = "{name} decides to cast {spell} on themselves"

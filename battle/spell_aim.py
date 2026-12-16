@@ -187,15 +187,16 @@ def aim_payload(
 def _who_is_in(state: BattleState, actor: CombatantState, cell: hexes.Hex) -> str:
     """Who besides the caster stands in a hex and who lies there, or ``""``.
 
-    A dead body counts as someone in it, though nothing strikes it."""
+    The prone lie there as the unconscious do, and so does a dead body, which
+    counts as someone in the hex though nothing strikes it."""
     said = _words()
     there = [
         figure
         for figure in state.combatants
         if figure is not actor and cell in figure.footprint
     ]
-    standing = [figure.name for figure in there if figure.active]
-    lying = [figure.name for figure in there if not figure.active]
+    standing = [figure.name for figure in there if figure.active and not figure.prone]
+    lying = [figure.name for figure in there if not figure.active or figure.prone]
     return listed(
         [
             (one if len(names) == 1 else several).format(names=listed(names))

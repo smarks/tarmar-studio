@@ -59,6 +59,7 @@ from reference.paths import DEFAULT_CANON_DIR, PUBLIC_RULES_DIR
 from reference.tests.test_rules_links import rendered_page, target_of
 
 from .magic_fixtures import DEFAULT_MAGIC_RULES
+from .rulings_words import SHIPPED_WORDS
 from .test_engine import ScriptedRoller, duel_state
 from .test_state import make_combatant
 
@@ -1412,6 +1413,42 @@ class WhenYourActionComesTest(SimpleTestCase):
                 if event["event_type"] == "damage"
             ]
             self.assertEqual(hurt, [3], spell)
+
+    def test_the_menu_says_where_a_spell_goes_as_the_table_does(self):
+        """The aim's line said "still standing" and "down", and a figure who is
+        prone is neither out of the fight nor passed over: a spell stays on
+        one, and turns to one."""
+        fallback = "at the nearest enemy still conscious"
+        self.assertIn(fallback, self._row_says("chose for a spell is dead"))
+        panel = SHIPPED_WORDS.turn_panel
+        for line in (panel.aimed_figure, panel.aimed_figure_burst):
+            with self.subTest(line=line):
+                self.assertIn(
+                    f"{fallback} if they are dead or unconscious by then", line
+                )
+        for named_is_conscious, struck in ((True, 2), (False, 3)):
+            with self.subTest(named_is_conscious=named_is_conscious):
+                state = self._trio()
+                caster = state.by_id(1)
+                caster.mana = caster.max_mana = 9
+                caster.spells = ["fire_missile"]
+                caster.chosen_spell = "fire_missile"
+                caster.spell_skill_levels = {"fire_missile": 1}
+                for enemy_id in (2, 3):
+                    state.by_id(enemy_id).prone = True
+                state.by_id(2).conscious = named_is_conscious
+                events: list[dict] = []
+                engine.TurnRunner(
+                    state, ScriptedRoller([[3, 3, 3], [3, 3, 3]]), events.append
+                ).cast_spell(caster)
+                self.assertEqual(
+                    [
+                        event["payload"]["target"]
+                        for event in events
+                        if event["event_type"] == "damage"
+                    ],
+                    [struck],
+                )
 
     def test_a_shot_chosen_before_hand_to_hand_is_lost(self):
         self.assertEqual(

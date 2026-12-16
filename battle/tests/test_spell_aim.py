@@ -111,6 +111,7 @@ class AimPayloadTest(SimpleTestCase):
                 (7, "Gerd", "Blue", (2, 0), {}),
                 (8, "Hild", "Blue", (2, 0), {"alive": False, "conscious": False}),
                 (9, "Ivar", "Red", (0, 2), {"conscious": False}),
+                (10, "Jory", "Blue", (1, 1), {"prone": True}),
             )
         )
         for cell, name in (
@@ -122,6 +123,11 @@ class AimPayloadTest(SimpleTestCase):
                 (0, 2),
                 "spell_aim.hex_where 2 hexes south-east"
                 " spell_aim.lie Dorn common.and_word Ivar",
+            ),
+            # One who is prone can still fight, and lies there all the same.
+            (
+                (1, 1),
+                "spell_aim.hex_where 2 hexes (1 south-east, 1 east) spell_aim.lies Jory",
             ),
             # The standing are told from the fallen.
             (
@@ -254,6 +260,10 @@ class AimPayloadTest(SimpleTestCase):
         )
         self.assertNotIn("-4,4", area["struck"])
         self.assertIn("spell_aim.burst_nobody", area["nobody"])
+        # One who is only prone is struck as anyone is, and not told as out.
+        prone = board((5, "Dorn", "Blue", (-2, 2), {"prone": True}))
+        aim, _areas = self.aim(prone, "fire_ball")
+        self.assertIn("spell_aim.foe Dorn", aim["areas"][0]["struck"]["-2,2"]["line"])
 
     def test_the_casters_side_is_named_before_anyone_else(self):
         """Ebba comes first in the engine's list, and stands where the burst
