@@ -5,6 +5,7 @@
 const { GATE_PASSPHRASE, passGateOnCurrentPage } = require('./gate');
 const { test: base, expect } = require('@playwright/test');
 const { startCoverage, stopCoverage } = require('./coverage');
+const { testTraces } = require('./traces');
 const { BASE_ACCOUNTS, workerAccount } = require('./accounts');
 const { readDjangoJson, readDjangoJsonOnce } = require('./django');
 const {
@@ -71,11 +72,15 @@ const test = base.extend({
     // has its pages watched for policy violations as the shared page is,
     // so the Content-Security-Policy is held across the whole suite (issue
     // #178). The method is wrapped for the test's duration and restored.
-    contextsWatched: [async ({ browser }, use) => {
+    // Playwright opens the shared page's context through it too, so every
+    // context a local test uses is recorded here as well (issue #376).
+    contextsWatched: [async ({ browser }, use, testInfo) => {
         const violations = [];
+        const traces = process.env.CI ? null : testTraces(testInfo);
         const newContext = browser.newContext.bind(browser);
         browser.newContext = async (...options) => {
             const context = await newContext(...options);
+            if (traces) await traces.record(context);
             context.on('page', (page) => {
                 page.on('console', (message) => {
                     if (message.type() === 'error' && CSP_VIOLATION_PATTERN.test(message.text())) {
@@ -89,6 +94,7 @@ const test = base.extend({
             await use(violations);
         } finally {
             browser.newContext = newContext;
+            if (traces) await traces.settle(violations.length > 0);
         }
         expect(violations, 'a page in a context the test opened violated its Content-Security-Policy').toEqual([]);
     }, { auto: true }],

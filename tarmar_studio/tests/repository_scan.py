@@ -15,5 +15,6 @@ SKIPPED_DIRECTORY_NAMES = frozenset(
         "node_modules",
         "staticfiles",
         "test-results",
+        "test-results-ship",
     }
 )

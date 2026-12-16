@@ -2220,6 +2220,19 @@ degraded grounding step rather than a failed turn. It recognises the planning
 call by the phrase "Reply with only the JSON plan" and returns plans for the
 scenarios the specs exercise.
 
+A local run retries nothing, so a test that fails once has to leave its evidence
+(issue #376). `e2e/traces.js` records every browser context a test uses and keeps
+the recordings of one that fails, as `test-results/<test>/trace-<n>.zip`; a
+passing test's are deleted. It does not use Playwright's own
+`retain-on-failure`, because the zip reader Playwright 1.57 bundles hangs under
+Node 26. CI retries, and records the retry with Playwright's `on-first-retry`.
+The gate's browser step ends its output with each failed test, its assertion and
+the `npx playwright show-trace` command for its recording
+(`scripts/playwright_report.py`), which is the part a failed gate repeats.
+`./run ship` gates in a worktree it then removes, so it has the recordings kept
+in `test-results-ship` in the checkout it was started from (`E2E_OUTPUT_DIR`)
+and clears them when a gate passes.
+
 A roll the page makes through the server is pinned the same way (issue #959):
 the dev server starts with `E2E_DICE_SEEDING=true`, which installs
 `common.middleware.PinnedDiceMiddleware`, and `e2e/dice.js` adds an

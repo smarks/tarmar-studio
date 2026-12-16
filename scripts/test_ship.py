@@ -98,9 +98,13 @@ def stand_in(
             gated=git(app, "rev-parse", "HEAD"),
             canon=git(canon_dir, "rev-parse", "HEAD"),
             tmpdir=environment["TMPDIR"],
+            e2e_output=environment[ship.E2E_OUTPUT_DIR_ENV],
             virtual_env="VIRTUAL_ENV" in environment,
             deploy=deploy,
         )
+        kept = Path(environment[ship.E2E_OUTPUT_DIR_ENV])
+        kept.mkdir(parents=True, exist_ok=True)
+        (kept / "trace.zip").write_text("what the browser did")
         if gate_raises is not None:
             raise gate_raises
         return "4242" if deploy else ""
@@ -155,6 +159,38 @@ def test_ship_gates_origins_heads_after_fetching_them(
     assert seen["tmpdir"].startswith(str(workspaces))
     assert seen["virtual_env"] is False
     assert_nothing_left(app, canon, workspaces)
+
+
+def test_a_failed_gates_traces_outlive_its_worktree(
+    repositories, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The gate ran in a worktree the ship removes (issue #376)."""
+    app, canon, workspaces, _app_origin, _canon_origin = repositories
+    seen = stand_in(monkeypatch, gate_raises=ship.ShipError("the gate failed"))
+
+    status = ship.ship(
+        repository_root=app, canon_checkout=canon, temporary_parent=workspaces
+    )
+
+    assert status == ship.EXIT_NOT_DEPLOYED
+    trace = app.resolve() / ship.KEPT_E2E_OUTPUT / "trace.zip"
+    assert seen["e2e_output"] == str(trace.parent)
+    assert trace.read_text() == "what the browser did"
+    assert_nothing_left(app, canon, workspaces)
+
+
+def test_a_passed_gate_leaves_no_browser_output(
+    repositories, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app, canon, workspaces, _app_origin, _canon_origin = repositories
+    stand_in(monkeypatch)
+
+    status = ship.ship(
+        repository_root=app, canon_checkout=canon, temporary_parent=workspaces
+    )
+
+    assert status == ship.EXIT_LIVE
+    assert not (app / ship.KEPT_E2E_OUTPUT).exists()
 
 
 @pytest.mark.parametrize(
