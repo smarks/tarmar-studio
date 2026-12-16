@@ -93,7 +93,7 @@ class TarmarMenuWords:
     fatigue: str = sentence("fatigue")
     fatigue_if_moving: str = sentence("fatigue")
     charge: str = sentence("aimed", "gait", "hexes", "weapon")
-    charge_close: str = sentence("aimed", "gait", "hexes", "weapon")
+    charge_close: str = sentence("aimed", "gait", "hexes", "weapon", "bonus")
     dodge_guards: str = sentence()
     defend_guards: str = sentence()
     dodge: str = sentence("guards", required=("guards",))
@@ -101,6 +101,7 @@ class TarmarMenuWords:
     dodge_toward: str = sentence("line", "aimed", required=("line",))
     defend: str = sentence("bonus", "guards", required=("bonus", "guards"))
     defend_parts: str = sentence("line", "parts", required=("line", "parts"))
+    defend_no_parry_inside: str = sentence("line", "weapon", required=("line",))
     drop: str = sentence("gait", "hexes")
     leaves_hand: str = sentence("weapon")
     press_again: str = sentence("spell")
@@ -125,8 +126,22 @@ class TarmarMenuWords:
     step_away_stuck: str = sentence("line", "stuck", required=("line", "stuck"))
     no_step_away: str = sentence("threat")
     grapple: str = sentence("aimed")
-    close_strike: str = sentence("aimed", "weapon")
+    close_strike: str = sentence("aimed", "weapon", "bonus")
+    dropped_too_long: str = sentence("dropped", required=("dropped",))
+    lost_if_closed: str = sentence("weapon")
     draw_dagger: str = sentence()
+    step_inside: str = sentence(
+        "aimed", "weapon", "theirs", "yours", required=("theirs", "yours")
+    )
+    theirs_too_long: str = sentence()
+    theirs_swings: str = sentence("penalty", required=("penalty",))
+    yours_strikes: str = sentence("bonus", required=("bonus",))
+    yours_swings: str = sentence("weapon", "penalty", required=("penalty",))
+    free_attack: str = sentence("aimed")
+    no_free_attack: str = sentence("aimed", "reason", required=("reason",))
+    free_attack_met: str = sentence(
+        "cost", "aimed", "hexes", required=("cost", "hexes")
+    )
     sheathe: str = sentence("weapon")
     range_zero: str = sentence("line", "penalty", required=("line", "penalty"))
     cost_and_dropped: str = sentence("cost", "dropped", required=("cost", "dropped"))
@@ -861,8 +876,9 @@ class QuickStartWords:
 
 @dataclass(frozen=True)
 class CardWords:
-    """A figure's card: what is said under a Shield of +0 (#373), and the
-    spells the figure keeps up on others (#372)."""
+    """A figure's card: what is said under a Shield of +0 (#373), the spells
+    the figure keeps up on others (#372), and what the length of its weapon
+    does in hand-to-hand (#369)."""
 
     shield_of_stops_alone: str = sentence("stops")
     shield_beside_two_hands: str = sentence("weapon")
@@ -871,6 +887,9 @@ class CardWords:
     spell_kept_on: str = sentence(
         "spell", "figure", "mana", required=("spell", "figure", "mana")
     )
+    length_long: str = sentence()
+    length_medium: str = sentence("penalty", required=("penalty",))
+    length_short: str = sentence("bonus", required=("bonus",))
 
 
 @dataclass(frozen=True)

@@ -17,6 +17,7 @@ from battle.models import BattleEvent
 from battle.roll_outcomes import (
     OUTCOME_KEY,
     PURPOSE_KEY,
+    STEP_INSIDE_REFUSED_KEY,
     WINNING_OUTCOMES,
     MarkedOutcome,
     marked_outcome,
@@ -233,6 +234,25 @@ class SavedLineTest(BaseTestCase):
                     if event.message == line.message
                 ]
                 self.assertEqual(shown.before, f"{name} has no retreat hex and ")
+
+    def test_the_names_are_passed_over_in_a_refused_choice(self) -> None:
+        battle = create_battle(self.create_dm(), name="Duel", count=2, seed=3)
+        enemy = battle.combatants.order_by("pk").last()
+        rename_combatant(battle.pk, enemy.pk, "Hurts no one")
+        line = BattleEvent(
+            battle=battle,
+            turn=1,
+            sequence=1,
+            event_type=BattleEvent.INFO,
+            message="Ulfa has no one to step inside of: Hurts no one is dead",
+            payload={STEP_INSIDE_REFUSED_KEY: "no_target"},
+        )
+        (shown,) = [
+            event.outcome
+            for event in readable_log([line])
+            if event.message == line.message
+        ]
+        self.assertEqual(shown.before, "Ulfa has ")
 
 
 @unittest.skipUnless(

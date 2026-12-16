@@ -24,7 +24,9 @@ const { battleIdFromUrl, optionRow, waitingOn } = require('./battle-turn');
  * fight nor engage), and the last four hexes the other way, or laid
  * unconscious out of the way when ``withFar`` is false. The two enemies are
  * handed to the AI and rooted where they stand, so the board the chooser's
- * menu reads is the board its charge moves on. Also reads, from the engine,
+ * menu reads is the board its charge moves on. Both hold the chooser's own
+ * weapon: one with a shorter would step inside its reach (#369), and the
+ * chooser's free attack would stand in the log beside its charge. Also reads, from the engine,
  * where the chooser's jog toward the nearer enemy would end, the jog's
  * reach and the engine's name for a CHARGE's gait.
  *
@@ -35,6 +37,7 @@ const { battleIdFromUrl, optionRow, waitingOn } = require('./battle-turn');
 function wallOffTheNearerEnemy(battleId, withFar) {
     const output = readDjangoShell(`
 import json
+from copy import deepcopy
 from battle import control
 from battle.engine import hexes
 from battle.models import Battle
@@ -54,6 +57,7 @@ far.conscious = ${withFar ? 'True' : 'False'}
 for foe in (near, far):
     foe.facing = hexes.direction_towards(foe.position, chooser.position)
     foe.move_walk = foe.move_jog = foe.move_run = foe.move_sprint = 0
+    foe.weapon = deepcopy(chooser.weapon)
 battle.state_json = dump_state(state)
 battle.save(update_fields=["state_json"])
 for foe in (near, far):

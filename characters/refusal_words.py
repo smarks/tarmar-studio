@@ -380,6 +380,7 @@ class AttackWords:
     strength_damage_term: str = sentence()
     finesse_damage_term: str = sentence()
     weapon_damage_term: str = sentence()
+    choice_length: str = sentence("length", required=("length",))
     invalid_weapon_index: str = sentence()
     custom_item: str = sentence()
     not_a_weapon: str = sentence()
@@ -435,9 +436,11 @@ class AttackPanelWords:
     Recent attacks (which the attack endpoint renders as well)."""
 
     heading: str = sentence()
-    weapon_choice: str = sentence("name", "weapon_class", "damage", required=("name",))
+    weapon_choice: str = sentence(
+        "name", "weapon_class", "damage", "length", required=("name",)
+    )
     weapon_choice_in_hand: str = sentence(
-        "name", "weapon_class", "damage", required=("name",)
+        "name", "weapon_class", "damage", "length", required=("name",)
     )
     incomplete: str = sentence()
     weapon_label: str = sentence()

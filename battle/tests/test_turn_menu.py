@@ -19,6 +19,7 @@ filled it, never the shipped wording.
 import re
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 from django.conf import settings
 from django.test import SimpleTestCase
@@ -52,8 +53,12 @@ from common.test_helpers import BaseTestCase
 from .magic_fixtures import CASTING_FAILURE, INVENTED_RULES, seated_rules
 from .rulings_words import with_fixed_words
 
+#: The bonus every strike in hand-to-hand takes, as the menu prints it.
+IN_CLOSE = signed(hexes.HTH_TO_HIT_BONUS)
 #: A close strike made bare-handed, under the fixed words.
-BARE_HANDED_CLOSE_STRIKE = "tarmar_menu.close_strike Foe turn_menu.bare_hands"
+BARE_HANDED_CLOSE_STRIKE = (
+    f"tarmar_menu.close_strike Foe {IN_CLOSE} turn_menu.bare_hands"
+)
 
 
 def d20_forecast(damage_expression: str, armour_stops: int, faces: int) -> Forecast:
@@ -713,6 +718,16 @@ class PlainLineTest(BaseTestCase):
         )
         return described.plain, described.cost
 
+    def described_step(self) -> turn_menu.DescribedCandidate:
+        """STEP INSIDE at the foe, as the panel draws it, whether or not the
+        engine would offer it on this board."""
+        return turn_menu.describe(
+            self.state,
+            self.actor,
+            Candidate("y", "STEP INSIDE", 0.0, "", target_id=2),
+            ai_choice=False,
+        )
+
     def test_each_option_reads_as_what_it_does_and_costs(self):
         # Foe is already beside Aldwin, so no jog gets nearer (#57).
         dodge_standing = (
@@ -739,9 +754,9 @@ class PlainLineTest(BaseTestCase):
             "w": ("tarmar_menu.sheathe turn_menu.the_weapon Broadsword", ""),
             "x": ("tarmar_menu.sheathe turn_menu.the_weapon Broadsword", ""),
             # CHARGE ATTACK into hand-to-hand strikes with bare hands or a
-            # dagger, the Broadsword dropped first (tarmar-engine #116).
+            # short weapon, the Broadsword dropped first (tarmar-engine #116).
             "charge_hth": (
-                "tarmar_menu.charge_close Foe jog 7 turn_menu.bare_hands",
+                f"tarmar_menu.charge_close Foe {IN_CLOSE} jog 7 turn_menu.bare_hands",
                 "turn_menu.dropped Broadsword",
             ),
             # Outside a grapple, v is the HTH DISENGAGE (tarmar-engine #19).
@@ -843,11 +858,14 @@ class PlainLineTest(BaseTestCase):
         self.actor.weapon = _catalog_weapon("dagger")
         self.assertEqual(
             self.line("t"),
-            ("tarmar_menu.close_strike Foe turn_menu.the_weapon Dagger", ""),
+            (
+                f"tarmar_menu.close_strike Foe {IN_CLOSE} turn_menu.the_weapon Dagger",
+                "",
+            ),
         )
 
     def test_a_weapon_kept_in_close_swings_at_range_zero(self):
-        """A figure in hand-to-hand that keeps a weapon that is no dagger
+        """A figure in hand-to-hand that keeps a medium weapon
         swings it at range zero, the engine's penalty to hit (Spencer's
         rulings of 2026-12-08, tarmar-engine #116); out of hand-to-hand, or
         with a dagger, the attack reads as any other."""
@@ -866,13 +884,163 @@ class PlainLineTest(BaseTestCase):
         self.actor.weapon = _catalog_weapon("dagger")
         self.assertEqual(self.line("j"), (f"{attack} Dagger", ""))
 
-    def test_a_dagger_in_hand_closes_without_dropping_it(self):
-        """A dagger serves in hand-to-hand, so nothing is dropped to grapple,
-        strike in close or charge into it (tarmar-engine #116)."""
+    def test_a_short_weapon_closes_without_being_dropped(self):
+        """A short weapon serves in hand-to-hand, so nothing is dropped to
+        grapple, strike in close or charge into it, and it is what strikes
+        (tarmar-engine #116): a dagger, and any other the catalog calls
+        short, which would read as bare hands by the dagger's own mark (#369)."""
+        knuckles = WeaponState(
+            item_id="cestus", name="Cestus", damage="1d6", length="short"
+        )
+        for weapon in (_catalog_weapon("dagger"), knuckles):
+            self.actor.weapon = weapon
+            for letter in ("o", "t", actions.CHARGE_HTH_OPTION):
+                with self.subTest(weapon=weapon.name, letter=letter):
+                    plain, cost = self.line(letter)
+                    self.assertEqual(cost, "")
+                    if letter != "o":
+                        self.assertIn(f"turn_menu.the_weapon {weapon.name}", plain)
+
+    def step_inside(self) -> None:
+        """Put Aldwin and Foe in hand-to-hand."""
+        self.actor.hth_with = [self.foe.combatant_id]
+        self.foe.hth_with = [self.actor.combatant_id]
+
+    def test_a_long_weapon_says_what_is_lost_if_an_enemy_gets_inside(self):
+        """Its attack, and what it adds to a Defend; a medium weapon swings
+        and parries there, so it says nothing (#369)."""
+        self.actor.weapon_parry_level = 2
+        lost = "tarmar_menu.lost_if_closed Great Sword"
+        self.actor.weapon = _catalog_weapon("great_sword")
+        self.assertEqual(self.line("j")[1], lost)
+        self.assertEqual(self.line("b")[1], lost)
+        self.assertTrue(
+            self.line("k")[0].startswith("tarmar_menu.defend_no_parry_inside ")
+        )
+        # With no skill to lose, a Defend reads the same with any weapon.
+        self.actor.weapon_parry_level = 0
+        self.assertTrue(self.line("k")[0].startswith("tarmar_menu.defend +4 "))
+        self.actor.weapon_parry_level = 2
+        self.actor.weapon = _catalog_weapon("broadsword")
+        self.assertEqual((self.line("j")[1], self.line("b")[1]), ("", ""))
+        self.assertTrue(self.line("k")[0].startswith("tarmar_menu.defend_parts "))
+
+    def test_a_step_inside_says_what_each_weapon_does_there(self):
+        """The engine offers it only from a longer weapon, and the line names
+        that weapon and what both do in hand-to-hand, by their lengths (#369)."""
+        strikes = f"tarmar_menu.yours_strikes {IN_CLOSE}"
+        penalty = signed(hexes.RANGE_ZERO_TO_HIT)
+        for own, theirs, wanted in (
+            ("dagger", "great_sword", f"tarmar_menu.theirs_too_long {strikes}"),
+            ("", "great_sword", f"tarmar_menu.theirs_too_long {strikes}"),
+            ("dagger", "broadsword", f"tarmar_menu.theirs_swings {penalty} {strikes}"),
+            (
+                "broadsword",
+                "great_sword",
+                "tarmar_menu.theirs_too_long "
+                f"tarmar_menu.yours_swings {penalty} Broadsword",
+            ),
+            ("broadsword", "broadsword", None),
+            ("great_sword", "dagger", None),
+        ):
+            with self.subTest(own=own, theirs=theirs):
+                self.actor.weapon = _catalog_weapon(own) if own else WeaponState()
+                self.foe.weapon = _catalog_weapon(theirs)
+                menu = turn_menu.player_menu(TARMAR_PROFILE, self.state, self.actor)
+                steps = [entry for entry in menu if entry.letter == "y"]
+                if wanted is None:
+                    self.assertEqual(steps, [])
+                    continue
+                (step,) = steps
+                self.assertEqual(
+                    step.plain,
+                    f"tarmar_menu.step_inside Foe {wanted.split(' tarmar_menu.yours')[0]}"
+                    f" {self.foe.weapon.name} tarmar_menu.yours"
+                    f"{wanted.split(' tarmar_menu.yours')[1]}",
+                )
+                self.assertEqual(step.cost, "tarmar_menu.free_attack Foe")
+
+    def test_a_step_inside_says_when_there_is_no_free_attack(self):
+        """The engine's own reason, as the board stands (#369)."""
         self.actor.weapon = _catalog_weapon("dagger")
-        for letter in ("o", "t", actions.CHARGE_HTH_OPTION):
-            with self.subTest(letter=letter):
-                self.assertEqual(self.line(letter)[1], "")
+        self.foe.prone = True
+        reason = movement.why_no_free_strike(self.state, self.foe, self.actor)
+        self.assertTrue(reason)
+        self.assertEqual(self.line("y")[1], f"tarmar_menu.no_free_attack Foe {reason}")
+
+    def test_every_options_hexes_are_asked_for_with_its_target(self):
+        """Whatever the option: the engine decides which must end beside the
+        target (#369), so one it adds later needs no change here."""
+        self.actor.weapon = _catalog_weapon("dagger")
+        asked = []
+        real = movement.legal_destinations
+
+        def noted(state, combatant, key, target_id=None):
+            asked.append((key, target_id))
+            return real(state, combatant, key, target_id)
+
+        with patch.object(movement, "legal_destinations", noted):
+            menu = turn_menu.player_menu(TARMAR_PROFILE, self.state, self.actor)
+        self.assertGreater(len({entry.target_id for entry in menu}), 1)
+        for entry in menu:
+            with self.subTest(letter=entry.letter):
+                self.assertIn((entry.letter, entry.target_id), asked)
+
+    def test_a_step_inside_offers_only_hexes_beside_the_enemy(self):
+        """One facing away engages nobody, so no engagement kept the figure
+        beside it (#369)."""
+        self.actor.weapon = _catalog_weapon("dagger")
+        self.foe.facing = (self.foe.facing + 3) % 6
+        step = self.described_step()
+        self.assertTrue(step.destinations)
+        for cell in step.destinations:
+            self.assertEqual(hexes.distance(cell, self.foe.position), 1)
+
+    def test_a_step_inside_names_the_hexes_that_change_the_free_attack(self):
+        """The line is true for whichever hex is picked: each is checked with
+        the figure standing in it (#369)."""
+        self.actor.weapon = _catalog_weapon("dagger")
+        seen = set()
+        for facing in range(6):
+            self.foe.facing = facing
+            step = self.described_step()
+            met_here = (
+                movement.why_no_free_strike(self.state, self.foe, self.actor) is None
+            )
+            named = []
+            for cell in step.destinations:
+                home, self.actor.position = self.actor.position, cell
+                met_there = (
+                    movement.why_no_free_strike(self.state, self.foe, self.actor)
+                    is None
+                )
+                self.actor.position = home
+                bearing = hexes.bearing(self.actor.position, cell).text
+                if met_there != met_here:
+                    named.append(bearing)
+            with self.subTest(facing=facing, met_here=met_here, named=named):
+                if met_here:
+                    self.assertEqual(named, [])
+                self.assertEqual(
+                    "tarmar_menu.free_attack_met" in step.cost, bool(named)
+                )
+                for bearing in named:
+                    self.assertIn(bearing, step.cost)
+                seen.add((met_here, bool(named)))
+        self.assertEqual(seen, {(True, False), (False, True), (False, False)})
+
+    def test_a_long_weapon_in_hand_to_hand_is_too_long_to_strike_with(self):
+        """The engine offers no swing of it there, and the strike that drops
+        it says why (#369). At weapon's length it is dropped to close, with
+        nothing said of here."""
+        self.actor.weapon = _catalog_weapon("great_sword")
+        dropped = "turn_menu.dropped Great Sword"
+        self.assertEqual(self.line("t"), (BARE_HANDED_CLOSE_STRIKE, dropped))
+        self.step_inside()
+        menu = turn_menu.player_menu(TARMAR_PROFILE, self.state, self.actor)
+        self.assertNotIn("j", [entry.letter for entry in menu])
+        strike = next(entry for entry in menu if entry.letter == "t")
+        self.assertEqual(strike.cost, f"tarmar_menu.dropped_too_long {dropped}")
 
     def test_bare_hands_and_nothing_to_ready(self):
         self.actor.weapon = WeaponState(damage="1d6-2")
@@ -1297,7 +1465,9 @@ class EveryPlainLineCarriesItsOddsTest(BaseTestCase):
         self.assertRegex(
             self.plain_of(close, brawler, "t"),
             self.WITH_ODDS
-            + r"tarmar_menu\.close_strike Foe turn_menu\.the_weapon Dagger"
+            + r"tarmar_menu\.close_strike Foe "
+            + re.escape(IN_CLOSE)
+            + r" turn_menu\.the_weapon Dagger"
             + self.ODDS
             + "$",
         )

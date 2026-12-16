@@ -57,7 +57,7 @@ ready = "Ready the {weapon}"
 ready_another = "Ready another weapon"
 change_to = "Change to the {weapon}"
 change_weapons = "Change weapons"
-dropped = "the {weapon} is dropped"
+dropped = "the {weapon}, which you drop"
 pick_up = "Pick up the {weapon}"
 stand_up = "Stand up; it takes the whole turn"
 # What a hit does on average, in either profile's odds: under_one below
@@ -96,8 +96,9 @@ fatigue_if_moving = "{fatigue} Fatigue, only if you move"
 # {gait} is the engine's for a charge (jog).
 charge = "Charge {aimed}: {gait} up to {hexes} hexes and attack with {weapon}"
 # CHARGE ATTACK (HTH): the same jog ending in a strike with bare hands or a
-# dagger (tarmar-engine #116); {weapon} is the dagger, or bare hands.
-charge_close = "Charge {aimed} into hand-to-hand: {gait} up to {hexes} hexes and strike with {weapon}"
+# short weapon (tarmar-engine #116, #369); {weapon} is the short weapon in
+# hand, or bare hands, and {bonus} the hand-to-hand bonus, signed ("+4").
+charge_close = "Charge {aimed} into hand-to-hand: {gait} up to {hexes} hexes and strike with {weapon}, {bonus} to hit"
 # What Dodge and Defend guard against, in the rules page's words (a drift
 # test holds these, and the numbers in the two lines, to
 # special-combat-situations.md). A dodge also spoils a spell aimed at the
@@ -112,9 +113,12 @@ dodge_toward = "{line}, jogging toward {aimed}"
 # words the battle log uses.
 defend = "Defend: {bonus} to your Target Number against {guards}"
 defend_parts = "{line} ({parts})"
+# The same with a long weapon in hand, which parries nothing in hand-to-hand
+# (#369): {line} is defend_parts.
+defend_no_parry_inside = "{line}; the {weapon} is too long to parry with if an enemy gets into hand-to-hand with you"
 # {gait} is the engine's for a placed drop (jog).
 drop = "Drop prone where you stand, or first {gait} up to {hexes} hexes to a hex you pick"
-leaves_hand = "the {weapon} leaves your hand"
+leaves_hand = "the {weapon}, which leaves your hand"
 press_again = "Press your countered {spell} again"
 press_again_at = "Press your countered {spell} again at {aimed}"
 pushing = "{line}, pushing {pushed} more mana into it"
@@ -140,18 +144,44 @@ step_away = "Step one hex away instead of attacking"
 step_away_stuck = "{line}: {stuck}"
 no_step_away = "with no hex picked you stay where you are, since no hex straight back from {threat} or to either flank is clear"
 grapple = "Try to grapple {aimed}: a hold pins them rather than hurting them"
-close_strike = "Strike {aimed} in close with {weapon}"
+# {bonus} is the hand-to-hand bonus, signed ("+4").
+close_strike = "Strike {aimed} in close with {weapon}, {bonus} to hit"
+# What a figure in hand-to-hand with a long weapon pays to strike, and why its
+# menu has no swing of that weapon (#369): {dropped} is turn_menu.dropped, which
+# like this and the cost lines of #369 below follows turn_panel.costs
+# ("Costs ...").
+dropped_too_long = "{dropped}: it is too long to strike with here"
+# What an attack or a charge with a long weapon risks (#369).
+lost_if_closed = "the attack, if an enemy gets into hand-to-hand with you first: the {weapon} is too long to strike with there"
 draw_dagger = "Try to draw your dagger: 3d6 at or under your DEX"
+# STEP INSIDE (#369), from an enemy whose weapon is longer: {weapon} is the
+# enemy's, {theirs} one of the two lines for what that weapon does in
+# hand-to-hand, and {yours} one of the two for what the figure does there.
+# {penalty} and {bonus} are the engine's numbers to hit, signed.
+step_inside = "Step inside {aimed}'s {weapon}, into hand-to-hand, with no attack of your own this turn: there {theirs}, and {yours}"
+theirs_too_long = "it can neither strike nor parry"
+theirs_swings = "it swings at {penalty} to hit"
+yours_strikes = "you strike at {bonus}"
+yours_swings = "your {weapon} swings at {penalty}"
+# What the step risks, and why it risks nothing as the board stands: {reason}
+# is the engine's, what the enemy is ("is down").
+free_attack = "one free attack by {aimed}, who strikes first at no cost to their own turn; if it does damage you are stopped outside"
+no_free_attack = "nothing as things stand, with no free attack to face: {aimed} {reason}"
+# Added to no_free_attack ({cost}) when the figure may first shift to a hex the
+# enemy does have in front: {hexes} names each by its bearing ("1 hex
+# north-east"), parted by common.or_word. No line says the opposite, since a
+# shift keeps the figure in front of every enemy that engages it.
+free_attack_met = "{cost}; but {aimed} gets one free attack if you first shift {hexes}"
 # SHEATHE WEAPON, w engaged and x in hand-to-hand (tarmar-engine #116);
 # {weapon} is turn_menu.the_weapon.
 sheathe = "Sheathe {weapon}: your hands are free, but it takes your action this turn"
-# A melee attack made in hand-to-hand with a weapon that is no dagger
-# (tarmar-engine #116): {line} is turn_menu.attack, {penalty} the engine's
+# A melee attack made in hand-to-hand with a medium weapon
+# (tarmar-engine #116, #369): {line} is turn_menu.attack, {penalty} the engine's
 # range-zero penalty to hit, signed ("−4").
 range_zero = "{line} at range zero, {penalty} to hit and without the hand-to-hand bonus"
 # A cast or craft in hand-to-hand that drops the weapon in hand first
 # (tarmar-engine #116): {cost} is the cast's cost, {dropped} turn_menu.dropped.
-cost_and_dropped = "{cost}; {dropped} first"
+cost_and_dropped = "{cost}, and {dropped} first"
 break_away = "Break away from hand-to-hand: 4d6 at or under your DEX"
 break_away_stuck = "{line}; {stuck}"
 break_away_steps = "{line}, then stand in a hex next to you"
@@ -211,7 +241,7 @@ sling_weapon = "Sling the {weapon} and fight bare-handed"
 # What CHANGE WEAPONS does to the weapon it puts away: the classic engine
 # keeps it carried (#170), where a Tarmar change drops it
 # (turn_menu.dropped).
-slung = "the {weapon} is slung"
+slung = "the {weapon}, which you sling"
 pick_up_any = "Pick up a weapon in reach"
 crawl = "Crawl up to {hexes} hexes, staying down"
 disengage = "Step away from the enemies engaging you"
@@ -703,6 +733,7 @@ failure = ["failure", "goes wide", "fizzles", "can't", "down it goes"]
 "SHIFT AND DEFEND" = "{name} decides to shift and defend"
 "SQUEEZE" = "{name} decides to squeeze {target}"
 "STAND UP" = "{name} decides to stand up"
+"STEP INSIDE" = "{name} decides to step inside {target}'s reach"
 "STRIKE BACK" = "{name} decides to strike back at {target}"
 "STRUGGLE FREE" = "{name} decides to struggle free of {target}"
 
@@ -1103,3 +1134,9 @@ shield_of_a_held_figure = "no use while somebody holds them"
 # caster pays to renew it at the start of each turn (tarmar-studio #372).
 kept_on_others_label = "Kept on others"
 spell_kept_on = "{spell} on {figure}, {mana} mana each turn"
+# What the length of the weapon in hand does in hand-to-hand (tarmar-studio
+# #369), beside the length. {penalty} and {bonus} are the engine's numbers to
+# hit, signed ("−4", "+4").
+length_long = "too long to strike or parry with in hand-to-hand"
+length_medium = "{penalty} to hit in hand-to-hand"
+length_short = "{bonus} to hit in hand-to-hand"

@@ -1367,7 +1367,7 @@ function refreshPurse(data) {
 
 // Refresh the Attack Resolution panel's weapon select from an equipment
 // response (issue #339, item 24). The options are the server's
-// attack_weapons -- index, name, class and damage, decided in Python -- so
+// attack_weapons -- index, name, class, damage and length, decided in Python -- so
 // this only writes them out; it decides nothing about what can be swung.
 /**
  * @param {object} data - An equipment response.
@@ -1392,7 +1392,12 @@ function refreshAttackWeapons(data, options = {}) {
             // The template's words for a choice (#297), from the config.
             option.textContent = filledWords(
                 weapon.in_hand ? CHARACTER_EDIT_CONFIG.weaponChoiceInHand : CHARACTER_EDIT_CONFIG.weaponChoice,
-                { name: weapon.name, weapon_class: weapon.weapon_class, damage: weapon.damage }
+                {
+                    name: weapon.name,
+                    weapon_class: weapon.weapon_class,
+                    damage: weapon.damage,
+                    length: weapon.length,
+                }
             );
             option.selected = followHand
                 ? Boolean(weapon.in_hand)

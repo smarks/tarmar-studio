@@ -16,6 +16,7 @@ from html import unescape
 from django.template.loader import render_to_string
 from django.test import SimpleTestCase
 from django.urls import reverse
+from tarmar_engine import actions
 from tarmar_engine import engine as tarmar_engine_module
 from tarmar_rules import combat as combat_rules
 
@@ -27,11 +28,23 @@ from battle.roll_outcomes import (
     INITIATIVE_PURPOSE,
     ORDER_KEY,
     PURPOSE_KEY,
+    REFUSAL_WORDS,
+    REFUSED_KEY,
+    STEP_INSIDE_REFUSALS,
+    STEP_INSIDE_REFUSED_KEY,
+    STEP_INSIDE_WORDS,
+    STEPPED_INSIDE_KEY,
     WINNING_OUTCOMES,
+    MarkedOutcome,
     mark_outcomes,
     marked_outcome,
 )
-from battle.services import advance_turn, create_battle, rename_combatant
+from battle.services import (
+    _catalog_weapon,
+    advance_turn,
+    create_battle,
+    rename_combatant,
+)
 from battle.views import event_turns
 from common.test_helpers import BaseTestCase
 
@@ -399,6 +412,161 @@ class EngineVocabularyTest(SimpleTestCase):
             for outcome in winning:
                 with self.subTest(purpose=purpose, outcome=outcome):
                     self.assertIn(f'"{outcome}"', source)
+
+    def refusal(self, reason: str) -> dict:
+        """The line the engine writes as it refuses a choice for ``reason``,
+        the board having changed after the figure chose."""
+        state = duel_state()
+        actor, enemy = state.by_id(1), state.by_id(2)
+        # Names holding the words themselves, which are not what is marked.
+        actor.name, enemy.name = "Who cannot", "She loses the attack"
+        actor.chosen_letter, actor.chosen_target = "j", 2
+        if reason == actions.REFUSED_WHILE_HELD:
+            actor.grappled_by, enemy.grappling = 2, 1
+        elif reason == actions.REFUSED_WHILE_HOLDING:
+            actor.grappling, enemy.grappled_by = 2, 1
+        elif reason == actions.REFUSED_WEAPON_LOST:
+            actor.weapon_lost_this_turn = "Great Sword"
+        else:
+            actor.hth_with, enemy.hth_with = [2], [1]
+            actor.weapon = _catalog_weapon("great_sword")
+            if reason == actions.REFUSED_SHOT_IN_HAND_TO_HAND:
+                actor.weapon = _catalog_weapon("longbow")
+                actor.chosen_letter = "l"
+        runner, events = make_runner(state)
+        runner.execute_action(actor)
+        (line,) = (one for one in events if REFUSED_KEY in one["payload"])
+        return line
+
+    def test_a_choice_lost_as_the_figure_acts_is_marked_lost(self):
+        """Each reason the engine gives, on the line it writes: a swing of a
+        weapon too long for hand-to-hand among them (#369)."""
+        reasons = {
+            value for name, value in vars(actions).items() if name.startswith("REFUSED")
+        }
+        self.assertEqual(REFUSAL_WORDS.keys(), reasons)
+        for reason in sorted(reasons):
+            with self.subTest(reason=reason):
+                line = self.refusal(reason)
+                self.assertEqual(line["payload"][REFUSED_KEY], reason)
+                event = logged("info", line["message"], line["payload"])
+                marked = marked_outcome(event)
+                assert marked is not None
+                self.assertFalse(marked.won)
+                self.assertEqual(marked.word, REFUSAL_WORDS[reason])
+                self.assertEqual(
+                    marked.before + marked.word + marked.after, line["message"]
+                )
+                self.assertIn(" chosen", marked.after)
+                event.outcome = marked
+                self.assertIn("is-lost", rendered(event))
+
+    def test_a_blow_lost_to_a_long_weapon_says_which_and_why(self):
+        line = self.refusal(actions.REFUSED_LONG_WEAPON_IN_HAND_TO_HAND)
+        self.assertIn("Great Sword is too long to strike with", line["message"])
+        self.assertEqual(line["event_type"], "info")
+
+    def test_a_step_inside_is_marked_by_whether_it_got_in(self):
+        """Past the free attack a longer weapon makes, or stopped by it, as
+        the engine writes each; and with none made (#369)."""
+        for got_in, faces, prone in (
+            (True, [[2]], False),
+            (False, [[19], [4, 4, 4]], False),
+            (True, [], True),
+        ):
+            with self.subTest(got_in=got_in, prone=prone):
+                state = duel_state()
+                actor, enemy = state.by_id(1), state.by_id(2)
+                # A name holding the verbs, which is not what is marked.
+                actor.name = "Who steps inside is stopped"
+                actor.weapon = _catalog_weapon("dagger")
+                enemy.weapon = _catalog_weapon("great_sword")
+                enemy.prone = prone
+                actor.chosen_letter, actor.chosen_target = "y", 2
+                runner, events = make_runner(state)
+                runner.roller = ScriptedRoller(faces)
+                runner.execute_action(actor)
+                (line,) = (
+                    one for one in events if STEPPED_INSIDE_KEY in one["payload"]
+                )
+                event = BattleEvent(
+                    event_type=line["event_type"],
+                    message=line["message"],
+                    actor=line["actor"],
+                    payload=line["payload"],
+                )
+                marked = marked_outcome(event)
+                assert marked is not None
+                self.assertIs(marked.won, got_in)
+                self.assertEqual(marked.word, STEP_INSIDE_WORDS[got_in])
+                self.assertEqual(marked.before, f"{actor.name} ")
+                self.assertEqual(
+                    marked.before + marked.word + marked.after, line["message"]
+                )
+
+    def test_a_step_inside_that_comes_to_nothing_is_marked_lost(self):
+        """Each reason the engine gives as the figure acts, on its own line
+        (#369): the words that say the step is lost are red."""
+        reached = set()
+        for reason in STEP_INSIDE_REFUSALS:
+            with self.subTest(reason=reason):
+                state = duel_state()
+                actor, enemy = state.by_id(1), state.by_id(2)
+                # Names holding the words, which are not what is marked.
+                actor.name = "No one already too far"
+                actor.weapon = _catalog_weapon("dagger")
+                enemy.weapon = _catalog_weapon("great_sword")
+                actor.chosen_letter, actor.chosen_target = "y", 2
+                if reason == "no_target":
+                    enemy.alive = False
+                elif reason == "out_of_reach":
+                    enemy.position = (actor.position[0] + 5, actor.position[1])
+                elif reason == "already_inside":
+                    actor.hth_with, enemy.hth_with = [2], [1]
+                else:
+                    enemy.weapon = _catalog_weapon("dagger")
+                runner, events = make_runner(state)
+                runner.execute_action(actor)
+                (line,) = (
+                    one for one in events if STEP_INSIDE_REFUSED_KEY in one["payload"]
+                )
+                reached.add(line["payload"][STEP_INSIDE_REFUSED_KEY])
+                marked = marked_outcome(
+                    logged("info", line["message"], line["payload"])
+                )
+                assert marked is not None, line["message"]
+                self.assertFalse(marked.won)
+                self.assertEqual(marked.word, STEP_INSIDE_REFUSALS[reason])
+                self.assertTrue(marked.before.startswith(actor.name), marked.before)
+                self.assertEqual(
+                    marked.before + marked.word + marked.after, line["message"]
+                )
+        self.assertEqual(reached, set(STEP_INSIDE_REFUSALS))
+
+    def test_a_refusal_is_not_marked_in_the_name_that_ends_it(self):
+        """Some of the engine's lines name the enemy after their own words."""
+        for reason, before, name in (
+            ("no_target", "Wulf has ", "Hurts no one"),
+            ("already_inside", "Wulf is ", "Dead already"),
+        ):
+            word = STEP_INSIDE_REFUSALS[reason]
+            message = f"{before}{word} beside {name}"
+            event = logged("info", message, {STEP_INSIDE_REFUSED_KEY: reason})
+            with self.subTest(message=message):
+                self.assertEqual(
+                    marked_outcome(event, {"Wulf", name}),
+                    MarkedOutcome(before, word, False, f" beside {name}"),
+                )
+
+    def test_a_refusal_in_other_words_is_left_as_it_is(self):
+        for payload in (
+            {STEP_INSIDE_REFUSED_KEY: "too_far"},
+            {STEP_INSIDE_REFUSED_KEY: "out_of_reach"},
+            {REFUSED_KEY: actions.REFUSED_WHILE_HELD},
+            {REFUSED_KEY: "a reason of a later release"},
+        ):
+            with self.subTest(payload=payload):
+                self.assertIsNone(marked_outcome(logged("info", "Wulf waits", payload)))
 
     def test_real_turns_are_marked_as_their_dice_fell(self):
         """Over many seeds of a duel's turn and of a cast: each roll with a

@@ -167,19 +167,27 @@ async function chooseOption(page, name) {
 }
 
 /**
- * Let the second duelist hold its ground, so the turn commits: DODGE while
- * disengaged (it moves only toward a missile threat, and there is none),
- * DEFEND once the first figure has closed on it.
+ * Let the awaited figure hold its ground: DODGE while disengaged (it moves
+ * only toward a missile threat, and there is none), DEFEND while engaged.
+ *
+ * @param {import('@playwright/test').Page} page
+ */
+async function holdGround(page) {
+    const names = page.locator('#turn-panel .turn-option-name');
+    await expect(names.first()).toBeVisible();
+    const offered = (await names.allTextContents()).map((name) => name.trim());
+    await chooseOption(page, offered.includes('DODGE') ? 'DODGE' : 'DEFEND');
+}
+
+/**
+ * Let the second duelist hold its ground, so the turn commits.
  *
  * @param {import('@playwright/test').Page} page
  * @param {string} mover - the first figure, no longer awaited
  */
 async function secondFigureHolds(page, mover) {
     await awaited(page, mover);
-    const names = page.locator('#turn-panel .turn-option-name');
-    await expect(names.first()).toBeVisible();
-    const offered = (await names.allTextContents()).map((name) => name.trim());
-    await chooseOption(page, offered.includes('DODGE') ? 'DODGE' : 'DEFEND');
+    await holdGround(page);
 }
 
 /**
@@ -234,5 +242,6 @@ module.exports = {
     firstManualTurn,
     optionRow,
     chooseOption,
+    holdGround,
     secondFigureHolds,
 };

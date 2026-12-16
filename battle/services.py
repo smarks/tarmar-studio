@@ -181,9 +181,9 @@ MAX_TEAM_NAME = 45
 MIN_ARENA_RADIUS = 5
 
 
-#: The one catalog weapon the hand-to-hand table allows besides bare hands:
-#: hand-to-hand-and-grappling.md, "Bare hands or dagger". It is what the
-#: engine's HTH strike (t) and DRAW DAGGER (u) take (``WeaponState.hth_usable``).
+#: The catalog weapon DRAW DAGGER (u) readies (``WeaponState.hth_usable``).
+#: The weapons that strike in hand-to-hand are the short ones, the dagger among
+#: them, which the catalog's own ``length`` says (#369).
 HTH_WEAPON_IDS: frozenset[str] = frozenset({"dagger"})
 
 
@@ -219,6 +219,9 @@ def _catalog_weapon(item_id: str) -> WeaponState:
     Its rate of fire is read off its weapons.md Notes cell by the engine's own
     parser (``tarmar_engine.weapons.missile_rate_from_note``), so the numbers
     are never retyped here (#781).
+
+    Its length is the catalog's (#369). A weapon the catalog gives none, a bow
+    or any weapon of a canon that has no lengths, keeps the engine's default.
     """
     item_data = get_item(item_id) or {}
     weapon_class = str(item_data.get("weapon_class"))
@@ -234,6 +237,7 @@ def _catalog_weapon(item_id: str) -> WeaponState:
         is_thrown=bool(item_data.get("throwable")),
         hth_usable=item_id in HTH_WEAPON_IDS,
         two_handed=bool(item_data.get("two_handed")),
+        length=item_data.get("length") or WeaponState.length,
         double_shot_dex=rate.double_shot_dex,
         reload_turns=rate.reload_turns,
         quick_reload_dex=rate.quick_reload_dex,

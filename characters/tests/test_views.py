@@ -622,7 +622,7 @@ class CharacterViewsTest(BaseTestCase):
         # A reload renders the same numbers the repaint sent.
         page = self.client.get(reverse("characters:edit", args=[character.pk]))
         self.assertContains(page, 'id="strength-damage-bonus">+3<')
-        self.assertContains(page, "Rapier (Piercing, 1d6+5)")
+        self.assertContains(page, "Rapier (Piercing, 1d6+5, medium)")
         # The tile's line is the configured one (characters-refusals.toml).
         self.assertContains(
             page, escape(characters_refusal_words().combat_tiles.strength_damage_detail)

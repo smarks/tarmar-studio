@@ -28,9 +28,11 @@ from django.urls import reverse
 from battle import profiles, viewmodel
 from battle.access import Actor, detail_visible_ids
 from battle.classic_adaptation import classic_state
+from battle.engine import hexes
 from battle.engine.state import BattleState, WeaponState
 from battle.models import Battle
 from battle.services import (
+    _catalog_weapon,
     advance_turn,
     claim_seat,
     create_battle,
@@ -39,7 +41,9 @@ from battle.services import (
 )
 from battle.tests.test_services import make_beast
 from battle.tests.test_viewmodel import classic_snapshot, tarmar_combatant
+from battle.wording import words
 from characters.models import Character
+from common.signed_numbers import signed
 from common.test_helpers import BaseTestCase, create_character
 
 
@@ -155,6 +159,35 @@ class TarmarDetailShapeTest(BaseTestCase):
                 self.assertEqual(
                     rows_of(detail, "Attack")["Damage"], combatant.weapon.damage
                 )
+
+    def test_the_length_of_the_weapon_follows_its_damage_and_says_what_it_does(self):
+        """Long, medium or short, bare hands short, and what each does in
+        hand-to-hand, in the engine's own numbers (#369)."""
+        said = words().card
+        swing = said.length_medium.format(penalty=signed(hexes.RANGE_ZERO_TO_HIT))
+        strike = said.length_short.format(bonus=signed(hexes.HTH_TO_HIT_BONUS))
+        for weapon, length, note in (
+            (_catalog_weapon("great_sword"), "Long", said.length_long),
+            (_catalog_weapon("broadsword"), "Medium", swing),
+            (_catalog_weapon("dagger"), "Short", strike),
+            (WeaponState(name="Bare hands", damage="1d6-1"), "Short", strike),
+        ):
+            with self.subTest(weapon=weapon.name):
+                rows = rows_source(
+                    self.detail_of(tarmar_combatant(weapon=weapon)), "Attack"
+                )
+                labels = [row["label"] for row in rows]
+                self.assertEqual(labels[:3], ["Weapon", "Damage", "Length"])
+                self.assertEqual((rows[2]["value"], rows[2]["note"]), (length, note))
+
+    def test_a_beast_and_a_bowman_have_no_length(self):
+        bite = WeaponState(name="Bite", weapon_class="Piercing", damage="1d6+1")
+        for combatant in (
+            tarmar_combatant(weapon=bite, is_beast=True),
+            tarmar_combatant(weapon=_catalog_weapon("longbow")),
+        ):
+            with self.subTest(weapon=combatant.weapon.name):
+                self.assertNotIn("Length", rows_of(self.detail_of(combatant), "Attack"))
 
     def test_a_thrown_weapon_says_so_and_a_melee_one_says_melee(self):
         thrown = self.detail_of(
