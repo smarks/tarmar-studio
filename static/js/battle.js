@@ -1952,7 +1952,7 @@ if (typeof module !== 'undefined' && module.exports) {
         if (!aiming || !aiming.landing) { return null; }
         const { landing: { line: strikes, own }, offer, entry } = aiming;
         if (entry) {
-            return { text: filledWords(words.aimed_hex, { hex: entry.name, strikes }), own };
+            return { text: filledWords(words.aimed_hex, { at: entry.at, strikes }), own };
         }
         const name = offer.target.target_name;
         return {
@@ -2136,17 +2136,14 @@ if (typeof module !== 'undefined' && module.exports) {
         const atPressed = Boolean(pressedHex) && aimedAt === pressedHex;
         if (pressedHex) {
             const again = add(
-                PRESSED_HEX_FOCUS, filledWords(words.cast_hex_chosen, { hex: pressedHex.name }),
-                atPressed, onPress
+                PRESSED_HEX_FOCUS, pressedHex.name, atPressed, onPress
             );
             appendDetail(again, filledWords(words.presses_again));
         }
         const elsewhere = aimedAt && !atPressed ? aimedAt : null;
         add(
             CAST_HEX_FOCUS,
-            elsewhere
-                ? filledWords(words.cast_hex_chosen, { hex: elsewhere.name })
-                : filledWords(words.cast_hex),
+            elsewhere ? elsewhere.name : filledWords(words.cast_hex),
             Boolean(elsewhere) || (byHex && !aimedAt), onGoToBoard
         );
         if (byHex) {
@@ -3832,7 +3829,8 @@ if (typeof module !== 'undefined' && module.exports) {
             if (top < 0 || top > window.innerHeight / 2) {
                 panel.scrollIntoView({ block: 'start' });
             }
-            const control = panel.querySelector('.turn-option[aria-pressed="true"]')
+            const control = (castReady() && panel.querySelector('.turn-confirm'))
+                || panel.querySelector('.turn-option[aria-pressed="true"]')
                 || panel.querySelector('.turn-option:not(:disabled)')
                 || panel.querySelector('.turn-ai-choose');
             if (!control) { return; }
@@ -3861,17 +3859,21 @@ if (typeof module !== 'undefined' && module.exports) {
          * The way back to a choice that cannot be taken from here (#359): it
          * shows while the control that takes it, the awaited player's "Take
          * this action" or a runner's "Have the AI choose", is not wholly in
-         * the window, whatever else of the menu is.
+         * the window, whatever else of the menu is. With a spell ready to
+         * cast it says so (#365).
          */
         function paintMenuReturn() {
             if (!menuReturn) { return; }
             const takes = panel.querySelector('.turn-confirm, .turn-ai-choose');
             menuReturn.hidden = !takes || inWindow(takes);
             if (takes) {
-                menuReturn.textContent = filledWords(
-                    yourMove() ? panelWords.to_menu : panelWords.to_ai_choice,
-                    { name: pending.display_name }
-                );
+                const ready = castReady();
+                menuReturn.textContent = ready
+                    ? filledWords(panelWords.to_cast, { spell: ready.name })
+                    : filledWords(
+                        yourMove() ? panelWords.to_menu : panelWords.to_ai_choice,
+                        { name: pending.display_name }
+                    );
             }
         }
 
@@ -3990,6 +3992,13 @@ if (typeof module !== 'undefined' && module.exports) {
             return { rows, pick, aiming: aimingOf(pending.magic, rows, pick) };
         }
 
+        /** The spell that only has to be confirmed (#365), or null. */
+        function castReady() {
+            const casting = selectedIndex === null ? null : openCasting();
+            const row = casting && casting.rows.find(({ key }) => key === casting.pick.row);
+            return row ? row.spell : null;
+        }
+
         /** Hold a pick of the open spell, with the mana put into it kept. */
         function takeAim(row, pick) {
             castPick = pick;
@@ -4036,12 +4045,11 @@ if (typeof module !== 'undefined' && module.exports) {
                 label: (entry) => {
                     const named = aiming.names(entry);
                     const { line: strikes } = aiming.landingOn(entry);
-                    const said = { hex: entry.name, strikes };
                     return named
-                        ? filledWords(
-                            panelWords.aim_figure, { ...said, name: named.target.target_name }
-                        ).trim()
-                        : filledWords(panelWords.aim_hex, said);
+                        ? filledWords(panelWords.aim_figure, {
+                            name: named.target.target_name, hex: entry.name, strikes,
+                        }).trim()
+                        : filledWords(panelWords.aim_hex, { at: entry.at, strikes });
                 },
                 onAim: (entry) => aimAt(aiming, entry, aiming.names(entry)),
                 onLeave: () => {

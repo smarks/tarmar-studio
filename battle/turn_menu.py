@@ -75,6 +75,7 @@ from . import magic_bounds, profiles, workings
 from .classic_adaptation import figure_by_id as classic_figure_by_id
 from .magic_rules import loaded_spell, magic_rules, totals_in_words
 from .persistence import TARMAR_PROFILE
+from .spell_aim import aimed_where
 from .wording import (
     ClassicMenuWords,
     TarmarMenuWords,
@@ -385,14 +386,6 @@ def recipient_name(actor: CombatantState, recipient: CombatantState) -> str:
     return _tarmar().yourself if recipient is actor else recipient.name
 
 
-def aimed_hex_name(actor: CombatantState, cell: hexes.Hex) -> str:
-    """The hex a spell is aimed at, to the one casting it (#365): their own,
-    or the engine's words for how far and which way it lies."""
-    if cell == actor.position:
-        return _tarmar().your_own_hex
-    return hexes.aimed_hex_text(actor.position, cell)
-
-
 def naming_the_caster(choice: dict, caster_id: int | str) -> dict:
     """A menu option or a recorded choice, its Heal or Shield on the caster
     when it names nobody.
@@ -669,7 +662,7 @@ def _craft_naming(line: str, kind: SpellEffectKind | None, aimed: str) -> str:
 
 
 def _craft_line(
-    actor: CombatantState, candidate: Candidate, aimed: str
+    actor: CombatantState, candidate: Candidate, aimed: str, aimed_at_hex: str
 ) -> tuple[str, str]:
     """A craft option's sentence and cost (tarmar-engine #77).
 
@@ -686,6 +679,8 @@ def _craft_line(
         actor: The figure choosing.
         candidate: The craft option, whose ``spell_key`` is the working's.
         aimed: The name of the figure the option names, or "".
+        aimed_at_hex: Where the hex is that it names in place of one
+            (:func:`battle.spell_aim.aimed_where`), or "".
 
     Returns:
         ``(plain, cost)``, as :func:`_plain_line` gives them.
@@ -708,6 +703,8 @@ def _craft_line(
         plain = craft_continuation_line(craft)
     if aimed:
         plain = _craft_naming(plain, craft.kind, aimed)
+    elif aimed_at_hex:
+        plain = said.craft_aimed_hex.format(line=plain, at=aimed_at_hex)
     if standing is not None:
         share = workings.share_due(standing)
         cost = (
@@ -759,8 +756,11 @@ def _plain_line(
     """
     option = actions.base_option(candidate.letter)
     aimed = target.name if target is not None else ""
-    if candidate.target_hex is not None:
-        aimed = aimed_hex_name(actor, candidate.target_hex)
+    aimed_at_hex = (
+        aimed_where(state, actor, candidate.target_hex)
+        if candidate.target_hex is not None
+        else ""
+    )
     weapon = _weapon_phrase(actor)
     forecast = candidate.forecast
     plain, cost = "", ""
@@ -882,6 +882,9 @@ def _plain_line(
             plain = on.format(
                 spell=spell.name, recipient=recipient_name(actor, target or actor)
             )
+        elif aimed_at_hex:
+            at_hex = tarmar.press_again_hex if candidate.escalate else tarmar.cast_hex
+            plain = at_hex.format(spell=spell.name, at=aimed_at_hex)
         elif not candidate.escalate:
             plain = _cast_line(spell.name, aimed)
         elif aimed:
@@ -921,7 +924,7 @@ def _plain_line(
             cost = with_drain(cost, actor, spell, candidate.push_mana)
         cost = _dropped_to_cast(state, actor, candidate.spell_key, cost)
     elif option == actions.CRAFT_OPTION and candidate.spell_key:
-        plain, cost = _craft_line(actor, candidate, aimed)
+        plain, cost = _craft_line(actor, candidate, aimed, aimed_at_hex)
         cost = _dropped_to_cast(state, actor, candidate.spell_key, cost)
     elif option == ANCHOR_OPTION:
         plain, cost = _anchor_line(actor, target)

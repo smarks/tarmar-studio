@@ -114,8 +114,8 @@ class AimPayloadTest(SimpleTestCase):
             )
         )
         for cell, name in (
-            ((0, 0), "tarmar_menu.your_own_hex"),
-            ((0, -1), hexes.aimed_hex_text((0, 0), (0, -1))),
+            ((0, 0), "spell_aim.your_own_hex"),
+            ((0, -1), "1 hex north-west"),
             ((1, 0), "spell_aim.hex_where 1 hex east spell_aim.stands Bram"),
             ((0, 1), "spell_aim.hex_where 1 hex south-east spell_aim.lies Cara"),
             (
@@ -140,8 +140,28 @@ class AimPayloadTest(SimpleTestCase):
         )
         self.assertEqual(
             named[(0, 0)]["name"],
-            "spell_aim.own_hex_where tarmar_menu.your_own_hex spell_aim.lies Dorn",
+            "spell_aim.own_hex_where spell_aim.your_own_hex spell_aim.lies Dorn",
         )
+
+    def test_where_it_is_aimed_is_told_from_the_caster(self):
+        """An empty hex by how far and which way it is from them, by two legs
+        off the six lines; one with someone in it, and their own, as "at" it."""
+        named = self.named(board())
+        for cell, at in (
+            ((0, -1), "spell_aim.hex_from 1 hex north-west spell_aim.from_you"),
+            (
+                (3, -2),
+                "spell_aim.hex_from_off_line east 1 north-east 3 hexes 2"
+                " spell_aim.from_you",
+            ),
+            (
+                (1, 0),
+                "spell_aim.at_hex spell_aim.hex_where 1 hex east spell_aim.stands Bram",
+            ),
+            ((0, 0), "spell_aim.at_hex spell_aim.your_own_hex"),
+        ):
+            with self.subTest(cell=cell):
+                self.assertEqual(named[cell]["at"], at)
 
     def test_a_figure_is_in_every_hex_of_its_body(self):
         """The head of a figure of three hexes is the far one here, so the
@@ -234,6 +254,46 @@ class AimPayloadTest(SimpleTestCase):
         )
         self.assertNotIn("-4,4", area["struck"])
         self.assertIn("spell_aim.burst_nobody", area["nobody"])
+
+    def test_the_casters_side_is_named_before_anyone_else(self):
+        """Ebba comes first in the engine's list, and stands where the burst
+        is full; the caster and Cara are told of before her."""
+        state = BattleState(
+            arena_radius=4,
+            combatants=[
+                tarmar_combatant(
+                    combatant_id=pk, name=name, team=team, q=q, r=r, **extra
+                )
+                for pk, name, team, (q, r), extra in (
+                    (3, "Ebba", "Blue", (1, 0), {}),
+                    (5, "Cara", "Red", (1, 0), {}),
+                    (4, "Finn", "Blue", (1, -1), {}),
+                    (1, "Garrick", "Red", (0, 0), {"mana": 9, "max_mana": 9}),
+                )
+            ],
+        )
+        aim, areas = self.aim(state, "fire_ball")
+        struck = aim["areas"][areas["fire_ball"]]["struck"]
+        for cell, whom in (
+            # She is in the hex, and the caster and Finn beside it.
+            (
+                "1,0",
+                "spell_aim.burst_both spell_aim.burst_edge spell_aim.you"
+                " common.and_word spell_aim.foe Finn spell_aim.half"
+                " spell_aim.burst_full spell_aim.friend Cara"
+                " common.and_word spell_aim.foe Ebba",
+            ),
+            # All three beside it.
+            (
+                "2,-1",
+                "spell_aim.burst_edge spell_aim.friend Cara, spell_aim.foe Ebba"
+                " common.and_word spell_aim.foe Finn spell_aim.half",
+            ),
+        ):
+            with self.subTest(cell=cell):
+                self.assertEqual(
+                    struck[cell]["line"], f"spell_aim.burst spell_aim.span 1 3 {whom}"
+                )
 
     def test_a_hex_that_would_hurt_the_casters_side_is_marked(self):
         aim, areas = self.aim(board((5, "Cara", "Red", (0, 1), {"conscious": False})))

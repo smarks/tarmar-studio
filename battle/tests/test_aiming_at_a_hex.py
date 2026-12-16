@@ -11,7 +11,7 @@ import json
 from django.db import transaction
 from django.test import SimpleTestCase
 from django.urls import reverse
-from tarmar_engine import hexes, policy
+from tarmar_engine import policy
 from tarmar_engine.state import ContestState
 
 from battle import turn_menu
@@ -243,9 +243,13 @@ class AimedHexWordsTest(SimpleTestCase):
             for option in turn_menu.player_menu(TARMAR_PROFILE, state, caster)
             if option.spell_key == "fire_missile" and not option.push_mana
         )
-        for cell, named in (
-            ((2, -2), hexes.aimed_hex_text((0, 0), (2, -2))),
-            ((0, 0), "tarmar_menu.your_own_hex"),
+        for cell, at in (
+            ((2, -2), "spell_aim.hex_from 2 hexes north-east spell_aim.from_you"),
+            ((0, 0), "spell_aim.at_hex spell_aim.your_own_hex"),
+            (
+                (1, 0),
+                "spell_aim.at_hex spell_aim.hex_where 1 hex east spell_aim.stands Bram",
+            ),
         ):
             with self.subTest(cell=cell):
                 aimed = turn_menu.describe(
@@ -254,9 +258,31 @@ class AimedHexWordsTest(SimpleTestCase):
                     policy.aimed_at_hex(state, caster, cast, cell),
                     ai_choice=False,
                 )
-                self.assertEqual(aimed.plain, f"turn_menu.cast_at {named} Fire Missile")
+                self.assertEqual(aimed.plain, f"tarmar_menu.cast_hex {at} Fire Missile")
                 self.assertEqual(aimed.target_name, "")
                 json.dumps(aimed.to_payload())
+
+    def test_a_countered_spell_aimed_at_its_hex_again_is_pressed(self):
+        cell = (2, -2)
+        contest = ContestState("fire_missile", None, [3], 1, target_hex=cell)
+        state = self.board(**HEALER, contest=contest)
+        caster = state.by_id(1)
+        cast = next(
+            option
+            for option in turn_menu.player_menu(TARMAR_PROFILE, state, caster)
+            if option.spell_key == "fire_missile" and not option.push_mana
+        )
+        pressed = turn_menu.describe(
+            state,
+            caster,
+            policy.aimed_at_hex(state, caster, cast, cell),
+            ai_choice=False,
+        )
+        self.assertEqual(
+            pressed.plain,
+            "tarmar_menu.press_again_hex"
+            " spell_aim.hex_from 2 hexes north-east spell_aim.from_you Fire Missile",
+        )
 
     def test_the_contest_card_says_what_casts_it_again(self):
         countered = "contest_card.countered_by Ebba contest_card.countered_once"
@@ -266,7 +292,15 @@ class AimedHexWordsTest(SimpleTestCase):
                 "Fire Missile",
                 None,
                 (2, -2),
-                f"contest_card.press_at {hexes.aimed_hex_text((0, 0), (2, -2))}",
+                "contest_card.press_hex"
+                " spell_aim.hex_from 2 hexes north-east spell_aim.from_them",
+            ),
+            (
+                "fire_missile",
+                "Fire Missile",
+                None,
+                (0, 0),
+                "contest_card.press_hex spell_aim.at_hex spell_aim.their_own_hex",
             ),
             ("fire_missile", "Fire Missile", 3, None, "contest_card.press_at Ebba"),
             ("heal", "Heal", 2, None, "contest_card.press_on"),

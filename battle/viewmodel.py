@@ -71,6 +71,7 @@ from .engine.combat_math import blow_damage_expression
 from .engine.state import BattleState, CombatantState
 from .magic_rules import loaded_spell, magic_rules
 from .persistence import CLASSIC_PROFILE, TARMAR_PROFILE
+from .spell_aim import aimed_where
 from .wording import words
 
 #: Pointy-top hexes — vertices up and down, rows offset. The Tarmar arena.
@@ -395,8 +396,8 @@ def _tarmar_contest(state: BattleState, combatant: CombatantState) -> dict | Non
     if defenders:
         line = said.countered_by.format(line=line, defenders=", ".join(defenders))
     if contest.target_hex is not None:
-        aimed = hexes.aimed_hex_text(combatant.position, contest.target_hex)
-        line = said.press_at.format(line=line, aimed=aimed)
+        at = aimed_where(state, combatant, contest.target_hex, in_the_log=True)
+        line = said.press_hex.format(line=line, at=at)
     elif spell.friend_beside:
         own = contest.target_id in (None, combatant.combatant_id)
         recipient = said.themselves if own else target

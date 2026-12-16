@@ -22,7 +22,7 @@ from tarmar_engine import burst, hexes, policy
 from tarmar_engine.spells import BurstRules, Spell
 from tarmar_engine.state import BattleState, CombatantState
 
-from . import profiles, turn_menu
+from . import profiles
 from .wording import SpellAimWords, listed, words
 
 
@@ -61,7 +61,8 @@ def aim_payload(
         payload holds:
 
         * ``hexes``: every hex that may be aimed at, each with its ``hex``,
-          the ``name`` a player reads for it, and the ``target_id`` of the
+          the ``name`` a player reads for it, ``at``, where that is after
+          "Aimed" (:func:`aimed_where`), and the ``target_id`` of the
           enemy a spell may be aimed at there in place of the hex, so that it
           follows them, or ``None``;
         * ``steps``: the six steps from a hex to the next, each with its
@@ -101,7 +102,8 @@ def aim_payload(
             "hexes": [
                 {
                     "hex": list(cell),
-                    "name": _hex_name(state, actor, cell),
+                    "name": hex_name(state, actor, cell),
+                    "at": aimed_where(state, actor, cell),
                     "target_id": next(
                         (
                             enemy.combatant_id
@@ -130,10 +132,8 @@ def aim_payload(
     )
 
 
-def _hex_name(state: BattleState, actor: CombatantState, cell: hexes.Hex) -> str:
-    """A hex as the player aims at it: by who stands in it and who lies
-    there, so that nobody takes a spell aimed there to follow them, and by
-    where it lies from the caster.
+def _who_is_in(state: BattleState, actor: CombatantState, cell: hexes.Hex) -> str:
+    """Who besides the caster stands in a hex and who lies there, or ``""``.
 
     A dead body counts as someone in it, though nothing strikes it."""
     said = _words()
@@ -142,12 +142,9 @@ def _hex_name(state: BattleState, actor: CombatantState, cell: hexes.Hex) -> str
         for figure in state.combatants
         if figure is not actor and cell in figure.footprint
     ]
-    bare = turn_menu.aimed_hex_name(actor, cell)
-    if not there:
-        return bare
     standing = [figure.name for figure in there if figure.active]
     lying = [figure.name for figure in there if not figure.active]
-    who = listed(
+    return listed(
         [
             (one if len(names) == 1 else several).format(names=listed(names))
             for names, one, several in (
@@ -157,10 +154,66 @@ def _hex_name(state: BattleState, actor: CombatantState, cell: hexes.Hex) -> str
             if names
         ]
     )
+
+
+def hex_name(
+    state: BattleState,
+    actor: CombatantState,
+    cell: hexes.Hex,
+    *,
+    in_the_log: bool = False,
+) -> str:
+    """A hex a spell may be aimed at: by who is in it, so that nobody takes a
+    spell aimed there to follow them, and by where it lies from the caster.
+
+    Args:
+        state: The board.
+        actor: The caster.
+        cell: The hex.
+        in_the_log: Whether everyone reads it, and not the caster alone.
+    """
+    said = _words()
+    who = _who_is_in(state, actor, cell)
     if cell == actor.position:
-        return said.own_hex_where.format(hex=bare, who=who)
-    return said.hex_where.format(
-        who=who, where=profiles.tarmar_hex_bearing(actor.position, cell)
+        own = said.their_own_hex if in_the_log else said.your_own_hex
+        return said.own_hex_where.format(hex=own, who=who) if who else own
+    where = profiles.tarmar_hex_bearing(actor.position, cell)
+    return said.hex_where.format(who=who, where=where) if who else where
+
+
+def aimed_where(
+    state: BattleState,
+    actor: CombatantState,
+    cell: hexes.Hex,
+    *,
+    in_the_log: bool = False,
+) -> str:
+    """Where a spell aimed at a hex goes, as it reads after "Aimed": "at" the
+    hex, when :func:`hex_name` names it by who is there or as the caster's
+    own, and an empty one by how far it is and which way from the caster.
+
+    Args:
+        state: The board.
+        actor: The caster.
+        cell: The hex.
+        in_the_log: Whether everyone reads it, and not the caster alone.
+    """
+    said = _words()
+    if cell == actor.position or _who_is_in(state, actor, cell):
+        return said.at_hex.format(
+            hex=hex_name(state, actor, cell, in_the_log=in_the_log)
+        )
+    origin = said.from_them if in_the_log else said.from_you
+    bearing = hexes.bearing(actor.position, cell)
+    if bearing.aside is None or bearing.compass is not None:
+        return said.hex_from.format(bearing=bearing.text, origin=origin)
+    return said.hex_from_off_line.format(
+        distance=hexes.hexes_text(bearing.distance),
+        origin=origin,
+        hexes=bearing.direction_hexes,
+        direction=bearing.direction,
+        aside_hexes=bearing.aside_hexes,
+        aside=bearing.aside,
     )
 
 
@@ -233,12 +286,24 @@ def _line(
     rules: BurstRules | None,
 ) -> str:
     """Whom a spell landing in a hex would strike, in a sentence that names
-    the caster and their own side as such."""
+    the caster and their own side as such, and before anyone else."""
     said = _words()
     friends = state.teammates_of(actor)
 
+    def place(figure: CombatantState) -> int:
+        """The caster, then their side, then everyone else."""
+        return 0 if figure is actor else 1 if figure in friends else 2
+
+    def first(figures: Sequence[CombatantState]) -> int:
+        return min(map(place, figures), default=2)
+
     def named(figures: Sequence[CombatantState]) -> str:
-        return listed([_struck_name(actor, friends, figure) for figure in figures])
+        return listed(
+            [
+                _struck_name(actor, friends, figure)
+                for figure in sorted(figures, key=place)
+            ]
+        )
 
     if rules is None:
         if struck.full:
@@ -248,7 +313,10 @@ def _line(
     share = said.half if rules.edge_divisor == 2 else f"1/{rules.edge_divisor}"
     edge = said.burst_edge.format(share=share, names=named(struck.edge))
     if struck.full and struck.edge:
-        whom = said.burst_both.format(full=full, edge=edge)
+        one, other = (
+            (edge, full) if first(struck.edge) < first(struck.full) else (full, edge)
+        )
+        whom = said.burst_both.format(first=one, second=other)
     elif struck.full:
         whom = full
     else:

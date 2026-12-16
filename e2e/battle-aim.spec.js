@@ -129,6 +129,10 @@ test.describe('Aiming a spell from the board', () => {
         page.on('request', (request) => {
             if (request.method() === 'POST') { sent.push(request.url()); }
         });
+        // Marked only where it would hurt the caster or his friend.
+        await hexAt([-4, 0]).click();
+        await expect(hexAt([-4, 0])).toHaveAttribute('aria-pressed', 'true');
+        await expect(note).not.toHaveClass(/is-own-side/);
         await hexAt(BESIDE_ALL_THREE).click();
         await expect(hexAt(BESIDE_ALL_THREE)).toHaveAttribute('aria-pressed', 'true');
         await expect(note).toHaveClass(/is-own-side/);
@@ -186,7 +190,7 @@ test.describe('Aiming a spell from the board', () => {
     test('on a phone, a tap and then a hex at a time', async ({ adminPage, browser }) => {
         test.setTimeout(120000);
         const aiming = await openToAim(adminPage, browser, 'E2E Aim phone');
-        const { page, figures, ball, confirm, hexAt } = aiming;
+        const { page, figures, ball, confirm, note, hexAt } = aiming;
         await page.setViewportSize(PHONE);
         await ball.row.click();
         await ball.aHex.click();
@@ -208,9 +212,16 @@ test.describe('Aiming a spell from the board', () => {
         await expect(line).toHaveText(allThreeShare(figures));
         expect(await whollyOnScreen(board)).toBe(true);
 
-        // Back to the menu, which says the same before its button.
-        await page.locator('#menu-return').click();
-        await expect(confirm).toBeInViewport();
+        // Back to the button that casts it, and what it would do beside it.
+        const wayBack = page.locator('#menu-return');
+        await expect(wayBack).toHaveText(
+            menuLine(menuWords().panel.to_cast, { spell: 'Fire Ball' })
+        );
+        await wayBack.click();
+        await expect(confirm).toBeFocused();
+        expect(await whollyOnScreen(confirm)).toBe(true);
+        expect(await whollyOnScreen(note)).toBe(true);
+        await expect(note).toHaveText(allThreeShare(figures));
         await confirmTurn(confirm);
         await expect(page.locator('#battle-turn')).toHaveText('1');
         expect(recordedCast(aiming.battleId)).toEqual({

@@ -6743,9 +6743,11 @@ describe('the turn panel writes only the server\'s words (#94)', () => {
         // The board while a spell is aimed, and the bar beneath it (#365).
         const aimed = mountAiming();
         openSpell(aimed.panel, 'Ball');
+        aimed.clickHex(0, 1);
+        const backToCast = aimed.menuReturn.textContent;
         const words = [
             drawn, seen(arena), seen(roster), ...pressing, ...waysBack,
-            seen(aimed.arena), seen(aimed.bar),
+            seen(aimed.arena), seen(aimed.bar), backToCast,
         ].join('\n');
         Object.keys(PANEL_WORDS).forEach((key) => {
             // Whole keys: "costs" is not found inside "costs_nothing".
@@ -6848,7 +6850,7 @@ function aimPending({ pressed = null, extra = [] } = {}) {
             ], { bolt: 0, ball: 1 }),
             aim: {
                 hexes: AIM_CELLS.map((hex) => ({
-                    hex, name: `hex ${hex}`,
+                    hex, name: `hex ${hex}`, at: `at ${hex}`,
                     target_id: foeAt(hex) ? foeAt(hex).combatant_id : null,
                 })),
                 steps: AIM_STEPS.map((step) => ({ step, name: `way ${step}` })),
@@ -6861,12 +6863,13 @@ function aimPending({ pressed = null, extra = [] } = {}) {
 
 /**
  * The battle page with that menu open at the spells, and its parts.
- * @returns {{panel: Element, arena: Element, bar: Element, hexAt: function,
- *     clickHex: function, line: function, press: function, sent: function}}
+ * @returns {{panel: Element, arena: Element, bar: Element,
+ *     menuReturn: Element, hexAt: function, clickHex: function, line: function, press: function, sent: function}}
  *     `hexAt` finds a hex of the board, `clickHex` clicks it, `line` reads the one before the confirm, `press` sends a
  *     key to what has focus, and `sent` takes the action and gives its body
  */
 function mountAiming(options) {
+    global.ResizeObserver = class { observe() {} };
     const view = {
         ...sampleState(AIM_FIGURES),
         arena: { orientation: 'pointy', cells: AIM_CELLS },
@@ -6874,11 +6877,14 @@ function mountAiming(options) {
     document.body.innerHTML = `
         <strong id="battle-status">Awaiting players</strong>
         <span id="battle-turn">1</span>
-        <div id="turn-panel" hidden data-act-url="/act/" data-state-url="/state/"></div>
+        <div class="battle-pinned">
+            <div id="turn-panel" hidden data-act-url="/act/" data-state-url="/state/"></div>
+        </div>
         <svg id="battle-arena"></svg>
         <div id="arena-aim-bar" hidden></div>
         <div id="battle-roster"></div>
         <div id="battle-log"></div>
+        <button type="button" id="menu-return" hidden></button>
         <script id="battle-view" type="application/json">${JSON.stringify(view)}</script>
         <script id="battle-seats" type="application/json">[]</script>
         <script id="battle-pending" type="application/json">${JSON.stringify(aimPending(options))}</script>
@@ -6894,6 +6900,7 @@ function mountAiming(options) {
         panel,
         arena,
         bar: document.getElementById('arena-aim-bar'),
+        menuReturn: document.getElementById('menu-return'),
         hexAt,
         clickHex: (q, r) => hexAt(q, r)
             .dispatchEvent(new MouseEvent('click', { bubbles: true })),
@@ -6922,6 +6929,8 @@ function mountAiming(options) {
 }
 
 describe('aiming a spell (#365, #368)', () => {
+    afterEach(() => { delete global.ResizeObserver; });
+
     const targets = (panel) => Array.from(panel.querySelectorAll('.turn-craft-target-figure'));
     const pressedTargets = (panel) => targets(panel)
         .filter((button) => button.getAttribute('aria-pressed') === 'true')
@@ -6953,6 +6962,26 @@ describe('aiming a spell (#365, #368)', () => {
         expect(bar.hidden).toBe(true);
     });
 
+    test('the way back to the menu leads to the button once a spell is ready', () => {
+        const { panel, menuReturn, clickHex } = mountAiming();
+        panel.scrollIntoView = jest.fn();
+        const toMenu = 'turn_panel.to_menu Ivo';
+        expect(menuReturn.textContent).toBe(toMenu);
+        openSpell(panel, 'Ball');
+        expect(menuReturn.textContent).toBe(toMenu);
+        menuReturn.click();
+        expect(document.activeElement).not.toBe(panel.querySelector('.turn-confirm'));
+        clickHex(0, 1);
+        expect(menuReturn.textContent).toBe('turn_panel.to_cast Ball');
+        menuReturn.click();
+        expect(document.activeElement).toBe(panel.querySelector('.turn-confirm'));
+        panel.querySelector('.turn-cast-standdown').click();
+        expect(menuReturn.textContent).toBe(toMenu);
+        // Another action chosen is no spell.
+        panel.querySelector('.turn-option:not(.turn-option-cast)').click();
+        expect(menuReturn.textContent).toBe(toMenu);
+    });
+
     test('standing down takes the aim off the board', () => {
         const { panel, arena } = mountAiming();
         openSpell(panel, 'Ball');
@@ -6982,9 +7011,9 @@ describe('aiming a spell (#365, #368)', () => {
         openSpell(panel, 'Ball');
         clickHex(0, 1);
         expect(hexAt(0, 1).getAttribute('aria-pressed')).toBe('true');
-        expect(pressedTargets(panel)).toEqual(['turn_panel.cast_hex_chosen hex 0,1']);
+        expect(pressedTargets(panel)).toEqual(['hex 0,1']);
         // Both the caster and his friend stand beside it.
-        expect(line()).toBe('turn_panel.aimed_hex hex 0,1 strikes 4 5');
+        expect(line()).toBe('turn_panel.aimed_hex at 0,1 strikes 4 5');
         expect(bar.querySelector('.turn-cast-note').textContent).toBe(line());
         // The hex solid, the six around it hatched, and the two struck ringed
         // as taking a share.
@@ -7035,14 +7064,14 @@ describe('aiming a spell (#365, #368)', () => {
         expect(said().textContent).toBe('turn_panel.cast_hex_only');
         expect(panel.querySelector('.turn-confirm').disabled).toBe(true);
         expect(hexAt(2, -2).getAttribute('aria-label'))
-            .toBe('turn_panel.aim_hex hex 2,-2 strikes 7');
+            .toBe('turn_panel.aim_hex at 2,-2 strikes 7');
         // The far side of Dorn, clear of the caster and his friend.
         clickHex(2, -2);
-        expect(line()).toBe('turn_panel.aimed_hex hex 2,-2 strikes 7');
+        expect(line()).toBe('turn_panel.aimed_hex at 2,-2 strikes 7');
         expect(struck(arena).share).toEqual([]);
         // And it stays so for the next click, until a figure is named.
         clickHex(-2, 0);
-        expect(pressedTargets(panel)).toEqual(['turn_panel.cast_hex_chosen hex -2,0']);
+        expect(pressedTargets(panel)).toEqual(['hex -2,0']);
         targets(panel)[0].click();
         expect(said()).toBeNull();
         clickHex(2, -2);
@@ -7058,8 +7087,8 @@ describe('aiming a spell (#365, #368)', () => {
         clickHex(2, -2);
         panel.querySelectorAll('.turn-push-amount')[1].click();
         targets(panel).at(-1).click();
-        expect(line()).toBe('turn_panel.aimed_hex hex 1,-1 strikes 7 4 5');
-        expect(pressedTargets(panel)).toEqual(['turn_panel.cast_hex_chosen hex 1,-1']);
+        expect(line()).toBe('turn_panel.aimed_hex at 1,-1 strikes 7 4 5');
+        expect(pressedTargets(panel)).toEqual(['hex 1,-1']);
         expect(await sent()).toEqual({
             ...CAST, spell_key: 'ball', push_mana: 1, target_hex: [1, -1],
         });
@@ -7069,7 +7098,7 @@ describe('aiming a spell (#365, #368)', () => {
         const { panel, clickHex, sent } = mountAiming();
         openSpell(panel, 'Bolt');
         clickHex(1, 0);
-        expect(pressedTargets(panel)).toEqual(['turn_panel.cast_hex_chosen hex 1,0']);
+        expect(pressedTargets(panel)).toEqual(['hex 1,0']);
         expect(await sent()).toEqual({ ...CAST, spell_key: 'bolt', target_hex: [1, 0] });
     });
 
@@ -7125,11 +7154,11 @@ describe('aiming a spell (#365, #368)', () => {
         row.click();
         const [, , again, elsewhere] = targets(panel);
         expect(again.textContent)
-            .toBe('turn_panel.cast_hex_chosen hex 0,1turn_panel.presses_again');
+            .toBe('hex 0,1turn_panel.presses_again');
         expect(elsewhere.textContent).toBe('turn_panel.cast_hex');
         again.click();
-        expect(pressedTargets(panel)).toEqual(['turn_panel.cast_hex_chosen hex 0,1']);
-        expect(line()).toContain('turn_panel.aimed_hex hex 0,1');
+        expect(pressedTargets(panel)).toEqual(['hex 0,1']);
+        expect(line()).toContain('turn_panel.aimed_hex at 0,1');
         expect(await sent()).toEqual({ ...CAST, spell_key: 'ball', target_hex: [0, 1] });
     });
 
@@ -7180,7 +7209,7 @@ describe('aiming a spell (#365, #368)', () => {
         // Escape goes back to the choice in the menu.
         expect(press('Escape').defaultPrevented).toBe(true);
         expect(document.activeElement.textContent)
-            .toBe('turn_panel.cast_hex_chosen hex -1,0');
+            .toBe('hex -1,0');
         expect(await sent()).toEqual({ ...CAST, spell_key: 'ball', target_hex: [-1, 0] });
     });
 
@@ -7195,13 +7224,13 @@ describe('aiming a spell (#365, #368)', () => {
         const { panel, hexAt } = mountAiming();
         openSpell(panel, 'Ball');
         expect(hexAt(0, 1).getAttribute('aria-label'))
-            .toBe('turn_panel.aim_hex hex 0,1 strikes 4 5');
+            .toBe('turn_panel.aim_hex at 0,1 strikes 4 5');
         expect(hexAt(-2, 0).getAttribute('aria-label'))
             .toBe('turn_panel.aim_figure hex -2,0 Cora strikes 6');
         openSpell(panel, 'Bolt');
         // Dorn is not on the Bolt's menu here, so a hex of his is a hex to it.
         expect(hexAt(2, -2).getAttribute('aria-label'))
-            .toBe('turn_panel.aim_hex hex 2,-2 strikes 7');
+            .toBe('turn_panel.aim_hex at 2,-2 strikes 7');
     });
 
     test('the choice of a hex brings the board on the screen where it is off it', () => {
@@ -7224,7 +7253,7 @@ describe('aiming a spell (#365, #368)', () => {
         expect(step('-1,0').disabled).toBe(true);
         step('1,0').focus();
         step('1,0').click();
-        expect(pressedTargets(panel)).toEqual(['turn_panel.cast_hex_chosen hex -1,0']);
+        expect(pressedTargets(panel)).toEqual(['hex -1,0']);
         // The same button is there to press again.
         expect(document.activeElement).toBe(step('1,0'));
         step('0,1').click();
@@ -7240,7 +7269,7 @@ describe('aiming a spell (#365, #368)', () => {
         // From where the Ball lands, through another of Dorn's hexes.
         for (const [way, hex] of [['1,0', '2,-1'], ['0,1', '2,0']]) {
             step(way).click();
-            expect(pressedTargets(panel)).toEqual([`turn_panel.cast_hex_chosen hex ${hex}`]);
+            expect(pressedTargets(panel)).toEqual([`hex ${hex}`]);
         }
     });
 });

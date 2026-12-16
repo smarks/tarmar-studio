@@ -108,7 +108,8 @@ class TarmarMenuWords:
     cast_on: str = sentence("spell", "recipient", required=("recipient",))
     press_again_on: str = sentence("spell", "recipient", required=("recipient",))
     yourself: str = sentence()
-    your_own_hex: str = sentence()
+    cast_hex: str = sentence("spell", "at", required=("at",))
+    press_again_hex: str = sentence("spell", "at", required=("at",))
     pushing: str = sentence("line", "pushed", required=("line",))
     push_cost: str = sentence("total", "level", "pushed", "paid", required=("paid",))
     cast_cost: str = sentence("mana", "paid", required=("paid",))
@@ -228,15 +229,14 @@ class TurnPanelWords:
     cast_target_label: str = sentence()
     cast_target_group: str = sentence("spell")
     cast_hex: str = sentence()
-    cast_hex_chosen: str = sentence("hex", required=("hex",))
     cast_hex_only: str = sentence()
     pick_target: str = sentence()
     pick_aim: str = sentence()
     aimed_figure: str = sentence("name", required=("name",))
     aimed_figure_burst: str = sentence("name", "strikes", required=("name", "strikes"))
-    aimed_hex: str = sentence("hex", "strikes", required=("hex", "strikes"))
+    aimed_hex: str = sentence("at", "strikes", required=("at", "strikes"))
     aim_board: str = sentence("spell")
-    aim_hex: str = sentence("hex", "strikes", required=("hex",))
+    aim_hex: str = sentence("at", "strikes", required=("at",))
     aim_figure: str = sentence("name", "hex", "strikes", required=("name",))
     aim_step: str = sentence("direction", required=("direction",))
     push_label: str = sentence()
@@ -272,6 +272,7 @@ class TurnPanelWords:
     leave_hex: str = sentence()
     confirm: str = sentence()
     to_menu: str = sentence("name", required=("name",))
+    to_cast: str = sentence("spell", required=("spell",))
     to_ai_choice: str = sentence("name", required=("name",))
     to_result: str = sentence()
     #: The roster card's hand-off of a saved character (#853,
@@ -375,6 +376,7 @@ class ContestCardWords:
     countered_by: str = sentence("line", "defenders", required=("line",))
     press: str = sentence("line", required=("line",))
     press_at: str = sentence("line", "aimed", required=("line", "aimed"))
+    press_hex: str = sentence("line", "at", required=("line", "at"))
     press_on: str = sentence("line", "recipient", required=("line", "recipient"))
     themselves: str = sentence()
 
@@ -389,6 +391,7 @@ class TrueMagicWords:
     craft_begin: str = sentence("working", required=("working",))
     craft_continue: str = sentence("working", "turn", "turns", required=("working",))
     craft_aimed: str = sentence("line", "aimed", required=("line",))
+    craft_aimed_hex: str = sentence("line", "at", required=("line", "at"))
     craft_healing: str = sentence("line", "aimed", required=("line",))
     craft_named: str = sentence("line", "aimed", required=("line",))
     craft_cost: str = sentence("mana", "turns")
@@ -548,6 +551,21 @@ class SpellAimWords:
 
     hex_where: str = sentence("who", "where", required=("who", "where"))
     own_hex_where: str = sentence("hex", "who", required=("hex", "who"))
+    your_own_hex: str = sentence()
+    their_own_hex: str = sentence()
+    at_hex: str = sentence("hex", required=("hex",))
+    hex_from: str = sentence("bearing", "origin", required=("bearing",))
+    hex_from_off_line: str = sentence(
+        "distance",
+        "origin",
+        "hexes",
+        "direction",
+        "aside_hexes",
+        "aside",
+        required=("distance", "hexes", "direction", "aside_hexes", "aside"),
+    )
+    from_you: str = sentence()
+    from_them: str = sentence()
     stands: str = sentence("names", required=("names",))
     stand: str = sentence("names", required=("names",))
     lies: str = sentence("names", required=("names",))
@@ -557,7 +575,7 @@ class SpellAimWords:
     burst: str = sentence("struck", "distance", required=("struck",))
     burst_full: str = sentence("names", required=("names",))
     burst_edge: str = sentence("share", "names", required=("names",))
-    burst_both: str = sentence("full", "edge", required=("full", "edge"))
+    burst_both: str = sentence("first", "second", required=("first", "second"))
     burst_nobody: str = sentence()
     half: str = sentence()
     span: str = sentence("least", "most")
