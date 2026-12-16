@@ -1,0 +1,10 @@
+gate: pass
+commit: f0261f1c3d375a40754ae1d752c2c84c04296293
+recorded: 2026-12-16T08:39:54Z
+host: wintermute.local
+canon: tarmar
+canon-dir: /Users/sam/dev/claude/tarmar-canon/lengths-and-mastery-together
+canon-commit: 818e73ac8197030aa6645f6051e72d4c665acafd
+e2e-port: 8526
+default-canon-e2e-port: 8527
+steps: ruff, ruff format, pyright, makemigrations, build_guides, pytest (Tarmar canon), jest (Tarmar canon), playwright (Tarmar canon), pytest (default canon), jest (default canon), playwright (default canon)
