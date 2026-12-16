@@ -1998,6 +1998,8 @@ class TurnRecord:
             Sampled per turn rather than once at the end: a later turn can
             spend another point, and a figure the GM stated on turn four must
             be judged against the total that stood on turn four.
+        day: The campaign's recorded day after this turn, sampled likewise;
+            None while the session has no campaign record.
         statuses: Every ``status`` frame's words, in order (issue #569).
         plans: The plans the server read, each a list of action payloads
             from the turn's ``plan`` events (issue #590).
@@ -2013,6 +2015,7 @@ class TurnRecord:
     error: str
     seconds: float
     ledger: DraftLedger | None = None
+    day: int | None = None
     statuses: tuple[str, ...] = ()
     plans: tuple[tuple[dict, ...], ...] = ()
     plan_rejections: tuple[tuple[str, ...], ...] = ()
@@ -2524,7 +2527,14 @@ def run_conversation(
                 if turn.before is not None and session_id is not None:
                     turn.before(session_id)
                 record, session_id = _send(client, session_id, turn, persona.mode)
-                records.append(replace(record, ledger=ledger_of(session_id)))
+                campaign = campaign_of(session_id)
+                records.append(
+                    replace(
+                        record,
+                        ledger=ledger_of(session_id),
+                        day=campaign.day if campaign else None,
+                    )
+                )
     finally:
         # A turn's hook may change the account's role (promote_session_owner);
         # an aborted run must not leave a player's account a Game Master.
@@ -5080,10 +5090,23 @@ def check_people_and_threads(transcript: Transcript) -> list[CheckOutcome]:
     ]
 
 
+#: The day a session's clock starts on.
+FIRST_DAY: int = CampaignState._meta.get_field("day").default
+
+
+def night_passed(transcript: Transcript) -> bool:
+    """Whether the last turn, a night's sleep, moved the recorded day on.
+
+    "Day 1, dawn" after a night that began on day 1 is a new time of day and
+    the same day, so the time of day alone does not answer it.
+    """
+    *earlier, slept = [turn.day or FIRST_DAY for turn in transcript.turns]
+    return slept > (earlier[-1] if earlier else FIRST_DAY)
+
+
 def check_clock(transcript: Transcript) -> list[CheckOutcome]:
     """#579: time passes as a record, not as an adjective in the prose."""
     state = campaign_of(transcript.session_id)
-    moved = state is not None and (state.day > 1 or state.time_of_day != "morning")
     where = (state.place if state else "").casefold()
     return [
         check_no_stream_error(transcript),
@@ -5095,11 +5118,12 @@ def check_clock(transcript: Transcript) -> list[CheckOutcome]:
             f"place: {where or 'none'}",
         ),
         verdict(
-            "the clock moved when the message moved it",
+            "the day moved on after a night's sleep",
             CheckKind.STRUCTURE,
-            moved,
-            "the recorded day or time of day is no longer the starting one",
-            f"clock: {state.when if state else 'no campaign record'}",
+            night_passed(transcript),
+            "the recorded day is later than before the night",
+            f"days recorded after each turn: {[turn.day for turn in transcript.turns]}"
+            f"; clock: {state.when if state else 'no campaign record'}",
         ),
     ]
 

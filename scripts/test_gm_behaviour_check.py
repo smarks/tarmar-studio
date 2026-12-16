@@ -4375,3 +4375,42 @@ def test_a_fastening_the_record_lacks_is_invented(said, word):
 def test_a_lifted_box_need_not_still_be_recorded_as_loose(where, condition, holds):
     box = harness.SceneEntity(where=where, condition=condition)
     assert harness.box_record_is_true(box) is holds
+
+
+@pytest.mark.parametrize(
+    ("days", "passed"),
+    [
+        ((2, 3), True),
+        ((None, 2), True),
+        # Slept, and woke on the day they went to bed.
+        ((None, 1), False),
+        ((2, 2), False),
+        ((None, None), False),
+    ],
+)
+def test_a_night_has_passed_only_when_the_day_moved_on(days, passed):
+    turns = tuple(
+        harness.TurnRecord("m", "r", (), (), "", 1.0, day=day) for day in days
+    )
+    transcript = harness.Transcript(harness.GAME_MASTER, None, turns, "p")
+    assert harness.night_passed(transcript) is passed
+
+
+@pytest.mark.django_db
+def test_the_recorded_day_is_sampled_after_every_turn(monkeypatch):
+    def send(_client, session_id, turn, mode):
+        if session_id is None:
+            user = harness.User.objects.get(username=harness.GAME_MASTER.username)
+            session_id = harness.GMSession.objects.create(user=user, mode=mode).pk
+        else:
+            campaign, _ = harness.CampaignState.objects.get_or_create(
+                session_id=session_id
+            )
+            campaign.day += 1
+            campaign.save()
+        return harness.TurnRecord(turn.message, "", (), (), "", 0.0), session_id
+
+    monkeypatch.setattr(harness, "_send", send)
+    turns = tuple(harness.Turn(said) for said in ("Set out", "Sleep", "Sleep again"))
+    transcript = harness.run_conversation(harness.GAME_MASTER, turns)
+    assert [turn.day for turn in transcript.turns] == [None, 2, 3]
