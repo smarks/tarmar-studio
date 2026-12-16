@@ -139,6 +139,9 @@ class TarmarMenuWords:
     yours_swings: str = sentence("weapon", "penalty", required=("penalty",))
     free_attack: str = sentence("aimed")
     no_free_attack: str = sentence("aimed", "reason", required=("reason",))
+    free_attack_met: str = sentence(
+        "cost", "aimed", "hexes", required=("cost", "hexes")
+    )
     sheathe: str = sentence("weapon")
     range_zero: str = sentence("line", "penalty", required=("line", "penalty"))
     cost_and_dropped: str = sentence("cost", "dropped", required=("cost", "dropped"))

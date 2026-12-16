@@ -50,6 +50,9 @@ ORDER_KEY = "order"
 #: On the line of a choice the engine refused as the figure acted, why: one of
 #: the values :data:`REFUSAL_WORDS` names.
 REFUSED_KEY = "stale_choice_refused"
+#: On the line of a STEP INSIDE that came to nothing, why: one of the values
+#: :data:`STEP_INSIDE_REFUSALS` names.
+STEP_INSIDE_REFUSED_KEY = "step_inside_refused"
 #: On the line of what a STEP INSIDE came to, whether the figure got in.
 STEPPED_INSIDE_KEY = "stepped_inside"
 
@@ -107,13 +110,23 @@ GRAPPLE_VERBS: Mapping[str, str] = {
 #: whether the figure got inside (#369).
 STEP_INSIDE_WORDS: Mapping[bool, str] = {True: "steps inside", False: "is stopped"}
 
-#: For each reason the engine refuses a choice made before an enemy closed,
+#: For each reason a STEP INSIDE comes to nothing as the figure acts, its turn
+#: lost with it, the words of the engine's line that say so (#369).
+STEP_INSIDE_REFUSALS: Mapping[str, str] = {
+    "no_target": "no one",
+    "out_of_reach": "too far",
+    "already_inside": "already",
+    "not_longer": "cannot",
+}
+
+#: For each reason the engine refuses a choice the board has changed under,
 #: the turn lost with it, the words of its line that say so.
 REFUSAL_WORDS: Mapping[str, str] = {
     actions.REFUSED_WHILE_HELD: "cannot",
     actions.REFUSED_WHILE_HOLDING: "cannot",
     actions.REFUSED_SHOT_IN_HAND_TO_HAND: "cannot",
     actions.REFUSED_LONG_WEAPON_IN_HAND_TO_HAND: "loses the attack",
+    actions.REFUSED_WEAPON_LOST: "loses the attack",
 }
 
 #: The outcomes of a grapple that take hold.
@@ -187,15 +200,22 @@ def _grapple_outcome(event: BattleEvent, outcome: str) -> MarkedOutcome:
     return _marked_verb(event, GRAPPLE_VERBS[outcome], outcome in GRAPPLES_HELD)
 
 
-def _refusal_outcome(message: str, reason: str) -> MarkedOutcome | None:
+def _refusal_outcome(
+    message: str, reason: str, words_by_reason: Mapping[str, str]
+) -> MarkedOutcome | None:
     """The line of a refused choice, split at the words that say it is lost.
 
     The last place they stand is the one marked, since the figures' and the
     weapon's names come before it. A line that holds none of them, or a reason
     this module does not know, is plain: it says what happened in its own
     words, and nothing is added to it.
+
+    Args:
+        message: The line.
+        reason: Why the engine refused the choice.
+        words_by_reason: For each reason, the words of its line that say so.
     """
-    words_of_loss = REFUSAL_WORDS.get(reason)
+    words_of_loss = words_by_reason.get(reason)
     places = _places(message, words_of_loss) if words_of_loss else []
     if not words_of_loss or not places:
         return None
@@ -231,8 +251,8 @@ def marked_outcome(event: BattleEvent) -> MarkedOutcome | None:
     and stay on screen while the dice are hidden: what a blow did ("Wulf
     attacks Sara with Saber ...: hit"), what a grapple did ("Wulf fails to
     grapple Sara"), and how a cast or a completed working came out. So does the
-    line of a choice refused as the figure acted ("loses the attack chosen"),
-    and of a figure that got inside a longer weapon or was stopped outside it.
+    line of a choice refused as the figure acted ("loses the attack chosen",
+    "is too far from Sara to step inside"), and of a figure that got inside a longer weapon or was stopped outside it.
 
     Args:
         event: The event, saved or not.
@@ -243,7 +263,11 @@ def marked_outcome(event: BattleEvent) -> MarkedOutcome | None:
     """
     payload = event.payload or {}
     if payload.get(REFUSED_KEY):
-        return _refusal_outcome(event.message, payload[REFUSED_KEY])
+        return _refusal_outcome(event.message, payload[REFUSED_KEY], REFUSAL_WORDS)
+    if payload.get(STEP_INSIDE_REFUSED_KEY):
+        return _refusal_outcome(
+            event.message, payload[STEP_INSIDE_REFUSED_KEY], STEP_INSIDE_REFUSALS
+        )
     if payload.get(STEPPED_INSIDE_KEY) is not None:
         got_in = bool(payload[STEPPED_INSIDE_KEY])
         return _marked_verb(event, STEP_INSIDE_WORDS[got_in], got_in)

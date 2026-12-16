@@ -101,7 +101,10 @@ new ``step_inside``, what each weapon does inside, ``free_attack`` and
 holds a Dagger beside a Broadsword.
 The weapon an option drops now reads after the panel's "Costs": "the
 Broadsword, which you drop" where it read "the Broadsword is dropped", and a
-cast that drops it joins the two with "and".
+cast that drops it joins the two with "and". The weapon thrown or put away
+reads so too ("the Dagger, which leaves your hand", "the Broadsword, which you
+sling"), and the frozen words have the new ``free_attack_met``, which no board
+here reaches.
 
 The shipped file is Spencer's to reword, so this test reads the frozen copy,
 never the shipped tables, and goes on passing when he does. The boards seat

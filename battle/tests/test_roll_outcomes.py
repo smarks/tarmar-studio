@@ -30,6 +30,8 @@ from battle.roll_outcomes import (
     PURPOSE_KEY,
     REFUSAL_WORDS,
     REFUSED_KEY,
+    STEP_INSIDE_REFUSALS,
+    STEP_INSIDE_REFUSED_KEY,
     STEP_INSIDE_WORDS,
     STEPPED_INSIDE_KEY,
     WINNING_OUTCOMES,
@@ -423,6 +425,8 @@ class EngineVocabularyTest(SimpleTestCase):
             actor.grappled_by, enemy.grappling = 2, 1
         elif reason == actions.REFUSED_WHILE_HOLDING:
             actor.grappling, enemy.grappled_by = 2, 1
+        elif reason == actions.REFUSED_WEAPON_LOST:
+            actor.weapon_lost_this_turn = "Great Sword"
         else:
             actor.hth_with, enemy.hth_with = [2], [1]
             actor.weapon = _catalog_weapon("great_sword")
@@ -500,8 +504,49 @@ class EngineVocabularyTest(SimpleTestCase):
                     marked.before + marked.word + marked.after, line["message"]
                 )
 
+    def test_a_step_inside_that_comes_to_nothing_is_marked_lost(self):
+        """Each reason the engine gives as the figure acts, on its own line
+        (#369): the words that say the step is lost are red."""
+        reached = set()
+        for reason in STEP_INSIDE_REFUSALS:
+            with self.subTest(reason=reason):
+                state = duel_state()
+                actor, enemy = state.by_id(1), state.by_id(2)
+                # Names holding the words, which are not what is marked.
+                actor.name = "No one already too far"
+                actor.weapon = _catalog_weapon("dagger")
+                enemy.weapon = _catalog_weapon("great_sword")
+                actor.chosen_letter, actor.chosen_target = "y", 2
+                if reason == "no_target":
+                    enemy.alive = False
+                elif reason == "out_of_reach":
+                    enemy.position = (actor.position[0] + 5, actor.position[1])
+                elif reason == "already_inside":
+                    actor.hth_with, enemy.hth_with = [2], [1]
+                else:
+                    enemy.weapon = _catalog_weapon("dagger")
+                runner, events = make_runner(state)
+                runner.execute_action(actor)
+                (line,) = (
+                    one for one in events if STEP_INSIDE_REFUSED_KEY in one["payload"]
+                )
+                reached.add(line["payload"][STEP_INSIDE_REFUSED_KEY])
+                marked = marked_outcome(
+                    logged("info", line["message"], line["payload"])
+                )
+                assert marked is not None, line["message"]
+                self.assertFalse(marked.won)
+                self.assertEqual(marked.word, STEP_INSIDE_REFUSALS[reason])
+                self.assertTrue(marked.before.startswith(actor.name), marked.before)
+                self.assertEqual(
+                    marked.before + marked.word + marked.after, line["message"]
+                )
+        self.assertEqual(reached, set(STEP_INSIDE_REFUSALS))
+
     def test_a_refusal_in_other_words_is_left_as_it_is(self):
         for payload in (
+            {STEP_INSIDE_REFUSED_KEY: "too_far"},
+            {STEP_INSIDE_REFUSED_KEY: "out_of_reach"},
             {REFUSED_KEY: actions.REFUSED_WHILE_HELD},
             {REFUSED_KEY: "a reason of a later release"},
         ):

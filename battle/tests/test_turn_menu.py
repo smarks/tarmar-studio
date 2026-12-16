@@ -19,6 +19,7 @@ filled it, never the shipped wording.
 import re
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 from django.conf import settings
 from django.test import SimpleTestCase
@@ -717,6 +718,16 @@ class PlainLineTest(BaseTestCase):
         )
         return described.plain, described.cost
 
+    def described_step(self) -> turn_menu.DescribedCandidate:
+        """STEP INSIDE at the foe, as the panel draws it, whether or not the
+        engine would offer it on this board."""
+        return turn_menu.describe(
+            self.state,
+            self.actor,
+            Candidate("y", "STEP INSIDE", 0.0, "", target_id=2),
+            ai_choice=False,
+        )
+
     def test_each_option_reads_as_what_it_does_and_costs(self):
         # Foe is already beside Aldwin, so no jog gets nearer (#57).
         dodge_standing = (
@@ -956,6 +967,67 @@ class PlainLineTest(BaseTestCase):
         reason = movement.why_no_free_strike(self.state, self.foe, self.actor)
         self.assertTrue(reason)
         self.assertEqual(self.line("y")[1], f"tarmar_menu.no_free_attack Foe {reason}")
+
+    def test_every_options_hexes_are_asked_for_with_its_target(self):
+        """Whatever the option: the engine decides which must end beside the
+        target (#369), so one it adds later needs no change here."""
+        self.actor.weapon = _catalog_weapon("dagger")
+        asked = []
+        real = movement.legal_destinations
+
+        def noted(state, combatant, key, target_id=None):
+            asked.append((key, target_id))
+            return real(state, combatant, key, target_id)
+
+        with patch.object(movement, "legal_destinations", noted):
+            menu = turn_menu.player_menu(TARMAR_PROFILE, self.state, self.actor)
+        self.assertGreater(len({entry.target_id for entry in menu}), 1)
+        for entry in menu:
+            with self.subTest(letter=entry.letter):
+                self.assertIn((entry.letter, entry.target_id), asked)
+
+    def test_a_step_inside_offers_only_hexes_beside_the_enemy(self):
+        """One facing away engages nobody, so no engagement kept the figure
+        beside it (#369)."""
+        self.actor.weapon = _catalog_weapon("dagger")
+        self.foe.facing = (self.foe.facing + 3) % 6
+        step = self.described_step()
+        self.assertTrue(step.destinations)
+        for cell in step.destinations:
+            self.assertEqual(hexes.distance(cell, self.foe.position), 1)
+
+    def test_a_step_inside_names_the_hexes_that_change_the_free_attack(self):
+        """The line is true for whichever hex is picked: each is checked with
+        the figure standing in it (#369)."""
+        self.actor.weapon = _catalog_weapon("dagger")
+        seen = set()
+        for facing in range(6):
+            self.foe.facing = facing
+            step = self.described_step()
+            met_here = (
+                movement.why_no_free_strike(self.state, self.foe, self.actor) is None
+            )
+            named = []
+            for cell in step.destinations:
+                home, self.actor.position = self.actor.position, cell
+                met_there = (
+                    movement.why_no_free_strike(self.state, self.foe, self.actor)
+                    is None
+                )
+                self.actor.position = home
+                bearing = hexes.bearing(self.actor.position, cell).text
+                if met_there != met_here:
+                    named.append(bearing)
+            with self.subTest(facing=facing, met_here=met_here, named=named):
+                if met_here:
+                    self.assertEqual(named, [])
+                self.assertEqual(
+                    "tarmar_menu.free_attack_met" in step.cost, bool(named)
+                )
+                for bearing in named:
+                    self.assertIn(bearing, step.cost)
+                seen.add((met_here, bool(named)))
+        self.assertEqual(seen, {(True, False), (False, True), (False, False)})
 
     def test_a_long_weapon_in_hand_to_hand_is_too_long_to_strike_with(self):
         """The engine offers no swing of it there, and the strike that drops

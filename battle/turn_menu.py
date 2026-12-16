@@ -69,6 +69,7 @@ from tarmar_engine.spells import Spell
 from tarmar_engine.state import BattleState, CombatantState, WeaponState
 
 from characters.equipment import is_mounted_only
+from common.prose_list import listed_in_words
 from common.signed_numbers import signed
 
 from . import magic_bounds, profiles, workings
@@ -289,6 +290,20 @@ def _lost_if_closed(state: BattleState, actor: CombatantState) -> str:
     return _tarmar().lost_if_closed.format(weapon=actor.weapon.name)
 
 
+def _offered_hexes(
+    state: BattleState,
+    actor: CombatantState,
+    letter: str,
+    target: CombatantState | None,
+) -> tuple[tuple[int, int], ...]:
+    """Every hex the engine would take for this option aimed at this target,
+    from its own rule (``tarmar_engine.movement``), in a fixed order. The
+    target is named whatever the option: the engine decides which must end
+    beside it (#369)."""
+    target_id = target.combatant_id if target is not None else None
+    return tuple(sorted(movement.legal_destinations(state, actor, letter, target_id)))
+
+
 def _step_inside_line(
     state: BattleState, actor: CombatantState, target: CombatantState
 ) -> tuple[str, str]:
@@ -301,7 +316,11 @@ def _step_inside_line(
     attack the enemy makes first, which keeps the figure out if it does
     damage. An enemy that would get none as the board stands says why, in the
     engine's own words (``movement.why_no_free_strike``); the engine asks
-    again when the figure acts.
+    again when the figure acts. The figure may first shift to a hex beside the
+    enemy. One that gets a free attack engages the figure, and a shift keeps
+    every engagement, so it gets one at each hex offered; where it gets none,
+    the cost names each hex that would give it one. The line is so true for
+    whichever hex is chosen.
 
     Returns:
         The plain line and the cost.
@@ -321,7 +340,19 @@ def _step_inside_line(
     unopposed = movement.why_no_free_strike(state, target, actor)
     if unopposed is None:
         return plain, tarmar.free_attack.format(aimed=target.name)
-    return plain, tarmar.no_free_attack.format(aimed=target.name, reason=unopposed)
+    cost = tarmar.no_free_attack.format(aimed=target.name, reason=unopposed)
+    in_front = [
+        profiles.tarmar_hex_bearing(actor.position, cell)
+        for cell in _offered_hexes(state, actor, actions.STEP_INSIDE_OPTION, target)
+        if movement.why_no_free_strike(state, target, actor, cell) is None
+    ]
+    if in_front:
+        cost = tarmar.free_attack_met.format(
+            cost=cost,
+            aimed=target.name,
+            hexes=listed_in_words(in_front, and_word=words().common.or_word),
+        )
+    return plain, cost
 
 
 def _dropped_to_cast(
@@ -770,7 +801,7 @@ def _plain_line(
 
     Returns:
         ``(plain, cost)``: the sentence, and the cost in words ("1 Fatigue",
-        "3 mana, paid only if it succeeds", "the Dagger leaves your hand"), or
+        "3 mana, paid only if it succeeds", "the Dagger, which leaves your hand"), or
         "" when it costs nothing. A spell's mana is paid on a success or on a
         failing total the canon names, and kept on any other failure
         (tarmar-studio #816, :func:`_when_mana_is_paid`).
@@ -1050,7 +1081,7 @@ class DescribedCandidate(Candidate):
             alone.
         destinations: The hexes this option may place the figure at, from
             ``tarmar_engine.movement.legal_destinations`` on the live state
-            (#819, #866); empty for an option that takes none and for a
+            (#819, #866), for the target it names (#369); empty for an option that takes none and for a
             classic figure's.
         destination_bearings: Each of ``destinations`` named as the engine
             names a far hex, by how far and which way it lies from the
@@ -1266,9 +1297,7 @@ def describe(
     # Every hex the engine would take for this option, from the engine's own
     # rule (tarmar_engine.movement), so the picker offers nothing the engine
     # refuses on this board; each named as the engine names a far hex.
-    destinations = tuple(
-        sorted(movement.legal_destinations(state, actor, candidate.letter))
-    )
+    destinations = _offered_hexes(state, actor, candidate.letter, target)
     return DescribedCandidate(
         **_base_fields(candidate),
         ai_choice=ai_choice,

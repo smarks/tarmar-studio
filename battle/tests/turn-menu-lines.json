@@ -546,13 +546,13 @@
    "letter": "f",
    "target_id": 2,
    "plain": "Shoot Foe with the Dagger",
-   "cost": "the Dagger leaves your hand"
+   "cost": "the Dagger, which leaves your hand"
   },
   {
    "letter": "f",
    "target_id": null,
    "plain": "Shoot  with the Dagger",
-   "cost": "the Dagger leaves your hand"
+   "cost": "the Dagger, which leaves your hand"
   },
   {
    "letter": "g",
@@ -3730,13 +3730,13 @@
    "letter": "f",
    "target_id": 2,
    "plain": "Shoot Foe with the Dagger",
-   "cost": "the Dagger leaves your hand"
+   "cost": "the Dagger, which leaves your hand"
   },
   {
    "letter": "f",
    "target_id": null,
    "plain": "Shoot  with the Dagger",
-   "cost": "the Dagger leaves your hand"
+   "cost": "the Dagger, which leaves your hand"
   },
   {
    "letter": "g",
@@ -5032,13 +5032,13 @@
    "letter": "change_weapons",
    "target_id": "f1",
    "plain": "Change to the Dagger",
-   "cost": "the Broadsword is slung"
+   "cost": "the Broadsword, which you sling"
   },
   {
    "letter": "change_weapons",
    "target_id": null,
    "plain": "Change to the Dagger",
-   "cost": "the Broadsword is slung"
+   "cost": "the Broadsword, which you sling"
   },
   {
    "letter": "disengage",

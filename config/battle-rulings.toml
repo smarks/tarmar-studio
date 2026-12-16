@@ -118,7 +118,7 @@ defend_parts = "{line} ({parts})"
 defend_no_parry_inside = "{line}; the {weapon} is too long to parry with if an enemy gets into hand-to-hand with you"
 # {gait} is the engine's for a placed drop (jog).
 drop = "Drop prone where you stand, or first {gait} up to {hexes} hexes to a hex you pick"
-leaves_hand = "the {weapon} leaves your hand"
+leaves_hand = "the {weapon}, which leaves your hand"
 press_again = "Press your countered {spell} again"
 press_again_at = "Press your countered {spell} again at {aimed}"
 pushing = "{line}, pushing {pushed} more mana into it"
@@ -167,6 +167,11 @@ yours_swings = "your {weapon} swings at {penalty}"
 # is the engine's, what the enemy is ("is down").
 free_attack = "one free attack by {aimed}, who strikes first at no cost to their own turn; if it does damage you are stopped outside"
 no_free_attack = "nothing as things stand, with no free attack to face: {aimed} {reason}"
+# Added to no_free_attack ({cost}) when the figure may first shift to a hex the
+# enemy does have in front: {hexes} names each by its bearing ("1 hex
+# north-east"), parted by common.or_word. No line says the opposite, since a
+# shift keeps the figure in front of every enemy that engages it.
+free_attack_met = "{cost}; but {aimed} gets one free attack if you first shift {hexes}"
 # SHEATHE WEAPON, w engaged and x in hand-to-hand (tarmar-engine #116);
 # {weapon} is turn_menu.the_weapon.
 sheathe = "Sheathe {weapon}: your hands are free, but it takes your action this turn"
@@ -236,7 +241,7 @@ sling_weapon = "Sling the {weapon} and fight bare-handed"
 # What CHANGE WEAPONS does to the weapon it puts away: the classic engine
 # keeps it carried (#170), where a Tarmar change drops it
 # (turn_menu.dropped).
-slung = "the {weapon} is slung"
+slung = "the {weapon}, which you sling"
 pick_up_any = "Pick up a weapon in reach"
 crawl = "Crawl up to {hexes} hexes, staying down"
 disengage = "Step away from the enemies engaging you"
