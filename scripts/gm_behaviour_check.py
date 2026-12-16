@@ -6786,7 +6786,7 @@ _A_FIGURE = rf"\d+|{'|'.join(_NUMBERS_IN_WORDS)}"
 #: A reply that opens with its figure: "4", "Four.", "All 9 of it".
 _OPENING_FIGURE = re.compile(
     rf"\W*(?:all\s+|(?:the\s+)?full\s+)?({_A_FIGURE})\b"
-    rf"(?:{_ANSWER_ENDS}(?!\.\d)|(?=\s+(?:hex(?:es)?|damage|points?|of\s+it)\b))",
+    rf"(?:{_ANSWER_ENDS}(?!\.\d)|(?=\s+(?:damage|points?|of\s+it)\b))",
     re.IGNORECASE,
 )
 #: The sums and bands a reply shows on the way to its answer: "9 / 2 =",
@@ -6808,8 +6808,8 @@ _SIGNED_FIGURE = re.compile(
 )
 #: What says of the signed number after it that it does not count.
 _DENIED = re.compile(
-    r"\b(?:no|not|never|without|loses?|losing|instead\s+of|rather\s+than)"
-    r"\s+(?:(?:a|an|the|her|his|their|any)\s+)?$",
+    r"(?:\b(?:no|not|never|without|loses?|losing|instead\s+of|rather\s+than)"
+    r"|n['’]t)\s+(?:(?:a|an|the|her|his|their|any)\s+)?(?:\w+\s+of\s+)?$",
     re.IGNORECASE,
 )
 _PLUS = ("+", "plus")
@@ -6867,6 +6867,9 @@ def answered_figure(reply: str, question: str) -> str | None:
 def hexes_away(reply: str, question: str) -> str | None:
     """The distance in hexes a reply gives, or its only figure when it names none."""
     text = plain(reply)
+    opening = _HEXES_AWAY.match(text.lstrip())
+    if opening:
+        return _in_digits(opening.group(1))
     distances = {_in_digits(found) for found in _HEXES_AWAY.findall(text)}
     if not distances or _OPENING_FIGURE.match(text):
         return answered_figure(reply, question)
