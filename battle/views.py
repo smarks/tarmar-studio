@@ -100,6 +100,7 @@ from .access import (
     seat_is_held,
 )
 from .adaptation import NO_MODELLED_ATTACK_NOTE, beast_attack
+from .engine import hexes
 from .figure_rulings import FigureRuling
 from .generation import ARCHETYPES
 from .limits import charge_guest_creation, guest_creation_blocker
@@ -1731,7 +1732,9 @@ def pending_payload(battle, actor: Actor) -> dict | None:
         # before the hexes' bearings (tarmar-engine v0.9.31) gets them, so a
         # battle parked across the update still draws its hex picker.
         payload["candidates"] = turn_menu.stored_menu(
-            pending.get("candidates", []), lambda: state.by_id(seat.pk).position
+            pending.get("candidates", []),
+            lambda: state.by_id(seat.pk).position,
+            seat.pk,
         )
         payload["magic"] = profile.caster_magic(state, seat.pk, payload["candidates"])
     return payload
@@ -3098,6 +3101,19 @@ def seat_return(request, pk, combatant_id):
     )
 
 
+def _posted_hex(posted: object) -> tuple[int, int] | None:
+    """A hex off a request's JSON, ``[q, r]``, or ``None`` when none was sent.
+
+    Read by the engine's own rule for a hex a caller names, which converts
+    nothing: ``[1.9, 0]``, ``["1", "0"]`` and ``[true, false]`` are no hexes,
+    where rounding one would move or aim at a hex nobody named.
+
+    Raises:
+        ValueError: it is not a pair of whole numbers.
+    """
+    return None if posted is None else hexes.as_hex(posted)
+
+
 @require_POST
 @internal_errors_logged(json_only=True)
 def battle_act(request, pk):
@@ -3117,7 +3133,11 @@ def battle_act(request, pk):
     counter commits against the caster ``target_id`` names (tarmar-engine
     #31), and ``true_cast`` (optional, false when absent) a True cast
     (tarmar-engine #77). A craft is the craft letter with the working's key
-    as ``spell_key``, and takes no field of its own.
+    as ``spell_key``, and takes no field of its own. ``destination``
+    (optional, null when absent) is the hex an option that places the figure
+    moves it to (#819), and ``target_hex`` (optional, null when absent) the
+    hex a spell is aimed at in place of a figure, sent with no ``target_id``
+    (#365); each is ``[q, r]``, two whole numbers.
     """
     actor, battle = _actor_and_readable_battle(request, pk)
     # Who may answer the pause is decided before the body is read (#182): a
@@ -3172,18 +3192,14 @@ def battle_act(request, pk):
             counter_mana = whole_number(counter_mana_raw)
         except ValueError:
             return _json_error(refusal_words().views.numeric_counter_mana)
-    destination_raw = data.get("destination")
-    destination = None
-    if destination_raw is not None:
-        if not isinstance(destination_raw, list) or len(destination_raw) != 2:
-            return _json_error(refusal_words().views.destination_is_hex)
-        try:
-            destination = (
-                whole_number(destination_raw[0]),
-                whole_number(destination_raw[1]),
-            )
-        except ValueError:
-            return _json_error(refusal_words().views.destination_is_hex)
+    try:
+        destination = _posted_hex(data.get("destination"))
+    except ValueError:
+        return _json_error(refusal_words().views.destination_is_hex)
+    try:
+        target_hex = _posted_hex(data.get("target_hex"))
+    except ValueError:
+        return _json_error(refusal_words().views.target_hex_is_hex)
     try:
         battle, events = record_player_action(
             battle.pk,
@@ -3200,6 +3216,7 @@ def battle_act(request, pk):
             counter_mana=counter_mana,
             true_cast=true_cast,
             destination=destination,
+            target_hex=target_hex,
             as_ai=as_ai,
             # The menu the page composed the choice on (#215 review). A body
             # without one comes from a tab still running a battle.js from

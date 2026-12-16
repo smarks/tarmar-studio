@@ -13,18 +13,19 @@ import hashlib
 import json
 import random
 from collections.abc import Callable, Collection, Mapping
-from dataclasses import asdict, dataclass, replace
+from dataclasses import dataclass, replace
 from types import SimpleNamespace
 from typing import Any, Concatenate
 
 from django.db import transaction
 from django.utils import timezone
-from tarmar_engine.actions import CRAFT_OPTION
+from tarmar_engine.actions import CAST_OPTIONS, CRAFT_OPTION, base_option
 from tarmar_engine.magic import (
     ChannelUnclassifiedSpell,
     MagicRules,
     casting_success_ceiling,
 )
+from tarmar_engine.policy import Candidate
 from tarmar_engine.spells import Spell
 from tarmar_engine.weapons import missile_rate_from_note
 
@@ -42,7 +43,6 @@ from characters.equipment import (
     board_can_fight_with,
     get_armour_tier,
     get_item,
-    get_shield_bonus,
     is_mounted_only,
     is_worn_armour,
 )
@@ -56,7 +56,7 @@ from characters.models import (
 )
 from characters.services import FightReport, record_entry_into_play
 from characters.skills import glossary_skill_level
-from characters.weapon_skill import resolve_weapon_skill
+from characters.weapon_skill import WEAPON_PARRY_SKILL, resolve_weapon_skill
 from common.helpers import column_length
 from common.roles import GAME_MASTER
 
@@ -67,6 +67,7 @@ from . import (
     mounted_only,
     policy,
     profiles,
+    spell_aim,
     turn_menu,
     working_grants,
     workings,
@@ -79,7 +80,7 @@ from .access import (
     seat_is_held,
 )
 from .adaptation import beast_attack, engine_gait_names, snapshot_beast
-from .classic_adaptation import cast_row_name, classic_state
+from .classic_adaptation import classic_state, spell_groups
 from .engine import hexes
 from .engine.state import (
     BattleState,
@@ -98,8 +99,11 @@ from .models import SEED_RANGE, Battle, BattleCombatant, BattleDraft, BattleEven
 from .persistence import (
     CLASSIC_PROFILE,
     PROFILE_CHOICES,
+    SEAT_SNAPSHOT_FIELDS,
     TARMAR_PROFILE,
     dump_state,
+    lobby_snapshot,
+    store_seat,
     tarmar_state,
 )
 from .profiles import EVENTS_SO_FAR_KEY, PAUSED_BOARD_KEY
@@ -179,9 +183,9 @@ MAX_TEAM_NAME = 45
 MIN_ARENA_RADIUS = 5
 
 
-#: The one catalog weapon the hand-to-hand table allows besides bare hands:
-#: hand-to-hand-and-grappling.md, "Bare hands or dagger". It is what the
-#: engine's HTH strike (t) and DRAW DAGGER (u) take (``WeaponState.hth_usable``).
+#: The catalog weapon DRAW DAGGER (u) readies (``WeaponState.hth_usable``).
+#: The weapons that strike in hand-to-hand are the short ones, the dagger among
+#: them, which the catalog's own ``length`` says (#369).
 HTH_WEAPON_IDS: frozenset[str] = frozenset({"dagger"})
 
 
@@ -217,6 +221,9 @@ def _catalog_weapon(item_id: str) -> WeaponState:
     Its rate of fire is read off its weapons.md Notes cell by the engine's own
     parser (``tarmar_engine.weapons.missile_rate_from_note``), so the numbers
     are never retyped here (#781).
+
+    Its length is the catalog's (#369). A weapon the catalog gives none, a bow
+    or any weapon of a canon that has no lengths, keeps the engine's default.
     """
     item_data = get_item(item_id) or {}
     weapon_class = str(item_data.get("weapon_class"))
@@ -231,6 +238,8 @@ def _catalog_weapon(item_id: str) -> WeaponState:
         is_missile=is_missile,
         is_thrown=bool(item_data.get("throwable")),
         hth_usable=item_id in HTH_WEAPON_IDS,
+        two_handed=bool(item_data.get("two_handed")),
+        length=item_data.get("length") or WeaponState.length,
         double_shot_dex=rate.double_shot_dex,
         reload_turns=rate.reload_turns,
         quick_reload_dex=rate.quick_reload_dex,
@@ -379,24 +388,6 @@ def _armour_tier(character: Character) -> str:
     return best
 
 
-def _shield_bonus(character: Character, weapon: WeaponState | None = None) -> int:
-    """TN bonus from the shield in use, the one the sheet counts (issue #804).
-
-    One shield, carried outside the pack, and none beside a two-handed
-    weapon: every shield in inventory used to count, stacked, even packed.
-    ``weapon`` is the one the board seats; when the weapon in hand is one
-    the board cannot seat and it falls back to a two-handed one, that one
-    takes the shield's hand (review of #846).
-    """
-    index = character.shield_in_use_index
-    if index is None:
-        return 0
-    if weapon is not None and weapon.item_id:
-        if (get_item(weapon.item_id) or {}).get("two_handed"):
-            return 0
-    return get_shield_bonus((character.equipment or [])[index].get("item_id", ""))
-
-
 def _channel_skill_levels(character: Character) -> dict[str, int]:
     """The general skills the canon's Channel rules read, at the record's levels.
 
@@ -458,8 +449,8 @@ def snapshot_character(
     # five attributes it does not cover, which are None for the same row
     # (issue #630) rather than the zeroes they used to read.
     strength = character.effective_strength
-    # The items' own numbers, no modifiers: the board reads all or none (#752).
-    dexterity = character.combat_dexterity_without_modifiers
+    protection = character.board_protection
+    dexterity = protection.dexterity
     intelligence = character.effective_intelligence
     wisdom = character.effective_wisdom
     constitution = character.effective_constitution
@@ -508,8 +499,16 @@ def snapshot_character(
         spare_weapons=list(arms.spare_weapons),
         weapon_skills=arms.weapon_skills,
         armour_tier=_armour_tier(character),
-        stops=character.armor_stops_without_modifiers,
-        shield_bonus=_shield_bonus(character, arms.weapon),
+        stops=protection.stops,
+        # The shield carried ready, whatever is in hand: the engine decides
+        # when it counts. A held figure loses its stops, and beside a weapon
+        # that takes both hands it gives and costs nothing (Spencer's rulings
+        # of 2026-12-15, #372 and #373).
+        shield_bonus=protection.shield_bonus,
+        shield_stops=protection.shield_stops,
+        shield_dex_penalty=protection.shield_dex_penalty,
+        # Weapon Parry adds to a Defend (Spencer's ruling of 2026-12-15, #372).
+        weapon_parry_level=glossary_skill_level(character.skills, WEAPON_PARRY_SKILL),
         move_walk=gaits.walk,
         move_jog=gaits.jog,
         move_run=gaits.run,
@@ -1044,8 +1043,8 @@ def create_battle(
         snapshot = snapshot_combatant(generated, combatant.id, position, facing)
         snapshot.team = combatant.team
         if is_lobby:
-            combatant.snapshot_json = asdict(snapshot)
-            combatant.save(update_fields=["snapshot_json"])
+            store_seat(combatant, snapshot)
+            combatant.save(update_fields=SEAT_SNAPSHOT_FIELDS)
         state.combatants.append(snapshot)
     for picked_index, character in enumerate(picked_characters):
         display_name = picked_names[picked_index]
@@ -1078,8 +1077,8 @@ def create_battle(
         )
         snapshot.team = combatant.team
         if is_lobby:
-            combatant.snapshot_json = asdict(snapshot)
-            combatant.save(update_fields=["snapshot_json"])
+            store_seat(combatant, snapshot)
+            combatant.save(update_fields=SEAT_SNAPSHOT_FIELDS)
         state.combatants.append(snapshot)
     for beast_index, (beast, display_name) in enumerate(
         zip(beasts, display_names, strict=True)
@@ -1096,8 +1095,8 @@ def create_battle(
         snapshot = snapshot_beast(beast, combatant.id, display_name, position, facing)
         snapshot.team = combatant.team
         if is_lobby:
-            combatant.snapshot_json = asdict(snapshot)
-            combatant.save(update_fields=["snapshot_json"])
+            store_seat(combatant, snapshot)
+            combatant.save(update_fields=SEAT_SNAPSHOT_FIELDS)
         state.combatants.append(snapshot)
     for seat_index in range(player_seats):
         BattleCombatant.objects.create(
@@ -1185,12 +1184,12 @@ def offered_plays(
     give a generated fighter or a beast to the AI or play it by hand. The
     maker's own character goes to the maker or the AI. In a Game Master's
     battle his player's character goes to its owner, to him, or to the AI,
-    its owner by default, which seats the owner when the battle starts. That
-    default is the coordinator's reading of #337 over the words of #252
-    ruling 3 (2026-12-13), and is Spencer's to confirm. In a player's battle another player's character fights only as a copy
-    and seats nobody (Spencer's #252 ruling 3): the AI plays it, or the
-    maker does, since a copy writes to no record. Whoever takes an open
-    place plays it, so an open place offers nothing.
+    its owner by default, which seats the owner when the battle starts:
+    Spencer's choice of 2026-12-15 (#252). In a player's battle another
+    player's character fights only as a copy and seats nobody (Spencer's
+    #252 ruling 3): the AI plays it, or the maker does, since a copy writes
+    to no record. Whoever takes an open place plays it, so an open place
+    offers nothing.
 
     Args:
         kind: The entry's ``kind``.
@@ -2015,8 +2014,7 @@ def claim_seat(
         # point at, and the snapshot below is the whole figure.
         seat.character = character if character.pk else None
         seat.display_name = display_name
-        seat.snapshot_json = asdict(snapshot)
-        seat.snapshot_additions_json = {}
+        store_seat(seat, snapshot)
         seat.is_saved_character = bool(character_id)
         seat.is_ready = False
         # A ruling made on the seat while it stood empty named no figure,
@@ -2070,8 +2068,7 @@ def release_seat(
         # for the figure: an empty seat has nobody to play it, and goes back
         # to the AI until somebody claims it (#308, #211, #337).
         changed = _drop_seat_rulings(battle, seat)
-        seat.snapshot_json = {}
-        seat.snapshot_additions_json = {}
+        store_seat(seat, None)
         seat.display_name = _display_name_for(
             battle, words().services.open_seat.format(number=rank + 1)
         )
@@ -2236,7 +2233,9 @@ def _start_locked(battle: Battle) -> Battle:
         entry["q"], entry["r"] = position
         entry["facing"] = hexes.direction_towards(position, (0, 0))
         entries.append(entry)
-    state = tarmar_state({"arena_radius": arena_radius, "combatants": entries})
+    state = tarmar_state(
+        {"arena_radius": arena_radius, **lobby_snapshot(combatants, entries)}
+    )
     _put_lances_down(state, combatants)
     playable = _playable_state(battle, state)
     battle.status = Battle.STATUS_SETUP
@@ -2826,6 +2825,13 @@ def same_target(one, other) -> bool:
     return str(one) == str(other)
 
 
+#: The hex a choice aims its spell at in place of a figure (#365): a pair of
+#: whole numbers in the act endpoint's body and in ``Battle.turn_inputs_json``,
+#: and the engine's own name for it in a decision's payload. A choice stored
+#: before it has no such key, and aims at the figure it names.
+TARGET_HEX_KEY = "target_hex"
+
+
 def option_variant(fields: dict) -> dict:
     """What sets one menu option apart from another of the same letter,
     target and spell, from a menu option or a recorded choice.
@@ -2885,16 +2891,23 @@ def names_option(option: dict, recorded: dict) -> bool:
     push, a borrowing, an anchor, a counter, a True cast or a craft the
     engine offered.
 
+    A cast aimed at a hex (#365) is the menu's cast of that spell, paid for
+    the same way, aimed elsewhere; the menu offers it at figures alone, so
+    whom the option names does not matter.
+
     Args:
         option: A menu option's fields, as :meth:`~tarmar_engine.policy.
             Candidate.to_payload` writes them.
         recorded: The choice: ``letter``, ``target_id``, ``spell_key``,
-            ``push_mana``, ``borrow``, ``anchor_target``, ``counter_mana``
-            and ``true_cast``.
+            ``push_mana``, ``borrow``, ``anchor_target``, ``counter_mana``,
+            ``true_cast`` and ``target_hex``.
     """
     return (
         option.get("letter") == recorded.get("letter")
-        and same_target(option.get("target_id"), recorded.get("target_id"))
+        and (
+            recorded.get(TARGET_HEX_KEY) is not None
+            or same_target(option.get("target_id"), recorded.get("target_id"))
+        )
         and (option.get("spell_key") or "") == (recorded.get("spell_key") or "")
         and option_variant(option) == option_variant(recorded)
     )
@@ -2906,6 +2919,74 @@ def _match_candidate(candidates: list, recorded: dict):
         if names_option(candidate.to_payload(), recorded):
             return candidate
     return None
+
+
+def _cast_at_hex(state, actor, cast: Candidate, target_hex) -> Candidate | None:
+    """A cast off the menu aimed at the hex the player named (#365), described
+    as the menu's options are, or ``None`` when the engine would refuse it.
+
+    The engine makes it (``policy.aimed_at_hex``). The hex was checked when
+    it was recorded, so ``None`` means the board changed under the choice,
+    and its player is asked again. A Shift chosen with the cast is made first,
+    so the engine is asked of the board after it (``spell_aim.cast_from``),
+    and its words count from the hex the spell is cast from.
+    """
+    board, caster = spell_aim.cast_from(state, actor, cast)
+    if _hex_refusal(board, caster, cast.letter, cast.spell_key, target_hex):
+        return None
+    return turn_menu.describe(
+        state,
+        actor,
+        policy.aimed_at_hex(board, caster, cast, target_hex),
+        ai_choice=False,
+    )
+
+
+def _forecast_after_the_shift(
+    profile_name: str, state, actor, cast: Candidate, named: dict
+) -> Candidate:
+    """A chosen cast with the forecast the log gives of it read from the hex
+    it is cast from (#365): whom a burst would strike, and so what it is
+    worth, turns on the Shift made before it.
+
+    The menu prices its casts where the caster stands. This is the engine's
+    own price of the same cast on the board after the Shift
+    (``spell_aim.cast_from``).
+
+    Args:
+        profile_name: The battle's rules profile.
+        state: The board as the choice is made.
+        actor: The caster.
+        cast: The chosen option, its Shift on it.
+        named: The recorded choice, as :func:`names_option` reads one.
+
+    Returns:
+        The cast; ``cast`` itself for another option, for one with no Shift,
+        and where the menu after it has no such cast, as for a friend it
+        leaves behind, which the engine refuses in the log.
+    """
+    if base_option(cast.letter) not in CAST_OPTIONS:
+        return cast
+    board, caster = spell_aim.cast_from(state, actor, cast)
+    if caster is actor:
+        return cast
+    advice = profiles.decider_for(profile_name, every_target=True)(board, caster)
+    after = _match_candidate(advice.candidates, named)
+    if after is None:
+        return cast
+    return replace(
+        cast, score=after.score, forecast=after.forecast, rationale=after.rationale
+    )
+
+
+def _hex_refusal(
+    state, actor, letter: str, spell_key: str | None, target_hex
+) -> str | None:
+    """Why a Tarmar option may not be aimed at a hex, in the engine's words,
+    or ``None`` for a cast that may."""
+    if base_option(letter) not in policy.AIMING_OPTIONS or not spell_key:
+        return policy.ONLY_SPELLS_AIM
+    return policy.aim_refusal(state, actor, spell_key, target_hex)
 
 
 def manual_controllers(battle: Battle) -> dict:
@@ -4202,7 +4283,8 @@ def _human_decider(profile, controllers: dict, inputs: dict):
         recorded = inputs.get(str(combatant_id))
         if recorded is None:
             raise PlayerInputNeeded(combatant_id, menu)
-        chosen = _match_candidate(menu, recorded)
+        named = turn_menu.naming_the_caster(recorded, combatant_id)
+        chosen = _match_candidate(menu, named)
         # A choice of another weapon that would now take up a mounted-only one
         # (the other is gone, or the menu was stored before #372) is asked
         # again: nobody who may choose that did.
@@ -4219,13 +4301,21 @@ def _human_decider(profile, controllers: dict, inputs: dict):
         # (tarmar-engine #115), an option that names no enemy to close on,
         # so without its hex the figure stood where it was.
         destination = recorded.get("destination")
+        if destination is not None:
+            chosen = replace(chosen, destination=tuple(destination))
+        target_hex = recorded.get(TARGET_HEX_KEY)
+        if target_hex is not None:
+            chosen = _cast_at_hex(state, actor, chosen, target_hex)
+            if chosen is None:
+                raise PlayerInputNeeded(combatant_id, menu, stale=True)
+        else:
+            chosen = _forecast_after_the_shift(
+                profile.name, state, actor, chosen, named
+            )
         picked = replace(
             chosen,
             rationale=words().services.chosen_by.format(
                 owner=owner, rationale=chosen.rationale
-            ),
-            destination=(
-                tuple(destination) if destination is not None else chosen.destination
             ),
         )
         return policy.Decision(chosen=picked, candidates=menu)
@@ -4547,9 +4637,7 @@ def _stage_row(
     actor: CombatantState,
     spell: Spell,
     *,
-    target_id: int | str | None,
-    target_name: str | None,
-    one_of_several: bool,
+    target: CombatantState | None,
     note: str,
     castable: bool,
     withheld: str,
@@ -4559,19 +4647,15 @@ def _stage_row(
     """One row of the cast stage: a casting of ``spell``, by its recipe, as a
     True cast or as a working's craft, at one figure or at none.
 
-    The stage's one row, so every kind of casting reads alike: the row names
-    its target when the spell has a row for more than one, says what the
-    spell costs, and for a casting only borrowing pays for says what it would
-    borrow. Nothing here decides what may be cast; the caller says.
+    The stage's one row, so every kind of casting reads alike: the row says
+    whom it names, what the spell costs, and for a casting only borrowing pays
+    for what it would borrow. Nothing here decides what may be cast; the
+    caller says.
 
     Args:
         actor: The caster.
         spell: The spell cast, or the working crafted.
-        target_id: The figure the casting names, or ``None``.
-        target_name: That figure's name, or ``None`` with no figure on the
-            board to name.
-        one_of_several: Whether the stage has a row for this spell at more
-            than one figure.
+        target: The figure the casting names, or ``None``.
         note: The row's note, already worded.
         castable: Whether it may be cast now, paid from the pool.
         withheld: Why not, in the player's words, for a casting that may
@@ -4584,14 +4668,18 @@ def _stage_row(
     """
     stage = words().cast_stage
     borrowable = bool(borrowed)
+    target_name = ""
+    if target is not None:
+        target_name = (
+            turn_menu.recipient_name(actor, target)
+            if spell.friend_beside
+            else target.name
+        )
     return {
         "key": spell.key,
-        "target_id": target_id,
-        "name": (
-            cast_row_name(spell.name, target_name)
-            if target_name is not None and one_of_several
-            else spell.name
-        ),
+        "name": spell.name,
+        "target_id": target.combatant_id if target is not None else None,
+        "target_name": target_name,
         "cost": stage.mana_cost.format(school=spell.school, level=spell.level),
         "note": note,
         "castable": castable,
@@ -4683,10 +4771,7 @@ def _offered_rows(
             note and the fields its kind of casting adds to the row.
     """
     rules = magic_rules()
-    names = {str(figure.combatant_id): figure.name for figure in state.combatants}
-    targets_of: dict[str, int] = {}
-    for casting in castings:
-        targets_of[casting.spell_key] = targets_of.get(casting.spell_key, 0) + 1
+    figures = {str(figure.combatant_id): figure for figure in state.combatants}
     rows = []
     for casting in castings:
         spell = loaded_spell(casting.spell_key)
@@ -4694,9 +4779,7 @@ def _offered_rows(
         row = _stage_row(
             actor,
             spell,
-            target_id=casting.target_id,
-            target_name=names.get(str(casting.target_id)),
-            one_of_several=targets_of[casting.spell_key] > 1,
+            target=figures.get(str(casting.target_id)),
             note=note,
             castable=casting.plain,
             withheld="",
@@ -4872,6 +4955,19 @@ def _craft_stage(
     }
 
 
+def _casts_shift_to(candidates: Collection[dict]) -> list[hexes.Hex]:
+    """The hexes a menu's casts may Shift to before the spell, as the menu
+    lists them; none for a caster no enemy holds."""
+    return sorted(
+        {
+            tuple(cell)
+            for option in candidates
+            if base_option(option["letter"]) in CAST_OPTIONS
+            for cell in option.get(turn_menu.DESTINATIONS_KEY, ())
+        }
+    )
+
+
 def caster_magic(
     state: BattleState, combatant_id: int, candidates: Collection[dict] = ()
 ) -> dict | None:
@@ -4900,8 +4996,17 @@ def caster_magic(
     that pair is what a candidate names — a seated figure's menu offers a
     damaging spell at every active enemy, nearest first (tarmar-engine #21),
     as classic offers the same spell at several targets, and keying by spell
-    would collapse them to one. Where a spell has more than one target, each
-    row names its own (:func:`battle.classic_adaptation.cast_row_name`).
+    would collapse them to one. ``casts`` holds the rows a spell at a time,
+    each with its targets under it
+    (:func:`battle.classic_adaptation.spell_groups`), and ``aim`` where one
+    may be aimed besides (:func:`battle.spell_aim.aim_payload`).
+
+    An engaged caster may Shift a hex and then cast. ``shifts`` says, for each
+    hex the menu's casts may Shift to (by :func:`battle.spell_aim.hex_key`),
+    what reads otherwise from there: ``aim``, and ``left_behind``, the reason
+    by id for each friend listed who would no longer be beside the caster.
+    Nothing else of a row turns on where the caster stands, a spell having no
+    range.
 
     The recipe rows' castability rules restate ``policy._cast_candidates``'
     filters — the engine drops the casts it will not offer, this says out
@@ -4923,12 +5028,12 @@ def caster_magic(
     :func:`_stage_row`, so the three read alike.
 
     A True mage's other castings restate nothing (tarmar-studio #208):
-    ``true_casts`` holds a row, marked ``true_cast``, for each True cast
+    ``casts`` goes on with a row, marked ``true_cast``, for each True cast
     among ``candidates``, and ``craft``
     what the craft control draws (:func:`_craft_stage`), its rows the crafts
     among ``candidates``. A casting the menu withholds has no row, and the
     filters that withheld it are written nowhere here. For any other figure
-    ``true_casts`` is empty and ``craft`` is ``None``.
+    no row is a True cast and ``craft`` is ``None``.
 
     Args:
         state: The board, a Game Master's rulings on magic written onto it
@@ -4936,7 +5041,9 @@ def caster_magic(
         combatant_id: The caster.
         candidates: The pending menu's options, as stored
             (``Battle.pending_input_json``): what the True cast rows and the
-            craft rows are read off. With none there are no such rows.
+            craft rows are read off, and whom a Heal or a Shield may be
+            listed for. With none there are no True cast or craft rows, and
+            everyone the engine would allow is listed.
     """
     try:
         actor = state.by_id(combatant_id)
@@ -4954,26 +5061,38 @@ def caster_magic(
     # first) — a spell with nobody to aim at is not offered, so the row has
     # to say so rather than claim castable.
     enemies = policy.enemies_by_distance(state, actor)
+    # Whom each spell the caster keeps up is on, by the engine's own list: a
+    # spell that may go on a friend is withheld for whoever it is already on
+    # and offered for the rest (#372).
+    kept_up = {
+        (spell_key, figure.combatant_id)
+        for spell_key, figure in state.spells_kept_by(actor)
+    }
+    # A pause from before a Heal or a Shield could go on a friend keeps its
+    # menu, which has them for the caster alone. The stage lists nobody that
+    # menu cannot serve: a friend's row could not be pressed, and would give
+    # no reason (#372).
+    menu_names = (
+        {
+            (option.get("spell_key"), str(option.get("target_id")))
+            for option in candidates
+        }
+        if candidates
+        else None
+    )
     stage = words().cast_stage
     rows = []
     for spell in cast_spells:
         key = spell.key
         aimed = spell.damage is not None and not spell.heals
         spell_channel, channel_refusal = _channel_reading(rules, actor, spell)
-        other_reason = ""
-        if spell.continuing and key in actor.active_spells:
-            other_reason = stage.renews
-        elif aimed and not enemies:
-            other_reason = stage.nothing_to_aim_at
-        elif channel_refusal:
-            other_reason = channel_refusal
+        note = _cast_chance_note(rules, actor, spell)
         shortfall = turn_menu.mana_short(actor, spell.level)
         # A borrowing casting's bound is the engine's own
         # (:meth:`~tarmar_engine.magic.MagicRules.channel_bound`), cost
         # included, lifted (#37) or not; nothing here restates it.
-        borrowable = (
+        may_borrow = (
             bool(shortfall)
-            and not other_reason
             and rules.borrowing is not None
             and spell.level
             <= rules.borrowing.borrowing_ceiling(
@@ -4982,40 +5101,72 @@ def caster_magic(
                 rules.channel_bound(actor, spell, borrowing=True),
             )
         )
-        if borrowable:
-            withheld = ""
-        elif shortfall:
-            withheld = stage.mana_short.format(level=spell.level, mana=actor.mana)
-        else:
-            withheld = other_reason
-        note = _cast_chance_note(rules, actor, spell)
-        targets: list[CombatantState | None] = (
-            list(enemies) if aimed and enemies else [None]
-        )
-        rows.extend(
-            _stage_row(
-                actor,
-                spell,
-                target_id=target.combatant_id if target is not None else None,
-                target_name=target.name if target is not None else None,
-                one_of_several=len(targets) > 1,
-                note=note,
-                castable=not borrowable and not withheld,
-                withheld=withheld,
-                borrowed=shortfall if borrowable else 0,
-                channel=spell_channel,
+        targets: list[CombatantState | None] = [None]
+        if spell.friend_beside:
+            targets = list(policy.spell_recipients(state, actor, spell))
+        elif aimed and enemies:
+            targets = list(enemies)
+        for target in targets:
+            other_reason = ""
+            if (key, (target or actor).combatant_id) in kept_up:
+                other_reason = stage.renews
+            elif aimed and not enemies:
+                other_reason = stage.nothing_to_aim_at
+            elif channel_refusal:
+                other_reason = channel_refusal
+            borrowable = may_borrow and not other_reason
+            if borrowable:
+                withheld = ""
+            elif shortfall:
+                withheld = stage.mana_short.format(level=spell.level, mana=actor.mana)
+            else:
+                withheld = other_reason
+            if (
+                menu_names is not None
+                and spell.friend_beside
+                and not withheld
+                and (key, str((target or actor).combatant_id)) not in menu_names
+            ):
+                continue
+            rows.append(
+                _stage_row(
+                    actor,
+                    spell,
+                    target=target,
+                    note=note,
+                    castable=not borrowable and not withheld,
+                    withheld=withheld,
+                    borrowed=shortfall if borrowable else 0,
+                    channel=spell_channel,
+                )
             )
-            for target in targets
-        )
+    # What a True mage may also do (tarmar-studio #208), read off the menu.
+    true_casts = _true_cast_rows(state, actor, candidates) if true_mage else []
+    offered = [loaded_spell(row["key"]) for row in (*rows, *true_casts)]
+    aim, area_of = spell_aim.aim_payload(state, actor, offered)
+    shifts = {}
+    for cell in _casts_shift_to(candidates):
+        board, caster = spell_aim.standing_in(state, actor, cell)
+        shifts[spell_aim.hex_key(cell)] = {
+            "aim": spell_aim.aim_payload(
+                board, caster, offered, spell_aim.Told.CASTER_WHO_SHIFTS
+            )[0],
+            "left_behind": {
+                str(friend.combatant_id): stage.not_beside_after
+                for friend in state.teammates_of(actor)
+                if policy.recipient_refusal(state, actor, friend) is None
+                and policy.recipient_refusal(board, caster, friend) is not None
+            },
+        }
     return {
         "pool_label": stage.mana_pool,
         "pool": actor.mana,
         "max_pool": actor.max_mana,
         # Mana borrowed and not yet paid back (tarmar-engine #28).
         "owed": actor.debt,
-        "spells": rows,
-        # What a True mage may also do (tarmar-studio #208), read off the menu.
-        "true_casts": _true_cast_rows(state, actor, candidates) if true_mage else [],
+        "casts": spell_groups((*rows, *true_casts), area_of),
+        "aim": aim,
+        "shifts": shifts,
         "craft": _craft_stage(state, actor, candidates) if true_mage else None,
     }
 
@@ -5090,6 +5241,53 @@ def _unmarked_destination(
     )
 
 
+def _refuse_unaimable_hex(
+    battle: Battle,
+    seat: BattleCombatant,
+    option: dict,
+    target_hex: tuple[int, int],
+    destination: tuple[int, int] | None,
+) -> None:
+    """Refuse a hex the chosen option may not be aimed at (#365).
+
+    The hex itself is not named, only why it will not do: one off the board
+    has no bearing worth counting out (:func:`_unmarked_destination`).
+
+    Args:
+        battle: The battle, locked by the caller.
+        seat: The awaited figure.
+        option: The menu entry the choice names.
+        target_hex: The hex the choice aims at.
+        destination: The hex the choice moves to first, one of the option's
+            own, or ``None``.
+
+    Raises:
+        BattleRefusal: the option is no spell that is aimed at a hex, or the
+            hex is off the board.
+    """
+    said = refusal_words().services
+    if battle.rules_profile == TARMAR_PROFILE:
+        state = profiles.shown_state(battle)
+        caster = state.by_id(seat.pk)
+        if destination is not None:
+            state, caster = spell_aim.standing_in(state, caster, destination)
+        reason = _hex_refusal(
+            state,
+            caster,
+            option["letter"],
+            option.get("spell_key"),
+            target_hex,
+        )
+    else:
+        reason = said.classic_takes_no_hex
+    if reason is not None:
+        raise BattleRefusal(
+            said.cannot_aim_at_hex.format(
+                option=option.get("name", said.unnamed_option), reason=reason
+            )
+        )
+
+
 def record_player_action(
     battle_id: int,
     user,
@@ -5106,6 +5304,7 @@ def record_player_action(
     counter_mana: int | None = None,
     true_cast: bool = False,
     destination: tuple[int, int] | None = None,
+    target_hex: tuple[int, int] | None = None,
     as_ai: bool = False,
     menu: str | None = None,
 ) -> tuple[Battle, list[BattleEvent]]:
@@ -5157,14 +5356,21 @@ def record_player_action(
     produced on the same board; the engine checks it again when the move is
     made.
 
+    ``target_hex`` is the hex the player aims a spell at in place of a figure
+    (#365), with ``target_id`` left out: any hex on the board, for a spell
+    that makes an aim roll. The menu has the cast at each enemy and lists no
+    hexes, so the cast is matched by its spell and how it is paid for, and
+    the engine is asked about the hex here and again when the turn is played.
+
     Returns ``advance_turn``'s shape: the battle plus any events the resumed
     turn committed (empty when it paused again on another player).
 
     Raises:
         ValueError: nothing pending, a choice composed for a different
             combatant or turn, not your combatant, an option that is not
-            on the pending menu, a hex that option cannot take, or an option
-            that takes up a weapon only a Game Master may put in a hand.
+            on the pending menu, a hex that option cannot move to or aim
+            at, a figure and a hex both aimed at, or an option that takes up
+            a weapon only a Game Master may put in a hand.
         StalePools: a record-writing fight whose records moved; the choice
             is not left stored, so nothing replays it (#133).
     """
@@ -5227,6 +5433,8 @@ def record_player_action(
             # for a weapon lying on the ground (tarmar-engine #115); every
             # other option of the AI's names none, and makes its own move.
             destination = top.get("destination")
+            # It aims at figures alone.
+            target_hex = None
             chosen = top
         else:
             if not decides_for(actor, battle, seat):
@@ -5240,17 +5448,23 @@ def record_player_action(
                     "true_cast": true_cast,
                 }
             )
+            if target_id is not None and target_hex is not None:
+                raise BattleRefusal(refusal_words().services.figure_or_hex)
             recorded = {
                 "letter": letter,
                 "target_id": target_id,
                 "spell_key": spell_key or "",
+                TARGET_HEX_KEY: target_hex,
                 **variant,
             }
+            named = turn_menu.naming_the_caster(recorded, combatant_id)
             matched = next(
                 (
                     candidate
                     for candidate in candidates
-                    if names_option(candidate, recorded)
+                    if names_option(
+                        turn_menu.naming_the_caster(candidate, combatant_id), named
+                    )
                 ),
                 None,
             )
@@ -5262,6 +5476,8 @@ def record_player_action(
                 raise BattleRefusal(
                     _unmarked_destination(battle, seat, matched, destination)
                 )
+            if target_hex is not None:
+                _refuse_unaimable_hex(battle, seat, matched, target_hex, destination)
             chosen = matched
         # A weapon used mounted only is a Game Master's to put in a hand
         # (#372), whether the player takes it up or hands the choice over.
@@ -5284,6 +5500,7 @@ def record_player_action(
             "spell_key": spell_key or "",
             **variant,
             "destination": list(destination) if destination is not None else None,
+            TARGET_HEX_KEY: list(target_hex) if target_hex is not None else None,
         }
         if barred_weapon:
             inputs[choice_key][turn_menu.MOUNTED_ONLY_KEY] = barred_weapon

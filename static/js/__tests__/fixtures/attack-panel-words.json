@@ -1,7 +1,7 @@
 {
     "heading": "Attack Resolution",
-    "weapon_choice": "{name} ({weapon_class}, {damage})",
-    "weapon_choice_in_hand": "{name} ({weapon_class}, {damage}) — in hand",
+    "weapon_choice": "{name} ({weapon_class}, {damage}{length})",
+    "weapon_choice_in_hand": "{name} ({weapon_class}, {damage}{length}) — in hand",
     "incomplete": "Attacks are resolved once this character is complete",
     "weapon_label": "Weapon",
     "armour_tier_label": "Defender armour",

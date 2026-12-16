@@ -1024,9 +1024,8 @@ battle fights another player's character as a copy and never seats its
 owner (#252 ruling 3): that line offers the AI, its default, or the maker,
 and `create_battle` refuses a player's battle that would seat another
 account. A Game Master's battle gives his player's character to its owner by
-default, which seats the owner when the battle starts; that default is the
-coordinator's reading of #337 over the words of #252 ruling 3 (2026-12-13),
-and is Spencer's to confirm. The setup page draws each entry's choices as
+default, which seats the owner when the battle starts: Spencer's choice of
+2026-12-15 (#252). The setup page draws each entry's choices as
 its "Played by" menu (#338), an autosave field posted to `setup-update` as
 `{"field": "plays", "index": n, "value": ...}` and held to the same
 `set_draft_entry_player` as the no-script form's `setup-entry-player`; an
@@ -1181,8 +1180,8 @@ offered: `true_cast` is one of the things that set an option apart
 (`battle/services.py::option_variant`), and a craft is the engine's craft
 option with the working's key, its push, its borrowing and the figure it names.
 The cast stage's payload (`caster_magic`, `pending.magic`) restates none of the
-engine's filters for them: `true_casts` and `craft.workings` are rows read off
-the pending menu's own options, `craft.standing` is the craft that stands, and
+engine's filters for them: the casts marked `true_cast` and `craft.workings`
+are rows read off the pending menu's own options, `craft.standing` is the craft that stands, and
 `craft.granted` the workings a Game Master granted this figure, with whether
 each waits on Channel. Every number they print is the engine's count
 (`battle/workings.py`).
@@ -1583,11 +1582,11 @@ rules object that holds it, by a cached builder registered with
 
 | Section builder | Built from |
 |---|---|
-| `section_core()` | `skill_rules()`: the attribute and skill checks' dice and naturals, the modifier table. `character_rules()`: the attribute dice and point buy, the height and weight bands, the Fatigue sum (`FatigueRollRules.formula`, the one rendering the sheet uses too). `magic_rules()`: both Anchor rolls during a Runaway, from `runaway` (issue #150) |
+| `section_core()` | `skill_rules()`: the attribute and skill checks' dice and naturals, the modifier table. `character_rules()`: the attribute dice and point buy, the height and weight bands, the Fatigue sum (`FatigueRollRules.formula`, the one rendering the sheet uses too). `magic_rules()`: both Anchor rolls during a Runaway, from `runaway` (issue #150), and whether a Runaway can keep a healed figure unconscious (issue #372) |
 | `section_character_creation()` | `character_rules()`: the attribute, Fatigue and literacy dice, the point buy, the provenance bands, the starting age. `skill_rules()`: each track's label and XP a year, whether weapon skills lead most tracks, the experience ladder |
 | `section_combat()` | `skill_rules()`: the skill and attribute checks' dice. `equipment_catalog()`: each shield's Target Number bonus. `equipment_rules()`: every encumbrance level, its band of STR, its penalty and the gaits it forbids or caps |
 | `section_magic()` | The loaded canon's `gm-prompt/magic.md`, with six subsections built from `magic_rules()` (`GENERATED_MAGIC_SUBSECTIONS`; issues #48, #127): Special Casting Results from `casting_success_tiers` (each tier's naturals, effect bonus and refund) and `casting_failure` (the floor, the totals that spend the mana, the Runaway total); Push (Boosting) from `push` (the bonus each pushed mana adds and which spells may take one, issue #150; the Control Roll's dice, attribute and penalty, what counts as invested, the failure bands, the totals always a Runaway); Channel from `channel` (each kind of magic's derivation, with a source skill's cost multiple from `skill_rules()`); Borrowing from `borrowing` (the debt cap, the Debt Roll's dice, attributes and penalty, each failure band with the pool and cost per Debt it takes, its automatic failures and the band they land in, whether refunds pay the Debt first; issue #190); Runaway from `runaway` (the drain, the growth per turn, the overflow pool and death line, both anchor rolls, the helper's cost and whether a failure catches the helper); Counterspell from `counterspell` (the commitment bounds, the opposed dice and attribute, the mana per bonus, the tie). A null block gets its own sentence. The file leaves each heading empty; a body under one is refused (`MagicSectionError`) |
-| `section_equipment()` | `equipment_catalog()`: every weapon (damage, STR, class, notes), armour (stops, DEX, tier) and shield; `equipment_rules()`: the gaits each armour's restriction code forbids |
+| `section_equipment()` | `equipment_catalog()`: every weapon (damage, STR, class, length, whether it takes both hands, notes), armour (stops, DEX, tier) and shield; `equipment_rules()`: the gaits each armour's restriction code forbids |
 | `section_plan_schema()` | `skill_rules()`: the tracks it lists and the first one, named in two examples, and the attribute check's dice. `character_rules()`: the attribute, Fatigue and literacy dice |
 | `section_dm_authority()` | `character_rules()`: the attribute dice and the point buy's total and top |
 
@@ -2140,7 +2139,7 @@ erDiagram
         bool is_ready
         string control_mode "automatic or manual"
         json snapshot_json
-        json snapshot_additions_json "not written yet"
+        json snapshot_additions_json "what the release before can't read"
     }
     BATTLEEVENT {
         int battle_id FK
@@ -2268,9 +2267,12 @@ real signed-in player or Game Master, asserted against what the server filed.
 Its rules truth is learned by running the code —
 `characters.skills.simulate_experience_years` for the survival rule,
 `characters.combat.MATRIX` for the combat question — never typed in. It runs
-each of its 22 scenarios three times and reports a flake rate rather than a
+each of its scenarios three times and reports a flake rate rather than a
 pass; `STRUCTURE`, `PROVENANCE` and `CONTRADICTION` checks require 1.0, `RUBRIC`
-requires 2 of 3. With Ollama unreachable it prints SKIPPED and exits 0. It is
+requires 2 of 3. With Ollama unreachable it prints SKIPPED and exits 0. With
+retrieval on and its index missing or out of date, or the embedding model not
+answering, it refuses to run, because a live table gets the excerpts; a lookup
+that fails later fails its scenario. It is
 deliberately outside `python_files` and outside the coverage source so nothing
 in the gate can come to depend on a model.
 

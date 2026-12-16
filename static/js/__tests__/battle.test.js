@@ -686,13 +686,16 @@ describe('holdReadersPlace', () => {
         expect(log.getBoundingClientRect().bottom).toBe(-50);
     });
 
-    /** The battle page's pinned block, ``height`` tall; it answers its new height. */
-    function pinned(height, position = 'sticky') {
+    /**
+     * The battle page's pinned block, ``height`` tall; it answers its new
+     * height. It stands ``at`` down the page until that scrolls past it.
+     */
+    function pinned(height, position = 'sticky', at = 0) {
         const block = document.createElement('div');
         block.className = battle.PINNED_BLOCK.slice(1);
         block.style.position = position;
         let tall = height;
-        block.getBoundingClientRect = () => span(0, tall);
+        block.getBoundingClientRect = () => span(Math.max(0, at - pageScroll), tall);
         document.body.prepend(block);
         return (newHeight) => { tall = newHeight; };
     }
@@ -797,10 +800,49 @@ describe('holdReadersPlace', () => {
         expect(topOf(log, 'event-18')).toBeGreaterThanOrEqual(250);
     });
 
-    // Below the block by the clearance, or a board as tall as the log and
-    // its heading would keep its edge behind it (12px; battle.js CLEARANCE).
-    // The last: the block grows by less than would cover the log itself.
-    test.each([[50, 150, 150 + 12], [0, 150, 230], [50, 45, 45 + 12]])(
+    test('a block not yet at the window\'s top covers only what it will once it is', () => {
+        const log = laidOut(100);
+        const resize = pinned(20, 'sticky', 60);
+        battle.insertTurns(log, [turnOfLines(1, 1, 30)]);
+        pageScroll = 30;
+        log.scrollTop = 11 * LINE;
+        const reading = topOf(log, 'event-20');
+        expect(reading).toBe(70);
+        const keep = battle.holdReadersPlace(log);
+        // Where it stands it ends at 90, over the line; the page then moves
+        // to hold the line, which takes the block up to end at 60.
+        resize(60);
+        aboveTheLog += 40;
+        battle.insertTurns(log, [turnOfLines(2, 31, 5)]);
+        keep();
+        expect(topOf(log, 'event-20')).toBe(reading);
+        expect(log.getBoundingClientRect().top).toBeGreaterThanOrEqual(60);
+    });
+
+    test('a line the log\'s edge cuts is moved no further than the log, the next time too', () => {
+        const log = laidOut(100);
+        const resize = pinned(20);
+        battle.insertTurns(log, [turnOfLines(1, 1, 30)]);
+        pageScroll = 50;
+        log.scrollTop = 11 * LINE + LINE / 2;
+        const cut = () => topOf(log, 'event-20') - log.getBoundingClientRect().top;
+        expect(cut()).toBe(-LINE / 2);
+        // The second finds them where the first left them, on the same line.
+        [[150, 2, 31], [250, 3, 36]].forEach(([height, turn, first]) => {
+            const keep = battle.holdReadersPlace(log);
+            aboveTheLog += height - document.querySelector(battle.PINNED_BLOCK)
+                .getBoundingClientRect().bottom;
+            resize(height);
+            battle.insertTurns(log, [turnOfLines(turn, first, 5)]);
+            keep();
+            expect(log.getBoundingClientRect().top).toBeGreaterThanOrEqual(height);
+            expect(cut()).toBe(-LINE / 2);
+        });
+    });
+
+    // Brought out, it is below the block by the clearance (12px; battle.js
+    // CLEARANCE). In the last the block stops short of it, and it stays.
+    test.each([[50, 150, 150 + 12], [0, 150, 230], [50, 45, 50]])(
         'a reader at the log\'s top, the page scrolled %i, the block grown to %i, has it at %i',
         (scrolled, tall, top) => {
             const log = laidOut(100);
@@ -816,6 +858,96 @@ describe('holdReadersPlace', () => {
             expect(log.getBoundingClientRect().top).toBe(top);
         }
     );
+
+    /**
+     * The map's panel in a row with the log (_arena.html), its board 130 tall
+     * from top to foot: beside the log, sticking, down to the foot of both; or
+     * above it in one column, going off with the page. It answers the board.
+     */
+    function boardWith(log, { position = 'sticky' } = {}) {
+        const row = document.createElement('div');
+        row.className = 'battle-layout';
+        row.innerHTML = `<div class="battle-arena-panel" style="position: ${position}">`
+            + '<svg id="battle-arena"></svg></div><div class="battle-log-panel"></div>';
+        document.body.append(row);
+        row.lastElementChild.append(log);
+        const [panel, board] = [row.firstElementChild, row.querySelector('#battle-arena')];
+        const logBox = () => log.getBoundingClientRect();
+        const foot = () => (position === 'sticky' ? logBox().bottom : logBox().top);
+        row.getBoundingClientRect = () => span(0, logBox().bottom);
+        row.lastElementChild.getBoundingClientRect = () => span(logBox().top, logBox().height);
+        [panel, board].forEach((part) => {
+            part.getBoundingClientRect = () => span(foot() - 130, 130);
+        });
+        return board;
+    }
+
+    // The log is 100 tall, and the board 130 from its top to the foot of the
+    // row they share: it can begin no lower than 30 above the log, which is at
+    // 90 before the block changes.
+    test.each([
+        ['is brought out as the block covers it', 20, 70, 50, 70 + 12 + 30],
+        ['stays put while the block stops short of it', 20, 55, 35, 90],
+        ['is not nudged by a change above it, the block as it was', 55, 55, 15, 90],
+        // By as much as the block grew, and no more.
+        ['is covered no further, where it was already, as the heading comes out', 70, 100, 30, 120],
+    ])('the board beside a reader at the log\'s top %s', (_what, was, now, pushed, top) => {
+        const log = laidOut(100);
+        const board = boardWith(log);
+        const resize = pinned(was);
+        battle.insertTurns(log, [turnOfLines(1, 1, 30)]);
+        pageScroll = 10;
+        expect(board.getBoundingClientRect().top).toBe(60);
+        const keep = battle.holdReadersPlace(log);
+        resize(now);
+        aboveTheLog += pushed;
+        battle.insertTurns(log, [turnOfLines(2, 31, 5)]);
+        keep();
+        expect(log.getBoundingClientRect().top).toBe(top);
+        expect(board.getBoundingClientRect().top - now)
+            .toBeGreaterThanOrEqual(Math.min(0, 60 - was));
+    });
+
+    // Neither is brought out: the log is at 90, and a block ending above that
+    // leaves its heading in sight. A board at 60 would have to move.
+    test.each([
+        ['covered already goes further behind the block', 'sticky', 70, 85],
+        ['above the log in one column does not count', 'static', 20, 70],
+    ])('a board %s, and the log\'s top stays put', (_what, position, was, now) => {
+        const log = laidOut(100);
+        boardWith(log, { position });
+        const resize = pinned(was);
+        battle.insertTurns(log, [turnOfLines(1, 1, 30)]);
+        pageScroll = 10;
+        const keep = battle.holdReadersPlace(log);
+        resize(now);
+        aboveTheLog += now - was;
+        battle.insertTurns(log, [turnOfLines(2, 31, 5)]);
+        keep();
+        expect(log.getBoundingClientRect().top).toBe(90);
+    });
+
+    test('a reader down the log is brought out with room for its heading, and no more', () => {
+        const log = laidOut(100);
+        const headingTall = 20;
+        const panel = document.createElement('div');
+        document.body.append(panel);
+        panel.append(log);
+        panel.getBoundingClientRect = () => span(
+            log.getBoundingClientRect().top - headingTall, headingTall + 100
+        );
+        const resize = pinned(20);
+        battle.insertTurns(log, [turnOfLines(1, 1, 30)]);
+        pageScroll = 50;
+        log.scrollTop = 11 * LINE;
+        expect(topOf(log, 'event-20')).toBe(50);
+        const keep = battle.holdReadersPlace(log);
+        resize(150);
+        aboveTheLog += 130;
+        battle.insertTurns(log, [turnOfLines(2, 31, 5)]);
+        keep();
+        expect(topOf(log, 'event-20')).toBe(150 + headingTall);
+    });
 
     test('a reader of the turn so far keeps their place in the saved turn', () => {
         const log = laidOut(100);
@@ -2574,11 +2706,11 @@ describe('the turn panel keeps keyboard focus (#646)', () => {
             ],
             magic: {
                 pool_label: 'Mana', pool: 8, max_pool: 10,
-                spells: [
+                casts: castsFrom([
                     { key: 'fire_missile', target_id: 9, name: 'Fire Missile',
                       cost: 'Missile — 2 mana', note: '50% on 3d6',
                       castable: true, reason: '' },
-                ],
+                ]),
             },
         };
     }
@@ -2956,6 +3088,39 @@ describe('a submitted choice names its pause (#644)', () => {
     });
 });
 
+/**
+ * The stage's casts as the server groups them (spell_groups, #365): a spell
+ * at a time, its targets under it, a True cast apart from the recipe cast.
+ * @param {object[]} rows - a row to a spell and target
+ * @param {Object<string, number>} [areas] - by spell key, the area of each
+ *     spell that takes a hex
+ */
+function castsFrom(rows, areas = {}) {
+    const groups = new Map();
+    rows.forEach(({ key, name, true_cast: trueCast = false, ...target }) => {
+        const row = `${key} ${trueCast}`;
+        if (!groups.has(row)) {
+            groups.set(row, {
+                key, name, true_cast: trueCast, area: areas[key] ?? null, targets: [],
+            });
+        }
+        groups.get(row).targets.push({ target_name: '', ...target });
+    });
+    return Array.from(groups.values());
+}
+
+/** Press the row of the spell called ``name``, and give the panel back. */
+function openSpell(panel, name, kind = '') {
+    Array.from(panel.querySelectorAll(`.turn-spell${kind}`))
+        .find((row) => row.querySelector('.turn-spell-name').textContent === name).click();
+    return panel;
+}
+
+/** A pick of a spell whose target is still to be named, or its hex. */
+const openAt = (row, pick = {}) => ({
+    row, target: null, hex: null, at: null, byHex: false, ...pick,
+});
+
 describe('the wizard cast flow (#250)', () => {
     // A caster's pending menu: two plain options and two cast candidates,
     // plus the `magic` block the server publishes for the cast stage — the
@@ -2983,7 +3148,7 @@ describe('the wizard cast flow (#250)', () => {
                 pool_label: 'Mana',
                 pool: 4,
                 max_pool: 10,
-                spells: [
+                casts: castsFrom([
                     { key: 'fire_missile', target_id: 9, name: 'Fire Missile',
                       cost: 'Elemental — 1 mana',
                       note: '61% on 3d6 \u2264 INT, then a DEX roll to land it',
@@ -2996,7 +3161,7 @@ describe('the wizard cast flow (#250)', () => {
                       name: 'Lightning Bolt', cost: 'Elemental — 5 mana',
                       note: '61% on 3d6 \u2264 INT, then a DEX roll to land it',
                       castable: false, reason: 'needs 5 mana, 4 left' },
-                ],
+                ]),
             },
         }, overrides);
     }
@@ -3037,7 +3202,7 @@ describe('the wizard cast flow (#250)', () => {
         const stage = panel.querySelector('.turn-cast-stage');
         expect(stage).not.toBeNull();
         expect(panel.querySelector('.turn-option-cast')
-            .getAttribute('aria-pressed')).toBe('true');
+            .getAttribute('aria-expanded')).toBe('true');
         // The gate: a declared cast with no spell picked cannot be taken.
         expect(panel.querySelector('.turn-confirm').disabled).toBe(true);
         // Nothing is pre-selected — the pick is the player's, always.
@@ -3068,13 +3233,15 @@ describe('the wizard cast flow (#250)', () => {
 
     test('picking a spell selects its candidate and ungates the confirm', () => {
         const panel = panelNode();
-        const onSelect = jest.fn();
+        const onCastPick = jest.fn();
         battle.renderTurnPanel(panel, castingPending(), { words: PANEL_WORDS,
-            selectedIndex: null, castOpen: true, onSelect,
+            selectedIndex: null, castOpen: true, onCastPick,
         });
         panel.querySelectorAll('.turn-spell')[1].click();
-        // Shield is candidate index 2 in the pending menu.
-        expect(onSelect).toHaveBeenCalledWith(2);
+        // Shield is candidate index 2 in the pending menu, and has one target.
+        expect(onCastPick).toHaveBeenCalledWith(
+            expect.objectContaining({ row: 'recipe-shield', hex: null }), 2
+        );
 
         const onConfirm = jest.fn();
         battle.renderTurnPanel(panel, castingPending(), { words: PANEL_WORDS,
@@ -3189,19 +3356,19 @@ describe('the wizard cast flow (#250)', () => {
                 pool_label: 'ST',
                 pool: 12,
                 max_pool: 12,
-                spells: [
+                casts: castsFrom([
                     { key: 'magic_fist', target_id: '2',
-                      name: 'Magic Fist \u2192 Bram', cost: 'Missile — 3 ST',
+                      name: 'Magic Fist', target_name: 'Bram', cost: 'Missile — 3 ST',
                       note: '50% on 3d6 \u2264 adjDX 10, before the range to aim',
                       castable: true, reason: '' },
                     { key: 'magic_fist', target_id: '3',
-                      name: 'Magic Fist \u2192 Cyn', cost: 'Missile — 3 ST',
+                      name: 'Magic Fist', target_name: 'Cyn', cost: 'Missile — 3 ST',
                       note: '50% on 3d6 \u2264 adjDX 10, before the range to aim',
                       castable: true, reason: '' },
                     { key: 'staff', target_id: null, name: 'Staff',
                       cost: 'Special — 5 ST', note: '', castable: false,
                       reason: 'nothing this spell can be cast at' },
-                ],
+                ]),
             },
         }, overrides);
     }
@@ -3220,44 +3387,85 @@ describe('the wizard cast flow (#250)', () => {
             .not.toContain('Mana');
     });
 
-    test('one spell aimed at two foes gets a button each (#263)', () => {
+    const targets = (panel) => Array.from(panel.querySelectorAll('.turn-craft-target-figure'));
+
+    test('one spell aimed at two foes is one row that asks which (#263, #365)', () => {
         const panel = panelNode();
-        battle.renderTurnPanel(panel, classicCastingPending(), { words: PANEL_WORDS,
-            selectedIndex: null, castOpen: true,
+        const onCastPick = jest.fn();
+        const drawn = (options) => battle.renderTurnPanel(panel, classicCastingPending(), {
+            words: PANEL_WORDS, selectedIndex: null, castOpen: true, onCastPick, ...options,
         });
+        drawn();
         const spells = panel.querySelectorAll('.turn-spell');
-        expect(spells).toHaveLength(3);
-        // Both aimings are live and distinct — the collapse this fixes made
-        // one of them dead and the other cast at whichever came last.
-        expect(spells[0].textContent).toContain('Magic Fist \u2192 Bram');
-        expect(spells[1].textContent).toContain('Magic Fist \u2192 Cyn');
+        expect(spells).toHaveLength(2);
+        expect(spells[0].querySelector('.turn-spell-name').textContent).toBe('Magic Fist');
         expect(spells[0].disabled).toBe(false);
-        expect(spells[1].disabled).toBe(false);
-        expect(spells[2].disabled).toBe(true);
-        expect(spells[2].textContent)
-            .toContain('nothing this spell can be cast at');
-    });
-
-    test('each aiming selects its own candidate, not the last one', () => {
-        const panel = panelNode();
-        const onSelect = jest.fn();
-        battle.renderTurnPanel(panel, classicCastingPending(), { words: PANEL_WORDS,
-            selectedIndex: null, castOpen: true, onSelect,
-        });
-        const spells = panel.querySelectorAll('.turn-spell');
+        expect(spells[1].disabled).toBe(true);
+        expect(spells[1].textContent).toContain('nothing this spell can be cast at');
+        expect(targets(panel)).toEqual([]);
+        // Opening it chooses nobody.
         spells[0].click();
-        spells[1].click();
-        // Candidate 1 is Magic Fist at Bram, candidate 2 at Cyn.
-        expect(onSelect.mock.calls.map((call) => call[0])).toEqual([1, 2]);
+        expect(onCastPick).toHaveBeenLastCalledWith(openAt('recipe-magic_fist'), null);
+
+        drawn({ castPick: openAt('recipe-magic_fist') });
+        expect(panel.querySelector('.turn-confirm').disabled).toBe(true);
+        expect(panel.querySelector('.turn-cast-note').textContent)
+            .toBe('turn_panel.pick_target');
+        expect(panel.querySelector('.turn-craft-target').getAttribute('aria-label'))
+            .toBe('turn_panel.cast_target_group Magic Fist');
+        expect(targets(panel).map((button) => button.textContent)).toEqual([
+            `Bram ${PANEL_WORDS.ai_pick}`, 'Cyn',
+        ]);
+        // Each is its own candidate, 1 at Bram and 2 at Cyn: the collapse
+        // this fixed cast at whichever came last.
+        targets(panel).forEach((button) => button.click());
+        expect(onCastPick.mock.calls.slice(1).map((call) => call[1])).toEqual([1, 2]);
+
+        drawn({ selectedIndex: 2 });
+        expect(targets(panel).map((button) => button.getAttribute('aria-pressed')))
+            .toEqual(['false', 'true']);
+        expect(panel.querySelector('.turn-confirm').disabled).toBe(false);
+        // A classic spell takes no hex, and the target says all there is.
+        expect(panel.querySelector('.turn-cast-hex')).toBeNull();
+        expect(panel.querySelector('.turn-cast-note')).toBeNull();
+        // The open spell pressed again closes.
+        panel.querySelector('.turn-spell').click();
+        expect(onCastPick).toHaveBeenLastCalledWith(null, null);
     });
 
-    test('the cast option counts casts, not spells (#263)', () => {
+    test('a target says what sets it apart: its cost, its odds, why it is out (#372)', () => {
+        const pending = classicCastingPending();
+        const row = (id, fields) => ({
+            key: 'magic_fist', target_id: id, name: 'Magic Fist', cost: '3 ST', note: '50%',
+            castable: true, reason: '', ...fields,
+        });
+        pending.magic.casts = castsFrom([
+            row('2', { target_name: 'Bram' }),
+            row('3', { target_name: 'Cyn', cost: '4 ST', note: '38%' }),
+            row('4', { target_name: 'Dorn', castable: false, reason: 'already on them' }),
+        ]);
+        const panel = panelNode();
+        battle.renderTurnPanel(panel, pending, { words: PANEL_WORDS,
+            selectedIndex: 1, castOpen: true,
+        });
+        expect(targets(panel).map((button) => [
+            button.firstChild.textContent, button.disabled,
+            Array.from(button.querySelectorAll('.turn-target-detail'))
+                .map((detail) => detail.textContent),
+        ])).toEqual([
+            ['Bram', false, []],
+            ['Cyn', false, ['4 ST', '38%']],
+            ['Dorn', true, ['already on them']],
+        ]);
+    });
+
+    test('the cast option counts the stage\'s rows: a spell once (#365)', () => {
         const panel = panelNode();
         battle.renderTurnPanel(panel, classicCastingPending(), { words: PANEL_WORDS,
             selectedIndex: null,
         });
         expect(panel.querySelector('.turn-option-cast').textContent)
-            .toContain('turn_panel.casts_ready 2');
+            .toContain('turn_panel.casts_ready_one');
     });
 
     test('a non-caster keeps the plain menu, no cast group', () => {
@@ -3802,6 +4010,9 @@ describe('the menu is never out of reach (#359)', () => {
 
         afterEach(() => {
             moved.mockRestore();
+            // This page still hears the next one's keyboard: its block covers
+            // nothing there.
+            document.getElementById('battle-pinned').style.position = '';
             window.history.replaceState(null, '', window.location.pathname);
         });
 
@@ -3827,6 +4038,31 @@ describe('the menu is never out of reach (#359)', () => {
             await nextFrame();
             expect(moved).toHaveBeenCalledWith(0, 5 - 300 - 12);
         });
+    });
+
+    test('a footer with no box of its own lies over nothing', () => {
+        // As battle.css has it in a small window with a spell open: still
+        // "sticky", and at 0 to 0 as it is drawn through its parts.
+        const { panel } = mountWaitingPage(pendingFor(true));
+        const moved = jest.spyOn(window, 'scrollBy').mockImplementation(() => {});
+        const footer = panel.querySelector('.turn-footer');
+        footer.style.position = 'sticky';
+        const option = panel.querySelector('.turn-option');
+        option.getBoundingClientRect = () => ({ top: -0.4, bottom: 89.6 });
+        try {
+            footer.getBoundingClientRect = () => ({ top: 0, bottom: 0 });
+            option.focus();
+            expect(moved).not.toHaveBeenCalled();
+            option.blur();
+            // With a box over the option, it is brought out from behind it.
+            footer.getBoundingClientRect = () => ({ top: 60, bottom: 100 });
+            option.focus();
+            expect(moved).toHaveBeenCalledWith(0, 89.6 - 60 + 12);
+        } finally {
+            moved.mockRestore();
+            // As above: this page still hears the next one's keyboard.
+            footer.style.position = '';
+        }
     });
 
     test('what an option does with a hex is read before the button that takes it', () => {
@@ -3856,7 +4092,7 @@ describe('the menu is never out of reach (#359)', () => {
             ],
             magic: {
                 pool_label: 'Mana', pool: 8, max_pool: 10,
-                spells: [{ key: 'bolt', target_id: 2, name: 'Bolt', cost: '1 mana', note: '', castable: true, reason: '' }],
+                casts: castsFrom([{ key: 'bolt', target_id: 2, name: 'Bolt', cost: '1 mana', note: '', castable: true, reason: '' }]),
             },
         });
         // MOVE's card is half off the top of the choices, and the spell is in
@@ -3933,14 +4169,14 @@ describe('pushing mana into a cast (#960)', () => {
             ],
             magic: {
                 pool_label: 'Mana', pool: 4, max_pool: 10,
-                spells: [
+                casts: castsFrom([
                     { key: 'fire_missile', target_id: 9, name: 'Fire Missile',
                       cost: 'Elemental — 1 mana', note: '61% on 3d6',
                       castable: true, reason: '', channel: 3 },
                     { key: 'shield', target_id: null, name: 'Shield',
                       cost: 'Protection — 1 mana', note: '84% on 3d6',
                       castable: true, reason: '', channel: 2 },
-                ],
+                ]),
             },
         };
     }
@@ -3967,10 +4203,15 @@ describe('pushing mana into a cast (#960)', () => {
 
     test('the push control offers exactly the amounts on the menu', () => {
         const panel = panelNode();
-        battle.renderTurnPanel(panel, pushPending(), { words: PANEL_WORDS,
-            selectedIndex: null, castOpen: true,
+        const drawn = (selectedIndex) => battle.renderTurnPanel(panel, pushPending(), {
+            words: PANEL_WORDS, selectedIndex, castOpen: true,
         });
-        // One control, beside the cast that has pushed copies; Shield has none.
+        // With no spell open there is none, and Shield has no pushed copies.
+        [null, 2].forEach((index) => {
+            drawn(index);
+            expect(panel.querySelector('.turn-push')).toBeNull();
+        });
+        drawn(1);
         expect(panel.querySelectorAll('.turn-push')).toHaveLength(1);
         expect(amounts(panel)).toEqual([
             'turn_panel.push_none', 'turn_panel.push_amount 1', 'turn_panel.push_amount 2',
@@ -3984,7 +4225,7 @@ describe('pushing mana into a cast (#960)', () => {
     test('the AI pick stays on the plain cast the AI chose', () => {
         const panel = panelNode();
         battle.renderTurnPanel(panel, pushPending(), { words: PANEL_WORDS,
-            selectedIndex: null, castOpen: true,
+            selectedIndex: 1, castOpen: true,
         });
         const missile = panel.querySelectorAll('.turn-spell')[0];
         expect(missile.querySelector('.turn-option-ai-pick')).not.toBeNull();
@@ -4000,10 +4241,11 @@ describe('pushing mana into a cast (#960)', () => {
         pending.candidates[4].ai_choice = true;
         const panel = panelNode();
         battle.renderTurnPanel(panel, pending, { words: PANEL_WORDS,
-            selectedIndex: null, castOpen: true,
+            selectedIndex: 1, castOpen: true,
         });
+        // The spell is the AI's too, so that its row says so while closed.
         const missile = panel.querySelectorAll('.turn-spell')[0];
-        expect(missile.querySelector('.turn-option-ai-pick')).toBeNull();
+        expect(missile.querySelector('.turn-option-ai-pick')).not.toBeNull();
         const tagged = Array.from(panel.querySelectorAll('.turn-push-amount'))
             .filter((button) => button.querySelector('.turn-option-ai-pick'))
             .map((button) => button.dataset.pushMana);
@@ -4015,12 +4257,12 @@ describe('pushing mana into a cast (#960)', () => {
 
     test('picking the spell selects the plain cast: no push by default', () => {
         const panel = panelNode();
-        const onSelect = jest.fn();
+        const onCastPick = jest.fn();
         battle.renderTurnPanel(panel, pushPending(), { words: PANEL_WORDS,
-            selectedIndex: null, castOpen: true, onSelect,
+            selectedIndex: null, castOpen: true, onCastPick,
         });
         panel.querySelectorAll('.turn-spell')[0].click();
-        expect(onSelect).toHaveBeenCalledWith(1);
+        expect(onCastPick).toHaveBeenCalledWith(expect.anything(), 1);
         battle.renderTurnPanel(panel, pushPending(), { words: PANEL_WORDS,
             selectedIndex: 1, castOpen: true,
         });
@@ -4044,7 +4286,7 @@ describe('pushing mana into a cast (#960)', () => {
             selectedIndex: 4, castOpen: true,
         });
         expect(panel.querySelectorAll('.turn-spell')[0]
-            .getAttribute('aria-pressed')).toBe('true');
+            .getAttribute('aria-expanded')).toBe('true');
         expect(panel.querySelectorAll('.turn-push-amount')[2]
             .getAttribute('aria-pressed')).toBe('true');
         expect(panel.querySelector('.turn-push-cost').textContent)
@@ -4112,7 +4354,7 @@ describe('borrowing mana for a cast (tarmar-engine #28)', () => {
             ],
             magic: {
                 pool_label: 'Mana', pool: 1, max_pool: 10, owed: 2,
-                spells: [
+                casts: castsFrom([
                     { key: 'shield', target_id: null, name: 'Shield',
                       cost: 'Protection — 1 mana', note: '84% on 3d6',
                       castable: true, reason: '', channel: null,
@@ -4121,7 +4363,7 @@ describe('borrowing mana for a cast (tarmar-engine #28)', () => {
                       cost: 'Elemental — 3 mana', note: '50% on 3d6',
                       castable: false, reason: 'needs 3 mana, 1 left: borrow the 2 it lacks',
                       channel: null, borrowable: true, shortfall: 2 },
-                ],
+                ]),
             },
         };
     }
@@ -4130,6 +4372,9 @@ describe('borrowing mana for a cast (tarmar-engine #28)', () => {
         document.body.innerHTML = '<div id="turn-panel" hidden></div>';
         return document.getElementById('turn-panel');
     }
+
+    /** Lightning Bolt open at its one target, its mana still to be borrowed. */
+    const BOLT_OPEN = openAt('recipe-lightning_bolt', { target: 'lightning_bolt\u00009' });
 
     function boltGroup(panel) {
         return Array.from(panel.querySelectorAll('.turn-spell-group')).find(
@@ -4144,7 +4389,9 @@ describe('borrowing mana for a cast (tarmar-engine #28)', () => {
             (candidate) => candidate.spell_key !== 'shield'
         );
         const panel = panelNode();
-        battle.renderTurnPanel(panel, pending, { words: PANEL_WORDS,  selectedIndex: null, castOpen: true });
+        battle.renderTurnPanel(panel, pending, { words: PANEL_WORDS,
+            selectedIndex: null, castOpen: true, castPick: BOLT_OPEN,
+        });
         expect(panel.querySelector('.turn-option-cast').textContent)
             .toContain('turn_panel.ready_borrowing 1 turn_panel.casts_ready 0');
         expect(panel.querySelectorAll('.turn-borrow')).toHaveLength(1);
@@ -4153,7 +4400,7 @@ describe('borrowing mana for a cast (tarmar-engine #28)', () => {
     test('the borrowing control lists the menu\'s copies, in the server\'s numbers', () => {
         const panel = panelNode();
         battle.renderTurnPanel(panel, borrowPending(), { words: PANEL_WORDS,
-            selectedIndex: null, castOpen: true,
+            selectedIndex: null, castOpen: true, castPick: BOLT_OPEN,
         });
         // Shield is affordable (its pushed copy borrows); only Lightning
         // Bolt is paid for by borrowing alone.
@@ -4163,8 +4410,11 @@ describe('borrowing mana for a cast (tarmar-engine #28)', () => {
             .toBe('turn_panel.stage_pool turn_panel.pool_owing 10 2 1 Mana');
         const group = boltGroup(panel);
         const bolt = group.querySelector('.turn-spell');
-        // Not castable on its own: the row stays disabled with the reason.
-        expect(bolt.disabled).toBe(true);
+        // Not castable on its own: the row says so, and opens to the
+        // borrowing that pays for it.
+        expect(bolt.disabled).toBe(false);
+        expect(panel.querySelector('.turn-confirm').disabled).toBe(true);
+        expect(bolt.querySelector('.turn-spell-note').classList).toContain('is-blocked');
         expect(bolt.querySelector('.turn-spell-note').textContent)
             .toBe('needs 3 mana, 1 left: borrow the 2 it lacks');
         expect(group.querySelector('.turn-push')).toBeNull();
@@ -4178,6 +4428,9 @@ describe('borrowing mana for a cast (tarmar-engine #28)', () => {
         expect(choices.every((button) => button.getAttribute('aria-pressed') === 'false'))
             .toBe(true);
         // Shield sits beside a borrowing copy of its push, with no plain push.
+        battle.renderTurnPanel(panel, borrowPending(), { words: PANEL_WORDS,
+            selectedIndex: 1, castOpen: true,
+        });
         const shieldGroup = Array.from(panel.querySelectorAll('.turn-spell-group'))
             .find((node) => node.textContent.includes('Shield'));
         expect(shieldGroup.querySelector('.turn-push')).toBeNull();
@@ -4189,7 +4442,7 @@ describe('borrowing mana for a cast (tarmar-engine #28)', () => {
         const panel = panelNode();
         const onSelect = jest.fn();
         battle.renderTurnPanel(panel, borrowPending(), { words: PANEL_WORDS,
-            selectedIndex: null, castOpen: true, onSelect,
+            selectedIndex: null, castOpen: true, castPick: BOLT_OPEN, onSelect,
         });
         boltGroup(panel).querySelector('.turn-borrow-amount').click();
         expect(onSelect).toHaveBeenCalledWith(4);
@@ -4197,7 +4450,7 @@ describe('borrowing mana for a cast (tarmar-engine #28)', () => {
             selectedIndex: 4, castOpen: true,
         });
         const group = boltGroup(panel);
-        expect(group.querySelector('.turn-spell').getAttribute('aria-pressed')).toBe('true');
+        expect(group.querySelector('.turn-spell').getAttribute('aria-expanded')).toBe('true');
         expect(group.querySelector('.turn-borrow-amount').getAttribute('aria-pressed'))
             .toBe('true');
         expect(group.querySelector('.turn-borrow-cost').textContent)
@@ -4208,6 +4461,7 @@ describe('borrowing mana for a cast (tarmar-engine #28)', () => {
     test('confirming a borrowing copy sends borrow and its push', async () => {
         const panel = mountPage(borrowPending());
         panel.querySelector('.turn-option-cast').click();
+        openSpell(panel, 'Lightning Bolt');
         boltGroup(panel).querySelectorAll('.turn-borrow-amount')[1].click();
         panel.querySelector('.turn-confirm').click();
         await new Promise((resolve) => { setTimeout(resolve, 0); });
@@ -4373,12 +4627,12 @@ describe('counterspell on the board (tarmar-engine #31)', () => {
             ],
             magic: {
                 pool_label: 'Mana', pool: 6, max_pool: 10,
-                spells: [
+                casts: castsFrom([
                     { key: 'fire_missile', target_id: 4, name: 'Fire Missile',
                       cost: 'Elemental — 2 mana', note: '74% on 3d6',
                       castable: true, reason: '', channel: null,
                       borrowable: false, shortfall: 0 },
-                ],
+                ]),
             },
         };
     }
@@ -4475,15 +4729,17 @@ describe('counterspell on the board (tarmar-engine #31)', () => {
             name: 'CAST SPELL Fire Missile (BORROW 1 MANA)', borrow: true, borrowed: 1,
             plain: 'Press your countered Fire Missile again at Ysolde, borrowing the 1 mana you lack',
         });
-        Object.assign(pending.magic.spells[0], {
+        Object.assign(pending.magic.casts[0].targets[0], {
             castable: false, reason: 'needs 2 mana, 1 left: borrow the 1 it lacks',
             borrowable: true, shortfall: 1,
         });
         pending.magic.pool = 1;
         const panel = panelNode();
-        battle.renderTurnPanel(panel, pending, { words: PANEL_WORDS,  selectedIndex: null, castOpen: true });
+        battle.renderTurnPanel(panel, pending, { words: PANEL_WORDS,
+            selectedIndex: 1, castOpen: true,
+        });
         const spell = panel.querySelector('.turn-spell');
-        expect(spell.disabled).toBe(true);
+        expect(spell.disabled).toBe(false);
         expect(spell.classList.contains('is-escalation')).toBe(true);
         expect(spell.querySelector('.turn-spell-escalate').textContent)
             .toBe('Press your countered Fire Missile again at Ysolde, borrowing the 1 mana you lack');
@@ -4572,18 +4828,15 @@ describe('True Magic on the board (tarmar-engine #77, tarmar-studio #208)', () =
             ],
             magic: {
                 pool_label: 'Mana', pool: 4, max_pool: 10, owed: 0,
-                spells: [spellRow('fire_missile')],
-                true_casts: [
-                    spellRow('fire_missile', { true_cast: true }),
-                    spellRow('water_missile', { true_cast: true }),
-                ],
+                casts: castsFrom([spellRow('fire_missile'), spellRow('fire_missile', { true_cast: true }),
+                    spellRow('water_missile', { true_cast: true })]),
                 craft: {
                     skill: 'Arcane', tier_cap: 2, standing: null,
                     workings: [
                         craftRow(SEAR_ONE, 'Sear', 1, FOE),
                         craftRow(SEAR_TWO, 'Sear', 2, FOE),
-                        craftRow(KNIT_ONE, 'Knit', 1, MAGE, { name: 'Knit (tier 1) → Mage' }),
-                        craftRow(KNIT_ONE, 'Knit', 1, FRIEND, { name: 'Knit (tier 1) → Friend' }),
+                        craftRow(KNIT_ONE, 'Knit', 1, MAGE, { target_name: 'Mage' }),
+                        craftRow(KNIT_ONE, 'Knit', 1, FRIEND, { target_name: 'Friend' }),
                         craftRow(FIGMENT_ONE, 'Figment', 1, null),
                     ],
                     granted: [
@@ -4617,8 +4870,7 @@ describe('True Magic on the board (tarmar-engine #77, tarmar-studio #208)', () =
             ],
             magic: {
                 pool_label: 'Mana', pool: 9, max_pool: 10, owed: 0,
-                spells: [spellRow('shield', { target_id: null })],
-                true_casts: [],
+                casts: castsFrom([spellRow('shield', { target_id: null })]),
                 craft: {
                     skill: 'Arcane', tier_cap: 2, workings: [], granted: [],
                     standing: {
@@ -4696,26 +4948,30 @@ describe('True Magic on the board (tarmar-engine #77, tarmar-studio #208)', () =
             // Each row stands for its own option of the menu, and the AI's
             // pick, the recipe cast, is tagged on that row alone.
             expect(rows.map((row) => row.dataset.focusKey))
-                .toEqual(['spell-1', 'spell-2', 'spell-3']);
+                .toEqual([
+                    'spell-recipe-fire_missile', 'spell-true-fire_missile',
+                    'spell-true-water_missile',
+                ]);
             expect(rows.map((row) => Boolean(row.querySelector('.turn-option-ai-pick'))))
                 .toEqual([true, false, false]);
         });
 
         test('keeps its own pushed copies, and the recipe cast its own', () => {
+            const amounts = (index) => focusKeys(
+                drawn(magePending(), { selectedIndex: index }), '.turn-push-amount'
+            );
+            expect(amounts(1)).toEqual(['push-1', 'push-9']);
+            expect(amounts(2)).toEqual(['push-2', 'push-10']);
             const panel = drawn(magePending(), { selectedIndex: 10 });
             const groups = Array.from(panel.querySelectorAll('.turn-spell-group'));
-            expect(groups.map((group) => focusKeys(group, '.turn-push-amount'))).toEqual([
-                ['push-1', 'push-9'],
-                ['push-2', 'push-10'],
-            ]);
+            expect(groups).toHaveLength(1);
             // The pushed True cast selected is the True row selected, with
             // the server's cost for it, drain and all; the recipe row is not.
-            expect(pressed(Array.from(panel.querySelectorAll('.turn-spell')))).toHaveLength(1);
-            expect(groups[1].querySelector('.turn-spell').getAttribute('aria-pressed'))
+            expect(panel.querySelectorAll('.turn-spell[aria-expanded="true"]')).toHaveLength(1);
+            expect(groups[0].querySelector('.turn-true-cast').getAttribute('aria-expanded'))
                 .toBe('true');
-            expect(groups[1].querySelector('.turn-push-cost').textContent)
+            expect(groups[0].querySelector('.turn-push-cost').textContent)
                 .toBe('turn_panel.costs true pushed, with its drain');
-            expect(groups[0].querySelector('.turn-push-cost')).toBeNull();
         });
 
         test('of a known spell is sent as a True cast', async () => {
@@ -4744,8 +5000,7 @@ describe('True Magic on the board (tarmar-engine #77, tarmar-studio #208)', () =
             const panel = mountPage(magePending());
             panel.querySelector('.turn-option-cast').click();
             panel.querySelectorAll('.turn-spell')[1].click();
-            panel.querySelectorAll('.turn-spell-group')[1]
-                .querySelectorAll('.turn-push-amount')[1].click();
+            panel.querySelectorAll('.turn-push-amount')[1].click();
             panel.querySelector('.turn-confirm').click();
             expect(await sentBody()).toEqual({
                 combatant_id: 1, turn: 2, letter: 'h', target_id: 2,
@@ -4776,7 +5031,7 @@ describe('True Magic on the board (tarmar-engine #77, tarmar-studio #208)', () =
         test('only borrowing pays for is counted with the casts by borrowing', () => {
             const pending = magePending();
             pending.candidates[3] = BORROWED_TRUE_CAST;
-            pending.magic.true_casts[1] = BORROWED_TRUE_ROW;
+            pending.magic.casts[2] = castsFrom([BORROWED_TRUE_ROW])[0];
             // count, ready: one by borrowing, beside the recipe cast and the
             // True cast of the same spell.
             expect(castAdvice(drawn(pending, { castOpen: false }))).toBe(
@@ -4789,8 +5044,7 @@ describe('True Magic on the board (tarmar-engine #77, tarmar-studio #208)', () =
             const pending = magePending({
                 candidates: [magePending().candidates[0], BORROWED_TRUE_CAST],
             });
-            pending.magic.spells = [];
-            pending.magic.true_casts = [BORROWED_TRUE_ROW];
+            pending.magic.casts = castsFrom([BORROWED_TRUE_ROW]);
             pending.magic.craft.workings = [];
             pending.magic.craft.granted = [];
             const panel = mountPage(pending);
@@ -4799,9 +5053,10 @@ describe('True Magic on the board (tarmar-engine #77, tarmar-studio #208)', () =
             panel.querySelector('.turn-option-cast').click();
             const row = panel.querySelector('.turn-spell');
             expect(row.classList.contains('turn-true-cast')).toBe(true);
-            expect(row.disabled).toBe(true);
             expect(row.querySelector('.turn-spell-note').textContent)
                 .toBe('needs 2 mana, 1 left');
+            row.click();
+            expect(panel.querySelector('.turn-confirm').disabled).toBe(true);
             expect(focusKeys(panel, '.turn-borrow-amount')).toEqual(['borrow-1']);
             panel.querySelector('.turn-borrow-amount').click();
             panel.querySelector('.turn-confirm').click();
@@ -4863,8 +5118,7 @@ describe('True Magic on the board (tarmar-engine #77, tarmar-studio #208)', () =
             const pending = magePending();
             pending.candidates = pending.candidates
                 .filter((candidate) => candidate.letter !== 'h');
-            pending.magic.spells = [];
-            pending.magic.true_casts = [];
+            pending.magic.casts = [];
             const panel = drawn(pending, { castOpen: false });
             expect(castAdvice(panel)).toBe(`${POOL}turn_panel.ready_crafting_only`);
             expect(panel.querySelector('.turn-option-cast .turn-option-letter').textContent)
@@ -4872,7 +5126,7 @@ describe('True Magic on the board (tarmar-engine #77, tarmar-studio #208)', () =
             // A cast to be had by borrowing is a cast to make: it is counted,
             // and the workings are named beside it.
             pending.candidates.push(BORROWED_TRUE_CAST);
-            pending.magic.true_casts = [BORROWED_TRUE_ROW];
+            pending.magic.casts = castsFrom([BORROWED_TRUE_ROW]);
             expect(castAdvice(drawn(pending, { castOpen: false }))).toBe(
                 `${POOL}turn_panel.ready_crafting `
                 + 'turn_panel.ready_borrowing 1 turn_panel.casts_ready 0'
@@ -4928,7 +5182,7 @@ describe('True Magic on the board (tarmar-engine #77, tarmar-studio #208)', () =
         test('is not drawn for a caster who is no True mage', () => {
             const pending = magePending();
             pending.magic.craft = null;
-            pending.magic.true_casts = [];
+            pending.magic.casts = pending.magic.casts.slice(0, 1);
             pending.candidates = pending.candidates.slice(0, 2);
             const panel = drawn(pending);
             expect(panel.querySelector('.turn-craft')).toBeNull();
@@ -6625,13 +6879,41 @@ describe('the turn panel writes only the server\'s words (#94)', () => {
                 cast('shield', { borrow: true, borrowed: 3, push_mana: 1 }),
             ], {
                 pool_label: 'Mana', pool: 1, max_pool: 10, owed: 2,
-                spells: [row('missile'), row('bolt'), row('shield', { castable: false })],
+                casts: castsFrom([row('missile'), row('bolt'), row('shield', { castable: false })]),
             }), { castOpen: true, selectedIndex: 1 }),
+            // The same caster with the spell only borrowing pays for open.
+            draw(choosing([
+                cast('shield', { borrow: true, borrowed: 2 }),
+                cast('shield', { borrow: true, borrowed: 3, push_mana: 1 }),
+            ], {
+                pool_label: 'Mana', pool: 1, max_pool: 10, owed: 2,
+                casts: castsFrom([row('shield', { castable: false })]),
+            }), { castOpen: true, selectedIndex: 0 }),
             // One cast, pushed under a Channel.
             draw(choosing([cast('missile'), cast('missile', { push_mana: 1 })], {
                 pool_label: 'Mana', pool: 4, max_pool: 10,
-                spells: [row('missile', { channel: 3 })],
-            }), { castOpen: true }),
+                casts: castsFrom([row('missile', { channel: 3 })]),
+            }), { castOpen: true, selectedIndex: 0 }),
+            // A spell for either of two friends, and a spell to aim (#365):
+            // open, aimed at the foe with and without a burst, and at a hex.
+            draw(choosing([cast('heal'), cast('heal', { target_id: 3 })], {
+                pool_label: 'Mana', pool: 4, max_pool: 10,
+                casts: castsFrom([row('heal'), row('heal', { target_id: 3 })]),
+            }), { castOpen: true, castPick: openAt('recipe-heal') }),
+            draw(aimPending(), { castOpen: true, castPick: openAt('recipe-ball') }),
+            draw(aimPending(), { castOpen: true, selectedIndex: 1 }),
+            draw(aimPending(), { castOpen: true, selectedIndex: 2 }),
+            // The same spell with a Shift to choose as well.
+            draw(aimPending({ shifts: true }), {
+                castOpen: true, castPick: openAt('recipe-ball'),
+            }),
+            draw(leftBehindByAShift(), {
+                castOpen: true, castPick: openAt('recipe-ball'), destination: [0, 1],
+            }),
+            draw(aimPending(), {
+                castOpen: true, selectedIndex: 2,
+                castPick: openAt('recipe-ball', { hex: [0, 1], byHex: true }),
+            }),
             // A counter whose caster the menu does not name.
             draw(choosing([
                 { letter: 'counter', rules_letter: 'counter', name: 'COUNTER', score: 0, rationale: 'counter',
@@ -6645,7 +6927,7 @@ describe('the turn panel writes only the server\'s words (#94)', () => {
                 working('working:figment:1', { target_name: 'Foe' }),
             ], {
                 pool_label: 'Mana', pool: 4, max_pool: 10,
-                spells: [], true_casts: [row('missile', { true_cast: true })],
+                casts: castsFrom([row('missile', { true_cast: true })]),
                 craft: crafting({
                     tier_cap: 2,
                     workings: [
@@ -6657,12 +6939,12 @@ describe('the turn panel writes only the server\'s words (#94)', () => {
             }), { castOpen: true, craftPick: { working: 'working:figment:1', row: null } }),
             // The same mage with the tier cap lifted, and nothing to cast.
             draw(choosing([working('working:figment:1')], {
-                pool_label: 'Mana', pool: 4, max_pool: 10, spells: [], true_casts: [],
+                pool_label: 'Mana', pool: 4, max_pool: 10, casts: castsFrom([]),
                 craft: crafting({ tier_cap: null, workings: [workingRow('working:figment:1')] }),
             }), { castOpen: true }),
             // A craft standing where the menu offers no craft action.
             draw(choosing(moves, {
-                pool_label: 'Mana', pool: 4, max_pool: 10, spells: [], true_casts: [],
+                pool_label: 'Mana', pool: 4, max_pool: 10, casts: castsFrom([]),
                 craft: crafting({
                     standing: { key: 'working:figment:1', line: 'Go on', offered: false },
                 }),
@@ -6696,12 +6978,1553 @@ describe('the turn panel writes only the server\'s words (#94)', () => {
         waysBack.push(mountWaitingPage(
             null, undefined, { status: 'Finished', result: 'Over.' }
         ).advance.title);
-        const words = [drawn, seen(arena), seen(roster), ...pressing, ...waysBack].join('\n');
+        // The board while a spell is aimed, and the bar beneath it (#365).
+        const aimed = mountAiming();
+        openSpell(aimed.panel, 'Ball');
+        aimed.clickHex(0, 1);
+        const backToCast = aimed.menuReturn.textContent;
+        // What of a half-made cast a changed menu no longer has (#365).
+        const half = { spell: 'Ball', name: 'Cora', cast: null };
+        const lost = [
+            openAt('recipe-gone'), openAt('recipe-ball', { hex: [9, 9] }),
+            openAt('recipe-ball', { target: 'ball\u00009' }),
+            openAt('recipe-ball', { hex: [0, 1] }),
+        ].map((pick, index) => battle.castStillHeld(PANEL_WORDS, aimPending(), {
+            ...half, pick, cast: index === 3 ? { push_mana: 9 } : null,
+        }).castLost);
+        // And what the hex of a Shift before it loses.
+        const engaged = aimPending({ shifts: true });
+        engaged.magic.shifts['-1,0'].aim.hexes = [];
+        lost.push(...[
+            [openAt('recipe-ball'), [2, 2]],
+            [openAt('recipe-ball', { hex: [0, 1] }), [-1, 0]],
+            [openAt('recipe-heal', { target: 'heal\u00005' }), [-1, 0]],
+        ].map(([pick, destination]) => battle.castStillHeld(PANEL_WORDS, engaged, {
+            ...half, pick, destination,
+        }).castLost));
+        const words = [
+            drawn, seen(arena), seen(roster), ...pressing, ...waysBack,
+            seen(aimed.arena), seen(aimed.bar), backToCast, ...lost,
+        ].join('\n');
         Object.keys(PANEL_WORDS).forEach((key) => {
             // Whole keys: "costs" is not found inside "costs_nothing".
             const drawnKey = new RegExp(`turn_panel\\.${key}(?!\\w)`);
             expect([key, drawnKey.test(words)]).toEqual([key, true]);
         });
+    });
+});
+
+/** A board of every hex within two of the middle, as the server lists one. */
+const AIM_CELLS = [2, 1, 0].flatMap((radius) => {
+    const cells = [];
+    for (let q = -radius; q <= radius; q += 1) {
+        for (let r = -radius; r <= radius; r += 1) {
+            if (Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r)) === radius) {
+                cells.push([q, r]);
+            }
+        }
+    }
+    return cells;
+});
+const AIM_STEPS = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
+const aimDistance = ([q, r], [s, t]) => Math.max(
+    Math.abs(q - s), Math.abs(r - t), Math.abs(q + r - s - t)
+);
+
+/**
+ * A wizard's menu with spells to aim (#365, #368), in the shape of
+ * battle.spell_aim.aim_payload: Ivo (4) in the middle, his friend Bram (5)
+ * beside him to the east, and the foes Cora (6) and Dorn (7), west and
+ * north-east. Dorn covers three hexes, and a Ball aimed at him lands in
+ * 1,-1. The Bolt strikes one figure; the Ball bursts. Every hex's name and
+ * line is invented.
+ */
+const AIM_FIGURES = [
+    { combatant_id: 4, name: 'Ivo', q: 0, r: 0 },
+    { combatant_id: 5, name: 'Bram', q: 1, r: 0 },
+    { combatant_id: 6, name: 'Cora', q: -2, r: 0 },
+    { combatant_id: 7, name: 'Dorn', q: 2, r: -2, footprint: [[2, -2], [1, -1], [2, -1]] },
+].map((fields) => sampleCombatant({
+    facing_vector: [1, 0], footprint: [[fields.q, fields.r]], ...fields,
+}));
+
+/**
+ * The hexes Ivo may Shift to before a cast, with `shifts`: the first beside
+ * Bram still, the second not.
+ */
+const SHIFTS = { destinations: [[0, 1], [-1, 0]], destination_bearings: ['0,1 off', '-1,0 off'] };
+
+function aimPending({ pressed = null, extra = [], shifts = false, moves = false } = {}) {
+    const letter = shifts ? 'r' : 'h';
+    const cast = (spell, target, more = {}) => ({
+        letter, rules_letter: letter, ...(shifts ? SHIFTS : {}), name: `CAST SPELL ${spell}`, score: 1,
+        rationale: 'cast', target_id: target, spell_key: spell, ...more,
+    });
+    const row = (key, name, target, targetName) => ({
+        key, name, target_id: target, target_name: targetName, cost: `cost of ${key}`,
+        note: '61%', castable: true, reason: '', channel: 5,
+    });
+    const away = (hex, { footprint }) => Math.min(
+        ...footprint.map((cell) => aimDistance(hex, cell))
+    );
+    const foeAt = (hex) => AIM_FIGURES
+        .find((one) => one.combatant_id > 5 && away(hex, one) === 0);
+    /** What the server says of every aim, with Ivo casting from a hex. */
+    const aimFrom = (stands, from = '') => {
+        const figures = AIM_FIGURES.map((figure) => (
+            figure.combatant_id === 4 ? { ...figure, footprint: [stands] } : figure
+        ));
+        const within = (hex, reach) => figures
+            .filter((figure) => away(hex, figure) === reach)
+            .map(({ combatant_id: id }) => id);
+        const area = (bursts) => {
+            const landingIn = (hex) => {
+                const full = within(hex, 0);
+                const edge = bursts ? within(hex, 1) : [];
+                return {
+                    full, edge, line: `strikes ${[...full, ...edge].join(' ')}`,
+                    own: [...full, ...edge].some((id) => id < 6),
+                };
+            };
+            return {
+                bursts,
+                edge: bursts ? AIM_STEPS : [],
+                nobody: 'strikes nobody',
+                struck: Object.fromEntries(AIM_CELLS
+                    .map((hex) => [`${hex[0]},${hex[1]}`, landingIn(hex)])
+                    .filter(([, { full, edge }]) => full.length + edge.length)),
+                followed: Object.fromEntries([[6, [-2, 0]], [7, [1, -1]]].map(([id, hex]) => [
+                    id, bursts ? { hex, ...landingIn(hex) }
+                        : { hex, full: [id], edge: [], line: '', own: false },
+                ])),
+            };
+        };
+        return {
+            hexes: AIM_CELLS.map((hex) => ({
+                hex, name: `hex ${hex}${from}`, at: `at ${hex}${from}`,
+                target_id: foeAt(hex) ? foeAt(hex).combatant_id : null,
+            })),
+            steps: AIM_STEPS.map((step) => ({ step, name: `way ${step}` })),
+            areas: [area(false), area(true)],
+            pressed,
+        };
+    };
+    const heals = shifts ? [4, 5] : [];
+    return {
+        combatant_id: 4, turn: 2, display_name: 'Ivo', player: 'sam', is_you: true,
+        candidates: [
+            { letter: 'a', rules_letter: 'a', name: 'MOVE', score: 0.1, rationale: 'Close',
+              target_id: null, spell_key: '', ...(moves ? SHIFTS : {}) },
+            cast('bolt', 6, { ai_choice: true }),                          // 1
+            cast('ball', 6),                                               // 2
+            cast('ball', 7),                                               // 3
+            cast('ball', 6, { push_mana: 1, cost: 'pushed' }),             // 4
+            cast('ball', 7, { push_mana: 1, cost: 'pushed' }),             // 5
+            ...heals.map((id) => cast('heal', id)),                        // 6, 7
+            ...extra,
+        ],
+        magic: {
+            pool_label: 'Mana', pool: 9, max_pool: 9, owed: 0, craft: null,
+            casts: castsFrom([
+                row('bolt', 'Bolt', 6, 'Cora'), row('ball', 'Ball', 6, 'Cora'),
+                row('ball', 'Ball', 7, 'Dorn'),
+                ...heals.map((id) => row('heal', 'Heal', id, id === 4 ? 'Ivo' : 'Bram')),
+            ], { bolt: 0, ball: 1 }),
+            aim: aimFrom([0, 0]),
+            shifts: shifts ? {
+                '0,1': { aim: aimFrom([0, 1], ' from 0,1'), left_behind: {} },
+                '-1,0': {
+                    aim: aimFrom([-1, 0], ' from -1,0'), left_behind: { 5: 'left behind' },
+                },
+            } : {},
+        },
+    };
+}
+
+/** That menu read from a Shift which leaves everyone a Heal may go on behind. */
+function leftBehindByAShift() {
+    const pending = aimPending({ shifts: true });
+    const heal = pending.magic.casts.find(({ key }) => key === 'heal');
+    heal.targets.forEach((target) => { target.left_behind = 'left behind'; });
+    return pending;
+}
+
+/**
+ * The battle page with that menu open at the spells, and its parts.
+ * @returns {{panel: Element, arena: Element, bar: Element,
+ *     menuReturn: Element, hexAt: function, clickHex: function, line: function, press: function, sent: function}}
+ *     `hexAt` finds a hex of the board, `clickHex` clicks it, `line` reads the one before the confirm, `press` sends a
+ *     key to what has focus, and `sent` takes the action and gives its body
+ */
+function mountAiming({ change = () => {}, ...options } = {}) {
+    const pending = aimPending(options);
+    change(pending);
+    global.ResizeObserver = class { observe() {} };
+    const view = {
+        ...sampleState(AIM_FIGURES),
+        arena: { orientation: 'pointy', cells: AIM_CELLS },
+    };
+    document.body.innerHTML = `
+        <strong id="battle-status">Awaiting players</strong>
+        <span id="battle-turn">1</span>
+        <div class="battle-pinned">
+            <div id="turn-panel" hidden data-act-url="/act/" data-state-url="/state/"></div>
+        </div>
+        <svg id="battle-arena"></svg>
+        <div id="arena-aim-bar" hidden></div>
+        <p id="cast-status" role="status"></p>
+        <div id="battle-roster"></div>
+        <div id="battle-log"></div>
+        <button type="button" id="menu-return" hidden></button>
+        <script id="battle-view" type="application/json">${JSON.stringify(view)}</script>
+        <script id="battle-seats" type="application/json">[]</script>
+        <script id="battle-pending" type="application/json">${JSON.stringify(pending)}</script>
+        <script id="battle-turn-panel-words" type="application/json">${JSON.stringify(PANEL_WORDS)}</script>
+    `;
+    battle.initBattlePage();
+    const panel = document.getElementById('turn-panel');
+    const arena = document.getElementById('battle-arena');
+    arena.scrollIntoView = jest.fn();
+    panel.querySelector('.turn-option-cast').click();
+    const hexAt = (q, r) => arena.querySelector(`.arena-aim-hex[data-hex="${q},${r}"]`);
+    return {
+        panel,
+        arena,
+        bar: document.getElementById('arena-aim-bar'),
+        menuReturn: document.getElementById('menu-return'),
+        hexAt,
+        clickHex: (q, r) => hexAt(q, r)
+            .dispatchEvent(new MouseEvent('click', { bubbles: true })),
+        line: () => {
+            const note = panel.querySelector('.turn-footer .turn-cast-note');
+            return note && note.textContent;
+        },
+        press: (key, held = {}) => {
+            const event = new KeyboardEvent('keydown', {
+                key, bubbles: true, cancelable: true, ...held,
+            });
+            document.activeElement.dispatchEvent(event);
+            return event;
+        },
+        sent: async () => {
+            global.fetch = jest.fn().mockResolvedValue({
+                ok: true,
+                json: async () => ({
+                    status: 'paused', turn: 2, view, events: [], seats: [], pending: null,
+                }),
+            });
+            require('../api.js');
+            panel.querySelector('.turn-confirm').click();
+            await new Promise((resolve) => { setTimeout(resolve, 0); });
+            return JSON.parse(global.fetch.mock.calls[0][1].body);
+        },
+    };
+}
+
+describe('aiming a spell (#365, #368)', () => {
+    afterEach(() => { delete global.ResizeObserver; });
+
+    const targets = (panel) => Array.from(panel.querySelectorAll('.turn-craft-target-figure'));
+    const pressedTargets = (panel) => targets(panel)
+        .filter((button) => button.getAttribute('aria-pressed') === 'true')
+        .map((button) => button.firstChild.textContent);
+    const struck = (arena) => ({
+        full: Array.from(arena.querySelectorAll('.arena-struck-figure:not(.is-share)'))
+            .map((ring) => Number(ring.dataset.struck)),
+        share: Array.from(arena.querySelectorAll('.arena-struck-figure.is-share'))
+            .map((ring) => Number(ring.dataset.struck)),
+        solid: arena.querySelectorAll('.arena-struck-full').length,
+        hatched: arena.querySelectorAll('.arena-struck-edge').length,
+    });
+    const NOTHING = { full: [], share: [], solid: 0, hatched: 0 };
+    const CAST = { combatant_id: 4, turn: 2, letter: 'h' };
+
+    test('the board takes no aim until a spell that can be aimed is open', () => {
+        const { panel, arena, bar } = mountAiming();
+        expect(arena.querySelector('.arena-aim')).toBeNull();
+        expect(arena.getAttribute('role')).toBe('img');
+        expect(bar.hidden).toBe(true);
+        openSpell(panel, 'Ball');
+        expect(arena.querySelectorAll('.arena-aim-hex')).toHaveLength(AIM_CELLS.length);
+        // A picture's parts are not read out, so the board is a group now.
+        expect(arena.getAttribute('role')).toBe('group');
+        expect(bar.hidden).toBe(false);
+        // Closed, it is a picture again.
+        openSpell(panel, 'Ball');
+        expect(arena.querySelector('.arena-aim')).toBeNull();
+        expect(bar.hidden).toBe(true);
+    });
+
+    test('the way back to the menu leads to the button once a spell is ready', () => {
+        const { panel, menuReturn, clickHex } = mountAiming();
+        panel.scrollIntoView = jest.fn();
+        const toMenu = 'turn_panel.to_menu Ivo';
+        expect(menuReturn.textContent).toBe(toMenu);
+        openSpell(panel, 'Ball');
+        expect(menuReturn.textContent).toBe(toMenu);
+        menuReturn.click();
+        expect(document.activeElement).not.toBe(panel.querySelector('.turn-confirm'));
+        clickHex(0, -2);
+        expect(menuReturn.textContent).toBe('turn_panel.to_cast Ball');
+        menuReturn.click();
+        expect(document.activeElement).toBe(panel.querySelector('.turn-confirm'));
+        panel.querySelector('.turn-cast-standdown').click();
+        expect(menuReturn.textContent).toBe(toMenu);
+        // Another action chosen is no spell.
+        panel.querySelector('.turn-option:not(.turn-option-cast)').click();
+        expect(menuReturn.textContent).toBe(toMenu);
+    });
+
+    describe('on a phone, where the page scrolls and the footer keeps to its foot', () => {
+        const WINDOW = 844;
+        const FOOTER = 200;
+        const ROW = 60;
+        /** The room left between a control and what would cover it. */
+        const CLEARANCE = 12;
+        const windowHeight = window.innerHeight;
+        let scrolled;
+        let targetsAt;
+        let keeps;
+
+        /**
+         * The stage laid out with the open spell's row ``at`` pixels down the
+         * page, and ``tall`` with what it opened.
+         */
+        function laidOut(at, tall) {
+            const mounted = mountAiming();
+            mounted.panel.scrollIntoView = jest.fn();
+            const box = (top, height) => ({ top, height, bottom: top + height });
+            jest.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function rect() {
+                if (this.matches('.turn-footer')) { return box(WINDOW - FOOTER, FOOTER); }
+                if (targetsAt && this.matches('.turn-craft-target-figure')) {
+                    return box(targetsAt - scrolled, ROW);
+                }
+                if (this.matches('.turn-spell-group')) { return box(at - scrolled, tall); }
+                if (this.matches('.turn-spell, .turn-spell-group *')) { return box(at - scrolled, ROW); }
+                return box(0, 0);
+            });
+            return mounted;
+        }
+
+        beforeEach(() => {
+            scrolled = 0;
+            targetsAt = null;
+            window.innerHeight = WINDOW;
+            keeps = document.head.appendChild(document.createElement('style'));
+            keeps.textContent = '.turn-footer { position: sticky; bottom: 0px; }';
+            Object.defineProperty(document, 'scrollingElement', {
+                configurable: true,
+                value: {
+                    get scrollTop() { return scrolled; },
+                    set scrollTop(value) { scrolled = value; },
+                },
+            });
+        });
+
+        afterEach(() => {
+            jest.restoreAllMocks();
+            delete document.scrollingElement;
+            window.innerHeight = windowHeight;
+            keeps.remove();
+        });
+
+        test('a pressed spell comes clear of the footer with what it opened', () => {
+            const { panel } = laidOut(560, 180);
+            openSpell(panel, 'Ball');
+            expect(scrolled).toBe(560 + 180 + CLEARANCE - (WINDOW - FOOTER));
+        });
+
+        test('one in sight already moves nothing', () => {
+            const { panel } = laidOut(300, 180);
+            openSpell(panel, 'Ball');
+            expect(scrolled).toBe(0);
+        });
+
+        test('its own row comes first where there is not the room for all of it', () => {
+            const { panel } = laidOut(560, 900);
+            openSpell(panel, 'Ball');
+            expect(scrolled).toBe(560);
+        });
+
+        test.each([
+            ['which then has the focus', (control) => control.focus()],
+            // Safari gives a pressed button no focus, and nor does click().
+            ['which Safari leaves without it', () => {}],
+        ])('a target pressed in one too tall to show whole, %s, stays put', (_, press) => {
+            const { panel } = laidOut(560, 900);
+            openSpell(panel, 'Ball');
+            document.activeElement.blur();
+            scrolled = 900;
+            targetsAt = 1260;
+            const [target] = targets(panel);
+            press(target);
+            target.click();
+            expect(pressedTargets(panel)).toHaveLength(1);
+            expect(scrolled).toBe(900);
+        });
+
+        test('closed again, it leaves the page where it is', () => {
+            const { panel } = laidOut(300, 180);
+            openSpell(panel, 'Ball');
+            scrolled = 250;
+            openSpell(panel, 'Ball');
+            expect(panel.querySelector('.turn-spell-group')).toBeNull();
+            expect(scrolled).toBe(250);
+        });
+
+        test('the way back leads to the spell, with the keyboard on what casts it', () => {
+            const { panel, menuReturn, clickHex } = laidOut(1500, 180);
+            openSpell(panel, 'Ball');
+            clickHex(0, 1);
+            scrolled = 4000;
+            menuReturn.click();
+            expect(document.activeElement).toBe(panel.querySelector('.turn-confirm'));
+            expect(scrolled).toBe(1500 - CLEARANCE);
+        });
+
+        test('it leads to a spell not aimed yet as well, and to its row', () => {
+            const { panel, menuReturn } = laidOut(1500, 180);
+            openSpell(panel, 'Ball');
+            scrolled = 4000;
+            menuReturn.click();
+            expect(document.activeElement).toBe(panel.querySelector('.turn-spell-group .turn-spell'));
+            expect(scrolled).toBe(1500 - CLEARANCE);
+        });
+    });
+
+    test('the way back says when the spell would strike its caster or a friend', () => {
+        const listens = jest.spyOn(window, 'addEventListener');
+        const { panel, menuReturn, clickHex } = mountAiming();
+        // This page's own: those of the tests before it listen still.
+        const [, scrolls] = listens.mock.calls.find(([name]) => name === 'scroll');
+        listens.mockRestore();
+        openSpell(panel, 'Ball');
+        clickHex(0, 1);
+        expect(menuReturn.textContent)
+            .toBe('turn_panel.to_cast Ball turn_panel.to_cast_own_side');
+        // It is painted again at every scroll, and what is pressed on it must
+        // still be there when the finger lifts.
+        const [...painted] = menuReturn.childNodes;
+        scrolls();
+        expect([...menuReturn.childNodes].map((node, index) => node === painted[index]))
+            .toEqual(painted.map(() => true));
+        clickHex(0, -2);
+        expect(menuReturn.textContent).toBe('turn_panel.to_cast Ball');
+    });
+
+    test('standing down takes the aim off the board', () => {
+        const { panel, arena } = mountAiming();
+        openSpell(panel, 'Ball');
+        panel.querySelector('.turn-cast-standdown').click();
+        expect(arena.querySelector('.arena-aim')).toBeNull();
+    });
+
+    test('a spell with one figure to go at has it named, a hex still to be had', () => {
+        const { panel, line } = mountAiming();
+        openSpell(panel, 'Bolt');
+        expect(targets(panel).map((button) => button.textContent))
+            .toEqual([`Cora ${PANEL_WORDS.ai_pick}`, 'turn_panel.cast_hex']);
+        expect(pressedTargets(panel)).toEqual(['Cora']);
+        expect(line()).toBe('turn_panel.aimed_figure Cora');
+    });
+
+    test('a spell with two says what is left to choose, and cannot be taken', () => {
+        const { panel, arena, line } = mountAiming();
+        openSpell(panel, 'Ball');
+        expect(line()).toBe('turn_panel.pick_aim');
+        expect(panel.querySelector('.turn-confirm').disabled).toBe(true);
+        expect(struck(arena)).toEqual(NOTHING);
+    });
+
+    test('a hex is aimed at from the board, and named on the button and the line', async () => {
+        const { panel, arena, bar, hexAt, clickHex, line, sent } = mountAiming();
+        openSpell(panel, 'Ball');
+        clickHex(0, 1);
+        expect(hexAt(0, 1).getAttribute('aria-pressed')).toBe('true');
+        expect(pressedTargets(panel)).toEqual(['hex 0,1']);
+        // Both the caster and his friend stand beside it.
+        expect(line()).toBe('turn_panel.aimed_hex at 0,1 strikes 4 5');
+        expect(bar.querySelector('.turn-cast-note').textContent).toBe(line());
+        // The hex solid, the six around it hatched, and the two struck ringed
+        // as taking a share.
+        expect(struck(arena)).toEqual({ full: [], share: [4, 5], solid: 1, hatched: 6 });
+        expect(await sent()).toEqual({ ...CAST, spell_key: 'ball', target_hex: [0, 1] });
+    });
+
+    test('the line warns when the caster or a friend would be hurt', () => {
+        const { panel, clickHex } = mountAiming();
+        openSpell(panel, 'Ball');
+        const warned = () => panel.querySelector('.turn-cast-note')
+            .classList.contains('is-own-side');
+        clickHex(0, 1);
+        expect(warned()).toBe(true);
+        clickHex(0, -2);
+        expect(warned()).toBe(false);
+    });
+
+    test('the board does not move by part of a pixel while the menu above it changes', () => {
+        const { panel, arena, clickHex, line } = mountAiming();
+        // jsdom lays nothing out: the menu is as tall as its line is long,
+        // and the page scrolls by whole pixels, as a browser's does.
+        const LETTER = 0.3;
+        let scrolled = 0;
+        Object.defineProperty(document, 'scrollingElement', {
+            configurable: true,
+            value: {
+                get scrollTop() { return scrolled; },
+                set scrollTop(value) { scrolled = Math.round(value); },
+            },
+        });
+        arena.getBoundingClientRect = () => {
+            const top = 500 + (line() || '').length * LETTER - scrolled
+                + (parseFloat(arena.style.marginTop) || 0);
+            return { top, bottom: top + 300, height: 300 };
+        };
+        try {
+            openSpell(panel, 'Ball');
+            clickHex(0, -2);
+            const { top } = arena.getBoundingClientRect();
+            const menus = new Set([line().length]);
+            [[2, -2], [0, -1], [0, -2], [2, -2]].forEach(([q, r]) => {
+                clickHex(q, r);
+                menus.add(line().length);
+                expect(arena.getBoundingClientRect().top).toBeCloseTo(top, 6);
+            });
+            expect(menus.size).toBeGreaterThan(1);
+        } finally {
+            delete document.scrollingElement;
+        }
+    });
+
+    test('nothing is drawn off the board\'s edge', () => {
+        const { panel, arena, clickHex } = mountAiming();
+        openSpell(panel, 'Ball');
+        clickHex(0, -2);
+        expect(struck(arena)).toEqual({ full: [], share: [], solid: 1, hatched: 3 });
+    });
+
+    test('an enemy on the board is named, so that the spell follows them', async () => {
+        const { panel, arena, clickHex, line, sent } = mountAiming();
+        openSpell(panel, 'Ball');
+        clickHex(2, -2);
+        expect(pressedTargets(panel)).toEqual(['Dorn']);
+        // It lands where the server says, not in the hex that was clicked.
+        expect(line()).toBe('turn_panel.aimed_figure_burst Dorn strikes 7 4 5');
+        expect(struck(arena)).toEqual({ full: [7], share: [4, 5], solid: 1, hatched: 6 });
+        // Every hex of his body is the aim.
+        expect(Array.from(arena.querySelectorAll('.arena-aim-hex[aria-pressed="true"]'))
+            .map((hex) => hex.dataset.hex).sort()).toEqual(['1,-1', '2,-1', '2,-2']);
+        expect(await sent()).toEqual({ ...CAST, spell_key: 'ball', target_id: 7 });
+    });
+
+    test('once "A hex…" is pressed a click on an enemy aims at the hex under it', async () => {
+        const { panel, arena, hexAt, clickHex, line, sent } = mountAiming();
+        openSpell(panel, 'Ball');
+        const said = () => panel.querySelector('.turn-cast-hex-only');
+        expect(said()).toBeNull();
+        targets(panel).at(-1).click();
+        // Nothing is aimed at yet, and the choice shows as made.
+        expect(pressedTargets(panel)).toEqual(['turn_panel.cast_hex']);
+        expect(said().textContent).toBe('turn_panel.cast_hex_only');
+        expect(panel.querySelector('.turn-confirm').disabled).toBe(true);
+        expect(hexAt(2, -2).getAttribute('aria-label'))
+            .toBe('turn_panel.aim_hex at 2,-2 strikes 7');
+        // The far side of Dorn, clear of the caster and his friend.
+        clickHex(2, -2);
+        expect(line()).toBe('turn_panel.aimed_hex at 2,-2 strikes 7');
+        expect(struck(arena).share).toEqual([]);
+        // And it stays so for the next click, until a figure is named.
+        clickHex(-2, 0);
+        expect(pressedTargets(panel)).toEqual(['hex -2,0']);
+        targets(panel)[0].click();
+        expect(said()).toBeNull();
+        clickHex(2, -2);
+        expect(pressedTargets(panel)).toEqual(['Dorn']);
+        targets(panel).at(-1).click();
+        clickHex(2, -2);
+        expect(await sent()).toEqual({ ...CAST, spell_key: 'ball', target_hex: [2, -2] });
+    });
+
+    test('a spell that followed an enemy goes at their hex once a hex is chosen', async () => {
+        const { panel, clickHex, line, sent } = mountAiming();
+        openSpell(panel, 'Ball');
+        clickHex(2, -2);
+        panel.querySelectorAll('.turn-push-amount')[1].click();
+        targets(panel).at(-1).click();
+        expect(line()).toBe('turn_panel.aimed_hex at 1,-1 strikes 7 4 5');
+        expect(pressedTargets(panel)).toEqual(['hex 1,-1']);
+        expect(await sent()).toEqual({
+            ...CAST, spell_key: 'ball', push_mana: 1, target_hex: [1, -1],
+        });
+    });
+
+    test('a friend\'s hex is aimed at as a hex', async () => {
+        const { panel, clickHex, sent } = mountAiming();
+        openSpell(panel, 'Bolt');
+        clickHex(1, 0);
+        expect(pressedTargets(panel)).toEqual(['hex 1,0']);
+        expect(await sent()).toEqual({ ...CAST, spell_key: 'bolt', target_hex: [1, 0] });
+    });
+
+    test('naming a figure again takes the spell off the hex', async () => {
+        const { panel, clickHex, sent } = mountAiming();
+        openSpell(panel, 'Ball');
+        clickHex(0, 1);
+        targets(panel)[0].click();
+        expect(pressedTargets(panel)).toEqual(['Cora']);
+        expect(await sent()).toEqual({ ...CAST, spell_key: 'ball', target_id: 6 });
+    });
+
+    test('moving the aim keeps the mana pushed', async () => {
+        const { panel, clickHex, sent } = mountAiming();
+        openSpell(panel, 'Ball');
+        clickHex(0, 1);
+        panel.querySelectorAll('.turn-push-amount')[1].click();
+        clickHex(2, -2);
+        expect(panel.querySelectorAll('.turn-push-amount')[1].getAttribute('aria-pressed'))
+            .toBe('true');
+        clickHex(0, 2);
+        expect(await sent()).toEqual({
+            ...CAST, spell_key: 'ball', push_mana: 1, target_hex: [0, 2],
+        });
+    });
+
+    test('another spell opened is not aimed where the last one was', () => {
+        const { panel, clickHex } = mountAiming();
+        openSpell(panel, 'Ball');
+        clickHex(0, 1);
+        openSpell(panel, 'Bolt');
+        expect(pressedTargets(panel)).toEqual(['Cora']);
+    });
+
+    test('the AI\'s pick is of a figure: no amount is tagged for a hex', () => {
+        const { panel, clickHex } = mountAiming({ extra: [
+            { letter: 'h', rules_letter: 'h', name: 'CAST SPELL bolt', score: 0, rationale: '',
+              target_id: 6, spell_key: 'bolt', push_mana: 1, cost: 'pushed' },
+        ] });
+        const tagged = () => panel.querySelectorAll('.turn-push .turn-option-ai-pick').length;
+        openSpell(panel, 'Bolt');
+        expect(tagged()).toBe(1);
+        clickHex(0, 1);
+        expect(tagged()).toBe(0);
+        expect(targets(panel)[0].querySelector('.turn-option-ai-pick')).not.toBeNull();
+    });
+
+    test('a spell countered at a hex can be pressed there again', async () => {
+        const { panel, line, sent } = mountAiming({ pressed: { key: 'ball', hex: [0, 1] } });
+        const row = panel.querySelectorAll('.turn-spell')[1];
+        expect(row.querySelector('.turn-spell-escalate').textContent)
+            .toBe('turn_panel.presses_again');
+        row.click();
+        const [, , again, elsewhere] = targets(panel);
+        expect(again.textContent)
+            .toBe('hex 0,1 turn_panel.presses_again');
+        expect(elsewhere.textContent).toBe('turn_panel.cast_hex');
+        again.click();
+        expect(pressedTargets(panel)).toEqual(['hex 0,1']);
+        expect(line()).toContain('turn_panel.aimed_hex at 0,1');
+        expect(await sent()).toEqual({ ...CAST, spell_key: 'ball', target_hex: [0, 1] });
+    });
+
+    test('pointing at a hex shows what it would strike; a finger only aims', () => {
+        const { panel, arena, hexAt } = mountAiming();
+        openSpell(panel, 'Ball');
+        const point = (pointerType) => {
+            const event = new Event('pointerenter');
+            event.pointerType = pointerType;
+            hexAt(0, 0).dispatchEvent(event);
+        };
+        point('touch');
+        expect(struck(arena)).toEqual(NOTHING);
+        point('mouse');
+        expect(struck(arena)).toEqual({ full: [4], share: [5, 7], solid: 1, hatched: 6 });
+        // Nothing is chosen by pointing, and leaving the board shows nothing.
+        expect(panel.querySelector('.turn-confirm').disabled).toBe(true);
+        arena.querySelector('.arena-aim').dispatchEvent(new Event('pointerleave'));
+        expect(struck(arena)).toEqual(NOTHING);
+    });
+
+    test('the keyboard stops at the board once, and the arrows move the aim', async () => {
+        const { panel, arena, hexAt, press, sent } = mountAiming();
+        openSpell(panel, 'Ball');
+        const stops = () => Array.from(arena.querySelectorAll('[tabindex="0"]'))
+            .map((hex) => hex.dataset.hex);
+        // It starts from a foe.
+        expect(stops()).toEqual(['-2,0']);
+        targets(panel).at(-1).click();
+        expect(document.activeElement).toBe(hexAt(-2, 0));
+        const at = (key) => {
+            expect(press(key).defaultPrevented).toBe(true);
+            return document.activeElement.dataset.hex;
+        };
+        expect(at('ArrowRight')).toBe('-1,0');
+        expect(stops()).toEqual(['-1,0']);
+        // Up and up again is straight up the board, and down again back.
+        expect(['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown'].map(at))
+            .toEqual(['0,-1', '0,-2', '0,-1', '-1,0']);
+        // The edge stops it, where the way on is off the board.
+        expect(['ArrowLeft', 'ArrowLeft'].map(at)).toEqual(['-2,0', '-2,0']);
+        at('ArrowRight');
+        expect(struck(arena).share).toEqual([4, 6]);
+        expect(panel.querySelector('.turn-confirm').disabled).toBe(true);
+        // Enter aims, and the keyboard stays on the hex.
+        expect(at('Enter')).toBe('-1,0');
+        expect(hexAt(-1, 0).getAttribute('aria-pressed')).toBe('true');
+        // Escape goes back to the choice in the menu.
+        expect(press('Escape').defaultPrevented).toBe(true);
+        expect(document.activeElement.textContent)
+            .toBe('hex -1,0');
+        expect(await sent()).toEqual({ ...CAST, spell_key: 'ball', target_hex: [-1, 0] });
+    });
+
+    test('any other key on the board is left alone', () => {
+        const { panel, press } = mountAiming();
+        openSpell(panel, 'Ball');
+        targets(panel).at(-1).click();
+        expect(press('Tab').defaultPrevented).toBe(false);
+    });
+
+    test('each hex says who is there, where, and whom the spell would strike', () => {
+        const { panel, hexAt } = mountAiming();
+        openSpell(panel, 'Ball');
+        expect(hexAt(0, 1).getAttribute('aria-label'))
+            .toBe('turn_panel.aim_hex at 0,1 strikes 4 5');
+        expect(hexAt(-2, 0).getAttribute('aria-label'))
+            .toBe('turn_panel.aim_figure hex -2,0 Cora strikes 6');
+        openSpell(panel, 'Bolt');
+        // Dorn is not on the Bolt's menu here, so a hex of his is a hex to it.
+        expect(hexAt(2, -2).getAttribute('aria-label'))
+            .toBe('turn_panel.aim_hex at 2,-2 strikes 7');
+    });
+
+    test('what the spell would do is said aloud and describes the confirm button', () => {
+        const { panel, clickHex, line } = mountAiming();
+        const status = document.getElementById('cast-status');
+        const described = () => {
+            const confirm = panel.querySelector('.turn-confirm');
+            const by = confirm.getAttribute('aria-describedby');
+            return by && document.getElementById(by).textContent;
+        };
+        expect(status.textContent).toBe('');
+        expect(described()).toBeNull();
+        openSpell(panel, 'Ball');
+        expect(status.textContent).toBe('turn_panel.pick_aim');
+        targets(panel)[0].click();
+        expect(line()).toContain('turn_panel.aimed_figure_burst Cora');
+        expect(status.textContent).toBe(line());
+        expect(described()).toBe(line());
+        clickHex(0, 1);
+        expect(line()).toContain('at 0,1');
+        expect(status.textContent).toBe(line());
+        expect(described()).toBe(line());
+        // The element that is listened to is the one that was there.
+        expect(document.getElementById('cast-status')).toBe(status);
+        panel.querySelector('.turn-cast-standdown').click();
+        expect(status.textContent).toBe('');
+    });
+
+    test('the line has the room of its longest from the moment a spell opens', () => {
+        const { panel, bar, clickHex, line } = mountAiming();
+        const room = (place) => Array.from(
+            place.querySelectorAll('.turn-cast-unseen'), (unseen) => unseen.dataset.line
+        );
+        openSpell(panel, 'Ball');
+        const kept = room(panel);
+        expect(kept.length).toBeGreaterThan(0);
+        expect(room(bar)).toEqual(kept);
+        const longest = Math.max(...kept.map((text) => text.length));
+        AIM_CELLS.forEach(([q, r]) => {
+            clickHex(q, r);
+            expect(line().length).toBeLessThanOrEqual(longest);
+            expect(room(panel)).toEqual(kept);
+        });
+        panel.querySelectorAll('.turn-cast-unseen').forEach((unseen) => {
+            expect(unseen.getAttribute('aria-hidden')).toBe('true');
+            expect(unseen.textContent).toBe('');
+        });
+    });
+
+    test('a key held down aims at nothing, and the browser keeps its own keys', () => {
+        const { panel, press } = mountAiming();
+        openSpell(panel, 'Ball');
+        targets(panel).at(-1).click();
+        const on = document.activeElement;
+        expect(press('Enter', { repeat: true }).defaultPrevented).toBe(true);
+        expect(panel.querySelector('.turn-confirm').disabled).toBe(true);
+        ['altKey', 'ctrlKey', 'metaKey'].forEach((modifier) => {
+            expect(press('ArrowRight', { [modifier]: true }).defaultPrevented).toBe(false);
+            expect(document.activeElement).toBe(on);
+        });
+        expect(press('Enter').defaultPrevented).toBe(true);
+        expect(panel.querySelector('.turn-confirm').disabled).toBe(false);
+    });
+
+    test('a share is hatched by the pattern in the same drawing', () => {
+        const { panel, arena, clickHex } = mountAiming();
+        openSpell(panel, 'Ball');
+        clickHex(0, 1);
+        const edge = arena.querySelector('.arena-struck-edge').getAttribute('fill');
+        expect(edge).toBe(`url(#${arena.querySelector('pattern').id})`);
+    });
+
+    test('an aim does not move the board where the menu above it changes height', () => {
+        const { panel, arena, clickHex } = mountAiming();
+        openSpell(panel, 'Ball');
+        // The line above grows by 18 pixels with the aim.
+        let top = 400;
+        arena.getBoundingClientRect = () => ({ top, bottom: top + 300 });
+        const page = document.scrollingElement || document.documentElement;
+        page.scrollTop = 100;
+        Object.defineProperty(panel, 'hidden', {
+            configurable: true, get: () => false, set: () => { top = 418; },
+        });
+        clickHex(0, 1);
+        expect(page.scrollTop).toBe(118);
+    });
+
+    test('the choice of a hex brings the board on the screen where it is off it', () => {
+        const { panel, arena } = mountAiming();
+        openSpell(panel, 'Ball');
+        arena.getBoundingClientRect = () => ({ top: 0, bottom: 300 });
+        targets(panel).at(-1).click();
+        expect(arena.scrollIntoView).not.toHaveBeenCalled();
+        arena.getBoundingClientRect = () => ({ top: 600, bottom: 5000 });
+        targets(panel).at(-1).click();
+        expect(arena.scrollIntoView).toHaveBeenCalledWith({ block: 'start' });
+    });
+
+    test('the buttons beneath the board move the aim a hex at a time', async () => {
+        const { panel, bar, sent } = mountAiming();
+        openSpell(panel, 'Ball');
+        const step = (name) => Array.from(bar.querySelectorAll('.arena-aim-step'))
+            .find((button) => button.getAttribute('aria-label') === `turn_panel.aim_step way ${name}`);
+        // From the foe the aim starts at, with nothing beyond the edge.
+        expect(step('-1,0').getAttribute('aria-disabled')).toBe('true');
+        step('-1,0').focus();
+        step('-1,0').click();
+        expect(pressedTargets(panel)).toEqual([]);
+        expect(document.activeElement).toBe(step('-1,0'));
+        step('1,0').focus();
+        step('1,0').click();
+        expect(pressedTargets(panel)).toEqual(['hex -1,0']);
+        // The same button is there to press again.
+        expect(document.activeElement).toBe(step('1,0'));
+        // A step to the edge keeps the keyboard on the button that made it.
+        step('-1,0').focus();
+        step('-1,0').click();
+        expect(step('-1,0').getAttribute('aria-disabled')).toBe('true');
+        expect(document.activeElement).toBe(step('-1,0'));
+        step('1,0').click();
+        step('0,1').click();
+        expect(await sent()).toEqual({ ...CAST, spell_key: 'ball', target_hex: [-1, 1] });
+    });
+
+    test('a step onto an enemy aims at the hex, so that the next one goes on', () => {
+        const { panel, bar, clickHex } = mountAiming();
+        openSpell(panel, 'Ball');
+        clickHex(2, -2);
+        const step = (name) => Array.from(bar.querySelectorAll('.arena-aim-step'))
+            .find((button) => button.getAttribute('aria-label') === `turn_panel.aim_step way ${name}`);
+        // From where the Ball lands, through another of Dorn's hexes.
+        for (const [way, hex] of [['1,0', '2,-1'], ['0,1', '2,0']]) {
+            step(way).click();
+            expect(pressedTargets(panel)).toEqual([`hex ${hex}`]);
+        }
+    });
+});
+
+/**
+ * The battle changing under a spell being aimed (#365): a Game Master's ruling
+ * rebuilds the menu, or the turn moves on. The page hears of it from its poll.
+ */
+/**
+ * An engaged caster may aim and may Shift a hex first (#365). One control says
+ * which of the two a press on the board is for, and everything said of the
+ * aim is read from the hex the spell would be cast from.
+ */
+describe('aiming a spell with a Shift to choose (#365)', () => {
+    afterEach(() => { delete global.ResizeObserver; });
+
+    const control = (panel) => panel.querySelector('.turn-board-press');
+    const choice = (panel, key) => panel.querySelector(`[data-focus-key="board-${key}"]`);
+    const pressedChoice = (panel) => Array.from(
+        control(panel).querySelectorAll('[aria-pressed="true"]')
+    ).map((button) => button.textContent);
+    const shiftHex = (arena, hex) => arena.querySelector(`.arena-destination[data-hex="${hex}"]`);
+    const click = (part) => part.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    const focusable = (arena, kind) => arena.querySelectorAll(
+        `${kind}[role="button"], ${kind}[tabindex]`
+    ).length;
+    const moving = (panel) => {
+        const line = panel.querySelector('.turn-destination-line');
+        return line && line.textContent;
+    };
+    const lost = (panel) => Array.from(
+        panel.querySelectorAll('.turn-cast-lost'), (one) => one.textContent
+    );
+    const named = (panel, name) => Array.from(
+        panel.querySelectorAll('.turn-craft-target-figure')
+    ).find((button) => button.firstChild.textContent === name);
+
+    /** The page with the Ball open and Shifts to choose. */
+    function open(spell = 'Ball') {
+        const page = mountAiming({ shifts: true });
+        openSpell(page.panel, spell);
+        return {
+            ...page,
+            /** Choose a Shift with the mouse, as the control has it. */
+            shiftTo: (hex) => {
+                const toShifts = choice(page.panel, 'shifts');
+                if (toShifts) { toShifts.click(); }
+                click(shiftHex(page.arena, hex));
+            },
+        };
+    }
+
+    test('there is no control for a spell with no Shift, or with no aim', () => {
+        const { panel, arena } = mountAiming();
+        openSpell(panel, 'Ball');
+        expect(control(panel)).toBeNull();
+        expect(arena.querySelector('.arena-destination')).toBeNull();
+        const heal = open('Heal');
+        expect(control(heal.panel)).toBeNull();
+        expect(focusable(heal.arena, '.arena-destination')).toBe(2);
+    });
+
+    test('it opens aiming: the Shift hexes are marked, and take no press', () => {
+        const { panel, arena, hexAt, clickHex } = open();
+        expect(pressedChoice(panel)).toEqual(['turn_panel.board_aims Ball']);
+        expect(control(panel).getAttribute('aria-label')).toBe('turn_panel.board_press');
+        expect(arena.querySelectorAll('.arena-destination')).toHaveLength(2);
+        expect(focusable(arena, '.arena-destination')).toBe(0);
+        expect(arena.querySelector('.arena-destinations.is-marks-only')).not.toBeNull();
+        expect(arena.lastChild.classList.contains('arena-aim')).toBe(true);
+        // Nothing in the menu speaks of marked hexes.
+        expect(moving(panel)).toBeNull();
+        click(shiftHex(arena, '0,1'));
+        expect(moving(panel)).toBeNull();
+        // The same hex is one to aim at.
+        clickHex(0, 1);
+        expect(hexAt(0, 1).getAttribute('aria-pressed')).toBe('true');
+        expect(moving(panel)).toBeNull();
+    });
+
+    test('turned to the Shift, the board takes that alone', () => {
+        const { panel, arena, clickHex, line } = open();
+        clickHex(0, 1);
+        choice(panel, 'shifts').click();
+        expect(pressedChoice(panel)).toEqual(['turn_panel.board_shifts']);
+        expect(focusable(arena, '.arena-destination')).toBe(2);
+        expect(focusable(arena, '.arena-aim-hex')).toBe(0);
+        expect(arena.lastChild.classList.contains('arena-destinations')).toBe(true);
+        expect(moving(panel)).toBe('turn_panel.pick_hex 2');
+        // The aim still shows: the hex, and whom it would strike.
+        expect(arena.querySelector('.arena-aim-hex.is-aimed').dataset.hex).toBe('0,1');
+        expect(arena.querySelectorAll('.arena-struck-full')).toHaveLength(1);
+        click(arena.querySelector('.arena-aim-hex.is-aimed'));
+        expect(line()).toBe('turn_panel.aimed_hex at 0,1 strikes 4 5');
+        // And back.
+        choice(panel, 'aims').click();
+        expect(focusable(arena, '.arena-aim-hex')).toBe(AIM_CELLS.length);
+        expect(focusable(arena, '.arena-destination')).toBe(0);
+        expect(moving(panel)).toBeNull();
+    });
+
+    test('with nothing aimed at, the menu asks for no hex to aim at meanwhile', () => {
+        const { panel, line } = open();
+        expect(line()).toBe('turn_panel.pick_aim');
+        choice(panel, 'shifts').click();
+        expect(line()).toBe('turn_panel.pick_target');
+        named(panel, 'turn_panel.cast_hex').click();
+        expect(pressedChoice(panel)).toEqual(['turn_panel.board_aims Ball']);
+        expect(panel.querySelector('.turn-cast-hex-only')).not.toBeNull();
+        choice(panel, 'shifts').click();
+        expect(panel.querySelector('.turn-cast-hex-only')).toBeNull();
+    });
+
+    test('from the keyboard: Enter picks the Shift, and a second Enter not again', () => {
+        const { panel, arena, press } = open();
+        choice(panel, 'shifts').focus();
+        choice(panel, 'shifts').click();
+        expect(document.activeElement).toBe(shiftHex(arena, '0,1'));
+        press('Enter');
+        expect(moving(panel)).toBe('turn_panel.moving_to 0,1 off');
+        expect(pressedChoice(panel)).toEqual(['turn_panel.board_aims Ball']);
+        // The keyboard is on the aim now, and on the hex it moves on from,
+        // not on the caster's own.
+        const on = document.activeElement;
+        expect(on.classList.contains('arena-aim-hex')).toBe(true);
+        expect(on.getAttribute('tabindex')).toBe('0');
+        expect(on.dataset.hex).not.toBe('0,1');
+        press('Enter', { repeat: true });
+        press('Enter');
+        expect(moving(panel)).toBe('turn_panel.moving_to 0,1 off');
+    });
+
+    test('Enter held down on the way picks no Shift', () => {
+        const { panel, press } = open();
+        choice(panel, 'shifts').click();
+        press('Enter', { repeat: true });
+        expect(pressedChoice(panel)).toEqual(['turn_panel.board_shifts']);
+    });
+
+    test('Escape leaves the Shift as it was, and goes back to the control', () => {
+        const { panel, press } = open();
+        choice(panel, 'shifts').click();
+        press('Escape');
+        expect(pressedChoice(panel)).toEqual(['turn_panel.board_aims Ball']);
+        expect(document.activeElement).toBe(choice(panel, 'shifts'));
+        expect(moving(panel)).toBeNull();
+    });
+
+    test('a repaint keeps the keyboard on the Shift hex it was on', () => {
+        const { panel, arena, press } = open();
+        choice(panel, 'shifts').click();
+        shiftHex(arena, '-1,0').focus();
+        // The scoring switch repaints the menu; the board repaints with a poll.
+        press('a');
+        expect(document.activeElement).toBe(shiftHex(arena, '-1,0'));
+    });
+
+    test('whom it would strike is told from the hex shifted to, and told again', () => {
+        const { panel, arena, clickHex, line, shiftTo } = open();
+        clickHex(0, 2);
+        expect(line()).toBe('turn_panel.aimed_hex at 0,2 strikes nobody');
+        const note = () => panel.querySelector('.turn-cast-note');
+        expect(note().classList.contains('is-own-side')).toBe(false);
+        shiftTo('0,1');
+        expect(line()).toBe('turn_panel.aimed_hex at 0,2 from 0,1 strikes 4');
+        expect(note().classList.contains('is-own-side')).toBe(true);
+        expect(document.getElementById('cast-status').textContent).toBe(line());
+        // The caster is ringed where he would stand.
+        const mark = arena.querySelector('.arena-destination-mark');
+        const ring = arena.querySelector('[data-struck="4"]');
+        expect([ring.getAttribute('cx'), ring.getAttribute('cy')])
+            .toEqual([mark.getAttribute('cx'), mark.getAttribute('cy')]);
+        shiftTo('-1,0');
+        expect(line()).toBe('turn_panel.aimed_hex at 0,2 from -1,0 strikes nobody');
+        panel.querySelector('.turn-destination-clear').click();
+        expect(line()).toBe('turn_panel.aimed_hex at 0,2 strikes nobody');
+        expect(moving(panel)).toBeNull();
+    });
+
+    test('the Shift may be picked first, and goes with the cast', async () => {
+        const { panel, hexAt, clickHex, shiftTo, sent } = open();
+        shiftTo('0,1');
+        expect(hexAt(0, 2).getAttribute('aria-label'))
+            .toBe('turn_panel.aim_hex at 0,2 from 0,1 strikes 4');
+        clickHex(0, 2);
+        panel.querySelectorAll('.turn-push-amount')[1].click();
+        expect(moving(panel)).toBe('turn_panel.moving_to 0,1 off');
+        expect(await sent()).toEqual({
+            combatant_id: 4, turn: 2, letter: 'r', spell_key: 'ball', push_mana: 1,
+            target_hex: [0, 2], destination: [0, 1],
+        });
+    });
+
+    test('it stays while another target or spell is chosen, and goes with the stage', () => {
+        const { panel, arena, shiftTo } = open();
+        shiftTo('0,1');
+        named(panel, 'Cora').click();
+        expect(moving(panel)).toBe('turn_panel.moving_to 0,1 off');
+        openSpell(panel, 'Heal');
+        expect(moving(panel)).toBe('turn_panel.moving_to 0,1 off');
+        panel.querySelector('.turn-cast-standdown').click();
+        expect(arena.querySelector('.arena-destination')).toBeNull();
+        panel.querySelector('.turn-option-cast').click();
+        openSpell(panel, 'Ball');
+        expect(moving(panel)).toBeNull();
+        expect(arena.querySelector('.arena-destination.is-chosen')).toBeNull();
+    });
+
+    test('a hex picked for another action is not the cast\'s', () => {
+        const { panel, arena } = mountAiming({ shifts: true, moves: true });
+        panel.querySelector('.turn-option:not(.turn-option-cast)').click();
+        click(shiftHex(arena, '0,1'));
+        expect(moving(panel)).toBe('turn_panel.moving_to 0,1 off');
+        if (!panel.querySelector('.turn-spell')) {
+            panel.querySelector('.turn-option-cast').click();
+        }
+        openSpell(panel, 'Ball');
+        expect(moving(panel)).toBeNull();
+        expect(arena.querySelector('.arena-destination.is-chosen')).toBeNull();
+    });
+
+    test('a friend it leaves behind is let go, and is back when it is cleared', () => {
+        const { panel, shiftTo } = open('Heal');
+        named(panel, 'Bram').click();
+        shiftTo('0,1');
+        expect(lost(panel)).toEqual([]);
+        expect(named(panel, 'Bram').getAttribute('aria-pressed')).toBe('true');
+        shiftTo('-1,0');
+        expect(lost(panel)).toEqual(['turn_panel.shift_target_lost Bram Heal']);
+        expect(named(panel, 'Bram').disabled).toBe(true);
+        expect(named(panel, 'Bram').textContent).toContain('left behind');
+        expect(panel.querySelector('.turn-confirm').disabled).toBe(true);
+        expect(moving(panel)).toBe('turn_panel.moving_to -1,0 off');
+        panel.querySelector('.turn-destination-clear').click();
+        expect(lost(panel)).toEqual([]);
+        expect(named(panel, 'Bram').getAttribute('aria-pressed')).toBe('true');
+        expect(panel.querySelector('.turn-confirm').disabled).toBe(false);
+    });
+
+    describe('where a friend may be cast on only from a hex beside them', () => {
+        const SHIELDS_FOR = { 5: ['Bram', [0, 1]], 9: ['Cato', [-1, 0]] };
+        /**
+         * A menu with a Shield for Bram (5), from 0,1 alone, and Cato (9),
+         * from -1,0 alone, or the one of them in `open`; whoever is not has
+         * one up, as Ivo has: the first target is closed. With `borrowing`,
+         * it is paid for by borrowing alone.
+         */
+        function mountShields(open = [5, 9], borrowing = false) {
+            return mountAiming({
+                shifts: true,
+                change: ({ candidates, magic }) => {
+                    candidates.push(...open.map((id) => ({
+                        ...candidates.find(({ spell_key: spell }) => spell === 'heal'),
+                        name: 'CAST SPELL shield', spell_key: 'shield', target_id: id,
+                        ...(borrowing ? { borrow: true, borrowed: 1 } : {}),
+                        destinations: [SHIELDS_FOR[id][1]],
+                        destination_bearings: [`${SHIELDS_FOR[id][1]} off`],
+                    })));
+                    const target = (id, name) => ({
+                        key: 'shield', name: 'Shield', target_id: id, target_name: name,
+                        cost: '1', note: '61%', castable: open.includes(id) && !borrowing,
+                        reason: open.includes(id) ? 'borrow 1' : 'already up',
+                    });
+                    magic.casts.push(...castsFrom([
+                        target(4, 'Ivo'), target(5, 'Bram'), target(9, 'Cato'),
+                    ]));
+                    magic.shifts['0,1'].left_behind = { 9: 'left behind' };
+                    magic.shifts['-1,0'].left_behind = { 5: 'left behind' };
+                },
+            });
+        }
+        function openShield() {
+            const page = mountShields();
+            openSpell(page.panel, 'Shield');
+            return page;
+        }
+        const shieldRow = (panel) => Array.from(panel.querySelectorAll('.turn-spell'))
+            .find((row) => row.querySelector('.turn-spell-name').textContent === 'Shield');
+        const shieldNote = (panel) => shieldRow(panel)
+            .querySelector('.turn-spell-note').textContent;
+        /** Open the Ball and choose the Shift to `hex` for it. */
+        function shiftForBall({ panel, arena }, hex) {
+            openSpell(panel, 'Ball');
+            choice(panel, 'shifts').click();
+            click(shiftHex(arena, hex));
+        }
+        const offered = (arena) => Array.from(
+            arena.querySelectorAll('.arena-destination'), (hex) => hex.dataset.hex
+        ).sort();
+
+        test('the one named has the hexes beside them, and no other\'s', () => {
+            const { panel, arena } = openShield();
+            named(panel, 'Cato').click();
+            expect(offered(arena)).toEqual(['-1,0']);
+            expect(moving(panel)).toBe('turn_panel.pick_hex 1');
+            click(shiftHex(arena, '-1,0'));
+            expect(moving(panel)).toBe('turn_panel.moving_to -1,0 off');
+            expect(named(panel, 'Cato').getAttribute('aria-pressed')).toBe('true');
+            expect(lost(panel)).toEqual([]);
+            panel.querySelector('.turn-destination-clear').click();
+            named(panel, 'Bram').click();
+            expect(offered(arena)).toEqual(['0,1']);
+        });
+
+        test('with nobody named yet, every target\'s hexes may be picked', () => {
+            const { panel, arena } = openShield();
+            expect(offered(arena)).toEqual(['-1,0', '0,1']);
+            expect(moving(panel)).toBe('turn_panel.pick_hex 2');
+            click(shiftHex(arena, '0,1'));
+            expect(named(panel, 'Cato').disabled).toBe(true);
+            // Still both: the other is a change of mind away.
+            expect(offered(arena)).toEqual(['-1,0', '0,1']);
+            click(shiftHex(arena, '-1,0'));
+            expect(moving(panel)).toBe('turn_panel.moving_to -1,0 off');
+            expect(named(panel, 'Bram').disabled).toBe(true);
+            named(panel, 'Cato').click();
+            expect(moving(panel)).toBe('turn_panel.moving_to -1,0 off');
+            expect(offered(arena)).toEqual(['-1,0']);
+        });
+
+        test('a Shift that closes the whole spell is the reason its row gives', () => {
+            const page = mountShields([5]);
+            const { panel } = page;
+            expect(shieldRow(panel).disabled).toBe(false);
+            shiftForBall(page, '-1,0');
+            expect(shieldRow(panel).disabled).toBe(true);
+            expect(shieldNote(panel)).toBe('turn_panel.shift_closes');
+            // As it says: leaving the hex unpicked opens it again.
+            panel.querySelector('.turn-destination-clear').click();
+            expect(shieldRow(panel).disabled).toBe(false);
+            expect(shieldNote(panel)).toBe('61%');
+        });
+
+        test('a spell still open to somebody says nothing of the Shift', () => {
+            const page = mountShields([5, 9], true);
+            shiftForBall(page, '-1,0');
+            expect(shieldRow(page.panel).disabled).toBe(false);
+            expect(shieldNote(page.panel)).toBe('borrow 1');
+        });
+
+        test('a Shift is no reason where the spell was closed without it', () => {
+            const page = mountShields([]);
+            expect(shieldNote(page.panel)).toBe('already up');
+            shiftForBall(page, '-1,0');
+            expect(shieldRow(page.panel).disabled).toBe(true);
+            expect(shieldNote(page.panel)).toBe('already up');
+        });
+
+        test('nor for a friend who could not be named without it', () => {
+            const page = mountShields([9]);
+            const { panel, arena } = page;
+            openSpell(panel, 'Shield');
+            click(shiftHex(arena, '-1,0'));
+            expect(named(panel, 'Bram').disabled).toBe(true);
+            expect(named(panel, 'Bram').textContent).toContain('already up');
+            expect(named(panel, 'Bram').textContent).not.toContain('left behind');
+        });
+    });
+
+    test('a friend it leaves behind may not be named by borrowing either', () => {
+        const { panel, arena } = mountAiming({
+            shifts: true,
+            change: ({ candidates, magic }) => {
+                const toBram = candidates.find(({ spell_key: spell, target_id: target }) => (
+                    spell === 'heal' && target === 5
+                ));
+                Object.assign(toBram, { borrow: true, borrowed: 2 });
+                magic.casts.find(({ key }) => key === 'heal').targets[1].castable = false;
+            },
+        });
+        openSpell(panel, 'Heal');
+        expect(named(panel, 'Bram').disabled).toBe(false);
+        click(shiftHex(arena, '-1,0'));
+        expect(named(panel, 'Bram').disabled).toBe(true);
+    });
+
+    test('a hex that may not be aimed at from there is let go, and said to be', () => {
+        const page = mountAiming({
+            shifts: true,
+            change: ({ magic }) => {
+                const { aim } = magic.shifts['0,1'];
+                aim.hexes = aim.hexes.filter(({ hex }) => String(hex) !== '0,2');
+            },
+        });
+        const { panel, arena, clickHex } = page;
+        openSpell(panel, 'Ball');
+        clickHex(0, 2);
+        choice(panel, 'shifts').click();
+        click(shiftHex(arena, '0,1'));
+        expect(lost(panel)).toEqual(['turn_panel.shift_hex_lost Ball']);
+        expect(panel.querySelector('.turn-confirm').disabled).toBe(true);
+        expect(arena.querySelector('.arena-aim-hex.is-aimed')).toBeNull();
+    });
+
+    describe('when the battle changes', () => {
+        beforeEach(() => jest.useFakeTimers());
+        afterEach(() => jest.useRealTimers());
+
+        async function moveOn(pending, turn = 1) {
+            global.fetch = jest.fn().mockResolvedValue({
+                ok: true,
+                json: async () => ({
+                    status: 'paused', turn, events: [], seats: [], pending,
+                    view: {
+                        ...sampleState(AIM_FIGURES),
+                        arena: { orientation: 'pointy', cells: AIM_CELLS },
+                    },
+                }),
+            });
+            await jest.advanceTimersByTimeAsync(2100);
+            expect(global.fetch).toHaveBeenCalled();
+        }
+        const later = (change = () => {}) => {
+            const pending = { ...aimPending({ shifts: true }), menu: 'the new menu' };
+            change(pending);
+            return pending;
+        };
+
+        test('the Shift is kept, and what the board was turned to', async () => {
+            const { panel, arena, clickHex, line, shiftTo } = open();
+            clickHex(0, 2);
+            shiftTo('0,1');
+            choice(panel, 'shifts').click();
+            await moveOn(later());
+            expect(moving(panel)).toBe('turn_panel.moving_to 0,1 off');
+            expect(line()).toBe('turn_panel.aimed_hex at 0,2 from 0,1 strikes 4');
+            expect(pressedChoice(panel)).toEqual(['turn_panel.board_shifts']);
+            expect(document.activeElement).toBe(shiftHex(arena, '0,1'));
+        });
+
+        test('one that can no longer be made is said to be, the aim kept', async () => {
+            const { panel, clickHex, line, shiftTo } = open();
+            clickHex(0, 2);
+            shiftTo('0,1');
+            await moveOn(later((pending) => {
+                pending.candidates.filter(({ letter }) => letter === 'r').forEach((option) => {
+                    option.destinations = [[-1, 0]];
+                    option.destination_bearings = ['-1,0 off'];
+                });
+                delete pending.magic.shifts['0,1'];
+            }));
+            expect(lost(panel)).toEqual(['turn_panel.shift_gone']);
+            expect(moving(panel)).toBeNull();
+            expect(line()).toBe('turn_panel.aimed_hex at 0,2 strikes nobody');
+        });
+
+        test('one lost with every other Shift leaves the board to the aim', async () => {
+            const { panel, arena, clickHex, shiftTo } = open();
+            clickHex(0, 2);
+            shiftTo('0,1');
+            choice(panel, 'shifts').click();
+            await moveOn({ ...aimPending(), menu: 'the new menu' });
+            expect(lost(panel)).toEqual(['turn_panel.shift_gone']);
+            expect(control(panel)).toBeNull();
+            expect(focusable(arena, '.arena-aim-hex')).toBe(AIM_CELLS.length);
+            // The keyboard is on the aim, not on what was the Shift's hex.
+            expect(document.activeElement.dataset.hex).toBe('0,2');
+        });
+    });
+});
+
+describe('a half-made cast when the battle changes (#365)', () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => {
+        jest.useRealTimers();
+        delete global.ResizeObserver;
+    });
+
+    const pressed = (panel) => Array.from(
+        panel.querySelectorAll('.turn-spell-controls [aria-pressed="true"]')
+    ).map((button) => button.firstChild.textContent);
+    const lost = (panel) => Array.from(panel.querySelectorAll('.turn-cast-lost'))
+        .map((line) => line.textContent);
+    const confirm = (panel) => panel.querySelector('.turn-confirm');
+
+    /** The battle's answer while it waits on `pending`, a pause of `turn`. */
+    const waitingOn = (pending, turn) => ({
+        ok: true,
+        json: async () => ({
+            status: 'awaiting', turn, events: [], seats: [], pending,
+            view: {
+                ...sampleState(AIM_FIGURES),
+                arena: { orientation: 'pointy', cells: AIM_CELLS },
+            },
+        }),
+    });
+
+    /** The page's next poll answered with that. */
+    async function moveOn(pending, turn = 1) {
+        global.fetch = jest.fn().mockResolvedValue(waitingOn(pending, turn));
+        await jest.advanceTimersByTimeAsync(2100);
+        expect(global.fetch).toHaveBeenCalled();
+    }
+
+    /** The pause with the ball's casts changed: those `keep` refuses go. */
+    function without(keep, change = () => {}) {
+        const pending = aimPending();
+        pending.candidates = pending.candidates.filter(keep);
+        pending.magic.casts.forEach((spell) => spell.targets.forEach((target) => {
+            target.castable = pending.candidates.some((option) => (
+                option.spell_key === spell.key && option.target_id === target.target_id
+            ));
+        }));
+        change(pending);
+        return pending;
+    }
+    const noCora = () => without((option) => option.target_id !== 6);
+    const CORAS_MOVE = {
+        combatant_id: 6, turn: 2, display_name: 'Cora', player: 'alex',
+        is_you: false, candidates: [],
+    };
+    const noBall = () => without((option) => option.spell_key !== 'ball');
+
+    test('an aim at a hex is kept, and told for the board as it now is', async () => {
+        const { panel, hexAt, clickHex, line, bar } = mountAiming();
+        openSpell(panel, 'Ball');
+        clickHex(0, 1);
+        hexAt(0, 1).focus();
+        const pending = aimPending();
+        pending.turn = 3;
+        pending.menu = 'the new menu';
+        pending.magic.aim.areas[1].struck['0,1'].line = 'strikes only 4';
+        await moveOn(pending, 2);
+        expect(pressed(panel)).toEqual(['hex 0,1', 'turn_panel.push_none']);
+        expect(line()).toBe('turn_panel.aimed_hex at 0,1 strikes only 4');
+        expect(lost(panel)).toEqual([]);
+        expect(lost(bar)).toEqual([]);
+        expect(document.activeElement).toBe(hexAt(0, 1));
+        global.fetch = jest.fn().mockResolvedValue({ ok: false, status: 400, json: async () => ({}) });
+        require('../api.js');
+        confirm(panel).click();
+        expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toMatchObject({
+            turn: 3, menu: 'the new menu', spell_key: 'ball', target_hex: [0, 1],
+        });
+    });
+
+    test('a figure named, and the mana pushed, are kept', async () => {
+        const { panel, clickHex, line } = mountAiming();
+        openSpell(panel, 'Ball');
+        clickHex(-2, 0);
+        panel.querySelectorAll('.turn-push-amount')[1].click();
+        const before = pressed(panel);
+        expect(before[0]).toBe('Cora');
+        // Another option ahead of them: the choice is the cast, not its place.
+        const pending = aimPending();
+        pending.candidates.unshift({ ...pending.candidates[0], name: 'DODGE' });
+        await moveOn(pending);
+        expect(pressed(panel)).toEqual(before);
+        expect(line()).toContain('turn_panel.aimed_figure_burst Cora');
+        expect(confirm(panel).disabled).toBe(false);
+    });
+
+    test('a figure no longer to be had is said to be, and nobody put in their place', async () => {
+        const { panel, arena, bar, clickHex, line } = mountAiming();
+        openSpell(panel, 'Ball');
+        clickHex(-2, 0);
+        await moveOn(noCora());
+        const words = 'turn_panel.target_lost Cora Ball';
+        expect(lost(panel)).toEqual([words]);
+        expect(lost(bar)).toEqual([words]);
+        expect(document.getElementById('cast-status').textContent)
+            .toBe(`${words} turn_panel.pick_aim`);
+        // Dorn is the one left, and is still the reader's to choose.
+        expect(pressed(panel)).toEqual([]);
+        expect(line()).toBe('turn_panel.pick_aim');
+        expect(confirm(panel).disabled).toBe(true);
+        // It stays said while the battle goes on, until something is chosen.
+        const later = noCora();
+        later.turn = 3;
+        await moveOn(later, 2);
+        expect(lost(panel)).toEqual([words]);
+        clickHex(0, 1);
+        expect(lost(panel)).toEqual([]);
+        expect(lost(bar)).toEqual([]);
+        // And what was chosen since is what the next change finds.
+        await moveOn(aimPending(), 3);
+        expect(pressed(panel)).toEqual(['hex 0,1', 'turn_panel.push_none']);
+        expect(arena.querySelectorAll('.arena-struck-full')).toHaveLength(1);
+    });
+
+    test('what was lost is taken up again if the menu has it again', async () => {
+        const { panel, clickHex } = mountAiming();
+        openSpell(panel, 'Ball');
+        clickHex(-2, 0);
+        await moveOn(noCora());
+        await moveOn(aimPending(), 2);
+        expect(pressed(panel)[0]).toBe('Cora');
+        expect(lost(panel)).toEqual([]);
+    });
+
+    test('a spell no longer on the menu is said to be', async () => {
+        const { panel, hexAt, bar, clickHex } = mountAiming();
+        openSpell(panel, 'Ball');
+        clickHex(0, 1);
+        hexAt(0, 1).focus();
+        await moveOn(noBall());
+        expect(lost(panel)).toEqual(['turn_panel.cast_lost Ball']);
+        // Beneath the board too, where it was being aimed, and nothing else.
+        expect(bar.hidden).toBe(false);
+        expect(bar.children).toHaveLength(1);
+        expect(confirm(panel).disabled).toBe(true);
+        // The hex the keyboard was on is no control now.
+        expect(panel.contains(document.activeElement)).toBe(true);
+        panel.querySelector('.turn-option').click();
+        expect(lost(panel)).toEqual([]);
+        expect(bar.hidden).toBe(true);
+        await moveOn(aimPending(), 2);
+        expect(panel.querySelector('.turn-cast-stage')).toBeNull();
+    });
+
+    test('a hex the spell no longer takes is said to be', async () => {
+        const { panel, clickHex } = mountAiming();
+        openSpell(panel, 'Ball');
+        clickHex(0, 1);
+        await moveOn(without(() => true, (pending) => {
+            pending.magic.aim.hexes = pending.magic.aim.hexes
+                .filter(({ hex }) => hex.join() !== '0,1');
+        }));
+        expect(lost(panel)).toEqual(['turn_panel.hex_lost Ball']);
+        expect(pressed(panel)).toEqual([]);
+        expect(confirm(panel).disabled).toBe(true);
+    });
+
+    test('mana no longer to be pushed is said to be, the aim kept', async () => {
+        const { panel, clickHex, line } = mountAiming();
+        openSpell(panel, 'Ball');
+        clickHex(0, 1);
+        panel.querySelectorAll('.turn-push-amount')[1].click();
+        await moveOn(without((option) => !option.push_mana));
+        expect(lost(panel)).toEqual(['turn_panel.mana_lost Ball']);
+        expect(pressed(panel)).toEqual(['hex 0,1']);
+        expect(line()).toContain('turn_panel.aimed_hex at 0,1');
+        expect(confirm(panel).disabled).toBe(true);
+    });
+
+    test('it waits while somebody else is awaited', async () => {
+        const { panel, clickHex } = mountAiming();
+        openSpell(panel, 'Ball');
+        clickHex(0, 1);
+        await moveOn(CORAS_MOVE);
+        expect(panel.querySelector('.turn-cast-stage')).toBeNull();
+        // Another caster of the same player's has an aim of their own to make.
+        await moveOn({ ...aimPending(), combatant_id: 5, display_name: 'Bram' }, 2);
+        expect(panel.querySelector('.turn-cast-stage')).toBeNull();
+        await moveOn(aimPending(), 3);
+        expect(pressed(panel)[0]).toBe('hex 0,1');
+    });
+
+    test('the aim moves on from where the figure now is', async () => {
+        const { panel, arena, clickHex } = mountAiming();
+        const cursor = () => arena.querySelector('.arena-aim-hex[tabindex="0"]').dataset.hex;
+        openSpell(panel, 'Ball');
+        clickHex(2, -2);
+        await moveOn(without(() => true, (pending) => { pending.turn = 3; }), 2);
+        expect(cursor()).toBe('2,-2');
+        // Dorn has stepped back: the hex he was pressed in is empty.
+        await moveOn(without(() => true, (pending) => {
+            pending.magic.aim.hexes.find(({ hex }) => hex.join() === '2,-2').target_id = null;
+        }), 3);
+        expect(pressed(panel)[0]).toBe('Dorn');
+        expect(cursor()).toBe('1,-1');
+    });
+
+    test('a cast that was taken is not taken up again', async () => {
+        const { panel, clickHex } = mountAiming();
+        openSpell(panel, 'Ball');
+        clickHex(0, 1);
+        require('../api.js');
+        const next = aimPending();
+        next.turn = 3;
+        global.fetch = jest.fn().mockResolvedValue(waitingOn(next, 2));
+        confirm(panel).click();
+        await jest.advanceTimersByTimeAsync(0);
+        expect(panel.querySelector('.turn-prompt').textContent).toContain('3');
+        expect(panel.querySelector('.turn-cast-stage')).toBeNull();
+        next.turn = 4;
+        await moveOn(next, 3);
+        expect(panel.querySelector('.turn-cast-stage')).toBeNull();
+    });
+
+    test('nor when the page hears the turn move on before its answer', async () => {
+        const { panel, clickHex } = mountAiming();
+        openSpell(panel, 'Ball');
+        clickHex(0, 1);
+        require('../api.js');
+        let answer = null;
+        global.fetch = jest.fn((url) => (url === '/act/'
+            ? new Promise((resolve) => { answer = resolve; })
+            : Promise.resolve(waitingOn(CORAS_MOVE, 2))));
+        confirm(panel).click();
+        await jest.advanceTimersByTimeAsync(2100);
+        expect(panel.textContent).toContain('Cora');
+        answer(waitingOn(CORAS_MOVE, 2));
+        await jest.advanceTimersByTimeAsync(0);
+        await moveOn(aimPending(), 3);
+        expect(panel.querySelector('.turn-cast-stage')).toBeNull();
     });
 });
 

@@ -108,6 +108,11 @@ option_not_on_menu = "That option is not on the pending menu"
 destination_not_marked = "{option} cannot move {name} {bearing}: pick one of the marked hexes, or none"
 # The same refusal for a hex off the arena, which is not named.
 destination_off_arena = "{option} cannot move {name} off the arena: pick one of the marked hexes, or none"
+# A choice aimed at a hex it cannot take (#365). {reason} is the engine's, in
+# words that call the hex "it" ("it is off the board"), or the one below.
+cannot_aim_at_hex = "{option} cannot aim at that hex: {reason}"
+classic_takes_no_hex = "nothing in a classic battle is aimed at a hex"
+figure_or_hex = "Aim at a figure or at a hex, not at both"
 # {option} above, for an option with no name.
 unnamed_option = "That option"
 name_taken = "Another combatant already has that name"
@@ -148,6 +153,7 @@ true_cast_true_or_false = "true_cast is true or false"
 numeric_anchor_target = "A numeric anchor_target is required"
 numeric_counter_mana = "A numeric counter_mana is required"
 destination_is_hex = "A destination is a hex: [q, r]"
+target_hex_is_hex = "A target_hex is a hex: [q, r]"
 numeric_after_marker = "A numeric after marker is required"
 
 [guest_notes]

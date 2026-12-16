@@ -49,7 +49,7 @@ class WornArmourReadersTest(BaseTestCase):
         )
         self.assertEqual(character.armor_stops, 0)
         self.assertEqual(character.armor_dex_penalty, 0)
-        self.assertEqual(character.armor_stops_without_modifiers, 0)
+        self.assertEqual(character.board_protection.stops, 0)
         self.assertEqual(character.combat_dexterity, character.effective_dexterity)
         self.assertEqual(get_armor_movement_restrictions(character.equipment), [])
         self.assertEqual(_armour_tier(character), "None")

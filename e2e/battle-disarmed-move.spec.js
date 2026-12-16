@@ -103,7 +103,7 @@ test.describe('A figure with no weapon in hand', () => {
         const lines = (await page.locator('.turn-group[data-turn="1"] .battle-event').allTextContents())
             .map((line) => line.replace(/\s+/g, ' ').trim());
         expect(lines).toContain(
-            `${disarmed} runs 3 hexes, ending ${PICK_UP_FROM} of its start`
+            `${disarmed} runs 3 hexes, ending ${PICK_UP_FROM} of their start`
         );
     });
 });

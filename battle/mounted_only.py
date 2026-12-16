@@ -216,8 +216,14 @@ def _next_in_hand(figure: CombatantState) -> WeaponState:
 
     With a shield carried, the first that leaves it a hand, as
     ``Character.weapon_in_hand_index`` chooses; else the first; with none, bare
-    hands. Beside a weapon that takes both hands the shield's bonus is gone. Its
-    stops and DEX penalty aren't told apart in a snapshot this old, and stay.
+    hands.
+
+    Beside a weapon that says it takes both hands, the engine leaves the shield
+    out and lets it back in (``CombatantState.shield_counts``), so the shield
+    stays as it is. A figure saved before weapons said so (#373) loses its
+    shield's bonus for good; that snapshot doesn't say which of its stops and
+    DEX penalty are the shield's, so they stay, nor does it name a shield
+    without a bonus, so that one isn't chosen for.
     """
     spares = figure.spare_weapons
     if not spares:
@@ -226,12 +232,12 @@ def _next_in_hand(figure: CombatantState) -> WeaponState:
         (
             index
             for index, spare in enumerate(spares)
-            if figure.shield_bonus and not is_two_handed(spare.item_id)
+            if figure.has_shield and not is_two_handed(spare.item_id)
         ),
         0,
     )
     chosen = spares.pop(place)
-    if is_two_handed(chosen.item_id):
+    if is_two_handed(chosen.item_id) and not chosen.two_handed:
         figure.shield_bonus = 0
     return chosen
 

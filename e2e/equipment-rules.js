@@ -14,6 +14,7 @@
  */
 
 const { readDjangoJson, readDjangoJsonOnce } = require('./django');
+const { refusal } = require('./refusals');
 
 /**
  * The loaded catalog and rules, for choosing what a spec seeds and picks.
@@ -214,6 +215,32 @@ print("BLOW " + json.dumps({
 `, 'BLOW');
 }
 
+/**
+ * ``weaponId`` as the Attack panel's weapon list words it for ``characterId``
+ * as stored now: "Dagger (Piercing, 1d6+2, short)". The damage is a blow's,
+ * the STR or finesse bonus folded in (#293), and the length is the catalog's
+ * (#369): a missile weapon has none, nor has any weapon of a canon that gives
+ * none, and then nothing is said. The words around them are the config's.
+ * @param {number} characterId
+ * @param {string} weaponId
+ * @param {{inHand?: boolean}} [options] - whether it is the weapon in hand,
+ *     which its choice says
+ * @returns {string}
+ */
+function weaponChoice(characterId, weaponId, { inHand = false } = {}) {
+    const weapon = item(weaponId);
+    const length = weapon.length
+        ? refusal('characters', 'attack', 'choice_length', { length: weapon.length })
+        : '';
+    return refusal('characters', 'attack_panel', inHand ? 'weapon_choice_in_hand' : 'weapon_choice', {
+        name: weapon.name,
+        weapon_class: weapon.weapon_class,
+        damage: blowDamage(characterId, weaponId).expression,
+        length,
+    });
+}
+
 module.exports = {
     blowDamage, loadedEquipment, group, item, movementCostingLoad, sheetValues, targetNumber,
+    weaponChoice,
 };

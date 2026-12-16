@@ -30,7 +30,7 @@ from typing import Any
 from django.conf import settings
 
 from common.prose_list import listed_in_words
-from common.wording import load_wording, sentence, sentences
+from common.wording import load_wording, phrase_lists, sentence, sentences
 
 
 @dataclass(frozen=True)
@@ -41,6 +41,7 @@ class CommonWords:
     and_word: str = sentence()
     or_word: str = sentence()
     unknown_figure: str = sentence()
+    spell_kept_by: str = sentence("spell", "caster", required=("spell", "caster"))
     undo_named: str = sentence("button", "line", required=("button", "line"))
 
 
@@ -92,17 +93,24 @@ class TarmarMenuWords:
     fatigue: str = sentence("fatigue")
     fatigue_if_moving: str = sentence("fatigue")
     charge: str = sentence("aimed", "gait", "hexes", "weapon")
-    charge_close: str = sentence("aimed", "gait", "hexes", "weapon")
+    charge_close: str = sentence("aimed", "gait", "hexes", "weapon", "bonus")
     dodge_guards: str = sentence()
     defend_guards: str = sentence()
     dodge: str = sentence("guards", required=("guards",))
     dodge_standing: str = sentence("line", "standing", required=("line", "standing"))
     dodge_toward: str = sentence("line", "aimed", required=("line",))
-    defend: str = sentence("guards", required=("guards",))
+    defend: str = sentence("bonus", "guards", required=("bonus", "guards"))
+    defend_parts: str = sentence("line", "parts", required=("line", "parts"))
+    defend_no_parry_inside: str = sentence("line", "weapon", required=("line",))
     drop: str = sentence("gait", "hexes")
     leaves_hand: str = sentence("weapon")
     press_again: str = sentence("spell")
     press_again_at: str = sentence("spell", "aimed")
+    cast_on: str = sentence("spell", "recipient", required=("recipient",))
+    press_again_on: str = sentence("spell", "recipient", required=("recipient",))
+    yourself: str = sentence()
+    cast_hex: str = sentence("spell", "at", required=("at",))
+    press_again_hex: str = sentence("spell", "at", required=("at",))
     pushing: str = sentence("line", "pushed", required=("line",))
     push_cost: str = sentence("total", "level", "pushed", "paid", required=("paid",))
     cast_cost: str = sentence("mana", "paid", required=("paid",))
@@ -123,8 +131,22 @@ class TarmarMenuWords:
     step_away_stuck: str = sentence("line", "stuck", required=("line", "stuck"))
     no_step_away: str = sentence("threat")
     grapple: str = sentence("aimed")
-    close_strike: str = sentence("aimed", "weapon")
+    close_strike: str = sentence("aimed", "weapon", "bonus")
+    dropped_too_long: str = sentence("dropped", required=("dropped",))
+    lost_if_closed: str = sentence("weapon")
     draw_dagger: str = sentence()
+    step_inside: str = sentence(
+        "aimed", "weapon", "theirs", "yours", required=("theirs", "yours")
+    )
+    theirs_too_long: str = sentence()
+    theirs_swings: str = sentence("penalty", required=("penalty",))
+    yours_strikes: str = sentence("bonus", required=("bonus",))
+    yours_swings: str = sentence("weapon", "penalty", required=("penalty",))
+    free_attack: str = sentence("aimed")
+    no_free_attack: str = sentence("aimed", "reason", required=("reason",))
+    free_attack_met: str = sentence(
+        "cost", "aimed", "hexes", required=("cost", "hexes")
+    )
     sheathe: str = sentence("weapon")
     range_zero: str = sentence("line", "penalty", required=("line", "penalty"))
     cost_and_dropped: str = sentence("cost", "dropped", required=("cost", "dropped"))
@@ -219,6 +241,23 @@ class TurnPanelWords:
     stage_pool: str = sentence("pool", required=("pool",))
     not_castable: str = sentence()
     stand_down: str = sentence()
+    cast_target_label: str = sentence()
+    cast_target_group: str = sentence("spell")
+    cast_hex: str = sentence()
+    cast_hex_only: str = sentence()
+    pick_target: str = sentence()
+    pick_aim: str = sentence()
+    aimed_figure: str = sentence("name", required=("name",))
+    aimed_figure_burst: str = sentence("name", "strikes", required=("name", "strikes"))
+    aimed_hex: str = sentence("at", "strikes", required=("at", "strikes"))
+    cast_lost: str = sentence("spell", required=("spell",))
+    target_lost: str = sentence("spell", "name", required=("spell", "name"))
+    hex_lost: str = sentence("spell", required=("spell",))
+    mana_lost: str = sentence("spell", required=("spell",))
+    aim_board: str = sentence("spell")
+    aim_hex: str = sentence("at", "strikes", required=("at",))
+    aim_figure: str = sentence("name", "hex", "strikes", required=("name",))
+    aim_step: str = sentence("direction", required=("direction",))
     push_label: str = sentence()
     push_label_channel: str = sentence("channel")
     push_none: str = sentence()
@@ -246,11 +285,21 @@ class TurnPanelWords:
     craft_no_figure: str = sentence()
     craft_withheld: str = sentence("line", required=("line",))
     moving_to: str = sentence("bearing")
+    move_board: str = sentence()
     move_hex: str = sentence("bearing")
     pick_hex: str = sentence("count")
     leave_hex: str = sentence()
+    board_press: str = sentence()
+    board_aims: str = sentence("spell")
+    board_shifts: str = sentence()
+    shift_closes: str = sentence()
+    shift_gone: str = sentence()
+    shift_target_lost: str = sentence("name", "spell", required=("name", "spell"))
+    shift_hex_lost: str = sentence("spell", required=("spell",))
     confirm: str = sentence()
     to_menu: str = sentence("name", required=("name",))
+    to_cast: str = sentence("spell", required=("spell",))
+    to_cast_own_side: str = sentence()
     to_ai_choice: str = sentence("name", required=("name",))
     to_result: str = sentence()
     #: The roster card's hand-off of a saved character (#853,
@@ -346,6 +395,33 @@ class WorkingGrantsWords:
 
 
 @dataclass(frozen=True)
+class RunawayCardWords:
+    """A spell running away, on its caster's roster card (tarmar-engine #30)."""
+
+    began: str = sentence("spell")
+    fed_once: str = sentence("spell")
+    fed: str = sentence("spell", "turns")
+    caught_from: str = sentence("line", "name", required=("line",))
+    drains: str = sentence("line", "drain", "pool", required=("line", "drain", "pool"))
+    from_mana: str = sentence()
+    from_mana_then: str = sentence("pool", required=("pool",))
+
+
+@dataclass(frozen=True)
+class ContestCardWords:
+    """A countered spell on its caster's roster card (tarmar-engine #31)."""
+
+    countered_once: str = sentence("spell")
+    countered_times: str = sentence("spell", "times")
+    countered_by: str = sentence("line", "defenders", required=("line",))
+    press: str = sentence("line", required=("line",))
+    press_at: str = sentence("line", "aimed", required=("line", "aimed"))
+    press_hex: str = sentence("line", "at", required=("line", "at"))
+    press_on: str = sentence("line", "recipient", required=("line", "recipient"))
+    themselves: str = sentence()
+
+
+@dataclass(frozen=True)
 class TrueMagicWords:
     """True Magic on the turn menu, the cast stage and the roster card
     (tarmar-studio #208): a True cast of a spell, and a working crafted over
@@ -355,6 +431,7 @@ class TrueMagicWords:
     craft_begin: str = sentence("working", required=("working",))
     craft_continue: str = sentence("working", "turn", "turns", required=("working",))
     craft_aimed: str = sentence("line", "aimed", required=("line",))
+    craft_aimed_hex: str = sentence("line", "at", required=("line", "at"))
     craft_healing: str = sentence("line", "aimed", required=("line",))
     craft_named: str = sentence("line", "aimed", required=("line",))
     craft_cost: str = sentence("mana", "turns")
@@ -476,10 +553,10 @@ class CastStageWords:
     """The cast stage's rows, both profiles (#145): each spell's name, its
     cost, its chance, and why it cannot be cast when it cannot."""
 
-    row_at: str = sentence("spell", "target", required=("spell", "target"))
     mana_pool: str = sentence()
     mana_cost: str = sentence("school", "level")
     renews: str = sentence()
+    not_beside_after: str = sentence()
     nothing_to_aim_at: str = sentence()
     no_kind_of_magic: str = sentence()
     past_channel: str = sentence("level", "limit")
@@ -509,6 +586,68 @@ class CastStageWords:
     special_spell: str = sentence()
 
 
+#: What the rolls were for whose next line tells, won or lost, what came of
+#: them: the keys of ``[battle_log.told_won]`` and ``[battle_log.told_lost]``.
+#: They are among ``battle.roll_outcomes.WINNING_OUTCOMES``'s, which imports
+#: this module.
+TOLD_ROLLS: tuple[str, ...] = (
+    "retreat save",
+    "escape",
+    "draw dagger",
+    "concentration",
+    "control",
+    "debt",
+    "anchor",
+    "counter",
+    "attack",
+)
+
+
+@dataclass(frozen=True)
+class SpellAimWords:
+    """Aiming a spell at a hex, and whom it would strike there (#365, #368)."""
+
+    hex_where: str = sentence("who", "where", required=("who", "where"))
+    own_hex_where: str = sentence("hex", "who", required=("hex", "who"))
+    your_own_hex: str = sentence()
+    your_moved_hex: str = sentence()
+    their_own_hex: str = sentence()
+    their_moved_hex: str = sentence()
+    at_hex: str = sentence("hex", required=("hex",))
+    hex_from: str = sentence("bearing", "origin", required=("bearing",))
+    hex_from_off_line: str = sentence(
+        "distance",
+        "origin",
+        "hexes",
+        "direction",
+        "aside_hexes",
+        "aside",
+        required=("distance", "hexes", "direction", "aside_hexes", "aside"),
+    )
+    from_you: str = sentence()
+    from_you_moved: str = sentence()
+    from_them: str = sentence()
+    from_them_moved: str = sentence()
+    stands: str = sentence("names", required=("names",))
+    stand: str = sentence("names", required=("names",))
+    lies: str = sentence("names", required=("names",))
+    lie: str = sentence("names", required=("names",))
+    strikes: str = sentence("names", required=("names",))
+    strikes_nobody: str = sentence()
+    burst: str = sentence("struck", "distance", required=("struck",))
+    burst_full: str = sentence("names", required=("names",))
+    burst_edge: str = sentence("share", "names", required=("names",))
+    burst_both: str = sentence("first", "second", required=("first", "second"))
+    burst_nobody: str = sentence()
+    half: str = sentence()
+    span: str = sentence("least", "most")
+    you: str = sentence()
+    friend: str = sentence("name", required=("name",))
+    friend_down: str = sentence("name", required=("name",))
+    foe: str = sentence("name", required=("name",))
+    foe_down: str = sentence("name", required=("name",))
+
+
 @dataclass(frozen=True)
 class BattleLogWords:
     """The battle log's own words (tarmar-studio #205): the line a decision
@@ -518,13 +657,18 @@ class BattleLogWords:
     the option's name (:func:`battle.log_lines.chosen_option_names`);
     ``decision`` and ``decision_aimed`` are the fallback for an option it
     does not name, or one whose line needs a target or a spell the decision
-    does not carry.
+    does not carry. The ``cast_`` lines stand in for the cast's own when the
+    decision says on whom or where.
     """
 
     decision: str = sentence("name", "option", required=("name", "option"))
     decision_aimed: str = sentence(
         "name", "option", "target", required=("name", "option")
     )
+    cast_at: str = sentence("name", "spell", "target", required=("name", "spell"))
+    cast_on: str = sentence("name", "spell", "target", required=("name", "spell"))
+    cast_on_themselves: str = sentence("name", "spell", required=("name", "spell"))
+    cast_aimed: str = sentence("name", "spell", "at", required=("name", "spell"))
     dice_switch: str = sentence()
     options: dict[str, str] = sentences("name", "target", "spell", required=("name",))
     # The turn so far, while a player is awaited partway through it
@@ -539,6 +683,16 @@ class BattleLogWords:
     # What the initiative roll that won says after its total
     # (tarmar-studio #363).
     initiative_won: str = sentence()
+    # What a Classic line says each outcome in, keyed by the outcome its
+    # engine stores (tarmar-studio #371).
+    classic_outcomes: dict[str, list[str]] = phrase_lists(
+        "hits", "misses", "success", "failure"
+    )
+    # What the line after a Tarmar roll says of one that succeeded and of one
+    # that failed, keyed by what the roll was for (tarmar-studio #363).
+    told_won: dict[str, list[str]] = phrase_lists(*TOLD_ROLLS, "survival")
+    # A survival save that fails is told by the line of the death.
+    told_lost: dict[str, list[str]] = phrase_lists(*TOLD_ROLLS)
 
 
 @dataclass(frozen=True)
@@ -567,6 +721,7 @@ class BattleResultWords:
     )
     blow: str = sentence("name", "weapon", required=("name",))
     spell: str = sentence("name", "spell", required=("name",))
+    own_spell: str = sentence("spell")
     own_runaway: str = sentence("spell")
     caught_runaway: str = sentence("spell", "name", required=("name",))
     spent: str = sentence("cost", "pool", "reason", required=("reason",))
@@ -830,6 +985,24 @@ class QuickStartWords:
 
 
 @dataclass(frozen=True)
+class CardWords:
+    """A figure's card: what is said under a Shield of +0 (#373), the spells
+    the figure keeps up on others (#372), and what the length of its weapon
+    does in hand-to-hand (#369)."""
+
+    shield_of_stops_alone: str = sentence("stops")
+    shield_beside_two_hands: str = sentence("weapon")
+    shield_of_a_held_figure: str = sentence()
+    kept_on_others_label: str = sentence()
+    spell_kept_on: str = sentence(
+        "spell", "figure", "mana", required=("spell", "figure", "mana")
+    )
+    length_long: str = sentence()
+    length_medium: str = sentence("penalty", required=("penalty",))
+    length_short: str = sentence("bonus", required=("bonus",))
+
+
+@dataclass(frozen=True)
 class RulingsWording:
     """The whole file: one table per ruling, and the words they share."""
 
@@ -841,9 +1014,12 @@ class RulingsWording:
     hth_agreement: HthAgreementWords
     magic_bounds: MagicBoundsWords
     working_grants: WorkingGrantsWords
+    runaway_card: RunawayCardWords
+    contest_card: ContestCardWords
     true_magic: TrueMagicWords
     true_magic_log: TrueMagicLogWords
     cast_stage: CastStageWords
+    spell_aim: SpellAimWords
     battle_log: BattleLogWords
     figure_state: FigureStateWords
     battle_result: BattleResultWords
@@ -855,6 +1031,7 @@ class RulingsWording:
     setup_help: SetupFieldWords
     lobby: LobbyWords
     quick_start: QuickStartWords
+    card: CardWords
 
 
 def load_rulings_wording(path: Path) -> RulingsWording:

@@ -167,19 +167,27 @@ async function chooseOption(page, name) {
 }
 
 /**
- * Let the second duelist hold its ground, so the turn commits: DODGE while
- * disengaged (it moves only toward a missile threat, and there is none),
- * DEFEND once the first figure has closed on it.
+ * Let the awaited figure hold its ground: DODGE while disengaged (it moves
+ * only toward a missile threat, and there is none), DEFEND while engaged.
+ *
+ * @param {import('@playwright/test').Page} page
+ */
+async function holdGround(page) {
+    const names = page.locator('#turn-panel .turn-option-name');
+    await expect(names.first()).toBeVisible();
+    const offered = (await names.allTextContents()).map((name) => name.trim());
+    await chooseOption(page, offered.includes('DODGE') ? 'DODGE' : 'DEFEND');
+}
+
+/**
+ * Let the second duelist hold its ground, so the turn commits.
  *
  * @param {import('@playwright/test').Page} page
  * @param {string} mover - the first figure, no longer awaited
  */
 async function secondFigureHolds(page, mover) {
     await awaited(page, mover);
-    const names = page.locator('#turn-panel .turn-option-name');
-    await expect(names.first()).toBeVisible();
-    const offered = (await names.allTextContents()).map((name) => name.trim());
-    await chooseOption(page, offered.includes('DODGE') ? 'DODGE' : 'DEFEND');
+    await holdGround(page);
 }
 
 /**
@@ -220,7 +228,35 @@ function newestRuling(page) {
     return page.locator('.turn-group .event-status').first();
 }
 
+/**
+ * Once the page has been laid out again after a change, and has heard of any
+ * scroll that came with it: what a change leads to may take a frame more.
+ * @param {import('@playwright/test').Page} page
+ */
+const settled = (page) => page.evaluate(() => new Promise((resolve) => {
+    requestAnimationFrame(() => requestAnimationFrame(resolve));
+}));
+
+/**
+ * Whether the whole of ``locator`` is drawn in the window, once the page has
+ * settled, with nothing over its middle. What is hidden, or is no longer on
+ * the page, has no box and is not.
+ * @param {import('@playwright/test').Locator} locator
+ * @returns {Promise<boolean>}
+ */
+async function whollyOnScreen(locator) {
+    await settled(locator.page());
+    return locator.evaluate((node) => {
+        const { top, bottom, left, right } = node.getBoundingClientRect();
+        const there = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+        return bottom > top && top >= 0 && bottom <= window.innerHeight
+            && Boolean(there) && (node.contains(there) || there.contains(node));
+    });
+}
+
 module.exports = {
+    settled,
+    whollyOnScreen,
     asPlayed,
     newestRuling,
     battleIdFromUrl,
@@ -234,5 +270,6 @@ module.exports = {
     firstManualTurn,
     optionRow,
     chooseOption,
+    holdGround,
     secondFigureHolds,
 };

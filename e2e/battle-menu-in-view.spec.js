@@ -13,13 +13,17 @@
  * things stand in the window.
  */
 
-const { test, expect, createBattleViaSetup, advanceTurn, confirmTurn } = require('./fixtures');
+const {
+    test, expect, createBattleViaSetup, advanceTurn, confirmTurn, untilAnswered, POSTS,
+} = require('./fixtures');
 const { battleWord } = require('./rulings');
 const { uniqueName } = require('./unique-name');
 const {
     awaited, battleIdFromUrl, firstManualTurn, optionRow, secondFigureHolds, waitingOn,
+    whollyOnScreen,
 } = require('./battle-turn');
 const { FONTS, expectFont, inFont, wearFont } = require('./fonts');
+const { measurePinned, scrollToFoot } = require('./reading-place');
 const { openTheWizardsStage } = require('./wizard-stage');
 const { runDjangoShell } = require('./django');
 
@@ -32,6 +36,8 @@ const PHONE = { width: 390, height: 844 };
 const PHONE_SIDEWAYS = { width: 844, height: 390 };
 /** The least height of board or log that is worth having under the menu. */
 const USABLE_HEIGHT = 280;
+/** Figures in the fight whose menus follow one another through a turn. */
+const FIGHTERS = 6;
 
 /**
  * Scroll the window to the event log, as a reader following the fight does:
@@ -49,26 +55,16 @@ async function scrollToLog(page) {
 }
 
 /**
- * Whether the whole of ``locator`` is in the window with nothing drawn over
- * its middle.
- * @param {import('@playwright/test').Locator} locator
- * @returns {Promise<boolean>}
- */
-function whollyOnScreen(locator) {
-    return locator.evaluate((node) => {
-        const { top, bottom, left, right } = node.getBoundingClientRect();
-        const there = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
-        return top >= 0 && bottom <= window.innerHeight
-            && Boolean(there) && (node.contains(there) || there.contains(node));
-    });
-}
-
-/**
  * Assert that the menu, its button and a usable board and log share the
  * window.
+ *
+ * A menu shorter than the one before it leaves the reader of the log where
+ * they are, and the log's box, grown by as much, may end below the window:
+ * ``wholeLog`` false asks only that the log begin on the screen.
  * @param {import('@playwright/test').Page} page
+ * @param {{wholeLog?: boolean}} [wanted]
  */
-async function expectMenuOverUsableBoard(page) {
+async function expectMenuOverUsableBoard(page, { wholeLog = true } = {}) {
     const panel = page.locator('#turn-panel');
     expect(await whollyOnScreen(panel)).toBe(true);
     expect(await whollyOnScreen(panel.locator('.turn-confirm'))).toBe(true);
@@ -82,7 +78,8 @@ async function expectMenuOverUsableBoard(page) {
     for (const selector of ['#battle-arena', '#battle-log']) {
         const box = boxes[selector];
         expect(box.top, `${selector} starts below the menu`).toBeGreaterThanOrEqual(block.bottom);
-        expect(box.bottom, `${selector} ends in the window`)
+        const mustShow = wholeLog || selector !== '#battle-log' ? box.bottom : box.top;
+        expect(mustShow, `${selector} is in the window`)
             .toBeLessThanOrEqual(page.viewportSize().height);
     }
     const arena = boxes['#battle-arena'];
@@ -118,7 +115,7 @@ test.describe('The action menu while the battle waits on you (#359)', () => {
                         await wearFont(page.context(), font);
                         await page.setViewportSize(viewport);
                         await createBattleViaSetup(page, {
-                            name: uniqueName('E2E MenuInView'), fighters: 6, seed: 5,
+                            name: uniqueName('E2E MenuInView'), fighters: FIGHTERS, seed: 5,
                             controlMode: 'manual', rulesProfile,
                         });
                         await expectFont(page, font);
@@ -149,14 +146,60 @@ test.describe('The action menu while the battle waits on you (#359)', () => {
                         expect(await page.evaluate(() => window.scrollY)).toBe(scrolledTo);
                         await confirmTurn(page.locator('#turn-panel .turn-confirm'));
 
-                        // The next figure's menu is there in its place.
-                        await awaited(page, mover);
-                        await expect(page.locator('#turn-panel .turn-option').first()).toBeVisible();
-                        await expectMenuOverUsableBoard(page);
-                        await expect(page.locator('#menu-return')).toBeHidden();
+                        // Each next figure's menu is there in its place,
+                        // whatever its name and its options make of its height.
+                        let chosen = mover;
+                        for (let left = FIGHTERS - 1; left > 0; left -= 1) {
+                            chosen = await awaited(page, chosen);
+                            const option = page.locator(
+                                '#turn-panel .turn-option:not(:disabled):not(.turn-option-cast)'
+                            ).first();
+                            await expect(option).toBeVisible();
+                            const wholeLog = left === FIGHTERS - 1;
+                            await expectMenuOverUsableBoard(page, { wholeLog });
+                            await expect(page.locator('#menu-return')).toBeHidden();
+                            if (left > 1) {
+                                await option.click();
+                                await confirmTurn(page.locator('#turn-panel .turn-confirm'));
+                            }
+                        }
                     });
             }
         }
+    }
+
+    for (const font of FONTS) {
+        test(`arrives clear of the board beside a log read from its heading${inFont(font)}`,
+            async ({ adminPage: page }) => {
+                test.setTimeout(60000);
+                await wearFont(page.context(), font);
+                await page.setViewportSize(REPORTED);
+                await measurePinned(page);
+                await createBattleViaSetup(page, {
+                    name: uniqueName('E2E MenuArrives'), fighters: FIGHTERS, seed: 5,
+                    controlMode: 'manual', rulesProfile: 'classic-melee',
+                });
+                await expectFont(page, font);
+                // Two turns behind it, or the log has no reader to keep.
+                for (let turn = 0; turn < 2; turn += 1) {
+                    await advanceTurn(page);
+                    let chosen = '';
+                    for (let left = FIGHTERS; left > 0; left -= 1) {
+                        chosen = await awaited(page, chosen);
+                        await page.locator('#turn-panel .turn-option:not(:disabled)').first().click();
+                        await confirmTurn(page.locator('#turn-panel .turn-confirm'));
+                    }
+                    await expect(page.locator('#turn-panel')).toBeHidden();
+                }
+                await page.reload();
+                // The log's heading right under the bar, before any menu.
+                await scrollToFoot(page.locator('.battle-log-panel'), 'top', 0);
+                await untilAnswered(page, POSTS.advance, () => (
+                    page.locator('#advance-turn').evaluate((button) => button.click())
+                ));
+                await awaited(page, '');
+                await expectMenuOverUsableBoard(page, { wholeLog: false });
+            });
     }
 
     test('holds the open spells and the scoring, and the page stays where it was',

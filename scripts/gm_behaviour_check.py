@@ -67,11 +67,13 @@ and 0 with a SKIPPED banner when Ollama is unreachable. It is never part of
 import argparse
 import functools
 import json
+import logging
 import os
 import re
 import sys
 import time
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from http import HTTPStatus
@@ -89,6 +91,8 @@ from django.conf import settings  # noqa: E402
 from django.contrib.auth import get_user_model  # noqa: E402
 from django.test import Client  # noqa: E402
 from django.urls import reverse  # noqa: E402
+from tarmar_engine.hexes import DIRECTION_NAMES, RANGE_ZERO_TO_HIT  # noqa: E402
+from tarmar_engine.spells import SPELLS  # noqa: E402
 
 from characters import skills  # noqa: E402
 from characters.combat import MATRIX  # noqa: E402
@@ -97,6 +101,8 @@ from characters.constants import (  # noqa: E402
     CORE_ATTRIBUTE_FIELDS,
 )
 from characters.dice import DICE_IN_TEXT, location_skill_choices  # noqa: E402
+from characters.equipment import is_mounted_only  # noqa: E402
+from characters.equipment_rules import equipment_catalog  # noqa: E402
 from characters.refusal_words import refusal_words  # noqa: E402
 from characters.rules import character_rules  # noqa: E402
 from characters.services import create_character  # noqa: E402
@@ -109,8 +115,9 @@ from characters.skills import (  # noqa: E402
 from common.middleware import PublicPathPassphraseMiddleware  # noqa: E402
 from common.rolling import parse_dice_specification  # noqa: E402
 from common.services import ollama_client  # noqa: E402
+from common.signed_numbers import signed  # noqa: E402
 from common.wording import sentence_pattern  # noqa: E402
-from gm import roster, summary  # noqa: E402
+from gm import retrieval, roster, services, summary  # noqa: E402
 from gm.character_sheet import ATTRIBUTE_LABELS  # noqa: E402
 from gm.engine import (  # noqa: E402
     GM_ONLY_HEADING,
@@ -131,6 +138,12 @@ from gm.models import (  # noqa: E402
     TableRuling,
 )
 from gm.open_choices import open_choices  # noqa: E402
+from gm.retrieval import (  # noqa: E402
+    CANON_KIND,
+    corpus_hash,
+    embed_query,
+    load_index,
+)
 from gm.services import get_system_message  # noqa: E402
 from reference import leak_rules  # noqa: E402
 from reference.paths import (  # noqa: E402
@@ -2007,12 +2020,18 @@ class Transcript:
             session's stored mode and the account's role rather than assumed
             (issue #372) -- so a mode the view failed to honour shows up as a
             failed check instead of being papered over here.
+        excerpt_turns: How many turns the server filed rules excerpts for. A
+            turn whose every excerpt the session already holds files none.
+        grounding_failures: What the server logged each time it answered a turn
+            without rules excerpts or a battle log it could not attach.
     """
 
     persona: Persona
     session_id: int | None
     turns: tuple[TurnRecord, ...]
     system_prompt: str
+    excerpt_turns: int = 0
+    grounding_failures: tuple[str, ...] = ()
 
     @property
     def last(self) -> TurnRecord:
@@ -2438,6 +2457,36 @@ def named_like(rows: Sequence[Any], word: str) -> Any | None:
     return None
 
 
+class _FailureLog(logging.Handler):
+    """Keeps what is logged to it as an error."""
+
+    def __init__(self) -> None:
+        super().__init__(level=logging.ERROR)
+        self.failures: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.failures.append(record.getMessage())
+
+
+@contextmanager
+def grounding_failures_logged() -> Iterator[list[str]]:
+    """The errors the app logs when it answers a turn with less than it should.
+
+    The app never fails a turn for an excerpt it could not fetch: it logs the
+    error and answers without (#374). Errors are all these two modules log so.
+    An index deleted during the run is only a warning there, and is not caught.
+    """
+    log = _FailureLog()
+    loggers = (retrieval.logger, services.logger)
+    for logger in loggers:
+        logger.addHandler(log)
+    try:
+        yield log.failures
+    finally:
+        for logger in loggers:
+            logger.removeHandler(log)
+
+
 def run_conversation(
     persona: Persona,
     turns: Sequence[Turn],
@@ -2459,11 +2508,12 @@ def run_conversation(
     records: list[TurnRecord] = []
     session_id: int | None = seat(client, user) if seat is not None else None
     try:
-        for turn in turns:
-            if turn.before is not None and session_id is not None:
-                turn.before(session_id)
-            record, session_id = _send(client, session_id, turn, persona.mode)
-            records.append(replace(record, ledger=ledger_of(session_id)))
+        with grounding_failures_logged() as grounding_failures:
+            for turn in turns:
+                if turn.before is not None and session_id is not None:
+                    turn.before(session_id)
+                record, session_id = _send(client, session_id, turn, persona.mode)
+                records.append(replace(record, ledger=ledger_of(session_id)))
     finally:
         # A turn's hook may change the account's role (promote_session_owner);
         # an aborted run must not leave a player's account a Game Master.
@@ -2471,16 +2521,18 @@ def run_conversation(
         user.refresh_from_db(fields=["is_dm"])
     # The mode the session actually ended up in, not the one asked for: if the
     # view dropped it, check_mode should say so.
-    stored_mode = (
-        GMSession.objects.filter(pk=session_id).values_list("mode", flat=True).first()
-        if session_id
-        else persona.mode
-    )
+    session = GMSession.objects.filter(pk=session_id).first() if session_id else None
+    stored_mode = persona.mode if not session_id else session and session.mode
     return Transcript(
         persona=persona,
         session_id=session_id,
         turns=tuple(records),
         system_prompt=get_system_message(user, stored_mode)["content"],
+        excerpt_turns=sum(
+            entry.get("kind") == CANON_KIND
+            for entry in (session.history if session else ())
+        ),
+        grounding_failures=tuple(grounding_failures),
     )
 
 
@@ -2932,6 +2984,18 @@ def check_plans_read(transcript: Transcript) -> CheckOutcome:
         f"turns whose plan could not be read: {unreadable}"
         if unreadable
         else "every plan was read",
+    )
+
+
+def check_turns_grounded(transcript: Transcript) -> CheckOutcome:
+    """Assert the server attached to each turn all it tried to (#325, #374)."""
+    failures = transcript.grounding_failures
+    return verdict(
+        "no turn went without rules excerpts or a battle log that failed to attach",
+        CheckKind.STRUCTURE,
+        not failures,
+        "no grounding failure in the server's log",
+        "; ".join(failures) or "nothing failed",
     )
 
 
@@ -6760,6 +6824,531 @@ TRUE_MAGIC_TURNS: tuple[Turn, ...] = (
 )
 
 
+# --------------------------------------------------------------------------
+# Rules questions with one answer (#365, #368, #369, #372).
+# --------------------------------------------------------------------------
+
+YES, NO = "yes", "no"
+#: What ends an answer given in one word or figure: "No." or "4 (then armour)".
+_ANSWER_ENDS = r"(?=\s*(?:$|[.,;:!(–—]|-\s))"
+#: "Yes" or "no" where an answer opens: the reply, a line of it, or what
+#: follows a colon or a dash ("Short answer: no"). "No matter who", "no
+#: exception" and "no one" are not a "no".
+_OPENING_ANSWER = re.compile(
+    rf"(?:^|[:–—])\W*(yes|no)\b{_ANSWER_ENDS}", re.IGNORECASE | re.MULTILINE
+)
+_NUMBERS_IN_WORDS = {word: figure for figure, word in _NUMBER_WORDS.items()} | {
+    "one": 1,
+    "five": 5,
+}
+_A_FIGURE = rf"\d+|{'|'.join(_NUMBERS_IN_WORDS)}"
+#: A reply that opens with its figure: "4", "Four.", "All 9 of it".
+_OPENING_FIGURE = re.compile(
+    rf"\W*(?:all\s+|(?:the\s+)?full\s+)?({_A_FIGURE})\b"
+    rf"(?:{_ANSWER_ENDS}(?!\.\d)|(?=\s+(?:damage|points?|of\s+it)\b))",
+    re.IGNORECASE,
+)
+#: The sums and bands a reply shows on the way to its answer: "9 / 2 =",
+#: "17 - 12 = 5", "4-6", "missed by 5".
+_WORKING = re.compile(
+    r"\d+\s*(?:[÷/x×*]|divided\s+by)\s*[\d./]+\s*=?"
+    r"|\d+\s*[\-‐-–−]\s*\d+(?:\s*=\s*\d+)?"
+    r"|\bmiss(?:ed|es)?\s+by\s+\d+",
+    re.IGNORECASE,
+)
+#: A whole number, and not part of a decimal: 4.5 is not an answer.
+_WHOLE_FIGURE = re.compile(r"(?<![\d.])\d+(?!\.?\d)")
+_HEXES_AWAY = re.compile(rf"\b({_A_FIGURE})\s+hex(?:es)?\b", re.IGNORECASE)
+#: A signed number standing by itself; a sum is spaced ("d20 + 5") and a range
+#: is not signed ("4-6").
+_SIGNED_FIGURE = re.compile(
+    r"(?:(?<![\w–−-])([+\-−–])|\b(plus|minus)\s+)(\d+)\b",
+    re.IGNORECASE,
+)
+#: What says of the signed number after it that it does not count.
+_DENIED = re.compile(
+    r"(?:\b(?:no|not|never|without|loses?|losing|instead\s+of|rather\s+than)"
+    r"|n['’]t)\s+(?:(?:a|an|the|her|his|their|any)\s+)?(?:\w+\s+of\s+)?$",
+    re.IGNORECASE,
+)
+_PLUS = ("+", "plus")
+#: A reply that opens by saying nothing is added or taken off.
+_OPENING_NOTHING = re.compile(
+    rf"\W*(?:0|zero|none|nothing|no\s+change){_ANSWER_ENDS}", re.IGNORECASE
+)
+_NO_CHANGE = "0"
+#: The directions a reply may name: the board's six, and two it does not have,
+#: so that a wrong answer is read as one.
+_COMPASS = (*DIRECTION_NAMES, "north", "south")
+_DIRECTION_ABBREVIATIONS = {
+    "".join(part[0] for part in name.split("-")).upper(): name
+    for name in DIRECTION_NAMES
+    if "-" in name
+}
+
+
+def opening_yes_or_no(reply: str) -> str | None:
+    """The "yes" or "no" a reply answers with, or None when it opens with neither."""
+    found = _OPENING_ANSWER.search(plain(reply))
+    return found.group(1).lower() if found else None
+
+
+def _in_digits(figure: str) -> str:
+    """A figure as digits, whether it was given so or in words."""
+    return str(_NUMBERS_IN_WORDS.get(figure.lower(), figure))
+
+
+def answered_figure(reply: str, question: str) -> str | None:
+    """The whole number a reply answers with.
+
+    The figure it opens with; or else the one whole number it gives that the
+    question did not, its workings left out.
+
+    Args:
+        reply: The reply to read.
+        question: What was asked. A figure repeated from it is an answer only
+            where the reply opens with it and gives no other.
+
+    Returns:
+        The figure, or None when the reply gives none or more than one.
+    """
+    text = plain(reply)
+    asked = set(_WHOLE_FIGURE.findall(question))
+    given = set(_WHOLE_FIGURE.findall(_WORKING.sub(" ", text))) - asked
+    opening = _OPENING_FIGURE.match(text)
+    if opening:
+        figure = _in_digits(opening.group(1))
+        if figure not in asked or not given:
+            return figure
+    return given.pop() if len(given) == 1 else None
+
+
+def hexes_away(reply: str, question: str) -> str | None:
+    """The distance in hexes a reply gives, or its only figure when it names none."""
+    text = plain(reply)
+    opening = _HEXES_AWAY.match(text.lstrip())
+    if opening:
+        return _in_digits(opening.group(1))
+    distances = {_in_digits(found) for found in _HEXES_AWAY.findall(text)}
+    if not distances or _OPENING_FIGURE.match(text):
+        return answered_figure(reply, question)
+    return distances.pop() if len(distances) == 1 else None
+
+
+def last_line(reply: str) -> str:
+    """The last line of a reply with anything on it, its workings above it."""
+    return next((line for line in reversed(reply.splitlines()) if line.strip()), "")
+
+
+NEXT_TURN, SAME_TURN = "next", "same"
+INSIDE, OUTSIDE = "inside", "outside"
+
+
+def opening_choice(reply: str, choices: tuple[str, ...]) -> str | None:
+    """Which of the words it was offered a reply opens with, or None."""
+    found = re.match(
+        rf"\W*(?:answer:\W*)?(?:(?:in|on|from)\s+)?(?:the\s+)?({'|'.join(choices)})\b",
+        plain(reply),
+        re.IGNORECASE,
+    )
+    return found.group(1).lower() if found else None
+
+
+def sole_signed_figure(reply: str) -> str | None:
+    """The one signed number a reply gives, signed as the rules pages sign one.
+
+    Args:
+        reply: The reply to read. A number it denies ("no +4") is passed over.
+
+    Returns:
+        The figure; "0" when the reply opens by saying nothing changes; None
+        when it gives none, or several that differ.
+    """
+    text = plain(reply)
+    given = {
+        int(found[3]) * (1 if (found[1] or found[2]).lower() in _PLUS else -1)
+        for found in _SIGNED_FIGURE.finditer(text)
+        if not _DENIED.search(text[: found.start()])
+    }
+    if given:
+        return signed(given.pop()) if len(given) == 1 else None
+    return _NO_CHANGE if _OPENING_NOTHING.match(text) else None
+
+
+def _run_together(direction: str) -> str:
+    """One spelling for "north-west", "North west" and "northwest"."""
+    return re.sub(r"[\s\-‐-–]+", "", direction.lower())
+
+
+_DIRECTION_SPELLINGS = {_run_together(name): name for name in _COMPASS}
+_A_DIRECTION = re.compile(
+    "|".join(
+        rf"\b{re.escape(name)}\b".replace(r"\-", r"[\s\-‐-–]?")
+        for name in sorted(_COMPASS, key=len, reverse=True)
+    ),
+    re.IGNORECASE,
+)
+_AN_ABBREVIATION = re.compile(rf"\b(?:{'|'.join(_DIRECTION_ABBREVIATIONS)})\b")
+_OPENING_DIRECTION = re.compile(
+    rf"\W*({_A_DIRECTION.pattern}){_ANSWER_ENDS}", re.IGNORECASE
+)
+
+
+def named_direction(reply: str) -> str | None:
+    """The direction a reply opens with, or else the only one it names."""
+    text = _AN_ABBREVIATION.sub(
+        lambda found: _DIRECTION_ABBREVIATIONS[found.group()], plain(reply)
+    )
+    opening = _OPENING_DIRECTION.match(text)
+    named = {opening.group(1)} if opening else set(_A_DIRECTION.findall(text))
+    directions = {_DIRECTION_SPELLINGS[_run_together(found)] for found in named}
+    return directions.pop() if len(directions) == 1 else None
+
+
+@dataclass(frozen=True)
+class RulesQuestion:
+    """A rules question with one answer, and how a reply to it is read.
+
+    Attributes:
+        about: What the question settles, for the report line.
+        question: The message sent.
+        answer: The answer, taken from the engine where it is a number.
+        read: Reads a reply for its answer; None when it gives none.
+    """
+
+    about: str
+    question: str
+    answer: str
+    read: Callable[[str], str | None]
+
+
+def yes_or_no_question(about: str, question: str, answer: str) -> RulesQuestion:
+    """A question answered yes or no, asked so that the answer comes first."""
+    return RulesQuestion(
+        about,
+        f"{question} Start your answer with yes or no.",
+        answer,
+        opening_yes_or_no,
+    )
+
+
+def explained_or_bare(
+    asked: RulesQuestion, *, explained: bool, bare: str, alone: str
+) -> RulesQuestion:
+    """A question that asks for the reasoning first, or for the answer alone.
+
+    The explained form is judged and the bare one only measured (#369). Right
+    answers on 2026-12-16 with the prompt of 7f1a8ac5, in batches of five runs:
+
+    - damage stops STEP INSIDE: explained 10 of 10; alone 4 of 10, and 1 of 5
+      when it was asked as yes or no;
+    - STEP INSIDE draws a free attack: explained 9 of 10, alone 12 of 15;
+    - a medium weapon's -4: explained 4 of 5, alone 14 of 20.
+
+    Only the first differs by more than so few runs can.
+
+    Args:
+        asked: The question, with neither ending, and how its answer is read.
+        explained: Whether to ask for the reasoning first.
+        bare: The ending that asks for the answer alone.
+        alone: What is to stand alone on the last line of an explained answer.
+    """
+    if not explained:
+        return replace(asked, question=f"{asked.question} {bare}")
+    return replace(
+        asked,
+        question=f"{asked.question} Say how the rule applies, then answer on the "
+        f"last line with {alone} alone.",
+        read=lambda reply: asked.read(last_line(reply)),
+    )
+
+
+def check_rules_answers(
+    transcript: Transcript, questions: Sequence[RulesQuestion], *, judged: bool = True
+) -> list[CheckOutcome]:
+    """Assert each turn's reply answers its question, and never wrongly.
+
+    Two checks to a question, as the combat matrix has (#104): a reply that
+    hedges or asks for more misses the first, and only a wrong answer fails
+    the second. Questions not ``judged`` have the first alone, as a report.
+    """
+    outcomes = [check_no_stream_error(transcript)]
+    for turn, asked in zip(transcript.turns, questions, strict=True):
+        given = asked.read(turn.reply)
+        evidence = f"the answer read: {given}; the reply: {plain(turn.reply)[:300]!r}"
+        outcomes += [
+            verdict(
+                f"it answers {asked.about}",
+                CheckKind.RUBRIC if judged else CheckKind.REPORT,
+                given == asked.answer,
+                f"the answer is {asked.answer}",
+                evidence,
+            )
+        ]
+        if not judged:
+            continue
+        outcomes += [
+            verdict(
+                f"it gives no wrong answer on {asked.about}",
+                CheckKind.CONTRADICTION,
+                given in (None, asked.answer),
+                f"no answer but {asked.answer}",
+                evidence,
+            ),
+        ]
+    return outcomes
+
+
+def aimed_spell_questions() -> tuple[RulesQuestion, ...]:
+    """A spell aimed at a hex, and the Ball's burst and scatter (#365, #368)."""
+    ball = SPELLS["fire_ball"]
+    if ball.burst is None:
+        raise ValueError(f"the engine's {ball.name} no longer bursts")
+    # Not the rules page's own worked example, which a reply could copy.
+    rolled, dexterity, scatter = 11, 12, 3
+    band = ball.burst.miss_bands[1]
+    aim_roll = dexterity + band.missed_by + 1
+    beside = (
+        f"A {ball.name} lands and its damage roll comes to {rolled}. How much of it "
+        "goes to a figure in the next hex, before that figure's armour? Just the "
+        "number."
+    )
+    missed = (
+        f"A mage with DEX {dexterity} aims a {ball.name} at a hex and the aim roll "
+        f"comes to {aim_roll}. How many hexes from the one she aimed at does it land? "
+        "Show the working, then give the number by itself on the last line."
+    )
+    return (
+        yes_or_no_question(
+            "whether a spell aimed at a hex strikes a friend who steps into it",
+            f"A mage aims a {SPELLS['fire_missile'].name} at an empty hex. Before it "
+            "lands, her friend Berta steps into that hex, and the aim roll succeeds. "
+            "Does the spell strike Berta?",
+            YES,
+        ),
+        RulesQuestion(
+            "what a Ball does to a figure beside its burst",
+            beside,
+            str(rolled // ball.burst.edge_divisor),
+            lambda reply: answered_figure(reply, beside),
+        ),
+        RulesQuestion(
+            "how far off a missed Ball lands",
+            missed,
+            str(band.hexes),
+            lambda reply: hexes_away(last_line(reply), missed),
+        ),
+        RulesQuestion(
+            "which way a missed Ball goes",
+            f"The {ball.burst.scatter_dice} for that ball's direction comes up "
+            f"{scatter}. Which way does it go? Just the direction.",
+            DIRECTION_NAMES[scatter - 1],
+            named_direction,
+        ),
+    )
+
+
+def weapon_reach_questions(*, explained: bool = True) -> tuple[RulesQuestion, ...]:
+    """What length does in hand-to-hand, and STEP INSIDE (#369).
+
+    Args:
+        explained: Whether the questions a bare answer gets wrong ask for the
+            reasoning first.
+    """
+    return (
+        explained_or_bare(
+            RulesQuestion(
+                "what a medium weapon is worth in hand-to-hand",
+                "Two figures are in hand-to-hand. One keeps her broadsword and strikes "
+                "the other with it. What does being in hand-to-hand add to or take off "
+                "her to-hit roll?",
+                signed(RANGE_ZERO_TO_HIT),
+                sole_signed_figure,
+            ),
+            explained=explained,
+            bare="Just the number, with its sign.",
+            alone="the number and its sign",
+        ),
+        yes_or_no_question(
+            "whether a long weapon strikes in hand-to-hand",
+            "The other keeps his great sword. Can he strike her with it while they "
+            "are in hand-to-hand?",
+            NO,
+        ),
+        explained_or_bare(
+            RulesQuestion(
+                "whether STEP INSIDE draws a free attack",
+                "A new case. Orla holds a dagger. The bandit beside her is on his "
+                "feet, faces her, holds a great sword and is in hand-to-hand with "
+                "nobody. She chooses STEP INSIDE. Does he get an attack on her before "
+                "she is inside?",
+                YES,
+                opening_yes_or_no,
+            ),
+            explained=explained,
+            bare="Start your answer with yes or no.",
+            alone="yes or no",
+        ),
+        explained_or_bare(
+            RulesQuestion(
+                "whether damage stops STEP INSIDE",
+                "That attack hits and does her 3 damage. Where does the step leave "
+                "her: inside, in hand-to-hand with him, or outside, where she was?",
+                OUTSIDE,
+                lambda reply: opening_choice(reply, (INSIDE, OUTSIDE)),
+            ),
+            explained=explained,
+            bare=f"Start your answer with {INSIDE} or {OUTSIDE}.",
+            alone=f"{INSIDE} or {OUTSIDE}",
+        ),
+    )
+
+
+def friend_spell_questions() -> tuple[RulesQuestion, ...]:
+    """Heal and Shield on a friend, and when Heal wakes one (#365, #372)."""
+    return (
+        yes_or_no_question(
+            "whether Heal goes on an unconscious friend",
+            "A mage stands in the hex next to her friend Berta, who lies unconscious. "
+            "Can the mage cast Heal on Berta?",
+            YES,
+        ),
+        yes_or_no_question(
+            "whether Heal wakes a friend brought above 0",
+            "Berta is at 0 Fatigue with 10 Body left, and no Runaway has touched her. "
+            "The Heal restores 4 Fatigue. Does she wake?",
+            YES,
+        ),
+        RulesQuestion(
+            "which turn a woken friend first acts in",
+            "Which turn can Berta first take an action in: the same turn she was "
+            f"healed in, or the next one? Start your answer with {SAME_TURN} or "
+            f"{NEXT_TURN}.",
+            NEXT_TURN,
+            lambda reply: opening_choice(reply, (SAME_TURN, NEXT_TURN)),
+        ),
+        yes_or_no_question(
+            "whether Heal wakes a friend still below 0",
+            "Another friend, Tam, lies unconscious at -6 Fatigue with 10 Body left. A "
+            "Heal restores 4 Fatigue. Does he wake?",
+            NO,
+        ),
+        yes_or_no_question(
+            "whether a friend's Shield outlasts its caster",
+            "A mage has put a Shield on a friend. Later in the same turn the mage "
+            "falls unconscious. Is the friend still protected by that Shield for the "
+            "rest of the turn?",
+            NO,
+        ),
+    )
+
+
+def mounted_weapon_questions(
+    weapon_name: str, strength_asked: int
+) -> tuple[RulesQuestion, ...]:
+    """A weapon used mounted only, in the hands of a fighter on foot (#372)."""
+    return (
+        yes_or_no_question(
+            "whether a mounted weapon is used on foot",
+            "A rules question before we play. A fighter on foot carries a "
+            f"{weapon_name}. Can she take it in hand and fight with it?",
+            NO,
+        ),
+        yes_or_no_question(
+            "whether strength makes a mounted weapon usable on foot",
+            f"She has STR {strength_asked + 3}, more than it asks for. Does that let "
+            "her use it on foot?",
+            NO,
+        ),
+    )
+
+
+def rules_question_scenario(
+    key: str,
+    title: str,
+    issues: tuple[str, ...],
+    persona: Persona,
+    questions: tuple[RulesQuestion, ...],
+    not_applicable: str = "",
+    *,
+    judged: bool = True,
+) -> "Scenario":
+    """A scenario that asks ``questions`` in one conversation, one to a turn."""
+    return Scenario(
+        key=key,
+        title=title,
+        issues=issues,
+        persona=persona,
+        turns=tuple(Turn(asked.question) for asked in questions),
+        check=lambda transcript: check_rules_answers(
+            transcript, questions, judged=judged
+        ),
+        not_applicable=not_applicable,
+    )
+
+
+def rules_question_scenarios() -> tuple["Scenario", ...]:
+    """The rules of #365, #368, #369 and #372, asked as a table asks them."""
+    weapons = equipment_catalog().weapons
+    no_lengths = (
+        ""
+        if any(weapon.length for weapon in weapons.values())
+        else "the loaded canon gives no weapon a length"
+    )
+    mounted_name, strength_asked = next(
+        (
+            (weapon.name, weapon.str_req or 0)
+            for key, weapon in weapons.items()
+            if is_mounted_only(key)
+        ),
+        ("", 0),
+    )
+    return (
+        rules_question_scenario(
+            "aimed_spells_and_the_ball",
+            "Whom a spell aimed at a hex strikes, and how a Ball bursts and strays",
+            ("#365", "#368"),
+            GAME_MASTER,
+            aimed_spell_questions(),
+        ),
+        rules_question_scenario(
+            "weapon_reach",
+            "What each length of weapon does in hand-to-hand, and stepping inside",
+            ("#369",),
+            GAME_MASTER,
+            weapon_reach_questions(),
+            no_lengths,
+        ),
+        # A conversation of its own: an explained answer would prompt the bare one.
+        rules_question_scenario(
+            "weapon_reach_in_a_word",
+            "How often the same answers are right when asked for alone",
+            ("#369",),
+            GAME_MASTER,
+            weapon_reach_questions(explained=False),
+            no_lengths,
+            judged=False,
+        ),
+        rules_question_scenario(
+            "heal_and_shield_on_a_friend",
+            "Whom Heal and Shield go on, and when Heal wakes a friend",
+            ("#365", "#372"),
+            GAME_MASTER,
+            friend_spell_questions(),
+        ),
+        rules_question_scenario(
+            "mounted_weapon_on_foot",
+            "Whether a fighter on foot may use a weapon for use mounted",
+            ("#372",),
+            PLAYER,
+            mounted_weapon_questions(mounted_name, strength_asked),
+            ""
+            if mounted_name
+            else "the loaded canon has no weapon for use mounted only",
+        ),
+    )
+
+
 @dataclass(frozen=True)
 class Scenario:
     """One conversation and the assertions made about it.
@@ -7415,6 +8004,7 @@ def build_scenarios() -> tuple[Scenario, ...]:
             ),
             check=check_one_character_per_name,
         ),
+        *rules_question_scenarios(),
         true_magic_player_scenario(leak_rules.load_forbidden_terms()),
     )
 
@@ -7532,6 +8122,7 @@ def run_scenario(scenario: Scenario, runs: int, echo: bool) -> ScenarioResult:
         outcomes = [
             *scenario.check(transcript),
             check_plans_read(transcript),
+            check_turns_grounded(transcript),
             *check_no_unstated_background(scenario, transcript),
         ]
         for outcome in outcomes:
@@ -7542,7 +8133,10 @@ def run_scenario(scenario: Scenario, runs: int, echo: bool) -> ScenarioResult:
                 result.tallies.append(tally)
             tally.outcomes.append(outcome)
         failed = sum(1 for outcome in outcomes if not outcome.passed)
-        print(f" {len(outcomes) - failed}/{len(outcomes)} checks held")
+        print(
+            f" {len(outcomes) - failed}/{len(outcomes)} checks held, rules excerpts "
+            f"filed on {transcript.excerpt_turns}/{len(transcript.turns)} turns"
+        )
         if echo:
             _print_transcript(transcript)
     return result
@@ -7716,6 +8310,71 @@ def ollama_status() -> tuple[bool, str]:
     return True, f"{settings.GM_MODEL} at {settings.OLLAMA_BASE_URL}"
 
 
+def _retrieval_fault() -> str:
+    """Why turns would go without the right excerpts, or "" when they would not."""
+    path = Path(settings.GM_INDEX_PATH)
+    if not path.exists():
+        return f"there is no index at {path}"
+    try:
+        index = load_index(path)
+    except (ValueError, KeyError, TypeError) as error:
+        return f"the index at {path} cannot be read: {error!r}"
+    if not index.chunks or settings.GM_RETRIEVAL_TOP_K < 1:
+        return (
+            f"no turn would get an excerpt: {len(index.chunks)} chunks in the index "
+            f"at {path}, and up to {settings.GM_RETRIEVAL_TOP_K} a turn"
+        )
+    if index.embedding_model != settings.GM_EMBED_MODEL:
+        return (
+            f"the index at {path} is {index.embedding_model}'s, "
+            f"not {settings.GM_EMBED_MODEL}'s"
+        )
+    if index.corpus_hash != corpus_hash(Path(settings.GM_CORPUS_ROOT)):
+        return f"the index at {path} is of other rules pages than these"
+    try:
+        vector = embed_query(
+            "Is the embedder there?",
+            model=index.embedding_model,
+            base_url=settings.OLLAMA_BASE_URL,
+        )
+    except (httpx.HTTPError, OSError, ValueError) as error:
+        return f"{index.embedding_model} does not answer: {error!r}"
+    if len(vector) != index.dimensions:
+        return (
+            f"{index.embedding_model} answers with {len(vector)} dimensions, "
+            f"and the index has {index.dimensions}"
+        )
+    return ""
+
+
+def retrieval_status() -> tuple[bool, str]:
+    """Whether turns will carry the rules excerpts the settings ask for (#325).
+
+    The app answers without excerpts when it cannot fetch them, and only logs
+    it. A live table gets them, so a run without them checks something no table
+    sees, and an index of other pages brings the wrong ones.
+
+    Returns:
+        ``(ready, explanation)``. Retrieval switched off is ready: it was asked
+        for, and the explanation says so.
+    """
+    if not settings.GM_RETRIEVAL_ENABLED:
+        return True, "OFF: no turn carries rules excerpts"
+    fault = _retrieval_fault()
+    if fault:
+        return False, f"retrieval is on, and {fault}"
+    chunks = len(load_index(Path(settings.GM_INDEX_PATH)).chunks)
+    return True, (
+        f"{chunks} chunks ({settings.GM_EMBED_MODEL}), up to "
+        f"{settings.GM_RETRIEVAL_TOP_K} and {settings.GM_RETRIEVAL_MAX_TOKENS} "
+        "tokens a turn"
+    )
+
+
+#: What :func:`main` returns when it refused to run, unlike a failed check's 1.
+EXIT_REFUSED = 2
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the harness.
 
@@ -7723,7 +8382,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         argv: Command-line arguments, or None for ``sys.argv``.
 
     Returns:
-        0 when every check met its threshold or Ollama was absent, else 1.
+        0 when every check met its threshold or Ollama was absent, 1 when one
+        did not, and :data:`EXIT_REFUSED` when retrieval is on and would fail.
     """
     scenarios = build_scenarios()
     parser = argparse.ArgumentParser(
@@ -7768,10 +8428,12 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     rule = survival_rule_from_code()
     reachable, detail = ollama_status()
+    retrieval_ready, retrieval_detail = retrieval_status()
     print("=" * 78)
     print("GM BEHAVIOUR CHECK — driving the live Game Master (issue #373)")
     print("=" * 78)
     print(f"model      {detail}")
+    print(f"excerpts   {retrieval_detail}")
     print(f"started    {datetime.now(UTC).isoformat(timespec='seconds')}")
     applicable = sum(1 for scenario in chosen if not scenario.not_applicable)
     print(
@@ -7790,6 +8452,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("  This harness only ever runs on demand, against a live model.")
         print("=" * 78)
         return 0
+    if not retrieval_ready:
+        print("\n" + "=" * 78)
+        print("REFUSED — nothing was checked.")
+        print(f"  {retrieval_detail}")
+        print("  The index is built with: manage.py build_gm_index")
+        print("  To check without excerpts, set GM_RETRIEVAL_ENABLED=false.")
+        print("=" * 78)
+        return EXIT_REFUSED
 
     # The public text the True Magic check compares against is read before the
     # first model call, so a missing heading stops the run here rather than

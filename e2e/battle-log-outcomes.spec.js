@@ -25,6 +25,56 @@ const { battleIdFromUrl } = require('./battle-turn');
 const AI_MOVES_FIRST_SEED = 1;
 
 /**
+ * A seed whose six classic figures include casters, and the turns in which
+ * its lines tell of every outcome the classic engine sends (#371).
+ */
+const CASTERS_SEED = 3;
+const CASTERS_TURNS = 8;
+
+/**
+ * A classic battle, its first figure the admin's to play where asked.
+ * @param {{count: number, seed: number, seatFirst?: boolean}} wanted
+ * @returns {{battle: number, key: string}} The battle's id, and the key its
+ *     waiting turn keeps the turn so far under.
+ */
+function classicBattle({ count, seed, seatFirst = false }) {
+    return readDjangoJson(`
+import json
+from django.contrib.auth import get_user_model
+from battle import control
+from battle.persistence import CLASSIC_PROFILE
+from battle.profiles import EVENTS_SO_FAR_KEY
+from battle.services import create_battle, set_combatant_control_mode
+owner = get_user_model().objects.get(username=${JSON.stringify(TEST_ADMIN.username)})
+battle = create_battle(owner, name=${JSON.stringify(uniqueName('E2E Classic outcomes'))}, count=${count}, seed=${seed}, rules_profile=CLASSIC_PROFILE)
+if ${seatFirst ? 'True' : 'False'}:
+    set_combatant_control_mode(battle.pk, battle.combatants.order_by("pk").first().pk, control.MANUAL)
+print("seeded " + json.dumps({"battle": battle.pk, "key": EVENTS_SO_FAR_KEY}))
+`, 'seeded');
+}
+
+/**
+ * The outcomes a classic battle's stored lines carry, and which the installed
+ * engine sends: none, for one from before outcomes.
+ * @param {number} battleId
+ * @returns {{sends: string[], outcomes: Object<string, string>}} ``outcomes``
+ *     by the line's element id.
+ */
+function classicFacts(battleId) {
+    return readDjangoJson(`
+import importlib.util, json
+from battle.models import Battle
+module = "tarmar_engine.classic.log_line"
+sends = []
+if importlib.util.find_spec(module):
+    sends = list(importlib.import_module(module).OUTCOMES)
+events = Battle.objects.get(pk=${battleId}).events.all()
+outcomes = {f"event-{event.sequence}": event.payload["outcome"] for event in events if "outcome" in event.payload}
+print("classic " + json.dumps({"sends": sends, "outcomes": outcomes}))
+`, 'classic');
+}
+
+/**
  * What each saved roll of a battle came to, from its dice, and who moved
  * first each turn.
  * @param {number} battleId
@@ -171,6 +221,43 @@ test.describe('The battle log marks how its rolls came out', () => {
             }
         });
 
+    test('at the words of the line after a roll, with none added', async ({ adminPage }) => {
+        // As the engine stores them from the release that says how the roll
+        // came out beside the line; a battle seldom comes to either.
+        const { battle: battleId, won, lost } = readDjangoJson(`
+import json
+from django.contrib.auth import get_user_model
+from battle.models import BattleEvent
+from battle.services import create_battle
+owner = get_user_model().objects.get(username=${JSON.stringify(TEST_ADMIN.username)})
+battle = create_battle(owner, name=${JSON.stringify(uniqueName('E2E Told outcomes'))}, count=2, seed=3)
+name = battle.combatants.order_by("pk").first().display_name
+last = battle.events.order_by("-sequence").values_list("sequence", flat=True).first() or 0
+lines = {}
+for place, (key, told, outcome) in enumerate([
+    ("won", "but keeps their feet", "keeps their feet"),
+    ("lost", "and falls", "falls"),
+], start=1):
+    event = BattleEvent.objects.create(
+        battle=battle, turn=1, phase=1, sequence=last + place, event_type=BattleEvent.STATUS,
+        message=f"{name} has no retreat hex {told}", actor=name,
+        payload={"purpose": "retreat save", "outcome": outcome},
+    )
+    lines[key] = {"id": f"event-{event.sequence}", "message": event.message}
+print("seeded " + json.dumps({"battle": battle.pk, **lines}))
+`, 'seeded');
+        await adminPage.goto(`/tarmar/battles/${battleId}/`);
+        const { told_won: saidWon, told_lost: saidLost } = rulingWords().battle_log;
+        for (const [line, said, mark] of [
+            [won, saidWon, 'is-won'], [lost, saidLost, 'is-lost'],
+        ]) {
+            const shown = adminPage.locator(`#${line.id}`);
+            await expect(shown).toHaveText(line.message);
+            await expect(shown.locator(`.event-outcome.${mark}`))
+                .toHaveText(said['retreat save'][0]);
+        }
+    });
+
     test('in the turn so far, before the turn is saved', async ({ adminPage }) => {
         const seeded = readDjangoJson(`
 import json
@@ -200,24 +287,68 @@ print("seeded " + json.dumps({"battle": battle.pk, "ai": ai.display_name}))
         await aiWon();
     });
 
-    test('a classic log, whose engine hands over text alone, is unmarked',
+    test('a classic log marks the lines its engine sends an outcome with, and no other',
         async ({ adminPage }) => {
-            await createBattleViaSetup(adminPage, {
-                name: uniqueName('E2E Classic outcomes'),
-                fighters: 2,
-                seed: 4242,
-                rulesProfile: 'classic-melee',
-                controlMode: 'automatic',
-            });
+            const { battle: battleId } = classicBattle({ count: 6, seed: CASTERS_SEED });
+            await adminPage.goto(`/tarmar/battles/${battleId}/`);
             const log = adminPage.locator('#battle-log');
-            for (let turn = 1; turn <= 3; turn += 1) {
+            for (let turn = 1; turn <= CASTERS_TURNS; turn += 1) {
                 await advanceTurn(adminPage);
                 await expect(log.locator(`.turn-group[data-turn="${turn}"]`)).toBeVisible();
             }
+            const { sends, outcomes } = classicFacts(battleId);
+            // An engine from before outcomes sends none, and its log is plain.
+            expect(new Set(Object.values(outcomes)))
+                .toEqual(new Set(sends));
+            const { classic_outcomes: said } = rulingWords().battle_log;
+
+            const marks = async () => {
+                const shown = await log.locator('.battle-event').evaluateAll((lines) =>
+                    lines.filter((line) => line.querySelector('.event-outcome'))
+                        .map((line) => {
+                            const word = line.querySelector('.event-outcome');
+                            return [line.id, word.textContent, word.classList.contains('is-won')];
+                        }));
+                expect(shown.map(([id]) => id).sort()).toEqual(Object.keys(outcomes).sort());
+                for (const [id, word, won] of shown) {
+                    expect(said[outcomes[id]], id).toContain(word);
+                    expect(won, id).toBe(['hits', 'success'].includes(outcomes[id]));
+                }
+                return shown;
+            };
             await expect(log.locator('.event-info').first()).toBeVisible();
-            await expect(log.locator('.event-outcome')).toHaveCount(0);
+            const live = await marks();
             await adminPage.reload();
             await expect(log.locator('.event-info').first()).toBeVisible();
-            await expect(log.locator('.event-outcome')).toHaveCount(0);
+            expect(await marks()).toEqual(live);
+        });
+
+    test('a classic turn so far marks a line handed over at the pause',
+        async ({ adminPage }) => {
+            const { battle: battleId, key } = classicBattle({
+                count: 2, seed: AI_MOVES_FIRST_SEED, seatFirst: true,
+            });
+            await adminPage.goto(`/tarmar/battles/${battleId}/`);
+            await advanceTurn(adminPage);
+            const soFar = adminPage.locator('#battle-turn-so-far');
+            await expect(soFar.locator('.event-info').first()).toBeVisible();
+            // The AI only moves before the player, and a move rolls nothing.
+            // So the outcome is put on a stored line as the engine sends it.
+            const message = readDjangoJson(`
+import json
+from battle.models import Battle
+battle = Battle.objects.get(pk=${battleId})
+line = next(event for event in battle.pending_input_json["${key}"] if event["event_type"] == "info")
+line["payload"] = {"outcome": "misses"}
+battle.save(update_fields=["pending_input_json"])
+print("line " + json.dumps(line["message"]))
+`, 'line');
+            await adminPage.reload();
+            const { classic_outcomes: said } = rulingWords().battle_log;
+            const marked = soFar.locator('.event-info', {
+                has: adminPage.locator('.event-outcome.is-lost'),
+            });
+            await expect(marked).toHaveCount(1);
+            await expect(marked).toContainText(`${message} — ${said.misses[0]}`);
         });
 });

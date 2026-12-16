@@ -57,6 +57,7 @@ three turns this way.
 | The number to reach | [Base Target Number Matrix](../action-options/attack-rolls#base-target-number-matrix) |
 | What a shield adds to it | [Armour and Shields](../action-options/dex-adjustments#armour-and-shields) |
 | What Defend and Dodge add to it | [Defending and Dodging](../action-options/special-combat-situations#defending-and-dodging) |
+| What skill with a weapon adds to a Defend | [Weapon Parry](../action-options/special-combat-situations#weapon-parry) |
 | Criticals, fumbles and the fumble roll | [Natural Rolls](../action-options/attack-rolls#natural-rolls) |
 | Damage, and what armour stops | [Damage and Armour](../action-options/attack-rolls#damage-and-armour) |
 | Striking a figure that disengages | [Disengaging](../action-options/special-combat-situations#disengaging) |
@@ -65,11 +66,13 @@ three turns this way.
 
 | What you need | Where it is |
 | ------------- | ----------- |
+| What a long, medium or short weapon can do | [Weapon Length](../action-options/special-combat-situations#weapon-length) |
+| Getting inside a longer weapon, and the blow it costs | [Stepping Inside](../action-options/special-combat-situations#stepping-inside) |
 | Who may close with whom | [Hand-to-Hand Combat](../action-options/special-combat-situations#hand-to-hand-combat) |
 | Bare-handed damage | [Bare-Handed Damage by STR](../action-options/special-combat-situations#bare-handed-damage-by-str) |
 | Punches and kicks | [Unarmed Strikes](../action-options/hand-to-hand-and-grappling#unarmed-strikes) |
 | Seizing an enemy | [Initiating a Grapple](../action-options/hand-to-hand-and-grappling#initiating-a-grapple) |
-| What a held figure and its holder can do | [Being Grappled](../action-options/hand-to-hand-and-grappling#being-grappled) |
+| What a held figure and its holder can do, and what still guards the one held | [Being Grappled](../action-options/hand-to-hand-and-grappling#being-grappled) |
 | Breaking free | [Escaping](../action-options/hand-to-hand-and-grappling#escaping) |
 | Drawing a dagger | [Hand-to-Hand Combat options](../action-options#hand-to-hand-combat) |
 
@@ -82,6 +85,9 @@ three turns this way.
 | Which spells are aimed, and the roll | [Aiming a Spell](../../magic/casting-spells#aiming-a-spell) |
 | What to do if your target has fallen | [When Your Action Comes](../action-options#when-your-action-comes) |
 | Damage, healing and protection | [Spells in a Fight](../../magic/spell-descriptions#spells-in-a-fight) |
+| Healing or shielding a friend | [Heal and Shield on a Friend](../../magic/spell-descriptions#heal-and-shield-on-a-friend) |
+| Waking an unconscious friend | [Coming Round](../../characters/injury-thresholds-death#coming-round) |
+| Whom a Ball strikes, and where a miss lands | [The Ball](../../magic/spell-descriptions#the-ball) |
 | Casting without hands or words | [Spell Mastery](../../magic/spell-mastery) |
 | Putting more mana into a spell, or mana you do not have | [Push (Boosting)](../../magic/push-boosting) |
 | Stopping an enemy's spell | [Counterspell](../../magic/counterspell) |

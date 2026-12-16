@@ -29,25 +29,33 @@ Left as code, for stages 6 and 7 or because no rules file holds them yet:
 
 Of the engine's own numbers, those ``tarmar_engine`` holds as constants or
 computes are read from it, not typed (issue #167): the phases, the side,
-rear, hand-to-hand and Defend/Dodge bonuses, the thrown and missile range
-penalties, the Run and Sprint Fatigue, the slow walk's reach, the injury
-bands' edge and the survival save's dice (issue #168). The crits, fumbles
-and matrix are ``characters.combat``'s, and the casting dice, in the not-D&D
-section and beside the attribute check, are
-:data:`battle.magic_rules.CASTING_DICE`.
+rear, hand-to-hand and Defend/Dodge bonuses, Weapon Parry's, the thrown and
+missile range penalties, the aim roll's dice, how a Ball bursts and what Heal
+and Shield give (:func:`_render_aimed_and_shared_spells_fragment`), the Run
+and Sprint Fatigue, the slow walk's reach, the injury bands' edge and the
+survival save's dice (issue #168). The crits, fumbles
+and matrix are ``characters.combat``'s, and a completed working's dice are
+:data:`battle.magic_rules.CASTING_DICE`; the casting roll's are typed in the
+canon's own ``gm-prompt/magic.md``, which a test holds to that constant.
 """
 
 import functools
+import itertools
 import logging
 import re
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from types import MappingProxyType
 
-from tarmar_engine.combat_math import with_article
+from tarmar_engine.combat_math import (
+    WEAPON_PARRY_TN_MOST,
+    WEAPON_PARRY_TN_PER_LEVEL,
+    with_article,
+)
 from tarmar_engine.engine import PHASES, SURVIVAL_SAVE_DICE, WALK_SLOW_MAX
 from tarmar_engine.hexes import (
     DEFEND_DODGE_TN_BONUS,
+    DIRECTION_NAMES,
     HEXES_PER_MEGAHEX_STEP,
     HTH_TO_HIT_BONUS,
     RANGE_ZERO_TO_HIT,
@@ -78,7 +86,13 @@ from tarmar_engine.magic import (
 from tarmar_engine.movement import RUN_FATIGUE_COST, SPRINT_FATIGUE_COST
 from tarmar_engine.profile import TARMAR
 from tarmar_engine.reactions import SEVERE_INJURY_BAND_TOP
-from tarmar_engine.spells import SPELLS
+from tarmar_engine.spells import (
+    AIM_DICE,
+    DODGE_DEX_CHECK_PENALTY,
+    SPELLS,
+    MissBand,
+    Spell,
+)
 
 from battle.engine.state import BARE_HANDED_DAMAGE_TABLE
 from battle.magic_rules import CASTING_DICE, magic_rules, totals_in_words
@@ -90,9 +104,18 @@ from characters.combat import (
     SEVERE_CRIT_DAMAGE_ROLLS,
     attribute_bonus,
 )
-from characters.constants import CHARACTER_ATTRIBUTE_FIELDS
+from characters.constants import (
+    CHARACTER_ATTRIBUTE_FIELDS,
+    MINOR_INJURY_ROLL_PENALTY,
+    SEVERE_INJURY_ROLL_PENALTY,
+)
 from characters.dice import format_height, roll_expression, roll_expression_record
-from characters.equipment import combine_movement_restrictions, list_gaits
+from characters.equipment import (
+    MOUNTED_ONLY_NOTE,
+    combine_movement_restrictions,
+    is_mounted_only,
+    list_gaits,
+)
 from characters.equipment_rules import (
     EncumbranceLevel,
     GaitRules,
@@ -195,6 +218,12 @@ def _render_fumble_fragment(table: tuple[tuple[int, str, str, str], ...]) -> str
         detail = f" ({effect.lower()})" if effect else ""
         bands.append(f"{span} {label.lower()}{detail}")
         low = threshold + 1
+    with_no_weapon = table[0][2].lower()
+    drop_weapon = _span_text(table[0][0] + 1, table[1][0])
+    bands.append(
+        f"with no weapon in hand, or for a beast, {with_no_weapon} on any number "
+        f"(a grapple attempt: prone on {drop_weapon})"
+    )
     return "; ".join(bands)
 
 
@@ -236,9 +265,7 @@ def _render_attribute_ladder_fragment() -> str:
         "Attribute ladder (STR and DEX in combat; skill checks, survival rolls "
         "and movement use the modifier table under Attributes): "
         + ", ".join(bands)
-        + ", rising 1 every 2 points above that. It gives the DEX to-hit "
-        "bonus, the defender's dodge, the initiative modifier and the STR "
-        "damage bonus.\n"
+        + ", rising 1 every 2 points above that.\n"
     )
 
 
@@ -298,54 +325,6 @@ def _render_bare_handed_fragment() -> str:
     return "Bare-handed damage by STR: " + "; ".join(bands) + "."
 
 
-def _render_roll_under_fragment() -> str:
-    """The roll-under checks beside the attack roll, in the combat section (#68).
-
-    The attribute check's dice are the canon's ``attribute_check``
-    (``skill-rules.json``). The rest are the engine's, not yet a canon's
-    (stages 6 and 7 of rules-as-data): the saves' are the survival save's
-    (:data:`tarmar_engine.engine.SURVIVAL_SAVE_DICE`) and the blocked
-    retreat's (the Tarmar profile's ``retreat.blocked_save_dice``), the
-    spells' :data:`tarmar_engine.engine.CASTING_DICE` (issue #168). Rolls on
-    the same dice are said together, and when every one agrees they are said
-    once: "attribute checks, saves, and spells still roll 3d6 ≤ attribute."
-    """
-    retreat_dice = TARMAR.retreat.blocked_save_dice
-    saves: tuple[tuple[str, str], ...] = (
-        (("saves", SURVIVAL_SAVE_DICE),)
-        if SURVIVAL_SAVE_DICE == retreat_dice
-        else (
-            ("survival saves", SURVIVAL_SAVE_DICE),
-            ("blocked-retreat saves", retreat_dice),
-        )
-    )
-    rolls = (
-        ("attribute checks", skill_rules().attribute_check.dice),
-        *saves,
-        ("spells", CASTING_DICE),
-    )
-    names_by_dice: dict[str, list[str]] = {}
-    for name, dice in rolls:
-        names_by_dice.setdefault(dice, []).append(name)
-    phrases = [
-        (listed_in_words(names, and_word=PROMPT_AND_WORD, serial_comma=True), dice)
-        for dice, names in names_by_dice.items()
-    ]
-    if len(phrases) == 1:
-        ((names, dice),) = phrases
-        return f"{names} still roll {dice} ≤ attribute."
-    (first_names, first_dice), *rest = phrases
-    return (
-        "; ".join(
-            [
-                f"{first_names} roll {first_dice} ≤ attribute",
-                *(f"{names} {dice} ≤ attribute" for names, dice in rest),
-            ]
-        )
-        + "."
-    )
-
-
 def _render_checks_fragment() -> str:
     """The attribute and skill checks' dice and naturals, from the canon (#68).
 
@@ -360,8 +339,7 @@ def _render_checks_fragment() -> str:
         f"{skill_check.dice} + the governing attribute's modifier + the skill "
         f"level against a difficulty the GM sets; a natural "
         f"{skill_check.natural_success} always succeeds and a natural "
-        f"{skill_check.natural_failure} always fails (the skills glossary is "
-        "the source)."
+        f"{skill_check.natural_failure} always fails."
     )
 
 
@@ -434,13 +412,9 @@ SECTION_PHILOSOPHY = (
     "## Design Philosophy\n"
     "- Storytelling-first: narrative, puzzle-solving, and player agency "
     "matter most\n"
-    "- Freeform character development: no classes, no required skill trees. "
-    "Anyone can attempt anything; skill helps but doesn't guarantee success\n"
     "- No endgame: a beggar surviving on the streets is as valid as a "
     "dragon-slaying hero. Success is defined by the players\n"
-    "- Lightweight mechanics: favor generalizations over special cases\n"
-    "- Hidden mechanics: not all rules are transparent to players; some can "
-    "be discovered through experimentation"
+    "- Lightweight mechanics: favor generalizations over special cases"
 )
 
 SECTION_NOT_DND = (
@@ -448,8 +422,8 @@ SECTION_NOT_DND = (
     "Tarmar has its own unique mechanics. NEVER use D&D concepts:\n"
     "- NO races with mechanical traits (no Tiefling, Elf, Dwarf racial "
     "abilities). Peoples exist in the world; they carry no stat blocks\n"
-    "- NO classes (no Rogue, Fighter, Wizard). Characters are defined by "
-    "attributes and learned skills\n"
+    "- NO classes (no Rogue, Fighter, Wizard) or required skill trees. Characters "
+    "are defined by attributes and learned skills\n"
     "- NO proficiency bonus, advantage/disadvantage, or D&D saving throws "
     "and ability checks: Tarmar's checks are its own, below\n"
     "- NO hit points — Tarmar uses Fatigue and Body pools\n"
@@ -458,15 +432,9 @@ SECTION_NOT_DND = (
     "stops fixed damage amounts\n"
     "- NO skill proficiencies — anyone can attempt anything, skill level "
     "adjusts difficulty\n"
-    "- NO cantrips, no D&D spell levels — Tarmar spells cost mana equal to "
-    f"spell level and are cast with {CASTING_DICE} ≤ INT or WIS\n"
+    "- NO cantrips, no D&D spell levels\n"
     "Use ONLY the Tarmar mechanics described below."
 )
-
-
-#: The mage who is not the caster and anchors another's Runaway, as the core
-#: section and the Runaway subsection both name them (#150).
-_HELPER_MAGE = "third-party mage"
 
 
 def _roll_under(rule: RollUnderRule) -> str:
@@ -478,30 +446,38 @@ def _roll_under(rule: RollUnderRule) -> str:
     return f"{rule.dice} ≤ {rule.attribute}"
 
 
-def _render_anchor_fragment(runaway: RunawayRules | None) -> str:
-    """The Runaway's Anchor rolls, after the attributes they read (#150).
+def render_injury_rolls(runaway: RunawayRules | None) -> str:
+    """Which rolls being hurt counts against, and which not (#372, ruling D11).
 
-    The canon's ``runaway.self_anchor`` and ``helper_anchor``
-    (``magic-rules.json``), as the battle board rolls them, the default
-    canon's being " During a Runaway the caster's Anchor roll is 3d6 ≤ WIS
-    and a third-party mage's is 2d10 ≤ INT." "" when the canon has no
-    Runaway rules.
+    The list on injury-thresholds-death.md in short, to which
+    characters/tests/test_injury_table_words.py holds it. The sheet's short
+    form is a Django setting (``config/characters-refusals.toml``), and the
+    command-line Games Master builds this prompt with no settings.
 
     Args:
-        runaway: The canon's Runaway rules, or ``None``.
+        runaway: The canon's Runaway rules, or ``None``, when no roll is an
+            Anchor Roll.
     """
-    if runaway is None:
-        return ""
-    own_roll = _roll_under(runaway.self_anchor)
-    helper_roll = _roll_under(runaway.helper_anchor)
-    if own_roll == helper_roll:
-        return (
-            f" During a {_RUNAWAY} an Anchor roll is {own_roll}, the caster's or "
-            f"a {_HELPER_MAGE}'s."
-        )
+    anchor = "the Anchor Roll, " if runaway is not None else ""
+    missed_bursts = dict.fromkeys(
+        f"the {spell.burst.scatter_dice} for which way a missed "
+        f"{_spell_kind(spell)} goes"
+        for spell in SPELLS.values()
+        if spell.burst is not None
+    )
+    uncounted = [
+        "damage",
+        "healing",
+        "the 1d6 on a fumble",
+        *missed_bursts,
+        "a survival save",
+    ]
     return (
-        f" During a {_RUNAWAY} the caster's Anchor roll is {own_roll} and a "
-        f"{_HELPER_MAGE}'s is {helper_roll}."
+        "Being hurt counts against initiative, attacks, grapples, breaking free "
+        "of a hold, drawing a dagger in hand-to-hand or disengaging from it, "
+        f"casting and aiming spells, {anchor}keeping your feet when pushed, and "
+        "skill and attribute checks. It doesn't count against "
+        f"{listed_in_words(uncounted, and_word=PROMPT_OR_WORD)}."
     )
 
 
@@ -519,10 +495,15 @@ def section_core() -> str:
     the process.
     """
     fatigue_roll = character_rules().fatigue_roll
+    runaway = magic_rules().runaway
+    wakes_unless = (
+        f", unless a {_RUNAWAY} emptied its mana and it is still at 0"
+        if runaway
+        else ""
+    )
     return (
         "## Core Resolution Mechanic\n"
-        f"{_render_checks_fragment()} Only combat attacks use a d20 (see "
-        "Combat).\n\n"
+        f"{_render_checks_fragment()} Only combat attacks use a d20.\n\n"
         "### Attributes\n"
         "Six core attributes: STR, DEX, INT, WIS, CON, CHR — "
         f"{_render_attribute_dice_fragment()}\n"
@@ -531,38 +512,37 @@ def section_core() -> str:
         "weight from STR use the base score.\n"
         "STR governs weapon requirements, the STR bonus armed blows add to "
         "damage, and bare-handed damage; DEX governs to-hit, dodge, "
-        "initiative, action order, a dagger's or rapier's damage when its "
-        "ladder value beats STR's, and avoiding falls; INT governs perception, "
+        "initiative, action order and avoiding falls; INT governs perception, "
         "learning, and most casting rolls; WIS governs insight, judgment, "
         "persuasion, and some casting rolls; CHR governs influence, morale, and "
         "leadership; CON governs endurance, the pools, and survival saves."
-        f"{_render_anchor_fragment(magic_rules().runaway)}\n"
+        "\n"
         "Secondary: Appearance (1d6: 1=pretty, 6=ugly), "
         f"{_render_height_and_weight_fragment()}\n\n"
         "### Derived Pools\n"
         f"- Fatigue = {fatigue_roll.formula(fatigue_roll.dice)}. Normal hits "
-        "reduce Fatigue only. At 0 = unconscious.\n"
-        "- Body = 2/3 × Fatigue (round up). Severe critical hits (a confirmed "
-        "natural 20) reduce Fatigue AND Body. At 0 = unconscious.\n"
+        "reduce Fatigue only.\n"
+        "- Body = 2/3 × Fatigue (round up).\n"
         "- Mana Pool = the Spell Points earned through the Magic skill track. It "
         "starts at 0, grows only as the character trains, and is NOT rolled at "
         "creation and NOT secret: the player always knows their exact Pool. Mana "
         "is separate from every attribute. Skill points never convert into mana; "
         "a Game Master may grant mana. Mana a fight spends stays spent until a "
-        "Game Master restores it.\n"
-        "- Physical = ceil((STR + DEX + CON) / 2) and Mental = ceil((WIS + INT + "
-        "CHR) / 2) are sheet read-outs, not pools.\n\n"
+        "Game Master restores it.\n\n"
         "### Injury Thresholds (apply to Fatigue and Body, whichever is worse)\n"
-        f"- Down to 1/2 (but above {SEVERE_INJURY_BAND_TOP}): −1 to all rolls\n"
-        f"- Between 1 and {SEVERE_INJURY_BAND_TOP}: −2 to all rolls\n"
-        "- 0: unconscious\n"
+        f"- Down to 1/2 (but above {SEVERE_INJURY_BAND_TOP}): "
+        f"{signed(MINOR_INJURY_ROLL_PENALTY)} to most rolls\n"
+        f"- Between 1 and {SEVERE_INJURY_BAND_TOP}: "
+        f"{signed(SEVERE_INJURY_ROLL_PENALTY)} to most rolls\n"
+        f"- {render_injury_rolls(runaway)}\n"
+        "- 0: unconscious. Healing wakes the figure once Fatigue and Body are both "
+        f"above 0{wakes_unless}. It wakes prone and acts from the next turn\n"
         "- Negative 1/2 of starting value: survival save each turn "
         f"({SURVIVAL_SAVE_DICE} ≤ CON)\n"
-        "- Negative full starting value: saves continue, penalised by how far "
+        "- Negative full starting value: the save is penalised by how far "
         "past that threshold the pool has gone (at −35 on a starting 30, roll "
         f"{SURVIVAL_SAVE_DICE} ≤ CON − 5)\n"
-        "Saves continue each turn until the character is healed above the "
-        "threshold or fails one and dies."
+        "A failed save is death; healing above the threshold ends the saves."
     )
 
 
@@ -682,25 +662,20 @@ def _render_levels_fragment() -> str:
     """The experience ladder and its skill-point rates, from the canon (#70).
 
     The ladder the skills code reads (``skill-rules.json``'s
-    ``experience_levels``), written out rather than typed: each level's XP,
-    then the XP per skill point on the climb to each level, the top rate
+    ``experience_levels``), written out rather than typed: the XP that reaches
+    each level and the XP per skill point on the climb to it, the top rate
     carrying on past the top (prior-experience.md, issue #656).
     """
-    experience = skill_rules().experience
+    first, *rest = skill_rules().experience.levels
+    top = rest[-1]
     levels = ", ".join(
-        f"Level {rung.level} = {rung.minimum_xp:,}"
-        + (" XP" if rung is experience.levels[0] else "")
-        for rung in experience.levels
+        f"{rung.level} ({rung.minimum_xp:,}; {rung.xp_per_skill_point:,})"
+        for rung in rest
     )
-    rates = ", ".join(
-        f"every {rung.xp_per_skill_point:,} XP to level {rung.level}"
-        for rung in experience.levels[1:]
-    )
-    top = experience.levels[-1]
     return (
-        f"{levels}. Skill points accrue at regular XP intervals on the climb "
-        f"to each level ({rates}), and the level-{top.level} rate keeps running "
-        f"past {top.minimum_xp:,} XP."
+        f"Each level after {first.level} (XP that "
+        f"reaches it; XP per skill point on the way): {levels}. The last "
+        f"rate runs on past {top.minimum_xp:,} XP."
     )
 
 
@@ -716,14 +691,12 @@ def section_character_creation() -> str:
     """
     rules = character_rules()
     return (
-        "## Character Creation\n1. Core Attributes "
-        f"({rules.attribute_roll.dice} each or "
-        f"{rules.attributes.point_buy.total} points). "
-        "Rolled attributes are rolled for the player, never by the player, and an "
+        "## Character Creation\n1. Core Attributes. Rolled attributes are rolled for "
+        "the player, never by the player, and an "
         "attribute number only ever comes from those dice or from a value the Game "
         "Master stated.\n"
         f"2. The {rules.fatigue_roll.dice} Fatigue roll is made as the character "
-        "is made; Fatigue and Body follow the attributes. Mana Pool starts at 0\n"
+        "is made\n"
         f"3. Background: Provenance ({_render_provenance_fragment()}), Location "
         f"({_render_origin_choices(rules)}), Wealth ({'/'.join(rules.wealth.labels)}), "
         "rolled for the player when the character is made, "
@@ -743,28 +716,16 @@ def section_character_creation() -> str:
         "4. Optional Prior Experience, bought a year at a time from age "
         f"{rules.age.starting}: each "
         "year requires a survival roll (death possible), gives a skill from the "
-        "track table (roll 1d20 for the position), XP based on track, money "
-        "based on skill level, and ages the character (eventually with "
-        "penalties). A run of years stops the moment a survival roll fails.\n\n"
+        "track table (roll 1d20 for the position), and ages the character "
+        "(eventually with penalties). A run of years stops the moment a survival "
+        "roll fails.\n\n"
         "### Experience Tracks\n"
-        f"{_render_tracks_fragment()} — each with different survival "
-        "thresholds, money/year, and its own 20-entry skill list. Rolling a "
+        f"{_render_tracks_fragment()}. Each has its own survival target, pay "
+        "(a rate times skill level) and 20-entry skill list. Rolling a "
         "skill you already have gives +1 toward its next level. "
         f"{_render_weapon_lead_fragment()}{TRACK_YIELDS_SENTENCE}\n\n"
         "### Levels and Skill Points\n"
         f"{_render_levels_fragment()}"
-    )
-
-
-def _render_shield_bonus_fragment() -> str:
-    """Each shield's bonus to the Target Number: "+1 small, +2 large, ..." (#68).
-
-    The canon catalog's shields (``equipment.json``), named as the TN
-    formula names them: lower case, without "Shield".
-    """
-    return ", ".join(
-        f"{signed(shield.shield_bonus)} {shield.name.removesuffix(' Shield').lower()}"
-        for shield in equipment_catalog().shields.values()
     )
 
 
@@ -837,12 +798,10 @@ def _render_encumbrance_fragment() -> str:
 #: adds or renames has no entry here and fails the prompt's build.
 _PHASE_DUTIES: Mapping[str, str] = MappingProxyType(
     {
-        "Initiative": "1d6 + adjDEX per combatant, rerolled every turn, acting in "
-        "descending total (ties: higher adjDEX)",
-        "Renew Spells": "DEX+INT+WIS order, pay mana for continuing spells; "
-        "unrenewed spells end at once",
-        "Initial Movement": "initiative order; move or yield; movement stops on "
-        "engagement",
+        "Initiative": "1d6 + adjDEX's value on the attribute ladder, rerolled "
+        "every turn, acting in descending total (ties: higher adjDEX)",
+        "Renew Spells": "DEX+INT+WIS order, pay mana for continuing spells",
+        "Initial Movement": "initiative order; move or yield",
         "Final Movement": "those who yielded now move",
         "Actions": "adjusted DEX order (high to low)",
         "Forced Retreat": "those who dealt physical hits and took none push "
@@ -965,6 +924,110 @@ def _render_missile_range_fragment() -> str:
     return f"Missiles: {', '.join(spans)}, then {signed(step)} per further {further}."
 
 
+def _render_miss_bands(bands: tuple[MissBand, ...]) -> str:
+    """How far a missed burst goes, a line to each band of how much the roll
+    missed by: "- Missed by 1 to 3: 1 hex away"."""
+    spans = [
+        str(band.missed_by)
+        if following.missed_by == band.missed_by + 1
+        else f"{band.missed_by} to {following.missed_by - 1}"
+        for band, following in itertools.pairwise(bands)
+    ] + [f"{bands[-1].missed_by} or more"]
+    return "\n".join(
+        f"- Missed by {span}: {_hexes(band.hexes)} away"
+        for span, band in zip(spans, bands, strict=True)
+    )
+
+
+def _spell_kind(spell: Spell) -> str:
+    """What a spell is, whatever its element: "Ball" of a Fire Ball. Every
+    element's is one rung of the same ladder, alike in all its numbers."""
+    return spell.name.split()[-1]
+
+
+def _render_spell_damage(*, aimed: bool) -> str:
+    """The damage of each kind of spell that is aimed, or of each that isn't:
+    "Missile 1d6, Ball 2d6, Bolt 3d6", from the engine's spells (#372)."""
+    return ", ".join(
+        dict.fromkeys(
+            f"{_spell_kind(spell)} {spell.damage}"
+            + ("" if aimed else f" to {spell.damage_pool.title()}")
+            for spell in SPELLS.values()
+            if spell.damage and not spell.heals and spell.targeted is aimed
+        )
+    )
+
+
+def _render_bursts() -> str:
+    """Each kind of spell that strikes an area, from the engine's spells (#368)."""
+    bursts = {
+        _spell_kind(spell): spell.burst
+        for spell in SPELLS.values()
+        if spell.burst is not None
+    }
+    directions = ", ".join(
+        f"{face} {direction}" for face, direction in enumerate(DIRECTION_NAMES, 1)
+    )
+    return " ".join(
+        f"A {kind} bursts where it lands, hit or miss. Its damage is rolled once: "
+        "everyone in that hex takes it, friends and the caster too, and everyone in "
+        f"the hexes around it{_burst_reach(burst.edge_radius)} takes "
+        f"1/{burst.edge_divisor}, rounded down. If the aim roll misses, it lands "
+        "off its mark:\n"
+        f"{_render_miss_bands(burst.miss_bands)}\n"
+        f"Then roll {burst.scatter_dice} for the direction: {directions}."
+        for kind, burst in bursts.items()
+    )
+
+
+def _render_plain_misses() -> str:
+    """What a spell aimed at a hex does on a miss when it doesn't burst: "A
+    Missile or Bolt that misses strikes nobody. "."""
+    kinds = dict.fromkeys(
+        _spell_kind(spell)
+        for spell in SPELLS.values()
+        if spell.targeted and spell.burst is None
+    )
+    if not kinds:
+        return ""
+    named = listed_in_words(list(kinds), and_word=PROMPT_OR_WORD)
+    return f"A {named} that misses strikes nobody. "
+
+
+def _burst_reach(radius: int) -> str:
+    """How far "the hexes around it" go, said only past the first ring."""
+    return "" if radius == 1 else f", out to {_hexes(radius)},"
+
+
+def _render_aimed_and_shared_spells_fragment() -> str:
+    """Where a spell may be aimed, what a burst strikes, and Heal and Shield on
+    a friend (#365, #368, #372), with every number the engine's.
+
+    In the combat section and not the canon's magic section: the engine plays
+    them, the same under every canon.
+    """
+    shield, heal = SPELLS["shield"], SPELLS["heal"]
+    return (
+        "### Aimed Spells, Heal and Shield\n"
+        f"The spells {_render_spell_damage(aimed=True)}: to Fatigue, less each "
+        "target's stops. "
+        f"Aimed, {AIM_DICE} ≤ the caster's DEX, at an enemy or any hex, they strike "
+        "whoever is there when they land, friend or foe. "
+        f"{_render_bursts()} {_render_plain_misses()}"
+        f"The spells {_render_spell_damage(aimed=False)}: no aim roll, and armour is "
+        "no help. These and True Magic workings go at a figure, never at a hex.\n"
+        f"{heal.name} and {shield.name} go on the caster or a friend in an "
+        "adjacent hex, conscious or not; if the friend has died or moved away by "
+        "then, the action is lost but no mana is spent. If the caster falls "
+        f"unconscious or dies, a {shield.name} on a friend ends at once, even in the "
+        "middle of a turn. "
+        f"{heal.name}: {heal.damage} Fatigue, and {heal.body_when_strong} Body too "
+        "on a casting roll that is strong or better. "
+        f"{shield.name}: {signed(shield.tn_bonus)} TN, and {shield.aim_penalty} off "
+        "the DEX a spell is aimed at its wearer with."
+    )
+
+
 @derived_from_rules
 @functools.cache
 def section_combat() -> str:
@@ -981,20 +1044,17 @@ def section_combat() -> str:
     """
     return (
         "## Combat System\n"
-        "Hex-based tactical combat. Hex = 5 feet; each movement phase is about "
-        "5 seconds. Megahex = 7 hexes (1 centre + 6 around it), used for missile "
-        "range. Each figure faces one hex side: physical attacks go only into "
-        "your front hexes; spells reach your own hex, adjacent hexes, or any hex "
-        "in front; prone or crawling figures count every hex as rear. A one-hex "
-        "figure is engaged when it stands in an armed enemy's front hex, and "
-        "figures stop moving the moment they are engaged.\n\n"
+        "Hex = 5 feet; each movement phase is about "
+        "5 seconds. Megahex = 7 hexes (1 centre + 6 around it). Each figure "
+        "faces one hex side: physical attacks go only into your front hexes, and "
+        "spells you don't aim reach your own hex, adjacent hexes or any hex "
+        "in front; turning to face your target is free. Prone or crawling figures count every hex as rear. A one-hex figure is engaged "
+        "when it stands in an armed enemy's front hex, and figures stop moving the "
+        "moment they are engaged.\n\n"
         f"{_render_turn_sequence_fragment()}"
         "### Attack Rolls (d20 roll-over)\n"
-        "Attacks are d20 ROLL-OVER: roll d20 + to-hit bonus; HIT if it reaches "
-        "the target's Target Number (TN). (Only combat attacks use d20 — skill "
-        f"checks roll {skill_rules().skill_check.dice} + attribute modifier + "
-        "skill level against the GM's "
-        f"difficulty; {_render_roll_under_fragment()})\n"
+        "Roll d20 + to-hit bonus; HIT if it reaches "
+        "the target's Target Number (TN).\n"
         + _render_crit_fragment(CRIT_DAMAGE_ROLLS, SEVERE_CRIT_DAMAGE_ROLLS)
         + "Natural 1 = auto-miss + fumble — roll 1d6: "
         + _render_fumble_fragment(FUMBLE_TABLE)
@@ -1003,37 +1063,30 @@ def section_combat() -> str:
         + "To-hit bonus = DEX combat mod (combat DEX on the ladder) + weapon "
         "skill + STR-fit penalty + situational mods.\n"
         "Weapon skill: taken for ONE specific weapon and worth +1 per skill level "
-        "with it, with NO cap on level or bonus (level 3 = +3, level 8 = +8). With "
+        "with it, with NO cap on level or bonus. With "
         "another weapon of the SAME class, it is worth half the level rounded down "
-        "(level 3 = +1); with a weapon of any other class, nothing. Levels cost "
-        "1/2/3/… more points each, so level N costs N(N+1)/2 points in total "
-        "(1, 3, 6, 10, 15, 21…).\n"
+        "(level 3 = +1); with a weapon of any other class, nothing. "
+        "Raising it to level N costs N skill points, N(N+1)/2 in total.\n"
         "STR-fit: you MAY wield a weapon under its STR requirement, but take −1 to "
         "hit per point of STR shortfall.\n"
-        "TN = base (weapon-class × armour-tier matrix below) + shield "
-        f"({_render_shield_bonus_fragment()}) + defender dodge (the "
+        "TN = base (weapon-class × armour-tier matrix below) + the shield's "
+        "TN bonus (under Equipment) + defender dodge (the "
         "defender's combat DEX on the ladder, minimum 0).\n"
         + _render_matrix_fragment(MATRIX, ARMOUR_TIERS)
-        + "Classes: Piercing=dagger/rapier; Striking=most 1H swords, axes, "
-        "maces; Thrusting=spears/trident; Heavy Striking=2H swords, great "
-        "hammer, battle axe; Heavy Thrusting=halberd/pike/lance; Missile split "
-        "bow vs crossbow; Flexible=whip/net/lasso/bola.\n"
-        "Damage on a hit = weapon dice + damage mod + STR bonus − armour stops "
-        "(min 0). STR bonus = STR on the ladder, a penalty for a weak arm; a "
+        + "Damage on a hit = weapon dice + damage mod + STR bonus − armour stops "
+        "(min 0). STR bonus = STR on the ladder; a "
         "Piercing weapon (dagger, rapier) adds the larger of the STR and "
         "combat DEX values instead; a crossbow adds nothing; bare hands add "
         "no bonus (they roll their own STR table), and neither do a beast's "
         "natural attacks. On a critical the damage mod and the STR bonus are added "
-        "once; only the dice repeat. HYBRID "
+        "once. HYBRID "
         "armour: a Heavy Striking/Heavy Thrusting weapon vs Heavy armour ignores "
-        "HALF the stops. Armour both raises TN (matrix) AND stops damage.\n\n"
+        "HALF the stops.\n\n"
         "### Situational Modifiers (cumulative; add to the attacker's d20)\n"
         f"Side hex {signed(SIDE_HEX_BONUS)}; rear hex "
         f"{signed(REAR_HEX_BONUS)}; pole weapon vs charging "
         "opponent +2; crossbow fired prone +1; waiting for an opening +1 (one "
-        "turn) or +2 (two or more); hand-to-hand "
-        f"{signed(HTH_TO_HIT_BONUS)} for both, with bare hands or "
-        "a dagger. Target invisible "
+        "turn) or +2 (two or more). Target invisible "
         "−6; target in a "
         "shadow hex −4; one-hex target in flight −4; giant snake −3; multi-hex "
         "target in flight −1. Attacker in shadow or firing through it −6; "
@@ -1041,8 +1094,7 @@ def section_combat() -> str:
         "hexes −4; standing in fire, on a body, or moving over broken ground −2. "
         "Thrown weapons "
         f"{signed(thrown_range_penalty(1))} per hex of range. "
-        f"{_render_missile_range_fragment()} (Armour is NOT a flat "
-        "modifier — it sets the base TN via the matrix.)\n\n"
+        f"{_render_missile_range_fragment()}\n\n"
         "### Movement Speeds\n"
         "Movement modifier = CON mod + STR mod + DEX mod. Sprint 18+mod hexes "
         f"({SPRINT_FATIGUE_COST} Fatigue/turn, no action); Run 12+mod "
@@ -1055,55 +1107,57 @@ def section_combat() -> str:
         "### Encumbrance (weight carried vs STR, in lbs)\n"
         f"{_render_encumbrance_fragment()}\n\n"
         "### Defending, Dodging, Disengaging, Hand-to-Hand\n"
-        "Spending the action to Dodge (disengaged, vs missiles and thrown) or "
-        "Defend (engaged, vs melee) adds "
-        f"{signed(DEFEND_DODGE_TN_BONUS)} to your own Target Number "
-        "for the "
-        "rest of the turn. Disengaging from an engaged enemy: shift one hex or "
-        "stand still during movement, or move one hex instead of attacking; a "
-        "faster enemy (higher adjDEX) still strikes, a slower one attacks at a "
-        "penalty equal to the adjDEX difference. That attack is an ordinary "
-        "melee attack even from an enemy in hand-to-hand with another figure, "
-        "since the one stepping away is no longer beside it: no range-zero "
-        "penalty and no hand-to-hand bonus. Leaving hand-to-hand: 4d6 ≤ "
-        "DEX to stand and step to an adjacent empty hex. Hand-to-hand lasts "
-        "only while the two "
-        "figures stand side by side: whatever moves them apart ends it. A "
-        "figure may enter an "
-        "enemy's hex for hand-to-hand if the enemy has a back to the wall, is "
-        "down, prone or kneeling, has the lower movement modifier, is attacked "
-        "from the rear, or agrees; both then get "
-        f"{signed(HTH_TO_HIT_BONUS)} to hit with bare hands or a "
-        "dagger. Hand-to-hand, entering it or striking in it (CHARGE ATTACK "
-        "(HTH) is a strike, not a grapple), needs hands free or a dagger in "
-        "hand: a figure holding another weapon drops it (free, the same turn) "
-        "or sheathes it with SHEATHE WEAPON (which keeps the weapon but takes "
-        "its action for the turn; a held figure is not offered it). Casting a "
-        "spell in hand-to-hand with a weapon in hand drops the weapon, free, "
-        "and casts, unless the spell needs no gestures. A held figure that "
-        "strikes back with a weapon other than a dagger in hand drops it, free, "
-        "and strikes bare-handed. A figure that keeps a weapon other than a "
-        "dagger, with an enemy in hand-to-hand with it, makes a melee attack "
-        "with that weapon at range zero, "
-        f"{signed(RANGE_ZERO_TO_HIT)} to hit and without the "
-        "hand-to-hand bonus; a figure held in a grapple cannot. When an enemy "
-        "comes into hand-to-hand with a figure: a melee attack the figure chose "
-        "before, with a weapon other than a dagger, is made at range zero; a "
-        "missile shot it chose (MISSILE ATTACK with a bow, sling, crossbow or "
-        "thrown weapon, or ONE LAST SHOT) is refused and its turn lost; a "
-        "DISENGAGE it chose (moving one hex instead of attacking) is made as "
-        "leaving hand-to-hand, with that roll, and on a failure the figure "
-        "stays in close; and a "
-        "weapon it chose to ready, change or pick up is still readied, and on "
-        "later turns, if it is not a dagger, it may make a melee attack with it "
-        "at range zero or drop it, free. A dagger strikes with the hand-to-hand "
-        "bonus. "
+        "As your action, Dodge (disengaged, vs missiles and thrown) or Defend "
+        f"(engaged, vs melee) adds {signed(DEFEND_DODGE_TN_BONUS)} to your own TN "
+        "for the rest of the turn. A Dodge also takes "
+        f"{DODGE_DEX_CHECK_PENALTY} off the DEX a spell is aimed at you with; a "
+        "Defend with a melee weapon in hand adds a "
+        f"further {signed(WEAPON_PARRY_TN_PER_LEVEL)} a level of Weapon Parry, up to "
+        f"{signed(WEAPON_PARRY_TN_MOST)} more.\n"
+        "Disengaging: shift one hex or stand still during "
+        "movement, or move one hex instead of attacking; a faster enemy (higher "
+        "adjDEX) still strikes, a slower one attacks at a penalty equal to the "
+        "adjDEX difference. That attack is an ordinary melee attack "
+        f"(no {signed(RANGE_ZERO_TO_HIT)}, no {signed(HTH_TO_HIT_BONUS)}) even from "
+        "an enemy in hand-to-hand with another figure, who can't make it with a "
+        "long weapon. Leaving hand-to-hand: 4d6 ≤ DEX to stand and step to an "
+        "adjacent empty hex.\n"
+        "Hand-to-hand is with an enemy beside you, each in its own hex, until "
+        "anything moves you apart. A figure may enter it if the enemy has a back "
+        "to the wall, is down, prone or kneeling, has the lower movement modifier, "
+        "is attacked from the rear, or agrees. Or it may STEP INSIDE a weapon "
+        "longer than its own (not a beast, nor a weapon with no length, such as a "
+        "bow), as its action and with no attack, keeping its weapon: the enemy "
+        "makes a free attack first (one a turn), unless down, held, in "
+        "hand-to-hand already or not facing it; if that attack does any damage, "
+        "the figure stays outside.\n"
+        "In hand-to-hand a weapon's length decides. Short, or bare hands: "
+        f"{signed(HTH_TO_HIT_BONUS)} to hit. Medium: {signed(RANGE_ZERO_TO_HIT)} to hit, "
+        "and the figure keeps it. Long: it can't strike anyone or parry. A figure "
+        "holding a medium or long weapon drops it, free, the same turn, to enter or "
+        "grapple (ATTEMPT HTH), to CHARGE ATTACK (HTH), which is a strike and not a "
+        f"grapple, or to strike bare-handed at {signed(HTH_TO_HIT_BONUS)} once "
+        "inside. SHEATHE WEAPON keeps it but "
+        "takes the action. Casting in hand-to-hand drops a weapon too, "
+        "unless the spell needs no gestures. If an enemy gets inside before your "
+        "action, a missile shot or a long weapon's attack you chose is lost, a "
+        "DISENGAGE becomes leaving hand-to-hand, and a weapon you chose to ready, "
+        "change or pick up is still readied.\n"
+        "A figure held in a grapple may only struggle free (4d6 ≤ DEX), strike back "
+        "(with a short weapon, or dropping another, free, and bare-handed), hold "
+        "still, or cast a spell that needs no gestures and no words. A shield, "
+        "Dodge or Defend gives it nothing; a Squeeze, its captor's bare-handed "
+        "strike, also ignores its "
+        "DEX dodge, the Shield spell and Blur, but not its armour. "
         f"{_render_bare_handed_fragment()}\n\n"
+        f"{_render_aimed_and_shared_spells_fragment()}\n\n"
         "### Forced Retreat\n"
         "If you dealt physical hits and took none: push the enemy back 1 hex in "
         "any direction, then choose to advance into the vacated hex or stand "
         "still. No retreat hex = the enemy rolls "
-        f"{TARMAR.retreat.blocked_save_dice} ≤ DEX or falls."
+        f"{TARMAR.retreat.blocked_save_dice} ≤ DEX or falls. The two figures of a "
+        "grapple neither force nor suffer a retreat until the turn "
+        "after the hold ends."
     )
 
 
@@ -1770,7 +1824,7 @@ def render_runaway(rules: MagicRules) -> str:
             f"{pool} instead; {_runaway_death_line(runaway, pool)}.",
             f"Anchor: the conscious caster rolls {_roll_under(runaway.self_anchor)} "
             "each turn to regain control.",
-            f"A {_HELPER_MAGE} may intervene by investing {helper_cost} and "
+            f"A third-party mage may intervene by investing {helper_cost} and "
             f"rolling {_roll_under(runaway.helper_anchor)} — {helper_failure}.",
             "Survivors often bear marks: white streaks in the hair, strange "
             "scars, a haunted look.",
@@ -2154,22 +2208,25 @@ def section_magic() -> str:
 
 
 def _render_weapon(weapon: Weapon) -> str:
-    """One weapon as the list gives it: "Dagger 1d6−1 (—, Piercing, may be thrown)".
+    """One weapon as the list gives it: "Dagger 1d6−1 (—, Piercing, short, may be
+    thrown)".
 
     Its name, damage (with the prompt's minus sign), Strength requirement
-    ("—" for none), class, second class, whether it may be thrown, and the
-    pages' note on it, all from the catalog (#68).
+    ("—" for none), class, length (#369; none for a missile weapon, or under a
+    canon that gives none), whether it takes both hands, whether it may be
+    thrown, and the pages' note on it, all from the catalog (#68). Its class
+    is the one it has thrown or not (Spencer's ruling D8, #372), so the
+    catalog's ``alt_class`` is not said.
     """
     damage = weapon.damage.replace("-", "−") if weapon.damage else "—"
-    weapon_classes = " or ".join(
-        weapon_class
-        for weapon_class in (weapon.weapon_class, weapon.alt_class)
-        if weapon_class
-    )
     details = [
         str(weapon.str_req) if weapon.str_req is not None else "—",
-        weapon_classes,
+        str(weapon.weapon_class),
     ]
+    if weapon.length is not None:
+        details.append(weapon.length)
+    if weapon.two_handed:
+        details.append("both hands")
     if weapon.throwable:
         details.append("may be thrown")
     notes = f"; {weapon.notes}" if weapon.notes else ""
@@ -2187,6 +2244,26 @@ def _render_weapons_fragment() -> str:
         if weapon.weapon_class is not None:
             groups.setdefault(weapon.subcategory, []).append(_render_weapon(weapon))
     return " ".join("; ".join(weapons) + "." for weapons in groups.values())
+
+
+def _render_mounted_only_fragment() -> str:
+    """What the note "Mounted only" in the weapon list means (#372).
+
+    In the weapons page's own words, which a test holds it to, and naming the
+    weapons the catalog gives that note; empty under a canon with none.
+    """
+    names = [
+        weapon.name
+        for weapon_id, weapon in equipment_catalog().weapons.items()
+        if is_mounted_only(weapon_id)
+    ]
+    if not names:
+        return ""
+    return (
+        f" {MOUNTED_ONLY_NOTE.capitalize()} ({', '.join(names)}): on foot you can "
+        "carry one, but you can't fight with it or Defend with it, whatever your "
+        "STR."
+    )
 
 
 def _render_armour_fragment() -> str:
@@ -2236,14 +2313,15 @@ def section_equipment() -> str:
         "Currency: 1 MU (gold piece) = 10 silver = 100 copper. Poverty line 10 "
         "gp/month; decent living 100 gp/month; bare daily survival about 3 "
         "silver, comfortable about 3 gp a day.\n\n"
-        "### Weapons (damage; minimum STR; class; notes)\n"
+        "### Weapons (damage; minimum STR; class; length; notes)\n"
         f"{_render_weapons_fragment()} In a missile weapon's notes, a number "
-        "with no attribute named is adjDEX.\n\n"
+        f"with no attribute named is adjDEX.{_render_mounted_only_fragment()}\n\n"
         "### Armor and Shields (stops; DEX penalty)\n"
-        f"{_render_armour_fragment()}\n"
+        f"{_render_armour_fragment()} Beside a weapon that takes both hands a "
+        "shield gives no TN and no stops, and costs no DEX.\n"
         "Armour's DEX penalty applies to aim and dodge only -- the DEX an attack "
-        "roll uses -- and never to the pools, Physical or movement. Dwarf-made "
-        "equipment is reckoned, and is, superior to nearly anything else."
+        "roll uses -- and never to the pools or movement. Dwarf-made "
+        "equipment is superior to nearly anything else."
     )
 
 
@@ -2773,7 +2851,7 @@ SECTION_OUTCOMES = (
     "does not change because it was contradicted. A Game Master may change "
     "one, but by the actions that do it -- revive_character, "
     "remove_character, recording a value again -- so tell him which, rather "
-    "than narrating it changed (issues #370, #605, #760).\n"
+    "than narrating it changed.\n"
 )
 
 
@@ -2943,7 +3021,7 @@ def section_plan_schema() -> str:
         "inside somebody's record, where nothing can close it. "
         '{"action": "resolve_thread", "thread_id": 2, "resolution": "they '
         'sealed it"} closes one, by an id from the open threads above and '
-        "never an invented one (issue #627).\n"
+        "never an invented one.\n"
         '- {"action": "rules_lookup", "subject": "survival", "track": '
         f'"{example_track}"}} reads a rule out of the code and hands it back as a '
         "result, so you may then state the number. Subjects: "

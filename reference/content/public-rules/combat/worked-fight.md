@@ -24,6 +24,11 @@ Mara starts 2 hexes from Garrick, and Tess 8 hexes from Ivo. Weigh what each
 carries: Mara has 45 lbs on STR 16, and Garrick 60 lbs on STR 13. Both are
 Overloaded, so neither can do more than walk 1 hex a turn.
 
+Mara's Great Sword is a long weapon and Garrick's Broadsword a medium one. They
+fight at weapon's length from start to finish, so
+[length](../action-options/special-combat-situations#weapon-length) changes none
+of the numbers below. Garrick could have tried to step inside.
+
 Worked out once, before anyone rolls:
 
 | Attack | Bonus to hit | Target Number | Damage | Stops |

@@ -63,15 +63,17 @@ from tarmar_engine.policy import (
     casting_drops_the_weapon,
 )
 from tarmar_engine.resolution import DIE_FACES
-from tarmar_engine.spells import Spell
+from tarmar_engine.spells import SPELLS, Spell
 from tarmar_engine.state import BattleState, CombatantState
 
+from common.prose_list import listed_in_words
 from common.signed_numbers import signed
 
 from . import magic_bounds, mounted_only, profiles, workings
 from .classic_adaptation import figure_by_id as classic_figure_by_id
 from .magic_rules import loaded_spell, magic_rules, totals_in_words
 from .persistence import TARMAR_PROFILE
+from .spell_aim import cast_aimed_where
 from .wording import (
     ClassicMenuWords,
     TarmarMenuWords,
@@ -92,6 +94,8 @@ DESTINATION_BEARINGS_KEY = "destination_bearings"
 #: Only a Game Master may choose it (Spencer's ruling of 2026-12-15, #372);
 #: ``battle.services.record_player_action`` holds everyone else to it.
 MOUNTED_ONLY_KEY = "mounted_only"
+#: The key, on a decision's cast aimed at a hex, for where that was (#365).
+AIMED_AT_KEY = "aimed_at"
 RULES_LETTER_KEY = "rules_letter"
 
 
@@ -204,13 +208,14 @@ def _weapon_phrase(actor: CombatantState) -> str:
 
 
 def _close_weapon_phrase(actor: CombatantState) -> str:
-    """What an HTH strike (t) is made with: "Bare hands or dagger", so a
+    """What an HTH strike (t) is made with: a short weapon in hand, the
+    dagger or another the catalog calls short (#369), else bare hands, so a
     sword in hand strikes with bare hands (tarmar-engine #19)."""
-    return _weapon_words(actor.weapon.name if actor.weapon.hth_usable else None)
+    return _weapon_words(actor.weapon.name if weapons.has_short_weapon(actor) else None)
 
 
 def _dropped(weapon_name: str) -> str:
-    """ "the Broadsword is dropped": the cost of an option that leaves the
+    """ "the Broadsword, which you drop": the cost of an option that leaves the
     weapon in hand on the ground, in either profile."""
     return _shared().dropped.format(weapon=weapon_name)
 
@@ -220,18 +225,119 @@ def _drops_weapon_in_hand(actor: CombatantState) -> str:
     return _dropped(actor.weapon.name)
 
 
-def _dropped_to_close(actor: CombatantState) -> str:
-    """The cost of going into or striking in hand-to-hand: "the Broadsword
-    is dropped" for a weapon in hand that is no dagger, else nothing.
+def _defend_line(actor: CombatantState) -> str:
+    """ "Defend: +6 to your Target Number against ... (+4 Defend, +2 Weapon
+    Parry)": what this figure's DEFEND adds, skill included (#372).
 
-    Hand-to-hand needs free hands or a dagger in hand, and a figure holding
-    another weapon drops it, free, the same turn, to grapple (o), strike in
+    Both the number and its parts are the engine's, so the line says what the
+    log says when the figure defends. A figure without the skill reads the
+    plain +4 and no parts. A long weapon parries nothing in hand-to-hand, so
+    one that parries now says that an enemy who gets inside ends it (#369).
+    """
+    tarmar = _tarmar()
+    line = tarmar.defend.format(
+        bonus=signed(combat_math.defend_bonus(actor)), guards=tarmar.defend_guards
+    )
+    parts = combat_math.defend_parts_text(actor)
+    if not parts:
+        return line
+    line = tarmar.defend_parts.format(line=line, parts=parts)
+    if weapons.too_long_in_close(actor):
+        line = tarmar.defend_no_parry_inside.format(line=line, weapon=actor.weapon.name)
+    return line
+
+
+def _dropped_to_close(state: BattleState, actor: CombatantState) -> str:
+    """The cost of going into or striking in hand-to-hand: "the Broadsword,
+    which you drop" for a weapon in hand that is not a short one, else nothing.
+
+    Hand-to-hand needs free hands or a short weapon in hand, and a figure
+    holding another drops it, free, the same turn, to grapple (o), strike in
     close (t) or charge into hand-to-hand (Spencer's rulings of 2026-12-08,
-    tarmar-engine #116; ``weapons.holds_weapon_unusable_in_close``).
+    tarmar-engine #116; ``weapons.holds_weapon_unusable_in_close``). To a
+    figure in hand-to-hand with a long weapon the cost says why the menu has
+    no swing of it: it is too long to strike with there (#369).
     """
     if not weapons.holds_weapon_unusable_in_close(actor):
         return ""
-    return _drops_weapon_in_hand(actor)
+    dropped = _drops_weapon_in_hand(actor)
+    if weapons.too_long_in_close(actor) and movement.in_hand_to_hand(state, actor):
+        return _tarmar().dropped_too_long.format(dropped=dropped)
+    return dropped
+
+
+def _lost_if_closed(state: BattleState, actor: CombatantState) -> str:
+    """What a swing of the weapon in hand risks: a long one chosen now is
+    lost if an enemy gets into hand-to-hand with the figure before it is made
+    (#369). Nothing for any other weapon, which swings there too."""
+    if not weapons.too_long_in_close(actor) or movement.in_hand_to_hand(state, actor):
+        return ""
+    return _tarmar().lost_if_closed.format(weapon=actor.weapon.name)
+
+
+def _offered_hexes(
+    state: BattleState,
+    actor: CombatantState,
+    letter: str,
+    target: CombatantState | None,
+) -> tuple[tuple[int, int], ...]:
+    """Every hex the engine would take for this option aimed at this target,
+    from its own rule (``tarmar_engine.movement``), in a fixed order. The
+    target is named whatever the option: the engine decides which must end
+    beside it (#369)."""
+    target_id = target.combatant_id if target is not None else None
+    return tuple(sorted(movement.legal_destinations(state, actor, letter, target_id)))
+
+
+def _step_inside_line(
+    state: BattleState, actor: CombatantState, target: CombatantState
+) -> tuple[str, str]:
+    """STEP INSIDE (y) at ``target``: what it gains, and what it risks (#369).
+
+    It gains hand-to-hand with no attack made, where each weapon does what its
+    length lets it: the enemy's longer one swings at range zero's penalty or
+    cannot strike or parry at all, and the figure's own strikes at the
+    hand-to-hand bonus or swings at that penalty too. It risks the one free
+    attack the enemy makes first, which keeps the figure out if it does
+    damage. An enemy that would get none as the board stands says why, in the
+    engine's own words (``movement.why_no_free_strike``); the engine asks
+    again when the figure acts. The figure may first shift to a hex beside the
+    enemy. One that gets a free attack engages the figure, and a shift keeps
+    every engagement, so it gets one at each hex offered; where it gets none,
+    the cost names each hex that would give it one. The line is so true for
+    whichever hex is chosen.
+
+    Returns:
+        The plain line and the cost.
+    """
+    tarmar = _tarmar()
+    penalty, bonus = signed(hexes.RANGE_ZERO_TO_HIT), signed(hexes.HTH_TO_HIT_BONUS)
+    plain = tarmar.step_inside.format(
+        aimed=target.name,
+        weapon=target.weapon.name,
+        theirs=tarmar.theirs_too_long
+        if weapons.too_long_in_close(target)
+        else tarmar.theirs_swings.format(penalty=penalty),
+        yours=tarmar.yours_swings.format(weapon=actor.weapon.name, penalty=penalty)
+        if weapons.swings_in_close(actor)
+        else tarmar.yours_strikes.format(bonus=bonus),
+    )
+    unopposed = movement.why_no_free_strike(state, target, actor)
+    if unopposed is None:
+        return plain, tarmar.free_attack.format(aimed=target.name)
+    cost = tarmar.no_free_attack.format(aimed=target.name, reason=unopposed)
+    in_front = [
+        profiles.tarmar_hex_bearing(actor.position, cell)
+        for cell in _offered_hexes(state, actor, actions.STEP_INSIDE_OPTION, target)
+        if movement.why_no_free_strike(state, target, actor, cell) is None
+    ]
+    if in_front:
+        cost = tarmar.free_attack_met.format(
+            cost=cost,
+            aimed=target.name,
+            hexes=listed_in_words(in_front, and_word=words().common.or_word),
+        )
+    return plain, cost
 
 
 def _dropped_to_cast(
@@ -259,9 +365,9 @@ def _swings_at_range_zero(
 ) -> bool:
     """Is the figure's melee attack (j) at ``target`` made at range zero?
 
-    A figure in hand-to-hand that keeps a weapon that is no dagger swings
-    it at range zero, at a figure beside it (Spencer's rulings of
-    2026-12-08 and 16 of 2026-12-09, tarmar-engine #116), as the engine
+    A figure in hand-to-hand that keeps a medium weapon swings it at range
+    zero, at a figure beside it (Spencer's rulings of 2026-12-08 and 16 of
+    2026-12-09, tarmar-engine #116; #369), as the engine
     reads it (``combat_math.blow_lands_in_close``,
     ``combat_math.swings_at_range_zero``).
     """
@@ -343,6 +449,36 @@ def _cast_line(spell_name: str, aimed: str) -> str:
     if aimed:
         return shared.cast_at.format(spell=spell_name, aimed=aimed)
     return shared.cast.format(spell=spell_name)
+
+
+def recipient_name(actor: CombatantState, recipient: CombatantState) -> str:
+    """Whom a Heal or a Shield goes on, to the one casting it (#372): a
+    friend by name, the caster as "yourself"."""
+    return _tarmar().yourself if recipient is actor else recipient.name
+
+
+def naming_the_caster(choice: dict, caster_id: int | str) -> dict:
+    """A menu option or a recorded choice, its Heal or Shield on the caster
+    when it names nobody.
+
+    A spell that may go on a friend beside the caster
+    (:attr:`~tarmar_engine.spells.Spell.friend_beside`, #372) is on the menu
+    once for each figure it may go on, the caster among them, and the option
+    names that figure. A menu and a choice stored before that name nobody. It
+    was the caster's own, and the engine still reads it so
+    (``policy.same_recipient``); without this the player would be asked again.
+
+    Args:
+        choice: The option's payload or the choice, as the battle stores it.
+            It is left as it is.
+        caster_id: The figure whose choice it is.
+    """
+    spell = SPELLS.get(choice.get("spell_key") or "")
+    if spell is None or not spell.friend_beside:
+        return choice
+    if choice.get("target_id") is not None:
+        return choice
+    return {**choice, "target_id": caster_id}
 
 
 def _no_step_away(state: BattleState, actor: CombatantState, letter: str) -> str:
@@ -597,7 +733,7 @@ def _craft_naming(line: str, kind: SpellEffectKind | None, aimed: str) -> str:
 
 
 def _craft_line(
-    actor: CombatantState, candidate: Candidate, aimed: str
+    actor: CombatantState, candidate: Candidate, aimed: str, aimed_at_hex: str
 ) -> tuple[str, str]:
     """A craft option's sentence and cost (tarmar-engine #77).
 
@@ -614,6 +750,8 @@ def _craft_line(
         actor: The figure choosing.
         candidate: The craft option, whose ``spell_key`` is the working's.
         aimed: The name of the figure the option names, or "".
+        aimed_at_hex: Where the hex is that it names in place of one
+            (:func:`battle.spell_aim.aimed_where`), or "".
 
     Returns:
         ``(plain, cost)``, as :func:`_plain_line` gives them.
@@ -636,6 +774,8 @@ def _craft_line(
         plain = craft_continuation_line(craft)
     if aimed:
         plain = _craft_naming(plain, craft.kind, aimed)
+    elif aimed_at_hex:
+        plain = said.craft_aimed_hex.format(line=plain, at=aimed_at_hex)
     if standing is not None:
         share = workings.share_due(standing)
         cost = (
@@ -680,13 +820,14 @@ def _plain_line(
 
     Returns:
         ``(plain, cost)``: the sentence, and the cost in words ("1 Fatigue",
-        "3 mana, paid only if it succeeds", "the Dagger leaves your hand"), or
+        "3 mana, paid only if it succeeds", "the Dagger, which leaves your hand"), or
         "" when it costs nothing. A spell's mana is paid on a success or on a
         failing total the canon names, and kept on any other failure
         (tarmar-studio #816, :func:`_when_mana_is_paid`).
     """
     option = actions.base_option(candidate.letter)
     aimed = target.name if target is not None else ""
+    aimed_at_hex = cast_aimed_where(state, actor, candidate, to_caster=True)
     weapon = _weapon_phrase(actor)
     forecast = candidate.forecast
     plain, cost = "", ""
@@ -756,20 +897,22 @@ def _plain_line(
             ),
             forecast,
         )
+        cost = _lost_if_closed(state, actor)
     elif option == actions.CHARGE_HTH_OPTION:
-        # A strike with bare hands or a dagger under HTH ATTACK's entry
-        # conditions, a weapon that is no dagger dropped first (Spencer's
-        # rulings of 2026-12-08, tarmar-engine #116).
+        # A strike with bare hands or a short weapon under HTH ATTACK's entry
+        # conditions, any other weapon dropped first (Spencer's rulings of
+        # 2026-12-08, tarmar-engine #116).
         plain = _with_odds(
             tarmar.charge_close.format(
                 aimed=aimed,
                 gait=movement.option_gait(candidate.letter),
                 hexes=movement.option_allowance(actor, candidate.letter),
                 weapon=_close_weapon_phrase(actor),
+                bonus=signed(hexes.HTH_TO_HIT_BONUS),
             ),
             forecast,
         )
-        cost = _dropped_to_close(actor)
+        cost = _dropped_to_close(state, actor)
     elif option == "c":
         plain = tarmar.dodge.format(guards=tarmar.dodge_guards)
         if stands:
@@ -802,7 +945,15 @@ def _plain_line(
         plain = shared.stand_up
     elif option in ("h", "r") and candidate.spell_key:
         spell = loaded_spell(candidate.spell_key)
-        if not candidate.escalate:
+        if spell.friend_beside:
+            on = tarmar.press_again_on if candidate.escalate else tarmar.cast_on
+            plain = on.format(
+                spell=spell.name, recipient=recipient_name(actor, target or actor)
+            )
+        elif aimed_at_hex:
+            at_hex = tarmar.press_again_hex if candidate.escalate else tarmar.cast_hex
+            plain = at_hex.format(spell=spell.name, at=aimed_at_hex)
+        elif not candidate.escalate:
             plain = _cast_line(spell.name, aimed)
         elif aimed:
             plain = tarmar.press_again_at.format(spell=spell.name, aimed=aimed)
@@ -841,7 +992,7 @@ def _plain_line(
             cost = with_drain(cost, actor, spell, candidate.push_mana)
         cost = _dropped_to_cast(state, actor, candidate.spell_key, cost)
     elif option == actions.CRAFT_OPTION and candidate.spell_key:
-        plain, cost = _craft_line(actor, candidate, aimed)
+        plain, cost = _craft_line(actor, candidate, aimed, aimed_at_hex)
         cost = _dropped_to_cast(state, actor, candidate.spell_key, cost)
     elif option == ANCHOR_OPTION:
         plain, cost = _anchor_line(actor, target)
@@ -854,8 +1005,9 @@ def _plain_line(
                 line=plain, penalty=signed(hexes.RANGE_ZERO_TO_HIT)
             )
         plain = _with_odds(plain, forecast)
+        cost = _lost_if_closed(state, actor)
     elif option == "k":
-        plain = tarmar.defend.format(guards=tarmar.defend_guards)
+        plain = _defend_line(actor)
     elif option == "l":
         plain = _with_odds(
             shared.last_shot.format(aimed=aimed, weapon=weapon), forecast
@@ -872,7 +1024,7 @@ def _plain_line(
             plain = tarmar.step_away_stuck.format(line=plain, stuck=stuck)
     elif option == "o":
         plain = tarmar.grapple.format(aimed=aimed)
-        cost = _dropped_to_close(actor)
+        cost = _dropped_to_close(state, actor)
     elif option == "q":
         choice = mounted_only.taken_up(state, actor, option)
         plain = (
@@ -882,12 +1034,18 @@ def _plain_line(
             cost = _drops_weapon_in_hand(actor)
     elif option == "t":
         plain = _with_odds(
-            tarmar.close_strike.format(aimed=aimed, weapon=_close_weapon_phrase(actor)),
+            tarmar.close_strike.format(
+                aimed=aimed,
+                weapon=_close_weapon_phrase(actor),
+                bonus=signed(hexes.HTH_TO_HIT_BONUS),
+            ),
             forecast,
         )
-        cost = _dropped_to_close(actor)
+        cost = _dropped_to_close(state, actor)
     elif option == "u":
         plain = tarmar.draw_dagger
+    elif option == actions.STEP_INSIDE_OPTION and target is not None:
+        plain, cost = _step_inside_line(state, actor, target)
     elif option in actions.SHEATHE_OPTIONS:
         plain = tarmar.sheathe.format(weapon=weapon)
     elif option == "v" and actor.grappled_by is None:
@@ -945,8 +1103,8 @@ class DescribedCandidate(Candidate):
             alone.
         destinations: The hexes this option may place the figure at, from
             ``tarmar_engine.movement.legal_destinations`` on the live state
-            (#819, #866); empty for an option that takes none and for a
-            classic figure's.
+            (#819, #866), for the target it names (#369); empty for an option
+            that takes none and for a classic figure's.
         destination_bearings: Each of ``destinations`` named as the engine
             names a far hex, by how far and which way it lies from the
             figure (``battle.profiles.tarmar_hex_bearing``, tarmar-engine #97), in
@@ -962,6 +1120,10 @@ class DescribedCandidate(Candidate):
             cost names, which is what this turn's share alone borrows.
         mounted_only_weapon: The catalog id of the mounted-only weapon the
             option would put in hand (:data:`MOUNTED_ONLY_KEY`), or "".
+        aimed_at: Where the hex is that a cast is aimed at, as the battle
+            log says it (:func:`battle.spell_aim.aimed_where`), or "": the
+            decision keeps the hex, and not where its caster then stood or
+            who was in it.
     """
 
     ai_choice: bool = False
@@ -973,6 +1135,7 @@ class DescribedCandidate(Candidate):
     destination_bearings: tuple[str, ...] = ()
     borrowed: int = 0
     mounted_only_weapon: str = ""
+    aimed_at: str = ""
 
     def to_payload(self) -> dict:
         payload = super().to_payload()
@@ -983,6 +1146,8 @@ class DescribedCandidate(Candidate):
             payload["target_name"] = self.target_name
         if self.borrowed:
             payload["borrowed"] = self.borrowed
+        if self.aimed_at:
+            payload[AIMED_AT_KEY] = self.aimed_at
         return payload
 
     def menu_payload(self) -> dict:
@@ -1043,7 +1208,9 @@ def menu_payload(candidate: Candidate) -> dict:
 
 
 def stored_menu(
-    candidates: list[dict], origin: Callable[[], tuple[int, int]]
+    candidates: list[dict],
+    origin: Callable[[], tuple[int, int]],
+    figure_id: int | str,
 ) -> list[dict]:
     """A pending menu as the page reads it, from the menu as stored.
 
@@ -1062,19 +1229,24 @@ def stored_menu(
     are, so a choice made on the page is checked against the menu as
     stored.
 
+    One stored before a Heal or a Shield could go on a friend names nobody
+    for it, and is read as naming the caster (:func:`naming_the_caster`), as
+    the cast stage's rows name everyone (#372).
+
     Args:
         candidates: The menu, as ``pending_input_json`` stores it.
         origin: The awaited figure's hex, called only for a stored menu
             with hexes and no bearings. A figure moves in Initial Movement
             only after its own choice, so its hex at the pause is its hex on
             the stored board.
+        figure_id: The awaited figure.
 
     Returns:
         The menu with every key the page reads.
     """
     filled = []
     for candidate in candidates:
-        entry = dict(candidate)
+        entry = {**naming_the_caster(candidate, figure_id)}
         entry[RULES_LETTER_KEY] = rules_letter(entry["letter"])
         cells = entry.get(DESTINATIONS_KEY)
         if cells and DESTINATION_BEARINGS_KEY not in entry:
@@ -1161,9 +1333,7 @@ def describe(
     # Every hex the engine would take for this option, from the engine's own
     # rule (tarmar_engine.movement), so the picker offers nothing the engine
     # refuses on this board; each named as the engine names a far hex.
-    destinations = tuple(
-        sorted(movement.legal_destinations(state, actor, candidate.letter))
-    )
+    destinations = _offered_hexes(state, actor, candidate.letter, target)
     return DescribedCandidate(
         **_base_fields(candidate),
         ai_choice=ai_choice,
@@ -1177,6 +1347,7 @@ def describe(
             profiles.tarmar_hex_bearing(actor.position, cell) for cell in destinations
         ),
         mounted_only_weapon=mounted_only.barred_weapon(state, actor, candidate.letter),
+        aimed_at=cast_aimed_where(state, actor, candidate, to_caster=False),
     )
 
 

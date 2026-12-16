@@ -1,7 +1,7 @@
 """The aide's rolls answer to the character's condition (issue #886).
 
 Split from #840 and #839. injury-thresholds-death.md: "Down to 1/2 (but above
-5) — −1 to all rolls; Between 1 and 5 — −2 to all rolls", and a character
+5) — −1 to your rolls; Between 1 and 5 — −2 to your rolls", and a character
 past minus half a pool makes a survival save each turn. The sheet's attack
 panel and skill check took the penalty; the aide's ``roll`` action rolled a
 wounded character's dice as if unhurt, and the aide could not roll a

@@ -9,11 +9,14 @@
  * the figure, never by its coordinates.
  */
 
-const { test, expect, escaped, confirmTurn } = require('./fixtures');
+const {
+    test, expect, escaped, confirmTurn, createBattleViaSetup, advanceTurn,
+} = require('./fixtures');
 const { readDjangoJson, runDjangoShell } = require('./django');
 const { menuWords, menuLine } = require('./turn-menu');
+const { uniqueName } = require('./unique-name');
 const {
-    battleIdFromUrl, firstManualTurn, optionRow, secondFigureHolds,
+    awaited, battleIdFromUrl, firstManualTurn, holdGround, optionRow, secondFigureHolds,
 } = require('./battle-turn');
 
 /**
@@ -62,7 +65,94 @@ battle.save(update_fields=["pending_input_json"])
 `);
 }
 
+/**
+ * Stand the battle's first figure behind the second, with the third engaging
+ * it, and say which hexes a Shift may go to and which of them are beside the
+ * second. The second faces away, so it does not engage the first, and only
+ * the rule that a blow's Shift stays beside its target holds the first there
+ * (tarmar-engine #132).
+ *
+ * @param {number} battleId
+ * @returns {{attacker: string, target: string, shifts: string[], beside: string[]}}
+ *     the names, and each hex as "q,r", in order
+ */
+function standBehind(battleId) {
+    return readDjangoJson(`
+import json
+from tarmar_engine import hexes, movement
+from battle.models import Battle
+from battle.persistence import dump_state, load_state
+battle = Battle.objects.get(pk=${battleId})
+state = load_state(battle.state_json, battle.rules_profile)
+attacker, target, third = state.combatants
+attacker.q, attacker.r, attacker.facing = 0, 0, 0
+target.q, target.r, target.facing = 1, 0, 0
+third.q, third.r, third.facing = 0, -1, 5
+battle.state_json = dump_state(state)
+battle.save(update_fields=["state_json"])
+shifts = sorted(movement.legal_destinations(state, attacker, "k"))
+print("BEHIND", json.dumps({
+    "attacker": attacker.name,
+    "target": target.name,
+    "shifts": [f"{q},{r}" for q, r in shifts],
+    "beside": [
+        f"{q},{r}" for q, r in shifts if hexes.distance((q, r), target.position) == 1
+    ],
+}))
+`, 'BEHIND');
+}
+
+/** The hexes drawn as buttons on the board, as "q,r", in order. */
+async function offeredHexes(page) {
+    const marks = page.locator('#battle-arena .arena-destination');
+    await expect(marks.first()).toBeVisible();
+    return (await marks.evaluateAll((drawn) => drawn.map((mark) => mark.dataset.hex))).sort();
+}
+
 test.describe('The hex picker', () => {
+    test('a blow from behind is offered only the hexes that keep it',
+        async ({ adminPage }) => {
+            await createBattleViaSetup(adminPage, {
+                name: uniqueName('E2E HexFromBehind'),
+                fighters: Array(3).fill('unarmoured duelist'),
+                seed: 42,
+                controlMode: 'manual',
+            });
+            const { attacker, target, shifts, beside } = standBehind(battleIdFromUrl(adminPage));
+            // The board holds a hex that keeps the third figure engaged and
+            // leaves the target, or this would prove nothing.
+            expect(beside.length).toBeGreaterThan(0);
+            expect(shifts.length).toBeGreaterThan(beside.length);
+
+            const play = async (name) => {
+                if (name !== attacker) {
+                    await holdGround(adminPage);
+                    return;
+                }
+                await optionRow(adminPage, 'DEFEND').click();
+                expect(await offeredHexes(adminPage)).toEqual([...shifts].sort());
+                await optionRow(adminPage, 'ATTACK').filter({ hasText: target }).click();
+                expect(await offeredHexes(adminPage)).toEqual([...beside].sort());
+                await adminPage.locator('#battle-arena .arena-destination').first().click();
+                await confirmTurn(adminPage.locator('#turn-panel .turn-confirm'));
+            };
+            await advanceTurn(adminPage);
+            let name = '';
+            for (let figure = 0; figure < 3; figure += 1) {
+                name = await awaited(adminPage, name);
+                await play(name);
+            }
+
+            const turnOne = adminPage.locator('.turn-group[data-turn="1"]');
+            await expect(turnOne).toBeVisible();
+            const lines = (await turnOne.locator('.battle-event').allTextContents())
+                .map((line) => line.replace(/\s+/g, ' ').trim());
+            // The figure shifted, and its blow was struck at the enemy chosen.
+            expect(lines.some((line) => line.startsWith(`${attacker} shifts`))).toBe(true);
+            expect(lines.some((line) => line.startsWith(`${attacker} attacks ${target} `)))
+                .toBe(true);
+        });
+
     test('a player picks the hex a MOVE runs to', async ({ adminPage }) => {
         const mover = await firstManualTurn(adminPage, 'HexPicker');
         const arena = adminPage.locator('#battle-arena');
@@ -101,7 +191,7 @@ test.describe('The hex picker', () => {
         // a route round an obstacle can run more hexes than that, so the
         // count is any number.
         expect(lines.some((line) => new RegExp(
-            `^${mover} runs \\d+ hex(es)?, ending ${escaped(bearing)} of its start$`
+            `^${mover} runs \\d+ hex(es)?, ending ${escaped(bearing)} of their start$`
         ).test(line))).toBe(true);
     });
 
@@ -138,7 +228,7 @@ test.describe('The hex picker', () => {
             const lines = (await turnOne.locator('.battle-event').allTextContents())
                 .map((line) => line.replace(/\s+/g, ' ').trim());
             expect(lines.some((line) => new RegExp(
-                `^${mover} runs \\d+ hex(es)?, ending ${escaped(bearing)} of its start$`
+                `^${mover} runs \\d+ hex(es)?, ending ${escaped(bearing)} of their start$`
             ).test(line))).toBe(true);
         });
 

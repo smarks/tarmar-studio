@@ -261,7 +261,7 @@ class _Record:
         """What knocked the figure unconscious."""
         payload = self._before(fall)
         if TARGET_KEY in payload and CHAIN_KEY in payload:
-            return self._damage_cause(self.events[fall.sequence - 1])
+            return self._damage_cause(pk, self.events[fall.sequence - 1])
         if payload.get(RUNAWAY_DRAIN_KEY):
             return self._runaway_cause(pk, fall, payload)
         pool = next((pool for pool in CASTER_POOLS if pool in payload), None)
@@ -271,8 +271,9 @@ class _Record:
             )
         return None
 
-    def _damage_cause(self, damage: BattleEvent) -> str | None:
-        """The blow or the spell behind ``damage``, and whose it was."""
+    def _damage_cause(self, pk: int, damage: BattleEvent) -> str | None:
+        """The blow or the spell behind ``damage``, and whose it was: the
+        fallen figure's own, where a Ball it threw burst on it too (#368)."""
         attacker = self._named(damage)
         roll = next(iter(damage.payload[CHAIN_KEY] or ()), None)
         if attacker not in self.names or roll is None:
@@ -287,9 +288,11 @@ class _Record:
                 return said.blow.format(name=name, weapon=payload[WEAPON_KEY])
             if payload.get(CASTING_ROLL_KEY) == roll:
                 spell = spell_name(str(payload.get(SPELL_KEY)))
-                return (
-                    None if spell is None else said.spell.format(name=name, spell=spell)
-                )
+                if spell is None:
+                    return None
+                if attacker == pk:
+                    return said.own_spell.format(spell=spell)
+                return said.spell.format(name=name, spell=spell)
         return None
 
     def _runaway_cause(

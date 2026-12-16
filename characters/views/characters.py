@@ -889,6 +889,7 @@ def attack_weapon_choices(character) -> AttackWeaponChoices:
     gm_adjudicated = []
     mounted_only = []
     in_hand = character.weapon_in_hand_index
+    choice_length = refusal_words().attack.choice_length
     # Each option prints the damage a blow with it rolls, the wielder's STR
     # (or finesse) bonus folded in (issue #293), once both are recorded.
     strength = character.effective_strength
@@ -927,6 +928,13 @@ def attack_weapon_choices(character) -> AttackWeaponChoices:
                             combat_dexterity=combat_dexterity,
                         ).value,
                     )
+                ),
+                # The weapon's length as the option prints it (#369): nothing
+                # for a bow, or under a canon that gives no lengths.
+                "length": (
+                    choice_length.format(length=item_data["length"])
+                    if item_data.get("length")
+                    else ""
                 ),
                 # The panel offers the weapon in hand first (issue #846).
                 "in_hand": index == in_hand,

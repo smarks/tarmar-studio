@@ -489,6 +489,9 @@ strength_damage_term = "STR"
 finesse_damage_term = "finesse"
 # The word the damage line names the weapon's own damage modifier by.
 weapon_damage_term = "weapon"
+# A melee weapon's length (long, medium or short, the rules' weapon tables),
+# after its damage in the Weapon select; see [attack_panel]'s weapon_choice.
+choice_length = ", {length}"
 # Why the endpoint refuses what a request names (issue #297). The panel offers
 # none of these, so a hand-built request or a stale page reads them.
 invalid_weapon_index = "Invalid weapon index"
@@ -538,10 +541,11 @@ armour = "armour: {raw_total} - {applied} stops = {final}"
 [attack_panel]
 heading = "Attack Resolution"
 # A weapon in the Weapon select, as the sheet writes it and as an equipment
-# change rewrites it: {name}, {weapon_class} and {damage} are the weapon's.
+# change rewrites it: {name}, {weapon_class} and {damage} are the weapon's, and
+# {length} is [attack]'s choice_length, or nothing for a weapon that has none.
 # The second is the weapon in hand.
-weapon_choice = "{name} ({weapon_class}, {damage})"
-weapon_choice_in_hand = "{name} ({weapon_class}, {damage}) — in hand"
+weapon_choice = "{name} ({weapon_class}, {damage}{length})"
+weapon_choice_in_hand = "{name} ({weapon_class}, {damage}{length}) — in hand"
 # Shown instead of the form while an attribute or the Fatigue roll is
 # unrecorded; the marks of what is missing follow it in parentheses.
 incomplete = "Attacks are resolved once this character is complete"
@@ -657,7 +661,7 @@ minus_two_row = "{penalty} to most rolls from"
 # Which rolls, in short, under the table. A drift test holds it to the list on
 # injury-thresholds-death.md: each roll that counts before "It doesn't count",
 # each that doesn't after.
-counts_against = "Being hurt counts against initiative, attacks, grapples and breaking free, drawing a dagger in hand-to-hand, casting and aiming spells, keeping your feet when pushed, and skill and attribute checks. It doesn't count against damage, healing, the 1d6 on a fumble or a survival save."
+counts_against = "Being hurt counts against initiative, attacks, grapples, breaking free of a hold, drawing a dagger in hand-to-hand or disengaging from it, casting and aiming spells, the Anchor Roll, keeping your feet when pushed, and skill and attribute checks. It doesn't count against damage, healing, the 1d6 on a fumble, the 1d6 for which way a missed Ball goes or a survival save."
 rules_link = "Read the full rules for injuries"
 
 # characters.models' words (issue #157): why a one-roll record is refused,

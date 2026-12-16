@@ -27,10 +27,18 @@ a classic snapshot, so a Tarmar-only import chain never pulls it in.
 from __future__ import annotations
 
 import copy
+import hashlib
+import json
+from collections.abc import Iterable
+from typing import TYPE_CHECKING
 
 from tarmar_engine.profile import CLASSIC_MELEE_NAME, TARMAR
+from tarmar_engine.state import FIGURE_ADDITIONS_KEY
 
-from .engine.state import BattleState
+from .engine.state import BattleState, CombatantState
+
+if TYPE_CHECKING:
+    from .models import BattleCombatant
 
 #: The six-phase Tarmar profile — every battle this app has ever stored.
 TARMAR_PROFILE: str = TARMAR.name
@@ -49,6 +57,9 @@ PROFILE_CHOICES: list[tuple[str, str]] = [
 #: the value alone, never the row, so it cannot dispatch on the recorded
 #: profile — it reads whichever of these keys is present instead.
 ROSTER_KEYS: tuple[str, ...] = ("combatants", "figures")
+
+#: The ``BattleCombatant`` columns :func:`store_seat` sets.
+SEAT_SNAPSHOT_FIELDS: tuple[str, ...] = ("snapshot_json", "snapshot_additions_json")
 
 
 def storable_profile(profile_name: str) -> str:
@@ -87,6 +98,86 @@ def dump_state(state) -> dict:
     the seam's other half rather than reaching past it.
     """
     return state.to_dict()
+
+
+#: The keys of ``BattleCombatant.snapshot_additions_json``: the snapshot it
+#: belongs to (:func:`_figure_digest`), and what that snapshot leaves out.
+ADDITIONS_OF_KEY = "of"
+ADDITIONS_FIELDS_KEY = "fields"
+
+
+def _figure_digest(snapshot: dict) -> str:
+    """What tells one seated figure's stored snapshot from another's.
+
+    The name is left out: a rename in the lobby rewrites it, on this release
+    and the one before, and the figure is the same. The snapshot is read as
+    JSON stores it, so it has one digest before it is saved and after.
+    """
+    stored = json.loads(json.dumps(snapshot))
+    stored.pop("name", None)
+    written = json.dumps(stored, sort_keys=True)
+    return hashlib.sha256(written.encode()).hexdigest()
+
+
+def _seat_additions(row: BattleCombatant) -> dict:
+    """What :func:`store_seat` kept beside a row's snapshot, or nothing when
+    it was kept for another figure.
+
+    The release before this one claims and empties a seat without touching the
+    column, so after a rollback and a return it may still hold what the seat's
+    last figure had (#372).
+    """
+    kept = row.snapshot_additions_json
+    if kept.get(ADDITIONS_OF_KEY) != _figure_digest(row.snapshot_json):
+        return {}
+    return kept[ADDITIONS_FIELDS_KEY]
+
+
+def store_seat(row: BattleCombatant, figure: CombatantState | None) -> None:
+    """Set a lobby row's snapshot of its figure, as the engine writes one.
+
+    The engine's own ``to_dict`` decides what a snapshot says, so a lobby
+    opens on the release before this one as a started battle does: that
+    release refuses a figure with a field it doesn't know. The engine puts
+    what it added since beside the figures, under
+    :data:`~tarmar_engine.state.FIGURE_ADDITIONS_KEY`, and a lobby row holds
+    one figure with nothing beside it. So the additions go in a column of
+    their own, which that release never reads
+    (``BattleCombatant.snapshot_additions_json``, #372).
+
+    Args:
+        row: The seat or fighter. Its caller saves it.
+        figure: The figure in it, or ``None`` for a seat given up.
+    """
+    if figure is None:
+        row.snapshot_json, row.snapshot_additions_json = {}, {}
+        return
+    snapshot = BattleState(combatants=[figure]).to_dict()
+    [row.snapshot_json] = snapshot["combatants"]
+    additions = snapshot.get(FIGURE_ADDITIONS_KEY, {}).get(str(figure.combatant_id))
+    row.snapshot_additions_json = (
+        {
+            ADDITIONS_OF_KEY: _figure_digest(row.snapshot_json),
+            ADDITIONS_FIELDS_KEY: additions,
+        }
+        if additions
+        else {}
+    )
+
+
+def lobby_snapshot(rows: Iterable[BattleCombatant], entries: list[dict]) -> dict:
+    """A lobby's figures as one snapshot :func:`tarmar_state` reads.
+
+    Args:
+        rows: The rows the figures sit in, for what :func:`store_seat` kept
+            beside each snapshot.
+        entries: The figures' snapshots, as the rows hold them or changed
+            since.
+    """
+    return {
+        "combatants": entries,
+        FIGURE_ADDITIONS_KEY: {str(row.pk): _seat_additions(row) for row in rows},
+    }
 
 
 def tarmar_state(snapshot: dict) -> BattleState:

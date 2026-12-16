@@ -435,6 +435,8 @@ class EquipmentViewsTest(BaseTestCase):
                     # The saber's 2d6-2 with STR 15's +2 folded in: the
                     # damage a blow rolls (issue #293).
                     "damage": "2d6",
+                    # The catalog's length, as the option prints it (#369).
+                    "length": ", medium",
                     # Added for #846: the only weapon carried is in hand.
                     "in_hand": True,
                 }

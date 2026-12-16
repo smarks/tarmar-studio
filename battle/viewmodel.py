@@ -63,15 +63,23 @@ shows nobody's numbers rather than everybody's.
 from __future__ import annotations
 
 from django.utils.text import capfirst
+from tarmar_engine.weapons import length_in_hand
+
+from common.signed_numbers import signed
 
 from . import workings
 from .classic_adaptation import classic_team
 from .engine import hexes
-from .engine.combat_math import blow_damage_expression
-from .engine.state import BattleState, CombatantState
+from .engine.combat_math import (
+    blow_damage_expression,
+    shield_protects,
+    stops_counted,
+)
+from .engine.state import BattleState, CombatantState, WeaponLength
 from .magic_rules import loaded_spell, magic_rules
 from .persistence import CLASSIC_PROFILE, TARMAR_PROFILE
-from .wording import words
+from .spell_aim import Told, aimed_where
+from .wording import listed, words
 
 #: Pointy-top hexes — vertices up and down, rows offset. The Tarmar arena.
 POINTY = "pointy"
@@ -213,7 +221,58 @@ def _tarmar_reach(weapon) -> str:
     return "Melee"
 
 
-def _tarmar_detail(combatant: CombatantState) -> dict:
+def _tarmar_length_rows(combatant: CombatantState) -> list[dict]:
+    """How long the weapon in hand is, and what that does in hand-to-hand
+    (#369), by the engine's own reading: bare hands are short. Nothing for a
+    beast or with a bow in hand, which have no length."""
+    length = length_in_hand(combatant)
+    if length is None:
+        return []
+    notes = words().card
+    note = {
+        WeaponLength.LONG: notes.length_long,
+        WeaponLength.MEDIUM: notes.length_medium.format(
+            penalty=signed(hexes.RANGE_ZERO_TO_HIT)
+        ),
+        WeaponLength.SHORT: notes.length_short.format(
+            bonus=signed(hexes.HTH_TO_HIT_BONUS)
+        ),
+    }[length]
+    return [_row("Length", capfirst(length), note)]
+
+
+def _spells_in_effect(state: BattleState, combatant: CombatantState) -> list[str]:
+    """The spells up on this combatant: its own, then each a friend keeps up
+    on it (a Shield, #372), naming the friend, who pays for it. One whose
+    friend a Game Master has taken off the board stands until the engine ends
+    it, as the next turn's renewals come."""
+    said = words().common
+    return [
+        *combatant.active_spells,
+        *(
+            said.spell_kept_by.format(
+                spell=kept.spell_key,
+                caster=_figure_name(state, kept.caster_id) or said.unknown_figure,
+            )
+            for kept in combatant.friend_spells
+        ),
+    ]
+
+
+def _spells_kept_on_others(state: BattleState, caster: CombatantState) -> list[str]:
+    """Each spell this caster keeps up on another figure, whom it is on and the
+    mana that renewing it takes, which the engine charges the caster: the
+    spell's own level."""
+    return [
+        words().card.spell_kept_on.format(
+            spell=key, figure=figure.name, mana=loaded_spell(key).level
+        )
+        for key, figure in state.spells_kept_by(caster)
+        if figure is not caster
+    ]
+
+
+def _tarmar_detail(state: BattleState, combatant: CombatantState) -> dict:
     """The sheet-level numbers this Tarmar combatant is being fought with.
 
     Grouped the way a DM reads them mid-fight rather than the way the
@@ -228,13 +287,13 @@ def _tarmar_detail(combatant: CombatantState) -> dict:
         # in, as the engine rolls and forecasts it (issue #293); bare hands
         # and a beast's natural attacks take none.
         _row("Damage", blow_damage_expression(combatant, weapon)),
+        *_tarmar_length_rows(combatant),
         _row("Class", weapon.weapon_class),
+        *([_row("STR needed", str(weapon.str_req))] if weapon.str_req else []),
         _row("Skill", f"level {combatant.weapon_skill_level}"),
         _row("To hit", _signed(combatant.dex_bonus), "on every attack roll"),
         _row("Reach", _tarmar_reach(weapon)),
     ]
-    if weapon.str_req:
-        attack.insert(3, _row("STR needed", str(weapon.str_req)))
     movement = _tarmar_gait_rows(combatant)
     if combatant.size_hexes > 1:
         movement.append(_row("Size", f"{combatant.size_hexes} hexes"))
@@ -243,8 +302,12 @@ def _tarmar_detail(combatant: CombatantState) -> dict:
         magic.append(_row("Mana", f"{combatant.mana} / {combatant.max_mana}"))
         if combatant.spells:
             magic.append(_row("Spells", ", ".join(combatant.spells)))
-        if combatant.active_spells:
-            magic.append(_row("In effect", ", ".join(combatant.active_spells)))
+    in_effect = _spells_in_effect(state, combatant)
+    if in_effect:
+        magic.append(_row("In effect", ", ".join(in_effect)))
+    kept_on_others = _spells_kept_on_others(state, combatant)
+    if kept_on_others:
+        magic.append(_row(words().card.kept_on_others_label, "; ".join(kept_on_others)))
     return {
         "groups": [
             {
@@ -253,7 +316,7 @@ def _tarmar_detail(combatant: CombatantState) -> dict:
                     _row("STR", str(combatant.strength)),
                     _row(
                         "DEX",
-                        str(combatant.dexterity),
+                        str(combatant.adjusted_dexterity),
                         "armour penalty included",
                     ),
                     _row("INT", str(combatant.intelligence)),
@@ -266,19 +329,40 @@ def _tarmar_detail(combatant: CombatantState) -> dict:
                 "label": "Defence",
                 "rows": [
                     _row("Armour", combatant.armour_tier or "None"),
-                    _row("Stops", str(combatant.stops)),
-                    _row(
-                        "Shield",
-                        _signed(combatant.shield_bonus)
-                        if combatant.shield_bonus
-                        else "None",
-                    ),
+                    _row("Stops", str(stops_counted(combatant))),
+                    _tarmar_shield_row(combatant),
                 ],
             },
             {"label": "Movement", "rows": movement},
             *_group("Magic", magic),
         ],
     }
+
+
+def _tarmar_shield_row(combatant: CombatantState) -> dict:
+    """What the shield adds to the Target Number now.
+
+    One that adds nothing to it, as a custom shield does, says what it stops.
+    A shield carried that doesn't count reads +0, with why: the weapon in hand
+    takes both hands (#373), or somebody holds the figure (#372). Its stops are
+    left out of the Stops row and, beside a two-handed weapon, its penalty out
+    of DEX, by the engine's own reading.
+    """
+    if not combatant.has_shield:
+        return _row("Shield", "None")
+    notes = words().card
+    if shield_protects(combatant):
+        note = (
+            ""
+            if combatant.shield_bonus
+            else notes.shield_of_stops_alone.format(stops=combatant.shield_stops)
+        )
+        return _row("Shield", _signed(combatant.shield_bonus), note)
+    if combatant.shield_counts:
+        note = notes.shield_of_a_held_figure
+    else:
+        note = notes.shield_beside_two_hands.format(weapon=combatant.weapon.name)
+    return _row("Shield", _signed(0), note)
 
 
 def _figure_name(state: BattleState, combatant_id: int | str | None) -> str | None:
@@ -303,7 +387,8 @@ def _tarmar_runaway(state: BattleState, combatant: CombatantState) -> dict | Non
     (:meth:`~tarmar_engine.magic.RunawayRules.drain`) and where it comes
     from, mana while any is left and the injected overflow pool after, and
     whose Runaway a failed helper caught it from, when that figure is still
-    on the board. ``line`` is the sentence the card prints.
+    on the board. ``line`` is the sentence the card prints, in the configured
+    words.
     """
     running = combatant.runaway
     if running is None or not combatant.alive:
@@ -315,26 +400,26 @@ def _tarmar_runaway(state: BattleState, combatant: CombatantState) -> dict | Non
         if running.caught_from is None
         else _figure_name(state, running.caught_from)
     )
+    said = words().runaway_card
     if running.turns_running == 0:
-        fed = "began this turn"
+        line = said.began.format(spell=spell.name)
     elif running.turns_running == 1:
-        fed = "has fed for 1 turn"
+        line = said.fed_once.format(spell=spell.name)
     else:
-        fed = f"has fed for {running.turns_running} turns"
-    line = f"Runaway {spell.name}: {fed}"
+        line = said.fed.format(spell=spell.name, turns=running.turns_running)
     if caught_from is not None:
-        line += f", caught from {caught_from}"
+        line = said.caught_from.format(line=line, name=caught_from)
     drain = None
     draining = ""
     if rules is not None:
         drain = rules.drain(running.original_cost)
         if combatant.mana >= drain:
-            draining = "mana"
+            draining = said.from_mana
         elif combatant.mana > 0:
-            draining = f"mana, then {rules.overflow_pool}"
+            draining = said.from_mana_then.format(pool=rules.overflow_pool)
         else:
             draining = rules.overflow_pool
-        line += f"; it takes {drain} a turn from {draining}"
+        line = said.drains.format(line=line, drain=drain, pool=draining)
     return {
         "spell": spell.name,
         "spell_key": running.spell_key,
@@ -352,8 +437,9 @@ def _tarmar_contest(state: BattleState, combatant: CombatantState) -> dict | Non
 
     Read from the engine's ``ContestState``: the spell, its target, who
     countered it last and how many times it has been countered. Casting it
-    again at the same target presses it; anything else ends the contest.
-    ``line`` is the sentence the card prints.
+    again at the same target presses it, whether that is a figure or a hex
+    (#365); anything else ends the contest. ``line`` is the sentence the card
+    prints, in the configured words.
     """
     contest = combatant.contest
     if contest is None or not combatant.alive:
@@ -367,11 +453,28 @@ def _tarmar_contest(state: BattleState, combatant: CombatantState) -> dict | Non
         )
         if name is not None
     ]
-    times = "once" if contest.turns == 1 else f"{contest.turns} times"
-    line = f"{spell.name} countered {times}"
+    said = words().contest_card
+    if contest.turns == 1:
+        line = said.countered_once.format(spell=spell.name)
+    else:
+        line = said.countered_times.format(spell=spell.name, times=contest.turns)
     if defenders:
-        line += f" by {', '.join(defenders)}"
-    line += "; cast it again" + (f" at {target}" if target else "") + " to press it"
+        line = said.countered_by.format(line=line, defenders=listed(defenders))
+    if contest.target_hex is not None:
+        at = aimed_where(state, combatant, contest.target_hex, Told.EVERYONE)
+        line = said.press_hex.format(line=line, at=at)
+    elif spell.friend_beside:
+        own = contest.target_id in (None, combatant.combatant_id)
+        recipient = said.themselves if own else target
+        line = (
+            said.press_on.format(line=line, recipient=recipient)
+            if recipient
+            else said.press.format(line=line)
+        )
+    elif target:
+        line = said.press_at.format(line=line, aimed=target)
+    else:
+        line = said.press.format(line=line)
     return {
         "spell": spell.name,
         "spell_key": contest.spell_key,
@@ -473,7 +576,9 @@ def _tarmar_combatant(
         # numbers; ``None`` — not an empty panel — for everyone else, so
         # the page draws no disclosure at all rather than an empty one.
         "detail": (
-            _tarmar_detail(combatant) if combatant.combatant_id in detail_ids else None
+            _tarmar_detail(state, combatant)
+            if combatant.combatant_id in detail_ids
+            else None
         ),
     }
 

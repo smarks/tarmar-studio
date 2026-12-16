@@ -208,7 +208,8 @@
 /* These name figures and grow with the reader's text: one too long for its row
    breaks rather than widening the page (#359). */
 .battle-actions .battle-button,
-.turn-footer .battle-button {
+.turn-footer .battle-button,
+.turn-cast-stage .battle-button {
     white-space: normal;
 }
 
@@ -283,6 +284,9 @@
     width: 100%;
     height: auto;
     max-height: 68vh;
+    /* Brought onto the screen to aim at, its top edge is in sight: flush with
+       the window's, a fraction of a pixel of it was not. */
+    scroll-margin-top: 0.5rem;
     border: 1px solid var(--colour-border-breadcrumb-link);
     border-radius: 6px;
     background: var(--colour-surface);
@@ -721,6 +725,168 @@
     fill: var(--colour-ink-deep);
 }
 
+/* Aiming a spell (#365, #368): every hex is a button, clear until pointed at,
+   over what the spell would strike there. A burst's share is told from its
+   full damage by the hatching and the broken ring, not by colour alone. */
+.arena-aim-hex {
+    fill: transparent;
+    stroke: var(--colour-accent-gold-strong);
+    stroke-width: 0.3;
+    stroke-opacity: 0.5;
+    cursor: crosshair;
+    /* Two quick taps to move the aim are not a zoom. */
+    touch-action: manipulation;
+}
+
+.arena-aim-hex:hover,
+.arena-aim-hex:focus-visible {
+    stroke-width: 1.2;
+    stroke-opacity: 1;
+}
+
+/* The browser draws a hex's outline as a thick box around it, for a click too,
+   over the figures beside it: thin here, and beside the heavy edge above for
+   the keyboard. */
+.arena-aim-hex:focus {
+    outline: 1px solid var(--colour-accent-gold-strong);
+}
+
+.arena-aim-hex.is-aimed {
+    stroke: var(--colour-ink-deep);
+    stroke-width: 1;
+    stroke-opacity: 1;
+}
+
+.arena-aim-hex.is-aimed:focus-visible {
+    stroke: var(--colour-accent-gold-strong);
+    stroke-width: 1.6;
+}
+
+.arena-struck {
+    pointer-events: none;
+}
+
+/* While the board is turned to the spell's aim the Shift's hexes only show,
+   and the other way about: a press goes through to the layer that takes it. */
+.arena-destinations.is-marks-only,
+.arena-aim.is-marks-only {
+    pointer-events: none;
+}
+
+.arena-struck-full {
+    fill: var(--colour-status-danger-ink);
+    fill-opacity: 0.35;
+}
+
+.arena-aim-hatch-line {
+    stroke: var(--colour-status-danger-ink);
+    stroke-width: 1.3;
+    stroke-opacity: 0.6;
+}
+
+.arena-struck-figure {
+    fill: none;
+    stroke: var(--colour-status-danger-ink);
+    stroke-width: 1.3;
+}
+
+.arena-struck-figure.is-share {
+    stroke-dasharray: 2.2 1.4;
+}
+
+/* Beneath the board, where the menu is not pinned above it: where the spell
+   is aimed, and the buttons that move it, for a finger wider than a hex. */
+.arena-aim-bar:not([hidden]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.5rem;
+    margin-top: 0.6rem;
+}
+
+.arena-aim-steps {
+    display: none;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+}
+
+@media (pointer: coarse), (width <= 40em) {
+    .arena-aim-steps {
+        display: flex;
+    }
+}
+
+.arena-aim-step {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+    border: 1px solid var(--colour-border-breadcrumb-link);
+    border-radius: 6px;
+    background: var(--colour-surface);
+    color: var(--colour-ink-deep);
+    font: inherit;
+    cursor: pointer;
+}
+
+.arena-aim-step:focus-visible {
+    outline: 2px solid var(--colour-accent-gold-strong);
+    outline-offset: 2px;
+}
+
+.arena-aim-step[aria-disabled="true"] {
+    cursor: not-allowed;
+    border-style: dashed;
+    background: var(--colour-surface-warm);
+    color: var(--colour-ink-breadcrumb);
+}
+
+.arena-aim-arrow {
+    display: inline-block;
+}
+
+/* What an open spell still needs, or where it is aimed and whom it would
+   strike, in the warning's colour when that is the caster or a friend; and
+   what of the aim no longer holds, in the same. */
+.turn-cast-note,
+.turn-cast-lost,
+.turn-cast-unseen {
+    margin: 0;
+    padding: 0.2rem 0.5rem;
+    border-radius: 3px;
+    font-size: 0.85rem;
+}
+
+/* The longest lines the spell could have, one over another with the one it
+   has: unseen, they keep its room, and no aim moves the board. */
+.turn-cast-room {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    overflow-wrap: anywhere;
+    align-items: center;
+    flex: 1 1 18rem;
+}
+
+.turn-cast-said,
+.turn-cast-unseen {
+    grid-area: 1 / 1;
+}
+
+.turn-cast-said {
+    scroll-margin-top: 0.5rem;
+}
+
+.turn-cast-unseen {
+    visibility: hidden;
+}
+
+.turn-cast-unseen::before {
+    content: attr(data-line);
+}
+
+.turn-cast-note.is-own-side,
+.turn-cast-lost {
+    color: var(--colour-status-warning-ink);
+    background: var(--colour-status-warning-surface);
+}
+
 .turn-destination {
     display: flex;
     flex-wrap: wrap;
@@ -746,6 +912,41 @@
     padding: 0.5rem 0;
     border-top: 1px solid var(--colour-border-breadcrumb-link);
     background: var(--colour-surface-warm);
+}
+
+/* Large text in a small window, or a very low one: what an aimed spell would
+   do runs to more lines than there is room for (.turn-cast-room), and kept to
+   the bottom edge it lay over the whole menu. There it is part of the menu,
+   and only the button that takes the choice keeps to the edge. The line
+   beneath the board is as long, so the buttons that move the aim come before
+   it, next to the board they move it on. A phone on its side at ordinary text
+   has room for those lines by the button, until the browser's own bars take
+   it. */
+@media (max-width: 15em), (max-height: 19em) {
+    .battle-pinned .turn-footer:has(.turn-cast-room) {
+        display: contents;
+    }
+    .turn-footer:has(.turn-cast-room) > * {
+        margin-top: 0.6rem;
+    }
+    .turn-footer:has(.turn-cast-room) > .turn-confirm {
+        position: sticky;
+        bottom: 0.5rem;
+        z-index: 1;
+        display: flex;
+        width: fit-content;
+    }
+    /* The menu scrolls beneath it, so what it cannot do yet is said without
+       letting the menu's words show through. */
+    .turn-footer:has(.turn-cast-room) > .turn-confirm:disabled {
+        opacity: 1;
+        border-color: var(--colour-border-breadcrumb-link);
+        background: var(--colour-surface-warm);
+        color: var(--colour-ink-breadcrumb);
+    }
+    .arena-aim-steps {
+        order: -1;
+    }
 }
 
 /* Pinned: on anything but a phone or a very short window, where a block this
@@ -803,12 +1004,16 @@
     .may-pin .battle-turn-panel:not([hidden]) {
         display: flex;
         flex-direction: column;
+        /* All of a height held through an aim (keepToItsHalf), the choices
+           taking up what the rest leaves. */
+        flex: 1 1 auto;
         min-height: 0;
     }
     /* Its least height is the least the block stays pinned for (battle.js,
        keepToItsHalf). */
     .may-pin .turn-choices {
         position: relative;
+        flex: 1 1 auto;
         min-height: 4rem;
         overflow-y: auto;
         /* Room for a focused card's ring inside the clipped box. */
@@ -834,7 +1039,7 @@
     /* The open cast option heads the spells it opened, on a line of its own:
        in a row of options as tall as their scoring, it would push them out
        of the box. */
-    .may-pin .turn-option-cast[aria-pressed="true"] {
+    .may-pin .turn-option-cast[aria-expanded="true"] {
         grid-column: 1 / -1;
     }
     .may-pin .turn-footer {
@@ -845,6 +1050,22 @@
     }
 }
 
+/* Pinned, the line before "Take this action" is always on the screen, and the
+   bar is for the buttons that move the aim, where there are any. */
+.may-pin ~ .battle-layout .arena-aim-bar .turn-cast-room {
+    display: none;
+}
+
+.may-pin ~ .battle-layout .arena-aim-bar:not([hidden]) {
+    display: none;
+}
+
+@media (pointer: coarse) {
+    .may-pin ~ .battle-layout .arena-aim-bar:not([hidden]):has(.arena-aim-steps) {
+        display: grid;
+    }
+}
+
 /* Pinned, with the board and the log side by side under it. Only the battle
    page has the block, so the Game Master page's Battle tab keeps its own
    heights (chat.css). */
@@ -852,9 +1073,18 @@
     .may-pin ~ .battle-layout .battle-arena-panel {
         top: calc(var(--battle-pinned-height, 0px) + 0.75rem);
     }
-    /* Under the pinned block, with its heading above it and a margin below. */
+    /* Under the pinned block, with its heading above it and a margin below;
+       no taller than the log with its own heading, in any font, or its top
+       edge would stand behind the block. */
     .may-pin ~ .battle-layout #battle-arena {
-        max-height: min(68vh, 100vh - var(--battle-pinned-height, 0px) - 3.5rem);
+        max-height: min(68vh, 100vh - var(--battle-pinned-height, 0px) - var(--arena-beneath, 0rem) - 3.75rem);
+    }
+    /* The row of buttons that move an aim, and its margin, are beneath the
+       board on a touch screen. */
+    @media (pointer: coarse) {
+        .may-pin ~ .battle-layout .battle-arena-panel:has(.arena-aim-steps) {
+            --arena-beneath: 3.35rem;
+        }
     }
     /* With its heading and switches, as tall as the board beside it: no
        taller, so the log's end and the whole board are on the screen
@@ -1165,7 +1395,8 @@
     border-color: var(--colour-border-breadcrumb-link);
 }
 
-.turn-option[aria-pressed="true"] {
+.turn-option[aria-pressed="true"],
+.turn-option[aria-expanded="true"] {
     border-color: var(--colour-accent-gold);
     box-shadow: inset 0 0 0 1px var(--colour-accent-gold);
     background: var(--colour-surface-gold-pressed);
@@ -1284,6 +1515,18 @@
     box-shadow: 0 2px 10px var(--colour-shadow);
 }
 
+/* A spell aimed at its caster's own side says so there, whole, on a line of
+   its own. */
+.battle-menu-return:has(.battle-menu-return-warning) {
+    -webkit-line-clamp: none;
+}
+
+.battle-menu-return-warning {
+    display: block;
+    font-size: 0.85em;
+    text-align: center;
+}
+
 /* Waiting on you: the Advance button leads down to the menu under it, and
    leaves the gold to "Take this action". Once the battle is over it leads to
    the result (#366), up or down from wherever the reader is. */
@@ -1366,11 +1609,26 @@
     outline-offset: 2px;
 }
 
+.turn-spell[aria-expanded="true"],
 .turn-spell[aria-pressed="true"],
 .turn-craft-tier[aria-pressed="true"] {
     border-color: var(--colour-accent-gold);
     box-shadow: inset 0 0 0 1px var(--colour-accent-gold);
     background: var(--colour-surface-gold-pressed);
+}
+
+/* Large text on a phone: the cost takes a line of its own, as an action's name
+   does, and the stage gives its indent up to the words. */
+@media (max-width: 15em) {
+    .turn-cast-stage {
+        margin-left: 0;
+        padding-left: 0.5rem;
+    }
+    .turn-spell,
+    .turn-craft-tier {
+        grid-template-columns: minmax(0, 1fr);
+        overflow-wrap: anywhere;
+    }
 }
 
 /* Out of reach, and saying so: dimmed but still legible — the reason is
@@ -1422,19 +1680,48 @@
     color: var(--colour-status-info-ink);
 }
 
-/* A cast the engine offers pushed copies of (#960): the spell card, then the
-   push control beneath it in the same grid cell. "None" is the plain cast.
-   The borrowing control (tarmar-engine #28) has the same shape and look. */
+/* The spell the stage has open (#365), on a line of its own: its card, and
+   beside it, or beneath where there is no room, whom it goes on and the mana
+   pushed into it (#960). "None" is the plain cast. The borrowing control
+   (tarmar-engine #28) has the same shape and look. */
 .turn-spell-group {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 0.4rem 1rem;
+}
+
+.turn-spell-group > .turn-spell {
+    flex: 0 1 230px;
+}
+
+.turn-spell-controls {
+    flex: 1 1 20rem;
     display: grid;
-    gap: 0.35rem;
-    align-content: start;
+    grid-template-columns: minmax(0, 1fr);
+    overflow-wrap: anywhere;
+    gap: 0.4rem;
+}
+
+/* What a target says besides its name: what sets its cost or odds apart, that
+   it presses a countered spell, or why it may not be named. */
+.turn-target-detail {
+    margin-left: 0.4rem;
+    font-size: 0.7rem;
+    font-style: italic;
+}
+
+.turn-cast-hex-only {
+    font-size: 0.75rem;
+    font-style: italic;
 }
 
 .turn-push,
 .turn-borrow,
 .turn-counter,
-.turn-craft-target {
+.turn-craft-target,
+.turn-board-press {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
@@ -1446,7 +1733,8 @@
 .turn-push-amount,
 .turn-borrow-amount,
 .turn-counter-amount,
-.turn-craft-target-figure {
+.turn-craft-target-figure,
+.turn-board-press-choice {
     padding: 0.2rem 0.55rem;
     border: 1px solid var(--colour-border-breadcrumb-link);
     border-radius: 6px;
@@ -1458,7 +1746,8 @@
 .turn-push-amount:focus-visible,
 .turn-borrow-amount:focus-visible,
 .turn-counter-amount:focus-visible,
-.turn-craft-target-figure:focus-visible {
+.turn-craft-target-figure:focus-visible,
+.turn-board-press-choice:focus-visible {
     outline: 2px solid var(--colour-accent-gold-strong);
     outline-offset: 2px;
 }
@@ -1466,9 +1755,16 @@
 .turn-push-amount[aria-pressed="true"],
 .turn-borrow-amount[aria-pressed="true"],
 .turn-counter-amount[aria-pressed="true"],
-.turn-craft-target-figure[aria-pressed="true"] {
+.turn-craft-target-figure[aria-pressed="true"],
+.turn-board-press-choice[aria-pressed="true"] {
     border-color: var(--colour-accent-gold);
     background: var(--colour-surface-gold-pressed);
+}
+
+.turn-craft-target-figure:disabled {
+    cursor: not-allowed;
+    background: var(--colour-surface-warm);
+    color: var(--colour-ink-breadcrumb);
 }
 
 .turn-push-cost,

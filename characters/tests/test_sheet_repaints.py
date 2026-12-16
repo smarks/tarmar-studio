@@ -17,7 +17,7 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from tarmar_engine.spells import SPELLS
 
-from battle.services import _seated_arms, _shield_bonus
+from battle.services import _seated_arms
 from character_export.export_utils import generate_character_json
 from characters import services
 from characters.import_service import CharacterImportError, validate_import_payload
@@ -329,7 +329,7 @@ class ShieldInUseTest(SheetTestCase):
         self.assertEqual(self.character.shield_in_use_index, 0)
         self.assertEqual(self.character.armor_stops, 1)
         self.assertEqual(self.character.armor_dex_penalty, 0)
-        self.assertEqual(_shield_bonus(self.character), 1)
+        self.assertEqual(self.character.board_protection.shield_bonus, 1)
 
     def test_a_shield_in_a_dropped_pack_counts_for_nothing(self):
         self.character.equipment = [
@@ -344,7 +344,7 @@ class ShieldInUseTest(SheetTestCase):
         self.assertEqual(
             self.character.combat_dexterity, self.character.effective_dexterity
         )
-        self.assertEqual(_shield_bonus(self.character), 0)
+        self.assertEqual(self.character.board_protection.shield_bonus, 0)
 
     def test_readying_another_shield_puts_the_first_away(self):
         self.character.equipment = [
@@ -750,7 +750,7 @@ class ReviewFollowUpTest(SheetTestCase):
         self.character.save()
         self.assertEqual(self.character.weapon_in_hand_index, 1)
         self.assertEqual(self.character.shield_in_use_index, 2)
-        self.assertEqual(_shield_bonus(self.character), 1)
+        self.assertEqual(self.character.board_protection.shield_bonus, 1)
         weapon = _seated_arms(self.character).weapon
         self.assertEqual(weapon.item_id, "broadsword")
 
@@ -826,7 +826,8 @@ class ReviewFollowUpTest(SheetTestCase):
         self.assertIsNone(self.character.shield_in_use_index)
         weapon = _seated_arms(self.character).weapon
         self.assertEqual(weapon.item_id, "longbow")
-        self.assertEqual(_shield_bonus(self.character, weapon), 0)
+        self.assertEqual(self.character.board_protection.shield_bonus, 1)
+        self.assertTrue(weapon.two_handed)
 
     def test_a_readied_custom_weapon_leaves_the_board_a_bow_and_no_shield(self):
         """Readied, the sickle is in hand on the sheet; the board still seats
@@ -848,8 +849,10 @@ class ReviewFollowUpTest(SheetTestCase):
         self.assertEqual(self.character.shield_in_use_index, 2)
         weapon = _seated_arms(self.character).weapon
         self.assertEqual(weapon.item_id, "longbow")
-        self.assertEqual(_shield_bonus(self.character, weapon), 0)
-        self.assertEqual(_shield_bonus(self.character), 1)
+        # The shield is seated all the same, and the engine counts it out
+        # beside that bow (#373).
+        self.assertTrue(weapon.two_handed)
+        self.assertEqual(self.character.board_protection.shield_bonus, 1)
 
 
 class StaleSweepFollowUpTest(SheetTestCase):

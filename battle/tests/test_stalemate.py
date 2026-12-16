@@ -347,10 +347,16 @@ class GoldenSeedsStillFinishTest(BaseTestCase):
         # ending 5 hexes (3 north-west, 2 north-east) of its start", and
         # Dorra's step back the same turn ends "2 hexes north", the compass
         # point its two equal legs meet at.
+        #
+        # Re-pinned for tarmar-engine v0.9.34 (a figure is "they" in every
+        # line). No decision, die or other line changed: Yaria Hawkridge still
+        # wins at 23, in the same 529 lines. The same 11 movement lines changed
+        # one word each: turn 1's "ending 5 hexes (3 north-west, 2 north-east)
+        # of its start" ends "of their start".
         self.assertEqual(battle.turn_number, 23)
         self.assertEqual(
             stream_hash(battle),
-            "084e53d9aea434db36fd634071871e4beddb62ec5f60e7931accc1d1d18bc209",
+            "4927cab67361d2bc1a4ed13ae6efb4c6b102536156cbeaa3423e69e3773f1744",
         )
 
     def test_classic_golden_seed_unchanged(self):
@@ -370,10 +376,15 @@ class GoldenSeedsStillFinishTest(BaseTestCase):
         # the old one with " (<pk>)" dropped and the win given the figure's
         # name. The stream no longer depends on which row ids the test
         # database hands out.
+        # Re-pinned for tarmar-engine v0.9.34 (a figure is "they" in every
+        # line), which changed the wording of 3 of the 294 lines and nothing
+        # else: turn 1's "closing a hex while it looses" reads "while they
+        # loose", and the two "swap to a weapon it can actually fight with",
+        # turns 3 and 35, read "a weapon they can".
         lines = ["|".join(str(field) for field in row) for row in event_stream(battle)]
         self.assertEqual(
             hashlib.sha256("\n".join(lines[1:]).encode()).hexdigest(),
-            "420517451bfcdd92bd081e6eda984c11db8729cca5f5eb6e6fb16a500b4e2751",
+            "7044d0d54ff1de7895ee6a76edc41acf7a8f484430b25dfc161be6ec3c9157c9",
         )
         # The ending, checked as text and not only hashed (#909): the engine's
         # victory line names the winning figure, then the app's own.
@@ -391,7 +402,8 @@ class GoldenSeedsStillFinishTest(BaseTestCase):
         # for #351, which files the note as the battle's setup, turn 0, not
         # turn 1: with its turn read as 1 again the stream hashes to the
         # earlier pin, 7d4f6ae6e5477d315c240fe6e9eb453fea983b44cf288d23c6a0bc
-        # 501cbaf2cb, so nothing else in it moved.
+        # 501cbaf2cb, so nothing else in it moved. It moved again for the three
+        # lines v0.9.34 reworded, above; the crossing note is as it was.
         self.assertEqual(
             lines[0],
             "0|0|0|info||Re-armed from the classic weapon table: Ulfan Ashvale, "
@@ -399,7 +411,7 @@ class GoldenSeedsStillFinishTest(BaseTestCase):
         )
         self.assertEqual(
             stream_hash(battle),
-            "4f5b416b094be67c596c7839e1ddc9dc3e827cc5a1f5c69beb8ea38c99493c38",
+            "013baa077a885f2eba5178d5cca65d5e7dc893ddbfcc7df92b91c93d56770788",
         )
 
 

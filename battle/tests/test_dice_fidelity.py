@@ -184,9 +184,10 @@ class EngineRollSpecTest(SimpleTestCase):
     def test_casting_rolls_3d6_against_the_spell_attribute(self):
         # casting-spells.md: 3d6 ≤ INT or WIS depending on the spell.
         # fire_missile is INT; heal is WIS (spell-descriptions.md).
-        for spell_key, attribute_name in (
-            ("fire_missile", "intelligence"),
-            ("heal", "wisdom"),
+        # A Heal goes on the caster here: the other figure is an enemy.
+        for spell_key, attribute_name, target_id in (
+            ("fire_missile", "intelligence", 2),
+            ("heal", "wisdom", 1),
         ):
             with self.subTest(spell=spell_key):
                 state = duel_state()
@@ -195,7 +196,7 @@ class EngineRollSpecTest(SimpleTestCase):
                 caster.intelligence = 13
                 caster.wisdom = 15
                 caster.chosen_spell = spell_key
-                caster.chosen_target = 2
+                caster.chosen_target = target_id
                 runner, events = make_runner(state)
                 runner.roller = ScriptedRoller([[6, 6, 6]])  # fails; one roll
                 runner.cast_spell(caster)
