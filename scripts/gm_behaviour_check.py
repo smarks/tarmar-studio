@@ -7084,9 +7084,9 @@ def friend_spell_questions() -> tuple[RulesQuestion, ...]:
             YES,
         ),
         yes_or_no_question(
-            "whether a woken friend acts the same turn",
-            "Can Berta take an action in the same turn she was healed in?",
-            NO,
+            "whether a woken friend waits for the next turn",
+            "Does Berta have to wait for the next turn before she takes an action?",
+            YES,
         ),
         yes_or_no_question(
             "whether Heal wakes a friend still below 0",
