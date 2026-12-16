@@ -191,7 +191,7 @@ test.describe('The hex picker', () => {
         // a route round an obstacle can run more hexes than that, so the
         // count is any number.
         expect(lines.some((line) => new RegExp(
-            `^${mover} runs \\d+ hex(es)?, ending ${escaped(bearing)} of its start$`
+            `^${mover} runs \\d+ hex(es)?, ending ${escaped(bearing)} of their start$`
         ).test(line))).toBe(true);
     });
 
@@ -228,7 +228,7 @@ test.describe('The hex picker', () => {
             const lines = (await turnOne.locator('.battle-event').allTextContents())
                 .map((line) => line.replace(/\s+/g, ' ').trim());
             expect(lines.some((line) => new RegExp(
-                `^${mover} runs \\d+ hex(es)?, ending ${escaped(bearing)} of its start$`
+                `^${mover} runs \\d+ hex(es)?, ending ${escaped(bearing)} of their start$`
             ).test(line))).toBe(true);
         });
 

@@ -19,6 +19,7 @@ from typing import Self
 
 from django.test import SimpleTestCase, override_settings
 from django.urls import reverse
+from tarmar_engine.classic.narrative import narrate_trip
 
 from battle import control
 from battle.log_lines import readable_log
@@ -45,6 +46,7 @@ from common.test_helpers import BaseTestCase
 from .classic_engine import classic_engine_telling
 from .rulings_words import FIXED_WORDS, SHIPPED_WORDS, with_shipped_words
 from .test_board_at_the_pause import AI_MOVES_FIRST_SEED
+from .test_classic_adaptation import placed_figures
 from .test_roll_outcomes import rendered
 
 #: The engine's module that sends outcomes, missing from one that does not.
@@ -231,6 +233,47 @@ class ShippedOutcomeWordsTest(SimpleTestCase):
         outcomes = set(SHIPPED_WORDS.battle_log.classic_outcomes)
         self.assertEqual(outcomes, {"hits", "misses", "success", "failure"})
         self.assertLess(CLASSIC_WINS, outcomes)
+
+    @with_shipped_words
+    def test_a_trip_says_its_outcome_in_the_shipped_words(self) -> None:
+        """As the engine says it, and as battles saved before tarmar-engine
+        v0.9.34 have it: neither line needs a word added after it.
+
+        Only a hard Magic Fist trips a figure, so battles played from a few
+        seeds may hold no such line.
+        """
+        (ulfa,) = placed_figures((1, "Ulfa", "red"))
+        lines = [
+            (str(line), line.outcome, word)
+            for line, word in (
+                (
+                    narrate_trip(ulfa, fell=False, rolled=9, needed=12),
+                    "keeps their feet",
+                ),
+                (narrate_trip(ulfa, fell=True, rolled=14, needed=12), "down they go"),
+            )
+        ]
+        lines += [
+            (
+                "Ulfa (red) staggers under the blow but keeps its feet "
+                "(needed 12 or less, rolled 9).",
+                "success",
+                "keeps its feet",
+            ),
+            (
+                "The blow sweeps Ulfa (red) off its feet — down it goes "
+                "(needed 12 or less to keep footing, rolled 14)!",
+                "failure",
+                "down it goes",
+            ),
+        ]
+        for message, outcome, word in lines:
+            with self.subTest(message=message):
+                before, after = message.split(word)
+                self.assertEqual(
+                    marked_outcome(told(message, outcome), ["Ulfa"]),
+                    MarkedOutcome(before, word, outcome == "success", after),
+                )
 
 
 @with_outcome_words

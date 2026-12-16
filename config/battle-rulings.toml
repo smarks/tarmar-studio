@@ -798,12 +798,14 @@ initiative_won = "wins initiative"
 # word here changes which part of the line is coloured, never the colour.
 # The colour tells how the roll came out, not what came of it: "turns it aside"
 # is green because the roll hit and the armour then stopped it all, as a Tarmar
-# hit stays green when armour does.
+# hit stays green when armour does. "keeps its feet" and "down it goes" are how
+# battles played before tarmar-engine v0.9.34 say it: their saved lines keep
+# those words, so leave both in.
 [battle_log.classic_outcomes]
 hits = ["hits", "connects", "crushing blow", "turns it aside", "slams"]
 misses = ["misses", "dodges clear", "slips aside", "fumbles", "shatters"]
-success = ["success", "connects", "takes hold", "turns it aside", "wrenches free", "shrugs off", "twists free", "keeps its feet"]
-failure = ["failure", "goes wide", "fizzles", "can't", "down it goes"]
+success = ["success", "connects", "takes hold", "turns it aside", "wrenches free", "shrugs off", "twists free", "keeps their feet", "keeps its feet"]
+failure = ["failure", "goes wide", "fizzles", "can't", "down they go", "down it goes"]
 
 # The line after a Tarmar roll says in its own words what came of it ("Wulf has
 # no retreat hex but keeps their feet"). These are the words to print green
