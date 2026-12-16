@@ -527,18 +527,26 @@ th {
     background-repeat: no-repeat;
     background-attachment: local, local, scroll, scroll;
 }
-.scroll-cue::-webkit-scrollbar {
+/* scroll-cue-down is the same scrollbar for a box that scrolls up and down
+   (the battle page's action menu, tarmar-studio #359). It has no edge shadow:
+   what is cut off inside such a box is the cue. */
+.scroll-cue::-webkit-scrollbar,
+.scroll-cue-down::-webkit-scrollbar {
     height: 0.5rem;
+    width: 0.5rem;
 }
-.scroll-cue::-webkit-scrollbar-track {
+.scroll-cue::-webkit-scrollbar-track,
+.scroll-cue-down::-webkit-scrollbar-track {
     background: var(--colour-hairline);
 }
-.scroll-cue::-webkit-scrollbar-thumb {
+.scroll-cue::-webkit-scrollbar-thumb,
+.scroll-cue-down::-webkit-scrollbar-thumb {
     background: var(--colour-scroll-cue-thumb);
     border-radius: 0.25rem;
 }
 @supports not selector(::-webkit-scrollbar) {
-    .scroll-cue {
+    .scroll-cue,
+    .scroll-cue-down {
         scrollbar-width: thin;
         scrollbar-color: var(--colour-scroll-cue-thumb) var(--colour-hairline);
     }

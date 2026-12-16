@@ -2007,9 +2007,9 @@ def windowed_events(battle, *, show_all: bool) -> tuple[list, int]:
 def arena_context(battle, actor: Actor, *, show_all_turns: bool = False) -> dict:
     """The template context the arena partial renders a started battle from.
 
-    ``battle/_arena_advance.html``, ``battle/_arena_restart.html`` and
-    ``battle/_arena.html`` -- and the ``battle.js`` that drives them --
-    read exactly these names, so the one
+    ``battle/_arena_advance.html``, ``battle/_arena_restart.html``,
+    ``battle/_turn_panel.html`` and ``battle/_arena.html`` -- and the
+    ``battle.js`` that drives them -- read exactly these names, so the one
     dict serves both the battle page and the GM chat's Battle tab (#345):
     the board beside the chat is built from the same view model, seats,
     pending menu and advance readout as the page, never a second copy.

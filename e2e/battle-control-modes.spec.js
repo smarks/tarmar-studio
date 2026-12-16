@@ -32,7 +32,7 @@ const { readDjangoJson } = require('./django');
 /** ``text`` with its first letter capitalised, as Django's capfirst does. */
 const capitalised = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 const {
-    awaited, battleIdFromUrl, newestRuling, waitingOn, waitingOnAnyone,
+    awaited, battleIdFromUrl, expectWaitingOnViewer, newestRuling, waitingOn,
 } = require('./battle-turn');
 
 /**
@@ -139,16 +139,12 @@ test.describe('Battle control modes', () => {
 
         // One press runs the AI figures and stops at the manual one.
         await advanceTurn(adminPage);
-        const advance = adminPage.locator('#advance-turn');
-        await expect(advance).toHaveText(waitingOn(mineName));
-        await expect(advance).toBeDisabled();
+        await expectWaitingOnViewer(adminPage, mineName);
         await expect(adminPage.locator('#battle-status')).toHaveText('Awaiting players');
 
         // The readout is stored state, not a flash: a reload repeats it.
         await adminPage.reload();
-        await expect(adminPage.locator('#advance-turn'))
-            .toHaveText(waitingOn(mineName));
-        await expect(adminPage.locator('#advance-turn')).toBeDisabled();
+        await expectWaitingOnViewer(adminPage, mineName);
 
         // The owner is offered the menu and takes an action; the turn then
         // commits, with the AI figures' decisions in the same log.
@@ -182,7 +178,7 @@ test.describe('Battle control modes', () => {
         // Wait for the server's readout, not for the optimistic disable the
         // click itself applies — otherwise the label is still "Advance turn".
         const awaitedFigure = await awaited(adminPage, '');
-        await expect(adminPage.locator('#advance-turn')).toBeDisabled();
+        await expectWaitingOnViewer(adminPage, awaitedFigure);
 
         // Hand that very figure to the AI while the turn is paused on it.
         await openPlayers(adminPage);
@@ -195,12 +191,8 @@ test.describe('Battle control modes', () => {
         // Nobody waits on the figure the AI now decides: the turn is asked
         // again at once and stops for the other manual figure, with no
         // Advance pressed (#154 review).
-        const nowWaiting = adminPage.locator('#advance-turn');
-        // Server-drawn after the form's redirect, so the label keeps its
-        // template's surrounding whitespace.
-        await expect(nowWaiting).toHaveText(waitingOnAnyone());
-        await expect(nowWaiting).not.toContainText(awaitedFigure);
-        await expect(nowWaiting).toBeDisabled();
+        const nowWaiting = await awaited(adminPage, awaitedFigure);
+        await expectWaitingOnViewer(adminPage, nowWaiting);
         const handed = newestRuling(adminPage);
         await expect(handed).toContainText(battleLine('control', 'ai_owner'));
         for (const part of battleLineParts('control', 'hands_to_ai')) {
