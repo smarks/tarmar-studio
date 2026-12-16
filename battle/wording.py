@@ -596,6 +596,7 @@ class BattleResultWords:
     )
     blow: str = sentence("name", "weapon", required=("name",))
     spell: str = sentence("name", "spell", required=("name",))
+    own_spell: str = sentence("spell")
     own_runaway: str = sentence("spell")
     caught_runaway: str = sentence("spell", "name", required=("name",))
     spent: str = sentence("cost", "pool", "reason", required=("reason",))

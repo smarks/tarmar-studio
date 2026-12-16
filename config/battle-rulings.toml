@@ -731,6 +731,8 @@ fallen_because = "{name} is {state}: {cause}."
 # was caught from. "They" and "them" are the figure that is down.
 blow = "{name} struck them down with {weapon}"
 spell = "{name}'s {spell} struck them down"
+# Their own spell: a Ball bursts on everyone in its hexes, its caster too.
+own_spell = "their own {spell} struck them down"
 own_runaway = "their own runaway {spell} drained them"
 caught_runaway = "the runaway {spell} they caught from {name} drained them"
 # The figure's own effort: {cost} and {pool} are what it spent, and {reason}

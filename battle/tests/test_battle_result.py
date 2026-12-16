@@ -34,6 +34,7 @@ from .rulings_words import FIXED_WORDS, with_fixed_words
 SAID = FIXED_WORDS.battle_result
 STATES = FIXED_WORDS.figure_state
 SPELL = "fire_missile"
+BALL = "fire_ball"
 #: A fight of two teams of two in which both losers' falls are blamed on a blow.
 TEAM_FIGHT_SEED = 3
 
@@ -344,12 +345,15 @@ class ComposedResultTest(BaseTestCase):
             ),
         ]
 
-    def cast_damage(self) -> list[tuple[str, str, dict]]:
-        """The winner's spell landing on the loser, and the fall."""
-        name = self.winner.display_name
+    def cast_damage(
+        self, caster: BattleCombatant | None = None, spell: str = SPELL
+    ) -> list[tuple[str, str, dict]]:
+        """A spell landing on the loser, and the fall: the winner's, unless
+        ``caster`` is given."""
+        name = (caster or self.winner).display_name
         return [
             (BattleEvent.ROLL, name, {"purpose": "casting"}),
-            (BattleEvent.ACTION, name, {"spell": SPELL, "casting_roll": 100}),
+            (BattleEvent.ACTION, name, {"spell": spell, "casting_roll": 100}),
             (
                 BattleEvent.DAMAGE,
                 name,
@@ -357,6 +361,12 @@ class ComposedResultTest(BaseTestCase):
             ),
             self.fall(),
         ]
+
+    def test_their_own_ball_bursting_on_them(self) -> None:
+        self.end(*self.cast_damage(self.loser, BALL))
+        self.assertEqual(
+            self.line(), self.because(SAID.own_spell.format(spell=spell_name(BALL)))
+        )
 
     def test_their_own_runaway(self) -> None:
         """Battle 26: the gauges are long, and the caster is down."""
