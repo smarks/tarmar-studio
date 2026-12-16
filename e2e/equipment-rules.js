@@ -214,6 +214,26 @@ print("BLOW " + json.dumps({
 `, 'BLOW');
 }
 
+/**
+ * ``weaponId`` as the Attack panel's weapon list words it for ``characterId``
+ * as stored now: "Dagger (Piercing, 1d6+2, short)". The damage is a blow's,
+ * the STR or finesse bonus folded in (#293), and the length is the catalog's
+ * (#369): a missile weapon has none, nor has any weapon of a canon that gives
+ * none, and then nothing is said.
+ * @param {number} characterId
+ * @param {string} weaponId
+ * @param {{inHand?: boolean}} [options] - whether it is the weapon in hand,
+ *     which its choice says
+ * @returns {string}
+ */
+function weaponChoice(characterId, weaponId, { inHand = false } = {}) {
+    const weapon = item(weaponId);
+    const { expression } = blowDamage(characterId, weaponId);
+    const said = [weapon.weapon_class, expression, weapon.length].filter(Boolean).join(', ');
+    return `${weapon.name} (${said})${inHand ? ' — in hand' : ''}`;
+}
+
 module.exports = {
     blowDamage, loadedEquipment, group, item, movementCostingLoad, sheetValues, targetNumber,
+    weaponChoice,
 };

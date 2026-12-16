@@ -22,7 +22,7 @@ const {
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const {
-    blowDamage, loadedEquipment, group, item, targetNumber: serverTargetNumber,
+    blowDamage, loadedEquipment, group, targetNumber: serverTargetNumber, weaponChoice,
 } = require('./equipment-rules');
 const { attackLogLine } = require('./dice-log');
 const { PINNED_DICE_HEADER } = require('./dice');
@@ -234,11 +234,10 @@ test.describe('Attack Resolution panel', () => {
 
         const weaponSelect = page.locator('#attack-weapon');
         const missileOption = weaponSelect.locator(`option[data-item-id="${missile.id}"]`);
-        // The first weapon carried is the one in hand, which its option says.
-        // The damage is a blow's, the archer's STR bonus folded in (#293).
-        await expect(missileOption).toContainText(
-            `${missile.name} (${missile.weapon_class}, ${blowDamage(characterId, missile.id).expression})`
-        );
+        // The first weapon carried is the one in hand, which its option says,
+        // and a missile weapon has no length to say (#369).
+        expect(missile.length).toBeUndefined();
+        await expect(missileOption).toHaveText(weaponChoice(characterId, missile.id, { inHand: true }));
         await weaponSelect.selectOption(await missileOption.getAttribute('value'));
         await untilAnswered(page, POSTS.attack, () => page.locator('#attack-resolve-btn').click());
         await expect(breakdownValue(page, 'Skill')).toContainText('(full: Archery, a Missile weapon)');
@@ -260,11 +259,8 @@ test.describe('Attack Resolution panel', () => {
         await page.locator('#equipment-item').selectOption('dagger');
         await untilAnswered(page, POSTS.equipmentAdd, () => page.locator('#add-equipment-btn').click());
         await expect(weaponSelect.locator('option')).toHaveCount(2);
-        const dagger = item('dagger');
-        // The damage is a blow's, the finesse bonus folded in (#293).
-        await expect(weaponSelect.locator('option[data-item-id="dagger"]')).toHaveText(
-            `${dagger.name} (${dagger.weapon_class}, ${blowDamage(characterId, 'dagger').expression})`
-        );
+        await expect(weaponSelect.locator('option[data-item-id="dagger"]'))
+            .toHaveText(weaponChoice(characterId, 'dagger'));
 
         // Item 22: a row field that saves says so on the field itself.
         const backpackRow = page.locator('.equipment-row', { hasText: 'Backpack' });
@@ -335,10 +331,8 @@ test.describe('Attack Resolution panel', () => {
 
             // The sheet states the bonus, and the select the blow's damage.
             await expect(page.locator('#strength-damage-bonus')).toHaveText(signedBonus);
-            const weapon = item(blowCase.weapon);
-            await expect(page.locator(`#attack-weapon option[data-item-id="${blowCase.weapon}"]`)).toContainText(
-                `${weapon.name} (${weapon.weapon_class}, ${blow.expression})`
-            );
+            await expect(page.locator(`#attack-weapon option[data-item-id="${blowCase.weapon}"]`))
+                .toHaveText(weaponChoice(characterId, blowCase.weapon, { inHand: true }));
 
             // Swing until one lands, each swing on the next pinned seed.
             let seed = 0;

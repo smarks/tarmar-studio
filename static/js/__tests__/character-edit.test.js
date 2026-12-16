@@ -837,8 +837,8 @@ describe('updateEquipmentDisplay', () => {
     test('keeps the chosen weapon selected when it survives the refresh', async () => {
         // The saber is in hand (#846); the player's pick of the dagger holds.
         const weapons = [
-            { index: 0, item_id: 'saber', name: 'Saber', weapon_class: 'Striking', damage: '2d6-2', in_hand: true },
-            { index: 1, item_id: 'dagger', name: 'Dagger', weapon_class: 'Piercing', damage: '1d6-1' },
+            { index: 0, item_id: 'saber', name: 'Saber', weapon_class: 'Striking', damage: '2d6-2', length: ', medium', in_hand: true },
+            { index: 1, item_id: 'dagger', name: 'Dagger', weapon_class: 'Piercing', damage: '1d6-1', length: ', short' },
         ];
         characterEdit.refreshAttackWeapons({ attack_weapons: weapons });
         document.getElementById('attack-weapon').value = '1';
