@@ -282,7 +282,7 @@ class GamesMasterTest(SeatedSkillRulesTestCase):
             prompt,
         )
         self.assertIn(
-            "Level 1 = 0 XP. Each level after (XP that reaches it; XP per skill "
+            "Each level after 1 (XP that reaches it; XP per skill "
             "point on the way): 2 (100; 50), 3 (300; 70). The last rate runs on "
             "past 300 XP.",
             prompt,

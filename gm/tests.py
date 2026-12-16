@@ -2221,11 +2221,13 @@ class PromptMatchesTheRulesPagesTest(SimpleTestCase):
         # check, save and spell. Each is said where it is made (the checks in
         # the core section, the survival save in the injury table, the blocked
         # retreat's under Forced Retreat, the casting roll in the magic
-        # section), and those are read from the engine, so the list went with
-        # #372 and must not come back as a second copy.
+        # section), so the list went with #372 and must not come back as a
+        # second copy. All but the casting roll are read from the engine or
+        # the rules files; it is typed in the canon's gm-prompt/magic.md, so
+        # it is held to the engine's dice here.
         from battle.magic_rules import CASTING_DICE
 
-        self.assertNotIn("still roll", self.prompt)
+        self.assertNotIn("≤ attribute", self.prompt)
         self.assertIn("An attribute check with no skill rolls", self.prompt)
         self.assertIn(f"Casting roll: {CASTING_DICE} ≤ ", self.prompt)
 

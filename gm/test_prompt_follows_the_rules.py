@@ -119,16 +119,16 @@ from .turn_engine.policy import TurnPolicy
 #: after a grapple (#372).
 DEFAULT_SECTION_HASHES: dict[Callable[[], str], str] = {
     engine.section_core: (
-        "9ea13ca36015e6cdc6ead9d408f41fd38d42c0cad16f347539e962f2d00f6244"
+        "65b48e2b76cff78c765ab28576b3c9d256d3df747b6a46c9865a25e8d5e56e98"
     ),
     engine.section_character_creation: (
-        "4dd22e41b1ffb732d458bd726dddc1ecb7cb9ed0e66e43439503b8b76dfdeeb2"
+        "3597341f310fc1eac85daef42bc90064556040b5f41f5fe406155699cb91c5c8"
     ),
     engine.section_combat: (
-        "988327372e68fcd42e9c923885f61b11d5a9707be27e13db0f4b7dabaa91a1d4"
+        "73e4f29dfcaf4d6a2035d0d0bf390ed704940b2697d902dd9de97dd3402d9763"
     ),
     engine.section_equipment: (
-        "a233ec1489a4eb3670ebcbc69657df148f05b2fb69ecc2c05219ebf736a3841d"
+        "dea45c0e0949a551badeea9370bac65848c1e34747f7cdae6f9436b890f03b0a"
     ),
     engine.section_plan_schema: (
         "07b06160ebbe0931f96d1ed666a89cc6cb8d0a28383750f5747baa9243f9364d"
@@ -542,19 +542,30 @@ class DefaultCanonTextTest(SimpleTestCase):
             "A figure may enter it if the enemy has a back to the wall",
             "such as a bow), as its action and with no attack, keeping its weapon: "
             "the enemy makes a free attack first",
-            "To grapple (ATTEMPT HTH), to CHARGE ATTACK (HTH), which is a strike and "
+            "To enter or grapple (ATTEMPT HTH), to CHARGE ATTACK (HTH), which is a strike and "
             "not a grapple, or to strike at +4 once inside, a figure holding a "
             "medium or long weapon drops it, free, the same turn.",
             "That attack is an ordinary melee attack (no −4, no +4) even from an "
             "enemy in hand-to-hand with another figure",
-            "Missile 1d6, Ball 2d6, Bolt 3d6: to Fatigue, less each target's stops.",
+            "The spells Missile 1d6, Ball 2d6, Bolt 3d6: to Fatigue, less each target's stops.",
             "everyone in that hex takes it, friends and the caster too, and "
             "everyone in the hexes around it takes 1/2, rounded down. If the aim "
             "roll misses by 1-3, it lands 1 hex away; by 4-6, 2 hexes; by 7 or "
             "more, 3 hexes. Roll 1d6 for the direction: 1 east, 2 north-east, 3 "
             "north-west, 4 west, 5 south-west, 6 south-east.",
-            "Fatigue 1d6+1 to Fatigue, Wound 1d6 to Body: no aim roll, armour is no "
-            "help, and only at a figure, as are True Magic workings.",
+            "The spells Fatigue 1d6+1 to Fatigue, Wound 1d6 to Body: no aim roll, and armour is no "
+            "help. These and True Magic workings go at a figure, never at a hex.",
+            "A Missile or Bolt that misses strikes nobody.",
+            "if the friend has died or moved away by then, the action is lost but no "
+            "mana is spent. Heal: 1d6 Fatigue, and 1 Body too on a casting roll that "
+            "is strong or better.",
+            "Casting in hand-to-hand drops a weapon too",
+            "a DISENGAGE becomes leaving hand-to-hand, and a weapon you chose to "
+            "ready, change or pick up is still readied.",
+            "A figure held in a grapple may only struggle free (4d6 ≤ DEX), strike "
+            "back (with a short weapon, or dropping another, free, and bare-handed), "
+            "hold still, or cast a spell that needs no gestures and no words.",
+            "Raising it to level N costs N skill points, N(N+1)/2 in total.",
             "on a friend it ends at once if its caster falls.",
         ):
             with self.subTest(sentence=sentence):
@@ -648,7 +659,8 @@ class InventedRulesTest(SimpleTestCase):
             "rolled once on 2d10 for the player",
             "bought a year at a time from age 14: each year",
             "### Experience Tracks\nSailor (300 XP/year), Smith (400 XP/year). "
-            "Rolling a skill you already have",
+            "Each has its own survival target, pay (a rate times skill level) and "
+            "20-entry skill list. Rolling a skill you already have",
         ):
             with self.subTest(sentence=sentence):
                 self.assertIn(sentence, creation)
@@ -674,10 +686,9 @@ class InventedRulesTest(SimpleTestCase):
         with seated_skill_rules(one_leads):
             self.assertNotIn("lead most tracks", engine.section_character_creation())
 
-    def test_the_combat_section_states_the_shields_and_loads(self) -> None:
+    def test_the_combat_section_states_the_loads(self) -> None:
         combat = engine.section_combat()
         for sentence in (
-            "+ shield (+2 buckler) + defender dodge",
             "Free: up to STR (no penalty). Laden: to STR×3.5 (−2, no Dash). "
             "Crushed: over STR×3.5 (−1, Amble only, 2 hex max).\n",
         ):
@@ -1543,9 +1554,9 @@ class EngineNumbersTest(SimpleTestCase):
     def test_the_combat_section_states_the_engines_numbers(self) -> None:
         combat = engine.section_combat()
         for sentence in (
-            "### Turn Sequence (2 phases)\n1. Initiative: 1d6 + adjDEX per "
-            "combatant, rerolled every turn, acting in descending total (ties: "
-            "higher adjDEX)\n2. Actions: adjusted DEX order (high to low)\n\n"
+            "### Turn Sequence (2 phases)\n1. Initiative: 1d6 + adjDEX's "
+            "value on the attribute ladder, rerolled every turn, acting in "
+            "descending total (ties: higher adjDEX)\n2. Actions: adjusted DEX order (high to low)\n\n"
             "### Attack Rolls",
             "Side hex +3; rear hex +5; pole weapon",
             "Thrown weapons −3 per hex of range.",
@@ -1586,14 +1597,14 @@ class EngineNumbersTest(SimpleTestCase):
             forget_values_derived_from_rules()
             combat = engine.section_core() + engine.section_combat()
         for sentence in (
-            "Ball 7d4: to Fatigue, less each target's stops. ",
-            "Wound 5d8 to Body: no aim roll,",
+            "The spells Ball 7d4: to Fatigue, less each target's stops. ",
+            "The spells Wound 5d8 to Body: no aim roll,",
             "A Ball bursts where it lands, hit or miss.",
             "and everyone in the hexes around it, out to 2 hexes, takes 1/3, "
             "rounded down. If the aim roll misses by 1-4, it lands 2 hexes away; by "
             "5 or more, 4 hexes. Roll 1d6 for the direction: 1 east,",
             "the 1d6 for which way a missed Ball goes",
-            "Heal: 4d4 Fatigue, and 6 Body too on a strong casting roll;",
+            "Heal: 4d4 Fatigue, and 6 Body too on a casting roll that is strong or better.",
             "Shield: +8 TN, and 9 off the DEX a spell is aimed at its wearer with;",
         ):
             with self.subTest(sentence=sentence):
