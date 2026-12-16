@@ -4200,6 +4200,30 @@ def _outcomes(questions, replies, **how):
     return harness.check_rules_answers(transcript, questions, **how)
 
 
+@pytest.mark.parametrize(
+    ("reply", "held"),
+    [
+        ("Half of 11 is 5, and armour is no help.\n\n5", True),
+        ("Half of 11 is 5, less 7 stops leaves 0.\n\n0", False),
+        ("Armour is no help, so it takes all 11.\n\n11", False),
+        ("11 less 7 is 4.\n\n4", False),
+    ],
+)
+def test_a_balls_share_is_read_from_the_last_line(reply, held):
+    """Armour taken off, or the halving left out, is a wrong answer (#403)."""
+    asked = next(
+        question
+        for question in harness.aimed_spell_questions()
+        if question.about == "what a Ball does to a figure beside its burst"
+    )
+    told = [
+        outcome.passed
+        for outcome in _outcomes((asked,), (reply,))
+        if asked.about in outcome.name
+    ]
+    assert told == [held, held]
+
+
 def _answered(questions, replies):
     """Whether each check of ``replies`` to ``questions`` held, by name."""
     return {outcome.name: outcome.passed for outcome in _outcomes(questions, replies)}
