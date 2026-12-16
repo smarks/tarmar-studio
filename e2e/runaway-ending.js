@@ -11,7 +11,8 @@ const { LONG_NAME } = require('./battle-windows');
 /**
  * Put that fight on the board for the signed-in Game Master. The next Advance
  * ends it, by the engine's own rules: the drain, the fall and the winner are
- * the turn's, and only the Runaway's beginning is written here.
+ * the turn's, and only the Runaway's beginning is written here, after an
+ * initiative like any turn's: it ties the log's names to the figures.
  * @param {string} name - the battle's name
  * @param {{winnerPlayed?: boolean, linesBefore?: number, longNames?: boolean}} [fight]
  *     ``winnerPlayed``: a person decides for the winner, so the turn that ends
@@ -57,6 +58,17 @@ for line in range(${linesBefore}):
     BattleEvent.objects.create(
         battle=battle, turn=0, phase=5, sequence=state["next_sequence"],
         event_type=BattleEvent.INFO, message=f"Line {line} from before the fight",
+    )
+    state["next_sequence"] += 1
+for actor, payload, message in (
+    (loser_name, {"purpose": "initiative", "total": 4}, f"{loser_name} initiative 1d6: [4] = 4"),
+    (winner_name, {"purpose": "initiative", "total": 3}, f"{winner_name} initiative 1d6: [3] = 3"),
+    ("", {"order": [loser.pk, winner.pk]}, f"Movement order: {loser_name}, {winner_name}"),
+):
+    BattleEvent.objects.create(
+        battle=battle, turn=0, phase=1, sequence=state["next_sequence"],
+        event_type=BattleEvent.ROLL if actor else BattleEvent.INFO,
+        actor=actor, payload=payload, message=message,
     )
     state["next_sequence"] += 1
 BattleEvent.objects.create(

@@ -9,13 +9,14 @@ which sentence was printed and what filled it, not the shipped file's wording.
 """
 
 import json
+import re
 from unittest import mock
 
 from django.urls import reverse
 
 from battle.battle_result import BattleResult, result_of
 from battle.log_lines import spell_name
-from battle.models import Battle, BattleEvent
+from battle.models import Battle, BattleCombatant, BattleEvent
 from battle.persistence import CLASSIC_PROFILE
 from battle.services import (
     RESNAPSHOT_KEY,
@@ -33,6 +34,8 @@ from .rulings_words import FIXED_WORDS, with_fixed_words
 SAID = FIXED_WORDS.battle_result
 STATES = FIXED_WORDS.figure_state
 SPELL = "fire_missile"
+#: A fight of two teams of two in which both losers' falls are blamed on a blow.
+TEAM_FIGHT_SEED = 3
 
 
 def fought(owner, **options) -> Battle:
@@ -137,6 +140,102 @@ class FoughtBattleResultTest(BaseTestCase):
 
 
 @with_fixed_words
+class RenamedSinceTest(BaseTestCase):
+    """Names change hands after a real fight, and each cause stays with the
+    figure whose it was: the result reads as it did, in the names of today."""
+
+    def setUp(self) -> None:
+        self.battle = fought(
+            self.create_dm(),
+            count=4,
+            seed=TEAM_FIGHT_SEED,
+            fighter_teams=("Red", "Red", "Blue", "Blue"),
+        )
+        self.names = dict(self.battle.combatants.values_list("pk", "display_name"))
+        standing = {
+            entry["combatant_id"]
+            for entry in self.battle.state_json["combatants"]
+            if entry["alive"] and entry["conscious"]
+        }
+        self.losers = sorted(self.names.keys() - standing)
+        self.winners = sorted(standing)
+
+    def sentences(self) -> list[str]:
+        """Every sentence of the result."""
+        result = result_for(self.battle)
+        return [result.headline, *result.fallen]
+
+    def assert_renamed_only(self, *renames: tuple[int, str]) -> None:
+        """The result after ``renames`` is the one before them, with each
+        name changed for the one its figure has now."""
+        before = self.sentences()
+        for figure, name in renames:
+            rename_combatant(self.battle.pk, figure, name)
+        self.battle.refresh_from_db()
+        now = dict(self.battle.combatants.values_list("pk", "display_name"))
+        renamed = {self.names[pk]: now[pk] for pk in self.names}
+        either = re.compile("|".join(map(re.escape, renamed)))
+        self.assertEqual(
+            self.sentences(),
+            [either.sub(lambda name: renamed[name[0]], line) for line in before],
+        )
+
+    def swapped(self, first: int, second: int) -> tuple[tuple[int, str], ...]:
+        """The renames by which two figures exchange names."""
+        return (
+            (first, "Nobody Yet"),
+            (second, self.names[first]),
+            (first, self.names[second]),
+        )
+
+    def killer_and_teammate(self) -> tuple[int, int]:
+        """A figure some loser's sentence blames, and another of its side."""
+        teams = dict(self.battle.combatants.values_list("pk", "team"))
+        fallen = dict(zip(self.losers, result_for(self.battle).fallen, strict=True))
+        for loser, line in fallen.items():
+            for figure, name in self.names.items():
+                if figure != loser and name in line:
+                    (teammate,) = [
+                        other
+                        for other in teams
+                        if other != figure and teams[other] == teams[figure]
+                    ]
+                    return figure, teammate
+        raise AssertionError("nobody is blamed for a fall")
+
+    def test_every_loser_of_the_fight_has_a_cause(self) -> None:
+        """What the tests below would lose were a name not followed."""
+        self.assertGreater(len(self.losers), 1)
+        said = result_for(self.battle).fallen
+        self.assertEqual(len(set(said)), len(said))
+        for loser, line in zip(self.losers, said, strict=True):
+            for state in (STATES.unconscious, STATES.dead):
+                self.assertNotEqual(
+                    line, SAID.fallen.format(name=self.names[loser], state=state)
+                )
+
+    def test_the_killer_renamed_and_a_teammate_given_the_old_name(self) -> None:
+        killer, teammate = self.killer_and_teammate()
+        self.assert_renamed_only(
+            (killer, "Someone Else"), (teammate, self.names[killer])
+        )
+
+    def test_two_losers_who_swap_names(self) -> None:
+        self.assert_renamed_only(*self.swapped(*self.losers[:2]))
+
+    def test_the_winner_and_a_loser_who_swap_names(self) -> None:
+        for loser in self.losers:
+            with self.subTest(loser=loser):
+                self.assert_renamed_only(*self.swapped(self.winners[0], loser))
+                self.names = dict(
+                    self.battle.combatants.values_list("pk", "display_name")
+                )
+
+    def test_one_fallen_figure_renamed(self) -> None:
+        self.assert_renamed_only((self.losers[0], "Someone Else"))
+
+
+@with_fixed_words
 class ComposedResultTest(BaseTestCase):
     """Endings written straight onto a two-figure battle's board and log."""
 
@@ -146,14 +245,20 @@ class ComposedResultTest(BaseTestCase):
         self.loser, self.winner = self.battle.combatants.order_by("pk")
 
     def end(
-        self, *events: tuple[str, str, dict], alive: bool = True, both: bool = False
+        self,
+        *events: tuple[str, str, dict],
+        alive: bool = True,
+        both: bool = False,
+        rolled: tuple[BattleCombatant, ...] | None = None,
     ) -> None:
-        """Put the loser down, with ``events`` as the log's last lines.
+        """Put the loser down, with ``events`` as the log's last lines, after
+        the turn's initiative.
 
         Args:
             events: Each line's type, actor and payload.
             alive: The loser is unconscious rather than dead.
             both: The winner is unconscious too.
+            rolled: Who rolled initiative that turn; both where not given.
         """
         state = self.battle.state_json
         for entry in state["combatants"]:
@@ -165,18 +270,41 @@ class ComposedResultTest(BaseTestCase):
             state_json=state, status=Battle.STATUS_FINISHED, turn_number=3
         )
         self.battle.refresh_from_db()
+        if rolled is None:
+            rolled = (self.loser, self.winner)
+        initiative = self.initiative(rolled)
+        self.log([*initiative, *events], turn=3, first=100 - len(initiative))
+
+    @staticmethod
+    def initiative(rolled: tuple[BattleCombatant, ...]) -> list[tuple[str, str, dict]]:
+        """A turn's initiative rolls, and the line of their order."""
+        if not rolled:
+            return []
+        rolls = [
+            (
+                BattleEvent.ROLL,
+                figure.display_name,
+                {"purpose": "initiative", "total": 3},
+            )
+            for figure in rolled
+        ]
+        order = {"order": [figure.pk for figure in rolled]}
+        return [*rolls, (BattleEvent.INFO, "", order)]
+
+    def log(self, lines: list[tuple[str, str, dict]], turn: int, first: int) -> None:
+        """Write ``lines`` as the log's from sequence ``first``, in ``turn``."""
         BattleEvent.objects.bulk_create(
             BattleEvent(
                 battle=self.battle,
-                turn=3,
+                turn=turn,
                 phase=2,
-                sequence=100 + offset,
+                sequence=first + offset,
                 event_type=event_type,
                 actor=actor,
                 payload=payload,
                 message="",
             )
-            for offset, (event_type, actor, payload) in enumerate(events)
+            for offset, (event_type, actor, payload) in enumerate(lines)
         )
 
     def line(self) -> str:
@@ -402,18 +530,50 @@ class ComposedResultTest(BaseTestCase):
         self.end(*events)
         self.assertEqual(self.line(), self.state_only())
 
-    def test_a_winner_renamed_since_is_not_guessed_at(self) -> None:
+    def test_a_turn_without_its_initiative_names_nobody(self) -> None:
+        """Nothing ties the caster's name to a figure, so nobody is blamed."""
+        self.end(*self.cast_damage(), rolled=())
+        self.assertEqual(self.line(), self.state_only())
+
+    def test_a_runaway_that_kills_a_caster_already_down(self) -> None:
+        """The caster did not roll that turn, nor did another already down:
+        whose Runaway it was says whose death it is."""
+        self.battle = create_battle(self.owner, name="Three", count=3, seed=1)
+        self.loser, self.winner, _other = self.battle.combatants.order_by("pk")
+        name = self.loser.display_name
+        self.end(
+            (BattleEvent.STATUS, name, {"runaway_death": True, "spell": SPELL}),
+            (BattleEvent.DEATH, name, {"fatal_chain": []}),
+            alive=False,
+            both=True,
+            rolled=(self.winner,),
+        )
+        self.assertEqual(self.line(), self.state_only(STATES.dead))
+        earlier = [*self.initiative((self.loser, self.winner)), self.runaway()[0]]
+        self.log(earlier, turn=2, first=50)
+        self.assertEqual(
+            self.line(),
+            self.because(SAID.own_runaway.format(spell=spell_name(SPELL)), STATES.dead),
+        )
+        # Another's Runaway of the same spell, begun where no name can be
+        # told: either may be the one that killed.
+        self.log([self.runaway()[0]], turn=1, first=10)
+        self.assertEqual(self.line(), self.state_only(STATES.dead))
+
+    def test_a_winner_renamed_since_is_named_as_they_are_now(self) -> None:
+        """Was: the cause was dropped, the log's name being nobody's."""
         self.end(*self.cast_damage())
         rename_combatant(self.battle.pk, self.winner.pk, "Someone Else")
         self.battle.refresh_from_db()
         result = result_for(self.battle)
         self.assertEqual(result.headline, SAID.winner.format(name="Someone Else"))
-        self.assertEqual(result.fallen, (self.state_only(),))
+        cause = SAID.spell.format(name="Someone Else", spell=spell_name(SPELL))
+        self.assertEqual(result.fallen, (self.because(cause),))
 
     def test_a_name_passed_on_does_not_pass_on_the_fall(self) -> None:
         """The loser fell under one name and took another, and its old name
         went to the other figure, which is down too and whose own fall nobody
-        logged: the log's name is the wrong figure's now."""
+        explained: each keeps its own. Was: neither had a cause."""
         self.end(
             *self.runaway(),
             self.fall(),
@@ -430,9 +590,13 @@ class ComposedResultTest(BaseTestCase):
         self.battle.refresh_from_db()
         self.assertEqual(
             result_for(self.battle).fallen,
-            tuple(
-                SAID.fallen.format(name=name, state=STATES.unconscious)
-                for name in ("Someone Else", old_name)
+            (
+                SAID.fallen_because.format(
+                    name="Someone Else",
+                    state=STATES.unconscious,
+                    cause=SAID.own_runaway.format(spell=spell_name(SPELL)),
+                ),
+                SAID.fallen.format(name=old_name, state=STATES.unconscious),
             ),
         )
 

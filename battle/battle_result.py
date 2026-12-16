@@ -12,8 +12,14 @@ a fall straight after the event that brought it on, and a death straight after
 the failed save or the drain that killed, so the event before each is its
 cause: damage names its attack or casting roll, which the attack's or the
 cast's own line names too. Where the log does not say (a classic battle's log
-is text alone, a figure came down by a Game Master's hand, a name in the log is
-nobody's any more), the sentence gives the figure's state and no cause.
+is text alone, a figure came down by a Game Master's hand), the sentence gives
+the figure's state and no cause.
+
+The log keeps the name a figure had when a line was written, and names change
+hands: a figure may be renamed, and another take its old name, while the fight
+goes on or after it. So no name is looked up among the names of today. Each
+turn's initiative ties the names of that turn to ids, and a line is read
+through its own turn's.
 """
 
 from __future__ import annotations
@@ -30,7 +36,12 @@ from . import profiles, viewmodel
 from .log_lines import spell_name
 from .models import Battle, BattleEvent
 from .profiles import SURVIVAL_ROLL_PURPOSE
-from .roll_outcomes import ATTACK_ROLL_KEY, PURPOSE_KEY
+from .roll_outcomes import (
+    ATTACK_ROLL_KEY,
+    ORDER_KEY,
+    PURPOSE_KEY,
+    initiative_rolls,
+)
 from .services import RESNAPSHOT_KEY
 from .wording import listed, words
 
@@ -135,7 +146,6 @@ class _Record:
         self.names: dict[int, str] = {
             figure["combatant_id"]: figure["name"] for figure in figures
         }
-        self.ids = {name: pk for pk, name in self.names.items()}
         marks = list(battle.events.filter(MARKS).order_by(BattleEvent.SEQUENCE))
         # A spell that ends on an unconscious caster is marked so too; only
         # the fall itself carries the rolls behind it.
@@ -149,15 +159,11 @@ class _Record:
         self.events: dict[int, BattleEvent] = {
             event.sequence: event
             for event in battle.events.filter(
-                turn__in={mark.turn for mark in (*falls, *deaths)}
-            )
+                turn__in={mark.turn for mark in (*falls, *deaths, *self.begun)}
+            ).order_by(BattleEvent.SEQUENCE)
         }
-        # The log keeps the name a figure had when a line was written. Once
-        # one of these names is nobody's, a figure has been renamed since, and
-        # another may have taken its old name: no name in the log is trusted.
-        self.renamed = any(
-            mark.actor not in self.ids for mark in (*falls, *deaths, *self.begun)
-        )
+        #: For each of those turns, the figure each name was then.
+        self.named_then = self._names_by_turn(list(self.events.values()))
         self.falls = self._latest(falls)
         self.deaths = self._latest(deaths)
         for mark in marks:
@@ -166,6 +172,20 @@ class _Record:
                 # whether a figure is down, whatever felled it before.
                 if taken in self.falls and (self.falls[taken].sequence < mark.sequence):
                     del self.falls[taken]
+
+    @staticmethod
+    def _names_by_turn(events: list[BattleEvent]) -> dict[int, dict[str, int]]:
+        """The figures that rolled initiative in each turn, by the name each
+        rolled under; a turn whose rolls cannot be told apart is left out."""
+        by_turn = {}
+        for index, event in enumerate(events):
+            if ORDER_KEY not in event.payload:
+                continue
+            rolls = initiative_rolls(events, index)
+            named = {events[place].actor: pk for pk, place in rolls.items()}
+            if rolls and len(named) == len(rolls):
+                by_turn[event.turn] = named
+        return by_turn
 
     def _latest(self, marks: list[BattleEvent]) -> dict[int, BattleEvent]:
         """The last of ``marks`` for each figure that can be told."""
@@ -177,14 +197,39 @@ class _Record:
         return latest
 
     def _figure_of(self, mark: BattleEvent) -> int | None:
-        """Whose fall or death ``mark`` is: the figure whose failed save
-        comes before it, by id, or else the one its name belongs to."""
-        saver = self._before(mark).get(SURVIVAL_SAVER_KEY)
-        return saver if saver in self.names else self._named(mark.actor)
+        """Whose fall or death ``mark`` is.
 
-    def _named(self, name: str) -> int | None:
-        """The figure the log calls ``name``, where that can be told."""
-        return None if self.renamed else self.ids.get(name)
+        The failed save or the damage before it says so by id. Otherwise its
+        name does, if it rolled initiative that turn. A figure already down
+        did not roll, and its Runaway goes on draining it: a death under a
+        name nobody rolled with is the one figure's that was down by then and
+        had such a Runaway, where there is only one.
+        """
+        before = self._before(mark)
+        told = before.get(SURVIVAL_SAVER_KEY)
+        if told is None and CHAIN_KEY in before:
+            told = before.get(TARGET_KEY)
+        if told in self.names:
+            return told
+        figure = self._named(mark)
+        if figure is not None or not before.get(RUNAWAY_DEATH_KEY):
+            return figure
+        if mark.turn not in self.named_then:
+            return None
+        drained = {
+            self._named(begins)
+            for begins in self.begun
+            if begins.sequence < mark.sequence
+            and begins.payload.get(SPELL_KEY) == before.get(SPELL_KEY)
+        }
+        if None in drained:
+            return None
+        drained -= set(self.named_then[mark.turn].values())
+        return next(iter(drained)) if len(drained) == 1 else None
+
+    def _named(self, event: BattleEvent) -> int | None:
+        """The figure ``event`` is the line of, by the names of its turn."""
+        return self.named_then.get(event.turn, {}).get(event.actor)
 
     def _before(self, mark: BattleEvent) -> Mapping[str, Any]:
         """The payload of the event straight before ``mark``."""
@@ -228,9 +273,9 @@ class _Record:
 
     def _damage_cause(self, damage: BattleEvent) -> str | None:
         """The blow or the spell behind ``damage``, and whose it was."""
-        attacker = self._named(damage.actor)
+        attacker = self._named(damage)
         roll = next(iter(damage.payload[CHAIN_KEY] or ()), None)
-        if attacker is None or roll is None:
+        if attacker not in self.names or roll is None:
             return None
         said = words().battle_result
         name = self.names[attacker]
@@ -254,7 +299,7 @@ class _Record:
         begun = [
             begins
             for begins in self.begun
-            if begins.sequence < mark.sequence and self._named(begins.actor) == pk
+            if begins.sequence < mark.sequence and self._named(begins) == pk
         ]
         spell = spell_name(str(payload.get(SPELL_KEY)))
         if not begun or spell is None:

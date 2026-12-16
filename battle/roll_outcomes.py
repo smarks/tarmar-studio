@@ -219,17 +219,50 @@ def marked_outcome(event: BattleEvent) -> MarkedOutcome | None:
     return None
 
 
+def initiative_rolls(events: Sequence[BattleEvent], index: int) -> dict[int, int]:
+    """Whose each initiative roll of a turn is, given the line of its order.
+
+    ``events[index]`` is the engine's "Movement order" line, which stores the
+    figures' ids in the order they move. The rolls just before it name their
+    figures only by the name each had then, which a rename can leave behind,
+    so they are matched by place: the engine rolls for the figures in the
+    order they were seated, which is the order of their ids. The match is
+    checked against the totals: down the movement order they may never rise.
+
+    Args:
+        events: One battle's events, in the order they were logged.
+        index: The place of a line that stores a movement order.
+
+    Returns:
+        Each figure's id with its roll's place in ``events``, in the order
+        they move; empty where the order or a roll's total is not there, or
+        the rolls are not all there or do not bear the order out.
+    """
+    order = events[index].payload[ORDER_KEY]
+    if not order:
+        return {}
+    first = index - len(order)
+    if first < 0:
+        return {}
+    rolls = events[first:index]
+    if any(
+        roll.turn != events[index].turn
+        or (roll.payload or {}).get(PURPOSE_KEY) != INITIATIVE_PURPOSE
+        for roll in rolls
+    ):
+        return {}
+    seated = sorted(order)
+    totals = [rolls[seated.index(figure)].payload.get(TOTAL_KEY) for figure in order]
+    if None in totals or totals != sorted(totals, reverse=True):
+        return {}
+    return {figure: first + seated.index(figure) for figure in order}
+
+
 def initiative_winner(events: Sequence[BattleEvent], index: int) -> int | None:
     """Where the initiative roll that won is, given the line of its order.
 
-    ``events[index]`` is the engine's "Movement order" line, which stores the
-    figures' ids in the order they move: the first is the winner, whatever
-    broke a tie (the higher adjusted DEX, then the lower id). The rolls just
-    before it name their figures only by the name each had then, which a
-    rename can leave behind, so they are matched by place: the engine rolls
-    for the figures in the order they were seated, which is the order of
-    their ids. The match is checked against the totals: down the movement
-    order they may never rise.
+    The first to move won, whatever broke a tie (the higher adjusted DEX,
+    then the lower id).
 
     Args:
         events: One battle's events, in the order they were logged.
@@ -237,27 +270,10 @@ def initiative_winner(events: Sequence[BattleEvent], index: int) -> int | None:
 
     Returns:
         The winning roll's place in ``events``; None where one figure rolled
-        alone, or the order or a roll's total is not there, or the rolls are
-        not all there or do not bear the order out.
+        alone, or :func:`initiative_rolls` cannot tell whose the rolls are.
     """
-    order = events[index].payload[ORDER_KEY]
-    if not order:
-        return None
-    first = index - len(order)
-    if len(order) < 2 or first < 0:
-        return None
-    rolls = events[first:index]
-    if any(
-        roll.turn != events[index].turn
-        or (roll.payload or {}).get(PURPOSE_KEY) != INITIATIVE_PURPOSE
-        for roll in rolls
-    ):
-        return None
-    seated = sorted(order)
-    totals = [rolls[seated.index(figure)].payload.get(TOTAL_KEY) for figure in order]
-    if None in totals or totals != sorted(totals, reverse=True):
-        return None
-    return first + seated.index(order[0])
+    rolls = initiative_rolls(events, index)
+    return next(iter(rolls.values())) if len(rolls) > 1 else None
 
 
 def mark_outcomes(events: Sequence[BattleEvent]) -> None:
