@@ -15,13 +15,20 @@ const FOE_AT = [2, -1];
 
 /**
  * @param {number} battleId - a started battle of the wizard and two fighters
- * @param {{spells?: string[], foeHexes?: number}} [options] - the wizard's
- *     spells, by their catalog keys, and how many hexes the foe covers
+ * @param {{spells?: string[], foeHexes?: number, names?: {friend: string,
+ *     foe: string}, befriended?: boolean}} [options] - the wizard's spells,
+ *     by their catalog keys, how many hexes the foe covers, what the other
+ *     two are called, their own names unless given, and whether the one
+ *     beside him is a friend, or false for a second foe
  * @returns {{wizard: object, friend: object, foe: object}} each figure's
  *     `id` and `name`
  */
 function placeToAim(
-    battleId, { spells = ['fire_missile', 'fire_ball', 'heal', 'shield'], foeHexes = 1 } = {}
+    battleId,
+    {
+        spells = ['fire_missile', 'fire_ball', 'heal', 'shield'], foeHexes = 1, names = {},
+        befriended = true,
+    } = {}
 ) {
     const output = readDjangoShell(`
 import json
@@ -35,10 +42,14 @@ wizard.position = (0, 0)
 wizard.spells = ${JSON.stringify(spells)}
 wizard.spell_skill_levels = dict.fromkeys(wizard.spells, 3)
 wizard.mana = wizard.max_mana = 12
-wizard.team = friend.team = "The wizard's side"
+wizard.team = "The wizard's side"
+friend.team = wizard.team if ${befriended ? 'True' : 'False'} else foe.team
 friend.position = tuple(${JSON.stringify(FRIEND_AT)})
 foe.position = tuple(${JSON.stringify(FOE_AT)})
 foe.size_hexes = ${foeHexes}
+names = json.loads(${JSON.stringify(JSON.stringify(names))})
+friend.name = names.get("friend", friend.name)
+foe.name = names.get("foe", foe.name)
 for figure in (friend, foe):
     figure.move_walk = figure.move_jog = figure.move_run = figure.move_sprint = 0
 battle.state_json = dump_state(state)

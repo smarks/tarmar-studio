@@ -199,7 +199,12 @@ test.describe('Wizard cast flow', () => {
         const stage = playerPage.locator('#turn-panel .turn-cast-stage');
         await expect(stage).toBeVisible();
         await expect(playerPage.locator('#turn-panel .turn-confirm')).toBeDisabled();
-        await expect(stage.locator('.turn-spell[aria-pressed="true"]')).toHaveCount(0);
+        // A spell with something to choose under it opens, and one without is
+        // pressed.
+        const taken = stage.locator(
+            '.turn-spell:is([aria-pressed="true"], [aria-expanded="true"])'
+        );
+        await expect(taken).toHaveCount(0);
         // The wizard's whole hand is on show, castable or not.
         await expect(stage.locator('.turn-spell').first()).toBeVisible();
 
@@ -217,7 +222,7 @@ test.describe('Wizard cast flow', () => {
             await spell.locator('.turn-spell-name').textContent()
         ).trim();
         await spell.click();
-        await expect(spell).toHaveAttribute('aria-pressed', 'true');
+        await expect(taken.locator('.turn-spell-name')).toHaveText(spellName);
         await confirmTurn(playerPage.locator('#turn-panel .turn-confirm'));
 
         // The turn completes and the log credits the player's cast.
@@ -403,7 +408,7 @@ test.describe('Wizard cast flow', () => {
             );
 
             await other.click();
-            await expect(other).toHaveAttribute('aria-pressed', 'true');
+            await expect(other).toHaveAttribute('aria-expanded', 'true');
             await confirmTurn(playerPage.locator('#turn-panel .turn-confirm'));
 
             await expect(playerPage.locator('#battle-turn')).toHaveText('1');

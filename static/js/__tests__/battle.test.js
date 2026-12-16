@@ -3067,7 +3067,7 @@ describe('the wizard cast flow (#250)', () => {
         const stage = panel.querySelector('.turn-cast-stage');
         expect(stage).not.toBeNull();
         expect(panel.querySelector('.turn-option-cast')
-            .getAttribute('aria-pressed')).toBe('true');
+            .getAttribute('aria-expanded')).toBe('true');
         // The gate: a declared cast with no spell picked cannot be taken.
         expect(panel.querySelector('.turn-confirm').disabled).toBe(true);
         // Nothing is pre-selected — the pick is the player's, always.
@@ -3279,7 +3279,7 @@ describe('the wizard cast flow (#250)', () => {
         expect(panel.querySelector('.turn-craft-target').getAttribute('aria-label'))
             .toBe('turn_panel.cast_target_group Magic Fist');
         expect(targets(panel).map((button) => button.textContent)).toEqual([
-            `Bram${PANEL_WORDS.ai_pick}`, 'Cyn',
+            `Bram ${PANEL_WORDS.ai_pick}`, 'Cyn',
         ]);
         // Each is its own candidate, 1 at Bram and 2 at Cyn: the collapse
         // this fixed cast at whichever came last.
@@ -4123,7 +4123,7 @@ describe('pushing mana into a cast (#960)', () => {
             selectedIndex: 4, castOpen: true,
         });
         expect(panel.querySelectorAll('.turn-spell')[0]
-            .getAttribute('aria-pressed')).toBe('true');
+            .getAttribute('aria-expanded')).toBe('true');
         expect(panel.querySelectorAll('.turn-push-amount')[2]
             .getAttribute('aria-pressed')).toBe('true');
         expect(panel.querySelector('.turn-push-cost').textContent)
@@ -4287,7 +4287,7 @@ describe('borrowing mana for a cast (tarmar-engine #28)', () => {
             selectedIndex: 4, castOpen: true,
         });
         const group = boltGroup(panel);
-        expect(group.querySelector('.turn-spell').getAttribute('aria-pressed')).toBe('true');
+        expect(group.querySelector('.turn-spell').getAttribute('aria-expanded')).toBe('true');
         expect(group.querySelector('.turn-borrow-amount').getAttribute('aria-pressed'))
             .toBe('true');
         expect(group.querySelector('.turn-borrow-cost').textContent)
@@ -4804,8 +4804,8 @@ describe('True Magic on the board (tarmar-engine #77, tarmar-studio #208)', () =
             expect(groups).toHaveLength(1);
             // The pushed True cast selected is the True row selected, with
             // the server's cost for it, drain and all; the recipe row is not.
-            expect(pressed(Array.from(panel.querySelectorAll('.turn-spell')))).toHaveLength(1);
-            expect(groups[0].querySelector('.turn-true-cast').getAttribute('aria-pressed'))
+            expect(panel.querySelectorAll('.turn-spell[aria-expanded="true"]')).toHaveLength(1);
+            expect(groups[0].querySelector('.turn-true-cast').getAttribute('aria-expanded'))
                 .toBe('true');
             expect(groups[0].querySelector('.turn-push-cost').textContent)
                 .toBe('turn_panel.costs true pushed, with its drain');
@@ -6959,6 +6959,7 @@ function mountAiming(options) {
         </div>
         <svg id="battle-arena"></svg>
         <div id="arena-aim-bar" hidden></div>
+        <p id="cast-status" role="status"></p>
         <div id="battle-roster"></div>
         <div id="battle-log"></div>
         <button type="button" id="menu-return" hidden></button>
@@ -6985,8 +6986,10 @@ function mountAiming(options) {
             const note = panel.querySelector('.turn-footer .turn-cast-note');
             return note && note.textContent;
         },
-        press: (key) => {
-            const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+        press: (key, held = {}) => {
+            const event = new KeyboardEvent('keydown', {
+                key, bubbles: true, cancelable: true, ...held,
+            });
             document.activeElement.dispatchEvent(event);
             return event;
         },
@@ -7070,7 +7073,7 @@ describe('aiming a spell (#365, #368)', () => {
         const { panel, line } = mountAiming();
         openSpell(panel, 'Bolt');
         expect(targets(panel).map((button) => button.textContent))
-            .toEqual([`Cora${PANEL_WORDS.ai_pick}`, 'turn_panel.cast_hex']);
+            .toEqual([`Cora ${PANEL_WORDS.ai_pick}`, 'turn_panel.cast_hex']);
         expect(pressedTargets(panel)).toEqual(['Cora']);
         expect(line()).toBe('turn_panel.aimed_figure Cora');
     });
@@ -7231,7 +7234,7 @@ describe('aiming a spell (#365, #368)', () => {
         row.click();
         const [, , again, elsewhere] = targets(panel);
         expect(again.textContent)
-            .toBe('hex 0,1turn_panel.presses_again');
+            .toBe('hex 0,1 turn_panel.presses_again');
         expect(elsewhere.textContent).toBe('turn_panel.cast_hex');
         again.click();
         expect(pressedTargets(panel)).toEqual(['hex 0,1']);
@@ -7310,6 +7313,91 @@ describe('aiming a spell (#365, #368)', () => {
             .toBe('turn_panel.aim_hex at 2,-2 strikes 7');
     });
 
+    test('what the spell would do is said aloud and describes the confirm button', () => {
+        const { panel, clickHex, line } = mountAiming();
+        const status = document.getElementById('cast-status');
+        const described = () => {
+            const confirm = panel.querySelector('.turn-confirm');
+            const by = confirm.getAttribute('aria-describedby');
+            return by && document.getElementById(by).textContent;
+        };
+        expect(status.textContent).toBe('');
+        expect(described()).toBeNull();
+        openSpell(panel, 'Ball');
+        expect(status.textContent).toBe('turn_panel.pick_aim');
+        targets(panel)[0].click();
+        expect(line()).toContain('turn_panel.aimed_figure_burst Cora');
+        expect(status.textContent).toBe(line());
+        expect(described()).toBe(line());
+        clickHex(0, 1);
+        expect(line()).toContain('at 0,1');
+        expect(status.textContent).toBe(line());
+        expect(described()).toBe(line());
+        // The element that is listened to is the one that was there.
+        expect(document.getElementById('cast-status')).toBe(status);
+        panel.querySelector('.turn-cast-standdown').click();
+        expect(status.textContent).toBe('');
+    });
+
+    test('the line has the room of its longest from the moment a spell opens', () => {
+        const { panel, bar, clickHex, line } = mountAiming();
+        const room = (place) => Array.from(
+            place.querySelectorAll('.turn-cast-unseen'), (unseen) => unseen.dataset.line
+        );
+        openSpell(panel, 'Ball');
+        const kept = room(panel);
+        expect(kept.length).toBeGreaterThan(0);
+        expect(room(bar)).toEqual(kept);
+        const longest = Math.max(...kept.map((text) => text.length));
+        AIM_CELLS.forEach(([q, r]) => {
+            clickHex(q, r);
+            expect(line().length).toBeLessThanOrEqual(longest);
+            expect(room(panel)).toEqual(kept);
+        });
+        panel.querySelectorAll('.turn-cast-unseen').forEach((unseen) => {
+            expect(unseen.getAttribute('aria-hidden')).toBe('true');
+            expect(unseen.textContent).toBe('');
+        });
+    });
+
+    test('a key held down aims at nothing, and the browser keeps its own keys', () => {
+        const { panel, press } = mountAiming();
+        openSpell(panel, 'Ball');
+        targets(panel).at(-1).click();
+        const on = document.activeElement;
+        expect(press('Enter', { repeat: true }).defaultPrevented).toBe(true);
+        expect(panel.querySelector('.turn-confirm').disabled).toBe(true);
+        ['altKey', 'ctrlKey', 'metaKey'].forEach((modifier) => {
+            expect(press('ArrowRight', { [modifier]: true }).defaultPrevented).toBe(false);
+            expect(document.activeElement).toBe(on);
+        });
+        expect(press('Enter').defaultPrevented).toBe(true);
+        expect(panel.querySelector('.turn-confirm').disabled).toBe(false);
+    });
+
+    test('a share is hatched by the pattern in the same drawing', () => {
+        const { panel, arena, clickHex } = mountAiming();
+        openSpell(panel, 'Ball');
+        clickHex(0, 1);
+        const edge = arena.querySelector('.arena-struck-edge').getAttribute('fill');
+        expect(edge).toBe(`url(#${arena.querySelector('pattern').id})`);
+    });
+
+    test('an aim does not move the board where the menu above it changes height', () => {
+        const { panel, arena, clickHex } = mountAiming();
+        openSpell(panel, 'Ball');
+        // The line above grows by 18 pixels with the aim.
+        let top = 400;
+        arena.getBoundingClientRect = () => ({ top, bottom: top + 300 });
+        const page = document.scrollingElement || document.documentElement;
+        page.scrollTop = 100;
+        Object.defineProperty(panel, 'hidden', {
+            configurable: true, get: () => false, set: () => { top = 418; },
+        });
+        clickHex(0, 1);
+        expect(page.scrollTop).toBe(118);
+    });
+
     test('the choice of a hex brings the board on the screen where it is off it', () => {
         const { panel, arena } = mountAiming();
         openSpell(panel, 'Ball');
@@ -7327,12 +7415,22 @@ describe('aiming a spell (#365, #368)', () => {
         const step = (name) => Array.from(bar.querySelectorAll('.arena-aim-step'))
             .find((button) => button.getAttribute('aria-label') === `turn_panel.aim_step way ${name}`);
         // From the foe the aim starts at, with nothing beyond the edge.
-        expect(step('-1,0').disabled).toBe(true);
+        expect(step('-1,0').getAttribute('aria-disabled')).toBe('true');
+        step('-1,0').focus();
+        step('-1,0').click();
+        expect(pressedTargets(panel)).toEqual([]);
+        expect(document.activeElement).toBe(step('-1,0'));
         step('1,0').focus();
         step('1,0').click();
         expect(pressedTargets(panel)).toEqual(['hex -1,0']);
         // The same button is there to press again.
         expect(document.activeElement).toBe(step('1,0'));
+        // A step to the edge keeps the keyboard on the button that made it.
+        step('-1,0').focus();
+        step('-1,0').click();
+        expect(step('-1,0').getAttribute('aria-disabled')).toBe('true');
+        expect(document.activeElement).toBe(step('-1,0'));
+        step('1,0').click();
         step('0,1').click();
         expect(await sent()).toEqual({ ...CAST, spell_key: 'ball', target_hex: [-1, 1] });
     });
@@ -7454,7 +7552,8 @@ describe('a half-made cast when the battle changes (#365)', () => {
         const words = 'turn_panel.target_lost Cora Ball';
         expect(lost(panel)).toEqual([words]);
         expect(lost(bar)).toEqual([words]);
-        expect(panel.querySelector('.turn-cast-lost').getAttribute('role')).toBe('alert');
+        expect(document.getElementById('cast-status').textContent)
+            .toBe(`${words} turn_panel.pick_aim`);
         // Dorn is the one left, and is still the reader's to choose.
         expect(pressed(panel)).toEqual([]);
         expect(line()).toBe('turn_panel.pick_aim');

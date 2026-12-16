@@ -767,10 +767,6 @@
     fill-opacity: 0.35;
 }
 
-.arena-struck-edge {
-    fill: url("#arena-aim-hatch");
-}
-
 .arena-aim-hatch-line {
     stroke: var(--colour-status-danger-ink);
     stroke-width: 1.3;
@@ -823,7 +819,7 @@
     outline-offset: 2px;
 }
 
-.arena-aim-step:disabled {
+.arena-aim-step[aria-disabled="true"] {
     cursor: not-allowed;
     opacity: 0.4;
 }
@@ -836,16 +832,37 @@
    strike, in the warning's colour when that is the caster or a friend; and
    what of the aim no longer holds, in the same. */
 .turn-cast-note,
-.turn-cast-lost {
-    flex: 1 1 18rem;
+.turn-cast-lost,
+.turn-cast-unseen {
     margin: 0;
+    padding: 0.2rem 0.5rem;
+    border-radius: 3px;
     font-size: 0.85rem;
+}
+
+/* The longest lines the spell could have, one over another with the one it
+   has: unseen, they keep its room, and no aim moves the board. */
+.turn-cast-room {
+    display: grid;
+    align-items: center;
+    flex: 1 1 18rem;
+}
+
+.turn-cast-said,
+.turn-cast-unseen {
+    grid-area: 1 / 1;
+}
+
+.turn-cast-unseen {
+    visibility: hidden;
+}
+
+.turn-cast-unseen::before {
+    content: attr(data-line);
 }
 
 .turn-cast-note.is-own-side,
 .turn-cast-lost {
-    padding: 0.2rem 0.5rem;
-    border-radius: 3px;
     color: var(--colour-status-warning-ink);
     background: var(--colour-status-warning-surface);
 }
@@ -932,12 +949,16 @@
     .may-pin .battle-turn-panel:not([hidden]) {
         display: flex;
         flex-direction: column;
+        /* All of a height held through an aim (keepToItsHalf), the choices
+           taking up what the rest leaves. */
+        flex: 1 1 auto;
         min-height: 0;
     }
     /* Its least height is the least the block stays pinned for (battle.js,
        keepToItsHalf). */
     .may-pin .turn-choices {
         position: relative;
+        flex: 1 1 auto;
         min-height: 4rem;
         overflow-y: auto;
         /* Room for a focused card's ring inside the clipped box. */
@@ -963,7 +984,7 @@
     /* The open cast option heads the spells it opened, on a line of its own:
        in a row of options as tall as their scoring, it would push them out
        of the box. */
-    .may-pin .turn-option-cast[aria-pressed="true"] {
+    .may-pin .turn-option-cast[aria-expanded="true"] {
         grid-column: 1 / -1;
     }
     .may-pin .turn-footer {
@@ -974,10 +995,20 @@
     }
 }
 
-/* Pinned, the line before "Take this action" is always on the screen. */
-.may-pin ~ .battle-layout .arena-aim-bar .turn-cast-note,
-.may-pin ~ .battle-layout .arena-aim-bar .turn-cast-lost {
+/* Pinned, the line before "Take this action" is always on the screen, and the
+   bar is for the buttons that move the aim, where there are any. */
+.may-pin ~ .battle-layout .arena-aim-bar .turn-cast-room {
     display: none;
+}
+
+.may-pin ~ .battle-layout .arena-aim-bar:not([hidden]) {
+    display: none;
+}
+
+@media (pointer: coarse) {
+    .may-pin ~ .battle-layout .arena-aim-bar:not([hidden]):has(.arena-aim-steps) {
+        display: grid;
+    }
 }
 
 /* Pinned, with the board and the log side by side under it. Only the battle
@@ -989,7 +1020,14 @@
     }
     /* Under the pinned block, with its heading above it and a margin below. */
     .may-pin ~ .battle-layout #battle-arena {
-        max-height: min(68vh, 100vh - var(--battle-pinned-height, 0px) - 3.5rem);
+        max-height: min(68vh, 100vh - var(--battle-pinned-height, 0px) - var(--arena-beneath, 0rem) - 3.5rem);
+    }
+    /* The row of buttons that move an aim, and its margin, are beneath the
+       board on a touch screen. */
+    @media (pointer: coarse) {
+        .may-pin ~ .battle-layout .battle-arena-panel:has(.arena-aim-steps) {
+            --arena-beneath: 3.35rem;
+        }
     }
     /* With its heading and switches, as tall as the board beside it: no
        taller, so the log's end and the whole board are on the screen
@@ -1300,7 +1338,8 @@
     border-color: var(--colour-border-breadcrumb-link);
 }
 
-.turn-option[aria-pressed="true"] {
+.turn-option[aria-pressed="true"],
+.turn-option[aria-expanded="true"] {
     border-color: var(--colour-accent-gold);
     box-shadow: inset 0 0 0 1px var(--colour-accent-gold);
     background: var(--colour-surface-gold-pressed);
@@ -1474,6 +1513,7 @@
     outline-offset: 2px;
 }
 
+.turn-spell[aria-expanded="true"],
 .turn-spell[aria-pressed="true"],
 .turn-craft-tier[aria-pressed="true"] {
     border-color: var(--colour-accent-gold);

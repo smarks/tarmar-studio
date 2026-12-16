@@ -469,11 +469,14 @@ if (typeof module !== 'undefined' && module.exports) {
                 show(aim.landingAt(entry));
             });
             button.addEventListener('keydown', (event) => {
+                // Alt and an arrow is the browser's Back, and so on.
+                if (event.altKey || event.ctrlKey || event.metaKey) { return; }
                 const next = hexByArrow(cells, entry.hex, event.key);
                 if (next) {
                     buttons.get(hexKey(next)).focus();
                 } else if (isPress(event)) {
-                    aim.onAim(entry);
+                    // Held down on the button that led here, it aims at nothing.
+                    if (!event.repeat) { aim.onAim(entry); }
                 } else if (event.key === 'Escape') {
                     aim.onLeave();
                 } else if (!event.key.startsWith('Arrow')) {
@@ -506,14 +509,20 @@ if (typeof module !== 'undefined' && module.exports) {
         group.textContent = '';
         if (!landing) { return; }
         const cells = new Set(((view.arena || {}).cells || []).map(hexKey));
-        const shade = (hex, className) => {
+        const shade = (hex, className, more = {}) => {
             if (!cells.has(hexKey(hex))) { return; }
             const { x, y } = axialToPixel(hex[0], hex[1], orientation);
             group.appendChild(svgElement('polygon', {
-                class: className, points: hexCorners(x, y, HEX_SIZE - 0.6, orientation),
+                class: className,
+                points: hexCorners(x, y, HEX_SIZE - 0.6, orientation),
+                ...more,
             }));
         };
-        landing.edge.forEach((hex) => shade(hex, 'arena-struck-edge'));
+        // Named here, beside the pattern: from a stylesheet's own file a
+        // browser may look for it in that file.
+        landing.edge.forEach((hex) => shade(
+            hex, 'arena-struck-edge', { fill: `url(#${AIM_HATCH_ID})` }
+        ));
         shade(landing.hex, 'arena-struck-full');
         (view.combatants || []).filter((figure) => figure.alive).forEach((figure) => {
             const isFull = landing.full.includes(figure.combatant_id);
@@ -1985,15 +1994,16 @@ if (typeof module !== 'undefined' && module.exports) {
         const offer = pick.hex ? undefined : offerOf(row, pick);
         const entry = pick.hex
             ? aim.hexes.find(({ hex }) => sameHex(hex, pick.hex)) : undefined;
-        const landing = (named, { hex }) => landingAt(
-            aim, row.spell, named ? { enemy: named.target.target_id } : { hex }
+        const landingOf = (aimed) => landingAt(aim, row.spell, aimed);
+        const landing = (named, { hex }) => landingOf(
+            named ? { enemy: named.target.target_id } : { hex }
         );
         const names = ({ target_id: id }) => (pick.byHex || id === null
             ? undefined : openOffers(row).find(({ target }) => target.target_id === id));
         const landed = offer || entry ? landing(offer, entry || {}) : null;
         const firstFoe = aim.hexes.find(({ target_id: id }) => id !== null);
         return {
-            aim, row, pick, offer, entry, names,
+            aim, row, pick, offer, entry, names, landingOf,
             landing: landed,
             landingOn: (at) => landing(names(at), at),
             cursor: pick.at || (landed && landed.hex) || (firstFoe || aim.hexes[0]).hex,
@@ -2031,21 +2041,55 @@ if (typeof module !== 'undefined' && module.exports) {
         if (!pick.row) { return null; }
         if (!pick.target && !pick.hex) {
             return {
-                text: filledWords(aiming ? words.pick_aim : words.pick_target), own: false,
+                text: filledWords(aiming ? words.pick_aim : words.pick_target),
+                own: false,
             };
         }
         if (!aiming || !aiming.landing) { return null; }
-        const { landing: { line: strikes, own }, offer, entry } = aiming;
-        if (entry) {
-            return { text: filledWords(words.aimed_hex, { at: entry.at, strikes }), own };
-        }
-        const name = offer.target.target_name;
+        const { landing, offer, entry } = aiming;
         return {
-            text: strikes
-                ? filledWords(words.aimed_figure_burst, { name, strikes })
-                : filledWords(words.aimed_figure, { name }),
-            own,
+            text: entry
+                ? hexNote(words, entry, landing) : figureNote(words, offer, landing),
+            own: landing.own,
         };
+    }
+
+    /** Where a spell aimed at a hex goes, and whom it would strike there. */
+    const hexNote = (words, entry, { line: strikes }) => (
+        filledWords(words.aimed_hex, { at: entry.at, strikes })
+    );
+
+    /** The same for one that follows a figure. */
+    function figureNote(words, offer, { line: strikes }) {
+        const name = offer.target.target_name;
+        return strikes
+            ? filledWords(words.aimed_figure_burst, { name, strikes })
+            : filledWords(words.aimed_figure, { name });
+    }
+
+    /** How many of a spell's longest lines are tried for the room they take. */
+    const LONGEST_NOTES = 6;
+
+    /**
+     * The longest lines the open spell could have, wherever it were aimed:
+     * the room kept for the one it has (:func:`castWords`), so that an aim
+     * moves neither the board nor the buttons from under the pointer.
+     *
+     * @param {Object<string, string>} words - the panel's words (#94)
+     * @param {object|null} aiming - :func:`aimingOf`
+     * @returns {string[]} none for a spell that is not aimed
+     */
+    function longestNotes(words, aiming) {
+        if (!aiming) { return []; }
+        const { aim, row, landingOf } = aiming;
+        const lines = aim.hexes
+            .map((entry) => hexNote(words, entry, landingOf({ hex: entry.hex })))
+            .concat(openOffers(row).map((offer) => figureNote(
+                words, offer, landingOf({ enemy: offer.target.target_id })
+            )));
+        return Array.from(new Set(lines))
+            .sort((one, other) => other.length - one.length)
+            .slice(0, LONGEST_NOTES);
     }
 
     /**
@@ -2081,7 +2125,13 @@ if (typeof module !== 'undefined' && module.exports) {
         button.className = 'turn-spell';
         button.dataset.focusKey = `${SPELL_FOCUS}${row.key}`;
         button.disabled = !open.length;
-        button.setAttribute('aria-pressed', opened ? 'true' : 'false');
+        // A row with nothing to choose under it is the choice itself.
+        const takesHex = Boolean(aim) && spell.area !== null;
+        const hasChoices = row.offers.length > 1 || takesHex
+            || open.some(({ pushes, borrows }) => pushes.length || borrows.length);
+        button.setAttribute(
+            hasChoices ? 'aria-expanded' : 'aria-pressed', opened ? 'true' : 'false'
+        );
         appendNameAndCost(button, spell.name, typical.cost);
 
         if (spell.true_cast) {
@@ -2129,7 +2179,6 @@ if (typeof module !== 'undefined' && module.exports) {
 
         const controls = document.createElement('div');
         controls.className = 'turn-spell-controls';
-        const takesHex = Boolean(aim) && spell.area !== null;
         if (row.offers.length > 1 || takesHex) {
             const choices = row.offers.map((offer) => {
                 const { target } = offer;
@@ -2244,7 +2293,8 @@ if (typeof module !== 'undefined' && module.exports) {
         const detail = document.createElement('span');
         detail.className = 'turn-target-detail';
         detail.textContent = text;
-        button.appendChild(detail);
+        // The space keeps the two apart in the button's name.
+        button.append(' ', detail);
     }
 
     /**
@@ -2288,7 +2338,7 @@ if (typeof module !== 'undefined' && module.exports) {
             figure.textContent = choice.candidate.target_name
                 || filledWords(words.craft_no_figure);
             figure.disabled = Boolean(choice.disabled);
-            if (choice.aiPicked) { figure.appendChild(aiPickTag(words)); }
+            if (choice.aiPicked) { figure.append(' ', aiPickTag(words)); }
             (choice.details || []).forEach((detail) => appendDetail(figure, detail));
             figure.addEventListener('click', () => {
                 if (!choice.pressed) { choice.onPick(); }
@@ -2681,6 +2731,35 @@ if (typeof module !== 'undefined' && module.exports) {
     }
 
     /**
+     * What is said of the open spell: what of it was lost, and where it is
+     * aimed or what it still needs. The longest lines it could have are laid out in the same place, unseen and
+     * unread (battle.css), so it has their room from the moment it opens.
+     *
+     * @param {string} lost - as :func:`castStillHeld` says it, or ""
+     * @param {object|null} note - :func:`castNoteOf`
+     * @param {string[]} longest - :func:`longestNotes`
+     * @returns {HTMLElement|null} null when there is nothing to say
+     */
+    function castWords(lost, note, longest) {
+        if (!lost && !note) { return null; }
+        const room = document.createElement('div');
+        room.className = 'turn-cast-room';
+        longest.forEach((line) => {
+            const unseen = document.createElement('span');
+            unseen.className = 'turn-cast-unseen';
+            unseen.setAttribute('aria-hidden', 'true');
+            unseen.dataset.line = line;
+            room.appendChild(unseen);
+        });
+        const said = document.createElement('div');
+        said.className = 'turn-cast-said';
+        if (lost) { said.appendChild(castLostLine(lost)); }
+        if (note) { said.appendChild(castNoteLine(note)); }
+        room.appendChild(said);
+        return room;
+    }
+
+    /**
      * Beneath the board while a spell is aimed (#365), for a screen that has
      * no room for the board and the menu at once and a finger wider than a
      * hex: the line the menu has before its button, and a button to move the
@@ -2700,10 +2779,12 @@ if (typeof module !== 'undefined' && module.exports) {
         const held = bar.contains(active) ? active.dataset.focusKey : '';
         bar.textContent = '';
         bar.hidden = !aimed && !lost;
-        if (lost) { bar.appendChild(castLostLine(lost)); }
+        const said = castWords(
+            lost, aimed && aimed.note, longestNotes(words, aimed && aimed.aiming)
+        );
+        if (said) { bar.appendChild(said); }
         if (!aimed) { return; }
-        const { note, aiming, orientation, onAim } = aimed;
-        bar.appendChild(castNoteLine(note));
+        const { aiming, orientation, onAim } = aimed;
         const steps = document.createElement('div');
         steps.className = 'arena-aim-steps';
         const [fromQ, fromR] = aiming.landing ? aiming.landing.hex : aiming.cursor;
@@ -2723,13 +2804,18 @@ if (typeof module !== 'undefined' && module.exports) {
             button.appendChild(arrow);
             const next = [fromQ + q, fromR + r];
             const entry = aiming.aim.hexes.find(({ hex }) => sameHex(hex, next));
-            button.disabled = !entry;
-            button.addEventListener('click', () => onAim(entry));
+            // At the board's edge it keeps the keyboard, which it would lose
+            // if it were disabled.
+            if (entry) {
+                button.addEventListener('click', () => onAim(entry));
+            } else {
+                button.setAttribute('aria-disabled', 'true');
+            }
             steps.appendChild(button);
         });
         bar.appendChild(steps);
         const again = held ? elementByFocusKey(bar, held) : null;
-        if (again && !again.disabled) { again.focus({ preventScroll: true }); }
+        if (again) { again.focus({ preventScroll: true }); }
     }
 
     /**
@@ -3097,6 +3183,8 @@ if (typeof module !== 'undefined' && module.exports) {
                 'cast'
             );
             castOption.classList.add('turn-option-cast');
+            castOption.removeAttribute('aria-pressed');
+            castOption.setAttribute('aria-expanded', opts.castOpen ? 'true' : 'false');
             const pushedCopies = Array.from(pushes.values()).flat()
                 .concat(Array.from(trueCasts.pushes.values()).flat());
             if (readyCasts.concat(pushedCopies, borrowingCopies, craftEntries)
@@ -3133,16 +3221,18 @@ if (typeof module !== 'undefined' && module.exports) {
         if (selected && (selected.destinations || []).length) {
             footer.appendChild(buildDestinationNote(selected, opts));
         }
-        const castNote = opts.castOpen ? castNoteOf(
-            words, casting.rows, casting.pick,
-            aimingOf(pending.magic, casting.rows, casting.pick)
-        ) : null;
-        if (opts.castLost) {
-            const lost = castLostLine(opts.castLost);
-            lost.setAttribute('role', 'alert');
-            footer.appendChild(lost);
+        const aiming = opts.castOpen
+            ? aimingOf(pending.magic, casting.rows, casting.pick) : null;
+        const castNote = opts.castOpen
+            ? castNoteOf(words, casting.rows, casting.pick, aiming) : null;
+        const said = castWords(
+            opts.castLost || '', castNote, longestNotes(words, aiming)
+        );
+        if (said) {
+            said.lastChild.id = CAST_SAID_ID;
+            confirm.setAttribute('aria-describedby', CAST_SAID_ID);
+            footer.appendChild(said);
         }
-        if (castNote) { footer.appendChild(castNoteLine(castNote)); }
         footer.appendChild(confirm);
 
         // The AI's scoring behind a switch the reader holds (#788): every
@@ -3180,6 +3270,12 @@ if (typeof module !== 'undefined' && module.exports) {
      * tarmar-studio #330).
      */
     const TURN_SO_FAR_ID = 'battle-turn-so-far';
+
+    /**
+     * The id of what is said of the open spell in the turn panel, which
+     * describes the button that takes it.
+     */
+    const CAST_SAID_ID = 'turn-cast-said';
 
     /** The id of the no-turns notice (battle/_log_empty.html). */
     const LOG_EMPTY_ID = 'battle-log-empty';
@@ -3749,12 +3845,30 @@ if (typeof module !== 'undefined' && module.exports) {
      * @param {HTMLElement} block - #battle-pinned
      * @param {function(): void} [decided] - run after every decision, for
      *     what depends on where the menu now stands
-     * @returns {function(): void} decides afresh and publishes the height;
-     *     for the caller to run when it has changed what the block holds
+     * @returns {{decide: function(): void, hold: function(): void, release:
+     *     function(): void}} ``decide`` decides afresh and publishes the
+     *     height, for the caller to run when it has changed what the block
+     *     holds; ``hold`` keeps the height as it is through that, the choices
+     *     taking up the difference, while the reader is pointing at the board
+     *     beneath; and ``release`` ends it, as a change of the window does
      */
     function keepToItsHalf(block, decided = () => {}) {
         let pinnedOver = null;
+        let held = false;
+        const release = () => {
+            held = false;
+            block.style.height = '';
+        };
+        const hold = () => {
+            if (held || !block.classList.contains(MAY_PIN_CLASS)) { return; }
+            held = true;
+            block.style.height = `${block.getBoundingClientRect().height}px`;
+        };
         const decide = () => {
+            if (held) {
+                decided();
+                return;
+            }
             const panel = block.querySelector('#turn-panel');
             const menuOf = (panel && panel.dataset.menuOf) || '';
             const { scrollX, scrollY } = window;
@@ -3772,12 +3886,15 @@ if (typeof module !== 'undefined' && module.exports) {
             decided();
         };
         decide();
-        window.addEventListener('resize', decide);
+        window.addEventListener('resize', () => {
+            release();
+            decide();
+        });
         // Whatever else changes its height: a font that arrives, a notice in
         // the bar. Its parts as well, since the block itself stops at its cap.
         const observer = new ResizeObserver(decide);
         [block, ...block.children].forEach((part) => observer.observe(part));
-        return decide;
+        return { decide, hold, release };
     }
 
     /** The room left between a control and what would cover it, in pixels. */
@@ -3858,8 +3975,9 @@ if (typeof module !== 'undefined' && module.exports) {
         const playersLede = byId('battle-players-lede');
         const menuReturn = byId('menu-return');
         const aimBar = byId('arena-aim-bar');
+        const castStatus = byId('cast-status');
         // Set once the panel is first drawn: see keepToItsHalf.
-        let fitPinned = () => {};
+        let pinnedHeight = { decide() {}, hold() {}, release() {} };
         // What the Advance button last said, as the server drew it.
         let advance = button ? {
             label: button.textContent.trim(),
@@ -4006,7 +4124,9 @@ if (typeof module !== 'undefined' && module.exports) {
                 panel.scrollIntoView({ block: 'start' });
             }
             const control = (castReady() && panel.querySelector('.turn-confirm'))
-                || panel.querySelector('.turn-option[aria-pressed="true"]')
+                || panel.querySelector(
+                    '.turn-option[aria-pressed="true"], .turn-option[aria-expanded="true"]'
+                )
                 || panel.querySelector('.turn-option:not(:disabled)')
                 || panel.querySelector('.turn-ai-choose');
             if (!control) { return; }
@@ -4207,8 +4327,13 @@ if (typeof module !== 'undefined' && module.exports) {
          * without one ``named``, at the hex.
          */
         function aimAt(aiming, entry, named) {
+            const { top } = arena.getBoundingClientRect();
+            pinnedHeight.hold();
             takeAim(aiming.row, pickAt(aiming, entry, named));
             drawArena(arena.contains(document.activeElement) ? entry.hex : null);
+            // Where the menu is above the board and not pinned, it may have
+            // changed its height.
+            scrollerOf(arena).scrollTop += arena.getBoundingClientRect().top - top;
         }
 
         /**
@@ -4272,12 +4397,13 @@ if (typeof module !== 'undefined' && module.exports) {
                 byHex: true,
             });
             drawArena();
-            if (!inWindow(arena)) {
-                arena.scrollIntoView({ block: 'start' });
-                uncover(arena, covers());
-            }
-            arena.querySelector('.arena-aim-hex[tabindex="0"]')
-                .focus({ preventScroll: true });
+            if (!inWindow(arena)) { arena.scrollIntoView({ block: 'start' }); }
+            uncover(arena, covers().filter(({ edge }) => edge === 'top'));
+            const hex = arena.querySelector('.arena-aim-hex[tabindex="0"]');
+            hex.focus({ preventScroll: true });
+            // The board may be taller than the room there is for it.
+            if (!inWindow(hex)) { hex.scrollIntoView({ block: 'center' }); }
+            uncover(hex, covers());
         }
 
         /**
@@ -4298,6 +4424,19 @@ if (typeof module !== 'undefined' && module.exports) {
                     && !continuation.some(({ index }) => index === selectedIndex)) {
                 selectedIndex = null;
             }
+        }
+
+        /**
+         * Have a screen reader say what the menu now says of the open spell
+         * (#365): wherever it was aimed from, the line by the button is drawn
+         * anew each time, and only an element that stays is listened to.
+         */
+        function announceCast() {
+            if (!castStatus) { return; }
+            const said = Array.from(
+                panel.querySelectorAll(`#${CAST_SAID_ID} > p`), (line) => line.textContent
+            ).join(' ');
+            if (castStatus.textContent !== said) { castStatus.textContent = said; }
         }
 
         function renderPanel() {
@@ -4423,7 +4562,8 @@ if (typeof module !== 'undefined' && module.exports) {
                     ai: true,
                 }),
             });
-            fitPinned();
+            pinnedHeight.decide();
+            announceCast();
         }
 
         /** Forget what was chosen on the menu before. */
@@ -4483,6 +4623,7 @@ if (typeof module !== 'undefined' && module.exports) {
             pending = data.pending || null;
             lastSeatsAndPause = seatsAndPause(seats, pending);
             if (!pending || awaitedMenu(pending) !== awaitedMenu(before)) {
+                pinnedHeight.release();
                 if (!castLost) {
                     halfMade = heldCast(before, { selectedIndex, castOpen, castPick })
                         || halfMade;
@@ -4542,7 +4683,7 @@ if (typeof module !== 'undefined' && module.exports) {
                     waiting_on: '',
                 });
             }
-            fitPinned();
+            pinnedHeight.decide();
             // Last, once everything above the log has its new height too.
             keepPlace();
             // Where that left the reader says whether they need a way back.
@@ -4697,7 +4838,11 @@ if (typeof module !== 'undefined' && module.exports) {
         renderPanel();
         if (button) { paintAdvance(advance); }
         if (pinned) {
-            fitPinned = keepToItsHalf(pinned, paintMenuReturn);
+            pinnedHeight = keepToItsHalf(pinned, paintMenuReturn);
+            // A press in the menu has the pointer there, not on the board.
+            if (panel) {
+                panel.addEventListener('click', () => pinnedHeight.release(), true);
+            }
             // Reached by the keyboard, not pressed: moving the page under a
             // pointer would take the press off its target.
             document.addEventListener('focusin', (event) => {
