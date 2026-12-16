@@ -14,6 +14,7 @@ import time
 from dataclasses import replace
 
 import gm_behaviour_check as harness
+import httpx
 import pytest
 from django.test import Client
 
@@ -25,6 +26,7 @@ from characters.tests.rules_fixtures import seated_skill_rules
 from characters.tests.test_skill_rules import INVENTED_SKILL_RULES
 from common.test_helpers import mark_gate_passed
 from gm.open_choices import OpenChoices, open_choices
+from gm.retrieval import build_index
 from reference import leak_rules
 from reference.rules_file import caches_derived_from_rules
 
@@ -4164,3 +4166,151 @@ def test_the_rules_scenarios_ask_one_question_a_turn():
     assert [turn.message for turn in reach.turns] == [
         asked.question for asked in harness.weapon_reach_questions()
     ]
+
+
+# --------------------------------------------------------------------------
+# No run without the excerpts a live table gets (#325).
+# --------------------------------------------------------------------------
+
+
+@pytest.fixture
+def rules_index(tmp_path, settings, monkeypatch):
+    """Retrieval switched on over a small corpus with its index built."""
+    monkeypatch.setattr(harness, "embed_query", lambda _query, **_how: [1.0, 0.0])
+    corpus = tmp_path / "pages"
+    corpus.mkdir()
+    (corpus / "page.md").write_text("# A page\n\nA rule.\n", encoding="utf-8")
+    settings.GM_RETRIEVAL_ENABLED = True
+    settings.GM_CORPUS_ROOT = corpus
+    settings.GM_INDEX_PATH = tmp_path / "index.json"
+    build_index(
+        corpus_root=corpus,
+        index_path=settings.GM_INDEX_PATH,
+        embed_model=settings.GM_EMBED_MODEL,
+        base_url="",
+        embedder=lambda texts: [[1.0, 0.0] for _text in texts],
+    )
+    return settings
+
+
+def test_a_current_index_is_ready_and_described(rules_index):
+    ready, detail = harness.retrieval_status()
+    assert ready
+    assert "1 chunks" in detail
+
+
+def test_retrieval_switched_off_is_ready_and_says_so(rules_index):
+    rules_index.GM_RETRIEVAL_ENABLED = False
+    ready, detail = harness.retrieval_status()
+    assert ready
+    assert "OFF" in detail
+
+
+def _lose_the_index(settings, _monkeypatch):
+    settings.GM_INDEX_PATH.unlink()
+
+
+def _change_a_page(settings, _monkeypatch):
+    (settings.GM_CORPUS_ROOT / "page.md").write_text("# A page\n\nAnother.\n")
+
+
+def _change_the_embedder(settings, _monkeypatch):
+    settings.GM_EMBED_MODEL = "another-model"
+
+
+def _damage_the_index(settings, _monkeypatch):
+    settings.GM_INDEX_PATH.write_text("{", encoding="utf-8")
+
+
+def _allow_no_excerpt(settings, _monkeypatch):
+    settings.GM_RETRIEVAL_TOP_K = 0
+
+
+def _silence_the_embedder(_settings, monkeypatch):
+    def refuse(_query, **_how):
+        raise httpx.ConnectError("refused")
+
+    monkeypatch.setattr(harness, "embed_query", refuse)
+
+
+def _answer_in_other_dimensions(_settings, monkeypatch):
+    monkeypatch.setattr(harness, "embed_query", lambda _query, **_how: [1.0])
+
+
+@pytest.mark.parametrize(
+    "spoil",
+    [
+        _lose_the_index,
+        _change_a_page,
+        _change_the_embedder,
+        _damage_the_index,
+        _allow_no_excerpt,
+        _silence_the_embedder,
+        _answer_in_other_dimensions,
+    ],
+)
+def test_main_refuses_to_run_where_turns_would_go_without_excerpts(
+    rules_index, monkeypatch, capsys, spoil
+):
+    spoil(rules_index, monkeypatch)
+    scenario = harness.rules_question_scenarios()[0]
+    monkeypatch.setattr(harness, "build_scenarios", lambda: (scenario,))
+    monkeypatch.setattr(harness, "ollama_status", lambda: (True, "a model"))
+    ran = []
+    monkeypatch.setattr(harness, "run_scenario", lambda *args: ran.append(args))
+    assert harness.main([]) == harness.EXIT_REFUSED
+    assert "REFUSED" in capsys.readouterr().out
+    assert not ran
+
+
+def _converse(monkeypatch, history, log=lambda: None):
+    """Run one turn whose session is left holding ``history``."""
+
+    def send(_client, _session_id, turn, mode):
+        user = harness.User.objects.get(username=harness.GAME_MASTER.username)
+        log()
+        session = harness.GMSession.objects.create(
+            user=user, history=history, mode=mode
+        )
+        record = harness.TurnRecord(
+            message=turn.message,
+            reply="",
+            gm_rolls=(),
+            procedures=(),
+            error="",
+            seconds=0.0,
+        )
+        return record, session.pk
+
+    monkeypatch.setattr(harness, "_send", send)
+    return harness.run_conversation(harness.GAME_MASTER, (harness.Turn("A question"),))
+
+
+@pytest.mark.django_db
+def test_the_turns_that_carried_excerpts_are_counted(monkeypatch):
+    asked = {"role": "user", "content": "A question"}
+    excerpt = {"role": "user", "kind": harness.CANON_KIND, "content": "A rule."}
+    assert _converse(monkeypatch, [excerpt, asked]).excerpt_turns == 1
+    assert _converse(monkeypatch, [asked]).excerpt_turns == 0
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("module", [harness.retrieval, harness.services])
+def test_a_turn_answered_without_its_excerpts_fails_the_run(monkeypatch, module):
+    held = harness.check_turns_grounded(_converse(monkeypatch, []))
+    assert held.passed
+    transcript = _converse(
+        monkeypatch, [], lambda: module.logger.error("no %s", "excerpts")
+    )
+    failed = harness.check_turns_grounded(transcript)
+    assert not failed.passed
+    assert failed.kind == harness.CheckKind.STRUCTURE
+    assert "no excerpts" in failed.evidence
+
+
+@pytest.mark.django_db
+def test_a_warning_is_not_a_failure_to_ground_a_turn(monkeypatch):
+    transcript = _converse(
+        monkeypatch, [], lambda: harness.retrieval.logger.warning("over budget")
+    )
+    assert harness.check_turns_grounded(transcript).passed
