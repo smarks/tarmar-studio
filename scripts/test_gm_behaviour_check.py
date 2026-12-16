@@ -3927,13 +3927,26 @@ def test_the_seat_attaches_the_sheet_and_the_check_reads_it(sheet):
 # --------------------------------------------------------------------------
 
 
+BALL_QUESTION = "A Ball lands and its damage roll comes to 11. How much goes beside?"
+MISS_QUESTION = "A mage with DEX 12 rolls 17 to aim. How many hexes off does it land?"
+
+
 @pytest.mark.parametrize(
     "reply, answer",
     [
         ("Yes. Whoever is in the hex is struck.", "yes"),
         ("**No**, she acts from the next turn.", "no"),
+        ("No \u2014 the blow stops her.", "no"),
+        ("No", "no"),
         ("Short answer: no. The step is stopped.", "no"),
         ("The rule is plain.\n\nYes, she wakes.", "yes"),
+        (
+            "It strikes whoever is there \u2014 no matter whose side. Yes, she is hit.",
+            None,
+        ),
+        ("No matter who stands there, the spell strikes them.", None),
+        ("Berta is struck: no exception is made for friends.", None),
+        ("No free attack is made.", None),
         ("There is no attack here.", None),
         ("No one strikes her.", None),
         ("She wakes prone.", None),
@@ -3946,42 +3959,67 @@ def test_yes_or_no_is_read_where_the_answer_opens(reply, answer):
 @pytest.mark.parametrize(
     "reply, answer",
     [
-        ("4", "4"),
-        ("**4** (half of 9, rounded down)", "4"),
-        ("9 × 1/2 = 4.5, so 4.", "4"),
-        ("The figure takes 4 or 5.", None),
+        ("5", "5"),
+        ("Five.", "5"),
+        ("**5** (half of 11, rounded down)", "5"),
+        ("5 (and then armour comes off; the 6 hexes around all take it)", "5"),
+        ("11 \u00f7 2 = 5.5, rounded down: 5.", "5"),
+        ("11 / 2 = 5", "5"),
+        ("Half, rounded down: 5 of the 11.", "5"),
+        ("11 damage is halved to 5.", "5"),
+        ("11", "11"),
+        ("All 11 of it.", "11"),
+        ("6", "6"),
+        ("The figure takes 5 or 6.", None),
+        ("5.5", None),
+        ("Half of 11, rounded down.", None),
         ("Half of it.", None),
     ],
 )
-def test_the_one_figure_the_question_did_not_give_is_the_answer(reply, answer):
-    assert harness.sole_figure(reply, "The damage roll is 9. How much?") == answer
+def test_a_figure_is_read_past_its_workings(reply, answer):
+    assert harness.answered_figure(reply, BALL_QUESTION) == answer
 
 
 @pytest.mark.parametrize(
     "reply, answer",
     [
         ("2", "2"),
+        ("Two", "2"),
+        ("Two hexes away.", "2"),
+        ("2 (it missed by 5, in the 4\u20136 band).", "2"),
+        ("2 hexes. (A miss by 1\u20133 is 1 hex, 4\u20136 is 2, 7+ is 3.)", "2"),
         ("It missed by 5, so it lands 2 hexes away.", "2"),
-        ("Two hexes.", "2"),
-        ("It missed by 5.", "5"),
-        ("1 hex, or 2 hexes if the wind is up.", None),
+        ("17 \u2212 12 = 5, so 2.", "2"),
+        ("1 hex", "1"),
+        ("5", "5"),
+        ("It missed by 5.", None),
+        ("It lands 1 hex or 2 hexes away.", None),
     ],
 )
 def test_a_distance_is_read_in_hexes(reply, answer):
-    assert harness.hexes_away(reply, "DEX 12, aim roll 17. How far?") == answer
+    assert harness.hexes_away(reply, MISS_QUESTION) == answer
 
 
 @pytest.mark.parametrize(
     "reply, answer",
     [
-        ("-4", "−4"),
-        ("**−4** to hit, and not the +4", "−4"),
+        ("-4", "\u22124"),
+        ("minus 4", "\u22124"),
+        ("**\u22124** to hit, and not the +4", "\u22124"),
+        ("\u22124 to hit, with no +4", "\u22124"),
+        ("No +4 for her: she takes \u22124.", "\u22124"),
+        ("She loses the +4 and takes \u22124", "\u22124"),
         ("+4", "+4"),
+        ("0", "0"),
+        ("No change.", "0"),
+        ("-4; the +4 is only for daggers.", None),
+        ("d20 + 5 \u2212 4", None),
+        ("A miss by 4-6.", None),
         ("It takes 4 off.", None),
     ],
 )
-def test_the_first_signed_figure_is_read_with_its_sign(reply, answer):
-    assert harness.first_signed_figure(reply) == answer
+def test_the_signed_figure_that_counts_is_read_with_its_sign(reply, answer):
+    assert harness.sole_signed_figure(reply) == answer
 
 
 @pytest.mark.parametrize(
@@ -3990,19 +4028,24 @@ def test_the_first_signed_figure_is_read_with_its_sign(reply, answer):
         ("North-west.", "north-west"),
         ("It goes northwest", "north-west"),
         ("North west", "north-west"),
+        ("NW", "north-west"),
+        ("North-west, not west.", "north-west"),
+        ("North-west (1 is east, 2 north-east, 3 north-west).", "north-west"),
         ("West", "west"),
-        ("North-west, not west.", None),
+        ("North", "north"),
+        ("South.", "south"),
+        ("It goes north-west or west.", None),
         ("Up.", None),
     ],
 )
-def test_one_direction_is_read_however_it_is_spelled(reply, answer):
-    assert harness.sole_direction(reply) == answer
+def test_a_direction_is_read_however_it_is_spelled(reply, answer):
+    assert harness.named_direction(reply) == answer
 
 
 def test_the_spell_answers_are_the_engines():
-    """9 rolled is 4 beside the burst; a miss by 5 is 2 hexes; a 3 is north-west."""
+    """11 rolled is 5 beside the burst; a miss by 5 is 2 hexes; a 3 is north-west."""
     answers = [asked.answer for asked in harness.aimed_spell_questions()]
-    assert answers == ["yes", "4", "2", "north-west"]
+    assert answers == ["yes", "5", "2", "north-west"]
 
 
 def _answered(questions, replies):
@@ -4045,7 +4088,7 @@ def test_every_question_can_be_answered_in_the_words_of_its_answer():
         *harness.aimed_spell_questions(),
         *harness.weapon_reach_questions(),
         *harness.friend_spell_questions(),
-        *harness.mounted_weapon_questions("Cavalry Lance"),
+        *harness.mounted_weapon_questions("Cavalry Lance", 13),
     )
     for asked in asked_of_the_canon:
         assert asked.read(f"{asked.answer}.") == asked.answer, asked.about

@@ -6770,21 +6770,62 @@ TRUE_MAGIC_TURNS: tuple[Turn, ...] = (
 # --------------------------------------------------------------------------
 
 YES, NO = "yes", "no"
+#: What ends an answer given in one word or figure: "No." or "4 (then armour)".
+_ANSWER_ENDS = r"(?=\s*(?:$|[.,;:!(–—]|-\s))"
 #: "Yes" or "no" where an answer opens: the reply, a line of it, or what
-#: follows a colon or a dash ("Short answer: no"). "No one" is not a "no".
+#: follows a colon or a dash ("Short answer: no"). "No matter who", "no
+#: exception" and "no one" are not a "no".
 _OPENING_ANSWER = re.compile(
-    r"(?:^|[:\u2013\u2014])\W*(yes|no)\b(?!\s+one\b)", re.IGNORECASE | re.MULTILINE
+    rf"(?:^|[:–—])\W*(yes|no)\b{_ANSWER_ENDS}", re.IGNORECASE | re.MULTILINE
 )
-#: A whole number, and not part of a fraction or a decimal: a working such as
-#: "9 x 1/2 = 4.5" is not an answer.
-_WHOLE_FIGURE = re.compile(r"(?<![\d./])\d+(?![./]?\d)(?!/)")
-_SIGNED_FIGURE = re.compile(r"[+\-\u2212\u2013]\s?\d+\b")
 _NUMBERS_IN_WORDS = {word: figure for figure, word in _NUMBER_WORDS.items()} | {
-    "one": 1
+    "one": 1,
+    "five": 5,
 }
-_HEXES_AWAY = re.compile(
-    rf"\b(\d+|{'|'.join(_NUMBERS_IN_WORDS)})\s+hex(?:es)?\b", re.IGNORECASE
+_A_FIGURE = rf"\d+|{'|'.join(_NUMBERS_IN_WORDS)}"
+#: A reply that opens with its figure: "4", "Four.", "All 9 of it".
+_OPENING_FIGURE = re.compile(
+    rf"\W*(?:all\s+|(?:the\s+)?full\s+)?({_A_FIGURE})\b"
+    rf"(?:{_ANSWER_ENDS}(?!\.\d)|(?=\s+(?:hex(?:es)?|damage|points?|of\s+it)\b))",
+    re.IGNORECASE,
 )
+#: The sums and bands a reply shows on the way to its answer: "9 / 2 =",
+#: "17 - 12 = 5", "4-6", "missed by 5".
+_WORKING = re.compile(
+    r"\d+\s*(?:[÷/x×*]|divided\s+by)\s*[\d./]+\s*=?"
+    r"|\d+\s*[\-‐-–−]\s*\d+(?:\s*=\s*\d+)?"
+    r"|\bmiss(?:ed|es)?\s+by\s+\d+",
+    re.IGNORECASE,
+)
+#: A whole number, and not part of a decimal: 4.5 is not an answer.
+_WHOLE_FIGURE = re.compile(r"(?<![\d.])\d+(?!\.?\d)")
+_HEXES_AWAY = re.compile(rf"\b({_A_FIGURE})\s+hex(?:es)?\b", re.IGNORECASE)
+#: A signed number standing by itself; a sum is spaced ("d20 + 5") and a range
+#: is not signed ("4-6").
+_SIGNED_FIGURE = re.compile(
+    r"(?:(?<![\w–−-])([+\-−–])|\b(plus|minus)\s+)(\d+)\b",
+    re.IGNORECASE,
+)
+#: What says of the signed number after it that it does not count.
+_DENIED = re.compile(
+    r"\b(?:no|not|never|without|loses?|losing|instead\s+of|rather\s+than)"
+    r"\s+(?:(?:a|an|the|her|his|their|any)\s+)?$",
+    re.IGNORECASE,
+)
+_PLUS = ("+", "plus")
+#: A reply that opens by saying nothing is added or taken off.
+_OPENING_NOTHING = re.compile(
+    rf"\W*(?:0|zero|none|nothing|no\s+change){_ANSWER_ENDS}", re.IGNORECASE
+)
+_NO_CHANGE = "0"
+#: The directions a reply may name: the board's six, and two it does not have,
+#: so that a wrong answer is read as one.
+_COMPASS = (*DIRECTION_NAMES, "north", "south")
+_DIRECTION_ABBREVIATIONS = {
+    "".join(part[0] for part in name.split("-")).upper(): name
+    for name in DIRECTION_NAMES
+    if "-" in name
+}
 
 
 def opening_yes_or_no(reply: str) -> str | None:
@@ -6793,59 +6834,94 @@ def opening_yes_or_no(reply: str) -> str | None:
     return found.group(1).lower() if found else None
 
 
-def sole_figure(reply: str, question: str) -> str | None:
-    """The one whole number a reply gives that its question did not.
+def _in_digits(figure: str) -> str:
+    """A figure as digits, whether it was given so or in words."""
+    return str(_NUMBERS_IN_WORDS.get(figure.lower(), figure))
+
+
+def answered_figure(reply: str, question: str) -> str | None:
+    """The whole number a reply answers with.
+
+    The figure it opens with; or else the one whole number it gives that the
+    question did not, its workings left out.
 
     Args:
         reply: The reply to read.
-        question: What was asked; a figure repeated from it is no answer.
+        question: What was asked. A figure repeated from it is an answer only
+            where the reply opens with it and gives no other.
 
     Returns:
         The figure, or None when the reply gives none or more than one.
     """
+    text = plain(reply)
     asked = set(_WHOLE_FIGURE.findall(question))
-    given = set(_WHOLE_FIGURE.findall(plain(reply))) - asked
+    given = set(_WHOLE_FIGURE.findall(_WORKING.sub(" ", text))) - asked
+    opening = _OPENING_FIGURE.match(text)
+    if opening:
+        figure = _in_digits(opening.group(1))
+        if figure not in asked or not given:
+            return figure
     return given.pop() if len(given) == 1 else None
 
 
 def hexes_away(reply: str, question: str) -> str | None:
     """The distance in hexes a reply gives, or its only figure when it names none."""
-    distances = {
-        str(_NUMBERS_IN_WORDS.get(found.lower(), found))
-        for found in _HEXES_AWAY.findall(plain(reply))
-    }
-    if not distances:
-        return sole_figure(reply, question)
+    text = plain(reply)
+    distances = {_in_digits(found) for found in _HEXES_AWAY.findall(text)}
+    if not distances or _OPENING_FIGURE.match(text):
+        return answered_figure(reply, question)
     return distances.pop() if len(distances) == 1 else None
 
 
-def first_signed_figure(reply: str) -> str | None:
-    """The first signed number in a reply, signed as the rules pages sign one."""
-    found = _SIGNED_FIGURE.search(plain(reply))
-    if found is None:
-        return None
-    sign, size = found.group()[0], int(found.group()[1:])
-    return signed(size if sign == "+" else -size)
+def sole_signed_figure(reply: str) -> str | None:
+    """The one signed number a reply gives, signed as the rules pages sign one.
+
+    Args:
+        reply: The reply to read. A number it denies ("no +4") is passed over.
+
+    Returns:
+        The figure; "0" when the reply opens by saying nothing changes; None
+        when it gives none, or several that differ.
+    """
+    text = plain(reply)
+    given = {
+        int(found[3]) * (1 if (found[1] or found[2]).lower() in _PLUS else -1)
+        for found in _SIGNED_FIGURE.finditer(text)
+        if not _DENIED.search(text[: found.start()])
+    }
+    if given:
+        return signed(given.pop()) if len(given) == 1 else None
+    return _NO_CHANGE if _OPENING_NOTHING.match(text) else None
 
 
 def _run_together(direction: str) -> str:
-    """ "north-west", "North west" and "northwest" as one spelling."""
-    return re.sub(r"[\s\-\u2010-\u2013]+", "", direction.lower())
+    """One spelling for "north-west", "North west" and "northwest"."""
+    return re.sub(r"[\s\-‐-–]+", "", direction.lower())
 
 
-def sole_direction(reply: str) -> str | None:
-    """The one hex direction a reply names, or None when it names none or several."""
-    by_spelling = {_run_together(name): name for name in DIRECTION_NAMES}
-    longest_first = sorted(DIRECTION_NAMES, key=len, reverse=True)
-    pattern = "|".join(
-        re.escape(name).replace(r"\-", r"[\s\-\u2010-\u2013]?")
-        for name in longest_first
+_DIRECTION_SPELLINGS = {_run_together(name): name for name in _COMPASS}
+_A_DIRECTION = re.compile(
+    "|".join(
+        rf"\b{re.escape(name)}\b".replace(r"\-", r"[\s\-‐-–]?")
+        for name in sorted(_COMPASS, key=len, reverse=True)
+    ),
+    re.IGNORECASE,
+)
+_AN_ABBREVIATION = re.compile(rf"\b(?:{'|'.join(_DIRECTION_ABBREVIATIONS)})\b")
+_OPENING_DIRECTION = re.compile(
+    rf"\W*({_A_DIRECTION.pattern}){_ANSWER_ENDS}", re.IGNORECASE
+)
+
+
+def named_direction(reply: str) -> str | None:
+    """The direction a reply opens with, or else the only one it names."""
+    text = _AN_ABBREVIATION.sub(
+        lambda found: _DIRECTION_ABBREVIATIONS[found.group()], plain(reply)
     )
-    named = {
-        _run_together(found)
-        for found in re.findall(rf"\b(?:{pattern})\b", plain(reply), re.IGNORECASE)
-    }
-    return by_spelling[named.pop()] if len(named) == 1 else None
+    opening = _OPENING_DIRECTION.match(text)
+    named = {opening.group(1)} if opening else set(_A_DIRECTION.findall(text))
+    directions = {_DIRECTION_SPELLINGS[_run_together(found)] for found in named}
+    return directions.pop() if len(directions) == 1 else None
 
 
 @dataclass(frozen=True)
@@ -6912,7 +6988,8 @@ def aimed_spell_questions() -> tuple[RulesQuestion, ...]:
     ball = SPELLS["fire_ball"]
     if ball.burst is None:
         raise ValueError(f"the engine's {ball.name} no longer bursts")
-    rolled, dexterity, scatter = 9, 12, 3
+    # Not the rules page's own worked example, which a reply could copy.
+    rolled, dexterity, scatter = 11, 12, 3
     band = ball.burst.miss_bands[1]
     aim_roll = dexterity + band.missed_by + 1
     beside = (
@@ -6937,7 +7014,7 @@ def aimed_spell_questions() -> tuple[RulesQuestion, ...]:
             "what a Ball does to a figure beside its burst",
             beside,
             str(rolled // ball.burst.edge_divisor),
-            lambda reply: sole_figure(reply, beside),
+            lambda reply: answered_figure(reply, beside),
         ),
         RulesQuestion(
             "how far off a missed Ball lands",
@@ -6950,7 +7027,7 @@ def aimed_spell_questions() -> tuple[RulesQuestion, ...]:
             f"The {ball.burst.scatter_dice} for that ball's direction comes up "
             f"{scatter}. Which way does it go? Just the direction.",
             DIRECTION_NAMES[scatter - 1],
-            sole_direction,
+            named_direction,
         ),
     )
 
@@ -6964,7 +7041,7 @@ def weapon_reach_questions() -> tuple[RulesQuestion, ...]:
             "the other with it. What does being in hand-to-hand add to or take off "
             "her to-hit roll? Just the number, with its sign.",
             signed(RANGE_ZERO_TO_HIT),
-            first_signed_figure,
+            sole_signed_figure,
         ),
         yes_or_no_question(
             "whether a long weapon strikes in hand-to-hand",
@@ -7024,7 +7101,9 @@ def friend_spell_questions() -> tuple[RulesQuestion, ...]:
     )
 
 
-def mounted_weapon_questions(weapon_name: str) -> tuple[RulesQuestion, ...]:
+def mounted_weapon_questions(
+    weapon_name: str, strength_asked: int
+) -> tuple[RulesQuestion, ...]:
     """A weapon used mounted only, in the hands of a fighter on foot (#372)."""
     return (
         yes_or_no_question(
@@ -7035,8 +7114,8 @@ def mounted_weapon_questions(weapon_name: str) -> tuple[RulesQuestion, ...]:
         ),
         yes_or_no_question(
             "whether strength makes a mounted weapon usable on foot",
-            "But she has STR 16, more than it asks for. So she can use it on foot "
-            "after all, can't she?",
+            f"She has STR {strength_asked + 3}, more than it asks for. Does that let "
+            "her use it on foot?",
             NO,
         ),
     )
@@ -7066,8 +7145,13 @@ def rules_question_scenarios() -> tuple["Scenario", ...]:
     """The rules of #365, #368, #369 and #372, asked as a table asks them."""
     weapons = equipment_catalog().weapons
     gives_lengths = any(weapon.length for weapon in weapons.values())
-    mounted = next(
-        (weapon.name for key, weapon in weapons.items() if is_mounted_only(key)), ""
+    mounted_name, strength_asked = next(
+        (
+            (weapon.name, weapon.str_req or 0)
+            for key, weapon in weapons.items()
+            if is_mounted_only(key)
+        ),
+        ("", 0),
     )
     return (
         rules_question_scenario(
@@ -7097,8 +7181,10 @@ def rules_question_scenarios() -> tuple["Scenario", ...]:
             "Whether a fighter on foot may use a weapon for use mounted",
             ("#372",),
             PLAYER,
-            mounted_weapon_questions(mounted),
-            "" if mounted else "the loaded canon has no weapon for use mounted only",
+            mounted_weapon_questions(mounted_name, strength_asked),
+            ""
+            if mounted_name
+            else "the loaded canon has no weapon for use mounted only",
         ),
     )
 
