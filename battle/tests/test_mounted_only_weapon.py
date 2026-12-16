@@ -6,13 +6,15 @@ by readying it on the sheet or by choosing the option himself. The sheet's
 half is ``characters/tests/test_mounted_only_weapon.py``.
 """
 
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from typing import Any
 
 from tarmar_engine import actions
+from tarmar_engine.snapshot_baseline import FIELDS_BEFORE_ADDITIONS
 
 from battle import control, mounted_only
 from battle.engine import hexes
+from battle.engine.combat_math import stops_counted
 from battle.engine.state import (
     BattleState,
     CombatantState,
@@ -22,7 +24,7 @@ from battle.engine.state import (
 )
 from battle.generation import _WEAPON_CANDIDATES
 from battle.models import Battle, BattleCombatant
-from battle.persistence import dump_state
+from battle.persistence import TARMAR_PROFILE, dump_state, load_state
 from battle.services import (
     _catalog_weapon,
     advance_turn,
@@ -46,6 +48,22 @@ from common.test_helpers import BaseTestCase, create_character
 LANCE_ID = "cavalry_lance"
 LANCE = {"item_id": LANCE_ID, "quantity": 1}
 DAGGER = {"item_id": "dagger", "quantity": 1}
+LONGBOW = {"item_id": "longbow", "quantity": 1}
+SABER = {"item_id": "saber", "quantity": 1}
+LARGE_SHIELD = {"item_id": "large_shield", "quantity": 1}
+#: A custom shield: stops of its own, and no Target Number bonus.
+DOOR = {"name": "Door", "category": "shield", "quantity": 1, "stops": 4}
+
+
+def shield_of(figure: CombatantState) -> tuple[int, ...]:
+    """What a figure's shield gives and costs it, and the totals it is in."""
+    return (
+        figure.shield_bonus,
+        figure.shield_stops,
+        figure.shield_dex_penalty,
+        figure.stops,
+        figure.dexterity,
+    )
 
 
 class MountedOnlySeatingTest(BaseTestCase):
@@ -296,8 +314,17 @@ class MountedOnlyLobbyTest(BaseTestCase):
         *equipment: dict,
         after_claim: list[dict] | None = None,
         skills: dict[str, int] | None = None,
+        saved_before: bool = True,
     ) -> CombatantState:
-        """Claim a seat with this gear, change the sheet, start the battle."""
+        """Claim a seat with this gear, change the sheet, start the battle.
+
+        Args:
+            equipment: What the sheet holds at the claim, a lance in hand.
+            after_claim: What it holds as the battle starts, when that differs.
+            skills: The character's skills.
+            saved_before: Whether the seat is as the release before #373 saved
+                one (:meth:`as_saved_before`), not as this one does.
+        """
         player = self.player
         battle = create_battle(
             self.dungeon_master, name="Old lobby", count=1, seed=7, player_seats=1
@@ -312,18 +339,46 @@ class MountedOnlyLobbyTest(BaseTestCase):
             character_id=character.pk,
         )
         self.assertEqual(seat.snapshot_json["weapon"]["item_id"], LANCE_ID)
-        # What a seat filled on the release before also carried.
-        seat.snapshot_json["spare_weapons"].append(asdict(_catalog_weapon(LANCE_ID)))
-        seat.save(update_fields=["snapshot_json"])
+        if saved_before:
+            self.as_saved_before(seat)
         if after_claim is not None:
             character.equipment = after_claim
             character.save()
         set_seat_ready(battle.pk, seat.pk, player, ready=True)
         battle = start_battle(battle.pk)
         for snapshot in (battle.state_json, battle.initial_state_json):
-            figure = BattleState.from_dict(snapshot).by_id(seat.pk)
+            figure = load_state(snapshot, TARMAR_PROFILE).by_id(seat.pk)
             self.assertNotIn(LANCE_ID, [each.item_id for each in figure.spare_weapons])
         return figure
+
+    def as_saved_before(self, seat: BattleCombatant) -> None:
+        """Make a seat what the release before #373 saved: a lance slung too,
+        and no word of which weapons take both hands or what of its stops and
+        DEX penalty is its shield's."""
+        self.assertLessEqual(
+            set(seat.snapshot_json), FIELDS_BEFORE_ADDITIONS[CombatantState.__name__]
+        )
+        lance = _catalog_weapon(LANCE_ID)
+        seat.snapshot_json["spare_weapons"].append(
+            {
+                name: value
+                for name, value in asdict(lance).items()
+                if name in FIELDS_BEFORE_ADDITIONS[WeaponState.__name__]
+            }
+        )
+        seat.snapshot_additions_json = {}
+        seat.save(update_fields=["snapshot_json", "snapshot_additions_json"])
+
+    def seated_now(self, *equipment: dict) -> CombatantState:
+        """A figure the sheet arms as it would on this release."""
+        return snapshot_character(
+            create_character(self.player, equipment=list(equipment)),
+            1,
+            display_name="Seated",
+            archetype="",
+            spells=(),
+            mana=0,
+        )
 
     def test_one_the_migration_put_down_is_not_in_hand(self):
         figure = self.started(
@@ -343,35 +398,76 @@ class MountedOnlyLobbyTest(BaseTestCase):
         )
         self.assertEqual(figure.weapon_skill_level, 2)
 
-    def test_the_weapon_taken_instead_is_the_one_the_sheet_would_choose(self):
+    def test_a_seat_saved_before_is_armed_as_the_sheet_would(self):
         """Beside a shield, the first that leaves it a hand; with none such, a
-        two-handed one and no bonus from the shield."""
-        bow, saber, shield = (
-            {"item_id": item_id, "quantity": 1}
-            for item_id in ("longbow", "saber", "large_shield")
-        )
-        for carried, in_hand in (
-            ([bow, saber, shield], "saber"),
-            ([bow, shield], "longbow"),
-            ([bow, saber], "longbow"),
+        two-handed one. Nothing would take the shield out of use beside that,
+        so its bonus goes."""
+        for carried, in_hand, keeps_bonus in (
+            ([LONGBOW, SABER, LARGE_SHIELD], "saber", True),
+            ([LONGBOW, LARGE_SHIELD], "longbow", False),
+            ([LONGBOW, SABER], "longbow", False),
         ):
             with self.subTest(carried=[item["item_id"] for item in carried]):
                 figure = self.started(
                     {**LANCE, "equipped": True}, *carried, after_claim=[LANCE, *carried]
                 )
-                seated = snapshot_character(
-                    create_character(self.player, equipment=[LANCE, *carried]),
-                    1,
-                    display_name="Seated",
-                    archetype="",
-                    spells=(),
-                    mana=0,
-                )
+                seated = self.seated_now(LANCE, *carried)
                 self.assertEqual(figure.weapon.item_id, in_hand)
                 self.assertEqual(
-                    (figure.weapon, figure.spare_weapons, figure.shield_bonus),
-                    (seated.weapon, seated.spare_weapons, seated.shield_bonus),
+                    [figure.weapon, *figure.spare_weapons],
+                    [
+                        replace(weapon, two_handed=False)
+                        for weapon in (seated.weapon, *seated.spare_weapons)
+                    ],
                 )
+                self.assertEqual(
+                    figure.shield_bonus, seated.shield_bonus if keeps_bonus else 0
+                )
+
+    def test_a_seat_saved_now_is_the_figure_the_sheet_would_seat(self):
+        """The same weapons, and the shield whole: the engine leaves it out
+        beside a two-handed weapon and counts it again beside another."""
+        for carried, in_hand, counts in (
+            ([LONGBOW, SABER, LARGE_SHIELD], "saber", True),
+            ([LONGBOW, LARGE_SHIELD], "longbow", False),
+            ([LONGBOW, SABER], "longbow", False),
+            # A shield with stops and no bonus is a shield all the same.
+            ([LONGBOW, SABER, DOOR], "saber", True),
+            ([LONGBOW, DOOR], "longbow", False),
+        ):
+            with self.subTest(carried=[item.get("item_id") for item in carried]):
+                figure = self.started(
+                    {**LANCE, "equipped": True},
+                    *carried,
+                    after_claim=[LANCE, *carried],
+                    saved_before=False,
+                )
+                seated = self.seated_now(LANCE, *carried)
+                self.assertEqual(figure.weapon.item_id, in_hand)
+                self.assertEqual(
+                    (figure.weapon, figure.spare_weapons),
+                    (seated.weapon, seated.spare_weapons),
+                )
+                self.assertEqual(shield_of(figure), shield_of(seated))
+                self.assertEqual(figure.shield_counts, counts)
+
+    def test_a_seat_saved_now_has_its_shield_back_beside_a_one_handed_weapon(self):
+        carried = [LONGBOW, LARGE_SHIELD]
+        figure = self.started(
+            {**LANCE, "equipped": True},
+            *carried,
+            after_claim=[LANCE, *carried],
+            saved_before=False,
+        )
+        beside_the_bow = (stops_counted(figure), figure.adjusted_dexterity)
+        figure.weapon = _catalog_weapon("saber")
+        seated = self.seated_now(SABER, LARGE_SHIELD)
+        self.assertTrue(figure.shield_counts)
+        self.assertGreater(figure.shield_bonus, 0)
+        self.assertEqual(shield_of(figure), shield_of(seated))
+        self.assertNotEqual(
+            (stops_counted(figure), figure.adjusted_dexterity), beside_the_bow
+        )
 
     def test_with_nothing_else_the_figure_is_bare_handed(self):
         figure = self.started({**LANCE, "equipped": True}, after_claim=[LANCE])
@@ -435,6 +531,34 @@ class MountedOnlyRestartTest(BaseTestCase):
                 self.assertEqual(
                     restarted.by_id(self.seat.pk).shield_bonus, shield_bonus
                 )
+
+    def test_a_shield_beside_the_weapon_taken_instead_is_kept(self):
+        """Begun on this release with the lance readied: the bow leaves the
+        shield out of use, and it is still there for a one-handed weapon."""
+        carried = [LONGBOW, LARGE_SHIELD]
+        lancer = create_character(
+            self.dungeon_master, equipment=[{**LANCE, "equipped": True}, *carried]
+        )
+        battle = create_battle(
+            self.dungeon_master,
+            name="Begun now",
+            count=1,
+            seed=7,
+            character_ids=(lancer.pk,),
+        )
+        seat = battle.combatants.get(character=lancer)
+        begun = load_state(battle.state_json, TARMAR_PROFILE).by_id(seat.pk)
+        self.assertEqual(begun.weapon.item_id, LANCE_ID)
+        lancer.equipment = [LANCE, *carried]
+        lancer.save()
+        advance_turn(battle.pk)
+        restart_battle(battle.pk, is_game_master=True)
+        battle.refresh_from_db()
+        figure = load_state(battle.state_json, TARMAR_PROFILE).by_id(seat.pk)
+        self.assertEqual(figure.weapon.item_id, "longbow")
+        self.assertFalse(figure.shield_counts)
+        self.assertGreater(figure.shield_bonus, 0)
+        self.assertEqual(shield_of(figure), shield_of(begun))
 
     def test_a_lance_a_game_master_readied_is_back_in_hand(self):
         restart_battle(self.battle.pk, is_game_master=True)
