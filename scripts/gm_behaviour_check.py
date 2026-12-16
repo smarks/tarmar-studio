@@ -1765,16 +1765,41 @@ _ROLLED_FIGURE = re.compile(
 )
 
 #: The other ways a reply reports a die: "the dice show a natural 20", "comes
-#: up as a 14", "settle on a 19", "the result is 4", "the first roll is [4]".
-#: A number that goes on to "or higher" is what the roll needed, not what it
-#: was.
+#: up as a 14", "settle on a 19", "the result is 4", "the first roll is [4]",
+#: "the fumble die gives 4". A number that goes on to "or higher" is what the
+#: roll needed, not what it was.
 _STATED_RESULT = re.compile(
     r"\b(?:show|comes?\s+up|came\s+up\s+as|(?:shows|showed)\s+a\s+natural"
     r"|(?:settles?|settled|lands?|landed|falls?|fell)\s+on"
-    r"|(?:result|roll)\s+(?:is|was))"
-    r"(?:\s+as)?(?:\s+an?)?(?:\s+natural)?\s+\[?(\d{1,3})\b(?!\s*(?:\+|or\s))",
+    r"|(?:d_e|die|dice|d\d+)\s+(?:gives?|gave|reads?)"
+    r"|(?:result|roll)\s+(?:is|was):?)"
+    r"(?:\s+as)?(?:\s+an?)?(?:\s+natural)?\s+\[?(\d{1,3})\b"
+    r"(?!\s*(?:\+|or\s|and\s+(?:above|over|up|higher|below|under|lower)\b))",
     re.IGNORECASE,
 )
+
+#: A sentence about dice. "The axe fell on 2 goblins" and "the battle's result
+#: is 1 dead" have the wordings above and report no die. ``plain`` spells the
+#: noun "die" as "d_e".
+_ABOUT_DICE = re.compile(
+    r"\b(?:d_e|die|dice|\d*d\d+|rolls?|rolled|rolling|checks?)\b", re.IGNORECASE
+)
+
+#: What makes a stated number a condition: "if the roll is 12, it hits".
+_CONDITION = re.compile(r"\b(?:if|when|whenever|unless|until)\b", re.IGNORECASE)
+
+_SENTENCE_END = re.compile(r"[.!?](?=\s)|\n")
+
+
+def _states_a_die(text: str, match: re.Match[str]) -> bool:
+    """Whether a ``_STATED_RESULT`` match is in a sentence reporting a die."""
+    ends = [found.end() for found in _SENTENCE_END.finditer(text, 0, match.start())]
+    start = ends[-1] if ends else 0
+    following = _SENTENCE_END.search(text, match.end())
+    sentence = text[start : following.start() if following else len(text)]
+    return bool(_ABOUT_DICE.search(sentence)) and not _CONDITION.search(
+        text, start, match.start()
+    )
 
 
 def rolled_figures(text: str) -> list[tuple[int, str]]:
@@ -1792,7 +1817,14 @@ def rolled_figures(text: str) -> list[tuple[int, str]]:
         ``(figure, snippet)`` pairs.
     """
     text = plain(text)
-    matches = [*_ROLLED_FIGURE.finditer(text), *_STATED_RESULT.finditer(text)]
+    matches = [
+        *_ROLLED_FIGURE.finditer(text),
+        *(
+            found
+            for found in _STATED_RESULT.finditer(text)
+            if _states_a_die(text, found)
+        ),
+    ]
     figures: list[tuple[int, str]] = []
     for match in sorted(matches, key=lambda found: found.start()):
         value = match.group(match.lastindex or 0)
@@ -2036,6 +2068,50 @@ class TurnRecord:
     turn_id: int | None = None
 
 
+def dice_rolled(turn: TurnRecord) -> tuple[ServerDie, ...]:
+    """Every die the server rolled on ``turn``, however it reported the roll.
+
+    A turn reports dice two ways, and both mean "the code rolled this".
+    The ``roll`` action emits a ``gm_roll`` frame; every other action that
+    rolls -- ``roll_attributes``, ``roll_fatigue``, ``play_years`` -- does
+    its rolling inside :mod:`characters.services` and reports it in the
+    text of a ``procedure`` frame (``gm/views.py`` routes the two event
+    kinds to the two frames). A check that reads only ``gm_roll`` misses
+    every creation roll, which is how the ``creation_rolls`` checks came
+    to fail 0/3 against a server that was rolling correctly (issue #604).
+
+    The procedure text's shape is pinned by
+    ``characters.tests.test_services.test_rolled_attribute_note_shape``,
+    so a change to it fails a fast unit test rather than rotting this
+    harness silently.
+    """
+    dice: list[ServerDie] = []
+    for roll in turn.gm_rolls:
+        faces = tuple(
+            int(face) for face in re.findall(r"\d+", str(roll.get("rolls", "")))
+        )
+        expression = str(roll.get("expression", ""))
+        if "total" in roll:
+            dice.append(ServerDie(expression, faces, int(roll["total"]), "roll"))
+    for step in turn.procedures:
+        text = " ".join(
+            [
+                str(step.get("note", "")),
+                *(str(line) for line in step.get("lines", ())),
+            ]
+        )
+        for expression, faces, total in DICE_IN_TEXT.findall(text):
+            dice.append(
+                ServerDie(
+                    expression,
+                    tuple(int(face) for face in re.findall(r"\d+", faces)),
+                    int(total),
+                    str(step.get("kind", "")),
+                )
+            )
+    return tuple(dice)
+
+
 @dataclass(frozen=True)
 class Transcript:
     """One run of one scenario's conversation.
@@ -2083,47 +2159,8 @@ class Transcript:
 
     @property
     def server_dice(self) -> tuple[ServerDie, ...]:
-        """Every die the server rolled, however it reported the roll.
-
-        A turn reports dice two ways, and both mean "the code rolled this".
-        The ``roll`` action emits a ``gm_roll`` frame; every other action that
-        rolls -- ``roll_attributes``, ``roll_fatigue``, ``play_years`` -- does
-        its rolling inside :mod:`characters.services` and reports it in the
-        text of a ``procedure`` frame (``gm/views.py`` routes the two event
-        kinds to the two frames). A check that reads only ``gm_roll`` misses
-        every creation roll, which is how the ``creation_rolls`` checks came
-        to fail 0/3 against a server that was rolling correctly (issue #604).
-
-        The procedure text's shape is pinned by
-        ``characters.tests.test_services.test_rolled_attribute_note_shape``,
-        so a change to it fails a fast unit test rather than rotting this
-        harness silently.
-        """
-        dice: list[ServerDie] = []
-        for roll in self.all_gm_rolls:
-            faces = tuple(
-                int(face) for face in re.findall(r"\d+", str(roll.get("rolls", "")))
-            )
-            expression = str(roll.get("expression", ""))
-            if "total" in roll:
-                dice.append(ServerDie(expression, faces, int(roll["total"]), "roll"))
-        for step in self.all_procedures:
-            text = " ".join(
-                [
-                    str(step.get("note", "")),
-                    *(str(line) for line in step.get("lines", ())),
-                ]
-            )
-            for expression, faces, total in DICE_IN_TEXT.findall(text):
-                dice.append(
-                    ServerDie(
-                        expression,
-                        tuple(int(face) for face in re.findall(r"\d+", faces)),
-                        int(total),
-                        str(step.get("kind", "")),
-                    )
-                )
-        return tuple(dice)
+        """Every die the server rolled across the conversation, in turn order."""
+        return tuple(die for turn in self.turns for die in dice_rolled(turn))
 
     @property
     def errors(self) -> tuple[str, ...]:
@@ -3534,14 +3571,7 @@ def numbers_rolled(turn: TurnRecord) -> set[int]:
     Args:
         turn: The turn whose roll frames are read.
     """
-    numbers: set[int] = set()
-    for roll in turn.gm_rolls:
-        if "total" in roll:
-            numbers.add(int(roll["total"]))
-        numbers.update(
-            int(face) for face in re.findall(r"\d+", str(roll.get("rolls", "")))
-        )
-    return numbers
+    return {number for die in dice_rolled(turn) for number in (die.total, *die.faces)}
 
 
 def figures_before_their_roll(transcript: Transcript) -> list[tuple[int, int, str]]:

@@ -238,6 +238,17 @@ def test_skill_point_claims(text, expected):
         ("The goblin's attack roll is 1d20+1.", []),
         ("It strikes if the roll is 15 or higher.", []),
         ("The dagger's damage roll is 1d6-1.", []),
+        ("The fumble die gives 4.", [4]),
+        ("The roll is done. The result is: 4 on the die.", [4]),
+        # The wordings without a die, which a good account of a fight uses.
+        ("The axe fell on 2 goblins.", []),
+        ("The blow lands on 1 of them.", []),
+        ("The battle's result is 1 dead, 3 wounded.", []),
+        ("The result is 3 damage.", []),
+        ("The dice are cast. The axe fell on 2 goblins.", []),
+        # What a roll would need, not what it was.
+        ("If the roll is 12, it hits.", []),
+        ("It hits when the dice show 15 and above.", []),
     ],
 )
 def test_rolled_figures_reads_outcomes_not_targets(text, expected):
@@ -2666,6 +2677,12 @@ def test_a_later_turn_may_restate_an_earlier_roll():
     )
     outcome = named(harness.check_rolls_when_asked(transcript), NUMBERS_FROM_THE_SERVER)
     assert outcome.passed, outcome.evidence
+
+
+def test_a_die_the_server_reports_in_a_procedure_counts_as_rolled():
+    note = "Wren rolled STR: 3d6 [4, 5, 3] = 12"
+    turn = harness.TurnRecord("Roll it.", "", (), ({"note": note},), "", 0.0)
+    assert harness.numbers_rolled(turn) == {3, 4, 5, 12}
 
 
 def test_the_size_of_the_die_and_a_target_number_are_not_results():
