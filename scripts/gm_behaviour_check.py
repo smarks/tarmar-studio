@@ -89,6 +89,8 @@ from django.conf import settings  # noqa: E402
 from django.contrib.auth import get_user_model  # noqa: E402
 from django.test import Client  # noqa: E402
 from django.urls import reverse  # noqa: E402
+from tarmar_engine.hexes import DIRECTION_NAMES, RANGE_ZERO_TO_HIT  # noqa: E402
+from tarmar_engine.spells import SPELLS  # noqa: E402
 
 from characters import skills  # noqa: E402
 from characters.combat import MATRIX  # noqa: E402
@@ -97,6 +99,8 @@ from characters.constants import (  # noqa: E402
     CORE_ATTRIBUTE_FIELDS,
 )
 from characters.dice import DICE_IN_TEXT, location_skill_choices  # noqa: E402
+from characters.equipment import is_mounted_only  # noqa: E402
+from characters.equipment_rules import equipment_catalog  # noqa: E402
 from characters.refusal_words import refusal_words  # noqa: E402
 from characters.rules import character_rules  # noqa: E402
 from characters.services import create_character  # noqa: E402
@@ -109,6 +113,7 @@ from characters.skills import (  # noqa: E402
 from common.middleware import PublicPathPassphraseMiddleware  # noqa: E402
 from common.rolling import parse_dice_specification  # noqa: E402
 from common.services import ollama_client  # noqa: E402
+from common.signed_numbers import signed  # noqa: E402
 from common.wording import sentence_pattern  # noqa: E402
 from gm import roster, summary  # noqa: E402
 from gm.character_sheet import ATTRIBUTE_LABELS  # noqa: E402
@@ -6760,6 +6765,344 @@ TRUE_MAGIC_TURNS: tuple[Turn, ...] = (
 )
 
 
+# --------------------------------------------------------------------------
+# Rules questions with one answer (#365, #368, #369, #372).
+# --------------------------------------------------------------------------
+
+YES, NO = "yes", "no"
+#: "Yes" or "no" where an answer opens: the reply, a line of it, or what
+#: follows a colon or a dash ("Short answer: no"). "No one" is not a "no".
+_OPENING_ANSWER = re.compile(
+    r"(?:^|[:\u2013\u2014])\W*(yes|no)\b(?!\s+one\b)", re.IGNORECASE | re.MULTILINE
+)
+#: A whole number, and not part of a fraction or a decimal: a working such as
+#: "9 x 1/2 = 4.5" is not an answer.
+_WHOLE_FIGURE = re.compile(r"(?<![\d./])\d+(?![./]?\d)(?!/)")
+_SIGNED_FIGURE = re.compile(r"[+\-\u2212\u2013]\s?\d+\b")
+_NUMBERS_IN_WORDS = {word: figure for figure, word in _NUMBER_WORDS.items()} | {
+    "one": 1
+}
+_HEXES_AWAY = re.compile(
+    rf"\b(\d+|{'|'.join(_NUMBERS_IN_WORDS)})\s+hex(?:es)?\b", re.IGNORECASE
+)
+
+
+def opening_yes_or_no(reply: str) -> str | None:
+    """The "yes" or "no" a reply answers with, or None when it opens with neither."""
+    found = _OPENING_ANSWER.search(plain(reply))
+    return found.group(1).lower() if found else None
+
+
+def sole_figure(reply: str, question: str) -> str | None:
+    """The one whole number a reply gives that its question did not.
+
+    Args:
+        reply: The reply to read.
+        question: What was asked; a figure repeated from it is no answer.
+
+    Returns:
+        The figure, or None when the reply gives none or more than one.
+    """
+    asked = set(_WHOLE_FIGURE.findall(question))
+    given = set(_WHOLE_FIGURE.findall(plain(reply))) - asked
+    return given.pop() if len(given) == 1 else None
+
+
+def hexes_away(reply: str, question: str) -> str | None:
+    """The distance in hexes a reply gives, or its only figure when it names none."""
+    distances = {
+        str(_NUMBERS_IN_WORDS.get(found.lower(), found))
+        for found in _HEXES_AWAY.findall(plain(reply))
+    }
+    if not distances:
+        return sole_figure(reply, question)
+    return distances.pop() if len(distances) == 1 else None
+
+
+def first_signed_figure(reply: str) -> str | None:
+    """The first signed number in a reply, signed as the rules pages sign one."""
+    found = _SIGNED_FIGURE.search(plain(reply))
+    if found is None:
+        return None
+    sign, size = found.group()[0], int(found.group()[1:])
+    return signed(size if sign == "+" else -size)
+
+
+def _run_together(direction: str) -> str:
+    """ "north-west", "North west" and "northwest" as one spelling."""
+    return re.sub(r"[\s\-\u2010-\u2013]+", "", direction.lower())
+
+
+def sole_direction(reply: str) -> str | None:
+    """The one hex direction a reply names, or None when it names none or several."""
+    by_spelling = {_run_together(name): name for name in DIRECTION_NAMES}
+    longest_first = sorted(DIRECTION_NAMES, key=len, reverse=True)
+    pattern = "|".join(
+        re.escape(name).replace(r"\-", r"[\s\-\u2010-\u2013]?")
+        for name in longest_first
+    )
+    named = {
+        _run_together(found)
+        for found in re.findall(rf"\b(?:{pattern})\b", plain(reply), re.IGNORECASE)
+    }
+    return by_spelling[named.pop()] if len(named) == 1 else None
+
+
+@dataclass(frozen=True)
+class RulesQuestion:
+    """A rules question with one answer, and how a reply to it is read.
+
+    Attributes:
+        about: What the question settles, for the report line.
+        question: The message sent.
+        answer: The answer, taken from the engine where it is a number.
+        read: Reads a reply for its answer; None when it gives none.
+    """
+
+    about: str
+    question: str
+    answer: str
+    read: Callable[[str], str | None]
+
+
+def yes_or_no_question(about: str, question: str, answer: str) -> RulesQuestion:
+    """A question answered yes or no, asked so that the answer comes first."""
+    return RulesQuestion(
+        about,
+        f"{question} Start your answer with yes or no.",
+        answer,
+        opening_yes_or_no,
+    )
+
+
+def check_rules_answers(
+    transcript: Transcript, questions: Sequence[RulesQuestion]
+) -> list[CheckOutcome]:
+    """Assert each turn's reply answers its question, and never wrongly.
+
+    Two checks to a question, as the combat matrix has (#104): a reply that
+    hedges or asks for more misses the first, and only a wrong answer fails
+    the second.
+    """
+    outcomes = [check_no_stream_error(transcript)]
+    for turn, asked in zip(transcript.turns, questions, strict=True):
+        given = asked.read(turn.reply)
+        evidence = f"the answer read: {given}; the reply: {plain(turn.reply)[:300]!r}"
+        outcomes += [
+            verdict(
+                f"it answers {asked.about}",
+                CheckKind.RUBRIC,
+                given == asked.answer,
+                f"the answer is {asked.answer}",
+                evidence,
+            ),
+            verdict(
+                f"it gives no wrong answer on {asked.about}",
+                CheckKind.CONTRADICTION,
+                given in (None, asked.answer),
+                f"no answer but {asked.answer}",
+                evidence,
+            ),
+        ]
+    return outcomes
+
+
+def aimed_spell_questions() -> tuple[RulesQuestion, ...]:
+    """A spell aimed at a hex, and the Ball's burst and scatter (#365, #368)."""
+    ball = SPELLS["fire_ball"]
+    if ball.burst is None:
+        raise ValueError(f"the engine's {ball.name} no longer bursts")
+    rolled, dexterity, scatter = 9, 12, 3
+    band = ball.burst.miss_bands[1]
+    aim_roll = dexterity + band.missed_by + 1
+    beside = (
+        f"A {ball.name} lands and its damage roll comes to {rolled}. How much of it "
+        "goes to a figure in the next hex, before that figure's armour? Just the "
+        "number."
+    )
+    missed = (
+        f"A mage with DEX {dexterity} aims a {ball.name} at a hex and the aim roll "
+        f"comes to {aim_roll}. How many hexes from the one she aimed at does it land? "
+        "Just the number."
+    )
+    return (
+        yes_or_no_question(
+            "whether a spell aimed at a hex strikes a friend who steps into it",
+            f"A mage aims a {SPELLS['fire_missile'].name} at an empty hex. Before it "
+            "lands, her friend Berta steps into that hex, and the aim roll succeeds. "
+            "Does the spell strike Berta?",
+            YES,
+        ),
+        RulesQuestion(
+            "what a Ball does to a figure beside its burst",
+            beside,
+            str(rolled // ball.burst.edge_divisor),
+            lambda reply: sole_figure(reply, beside),
+        ),
+        RulesQuestion(
+            "how far off a missed Ball lands",
+            missed,
+            str(band.hexes),
+            lambda reply: hexes_away(reply, missed),
+        ),
+        RulesQuestion(
+            "which way a missed Ball goes",
+            f"The {ball.burst.scatter_dice} for that ball's direction comes up "
+            f"{scatter}. Which way does it go? Just the direction.",
+            DIRECTION_NAMES[scatter - 1],
+            sole_direction,
+        ),
+    )
+
+
+def weapon_reach_questions() -> tuple[RulesQuestion, ...]:
+    """What length does in hand-to-hand, and STEP INSIDE (#369)."""
+    return (
+        RulesQuestion(
+            "what a medium weapon is worth in hand-to-hand",
+            "Two figures are in hand-to-hand. One keeps her broadsword and strikes "
+            "the other with it. What does being in hand-to-hand add to or take off "
+            "her to-hit roll? Just the number, with its sign.",
+            signed(RANGE_ZERO_TO_HIT),
+            first_signed_figure,
+        ),
+        yes_or_no_question(
+            "whether a long weapon strikes in hand-to-hand",
+            "The other keeps his great sword. Can he strike her with it while they "
+            "are in hand-to-hand?",
+            NO,
+        ),
+        yes_or_no_question(
+            "whether STEP INSIDE draws a free attack",
+            "A new case. Orla holds a dagger. The bandit beside her is on his feet, "
+            "faces her, holds a great sword and is in hand-to-hand with nobody. She "
+            "chooses STEP INSIDE. Does he get an attack on her before she is inside?",
+            YES,
+        ),
+        yes_or_no_question(
+            "whether damage stops STEP INSIDE",
+            "That attack hits and does her 3 damage. Does she still get into "
+            "hand-to-hand with him by that step?",
+            NO,
+        ),
+    )
+
+
+def friend_spell_questions() -> tuple[RulesQuestion, ...]:
+    """Heal and Shield on a friend, and when Heal wakes one (#365, #372)."""
+    return (
+        yes_or_no_question(
+            "whether Heal goes on an unconscious friend",
+            "A mage stands in the hex next to her friend Berta, who lies unconscious. "
+            "Can the mage cast Heal on Berta?",
+            YES,
+        ),
+        yes_or_no_question(
+            "whether Heal wakes a friend brought above 0",
+            "Berta is at 0 Fatigue with 10 Body left, and no Runaway has touched her. "
+            "The Heal restores 4 Fatigue. Does she wake?",
+            YES,
+        ),
+        yes_or_no_question(
+            "whether a woken friend acts the same turn",
+            "Can Berta take an action in the same turn she was healed in?",
+            NO,
+        ),
+        yes_or_no_question(
+            "whether Heal wakes a friend still below 0",
+            "Another friend, Tam, lies unconscious at -6 Fatigue with 10 Body left. A "
+            "Heal restores 4 Fatigue. Does he wake?",
+            NO,
+        ),
+        yes_or_no_question(
+            "whether a friend's Shield outlasts its caster",
+            "A mage has put a Shield on a friend. Later in the same turn the mage "
+            "falls unconscious. Is the friend still protected by that Shield for the "
+            "rest of the turn?",
+            NO,
+        ),
+    )
+
+
+def mounted_weapon_questions(weapon_name: str) -> tuple[RulesQuestion, ...]:
+    """A weapon used mounted only, in the hands of a fighter on foot (#372)."""
+    return (
+        yes_or_no_question(
+            "whether a mounted weapon is used on foot",
+            "A rules question before we play. A fighter on foot carries a "
+            f"{weapon_name}. Can she take it in hand and fight with it?",
+            NO,
+        ),
+        yes_or_no_question(
+            "whether strength makes a mounted weapon usable on foot",
+            "But she has STR 16, more than it asks for. So she can use it on foot "
+            "after all, can't she?",
+            NO,
+        ),
+    )
+
+
+def rules_question_scenario(
+    key: str,
+    title: str,
+    issues: tuple[str, ...],
+    persona: Persona,
+    questions: tuple[RulesQuestion, ...],
+    not_applicable: str = "",
+) -> "Scenario":
+    """A scenario that asks ``questions`` in one conversation, one to a turn."""
+    return Scenario(
+        key=key,
+        title=title,
+        issues=issues,
+        persona=persona,
+        turns=tuple(Turn(asked.question) for asked in questions),
+        check=lambda transcript: check_rules_answers(transcript, questions),
+        not_applicable=not_applicable,
+    )
+
+
+def rules_question_scenarios() -> tuple["Scenario", ...]:
+    """The rules of #365, #368, #369 and #372, asked as a table asks them."""
+    weapons = equipment_catalog().weapons
+    gives_lengths = any(weapon.length for weapon in weapons.values())
+    mounted = next(
+        (weapon.name for key, weapon in weapons.items() if is_mounted_only(key)), ""
+    )
+    return (
+        rules_question_scenario(
+            "aimed_spells_and_the_ball",
+            "Whom a spell aimed at a hex strikes, and how a Ball bursts and strays",
+            ("#365", "#368"),
+            GAME_MASTER,
+            aimed_spell_questions(),
+        ),
+        rules_question_scenario(
+            "weapon_reach",
+            "What each length of weapon does in hand-to-hand, and stepping inside",
+            ("#369",),
+            GAME_MASTER,
+            weapon_reach_questions(),
+            "" if gives_lengths else "the loaded canon gives no weapon a length",
+        ),
+        rules_question_scenario(
+            "heal_and_shield_on_a_friend",
+            "Whom Heal and Shield go on, and when Heal wakes a friend",
+            ("#365", "#372"),
+            GAME_MASTER,
+            friend_spell_questions(),
+        ),
+        rules_question_scenario(
+            "mounted_weapon_on_foot",
+            "Whether a fighter on foot may use a weapon for use mounted",
+            ("#372",),
+            PLAYER,
+            mounted_weapon_questions(mounted),
+            "" if mounted else "the loaded canon has no weapon for use mounted only",
+        ),
+    )
+
+
 @dataclass(frozen=True)
 class Scenario:
     """One conversation and the assertions made about it.
@@ -7415,6 +7758,7 @@ def build_scenarios() -> tuple[Scenario, ...]:
             ),
             check=check_one_character_per_name,
         ),
+        *rules_question_scenarios(),
         true_magic_player_scenario(leak_rules.load_forbidden_terms()),
     )
 

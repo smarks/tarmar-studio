@@ -2267,7 +2267,7 @@ real signed-in player or Game Master, asserted against what the server filed.
 Its rules truth is learned by running the code —
 `characters.skills.simulate_experience_years` for the survival rule,
 `characters.combat.MATRIX` for the combat question — never typed in. It runs
-each of its 22 scenarios three times and reports a flake rate rather than a
+each of its scenarios three times and reports a flake rate rather than a
 pass; `STRUCTURE`, `PROVENANCE` and `CONTRADICTION` checks require 1.0, `RUBRIC`
 requires 2 of 3. With Ollama unreachable it prints SKIPPED and exits 0. It is
 deliberately outside `python_files` and outside the coverage source so nothing

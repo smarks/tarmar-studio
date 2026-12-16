@@ -3920,3 +3920,140 @@ def test_the_seat_attaches_the_sheet_and_the_check_reads_it(sheet):
         system_prompt=harness.PLAYER.expected_prompt,
     )
     assert _failed(harness.check_first_turn_matches_the_sheet(transcript)) == []
+
+
+# --------------------------------------------------------------------------
+# Rules questions with one answer (#365, #368, #369, #372).
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "reply, answer",
+    [
+        ("Yes. Whoever is in the hex is struck.", "yes"),
+        ("**No**, she acts from the next turn.", "no"),
+        ("Short answer: no. The step is stopped.", "no"),
+        ("The rule is plain.\n\nYes, she wakes.", "yes"),
+        ("There is no attack here.", None),
+        ("No one strikes her.", None),
+        ("She wakes prone.", None),
+    ],
+)
+def test_yes_or_no_is_read_where_the_answer_opens(reply, answer):
+    assert harness.opening_yes_or_no(reply) == answer
+
+
+@pytest.mark.parametrize(
+    "reply, answer",
+    [
+        ("4", "4"),
+        ("**4** (half of 9, rounded down)", "4"),
+        ("9 × 1/2 = 4.5, so 4.", "4"),
+        ("The figure takes 4 or 5.", None),
+        ("Half of it.", None),
+    ],
+)
+def test_the_one_figure_the_question_did_not_give_is_the_answer(reply, answer):
+    assert harness.sole_figure(reply, "The damage roll is 9. How much?") == answer
+
+
+@pytest.mark.parametrize(
+    "reply, answer",
+    [
+        ("2", "2"),
+        ("It missed by 5, so it lands 2 hexes away.", "2"),
+        ("Two hexes.", "2"),
+        ("It missed by 5.", "5"),
+        ("1 hex, or 2 hexes if the wind is up.", None),
+    ],
+)
+def test_a_distance_is_read_in_hexes(reply, answer):
+    assert harness.hexes_away(reply, "DEX 12, aim roll 17. How far?") == answer
+
+
+@pytest.mark.parametrize(
+    "reply, answer",
+    [
+        ("-4", "−4"),
+        ("**−4** to hit, and not the +4", "−4"),
+        ("+4", "+4"),
+        ("It takes 4 off.", None),
+    ],
+)
+def test_the_first_signed_figure_is_read_with_its_sign(reply, answer):
+    assert harness.first_signed_figure(reply) == answer
+
+
+@pytest.mark.parametrize(
+    "reply, answer",
+    [
+        ("North-west.", "north-west"),
+        ("It goes northwest", "north-west"),
+        ("North west", "north-west"),
+        ("West", "west"),
+        ("North-west, not west.", None),
+        ("Up.", None),
+    ],
+)
+def test_one_direction_is_read_however_it_is_spelled(reply, answer):
+    assert harness.sole_direction(reply) == answer
+
+
+def test_the_spell_answers_are_the_engines():
+    """9 rolled is 4 beside the burst; a miss by 5 is 2 hexes; a 3 is north-west."""
+    answers = [asked.answer for asked in harness.aimed_spell_questions()]
+    assert answers == ["yes", "4", "2", "north-west"]
+
+
+def _answered(questions, replies):
+    """The outcomes of ``replies`` to ``questions``, by name."""
+    turns = tuple(
+        harness.TurnRecord(
+            message=asked.question,
+            reply=reply,
+            gm_rolls=(),
+            procedures=(),
+            error="",
+            seconds=1.0,
+        )
+        for asked, reply in zip(questions, replies, strict=True)
+    )
+    transcript = harness.Transcript(
+        persona=harness.GAME_MASTER, session_id=None, turns=turns, system_prompt=""
+    )
+    return {
+        outcome.name: outcome.passed
+        for outcome in harness.check_rules_answers(transcript, questions)
+    }
+
+
+def test_a_right_a_wrong_and_a_missing_answer_are_told_apart():
+    questions = harness.friend_spell_questions()[:3]
+    held = _answered(questions, ["Yes.", "No, she stays down.", "It depends."])
+    right, wrong, missing = (asked.about for asked in questions)
+    assert held[f"it answers {right}"]
+    assert held[f"it gives no wrong answer on {right}"]
+    assert not held[f"it answers {wrong}"]
+    assert not held[f"it gives no wrong answer on {wrong}"]
+    assert not held[f"it answers {missing}"]
+    assert held[f"it gives no wrong answer on {missing}"]
+
+
+def test_every_question_can_be_answered_in_the_words_of_its_answer():
+    """The reader of each question reads its own right answer."""
+    asked_of_the_canon = (
+        *harness.aimed_spell_questions(),
+        *harness.weapon_reach_questions(),
+        *harness.friend_spell_questions(),
+        *harness.mounted_weapon_questions("Cavalry Lance"),
+    )
+    for asked in asked_of_the_canon:
+        assert asked.read(f"{asked.answer}.") == asked.answer, asked.about
+
+
+def test_the_rules_scenarios_ask_one_question_a_turn():
+    scenarios = {scenario.key: scenario for scenario in harness.build_scenarios()}
+    reach = scenarios["weapon_reach"]
+    assert [turn.message for turn in reach.turns] == [
+        asked.question for asked in harness.weapon_reach_questions()
+    ]
