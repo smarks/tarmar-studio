@@ -72,6 +72,7 @@ from reference.paths import (
     CANON_MAGIC_RULES_FILE_NAME,
     DEFAULT_CANON_DIR,
     DEFAULT_MAGIC_PROMPT_FILE,
+    PUBLIC_RULES_DIR,
 )
 from reference.rules_file import forget_values_derived_from_rules
 
@@ -121,7 +122,7 @@ from .turn_engine.policy import TurnPolicy
 #: 8b963598...): a healed figure waking; aiming at any hex, the Ball's burst,
 #: Heal and Shield on a friend (#365, #368); weapon lengths and stepping
 #: inside (#369); Weapon Parry, a held figure's defences and no forced retreat
-#: after a grapple (#372).
+#: after a grapple, and what "Mounted only" means (#372).
 DEFAULT_SECTION_HASHES: dict[Callable[[], str], str] = {
     engine.section_core: (
         "a6344dc31865552dbe4b18d89605d5e3bd3f21c3902ccbaa810f5b086106bcd1"
@@ -130,10 +131,10 @@ DEFAULT_SECTION_HASHES: dict[Callable[[], str], str] = {
         "3597341f310fc1eac85daef42bc90064556040b5f41f5fe406155699cb91c5c8"
     ),
     engine.section_combat: (
-        "cd74e8f32938652d202cfcb6cc9b9cb2c54c2a2b891c0a0866624e5cac7078c5"
+        "ba26ddce2bb724e1f2bcb22e76ed7cb73477cdc723be77b6e3d4f0b17a36dc8b"
     ),
     engine.section_equipment: (
-        "470a42856d6c35e32d9f560c1f2014736dd44079e99e187e8c19ef2a5fe4d987"
+        "8ec95105c199985af85f89eaa6c2c79d11a21ee2cf48664c11cddadfb6eda412"
     ),
     engine.section_plan_schema: (
         "07b06160ebbe0931f96d1ed666a89cc6cb8d0a28383750f5747baa9243f9364d"
@@ -548,8 +549,8 @@ class DefaultCanonTextTest(SimpleTestCase):
             "such as a bow), as its action and with no attack, keeping its weapon: "
             "the enemy makes a free attack first",
             "the enemy makes a free attack first (one a turn), unless down, held, in "
-            "hand-to-hand already or not facing it; if it does any damage, the "
-            "figure stays outside.\nIn hand-to-hand a weapon's length decides. ",
+            "hand-to-hand already or not facing it; if that attack does any "
+            "damage, the figure stays outside.\nIn hand-to-hand a weapon's length decides. ",
             "Short, or bare hands: +4 to hit. Medium: −4 to hit, and the figure "
             "keeps it. Long: it can't strike anyone or parry. A figure holding a "
             "medium or long weapon drops it, free, the same turn, to enter or "
@@ -612,6 +613,21 @@ class DefaultCanonTextTest(SimpleTestCase):
                     [length for length in WEAPON_LENGTHS if length in said],
                     [weapon.length] if weapon.length else [],
                 )
+
+    def test_the_mounted_only_note_is_explained_as_the_weapons_page_does(self) -> None:
+        """#372: the list prints the note beside the Cavalry Lance, and the
+        Games Master took it for a weapon a strong fighter could use on foot."""
+        on_foot = (
+            "n foot you can carry one, but you can't fight with it or Defend with it"
+        )
+        page = (PUBLIC_RULES_DIR / "equipment" / "weapons.md").read_text("utf-8")
+        self.assertIn(f"O{on_foot}.", " ".join(page.split()))
+        equipment = engine.section_equipment()
+        self.assertIn("long; Mounted only)", equipment)
+        self.assertIn(
+            f" Mounted only (Cavalry Lance): o{on_foot}, whatever your STR.\n\n",
+            equipment,
+        )
 
     def test_the_plan_calls_rules_line_is_the_pinned_text(self) -> None:
         self.assertEqual(
@@ -733,6 +749,8 @@ class InventedRulesTest(SimpleTestCase):
                 self.assertIn(sentence, equipment)
         # Ammunition has no class, so it is no weapon to list.
         self.assertNotIn("Pebbles", equipment)
+        # Nor does a canon with no such weapon explain the note (#372).
+        self.assertNotIn("ounted only", equipment)
 
     def test_a_walk_cap_alone_and_a_level_for_any_load(self) -> None:
         one_level = replace(
@@ -1592,7 +1610,7 @@ class EngineNumbersTest(SimpleTestCase):
             "Defend with a melee weapon in hand adds a further +2 a level of Weapon "
             "Parry, up to +12 more.",
             "Short, or bare hands: +7 to hit. Medium: −6 to hit, and the figure keeps it. Long: it can't strike",
-            "Aimed, 5d4 ≤ DEX, at an enemy or any hex",
+            "Aimed, 5d4 ≤ the caster's DEX, at an enemy or any hex",
         ):
             with self.subTest(sentence=sentence):
                 self.assertIn(sentence, combat)

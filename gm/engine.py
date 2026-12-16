@@ -110,7 +110,12 @@ from characters.constants import (
     SEVERE_INJURY_ROLL_PENALTY,
 )
 from characters.dice import format_height, roll_expression, roll_expression_record
-from characters.equipment import combine_movement_restrictions, list_gaits
+from characters.equipment import (
+    MOUNTED_ONLY_NOTE,
+    combine_movement_restrictions,
+    is_mounted_only,
+    list_gaits,
+)
 from characters.equipment_rules import (
     EncumbranceLevel,
     GaitRules,
@@ -1006,7 +1011,7 @@ def _render_aimed_and_shared_spells_fragment() -> str:
         "### Aimed Spells, Heal and Shield\n"
         f"The spells {_render_spell_damage(aimed=True)}: to Fatigue, less each "
         "target's stops. "
-        f"Aimed, {AIM_DICE} ≤ DEX, at an enemy or any hex, they strike "
+        f"Aimed, {AIM_DICE} ≤ the caster's DEX, at an enemy or any hex, they strike "
         "whoever is there when they land, friend or foe. "
         f"{_render_bursts()} {_render_plain_misses()}"
         f"The spells {_render_spell_damage(aimed=False)}: no aim roll, and armour is "
@@ -1124,8 +1129,8 @@ def section_combat() -> str:
         "longer than its own (not a beast, nor a weapon with no length, such as a "
         "bow), as its action and with no attack, keeping its weapon: the enemy "
         "makes a free attack first (one a turn), unless down, held, in "
-        "hand-to-hand already or not facing it; if it does any damage, the figure "
-        "stays outside.\n"
+        "hand-to-hand already or not facing it; if that attack does any damage, "
+        "the figure stays outside.\n"
         "In hand-to-hand a weapon's length decides. Short, or bare hands: "
         f"{signed(HTH_TO_HIT_BONUS)} to hit. Medium: {signed(RANGE_ZERO_TO_HIT)} to hit, "
         "and the figure keeps it. Long: it can't strike anyone or parry. A figure "
@@ -2241,6 +2246,26 @@ def _render_weapons_fragment() -> str:
     return " ".join("; ".join(weapons) + "." for weapons in groups.values())
 
 
+def _render_mounted_only_fragment() -> str:
+    """What the note "Mounted only" in the weapon list means (#372).
+
+    In the weapons page's own words, which a test holds it to, and naming the
+    weapons the catalog gives that note; empty under a canon with none.
+    """
+    names = [
+        weapon.name
+        for weapon_id, weapon in equipment_catalog().weapons.items()
+        if is_mounted_only(weapon_id)
+    ]
+    if not names:
+        return ""
+    return (
+        f" {MOUNTED_ONLY_NOTE.capitalize()} ({', '.join(names)}): on foot you can "
+        "carry one, but you can't fight with it or Defend with it, whatever your "
+        "STR."
+    )
+
+
 def _render_armour_fragment() -> str:
     """Every armour by tier and every shield: stops, DEX and what they forbid.
 
@@ -2290,7 +2315,7 @@ def section_equipment() -> str:
         "silver, comfortable about 3 gp a day.\n\n"
         "### Weapons (damage; minimum STR; class; length; notes)\n"
         f"{_render_weapons_fragment()} In a missile weapon's notes, a number "
-        "with no attribute named is adjDEX.\n\n"
+        f"with no attribute named is adjDEX.{_render_mounted_only_fragment()}\n\n"
         "### Armor and Shields (stops; DEX penalty)\n"
         f"{_render_armour_fragment()} Beside a weapon that takes both hands a "
         "shield gives no TN and no stops, and costs no DEX.\n"
