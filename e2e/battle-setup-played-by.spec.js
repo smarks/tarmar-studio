@@ -13,7 +13,7 @@
 const { test, expect, advanceTurn, chooseLinePlayer, linePlayers } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { battleWord } = require('./rulings');
-const { waitingOn } = require('./battle-turn');
+const { expectWaitingOnViewer } = require('./battle-turn');
 
 /** ``text`` with its first letter capitalised, as Django's capfirst does. */
 const capitalised = (text) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -97,7 +97,6 @@ test.describe('Played by, on the setup page', () => {
         // And the turn waits on the player's figure.
         const mine = (await rows.nth(0).locator('.control-combatant-name').textContent()).trim();
         await advanceTurn(page);
-        await expect(page.locator('#advance-turn')).toHaveText(waitingOn(mine));
-        await expect(page.locator('#advance-turn')).toBeDisabled();
+        await expectWaitingOnViewer(page, mine);
     });
 });

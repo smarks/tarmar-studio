@@ -33,6 +33,7 @@ from battle.log_lines import (
     chosen_option,
     chosen_option_names,
     decision_play_line,
+    phases_newest_first,
     readable_log,
 )
 from battle.models import BattleEvent
@@ -45,6 +46,7 @@ from common.wording import fixed_sentence
 from . import true_magic_play
 from .magic_fixtures import DEFAULT_MAGIC_RULES, RUNAWAY_RULES, seated_rules
 from .rulings_words import FIXED_WORDS
+from .test_event_partials import lines_played
 from .test_turn_menu import figure, plain_line_board
 from .test_turn_menu_wording import _wizard
 
@@ -350,7 +352,11 @@ class DecisionPlayLineTest(BaseTestCase):
         # The log's grouping gives each decision its line, for the page and
         # the endpoints alike.
         fresh = list(BattleEvent.objects.filter(battle=battle))
-        grouped = [event for group in event_turns(fresh) for event in group["events"]]
+        grouped = [
+            event
+            for group in reversed(event_turns(fresh))
+            for event in lines_played(group)
+        ]
         self.assertEqual(
             [event.play_line for event in grouped if event.event_type == "decision"],
             [event.play_line for event in decisions],
@@ -394,7 +400,7 @@ class PhaseBannerTest(SimpleTestCase):
             shown.working_tail, f"{PHASE_DETAIL_SEPARATOR}in some order, high to low"
         )
         html = " ".join(
-            render_to_string("battle/_event.html", {"event": shown}).split()
+            render_to_string("battle/_phase_heading.html", {"event": shown}).split()
         )
         self.assertIn(
             'Phase 5: Stage 5<span class="event-working"> — in some order, high to'
@@ -407,7 +413,8 @@ class PhaseBannerTest(SimpleTestCase):
         (shown, _line) = readable_log([banner, logged(2, "info", phase=6)])
 
         self.assertEqual(shown.working_tail, "")
-        html = render_to_string("battle/_event.html", {"event": shown})
+        html = render_to_string("battle/_phase_heading.html", {"event": shown})
+        self.assertIn("Phase 6: Stage 6", html)
         self.assertNotIn("event-working", html)
 
     def test_a_phase_in_which_nothing_happened_is_not_shown(self):
@@ -466,6 +473,68 @@ class PhaseBannerTest(SimpleTestCase):
         self.assertEqual([event.sequence for event in readable_log(events)], [1, 2, 3])
 
 
+class PhasesNewestFirstTest(SimpleTestCase):
+    """The order a turn is printed in (tarmar-studio #364)."""
+
+    def laid_out(self, events) -> list[tuple[int | None, list[tuple[int, int]]]]:
+        """Each phase as its banner's sequence and its lines' (number, sequence)."""
+        return [
+            (
+                phase.banner.sequence if phase.banner else None,
+                [(line.played, line.sequence) for line in phase.lines],
+            )
+            for phase in phases_newest_first(events)
+        ]
+
+    def test_phases_and_their_lines_run_from_the_newest(self):
+        events = [
+            logged(1, "phase", phase=1),
+            logged(2, "roll", phase=1),
+            logged(3, "roll", phase=1),
+            logged(4, "phase", phase=3),
+            logged(5, "decision", phase=3),
+            logged(6, "movement", phase=3),
+            logged(7, "roll", phase=3),
+        ]
+        self.assertEqual(
+            self.laid_out(events),
+            [(4, [(5, 7), (4, 6), (3, 5)]), (1, [(2, 3), (1, 2)])],
+        )
+
+    def test_the_events_handed_in_keep_their_order(self):
+        events = [logged(1, "roll", phase=0), logged(2, "roll", phase=0)]
+        phases_newest_first(events)
+        self.assertEqual([event.sequence for event in events], [1, 2])
+
+    def test_a_line_no_phase_wrote_stands_under_no_phases_heading(self):
+        """A ruling filed between turns, and the verdict, which is filed under
+        the last phase whichever phase the fight ended in."""
+        verdict = {VERDICT_KEYS[0]: 1}
+        for stray in (
+            logged(3, "status", phase=0),
+            logged(3, "info", phase=6, payload=verdict),
+        ):
+            with self.subTest(payload=stray.payload):
+                events = [
+                    logged(1, "phase", phase=6),
+                    logged(2, "movement", phase=6),
+                    stray,
+                    logged(4, "status", phase=0),
+                ]
+                self.assertEqual(
+                    self.laid_out(events),
+                    [(None, [(3, 4), (2, 3)]), (1, [(1, 2)])],
+                )
+
+    def test_a_turn_with_no_phases_is_one_list(self):
+        """A classic turn: its engine has none."""
+        events = [logged(sequence, "info", phase=0) for sequence in (4, 5, 6)]
+        self.assertEqual(self.laid_out(events), [(None, [(3, 6), (2, 5), (1, 4)])])
+
+    def test_no_events_make_no_phases(self):
+        self.assertEqual(phases_newest_first([]), [])
+
+
 class ClassicTurnMarkerTest(BaseTestCase):
     """The classic engine ends each turn's lines with "— Turn N —" for the
     turn to come, filed under the turn before; the log's own heading marks
@@ -491,15 +560,15 @@ class ClassicTurnMarkerTest(BaseTestCase):
 
         groups = event_turns(events)
 
-        shown = [event for group in groups for event in group["events"]]
+        shown = [event for group in groups for event in lines_played(group)]
         self.assertFalse(set(markers) & set(shown))
         self.assertEqual(
             [group["turn"] for group in groups],
-            sorted({event.turn for event in events}),
+            sorted({event.turn for event in events}, reverse=True),
         )
-        html = render_to_string("battle/_turn_group.html", {"group": groups[-1]})
-        self.assertIn(f"Turn {groups[-1]['turn']}", html)
-        self.assertNotIn(narrate_turn(groups[-1]["turn"] + 1), html)
+        html = render_to_string("battle/_turn_group.html", {"group": groups[0]})
+        self.assertIn(f"Turn {groups[0]['turn']}", html)
+        self.assertNotIn(narrate_turn(groups[0]["turn"] + 1), html)
 
     def test_a_turn_whose_only_line_is_the_marker_keeps_it(self):
         events = [

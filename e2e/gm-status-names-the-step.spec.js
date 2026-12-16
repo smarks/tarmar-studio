@@ -22,6 +22,7 @@ const { runDjangoShell } = require('./django');
 const { specAccount, deleteSpecAccountsScript } = require('./accounts');
 const { freshGmPlayersScript } = require('./gm-session');
 const { refusal } = require('./refusals');
+const { SERVER_SLACK_MS } = require('./fake-ollama-pauses');
 
 /** This worker's and this repeat's own account (issue #889). */
 const rollerFor = (testInfo) => specAccount('stepwatcher', 'stepwatcher-pass-569', testInfo);
@@ -47,7 +48,7 @@ test.describe('GM chat — while a turn is being planned', () => {
 
         const status = page.locator('#gm-status');
         await expect(status).toBeVisible();
-        await expect(status).toContainText(refusal('gm', 'turn_status', 'reading'));
+        await expect(status).toContainText(refusal('gm', 'turn_status', 'reading'), { timeout: SERVER_SLACK_MS });
         await expect(status).not.toContainText(refusal('gm', 'turn_status', 'writing'));
         // Whatever the line says, it is never the plan the model wrote.
         await expect(status).not.toContainText('[[');

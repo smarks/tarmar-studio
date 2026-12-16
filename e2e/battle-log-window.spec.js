@@ -17,7 +17,7 @@ const { test, expect, createBattleViaSetup, advanceTurn, escaped } = require('./
 const { uniqueName } = require('./unique-name');
 const { rulingWords } = require('./rulings');
 const { readDjangoJson } = require('./django');
-const { battleIdFromUrl } = require('./battle-turn');
+const { battleIdFromUrl, canAdvance } = require('./battle-turn');
 
 /**
  * The log's headings for a battle, from the server (battle.views.turn_heading):
@@ -140,7 +140,7 @@ test.describe('The battle event log', () => {
             }
             await adminPage.reload();
             await expect(log.locator('.turn-group h3'))
-                .toHaveText([headings.setup, ...headings.turns]);
+                .toHaveText([...headings.turns].reverse().concat(headings.setup));
             expect(await log.innerText()).not.toMatch(engineMarker);
         });
 
@@ -155,9 +155,8 @@ test.describe('The battle event log', () => {
             });
             const battleUrl = adminPage.url();
 
-            const advance = adminPage.locator('#advance-turn');
             for (let turn = 1; turn <= TURNS_TO_PLAY; turn += 1) {
-                if (await advance.isDisabled()) { break; } // the fight ended
+                if (!(await canAdvance(adminPage))) { break; } // the fight ended
                 await advanceTurn(adminPage);
                 await expect(adminPage.locator(`.turn-group[data-turn="${turn}"]`))
                     .toBeVisible();
@@ -170,7 +169,7 @@ test.describe('The battle event log', () => {
                 'this seed ended the fight inside the window'
             );
 
-            // Everything played so far is on the page — it was appended as
+            // Everything played so far is on the page — it was put in as
             // it happened. A reload is where the window applies.
             await adminPage.goto(battleUrl);
             const window = adminPage.locator('.battle-log-window');
@@ -179,6 +178,9 @@ test.describe('The battle event log', () => {
             await expect(adminPage.locator('.turn-group')).toHaveCount(10);
             await expect(adminPage.locator('.turn-group[data-turn="1"]'))
                 .toHaveCount(0);
+            // The offer follows the log, whose oldest turn is last (#364).
+            await expect(adminPage.locator('#battle-log + .battle-log-window'))
+                .toHaveCount(1);
 
             // Following the offer shows the whole log.
             await window.locator('a').click();

@@ -62,6 +62,8 @@ shows nobody's numbers rather than everybody's.
 
 from __future__ import annotations
 
+from django.utils.text import capfirst
+
 from . import workings
 from .classic_adaptation import classic_team
 from .engine import hexes
@@ -105,13 +107,26 @@ def _pools(*entries: tuple[str, str, int, int]) -> list[dict]:
     ]
 
 
-def _status(alive: bool, conscious: bool, standing_line: str) -> str:
-    """The roster card's one line: the worst true thing about this combatant."""
+def is_standing(figure: dict) -> bool:
+    """Whether a figure of the view is still in the fight."""
+    return figure["alive"] and figure["conscious"]
+
+
+def state_word(alive: bool, conscious: bool) -> str:
+    """Dead, unconscious or standing, as it reads inside a sentence."""
+    said = words().figure_state
     if not alive:
-        return "Dead"
-    if not conscious:
-        return "Unconscious"
-    return standing_line
+        return said.dead
+    return said.standing if conscious else said.unconscious
+
+
+def _status(alive: bool, conscious: bool, standing_line: str) -> str:
+    """The roster card's one line: the worst true thing about this combatant.
+    The board prints it on the token of a figure that is down
+    (tarmar-studio #366)."""
+    if alive and conscious:
+        return standing_line
+    return capfirst(state_word(alive, conscious))
 
 
 #: What the card prints for a gait the figure may not use, as the sheet does.

@@ -136,6 +136,7 @@
     --colour-grounding-border: #e8d5a8;
     --colour-grounding-rule: #c9922f;
     --colour-grounding-ink: #6b4e17;
+    --font-body: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; /* The page's text. */
     --font-mono: "SF Mono", Monaco, "Courier New", monospace; /* Dice logs, seeds and roll notation. */
 }
 
@@ -145,7 +146,7 @@
     padding: 0;
 }
 body {
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-family: var(--font-body);
     background: var(--colour-surface);
     color: var(--colour-ink);
 }
@@ -526,18 +527,26 @@ th {
     background-repeat: no-repeat;
     background-attachment: local, local, scroll, scroll;
 }
-.scroll-cue::-webkit-scrollbar {
+/* scroll-cue-down is the same scrollbar for a box that scrolls up and down
+   (the battle page's action menu, tarmar-studio #359). It has no edge shadow:
+   what is cut off inside such a box is the cue. */
+.scroll-cue::-webkit-scrollbar,
+.scroll-cue-down::-webkit-scrollbar {
     height: 0.5rem;
+    width: 0.5rem;
 }
-.scroll-cue::-webkit-scrollbar-track {
+.scroll-cue::-webkit-scrollbar-track,
+.scroll-cue-down::-webkit-scrollbar-track {
     background: var(--colour-hairline);
 }
-.scroll-cue::-webkit-scrollbar-thumb {
+.scroll-cue::-webkit-scrollbar-thumb,
+.scroll-cue-down::-webkit-scrollbar-thumb {
     background: var(--colour-scroll-cue-thumb);
     border-radius: 0.25rem;
 }
 @supports not selector(::-webkit-scrollbar) {
-    .scroll-cue {
+    .scroll-cue,
+    .scroll-cue-down {
         scrollbar-width: thin;
         scrollbar-color: var(--colour-scroll-cue-thumb) var(--colour-hairline);
     }

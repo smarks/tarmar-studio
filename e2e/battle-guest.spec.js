@@ -15,7 +15,8 @@
 
 const { refusal } = require('./refusals');
 const { battleWord } = require('./rulings');
-const { test, expect, advanceTurn } = require('./fixtures');
+const { test, expect, advanceTurn, chooseLinePlayer, linePlayers } = require('./fixtures');
+const { awaited, expectWaitingOnViewer } = require('./battle-turn');
 const { uniqueName } = require('./unique-name');
 const { startCoverage, stopCoverage } = require('./coverage');
 const { E2E_GUEST_BATTLE_PREFIX, resetGuestBattleRate } = require('./cleanup');
@@ -101,6 +102,34 @@ test.describe('Guest arena', () => {
         await advanceTurn(page);
         await expect(page.locator('#battle-turn')).toHaveText('1');
         await expect(page.locator('.turn-group')).toHaveCount(1);
+
+        await stopCoverage(page, testInfo.title);
+        await context.close();
+    });
+
+    test('the menu of a guest who plays a figure stays in view at the log (#359)', async ({ browser }, testInfo) => {
+        test.setTimeout(60000);
+        const { context, page } = await openAsGuest(browser, testInfo);
+        await page.goto('/tarmar/battles/');
+        await page.click('.battle-list-masthead button[type="submit"]');
+        await page.waitForURL(/\/tarmar\/battles\/setup\/\d+\/$/);
+        const setupUrl = page.url();
+        for (const archetype of ['archer', 'wizard']) {
+            await page.click(`.setup-fighter-grid form:has(input[value="${archetype}"]) button`);
+            await page.waitForURL(setupUrl);
+        }
+        await expect(page.locator('.muster-entry')).toHaveCount(2);
+        await chooseLinePlayer(page, 0, linePlayers().runner);
+        await page.fill('input[name="name"]', uniqueName(`${E2E_GUEST_BATTLE_PREFIX}Menu`));
+        await page.click('.setup-begin');
+        await page.waitForURL(/\/tarmar\/battles\/\d+\/$/);
+        await advanceTurn(page);
+        await expectWaitingOnViewer(page, await awaited(page, ''));
+
+        await page.locator('.battle-log-panel').evaluate((panel) => panel.scrollIntoView());
+        expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+        await expect(page.locator('#turn-panel')).toBeInViewport({ ratio: 1 });
+        await expect(page.locator('#turn-panel .turn-confirm')).toBeInViewport({ ratio: 1 });
 
         await stopCoverage(page, testInfo.title);
         await context.close();

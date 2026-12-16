@@ -79,6 +79,46 @@ async function awaited(page, previous) {
 }
 
 /**
+ * The Advance button waits on ``name``, whom this page's viewer plays: there
+ * is no turn to advance, and pressing it leads to the figure's menu (#359).
+ *
+ * @param {import('@playwright/test').Page} page
+ * @param {string} name
+ */
+async function expectWaitingOnViewer(page, name) {
+    const button = page.locator('#advance-turn');
+    await expect(button).toHaveText(waitingOn(name));
+    await expect(button).toBeEnabled();
+    await expect(button).toHaveAttribute('title', battleWord('turn_panel', 'to_menu', { name }));
+}
+
+/**
+ * Whether there is a turn for the Advance button to run. Its words say so,
+ * not whether it can be pressed: a battle that is over leaves it the way to
+ * the result (#366).
+ *
+ * @param {import('@playwright/test').Page} page
+ * @returns {Promise<boolean>}
+ */
+async function canAdvance(page) {
+    const label = await page.locator('#advance-turn').textContent();
+    return label.trim() === battleWord('control', 'advance_turn');
+}
+
+/**
+ * The battle is over: there is no turn to advance, and the Advance button
+ * says so and leads to the result (#366).
+ *
+ * @param {import('@playwright/test').Page} page
+ */
+async function expectOver(page) {
+    const button = page.locator('#advance-turn');
+    await expect(button).toHaveText(battleWord('control', 'battle_over'));
+    await expect(button).toBeEnabled();
+    await expect(button).toHaveAttribute('title', battleWord('turn_panel', 'to_result'));
+}
+
+/**
  * Start a two-duelist battle played by hand and stop at the first figure.
  *
  * @param {import('@playwright/test').Page} page - a Game Master's page
@@ -142,12 +182,55 @@ async function secondFigureHolds(page, mover) {
     await chooseOption(page, offered.includes('DODGE') ? 'DODGE' : 'DEFEND');
 }
 
+/**
+ * What ``entries`` (a section's ``.battle-event`` elements, or anything read
+ * off them one for one) come to in the order they were played. The log prints
+ * them newest first (#364): the phases last to first, each under its heading,
+ * and a phase's lines last to first.
+ *
+ * @template Entry
+ * @param {import('@playwright/test').Locator} section - a turn of the log
+ * @param {Entry[]} entries - one per ``.battle-event`` of it, as printed
+ * @returns {Promise<Entry[]>}
+ */
+async function asPlayed(section, entries) {
+    const order = await section.locator('.battle-event').evaluateAll((elements) => {
+        const phases = new Map();
+        elements.forEach((element, index) => {
+            const phase = element.closest('.turn-phase');
+            phases.set(phase, phases.get(phase) || { banner: [], lines: [] });
+            phases.get(phase)[element.matches('h4') ? 'banner' : 'lines'].push(index);
+        });
+        return [...phases.values()].reverse()
+            .flatMap(({ banner, lines }) => [...banner, ...lines.reverse()]);
+    });
+    expect(order).toHaveLength(entries.length);
+    return order.map((index) => entries[index]);
+}
+
+/**
+ * The newest saved line of the log about the running of the battle (who
+ * plays a figure, a pause, a resume): the first, since the log reads newest
+ * first (#364). The turn so far, above the saved turns, is not searched.
+ *
+ * @param {import('@playwright/test').Page} page
+ * @returns {import('@playwright/test').Locator}
+ */
+function newestRuling(page) {
+    return page.locator('.turn-group .event-status').first();
+}
+
 module.exports = {
+    asPlayed,
+    newestRuling,
     battleIdFromUrl,
     rosterCard,
     awaited,
     waitingOn,
     waitingOnAnyone,
+    expectWaitingOnViewer,
+    canAdvance,
+    expectOver,
     firstManualTurn,
     optionRow,
     chooseOption,

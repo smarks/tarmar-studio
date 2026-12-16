@@ -177,6 +177,33 @@ describe('renderArena', () => {
             .toBe('1 Armoured Fighter');
     });
 
+    const DOWN = [
+        sampleCombatant(),
+        sampleCombatant({ combatant_id: 2, q: 1, conscious: false }),
+        sampleCombatant({ combatant_id: 3, q: 1, alive: false, conscious: false }),
+    ];
+
+    /** Each token drawn, in drawing order, with the state word on it. */
+    function tokens(svg) {
+        return [...svg.querySelectorAll('.arena-combatant')].map((token) => {
+            const state = token.querySelector('.arena-state');
+            return [Number(token.dataset.combatant), state && state.textContent];
+        });
+    }
+
+    test('a figure that is down says so in words on its token (#366)', () => {
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        battle.renderArena(svg, sampleState(DOWN));
+        expect(tokens(svg)).toEqual([[1, null], [2, 'Unconscious']]);
+    });
+
+    test('the dead are drawn, under the living, once the battle is over (#366)', () => {
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        battle.renderArena(svg, sampleState(DOWN), null, true);
+        expect(tokens(svg)).toEqual([[3, 'Dead'], [1, null], [2, 'Unconscious']]);
+        expect(svg.querySelectorAll('.arena-combatant.is-down')).toHaveLength(2);
+    });
+
     test('re-render replaces previous content (state-driven)', () => {
         document.body.innerHTML = '<svg id="arena"></svg>';
         const svg = document.getElementById('arena');
@@ -305,9 +332,10 @@ describe('renderRoster', () => {
 // The event markup itself is rendered by battle/_event.html and
 // battle/_turn_group.html and pinned in battle/tests/test_event_partials.py
 // (#504). What stays here is the insertion: fragments shaped like that
-// partial land in the right turn section, once each.
+// partial, each a whole turn with its lines newest first, land in their place
+// in a log that reads newest first (tarmar-studio #364), once each.
 function turnFragment(turn, events) {
-    const items = events.map(({ sequence, type = 'phase', text }) => (
+    const items = events.map(({ sequence, type = 'roll', text }) => (
         `<li id="event-${sequence}" class="battle-event event-${type}">${text}</li>`
     )).join('');
     return {
@@ -315,20 +343,32 @@ function turnFragment(turn, events) {
         html: `
             <section class="turn-group" data-turn="${turn}">
                 <h3>Turn ${turn}</h3>
-                <ol class="turn-events">${items}</ol>
+                <div class="turn-phase"><ol class="turn-events" reversed>${items}</ol></div>
             </section>
         `,
     };
 }
 
-describe('appendTurns', () => {
-    test('appends a new turn section and drops the empty notice', () => {
-        document.body.innerHTML = '<div id="log"><p id="battle-log-empty">none</p></div>';
-        const log = document.getElementById('log');
-        battle.appendTurns(log, [
+/** A log holding ``html``, on the page. */
+function logHolding(html = '') {
+    document.body.innerHTML = `<div id="log">${html}</div>`;
+    return document.getElementById('log');
+}
+
+/** The turns a log's groups are of, from its top. */
+function turnsShown(log) {
+    return Array.from(log.querySelectorAll('.turn-group'), (group) => group.dataset.turn);
+}
+
+const LOG_EMPTY = '<p id="battle-log-empty">No turns run yet.</p>';
+
+describe('insertTurns', () => {
+    test('puts in a new turn section and drops the empty notice', () => {
+        const log = logHolding(LOG_EMPTY);
+        battle.insertTurns(log, [
             turnFragment(1, [
-                { sequence: 1, text: 'Phase 1: Initiative' },
-                { sequence: 2, type: 'roll', text: 'A initiative 1d6: [4] = 4' },
+                { sequence: 2, text: 'A initiative 1d6: [4] = 4' },
+                { sequence: 1, type: 'info', text: 'A readies' },
             ]),
         ]);
         expect(document.getElementById('battle-log-empty')).toBeNull();
@@ -338,31 +378,73 @@ describe('appendTurns', () => {
         expect(section.querySelector('#event-2').className).toContain('event-roll');
     });
 
-    test('appends into an existing turn section without duplicating it', () => {
-        document.body.innerHTML = '<div id="log"></div>';
-        const log = document.getElementById('log');
-        battle.appendTurns(log, [turnFragment(1, [{ sequence: 1, text: 'Phase 1' }])]);
-        battle.appendTurns(log, [turnFragment(1, [{ sequence: 2, text: 'Phase 2' }])]);
-        expect(log.querySelectorAll('.turn-group')).toHaveLength(1);
-        expect(Array.from(log.querySelectorAll('.battle-event'), (item) => item.id))
-            .toEqual(['event-1', 'event-2']);
+    test('puts a new turn above the turns before it', () => {
+        // Was: appended at the foot, the log reading oldest first (#364).
+        const log = logHolding();
+        battle.insertTurns(log, [turnFragment(0, [{ sequence: 1, text: 'setup' }])]);
+        battle.insertTurns(log, [turnFragment(1, [{ sequence: 2, text: 'one' }])]);
+        battle.insertTurns(log, [turnFragment(2, [{ sequence: 3, text: 'two' }])]);
+        expect(turnsShown(log)).toEqual(['2', '1', '0']);
     });
 
-    test('keeps turns in the order sent, each in its own section', () => {
-        document.body.innerHTML = '<div id="log"></div>';
-        const log = document.getElementById('log');
-        battle.appendTurns(log, [
-            turnFragment(1, [{ sequence: 1, text: 'end of 1' }]),
-            turnFragment(2, [{ sequence: 2, text: 'start of 2' }]),
+    test('orders turns by their numbers, whichever way round they are sent', () => {
+        // Was: kept in the order sent, oldest first (#364).
+        const nine = turnFragment(9, [{ sequence: 1, text: 'nine' }]);
+        const ten = turnFragment(10, [{ sequence: 2, text: 'ten' }]);
+        const eleven = turnFragment(11, [{ sequence: 3, text: 'eleven' }]);
+        [[eleven, ten, nine], [nine, ten, eleven], [ten, eleven, nine]].forEach((sent) => {
+            const log = logHolding();
+            battle.insertTurns(log, sent);
+            expect(turnsShown(log)).toEqual(['11', '10', '9']);
+        });
+    });
+
+    test('puts a turn the log holds in place of its section, whole', () => {
+        // Was: the new lines alone, moved into the section's list. Now the
+        // server sends the turn whole, so its lines keep their numbers (#364).
+        const log = logHolding();
+        battle.insertTurns(log, [
+            turnFragment(1, [{ sequence: 1, text: 'one' }]),
+            turnFragment(2, [{ sequence: 2, text: 'two' }]),
         ]);
-        expect(Array.from(log.querySelectorAll('.turn-group'), (group) => group.dataset.turn))
-            .toEqual(['1', '2']);
+        battle.insertTurns(log, [turnFragment(1, [
+            { sequence: 3, type: 'status', text: 'a ruling' }, { sequence: 1, text: 'one' },
+        ])]);
+        expect(turnsShown(log)).toEqual(['2', '1']);
+        expect(Array.from(log.querySelectorAll('.battle-event'), (item) => item.id))
+            .toEqual(['event-2', 'event-3', 'event-1']);
+    });
+
+    test('the focus stays on its line when its turn is replaced', () => {
+        const death = {
+            sequence: 2, type: 'death', text: 'B dies <a href="#event-1">#1</a>, <a href="#event-0">#0</a>',
+        };
+        const log = logHolding();
+        battle.insertTurns(log, [turnFragment(1, [death])]);
+        log.querySelectorAll('#event-2 a')[1].focus();
+        battle.insertTurns(log, [turnFragment(1, [
+            { sequence: 3, type: 'status', text: 'a ruling' }, death,
+        ])]);
+        expect(document.activeElement).toBe(log.querySelectorAll('#event-2 a')[1]);
+    });
+
+    test('a working the reader opened stays open when its turn is replaced', () => {
+        const decision = (sequence) => ({
+            sequence, type: 'decision', text: '<details><summary>Forecast</summary></details>',
+        });
+        const log = logHolding();
+        battle.insertTurns(log, [turnFragment(1, [decision(2), decision(1)])]);
+        log.querySelector('#event-1 details').open = true;
+        battle.insertTurns(log, [turnFragment(1, [
+            { sequence: 3, type: 'status', text: 'a ruling' }, decision(2), decision(1),
+        ])]);
+        expect(log.querySelector('#event-1 details').open).toBe(true);
+        expect(log.querySelector('#event-2 details').open).toBe(false);
     });
 
     test('inserts the markup as sent, links and details included', () => {
-        document.body.innerHTML = '<div id="log"></div>';
-        const log = document.getElementById('log');
-        battle.appendTurns(log, [turnFragment(2, [{
+        const log = logHolding();
+        battle.insertTurns(log, [turnFragment(2, [{
             sequence: 90,
             type: 'death',
             text: 'B dies <span class="fatal-chain">(fatal rolls: '
@@ -374,41 +456,39 @@ describe('appendTurns', () => {
     });
 
     test('an empty batch leaves the log and its empty notice alone', () => {
-        document.body.innerHTML = '<div id="log"><p id="battle-log-empty">none</p></div>';
-        const log = document.getElementById('log');
-        battle.appendTurns(log, []);
+        const log = logHolding(LOG_EMPTY);
+        battle.insertTurns(log, []);
         expect(document.getElementById('battle-log-empty')).not.toBeNull();
     });
 });
 
 // The turn so far (tarmar-studio #330), shaped like battle/_turn_so_far.html:
 // lines with no event ids, under a heading of their own.
-function turnSoFarFragment(heading, texts) {
+function turnSoFarFragment(heading, texts, turn = 1) {
     const items = texts.map((text) => `<li class="battle-event event-movement">${text}</li>`)
         .join('');
     return `
-        <section id="battle-turn-so-far" class="turn-so-far">
+        <section id="battle-turn-so-far" class="turn-so-far" data-turn="${turn}">
             <h3>${heading}</h3>
             <p class="turn-so-far-note">Not settled yet</p>
-            <ol class="turn-events">${items}</ol>
+            <div class="turn-phase"><ol class="turn-events" reversed>${items}</ol></div>
         </section>
     `;
 }
 
 describe('renderTurnSoFar', () => {
-    test('puts the turn so far at the foot of the log', () => {
-        document.body.innerHTML = '<div id="log"></div>';
-        const log = document.getElementById('log');
-        battle.appendTurns(log, [turnFragment(0, [{ sequence: 1, text: 'control' }])]);
+    test('puts the turn so far at the top of the log', () => {
+        // Was: at its foot, the log reading oldest first (#364).
+        const log = logHolding();
+        battle.insertTurns(log, [turnFragment(0, [{ sequence: 1, text: 'control' }])]);
         battle.renderTurnSoFar(log, turnSoFarFragment('Turn 1 so far', ['A runs 7 hexes']));
-        expect(log.lastElementChild.id).toBe('battle-turn-so-far');
+        expect(log.firstElementChild.id).toBe('battle-turn-so-far');
         expect(log.querySelector('#battle-turn-so-far h3').textContent).toBe('Turn 1 so far');
         expect(log.querySelectorAll('#battle-turn-so-far [id^="event-"]')).toHaveLength(0);
     });
 
     test('replaces the one the log holds rather than adding a second', () => {
-        document.body.innerHTML = '<div id="log"></div>';
-        const log = document.getElementById('log');
+        const log = logHolding();
         battle.renderTurnSoFar(log, turnSoFarFragment('Turn 1 so far', ['A runs']));
         battle.renderTurnSoFar(log, turnSoFarFragment('Turn 1 so far', ['B decides']));
         expect(log.querySelectorAll('#battle-turn-so-far')).toHaveLength(1);
@@ -417,34 +497,33 @@ describe('renderTurnSoFar', () => {
     });
 
     test('an empty answer takes it away', () => {
-        document.body.innerHTML = '<div id="log"></div>';
-        const log = document.getElementById('log');
+        const log = logHolding();
         battle.renderTurnSoFar(log, turnSoFarFragment('Turn 1 so far', ['A runs']));
         battle.renderTurnSoFar(log, '');
         expect(log.querySelector('#battle-turn-so-far')).toBeNull();
     });
 
     test('an answer without the key leaves it as it is', () => {
-        document.body.innerHTML = '<div id="log"></div>';
-        const log = document.getElementById('log');
+        const log = logHolding();
         battle.renderTurnSoFar(log, turnSoFarFragment('Turn 1 so far', ['A runs']));
         battle.renderTurnSoFar(log, undefined);
         expect(log.querySelector('#battle-turn-so-far')).not.toBeNull();
     });
 
-    test('a saved turn lands above it, never inside it', () => {
-        document.body.innerHTML = '<div id="log"></div>';
-        const log = document.getElementById('log');
-        battle.renderTurnSoFar(log, turnSoFarFragment('Turn 1 so far', ['A runs']));
-        battle.appendTurns(log, [turnFragment(1, [{ sequence: 5, text: 'saved' }])]);
+    test('a saved turn lands beneath it, never inside it', () => {
+        // Was: above it, the log reading oldest first (#364).
+        const log = logHolding();
+        battle.renderTurnSoFar(log, turnSoFarFragment('Turn 2 so far', ['A runs'], 2));
+        battle.insertTurns(log, [turnFragment(0, [{ sequence: 1, text: 'setup' }])]);
+        battle.insertTurns(log, [turnFragment(1, [{ sequence: 5, text: 'saved' }])]);
         expect(Array.from(log.children, (child) => child.id || child.className))
-            .toEqual(['turn-group', 'battle-turn-so-far']);
+            .toEqual(['battle-turn-so-far', 'turn-group', 'turn-group']);
+        expect(turnsShown(log)).toEqual(['1', '0']);
         expect(log.querySelector('#battle-turn-so-far #event-5')).toBeNull();
     });
 
     test('hides the no-turns notice while it shows, and shows it again after', () => {
-        document.body.innerHTML = '<div id="log"><p id="battle-log-empty">No turns run yet.</p></div>';
-        const log = document.getElementById('log');
+        const log = logHolding(LOG_EMPTY);
         const notice = document.getElementById('battle-log-empty');
         battle.renderTurnSoFar(log, turnSoFarFragment('Turn 1 so far', ['A runs']));
         expect(notice.hidden).toBe(true);
@@ -454,12 +533,264 @@ describe('renderTurnSoFar', () => {
     });
 
     test('a saved turn arriving with it gone takes the notice away', () => {
-        document.body.innerHTML = '<div id="log"><p id="battle-log-empty" hidden>No turns run yet.</p></div>';
-        const log = document.getElementById('log');
+        const log = logHolding('<p id="battle-log-empty" hidden>No turns run yet.</p>');
         battle.renderTurnSoFar(log, turnSoFarFragment('Turn 1 so far', ['A runs']));
-        battle.appendTurns(log, [turnFragment(1, [{ sequence: 1, text: 'saved' }])]);
+        battle.insertTurns(log, [turnFragment(1, [{ sequence: 1, text: 'saved' }])]);
         battle.renderTurnSoFar(log, '');
         expect(log.querySelector('#battle-log-empty')).toBeNull();
+    });
+});
+
+describe('holdReadersPlace', () => {
+    // jsdom lays nothing out, so the boxes are worked out here: every line of
+    // the log, a turn's heading among them, is LINE tall, one under another, in a log that starts LOG_TOP
+    // down a page PAGE tall. A log with a ``height`` scrolls in its own box;
+    // one without is as tall as its lines and scrolls with the page.
+    const LINE = 20;
+    const LOG_TOP = 100;
+    const PAGE = 400;
+    let aboveTheLog;
+    let pageScroll;
+
+    const span = (top, height) => ({ top, height, bottom: top + height });
+
+    function laidOut(height) {
+        const log = logHolding();
+        aboveTheLog = LOG_TOP;
+        pageScroll = 0;
+        Object.defineProperty(document, 'scrollingElement', {
+            configurable: true,
+            value: {
+                get scrollTop() { return pageScroll; },
+                set scrollTop(value) { pageScroll = Math.max(0, value); },
+            },
+        });
+        window.innerHeight = PAGE;
+        const lines = () => Array.from(log.querySelectorAll('h3, .battle-event'));
+        let logScroll = 0;
+        Object.defineProperty(log, 'scrollTop', {
+            get: () => logScroll,
+            set: (value) => {
+                const most = height ? Math.max(0, lines().length * LINE - height) : 0;
+                logScroll = Math.min(most, Math.max(0, value));
+            },
+        });
+        log.getBoundingClientRect = () => (
+            span(aboveTheLog - pageScroll, height || lines().length * LINE)
+        );
+        jest.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function box() {
+            const within = lines();
+            const held = within.filter((line) => line === this || this.contains(line));
+            if (!held.length) { return span(0, 0); }
+            const top = log.getBoundingClientRect().top - logScroll
+                + within.indexOf(held[0]) * LINE;
+            return span(top, held.length * LINE);
+        });
+        return log;
+    }
+
+    afterEach(() => {
+        jest.restoreAllMocks();
+        delete document.scrollingElement;
+    });
+
+    /** A turn of ``count`` lines, newest first, its ids from ``first`` up. */
+    const turnOfLines = (turn, first, count) => turnFragment(
+        turn,
+        Array.from({ length: count }, (_, index) => ({
+            sequence: first + count - 1 - index, text: 'line',
+        }))
+    );
+    const topOf = (log, id) => log.querySelector(`#${id}`).getBoundingClientRect().top;
+
+    test('a reader at the top is left there, with the newest above all', () => {
+        const log = laidOut(100);
+        battle.insertTurns(log, [turnOfLines(1, 1, 30)]);
+        const keep = battle.holdReadersPlace(log);
+        battle.insertTurns(log, [turnOfLines(2, 31, 10)]);
+        keep();
+        expect(log.scrollTop).toBe(0);
+        expect(pageScroll).toBe(0);
+        expect(topOf(log, 'event-40')).toBe(LOG_TOP + LINE);
+    });
+
+    test('a reader down the log\'s own box keeps the line they were at', () => {
+        const log = laidOut(100);
+        battle.insertTurns(log, [turnOfLines(1, 1, 30)]);
+        log.scrollTop = 225;
+        const reading = topOf(log, 'event-20');
+        expect(reading).toBe(LOG_TOP - 5);
+        const keep = battle.holdReadersPlace(log);
+        battle.insertTurns(log, [turnOfLines(2, 31, 10)]);
+        keep();
+        expect(topOf(log, 'event-20')).toBe(reading);
+        expect(pageScroll).toBe(0);
+    });
+
+    test('a page that is not scrolled is not moved by what grew above the log', () => {
+        const log = laidOut(100);
+        battle.insertTurns(log, [turnOfLines(1, 1, 30)]);
+        log.scrollTop = 200;
+        const keep = battle.holdReadersPlace(log);
+        battle.insertTurns(log, [turnOfLines(2, 31, 10)]);
+        aboveTheLog += 60;
+        keep();
+        expect(log.scrollTop).toBe(200 + 11 * LINE);
+        expect(pageScroll).toBe(0);
+    });
+
+    test('a reader down a log that scrolls with the page keeps their line', () => {
+        const log = laidOut(null);
+        battle.insertTurns(log, [turnOfLines(1, 1, 50)]);
+        pageScroll = 320;
+        const reading = topOf(log, 'event-40');
+        expect(reading).toBe(0);
+        const keep = battle.holdReadersPlace(log);
+        battle.insertTurns(log, [turnOfLines(2, 51, 10)]);
+        aboveTheLog += 60;
+        keep();
+        expect(topOf(log, 'event-40')).toBe(reading);
+        expect(pageScroll).toBe(320 + 11 * LINE + 60);
+    });
+
+    test('a reader at the top of that log, or above it, is not moved', () => {
+        const log = laidOut(null);
+        battle.insertTurns(log, [turnOfLines(1, 1, 50)]);
+        // The last of these has gone a part of a line past the top, and still
+        // has the newest turn's heading on screen.
+        [0, LOG_TOP, LOG_TOP + LINE / 4].forEach((scrolled) => {
+            pageScroll = scrolled;
+            const keep = battle.holdReadersPlace(log);
+            battle.insertTurns(log, [turnOfLines(2, 51, 10)]);
+            keep();
+            expect(pageScroll).toBe(scrolled);
+            log.querySelector('[data-turn="2"]').remove();
+        });
+    });
+
+    test('an empty log has nobody to keep', () => {
+        const log = laidOut(null);
+        log.innerHTML = LOG_EMPTY;
+        pageScroll = LOG_TOP + 50;
+        battle.holdReadersPlace(log)();
+        expect(pageScroll).toBe(LOG_TOP + 50);
+    });
+
+    test('a reader of what stands below the log keeps it on screen', () => {
+        const log = laidOut(null);
+        battle.insertTurns(log, [turnOfLines(1, 1, 10)]);
+        pageScroll = LOG_TOP + 11 * LINE + 50;
+        const keep = battle.holdReadersPlace(log);
+        battle.insertTurns(log, [turnOfLines(2, 11, 7)]);
+        keep();
+        expect(log.getBoundingClientRect().bottom).toBe(-50);
+    });
+
+    /** The battle page's pinned block, ``height`` tall; it answers its new height. */
+    function pinned(height, position = 'sticky') {
+        const block = document.createElement('div');
+        block.className = battle.PINNED_BLOCK.slice(1);
+        block.style.position = position;
+        let tall = height;
+        block.getBoundingClientRect = () => span(0, tall);
+        document.body.prepend(block);
+        return (newHeight) => { tall = newHeight; };
+    }
+
+    test('a newest heading hidden behind the pinned block is off the screen', () => {
+        const log = laidOut(null);
+        pinned(80);
+        battle.insertTurns(log, [turnOfLines(1, 1, 50)]);
+        // The heading ends 2px above the block's foot.
+        pageScroll = LOG_TOP + LINE - 78;
+        const reading = topOf(log, 'event-50');
+        expect(reading).toBe(78);
+        const keep = battle.holdReadersPlace(log);
+        battle.insertTurns(log, [turnOfLines(2, 51, 10)]);
+        keep();
+        expect(topOf(log, 'event-50')).toBe(reading);
+    });
+
+    test('a newest heading that shows below the pinned block is on it', () => {
+        const log = laidOut(null);
+        pinned(80);
+        battle.insertTurns(log, [turnOfLines(1, 1, 50)]);
+        pageScroll = LOG_TOP + LINE - 82;
+        const scrolled = pageScroll;
+        const keep = battle.holdReadersPlace(log);
+        battle.insertTurns(log, [turnOfLines(2, 51, 10)]);
+        keep();
+        expect(pageScroll).toBe(scrolled);
+    });
+
+    test('a block that is not pinned on this screen covers nothing', () => {
+        const log = laidOut(null);
+        pinned(80, 'static');
+        battle.insertTurns(log, [turnOfLines(1, 1, 50)]);
+        pageScroll = LOG_TOP + LINE - 78;
+        const scrolled = pageScroll;
+        const keep = battle.holdReadersPlace(log);
+        battle.insertTurns(log, [turnOfLines(2, 51, 10)]);
+        keep();
+        expect(pageScroll).toBe(scrolled);
+    });
+
+    test('a pinned block that grows does not cover the line being read', () => {
+        const log = laidOut(null);
+        const grow = pinned(80);
+        battle.insertTurns(log, [turnOfLines(1, 1, 50)]);
+        pageScroll = 300;
+        const reading = topOf(log, 'event-40');
+        expect(reading).toBe(20);
+        pageScroll = 220;
+        expect(topOf(log, 'event-40')).toBe(80 + 20);
+        const keep = battle.holdReadersPlace(log);
+        grow(200);
+        aboveTheLog += 120;
+        battle.insertTurns(log, [turnOfLines(2, 51, 10)]);
+        keep();
+        expect(topOf(log, 'event-40')).toBe(200 + 20);
+    });
+
+    test('a pinned block that shrinks leaves the lines where they were', () => {
+        const log = laidOut(null);
+        const resize = pinned(200);
+        battle.insertTurns(log, [turnOfLines(1, 1, 50)]);
+        pageScroll = 220;
+        const reading = topOf(log, 'event-30');
+        expect(reading).toBe(300);
+        const keep = battle.holdReadersPlace(log);
+        resize(80);
+        aboveTheLog -= 120;
+        battle.insertTurns(log, [turnOfLines(2, 51, 10)]);
+        keep();
+        expect(topOf(log, 'event-30')).toBe(reading);
+    });
+
+    test('a reader of the turn so far keeps their place in the saved turn', () => {
+        const log = laidOut(100);
+        const soFar = turnSoFarFragment('Turn 2 so far', Array(20).fill('line'), 2);
+        battle.insertTurns(log, [turnOfLines(1, 1, 5)]);
+        battle.renderTurnSoFar(log, soFar);
+        log.scrollTop = 200;
+        const keep = battle.holdReadersPlace(log);
+        battle.insertTurns(log, [turnOfLines(2, 6, 32)]);
+        battle.renderTurnSoFar(log, '');
+        keep();
+        // The 12 lines the turn went on to play are above the 20 it had.
+        expect(log.scrollTop).toBe(200 + 12 * LINE);
+    });
+
+    test('a log emptied under its reader is left where it lands', () => {
+        const log = laidOut(null);
+        battle.renderTurnSoFar(
+            log, turnSoFarFragment('Turn 1 so far', Array(40).fill('line'), 1)
+        );
+        pageScroll = 300;
+        const keep = battle.holdReadersPlace(log);
+        battle.renderTurnSoFar(log, '');
+        expect(keep).not.toThrow();
+        expect(pageScroll).toBe(300);
     });
 });
 
@@ -576,6 +907,63 @@ describe('initBattlePage', () => {
         expect(document.getElementById('advance-turn').disabled).toBe(true);
         expect(document.querySelector('.combatant-card').textContent)
             .toContain('fatigue 12/40');
+    });
+
+    test('the result appears as the battle ends and goes with a restart (#366)', async () => {
+        mountDetailPage();
+        document.body.insertAdjacentHTML('beforeend', `
+            <div id="battle-result" hidden></div>
+            <p id="battle-players-lede">1 of 2 wait for a person.</p>
+            <div id="restart-group" data-confirming="false">
+                <button id="restart-battle" data-url="/tarmar/battles/1/restart/"></button>
+                <button id="restart-confirm"></button>
+                <button id="restart-cancel"></button>
+            </div>
+            <script id="battle-turn-panel-words" type="application/json">${JSON.stringify(PANEL_WORDS)}</script>
+        `);
+        battle.initBattlePage();
+        const result = document.getElementById('battle-result');
+        const lede = document.getElementById('battle-players-lede');
+        const fallen = sampleCombatant({ combatant_id: 2, alive: false });
+        const answer = async (status, resultHtml, pressed = 'advance-turn') => {
+            global.fetch = jest.fn().mockResolvedValue({
+                ok: true,
+                json: async () => ({
+                    status,
+                    turn: 1,
+                    view: sampleState([sampleCombatant(), fallen]),
+                    events: [],
+                    advance: { label: 'Advance turn', enabled: true, waiting_on: '' },
+                    result_html: resultHtml,
+                }),
+            });
+            document.getElementById(pressed).click();
+            await new Promise((resolve) => { setTimeout(resolve, 0); });
+        };
+        require('../api.js');
+
+        await answer('paused', '');
+        expect([result.hidden, lede.hidden]).toEqual([true, false]);
+        expect(document.querySelectorAll('.arena-combatant')).toHaveLength(1);
+
+        await answer('finished', '<p>Doris wins.</p>');
+        expect([result.hidden, lede.hidden]).toEqual([false, true]);
+        expect(result.textContent).toBe('Doris wins.');
+        expect(document.querySelectorAll('.arena-combatant')).toHaveLength(2);
+
+        await answer('setup', '', 'restart-confirm');
+        expect([result.hidden, lede.hidden]).toEqual([true, false]);
+        expect(result.textContent).toBe('');
+    });
+
+    test('a finished battle opens with its dead on the board (#366)', () => {
+        mountDetailPage();
+        document.getElementById('battle-status').textContent = 'Finished';
+        document.getElementById('battle-view').textContent = JSON.stringify(
+            sampleState([sampleCombatant({ alive: false })])
+        );
+        battle.initBattlePage();
+        expect(document.querySelector('.arena-state').textContent).toBe('Dead');
     });
 
     test('an applied answer swaps the turn so far for the saved turn (#330)', async () => {
@@ -2896,6 +3284,553 @@ function mountPage(pending) {
     require('../api.js');
     return document.getElementById('turn-panel');
 }
+
+/**
+ * The battle page while it waits on `pending`, with the block battle.css
+ * pins and the way back to the menu (tarmar-studio #359). jsdom lays nothing
+ * out and has no ResizeObserver, so each test says where things stand.
+ *
+ * @param {Object|null} pending
+ * @param {{label: string, enabled: boolean, waiting_on: string}} [readout] -
+ *     what the server wrote on the Advance button
+ * @param {{isDm: boolean, status: string, result: string}} [page] - whether the
+ *     viewer is a Game Master, the battle's status, and how it came out
+ * @returns {Object} the page's parts, `stand(top, bottom)` for where the
+ *     panel is in the window, and `standAt(top, bottom)` for where the button
+ *     that takes the choice is, the page having been scrolled there
+ */
+function mountWaitingPage(pending, readout = {
+    label: 'Waiting', enabled: false, waiting_on: pending ? pending.display_name : '',
+}, { isDm = false, status = 'Awaiting players', result = '' } = {}) {
+    const resized = [];
+    global.ResizeObserver = class {
+        constructor(callback) { this.callback = callback; }
+
+        observe(element) { resized.push({ element, callback: this.callback }); }
+    };
+    document.body.innerHTML = `
+        <div id="battle-pinned" class="battle-pinned may-pin">
+            <button type="button" id="advance-turn" data-url="/tarmar/battles/1/advance/"
+                data-waiting-on="${readout.waiting_on}" ${readout.enabled ? '' : 'disabled'}>${readout.label}</button>
+            <div id="turn-panel" hidden ${isDm ? 'data-is-dm="true"' : ''}
+                 data-act-url="/tarmar/battles/1/act/"
+                 data-state-url="/tarmar/battles/1/state/"></div>
+        </div>
+        <div id="battle-result" tabindex="-1" ${result ? '' : 'hidden'}>${result}</div>
+        <strong id="battle-status">${status}</strong>
+        <span id="battle-turn">0</span>
+        <div id="battle-roster"></div>
+        <svg id="battle-arena"></svg>
+        <div id="battle-log"></div>
+        <button type="button" id="menu-return" hidden></button>
+        <script id="battle-view" type="application/json">${JSON.stringify(sampleState([sampleCombatant()]))}</script>
+        <script id="battle-seats" type="application/json">[]</script>
+        <script id="battle-status-labels" type="application/json">${JSON.stringify(STATUS_CHOICES)}</script>
+        <script id="battle-pending" type="application/json">${JSON.stringify(pending)}</script>
+        <script id="battle-turn-panel-words" type="application/json">${JSON.stringify(PANEL_WORDS)}</script>
+    `;
+    const panel = document.getElementById('turn-panel');
+    panel.scrollIntoView = jest.fn();
+    document.getElementById('battle-result').scrollIntoView = jest.fn();
+    const stand = (top, bottom) => {
+        panel.getBoundingClientRect = () => ({ top, bottom });
+    };
+    global.fetch = jest.fn();
+    battle.initBattlePage();
+    return {
+        panel,
+        stand,
+        resized,
+        advance: document.getElementById('advance-turn'),
+        menuReturn: document.getElementById('menu-return'),
+        standAt: (top, bottom) => {
+            panel.querySelector('.turn-confirm, .turn-ai-choose')
+                .getBoundingClientRect = () => ({ top, bottom });
+            window.dispatchEvent(new Event('scroll'));
+        },
+    };
+}
+
+describe('the menu is never out of reach (#359)', () => {
+    const TO_MENU = 'turn_panel.to_menu Kestra';
+    const pendingFor = (isYou, overrides = {}) => ({
+        combatant_id: 1, turn: 1, display_name: 'Kestra', player: 'sam', is_you: isYou,
+        candidates: isYou ? [
+            { letter: 'a', rules_letter: 'a', name: 'MOVE', score: 0.5, rationale: '', target_id: null, spell_key: '' },
+            { letter: 'c', rules_letter: 'c', name: 'DODGE', score: 0.9, rationale: '', target_id: null, spell_key: '' },
+        ] : [],
+        ...overrides,
+    });
+
+    afterEach(() => {
+        delete global.ResizeObserver;
+        document.documentElement.removeAttribute('style');
+    });
+
+    test('the waiting button leads the awaited player to the menu and posts nothing', () => {
+        const { advance, panel } = mountWaitingPage(pendingFor(true));
+        expect(advance.disabled).toBe(false);
+        expect(advance.title).toBe(TO_MENU);
+        expect(advance.classList.contains('is-way-to-menu')).toBe(true);
+
+        advance.click();
+
+        const first = panel.querySelector('.turn-option');
+        expect(document.activeElement).toBe(first);
+        expect(first.classList.contains('is-led-to')).toBe(true);
+        expect(global.fetch).not.toHaveBeenCalled();
+        expect(advance.disabled).toBe(false);
+    });
+
+    test('it leads to the option already chosen', () => {
+        const { advance, panel } = mountWaitingPage(pendingFor(true));
+        panel.querySelectorAll('.turn-option')[1].click();
+        advance.click();
+        expect(document.activeElement.dataset.focusKey).toBe('option-1');
+    });
+
+    test('the page scrolls to a menu off the screen, and not to one on it', () => {
+        const { advance, panel, stand } = mountWaitingPage(pendingFor(true));
+        stand(0, 300);
+        advance.click();
+        expect(panel.scrollIntoView).not.toHaveBeenCalled();
+        stand(-400, -100);
+        advance.click();
+        expect(panel.scrollIntoView).toHaveBeenCalledTimes(1);
+        stand(window.innerHeight - 20, window.innerHeight + 300);
+        advance.click();
+        expect(panel.scrollIntoView).toHaveBeenCalledTimes(2);
+    });
+
+    test('once the battle is over it leads to the result and posts nothing (#366)', () => {
+        const { advance } = mountWaitingPage(null, {
+            label: 'Battle over', enabled: false, waiting_on: '',
+        }, { status: 'Finished', result: 'Doris wins.' });
+        const result = document.getElementById('battle-result');
+        expect(advance.disabled).toBe(false);
+        expect(advance.title).toBe('turn_panel.to_result');
+        expect(advance.classList.contains('is-way-to-result')).toBe(true);
+        expect(advance.classList.contains('is-way-to-menu')).toBe(false);
+        advance.click();
+        expect(result.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+        expect(document.activeElement).toBe(result);
+        expect(global.fetch).not.toHaveBeenCalled();
+    });
+
+    test('a battle over with no result to lead to leaves the button a statement', () => {
+        const { advance } = mountWaitingPage(null, {
+            label: 'Battle over', enabled: false, waiting_on: '',
+        }, { status: 'Finished' });
+        expect(advance.disabled).toBe(true);
+        expect(advance.hasAttribute('title')).toBe(false);
+    });
+
+    test('a viewer who is not awaited keeps the disabled statement and no way back', () => {
+        const { advance, menuReturn } = mountWaitingPage(pendingFor(false));
+        expect(advance.disabled).toBe(true);
+        expect(advance.hasAttribute('title')).toBe(false);
+        expect(advance.classList.contains('is-way-to-menu')).toBe(false);
+        window.dispatchEvent(new Event('scroll'));
+        expect(menuReturn.hidden).toBe(true);
+    });
+
+    test('whoever runs the battle is led back to having the AI choose', () => {
+        const { advance, menuReturn, panel, standAt } = mountWaitingPage(
+            pendingFor(false), undefined, { isDm: true }
+        );
+        standAt(10, 40);
+        expect(menuReturn.hidden).toBe(true);
+        standAt(-60, -30);
+        expect(menuReturn.hidden).toBe(false);
+        expect(menuReturn.textContent).toBe('turn_panel.to_ai_choice Kestra');
+        menuReturn.click();
+        const aiChoose = panel.querySelector('.turn-ai-choose');
+        expect(document.activeElement).toBe(aiChoose);
+        expect(aiChoose.classList.contains('is-led-to')).toBe(true);
+        // The wait is not theirs to answer from the Advance button.
+        expect(advance.disabled).toBe(true);
+    });
+
+    test('a button that waits on nobody still advances the turn', async () => {
+        const { advance, menuReturn } = mountWaitingPage(
+            null, { label: 'Advance turn', enabled: true, waiting_on: '' }
+        );
+        expect(menuReturn.hidden).toBe(true);
+        global.fetch = jest.fn().mockResolvedValue({ ok: false, json: async () => ({ error: 'no' }) });
+        advance.click();
+        await flush();
+        expect(global.fetch.mock.calls[0][0]).toBe('/tarmar/battles/1/advance/');
+    });
+
+    test.each([
+        ['wholly in the window', () => [100, 140], true],
+        ['cut off by its bottom', (foot) => [foot - 20, foot + 20], false],
+        ['below it', (foot) => [foot + 200, foot + 240], false],
+        ['above it', () => [-140, -100], false],
+        ['at its edge, but for rounding', (foot) => [foot - 40, foot + 0.4], true],
+    ])('the way back answers to the button that takes the action, %s', (_where, at, hidden) => {
+        // Where the panel is does not come into it: the panel was on the
+        // screen, and its button under the window's bottom edge (#359).
+        const { menuReturn, panel, stand, standAt } = mountWaitingPage(pendingFor(true));
+        stand(0, 2 * window.innerHeight);
+        standAt(...at(window.innerHeight));
+        expect(menuReturn.hidden).toBe(hidden);
+        expect(menuReturn.textContent).toBe(TO_MENU);
+        menuReturn.click();
+        expect(document.activeElement).toBe(panel.querySelector('.turn-option'));
+    });
+
+    /** Answer the next poll with ``pending`` awaited, and wait for it. */
+    async function pollBrings(pending) {
+        global.fetch = jest.fn().mockResolvedValue({
+            ok: true,
+            json: async () => ({
+                status: 'awaiting', turn: 0, view: sampleState([sampleCombatant()]),
+                events: [], turns_html: [], seats: [], pending,
+                advance: {
+                    label: `Waiting on ${pending.display_name}`, enabled: false,
+                    waiting_on: pending.display_name,
+                },
+            }),
+        });
+        await jest.advanceTimersByTimeAsync(2100);
+    }
+
+    test('the button follows the pause from this viewer to another', async () => {
+        jest.useFakeTimers();
+        try {
+            const { advance, menuReturn, standAt } = mountWaitingPage(pendingFor(true));
+            standAt(-140, -100);
+            await pollBrings(pendingFor(false, { combatant_id: 2, display_name: 'Bram' }));
+            expect(advance.textContent).toBe('Waiting on Bram');
+            expect(advance.dataset.waitingOn).toBe('Bram');
+            expect(advance.disabled).toBe(true);
+            expect(advance.hasAttribute('title')).toBe(false);
+            expect(menuReturn.hidden).toBe(true);
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+
+    test.each([
+        ['on the screen', { top: 100, bottom: 140 }, true],
+        ['off the screen', { top: -140, bottom: -100 }, false],
+    ])('a menu that arrives %s is judged as it is drawn', async (_where, at, hidden) => {
+        // Waiting a frame for an observer flashed the way back over a menu
+        // in plain sight.
+        jest.useFakeTimers();
+        const measure = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+            .mockReturnValue(at);
+        try {
+            const { menuReturn } = mountWaitingPage(pendingFor(false));
+            expect(menuReturn.hidden).toBe(true);
+            await pollBrings(pendingFor(true, { combatant_id: 2 }));
+            expect(menuReturn.hidden).toBe(hidden);
+        } finally {
+            measure.mockRestore();
+            jest.useRealTimers();
+        }
+    });
+
+    test('a repaint keeps the ring on what the page led to, and on nothing else', () => {
+        const { advance, panel } = mountWaitingPage(pendingFor(true));
+        const draw = (selectedIndex) => battle.renderTurnPanel(
+            panel, pendingFor(true), { words: PANEL_WORDS, selectedIndex }
+        );
+        const ringed = () => Array.from(panel.querySelectorAll('.is-led-to'),
+            (control) => control.dataset.focusKey);
+        advance.click();
+        draw(null);
+        expect(ringed()).toEqual(['option-0']);
+        // Gone on to another by the reader's own hand.
+        panel.querySelectorAll('.turn-option')[1].focus();
+        draw(1);
+        expect(document.activeElement.dataset.focusKey).toBe('option-1');
+        expect(ringed()).toEqual([]);
+    });
+
+    describe('pinned only where it fits', () => {
+        /** What each part of the block takes, in pixels; the choices' share scrolls. */
+        const BAR_AND_FOOTER = 200;
+        const CHOICES = 500;
+        const LEAST = 64;
+        let windowHeight;
+        let sticky;
+        let chrome;
+
+        beforeEach(() => {
+            windowHeight = window.innerHeight;
+            sticky = true;
+            chrome = BAR_AND_FOOTER;
+            const ownStyle = window.getComputedStyle;
+            jest.spyOn(window, 'getComputedStyle').mockImplementation((element, ...rest) => {
+                if (element.id === 'battle-pinned') {
+                    return { position: sticky && element.classList.contains('may-pin') ? 'sticky' : 'static' };
+                }
+                if (element.classList.contains('turn-choices')) { return { minHeight: `${LEAST}px` }; }
+                return ownStyle.call(window, element, ...rest);
+            });
+            jest.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function height() {
+                if (this.classList.contains('turn-choices')) { return CHOICES; }
+                if (this.id !== 'battle-pinned') { return 0; }
+                const whole = chrome + (this.querySelector('.turn-choices') ? CHOICES : 0);
+                const capped = this.style.maxHeight !== 'none' && this.classList.contains('may-pin');
+                return capped ? Math.min(whole, window.innerHeight / 2) : whole;
+            });
+        });
+
+        afterEach(() => {
+            jest.restoreAllMocks();
+            window.innerHeight = windowHeight;
+        });
+
+        const block = () => document.getElementById('battle-pinned');
+        const published = () => document.documentElement.style
+            .getPropertyValue('--battle-pinned-height');
+        const resizeTo = (height) => {
+            window.innerHeight = height;
+            window.dispatchEvent(new Event('resize'));
+        };
+        /** The window's height that just holds the block with this much to choose from. */
+        const holding = (choices) => 2 * (chrome + choices);
+
+        test('it is pinned with room for a row of options, and says how tall it is', () => {
+            window.innerHeight = holding(LEAST * 1.75);
+            mountWaitingPage(pendingFor(true));
+            expect(block().classList.contains('may-pin')).toBe(true);
+            expect(published()).toBe(`${window.innerHeight / 2}px`);
+            expect(block().style.maxHeight).toBe('');
+        });
+
+        test('it is not with less, and takes none of the window', () => {
+            window.innerHeight = holding(LEAST * 1.75) - 2;
+            mountWaitingPage(pendingFor(true));
+            expect(block().classList.contains('may-pin')).toBe(false);
+            expect(published()).toBe('0px');
+        });
+
+        test('once pinned it stays while the least of the choices fits, and one height has one answer', () => {
+            window.innerHeight = holding(CHOICES);
+            const { resized } = mountWaitingPage(pendingFor(true));
+            const pinnedAt = (height) => {
+                resizeTo(height);
+                const first = block().classList.contains('may-pin');
+                resized.forEach(({ callback }) => callback());
+                expect(block().classList.contains('may-pin')).toBe(first);
+                return first;
+            };
+            expect(pinnedAt(holding(LEAST))).toBe(true);
+            expect(pinnedAt(holding(LEAST) - 2)).toBe(false);
+            // Not back for the pixels it was let go for.
+            expect(pinnedAt(holding(LEAST))).toBe(false);
+            expect(pinnedAt(holding(LEAST * 1.75))).toBe(true);
+        });
+
+        test('a notice that fills the bar lets it go, and its going pins it again', () => {
+            window.innerHeight = holding(LEAST * 1.75);
+            const { resized } = mountWaitingPage(pendingFor(true));
+            expect(resized.map(({ element }) => element.id)).toEqual(
+                ['battle-pinned', 'advance-turn', 'turn-panel']
+            );
+            chrome += 150;
+            resized[1].callback();
+            expect(block().classList.contains('may-pin')).toBe(false);
+            chrome -= 150;
+            resized[1].callback();
+            expect(block().classList.contains('may-pin')).toBe(true);
+        });
+
+        test('a window the stylesheet does not pin it in is left to the stylesheet', () => {
+            sticky = false;
+            window.innerHeight = 4000;
+            mountWaitingPage(pendingFor(true));
+            expect(block().classList.contains('may-pin')).toBe(false);
+            expect(published()).toBe('0px');
+        });
+
+        test('measuring it moves neither the page nor the choices', () => {
+            window.innerHeight = holding(LEAST * 1.75);
+            const { panel, resized } = mountWaitingPage(pendingFor(true));
+            const choices = panel.querySelector('.turn-choices');
+            const scrollTo = jest.spyOn(window, 'scrollTo').mockImplementation(() => {});
+            const measured = jest.spyOn(HTMLElement.prototype, 'offsetHeight', 'get');
+            const height = measured.getMockImplementation();
+            // Grown to its full height it scrolls nothing, and a page that
+            // is shorter for a moment is scrolled back by the browser.
+            window.scrollY = 900;
+            choices.scrollTop = 40;
+            measured.mockImplementation(function shorter() {
+                window.scrollY = 300;
+                if (this.style.maxHeight === 'none') { choices.scrollTop = 0; }
+                return height.call(this);
+            });
+            try {
+                resized[0].callback();
+                expect(choices.scrollTop).toBe(40);
+                expect(scrollTo.mock.calls).toEqual([[0, 900]]);
+            } finally {
+                window.scrollY = 0;
+            }
+        });
+
+        test('an answer that fills the bar is fitted at once, not when the observer speaks', async () => {
+            const longName = 'Kestra of the Long Name';
+            jest.useFakeTimers();
+            try {
+                window.innerHeight = holding(LEAST * 1.75);
+                const { advance } = mountWaitingPage(pendingFor(true));
+                expect(block().classList.contains('may-pin')).toBe(true);
+                // The button that names who is awaited is drawn last of all.
+                const measured = jest.spyOn(HTMLElement.prototype, 'offsetHeight', 'get');
+                const height = measured.getMockImplementation();
+                measured.mockImplementation(function named() {
+                    chrome = BAR_AND_FOOTER + (advance.textContent.includes(longName) ? 150 : 0);
+                    return height.call(this);
+                });
+                await pollBrings(pendingFor(true, { display_name: longName }));
+                expect(block().classList.contains('may-pin')).toBe(false);
+            } finally {
+                jest.useRealTimers();
+            }
+        });
+
+        test('the lobby, with a bar and no menu, is measured alike', () => {
+            mountWaitingPage(null);
+            const lobby = () => {
+                document.body.innerHTML = '<div id="battle-pinned" class="battle-pinned may-pin"><div></div></div>';
+                battle.initBattlePage();
+                return block().classList.contains('may-pin');
+            };
+            window.innerHeight = 2 * BAR_AND_FOOTER;
+            expect(lobby()).toBe(true);
+            window.innerHeight = 2 * BAR_AND_FOOTER - 2;
+            expect(lobby()).toBe(false);
+        });
+    });
+
+    describe('a log line reached by its number', () => {
+        const nextFrame = () => new Promise((resolve) => { requestAnimationFrame(resolve); });
+        let moved;
+
+        /** A page whose block is stuck over the line the address names. */
+        function coveredLine() {
+            const page = mountWaitingPage(pendingFor(true));
+            const log = document.getElementById('battle-log');
+            log.innerHTML = '<a href="#event-3">3</a><a href="#event-4">4</a>'
+                + '<div class="battle-event" id="event-3"></div>';
+            log.querySelector('.battle-event').getBoundingClientRect = () => ({ top: 5, bottom: 25 });
+            const block = document.getElementById('battle-pinned');
+            block.style.position = 'sticky';
+            block.getBoundingClientRect = () => ({ top: 0, bottom: 300 });
+            return page;
+        }
+
+        beforeEach(() => {
+            moved = jest.spyOn(window, 'scrollBy').mockImplementation(() => {});
+        });
+
+        afterEach(() => {
+            moved.mockRestore();
+            window.history.replaceState(null, '', window.location.pathname);
+        });
+
+        test('is brought out when its link is followed, and followed again', async () => {
+            coveredLine();
+            const link = document.querySelector('a[href="#event-3"]');
+            window.location.hash = '#event-3';
+            window.dispatchEvent(new HashChangeEvent('hashchange'));
+            await nextFrame();
+            expect(moved).toHaveBeenCalledWith(0, 5 - 300 - 12);
+            // The address does not change the second time, so no hashchange.
+            await nextFrame();
+            moved.mockClear();
+            link.click();
+            await nextFrame();
+            expect(moved).toHaveBeenCalledTimes(1);
+        });
+
+        test('is brought out when the page opens at it', async () => {
+            window.history.replaceState(null, '', '#event-3');
+            coveredLine();
+            window.dispatchEvent(new Event('load'));
+            await nextFrame();
+            expect(moved).toHaveBeenCalledWith(0, 5 - 300 - 12);
+        });
+    });
+
+    test('what an option does with a hex is read before the button that takes it', () => {
+        const { panel } = mountWaitingPage(null);
+        const pending = pendingFor(true);
+        pending.candidates[0].destinations = [{ q: 0, r: 1 }];
+        battle.renderTurnPanel(panel, pending, { words: PANEL_WORDS, selectedIndex: 0 });
+        const footer = Array.from(panel.querySelector('.turn-footer').children, (part) => part.className);
+        expect(footer[0]).toBe('turn-destination');
+        expect(footer[1]).toContain('turn-confirm');
+    });
+
+    test('the action is taken from the footer, outside what scrolls', () => {
+        const { panel } = mountWaitingPage(pendingFor(true));
+        const parts = Array.from(panel.children).map((part) => part.classList[0]);
+        expect(parts).toEqual(['turn-prompt', 'turn-choices', 'turn-footer']);
+        expect(panel.querySelector('.turn-footer .turn-confirm')).not.toBeNull();
+        expect(panel.querySelector('.turn-choices .turn-options')).not.toBeNull();
+    });
+
+    test('a repaint keeps the spells where they stood when the options above them grow', () => {
+        const { panel } = mountWaitingPage(null);
+        const pending = pendingFor(true, {
+            candidates: [
+                { letter: 'a', rules_letter: 'a', name: 'MOVE', score: 0.5, rationale: '', target_id: null, spell_key: '' },
+                { letter: 'h', rules_letter: 'h', name: 'CAST SPELL Bolt', score: 1, rationale: '', target_id: 2, spell_key: 'bolt' },
+            ],
+            magic: {
+                pool_label: 'Mana', pool: 8, max_pool: 10,
+                spells: [{ key: 'bolt', target_id: 2, name: 'Bolt', cost: '1 mana', note: '', castable: true, reason: '' }],
+            },
+        });
+        // MOVE's card is half off the top of the choices, and the spell is in
+        // view below it; the scoring makes MOVE's card 50 pixels taller.
+        let spellTop = 40;
+        const measure = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+            .mockImplementation(function rect() {
+                if (this.classList.contains('turn-choices')) { return { top: 0, bottom: 100 }; }
+                if (this.classList.contains('turn-spell')) { return { top: spellTop, bottom: spellTop + 30 }; }
+                return { top: -20, bottom: 30 };
+            });
+        const draw = (showScoring) => battle.renderTurnPanel(
+            panel, pending, { words: PANEL_WORDS, castOpen: true, showScoring }
+        );
+        try {
+            draw(false);
+            const choices = panel.querySelector('.turn-choices');
+            choices.scrollTop = 120;
+            // The spell as it stands keeps its place; the one drawn next is
+            // 50 lower in a box that starts at its top.
+            choices.querySelector('.turn-spell').getBoundingClientRect = () => ({ top: 40, bottom: 70 });
+            spellTop = 90;
+            draw(true);
+            expect(panel.querySelector('.turn-choices').scrollTop).toBe(50);
+        } finally {
+            measure.mockRestore();
+        }
+    });
+
+    test('a repaint of the same menu takes focus back without scrolling the page', () => {
+        const { panel } = mountWaitingPage(pendingFor(true));
+        const focus = jest.spyOn(HTMLElement.prototype, 'focus');
+        const draw = (pending) => battle.renderTurnPanel(panel, pending, { words: PANEL_WORDS });
+        try {
+            panel.querySelector('.turn-option').focus();
+            draw(pendingFor(true));
+            expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
+            // Another turn's menu is news, and is brought to the reader.
+            draw(pendingFor(true, { turn: 2 }));
+            expect(focus).toHaveBeenLastCalledWith({ preventScroll: false });
+        } finally {
+            focus.mockRestore();
+        }
+    });
+});
 
 describe('pushing mana into a cast (#960)', () => {
     // A caster's menu as the engine builds it with Push rules: the plain
@@ -5680,7 +6615,17 @@ describe('the turn panel writes only the server\'s words (#94)', () => {
         }, undefined, PANEL_WORDS);
         const pressing = Array.from(roster.querySelectorAll('[data-seat-action]'))
             .map((button) => button.dataset.seatAction);
-        const words = [drawn, seen(arena), seen(roster), ...pressing].join('\n');
+        // The way back to the menu, or to having the AI choose, is the battle
+        // page's own, outside the panel (tarmar-studio #359).
+        const waysBack = [
+            mountWaitingPage(choosing(moves)),
+            mountWaitingPage({ ...choosing(moves), is_you: false }, undefined, { isDm: true }),
+        ].map(({ menuReturn }) => menuReturn.textContent);
+        // So is the way to the result of a battle that is over (#366).
+        waysBack.push(mountWaitingPage(
+            null, undefined, { status: 'Finished', result: 'Over.' }
+        ).advance.title);
+        const words = [drawn, seen(arena), seen(roster), ...pressing, ...waysBack].join('\n');
         Object.keys(PANEL_WORDS).forEach((key) => {
             // Whole keys: "costs" is not found inside "costs_nothing".
             const drawnKey = new RegExp(`turn_panel\\.${key}(?!\\w)`);

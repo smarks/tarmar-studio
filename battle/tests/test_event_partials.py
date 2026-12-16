@@ -18,14 +18,14 @@ from django.template.loader import render_to_string
 from django.test import SimpleTestCase
 from django.urls import reverse
 
+from battle import control
 from battle.access import Actor
 from battle.models import BattleEvent
-from battle.services import advance_turn, create_battle
+from battle.services import advance_turn, create_battle, set_combatant_control_mode
 from battle.views import (
     LOG_TURN_WINDOW,
     arena_context,
     event_turns,
-    rendered_turns,
     windowed_events,
 )
 from common.test_helpers import BaseTestCase
@@ -43,6 +43,17 @@ def make_event(sequence, event_type="info", message="", payload=None, turn=1, ph
         payload=payload or {},
         phase=phase,
     )
+
+
+def lines_played(group: dict) -> list[BattleEvent]:
+    """A turn group's events, banners among them, back in the order they were
+    logged: what the log shows of the turn, whichever way round it reads."""
+    played = []
+    for phase in reversed(group["phases"]):
+        if phase.banner:
+            played.append(phase.banner)
+        played.extend(reversed(phase.lines))
+    return played
 
 
 def squash(html: str) -> str:
@@ -191,40 +202,59 @@ class EventPartialTest(SimpleTestCase):
 
 class TurnGroupPartialTest(SimpleTestCase):
     def test_event_turns_groups_consecutive_events_by_turn(self):
+        """Was: the turns and their events in log order. The log now reads
+        newest first (tarmar-studio #364)."""
         events = [
             make_event(1, turn=1),
             make_event(2, turn=1),
             make_event(3, turn=2),
         ]
         groups = event_turns(events)
-        self.assertEqual([group["turn"] for group in groups], [1, 2])
+        self.assertEqual([group["turn"] for group in groups], [2, 1])
         self.assertEqual(
-            [[event.sequence for event in group["events"]] for group in groups],
-            [[1, 2], [3]],
+            [
+                [event.sequence for phase in group["phases"] for event in phase.lines]
+                for group in groups
+            ],
+            [[3], [2, 1]],
         )
 
-    def test_a_turn_renders_its_heading_and_its_events_in_order(self):
-        turns = rendered_turns(
+    def test_a_turn_renders_its_heading_then_its_phases_newest_first(self):
+        """Was: its events in log order, the banners numbered among them. Now
+        each phase is headed by its banner, the last phase first, and its
+        lines count down by the order they were played (#364)."""
+        (later, earlier) = event_turns(
             [
                 make_event(1, "phase", "Phase 1: Initiative", turn=3),
                 make_event(2, "roll", "A initiative 1d6: [4] = 4", turn=3),
-                make_event(3, "phase", "Phase 1: Initiative", turn=4),
-                make_event(4, "roll", "B initiative 1d6: [2] = 2", turn=4),
+                make_event(3, "roll", "B initiative 1d6: [2] = 2", turn=3),
+                make_event(4, "phase", "Phase 5: Actions", turn=3, phase=5),
+                make_event(5, "action", "A strikes", turn=3, phase=5),
+                make_event(6, "phase", "Phase 1: Initiative", turn=4),
+                make_event(7, "roll", "B initiative 1d6: [2] = 2", turn=4),
             ]
         )
-        self.assertEqual([turn["turn"] for turn in turns], [3, 4])
-        html = squash(turns[0]["html"])
-        self.assertTrue(
-            html.startswith(
-                '<section class="turn-group" data-turn="3"> <h3>Turn 3</h3> '
-                '<ol class="turn-events">'
-            )
+        self.assertEqual([later["turn"], earlier["turn"]], [4, 3])
+        html = squash(
+            render_to_string("battle/_turn_group.html", {"group": earlier})
+        ).replace("> <", "><")
+        self.assertEqual(
+            html,
+            '<section class="turn-group" data-turn="3"><h3>Turn 3</h3>'
+            '<div class="turn-phase">'
+            '<h4 id="event-4" class="battle-event event-phase">Phase 5: Actions</h4>'
+            '<ol class="turn-events" reversed>'
+            '<li value="3" id="event-5" class="battle-event event-action">'
+            " A strikes </li></ol></div>"
+            '<div class="turn-phase">'
+            '<h4 id="event-1" class="battle-event event-phase">'
+            "Phase 1: Initiative</h4>"
+            '<ol class="turn-events" reversed>'
+            '<li value="2" id="event-3" class="battle-event event-roll">'
+            " B initiative 1d6: [2] = 2 </li>"
+            '<li value="1" id="event-2" class="battle-event event-roll">'
+            " A initiative 1d6: [4] = 4 </li></ol></div></section>",
         )
-        self.assertLess(html.index('id="event-1"'), html.index('id="event-2"'))
-        self.assertNotIn('id="event-3"', html)
-
-    def test_no_events_render_no_turns(self):
-        self.assertEqual(rendered_turns([]), [])
 
 
 class EndpointsReturnThePagesMarkupTest(BaseTestCase):
@@ -267,6 +297,52 @@ class EndpointsReturnThePagesMarkupTest(BaseTestCase):
         self.assertEqual([turn["turn"] for turn in data["turns_html"]], [2])
         self.assertIn(squash(data["turns_html"][0]["html"]), self.page_log())
         self.assertEqual(self.client.get(url).json()["turns_html"], [])
+
+    def test_a_line_filed_after_its_turn_sends_the_turn_whole(self):
+        """A ruling between turns is the newest line of the turn before: the
+        poll that brings it brings that turn as the page draws it, the ruling
+        on top and numbered after the rest (tarmar-studio #364)."""
+        battle, _events = advance_turn(self.battle.pk)
+        marker = battle.events.latest("sequence")
+        set_combatant_control_mode(
+            battle.pk, battle.combatants.earliest("pk").pk, control.MANUAL
+        )
+        ruling = battle.events.latest("sequence")
+        self.assertGreater(ruling.sequence, marker.sequence)
+
+        data = self.client.get(
+            reverse("battle:state", args=[battle.pk]), {"after": marker.sequence}
+        ).json()
+
+        self.assertEqual(
+            [event["sequence"] for event in data["events"]], [ruling.sequence]
+        )
+        (sent,) = [squash(turn["html"]) for turn in data["turns_html"]]
+        numbered = re.findall(r'<li value="(\d+)" id="event-(\d+)"', sent)
+        self.assertEqual(int(numbered[0][1]), ruling.sequence)
+        self.assertEqual(
+            [int(number) for number, _sequence in numbered],
+            list(range(len(numbered), 0, -1)),
+        )
+        self.assertGreater(len(numbered), 1)
+        self.assertIn(sent, self.page_log())
+
+    def test_the_newest_turn_heads_the_log(self):
+        """Newest first on the page and in the answer (tarmar-studio #364),
+        while the events themselves are sent, as they are stored, oldest
+        first."""
+        for _turn in range(3):
+            advance_turn(self.battle.pk)
+        page = self.page_log()
+        self.assertEqual(
+            re.findall(r'class="turn-group" data-turn="(\d+)"', page), ["3", "2", "1"]
+        )
+        data = self.client.get(
+            reverse("battle:state", args=[self.battle.pk]), {"after": 0}
+        ).json()
+        self.assertEqual([turn["turn"] for turn in data["turns_html"]], [3, 2, 1])
+        sequences = [event["sequence"] for event in data["events"]]
+        self.assertEqual(sequences, sorted(sequences))
 
     def test_restart_returns_no_turns(self):
         advance_turn(self.battle.pk)
@@ -338,7 +414,7 @@ class LogWindowTest(BaseTestCase):
         context = arena_context(self.battle, Actor(user=self.dm, guest_key=""))
         self.assertEqual(
             self.rendered_turn_numbers(context),
-            list(range(26, LOG_TURN_WINDOW + 26)),
+            list(range(LOG_TURN_WINDOW + 25, 25, -1)),
         )
         self.assertEqual(context["earlier_turns"], 25)
         self.assertFalse(context["showing_all_turns"])

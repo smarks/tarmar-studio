@@ -177,7 +177,7 @@ public page states is given; everything else is *Game Master's*.
 | G1 | Special casting results | Very low and very high rolls have special effects | `casting-spells.md`, Casting Spells | Game Master's |
 | G2 | Push | Control Roll, 3d6 ≤ INT; an 18 is a Runaway | `push-boosting.md`, Push (Boosting) | Game Master's |
 | G4 | Borrowing | A failed roll can cost Fatigue, Body or a Runaway | `push-boosting.md`, Borrowing | Game Master's |
-| G5 | Runaway | Anchor Roll, 3d6 ≤ WIS, the same every round | `runaway.md`, Runaway and Intervention | Game Master's |
+| G5 | Runaway | Anchor Roll, 3d6 ≤ WIS, the same every round, less 1 or 2 for being hurt and 2 for being off-balance (Spencer's ruling, #372, 2026-12-15); a helper's attempt loses the same | `runaway.md`, Runaway and Intervention | Game Master's |
 | G6 | Counterspell | Opposed INT checks | `counterspell.md`, Counterspell | Game Master's |
 | G7 | True Magic | Crafted over several turns; a hit can break it; it drains | `true-magic.md`, True Magic | Game Master's |
 

@@ -8,7 +8,7 @@
  * the player's next move without sending it.
  */
 
-const { test, expect } = require('./fixtures');
+const { test, expect, POSTS, untilAnswered } = require('./fixtures');
 const { ROLE_NAMES } = require('./role-names');
 const { sseBody } = require('./gm-session');
 
@@ -36,7 +36,7 @@ test.describe('GM chat — while the GM is working', () => {
         await page.press('#user-input', 'Enter');
         await expect(page.locator('.message.user')).toHaveCount(1);
 
-        release();
+        await untilAnswered(page, POSTS.turn, async () => release());
         await expect(page.locator('.message.assistant')).toContainText('The gate is shut.');
         await expect(status).toBeHidden();
         await expect(page.locator('#send-btn')).toBeEnabled();

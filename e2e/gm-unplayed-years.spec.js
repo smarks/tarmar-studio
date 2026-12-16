@@ -7,7 +7,7 @@
  * that it stays there rather than going away on a timer.
  */
 
-const { test, expect } = require('./fixtures');
+const { test, expect, POSTS, untilAnswered } = require('./fixtures');
 const { sseBody } = require('./gm-session');
 
 const NOTICE = 'No years of experience were played this turn: nothing was run on the server, '
@@ -24,7 +24,7 @@ test.describe('GM chat — years described but not played', () => {
         }));
 
         await page.fill('#user-input', 'Give Twain 5 years as a campaigner');
-        await page.click('#send-btn');
+        await untilAnswered(page, POSTS.turn, () => page.click('#send-btn'));
 
         const notice = page.locator('.message.assistant .grounding-notice');
         await expect(notice).toContainText('No years of experience were played this turn');

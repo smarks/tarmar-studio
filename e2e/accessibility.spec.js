@@ -250,7 +250,7 @@ test.describe('a keyboard user can see where the focus is', () => {
             });
         });
         await page.fill('#user-input', 'I approach the gate.');
-        await page.click('#send-btn');
+        await untilAnswered(page, POSTS.turn, () => page.click('#send-btn'));
         await expect(page.locator('.choice-btn').first()).toBeVisible();
 
         // A choice button is a <button>, which base.css's
