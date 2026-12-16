@@ -15,6 +15,7 @@
 
 const {
     test, expect, loginAs, createNamedCharacter, TEST_USER, TEST_ADMIN,
+    POSTS, untilAnswered, untilAborted,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { readDjangoShell } = require('./django');
@@ -39,7 +40,7 @@ test('a blip on the visibility toggle puts the checkbox back and says so', async
     // A click, not check(): the abort lands at once, and the page puts the
     // box back before check() can see it changed (issue #137). What the box
     // ends on is asserted below.
-    await page.locator('#visibility-toggle').click();
+    await untilAborted(page, POSTS.setVisibility, () => page.locator('#visibility-toggle').click());
 
     await expect(page.locator('.notice')).toContainText('Network error');
     // The badge is what the server last confirmed; the box agrees with it again.
@@ -49,7 +50,7 @@ test('a blip on the visibility toggle puts the checkbox back and says so', async
 
     // And the control still works once the network is back.
     await page.unroute('**/set-visibility/');
-    await page.locator('#visibility-toggle').check();
+    await untilAnswered(page, POSTS.setVisibility, () => page.locator('#visibility-toggle').check());
     await expect(page.locator('#visibility-badge')).toHaveText('Public');
 });
 
@@ -64,7 +65,7 @@ test('a blip on Mark Dead leaves the button usable', async ({ page }) => {
     await page.locator('#mark-dead-btn').click();
     const prompt = page.locator('.notice-prompt');
     await prompt.locator('input, textarea').first().fill('a falling rock');
-    await prompt.locator('button:has-text("Mark dead")').click();
+    await untilAborted(page, POSTS.markDead, () => prompt.locator('button:has-text("Mark dead")').click());
 
     await expect(page.locator('.notice').last()).toContainText('Network error');
     await expect(page.locator('#mark-dead-btn')).toBeEnabled();

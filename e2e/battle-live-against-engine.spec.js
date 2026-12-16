@@ -51,7 +51,8 @@ const {
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { readDjangoJson, readDjangoJsonOnce } = require('./django');
-const { battleIdFromUrl, awaited, chooseOption } = require('./battle-turn');
+const { rulingWords } = require('./rulings');
+const { asPlayed, battleIdFromUrl, awaited, chooseOption } = require('./battle-turn');
 const { axialToPixel } = require('../static/js/hex-geometry.js');
 
 /** Roster lines, in setup order: the maker's figure first, the AI's second. */
@@ -67,6 +68,16 @@ const CENTRE_TOLERANCE = 0.01;
  * cast's reason (battle/_event.html).
  */
 const ENTRY_ADDITIONS = '.fatal-chain, .event-past-by-ruling, .event-withheld';
+
+/**
+ * The page's mark on the roll that won initiative, which the engine's message
+ * does not say (battle/roll_outcomes.py, #363): it ends the line, after a
+ * dash. battle-log-outcomes.spec.js holds it to the engine's movement order.
+ * @returns {string}
+ */
+function initiativeMark() {
+    return ` — ${rulingWords().battle_log.initiative_won}`;
+}
 
 /** Who plays the maker's side: a Game Master, or a player of their own. */
 const GAME_MASTER = 'gameMaster';
@@ -403,16 +414,17 @@ async function expectRosterAgrees(page, truth) {
 }
 
 /**
- * The log entries under ``list``, as the engine's event type and message.
+ * The log entries of ``section``, as the engine's event type and message, in
+ * the order they were played: the log prints them newest first (#364).
  * A decision reads its message from its working (the line it leads with is
  * the page's reading of the choice); every other entry is its message, the
  * page's additions to it aside.
- * @param {import('@playwright/test').Locator} list - an ol.turn-events
+ * @param {import('@playwright/test').Locator} section - a turn of the log
  * @returns {Promise<Array<{type: string, message: string}>>}
  */
-async function logEntries(list) {
-    return list.locator(':scope > li.battle-event').evaluateAll(
-        (entries, { additions, decision }) => entries.map((entry) => {
+async function logEntries(section) {
+    return asPlayed(section, await section.locator('.battle-event').evaluateAll(
+        (entries, { additions, decision, won }) => entries.map((entry) => {
             const type = Array.from(entry.classList)
                 .find((name) => name.startsWith('event-'))
                 .slice('event-'.length);
@@ -421,10 +433,15 @@ async function logEntries(list) {
             }
             const copy = entry.cloneNode(true);
             copy.querySelectorAll(additions).forEach((addition) => addition.remove());
-            return { type, message: copy.textContent };
+            const message = copy.textContent.trim();
+            return { type, message: message.endsWith(won) ? message.slice(0, -won.length) : message };
         }),
-        { additions: ENTRY_ADDITIONS, decision: serverNames().events.decision }
-    );
+        {
+            additions: ENTRY_ADDITIONS,
+            decision: serverNames().events.decision,
+            won: initiativeMark(),
+        }
+    ));
 }
 
 /**
@@ -466,14 +483,14 @@ async function expectGroupAgrees(page, turn, heading, saved) {
     }
     await expect(group).toHaveCount(1);
     await expect(group.locator('h3')).toHaveText(heading);
-    expectLogAgrees(await logEntries(group.locator('ol.turn-events')), saved);
+    expectLogAgrees(await logEntries(group), saved);
 }
 
 /**
  * The log's group for the turn being played holds what the engine saved of
  * it: paused, nothing, since the turn's own events are not saved until it
  * ends, so there is no group, and nothing saved before the turn began is
- * filed under it (#351). The setup's group, above it, holds what was filed
+ * filed under it (#351). The setup's group, beneath it, holds what was filed
  * before the first turn.
  * @param {import('@playwright/test').Page} page
  * @param {ReturnType<typeof engineTruth>} truth
@@ -500,7 +517,7 @@ async function expectPauseAgrees(page, truth) {
     if (truth.soFar.length) {
         await expect(soFar.locator('h3')).toHaveText(truth.soFarHeading);
         await expect(soFar.locator('[id^="event-"]')).toHaveCount(0);
-        expectLogAgrees(await logEntries(soFar.locator('ol.turn-events')), truth.soFar);
+        expectLogAgrees(await logEntries(soFar), truth.soFar);
     } else {
         await expect(soFar).toHaveCount(0);
     }

@@ -58,6 +58,12 @@ WORKSPACE_PREFIX = "tarmar-ship-"
 # Held for the whole of a ship; a workspace whose lock can be taken belongs to
 # a ship that is no longer running.
 LOCK_NAME = ".ship.lock"
+# Where Playwright keeps a failed test's trace (playwright.config.js). The
+# gate's worktree goes when the ship ends, and a trace inside it went too
+# (issue #376), so a ship keeps them in the checkout it was started from, in a
+# folder of its own: Playwright empties test-results before every run there.
+E2E_OUTPUT_DIR_ENV = "E2E_OUTPUT_DIR"
+KEPT_E2E_OUTPUT = Path("test-results-ship")
 # Short, so the sockets Chromium makes under TMPDIR stay within macOS's
 # 104-character limit on socket paths.
 DEFAULT_TEMPORARY_PARENT = Path("/tmp")
@@ -1021,7 +1027,9 @@ def ship(
     fcntl.flock(lock_file, fcntl.LOCK_EX)
     app = workspace / "app"
     canon = workspace / "canon"
+    kept_e2e_output = repository_root.resolve() / KEPT_E2E_OUTPUT
     run_id = ""
+    gate_passed = False
     status = EXIT_NOT_DEPLOYED
     previous = {
         number: signal.signal(number, raise_interrupted)
@@ -1046,7 +1054,13 @@ def ship(
         }
         # The canon at its head, and the suites' temporary files inside the
         # workspace, so they go when it does (issue #987).
-        environment.update({CANON_DIR_ENV: str(canon), "TMPDIR": str(scratch)})
+        environment.update(
+            {
+                CANON_DIR_ENV: str(canon),
+                "TMPDIR": str(scratch),
+                E2E_OUTPUT_DIR_ENV: str(kept_e2e_output),
+            }
+        )
         run_step(["uv", "sync", "--locked"], cwd=app, environment=environment)
         run_step(
             ["npm", "ci", "--prefer-offline", "--no-audit", "--no-fund"],
@@ -1054,6 +1068,7 @@ def ship(
             environment=environment,
         )
         run_id = run_gate(app, environment, deploy=deploy)
+        gate_passed = True
         if not deploy:
             announce(f"rehearsal passed: gate recorded {commit_sha}; nothing deployed")
             status = EXIT_LIVE
@@ -1089,6 +1104,12 @@ def ship(
                 ("canon worktree", lambda: remove_worktree(canon_checkout, canon)),
                 ("lock", lock_file.close),
                 ("workspace", lambda: shutil.rmtree(workspace)),
+                # A pass leaves no failure to look into.
+                *(
+                    [("browser output", lambda: shutil.rmtree(kept_e2e_output))]
+                    if gate_passed and kept_e2e_output.exists()
+                    else []
+                ),
             ]
         )
     if left_behind:

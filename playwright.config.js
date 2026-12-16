@@ -17,6 +17,9 @@ const reuseExistingServer = !process.env.CI && !process.env.E2E_PORT;
 
 module.exports = defineConfig({
   testDir: './e2e',
+  // scripts/ship.py names a folder outside the worktree it removes, so a
+  // failed gate's traces are still there to read (issue #376).
+  outputDir: process.env.E2E_OUTPUT_DIR || 'test-results',
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
@@ -31,7 +34,9 @@ module.exports = defineConfig({
   globalTeardown: './e2e/global-teardown.js',
   use: {
     baseURL: origin,
-    trace: 'on-first-retry',
+    // A local run does not retry. It keeps a failing test's trace itself
+    // (e2e/traces.js says why not with 'retain-on-failure').
+    trace: process.env.CI ? 'on-first-retry' : 'off',
   },
   projects: [
     {

@@ -795,6 +795,21 @@ class StalePoolsTest(BaseTestCase):
         ):
             resnapshot_pools(battle.pk, is_game_master=True)
 
+    def test_a_battle_that_is_over_takes_no_pools(self):
+        """Its board is how the fight came out (tarmar-studio #366), and a
+        record healed since does not rewrite it."""
+        battle = self.hurt(self.make_battle())
+        self.heal()
+        for over in OVER:
+            with self.subTest(over):
+                Battle.objects.filter(pk=battle.pk).update(status=over)
+                board = Battle.objects.get(pk=battle.pk).state_json
+                with self.assertRaisesMessage(
+                    ValueError, refusal_words().services.battle_over
+                ):
+                    resnapshot_pools(battle.pk, is_game_master=True)
+                self.assertEqual(Battle.objects.get(pk=battle.pk).state_json, board)
+
     def test_a_fight_nobody_touched_goes_on(self):
         """The neighbouring case: the board's own writes are never stale."""
         battle = self.make_battle()

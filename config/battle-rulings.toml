@@ -335,6 +335,15 @@ move_hex = "Move {bearing}"
 pick_hex = "Pick one of the {count} marked hexes on the board to move there, or leave it and this action moves as it says."
 leave_hex = "Leave the hex unpicked"
 confirm = "Take this action"
+# The way to the action menu of {name}, the figure the battle waits on, for the
+# person playing it: the button shown while the menu is off the screen, and
+# what the Advance button does when it says the battle waits on them.
+to_menu = "Choose {name}'s action"
+# The same button for whoever runs the battle while it waits on somebody else's
+# figure: it leads to ai_choose above.
+to_ai_choice = "Choose for {name}"
+# What the Advance button does once it says the battle is over.
+to_result = "See how the battle came out"
 # The roster card's hand-off of a saved character (#853): the Game Master
 # running the fight plays it while its owner is absent, and either hands it
 # back (tarmar-studio #334). The buttons, and what a failed press was doing.
@@ -518,6 +527,12 @@ completed = "{name} completes {working}: {roll}, a success ({mana} mana gathered
 failed_handed_back = "{name}'s {working} fails: {roll}; the {mana_returned} mana gathered is handed back ({mana_left} left; Channel {channel})"
 debt_handed_back = "{line}, and {debt_returned} comes off the debt, leaving a debt of {debt}"
 failed_spent = "{name}'s {working} fails: {roll}; the {mana} mana gathered is spent ({mana_left} left; Channel {channel})"
+# The word that says how the working came out, printed green where it succeeded
+# (the one in completed) and red where it failed (the one in failed_handed_back
+# and failed_spent). Keep each to a word its sentences use: a sentence without
+# it has it added at the end.
+completed_word = "success"
+failed_word = "fails"
 # A working whose effect the rules leave to whoever runs the fight: a Game
 # Master at a table, the AI-Game Master in its own session, so the wording
 # names neither. {magnitude} is magnitude_clause where the effect rolls dice,
@@ -635,6 +650,9 @@ turn_heading = "Turn {turn}"
 # rules cost, or a figure handed to a player before the first Advance.
 setup_heading = "Before the first turn"
 so_far_note = "Not settled yet: the turn is recorded when it finishes."
+# Follows the initiative roll of the figure that moves first, in the green of
+# a roll that succeeded: "Wulf initiative 1d6: [5] +1 = 6 — wins initiative".
+initiative_won = "wins initiative"
 
 # One line per option either rules profile can choose, keyed by the engine's
 # name for it (the key must match exactly). {name} is the figure choosing,
@@ -685,6 +703,41 @@ so_far_note = "Not settled yet: the turn is recorded when it finishes."
 "STAND UP" = "{name} decides to stand up"
 "STRIKE BACK" = "{name} decides to strike back at {target}"
 "STRUGGLE FREE" = "{name} decides to struggle free of {target}"
+
+# A figure's state in a word: in the sentences of [battle_result] as it stands
+# here, and with a capital letter on its roster card and on its token.
+[figure_state]
+standing = "standing"
+unconscious = "unconscious"
+dead = "dead"
+
+# How a finished battle came out (tarmar-studio #366): the headline, then a
+# sentence for each figure that is down.
+[battle_result]
+# {name} is the last figure standing; {team} the last team, and {names} those
+# of it still standing.
+winner = "{name} wins."
+winning_team = "{team} won. Still standing: {names}."
+draw = "Nobody wins: no one is left standing."
+# {turns} is how many turns in a row hurt nobody.
+stalemate = "Nobody wins: {turns} turns in a row hurt no one. Still standing: {names}."
+# {state} is a word of [figure_state]. {cause} is one of the clauses below;
+# a figure whose fall the log cannot explain gets the first sentence.
+fallen = "{name} is {state}."
+fallen_because = "{name} is {state}: {cause}."
+# What put the figure down. {name} here is whoever did it, or whom a Runaway
+# was caught from. "They" and "them" are the figure that is down.
+blow = "{name} struck them down with {weapon}"
+spell = "{name}'s {spell} struck them down"
+own_runaway = "their own runaway {spell} drained them"
+caught_runaway = "the runaway {spell} they caught from {name} drained them"
+# The figure's own effort: {cost} and {pool} are what it spent, and {reason}
+# the engine's words for what on ("running").
+spent = "they spent their last strength, {cost} {pool} {reason}"
+# A figure that died of a failed survival save: alone, and after {cause}, the
+# clause for what knocked it unconscious first.
+failed_save = "they failed a survival save"
+failed_save_after = "{cause}, and they failed a survival save"
 
 # The battle's own lines that are not a ruling (issue #136): the battle log's
 # lines and the notes a fight's roster and seats carry. A cast option's cost is

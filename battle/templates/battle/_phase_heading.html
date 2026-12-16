@@ -1,0 +1,9 @@
+{% comment %}
+A phase banner, the heading over the lines the phase wrote
+(_turn_phases.html). It shows its name (event.play_line) and keeps the
+engine's detail ("— adjusted-DEX order, high to low", event.working_tail)
+behind the log's scoring switch (tarmar-studio #205); battle.log_lines leaves
+out a banner for a phase in which nothing happened. Like any line of the turn
+so far, one with no sequence takes no event-N id.
+{% endcomment %}
+<h4 {% if event.sequence is not None %}id="event-{{ event.sequence }}" {% endif %}class="battle-event event-{{ event.event_type }}">{{ event.play_line }}{% if event.working_tail %}<span class="event-working">{{ event.working_tail }}</span>{% endif %}</h4>

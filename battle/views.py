@@ -73,7 +73,15 @@ from common.pickers import NO_SUCH_PICKER, asked_for, picker_body_response
 from common.refusal_words import refusal_words as common_refusal_words
 from common.seeds import InvalidSeed, parse_seed
 
-from . import agreement, control, magic_bounds, profiles, turn_menu, working_grants
+from . import (
+    agreement,
+    battle_result,
+    control,
+    magic_bounds,
+    profiles,
+    turn_menu,
+    working_grants,
+)
 from .access import (
     Actor,
     actor_of,
@@ -96,7 +104,7 @@ from .engine import hexes
 from .figure_rulings import FigureRuling
 from .generation import ARCHETYPES
 from .limits import charge_guest_creation, guest_creation_blocker
-from .log_lines import readable_log, turn_so_far
+from .log_lines import phases_newest_first, readable_log, turn_so_far
 from .magic_rules import magic_rules
 from .models import SEED_RANGE, Battle, BattleCombatant, BattleDraft, BattleEvent
 from .persistence import (
@@ -1311,8 +1319,8 @@ def battle_setup_discard(request, pk):
 
 
 def event_turns(events) -> list[dict]:
-    """Events grouped by turn, in the order given:
-    ``[{turn, heading, events}, ...]``.
+    """Events grouped by turn, the latest turn first:
+    ``[{turn, heading, phases}, ...]``.
 
     The one grouping the battle page's log and the endpoints' turn fragments
     are both rendered from (#504). The events are the log's as a player reads
@@ -1320,13 +1328,25 @@ def event_turns(events) -> list[dict]:
     decision and phase banner carries the line it reads as, and a banner for
     a phase in which nothing happened is left out. Each group's heading is
     :func:`turn_heading`'s.
+
+    The log reads newest first (tarmar-studio #364): the turns here, and
+    within each its ``phases``, as :func:`battle.log_lines.phases_newest_first`
+    lays them out. That is the order shown and no more; the events are stored,
+    and handed here, oldest first.
+
+    Args:
+        events: One battle's events, in log order.
     """
     return [
-        {"turn": turn, "heading": turn_heading(turn), "events": list(turn_events)}
+        {
+            "turn": turn,
+            "heading": turn_heading(turn),
+            "phases": phases_newest_first(list(turn_events)),
+        }
         for turn, turn_events in groupby(
             readable_log(list(events)), key=lambda event: event.turn
         )
-    ]
+    ][::-1]
 
 
 def turn_heading(turn: int) -> str:
@@ -1350,19 +1370,32 @@ def turn_heading(turn: int) -> str:
     return said.turn_heading.format(turn=turn)
 
 
-def rendered_turns(events) -> list[dict]:
+def rendered_turns(battle, events) -> list[dict]:
     """Each turn these events touch, rendered by ``battle/_turn_group.html``.
 
-    ``[{"turn": 3, "html": "<section class=\"turn-group\" ...>"}, ...]``.
-    battle.js inserts these rather than building event markup itself, so an
-    event appended live is the markup a reload renders (#504).
+    ``[{"turn": 3, "html": "<section class=\"turn-group\" ...>"}, ...]``,
+    the latest turn first. battle.js inserts these rather than building event
+    markup itself, so an event that arrives live is the markup a reload
+    renders (#504).
+
+    Each is the whole turn, not only the events given: a line filed after its
+    turn was drawn (a Game Master's ruling between turns) goes above the
+    turn's other lines and takes the number after theirs (tarmar-studio #364),
+    so the page puts the turn in place of the one it holds.
+
+    Args:
+        battle: The battle.
+        events: The events a response brings, whose turns are rendered.
     """
+    if not events:
+        return []
+    touched = battle.events.filter(turn__in={event.turn for event in events})
     return [
         {
             "turn": group["turn"],
             "html": render_to_string("battle/_turn_group.html", {"group": group}),
         }
-        for group in event_turns(events)
+        for group in event_turns(touched)
     ]
 
 
@@ -1370,7 +1403,7 @@ def rendered_turns(events) -> list[dict]:
 #: which battle.js puts in the log in place of the one it holds.
 TURN_SO_FAR_KEY = "turn_so_far_html"
 #: The arena context's name for the turn so far, which battle/_arena.html
-#: renders at the foot of the log.
+#: renders at the top of the log.
 TURN_SO_FAR_CONTEXT = "turn_so_far"
 
 
@@ -1381,11 +1414,12 @@ def turn_so_far_group(battle) -> dict | None:
     declared choices, the dice and their moves, as the log shows saved lines
     (:func:`battle.log_lines.turn_so_far`), under a heading of its own that
     says the lines are not yet the turn's record. Rendered by
-    ``battle/_turn_so_far.html``, beneath the log's saved turns.
+    ``battle/_turn_so_far.html``, above the log's saved turns, its lines
+    newest first as theirs are (tarmar-studio #364).
 
     Returns:
-        ``{"heading", "note", "events"}``; None when nobody is awaited, or
-        the turn stopped before anything happened.
+        ``{"turn", "heading", "note", "phases"}``; None when nobody is
+        awaited, or the turn stopped before anything happened.
     """
     events = turn_so_far(battle)
     if not events:
@@ -1393,9 +1427,10 @@ def turn_so_far_group(battle) -> dict | None:
     said = words().battle_log
     turn = (battle.pending_input_json or {}).get("turn", battle.turn_number + 1)
     return {
+        "turn": turn,
         "heading": said.so_far_heading.format(turn=turn),
         "note": said.so_far_note,
-        "events": events,
+        "phases": phases_newest_first(events),
     }
 
 
@@ -1407,6 +1442,24 @@ def rendered_turn_so_far(battle) -> str:
     if group is None:
         return ""
     return render_to_string("battle/_turn_so_far.html", {TURN_SO_FAR_CONTEXT: group})
+
+
+#: The battle page's name for how the battle came out, and the payload's for
+#: the same thing rendered (tarmar-studio #366).
+BATTLE_RESULT_CONTEXT = "battle_result"
+BATTLE_RESULT_HTML_KEY = "result_html"
+
+
+def rendered_result(battle) -> str:
+    """How the battle came out, as ``battle/_battle_result_lines.html`` renders
+    it, for battle.js to put in place; "" while it is still being fought,
+    which takes the one on the page away after a restart."""
+    result = battle_result.result_of(battle)
+    if result is None:
+        return ""
+    return render_to_string(
+        "battle/_battle_result_lines.html", {BATTLE_RESULT_CONTEXT: result}
+    )
 
 
 def serialize_event(event) -> dict:
@@ -1757,7 +1810,7 @@ def battle_payload(
         "view": profiles.view_of(battle, detail_ids=detail_visible_ids(actor, battle)),
         "events": [serialize_event(event) for event in events],
         # The same events as the log shows them, one fragment per turn (#504).
-        "turns_html": rendered_turns(events),
+        "turns_html": rendered_turns(battle, events),
         # What the turn has done before the pause (tarmar-studio #330), in
         # place of what the page holds: "" once nobody is awaited, which the
         # saved turn's lines replace.
@@ -1771,6 +1824,7 @@ def battle_payload(
         # Whether the fight is still on (#868): a Games Master panel's Fight
         # form repaints from this when the board applies a response.
         "live": not battle.is_over,
+        BATTLE_RESULT_HTML_KEY: rendered_result(battle),
         # Who fights, or would fight, bare-handed (#844): the figures while
         # the fight is on, the session's attached characters once it is over,
         # repainted with the board so the line follows either.
@@ -1956,9 +2010,9 @@ def windowed_events(battle, *, show_all: bool) -> tuple[list, int]:
 def arena_context(battle, actor: Actor, *, show_all_turns: bool = False) -> dict:
     """The template context the arena partial renders a started battle from.
 
-    ``battle/_arena_advance.html``, ``battle/_arena_restart.html`` and
-    ``battle/_arena.html`` -- and the ``battle.js`` that drives them --
-    read exactly these names, so the one
+    ``battle/_arena_advance.html``, ``battle/_arena_restart.html``,
+    ``battle/_turn_panel.html`` and ``battle/_arena.html`` -- and the
+    ``battle.js`` that drives them -- read exactly these names, so the one
     dict serves both the battle page and the GM chat's Battle tab (#345):
     the board beside the chat is built from the same view model, seats,
     pending menu and advance readout as the page, never a second copy.
@@ -2021,6 +2075,8 @@ def arena_context(battle, actor: Actor, *, show_all_turns: bool = False) -> dict
         TURN_PANEL_WORDS_CONTEXT: asdict(words().turn_panel),
         BATTLE_LOG_WORDS_CONTEXT: words().battle_log,
         "advance": advance_control(battle, actor),
+        # Who won and what felled the rest, once it is over (#366).
+        BATTLE_RESULT_CONTEXT: battle_result.result_of(battle),
         HTH_AGREEMENT_CONTEXT: hth_agreement_panel(battle, actor),
         MAGIC_BOUNDS_CONTEXT: magic_bounds_panel(battle, actor),
         WORKING_GRANTS_CONTEXT: working_grants_panel(battle, actor),

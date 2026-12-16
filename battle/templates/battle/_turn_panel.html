@@ -1,0 +1,14 @@
+{% comment %}
+The turn panel of a started battle: whose move it is and, for the person
+playing that figure, their action menu, drawn by battle.js. Apart from
+_arena.html since tarmar-studio #359, so the battle page can pin it with the
+command bar above the board; the GM chat's Battle tab includes it right
+above the arena, where nothing is pinned. _arena.html carries its words.
+{% endcomment %}
+<div id="turn-panel" class="battle-turn-panel"
+     data-act-url="{% url 'battle:act' battle.pk %}"
+     data-state-url="{% url 'battle:state' battle.pk %}"
+     {# The browser's name for "may run this battle" — ownership now, not #}
+     {# role (#305). The attribute keeps its name so battle.js is unchanged. #}
+     {% if can_control %}data-is-dm="true"{% endif %}
+     hidden></div>

@@ -439,6 +439,16 @@ class EquipmentCatalogFileTest(_FileTestCase):
         self.assertIsNone(catalog.weapons["pebbles"].weapon_class)
         self.assertIsNone(catalog.weapons["pebbles"].damage)
 
+    def test_a_weapon_s_length_is_read_and_may_be_left_out(self) -> None:
+        self.assertIsNone(self.load(INVENTED_CATALOG).weapons["glaive"].length)
+        for length in ("long", "medium", "short"):
+            with self.subTest(length=length):
+                stored = copied(INVENTED_CATALOG)
+                stored["weapons"]["glaive"]["length"] = length
+                glaive = self.load(stored).weapons["glaive"]
+                self.assertEqual(glaive.length, length)
+                self.assertEqual(glaive.as_dict(), stored["weapons"]["glaive"])
+
     def test_a_missing_key_is_refused(self) -> None:
         cases: tuple[tuple[Change, str], ...] = (
             (lambda stored: stored.pop("shields"), "shields"),
@@ -525,6 +535,11 @@ class EquipmentCatalogFileTest(_FileTestCase):
                     "a non-empty string",
                 ),
                 (
+                    lambda stored: stored["weapons"]["glaive"].update(length=None),
+                    "weapons.glaive.length",
+                    "a non-empty string",
+                ),
+                (
                     lambda stored: stored["gear"]["lantern"].update(notes=""),
                     "gear.lantern.notes",
                     "a non-empty string",
@@ -554,6 +569,11 @@ class EquipmentCatalogFileTest(_FileTestCase):
                     lambda stored: stored["weapons"]["pebbles"].update(weight=-1),
                     "weapons.pebbles:",
                     "weight must be at least 0, got -1",
+                ),
+                (
+                    lambda stored: stored["weapons"]["glaive"].update(length="Long"),
+                    "weapons.glaive:",
+                    "length must be one of ['long', 'medium', 'short'], got 'Long'",
                 ),
                 (
                     lambda stored: stored["armor"]["quilt"].update(dex_penalty=1),
@@ -1087,6 +1107,58 @@ class CanonEquipmentFilesTest(SimpleTestCase):
         )
         self.assertEqual(rules, DEFAULT_EQUIPMENT_RULES)
 
+    def test_the_default_canon_s_long_and_short_weapons(self) -> None:
+        """Spencer's rule names the long weapons and the short ones; every
+        other melee weapon is medium (tarmar-studio #369)."""
+        named: dict[str | None, set[str]] = {}
+        for identifier, weapon in DEFAULT_EQUIPMENT_CATALOG.weapons.items():
+            named.setdefault(weapon.length, set()).add(identifier)
+        self.assertEqual(
+            named["long"],
+            {
+                "two_handed_sword",
+                "great_sword",
+                "bastard_sword_2h",
+                "great_hammer",
+                "battle_axe",
+                "quarterstaff",
+                "spear_1h",
+                "spear_2h",
+                "halberd",
+                "pike_axe",
+                "pike",
+                "cavalry_lance",
+                "whip",
+            },
+        )
+        self.assertEqual(named["short"], {"dagger", "cestus"})
+        self.assertLessEqual(
+            {"javelin", "trident", "net", "lasso", "bola"}, named["medium"]
+        )
+        self.assertEqual(set(named), {"long", "medium", "short", None})
+
+    def test_the_loaded_canon_s_lengths_are_the_default_canon_s(self) -> None:
+        """The two canons give each weapon the length the public page prints.
+
+        A loaded canon that gives no lengths yet plays as before and has none
+        to compare (tarmar-studio #369).
+        """
+        lengths = {
+            identifier: weapon.length
+            for identifier, weapon in load_equipment_catalog(
+                EQUIPMENT_CATALOG_FILE
+            ).weapons.items()
+        }
+        if not any(lengths.values()):
+            self.skipTest("the loaded canon gives no weapon lengths")
+        self.assertEqual(
+            lengths,
+            {
+                identifier: weapon.length
+                for identifier, weapon in DEFAULT_EQUIPMENT_CATALOG.weapons.items()
+            },
+        )
+
     def test_the_loaded_canon_files_load_once_per_process(self) -> None:
         equipment_catalog.cache_clear()
         equipment_rules.cache_clear()
@@ -1183,6 +1255,45 @@ class EquipmentChecksTest(SimpleTestCase):
             message,
         )
         self.assertEqual(messages[EQUIPMENT_RULES_CHECK_ID], [])
+
+    def with_lengths(self, **lengths: str | None) -> EquipmentCatalog:
+        """The default catalog with the named weapons' lengths changed."""
+        weapons = dict(DEFAULT_EQUIPMENT_CATALOG.weapons)
+        for identifier, length in lengths.items():
+            weapons[identifier] = replace(weapons[identifier], length=length)
+        return replace(DEFAULT_EQUIPMENT_CATALOG, weapons=weapons)
+
+    def catalog_messages(self, catalog: EquipmentCatalog) -> list[str]:
+        """The catalog check's messages for ``catalog`` and the default rules."""
+        messages = self.checked(catalog, DEFAULT_EQUIPMENT_RULES)
+        self.assertEqual(messages[EQUIPMENT_RULES_CHECK_ID], [])
+        return messages[EQUIPMENT_CATALOG_CHECK_ID]
+
+    def test_a_canon_that_gives_no_length_is_not_refused(self) -> None:
+        without = self.with_lengths(
+            **dict.fromkeys(DEFAULT_EQUIPMENT_CATALOG.weapons, None)
+        )
+        self.assertEqual(self.catalog_messages(without), [])
+
+    def test_melee_weapons_left_without_a_length_are_each_named(self) -> None:
+        (message,) = self.catalog_messages(
+            self.with_lengths(rapier=None, pike=None, bola=None)
+        )
+        self.assertIn(str(EQUIPMENT_CATALOG_FILE), message)
+        self.assertIn(
+            "weapons.rapier, weapons.pike, weapons.bola has no length", message
+        )
+        self.assertNotIn("is not a melee weapon", message)
+
+    def test_a_length_on_a_missile_or_ammunition_is_refused(self) -> None:
+        (message,) = self.catalog_messages(
+            self.with_lengths(longbow="long", arrows_20="short", saber=None)
+        )
+        self.assertIn(
+            "weapons.longbow, weapons.arrows_20 has a length and is not a melee",
+            message,
+        )
+        self.assertIn("weapons.saber has no length", message)
 
     def test_a_missile_class_no_weapon_has_is_refused(self) -> None:
         rules = replace(

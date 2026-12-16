@@ -75,6 +75,15 @@ so, and whoever runs it can put it back from here.
     {% endif %}
 </div>
 {% endif %}
+{% comment %}
+The command bar and, once the battle has started, the turn panel: one block,
+pinned to the top of the window while the page scrolls under it, so the
+choice the battle waits for is never off the screen (tarmar-studio #359).
+battle.css caps its height. On a phone or a very short window, and wherever
+battle.js finds no room for it (it takes may-pin off), it is not pinned, and
+#menu-return below is the way back to the menu.
+{% endcomment %}
+<div class="battle-pinned may-pin" id="battle-pinned">
 <div class="battle-command-bar">
     <div class="battle-identity">
         <h1>{{ battle.name }}</h1>
@@ -146,6 +155,8 @@ so, and whoever runs it can put it back from here.
         {% endif %}
     </div>
     {% endif %}
+</div>
+{% if battle.status != "lobby" %}{% include "battle/_turn_panel.html" %}{% endif %}
 </div>
 
 {% if battle.status == "lobby" %}
@@ -387,7 +398,8 @@ a post causes *is* the update. Nothing here appears or vanishes on a timer.
 {% endcomment %}
 <div class="battle-panel battle-control-panel" id="battle-control">
     {% help_heading 2 control_words.players_heading "players" players_help %}
-    <p class="control-lede"><span class="control-count">{{ players_lede }}</span></p>
+    {# Who is waited for means nothing once the battle is over (#366); battle.js hides and shows it as the battle ends and is restarted. #}
+    <p class="control-lede" id="battle-players-lede"{% if battle.is_over %} hidden{% endif %}><span class="control-count">{{ players_lede }}</span></p>
     {% comment %}
     Closed by default (issue #695). Eight figures meant eight copies of the
     same select-and-Set row above the board, which put the board below the
@@ -426,6 +438,14 @@ is drawn from stored state, so the reload the post causes is the update.
 {% if hth_agreement %}{% include "battle/_hth_agreement.html" %}{% endif %}
 {% if magic_bounds %}{% include "battle/_magic_bounds.html" %}{% endif %}
 {% if working_grants %}{% include "battle/_working_grants.html" %}{% endif %}
+{% comment %}
+The way back to the action menu where it is not pinned (tarmar-studio #359).
+battle.js shows it while the battle waits on this viewer, or on a figure they
+may have the AI choose for, and what takes that choice is off the screen; it
+writes its words.
+{% endcomment %}
+<button type="button" id="menu-return"
+        class="battle-button battle-button-primary battle-menu-return" hidden></button>
 {% endif %}
 {% endblock %}
 

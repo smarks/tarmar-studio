@@ -749,6 +749,23 @@
             : send();
     }
 
+    /**
+     * The element that scrolls the content around ``element``: the chat's
+     * message list, a panel, or the page.
+     * @param {Element} element
+     * @returns {Element}
+     */
+    function scrollerOf(element) {
+        for (let node = element.parentElement; node; node = node.parentElement) {
+            const overflow = root.getComputedStyle(node).overflowY;
+            if ((overflow === 'auto' || overflow === 'scroll')
+                    && node.scrollHeight > node.clientHeight) {
+                return node;
+            }
+        }
+        return root.document.scrollingElement || root.document.documentElement;
+    }
+
     root.csrfToken = csrfToken;
     root.showFieldError = showFieldError;
     root.clearFieldError = clearFieldError;
@@ -789,6 +806,7 @@
     root.sendChangeAfterPageSaves = sendChangeAfterPageSaves;
     root.sendAfterKeptSaves = sendAfterKeptSaves;
     root.sendPickAfterKeptSaves = sendPickAfterKeptSaves;
+    root.scrollerOf = scrollerOf;
 
     // Export for testing (Node.js environment)
     if (typeof module !== 'undefined' && module.exports) {
@@ -799,7 +817,8 @@
             showFieldError, clearFieldError, FIELD_NETWORK_ERROR, roleName,
             startPagePoll, stopPagePoll, pollRunning, reloadFromPoll, stopPagePolls,
             EarlierSaveNotKept, whyNotSent, registerPageSaveQueue, answerSaysKept,
-            sendAfterPageSaves, sendChangeAfterPageSaves, sendAfterKeptSaves, sendPickAfterKeptSaves
+            sendAfterPageSaves, sendChangeAfterPageSaves, sendAfterKeptSaves, sendPickAfterKeptSaves,
+            scrollerOf
         };
     }
 })(typeof globalThis !== 'undefined' ? globalThis : window);
