@@ -1800,8 +1800,9 @@ if (typeof module !== 'undefined' && module.exports) {
      * @param {object|null} magic - the pending payload's ``magic``
      * @param {object} split - the menu's castings (:func:`splitCastCandidates`)
      * @returns {Array<{key: string, spell: object, offers: Array<{key: string,
-     *     target: object, plain: object|undefined, pushes: object[],
-     *     borrows: object[], entries: object[], onMenu: object|undefined}>}>}
+     *     target: object, leftBehind: boolean, plain: object|undefined,
+     *     pushes: object[], borrows: object[], entries: object[],
+     *     onMenu: object|undefined}>}>}
      *     each target's cast paid from the pool, if the menu has one, its
      *     pushed and borrowing copies, and all of them; and one the menu has
      *     at that target, though the Shift picked may leave them behind
@@ -1812,20 +1813,24 @@ if (typeof module !== 'undefined' && module.exports) {
         return ((magic && magic.casts) || []).map((spell) => ({
             key: castRowKey(spell.key, spell.true_cast),
             spell,
-            offers: spell.targets.map((target) => {
+            offers: spell.targets.map((listed) => {
                 const castings = spell.true_cast ? trueCasts : recipe;
-                const key = castKey(spell.key, target.target_id);
+                const key = castKey(spell.key, listed.target_id);
+                const allBorrows = castings.borrows.get(key) || [];
+                const onMenu = castings.casts.get(key) || allBorrows[0];
+                // Nobody the Shift leaves behind may be named, however it is
+                // paid for (:func:`pauseFrom`). One the menu does not offer
+                // has its own reason, which stands whatever the Shift.
+                const leftBehind = Boolean(onMenu && listed.left_behind);
+                const target = leftBehind
+                    ? { ...listed, castable: false, reason: listed.left_behind } : listed;
                 const plain = target.castable ? castings.casts.get(key) : undefined;
                 // Pushed copies are the plain cast's; a spell the caster
                 // cannot afford has borrowing copies alone (tarmar-engine #28).
                 const pushes = (plain && castings.pushes.get(key)) || [];
-                // Nobody the Shift leaves behind may be named, however it is
-                // paid for (:func:`pauseFrom`).
-                const allBorrows = castings.borrows.get(key) || [];
-                const borrows = target.left_behind ? [] : allBorrows;
+                const borrows = leftBehind ? [] : allBorrows;
                 return {
-                    key, target, plain, pushes, borrows,
-                    onMenu: castings.casts.get(key) || allBorrows[0],
+                    key, target, leftBehind, plain, pushes, borrows, onMenu,
                     entries: (plain ? [plain] : []).concat(pushes, borrows),
                 };
             }),
@@ -1893,11 +1898,9 @@ if (typeof module !== 'undefined' && module.exports) {
         const { magic } = pause;
         const casts = magic.casts.map((spell) => ({
             ...spell,
-            targets: spell.targets.map((target) => {
-                const reason = shift.left_behind[target.target_id];
-                return reason
-                    ? { ...target, castable: false, reason, left_behind: true } : target;
-            }),
+            targets: spell.targets.map((target) => ({
+                ...target, left_behind: shift.left_behind[target.target_id],
+            })),
         }));
         return { ...pause, magic: { ...magic, casts, aim: shift.aim } };
     }
@@ -2073,7 +2076,7 @@ if (typeof module !== 'undefined' && module.exports) {
             return {
                 castPick: unaimed, selectedIndex: null,
                 castLost: filledWords(
-                    offer && offer.target.left_behind
+                    offer && offer.leftBehind
                         ? words.shift_target_lost : words.target_lost,
                     { spell, name }
                 ),
@@ -2270,7 +2273,11 @@ if (typeof module !== 'undefined' && module.exports) {
         const opened = pick.row === row.key;
         // What the caster pays and needs is the same at most targets: the row
         // says the first it may go at, and a target that differs its own.
-        const { target: typical } = open[0] || row.offers[0];
+        // With the whole spell closed by the Shift picked, that is the reason
+        // to give, whatever keeps the spell off anyone else.
+        const closedByShift = open.length ? undefined
+            : row.offers.find(({ leftBehind }) => leftBehind);
+        const { target: typical } = open[0] || closedByShift || row.offers[0];
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'turn-spell';
@@ -2312,7 +2319,9 @@ if (typeof module !== 'undefined' && module.exports) {
                 || filledWords(words.presses_again);
             button.appendChild(escalation);
         }
-        button.appendChild(stageRowNote(words, typical, !typical.castable));
+        button.appendChild(stageRowNote(words, closedByShift
+            ? { ...typical, reason: filledWords(words.shift_closes) } : typical,
+        !typical.castable));
         const take = (wanted) => opts.onCastPick(
             wanted, sameMana(row, offerOf(row, wanted), opts.selectedIndex)
         );
