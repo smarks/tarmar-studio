@@ -240,6 +240,9 @@ def test_skill_point_claims(text, expected):
         ("The dagger's damage roll is 1d6-1.", []),
         ("The fumble die gives 4.", [4]),
         ("The roll is done. The result is: 4 on the die.", [4]),
+        ("The knife flashes. The result is a 20.", [20]),
+        ("Roll 1d6 for the fumble. The result is 4.", [4]),
+        ("Both wolves die, and the result is 2 dead wolves.", []),
         # The wordings without a die, which a good account of a fight uses.
         ("The axe fell on 2 goblins.", []),
         ("The blow lands on 1 of them.", []),

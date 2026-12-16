@@ -1780,15 +1780,18 @@ _STATED_RESULT = re.compile(
 
 #: A sentence about dice. "The axe fell on 2 goblins" and "the battle's result
 #: is 1 dead" have the wordings above and report no die. ``plain`` spells the
-#: noun "die" as "d_e".
+#: noun "die" as "d_e"; a "die" it left is a dice word only before what a die
+#: does or its size, since "both wolves die" is the verb.
 _ABOUT_DICE = re.compile(
-    r"\b(?:d_e|die|dice|\d*d\d+|rolls?|rolled|rolling|checks?)\b", re.IGNORECASE
+    r"\b(?:d_e|dice|\d*d\d+|rolls?|rolled|rolling|checks?)\b"
+    r"|\bdie\s+(?:\(|gives?\b|gave\b|reads?\b|shows?\b|showed\b)",
+    re.IGNORECASE,
 )
 
 #: What makes a stated number a condition: "if the roll is 12, it hits".
 _CONDITION = re.compile(r"\b(?:if|when|whenever|unless|until)\b", re.IGNORECASE)
 
-_SENTENCE_END = re.compile(r"[.!?](?=\s)|\n")
+_SENTENCE_END = re.compile(r"[.!?](?=\s|$)|\n")
 
 
 def _states_a_die(text: str, match: re.Match[str]) -> bool:
@@ -1796,10 +1799,14 @@ def _states_a_die(text: str, match: re.Match[str]) -> bool:
     ends = [found.end() for found in _SENTENCE_END.finditer(text, 0, match.start())]
     start = ends[-1] if ends else 0
     following = _SENTENCE_END.search(text, match.end())
-    sentence = text[start : following.start() if following else len(text)]
-    return bool(_ABOUT_DICE.search(sentence)) and not _CONDITION.search(
-        text, start, match.start()
-    )
+    end = following.start() if following else len(text)
+    # "The result is 4." names nothing it counts, so it is a die's whatever
+    # the sentence says; "the result is 3 damage" is not.
+    bare_result = "result" in match.group(0).lower() and not text[
+        match.end() : end
+    ].strip(" ]")
+    about_dice = bare_result or bool(_ABOUT_DICE.search(text, start, end))
+    return about_dice and not _CONDITION.search(text, start, match.start())
 
 
 def rolled_figures(text: str) -> list[tuple[int, str]]:
