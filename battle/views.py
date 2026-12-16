@@ -92,6 +92,7 @@ from .access import (
     seat_is_held,
 )
 from .adaptation import NO_MODELLED_ATTACK_NOTE, beast_attack
+from .engine import hexes
 from .figure_rulings import FigureRuling
 from .generation import ARCHETYPES
 from .limits import charge_guest_creation, guest_creation_blocker
@@ -3047,14 +3048,14 @@ def seat_return(request, pk, combatant_id):
 def _posted_hex(posted: object) -> tuple[int, int] | None:
     """A hex off a request's JSON, ``[q, r]``, or ``None`` when none was sent.
 
+    Read by the engine's own rule for a hex a caller names, which converts
+    nothing: ``[1.9, 0]``, ``["1", "0"]`` and ``[true, false]`` are no hexes,
+    where rounding one would move or aim at a hex nobody named.
+
     Raises:
         ValueError: it is not a pair of whole numbers.
     """
-    if posted is None:
-        return None
-    if not isinstance(posted, list) or len(posted) != 2:
-        raise ValueError("Not a hex")
-    return whole_number(posted[0]), whole_number(posted[1])
+    return None if posted is None else hexes.as_hex(posted)
 
 
 @require_POST
@@ -3076,7 +3077,11 @@ def battle_act(request, pk):
     counter commits against the caster ``target_id`` names (tarmar-engine
     #31), and ``true_cast`` (optional, false when absent) a True cast
     (tarmar-engine #77). A craft is the craft letter with the working's key
-    as ``spell_key``, and takes no field of its own.
+    as ``spell_key``, and takes no field of its own. ``destination``
+    (optional, null when absent) is the hex an option that places the figure
+    moves it to (#819), and ``target_hex`` (optional, null when absent) the
+    hex a spell is aimed at in place of a figure, sent with no ``target_id``
+    (#365); each is ``[q, r]``, two whole numbers.
     """
     actor, battle = _actor_and_readable_battle(request, pk)
     # Who may answer the pause is decided before the body is read (#182): a

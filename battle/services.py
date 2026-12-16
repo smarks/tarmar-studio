@@ -4952,7 +4952,9 @@ def caster_magic(
         combatant_id: The caster.
         candidates: The pending menu's options, as stored
             (``Battle.pending_input_json``): what the True cast rows and the
-            craft rows are read off. With none there are no such rows.
+            craft rows are read off, and whom a Heal or a Shield may be
+            listed for. With none there are no True cast or craft rows, and
+            everyone the engine would allow is listed.
     """
     try:
         actor = state.by_id(combatant_id)
@@ -4977,6 +4979,18 @@ def caster_magic(
         (spell_key, figure.combatant_id)
         for spell_key, figure in state.spells_kept_by(actor)
     }
+    # A pause from before a Heal or a Shield could go on a friend keeps its
+    # menu, which has them for the caster alone. The stage lists nobody that
+    # menu cannot serve: a friend's row could not be pressed, and would give
+    # no reason (#372).
+    menu_names = (
+        {
+            (option.get("spell_key"), str(option.get("target_id")))
+            for option in candidates
+        }
+        if candidates
+        else None
+    )
     stage = words().cast_stage
     rows = []
     for spell in cast_spells:
@@ -5018,6 +5032,13 @@ def caster_magic(
                 withheld = stage.mana_short.format(level=spell.level, mana=actor.mana)
             else:
                 withheld = other_reason
+            if (
+                menu_names is not None
+                and spell.friend_beside
+                and not withheld
+                and (key, str((target or actor).combatant_id)) not in menu_names
+            ):
+                continue
             rows.append(
                 _stage_row(
                     actor,
@@ -5151,7 +5172,7 @@ def _refuse_unaimable_hex(
             target_hex,
         )
     else:
-        reason = said.classic_aims_at_figures
+        reason = said.classic_takes_no_hex
     if reason is not None:
         raise BattleRefusal(
             said.cannot_aim_at_hex.format(
@@ -5241,7 +5262,8 @@ def record_player_action(
         ValueError: nothing pending, a choice composed for a different
             combatant or turn, not your combatant, an option that is not
             on the pending menu, a hex that option cannot move to or aim
-            at, a figure and a hex both aimed at, or a pick-up of a weapon only a Game Master may put in a hand.
+            at, a figure and a hex both aimed at, or a pick-up of a weapon
+            only a Game Master may put in a hand.
         StalePools: a record-writing fight whose records moved; the choice
             is not left stored, so nothing replays it (#133).
     """

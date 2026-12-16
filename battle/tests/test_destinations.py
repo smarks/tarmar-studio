@@ -323,7 +323,16 @@ class PickedDestinationTest(BaseTestCase):
             "letter": move["letter"],
             "target_id": move.get("target_id"),
         }
-        for bad in ("x", [1], [1, "q"]):
+        picked = move["destinations"][0]
+        for bad in (
+            "x",
+            [1],
+            [1, "q"],
+            # Nothing is converted: each of these named a marked hex once
+            # rounded or read as a number.
+            [picked[0] + 0.5 if picked[0] >= 0 else picked[0] - 0.5, picked[1]],
+            [str(picked[0]), str(picked[1])],
+        ):
             with self.subTest(destination=bad):
                 response = self.post_json(url, {**body, "destination": bad})
                 self.assertEqual(response.status_code, 400)

@@ -111,7 +111,7 @@ destination_off_arena = "{option} cannot move {name} off the arena: pick one of 
 # A choice aimed at a hex it cannot take (#365). {reason} is the engine's, in
 # words that call the hex "it" ("it is off the board"), or the one below.
 cannot_aim_at_hex = "{option} cannot aim at that hex: {reason}"
-classic_aims_at_figures = "in a classic battle a spell is aimed at a figure"
+classic_takes_no_hex = "nothing in a classic battle is aimed at a hex"
 figure_or_hex = "Aim at a figure or at a hex, not at both"
 # {option} above, for an option with no name.
 unnamed_option = "That option"

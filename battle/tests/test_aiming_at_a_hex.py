@@ -116,6 +116,10 @@ class AimingAtAHexTest(BaseTestCase):
             ("no pair", {"target_hex": [1]}, "views.target_hex_is_hex"),
             ("no numbers", {"target_hex": [1, "q"]}, "views.target_hex_is_hex"),
             ("no hex", {"target_hex": "here"}, "views.target_hex_is_hex"),
+            ("fractions", {"target_hex": [1.9, 0.2]}, "views.target_hex_is_hex"),
+            ("a round float", {"target_hex": [1.0, 0]}, "views.target_hex_is_hex"),
+            ("booleans", {"target_hex": [True, False]}, "views.target_hex_is_hex"),
+            ("strings", {"target_hex": ["2", "-2"]}, "views.target_hex_is_hex"),
             (
                 "a figure too",
                 {"target_hex": EMPTY_HEX, "target_id": enemy.pk},
@@ -150,6 +154,13 @@ class AimingAtAHexTest(BaseTestCase):
         self.battle.refresh_from_db()
         self.assertEqual(self.battle.turn_inputs_json, {})
         self.assertEqual(self.battle.turn_number, 0)
+
+    def test_handing_the_choice_to_the_ai_drops_the_hex(self):
+        response = self.act(target_hex=EMPTY_HEX, ai=True)
+        self.assertEqual(response.status_code, 200, response.content)
+        self.battle.refresh_from_db()
+        self.assertEqual(self.battle.turn_number, 1)
+        self.assertNotIn(TARGET_HEX_KEY, self.chosen())
 
     def replayed(self, **stored) -> Battle:
         """The turn played from a choice as the battle stores it."""
@@ -201,7 +212,7 @@ class ClassicBattleAimsAtFiguresTest(BaseTestCase):
             },
         )
         self.assertEqual(response.status_code, 400)
-        self.assertIn("services.classic_aims_at_figures", response.json()["error"])
+        self.assertIn("services.classic_takes_no_hex", response.json()["error"])
 
 
 @with_fixed_words

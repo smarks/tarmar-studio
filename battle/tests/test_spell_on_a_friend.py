@@ -9,11 +9,12 @@ from django.db import transaction
 from django.test import SimpleTestCase
 from tarmar_engine.state import FriendSpell
 
-from battle import turn_menu, viewmodel
+from battle import profiles, turn_menu, viewmodel
 from battle.access import Actor
 from battle.engine.state import BattleState
 from battle.models import Battle
 from battle.persistence import TARMAR_PROFILE
+from battle.profiles import PAUSED_BOARD_KEY
 from battle.services import advance_turn, caster_magic, record_player_action
 from battle.tests.test_cast_flow import assert_stage_agrees_with_menu
 from battle.tests.test_combatant_detail import group_named, rows_of
@@ -129,6 +130,34 @@ class MenuStoredBeforeItNamedTheCasterTest(BaseTestCase):
             if option["spell_key"] == "heal"
         }
         self.assertEqual(offered, {row["target_id"]})
+
+    def test_a_friend_the_stored_menu_cannot_serve_has_no_row(self):
+        """The friend is beside the caster, and the old menu's Heal is the
+        caster's alone; a Shield the caster has up says so as it did."""
+        board = self.battle.state_json["combatants"]
+        caster = next(one for one in board if one["combatant_id"] == self.seat.pk)
+        friend = next(one for one in board if one["combatant_id"] != self.seat.pk)
+        caster.update(team="Red", q=0, r=0, active_spells=["shield"])
+        friend.update(team="Red", q=1, r=0)
+        self.battle.save(update_fields=["state_json"])
+        self.battle.pending_input_json.pop(PAUSED_BOARD_KEY, None)
+        self.battle.save(update_fields=["pending_input_json"])
+        pending = pending_payload(self.battle, Actor.for_user_or_guest(self.player, ""))
+        assert pending is not None
+        rows = [
+            (row["key"], row["target_id"])
+            for row in pending["magic"]["spells"]
+            if row["key"] in ("heal", "shield")
+        ]
+        self.assertEqual(rows, [("heal", self.seat.pk), ("shield", self.seat.pk)])
+        # With a menu built now, the friend has both.
+        state = profiles.shown_state(self.battle)
+        everyone = caster_magic(state, self.seat.pk)
+        assert everyone is not None
+        self.assertIn(
+            ("heal", friend["combatant_id"]),
+            [(row["key"], row["target_id"]) for row in everyone["spells"]],
+        )
 
     def test_it_may_be_chosen_from_the_page_before_or_after_the_update(self):
         for target_id in (None, self.seat.pk):

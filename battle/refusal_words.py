@@ -102,7 +102,7 @@ class ServicesWords:
     )
     destination_off_arena: str = sentence("option", "name")
     cannot_aim_at_hex: str = sentence("option", "reason", required=("reason",))
-    classic_aims_at_figures: str = sentence()
+    classic_takes_no_hex: str = sentence()
     figure_or_hex: str = sentence()
     unnamed_option: str = sentence()
     name_taken: str = sentence()
