@@ -53,7 +53,7 @@ from characters.weapon_skill import (
     weapon_skill_name,
 )
 from reference.markdown_tables import table_rows_under_heading
-from reference.paths import PUBLIC_RULES_DIR
+from reference.paths import DEFAULT_CANON_DIR, PUBLIC_RULES_DIR
 from reference.tests.test_rules_links import rendered_page, target_of
 
 from .magic_fixtures import DEFAULT_MAGIC_RULES
@@ -83,6 +83,12 @@ def page_text(page: str) -> str:
 def prose(page: str) -> str:
     """A page's markdown with every run of white space made one space."""
     return " ".join(page_text(page).split())
+
+
+def default_canon_runaway() -> str:
+    """The default canon's own Runaway page, as :func:`prose` gives a public one."""
+    page = DEFAULT_CANON_DIR / "magic-mechanics" / "runaway.md"
+    return " ".join(page.read_text().replace("**", "").split())
 
 
 def body_rows(page: str, heading: str) -> list[list[str]]:
@@ -227,6 +233,13 @@ class SpellTablesTest(SimpleTestCase):
         )
         assert stated is not None, page
         self.assertNotIn("harder", stated.group(3))
+        canon_page = default_canon_runaway()
+        self.assertIn(
+            "The Runaway itself never makes the Anchor Roll harder, however long "
+            "it has lasted.",
+            canon_page,
+        )
+        self.assertEqual(canon_page.count("harder"), 1, "nothing says otherwise")
         runaway = DEFAULT_MAGIC_RULES.runaway
         assert runaway is not None
         self.assertEqual(
@@ -237,31 +250,45 @@ class SpellTablesTest(SimpleTestCase):
         self.assertEqual(targets, [12] * 3)
 
     @staticmethod
-    def _anchor_target(*, turns_running: int = 1, **state_of_caster: object) -> int:
-        """What a WIS 12 caster's Anchor Roll needs, its other fields as given."""
+    def _anchor_target(
+        *, turns_running: int = 1, helping: bool = False, **state_of_mage: object
+    ) -> int:
+        """What a mage's Anchor Roll needs, its other fields as given.
+
+        A WIS 12 caster rolls for its own Runaway, or, ``helping``, an INT 12
+        mage for another's.
+        """
         state = duel_state()
-        caster = state.by_id(1)
-        caster.wisdom, caster.chosen_anchor = 12, caster.combatant_id
-        for field, value in state_of_caster.items():
-            setattr(caster, field, value)
+        mage = state.by_id(1)
+        caster = state.by_id(2) if helping else mage
+        mage.wisdom, mage.intelligence = (3, 12) if helping else (12, 3)
+        mage.mana = mage.max_mana = 9
+        mage.chosen_anchor = caster.combatant_id
+        for field, value in state_of_mage.items():
+            setattr(mage, field, value)
         caster.runaway = RunawayState(
             spell_key="fire_missile", original_cost=1, turns_running=turns_running
         )
         events: list[dict] = []
         runner = engine.TurnRunner(
             state,
-            ScriptedRoller([[6, 6, 6]]),
+            ScriptedRoller([[10, 10] if helping else [6, 6, 6]]),
             events.append,
             profile=TarmarProfile(magic=DEFAULT_MAGIC_RULES),
         )
-        runner.anchor_runaway(caster)
+        runner.anchor_runaway(mage)
         (anchor,) = [e["payload"] for e in events if e["event_type"] == "roll"]
         return anchor["target_number"]
 
     def test_what_a_caster_s_own_state_takes_off_the_anchor_roll(self):
         """Spencer's ruling on the Anchor Roll, #372: being hurt or off-balance
         counts against it."""
-        pools = {"fatigue": 40, "max_fatigue": 40, "body": 30, "max_body": 30}
+        pools: dict[str, Any] = {
+            "fatigue": 40,
+            "max_fatigue": 40,
+            "body": 30,
+            "max_body": 30,
+        }
         half = [{"fatigue": 20}, {"fatigue": 6}, {"body": 15}, {"body": 6}]
         nearly_out = [{"fatigue": 5}, {"fatigue": 1}, {"body": 5}, {"body": 1}]
         states = {
@@ -281,7 +308,12 @@ class SpellTablesTest(SimpleTestCase):
                 with self.subTest(label=label, **fields):
                     target = self._anchor_target(**{**pools, **fields})
                     self.assertEqual(unhurt - target, rows[label])
-        odd_pools = {"fatigue": 41, "max_fatigue": 41, "body": 31, "max_body": 31}
+        odd_pools: dict[str, Any] = {
+            "fatigue": 41,
+            "max_fatigue": 41,
+            "body": 31,
+            "max_body": 31,
+        }
         for starting, edges in (
             (pools, [{"fatigue": 21}, {"body": 16}]),
             (odd_pools, [{"fatigue": 21}, {"body": 16}]),
@@ -309,6 +341,44 @@ class SpellTablesTest(SimpleTestCase):
             self._anchor_target(**{**pools, "fatigue": 20, "off_balance": True}),
             int(example.group(2)),
         )
+        self.assertIn(
+            "3d6 against Wisdom less the same injury and off-balance penalties a "
+            "casting takes",
+            default_canon_runaway(),
+        )
+
+    def test_a_helper_loses_what_the_caster_would(self):
+        """The same penalties come off another mage's attempt (#372)."""
+        self.assertIn(
+            "Being hurt or off-balance counts against the helper just as it counts "
+            "against a caster's own Anchor Roll",
+            prose("magic/runaway"),
+        )
+        self.assertIn(
+            "2d10 against Intelligence, less the same penalties",
+            default_canon_runaway(),
+        )
+        pools: dict[str, Any] = {
+            "fatigue": 40,
+            "max_fatigue": 40,
+            "body": 30,
+            "max_body": 30,
+        }
+        for fields, lost in (
+            ({}, 0),
+            ({"fatigue": 20}, 1),
+            ({"body": 5}, 2),
+            ({"off_balance": True}, 2),
+            ({"fatigue": 20, "off_balance": True}, 3),
+        ):
+            with self.subTest(**fields):
+                mage = {**pools, **fields}
+                self.assertEqual(self._anchor_target(helping=True, **mage), 12 - lost)
+                self.assertEqual(self._anchor_target(**mage), 12 - lost)
+        for turns in (0, 9):
+            self.assertEqual(
+                self._anchor_target(helping=True, turns_running=turns), 12, turns
+            )
 
     def test_the_continuing_spells_are_named(self):
         self.assertIn("Shield and Blur are continuing spells", prose(SPELL_PAGE))
