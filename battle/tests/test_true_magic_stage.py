@@ -225,7 +225,9 @@ class CraftRowsTest(DefaultCanonTestCase):
             row,
             {
                 "key": play.SEAR_TWO,
+                "spell_name": "Sear (tier 2)",
                 "target_id": play.FOE,
+                "target_name": "Foe",
                 "name": "Sear (tier 2)",
                 # level, school.
                 "cost": "cast_stage.mana_cost 2 Arcane/True Magic",

@@ -908,6 +908,18 @@ class ClassicCasterMagicTest(SimpleTestCase):
         # printed chance is the whole of it.
         self.assertNotIn("cast_stage.before_range", blur["note"])
 
+    def test_the_stage_groups_its_targets_and_aims_at_no_hex(self):
+        magic = classic_caster_magic(classic_wizard_state(), 1)
+        assert magic is not None
+        targets = {
+            cast["key"]: [one["target_name"] for one in cast["targets"]]
+            for cast in magic["casts"]
+        }
+        self.assertEqual(targets["magic_fist"], ["Bram", "Cyn"])
+        self.assertEqual(targets["blur"], ["tarmar_menu.yourself"])
+        self.assertIsNone(magic["aim"])
+        self.assertEqual({cast["area"] for cast in magic["casts"]}, {None})
+
     def test_a_cast_costs_st_and_says_what_it_rolls(self):
         magic = classic_caster_magic(classic_wizard_state(), 1)
         assert magic is not None

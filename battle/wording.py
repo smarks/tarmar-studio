@@ -522,6 +522,28 @@ class CastStageWords:
 
 
 @dataclass(frozen=True)
+class SpellAimWords:
+    """Aiming a spell at a hex, and whom it would strike there (#365, #368)."""
+
+    hex_stands: str = sentence("names", "where", required=("names", "where"))
+    hex_lies: str = sentence("names", "where", required=("names", "where"))
+    hex_several: str = sentence("names", "where", required=("names", "where"))
+    strikes: str = sentence("names", required=("names",))
+    strikes_nobody: str = sentence()
+    burst: str = sentence("struck", "distance", required=("struck",))
+    burst_full: str = sentence("names", required=("names",))
+    burst_edge: str = sentence("share", "names", required=("names",))
+    burst_nobody: str = sentence()
+    half: str = sentence()
+    span: str = sentence("least", "most")
+    you: str = sentence()
+    friend: str = sentence("name", required=("name",))
+    friend_down: str = sentence("name", required=("name",))
+    foe: str = sentence("name", required=("name",))
+    foe_down: str = sentence("name", required=("name",))
+
+
+@dataclass(frozen=True)
 class BattleLogWords:
     """The battle log's own words (tarmar-studio #205): the line a decision
     reads as in play, ahead of the AI's working, and the log's switches.
@@ -821,6 +843,7 @@ class RulingsWording:
     true_magic: TrueMagicWords
     true_magic_log: TrueMagicLogWords
     cast_stage: CastStageWords
+    spell_aim: SpellAimWords
     battle_log: BattleLogWords
     services: ServicesWords
     control: ControlWords

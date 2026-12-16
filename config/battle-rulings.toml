@@ -580,6 +580,33 @@ thrown_spell = "Thrown"
 creation_spell = "Creation"
 special_spell = "Special"
 
+# Aiming a spell at a hex, and whom it would strike there as the board stands
+# while the player chooses (#365, #368). {names} are the figures, {where} how
+# far the hex lies from the caster and which way ("3 hexes north-east").
+[spell_aim]
+# A hex with someone in it. A spell aimed there goes to the hex and does not
+# follow them.
+hex_stands = "the hex where {names} stands, {where}"
+hex_lies = "the hex where {names} lies, {where}"
+hex_several = "the hex where {names} are, {where}"
+# A spell that strikes one figure.
+strikes = "Strikes whoever is there when it lands: now, {names}."
+strikes_nobody = "Strikes whoever is there when it lands: now, nobody."
+# A spell that bursts: {struck} is the sentences below it for those struck,
+# {distance} how far a miss carries it.
+burst = "{struck} A miss bursts {distance} hexes away."
+burst_full = "Full damage: {names}."
+burst_edge = "{share} damage: {names}."
+burst_nobody = "Nobody is in it now."
+half = "Half"
+span = "{least} to {most}"
+# Those struck, as the caster reads them; down is unconscious.
+you = "you"
+friend = "{name} (your side)"
+friend_down = "{name} (your side, down)"
+foe = "{name}"
+foe_down = "{name} (down)"
+
 # The battle log's own words (tarmar-studio #205). A decision reads as play,
 # in the line [battle_log.options] gives the option chosen. The AI's working
 # (its odds and scoring), and a phase's detail ("adjusted-DEX order, high to

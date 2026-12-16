@@ -66,6 +66,7 @@ from . import (
     magic_bounds,
     policy,
     profiles,
+    spell_aim,
     turn_menu,
     working_grants,
     workings,
@@ -78,7 +79,7 @@ from .access import (
     seat_is_held,
 )
 from .adaptation import beast_attack, engine_gait_names, snapshot_beast
-from .classic_adaptation import cast_row_name, classic_state
+from .classic_adaptation import cast_row_name, classic_state, spell_groups
 from .engine import hexes
 from .engine.state import (
     BattleState,
@@ -4592,14 +4593,21 @@ def _stage_row(
     """
     stage = words().cast_stage
     borrowable = bool(borrowed)
+    target_name = ""
+    if target is not None:
+        target_name = (
+            turn_menu.recipient_name(actor, target)
+            if spell.friend_beside
+            else target.name
+        )
     name = spell.name
-    if target is not None and spell.friend_beside:
-        name = cast_row_name(spell.name, turn_menu.recipient_name(actor, target))
-    elif target is not None and one_of_several:
-        name = cast_row_name(spell.name, target.name)
+    if target_name and (spell.friend_beside or one_of_several):
+        name = cast_row_name(spell.name, target_name)
     return {
         "key": spell.key,
+        "spell_name": spell.name,
         "target_id": target.combatant_id if target is not None else None,
+        "target_name": target_name,
         "name": name,
         "cost": stage.mana_cost.format(school=spell.school, level=spell.level),
         "note": note,
@@ -5023,6 +5031,11 @@ def caster_magic(
                     channel=spell_channel,
                 )
             )
+    # What a True mage may also do (tarmar-studio #208), read off the menu.
+    true_casts = _true_cast_rows(state, actor, candidates) if true_mage else []
+    aim, area_of = spell_aim.aim_payload(
+        state, actor, [loaded_spell(row["key"]) for row in (*rows, *true_casts)]
+    )
     return {
         "pool_label": stage.mana_pool,
         "pool": actor.mana,
@@ -5030,8 +5043,11 @@ def caster_magic(
         # Mana borrowed and not yet paid back (tarmar-engine #28).
         "owed": actor.debt,
         "spells": rows,
-        # What a True mage may also do (tarmar-studio #208), read off the menu.
-        "true_casts": _true_cast_rows(state, actor, candidates) if true_mage else [],
+        "true_casts": true_casts,
+        # The same casts, a spell at a time with its targets under it, and
+        # where one may be aimed besides (#365).
+        "casts": spell_groups((*rows, *true_casts), area_of),
+        "aim": aim,
         "craft": _craft_stage(state, actor, candidates) if true_mage else None,
     }
 
