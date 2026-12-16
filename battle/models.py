@@ -389,6 +389,11 @@ class BattleCombatant(models.Model):
     # generation or claim time. Empty for classic battles, which snapshot
     # straight into ``Battle.state_json`` at creation.
     snapshot_json = models.JSONField(default=dict, blank=True)
+    # What that snapshot holds that the release before can't read, kept apart so
+    # a rollback still opens the lobby (#372). Nothing reads or writes it yet:
+    # the column goes out a release ahead of the code that fills it, so that
+    # release brings no migration and can be rolled back from.
+    snapshot_additions_json = models.JSONField(default=dict, blank=True, db_default={})
 
     class Meta:
         ordering = ["id"]
