@@ -78,7 +78,7 @@ from tarmar_engine.magic import (
 from tarmar_engine.movement import RUN_FATIGUE_COST, SPRINT_FATIGUE_COST
 from tarmar_engine.profile import TARMAR
 from tarmar_engine.reactions import SEVERE_INJURY_BAND_TOP
-from tarmar_engine.spells import SPELLS
+from tarmar_engine.spells import DODGE_DEX_CHECK_PENALTY, SPELLS
 
 from battle.engine.state import BARE_HANDED_DAMAGE_TABLE
 from battle.magic_rules import CASTING_DICE, magic_rules, totals_in_words
@@ -90,7 +90,11 @@ from characters.combat import (
     SEVERE_CRIT_DAMAGE_ROLLS,
     attribute_bonus,
 )
-from characters.constants import CHARACTER_ATTRIBUTE_FIELDS
+from characters.constants import (
+    CHARACTER_ATTRIBUTE_FIELDS,
+    MINOR_INJURY_ROLL_PENALTY,
+    SEVERE_INJURY_ROLL_PENALTY,
+)
 from characters.dice import format_height, roll_expression, roll_expression_record
 from characters.equipment import combine_movement_restrictions, list_gaits
 from characters.equipment_rules import (
@@ -195,6 +199,10 @@ def _render_fumble_fragment(table: tuple[tuple[int, str, str, str], ...]) -> str
         detail = f" ({effect.lower()})" if effect else ""
         bands.append(f"{span} {label.lower()}{detail}")
         low = threshold + 1
+    with_no_weapon = table[0][2].lower()
+    bands.append(
+        f"with no weapon in hand, or for a beast, {with_no_weapon} on any number"
+    )
     return "; ".join(bands)
 
 
@@ -505,6 +513,28 @@ def _render_anchor_fragment(runaway: RunawayRules | None) -> str:
     )
 
 
+def render_injury_rolls(runaway: RunawayRules | None) -> str:
+    """Which rolls being hurt counts against, and which not (#372, ruling D11).
+
+    The list on injury-thresholds-death.md in short, to which
+    characters/tests/test_injury_table_words.py holds it. The sheet's short
+    form is a Django setting (``config/characters-refusals.toml``), and the
+    command-line Games Master builds this prompt with no settings.
+
+    Args:
+        runaway: The canon's Runaway rules, or ``None``, when no roll is an
+            Anchor Roll.
+    """
+    anchor = "the Anchor Roll, " if runaway is not None else ""
+    return (
+        "Being hurt counts against initiative, attacks, grapples and breaking "
+        "free, drawing a dagger in hand-to-hand, casting and aiming spells, "
+        f"{anchor}keeping your feet when pushed, and skill and attribute checks. "
+        "It doesn't count against damage, healing, the 1d6 on a fumble, the 1d6 "
+        "for which way a missed Ball goes or a survival save."
+    )
+
+
 @derived_from_rules
 @functools.cache
 def section_core() -> str:
@@ -553,8 +583,11 @@ def section_core() -> str:
         "- Physical = ceil((STR + DEX + CON) / 2) and Mental = ceil((WIS + INT + "
         "CHR) / 2) are sheet read-outs, not pools.\n\n"
         "### Injury Thresholds (apply to Fatigue and Body, whichever is worse)\n"
-        f"- Down to 1/2 (but above {SEVERE_INJURY_BAND_TOP}): −1 to all rolls\n"
-        f"- Between 1 and {SEVERE_INJURY_BAND_TOP}: −2 to all rolls\n"
+        f"- Down to 1/2 (but above {SEVERE_INJURY_BAND_TOP}): "
+        f"{signed(MINOR_INJURY_ROLL_PENALTY)} to most rolls\n"
+        f"- Between 1 and {SEVERE_INJURY_BAND_TOP}: "
+        f"{signed(SEVERE_INJURY_ROLL_PENALTY)} to most rolls\n"
+        f"- {render_injury_rolls(magic_rules().runaway)}\n"
         "- 0: unconscious\n"
         "- Negative 1/2 of starting value: survival save each turn "
         f"({SURVIVAL_SAVE_DICE} ≤ CON)\n"
@@ -985,8 +1018,8 @@ def section_combat() -> str:
         "5 seconds. Megahex = 7 hexes (1 centre + 6 around it), used for missile "
         "range. Each figure faces one hex side: physical attacks go only into "
         "your front hexes; spells reach your own hex, adjacent hexes, or any hex "
-        "in front; prone or crawling figures count every hex as rear. A one-hex "
-        "figure is engaged when it stands in an armed enemy's front hex, and "
+        "in front; turning to face your target is free; prone or crawling figures "
+        "count every hex as rear. A one-hex figure is engaged when it stands in an armed enemy's front hex, and "
         "figures stop moving the moment they are engaged.\n\n"
         f"{_render_turn_sequence_fragment()}"
         "### Attack Rolls (d20 roll-over)\n"
@@ -1059,8 +1092,9 @@ def section_combat() -> str:
         "Defend (engaged, vs melee) adds "
         f"{signed(DEFEND_DODGE_TN_BONUS)} to your own Target Number "
         "for the "
-        "rest of the turn. Disengaging from an engaged enemy: shift one hex or "
-        "stand still during movement, or move one hex instead of attacking; a "
+        f"rest of the turn; a Dodge also takes {DODGE_DEX_CHECK_PENALTY} off the "
+        "DEX a spell is aimed at you with. Disengaging from an engaged enemy: "
+        "shift one hex or stand still during movement, or move one hex instead of attacking; a "
         "faster enemy (higher adjDEX) still strikes, a slower one attacks at a "
         "penalty equal to the adjDEX difference. That attack is an ordinary "
         "melee attack even from an enemy in hand-to-hand with another figure, "
@@ -1069,8 +1103,8 @@ def section_combat() -> str:
         "DEX to stand and step to an adjacent empty hex. Hand-to-hand lasts "
         "only while the two "
         "figures stand side by side: whatever moves them apart ends it. A "
-        "figure may enter an "
-        "enemy's hex for hand-to-hand if the enemy has a back to the wall, is "
+        "figure may enter hand-to-hand with an enemy beside it, each staying in "
+        "its own hex, if the enemy has a back to the wall, is "
         "down, prone or kneeling, has the lower movement modifier, is attacked "
         "from the rear, or agrees; both then get "
         f"{signed(HTH_TO_HIT_BONUS)} to hit with bare hands or a "
@@ -2157,19 +2191,18 @@ def _render_weapon(weapon: Weapon) -> str:
     """One weapon as the list gives it: "Dagger 1d6−1 (—, Piercing, may be thrown)".
 
     Its name, damage (with the prompt's minus sign), Strength requirement
-    ("—" for none), class, second class, whether it may be thrown, and the
-    pages' note on it, all from the catalog (#68).
+    ("—" for none), class, whether it takes both hands, whether it may be
+    thrown, and the pages' note on it, all from the catalog (#68). Its class
+    is the one it has thrown or not (Spencer's ruling D8, #372), so the
+    catalog's ``alt_class`` is not said.
     """
     damage = weapon.damage.replace("-", "−") if weapon.damage else "—"
-    weapon_classes = " or ".join(
-        weapon_class
-        for weapon_class in (weapon.weapon_class, weapon.alt_class)
-        if weapon_class
-    )
     details = [
         str(weapon.str_req) if weapon.str_req is not None else "—",
-        weapon_classes,
+        str(weapon.weapon_class),
     ]
+    if weapon.two_handed:
+        details.append("both hands")
     if weapon.throwable:
         details.append("may be thrown")
     notes = f"; {weapon.notes}" if weapon.notes else ""
@@ -2240,7 +2273,8 @@ def section_equipment() -> str:
         f"{_render_weapons_fragment()} In a missile weapon's notes, a number "
         "with no attribute named is adjDEX.\n\n"
         "### Armor and Shields (stops; DEX penalty)\n"
-        f"{_render_armour_fragment()}\n"
+        f"{_render_armour_fragment()} Beside a weapon that takes both hands a "
+        "shield gives no TN and no stops, and costs no DEX.\n"
         "Armour's DEX penalty applies to aim and dodge only -- the DEX an attack "
         "roll uses -- and never to the pools, Physical or movement. Dwarf-made "
         "equipment is reckoned, and is, superior to nearly anything else."

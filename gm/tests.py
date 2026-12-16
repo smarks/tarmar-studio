@@ -415,7 +415,8 @@ class GMServiceTest(TestCase):
             "if it also hits, the blow is severe: damage dice 3× instead, plus "
             "bleeding, reaching Body as well as Fatigue. Natural 1 = auto-miss + "
             "fumble — roll 1d6: 1–3 off-balance (−2 to your next action); 4–5 "
-            "drop weapon; 6 weapon takes stress (breaks on a second fumble).\n"
+            "drop weapon; 6 weapon takes stress (breaks on a second fumble); with "
+            "no weapon in hand, or for a beast, off-balance on any number.\n"
         )
         expected_matrix_line = (
             "Matrix — base TN by weapon class vs armour tier "

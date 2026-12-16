@@ -593,11 +593,12 @@ class CurrentCondition:
             self.fatigue, self.fatigue_maximum, self.body, self.body_maximum
         )
 
-    def state_saying(self, roll_penalty_text: str) -> str:
-        """The injury table's row for these pools, in words.
+    @property
+    def state(self) -> str:
+        """The injury table's row for these pools, in words: "−1 to most rolls".
 
-        Args:
-            roll_penalty_text: What to say while a roll penalty applies.
+        Being hurt does not count against every roll (Spencer's ruling of
+        2026-12-15, #372).
         """
         if not self.alive:
             return "dead"
@@ -613,21 +614,10 @@ class CurrentCondition:
         if not self.conscious:
             return "unconscious"
         if self.roll_penalty:
-            return roll_penalty_text
-        return "unhurt" if self.unhurt else "hurt, no penalty yet"
-
-    @property
-    def state(self) -> str:
-        """The table's row as the sheet and its export say it: "−1 to most rolls".
-
-        Being hurt does not count against every roll (Spencer's ruling of
-        2026-12-15, #372).
-        """
-        return self.state_saying(
-            refusal_words().injury_table.roll_penalty.format(
+            return refusal_words().injury_table.roll_penalty.format(
                 penalty=signed(self.roll_penalty)
             )
-        )
+        return "unhurt" if self.unhurt else "hurt, no penalty yet"
 
     @property
     def summary(self) -> str:

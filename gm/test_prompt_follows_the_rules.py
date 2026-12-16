@@ -105,18 +105,24 @@ from .turn_engine.policy import TurnPolicy
 #: is apart, and a DISENGAGE chosen
 #: before an enemy came into hand-to-hand is made as leaving it; with those
 #: words taken out it hashes to 55e1e0be..., the rulings 1 to 15 text.
+#: ``section_core``, ``section_combat`` and ``section_equipment`` changed for
+#: Spencer's rulings of 2026-12-15 (#372; before: 2cea56ec..., 280de57f... and
+#: 1a609457...): which rolls being hurt counts against, the free turn to face a
+#: target, a fumble with no weapon, a Dodge against an aimed spell,
+#: hand-to-hand from one's own hex, a thrown weapon's one class, and what
+#: takes both hands and leaves a shield nothing.
 DEFAULT_SECTION_HASHES: dict[Callable[[], str], str] = {
     engine.section_core: (
-        "2cea56ec9584a4cda1b4e30c7ca7c618f257432acf4e3026280e36768a88228b"
+        "48d8e6e734264b1df4c5feff164acf9ed8706e8c473c9894581e730e0bb958da"
     ),
     engine.section_character_creation: (
         "092d60e285794d1a4d3ae9b0d3972d83f0327f88956a4c88df4398530dbd8cb9"
     ),
     engine.section_combat: (
-        "280de57fa00d81d589256d7191f6bc819e8781a33765bd2a403c2459f315a60d"
+        "fc15dea1d15b15965bdf76f4eba27f5ac00bf1b2854bd7d9c1ebfe8743417fe9"
     ),
     engine.section_equipment: (
-        "1a60945721413e392fc7958d32bf4ca0644bd722ce59b348660b8f94e806fa5f"
+        "8b963598fd7748d63fc87d346bfab4f0bb428916c8c06a40d2c8ff34b1c0656d"
     ),
     engine.section_plan_schema: (
         "6079ce1926fe063cb347da2bba480195067841c2d2fe1f67bbb9c636f39105ad"
@@ -517,6 +523,19 @@ class DefaultCanonTextTest(SimpleTestCase):
         )
         self.assertNotIn("Anchor rolls during Runaway", engine.section_core())
 
+    def test_the_rulings_of_372_are_said_as_the_pages_say_them(self) -> None:
+        """What the prompt said otherwise, or not at all, until #372."""
+        combat = engine.section_combat()
+        for sentence in (
+            "turning to face your target is free;",
+            "with no weapon in hand, or for a beast, off-balance on any number.\n",
+            "may enter hand-to-hand with an enemy beside it, each staying in its "
+            "own hex, if the enemy has a back to the wall",
+        ):
+            with self.subTest(sentence=sentence):
+                self.assertIn(sentence, combat)
+        self.assertIn("Javelin 1d6−1 (9, Thrusting, may be", engine.section_equipment())
+
     def test_the_plan_calls_rules_line_is_the_pinned_text(self) -> None:
         self.assertEqual(
             planning_rules(),
@@ -630,11 +649,12 @@ class InventedRulesTest(SimpleTestCase):
             equipment = engine.section_equipment()
         for sentence in (
             "### Weapons (damage; minimum STR; class; notes)\n"
-            "Glaive 2d4+1 (9, Flexible / Snare or Piercing; Reach.). In a missile "
-            "weapon's notes, a number with no attribute named is adjDEX.\n",
+            "Glaive 2d4+1 (9, Flexible / Snare, both hands; Reach.). In a "
+            "missile weapon's notes, a number with no attribute named is adjDEX.\n",
             "### Armor and Shields (stops; DEX penalty)\n"
             "None: Quilt stops 7 (−6 DEX, cannot Dash); Silk stops 8 (0 DEX). "
-            "Buckler stops 4 (−3 DEX, +5 TN).\n",
+            "Buckler stops 4 (−3 DEX, +5 TN). Beside a weapon that takes both "
+            "hands a shield gives no TN and no stops, and costs no DEX.\n",
         ):
             with self.subTest(sentence=sentence):
                 self.assertIn(sentence, equipment)
@@ -1454,6 +1474,9 @@ INVENTED_ENGINE_NUMBERS: dict[str, int] = {
     "HTH_TO_HIT_BONUS": 7,
     "RANGE_ZERO_TO_HIT": -6,
     "DEFEND_DODGE_TN_BONUS": 9,
+    "DODGE_DEX_CHECK_PENALTY": 11,
+    "MINOR_INJURY_ROLL_PENALTY": -3,
+    "SEVERE_INJURY_ROLL_PENALTY": -8,
     "SPRINT_FATIGUE_COST": 8,
     "RUN_FATIGUE_COST": 2,
     "WALK_SLOW_MAX": 1,
@@ -1514,6 +1537,7 @@ class EngineNumbersTest(SimpleTestCase):
             "Fatigue/turn, no action);",
             "Slow walk up to 1 hex (may cast,",
             "adds +9 to your own Target Number",
+            "a Dodge also takes 11 off the DEX a spell is aimed at you with.",
             "both then get +7 to hit with bare hands or a dagger.",
             "at range zero, −6 to hit and without the hand-to-hand bonus;",
         ):
@@ -1522,8 +1546,9 @@ class EngineNumbersTest(SimpleTestCase):
 
     def test_the_core_section_states_the_injury_bands_edge(self) -> None:
         self.assertIn(
-            "- Down to 1/2 (but above 6): −1 to all rolls\n"
-            "- Between 1 and 6: −2 to all rolls\n",
+            "- Down to 1/2 (but above 6): −3 to most rolls\n"
+            "- Between 1 and 6: −8 to most rolls\n"
+            "- Being hurt counts against initiative,",
             engine.section_core(),
         )
 
