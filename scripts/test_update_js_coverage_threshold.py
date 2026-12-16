@@ -6,7 +6,9 @@ which outcomes fail the hook and which are tolerated.
 """
 
 import json
+import subprocess
 import time
+from pathlib import Path
 
 import pytest
 import update_js_coverage_threshold as hook
@@ -42,6 +44,55 @@ def test_failing_suite_fails_the_hook_and_prints_output(monkeypatch, capsys):
     printed = capsys.readouterr().out
     assert "1 failed" in printed  # the captured suite output, not swallowed
     assert "exited 1" in printed
+
+
+def test_the_failed_tests_are_printed_last(monkeypatch, capsys):
+    """After the test servers' log, whose end the gate used to repeat (#376)."""
+    stub_hook(
+        monkeypatch,
+        run=hook.PlaywrightRun(
+            returncode=1,
+            output='  1 failed\n[WebServer] "GET /tarmar/ HTTP/1.1" 200\n',
+            failures=("FAILED a.spec.js:32 retries", "  trace: none kept"),
+        ),
+    )
+
+    assert hook.main() == 1
+
+    printed = capsys.readouterr().out
+    assert printed.endswith("FAILED a.spec.js:32 retries\n  trace: none kept\n")
+
+
+@pytest.mark.parametrize("returncode", [0, 1])
+def test_the_report_is_asked_for_read_and_not_left_behind(monkeypatch, returncode):
+    reports = []
+
+    def fake_run(command, **options):
+        if command[:3] != ["npx", "playwright", "test"]:
+            return None
+        assert "--reporter=list,json" in command
+        report = Path(options["env"][hook.PLAYWRIGHT_REPORT_ENV])
+        report.write_text(
+            json.dumps(
+                {
+                    "config": {"rootDir": "/checkout/e2e"},
+                    "suites": [],
+                    "errors": [{"message": "Error: the seeding failed"}],
+                }
+            )
+        )
+        reports.append(report)
+        return subprocess.CompletedProcess(command, returncode, "out\n", "log\n")
+
+    monkeypatch.setattr(hook.subprocess, "run", fake_run)
+
+    run = hook.run_e2e_tests()
+
+    assert run.output == "out\nlog\n"
+    told = ("Outside any test:", "  Error: the seeding failed")
+    assert run.failures == (told if returncode else ())
+    (report,) = reports
+    assert not report.parent.exists()
 
 
 def test_suite_that_never_ran_is_tolerated_but_loud(monkeypatch, capsys):

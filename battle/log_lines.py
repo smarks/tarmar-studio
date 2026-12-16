@@ -42,6 +42,7 @@ from tarmar_engine.classic.options import CATALOG as CLASSIC_CATALOG
 from .magic_rules import loaded_spell
 from .models import Battle, BattleCombatant, BattleEvent
 from .profiles import EVENTS_SO_FAR_KEY
+from .roll_outcomes import mark_outcomes
 from .services import VERDICT_KEYS
 from .wording import words
 
@@ -167,18 +168,13 @@ def _warn_once(message: str, value: str) -> None:
     logger.warning(message, value)
 
 
-def _spell_name(named: str, spell_key: str) -> str | None:
-    """The spell a decision casts, crafts or anchors, or None.
+def spell_name(spell_key: str) -> str | None:
+    """The name of the spell or working a log line's key names, or None.
 
-    A classic cast, an anchor and a craft print it after the option's name;
-    a Tarmar cast carries only its key, named under the loaded canon. A key
-    the canon no longer holds (a battle fought under an earlier one) names
-    nothing, and the line falls back to the option's own name.
+    Named under the loaded canon. A key the canon no longer holds (a battle
+    fought under an earlier one) names nothing, so a line that would name the
+    spell says what it can without it.
     """
-    if named:
-        return named
-    if not spell_key:
-        return None
     try:
         return loaded_spell(spell_key).name
     except KeyError:
@@ -213,6 +209,9 @@ def decision_play_line(
     target_pk = _combatant_id(chosen.get(TARGET_ID_KEY))
     target = names.get(target_pk) if target_pk is not None else None
     option = chosen_option(printed, said.options)
+    # A classic cast, an anchor and a craft print the spell after the
+    # option's name; a Tarmar cast carries only its key.
+    spell_key = str(chosen.get(SPELL_KEY_KEY) or "")
     if option.key is None:
         _warn_once(
             "The battle log has no line for option %r: [battle_log.options] "
@@ -224,9 +223,8 @@ def decision_play_line(
         filling = {
             NAME_PLACEHOLDER: actor,
             TARGET_PLACEHOLDER: target,
-            SPELL_PLACEHOLDER: _spell_name(
-                option.named, str(chosen.get(SPELL_KEY_KEY) or "")
-            ),
+            SPELL_PLACEHOLDER: option.named
+            or (spell_name(spell_key) if spell_key else None),
         }
         used = {
             placeholder
@@ -278,6 +276,54 @@ def _is_turn_marker(event: BattleEvent) -> bool:
     )
 
 
+@dataclass(frozen=True)
+class LogPhase:
+    """One stretch of a turn as the log prints it (tarmar-studio #364)."""
+
+    #: The banner that heads it ("Phase 5: Actions"), or None for lines no
+    #: phase wrote: a Game Master's ruling filed between turns, the battle's
+    #: verdict, and every line of a classic turn, whose engine has no phases.
+    banner: BattleEvent | None
+    #: Its lines, the newest first.
+    lines: list[BattleEvent]
+
+
+def phases_newest_first(events: Sequence[BattleEvent]) -> list[LogPhase]:
+    """One turn's lines as the log prints them: the newest first.
+
+    The phases run from the last to the first, and the lines of each from the
+    last to the first, with the phase's banner still above its own lines, as
+    the heading it is. Every line carries ``played``, its place in the turn as
+    it was played, counted from 1 over the lines (a banner is a heading and
+    has none), so the numbers count down the page and say which came first.
+
+    Only the order shown is made here: the events themselves, and everything
+    else that reads them, stay oldest first.
+
+    Args:
+        events: One turn's events from :func:`readable_log`, in log order.
+
+    Returns:
+        The turn's phases, newest first; none for no events.
+    """
+    phases: list[LogPhase] = []
+    played = 0
+    for event in events:
+        if event.event_type == BattleEvent.PHASE:
+            phases.append(LogPhase(banner=event, lines=[]))
+            continue
+        played += 1
+        event.played = played
+        banner = phases[-1].banner if phases else None
+        strays = banner is not None and (
+            event.phase != banner.phase or _is_verdict(event)
+        )
+        if not phases or strays:
+            phases.append(LogPhase(banner=None, lines=[]))
+        phases[-1].lines.insert(0, event)
+    return phases[::-1]
+
+
 def turn_so_far(battle: Battle) -> list[BattleEvent]:
     """What the turn has done before the pause, as the log shows it (#330).
 
@@ -309,11 +355,13 @@ def readable_log(events: Sequence[BattleEvent]) -> list[BattleEvent]:
 
     Each decision carries ``play_line``. Each phase banner carries
     ``play_line``, its name ("Phase 5: Actions"), and ``working_tail``, the
-    engine's detail after it ("" when it has none). A banner for a phase in
-    which nothing happened is left out, and so is the classic engine's turn
-    marker, which repeats the next turn's heading. The names of the figures
-    aimed at are read once, from the battle of the first decision: every
-    caller hands over one battle's events.
+    engine's detail after it ("" when it has none). Every event carries
+    ``outcome``, the roll's outcome to mark or None
+    (:func:`battle.roll_outcomes.mark_outcomes`, tarmar-studio #363). A banner
+    for a phase in which nothing happened is left out, and so is the classic
+    engine's turn marker, which repeats the next turn's heading. The names of
+    the figures aimed at are read once, from the battle of the first
+    decision: every caller hands over one battle's events.
 
     Args:
         events: One battle's events, in log order.
@@ -333,6 +381,7 @@ def readable_log(events: Sequence[BattleEvent]) -> list[BattleEvent]:
             or _phase_logged_something(events, index)
         )
     ]
+    mark_outcomes(shown)
     for event in shown:
         if event.event_type == BattleEvent.PHASE:
             head, separator, detail = event.message.partition(PHASE_DETAIL_SEPARATOR)

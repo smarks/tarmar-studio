@@ -145,6 +145,10 @@ WINNING_TEAM_KEY = "winner_team"
 STALEMATE_KEY = "stalemate"
 VERDICT_KEYS = (WINNER_KEY, WINNING_TEAM_KEY, STALEMATE_KEY)
 
+#: The payload key of the line that says a Game Master took figures' pools
+#: from their records (:func:`resnapshot_pools`): the figures' row ids.
+RESNAPSHOT_KEY = "resnapshot"
+
 #: How many consecutive full turns may pass hurting nobody — no combatant's
 #: pools lower at the turn's end than at its start, and no death or collapse —
 #: before the battle is declared a stalemate rather than advanced forever
@@ -2443,8 +2447,11 @@ def resnapshot_pools(battle_id: int, *, is_game_master: bool) -> Battle:
     whose move was awaited is asked again at once
     (:func:`_clear_seated_choices`).
 
+    A battle that is over takes nothing: its board is how the fight came out
+    (tarmar-studio #366), and a record healed since would rewrite that.
+
     Raises:
-        ValueError: A player asking, or nothing to take.
+        ValueError: A player asking, a battle that is over, or nothing to take.
     """
     if not is_game_master:
         raise BattleRefusal(refusal_words().services.resnapshot_game_master_only)
@@ -2452,6 +2459,8 @@ def resnapshot_pools(battle_id: int, *, is_game_master: bool) -> Battle:
         battle = Battle.objects.select_for_update().get(pk=battle_id)
         if not battle.state_json:
             raise BattleRefusal(refusal_words().services.not_started)
+        if battle.is_over:
+            raise BattleRefusal(refusal_words().services.battle_over)
         profile = profiles.for_battle(battle)
         state = profile.load(battle.state_json)
         moved = _moved_figures(battle, state)
@@ -2486,7 +2495,7 @@ def resnapshot_pools(battle_id: int, *, is_game_master: bool) -> Battle:
         _clear_seated_choices(
             battle,
             said.pools_taken.format(pools="; ".join(lines)),
-            {"resnapshot": [combatant.pk for combatant, _figure in moved]},
+            {RESNAPSHOT_KEY: [combatant.pk for combatant, _figure in moved]},
         )
         battle.save(update_fields=SEATED_CHOICE_FIELDS)
     return battle

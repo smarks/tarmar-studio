@@ -196,12 +196,7 @@ def _pool_text(pool: dict) -> str:
 
 def combatant_line(combatant: dict) -> str:
     """``name: state; pools`` for one figure of the closing summary."""
-    if not combatant["alive"]:
-        state = "dead"
-    elif not combatant["conscious"]:
-        state = "unconscious"
-    else:
-        state = "standing"
+    state = viewmodel.state_word(combatant["alive"], combatant["conscious"])
     pools = ", ".join(_pool_text(pool) for pool in combatant["pools"])
     wounds = sum(
         max(0, int(pool["maximum"]) - int(pool["current"]))
@@ -284,6 +279,32 @@ def summary_block(battle: Battle) -> str:
     return "\n".join(lines)
 
 
+def party_pools(battle: Battle) -> str:
+    """Each of the party's figures as a finished fight left them, a line each.
+
+    Standing, unconscious or dead, and the pools they have left. The Battle
+    tab shows this beside the battle's own result, which names the winner
+    (tarmar-studio #366); the chat's notice says both.
+
+    Returns:
+        The lines; empty while the battle is still being fought, and for one
+        with nobody of the party in it.
+    """
+    if battle.status not in TERMINAL_STATUSES:
+        return ""
+    from .fight import PARTY_TEAM
+
+    party = sorted(
+        (
+            item
+            for item in profiles.view_of(battle)["combatants"]
+            if item["team"] == PARTY_TEAM
+        ),
+        key=lambda item: item["name"],
+    )
+    return "\n".join(f"{combatant_line(combatant)}." for combatant in party)
+
+
 def fight_verdict(battle: Battle, *, after_restart: bool = False) -> str | None:
     """How a finished session fight ended, for the player (issue #785).
 
@@ -299,19 +320,11 @@ def fight_verdict(battle: Battle, *, after_restart: bool = False) -> str | None:
     """
     if battle.status not in TERMINAL_STATUSES:
         return None
-    from .fight import PARTY_TEAM
-
-    view = profiles.view_of(battle)
-    party = sorted(
-        (item for item in view["combatants"] if item["team"] == PARTY_TEAM),
-        key=lambda item: item["name"],
-    )
     # A notice for an ending after a restart says so (review of #785).
     words = refusal_words().battle_report
     opening = words.after_restart if after_restart else words.fight_over
-    lines = [f"{opening}: {closing_line(battle)}."]
-    lines.extend(f"{combatant_line(combatant)}." for combatant in party)
-    return "\n".join(lines)
+    verdict = f"{opening}: {closing_line(battle)}."
+    return "\n".join(filter(None, (verdict, party_pools(battle))))
 
 
 def ending_of(battle: Battle) -> int | None:

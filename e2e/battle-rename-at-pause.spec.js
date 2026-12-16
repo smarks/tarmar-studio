@@ -166,6 +166,7 @@ test.describe('A rename while the battle waits', () => {
             // No poll reaches the server meanwhile: only the rename's own
             // answer can repaint the page.
             const polls = '**/tarmar/battles/*/state/**';
+            // no abort awaited: nothing below looks for what a failed poll does
             await adminPage.route(polls, (route) => route.abort());
 
             await renameInRoster(adminPage, ai, NEW_NAME);

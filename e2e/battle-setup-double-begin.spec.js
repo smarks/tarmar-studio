@@ -77,6 +77,7 @@ test('a stopped press can be pressed again', async ({ adminPage: page }) => {
     await page.route('**/start/', async (route) => {
         arrived();
         await held;
+        // no abort awaited: the browser has already stopped this navigation
         await route.abort();
     }, { times: 1 });
     await page.locator('.setup-begin').evaluate((button) => button.click());

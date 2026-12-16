@@ -1,16 +1,13 @@
 {% comment %}
-One turn of the event log (#504): its heading and its events. The battle
-page renders one per turn; the endpoints render one per turn their events
-touch, and battle.js appends that section, or moves its events into the
-section already on the page for that turn. The heading is
+One turn of the event log (#504): its heading and its lines, newest first
+(_turn_phases.html, tarmar-studio #364). The battle page renders one per turn,
+the latest at the top; the endpoints render one per turn their events touch,
+and battle.js puts that section in its place, or in place of the section the
+page already holds for that turn. The heading is
 battle.views.turn_heading's: [battle_log]'s turn_heading, or setup_heading
 over the lines filed before the first turn (tarmar-studio #351).
 {% endcomment %}
 <section class="turn-group" data-turn="{{ group.turn }}">
     <h3>{{ group.heading }}</h3>
-    <ol class="turn-events">
-        {% for event in group.events %}
-        {% include "battle/_event.html" %}
-        {% endfor %}
-    </ol>
+    {% include "battle/_turn_phases.html" with phases=group.phases %}
 </section>

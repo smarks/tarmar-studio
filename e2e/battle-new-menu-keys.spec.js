@@ -15,7 +15,7 @@
 const { test, expect } = require('./fixtures');
 const { chosenBy } = require('./rulings');
 const {
-    firstManualTurn, optionRow, chooseOption, secondFigureHolds,
+    asPlayed, firstManualTurn, optionRow, chooseOption, secondFigureHolds,
 } = require('./battle-turn');
 
 /**
@@ -29,7 +29,7 @@ function logHas(lines, text) {
 }
 
 /**
- * The turn's log lines, in order, once the turn has committed.
+ * The turn's log lines, in the order they were played, once the turn has committed.
  *
  * @param {import('@playwright/test').Page} page
  * @returns {Promise<string[]>}
@@ -38,7 +38,8 @@ async function turnOneLines(page) {
     const turnOne = page.locator('.turn-group[data-turn="1"]');
     await expect(turnOne).toBeVisible();
     await expect(page.locator('#battle-turn')).toHaveText('1');
-    return (await turnOne.locator('.battle-event').allTextContents())
+    const lines = await turnOne.locator('.battle-event').allTextContents();
+    return (await asPlayed(turnOne, lines))
         .map((line) => line.replace(/\s+/g, ' ').trim());
 }
 

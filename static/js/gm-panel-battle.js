@@ -452,6 +452,18 @@ if (typeof module !== 'undefined' && module.exports) {
   const NOTICE_LABEL = 'Notice';
 
   /**
+   * Say how the fight left the party, or nothing: while a fight goes on, a
+   * restarted one among them, and after one with nobody of the party in it.
+   * @param {string} lines - a line for each of the party's figures
+   */
+  function showParty(lines) {
+    const party = byId('gm-battle-party');
+    if (!party) return;
+    party.textContent = lines;
+    party.hidden = !lines;
+  }
+
+  /**
    * Show how the fight ended, in the tab and in the chat (issue #785).
    *
    * The server files the notice into the session when the turn that ends
@@ -481,11 +493,7 @@ if (typeof module !== 'undefined' && module.exports) {
         return false;
       }
       if (!data.verdict) return false;
-      const verdict = byId('gm-battle-verdict');
-      if (verdict) {
-        verdict.textContent = data.verdict;
-        verdict.hidden = false;
-      }
+      showParty(data.party);
       const messages = byId('messages');
       const shown = root.document.querySelector(
         `[data-battle-verdict="${String(data.notice)}"]`,
@@ -521,6 +529,7 @@ if (typeof module !== 'undefined' && module.exports) {
     root.document.addEventListener('battle-applied', (event) => {
       const status = event.detail && event.detail.status;
       if (TERMINAL_STATUSES.includes(status)) showVerdict();
+      else showParty('');
     });
     // Delegated from the section, which stays in place when the tab is
     // drawn again around it (issue #89).

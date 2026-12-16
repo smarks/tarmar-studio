@@ -14,6 +14,7 @@
  */
 
 const { test, expect, loginAs } = require('./fixtures');
+const { SERVER_SLACK_MS } = require('./fake-ollama-pauses');
 const { runDjangoShell, readDjangoShell } = require('./django');
 const { specAccount, deleteSpecAccountsScript } = require('./accounts');
 const { freshGmPlayersScript, sessionIdFrom } = require('./gm-session');
@@ -51,7 +52,7 @@ test.describe('GM chat — a turn outlives its page', () => {
         await page.click('#send-btn');
         // The first words are on screen: the server is inside the turn, and
         // the fake model is holding the rest back.
-        await expect(page.locator('.message.assistant')).toContainText('The fake Game Master considers it.');
+        await expect(page.locator('.message.assistant')).toContainText('The fake Game Master considers it.', { timeout: SERVER_SLACK_MS });
     }
 
     test('reloading mid-turn says it is still running, then shows the reply', async ({ page }) => {
@@ -88,7 +89,7 @@ print('SESSION', session.pk)
         await page.goto(`/tarmar/gm/?session=${sessionId}`);
         await page.fill('#user-input', 'I search the crypt slowly');
         await page.click('#send-btn');
-        await expect(page.locator('.message.assistant').last()).toContainText('The fake Game Master considers it.');
+        await expect(page.locator('.message.assistant').last()).toContainText('The fake Game Master considers it.', { timeout: SERVER_SLACK_MS });
 
         // The page comes back while the turn runs; from here on it must not
         // load again: the reply is put in place, not reloaded into view.
@@ -114,7 +115,7 @@ print('SESSION', session.pk)
         await player.goto('/tarmar/gm/');
         await player.fill('#user-input', 'I search the crypt slowly');
         await player.click('#send-btn');
-        await expect(player.locator('.message.assistant')).toContainText('The fake Game Master considers it.');
+        await expect(player.locator('.message.assistant')).toContainText('The fake Game Master considers it.', { timeout: SERVER_SLACK_MS });
 
         await player.close();
         // Long enough for the fake model's pause to end and the turn to save.
@@ -144,7 +145,7 @@ test.describe('GM chat — two blank tabs are two games', () => {
         await first.goto('/tarmar/gm/');
         await first.fill('#user-input', 'I search the crypt slowly');
         await first.click('#send-btn');
-        await expect(first.locator('.message.assistant')).toContainText('The fake Game Master considers it.');
+        await expect(first.locator('.message.assistant')).toContainText('The fake Game Master considers it.', { timeout: SERVER_SLACK_MS });
 
         // A turn with no session yet names no session, so nothing ties it to
         // the page that sent it. This tab used to be handed it: read-only

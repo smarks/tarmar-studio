@@ -21,6 +21,7 @@ item id::
                         "damage": str | null, "str_req": int | null,
                         "throwable": bool, "two_handed": bool,
                         "weapon_class": str (optional),
+                        "length": str (optional),
                         "alt_class": str (optional), "notes": str (optional)},
                   ...},
       "armor": {str: {"name", "category", "cost", "weight",
@@ -54,6 +55,15 @@ What the catalog's values mean, and what else is refused:
   ``armour_tier`` must each be a class or tier the matrix has, which the
   ``characters.E003`` system check makes
   (:func:`characters.combat.validate_catalog_classes`).
+- ``length`` is ``"long"``, ``"medium"`` or ``"short"``
+  (:data:`WEAPON_LENGTHS`): how far the weapon reaches in a melee, for the
+  rule of weapon's length and inside it (tarmar-studio #369). Only a melee
+  weapon has one, which is a weapon with a class that is not one of
+  ``equipment-rules.json``'s ``missile_classes``. A canon may give no length
+  at all, and nothing then changes at the table; one that gives any must give
+  every melee weapon's, so a weapon left out is refused, not taken for a
+  medium one. That check spans the two files, so the ``characters.E003``
+  system check makes it (:func:`validate_weapon_lengths`).
 - ``stops``, ``shield_bonus`` are 0 or more and ``dex_penalty`` is 0 or less.
 - ``movement_restriction`` is ``null`` or a code ``equipment-rules.json``'s
   ``armour_restriction_codes`` gives; that check spans the two files, so the
@@ -148,6 +158,13 @@ CATALOG_GROUPS: tuple[tuple[str, str], ...] = (
     ("shields", "Shields"),
     ("gear", "Gear"),
 )
+
+#: How far a melee weapon reaches, longest first (tarmar-studio #369): the
+#: values ``equipment.json``'s ``length`` takes.
+LONG_WEAPON = "long"
+MEDIUM_WEAPON = "medium"
+SHORT_WEAPON = "short"
+WEAPON_LENGTHS: tuple[str, ...] = (LONG_WEAPON, MEDIUM_WEAPON, SHORT_WEAPON)
 
 ENCUMBRANCE_FIELDS = ("levels",)
 ENCUMBRANCE_LEVEL_FIELDS = (
@@ -258,11 +275,19 @@ class Weapon(CatalogItem):
         two_handed: Whether it takes both hands.
         weapon_class: Its class for the weapon-against-armour matrix, or
             ``None`` for ammunition.
+        length: How far it reaches in a melee, one of
+            :data:`WEAPON_LENGTHS`, or ``None`` for a weapon that is not a
+            melee weapon or a canon that gives no lengths.
         alt_class: A second class it may attack as, or ``None``.
         notes: The pages' note on it, or ``None``.
     """
 
-    OPTIONAL_FIELDS: ClassVar[tuple[str, ...]] = ("weapon_class", "alt_class", "notes")
+    OPTIONAL_FIELDS: ClassVar[tuple[str, ...]] = (
+        "weapon_class",
+        "length",
+        "alt_class",
+        "notes",
+    )
     CATEGORY: ClassVar[str] = "weapons"
 
     subcategory: str
@@ -271,8 +296,16 @@ class Weapon(CatalogItem):
     throwable: bool
     two_handed: bool
     weapon_class: str | None = None
+    length: str | None = None
     alt_class: str | None = None
     notes: str | None = None
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if self.length is not None and self.length not in WEAPON_LENGTHS:
+            raise ValueError(
+                f"length must be one of {list(WEAPON_LENGTHS)}, got {self.length!r}"
+            )
 
 
 @dataclass(frozen=True)
@@ -723,6 +756,7 @@ class _EquipmentCatalogFileReader(RulesFileReader):
             "throwable": self.boolean,
             "two_handed": self.boolean,
             "weapon_class": self.text,
+            "length": self.text,
             "alt_class": self.text,
             "notes": self.text,
             "stops": self.integer,
@@ -957,6 +991,58 @@ def validate_armour_restriction_codes(
             f"{CANON_EQUIPMENT_RULES_FILE_NAME}'s armour_restriction_codes gives "
             f"{sorted(rules.armour_restriction_codes)}"
         )
+
+
+def validate_weapon_lengths(
+    catalog: EquipmentCatalog, rules: EquipmentRules, path: Path
+) -> None:
+    """Refuse a catalog that gives some melee weapons a length and not others.
+
+    A weapon with no length plays as a medium one, so one left out of a canon
+    that gives them would be wrong at the table without a word. A length on a
+    bow or on ammunition is refused too: nothing would read it. Which weapons
+    are missiles is the rules' to say, so neither loader alone can see this.
+    A catalog with no length at all passes: the canon and the code that reads
+    it land separately (tarmar-studio #369).
+    :func:`characters.checks.check_equipment_catalog` calls this, so a refusal
+    is ``characters.E003``.
+
+    Args:
+        catalog: The catalog read from ``path``.
+        rules: The loaded equipment rules.
+        path: The ``equipment.json`` the catalog was read from.
+
+    Raises:
+        EquipmentCatalogError: Some melee weapon has no length while another
+            weapon has one, or a weapon that is not a melee weapon has one.
+    """
+    if all(weapon.length is None for weapon in catalog.weapons.values()):
+        return
+    missing: list[str] = []
+    misplaced: list[str] = []
+    for identifier, weapon in catalog.weapons.items():
+        is_melee = (
+            weapon.weapon_class is not None
+            and weapon.weapon_class not in rules.missile_classes
+        )
+        if is_melee and weapon.length is None:
+            missing.append(f"weapons.{identifier}")
+        elif not is_melee and weapon.length is not None:
+            misplaced.append(f"weapons.{identifier}")
+    problems = []
+    if missing:
+        problems.append(
+            f"{', '.join(missing)} has no length, and a catalog that gives one "
+            "weapon a length gives every melee weapon's"
+        )
+    if misplaced:
+        problems.append(
+            f"{', '.join(misplaced)} has a length and is not a melee weapon: it "
+            f"has no weapon_class, or one of {CANON_EQUIPMENT_RULES_FILE_NAME}'s "
+            f"missile_classes {sorted(rules.missile_classes)}"
+        )
+    if problems:
+        raise EquipmentCatalogError(f"{path}: {'; '.join(problems)}")
 
 
 def validate_missile_classes(

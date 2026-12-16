@@ -1,0 +1,8 @@
+{# What #battle-result holds once the battle is over: battle_result is a battle.battle_result.BattleResult. #}
+<p class="battle-result-headline">{{ battle_result.headline }}</p>
+{% if battle_result.fallen %}
+<ul class="battle-result-fallen">
+    {% for line in battle_result.fallen %}<li>{{ line }}</li>
+    {% endfor %}
+</ul>
+{% endif %}

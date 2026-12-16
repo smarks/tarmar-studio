@@ -151,10 +151,10 @@ test.describe('Battle simulator', () => {
         await createBattleViaSetup(adminPage, { name: battleName, fighters: 2, seed: 99 });
         await expect(adminPage.locator('h1')).toHaveText(battleName);
 
-        // Run a turn, then remember what its first log line said.
+        // Run a turn, then remember what its newest log line said.
         await advanceTurn(adminPage);
         await expect(adminPage.locator('.turn-group[data-turn="1"]')).toBeVisible();
-        const firstLine = await adminPage
+        const newestLine = await adminPage
             .locator('.turn-group[data-turn="1"] .battle-event').first().textContent();
 
         // Restart asks in place — no modal — and Keep the log backs out.
@@ -182,7 +182,7 @@ test.describe('Battle simulator', () => {
         await expect(adminPage.locator('.turn-group[data-turn="1"]')).toBeVisible();
         await expect(
             adminPage.locator('.turn-group[data-turn="1"] .battle-event').first()
-        ).toHaveText(firstLine);
+        ).toHaveText(newestLine);
     });
 
     test('the command bar separates Advance from Restart and All battles', async ({ adminPage }) => {

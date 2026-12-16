@@ -24,7 +24,7 @@
  * other worker's GM turn while this one ran. gm/test_turn_cap.py pins it.
  */
 
-const { test, expect, loginAs } = require('./fixtures');
+const { test, expect, loginAs, POSTS, untilAnswered } = require('./fixtures');
 const { runDjangoShell, readDjangoJson } = require('./django');
 const { specAccount, deleteSpecAccountsScript } = require('./accounts');
 const { finishRunningTurnsScript, freshGmPlayersScript } = require('./gm-session');
@@ -78,7 +78,7 @@ print("refusal " + json.dumps({
             await loginAs(page, player);
             await page.goto('/tarmar/gm/');
             await page.fill('#user-input', message);
-            await page.click('#send-btn');
+            await untilAnswered(page, POSTS.turn, () => page.click('#send-btn'), { expectStatus: 429 });
 
             const notice = page.locator('.notice', { hasText: refusal.words });
             await expect(notice).toBeVisible();

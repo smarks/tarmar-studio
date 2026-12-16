@@ -56,7 +56,7 @@ from reference.rendering import render_model_markdown
 
 from . import roster
 from .attach import attach_refusal
-from .battle_report import fight_verdict, filed_verdict
+from .battle_report import party_pools
 from .character_sheet import CharacterSheet, sheets_for
 from .fight import FightError, fight_in_progress, start_fight
 from .hand_records import latest_hand_edits, may_edit_by_hand
@@ -625,19 +625,6 @@ def _visible_history(session: GMSession) -> list[ChatMessage]:
     return visible
 
 
-def _panel_verdict(session: GMSession | None) -> str | None:
-    """How the session's fight ended, for the Battle pane (issue #785).
-
-    The notice filed for this ending, else the verdict read from the battle:
-    a fight that ended before notices were filed still says how it went.
-    ``None`` while it goes on or when there is none.
-    """
-    if session is None or session.battle is None:
-        return None
-    notice = filed_verdict(session)
-    return str(notice["content"]) if notice else fight_verdict(session.battle)
-
-
 def _battle_panel_context(
     user: AbstractBaseUser | AnonymousUser, session: GMSession | None
 ) -> dict[str, object]:
@@ -655,15 +642,15 @@ def _battle_panel_context(
             opened without one.
 
     Returns:
-        The battle, how it ended, whether it is still on, and the arena's
+        The battle, how it left the party, whether it is still on, and the arena's
         own context when there is a battle.
     """
     battle = session.battle if session is not None else None
     return {
         "panel_battle": battle,
-        # How it ended, once it has (issue #785): the notice filed for this
-        # ending, so the pane says what the chat says.
-        "panel_verdict": _panel_verdict(session),
+        # How it left the party, once it has ended (issue #785); who won is
+        # the arena's own result (tarmar-studio #366).
+        "panel_party": party_pools(battle) if battle is not None else "",
         "battle_live": session is not None and fight_in_progress(session),
         **(
             arena_context(battle, Actor.for_user_or_guest(user, ""))

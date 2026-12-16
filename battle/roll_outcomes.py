@@ -1,0 +1,300 @@
+"""Which rolls of the battle log succeeded, and who won initiative (#363).
+
+A roll somebody can win or lose ends in its outcome word: "... = 11 vs INT 9
+(need 9 or less) — failure". The log prints that word green and bold where
+the roll succeeded for the figure that made it, red and bold where it failed
+(``battle/_event.html``); the word stays, so colour is never the only signal.
+A roll nobody wins or loses (damage, the fumble table, healing, a working's
+magnitude) is left plain. The lines that say what a blow, a grapple, a cast or
+a completed working came to are marked as their rolls are, so a reader who has
+switched the dice off still sees it.
+
+The outcome is read from the event's stored payload, never from its sentence:
+``purpose`` says what the roll was for and ``outcome`` how it came out, as the
+Tarmar engine's ``emit_roll`` writes them, and a cast's line says whether it
+succeeded in ``success``. Where the sentence prints the outcome decides only
+which word is coloured, never whether it is green or red. An event without them
+is plain, so a roll saved before outcomes were stored stays as it was, and so
+does every line of a classic battle: the classic engine hands over text alone
+(tarmar-studio #371). Nothing here asks which rules profile wrote an event, so
+a classic line that comes to carry the two keys is marked like any other. Its
+sentence need not end in the word; where it does not, the word follows it.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+
+from .models import BattleEvent
+from .true_magic_narration import WORKING
+from .wording import words
+
+#: The payload keys an outcome is read from: what a roll was for, how it came
+#: out and its total, as the engine's ``emit_roll`` writes them; on the line
+#: that says what a blow did, the number of the attack roll behind it; on the
+#: line of a cast or a completed working, whether it succeeded, and that it was
+#: a working; and on the "Movement order" line, the figures in the order they
+#: move.
+PURPOSE_KEY = "purpose"
+OUTCOME_KEY = "outcome"
+TOTAL_KEY = "total"
+ATTACK_ROLL_KEY = "attack_roll"
+CAST_SUCCEEDED_KEY = "success"
+ORDER_KEY = "order"
+
+#: The purposes of the rolls this module names.
+ATTACK_PURPOSE = "attack"
+INITIATIVE_PURPOSE = "initiative"
+
+#: The outcome of a roll that kept hold of something: a grapple, a pushed
+#: spell, a craft through a hit, a debt, an anchored Runaway.
+HELD = "held"
+
+#: What stands between a sentence and the outcome after it: on a roll, and on
+#: the line that says what a blow did ("... vs TN 14): hit").
+ROLL_SEPARATOR = " — "
+BLOW_SEPARATOR = ": "
+
+#: For each purpose whose roll succeeds or fails, the outcomes that are a
+#: success for the figure that rolled. Any other outcome of that purpose is a
+#: failure: a control roll's and a concentration roll's failures are named by
+#: the canon ("Minor deviation", "Runaway"), so they cannot be listed. A
+#: purpose missing here is a roll nobody wins or loses. The words are the
+#: engine's, in ``tarmar_engine.engine`` and ``tarmar_rules.combat``.
+WINNING_OUTCOMES: Mapping[str, frozenset[str]] = {
+    ATTACK_PURPOSE: frozenset({"hit", "critical", "severe critical"}),
+    "confirm": frozenset({"severe critical confirmed"}),
+    "grapple attempt": frozenset({HELD, "natural 20, the hold takes"}),
+    "escape": frozenset({"struggles free", "breaks away"}),
+    "retreat save": frozenset({"keeps their feet"}),
+    "survival": frozenset({"clings to life"}),
+    "draw dagger": frozenset({"draws it"}),
+    "casting": frozenset({"success"}),
+    "spell aim": frozenset({"on target"}),
+    "control": frozenset({HELD}),
+    "concentration": frozenset({HELD}),
+    "debt": frozenset({HELD}),
+    "anchor": frozenset({HELD}),
+    "counter": frozenset({"gets through", "counters"}),
+}
+
+#: The engine's word for how a cast came out, by whether it succeeded: its
+#: casting roll's outcome, and what its cast line says.
+CAST_WORDS: Mapping[bool, str] = {True: "success", False: "failure"}
+
+#: The verb of the engine's grapple lines that says how each stored outcome
+#: came out. A grapple's line says it in prose ("Wulf fails to grapple Sara"),
+#: and stores the outcome of the attempt's roll under a blow's words.
+GRAPPLE_VERBS: Mapping[str, str] = {
+    "critical grapple": "grapples",
+    "hit": "holds",
+    "miss": "fails",
+    "fumble": "fumbles",
+}
+
+#: The outcomes of a grapple that take hold.
+GRAPPLES_HELD = frozenset({"critical grapple", "hit"})
+
+
+@dataclass(frozen=True)
+class MarkedOutcome:
+    """A log line split at its outcome word, for the word to be marked."""
+
+    #: The line up to the word.
+    before: str
+    #: The outcome word, the only part that is coloured.
+    word: str
+    #: Whether the roll succeeded for the figure that made it.
+    won: bool
+    #: What the line says after the word.
+    after: str = ""
+
+
+def _judged(message: str, separator: str, outcome: str, purpose: str) -> MarkedOutcome:
+    """``message`` split at ``outcome``, judged as a roll for ``purpose``.
+
+    Args:
+        message: The line.
+        separator: What stands before the outcome where the line does not
+            already end in it.
+        outcome: The stored outcome.
+        purpose: A key of :data:`WINNING_OUTCOMES`.
+    """
+    sentence = message.removesuffix(f"{separator}{outcome}")
+    return MarkedOutcome(
+        before=f"{sentence}{separator}",
+        word=outcome,
+        won=outcome in WINNING_OUTCOMES[purpose],
+    )
+
+
+def _places(message: str, word: str, start: int = 0) -> list[int]:
+    """Where ``word`` stands by itself in ``message``, from ``start`` on."""
+    pattern = re.compile(rf"\b{re.escape(word)}\b")
+    return [place.start() for place in pattern.finditer(message, start)]
+
+
+def _split_at(message: str, place: int, word: str, won: bool) -> MarkedOutcome:
+    """``message`` split at the ``word`` that stands at ``place``."""
+    return MarkedOutcome(message[:place], word, won, message[place + len(word) :])
+
+
+def _added(message: str, word: str, won: bool) -> MarkedOutcome:
+    """``message`` followed by ``word``, for a sentence that does not hold it."""
+    return MarkedOutcome(f"{message}{ROLL_SEPARATOR}", word, won)
+
+
+def _grapple_outcome(event: BattleEvent, outcome: str) -> MarkedOutcome:
+    """A grapple's line split at its verb.
+
+    The verb is the first after the name of the figure that grappled, which
+    opens the line: the other's name follows it, and either name may hold the
+    same word ("Wulf grapples and holds Who holds").
+    """
+    verb = GRAPPLE_VERBS[outcome]
+    won = outcome in GRAPPLES_HELD
+    named = len(event.actor) if event.message.startswith(event.actor) else 0
+    places = _places(event.message, verb, named)
+    if not places:
+        return _added(event.message, verb, won)
+    return _split_at(event.message, places[0], verb, won)
+
+
+def _cast_outcome(message: str, payload: Mapping[str, object]) -> MarkedOutcome:
+    """A cast's line, or a completed working's, split at its outcome.
+
+    A cast's is the engine's line and its word. A working's is this app's
+    (``battle.true_magic_narration``), whose words are configured beside its
+    sentences; one stored before those were written is still the engine's.
+    The last place the word stands is the one marked, since a figure's and a
+    spell's names come before it. A line that holds none of the words (a
+    sentence reworded since) takes the likeliest after it.
+    """
+    succeeded = bool(payload[CAST_SUCCEEDED_KEY])
+    spoken = [CAST_WORDS[succeeded]]
+    if payload.get(WORKING):
+        said = words().true_magic_log
+        spoken.insert(0, said.completed_word if succeeded else said.failed_word)
+    for word in spoken:
+        places = _places(message, word)
+        if places:
+            return _split_at(message, places[-1], word, succeeded)
+    return _added(message, spoken[0], succeeded)
+
+
+def marked_outcome(event: BattleEvent) -> MarkedOutcome | None:
+    """The outcome ``event`` carries, or None for a line with none to mark.
+
+    A roll's line carries one, and so do the lines that say what came of it
+    and stay on screen while the dice are hidden: what a blow did ("Wulf
+    attacks Sara with Saber ...: hit"), what a grapple did ("Wulf fails to
+    grapple Sara"), and how a cast or a completed working came out.
+
+    Args:
+        event: The event, saved or not.
+
+    Returns:
+        The line split at its outcome word; None where the payload holds no
+        outcome, or the roll is one nobody wins or loses.
+    """
+    payload = event.payload or {}
+    if (
+        event.event_type == BattleEvent.ACTION
+        and payload.get(CAST_SUCCEEDED_KEY) is not None
+    ):
+        return _cast_outcome(event.message, payload)
+    outcome = payload.get(OUTCOME_KEY)
+    if not outcome:
+        return None
+    if payload.get(PURPOSE_KEY) in WINNING_OUTCOMES:
+        return _judged(event.message, ROLL_SEPARATOR, outcome, payload[PURPOSE_KEY])
+    if ATTACK_ROLL_KEY not in payload:
+        return None
+    if event.message.endswith(f"{BLOW_SEPARATOR}{outcome}"):
+        return _judged(event.message, BLOW_SEPARATOR, outcome, ATTACK_PURPOSE)
+    if outcome in GRAPPLE_VERBS:
+        return _grapple_outcome(event, outcome)
+    return None
+
+
+def initiative_rolls(events: Sequence[BattleEvent], index: int) -> dict[int, int]:
+    """Whose each initiative roll of a turn is, given the line of its order.
+
+    ``events[index]`` is the engine's "Movement order" line, which stores the
+    figures' ids in the order they move. The rolls just before it name their
+    figures only by the name each had then, which a rename can leave behind,
+    so they are matched by place: the engine rolls for the figures in the
+    order they were seated, which is the order of their ids. The match is
+    checked against the totals: down the movement order they may never rise.
+
+    Args:
+        events: One battle's events, in the order they were logged.
+        index: The place of a line that stores a movement order.
+
+    Returns:
+        Each figure's id with its roll's place in ``events``, in the order
+        they move; empty where the order or a roll's total is not there, or
+        the rolls are not all there or do not bear the order out.
+    """
+    order = events[index].payload[ORDER_KEY]
+    if not order:
+        return {}
+    first = index - len(order)
+    if first < 0:
+        return {}
+    rolls = events[first:index]
+    if any(
+        roll.turn != events[index].turn
+        or (roll.payload or {}).get(PURPOSE_KEY) != INITIATIVE_PURPOSE
+        for roll in rolls
+    ):
+        return {}
+    seated = sorted(order)
+    totals = [rolls[seated.index(figure)].payload.get(TOTAL_KEY) for figure in order]
+    if None in totals or totals != sorted(totals, reverse=True):
+        return {}
+    return {figure: first + seated.index(figure) for figure in order}
+
+
+def initiative_winner(events: Sequence[BattleEvent], index: int) -> int | None:
+    """Where the initiative roll that won is, given the line of its order.
+
+    The first to move won, whatever broke a tie (the higher adjusted DEX,
+    then the lower id).
+
+    Args:
+        events: One battle's events, in the order they were logged.
+        index: The place of a line that stores a movement order.
+
+    Returns:
+        The winning roll's place in ``events``; None where one figure rolled
+        alone, or :func:`initiative_rolls` cannot tell whose the rolls are.
+    """
+    rolls = initiative_rolls(events, index)
+    return next(iter(rolls.values())) if len(rolls) > 1 else None
+
+
+def mark_outcomes(events: Sequence[BattleEvent]) -> None:
+    """Give every event its ``outcome``, for ``battle/_event.html`` to mark.
+
+    ``event.outcome`` is :func:`marked_outcome`'s answer, and on the roll that
+    won initiative the configured words for winning it, so the line agrees
+    with the "Movement order" line after it.
+
+    Args:
+        events: One battle's events, in the order they were logged.
+    """
+    for event in events:
+        event.outcome = marked_outcome(event)
+    for index, event in enumerate(events):
+        if ORDER_KEY not in (event.payload or {}):
+            continue
+        winner = initiative_winner(events, index)
+        if winner is not None:
+            events[winner].outcome = MarkedOutcome(
+                before=f"{events[winner].message}{ROLL_SEPARATOR}",
+                word=words().battle_log.initiative_won,
+                won=True,
+            )

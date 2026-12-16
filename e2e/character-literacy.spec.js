@@ -343,7 +343,7 @@ test.describe('Literacy row (#740, #741)', () => {
         // no answer awaited: the route answers this save itself, with a refusal
         await name.blur();
         await page.locator('#roll-literacy-btn').click();
-        answerTheSave();
+        await untilAnswered(page, POSTS.fieldSave, async () => answerTheSave(), { expectStatus: 400 });
 
         // Said where the sheet says every refusal, and it stays.
         await expect(page.locator('#notice-region .notice-text', { hasText: notSent })).toBeVisible();

@@ -20,6 +20,7 @@ const {
 } = require('./fixtures');
 const { uniqueStamp } = require('./unique-name');
 const { battleLineParts, battleWord } = require('./rulings');
+const { expectOver } = require('./battle-turn');
 
 /** ``text`` with its first letter capitalised, as Django's capfirst does. */
 const capitalised = (text) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -150,6 +151,6 @@ test.describe('Battle teams', () => {
         for (const part of battleLineParts('services', 'team_victorious')) {
             await expect(log).toContainText(part);
         }
-        await expect(adminPage.locator('#advance-turn')).toBeDisabled();
+        await expectOver(adminPage);
     });
 });
