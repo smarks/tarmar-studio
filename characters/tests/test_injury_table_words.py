@@ -1,9 +1,11 @@
-"""The sheet and its export say which rolls being hurt counts against (#372).
+"""The sheet, its export and the Games Master's prompt say which rolls being hurt
+counts against (#372).
 
 Spencer ruled on 2026-12-15 that the injury table's penalty is not on every
 roll, and injury-thresholds-death.md lists which. The sheet, its help and its
 export say it in short, in ``config/characters-refusals.toml``'s
-``[injury_table]`` words; these tests hold the short form to the page's list.
+``[injury_table]`` words, and the prompt in its own
+(``gm.engine.render_injury_rolls``); these tests hold both to the page's list.
 """
 
 import re
@@ -14,8 +16,10 @@ from django.template.loader import render_to_string
 from django.test import SimpleTestCase
 from django.urls import reverse
 
+from battle.tests.magic_fixtures import DEFAULT_MAGIC_RULES
 from characters.help_text import help_text, injury_table_words
 from characters.models import Character, CurrentCondition, PoolReading
+from gm.engine import render_injury_rolls
 
 PAGE = (
     Path(settings.BASE_DIR)
@@ -27,7 +31,10 @@ SAID_AS = {
     "Initiative": ("initiative",),
     "An attack, and the roll to confirm a critical": ("attacks",),
     "A grapple attempt": ("grapples",),
-    "Breaking free of a hold, or disengaging from hand-to-hand": ("breaking free",),
+    "Breaking free of a hold, or disengaging from hand-to-hand": (
+        "breaking free of a hold",
+        "disengaging from it",
+    ),
     "Drawing a dagger in hand-to-hand": ("drawing a dagger in hand-to-hand",),
     "Casting a spell, and aiming it": ("casting", "aiming"),
     "The Anchor Roll, to regain control of a Runaway": ("Anchor Roll",),
@@ -69,14 +76,18 @@ class InjuryTableWordsTest(SimpleTestCase):
         self.assertEqual(set(page_list()), set(SAID_AS))
 
     def test_each_roll_is_on_the_side_the_page_puts_it(self):
-        counted, not_counted = injury_table_words().counts_against.split(TURN)
-        for roll, answer in page_list().items():
-            side = counted if answer == "Yes" else not_counted
-            other = not_counted if answer == "Yes" else counted
-            for phrase in SAID_AS[roll]:
-                with self.subTest(roll=roll, phrase=phrase):
-                    self.assertIn(phrase, side)
-                    self.assertNotIn(phrase, other)
+        for source, short_form in (
+            ("the sheet", injury_table_words().counts_against),
+            ("the prompt", render_injury_rolls(DEFAULT_MAGIC_RULES.runaway)),
+        ):
+            counted, not_counted = short_form.split(TURN)
+            for roll, answer in page_list().items():
+                side = counted if answer == "Yes" else not_counted
+                other = not_counted if answer == "Yes" else counted
+                for phrase in SAID_AS[roll]:
+                    with self.subTest(source, roll=roll, phrase=phrase):
+                        self.assertIn(phrase, side)
+                        self.assertNotIn(phrase, other)
 
     def test_the_readout_lists_the_rolls_and_links_the_page(self):
         character = Character()

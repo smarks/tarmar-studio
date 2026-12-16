@@ -122,7 +122,10 @@ DEFAULT_GM_FORMAT_REFUSAL_SECONDS = 3600
 #: tokens from Ollama -- the four-characters-per-token estimate runs about 6%
 #: under the model's tokenizer. The longest of the four prompts (a DM consulting
 #: the aide) estimates at 11,985 tokens under the Tarmar canon and 11,124 under
-#: the default one: 73% of the ceiling at 65,536.
+#: the default one: 73% of the ceiling at 65,536. With Spencer's rulings of
+#: 2026-12-15 in it (#365, #368, #369, #372), the longest estimates at 14,100
+#: tokens under the Tarmar canon, 86% of the ceiling, and 13,145 under the
+#: default one; nothing was measured on the model that day.
 SYSTEM_PROMPT_CONTEXT_SHARE = 0.25
 
 

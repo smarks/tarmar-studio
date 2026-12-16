@@ -657,7 +657,7 @@ minus_two_row = "{penalty} to most rolls from"
 # Which rolls, in short, under the table. A drift test holds it to the list on
 # injury-thresholds-death.md: each roll that counts before "It doesn't count",
 # each that doesn't after.
-counts_against = "Being hurt counts against initiative, attacks, grapples and breaking free, drawing a dagger in hand-to-hand, casting and aiming spells, the Anchor Roll, keeping your feet when pushed, and skill and attribute checks. It doesn't count against damage, healing, the 1d6 on a fumble, the 1d6 for which way a missed Ball goes or a survival save."
+counts_against = "Being hurt counts against initiative, attacks, grapples, breaking free of a hold, drawing a dagger in hand-to-hand or disengaging from it, casting and aiming spells, the Anchor Roll, keeping your feet when pushed, and skill and attribute checks. It doesn't count against damage, healing, the 1d6 on a fumble, the 1d6 for which way a missed Ball goes or a survival save."
 rules_link = "Read the full rules for injuries"
 
 # characters.models' words (issue #157): why a one-roll record is refused,

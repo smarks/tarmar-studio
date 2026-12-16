@@ -12,6 +12,7 @@ or a missing one, and that the default canon's section keeps to the public
 rules and the headings every magic section has.
 """
 
+import re
 import tempfile
 from pathlib import Path
 from unittest import skipUnless
@@ -36,8 +37,8 @@ from .engine import (
     assemble_magic_section,
     checked_magic_section,
     load_magic_section,
+    render_runaway,
     render_true_magic,
-    section_core,
     section_magic,
     system_prompt,
 )
@@ -60,8 +61,9 @@ from .turn_record import prompt_hash
 # 04e9d3d6fe119fc75cd82dc0dbe38ae7b3a4529cb833decf8cca5c41d5d4a7c6: changed by #208.
 # f455cd147a9cf12ce349244c19b00611135cc05e27e8bcc9980cec879b784183: changed by #196.
 # d96f244d11d1a86f2b316b0c63642588811511bdd5f6aab5d1c131db19f5d281: changed by #221.
+# eb7ea264a4b4000d1c34c51ddf47c7e8bc7e94b1c906f1be4c6b618f572bef1f: changed by #372.
 TARMAR_MAGIC_SECTION_HASH = (
-    "eb7ea264a4b4000d1c34c51ddf47c7e8bc7e94b1c906f1be4c6b618f572bef1f"
+    "d3a2b4b5be385f3ba77950d4ba8f21a564baaae2cf279f01c94a9d3281923d99"
 )
 
 #: The canon's expectations key for the words the Tarmar prompt must carry,
@@ -111,11 +113,16 @@ class TarmarMagicSectionTest(SimpleTestCase):
         )
 
     @skip_unless_canon_expects(MAGIC_PROMPT_PINS)
-    def test_the_core_section_names_both_anchor_rolls(self) -> None:
-        """#150: the caster anchors on WIS, a third-party mage on INT."""
-        self.assertIn(
-            CANON_EXPECTATIONS[MAGIC_PROMPT_PINS]["anchor_rolls"], section_core()
-        )
+    def test_the_runaway_names_both_anchor_rolls(self) -> None:
+        """#150: the caster anchors on one attribute, a third-party mage on
+        another. The core section said both too until #372; the Runaway's body
+        alone does now, so the pinned sentence's two rolls are looked for there."""
+        pinned = CANON_EXPECTATIONS[MAGIC_PROMPT_PINS]["anchor_rolls"]
+        rolls = re.findall(r"\d+d\d+ ≤ [A-Z]{3}", pinned)
+        self.assertEqual(len(rolls), 2, pinned)
+        runaway = render_runaway(magic_rules())
+        self.assertIn(f"the conscious caster rolls {rolls[0]} each turn", runaway)
+        self.assertIn(f"and rolling {rolls[1]} —", runaway)
 
 
 class MagicSectionFromCanonTest(SimpleTestCase):
@@ -349,6 +356,13 @@ class DefaultCanonMagicSectionTest(SimpleTestCase):
             with self.subTest(heading=heading):
                 self.assertIn(f".\n\n{heading}\n", self.section)
         self.assertNotIn("\n\n\n", self.section)
+
+    def test_mastery_never_lowers_the_mana_cost(self) -> None:
+        """Spencer's ruling D7 (#372): the section once gave levels 4 and 5 a
+        reduced cost, and a spell costs its level whatever its caster's."""
+        section = load_magic_section(DEFAULT_MAGIC_PROMPT_FILE)
+        self.assertIn("Mastery never lowers the mana cost.", section)
+        self.assertNotIn("reduced", section)
 
     @skip_unless_canon_expects("gm_side_magic_phrases")
     def test_it_states_none_of_the_tarmar_canons_gm_side_numbers(self) -> None:

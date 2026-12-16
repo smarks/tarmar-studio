@@ -129,7 +129,7 @@ MODELS_STILL_WRITING = frozenset(
         "pools_text",
         "save",
         "shield_idle_reason",
-        "state_saying",
+        "state",
         "status",
         "status_css_class",
         "total_equipment_weight",

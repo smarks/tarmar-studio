@@ -30,6 +30,7 @@ from tarmar_engine.magic import (
     RunawayRules,
     SpellEffectKind,
 )
+from tarmar_engine.spells import SPELLS, BurstRules, MissBand
 
 from battle.magic_rules import SchoolTable, load_magic_schools, magic_schools
 from battle.tests.magic_fixtures import (
@@ -105,21 +106,32 @@ from .turn_engine.policy import TurnPolicy
 #: is apart, and a DISENGAGE chosen
 #: before an enemy came into hand-to-hand is made as leaving it; with those
 #: words taken out it hashes to 55e1e0be..., the rulings 1 to 15 text.
+#: ``section_core``, ``section_combat`` and ``section_equipment`` changed for
+#: Spencer's rulings of 2026-12-15 (#372; before: 2cea56ec..., 280de57f... and
+#: 1a609457...): which rolls being hurt counts against, the free turn to face a
+#: target, a fumble with no weapon, a Dodge against an aimed spell,
+#: hand-to-hand from one's own hex, a thrown weapon's one class, and what
+#: takes both hands and leaves a shield nothing. They changed again for the
+#: rules that release brings (before: 48d8e6e7..., fc15dea1... and
+#: 8b963598...): a healed figure waking; aiming at any hex, the Ball's burst,
+#: Heal and Shield on a friend (#365, #368); weapon lengths and stepping
+#: inside (#369); Weapon Parry, a held figure's defences and no forced retreat
+#: after a grapple (#372).
 DEFAULT_SECTION_HASHES: dict[Callable[[], str], str] = {
     engine.section_core: (
-        "2cea56ec9584a4cda1b4e30c7ca7c618f257432acf4e3026280e36768a88228b"
+        "a6344dc31865552dbe4b18d89605d5e3bd3f21c3902ccbaa810f5b086106bcd1"
     ),
     engine.section_character_creation: (
-        "092d60e285794d1a4d3ae9b0d3972d83f0327f88956a4c88df4398530dbd8cb9"
+        "3597341f310fc1eac85daef42bc90064556040b5f41f5fe406155699cb91c5c8"
     ),
     engine.section_combat: (
-        "280de57fa00d81d589256d7191f6bc819e8781a33765bd2a403c2459f315a60d"
+        "c796c073cfe3daea6641f93aea6291e11064cd13b8a92cae4070f763069e573f"
     ),
     engine.section_equipment: (
-        "1a60945721413e392fc7958d32bf4ca0644bd722ce59b348660b8f94e806fa5f"
+        "dea45c0e0949a551badeea9370bac65848c1e34747f7cdae6f9436b890f03b0a"
     ),
     engine.section_plan_schema: (
-        "6079ce1926fe063cb347da2bba480195067841c2d2fe1f67bbb9c636f39105ad"
+        "07b06160ebbe0931f96d1ed666a89cc6cb8d0a28383750f5747baa9243f9364d"
     ),
     engine.section_dm_authority: (
         "a5db0207d8e5a666d5c34d9b82aaff6993d29539f3a467fefc8f6e6f54d2ce0b"
@@ -508,14 +520,76 @@ class DefaultCanonTextTest(SimpleTestCase):
             with self.subTest(heading=heading):
                 self.assertEqual(magic_body(heading), body)
 
-    def test_the_core_section_names_both_anchor_rolls(self) -> None:
-        """#150: the caster's Anchor roll is WIS and a helper's INT, not WIS."""
+    def test_the_anchor_rolls_are_said_once_where_the_runaway_is(self) -> None:
+        """#150: the caster's Anchor roll is WIS and a helper's INT, not WIS. The
+        core section said them too until #372; the Runaway's own section does."""
+        runaway = magic_body(RUNAWAY)
+        self.assertIn("the conscious caster rolls 3d6 ≤ WIS", runaway)
+        self.assertIn("rolling 2d10 ≤ INT", runaway)
+        self.assertNotIn("During a Runaway", engine.section_core())
+
+    def test_the_rulings_of_372_are_said_as_the_pages_say_them(self) -> None:
+        """What the prompt said otherwise, or not at all, until #372."""
+        combat = engine.section_combat()
+        for sentence in (
+            "turning to face your target is free.",
+            "with no weapon in hand, or for a beast, off-balance on any number (a "
+            "grapple attempt: prone on 4-5).\n",
+            "spells you don't aim reach your own hex, adjacent hexes or any hex in "
+            "front",
+            "Hand-to-hand is with an enemy beside you, each in its own hex, until "
+            "anything moves you apart.",
+            "A figure may enter it if the enemy has a back to the wall",
+            "such as a bow), as its action and with no attack, keeping its weapon: "
+            "the enemy makes a free attack first",
+            "To enter or grapple (ATTEMPT HTH), to CHARGE ATTACK (HTH), which is a strike and "
+            "not a grapple, or to strike at +4 once inside, a figure holding a "
+            "medium or long weapon drops it, free, the same turn.",
+            "That attack is an ordinary melee attack (no −4, no +4) even from an "
+            "enemy in hand-to-hand with another figure",
+            "The spells Missile 1d6, Ball 2d6, Bolt 3d6: to Fatigue, less each target's stops.",
+            "everyone in that hex takes it, friends and the caster too, and "
+            "everyone in the hexes around it takes 1/2, rounded down. If the aim "
+            "roll misses by 1-3, it lands 1 hex away; by 4-6, 2 hexes; by 7 or "
+            "more, 3 hexes. Roll 1d6 for the direction: 1 east, 2 north-east, 3 "
+            "north-west, 4 west, 5 south-west, 6 south-east.",
+            "The spells Fatigue 1d6+1 to Fatigue, Wound 1d6 to Body: no aim roll, and armour is no "
+            "help. These and True Magic workings go at a figure, never at a hex.",
+            "A Missile or Bolt that misses strikes nobody.",
+            "if the friend has died or moved away by then, the action is lost but no "
+            "mana is spent. Heal: 1d6 Fatigue, and 1 Body too on a casting roll that "
+            "is strong or better.",
+            "Casting in hand-to-hand drops a weapon too",
+            "a DISENGAGE becomes leaving hand-to-hand, and a weapon you chose to "
+            "ready, change or pick up is still readied.",
+            "A figure held in a grapple may only struggle free (4d6 ≤ DEX), strike "
+            "back (with a short weapon, or dropping another, free, and bare-handed), "
+            "hold still, or cast a spell that needs no gestures and no words.",
+            "Raising it to level N costs N skill points, N(N+1)/2 in total.",
+            "on a friend it ends at once if its caster falls.",
+        ):
+            with self.subTest(sentence=sentence):
+                self.assertIn(sentence, combat)
+        core = engine.section_core()
+        for sentence in (
+            "breaking free of a hold, drawing a dagger in hand-to-hand or "
+            "disengaging from it, casting",
+            "- 0: unconscious. Healing wakes the figure once Fatigue and Body are "
+            "both above 0, unless a Runaway emptied its mana and it is still at 0. "
+            "It wakes prone and acts from the next turn\n",
+        ):
+            with self.subTest(sentence=sentence):
+                self.assertIn(sentence, core)
+
+    def test_a_weapons_length_is_said_only_when_it_is_not_medium(self) -> None:
+        """#369: most melee weapons are medium, so the list says so once."""
+        equipment = engine.section_equipment()
+        self.assertIn("Dagger 1d6−1 (—, Piercing, short, may be thrown)", equipment)
+        self.assertIn("Javelin 1d6−1 (9, Thrusting, may be thrown;", equipment)
+        self.assertNotIn("ing, medium", equipment)
         self.assertIn(
-            "survival saves. During a Runaway the caster's Anchor roll is 3d6 ≤ WIS "
-            "and a third-party mage's is 2d10 ≤ INT.\n",
-            engine.section_core(),
+            " No length given: medium, or none for a missile weapon.", equipment
         )
-        self.assertNotIn("Anchor rolls during Runaway", engine.section_core())
 
     def test_the_plan_calls_rules_line_is_the_pinned_text(self) -> None:
         self.assertEqual(
@@ -579,14 +653,14 @@ class InventedRulesTest(SimpleTestCase):
     def test_the_creation_section_states_the_dice_age_and_tracks(self) -> None:
         creation = engine.section_character_creation()
         for sentence in (
-            "1. Core Attributes (4d4 each or 50 points). ",
+            "1. Core Attributes. Rolled attributes are rolled for the player",
             "2. The 1d8+1 Fatigue roll is made as the character is made",
             "Provenance (Nobility 1-20%, Merchant 21-50%, Commoner 51-100%)",
             "rolled once on 2d10 for the player",
             "bought a year at a time from age 14: each year",
-            "### Experience Tracks\nSailor (300 XP/year), Smith (400 XP/year) — "
-            "each with different survival thresholds, money/year, and its own "
-            "20-entry skill list.",
+            "### Experience Tracks\nSailor (300 XP/year), Smith (400 XP/year). "
+            "Each has its own survival target, pay (a rate times skill level) and "
+            "20-entry skill list. Rolling a skill you already have",
         ):
             with self.subTest(sentence=sentence):
                 self.assertIn(sentence, creation)
@@ -612,13 +686,9 @@ class InventedRulesTest(SimpleTestCase):
         with seated_skill_rules(one_leads):
             self.assertNotIn("lead most tracks", engine.section_character_creation())
 
-    def test_the_combat_section_states_the_dice_shields_and_loads(self) -> None:
+    def test_the_combat_section_states_the_loads(self) -> None:
         combat = engine.section_combat()
         for sentence in (
-            "skill checks roll 3d4 + attribute modifier + skill level",
-            "difficulty; attribute checks roll 2d8 ≤ attribute; saves and spells "
-            "3d6 ≤ attribute.)\n",
-            "+ shield (+2 buckler) + defender dodge",
             "Free: up to STR (no penalty). Laden: to STR×3.5 (−2, no Dash). "
             "Crushed: over STR×3.5 (−1, Amble only, 2 hex max).\n",
         ):
@@ -629,12 +699,13 @@ class InventedRulesTest(SimpleTestCase):
         with seated_equipment_catalog(UNLIKE_THE_DEFAULT_CATALOG):
             equipment = engine.section_equipment()
         for sentence in (
-            "### Weapons (damage; minimum STR; class; notes)\n"
-            "Glaive 2d4+1 (9, Flexible / Snare or Piercing; Reach.). In a missile "
-            "weapon's notes, a number with no attribute named is adjDEX.\n",
+            "### Weapons (damage; minimum STR; class; length; notes)\n"
+            "Glaive 2d4+1 (9, Flexible / Snare, both hands; Reach.). In a "
+            "missile weapon's notes, a number with no attribute named is adjDEX.\n",
             "### Armor and Shields (stops; DEX penalty)\n"
             "None: Quilt stops 7 (−6 DEX, cannot Dash); Silk stops 8 (0 DEX). "
-            "Buckler stops 4 (−3 DEX, +5 TN).\n",
+            "Buckler stops 4 (−3 DEX, +5 TN). Beside a weapon that takes both "
+            "hands a shield gives no TN and no stops, and costs no DEX.\n",
         ):
             with self.subTest(sentence=sentence):
                 self.assertIn(sentence, equipment)
@@ -896,30 +967,6 @@ class InventedRulesTest(SimpleTestCase):
             "push's bonus). Fail by 5-8: Fizzle (spell fails). Fail by 9+: Wild "
             "surge, a Runaway (spell fails). Natural 2 or 16: always Wild surge, a "
             "Runaway.",
-        )
-
-    def test_the_core_section_takes_the_anchor_rolls_from_the_rules(self) -> None:
-        with seated_rules(UNLIKE_EITHER_CANONS_MAGIC_RULES):
-            core = engine.section_core()
-        self.assertIn(
-            "During a Runaway the caster's Anchor roll is 2d8 ≤ INT and a third-party "
-            "mage's is 2d10 ≤ WIS.",
-            core,
-        )
-
-    def test_one_anchor_roll_for_both_is_said_once(self) -> None:
-        rules = UNLIKE_EITHER_CANONS_MAGIC_RULES
-        assert rules.runaway is not None
-        alike = replace(
-            rules,
-            runaway=replace(rules.runaway, helper_anchor=rules.runaway.self_anchor),
-        )
-        with seated_rules(alike):
-            core = engine.section_core()
-        self.assertIn(
-            "During a Runaway an Anchor roll is 2d8 ≤ INT, the caster's or a "
-            "third-party mage's.",
-            core,
         )
 
     def test_no_runaway_rules_no_anchor_roll_in_the_core(self) -> None:
@@ -1448,12 +1495,18 @@ class SchoolsLineFollowsTheTableTest(SimpleTestCase):
 
 #: The engine's constants the prompt states (#167), each unlike the engine's
 #: own value, by its name in :mod:`gm.engine`.
-INVENTED_ENGINE_NUMBERS: dict[str, int] = {
+INVENTED_ENGINE_NUMBERS: dict[str, int | str] = {
     "SIDE_HEX_BONUS": 3,
     "REAR_HEX_BONUS": 5,
     "HTH_TO_HIT_BONUS": 7,
     "RANGE_ZERO_TO_HIT": -6,
     "DEFEND_DODGE_TN_BONUS": 9,
+    "DODGE_DEX_CHECK_PENALTY": 11,
+    "WEAPON_PARRY_TN_PER_LEVEL": 2,
+    "WEAPON_PARRY_TN_MOST": 12,
+    "AIM_DICE": "5d4",
+    "MINOR_INJURY_ROLL_PENALTY": -3,
+    "SEVERE_INJURY_ROLL_PENALTY": -8,
     "SPRINT_FATIGUE_COST": 8,
     "RUN_FATIGUE_COST": 2,
     "WALK_SLOW_MAX": 1,
@@ -1501,29 +1554,74 @@ class EngineNumbersTest(SimpleTestCase):
     def test_the_combat_section_states_the_engines_numbers(self) -> None:
         combat = engine.section_combat()
         for sentence in (
-            "### Turn Sequence (2 phases)\n1. Initiative: 1d6 + adjDEX per "
-            "combatant, rerolled every turn, acting in descending total (ties: "
-            "higher adjDEX)\n2. Actions: adjusted DEX order (high to low)\n\n"
+            "### Turn Sequence (2 phases)\n1. Initiative: 1d6 + adjDEX's "
+            "value on the attribute ladder, rerolled every turn, acting in "
+            "descending total (ties: higher adjDEX)\n2. Actions: adjusted DEX order (high to low)\n\n"
             "### Attack Rolls",
             "Side hex +3; rear hex +5; pole weapon",
-            "hand-to-hand +7 for both, with bare hands or a dagger.",
             "Thrown weapons −3 per hex of range.",
             "Missiles: 0-2 megahexes 0, 3-5 −1, 6-8 −2, 9-11 −3, then −1 per "
-            "further 3 megahexes. (Armour",
+            "further 3 megahexes.\n",
             "Sprint 18+mod hexes (8 Fatigue/turn, no action); Run 12+mod (2 "
             "Fatigue/turn, no action);",
             "Slow walk up to 1 hex (may cast,",
-            "adds +9 to your own Target Number",
-            "both then get +7 to hit with bare hands or a dagger.",
-            "at range zero, −6 to hit and without the hand-to-hand bonus;",
+            "adds +9 to your own TN for the rest of the turn.",
+            "A Dodge also takes 11 off the DEX a spell is aimed at you with; a "
+            "Defend with a melee weapon in hand adds a further +2 a level of Weapon "
+            "Parry, up to +12 more.",
+            "Short, or bare hands: +7 to hit. Medium: −6. Long: it can't strike",
+            "Aimed, 5d4 ≤ DEX, at an enemy or any hex",
         ):
             with self.subTest(sentence=sentence):
                 self.assertIn(sentence, combat)
 
+    def test_the_spells_numbers_are_the_engines(self) -> None:
+        """#368: how a burst spreads, and what Heal and Shield give."""
+        ball = replace(
+            SPELLS["fire_ball"],
+            damage="7d4",
+            burst=BurstRules(
+                edge_divisor=3,
+                edge_radius=2,
+                scatter_dice="1d6",
+                miss_bands=(MissBand(1, 2), MissBand(5, 4)),
+            ),
+        )
+        invented = {
+            "ball": ball,
+            "wound": replace(SPELLS["wound"], damage="5d8"),
+            "heal": replace(SPELLS["heal"], damage="4d4", body_when_strong=6),
+            "shield": replace(SPELLS["shield"], tn_bonus=8, aim_penalty=9),
+        }
+        with patch.object(engine, "SPELLS", invented):
+            forget_values_derived_from_rules()
+            combat = engine.section_core() + engine.section_combat()
+        for sentence in (
+            "The spells Ball 7d4: to Fatigue, less each target's stops. ",
+            "The spells Wound 5d8 to Body: no aim roll,",
+            "A Ball bursts where it lands, hit or miss.",
+            "and everyone in the hexes around it, out to 2 hexes, takes 1/3, "
+            "rounded down. If the aim roll misses by 1-4, it lands 2 hexes away; by "
+            "5 or more, 4 hexes. Roll 1d6 for the direction: 1 east,",
+            "the 1d6 for which way a missed Ball goes",
+            "Heal: 4d4 Fatigue, and 6 Body too on a casting roll that is strong or better.",
+            "Shield: +8 TN, and 9 off the DEX a spell is aimed at its wearer with;",
+        ):
+            with self.subTest(sentence=sentence):
+                self.assertIn(sentence, combat)
+
+    def test_one_sentence_tells_every_elements_burst(self) -> None:
+        """Every spell that bursts is a Ball, and all of them burst alike."""
+        bursting = [spell for spell in SPELLS.values() if spell.burst is not None]
+        self.assertEqual({spell.name.split()[-1] for spell in bursting}, {"Ball"})
+        self.assertEqual(len({spell.burst for spell in bursting}), 1)
+        self.assertEqual(engine.section_combat().count("bursts where it lands"), 1)
+
     def test_the_core_section_states_the_injury_bands_edge(self) -> None:
         self.assertIn(
-            "- Down to 1/2 (but above 6): −1 to all rolls\n"
-            "- Between 1 and 6: −2 to all rolls\n",
+            "- Down to 1/2 (but above 6): −3 to most rolls\n"
+            "- Between 1 and 6: −8 to most rolls\n"
+            "- Being hurt counts against initiative,",
             engine.section_core(),
         )
 

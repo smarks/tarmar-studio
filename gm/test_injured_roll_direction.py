@@ -39,7 +39,7 @@ def three_dice(total: int) -> tuple[int, str]:
 
 
 class InjuredCharacterTestCase(ExecutorTestCase):
-    """A player's character at -1 to all rolls."""
+    """A player's character hurt enough for the injury table's −1."""
 
     game_master = False
     mode = MODE_PLAY
@@ -59,13 +59,14 @@ class InjuredCharacterTestCase(ExecutorTestCase):
 
 
 class TheHurtCharactersLineTest(InjuredCharacterTestCase):
-    """The prompt's own words for an injury, which the sheet's rewording
-    (#372) leaves as they are until the behaviour checks are run on new ones."""
-
-    def test_the_prompt_says_what_its_own_injury_table_says(self):
-        self.assertTrue(pools_line(self.dain).endswith("(-1 to all rolls)"))
+    def test_the_prompt_says_the_injury_as_the_sheet_does(self):
+        """Not "all rolls": the prompt's own table lists which (#372)."""
+        condition = self.dain.condition
+        assert condition is not None
+        self.assertEqual(condition.roll_penalty, -1)
+        self.assertEqual(pools_line(self.dain), condition.summary)
         self.assertEqual(
-            CharacterSheet.from_character(self.dain).condition, "-1 to all rolls"
+            CharacterSheet.from_character(self.dain).condition, condition.state
         )
 
 
