@@ -3488,6 +3488,8 @@ if (typeof module !== 'undefined' && module.exports) {
             top: Math.max(box.top, frame.top), bottom: Math.min(box.bottom, frame.bottom),
         };
         const read = held ? before : shown.top;
+        const besideBoard = atTop
+            && log.parentElement.getBoundingClientRect().top >= foot;
         return () => {
             // Gone altogether, as when a restart empties the log: there is
             // no place left to keep.
@@ -3498,7 +3500,9 @@ if (typeof module !== 'undefined' && module.exports) {
             if (atTop && !pinned) { return; }
             log.scrollTop += place() - log.getBoundingClientRect().top - beforeInLog;
             if (pinned && shown.top < shown.bottom) {
-                keepClearOfTheBlock(log, page, footNow, { read, shown, before, place });
+                keepClearOfTheBlock(
+                    log, page, footNow, { read, shown, before, place, besideBoard }
+                );
             } else if (topGone) {
                 page.scrollTop += place() - before - Math.max(0, footNow - foot);
             }
@@ -3514,6 +3518,11 @@ if (typeof module !== 'undefined' && module.exports) {
      * their heights: at the same place in the window, or, where the block has
      * come down over that, lower by as much as brings it out.
      *
+     * The board stands beside the log, its top level with the log's heading.
+     * A reader at the log's top with both clear of the block keeps both, or a
+     * block one line taller, for the next figure's longer name, would cover
+     * the board's edge. One further down the log keeps their line instead.
+     *
      * The page is moved as little as keeps the log's box around the lines that
      * were on the screen, and the box is scrolled to put them where they were.
      * The browser's own way of holding a page still is off here (battle.css):
@@ -3523,18 +3532,22 @@ if (typeof module !== 'undefined' && module.exports) {
      * @param {Element} page - what scrolls the log's box
      * @param {number} foot - how far down the window the block now reaches
      * @param {{read: number, shown: {top: number, bottom: number},
-     *     before: number, place: function(): number}} reader - as it all
-     *     stood before: where what must stay in sight began and the part of
-     *     the window the log showed in; and the line held, where it was and
-     *     where it is
+     *     before: number, place: function(): number, besideBoard: boolean}}
+     *     reader - as it all stood before: where what must stay in sight
+     *     began and the part of the window the log showed in; the line held,
+     *     where it was and where it is; and whether they were at the log's
+     *     top, its heading and so the board beside it clear of the block
      */
-    function keepClearOfTheBlock(log, page, foot, { read, shown, before, place }) {
+    function keepClearOfTheBlock(
+        log, page, foot, { read, shown, before, place, besideBoard }
+    ) {
         const { top, height } = log.getBoundingClientRect();
         // Brought out from behind the block, the log keeps its heading and
         // switches in sight if it had to move that far anyway.
-        const headed = foot + top - log.parentElement.getBoundingClientRect().top;
+        const headed = foot + top - log.parentElement.getBoundingClientRect().top
+            + (besideBoard ? CLEARANCE : 0);
         const clear = Math.max(foot, Math.min(top, headed));
-        const lower = read >= foot ? 0 : clear - read;
+        const lower = read >= (besideBoard ? clear : foot) ? 0 : clear - read;
         const first = read + lower;
         const last = Math.min(shown.bottom + lower, first + height, root.innerHeight);
         const boxTop = Math.min(first, Math.max(top, last - height));

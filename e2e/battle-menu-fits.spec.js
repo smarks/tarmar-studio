@@ -17,10 +17,19 @@ const { test, expect, TEST_ADMIN } = require('./fixtures');
 const { readDjangoJson } = require('./django');
 const { optionRow } = require('./battle-turn');
 const { LONG_NAME, WINDOWS } = require('./battle-windows');
+const { FONTS, expectFont, inFont, wearFont } = require('./fonts');
 const { uniqueName, uniqueStamp } = require('./unique-name');
 
 /** The browser's text sizes a reader can choose: its default and up. */
 const TEXT_SIZES = [16, 20, 24, 32];
+const LARGEST_TEXT = Math.max(...TEXT_SIZES);
+/**
+ * Every size in the machine's own font, and the largest, which runs out of
+ * width first, in the fonts of other machines too.
+ */
+const LETTERING = TEXT_SIZES.flatMap((textSize) => FONTS
+    .filter((font) => !font || textSize === LARGEST_TEXT)
+    .map((font) => ({ textSize, font })));
 /** How far down the page to look, as shares of its length. */
 const DEPTHS = [0, 0.3, 0.6, 1];
 
@@ -138,10 +147,34 @@ async function walkDown(page, where) {
     return { wrongs, pinned };
 }
 
-for (const textSize of TEXT_SIZES) {
+/** The window's width, in the reader's text size, at which a long word of a
+ *  name may be wider than its card: a 320px phone with the largest text. */
+const WORDS_MAY_BREAK_EM = 10;
+
+/**
+ * The actions' names with a word broken over two lines, where the window has
+ * room for every word.
+ * @param {import('@playwright/test').Page} page
+ * @param {number} textSize
+ * @returns {Promise<string[]>}
+ */
+async function brokenNames(page, textSize) {
+    if (page.viewportSize().width <= WORDS_MAY_BREAK_EM * textSize) { return []; }
+    return page.locator('#turn-panel .turn-option-name').evaluateAll((names) => names
+        .filter((name) => Array.from(name.textContent.matchAll(/[^\s-]+/g)).some((word) => {
+            const range = document.createRange();
+            range.setStart(name.firstChild, word.index);
+            range.setEnd(name.firstChild, word.index + word[0].length);
+            const tops = Array.from(range.getClientRects(), ({ top }) => Math.round(top));
+            return new Set(tops).size > 1;
+        }))
+        .map((name) => name.textContent));
+}
+
+for (const { textSize, font } of LETTERING) {
     for (const crowded of [false, true]) {
         const holding = crowded ? 'long names and a notice in the bar' : 'an ordinary fight';
-        test(`Take this action, or the way to it, is always in sight: ${textSize}px text, ${holding}`,
+        test(`Take this action, or the way to it, is always in sight: ${textSize}px text, ${holding}${inFont(font)}`,
             async ({ adminPage, baseURL }) => {
                 test.setTimeout(180000);
                 const battle = seedWaitingFight(crowded);
@@ -151,6 +184,7 @@ for (const textSize of TEXT_SIZES) {
                 });
                 try {
                     const context = await browser.newContext({ storageState, baseURL });
+                    await wearFont(context, font);
                     const page = await context.newPage();
                     const wrongs = [];
                     const pinnedAt = [];
@@ -162,8 +196,12 @@ for (const textSize of TEXT_SIZES) {
                         expect(await page.evaluate(
                             () => getComputedStyle(document.documentElement).fontSize
                         )).toBe(`${textSize}px`);
+                        await expectFont(page, font);
                         await expect(page.locator('#battle-stale-pools')).toHaveCount(crowded ? 1 : 0);
 
+                        (await brokenNames(page, textSize)).forEach((name) => {
+                            wrongs.push(`${where}: "${name}" breaks inside a word`);
+                        });
                         const asOpened = await walkDown(page, where);
                         wrongs.push(...asOpened.wrongs);
                         if (asOpened.pinned) { pinnedAt.push(where); }

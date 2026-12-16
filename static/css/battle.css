@@ -1295,7 +1295,7 @@
 
 .turn-options {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr));
     gap: 0.6rem;
     margin: 0.8rem 0;
 }
@@ -1354,6 +1354,8 @@
     border: 1px solid var(--colour-border-breadcrumb-link);
     border-radius: 3px;
     padding: 0 0.3rem;
+    /* A classic option's is a word, which gives way to the name beside it. */
+    overflow-wrap: anywhere;
 }
 
 .turn-option-name {
@@ -1367,6 +1369,23 @@
     text-transform: uppercase;
     letter-spacing: 0.06em;
     color: var(--colour-accent-gold-on-light);
+}
+
+/* Large text on a phone: the name and the tag take a line each, since beside
+   the letter and each other there is too little of the card for one word. A
+   word too long even for that breaks, here and nowhere wider: an action's
+   name is read whole. */
+@media (max-width: 15em) {
+    .turn-option {
+        grid-template-columns: auto minmax(0, 1fr) auto;
+    }
+    .turn-option-name {
+        overflow-wrap: anywhere;
+    }
+    .turn-option-name,
+    .turn-option-ai-pick {
+        grid-column: 1 / -1;
+    }
 }
 
 .turn-option-advice {
@@ -1401,6 +1420,14 @@
    the instruction comes before it on the page, to be read before it. */
 .turn-confirm {
     order: -1;
+}
+
+/* Large text on a phone: the footer can be taller than the window it keeps to
+   the bottom of, so the button is last there, where it is always in sight. */
+@media (max-width: 15em) {
+    .turn-confirm {
+        order: 1;
+    }
 }
 
 .turn-scoring-toggle {
@@ -1466,7 +1493,7 @@
    it reads as a second step inside the same decision, not a new panel. */
 .turn-cast-stage {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr));
     gap: 0.6rem;
     margin: 0 0 0.9rem 0.9rem;
     padding: 0.8rem 0 0.8rem 0.9rem;
@@ -1677,7 +1704,7 @@
 
 .turn-craft-effect {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr));
     gap: 0.6rem;
 }
 
