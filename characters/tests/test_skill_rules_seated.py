@@ -282,9 +282,8 @@ class GamesMasterTest(SeatedSkillRulesTestCase):
             prompt,
         )
         self.assertIn(
-            "Level 1 = 0 XP, Level 2 = 100, Level 3 = 300. Skill points accrue at "
-            "regular XP intervals on the climb to each level (every 50 XP to "
-            "level 2, every 70 XP to level 3), and the level-3 rate keeps running "
+            "Level 1 = 0 XP. Each level after (XP that reaches it; XP per skill "
+            "point on the way): 2 (100; 50), 3 (300; 70). The last rate runs on "
             "past 300 XP.",
             prompt,
         )

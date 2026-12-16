@@ -31,7 +31,10 @@ SAID_AS = {
     "Initiative": ("initiative",),
     "An attack, and the roll to confirm a critical": ("attacks",),
     "A grapple attempt": ("grapples",),
-    "Breaking free of a hold, or disengaging from hand-to-hand": ("breaking free",),
+    "Breaking free of a hold, or disengaging from hand-to-hand": (
+        "breaking free of a hold",
+        "disengaging from it",
+    ),
     "Drawing a dagger in hand-to-hand": ("drawing a dagger in hand-to-hand",),
     "Casting a spell, and aiming it": ("casting", "aiming"),
     "The Anchor Roll, to regain control of a Runaway": ("Anchor Roll",),

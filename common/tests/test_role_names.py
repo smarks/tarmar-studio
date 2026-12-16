@@ -88,6 +88,7 @@ MODEL_FACING: dict[str, frozenset[str]] = {
             "_render_rule_literacy_example",
             "_working_effect_phrase",
             "_dm_authority_body",
+            "_render_aimed_and_shared_spells_fragment",
             "section_core",
             "section_character_creation",
             "section_combat",

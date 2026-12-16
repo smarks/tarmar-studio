@@ -12,6 +12,7 @@ or a missing one, and that the default canon's section keeps to the public
 rules and the headings every magic section has.
 """
 
+import re
 import tempfile
 from pathlib import Path
 from unittest import skipUnless
@@ -36,8 +37,8 @@ from .engine import (
     assemble_magic_section,
     checked_magic_section,
     load_magic_section,
+    render_runaway,
     render_true_magic,
-    section_core,
     section_magic,
     system_prompt,
 )
@@ -112,11 +113,16 @@ class TarmarMagicSectionTest(SimpleTestCase):
         )
 
     @skip_unless_canon_expects(MAGIC_PROMPT_PINS)
-    def test_the_core_section_names_both_anchor_rolls(self) -> None:
-        """#150: the caster anchors on WIS, a third-party mage on INT."""
-        self.assertIn(
-            CANON_EXPECTATIONS[MAGIC_PROMPT_PINS]["anchor_rolls"], section_core()
-        )
+    def test_the_runaway_names_both_anchor_rolls(self) -> None:
+        """#150: the caster anchors on one attribute, a third-party mage on
+        another. The core section said both too until #372; the Runaway's body
+        alone does now, so the pinned sentence's two rolls are looked for there."""
+        pinned = CANON_EXPECTATIONS[MAGIC_PROMPT_PINS]["anchor_rolls"]
+        rolls = re.findall(r"\d+d\d+ ≤ [A-Z]{3}", pinned)
+        self.assertEqual(len(rolls), 2, pinned)
+        runaway = render_runaway(magic_rules())
+        self.assertIn(f"the conscious caster rolls {rolls[0]} each turn", runaway)
+        self.assertIn(f"and rolling {rolls[1]} —", runaway)
 
 
 class MagicSectionFromCanonTest(SimpleTestCase):

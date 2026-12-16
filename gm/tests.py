@@ -416,7 +416,8 @@ class GMServiceTest(TestCase):
             "bleeding, reaching Body as well as Fatigue. Natural 1 = auto-miss + "
             "fumble — roll 1d6: 1–3 off-balance (−2 to your next action); 4–5 "
             "drop weapon; 6 weapon takes stress (breaks on a second fumble); with "
-            "no weapon in hand, or for a beast, off-balance on any number.\n"
+            "no weapon in hand, or for a beast, off-balance on any number (a "
+            "grapple attempt: prone on 4-5).\n"
         )
         expected_matrix_line = (
             "Matrix — base TN by weapon class vs armour tier "
@@ -2215,39 +2216,18 @@ class PromptMatchesTheRulesPagesTest(SimpleTestCase):
             f"survival save each turn ({SURVIVAL_SAVE_DICE} ≤ CON)", self.prompt
         )
 
-    def test_the_roll_under_sentence_says_the_engines_save_and_spell_dice(self):
-        # Issue #168: the combat section's "saves" are the survival save and
-        # the blocked retreat's save, and its spells the casting roll, each
-        # on the engine's own dice; the dice are said once only when every
-        # roll agrees, and a roll on other dice is named apart.
-        from tarmar_engine.profile import TARMAR
+    def test_the_combat_section_lists_no_roll_under_dice_of_its_own(self):
+        # Issue #168 had the attack rolls' heading name the dice of every
+        # check, save and spell. Each is said where it is made (the checks in
+        # the core section, the survival save in the injury table, the blocked
+        # retreat's under Forced Retreat, the casting roll in the magic
+        # section), and those are read from the engine, so the list went with
+        # #372 and must not come back as a second copy.
+        from battle.magic_rules import CASTING_DICE
 
-        from gm import engine
-
-        self.assertIn(
-            "attribute checks, saves, and spells still roll 3d6 ≤ attribute.",
-            self.prompt,
-        )
-        retreat = TARMAR.retreat
-        for patched, sentence in (
-            (
-                patch.object(engine, "SURVIVAL_SAVE_DICE", "4d6"),
-                "attribute checks, blocked-retreat saves, and spells roll 3d6 ≤ "
-                "attribute; survival saves 4d6 ≤ attribute.",
-            ),
-            (
-                patch.object(retreat, "blocked_save_dice", "2d6"),
-                "attribute checks, survival saves, and spells roll 3d6 ≤ "
-                "attribute; blocked-retreat saves 2d6 ≤ attribute.",
-            ),
-            (
-                patch.object(engine, "CASTING_DICE", "4d6"),
-                "attribute checks and saves roll 3d6 ≤ attribute; spells 4d6 ≤ "
-                "attribute.",
-            ),
-        ):
-            with self.subTest(sentence=sentence), patched:
-                self.assertEqual(engine._render_roll_under_fragment(), sentence)
+        self.assertNotIn("still roll", self.prompt)
+        self.assertIn("An attribute check with no skill rolls", self.prompt)
+        self.assertIn(f"Casting roll: {CASTING_DICE} ≤ ", self.prompt)
 
     def test_the_forced_retreat_says_the_blocked_saves_dice(self):
         # Issue #168: the blocked retreat's save is the engine's Tarmar
