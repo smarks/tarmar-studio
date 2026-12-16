@@ -18,6 +18,7 @@ from types import SimpleNamespace
 from typing import Any, Concatenate
 
 from django.db import transaction
+from django.db.models import QuerySet
 from django.utils import timezone
 from tarmar_engine.actions import CAST_OPTIONS, CRAFT_OPTION, base_option
 from tarmar_engine.magic import (
@@ -2190,6 +2191,11 @@ def dead_seats(battle: Battle) -> list[BattleCombatant]:
     ]
 
 
+def _open_places(battle: Battle) -> QuerySet[BattleCombatant]:
+    """The places nobody has taken, which the start removes."""
+    return battle.combatants.filter(is_open_seat=True).exclude(claimed_seat_q())
+
+
 def _start_locked(battle: Battle) -> Battle:
     """Close the lobby and build the engine state. Caller holds the row lock.
 
@@ -2214,7 +2220,7 @@ def _start_locked(battle: Battle) -> Battle:
         claimed_seat_q(), is_open_seat=True, is_ready=False
     ).exists():
         raise BattleRefusal(refusal_words().services.every_player_ready)
-    unclaimed = battle.combatants.filter(is_open_seat=True).exclude(claimed_seat_q())
+    unclaimed = _open_places(battle)
     # A ruling made on a seat nobody claimed names no figure that will fight
     # (#211); the battle saves below.
     for seat in unclaimed:
@@ -2247,14 +2253,27 @@ def _start_locked(battle: Battle) -> Battle:
     return battle
 
 
-def start_battle(battle_id: int) -> Battle:
+def start_battle(battle_id: int, *, open_places_seen: int | None = None) -> Battle:
     """The DM's start: close the lobby and deal the arena (see _start_locked).
 
+    Args:
+        battle_id: The battle.
+        open_places_seen: How many open places whoever starts it was shown,
+            since the start removes them (#398); None to start whatever is
+            open.
+
     Raises:
-        ValueError: not a lobby, unready players, or too few combatants.
+        BattleRefusal: not a lobby, more places open than were shown, unready
+            players, or too few combatants.
     """
     with transaction.atomic():
         battle = Battle.objects.select_for_update().get(pk=battle_id)
+        if (
+            open_places_seen is not None
+            and battle.status == Battle.STATUS_LOBBY
+            and _open_places(battle).count() > open_places_seen
+        ):
+            raise BattleRefusal(refusal_words().services.place_opened)
         return _start_locked(battle)
 
 

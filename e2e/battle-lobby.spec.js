@@ -207,4 +207,108 @@ test.describe('Battle lobby and remote play', () => {
         await stopCoverage(playerPage, `${testInfo.title} (player context)`);
         await playerContext.close();
     });
+
+    // A refused start is answered with the lobby at the start's own address,
+    // where a reload would send the start again (#398).
+    test('a refused start is not sent again when the lobby changes', async ({ adminPage, browser }, testInfo) => {
+        await createBattleViaSetup(adminPage, {
+            name: uniqueName('E2E Refused Start'), fighters: 2, seed: 42, playerSeats: 1,
+        });
+        const battlePath = new URL(adminPage.url()).pathname;
+        const playerContext = await browser.newContext();
+        const playerPage = await playerContext.newPage();
+        await startCoverage(playerPage);
+        await submitPassphrase(playerPage);
+        await loginAs(playerPage, TEST_USER);
+        await playerPage.goto(battlePath);
+        await playerPage.click(`summary:has-text(${JSON.stringify(battleWord('lobby', 'take_place'))})`);
+        await playerPage.selectOption('select[name="archetype"]', 'archer');
+        await playerPage.click('button:has-text("Join with a generated fighter")');
+
+        // The player is not ready, so the start is refused.
+        const startsSent = [];
+        adminPage.on('request', (request) => {
+            if (new URL(request.url()).pathname === `${battlePath}start/`) {
+                startsSent.push(request.method());
+            }
+        });
+        await adminPage.goto(battlePath);
+        await adminPage.click('.battle-start-form button[type="submit"]');
+        await expect(adminPage).toHaveURL(new RegExp(`${battlePath}start/$`));
+
+        // Readying changes the lobby, and the battle still waits for a start.
+        await playerPage.click('button:has-text("I\'m ready")');
+        await expect(adminPage.locator('.lobby-ready-chip.is-ready'))
+            .toBeVisible({ timeout: 15000 });
+        await expect(adminPage).toHaveURL(new RegExp(`${battlePath}$`));
+        await expect(adminPage.locator('#battle-status')).toHaveText('Lobby');
+        expect(startsSent).toEqual(['POST']);
+
+        await stopCoverage(playerPage, `${testInfo.title} (player context)`);
+        await playerContext.close();
+    });
+
+    test('starting with a place open asks first, and says why the action waits', async ({ adminPage }) => {
+        await createBattleViaSetup(adminPage, {
+            name: uniqueName('E2E Open Place'), fighters: 2, seed: 42, playerSeats: 1,
+        });
+        const start = adminPage.locator('.battle-start-form button[type="submit"]');
+        const question = adminPage.locator('.notice-confirm');
+        const openPlace = adminPage.locator('.lobby-seat.is-open');
+
+        // Asked, and backed out of: the place is still there to take.
+        await start.click();
+        await expect(question).toContainText(battleWord('lobby', 'start_open_one'));
+        await question.getByRole('button', { name: 'Cancel' }).click();
+        await expect(question).toHaveCount(0);
+        await adminPage.reload();
+        await expect(openPlace).toHaveCount(1);
+
+        // Taken, the start asks nothing and the place fights.
+        await adminPage.click(`summary:has-text(${JSON.stringify(battleWord('lobby', 'take_place'))})`);
+        await adminPage.selectOption('select[name="archetype"]', 'archer');
+        await adminPage.click('button:has-text("Join with a generated fighter")');
+        await adminPage.click('button:has-text("I\'m ready")');
+        await expect(adminPage.locator('.lobby-ready-chip.is-ready')).toBeVisible();
+        await start.click();
+        const tokens = adminPage.locator('#battle-arena .arena-combatant');
+        await expect(tokens).toHaveCount(3);
+
+        // Only the maker's own figure is marked, on the board and its card (#399).
+        const own = adminPage.locator('#battle-arena .arena-combatant.is-yours');
+        await expect(own).toHaveCount(1);
+        await expect(own.locator('.own-ring')).toHaveCount(1);
+        const fills = await tokens.evaluateAll((each) => each.map((token) => (
+            [token.classList.contains('is-yours'), token.querySelector('circle').getAttribute('fill')]
+        )));
+        const ownFill = fills.find(([isYours]) => isYours)[1];
+        expect(fills.filter(([, fill]) => fill === ownFill)).toHaveLength(1);
+        await expect(adminPage.locator('.combatant-card .own-mark')).toHaveCount(1);
+
+        // On their move the button says what it waits for, until an action is
+        // chosen, and choosing one moves the button nowhere (#401).
+        await advanceTurn(adminPage);
+        const confirm = adminPage.locator('.turn-confirm');
+        const needs = adminPage.locator('.turn-needs');
+        await expect(confirm).toBeDisabled();
+        await expect(needs).toBeVisible();
+        await expect(needs).toHaveText(battleWord('turn_panel', 'needs_action'));
+        await expect(confirm).toHaveAccessibleDescription(battleWord('turn_panel', 'needs_action'));
+        await expect(own.locator('.own-turn')).toHaveCount(1);
+        const before = await confirm.boundingBox();
+        await adminPage.locator('#turn-panel .turn-option').first().click();
+        await expect(confirm).toBeEnabled();
+        await expect(needs).toBeHidden();
+        expect(await confirm.boundingBox()).toEqual(before);
+    });
+
+    test('starting anyway removes the open place', async ({ adminPage }) => {
+        await createBattleViaSetup(adminPage, {
+            name: uniqueName('E2E Start Without'), fighters: 2, seed: 42, playerSeats: 1,
+        });
+        await adminPage.click('.battle-start-form button[type="submit"]');
+        await adminPage.locator('.notice-confirm')
+            .getByRole('button', { name: battleWord('lobby', 'start_open_one_button') }).click();
+        await expect(adminPage.locator('#battle-arena .arena-combatant')).toHaveCount(2);
+    });
 });

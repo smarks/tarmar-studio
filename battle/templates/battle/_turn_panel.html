@@ -7,6 +7,7 @@ above the arena, where nothing is pinned. _arena.html carries its words.
 {% endcomment %}
 <div id="turn-panel" class="battle-turn-panel"
      data-act-url="{% url 'battle:act' battle.pk %}"
+     data-page-url="{% url 'battle:detail' battle.pk %}"
      data-state-url="{% url 'battle:state' battle.pk %}"
      {# The browser's name for "may run this battle" — ownership now, not #}
      {# role (#305). The attribute keeps its name so battle.js is unchanged. #}

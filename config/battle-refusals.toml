@@ -62,6 +62,9 @@ not_your_seat = "That is not your place"
 died_since_claiming = "{name} has died since taking a place; the place must be released before the battle can start"
 already_started = "This battle has already started"
 every_player_ready = "Every player who took a place must be ready first"
+# The start removes open places, and one has opened since its page was loaded
+# (tarmar-studio #398).
+place_opened = "A place has opened since this page was loaded, and starting would remove it. Start again if you still want to"
 too_few_combatants = "A battle needs at least {fewest} combatants; wait for more places to fill"
 
 # A fight that writes to the character records, and restarting one.

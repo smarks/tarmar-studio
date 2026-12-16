@@ -53,6 +53,60 @@ class LobbyPageTest(LobbyViewTestMixin):
         self.assertContains(response, words().services.open_seat.format(number=1))
         self.assertContains(response, words().lobby.take_place)
 
+    def test_the_start_asks_first_while_places_are_open(self):
+        """The start removes every open place, so the form says so (#398)."""
+        lobby_words = words().lobby
+        for seats, question, button in (
+            (1, lobby_words.start_open_one, lobby_words.start_open_one_button),
+            (
+                2,
+                lobby_words.start_open_many.format(count=2),
+                lobby_words.start_open_many_button,
+            ),
+        ):
+            with self.subTest(open_places=seats):
+                battle = self.open_battle(seats=seats)
+                self.login_as(self.dm)
+                response = self.client.get(reverse("battle:detail", args=[battle.pk]))
+                self.assertContains(response, f'data-confirm="{escape(question)}"')
+                self.assertContains(response, f'data-confirm-label="{escape(button)}"')
+
+    def test_a_start_is_refused_while_more_places_are_open_than_it_was_shown(self):
+        """A place given up after the page loaded is not dropped unasked (#398)."""
+        battle = self.open_battle(count=2)
+        self.login_as(self.dm)
+        start = reverse("battle:start", args=[battle.pk])
+        for shown in ({"open_places": "0"}, {}, {"open_places": "lots"}):
+            with self.subTest(posted=shown):
+                response = self.client.post(start, shown)
+                self.assertContains(
+                    response,
+                    escape(refusal_words().services.place_opened),
+                    status_code=400,
+                )
+                # The page it answers with asks about the place as it stands.
+                self.assertEqual(response.context["open_places"], 1)
+                self.assertEqual(
+                    response.context["start_question"], words().lobby.start_open_one
+                )
+                self.assertIsNotNone(self.open_seat(battle))
+
+        self.assertRedirects(
+            self.client.post(start, {"open_places": "1"}),
+            reverse("battle:detail", args=[battle.pk]),
+        )
+        self.assertIsNone(self.open_seat(battle))
+
+    def test_the_start_asks_nothing_once_every_place_is_taken(self):
+        battle = self.open_battle()
+        claim_seat(
+            battle.pk, self.open_seat(battle).pk, self.player, archetype="archer"
+        )
+        self.login_as(self.dm)
+        response = self.client.get(reverse("battle:detail", args=[battle.pk]))
+        self.assertEqual(response.context["start_question"], "")
+        self.assertNotContains(response, words().lobby.start_open_one)
+
     def test_the_lede_invites_a_claim_while_a_seat_is_open(self):
         battle = self.open_battle()
         self.login_as(self.player)

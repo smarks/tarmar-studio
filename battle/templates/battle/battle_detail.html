@@ -122,9 +122,17 @@ battle.js finds no room for it (it takes may-pin off), it is not pinned, and
     {% if battle.status == "lobby" %}
     <div class="battle-actions">
         {% if can_control %}
-        <form method="post" action="{% url 'battle:start' battle.pk %}" class="battle-start-form">
+        {% comment %}
+        The start removes every place nobody has taken (#398), so while one is
+        open the form asks first, and the gold button is the open place's.
+        {% endcomment %}
+        <form method="post" action="{% url 'battle:start' battle.pk %}" class="battle-start-form"
+              {% if start_question %}data-confirm="{{ start_question }}"
+              data-confirm-label="{{ start_question_button }}"{% endif %}>
             {% csrf_token %}
-            <button type="submit" class="battle-button battle-button-primary">
+            {# What the page showed: the server refuses if more are open now. #}
+            <input type="hidden" name="open_places" value="{{ open_places }}">
+            <button type="submit" class="battle-button {% if start_question %}battle-button-outline{% else %}battle-button-primary{% endif %}">
                 Start the battle
             </button>
         </form>
@@ -161,6 +169,7 @@ battle.js finds no room for it (it takes may-pin off), it is not pinned, and
 
 {% if battle.status == "lobby" %}
 <div class="battle-panel battle-lobby-panel" id="battle-lobby"
+     data-page-url="{% url 'battle:detail' battle.pk %}"
      data-state-url="{% url 'battle:state' battle.pk %}">
     <h2>{{ lobby_words.heading }}</h2>
     <p class="lobby-lede">
@@ -259,7 +268,7 @@ battle.js finds no room for it (it takes may-pin off), it is not pinned, and
                play alongside the table.{% endcomment %}
             {% if seat.kind == "open" and not my_open_seat %}
             <details class="seat-claim">
-                <summary class="battle-button battle-button-outline">{{ lobby_words.take_place }}</summary>
+                <summary class="battle-button battle-button-primary">{{ lobby_words.take_place }}</summary>
                 <div class="seat-claim-forms">
                     {% if is_guest %}
                     {# #305: the limit, where it bites, with the way out. #}

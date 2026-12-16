@@ -69,6 +69,7 @@ class ServicesWords:
     died_since_claiming: str = sentence("name")
     already_started: str = sentence()
     every_player_ready: str = sentence()
+    place_opened: str = sentence()
     too_few_combatants: str = sentence("fewest")
     results_recorded: str = sentence()
     stale_pools: str = sentence("names")

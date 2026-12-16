@@ -80,7 +80,7 @@ print("facts " + json.dumps({
 async function drawnAt(page, combatantId) {
     const circle = page.locator(
         `#battle-arena .arena-combatant[data-combatant="${combatantId}"] circle`
-    );
+    ).first();
     return {
         x: Number(await circle.getAttribute('cx')),
         y: Number(await circle.getAttribute('cy')),
