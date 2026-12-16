@@ -1949,6 +1949,12 @@ nobody is hurt.
 | s      | DISBELIEVE     | Shift/still | See through one illusion                   |
 | w      | SHEATHE WEAPON | Shift/still | Sling weapon in hand; hands free (takes turn) |
 
+**Shift/still** means you may move 1 hex during movement, or stay where you are.
+The hex must be clear, and every enemy who engages you must still engage you
+there. With ATTACK, ATTEMPT HTH or STEP INSIDE the hex must also be beside the
+enemy you chose, and with a spell for a friend, beside that friend. If there is
+no such hex, you act from where you stand.
+
 ### Hand-to-Hand Combat
 
 | Option | Name        | Action                                   |
@@ -1988,6 +1994,7 @@ the time you take it:
 | The enemy you chose for a hand-to-hand strike is dead or unconscious | The strike is lost |
 | An enemy came into hand-to-hand with you before you could shoot or throw | Your turn is lost |
 | An enemy came into hand-to-hand with you before you could strike with a long weapon | The blow is lost |
+| You made a free attack at an enemy [stepping inside](special-combat-situations#stepping-inside), fumbled it and lost your weapon | A blow you chose is lost |
 | An enemy engaged you before you could shoot a loaded bow, sling or crossbow | You take ONE LAST SHOT if you still have it; if not, you DEFEND |
 | An enemy engaged you before you could throw, or before you could shoot a crossbow that is not loaded | You DEFEND |
 
@@ -2448,7 +2455,9 @@ you aren't in one of the hexes in front of it, or if it has already made one
 this turn.
 
 The free attack counts for [Forced Retreat](#forced-retreat) like any other
-blow. Going into hand-to-hand in one of the other ways draws none.
+blow. Going into hand-to-hand in one of the other ways draws none. If the enemy
+fumbles it and drops or breaks its weapon, a blow it chose for this turn is lost
+too.
 
 A beast's teeth and claws have no length. A beast can't step inside, and nobody
 can step inside a beast. Use the other ways in.

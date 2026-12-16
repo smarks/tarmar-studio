@@ -65,7 +65,9 @@ you aren't in one of the hexes in front of it, or if it has already made one
 this turn.
 
 The free attack counts for [Forced Retreat](#forced-retreat) like any other
-blow. Going into hand-to-hand in one of the other ways draws none.
+blow. Going into hand-to-hand in one of the other ways draws none. If the enemy
+fumbles it and drops or breaks its weapon, a blow it chose for this turn is lost
+too.
 
 A beast's teeth and claws have no length. A beast can't step inside, and nobody
 can step inside a beast. Use the other ways in.

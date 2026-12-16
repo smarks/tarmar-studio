@@ -27,7 +27,7 @@ import tarmar_engine
 import tarmar_rules
 from django.test import SimpleTestCase
 from tarmar_engine.magic import RollUnderRule
-from tarmar_engine.movement import in_hand_to_hand
+from tarmar_engine.movement import in_hand_to_hand, legal_destinations
 from tarmar_engine.profile import TarmarProfile
 from tarmar_engine.reactions import TarmarReactions
 from tarmar_engine.resolution import applied_armour_stops
@@ -1148,6 +1148,58 @@ class AttackTablesTest(SimpleTestCase):
         self.assertEqual(resolve_weapon_skill(both, "longbow").bonus, 3)
 
 
+class EngagedShiftTest(SimpleTestCase):
+    """action-options.md's words on where an engaged figure may shift (#369)."""
+
+    #: ATTACK, ATTEMPT HTH and STEP INSIDE, then DEFEND, by option letter.
+    AIMED_LETTERS = ("j", "o", "y")
+    UNAIMED_LETTER = "k"
+
+    def _state(self) -> BattleState:
+        """The actor (1) behind its chosen enemy (2), engaged by another (3)."""
+        state = duel_state()
+        state.by_id(2).facing = 0
+        state.combatants.append(make_combatant(3, q=0, r=1, facing=2))
+        for figure in state.combatants:
+            figure.team = "near" if figure.combatant_id == 1 else "far"
+        return state
+
+    def test_an_aimed_option_shifts_only_beside_the_enemy_chosen(self):
+        page = prose(ACTION_OPTIONS)
+        self.assertIn("every enemy who engages you must still engage you there", page)
+        self.assertIn(
+            "With ATTACK, ATTEMPT HTH or STEP INSIDE the hex must also be beside "
+            "the enemy you chose",
+            page,
+        )
+        state = self._state()
+        actor, enemy = state.by_id(1), state.by_id(2)
+        keeps_engagements = legal_destinations(state, actor, self.UNAIMED_LETTER, 2)
+        beside = {
+            cell
+            for cell in keeps_engagements
+            if hexes.distance(cell, enemy.position) == 1
+        }
+        self.assertTrue(keeps_engagements - beside, "no hex loses the enemy")
+        for letter in self.AIMED_LETTERS:
+            with self.subTest(letter=letter):
+                self.assertEqual(legal_destinations(state, actor, letter, 2), beside)
+
+    def test_a_spell_for_a_friend_shifts_only_beside_the_friend(self):
+        self.assertIn(
+            "with a spell for a friend, beside that friend", prose(ACTION_OPTIONS)
+        )
+        state = self._state()
+        caster, friend = state.by_id(1), state.by_id(2)
+        friend.team = caster.team
+        offered = legal_destinations(state, caster, "r", 2)
+        self.assertLess(
+            offered, legal_destinations(state, caster, self.UNAIMED_LETTER, 2)
+        )
+        for cell in offered:
+            self.assertEqual(hexes.distance(cell, friend.position), 1)
+
+
 class WhenYourActionComesTest(SimpleTestCase):
     """action-options.md's table of what becomes of an overtaken choice."""
 
@@ -1172,7 +1224,19 @@ class WhenYourActionComesTest(SimpleTestCase):
         return answer
 
     def test_the_table_has_the_rows_tested_here(self):
-        self.assertEqual(len(body_rows(ACTION_OPTIONS, self.HEADING)), 11)
+        self.assertEqual(len(body_rows(ACTION_OPTIONS, self.HEADING)), 12)
+
+    def test_a_free_attack_that_loses_the_weapon_loses_the_blow_on_both_pages(self):
+        """Ruled with STEP INSIDE (#369). The engine's own line for it is
+        marked lost in ``test_roll_outcomes``."""
+        self.assertEqual(
+            self._row_says("You made a free attack"), "A blow you chose is lost"
+        )
+        self.assertIn(
+            "fumbles it and drops or breaks its weapon, a blow it chose for this "
+            "turn is lost too.",
+            prose(SITUATIONS),
+        )
 
     def test_a_spell_for_a_friend_who_died_or_left_goes_to_nobody_else(self):
         self.assertEqual(
