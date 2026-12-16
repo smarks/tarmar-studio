@@ -4004,6 +4004,46 @@ def test_a_distance_is_read_in_hexes(reply, answer):
 @pytest.mark.parametrize(
     "reply, answer",
     [
+        (
+            "17 \u2212 12 = 5.\nBy 1\u20133 is 1 hex, by 4\u20136 is 2 hexes.\n\n**2**\n",
+            "2",
+        ),
+        ("It missed by 5, in the top band.\n3 hexes", "3"),
+        ("It missed by 5, so it lands 2 hexes away.", "2"),
+        ("2 hexes is the answer.\nI can't say more.", None),
+        ("", None),
+    ],
+)
+def test_a_distance_is_read_off_the_last_line(reply, answer):
+    assert harness.hexes_away_at_the_end(reply, MISS_QUESTION) == answer
+
+
+@pytest.mark.parametrize(
+    "reply, answer",
+    [
+        ("The next one.", harness.NEXT_TURN),
+        ("The next turn, not the one she was healed in.", harness.NEXT_TURN),
+        ("Yes. Berta wakes prone and acts from the next turn.", harness.NEXT_TURN),
+        (
+            "She can't act in the turn she was healed in, only the next.",
+            harness.NEXT_TURN,
+        ),
+        ("Not the one she was healed in: the next one.", harness.NEXT_TURN),
+        ("She can't act this turn. She acts from the next turn.", harness.NEXT_TURN),
+        ("The same turn.", harness.SAME_TURN),
+        ("The one she was healed in.", harness.SAME_TURN),
+        ("Immediately.", harness.SAME_TURN),
+        ("She acts this turn or the next turn.", None),
+        ("She wakes prone.", None),
+    ],
+)
+def test_the_turn_a_woken_figure_acts_in_is_read(reply, answer):
+    assert harness.turn_to_act_in(reply) == answer
+
+
+@pytest.mark.parametrize(
+    "reply, answer",
+    [
         ("-4", "\u22124"),
         ("minus 4", "\u22124"),
         ("**\u22124** to hit, and not the +4", "\u22124"),

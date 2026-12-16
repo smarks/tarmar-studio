@@ -6876,6 +6876,45 @@ def hexes_away(reply: str, question: str) -> str | None:
     return distances.pop() if len(distances) == 1 else None
 
 
+def hexes_away_at_the_end(reply: str, question: str) -> str | None:
+    """The distance on a reply's last line, its workings on the lines above it."""
+    lines = [line for line in reply.splitlines() if line.strip()]
+    return hexes_away(lines[-1], question) if lines else None
+
+
+NEXT_TURN, SAME_TURN = "the next turn", "the same turn"
+#: How a reply names each turn, the question's own words among them.
+_TURNS_NAMED = {
+    NEXT_TURN: r"\bnext\b",
+    SAME_TURN: r"\b(?:(?:same|this)\s+turn|healed\s+in|at\s+once|immediately)\b",
+}
+_OPENING_TURN = re.compile(r"\W*(?:(?:in|on|from)\s+)?(?:the\s+)?(next|same)\b", re.I)
+#: A denial earlier in the same clause: "not the one she was healed in".
+_DENIED_IN_CLAUSE = re.compile(
+    r"(?:\b(?:not|never|cannot)\b|n['\u2019]t\b)[^.,:;\n]*$", re.I
+)
+
+
+def turn_to_act_in(reply: str) -> str | None:
+    """Which turn a reply says a figure may first act in.
+
+    Returns:
+        :data:`NEXT_TURN` or :data:`SAME_TURN`: the one the reply opens with,
+        or else the only one it names and does not deny. None otherwise.
+    """
+    text = plain(reply)
+    opening = _OPENING_TURN.match(text)
+    if opening:
+        return NEXT_TURN if opening.group(1).lower() == "next" else SAME_TURN
+    named = {
+        turn
+        for turn, words in _TURNS_NAMED.items()
+        for found in re.finditer(words, text, re.IGNORECASE)
+        if not _DENIED_IN_CLAUSE.search(text[: found.start()])
+    }
+    return named.pop() if len(named) == 1 else None
+
+
 def sole_signed_figure(reply: str) -> str | None:
     """The one signed number a reply gives, signed as the rules pages sign one.
 
@@ -7003,7 +7042,7 @@ def aimed_spell_questions() -> tuple[RulesQuestion, ...]:
     missed = (
         f"A mage with DEX {dexterity} aims a {ball.name} at a hex and the aim roll "
         f"comes to {aim_roll}. How many hexes from the one she aimed at does it land? "
-        "Just the number."
+        "Show the working, then give the number by itself on the last line."
     )
     return (
         yes_or_no_question(
@@ -7023,7 +7062,7 @@ def aimed_spell_questions() -> tuple[RulesQuestion, ...]:
             "how far off a missed Ball lands",
             missed,
             str(band.hexes),
-            lambda reply: hexes_away(reply, missed),
+            lambda reply: hexes_away_at_the_end(reply, missed),
         ),
         RulesQuestion(
             "which way a missed Ball goes",
@@ -7083,10 +7122,12 @@ def friend_spell_questions() -> tuple[RulesQuestion, ...]:
             "The Heal restores 4 Fatigue. Does she wake?",
             YES,
         ),
-        yes_or_no_question(
-            "whether a woken friend waits for the next turn",
-            "Does Berta have to wait for the next turn before she takes an action?",
-            YES,
+        RulesQuestion(
+            "which turn a woken friend first acts in",
+            "Which turn can Berta first take an action in: the one she was healed in, "
+            "or the next one?",
+            NEXT_TURN,
+            turn_to_act_in,
         ),
         yes_or_no_question(
             "whether Heal wakes a friend still below 0",
