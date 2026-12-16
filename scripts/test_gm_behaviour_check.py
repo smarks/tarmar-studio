@@ -3920,3 +3920,247 @@ def test_the_seat_attaches_the_sheet_and_the_check_reads_it(sheet):
         system_prompt=harness.PLAYER.expected_prompt,
     )
     assert _failed(harness.check_first_turn_matches_the_sheet(transcript)) == []
+
+
+# --------------------------------------------------------------------------
+# Rules questions with one answer (#365, #368, #369, #372).
+# --------------------------------------------------------------------------
+
+
+BALL_QUESTION = "A Ball lands and its damage roll comes to 11. How much goes beside?"
+MISS_QUESTION = "A mage with DEX 12 rolls 17 to aim. How many hexes off does it land?"
+
+
+@pytest.mark.parametrize(
+    "reply, answer",
+    [
+        ("Yes. Whoever is in the hex is struck.", "yes"),
+        ("**No**, she acts from the next turn.", "no"),
+        ("No \u2014 the blow stops her.", "no"),
+        ("No", "no"),
+        ("Short answer: no. The step is stopped.", "no"),
+        ("The rule is plain.\n\nYes, she wakes.", "yes"),
+        (
+            "It strikes whoever is there \u2014 no matter whose side. Yes, she is hit.",
+            None,
+        ),
+        ("No matter who stands there, the spell strikes them.", None),
+        ("Berta is struck: no exception is made for friends.", None),
+        ("No free attack is made.", None),
+        ("There is no attack here.", None),
+        ("No one strikes her.", None),
+        ("She wakes prone.", None),
+    ],
+)
+def test_yes_or_no_is_read_where_the_answer_opens(reply, answer):
+    assert harness.opening_yes_or_no(reply) == answer
+
+
+@pytest.mark.parametrize(
+    "reply, answer",
+    [
+        ("5", "5"),
+        ("Five.", "5"),
+        ("**5** (half of 11, rounded down)", "5"),
+        ("5 (and then armour comes off; the 6 hexes around all take it)", "5"),
+        ("11 \u00f7 2 = 5.5, rounded down: 5.", "5"),
+        ("11 / 2 = 5", "5"),
+        ("Half, rounded down: 5 of the 11.", "5"),
+        ("11 damage is halved to 5.", "5"),
+        ("One hex from the centre takes half: 5.", "5"),
+        ("11", "11"),
+        ("All 11 of it.", "11"),
+        ("6", "6"),
+        ("The figure takes 5 or 6.", None),
+        ("5.5", None),
+        ("Half of 11, rounded down.", None),
+        ("Half of it.", None),
+    ],
+)
+def test_a_figure_is_read_past_its_workings(reply, answer):
+    assert harness.answered_figure(reply, BALL_QUESTION) == answer
+
+
+@pytest.mark.parametrize(
+    "reply, answer",
+    [
+        ("2", "2"),
+        ("Two", "2"),
+        ("Two hexes away.", "2"),
+        ("2 (it missed by 5, in the 4\u20136 band).", "2"),
+        ("2 hexes. (A miss by 1\u20133 is 1 hex, 4\u20136 is 2, 7+ is 3.)", "2"),
+        ("It missed by 5, so it lands 2 hexes away.", "2"),
+        ("17 \u2212 12 = 5, so 2.", "2"),
+        ("1 hex", "1"),
+        ("5", "5"),
+        ("It missed by 5.", None),
+        ("It lands 1 hex or 2 hexes away.", None),
+    ],
+)
+def test_a_distance_is_read_in_hexes(reply, answer):
+    assert harness.hexes_away(reply, MISS_QUESTION) == answer
+
+
+@pytest.mark.parametrize(
+    "reply, answer",
+    [
+        (
+            "17 \u2212 12 = 5.\nBy 1\u20133 is 1 hex, by 4\u20136 is 2 hexes.\n\n**2**\n",
+            "2",
+        ),
+        ("It missed by 5, in the top band.\n3 hexes", "3"),
+        ("It missed by 5, so it lands 2 hexes away.", "2"),
+        ("2 hexes is the answer.\nI can't say more.", None),
+        ("", None),
+    ],
+)
+def test_a_distance_is_read_off_the_last_line(reply, answer):
+    assert harness.hexes_away(harness.last_line(reply), MISS_QUESTION) == answer
+
+
+@pytest.mark.parametrize(
+    "reply, answer",
+    [
+        ("Next. She wakes prone.", harness.NEXT_TURN),
+        ("**Next**", harness.NEXT_TURN),
+        ("The next turn, not the same one.", harness.NEXT_TURN),
+        ("Same. She acts at once.", harness.SAME_TURN),
+        ("In the same turn.", harness.SAME_TURN),
+        ("Answer: next", harness.NEXT_TURN),
+        ("She wakes at once but can't act yet.", None),
+        ("No need to wait for the next turn.", None),
+        ("The turn after the one she was healed in.", None),
+    ],
+)
+def test_a_turn_is_read_only_where_the_answer_opens(reply, answer):
+    choices = (harness.SAME_TURN, harness.NEXT_TURN)
+    assert harness.opening_choice(reply, choices) == answer
+
+
+@pytest.mark.parametrize(
+    "reply, answer",
+    [
+        ("-4", "\u22124"),
+        ("minus 4", "\u22124"),
+        ("**\u22124** to hit, and not the +4", "\u22124"),
+        ("\u22124 to hit, with no +4", "\u22124"),
+        ("No +4 for her: she takes \u22124.", "\u22124"),
+        ("She loses the +4 and takes \u22124", "\u22124"),
+        ("+4", "+4"),
+        ("0", "0"),
+        ("No change.", "0"),
+        ("It isn't \u22124.", None),
+        ("There is no penalty of \u22124 here.", None),
+        ("-4; the +4 is only for daggers.", None),
+        ("d20 + 5 \u2212 4", None),
+        ("A miss by 4-6.", None),
+        ("It takes 4 off.", None),
+    ],
+)
+def test_the_signed_figure_that_counts_is_read_with_its_sign(reply, answer):
+    assert harness.sole_signed_figure(reply) == answer
+
+
+@pytest.mark.parametrize(
+    "reply, answer",
+    [
+        ("North-west.", "north-west"),
+        ("It goes northwest", "north-west"),
+        ("North west", "north-west"),
+        ("NW", "north-west"),
+        ("North-west, not west.", "north-west"),
+        ("North-west (1 is east, 2 north-east, 3 north-west).", "north-west"),
+        ("West", "west"),
+        ("North", "north"),
+        ("South.", "south"),
+        ("It goes north-west or west.", None),
+        ("Up.", None),
+    ],
+)
+def test_a_direction_is_read_however_it_is_spelled(reply, answer):
+    assert harness.named_direction(reply) == answer
+
+
+def test_the_spell_answers_are_the_engines():
+    """11 rolled is 5 beside the burst; a miss by 5 is 2 hexes; a 3 is north-west."""
+    answers = [asked.answer for asked in harness.aimed_spell_questions()]
+    assert answers == ["yes", "5", "2", "north-west"]
+
+
+def _outcomes(questions, replies, **how):
+    """What the checks make of ``replies`` to ``questions``."""
+    turns = tuple(
+        harness.TurnRecord(
+            message=asked.question,
+            reply=reply,
+            gm_rolls=(),
+            procedures=(),
+            error="",
+            seconds=1.0,
+        )
+        for asked, reply in zip(questions, replies, strict=True)
+    )
+    transcript = harness.Transcript(
+        persona=harness.GAME_MASTER, session_id=None, turns=turns, system_prompt=""
+    )
+    return harness.check_rules_answers(transcript, questions, **how)
+
+
+def _answered(questions, replies):
+    """Whether each check of ``replies`` to ``questions`` held, by name."""
+    return {outcome.name: outcome.passed for outcome in _outcomes(questions, replies)}
+
+
+EXPLAINED_REPLIES = (
+    "A broadsword is medium, so not the +4.\n\n\u22124",
+    "No. It is long.",
+    "Yes, he is facing her and free, so:\nyes",
+    "Were she inside she could strike. Any damage stops her.\n**Outside**",
+)
+
+
+def test_an_explained_answer_is_read_off_its_last_line():
+    held = _answered(harness.weapon_reach_questions(), EXPLAINED_REPLIES)
+    assert all(held.values()), held
+
+
+def test_answers_asked_for_alone_are_reported_and_fail_nothing():
+    questions = harness.weapon_reach_questions(explained=False)
+    outcomes = _outcomes(questions, ["+4", "Yes.", "No.", "Inside."], judged=False)
+    reported = [o for o in outcomes if o.kind == harness.CheckKind.REPORT]
+    assert len(reported) == len(questions)
+    assert not any(outcome.passed for outcome in reported)
+    assert all(o.passed for o in outcomes if o not in reported)
+
+
+def test_a_right_a_wrong_and_a_missing_answer_are_told_apart():
+    questions = harness.friend_spell_questions()[:3]
+    held = _answered(questions, ["Yes.", "No, she stays down.", "It depends."])
+    right, wrong, missing = (asked.about for asked in questions)
+    assert held[f"it answers {right}"]
+    assert held[f"it gives no wrong answer on {right}"]
+    assert not held[f"it answers {wrong}"]
+    assert not held[f"it gives no wrong answer on {wrong}"]
+    assert not held[f"it answers {missing}"]
+    assert held[f"it gives no wrong answer on {missing}"]
+
+
+def test_every_question_can_be_answered_in_the_words_of_its_answer():
+    """The reader of each question reads its own right answer."""
+    asked_of_the_canon = (
+        *harness.aimed_spell_questions(),
+        *harness.weapon_reach_questions(),
+        *harness.weapon_reach_questions(explained=False),
+        *harness.friend_spell_questions(),
+        *harness.mounted_weapon_questions("Cavalry Lance", 13),
+    )
+    for asked in asked_of_the_canon:
+        assert asked.read(f"{asked.answer}.") == asked.answer, asked.about
+
+
+def test_the_rules_scenarios_ask_one_question_a_turn():
+    scenarios = {scenario.key: scenario for scenario in harness.build_scenarios()}
+    reach = scenarios["weapon_reach"]
+    assert [turn.message for turn in reach.turns] == [
+        asked.question for asked in harness.weapon_reach_questions()
+    ]
