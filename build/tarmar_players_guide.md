@@ -913,7 +913,8 @@ down. That takes all of these:
 So a friend down to 0 Fatigue, with Body left, wakes at the first
 [Heal](../../magic/spell-descriptions#heal-and-shield-on-a-friend) that brings
 Fatigue above 0. One who is still at −3 after it, or has no Body left, is healed
-and stays down. The dead don't wake.
+and stays down. The Game Master may keep a figure down whatever its numbers. The
+dead don't wake.
 
 In a fight, you wake lying where you fell, with whatever is still in your hand.
 You can act from the next turn, not the one you were healed in. An enemy may
@@ -3148,6 +3149,12 @@ so only a Game Master can put one in a fighter's hand there.
 **One shield counts at a time**, and it must be out of your pack. Beside a
 weapon that takes both hands (marked † on [Weapons](../weapons)), and that
 includes every bow, sling and crossbow, a shield gives you nothing.
+
+What goes is all of it together: the shield's bonus to your Target Number, its
+stops and its DEX penalty. All three come back as soon as you have a one-handed
+weapon in hand, or nothing. Changing weapons may take your action, but losing
+the shield's numbers or getting them back never costs you another. A main-gauche
+is a shield here too.
 
 ---
 

@@ -58,7 +58,8 @@ down. That takes all of these:
 So a friend down to 0 Fatigue, with Body left, wakes at the first
 [Heal](../../magic/spell-descriptions#heal-and-shield-on-a-friend) that brings
 Fatigue above 0. One who is still at −3 after it, or has no Body left, is healed
-and stays down. The dead don't wake.
+and stays down. The Game Master may keep a figure down whatever its numbers. The
+dead don't wake.
 
 In a fight, you wake lying where you fell, with whatever is still in your hand.
 You can act from the next turn, not the one you were healed in. An enemy may

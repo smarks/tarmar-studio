@@ -798,6 +798,7 @@ class FriendSpellsTest(SimpleTestCase):
         self.assertIn("Heal wakes a friend", self.page)
         injury = prose(INJURY)
         self.assertIn("leaves nothing that keeps them down", injury)
+        self.assertIn("The Game Master may keep a figure down", injury)
         self.assertIn("Fatigue above 0. - Body above 0. - Mana that no", injury)
         weak_roll = [3, 4, 4]
         for label, pools, wakes in (
@@ -1968,6 +1969,12 @@ class ShieldInUseTest(SimpleTestCase):
     def test_the_page_states_the_rule_and_every_shooting_weapon_is_two_handed(self):
         page = prose("equipment/armor-and-shields")
         self.assertIn("**One shield counts at a time**", page)
+        self.assertIn(
+            "the shield's bonus to your Target Number, its stops and its DEX "
+            "penalty. All three come back as soon as you have a one-handed weapon "
+            "in hand, or nothing",
+            page,
+        )
         self.assertIn("includes every bow, sling and crossbow", page)
         for identifier, weapon in equipment_catalog().weapons.items():
             if weapon.subcategory == "missile" and not weapon.throwable:
