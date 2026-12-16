@@ -48,10 +48,14 @@ const middleOf = (locator) => locator.evaluate((node) => {
     return { x: Math.round(left + width / 2), y: Math.round(top + height / 2) };
 });
 
-/** Where the board is in the window, and how large, to the pixel. */
+/**
+ * Where the board is in the window, and how large, as it is laid out. Not
+ * rounded: the browser draws it on whole pixels, so a small part of one moves
+ * it by one or not at all, as the height of what is above it has it.
+ */
 const placeOf = (board) => board.evaluate((node) => {
     const { left, top, width, height } = node.getBoundingClientRect();
-    return [left, top, width, height].map(Math.round);
+    return [left, top, width, height];
 });
 
 /** Once the page has been laid out and measured again after a change. */
