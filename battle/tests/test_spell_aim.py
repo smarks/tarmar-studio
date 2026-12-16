@@ -109,18 +109,62 @@ class AimPayloadTest(SimpleTestCase):
                 (5, "Cara", "Red", (0, 1), {"conscious": False}),
                 (6, "Dorn", "Blue", (0, 2), {"alive": False, "conscious": False}),
                 (7, "Gerd", "Blue", (2, 0), {}),
+                (8, "Hild", "Blue", (2, 0), {"alive": False, "conscious": False}),
+                (9, "Ivar", "Red", (0, 2), {"conscious": False}),
             )
         )
         for cell, name in (
             ((0, 0), "tarmar_menu.your_own_hex"),
             ((0, -1), hexes.aimed_hex_text((0, 0), (0, -1))),
-            ((1, 0), "spell_aim.hex_stands Bram 1 hex east"),
-            ((0, 1), "spell_aim.hex_lies Cara 1 hex south-east"),
-            ((0, 2), "spell_aim.hex_lies Dorn 2 hexes south-east"),
-            ((2, 0), "spell_aim.hex_several Ebba common.and_word Gerd 2 hexes east"),
+            ((1, 0), "spell_aim.hex_where 1 hex east spell_aim.stands Bram"),
+            ((0, 1), "spell_aim.hex_where 1 hex south-east spell_aim.lies Cara"),
+            (
+                (0, 2),
+                "spell_aim.hex_where 2 hexes south-east"
+                " spell_aim.lie Dorn common.and_word Ivar",
+            ),
+            # The standing are told from the fallen.
+            (
+                (2, 0),
+                "spell_aim.hex_where 2 hexes east"
+                " spell_aim.stand Ebba common.and_word Gerd"
+                " common.and_word spell_aim.lies Hild",
+            ),
         ):
             with self.subTest(cell=cell):
                 self.assertEqual(named[cell]["name"], name)
+
+    def test_the_casters_own_hex_names_who_else_is_in_it(self):
+        named = self.named(
+            board((5, "Dorn", "Blue", (0, 0), {"alive": False, "conscious": False}))
+        )
+        self.assertEqual(
+            named[(0, 0)]["name"],
+            "spell_aim.own_hex_where tarmar_menu.your_own_hex spell_aim.lies Dorn",
+        )
+
+    def test_a_figure_is_in_every_hex_of_its_body(self):
+        """The head of a figure of three hexes is the far one here, so the
+        hex a burst aimed at it lands in is not its position."""
+        state = board((5, "Grim", "Blue", (0, 3), {"size_hexes": 3, "facing": 5}))
+        grim = state.by_id(5)
+        self.assertEqual(len(grim.footprint), 3)
+        landing = burst.center_on(state.by_id(1), grim)
+        self.assertNotEqual(landing, grim.position)
+        named = self.named(state)
+        for cell in grim.footprint:
+            with self.subTest(cell=cell):
+                self.assertEqual(named[cell]["target_id"], 5)
+                self.assertIn("spell_aim.stands Grim", named[cell]["name"])
+        aim, areas = self.aim(state)
+        for area in aim["areas"]:
+            self.assertEqual(tuple(area["followed"]["5"]["hex"]), landing)
+        # What following it strikes is the landing hex's, and no other's: a
+        # burst on the far side reaches fewer.
+        area = aim["areas"][areas["fire_ball"]]
+        followed = dict(area["followed"]["5"])
+        followed.pop("hex")
+        self.assertEqual(followed, area["struck"][spell_aim.hex_key(landing)])
 
     def test_only_an_enemy_the_menu_names_is_followed(self):
         """A friend's hex, and that of an enemy who is down, is aimed at as a
@@ -153,17 +197,18 @@ class AimPayloadTest(SimpleTestCase):
         assert rules is not None
         for entry in aim["hexes"]:
             cell = tuple(entry["hex"])
-            struck = {
-                one.figure.combatant_id: one.divisor
-                for one in burst.burst_at(state, rules, cell).struck
-            }
+            struck = burst.burst_at(state, rules, cell).struck
             told = area["struck"].get(spell_aim.hex_key(cell), {"full": [], "edge": []})
-            with self.subTest(cell=cell):
-                self.assertEqual(
-                    dict.fromkeys(told["full"], 1)
-                    | dict.fromkeys(told["edge"], rules.edge_divisor),
-                    struck,
-                )
+            for part, divisor in (("full", 1), ("edge", rules.edge_divisor)):
+                with self.subTest(cell=cell, part=part):
+                    self.assertEqual(
+                        told[part],
+                        [
+                            one.figure.combatant_id
+                            for one in struck
+                            if one.divisor == divisor
+                        ],
+                    )
         self.assertEqual(
             {tuple(step) for step in area["edge"]}, set(hexes.ring(rules.edge_radius))
         )
@@ -181,8 +226,39 @@ class AimPayloadTest(SimpleTestCase):
         ):
             with self.subTest(said=said):
                 self.assertIn(said, line)
+        self.assertIn("spell_aim.burst_both", line)
+        down = board((5, "Dorn", "Blue", (-2, 2), {"conscious": False}))
+        aim, _areas = self.aim(down, "fire_ball")
+        self.assertIn(
+            "spell_aim.foe_down Dorn", aim["areas"][0]["struck"]["-2,2"]["line"]
+        )
         self.assertNotIn("-4,4", area["struck"])
         self.assertIn("spell_aim.burst_nobody", area["nobody"])
+
+    def test_a_hex_that_would_hurt_the_casters_side_is_marked(self):
+        aim, areas = self.aim(board((5, "Cara", "Red", (0, 1), {"conscious": False})))
+        for spell, cell, own in (
+            ("fire_ball", "1,0", True),  # A friend in it.
+            ("fire_ball", "-1,0", True),  # The caster beside it.
+            ("fire_ball", "-3,0", False),
+            ("fire_missile", "0,0", True),
+            ("fire_missile", "0,1", True),  # A friend who is down.
+            ("fire_missile", "2,0", False),
+        ):
+            with self.subTest(spell=spell, cell=cell):
+                area = aim["areas"][areas[spell]]
+                self.assertIs(area["struck"][cell]["own"], own)
+
+    def test_the_steps_are_the_boards_six_directions(self):
+        aim, areas = self.aim(board())
+        self.assertEqual(
+            {entry["name"]: tuple(entry["step"]) for entry in aim["steps"]},
+            dict(zip(hexes.DIRECTION_NAMES, hexes.AXIAL_DIRECTIONS, strict=True)),
+        )
+        self.assertEqual(
+            {key: aim["areas"][index]["bursts"] for key, index in areas.items()},
+            {"fire_missile": False, "fire_ball": True},
+        )
 
     def test_the_line_says_the_rules_own_share_and_reach(self):
         bands = (MissBand(1, 2),)
@@ -219,10 +295,36 @@ class AimPayloadTest(SimpleTestCase):
         )
         self.assertEqual(area["nobody"], "spell_aim.strikes_nobody")
 
-    def test_an_enemy_is_centered_as_the_engine_centers_them(self):
-        state = board()
+    def test_a_spell_aimed_at_an_enemy_strikes_them_whoever_shares_their_hex(self):
+        """Bram has the lower number, and is who a spell aimed at their hex
+        would strike; one aimed at Cara still strikes Cara."""
+        aim, areas = self.aim(board((5, "Cara", "Blue", (1, 0), {})))
+        area = aim["areas"][areas["fire_missile"]]
+        self.assertEqual(area["struck"]["1,0"]["full"], [2])
+        self.assertEqual(
+            area["followed"],
+            {
+                str(pk): {
+                    "hex": hex_,
+                    "full": [pk],
+                    "edge": [],
+                    "line": "",
+                    "own": False,
+                }
+                for pk, hex_ in ((5, [1, 0]), (3, [2, 0]), (4, [-3, 0]))
+            },
+        )
+
+    def test_a_spell_may_follow_each_enemy_the_menu_names(self):
+        state = board((5, "Cara", "Blue", (0, 1), {"conscious": False}))
         aim, _areas = self.aim(state)
-        self.assertEqual(aim["centers"], {"3": [2, 0], "4": [-3, 0]})
+        offered = {
+            str(option["target_id"])
+            for option in menu_of(state)
+            if option["spell_key"] == "fire_ball"
+        }
+        for area in aim["areas"]:
+            self.assertEqual(set(area["followed"]), offered)
 
     def test_a_spell_countered_at_a_hex_is_marked(self):
         aim, _areas = self.aim(board())
@@ -300,7 +402,7 @@ class SpellGroupsTest(SimpleTestCase):
         )
 
     def test_a_true_cast_is_apart_from_the_recipe_cast(self):
-        row = {"key": "a", "spell_name": "A", "name": "A → B", "target_id": 2}
+        row = {"key": "a", "name": "A", "target_id": 2}
         groups = spell_groups(
             [row, {**row, "true_cast": True}, {**row, "target_id": 3}], {"a": 0}
         )

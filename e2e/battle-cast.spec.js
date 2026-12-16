@@ -9,8 +9,8 @@
  * standing down puts the wizard back to the plain menu with no lingering
  * selection. Then the cast is taken, logged, and survives a reload.
  *
- * A Heal on a friend (#372): a wizard beside a friend has a Heal row for each
- * of them, itself included, and healing the friend is the cast recorded. The
+ * A Heal on a friend (#372): a wizard beside a friend may name each of them,
+ * itself included, as its Heal's target, and healing the friend is the cast recorded. The
  * friend is hurt before the turn and the spec asserts whom the Heal went on,
  * not what it healed, so no die is asserted.
  *
@@ -35,8 +35,8 @@ const { uniqueName } = require('./unique-name');
 const { battleWord, chosenBy, rulingWords } = require('./rulings');
 const { startCoverage, stopCoverage } = require('./coverage');
 const { readDjangoShell } = require('./django');
-const { menuWords, menuLine, sentencePattern } = require('./turn-menu');
-const { openTheWizardsStage } = require('./wizard-stage');
+const { menuWords, sentencePattern } = require('./turn-menu');
+const { openTheWizardsStage, stageSpell } = require('./wizard-stage');
 const {
     trueMagicFacts, seedATrueMage, claimWithCharacter, placeTheMage, pinTheMagesTurns,
 } = require('./true-magic');
@@ -255,40 +255,34 @@ test.describe('Wizard cast flow', () => {
         const stage = playerPage.locator('#turn-panel .turn-cast-stage');
         await expect(stage).toBeVisible();
 
-        // One Fire Missile row per foe, each naming its own, nearest first,
-        // in the configured words (#145).
-        const rowAt = (spell, target) => menuLine(menuWords().stage.row_at, {
-            spell: escaped(spell), target: escaped(target),
-        });
-        const missileRows = stage.locator('.turn-spell', {
-            has: playerPage.locator('.turn-spell-name', {
-                hasText: new RegExp(`^${sentencePattern(menuWords().stage.row_at, {
-                    spell: escaped('Fire Missile'),
-                })}$`),
-            }),
-        });
-        await expect(missileRows.locator('.turn-spell-name')).toHaveText([
-            rowAt('Fire Missile', near.name),
-            rowAt('Fire Missile', far.name),
-        ]);
-
         // The AI's own pick, as the server marked it, is a cast at the near
         // foe (Lightning Bolt, on these seeds), and the tag sits on that
-        // cast's own row and on no other: not on either Fire Missile row.
+        // spell's row and on no other.
         const aiPick = theAiPick(battleId);
         expect(aiPick.spell_key).toBeTruthy();
+        expect(aiPick.spell_name).not.toBe('Fire Missile');
         expect(aiPick.target_id).toBe(near.id);
-        const tagged = stage.locator('.turn-spell', {
-            has: playerPage.locator('.turn-option-ai-pick'),
-        });
-        await expect(tagged).toHaveCount(1);
-        await expect(tagged.locator('.turn-spell-name'))
-            .toHaveText(rowAt(aiPick.spell_name, near.name));
-        await expect(missileRows.locator('.turn-option-ai-pick')).toHaveCount(0);
+        const tag = { has: playerPage.locator('.turn-option-ai-pick') };
+        const picked = stageSpell(playerPage, aiPick.spell_name);
+        await expect(stage.locator('.turn-spell').filter(tag)).toHaveCount(1);
+        await expect(picked.row.filter(tag)).toHaveCount(1);
+        // Open, it is on that foe too, and not on the other.
+        await picked.row.click();
+        await expect(picked.targets.filter(tag)).toHaveCount(1);
+        await expect(picked.target(near.name).filter(tag)).toHaveCount(1);
+
+        // Fire Missile is one row, and opens on both foes, nearest first,
+        // with neither taken for the reader.
+        const missile = stageSpell(playerPage, 'Fire Missile');
+        await expect(missile.row).toHaveCount(1);
+        await missile.row.click();
+        await expect(missile.targets).toHaveText([near.name, far.name]);
+        await expect(missile.open.locator('.turn-option-ai-pick')).toHaveCount(0);
+        await expect(playerPage.locator('#turn-panel .turn-confirm')).toBeDisabled();
 
         // Cast at the far foe.
-        await missileRows.nth(1).click();
-        await expect(missileRows.nth(1)).toHaveAttribute('aria-pressed', 'true');
+        await missile.target(far.name).click();
+        await expect(missile.target(far.name)).toHaveAttribute('aria-pressed', 'true');
         await confirmTurn(playerPage.locator('#turn-panel .turn-confirm'));
         await expect(playerPage.locator('#battle-turn')).toHaveText('1');
         const decision = playerPage.locator('.event-decision', {
@@ -320,20 +314,19 @@ test.describe('Wizard cast flow', () => {
         const stage = playerPage.locator('#turn-panel .turn-cast-stage');
         await expect(stage).toBeVisible();
 
-        // One Heal for each person it can go on, each named, the caster first.
-        const healOn = (recipient) => menuLine(menuWords().stage.row_at, {
-            spell: 'Heal', target: escaped(recipient),
-        });
-        const healRows = stage.locator('.turn-spell', {
-            has: playerPage.locator('.turn-spell-name', { hasText: /^Heal/ }),
-        });
-        await expect(healRows.locator('.turn-spell-name')).toHaveText([
-            healOn(menuWords().tarmar.yourself), healOn(friend.name),
-        ]);
+        // One Heal, for each person it can go on, the caster first, and for
+        // no hex: a Heal strikes nobody.
+        const heal = stageSpell(playerPage, 'Heal');
+        await heal.row.click();
+        await expect(heal.targets).toHaveText([menuWords().tarmar.yourself, friend.name]);
+        await expect(heal.aHex).toHaveCount(0);
+        await expect(playerPage.locator('.arena-aim-hex')).toHaveCount(0);
+        await expect(playerPage.locator('#turn-panel .turn-cast-note'))
+            .toHaveText(menuWords().panel.pick_target);
 
-        await healRows.nth(1).click();
-        await expect(healRows.nth(1)).toHaveAttribute('aria-pressed', 'true');
-        await expect(healRows.nth(0)).toHaveAttribute('aria-pressed', 'false');
+        await heal.target(friend.name).click();
+        await expect(heal.target(friend.name)).toHaveAttribute('aria-pressed', 'true');
+        await expect(heal.targets.first()).toHaveAttribute('aria-pressed', 'false');
         await confirmTurn(playerPage.locator('#turn-panel .turn-confirm'));
         await expect(playerPage.locator('#battle-turn')).toHaveText('1');
         const decision = playerPage.locator('.event-decision', {
@@ -396,19 +389,14 @@ test.describe('Wizard cast flow', () => {
             test.skip(facts.otherElement === null, NO_OTHER_ELEMENT);
             const { otherElement } = facts;
             const { playerPage, mageName } = await openTheTrueMagesStage(adminPage, browser, facts);
-            const stage = playerPage.locator('#turn-panel .turn-cast-stage');
 
             // The mage's own spell has its recipe row and a True cast row;
             // the spell of another element has only the True cast, marked so.
-            const rowsOf = (name, kind) => stage.locator(kind, {
-                has: playerPage.locator('.turn-spell-name', { hasText: name }),
-            });
-            const recipe = '.turn-spell:not(.turn-true-cast)';
-            const trueCast = '.turn-spell.turn-true-cast';
-            await expect(rowsOf('Fire Missile', recipe)).toHaveCount(1);
-            await expect(rowsOf('Fire Missile', trueCast)).toHaveCount(1);
-            await expect(rowsOf(otherElement.name, recipe)).toHaveCount(0);
-            const other = rowsOf(otherElement.name, trueCast);
+            const trueCast = { trueCast: true };
+            await expect(stageSpell(playerPage, 'Fire Missile').row).toHaveCount(1);
+            await expect(stageSpell(playerPage, 'Fire Missile', trueCast).row).toHaveCount(1);
+            await expect(stageSpell(playerPage, otherElement.name).row).toHaveCount(0);
+            const { row: other } = stageSpell(playerPage, otherElement.name, trueCast);
             await expect(other).toHaveCount(1);
             await expect(other.locator('.turn-spell-true')).toHaveText(
                 menuWords().panel.true_cast_tag
@@ -450,14 +438,12 @@ test.describe('Wizard cast flow', () => {
                     }, 'drained'));
                 }
             );
-            const group = playerPage.locator('#turn-panel .turn-cast-stage .turn-spell-group', {
-                has: playerPage.locator('.turn-true-cast .turn-spell-name', {
-                    hasText: otherElement.name,
-                }),
-            });
-            await group.locator('.turn-true-cast').click();
+            const { row, open } = stageSpell(
+                playerPage, otherElement.name, { trueCast: true }
+            );
+            await row.click();
             // "None", then the amounts.
-            await group.locator('.turn-push-amount').nth(push).click();
+            await open.locator('.turn-push-amount').nth(push).click();
             await confirmTurn(playerPage.locator('#turn-panel .turn-confirm'));
 
             await expect(playerPage.locator('#battle-turn')).toHaveText('1');

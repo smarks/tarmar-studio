@@ -281,6 +281,34 @@ stage_pool = "{pool}. Pick a spell to cast."
 # A spell that cannot be cast, when the server gives no reason.
 not_castable = "not castable this turn"
 stand_down = "Don't cast — pick another action"
+# Whom a spell goes on or at: the words before the targets, and the group's
+# name to a screen reader.
+cast_target_label = "Target:"
+cast_target_group = "The target of {spell}"
+# The choice of a hex in a target's place, which leads to the board, before and
+# after one is picked. {hex} is the hex as [spell_aim] names it ("the hex where
+# Bram stands, 1 hex east").
+cast_hex = "A hex…"
+cast_hex_chosen = "At {hex}"
+# Beside them once "A hex…" has been pressed, until a target is.
+cast_hex_only = "A click on the board now aims at the hex, not at whoever is in it."
+# The line before the button that takes the cast: what the spell still needs,
+# or where it is aimed. {strikes} is whom it would strike there, from
+# [spell_aim]; the figure's line without it is for a spell that strikes only
+# the one it is aimed at. One aimed at a figure follows them, and the engine
+# turns it on the nearest enemy standing when it finds them down.
+pick_target = "Choose its target."
+pick_aim = "Choose a target, or pick any hex on the board."
+aimed_figure = "Aimed at {name} wherever they go, or at the nearest enemy still standing if they are down by then."
+aimed_figure_burst = "Aimed at {name} wherever they go, or at the nearest enemy still standing if they are down by then. {strikes}"
+aimed_hex = "Aimed at {hex}. {strikes}"
+# The board while a spell is aimed, and each hex on it, to a screen reader; a
+# hex with an enemy in it aims at them, until "A hex…" is pressed. Then the buttons that move the aim one
+# hex, {direction} a compass point.
+aim_board = "Aim {spell}: the arrow keys move between hexes, Enter aims, Escape goes back"
+aim_hex = "Aim at {hex}. {strikes}"
+aim_figure = "Aim at {name}, in {hex}. {strikes}"
+aim_step = "Move the aim 1 hex {direction}"
 push_label = "Push more mana:"
 push_label_channel = "Push more mana (Channel {channel}):"
 # The push control's first button: the cast with nothing pushed.
@@ -329,8 +357,10 @@ craft_withheld = "{line} is not offered: no craft action may be taken where you 
 # The hex picker: {bearing} is where the hex lies from the figure, as the
 # engine names a far hex ("3 hexes north-east", or "3 hexes (2 north-east,
 # 1 east)" off the six lines; tarmar-engine #97), {count} the hexes marked
-# on the board. move_hex names each marked hex to a screen reader.
+# on the board. move_board and move_hex name them all, and each, to a screen
+# reader.
 moving_to = "Moving {bearing}."
+move_board = "Hexes this action can move to"
 move_hex = "Move {bearing}"
 pick_hex = "Pick one of the {count} marked hexes on the board to move there, or leave it and this action moves as it says."
 leave_hex = "Leave the hex unpicked"
@@ -551,11 +581,9 @@ drain_collapse = "{name} collapses unconscious, felled by the drain"
 true_cast = "{line} — a True cast"
 
 # The cast stage's rows (issue #145): what the turn panel lists for each spell
-# a seated caster knows. {spell} and {target} name a spell and a figure; a
-# {chance} is a whole percent ("62%"). Tarmar first, then classic Melee.
+# a seated caster knows. A {chance} is a whole percent ("62%"). Tarmar first,
+# then classic Melee.
 [cast_stage]
-# A spell offered at more than one figure gets a row for each.
-row_at = "{spell} → {target}"
 # A Tarmar caster's pool, a spell's cost, and why it cannot be cast.
 mana_pool = "Mana"
 mana_cost = "{school} — {level} mana"
@@ -599,21 +627,28 @@ special_spell = "Special"
 # while the player chooses (#365, #368). {names} are the figures, {where} how
 # far the hex lies from the caster and which way ("3 hexes north-east").
 [spell_aim]
-# A hex with someone in it. A spell aimed there goes to the hex and does not
-# follow them.
-hex_stands = "the hex where {names} stands, {where}"
-hex_lies = "the hex where {names} lies, {where}"
-hex_several = "the hex where {names} are, {where}"
+# A hex with someone in it, and the caster's own ({hex}, [tarmar_menu]'s
+# your_own_hex) with someone else in it. A spell aimed there goes to the hex
+# and does not follow them. {who} is the lines below it, joined ("Ebba stands
+# and Dorn lies"); the unconscious and the dead lie.
+hex_where = "the hex where {who}, {where}"
+own_hex_where = "{hex}, where {who}"
+stands = "{names} stands"
+stand = "{names} stand"
+lies = "{names} lies"
+lie = "{names} lie"
 # A spell that strikes one figure.
 strikes = "Strikes whoever is there when it lands: now, {names}."
 strikes_nobody = "Strikes whoever is there when it lands: now, nobody."
-# A spell that bursts: {struck} is the sentences below it for those struck,
-# {distance} how far a miss carries it.
-burst = "{struck} A miss bursts {distance} hexes away."
-burst_full = "Full damage: {names}."
-burst_edge = "{share} damage: {names}."
-burst_nobody = "Nobody is in it now."
-half = "Half"
+# A spell that bursts, on the board as it stands: {struck} is one of the lines
+# below it for those struck, {distance} how far a miss carries it. burst_both
+# joins the first two.
+burst = "If it landed now: {struck}. A miss bursts {distance} hexes away."
+burst_full = "full damage to {names}"
+burst_edge = "{share} damage to {names}"
+burst_both = "{full}; {edge}"
+burst_nobody = "nobody is in it"
+half = "half"
 span = "{least} to {most}"
 # Those struck, as the caster reads them; down is unconscious.
 you = "you"

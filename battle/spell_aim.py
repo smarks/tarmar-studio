@@ -2,10 +2,14 @@
 
 The menu offers an aimed spell at each enemy; a player may aim it at any hex
 besides. This module reads, for every hex the engine allows, what the hex is
-called, the enemy a click on it names, and whom a spell landing there would
+called, the enemy who stands there, and whom a spell landing there would
 strike, so the page draws and says it before anything is sent and works
 nothing out itself. Whom a burst strikes is the engine's one reading of it
 (``tarmar_engine.burst``), which the turn and the computer's fighters use too.
+
+A spell aimed at an enemy is read apart from one aimed at a hex, theirs
+included. It follows them, and the engine bursts one in a hex of its own
+choosing when their body covers several.
 
 All of it is the board as it stands while the player chooses. A figure may
 move before the spell lands, and the words say so.
@@ -34,8 +38,8 @@ def hex_key(cell: hexes.Hex) -> str:
 
 @dataclass(frozen=True)
 class _Struck:
-    """Whom a spell landing in one hex strikes: all of its damage, or a
-    burst's share of it."""
+    """Whom a spell strikes where it lands: all of its damage, or a burst's
+    share of it."""
 
     full: tuple[CombatantState, ...]
     edge: tuple[CombatantState, ...] = ()
@@ -58,15 +62,20 @@ def aim_payload(
 
         * ``hexes``: every hex that may be aimed at, each with its ``hex``,
           the ``name`` a player reads for it, and the ``target_id`` of the
-          enemy a click on it names in place of the hex, so that the spell
+          enemy a spell may be aimed at there in place of the hex, so that it
           follows them, or ``None``;
-        * ``centers``: for each enemy the menu may name, by id, the hex a
-          spell aimed at them would burst in as they stand now;
-        * ``areas``: for each different area a spell strikes, ``edge``, the
-          steps from the hex it lands in to each hex that takes a share;
-          ``struck``, for each hex (:func:`hex_key`) where it would strike
-          anyone, the ids it strikes in ``full`` and at the ``edge`` and the
-          ``line`` that names them; and ``nobody``, the line for any other;
+        * ``steps``: the six steps from a hex to the next, each with its
+          ``step`` and the ``name`` of its direction;
+        * ``areas``: for each different area a spell strikes, whether it
+          ``bursts``; ``edge``, the steps from the hex it lands in to each hex
+          that takes a share; ``struck``, for each hex (:func:`hex_key`) where
+          it would strike anyone, the ids it strikes in ``full`` and at the
+          ``edge``, the ``line`` that names them and whether the caster or a
+          friend is among them (``own``); ``nobody``, the line for any other
+          hex; and ``followed``, for each enemy a spell may be aimed at, by
+          id, the same four and the ``hex`` it would land in as they stand
+          now. One that strikes a single figure says nothing more of an
+          enemy it is aimed at: its ``line`` is empty;
         * ``pressed``: the ``key`` and ``hex`` of the caster's spell that
           stands countered at a hex, which casting it there again presses, or
           ``None``.
@@ -104,11 +113,13 @@ def aim_payload(
                 }
                 for cell in cells
             ],
-            "centers": {
-                str(enemy.combatant_id): list(burst.center_on(actor, enemy))
-                for enemy in enemies
-            },
-            "areas": [_area(state, actor, cells, rules) for rules in rules_of],
+            "steps": [
+                {"step": list(step), "name": name}
+                for step, name in zip(
+                    hexes.AXIAL_DIRECTIONS, hexes.DIRECTION_NAMES, strict=True
+                )
+            ],
+            "areas": [_area(state, actor, cells, enemies, rules) for rules in rules_of],
             "pressed": (
                 {"key": contest.spell_key, "hex": list(contest.target_hex)}
                 if contest is not None and contest.target_hex is not None
@@ -120,27 +131,36 @@ def aim_payload(
 
 
 def _hex_name(state: BattleState, actor: CombatantState, cell: hexes.Hex) -> str:
-    """A hex as the player aims at it: by who is in it, so that nobody takes a
-    spell aimed there to follow them, and by where it lies from the caster.
+    """A hex as the player aims at it: by who stands in it and who lies
+    there, so that nobody takes a spell aimed there to follow them, and by
+    where it lies from the caster.
 
-    A fallen body counts as someone in it, though nothing strikes it."""
+    A dead body counts as someone in it, though nothing strikes it."""
     said = _words()
     there = [
         figure
         for figure in state.combatants
         if figure is not actor and cell in figure.footprint
     ]
-    if cell == actor.position or not there:
-        return turn_menu.aimed_hex_name(actor, cell)
-    if len(there) > 1:
-        sentence = said.hex_several
-    elif there[0].active:
-        sentence = said.hex_stands
-    else:
-        sentence = said.hex_lies
-    return sentence.format(
-        names=listed([one.name for one in there]),
-        where=profiles.tarmar_hex_bearing(actor.position, cell),
+    bare = turn_menu.aimed_hex_name(actor, cell)
+    if not there:
+        return bare
+    standing = [figure.name for figure in there if figure.active]
+    lying = [figure.name for figure in there if not figure.active]
+    who = listed(
+        [
+            (one if len(names) == 1 else several).format(names=listed(names))
+            for names, one, several in (
+                (standing, said.stands, said.stand),
+                (lying, said.lies, said.lie),
+            )
+            if names
+        ]
+    )
+    if cell == actor.position:
+        return said.own_hex_where.format(hex=bare, who=who)
+    return said.hex_where.format(
+        who=who, where=profiles.tarmar_hex_bearing(actor.position, cell)
     )
 
 
@@ -148,27 +168,46 @@ def _area(
     state: BattleState,
     actor: CombatantState,
     cells: Sequence[hexes.Hex],
+    enemies: Sequence[CombatantState],
     rules: BurstRules | None,
 ) -> dict:
     """One of :func:`aim_payload`'s ``areas``: a burst's, or the one hex of a
     spell that does not burst."""
+    own_side = (actor, *state.teammates_of(actor))
+
+    def told(found: _Struck, line: str) -> dict:
+        return {
+            "full": [figure.combatant_id for figure in found.full],
+            "edge": [figure.combatant_id for figure in found.edge],
+            "line": line,
+            "own": any(figure in own_side for figure in (*found.full, *found.edge)),
+        }
+
     struck = {}
     for cell in cells:
         found = _struck_in(state, cell, rules)
         if found.full or found.edge:
-            struck[hex_key(cell)] = {
-                "full": [figure.combatant_id for figure in found.full],
-                "edge": [figure.combatant_id for figure in found.edge],
-                "line": _line(state, actor, found, rules),
-            }
+            struck[hex_key(cell)] = told(found, _line(state, actor, found, rules))
+    followed = {}
+    for enemy in enemies:
+        center = burst.center_on(actor, enemy)
+        if rules is None:
+            # It strikes the one it is aimed at, whoever else is in their hex.
+            landing = told(_Struck((enemy,)), "")
+        else:
+            found = _struck_in(state, center, rules)
+            landing = told(found, _line(state, actor, found, rules))
+        followed[str(enemy.combatant_id)] = {"hex": list(center), **landing}
     origin = (0, 0)
     return {
+        "bursts": rules is not None,
         "edge": [
             list(step)
             for step in hexes.hexes_around(origin, rules.edge_radius if rules else 0)
             if step != origin
         ],
         "struck": struck,
+        "followed": followed,
         "nobody": _line(state, actor, _Struck(()), rules),
     }
 
@@ -205,16 +244,19 @@ def _line(
         if struck.full:
             return said.strikes.format(names=named(struck.full))
         return said.strikes_nobody
-    parts = []
-    if struck.full:
-        parts.append(said.burst_full.format(names=named(struck.full)))
-    if struck.edge:
-        share = said.half if rules.edge_divisor == 2 else f"1/{rules.edge_divisor}"
-        parts.append(said.burst_edge.format(share=share, names=named(struck.edge)))
+    full = said.burst_full.format(names=named(struck.full))
+    share = said.half if rules.edge_divisor == 2 else f"1/{rules.edge_divisor}"
+    edge = said.burst_edge.format(share=share, names=named(struck.edge))
+    if struck.full and struck.edge:
+        whom = said.burst_both.format(full=full, edge=edge)
+    elif struck.full:
+        whom = full
+    else:
+        whom = edge if struck.edge else said.burst_nobody
     distances = [band.hexes for band in rules.miss_bands]
     least, most = min(distances), max(distances)
     return said.burst.format(
-        struck=" ".join(parts) or said.burst_nobody,
+        struck=whom,
         distance=(
             str(most) if least == most else said.span.format(least=least, most=most)
         ),

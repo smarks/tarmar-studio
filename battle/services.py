@@ -79,7 +79,7 @@ from .access import (
     seat_is_held,
 )
 from .adaptation import beast_attack, engine_gait_names, snapshot_beast
-from .classic_adaptation import cast_row_name, classic_state, spell_groups
+from .classic_adaptation import classic_state, spell_groups
 from .engine import hexes
 from .engine.state import (
     BattleState,
@@ -4568,7 +4568,6 @@ def _stage_row(
     spell: Spell,
     *,
     target: CombatantState | None,
-    one_of_several: bool,
     note: str,
     castable: bool,
     withheld: str,
@@ -4578,18 +4577,15 @@ def _stage_row(
     """One row of the cast stage: a casting of ``spell``, by its recipe, as a
     True cast or as a working's craft, at one figure or at none.
 
-    The stage's one row, so every kind of casting reads alike: the row names
-    its target when the spell has a row for more than one, and always whom a
-    spell that may go on a friend goes on (#372), says what the
-    spell costs, and for a casting only borrowing pays for says what it would
-    borrow. Nothing here decides what may be cast; the caller says.
+    The stage's one row, so every kind of casting reads alike: the row says
+    whom it names, what the spell costs, and for a casting only borrowing pays
+    for what it would borrow. Nothing here decides what may be cast; the
+    caller says.
 
     Args:
         actor: The caster.
         spell: The spell cast, or the working crafted.
         target: The figure the casting names, or ``None``.
-        one_of_several: Whether the stage has a row for this spell at more
-            than one figure.
         note: The row's note, already worded.
         castable: Whether it may be cast now, paid from the pool.
         withheld: Why not, in the player's words, for a casting that may
@@ -4609,15 +4605,11 @@ def _stage_row(
             if spell.friend_beside
             else target.name
         )
-    name = spell.name
-    if target_name and (spell.friend_beside or one_of_several):
-        name = cast_row_name(spell.name, target_name)
     return {
         "key": spell.key,
-        "spell_name": spell.name,
+        "name": spell.name,
         "target_id": target.combatant_id if target is not None else None,
         "target_name": target_name,
-        "name": name,
         "cost": stage.mana_cost.format(school=spell.school, level=spell.level),
         "note": note,
         "castable": castable,
@@ -4710,9 +4702,6 @@ def _offered_rows(
     """
     rules = magic_rules()
     figures = {str(figure.combatant_id): figure for figure in state.combatants}
-    targets_of: dict[str, int] = {}
-    for casting in castings:
-        targets_of[casting.spell_key] = targets_of.get(casting.spell_key, 0) + 1
     rows = []
     for casting in castings:
         spell = loaded_spell(casting.spell_key)
@@ -4721,7 +4710,6 @@ def _offered_rows(
             actor,
             spell,
             target=figures.get(str(casting.target_id)),
-            one_of_several=targets_of[casting.spell_key] > 1,
             note=note,
             castable=casting.plain,
             withheld="",
@@ -4925,8 +4913,10 @@ def caster_magic(
     that pair is what a candidate names — a seated figure's menu offers a
     damaging spell at every active enemy, nearest first (tarmar-engine #21),
     as classic offers the same spell at several targets, and keying by spell
-    would collapse them to one. Where a spell has more than one target, each
-    row names its own (:func:`battle.classic_adaptation.cast_row_name`).
+    would collapse them to one. ``casts`` holds the rows a spell at a time,
+    each with its targets under it
+    (:func:`battle.classic_adaptation.spell_groups`), and ``aim`` where one
+    may be aimed besides (:func:`battle.spell_aim.aim_payload`).
 
     The recipe rows' castability rules restate ``policy._cast_candidates``'
     filters — the engine drops the casts it will not offer, this says out
@@ -4948,12 +4938,12 @@ def caster_magic(
     :func:`_stage_row`, so the three read alike.
 
     A True mage's other castings restate nothing (tarmar-studio #208):
-    ``true_casts`` holds a row, marked ``true_cast``, for each True cast
+    ``casts`` goes on with a row, marked ``true_cast``, for each True cast
     among ``candidates``, and ``craft``
     what the craft control draws (:func:`_craft_stage`), its rows the crafts
     among ``candidates``. A casting the menu withholds has no row, and the
     filters that withheld it are written nowhere here. For any other figure
-    ``true_casts`` is empty and ``craft`` is ``None``.
+    no row is a True cast and ``craft`` is ``None``.
 
     Args:
         state: The board, a Game Master's rulings on magic written onto it
@@ -5053,7 +5043,6 @@ def caster_magic(
                     actor,
                     spell,
                     target=target,
-                    one_of_several=len(targets) > 1,
                     note=note,
                     castable=not borrowable and not withheld,
                     withheld=withheld,
@@ -5072,10 +5061,6 @@ def caster_magic(
         "max_pool": actor.max_mana,
         # Mana borrowed and not yet paid back (tarmar-engine #28).
         "owed": actor.debt,
-        "spells": rows,
-        "true_casts": true_casts,
-        # The same casts, a spell at a time with its targets under it, and
-        # where one may be aimed besides (#365).
         "casts": spell_groups((*rows, *true_casts), area_of),
         "aim": aim,
         "craft": _craft_stage(state, actor, candidates) if true_mage else None,

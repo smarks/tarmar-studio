@@ -19,6 +19,7 @@ from battle.classic_adaptation import classic_side, classic_state
 from battle.models import Battle, BattleCombatant, BattleEvent
 from battle.persistence import CLASSIC_PROFILE, TARMAR_PROFILE, dump_state
 from battle.services import advance_turn, create_battle, rename_combatant
+from battle.tests.cast_rows import cast_rows
 from battle.tests.rulings_words import with_fixed_words
 from battle.tests.test_classic_adaptation import snapshot as classic_snapshot
 from battle.tests.test_persistence import classic_game
@@ -330,7 +331,7 @@ class ClassicCastStageTest(BaseTestCase):
         # The profile's own name for it, for a stage with no payload (#145).
         self.assertEqual(adapter.pool_label(), "cast_stage.strength_pool")
         self.assertNotIn("mana", magic)
-        self.assertTrue(magic["spells"])
+        self.assertTrue(cast_rows(magic))
 
     def test_a_classic_battle_s_pending_names_its_pool_st(self):
         """The pending payload carries the profile's pool name beside the

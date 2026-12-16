@@ -19,7 +19,7 @@ const { runDjangoShell } = require('./django');
 const {
     rulingWords, magicBoundsLogLine, offeredBounds, boundKeys, pastByRuling,
 } = require('./rulings');
-const { PUSH_TURNS_SEED, pinTheTurns, openTheWizardsStage } = require('./wizard-stage');
+const { PUSH_TURNS_SEED, pinTheTurns, openTheWizardsStage, stageSpell } = require('./wizard-stage');
 
 /** Mana enough for the wizard to push past any cap the canon sets. */
 const FULL_POOL = 12;
@@ -123,12 +123,9 @@ test.describe('Magic bounds lifted', () => {
             }
         );
         try {
-            const stage = playerPage.locator('#turn-panel .turn-cast-stage');
-            const missileGroup = stage.locator('.turn-spell-group', {
-                has: playerPage.locator('.turn-spell-name', { hasText: 'Fire Missile' }),
-            });
+            const { row: missile, open: missileGroup } = stageSpell(playerPage, 'Fire Missile');
+            await missile.click();
             await expect(missileGroup.locator('.turn-push')).toBeVisible();
-            await missileGroup.locator('.turn-spell').click();
             const amounts = missileGroup.locator('.turn-push-amount');
             // "None", then the amounts: under the default canon more than its
             // cap of three, under the Tarmar canon at least one. The last is

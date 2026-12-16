@@ -24,6 +24,7 @@ from battle.views import pending_payload
 from battle.wording import words
 from common.test_helpers import BaseTestCase
 
+from .cast_rows import cast_rows
 from .magic_fixtures import seated_rules
 from .rulings_words import with_fixed_words
 
@@ -123,7 +124,7 @@ class MenuStoredBeforeItNamedTheCasterTest(BaseTestCase):
     def test_the_page_pairs_the_stages_row_with_the_menus_heal(self):
         pending = pending_payload(self.battle, Actor.for_user_or_guest(self.player, ""))
         assert pending is not None
-        [row] = [row for row in pending["magic"]["spells"] if row["key"] == "heal"]
+        [row] = [row for row in cast_rows(pending["magic"]) if row["key"] == "heal"]
         offered = {
             option["target_id"]
             for option in pending["candidates"]
@@ -146,7 +147,7 @@ class MenuStoredBeforeItNamedTheCasterTest(BaseTestCase):
         assert pending is not None
         rows = [
             (row["key"], row["target_id"])
-            for row in pending["magic"]["spells"]
+            for row in cast_rows(pending["magic"])
             if row["key"] in ("heal", "shield")
         ]
         self.assertEqual(rows, [("heal", self.seat.pk), ("shield", self.seat.pk)])
@@ -156,7 +157,7 @@ class MenuStoredBeforeItNamedTheCasterTest(BaseTestCase):
         assert everyone is not None
         self.assertIn(
             ("heal", friend["combatant_id"]),
-            [(row["key"], row["target_id"]) for row in everyone["spells"]],
+            [(row["key"], row["target_id"]) for row in cast_rows(everyone)],
         )
 
     def test_it_may_be_chosen_from_the_page_before_or_after_the_update(self):
@@ -215,20 +216,20 @@ class WhomASpellMayGoOnTest(SimpleTestCase):
     def rows(self, state: BattleState, spell_key: str) -> list[dict]:
         magic = caster_magic(state, 1)
         assert magic is not None
-        return [row for row in magic["spells"] if row["key"] == spell_key]
+        return [row for row in cast_rows(magic) if row["key"] == spell_key]
 
     def test_the_caster_and_each_friend_beside_them_is_named(self):
-        for spell_key, name in (("heal", "Heal"), ("shield", "Shield")):
+        for spell_key in ("heal", "shield"):
             with self.subTest(spell_key=spell_key):
                 self.assertEqual(
                     [
-                        (row["target_id"], row["name"], row["castable"])
+                        (row["target_id"], row["target_name"], row["castable"])
                         for row in self.rows(self.board(), spell_key)
                     ],
                     [
-                        (1, f"cast_stage.row_at {name} tarmar_menu.yourself", True),
-                        (2, f"cast_stage.row_at {name} Bram", True),
-                        (3, f"cast_stage.row_at {name} Cara", True),
+                        (1, "tarmar_menu.yourself", True),
+                        (2, "Bram", True),
+                        (3, "Cara", True),
                     ],
                 )
 

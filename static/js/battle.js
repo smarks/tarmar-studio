@@ -151,9 +151,15 @@ if (typeof module !== 'undefined' && module.exports) {
      * gauges may still be long. The dead leave the board while the fight goes
      * on, whose living may stand where they fell; ``showDead`` draws them, under
      * the living, once it is over and the board is its result.
+     *
+     * ``aim`` (optional) is the aiming of an open spell (#365, #368), as
+     * :func:`renderAim` reads it.
      */
-    function renderArena(svg, view, picker, showDead = false) {
+    function renderArena(svg, view, picker, showDead = false, aim = null) {
         svg.textContent = '';
+        // A picture has no parts to a screen reader, so a board with
+        // buttons on it is a group.
+        svg.setAttribute('role', picker || aim ? 'group' : 'img');
         const arena = view.arena || {};
         const orientation = arena.orientation;
         const cells = arena.cells || [];
@@ -265,6 +271,7 @@ if (typeof module !== 'undefined' && module.exports) {
         });
         renderGroundWeapons(svg, view, orientation);
         if (picker) { renderDestinationPicker(svg, picker, orientation); }
+        if (aim) { renderAim(svg, view, aim, orientation); }
     }
 
     /** Do two hexes, as ``[q, r]`` pairs, name the same cell? */
@@ -301,6 +308,7 @@ if (typeof module !== 'undefined' && module.exports) {
             hexes,
             chosen,
             onPick,
+            boardLabel: filledWords(words.move_board),
             label: (hex) => filledWords(words.move_hex, {
                 bearing: hexBearing(selected, hex),
             }),
@@ -321,7 +329,7 @@ if (typeof module !== 'undefined' && module.exports) {
         const layer = svgElement('g', {
             class: 'arena-destinations',
             role: 'group',
-            'aria-label': 'Hexes this action can move to',
+            'aria-label': picker.boardLabel,
         });
         (picker.hexes || []).forEach((hex) => {
             const { x, y } = axialToPixel(hex[0], hex[1], orientation);
@@ -353,6 +361,170 @@ if (typeof module !== 'undefined' && module.exports) {
             }
         });
         svg.appendChild(layer);
+    }
+
+    /** The id of the hatching of the hexes that take a share of a burst. */
+    const AIM_HATCH_ID = 'arena-aim-hatch';
+
+    /** How far apart the hatching's lines are, in SVG units. */
+    const AIM_HATCH_GAP = 2.4;
+
+    /** The mark of a hex, as ``data-hex`` and the payload's maps write it. */
+    const hexKey = ([q, r]) => `${q},${r}`;
+
+    /** Whether the keyboard presses what it is on. */
+    const isPress = (event) => event.key === 'Enter' || event.key === ' ';
+
+    /**
+     * The hex an arrow key moves the aim to: along a row by left and right,
+     * and to the row above or below by up and down, where two hexes touch
+     * this one and the rows take them in turn, so that two presses go
+     * straight up the board. The board aimed on is pointy-top
+     * (hex-geometry.js): no classic spell is aimed at a hex.
+     *
+     * @param {Map<string, object>} cells - the hexes to aim at, by hexKey
+     * @param {number[]} from - the hex the aim is on
+     * @param {string} key - the key pressed
+     * @returns {number[]|null} the hex, or null at the board's edge and for
+     *     a key that is no arrow
+     */
+    function hexByArrow(cells, from, key) {
+        const [q, r] = from;
+        const odd = Math.abs(r) % 2;
+        const onward = {
+            ArrowLeft: [[q - 1, r]],
+            ArrowRight: [[q + 1, r]],
+            ArrowUp: [[q + 1 - odd, r - 1], [q + odd, r - 1]],
+            ArrowDown: [[q - odd, r + 1], [q - 1 + odd, r + 1]],
+        }[key] || [];
+        return onward.find((cell) => cells.has(hexKey(cell))) || null;
+    }
+
+    /**
+     * The board while a spell is aimed (#365, #368): every hex that may be
+     * aimed at is a button, named by who is there and where it lies, and
+     * what a spell landing there would strike is drawn over the board: the
+     * hex it lands in solid, the hexes that take a share of it hatched, and
+     * everyone inside ringed, the caster and friends included.
+     *
+     * Pointing at a hex shows what it would strike, and pressing it aims.
+     * The hexes are one stop of the Tab key, not one each: the arrow keys
+     * move between them, Enter aims, and Escape goes back to the targets.
+     *
+     * @param {SVGElement} svg
+     * @param {object} view - the server's view model
+     * @param {{entries: object[], isAimed: function, cursor: number[],
+     *     landing: object|null, landingAt: function, label: function,
+     *     boardLabel: string, onAim: function, onLeave: function}} aim - the
+     *     hexes to aim at; whether the spell is aimed at an entry, or at the
+     *     enemy there; the hex the aim moves on from; what the spell would
+     *     strike as aimed (:func:`landingAt`), and for any entry; each hex's
+     *     words; and what aiming and leaving do
+     * @param {string} orientation
+     */
+    function renderAim(svg, view, aim, orientation) {
+        const layer = svgElement('g', {
+            class: 'arena-aim', role: 'group', 'aria-label': aim.boardLabel,
+        });
+        const pattern = svgElement('pattern', {
+            id: AIM_HATCH_ID,
+            width: AIM_HATCH_GAP,
+            height: AIM_HATCH_GAP,
+            patternUnits: 'userSpaceOnUse',
+            patternTransform: 'rotate(45)',
+        });
+        pattern.appendChild(svgElement('line', {
+            class: 'arena-aim-hatch-line', x1: 0, y1: 0, x2: 0, y2: AIM_HATCH_GAP,
+        }));
+        layer.appendChild(pattern);
+        const struck = svgElement('g', { class: 'arena-struck' });
+        layer.appendChild(struck);
+        const show = (landing) => paintLanding(struck, view, landing, orientation);
+        show(aim.landing);
+
+        const cells = new Map();
+        const buttons = new Map();
+        /** Make ``hex`` the one the Tab key stops at. */
+        const stopAt = (hex) => buttons.forEach((button, key) => {
+            button.setAttribute('tabindex', key === hexKey(hex) ? '0' : '-1');
+        });
+        aim.entries.forEach((entry) => {
+            const { x, y } = axialToPixel(entry.hex[0], entry.hex[1], orientation);
+            const aimedAt = aim.isAimed(entry);
+            const button = svgElement('polygon', {
+                class: 'arena-aim-hex' + (aimedAt ? ' is-aimed' : ''),
+                points: hexCorners(x, y, HEX_SIZE - 0.8, orientation),
+                role: 'button',
+                'aria-pressed': aimedAt ? 'true' : 'false',
+                'aria-label': aim.label(entry),
+                'data-hex': hexKey(entry.hex),
+            });
+            button.addEventListener('click', () => aim.onAim(entry));
+            // A finger has no pointing to show; its tap is the aim.
+            button.addEventListener('pointerenter', (event) => {
+                if (event.pointerType !== 'touch') { show(aim.landingAt(entry)); }
+            });
+            button.addEventListener('focus', () => {
+                stopAt(entry.hex);
+                show(aim.landingAt(entry));
+            });
+            button.addEventListener('keydown', (event) => {
+                const next = hexByArrow(cells, entry.hex, event.key);
+                if (next) {
+                    buttons.get(hexKey(next)).focus();
+                } else if (isPress(event)) {
+                    aim.onAim(entry);
+                } else if (event.key === 'Escape') {
+                    aim.onLeave();
+                } else if (!event.key.startsWith('Arrow')) {
+                    return;
+                }
+                event.preventDefault();
+            });
+            cells.set(hexKey(entry.hex), entry.hex);
+            buttons.set(hexKey(entry.hex), button);
+            layer.appendChild(button);
+        });
+        stopAt(aim.cursor);
+        layer.addEventListener('pointerleave', () => show(aim.landing));
+        layer.addEventListener('focusout', (event) => {
+            if (!layer.contains(event.relatedTarget)) { show(aim.landing); }
+        });
+        svg.appendChild(layer);
+    }
+
+    /**
+     * Draw what a spell would strike, in place of what ``group`` showed.
+     * @param {SVGElement} group
+     * @param {object} view - the server's view model
+     * @param {{hex: number[], edge: number[][], full: number[], share:
+     *     number[]}|null} landing - as :func:`landingAt` reads it, or null to
+     *     show nothing
+     * @param {string} orientation
+     */
+    function paintLanding(group, view, landing, orientation) {
+        group.textContent = '';
+        if (!landing) { return; }
+        const cells = new Set(((view.arena || {}).cells || []).map(hexKey));
+        const shade = (hex, className) => {
+            if (!cells.has(hexKey(hex))) { return; }
+            const { x, y } = axialToPixel(hex[0], hex[1], orientation);
+            group.appendChild(svgElement('polygon', {
+                class: className, points: hexCorners(x, y, HEX_SIZE - 0.6, orientation),
+            }));
+        };
+        landing.edge.forEach((hex) => shade(hex, 'arena-struck-edge'));
+        shade(landing.hex, 'arena-struck-full');
+        (view.combatants || []).filter((figure) => figure.alive).forEach((figure) => {
+            const isFull = landing.full.includes(figure.combatant_id);
+            if (!isFull && !landing.share.includes(figure.combatant_id)) { return; }
+            const { x, y } = axialToPixel(figure.q, figure.r, orientation);
+            group.appendChild(svgElement('circle', {
+                class: 'arena-struck-figure' + (isFull ? '' : ' is-share'),
+                cx: x, cy: y, r: HEX_SIZE * 0.66,
+                'data-struck': figure.combatant_id,
+            }));
+        });
     }
 
     /**
@@ -1202,9 +1374,10 @@ if (typeof module !== 'undefined' && module.exports) {
      * stands is one option of the menu itself (:func:`buildContinuation`),
      * or, where the menu withholds it, a line saying why.
      *
-     * ``options``: { isDm, selectedIndex, castOpen, craftPick, showScoring,
-     * busy, onSelect(index), onCraftPick(pick, index), onCastOpen(),
-     * onCastClose(), onToggleScoring(), onConfirm(candidate), onAiChoose() }.
+     * ``options``: { isDm, selectedIndex, castOpen, castPick, craftPick,
+     * showScoring, busy, onSelect(index), onCastPick(pick, index),
+     * onGoToBoard(), onCraftPick(pick, index), onCastOpen(), onCastClose(),
+     * onToggleScoring(), onConfirm(candidate), onAiChoose() }.
      */
     /**
      * The empty pool a stage falls back to when the server published no
@@ -1213,7 +1386,7 @@ if (typeof module !== 'undefined' && module.exports) {
      * the configured words, #145): Mana for Tarmar, ST for classic.
      */
     function emptyMagic(pending) {
-        return { pool_label: pending.pool_label, pool: 0, max_pool: 0, spells: [] };
+        return { pool_label: pending.pool_label, pool: 0, max_pool: 0, casts: [] };
     }
 
     /**
@@ -1268,21 +1441,27 @@ if (typeof module !== 'undefined' && module.exports) {
     }
 
     /**
-     * The focus-key prefixes of the cast stage's rows and of its craft
-     * control's tiers and figures (tarmar-studio #208), each followed by
-     * what the control stands for.
+     * The focus-key prefixes of the cast stage's rows, of an open spell's
+     * targets (#365) and of the craft control's tiers and figures
+     * (tarmar-studio #208), each followed by what the control stands for; and
+     * the keys of an open spell's two hexes.
      */
     const SPELL_FOCUS = 'spell-';
+    const CAST_TARGET_FOCUS = 'cast-target-';
+    const CAST_HEX_FOCUS = 'cast-hex';
+    const PRESSED_HEX_FOCUS = 'cast-hex-pressed';
     const CRAFT_TIER_FOCUS = 'craft-tier-';
     const CRAFT_FIGURE_FOCUS = 'craft-target-';
 
     /**
      * The focus keys of the controls that live in the cast stage, by their
-     * prefixes: a spell row, a push or borrowing amount (a copy control's
-     * kind, :func:`buildCopyControl`), and the craft control's.
+     * prefixes: a spell row, its targets and hexes, a push or borrowing
+     * amount (a copy control's kind, :func:`buildCopyControl`), and the craft
+     * control's.
      */
     const STAGE_FOCUS_PREFIXES = [
-        SPELL_FOCUS, 'push-', 'borrow-', CRAFT_TIER_FOCUS, CRAFT_FIGURE_FOCUS,
+        SPELL_FOCUS, CAST_TARGET_FOCUS, CAST_HEX_FOCUS, 'push-', 'borrow-',
+        CRAFT_TIER_FOCUS, CRAFT_FIGURE_FOCUS,
     ];
 
     /**
@@ -1554,44 +1733,271 @@ if (typeof module !== 'undefined' && module.exports) {
     }
 
     /**
-     * One casting on the cast stage: a spell cast by its recipe, or as a
-     * True cast (tarmar-studio #208), with the push and borrowing controls
-     * the menu gives it. Every word of the row is the server's (#263); a
-     * True cast's row wears the panel's mark for one, so it is told from the
-     * same spell's recipe cast beside it.
+     * The key of one row of the cast stage: a spell, its recipe cast apart
+     * from its True cast (tarmar-studio #208).
+     * @param {string} spellKey
+     * @param {boolean} trueCast
+     * @returns {string}
+     */
+    const castRowKey = (spellKey, trueCast) => `${trueCast ? 'true' : 'recipe'}-${spellKey}`;
+
+    /**
+     * The cast stage's rows (#365): each spell the server lists, with what
+     * the menu offers at each of its targets.
+     *
+     * @param {object|null} magic - the pending payload's ``magic``
+     * @param {object} split - the menu's castings (:func:`splitCastCandidates`)
+     * @returns {Array<{key: string, spell: object, offers: Array<{key: string,
+     *     target: object, plain: object|undefined, pushes: object[],
+     *     borrows: object[], entries: object[]}>}>} each target's cast paid
+     *     from the pool, if the menu has one, its pushed and borrowing
+     *     copies, and all of them
+     */
+    function castRows(magic, split) {
+        const recipe = castingsByKey(split);
+        const trueCasts = castingsByKey(split.trueCasts);
+        return ((magic && magic.casts) || []).map((spell) => ({
+            key: castRowKey(spell.key, spell.true_cast),
+            spell,
+            offers: spell.targets.map((target) => {
+                const castings = spell.true_cast ? trueCasts : recipe;
+                const key = castKey(spell.key, target.target_id);
+                const plain = target.castable ? castings.casts.get(key) : undefined;
+                // Pushed copies are the plain cast's; a spell the caster
+                // cannot afford has borrowing copies alone (tarmar-engine #28).
+                const pushes = (plain && castings.pushes.get(key)) || [];
+                const borrows = castings.borrows.get(key) || [];
+                return {
+                    key, target, plain, pushes, borrows,
+                    entries: (plain ? [plain] : []).concat(pushes, borrows),
+                };
+            }),
+        }));
+    }
+
+    /**
+     * The spell the cast stage has open and where it goes: ``row``, its key;
+     * ``target``, the key of the target named (:func:`castKey`); or ``hex``,
+     * the hex aimed at in place of one; ``at``, the hex that was pressed to
+     * name the target, for the aim to move on from; and ``byHex``, whether
+     * the reader has chosen to aim at hexes, so that a press on an enemy
+     * aims at the hex under it, and a burst can go off on the far side of a
+     * body that covers several.
+     */
+    const NO_CAST_PICK = Object.freeze({
+        row: null, target: null, hex: null, at: null, byHex: false,
+    });
+
+    /**
+     * What the cast stage has open: the selected option's spell and target,
+     * or the reader's own pick of a spell whose target is still to be named,
+     * or whose mana is still to be borrowed. A cast aimed at a hex is one of
+     * the menu's casts of the spell with the hex in its target's place.
+     *
+     * @param {Array} rows - :func:`castRows`
+     * @param {{selectedIndex: number|null, castPick: object|null}} opts
+     * @returns {{row: string|null, target: string|null, hex: number[]|null,
+     *     at: number[]|null, byHex: boolean}}
+     */
+    function castPickOf(rows, opts) {
+        const held = opts.castPick || NO_CAST_PICK;
+        if (opts.selectedIndex == null) { return held; }
+        for (const row of rows) {
+            const offer = row.offers.find(({ entries }) => entries
+                .some(({ index }) => index === opts.selectedIndex));
+            if (offer) {
+                const sameRow = held.row === row.key;
+                if (sameRow && held.hex) { return held; }
+                return {
+                    ...NO_CAST_PICK,
+                    row: row.key,
+                    target: offer.key,
+                    at: sameRow && held.target === offer.key ? held.at : null,
+                };
+            }
+        }
+        return NO_CAST_PICK;
+    }
+
+    /** The targets of a cast row the menu offers anything at. */
+    const openOffers = (row) => row.offers.filter(({ entries }) => entries.length);
+
+    /**
+     * The offer a pick's options are read from: the target it names, or, for
+     * a spell aimed at a hex, the first the menu offers, since the menu's
+     * casts of one spell differ only in whom they name.
+     */
+    function offerOf(row, pick) {
+        return pick.hex
+            ? openOffers(row)[0] : row.offers.find(({ key }) => key === pick.target);
+    }
+
+    /**
+     * The option that puts as much mana into ``offer`` as the one selected,
+     * borrowed or not, so that moving the aim keeps the push; its plain cast
+     * when nothing of this spell is selected; and null where only borrowing
+     * pays for it and no amount is picked.
+     * @param {object} row - the spell's row
+     * @param {object} offer - the target picked
+     * @param {number|null} selectedIndex
+     * @returns {number|null}
+     */
+    function sameMana(row, offer, selectedIndex) {
+        const selected = row.offers.flatMap(({ entries }) => entries)
+            .find(({ index }) => index === selectedIndex);
+        const alike = selected && offer.entries.find(({ candidate }) => (
+            (candidate.push_mana || 0) === (selected.candidate.push_mana || 0)
+            && Boolean(candidate.borrow) === Boolean(selected.candidate.borrow)
+        ));
+        const entry = alike || offer.plain;
+        return entry ? entry.index : null;
+    }
+
+    /**
+     * What a spell would strike landing where it is aimed, as the server
+     * worked it out for the board as it stands (#368).
+     *
+     * @param {object} aim - the payload's ``magic.aim``
+     * @param {object} spell - the stage's spell, its ``area`` in ``aim``
+     * @param {{enemy: number}|{hex: number[]}} aimed - the enemy named, whom
+     *     the spell follows, or the hex
+     * @returns {{hex: number[], edge: number[][], full: number[], share:
+     *     number[], line: string, own: boolean}} where it lands, the hexes
+     *     that take a share, the figures struck in full and by a share, the
+     *     server's sentence, empty for a spell that strikes only the enemy
+     *     named, and whether the caster's own side is struck
+     */
+    function landingAt(aim, spell, aimed) {
+        const area = aim.areas[spell.area];
+        const struck = aimed.hex
+            ? { hex: aimed.hex, ...area.struck[hexKey(aimed.hex)] }
+            : area.followed[aimed.enemy];
+        const { hex, full = [], edge: share = [], line = area.nobody, own = false } = struck;
+        return {
+            hex, full, share, line, own,
+            edge: area.edge.map(([q, r]) => [hex[0] + q, hex[1] + r]),
+        };
+    }
+
+    /**
+     * The aiming of the spell the cast stage has open, or null when none is
+     * open or it takes no hex.
+     *
+     * @param {object|null} magic - the pending payload's ``magic``
+     * @param {Array} rows - :func:`castRows`
+     * @param {object} pick - :func:`castPickOf`
+     * @returns {{aim: object, row: object, pick: object, offer: object|undefined,
+     *     entry: object|undefined, landing: object|null, cursor: number[],
+     *     names: function, landingOn: function}|null} the spell's row and
+     *     pick; the target or the hex's entry it is aimed at; what it would
+     *     strike there; the hex the aim moves on from; the offer a press on
+     *     an entry names, if any; and what the spell would strike after one
+     */
+    function aimingOf(magic, rows, pick) {
+        const row = rows.find(({ key }) => key === pick.row);
+        if (!row || row.spell.area === null || !magic.aim) { return null; }
+        const { aim } = magic;
+        const offer = pick.hex ? undefined : offerOf(row, pick);
+        const entry = pick.hex
+            ? aim.hexes.find(({ hex }) => sameHex(hex, pick.hex)) : undefined;
+        const landing = (named, { hex }) => landingAt(
+            aim, row.spell, named ? { enemy: named.target.target_id } : { hex }
+        );
+        const names = ({ target_id: id }) => (pick.byHex || id === null
+            ? undefined : openOffers(row).find(({ target }) => target.target_id === id));
+        const landed = offer || entry ? landing(offer, entry || {}) : null;
+        const firstFoe = aim.hexes.find(({ target_id: id }) => id !== null);
+        return {
+            aim, row, pick, offer, entry, names,
+            landing: landed,
+            landingOn: (at) => landing(names(at), at),
+            cursor: pick.at || (landed && landed.hex) || (firstFoe || aim.hexes[0]).hex,
+        };
+    }
+
+    /**
+     * The pick a press on one of the board's hexes makes: the enemy there,
+     * whom the spell then follows, or else the hex.
+     * @param {object} aiming - :func:`aimingOf`
+     * @param {object} entry - one of the payload's ``aim.hexes``
+     * @param {object|undefined} named - the offer the press names, if any
+     * @returns {object} as :func:`castPickOf` writes it
+     */
+    function pickAt({ row, pick: { byHex } }, entry, named) {
+        return named
+            ? { ...NO_CAST_PICK, row: row.key, target: named.key, at: entry.hex }
+            : { ...NO_CAST_PICK, row: row.key, hex: entry.hex, byHex };
+    }
+
+    /**
+     * What the open spell still needs, or where it is aimed and whom it would
+     * strike there, for the line before the button that takes it (#365,
+     * #368). Who it strikes is the server's sentence, for the board as it
+     * stands.
      *
      * @param {Object<string, string>} words - the panel's words (#94)
-     * @param {object} spell - the stage row
-     * @param {{casts: Map, pushes: Map, borrows: Map}} offered - the menu's
-     *     castings of this row's kind: the casts by their key
-     *     (:func:`castKey`), and their pushed and borrowing copies
+     * @param {Array} rows - :func:`castRows`
+     * @param {object} pick - :func:`castPickOf`
+     * @param {object|null} aiming - :func:`aimingOf`
+     * @returns {{text: string, own: boolean}|null} null for a spell that is
+     *     open at the one figure it may go on, or at a friend
+     */
+    function castNoteOf(words, rows, pick, aiming) {
+        if (!pick.row) { return null; }
+        if (!pick.target && !pick.hex) {
+            return {
+                text: filledWords(aiming ? words.pick_aim : words.pick_target), own: false,
+            };
+        }
+        if (!aiming || !aiming.landing) { return null; }
+        const { landing: { line: strikes, own }, offer, entry } = aiming;
+        if (entry) {
+            return { text: filledWords(words.aimed_hex, { hex: entry.name, strikes }), own };
+        }
+        const name = offer.target.target_name;
+        return {
+            text: strikes
+                ? filledWords(words.aimed_figure_burst, { name, strikes })
+                : filledWords(words.aimed_figure, { name }),
+            own,
+        };
+    }
+
+    /**
+     * One spell on the cast stage: cast by its recipe, or as a True cast
+     * (tarmar-studio #208), which wears the panel's mark for one. Every word
+     * of the row is the server's (#263).
+     *
+     * Pressing it opens it (#365): whom it goes on or at, a button each, with
+     * the push and borrowing controls the menu gives that target. A spell
+     * with one target the caster can pay for has it named already. One that
+     * may be aimed at a hex has a button for that besides, which leads to the
+     * board; the board takes the aim whether it is pressed or not.
+     *
+     * @param {Object<string, string>} words - the panel's words (#94)
+     * @param {object} row - :func:`castRows`
+     * @param {object} pick - :func:`castPickOf`
+     * @param {object|null} aim - the payload's ``magic.aim``
      * @param {number} aiPick - the AI's pick on the menu
      * @param {object} opts - the panel's options (``selectedIndex``,
-     *     ``onSelect``)
-     * @returns {HTMLElement} the row's button, or the group holding it and
-     *     its controls
+     *     ``onSelect``, ``onCastPick``, ``onGoToBoard``)
+     * @returns {HTMLElement} the row's button, or, open, the group holding it
+     *     and its controls
      */
-    function buildCastRow(words, spell, offered, aiPick, opts) {
-        const key = castKey(spell.key, spell.target_id);
-        const entry = offered.casts.get(key);
-        const copies = (entry && offered.pushes.get(key)) || [];
-        // A spell the caster cannot afford has no plain cast, only
-        // borrowing copies (tarmar-engine #28).
-        const borrowing = offered.borrows.get(key) || [];
+    function buildCastRow(words, row, pick, aim, aiPick, opts) {
+        const { spell } = row;
+        const open = openOffers(row);
+        const opened = pick.row === row.key;
+        // What the caster pays and needs is the same at most targets: the row
+        // says the first it may go at, and a target that differs its own.
+        const { target: typical } = open[0] || row.offers[0];
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'turn-spell';
-        // Keyed by the candidate it stands for, so the key survives a
-        // rebuild. A row with no candidate is disabled and can never
-        // hold focus, so it needs none.
-        if (entry) { button.dataset.focusKey = `${SPELL_FOCUS}${entry.index}`; }
-        button.disabled = !spell.castable || !entry;
-        // A pushed or borrowing copy selected is this spell selected too.
-        const selected = (Boolean(entry) && entry.index === opts.selectedIndex)
-            || copies.concat(borrowing)
-                .some((copy) => copy.index === opts.selectedIndex);
-        button.setAttribute('aria-pressed', selected ? 'true' : 'false');
-        appendNameAndCost(button, spell.name, spell.cost);
+        button.dataset.focusKey = `${SPELL_FOCUS}${row.key}`;
+        button.disabled = !open.length;
+        button.setAttribute('aria-pressed', opened ? 'true' : 'false');
+        appendNameAndCost(button, spell.name, typical.cost);
 
         if (spell.true_cast) {
             button.classList.add('turn-true-cast');
@@ -1600,73 +2006,195 @@ if (typeof module !== 'undefined' && module.exports) {
             mark.textContent = filledWords(words.true_cast_tag);
             button.appendChild(mark);
         }
+        const isAiPick = ({ entries }) => entries.some(({ index }) => index === aiPick);
+        if (open.some(isAiPick)) { button.appendChild(aiPickTag(words)); }
 
-        if (entry && entry.index === aiPick) {
-            button.appendChild(aiPickTag(words));
-        }
-
-        // A cast pressing a countered spell again (tarmar-engine #31):
-        // the engine marks every copy of it, plain, pushed or borrowing,
-        // and the server's line says so. Read from whichever the menu
-        // holds, the plain cast first, so a spell only borrowing pays
-        // for is marked too.
-        const pressing = [entry].concat(copies, borrowing)
-            .find((copy) => copy && copy.candidate.escalate);
-        if (pressing) {
+        // A cast pressing a countered spell again (tarmar-engine #31): the
+        // engine marks every copy of it, and the server's line says so. One
+        // countered at a hex is pressed there (#365), which no copy names.
+        const pressingAt = (offer) => offer.entries
+            .find(({ candidate }) => candidate.escalate);
+        const pressing = open.map(pressingAt).find(Boolean);
+        const pressedHex = aim && spell.area !== null && aim.pressed
+            && aim.pressed.key === spell.key
+            ? aim.hexes.find(({ hex }) => sameHex(hex, aim.pressed.hex)) : undefined;
+        if (pressing || pressedHex) {
             button.classList.add('is-escalation');
             const escalation = document.createElement('span');
             escalation.className = 'turn-spell-escalate';
-            escalation.textContent = pressing.candidate.plain
+            escalation.textContent = (pressing && pressing.candidate.plain)
                 || filledWords(words.presses_again);
             button.appendChild(escalation);
         }
-        button.appendChild(stageRowNote(words, spell, button.disabled));
+        button.appendChild(stageRowNote(words, typical, !typical.castable));
+        const take = (wanted) => opts.onCastPick(
+            wanted, sameMana(row, offerOf(row, wanted), opts.selectedIndex)
+        );
+        const named = (offer) => ({ ...NO_CAST_PICK, row: row.key, target: offer.key });
+        button.addEventListener('click', () => {
+            if (opened) {
+                opts.onCastPick(null, null);
+            } else if (open.length === 1) {
+                take(named(open[0]));
+            } else {
+                opts.onCastPick({ ...NO_CAST_PICK, row: row.key }, null);
+            }
+        });
+        if (!opened) { return button; }
 
-        if (entry) {
-            button.addEventListener('click', () => {
-                if (opts.onSelect) { opts.onSelect(entry.index); }
+        const controls = document.createElement('div');
+        controls.className = 'turn-spell-controls';
+        const takesHex = Boolean(aim) && spell.area !== null;
+        if (row.offers.length > 1 || takesHex) {
+            const choices = row.offers.map((offer) => {
+                const { target } = offer;
+                const blocked = !offer.entries.length;
+                const details = ['cost', 'note']
+                    .filter((part) => !blocked && target[part] !== typical[part])
+                    .map((part) => target[part]);
+                if (blocked) {
+                    details.push(target.reason || filledWords(words.not_castable));
+                } else if (pressingAt(offer)) {
+                    details.push(filledWords(words.presses_again));
+                }
+                return {
+                    focusKey: `${CAST_TARGET_FOCUS}${offer.key}`,
+                    candidate: target,
+                    pressed: !pick.hex && pick.target === offer.key,
+                    aiPicked: isAiPick(offer),
+                    disabled: blocked,
+                    details,
+                    onPick: () => take(named(offer)),
+                };
             });
+            const targets = buildFigureChoices(words, choices, {
+                label: filledWords(words.cast_target_label),
+                group: filledWords(words.cast_target_group, { spell: spell.name }),
+            });
+            if (takesHex) {
+                appendHexChoices(targets, words, {
+                    aimedAt: pick.hex
+                        ? aim.hexes.find(({ hex }) => sameHex(hex, pick.hex)) : undefined,
+                    pressedHex,
+                    byHex: pick.byHex,
+                    onPress: () => take({ ...NO_CAST_PICK, row: row.key, hex: pressedHex.hex }),
+                    onGoToBoard: () => { if (opts.onGoToBoard) { opts.onGoToBoard(); } },
+                });
+            }
+            controls.appendChild(targets);
         }
-        const pushable = copies.length && !button.disabled;
-        if (!pushable && !borrowing.length) { return button; }
-        // The cast and its controls travel together in the grid.
+        const offer = offerOf(row, pick);
+        if (offer) {
+            // The AI picked a figure; a hex in its place is the player's own.
+            const tagged = pick.hex ? -1 : aiPick;
+            if (offer.pushes.length) {
+                controls.appendChild(buildPushControl(
+                    words, { name: spell.name, channel: offer.target.channel },
+                    offer.plain, offer.pushes, tagged, opts
+                ));
+            }
+            if (offer.borrows.length) {
+                controls.appendChild(buildBorrowControl(
+                    words, spell, offer.borrows, tagged, opts
+                ));
+            }
+        }
         const group = document.createElement('div');
         group.className = 'turn-spell-group';
         group.appendChild(button);
-        if (pushable) {
-            group.appendChild(buildPushControl(
-                words, spell, entry, copies, aiPick, opts
-            ));
-        }
-        if (borrowing.length) {
-            group.appendChild(buildBorrowControl(
-                words, spell, borrowing, aiPick, opts
-            ));
-        }
+        if (controls.childElementCount) { group.appendChild(controls); }
         return group;
     }
 
     /**
-     * The figures a craft action may name (tarmar-engine #77), one pressable
-     * button each: for a working about to be begun, and for the craft that
-     * stands. A craft action that names nobody says so in the panel's words.
+     * The choices after a spell's targets: the hex its countered cast stands
+     * at (tarmar-engine #31), and the hex aimed at, which reads "A hex" until
+     * one is and leads to the board either way. Once that is pressed the
+     * board aims at hexes alone, and a line says so.
+     *
+     * @param {HTMLElement} targets - the targets' group
+     * @param {Object<string, string>} words - the panel's words (#94)
+     * @param {{aimedAt: object|undefined, pressedHex: object|undefined,
+     *     byHex: boolean, onPress: function, onGoToBoard: function}} hexes -
+     *     the payload's entries for the two hexes, whether the board aims at
+     *     hexes alone, and what each button does
+     */
+    function appendHexChoices(
+        targets, words, { aimedAt, pressedHex, byHex, onPress, onGoToBoard }
+    ) {
+        const add = (focusKey, text, pressed, onPick) => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'turn-craft-target-figure turn-cast-hex';
+            button.dataset.focusKey = focusKey;
+            button.setAttribute('aria-pressed', pressed ? 'true' : 'false');
+            button.textContent = text;
+            button.addEventListener('click', onPick);
+            targets.appendChild(button);
+            return button;
+        };
+        const atPressed = Boolean(pressedHex) && aimedAt === pressedHex;
+        if (pressedHex) {
+            const again = add(
+                PRESSED_HEX_FOCUS, filledWords(words.cast_hex_chosen, { hex: pressedHex.name }),
+                atPressed, onPress
+            );
+            appendDetail(again, filledWords(words.presses_again));
+        }
+        const elsewhere = aimedAt && !atPressed ? aimedAt : null;
+        add(
+            CAST_HEX_FOCUS,
+            elsewhere
+                ? filledWords(words.cast_hex_chosen, { hex: elsewhere.name })
+                : filledWords(words.cast_hex),
+            Boolean(elsewhere) || (byHex && !aimedAt), onGoToBoard
+        );
+        if (byHex) {
+            const note = document.createElement('span');
+            note.className = 'turn-cast-hex-only';
+            note.textContent = filledWords(words.cast_hex_only);
+            targets.appendChild(note);
+        }
+    }
+
+    /** A target's own words under its name: what it costs, or why it is out. */
+    function appendDetail(button, text) {
+        const detail = document.createElement('span');
+        detail.className = 'turn-target-detail';
+        detail.textContent = text;
+        button.appendChild(detail);
+    }
+
+    /**
+     * The figures a choice may name, one pressable button each: for a craft
+     * action (tarmar-engine #77), of a working about to be begun and of the
+     * craft that stands, and for a spell (#365). A craft action that names
+     * nobody says so in the panel's words.
      *
      * @param {Object<string, string>} words - the panel's words (#94)
      * @param {Array<{focusKey: string, candidate: object, pressed: boolean,
-     *     aiPicked: boolean, onPick: function}>} choices - each figure's
+     *     aiPicked: boolean, disabled: (boolean|undefined), details:
+     *     (string[]|undefined), onPick: function}>} choices - each figure's
      *     button: the menu option (or stage row) whose ``target_id`` and
      *     ``target_name`` it reads, whether it is the one named now, whether
-     *     the AI would name it, and what pressing it does
+     *     the AI would name it, whether it may not be named, what else it
+     *     says, and what pressing it does
+     * @param {{label: string, group: string}} [said] - the words before the
+     *     buttons and the group's accessible name, a craft action's unless
+     *     given
      * @returns {HTMLDivElement}
      */
-    function buildFigureChoices(words, choices) {
+    function buildFigureChoices(words, choices, said = {
+        label: filledWords(words.craft_target_label),
+        group: filledWords(words.craft_target_group),
+    }) {
         const targets = document.createElement('div');
         targets.className = 'turn-craft-target';
         targets.setAttribute('role', 'group');
-        targets.setAttribute('aria-label', filledWords(words.craft_target_group));
+        targets.setAttribute('aria-label', said.group);
         const label = document.createElement('span');
         label.className = 'turn-craft-target-label';
-        label.textContent = filledWords(words.craft_target_label);
+        label.textContent = said.label;
         targets.appendChild(label);
         choices.forEach((choice) => {
             const figure = document.createElement('button');
@@ -1677,7 +2205,9 @@ if (typeof module !== 'undefined' && module.exports) {
             figure.setAttribute('aria-pressed', choice.pressed ? 'true' : 'false');
             figure.textContent = choice.candidate.target_name
                 || filledWords(words.craft_no_figure);
+            figure.disabled = Boolean(choice.disabled);
             if (choice.aiPicked) { figure.appendChild(aiPickTag(words)); }
+            (choice.details || []).forEach((detail) => appendDetail(figure, detail));
             figure.addEventListener('click', () => {
                 if (!choice.pressed) { choice.onPick(); }
             });
@@ -1755,7 +2285,7 @@ if (typeof module !== 'undefined' && module.exports) {
 
     /**
      * The menu's castings of one kind with the casts keyed as the stage's
-     * rows are (:func:`castKey`), for :func:`buildCastRow`.
+     * rows are (:func:`castKey`).
      * @param {{casts: Array, pushes: Map, borrows: Map}} castings
      * @returns {{casts: Map, pushes: Map, borrows: Map}}
      */
@@ -1999,16 +2529,20 @@ if (typeof module !== 'undefined' && module.exports) {
      * serve Tarmar's mana and classic's ST without printing either
      * profile's numbers under the other's label.
      *
-     * A True mage's stage goes on (tarmar-studio #208): a row for each True
-     * cast the menu offers (``magic.true_casts``), built as a recipe row is,
-     * and the craft control (:func:`buildCraftControl`).
+     * Each spell is one row, whomever it may go at (#365), and the one
+     * pressed opens to ask (:func:`buildCastRow`). A True mage's stage goes
+     * on (tarmar-studio #208): a row for each True cast the menu offers,
+     * built as a recipe row is, and the craft control
+     * (:func:`buildCraftControl`).
      *
      * @param {object} pending - the pending payload
      * @param {object} split - the menu's castings (:func:`splitCastCandidates`)
+     * @param {{rows: Array, pick: object}} casting - the stage's rows
+     *     (:func:`castRows`) and what it has open (:func:`castPickOf`)
      * @param {number} aiPick - the AI's pick on the menu
      * @param {object} opts - the panel's options
      */
-    function buildCastStage(pending, split, aiPick, opts) {
+    function buildCastStage(pending, split, { rows, pick }, aiPick, opts) {
         const words = opts.words;
         const stage = document.createElement('div');
         stage.className = 'turn-cast-stage';
@@ -2024,13 +2558,8 @@ if (typeof module !== 'undefined' && module.exports) {
         });
         stage.appendChild(pool);
 
-        const recipe = castingsByKey(split);
-        (magic.spells || []).forEach((spell) => {
-            stage.appendChild(buildCastRow(words, spell, recipe, aiPick, opts));
-        });
-        const trueCasts = castingsByKey(split.trueCasts);
-        (magic.true_casts || []).forEach((spell) => {
-            stage.appendChild(buildCastRow(words, spell, trueCasts, aiPick, opts));
+        rows.forEach((row) => {
+            stage.appendChild(buildCastRow(words, row, pick, magic.aim, aiPick, opts));
         });
         const craftControl = magic.craft
             ? buildCraftControl(words, magic.craft, split.crafts, aiPick, opts) : null;
@@ -2046,6 +2575,68 @@ if (typeof module !== 'undefined' && module.exports) {
         });
         stage.appendChild(standDown);
         return stage;
+    }
+
+    /**
+     * The line an open spell has before the button that takes it
+     * (:func:`castNoteOf`), marked when it would hurt the caster's own side.
+     * @param {{text: string, own: boolean}} note
+     * @returns {HTMLParagraphElement}
+     */
+    function castNoteLine(note) {
+        const line = document.createElement('p');
+        line.className = 'turn-cast-note' + (note.own ? ' is-own-side' : '');
+        line.textContent = note.text;
+        return line;
+    }
+
+    /**
+     * Beneath the board while a spell is aimed (#365), for a screen that has
+     * no room for the board and the menu at once and a finger wider than a
+     * hex: the line the menu has before its button, and a button to move the
+     * aim one hex each way.
+     *
+     * @param {HTMLElement} bar - #arena-aim-bar
+     * @param {Object<string, string>} words - the panel's words (#94)
+     * @param {{note: object, aiming: object, orientation: string, onAim:
+     *     function}|null} aimed - the line (:func:`castNoteOf`), the aiming
+     *     (:func:`aimingOf`) and what moving it to a hex does, or null when
+     *     no spell is being aimed
+     */
+    function renderAimBar(bar, words, aimed) {
+        const active = document.activeElement;
+        const held = bar.contains(active) ? active.dataset.focusKey : '';
+        bar.textContent = '';
+        bar.hidden = !aimed;
+        if (!aimed) { return; }
+        const { note, aiming, orientation, onAim } = aimed;
+        bar.appendChild(castNoteLine(note));
+        const steps = document.createElement('div');
+        steps.className = 'arena-aim-steps';
+        const [fromQ, fromR] = aiming.landing ? aiming.landing.hex : aiming.cursor;
+        aiming.aim.steps.forEach(({ step: [q, r], name }) => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'arena-aim-step';
+            button.dataset.focusKey = `aim-step-${name}`;
+            button.setAttribute(
+                'aria-label', filledWords(words.aim_step, { direction: name })
+            );
+            const { x, y } = axialToPixel(q, r, orientation);
+            const arrow = document.createElement('span');
+            arrow.className = 'arena-aim-arrow';
+            arrow.style.transform = `rotate(${Math.atan2(y, x).toFixed(3)}rad)`;
+            arrow.textContent = '\u2192';
+            button.appendChild(arrow);
+            const next = [fromQ + q, fromR + r];
+            const entry = aiming.aim.hexes.find(({ hex }) => sameHex(hex, next));
+            button.disabled = !entry;
+            button.addEventListener('click', () => onAim(entry));
+            steps.appendChild(button);
+        });
+        bar.appendChild(steps);
+        const again = held ? elementByFocusKey(bar, held) : null;
+        if (again && !again.disabled) { again.focus({ preventScroll: true }); }
     }
 
     /**
@@ -2125,14 +2716,15 @@ if (typeof module !== 'undefined' && module.exports) {
      * @param {HTMLElement} panel - as last drawn
      * @param {boolean} sameMenu - whether it is about to be drawn for the
      *     figure and turn it shows
-     * @returns {{key: string, down: number, stageWasOpen: boolean}} the
-     *     control's focus key ('' for none, a menu to show from its top),
-     *     and its distance below the choices' top edge
+     * @returns {{key: string, down: number, stageWasOpen: boolean, spell:
+     *     {key: string, height: number}}} the control's focus key ('' for
+     *     none, a menu to show from its top), its distance below the choices'
+     *     top edge, and the spell the stage had open (:func:`openSpellOf`)
      */
     function choicesOnView(panel, sameMenu) {
         const choices = panel.querySelector(`.${CHOICES_CLASS}`);
         if (!choices || !sameMenu) {
-            return { key: '', down: 0, stageWasOpen: false };
+            return { key: '', down: 0, stageWasOpen: false, spell: NO_OPEN_SPELL };
         }
         const { top, bottom } = choices.getBoundingClientRect();
         const shown = Array.from(choices.querySelectorAll('[data-focus-key]'))
@@ -2143,7 +2735,43 @@ if (typeof module !== 'undefined' && module.exports) {
             key: choices.scrollTop && held ? held.control.dataset.focusKey : '',
             down: held ? held.at.top - top : 0,
             stageWasOpen: Boolean(choices.querySelector(STAGE_SELECTOR)),
+            spell: openSpellOf(choices),
         };
+    }
+
+    /** The spell a stage with none open has open. */
+    const NO_OPEN_SPELL = Object.freeze({ key: '', height: 0 });
+
+    /**
+     * The spell the stage has open (#365): its row's focus key, and how tall
+     * it stands with its targets and the mana for it.
+     * @param {HTMLElement} choices
+     * @returns {{key: string, height: number}}
+     */
+    function openSpellOf(choices) {
+        const group = choices.querySelector('.turn-spell-group');
+        return group ? {
+            key: group.querySelector('.turn-spell').dataset.focusKey,
+            height: group.offsetHeight,
+        } : NO_OPEN_SPELL;
+    }
+
+    /**
+     * Bring the whole of a spell just opened, or grown, into the choices: its
+     * targets and its mana are what the reader needs next, and pinned they
+     * would be under the box's edge. One that stands as it did is left where
+     * the reader has it.
+     * @param {HTMLElement} choices
+     * @param {{key: string, height: number}} before - :func:`openSpellOf`, as
+     *     last drawn
+     */
+    function showOpenSpell(choices, before) {
+        const now = openSpellOf(choices);
+        if (!now.key || (now.key === before.key && now.height <= before.height)) { return; }
+        const group = choices.querySelector('.turn-spell-group').getBoundingClientRect();
+        const { top, bottom } = choices.getBoundingClientRect();
+        const below = Math.min(group.bottom - bottom, group.top - top);
+        if (below > 0) { choices.scrollTop += below; }
     }
 
     /**
@@ -2240,6 +2868,8 @@ if (typeof module !== 'undefined' && module.exports) {
         const readyCasts = casts.concat(trueCasts.casts);
         const craftEntries = everyCasting(crafts);
         const castable = readyCasts.length || borrowingCopies.length || craftEntries.length;
+        const castingRows = castRows(pending.magic, split);
+        const casting = { rows: castingRows, pick: castPickOf(castingRows, opts) };
 
         /**
          * One menu row: letter, rules name, an optional AI-pick tag, then
@@ -2339,29 +2969,23 @@ if (typeof module !== 'undefined' && module.exports) {
 
         if (castable) {
             const magic = pending.magic || emptyMagic(pending);
-            // Casts, not spells: the classic profile offers the same spell
-            // at each figure it could be aimed at, and the stage lists one
-            // row per offer, so counting spells would undercount the stage.
-            // A cast only borrowing pays for, one with no plain cast on the
-            // menu, is counted apart (#28); an affordable cast whose pushed
-            // copies borrow is already one of the casts ready. A True cast
-            // is a cast, counted with them (tarmar-studio #208); a working
-            // is crafted over turns, and is named apart, or alone.
-            const borrowingOnly = [[casts, borrows], [trueCasts.casts, trueCasts.borrows]]
-                .map(([paid, borrowed]) => {
-                    const castKeys = new Set(paid.map(({ candidate }) => castKey(
-                        candidate.spell_key, candidate.target_id
-                    )));
-                    return Array.from(borrowed.keys())
-                        .filter((key) => !castKeys.has(key)).length;
-                })
-                .reduce((sum, count) => sum + count, 0);
-            const casting = readyCasts.length === 1
+            // Counted as the stage's rows are: a spell once, whomever it may
+            // go at (#365), and apart from its True cast (tarmar-studio
+            // #208). A cast only borrowing pays for, with no plain cast on
+            // the menu at any target, is counted apart (#28). A working is
+            // crafted over turns, and is named apart, or alone.
+            const rowsOf = (entries) => new Set(entries.map(
+                ({ candidate }) => castRowKey(candidate.spell_key, candidate.true_cast)
+            ));
+            const readyRows = rowsOf(readyCasts);
+            const borrowingOnly = Array.from(rowsOf(borrowingCopies))
+                .filter((key) => !readyRows.has(key)).length;
+            const castsReady = readyRows.size === 1
                 ? filledWords(words.casts_ready_one)
-                : filledWords(words.casts_ready, { count: readyCasts.length });
+                : filledWords(words.casts_ready, { count: readyRows.size });
             const paidOrBorrowed = borrowingOnly
-                ? filledWords(words.ready_borrowing, { ready: casting, count: borrowingOnly })
-                : casting;
+                ? filledWords(words.ready_borrowing, { ready: castsReady, count: borrowingOnly })
+                : castsReady;
             // A caster with no cast to make, ready or by borrowing, and
             // workings to begin reads of the workings alone.
             let ready = paidOrBorrowed;
@@ -2393,7 +3017,7 @@ if (typeof module !== 'undefined' && module.exports) {
         }
         choices.appendChild(menu);
         if (castable && opts.castOpen) {
-            choices.appendChild(buildCastStage(pending, split, aiPick, opts));
+            choices.appendChild(buildCastStage(pending, split, casting, aiPick, opts));
         }
 
         const confirm = document.createElement('button');
@@ -2416,6 +3040,11 @@ if (typeof module !== 'undefined' && module.exports) {
         if (selected && (selected.destinations || []).length) {
             footer.appendChild(buildDestinationNote(selected, opts));
         }
+        const castNote = opts.castOpen ? castNoteOf(
+            words, casting.rows, casting.pick,
+            aimingOf(pending.magic, casting.rows, casting.pick)
+        ) : null;
+        if (castNote) { footer.appendChild(castNoteLine(castNote)); }
         footer.appendChild(confirm);
 
         // The AI's scoring behind a switch the reader holds (#788): every
@@ -2444,6 +3073,7 @@ if (typeof module !== 'undefined' && module.exports) {
         const opening = castable && opts.castOpen && !onView.stageWasOpen;
         const held = elementByFocusKey(panel, opening ? 'cast' : onView.key);
         if (held) { scrollChoicesTo(choices, held, opening ? 0 : onView.down); }
+        showOpenSpell(choices, onView.spell);
         restoreTurnPanelFocus(panel, focusKey, before);
     }
 
@@ -3055,6 +3685,7 @@ if (typeof module !== 'undefined' && module.exports) {
         const resultSlot = byId('battle-result');
         const playersLede = byId('battle-players-lede');
         const menuReturn = byId('menu-return');
+        const aimBar = byId('arena-aim-bar');
         // Set once the panel is first drawn: see keepToItsHalf.
         let fitPinned = () => {};
         // What the Advance button last said, as the server drew it.
@@ -3263,6 +3894,9 @@ if (typeof module !== 'undefined' && module.exports) {
         // The cast stage is open when the player has declared a cast and
         // not yet picked a spell or stood down (#250's cast gate).
         let castOpen = false;
+        // The spell the cast stage has open, whom it names or the hex it is
+        // aimed at (#365), or null: as castPickOf reads it.
+        let castPick = null;
         // The tier the reader has picked in the craft control while the
         // figure it names is still to be chosen (tarmar-studio #208), or
         // null: {working, row}, as craftPickOf reads it.
@@ -3338,9 +3972,109 @@ if (typeof module !== 'undefined' && module.exports) {
                     renderPanel();
                     drawArena(hex);
                 },
-            ), TERMINAL_STATUSES.includes(currentStatus));
+            ), TERMINAL_STATUSES.includes(currentStatus), drawnAim());
             const again = held && arena.querySelector(`[data-hex="${held}"]`);
             if (again) { again.focus({ preventScroll: true }); }
+        }
+
+        /**
+         * The menu's castings as the cast stage lists them, what it has open
+         * and the aiming of that, while the stage is open and the awaited
+         * figure is this viewer's; null otherwise.
+         */
+        function openCasting() {
+            if (!castOpen || !yourMove()) { return null; }
+            const split = splitCastCandidates(pending.candidates, pending.magic);
+            const rows = castRows(pending.magic, split);
+            const pick = castPickOf(rows, { selectedIndex, castPick });
+            return { rows, pick, aiming: aimingOf(pending.magic, rows, pick) };
+        }
+
+        /** Hold a pick of the open spell, with the mana put into it kept. */
+        function takeAim(row, pick) {
+            castPick = pick;
+            const offer = offerOf(row, pick);
+            selectedIndex = offer ? sameMana(row, offer, selectedIndex) : null;
+            renderPanel();
+        }
+
+        /**
+         * Aim the open spell at the enemy in one of the board's hexes, or,
+         * without one ``named``, at the hex.
+         */
+        function aimAt(aiming, entry, named) {
+            takeAim(aiming.row, pickAt(aiming, entry, named));
+            drawArena(arena.contains(document.activeElement) ? entry.hex : null);
+        }
+
+        /**
+         * The aiming ``renderArena`` draws for the open spell (#365), or null
+         * when none is aimed; and, beside it, the bar beneath the board.
+         */
+        function drawnAim() {
+            const casting = openCasting();
+            const aiming = casting && casting.aiming;
+            if (aimBar) {
+                renderAimBar(aimBar, panelWords, aiming ? {
+                    note: castNoteOf(panelWords, casting.rows, casting.pick, aiming),
+                    aiming,
+                    orientation: view.arena.orientation,
+                    onAim: (entry) => aimAt(aiming, entry),
+                } : null);
+            }
+            if (!aiming) { return null; }
+            return {
+                entries: aiming.aim.hexes,
+                isAimed: (entry) => (aiming.offer
+                    ? aiming.names(entry) === aiming.offer : entry === aiming.entry),
+                cursor: aiming.cursor,
+                landing: aiming.landing,
+                landingAt: aiming.landingOn,
+                boardLabel: filledWords(panelWords.aim_board, {
+                    spell: aiming.row.spell.name,
+                }),
+                label: (entry) => {
+                    const named = aiming.names(entry);
+                    const { line: strikes } = aiming.landingOn(entry);
+                    const said = { hex: entry.name, strikes };
+                    return named
+                        ? filledWords(
+                            panelWords.aim_figure, { ...said, name: named.target.target_name }
+                        ).trim()
+                        : filledWords(panelWords.aim_hex, said);
+                },
+                onAim: (entry) => aimAt(aiming, entry, aiming.names(entry)),
+                onLeave: () => {
+                    const back = panel.querySelector(
+                        '.turn-spell-controls [aria-pressed="true"]'
+                    ) || elementByFocusKey(panel, CAST_HEX_FOCUS);
+                    back.focus();
+                },
+            };
+        }
+
+        /**
+         * Lead from the menu to the board to aim the open spell at a hex
+         * (#365): from here a press on an enemy aims at the hex under it, and
+         * a spell that followed one goes at the hex it would have landed in.
+         * The board comes onto the screen where the menu had pushed it off,
+         * as on a phone, and the keyboard goes to the hex the aim is on.
+         */
+        function goToBoard() {
+            const { aiming } = openCasting();
+            takeAim(aiming.row, {
+                ...NO_CAST_PICK,
+                row: aiming.row.key,
+                hex: aiming.landing ? aiming.landing.hex : null,
+                byHex: true,
+            });
+            drawArena();
+            if (!inWindow(arena)) {
+                arena.scrollIntoView({ block: 'start' });
+                uncover(arena, covers());
+            }
+            arena.querySelector('.arena-aim-hex[tabindex="0"]')
+                .focus({ preventScroll: true });
         }
 
         /**
@@ -3351,6 +4085,7 @@ if (typeof module !== 'undefined' && module.exports) {
          */
         function closeCastStage() {
             castOpen = false;
+            castPick = null;
             craftPick = null;
             if (!pending || selectedIndex == null) { return; }
             const { continuation } = splitCastCandidates(pending.candidates, pending.magic);
@@ -3374,6 +4109,7 @@ if (typeof module !== 'undefined' && module.exports) {
                 isDm,
                 selectedIndex,
                 castOpen,
+                castPick,
                 craftPick,
                 showScoring,
                 busy: actionBusy,
@@ -3392,23 +4128,41 @@ if (typeof module !== 'undefined' && module.exports) {
                 onSelect: (index) => {
                     selectedIndex = index === selectedIndex ? null : index;
                     if (selectedIndex != null) {
-                        // The craft control stays open on the craft selected,
-                        // and closes for any other option (tarmar-studio #208).
-                        const { crafts } = splitCastCandidates(
+                        // The spell and the craft control stay open on the
+                        // option selected, and close for any other
+                        // (tarmar-studio #208, #365).
+                        const split = splitCastCandidates(
                             answering.candidates, answering.magic
                         );
-                        const pick = craftPickOf(everyCasting(crafts), { selectedIndex });
+                        const pick = craftPickOf(everyCasting(split.crafts), { selectedIndex });
                         craftPick = pick.working ? pick : null;
+                        const cast = castPickOf(
+                            castRows(answering.magic, split), { selectedIndex, castPick }
+                        );
+                        castPick = cast.row ? cast : null;
                     }
                     destination = null;
                     drawArena();
                     renderPanel();
                 },
+                // A spell of the stage, and whom it names (#365): what the
+                // stage has open, and the option that casts it, when nothing
+                // is left to choose.
+                onCastPick: (pick, index) => {
+                    castPick = pick;
+                    craftPick = null;
+                    selectedIndex = index;
+                    destination = null;
+                    drawArena();
+                    renderPanel();
+                },
+                onGoToBoard: goToBoard,
                 // The craft control's tier and figure (tarmar-studio #208):
                 // what it has open, and the option that names, when the menu
                 // holds one for it; picking an open tier again closes it.
                 onCraftPick: (pick, index) => {
                     craftPick = pick;
+                    castPick = null;
                     selectedIndex = index;
                     destination = null;
                     drawArena();
@@ -3416,10 +4170,12 @@ if (typeof module !== 'undefined' && module.exports) {
                 },
                 onCastOpen: () => {
                     if (castOpen) { closeCastStage(); } else { castOpen = true; }
+                    drawArena();
                     renderPanel();
                 },
                 onCastClose: () => {
                     closeCastStage();
+                    drawArena();
                     renderPanel();
                 },
                 onConfirm: (candidate) => submitAction(Object.assign({
@@ -3429,7 +4185,6 @@ if (typeof module !== 'undefined' && module.exports) {
                     // can rebuild it for the same figure and turn.
                     menu: answering.menu,
                     letter: candidate.letter,
-                    target_id: candidate.target_id,
                     spell_key: candidate.spell_key || '',
                 // The mana a pushed copy pushes (#960), and that a borrowing
                 // copy borrows (tarmar-engine #28), only for such a copy: the
@@ -3442,7 +4197,10 @@ if (typeof module !== 'undefined' && module.exports) {
                 // and the server takes a choice without the mark as that.
                 // The hex only when one was picked (#819, #866): with none
                 // the option makes its own move, as it always has.
-                }, candidate.push_mana ? { push_mana: candidate.push_mana } : {},
+                // A spell aimed at a hex (#365) names no figure.
+                }, castPick && castPick.hex
+                    ? { target_hex: castPick.hex } : { target_id: candidate.target_id },
+                candidate.push_mana ? { push_mana: candidate.push_mana } : {},
                 candidate.borrow ? { borrow: true } : {},
                 candidate.true_cast ? { true_cast: true } : {},
                 candidate.anchor_target != null
@@ -3487,6 +4245,7 @@ if (typeof module !== 'undefined' && module.exports) {
             if (!pending || awaitedMenu(pending) !== wasMenu) {
                 selectedIndex = null;
                 castOpen = false;
+                castPick = null;
                 craftPick = null;
                 destination = null;
             }

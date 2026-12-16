@@ -1,0 +1,258 @@
+/**
+ * Aiming a spell from the board (#365, #368).
+ *
+ * A player aims a Fire Ball at a hex with a mouse, and before anything is
+ * sent the page rings everyone the burst would catch, the caster and a
+ * friend among them, and names them beside the button. The same is done from
+ * the keyboard alone, and on a phone, where the board and the menu are not on
+ * the screen together. And a click on a figure of several hexes names the
+ * figure, until "A hex…" is pressed and it names the hex.
+ *
+ * Whom a burst strikes is the server's reading, tested against the engine's
+ * in battle/tests/test_spell_aim.py; what only a browser shows is that the
+ * page draws it where it is and the choice arrives as it was made. No die is
+ * asserted: each cast is read from what the battle recorded.
+ */
+
+const { test, expect, confirmTurn, escaped } = require('./fixtures');
+const { uniqueName } = require('./unique-name');
+const { openTheWizardsStage, stageSpell } = require('./wizard-stage');
+const { BESIDE_ALL_THREE, FOE_AT, FRIEND_AT, placeToAim } = require('./place-to-aim');
+const { whollyOnScreen } = require('./battle-turn');
+const { menuWords, menuLine, sentencePattern } = require('./turn-menu');
+const { rulingWords } = require('./rulings');
+const { readDjangoShell } = require('./django');
+const { violations, describe: describeViolations } = require('./axe');
+
+const LAPTOP = { width: 1280, height: 720 };
+const PHONE = { width: 390, height: 844 };
+
+/**
+ * The cast the battle's first turn recorded, the wizard's: nobody else on the
+ * board has a spell.
+ * @param {number} battleId
+ * @returns {{spell_key: string, target_id: number|null, target_hex:
+ *     number[]|null}}
+ */
+function recordedCast(battleId) {
+    const output = readDjangoShell(`
+import json
+from battle.models import BattleEvent
+[chosen] = [
+    event.payload["chosen"]
+    for event in BattleEvent.objects.filter(battle_id=${battleId}, event_type="decision")
+    if event.payload["chosen"].get("spell_key")
+]
+print("CHOSEN " + json.dumps({
+    key: chosen.get(key) for key in ("spell_key", "target_id", "target_hex")
+}))
+`);
+    return JSON.parse(output.match(/^CHOSEN (.*)$/m)[1]);
+}
+
+/**
+ * The wizard's stage open on a board set by placeToAim, and its parts.
+ * @param {import('@playwright/test').Page} adminPage
+ * @param {import('@playwright/test').Browser} browser
+ * @param {string} name - the battle's
+ * @param {object} [placing] - placeToAim's options
+ */
+async function openToAim(adminPage, browser, name, placing) {
+    let battleId = 0;
+    let figures = null;
+    const page = await openTheWizardsStage(adminPage, browser, uniqueName(name), {
+        fighters: 2,
+        beforeTurn: (id) => {
+            battleId = id;
+            figures = placeToAim(id, placing);
+        },
+    });
+    const panel = page.locator('#turn-panel');
+    return {
+        page,
+        panel,
+        battleId,
+        figures,
+        ball: stageSpell(page, 'Fire Ball'),
+        confirm: panel.locator('.turn-confirm'),
+        note: panel.locator('.turn-cast-note'),
+        hexAt: ([q, r]) => page.locator(`.arena-aim-hex[data-hex="${q},${r}"]`),
+        ringed: async () => (await page.locator('.arena-struck-figure').evaluateAll(
+            (rings) => rings.map((ring) => Number(ring.dataset.struck))
+        )).sort(),
+    };
+}
+
+/** Figures' ids, in the order `ringed` gives them. */
+const idsOf = (...figures) => figures.map(({ id }) => id).sort();
+
+/**
+ * Whom a burst gives a share of its damage, when that is the caster, the
+ * friend and the foe, as the line before the button names them.
+ * @param {{friend: {name: string}, foe: {name: string}}} figures
+ * @returns {RegExp}
+ */
+function allThreeShare({ friend, foe }) {
+    const { you, friend: ownSide } = rulingWords().spell_aim;
+    return new RegExp([
+        escaped(you),
+        sentencePattern(ownSide, { name: escaped(friend.name) }),
+        escaped(foe.name),
+    ].join('.*'));
+}
+
+test.describe('Aiming a spell from the board', () => {
+    test('with a mouse, at a hex between friend and foe', async ({ adminPage, browser }) => {
+        test.setTimeout(120000);
+        const aiming = await openToAim(adminPage, browser, 'E2E Aim mouse');
+        const { page, panel, figures, ball, confirm, note, hexAt, ringed } = aiming;
+        await page.setViewportSize(LAPTOP);
+        await ball.row.click();
+        // One foe to aim at, so it is aimed there, at the friend beside too.
+        await expect(ball.target(figures.foe.name)).toHaveAttribute('aria-pressed', 'true');
+        expect(await ringed()).toEqual(idsOf(figures.friend, figures.foe));
+
+        await ball.aHex.click();
+        // The board is on the screen under the menu, with the button.
+        expect(await whollyOnScreen(confirm)).toBe(true);
+        for (const hex of [FRIEND_AT, BESIDE_ALL_THREE, [4, 0], [-4, 0]]) {
+            expect(await whollyOnScreen(hexAt(hex))).toBe(true);
+        }
+
+        // Pointing shows it, and chooses nothing.
+        const chosen = await note.textContent();
+        await hexAt(BESIDE_ALL_THREE).hover();
+        expect(await ringed()).toEqual(idsOf(figures.wizard, figures.friend, figures.foe));
+        await expect(note).toHaveText(chosen);
+
+        const sent = [];
+        page.on('request', (request) => {
+            if (request.method() === 'POST') { sent.push(request.url()); }
+        });
+        await hexAt(BESIDE_ALL_THREE).click();
+        await expect(hexAt(BESIDE_ALL_THREE)).toHaveAttribute('aria-pressed', 'true');
+        await expect(note).toHaveClass(/is-own-side/);
+        await expect(note).toHaveText(allThreeShare(figures));
+        expect(await whollyOnScreen(note)).toBe(true);
+        expect(await whollyOnScreen(ball.aHex)).toBe(true);
+        await page.mouse.move(0, 0);
+        expect(await ringed()).toEqual(idsOf(figures.wizard, figures.friend, figures.foe));
+        await expect(panel.locator('.turn-cast-hex-only'))
+            .toHaveText(menuWords().panel.cast_hex_only);
+        const found = await violations(page);
+        expect(found, describeViolations(found)).toEqual([]);
+        expect(sent).toEqual([]);
+
+        await confirmTurn(confirm);
+        await expect(page.locator('#battle-turn')).toHaveText('1');
+        await expect(page.locator('.arena-aim')).toHaveCount(0);
+        expect(recordedCast(aiming.battleId)).toEqual({
+            spell_key: 'fire_ball', target_id: null, target_hex: BESIDE_ALL_THREE,
+        });
+        await page.context().close();
+    });
+
+    test('from the keyboard alone', async ({ adminPage, browser }) => {
+        test.setTimeout(120000);
+        const aiming = await openToAim(adminPage, browser, 'E2E Aim keys');
+        const { page, figures, ball, confirm, note, hexAt, ringed } = aiming;
+        await page.setViewportSize(LAPTOP);
+        await ball.row.focus();
+        await page.keyboard.press('Enter');
+        await ball.aHex.focus();
+        await page.keyboard.press('Enter');
+
+        // The aim starts where the foe stands, and the board is one stop.
+        await expect(hexAt(FOE_AT)).toBeFocused();
+        await expect(page.locator('.arena-aim-hex[tabindex="0"]')).toHaveCount(1);
+        await page.keyboard.press('ArrowLeft');
+        await expect(hexAt(BESIDE_ALL_THREE)).toBeFocused();
+        expect(await ringed()).toEqual(idsOf(figures.wizard, figures.friend, figures.foe));
+        await page.keyboard.press('Enter');
+        await expect(hexAt(BESIDE_ALL_THREE)).toBeFocused();
+        await expect(note).toHaveText(allThreeShare(figures));
+
+        await page.keyboard.press('Escape');
+        await expect(ball.aHex).toBeFocused();
+        await confirm.focus();
+        await page.keyboard.press('Enter');
+        await expect(page.locator('#battle-turn')).toHaveText('1');
+        expect(recordedCast(aiming.battleId)).toEqual({
+            spell_key: 'fire_ball', target_id: null, target_hex: BESIDE_ALL_THREE,
+        });
+        await page.context().close();
+    });
+
+    test('on a phone, a tap and then a hex at a time', async ({ adminPage, browser }) => {
+        test.setTimeout(120000);
+        const aiming = await openToAim(adminPage, browser, 'E2E Aim phone');
+        const { page, figures, ball, confirm, hexAt } = aiming;
+        await page.setViewportSize(PHONE);
+        await ball.row.click();
+        await ball.aHex.click();
+        const board = page.locator('#battle-arena');
+        const bar = page.locator('#arena-aim-bar');
+        const line = bar.locator('.turn-cast-note');
+        // The menu led to the board, and what the aim would do is under it.
+        expect(await whollyOnScreen(board)).toBe(true);
+        expect(await whollyOnScreen(line)).toBe(true);
+
+        await hexAt([0, -1]).click();
+        const east = bar.getByRole('button', {
+            name: menuLine(menuWords().panel.aim_step, { direction: 'east' }),
+            exact: true,
+        });
+        expect(await whollyOnScreen(east)).toBe(true);
+        await east.click();
+        await expect(hexAt(BESIDE_ALL_THREE)).toHaveAttribute('aria-pressed', 'true');
+        await expect(line).toHaveText(allThreeShare(figures));
+        expect(await whollyOnScreen(board)).toBe(true);
+
+        // Back to the menu, which says the same before its button.
+        await page.locator('#menu-return').click();
+        await expect(confirm).toBeInViewport();
+        await confirmTurn(confirm);
+        await expect(page.locator('#battle-turn')).toHaveText('1');
+        expect(recordedCast(aiming.battleId)).toEqual({
+            spell_key: 'fire_ball', target_id: null, target_hex: BESIDE_ALL_THREE,
+        });
+        await page.context().close();
+    });
+
+    test('a foe of three hexes is named by any of them, or a hex of its body aimed at', async ({ adminPage, browser }) => {
+        test.setTimeout(120000);
+        const aiming = await openToAim(adminPage, browser, 'E2E Aim giant', { foeHexes: 3 });
+        const { page, figures: { foe }, ball, confirm, note, hexAt } = aiming;
+        await page.setViewportSize(LAPTOP);
+        await ball.row.click();
+        const followed = await note.textContent();
+        const away = ([q, r]) => Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r));
+        // It may have turned since it was placed: its hexes are the ones that
+        // offer to aim at it.
+        const body = await page.locator('.arena-aim').getByRole('button', {
+            name: menuLine(menuWords().panel.aim_figure, { name: escaped(foe.name) }),
+        }).evaluateAll((hexes) => hexes.map(({ dataset }) => dataset.hex.split(',').map(Number)));
+        expect(body).toHaveLength(3);
+        const far = body.reduce((one, other) => (away(other) > away(one) ? other : one));
+        expect(away(far)).toBeGreaterThan(Math.min(...body.map(away)));
+
+        // Wherever on it the click falls, the spell goes where the engine
+        // would send it.
+        for (const cell of body) {
+            await hexAt(cell).click();
+            await expect(ball.target(foe.name)).toHaveAttribute('aria-pressed', 'true');
+            await expect(note).toHaveText(followed);
+        }
+
+        await ball.aHex.click();
+        await hexAt(far).click();
+        await expect(ball.target(foe.name)).toHaveAttribute('aria-pressed', 'false');
+        await expect(note).not.toHaveText(followed);
+        await confirmTurn(confirm);
+        await expect(page.locator('#battle-turn')).toHaveText('1');
+        expect(recordedCast(aiming.battleId)).toEqual({
+            spell_key: 'fire_ball', target_id: null, target_hex: far,
+        });
+        await page.context().close();
+    });
+});

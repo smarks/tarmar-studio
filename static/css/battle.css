@@ -721,6 +721,132 @@
     fill: var(--colour-ink-deep);
 }
 
+/* Aiming a spell (#365, #368): every hex is a button, clear until pointed at,
+   over what the spell would strike there. A burst's share is told from its
+   full damage by the hatching and the broken ring, not by colour alone. */
+.arena-aim-hex {
+    fill: transparent;
+    stroke: var(--colour-accent-gold-strong);
+    stroke-width: 0.3;
+    stroke-opacity: 0.5;
+    cursor: crosshair;
+    /* Two quick taps to move the aim are not a zoom. */
+    touch-action: manipulation;
+}
+
+.arena-aim-hex:hover,
+.arena-aim-hex:focus-visible {
+    stroke-width: 1.2;
+    stroke-opacity: 1;
+}
+
+/* The browser draws a hex's outline as a thick box around it, for a click too,
+   over the figures beside it: thin here, and beside the heavy edge above for
+   the keyboard. */
+.arena-aim-hex:focus {
+    outline: 1px solid var(--colour-accent-gold-strong);
+}
+
+.arena-aim-hex.is-aimed {
+    stroke: var(--colour-ink-deep);
+    stroke-width: 1;
+    stroke-opacity: 1;
+}
+
+.arena-aim-hex.is-aimed:focus-visible {
+    stroke: var(--colour-accent-gold-strong);
+    stroke-width: 1.6;
+}
+
+.arena-struck {
+    pointer-events: none;
+}
+
+.arena-struck-full {
+    fill: var(--colour-status-danger-ink);
+    fill-opacity: 0.35;
+}
+
+.arena-struck-edge {
+    fill: url("#arena-aim-hatch");
+}
+
+.arena-aim-hatch-line {
+    stroke: var(--colour-status-danger-ink);
+    stroke-width: 1.3;
+    stroke-opacity: 0.6;
+}
+
+.arena-struck-figure {
+    fill: none;
+    stroke: var(--colour-status-danger-ink);
+    stroke-width: 1.3;
+}
+
+.arena-struck-figure.is-share {
+    stroke-dasharray: 2.2 1.4;
+}
+
+/* Beneath the board, where the menu is not pinned above it: where the spell
+   is aimed, and the buttons that move it, for a finger wider than a hex. */
+.arena-aim-bar:not([hidden]) {
+    display: grid;
+    gap: 0.5rem;
+    margin-top: 0.6rem;
+}
+
+.arena-aim-steps {
+    display: none;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+}
+
+@media (pointer: coarse), (width <= 40em) {
+    .arena-aim-steps {
+        display: flex;
+    }
+}
+
+.arena-aim-step {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+    border: 1px solid var(--colour-border-breadcrumb-link);
+    border-radius: 6px;
+    background: var(--colour-surface);
+    color: var(--colour-ink-deep);
+    font: inherit;
+    cursor: pointer;
+}
+
+.arena-aim-step:focus-visible {
+    outline: 2px solid var(--colour-accent-gold-strong);
+    outline-offset: 2px;
+}
+
+.arena-aim-step:disabled {
+    cursor: not-allowed;
+    opacity: 0.4;
+}
+
+.arena-aim-arrow {
+    display: inline-block;
+}
+
+/* What an open spell still needs, or where it is aimed and whom it would
+   strike, in the warning's colour when that is the caster or a friend. */
+.turn-cast-note {
+    flex: 1 1 18rem;
+    margin: 0;
+    font-size: 0.85rem;
+}
+
+.turn-cast-note.is-own-side {
+    padding: 0.2rem 0.5rem;
+    border-radius: 3px;
+    color: var(--colour-status-warning-ink);
+    background: var(--colour-status-warning-surface);
+}
+
 .turn-destination {
     display: flex;
     flex-wrap: wrap;
@@ -836,6 +962,11 @@
         padding-bottom: 0;
         background: none;
     }
+}
+
+/* Pinned, the line before "Take this action" is always on the screen. */
+.may-pin ~ .battle-layout .arena-aim-bar .turn-cast-note {
+    display: none;
 }
 
 /* Pinned, with the board and the log side by side under it. Only the battle
@@ -1388,13 +1519,39 @@
     color: var(--colour-status-info-ink);
 }
 
-/* A cast the engine offers pushed copies of (#960): the spell card, then the
-   push control beneath it in the same grid cell. "None" is the plain cast.
-   The borrowing control (tarmar-engine #28) has the same shape and look. */
+/* The spell the stage has open (#365), on a line of its own: its card, and
+   beside it, or beneath where there is no room, whom it goes on and the mana
+   pushed into it (#960). "None" is the plain cast. The borrowing control
+   (tarmar-engine #28) has the same shape and look. */
 .turn-spell-group {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 0.4rem 1rem;
+}
+
+.turn-spell-group > .turn-spell {
+    flex: 0 1 230px;
+}
+
+.turn-spell-controls {
+    flex: 1 1 20rem;
     display: grid;
-    gap: 0.35rem;
-    align-content: start;
+    gap: 0.4rem;
+}
+
+/* What a target says besides its name: what sets its cost or odds apart, that
+   it presses a countered spell, or why it may not be named. */
+.turn-target-detail {
+    margin-left: 0.4rem;
+    font-size: 0.7rem;
+    font-style: italic;
+}
+
+.turn-cast-hex-only {
+    font-size: 0.75rem;
+    font-style: italic;
 }
 
 .turn-push,
@@ -1435,6 +1592,12 @@
 .turn-craft-target-figure[aria-pressed="true"] {
     border-color: var(--colour-accent-gold);
     background: var(--colour-surface-gold-pressed);
+}
+
+.turn-craft-target-figure:disabled {
+    cursor: not-allowed;
+    background: var(--colour-surface-warm);
+    color: var(--colour-ink-breadcrumb);
 }
 
 .turn-push-cost,

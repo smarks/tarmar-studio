@@ -583,7 +583,8 @@ def classic_caster_magic(state, combatant_id: int) -> dict | None:
     **A row is one cast, not one spell.** ``classic.ai.castable_spells``
     yields one offer per *(spell, target)* pair where Tarmar yields one per
     spell, and a candidate names both; a row per spell would collapse a
-    wizard's targets to whichever came last. A spell nothing can be cast at
+    wizard's targets to whichever came last. ``casts`` holds the rows a spell
+    at a time (:func:`spell_groups`). A spell nothing can be cast at
     gets a single uncastable row saying why, so the wizard's whole hand is
     on the stage either way.
 
@@ -645,10 +646,9 @@ def classic_caster_magic(state, combatant_id: int) -> dict | None:
         rows.append(
             {
                 "key": spell_id,
-                "spell_name": spell.name,
+                "name": spell.name,
                 "target_id": None,
                 "target_name": "",
-                "name": spell.name,
                 "cost": _classic_cast_cost(spell, spell.st_cost),
                 "note": "",
                 "castable": False,
@@ -659,18 +659,10 @@ def classic_caster_magic(state, combatant_id: int) -> dict | None:
         "pool_label": words().cast_stage.strength_pool,
         "pool": figure.current_st,
         "max_pool": figure.strength,
-        "spells": rows,
         "casts": spell_groups(rows, {}),
         # A classic spell is aimed at a figure (#365).
         "aim": None,
     }
-
-
-def cast_row_name(spell_name: str, target_name: str) -> str:
-    """ "Magic Fist → Bram": a cast stage row for a spell aimed at one of
-    several figures, in either profile, so the rows for its targets are told
-    apart (the words are ``[cast_stage]``'s, #145)."""
-    return words().cast_stage.row_at.format(spell=spell_name, target=target_name)
 
 
 def spell_groups(rows: Iterable[dict], area_of: dict[str, int]) -> list[dict]:
@@ -700,7 +692,7 @@ def spell_groups(rows: Iterable[dict], area_of: dict[str, int]) -> list[dict]:
             (key, true_cast),
             {
                 "key": key,
-                "name": row["spell_name"],
+                "name": row["name"],
                 "true_cast": true_cast,
                 "area": area_of.get(key),
                 "targets": [],
@@ -710,7 +702,7 @@ def spell_groups(rows: Iterable[dict], area_of: dict[str, int]) -> list[dict]:
             {
                 name: value
                 for name, value in row.items()
-                if name not in ("key", "spell_name", "true_cast", "name")
+                if name not in ("key", "name", "true_cast")
             }
         )
     return list(groups.values())
@@ -744,10 +736,9 @@ def _classic_cast_row(state, figure, spell, target, spent: int) -> dict:
     range_note = "" if at_self else stage.before_range
     return {
         "key": spell.id,
-        "spell_name": spell.name,
+        "name": spell.name,
         "target_id": target.uid,
         "target_name": words().tarmar_menu.yourself if at_self else target.name,
-        "name": spell.name if at_self else cast_row_name(spell.name, target.name),
         "cost": _classic_cast_cost(spell, spent),
         "note": stage.strength_chance.format(
             chance=f"{chance:.0%}", needed=needed, range=range_note

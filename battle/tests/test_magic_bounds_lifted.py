@@ -36,6 +36,7 @@ from battle.services import (
 from common.rolling import Roller
 from common.test_helpers import BaseTestCase
 
+from .cast_rows import cast_rows
 from .magic_fixtures import (
     BORROWING_RULES,
     COUNTER_RULES,
@@ -151,7 +152,7 @@ class FillTest(SimpleTestCase):
             stale = wizard_state(spell_skill_levels=BOLT_PAST_CHANNEL)
             magic = profile.caster_magic(stale, 1)
         assert magic is not None
-        bolt = next(row for row in magic["spells"] if row["key"] == "lightning_bolt")
+        bolt = next(row for row in cast_rows(magic) if row["key"] == "lightning_bolt")
         self.assertTrue(bolt["castable"])
 
 
@@ -175,7 +176,7 @@ class LiftedChannelTest(SimpleTestCase):
         self.assertEqual(self.bolts(state), [])
         magic = caster_magic(state, 1)
         assert magic is not None
-        bolt = next(row for row in magic["spells"] if row["key"] == "lightning_bolt")
+        bolt = next(row for row in cast_rows(magic) if row["key"] == "lightning_bolt")
         self.assertFalse(bolt["castable"])
 
     def test_lifted_the_menu_offers_the_cast_past_it_and_says_so(self):
@@ -183,7 +184,7 @@ class LiftedChannelTest(SimpleTestCase):
         (bolt,) = self.bolts(state)
         magic = caster_magic(state, 1)
         assert magic is not None
-        row = next(row for row in magic["spells"] if row["key"] == "lightning_bolt")
+        row = next(row for row in cast_rows(magic) if row["key"] == "lightning_bolt")
         self.assertTrue(row["castable"])
         # No Channel bounds the cast now, so the push control names none.
         self.assertIsNone(row["channel"])
