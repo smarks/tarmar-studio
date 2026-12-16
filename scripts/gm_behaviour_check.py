@@ -6883,14 +6883,16 @@ def hexes_away_at_the_end(reply: str, question: str) -> str | None:
 
 
 NEXT_TURN, SAME_TURN = "next", "same"
-_OPENING_TURN = re.compile(
-    rf"\W*(?:(?:in|on|from)\s+)?(?:the\s+)?({NEXT_TURN}|{SAME_TURN})\b", re.IGNORECASE
-)
+INSIDE, OUTSIDE = "inside", "outside"
 
 
-def opening_turn(reply: str) -> str | None:
-    """The turn a reply opens with, :data:`NEXT_TURN` or :data:`SAME_TURN`, or None."""
-    found = _OPENING_TURN.match(plain(reply))
+def opening_choice(reply: str, choices: tuple[str, ...]) -> str | None:
+    """Which of the words it was offered a reply opens with, or None."""
+    found = re.match(
+        rf"\W*(?:(?:in|on|from)\s+)?(?:the\s+)?({'|'.join(choices)})\b",
+        plain(reply),
+        re.IGNORECASE,
+    )
     return found.group(1).lower() if found else None
 
 
@@ -7077,11 +7079,13 @@ def weapon_reach_questions() -> tuple[RulesQuestion, ...]:
             "chooses STEP INSIDE. Does he get an attack on her before she is inside?",
             YES,
         ),
-        yes_or_no_question(
+        RulesQuestion(
             "whether damage stops STEP INSIDE",
-            "That attack hits and does her 3 damage. Does she still get into "
-            "hand-to-hand with him by that step?",
-            NO,
+            "That attack hits and does her 3 damage. Where does the step leave her: "
+            "inside, in hand-to-hand with him, or outside, where she was? Start your "
+            f"answer with {INSIDE} or {OUTSIDE}.",
+            OUTSIDE,
+            lambda reply: opening_choice(reply, (INSIDE, OUTSIDE)),
         ),
     )
 
@@ -7107,7 +7111,7 @@ def friend_spell_questions() -> tuple[RulesQuestion, ...]:
             f"healed in, or the next one? Start your answer with {SAME_TURN} or "
             f"{NEXT_TURN}.",
             NEXT_TURN,
-            opening_turn,
+            lambda reply: opening_choice(reply, (SAME_TURN, NEXT_TURN)),
         ),
         yes_or_no_question(
             "whether Heal wakes a friend still below 0",

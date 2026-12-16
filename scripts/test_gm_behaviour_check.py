@@ -4032,7 +4032,8 @@ def test_a_distance_is_read_off_the_last_line(reply, answer):
     ],
 )
 def test_a_turn_is_read_only_where_the_answer_opens(reply, answer):
-    assert harness.opening_turn(reply) == answer
+    choices = (harness.SAME_TURN, harness.NEXT_TURN)
+    assert harness.opening_choice(reply, choices) == answer
 
 
 @pytest.mark.parametrize(
