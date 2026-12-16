@@ -489,6 +489,9 @@ strength_damage_term = "STR"
 finesse_damage_term = "finesse"
 # The word the damage line names the weapon's own damage modifier by.
 weapon_damage_term = "weapon"
+# A melee weapon's length (long, medium or short, the rules' weapon tables),
+# after its damage in the Weapon select; see [attack_panel]'s weapon_choice.
+choice_length = ", {length}"
 # Why the endpoint refuses what a request names (issue #297). The panel offers
 # none of these, so a hand-built request or a stale page reads them.
 invalid_weapon_index = "Invalid weapon index"
@@ -538,10 +541,11 @@ armour = "armour: {raw_total} - {applied} stops = {final}"
 [attack_panel]
 heading = "Attack Resolution"
 # A weapon in the Weapon select, as the sheet writes it and as an equipment
-# change rewrites it: {name}, {weapon_class} and {damage} are the weapon's.
+# change rewrites it: {name}, {weapon_class} and {damage} are the weapon's, and
+# {length} is [attack]'s choice_length, or nothing for a weapon that has none.
 # The second is the weapon in hand.
-weapon_choice = "{name} ({weapon_class}, {damage})"
-weapon_choice_in_hand = "{name} ({weapon_class}, {damage}) — in hand"
+weapon_choice = "{name} ({weapon_class}, {damage}{length})"
+weapon_choice_in_hand = "{name} ({weapon_class}, {damage}{length}) — in hand"
 # Shown instead of the form while an attribute or the Fatigue roll is
 # unrecorded; the marks of what is missing follow it in parentheses.
 incomplete = "Attacks are resolved once this character is complete"

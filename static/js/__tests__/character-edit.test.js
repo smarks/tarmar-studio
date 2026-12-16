@@ -803,8 +803,8 @@ describe('updateEquipmentDisplay', () => {
         characterEdit.updateEquipmentDisplay({
             ...RESPONSE,
             attack_weapons: [
-                { index: 1, item_id: 'saber', name: 'Saber', weapon_class: 'Striking', damage: '2d6-2' },
-                { index: 3, item_id: 'dagger', name: 'Dagger', weapon_class: 'Piercing', damage: '1d6-1' },
+                { index: 1, item_id: 'small_bow', name: 'Small Bow', weapon_class: 'Missile Bow', damage: '1d6-1', length: '' },
+                { index: 3, item_id: 'dagger', name: 'Dagger', weapon_class: 'Piercing', damage: '1d6-1', length: ', short' },
             ],
             attack_gm_adjudicated_weapons: ['Club'],
         });
@@ -812,7 +812,9 @@ describe('updateEquipmentDisplay', () => {
 
         const options = [...document.querySelectorAll('#attack-weapon option')];
         expect(options.map((option) => option.value)).toEqual(['1', '3']);
-        expect(options[1].textContent).toBe('Dagger (Piercing, 1d6-1)');
+        // A melee weapon's length follows its damage; a bow has none (#369).
+        expect(options[0].textContent).toBe('Small Bow (Missile Bow, 1d6-1)');
+        expect(options[1].textContent).toBe('Dagger (Piercing, 1d6-1, short)');
         expect(options[1].dataset.itemId).toBe('dagger');
         expect(document.getElementById('attack-form').hidden).toBe(false);
         expect(document.getElementById('attack-no-weapons').hidden).toBe(true);
@@ -846,7 +848,7 @@ describe('updateEquipmentDisplay', () => {
 
     test('hides the form and shows the note when no weapon is left', async () => {
         characterEdit.refreshAttackWeapons({
-            attack_weapons: [{ index: 0, item_id: 'saber', name: 'Saber', weapon_class: 'Striking', damage: '2d6-2' }],
+            attack_weapons: [{ index: 0, item_id: 'saber', name: 'Saber', weapon_class: 'Striking', damage: '2d6-2', length: ', medium' }],
         });
         characterEdit.refreshAttackWeapons({ attack_weapons: [], attack_gm_adjudicated_weapons: [] });
 
@@ -3621,7 +3623,7 @@ describe('the sheet repaints what a change moves (issues #763-#766, #792, #797, 
             success: true, physical: 16,
             weapon_strength_damage_bonus: 2,
             attack_weapons: [
-                { index: 0, item_id: 'broadsword', name: 'Broadsword', weapon_class: 'Striking', damage: '2d6+2' },
+                { index: 0, item_id: 'broadsword', name: 'Broadsword', weapon_class: 'Striking', damage: '2d6+2', length: ', medium' },
             ],
             attack_gm_adjudicated_weapons: [],
         })]);
@@ -3632,7 +3634,7 @@ describe('the sheet repaints what a change moves (issues #763-#766, #792, #797, 
 
         expect(document.getElementById('strength-damage-bonus').textContent).toBe('+2');
         const options = [...document.querySelectorAll('#attack-weapon option')];
-        expect(options.map((option) => option.textContent)).toEqual(['Broadsword (Striking, 2d6+2)']);
+        expect(options.map((option) => option.textContent)).toEqual(['Broadsword (Striking, 2d6+2, medium)']);
         expect(document.getElementById('attack-form').hidden).toBe(false);
     });
 
@@ -3881,8 +3883,8 @@ describe('the sheet repaints what a change moves (issues #763-#766, #792, #797, 
             success: true, equipment: [{ item_id: 'dagger' }, { item_id: 'sword', equipped: true }],
             weapon_in_hand_index: 1, shield_in_use_index: null,
             attack_weapons: [
-                { index: 0, item_id: 'dagger', name: 'Dagger', weapon_class: 'Light', damage: '1d4', in_hand: false },
-                { index: 1, item_id: 'sword', name: 'Sword', weapon_class: 'Medium', damage: '1d8', in_hand: true },
+                { index: 0, item_id: 'dagger', name: 'Dagger', weapon_class: 'Light', damage: '1d4', length: ', short', in_hand: false },
+                { index: 1, item_id: 'sword', name: 'Sword', weapon_class: 'Medium', damage: '1d8', length: ', medium', in_hand: true },
             ],
             attack_gm_adjudicated_weapons: [],
             weapon_to_hit_mod: 2,
@@ -3934,8 +3936,8 @@ describe('the sheet repaints what a change moves (issues #763-#766, #792, #797, 
             weaponInHandIndex: 0,
         });
         const weapons = (inHand) => [
-            { index: 0, item_id: 'dagger', name: 'Dagger', weapon_class: 'Light', damage: '1d4', in_hand: inHand === 0 },
-            { index: 1, item_id: 'sword', name: 'Sword', weapon_class: 'Medium', damage: '1d8', in_hand: inHand === 1 },
+            { index: 0, item_id: 'dagger', name: 'Dagger', weapon_class: 'Light', damage: '1d4', length: ', short', in_hand: inHand === 0 },
+            { index: 1, item_id: 'sword', name: 'Sword', weapon_class: 'Medium', damage: '1d8', length: ', medium', in_hand: inHand === 1 },
         ];
         const response = (inHand) => ({
             equipment: [{ item_id: 'dagger' }, { item_id: 'sword' }],

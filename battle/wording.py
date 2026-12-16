@@ -836,10 +836,14 @@ class QuickStartWords:
 
 @dataclass(frozen=True)
 class CardWords:
-    """A figure's card: why the shield it carries gives nothing now (#373)."""
+    """A figure's card: why the shield it carries gives nothing now (#373),
+    and what the length of its weapon does in hand-to-hand (#369)."""
 
     shield_beside_two_hands: str = sentence("weapon")
     shield_of_a_held_figure: str = sentence()
+    length_long: str = sentence()
+    length_medium: str = sentence("penalty", required=("penalty",))
+    length_short: str = sentence("bonus", required=("bonus",))
 
 
 @dataclass(frozen=True)

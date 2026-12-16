@@ -431,6 +431,7 @@ class AttackPanelConfigBlockTest(BaseTestCase):
                     name=weapon["name"],
                     weapon_class=weapon["weapon_class"],
                     damage=weapon["damage"],
+                    length=weapon["length"],
                 )
             ),
         )
@@ -520,6 +521,33 @@ class AttackPanelConfigBlockTest(BaseTestCase):
         offered = response.context["attack_weapons"]
         self.assertEqual([weapon["item_id"] for weapon in offered], ["saber"])
         self.assertEqual(offered[0]["index"], 0)
+
+    def test_each_choice_says_how_long_the_weapon_is_beside_its_damage(self):
+        """Long, medium or short as the catalog has it, and nothing for a bow,
+        which has none (#369)."""
+        self.character.equipment = [
+            {"item_id": item_id, "quantity": 1}
+            for item_id in ("great_sword", "broadsword", "dagger", "longbow")
+        ]
+        self.character.save()
+        response = self.client.get(f"/tarmar/characters/{self.character.pk}/")
+        words = characters_refusal_words().attack
+        offered = response.context["attack_weapons"]
+        self.assertEqual(
+            [weapon["length"] for weapon in offered],
+            [
+                *(
+                    words.choice_length.format(length=length)
+                    for length in ("long", "medium", "short")
+                ),
+                "",
+            ],
+        )
+        for weapon in offered:
+            with self.subTest(weapon=weapon["item_id"]):
+                self.assertContains(
+                    response, escape(f"{weapon['damage']}{weapon['length']})")
+                )
 
     def test_the_option_value_is_the_equipment_index_not_a_position_in_the_list(self):
         """A weapon after a non-weapon still carries its own equipment index."""

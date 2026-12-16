@@ -63,6 +63,9 @@ shows nobody's numbers rather than everybody's.
 from __future__ import annotations
 
 from django.utils.text import capfirst
+from tarmar_engine.weapons import length_in_hand
+
+from common.signed_numbers import signed
 
 from . import workings
 from .classic_adaptation import classic_team
@@ -72,7 +75,7 @@ from .engine.combat_math import (
     shield_protects,
     stops_counted,
 )
-from .engine.state import BattleState, CombatantState
+from .engine.state import BattleState, CombatantState, WeaponLength
 from .magic_rules import loaded_spell, magic_rules
 from .persistence import CLASSIC_PROFILE, TARMAR_PROFILE
 from .wording import words
@@ -217,6 +220,26 @@ def _tarmar_reach(weapon) -> str:
     return "Melee"
 
 
+def _tarmar_length_rows(combatant: CombatantState) -> list[dict]:
+    """How long the weapon in hand is, and what that does in hand-to-hand
+    (#369), by the engine's own reading: bare hands are short. Nothing for a
+    beast or with a bow in hand, which have no length."""
+    length = length_in_hand(combatant)
+    if length is None:
+        return []
+    notes = words().card
+    note = {
+        WeaponLength.LONG: notes.length_long,
+        WeaponLength.MEDIUM: notes.length_medium.format(
+            penalty=signed(hexes.RANGE_ZERO_TO_HIT)
+        ),
+        WeaponLength.SHORT: notes.length_short.format(
+            bonus=signed(hexes.HTH_TO_HIT_BONUS)
+        ),
+    }[length]
+    return [_row("Length", capfirst(length), note)]
+
+
 def _spells_in_effect(state: BattleState, combatant: CombatantState) -> list[str]:
     """The spells up on this combatant: its own, then each a friend keeps up
     on it (a Shield, #372), naming the friend, who pays for it. One whose
@@ -250,13 +273,13 @@ def _tarmar_detail(state: BattleState, combatant: CombatantState) -> dict:
         # in, as the engine rolls and forecasts it (issue #293); bare hands
         # and a beast's natural attacks take none.
         _row("Damage", blow_damage_expression(combatant, weapon)),
+        *_tarmar_length_rows(combatant),
         _row("Class", weapon.weapon_class),
+        *([_row("STR needed", str(weapon.str_req))] if weapon.str_req else []),
         _row("Skill", f"level {combatant.weapon_skill_level}"),
         _row("To hit", _signed(combatant.dex_bonus), "on every attack roll"),
         _row("Reach", _tarmar_reach(weapon)),
     ]
-    if weapon.str_req:
-        attack.insert(3, _row("STR needed", str(weapon.str_req)))
     movement = _tarmar_gait_rows(combatant)
     if combatant.size_hexes > 1:
         movement.append(_row("Size", f"{combatant.size_hexes} hexes"))
