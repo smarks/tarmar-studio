@@ -65,7 +65,11 @@ from __future__ import annotations
 from . import workings
 from .classic_adaptation import classic_team
 from .engine import hexes
-from .engine.combat_math import blow_damage_expression
+from .engine.combat_math import (
+    blow_damage_expression,
+    shield_protects,
+    stops_counted,
+)
 from .engine.state import BattleState, CombatantState
 from .magic_rules import loaded_spell, magic_rules
 from .persistence import CLASSIC_PROFILE, TARMAR_PROFILE
@@ -257,7 +261,7 @@ def _tarmar_detail(state: BattleState, combatant: CombatantState) -> dict:
                     _row("STR", str(combatant.strength)),
                     _row(
                         "DEX",
-                        str(combatant.dexterity),
+                        str(combatant.adjusted_dexterity),
                         "armour penalty included",
                     ),
                     _row("INT", str(combatant.intelligence)),
@@ -270,19 +274,34 @@ def _tarmar_detail(state: BattleState, combatant: CombatantState) -> dict:
                 "label": "Defence",
                 "rows": [
                     _row("Armour", combatant.armour_tier or "None"),
-                    _row("Stops", str(combatant.stops)),
-                    _row(
-                        "Shield",
-                        _signed(combatant.shield_bonus)
-                        if combatant.shield_bonus
-                        else "None",
-                    ),
+                    _row("Stops", str(stops_counted(combatant))),
+                    _tarmar_shield_row(combatant),
                 ],
             },
             {"label": "Movement", "rows": movement},
             *_group("Magic", magic),
         ],
     }
+
+
+def _tarmar_shield_row(combatant: CombatantState) -> dict:
+    """What the shield adds to the Target Number now.
+
+    A shield carried that doesn't count reads +0, with why: the weapon in hand
+    takes both hands (#373), or somebody holds the figure (#372). Its stops are
+    left out of the Stops row and, beside a two-handed weapon, its penalty out
+    of DEX, by the engine's own reading.
+    """
+    if not combatant.has_shield:
+        return _row("Shield", "None")
+    if shield_protects(combatant):
+        return _row("Shield", _signed(combatant.shield_bonus))
+    notes = words().card
+    if combatant.shield_counts:
+        note = notes.shield_of_a_held_figure
+    else:
+        note = notes.shield_beside_two_hands.format(weapon=combatant.weapon.name)
+    return _row("Shield", _signed(0), note)
 
 
 def _figure_name(state: BattleState, combatant_id: int | str | None) -> str | None:

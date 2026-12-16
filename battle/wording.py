@@ -789,6 +789,14 @@ class QuickStartWords:
 
 
 @dataclass(frozen=True)
+class CardWords:
+    """A figure's card: why the shield it carries gives nothing now (#373)."""
+
+    shield_beside_two_hands: str = sentence("weapon")
+    shield_of_a_held_figure: str = sentence()
+
+
+@dataclass(frozen=True)
 class RulingsWording:
     """The whole file: one table per ruling, and the words they share."""
 
@@ -812,6 +820,7 @@ class RulingsWording:
     setup_help: SetupFieldWords
     lobby: LobbyWords
     quick_start: QuickStartWords
+    card: CardWords
 
 
 def load_rulings_wording(path: Path) -> RulingsWording:

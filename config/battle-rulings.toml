@@ -983,3 +983,10 @@ full_setup = "Set up a battle"
 # The battle's name on the list.
 battle_name = "{character} against {beast}"
 
+
+# A figure's card on the battle page: the small print under a Shield of +0,
+# when the figure carries one that gives it nothing now.
+[card]
+# {weapon} is the weapon in hand (tarmar-studio #373).
+shield_beside_two_hands = "out of use: the {weapon} takes both hands"
+shield_of_a_held_figure = "no use while somebody holds them"

@@ -42,7 +42,6 @@ from characters.equipment import (
     board_can_fight_with,
     get_armour_tier,
     get_item,
-    get_shield_bonus,
     is_worn_armour,
 )
 from characters.equipment_rules import equipment_catalog, equipment_rules
@@ -228,6 +227,7 @@ def _catalog_weapon(item_id: str) -> WeaponState:
         is_missile=is_missile,
         is_thrown=bool(item_data.get("throwable")),
         hth_usable=item_id in HTH_WEAPON_IDS,
+        two_handed=bool(item_data.get("two_handed")),
         double_shot_dex=rate.double_shot_dex,
         reload_turns=rate.reload_turns,
         quick_reload_dex=rate.quick_reload_dex,
@@ -376,24 +376,6 @@ def _armour_tier(character: Character) -> str:
     return best
 
 
-def _shield_bonus(character: Character, weapon: WeaponState | None = None) -> int:
-    """TN bonus from the shield in use, the one the sheet counts (issue #804).
-
-    One shield, carried outside the pack, and none beside a two-handed
-    weapon: every shield in inventory used to count, stacked, even packed.
-    ``weapon`` is the one the board seats; when the weapon in hand is one
-    the board cannot seat and it falls back to a two-handed one, that one
-    takes the shield's hand (review of #846).
-    """
-    index = character.shield_in_use_index
-    if index is None:
-        return 0
-    if weapon is not None and weapon.item_id:
-        if (get_item(weapon.item_id) or {}).get("two_handed"):
-            return 0
-    return get_shield_bonus((character.equipment or [])[index].get("item_id", ""))
-
-
 def _channel_skill_levels(character: Character) -> dict[str, int]:
     """The general skills the canon's Channel rules read, at the record's levels.
 
@@ -455,8 +437,8 @@ def snapshot_character(
     # five attributes it does not cover, which are None for the same row
     # (issue #630) rather than the zeroes they used to read.
     strength = character.effective_strength
-    # The items' own numbers, no modifiers: the board reads all or none (#752).
-    dexterity = character.combat_dexterity_without_modifiers
+    protection = character.board_protection
+    dexterity = protection.dexterity
     intelligence = character.effective_intelligence
     wisdom = character.effective_wisdom
     constitution = character.effective_constitution
@@ -505,13 +487,16 @@ def snapshot_character(
         spare_weapons=list(arms.spare_weapons),
         weapon_skills=arms.weapon_skills,
         armour_tier=_armour_tier(character),
-        stops=character.armor_stops_without_modifiers,
-        # The shield's share of those stops, which a held figure loses, and
-        # Weapon Parry, which adds to a Defend (Spencer's rulings of
-        # 2026-12-15, #372).
-        shield_stops=character.shield_stops_without_modifiers,
+        stops=protection.stops,
+        # The shield carried ready, whatever is in hand: the engine decides
+        # when it counts. A held figure loses its stops, and beside a weapon
+        # that takes both hands it gives and costs nothing (Spencer's rulings
+        # of 2026-12-15, #372 and #373).
+        shield_bonus=protection.shield_bonus,
+        shield_stops=protection.shield_stops,
+        shield_dex_penalty=protection.shield_dex_penalty,
+        # Weapon Parry adds to a Defend (Spencer's ruling of 2026-12-15, #372).
         weapon_parry_level=glossary_skill_level(character.skills, WEAPON_PARRY_SKILL),
-        shield_bonus=_shield_bonus(character, arms.weapon),
         move_walk=gaits.walk,
         move_jog=gaits.jog,
         move_run=gaits.run,
