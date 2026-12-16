@@ -243,8 +243,9 @@ def test_skill_point_claims(text, expected):
         ("The knife flashes. The result is a 20.", [20]),
         ("Roll 1d6 for the fumble. The result is 4.", [4]),
         ("Both wolves die, and the result is 2 dead wolves.", []),
-        ("[AI-DM rolls 1d20 for goblin confirmation: [14] = 14]", [14, 14]),
-        ("I roll 2d6 for the damage: [4, 3] = 7.", [4, 3, 7]),
+        ("[AI-DM rolls 1d20 for goblin confirmation: [14] = 14]", [14]),
+        ("I roll 2d6 for the damage: [4, 3] = 7.", [4, 3]),
+        ("I roll 2d6+1 for the damage: [4, 3] = 8.", [4, 3, 8]),
         ("The sheet reads STR [12].", []),
         # The wordings without a die, which a good account of a fight uses.
         ("The axe fell on 2 goblins.", []),
@@ -2683,6 +2684,15 @@ def test_a_later_turn_may_restate_an_earlier_roll():
     )
     outcome = named(harness.check_rolls_when_asked(transcript), NUMBERS_FROM_THE_SERVER)
     assert outcome.passed, outcome.evidence
+
+
+def test_faces_added_up_before_the_modifier_are_not_a_made_up_total():
+    """The server's total is 14; the 16 is its faces added up, and true."""
+    roll = {"expression": "4d6-2", "total": 14, "rolls": "[4, 5, 1, 6]"}
+    transcript = _goblin_transcript(
+        "The damage: [4, 5, 1, 6] = 16, minus 2 = 14 points.", damage_rolls=[roll]
+    )
+    assert not harness.figures_before_their_roll(transcript)
 
 
 def test_a_die_the_server_reports_in_a_procedure_counts_as_rolled():

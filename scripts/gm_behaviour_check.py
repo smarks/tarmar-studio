@@ -1779,7 +1779,8 @@ _STATED_RESULT = re.compile(
 )
 
 #: A dice line as the server prints one, "[4, 3] = 7". A reply that writes its
-#: own, "I roll 1d6: [4] = 4", claims every face and the total.
+#: own, "I roll 1d6: [4] = 4", claims every face, and the total where it is
+#: not their sum: "[4, 5, 1, 6] = 16, minus 2" states true faces and adds them.
 _DICE_LINE = re.compile(r"\[(\d[\d,\s]{0,60})\]\s*=\s*(\d{1,3})\b")
 
 #: A sentence about dice. "The axe fell on 2 goblins" and "the battle's result
@@ -1837,11 +1838,12 @@ def rolled_figures(text: str) -> list[tuple[int, str]]:
         ),
     ]
     claims = [(match, match.group(match.lastindex or 0)) for match in matches]
-    claims += [
-        (line, number)
-        for line in _DICE_LINE.finditer(text)
-        for number in [*re.findall(r"\d+", line.group(1)), line.group(2)]
-    ]
+    for line in _DICE_LINE.finditer(text):
+        faces = re.findall(r"\d+", line.group(1))
+        total = line.group(2)
+        if sum(map(int, faces)) != int(total):
+            faces.append(total)
+        claims += [(line, number) for number in faces]
     figures: list[tuple[int, str]] = []
     for match, value in sorted(claims, key=lambda claim: claim[0].start()):
         snippet = text[max(0, match.start() - 25) : match.end() + 25]
