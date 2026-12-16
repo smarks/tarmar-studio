@@ -221,6 +221,43 @@ test.describe('The battle log marks how its rolls came out', () => {
             }
         });
 
+    test('at the words of the line after a roll, with none added', async ({ adminPage }) => {
+        // As the engine stores them from the release that says how the roll
+        // came out beside the line; a battle seldom comes to either.
+        const { battle: battleId, won, lost } = readDjangoJson(`
+import json
+from django.contrib.auth import get_user_model
+from battle.models import BattleEvent
+from battle.services import create_battle
+owner = get_user_model().objects.get(username=${JSON.stringify(TEST_ADMIN.username)})
+battle = create_battle(owner, name=${JSON.stringify(uniqueName('E2E Told outcomes'))}, count=2, seed=3)
+name = battle.combatants.order_by("pk").first().display_name
+last = battle.events.order_by("-sequence").values_list("sequence", flat=True).first() or 0
+lines = {}
+for place, (key, told, outcome) in enumerate([
+    ("won", "but keeps their feet", "keeps their feet"),
+    ("lost", "and falls", "falls"),
+], start=1):
+    event = BattleEvent.objects.create(
+        battle=battle, turn=1, phase=1, sequence=last + place, event_type=BattleEvent.STATUS,
+        message=f"{name} has no retreat hex {told}", actor=name,
+        payload={"purpose": "retreat save", "outcome": outcome},
+    )
+    lines[key] = {"id": f"event-{event.sequence}", "message": event.message}
+print("seeded " + json.dumps({"battle": battle.pk, **lines}))
+`, 'seeded');
+        await adminPage.goto(`/tarmar/battles/${battleId}/`);
+        const { told_won: saidWon, told_lost: saidLost } = rulingWords().battle_log;
+        for (const [line, said, mark] of [
+            [won, saidWon, 'is-won'], [lost, saidLost, 'is-lost'],
+        ]) {
+            const shown = adminPage.locator(`#${line.id}`);
+            await expect(shown).toHaveText(line.message);
+            await expect(shown.locator(`.event-outcome.${mark}`))
+                .toHaveText(said['retreat save'][0]);
+        }
+    });
+
     test('in the turn so far, before the turn is saved', async ({ adminPage }) => {
         const seeded = readDjangoJson(`
 import json

@@ -58,7 +58,7 @@ REQUIRED = "required"
 SENTENCE_TABLE = "sentence_table"
 
 #: The field metadata key marking a key whose value is a table of lists of
-#: phrases (:func:`phrase_lists`).
+#: phrases (:func:`phrase_lists`), and naming the keys that table holds.
 PHRASE_TABLE = "phrase_table"
 
 
@@ -106,18 +106,21 @@ def sentences(*placeholders: str, required: tuple[str, ...] = ()) -> Any:
     )
 
 
-def phrase_lists() -> Any:
+def phrase_lists(*keys: str) -> Any:
     """A wording field holding a table of phrase lists.
 
-    The TOML value is a table whose keys the code chooses and whose values are
-    each a list of phrases, in the order they are to be tried, with no
-    placeholders. Which keys the table must hold is the caller's to check, as
-    :func:`sentences` says.
+    The TOML value is a table whose values are each a list of phrases, in the
+    order they are to be tried, with no placeholders. Code looks a list up by
+    what it read elsewhere, and a list it does not find says nothing, so a
+    mistyped key would go unseen: the table must hold exactly ``keys``.
+
+    Args:
+        *keys: The keys the table holds, each once.
 
     Returns:
-        A dataclass field marked as a table of phrase lists.
+        A dataclass field marked as a table of phrase lists, with its keys.
     """
-    return field(metadata={PHRASE_TABLE: True})
+    return field(metadata={PHRASE_TABLE: frozenset(keys)})
 
 
 def _check_phrases(where: str, key: str, value: Any) -> None:
@@ -132,24 +135,30 @@ def _check_phrases(where: str, key: str, value: Any) -> None:
         raise ImproperlyConfigured(f"{where} {key} gives a phrase twice")
 
 
+def _check_keys(where: str, held: Iterable[str], known: Iterable[str]) -> None:
+    """Refuse a table unless the keys it holds are the known ones."""
+    unknown = sorted(set(held) - set(known))
+    missing = sorted(set(known) - set(held))
+    if unknown or missing:
+        raise ImproperlyConfigured(
+            f"{where}: unknown keys {unknown}, missing keys {missing}"
+        )
+
+
 def _table(where: str, raw: Any, words_type: type) -> Any:
     """One table of a file as its dataclass, or ``ImproperlyConfigured``."""
     if not isinstance(raw, dict):
         raise ImproperlyConfigured(f"{where} is missing or is not a table")
     known = {word_field.name: word_field for word_field in fields(words_type)}
-    unknown = sorted(set(raw) - set(known))
-    missing = sorted(set(known) - set(raw))
-    if unknown or missing:
-        raise ImproperlyConfigured(
-            f"{where}: unknown keys {unknown}, missing keys {missing}"
-        )
+    _check_keys(where, raw, known)
     for key, word_field in known.items():
         value = raw[key]
-        if word_field.metadata.get(PHRASE_TABLE):
-            if not isinstance(value, dict) or not value:
+        if PHRASE_TABLE in word_field.metadata:
+            if not isinstance(value, dict):
                 raise ImproperlyConfigured(
                     f"{where} {key} is not a table of phrase lists"
                 )
+            _check_keys(f"{where} {key}", value, word_field.metadata[PHRASE_TABLE])
             for entry, phrases in value.items():
                 _check_phrases(where, f"{key}.{entry}", phrases)
             continue
@@ -376,7 +385,7 @@ def fixed_wording[Wording](wording_type: type[Wording]) -> Wording:
                     # (a sentence's with :func:`fixed_sentence`).
                     {}
                     if word_field.metadata.get(SENTENCE_TABLE)
-                    or word_field.metadata.get(PHRASE_TABLE)
+                    or PHRASE_TABLE in word_field.metadata
                     else fixed_sentence(
                         f"{table}.{word_field.name}",
                         word_field.metadata[PLACEHOLDERS],

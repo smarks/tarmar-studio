@@ -36,6 +36,7 @@ from battle.views import event_turns
 from common.test_helpers import BaseTestCase
 
 from .classic_engine import classic_engine_telling
+from .engine_purposes import engine_purposes
 from .rulings_words import with_fixed_words, with_shipped_words
 from .test_dice_fidelity import make_runner
 from .test_engine import (
@@ -347,15 +348,15 @@ class MarkedOutcomeTest(SimpleTestCase):
 
     def test_an_event_with_an_outcome_is_marked_whatever_the_profile(self):
         """Nothing asks who wrote it: an ``info`` event in prose that carries
-        the two keys prints the outcome after the prose."""
-        prose = "Ulfa swings at Ravan — and misses (needed 9 or less, rolled 12)."
+        the two keys prints the outcome after prose that does not tell it."""
+        prose = "Ulfa swings at Ravan (needed 9 or less, rolled 12)."
         event = logged(
             BattleEvent.INFO, prose, {"purpose": ATTACK_PURPOSE, "outcome": "miss"}
         )
-        (shown,) = readable_log([event])
+        event.outcome = marked_outcome(event)
         self.assertIn(
             f'{prose} — <strong class="event-outcome is-lost">miss</strong>',
-            rendered(shown),
+            rendered(event),
         )
 
     def test_only_the_word_is_marked(self):
@@ -385,10 +386,8 @@ class EngineVocabularyTest(SimpleTestCase):
 
     def test_every_roll_the_engine_makes_is_won_or_lost_or_plain(self):
         """A roll an engine release adds fails here until it is placed."""
-        source = inspect.getsource(tarmar_engine_module)
-        # A roll names its purpose beside its dice; the other use of the
-        # keyword, what a weapon is dropped for, comes with a payload key.
-        purposes = set(re.findall(r'purpose="([^"]+)"(?!, payload_key)', source))
+        # What a weapon is dropped for comes with a payload key, and is no roll.
+        purposes = engine_purposes(tarmar_engine_module, without=("payload_key",))
         self.assertTrue(purposes)
         self.assertEqual(purposes, WINNING_OUTCOMES.keys() | PLAIN_PURPOSES)
 

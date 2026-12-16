@@ -390,6 +390,10 @@ class EngineOutcomesTest(BaseTestCase):
             for _turn in range(CASTERS_TURNS):
                 advance_turn(battle.pk)
             for event in readable_log(list(battle.events.all())):
+                # With a purpose beside it a line would be read as a Tarmar
+                # one, whose words for an attack are "hit" and "miss": "hits"
+                # would then be marked as a failure.
+                self.assertNotIn(PURPOSE_KEY, event.payload, event.message)
                 if OUTCOME_KEY not in event.payload:
                     continue
                 told_of.add(event.payload[OUTCOME_KEY])

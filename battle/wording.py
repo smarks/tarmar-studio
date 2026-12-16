@@ -506,6 +506,23 @@ class CastStageWords:
     special_spell: str = sentence()
 
 
+#: What the rolls were for whose next line tells, won or lost, what came of
+#: them: the keys of ``[battle_log.told_won]`` and ``[battle_log.told_lost]``.
+#: They are among ``battle.roll_outcomes.WINNING_OUTCOMES``'s, which imports
+#: this module.
+TOLD_ROLLS: tuple[str, ...] = (
+    "retreat save",
+    "escape",
+    "draw dagger",
+    "concentration",
+    "control",
+    "debt",
+    "anchor",
+    "counter",
+    "attack",
+)
+
+
 @dataclass(frozen=True)
 class BattleLogWords:
     """The battle log's own words (tarmar-studio #205): the line a decision
@@ -538,7 +555,14 @@ class BattleLogWords:
     initiative_won: str = sentence()
     # What a Classic line says each outcome in, keyed by the outcome its
     # engine stores (tarmar-studio #371).
-    classic_outcomes: dict[str, list[str]] = phrase_lists()
+    classic_outcomes: dict[str, list[str]] = phrase_lists(
+        "hits", "misses", "success", "failure"
+    )
+    # What the line after a Tarmar roll says of one that succeeded and of one
+    # that failed, keyed by what the roll was for (tarmar-studio #363).
+    told_won: dict[str, list[str]] = phrase_lists(*TOLD_ROLLS, "survival")
+    # A survival save that fails is told by the line of the death.
+    told_lost: dict[str, list[str]] = phrase_lists(*TOLD_ROLLS)
 
 
 @dataclass(frozen=True)

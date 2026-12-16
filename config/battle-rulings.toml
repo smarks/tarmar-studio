@@ -605,6 +605,39 @@ misses = ["misses", "dodges clear", "slips aside", "fumbles", "shatters"]
 success = ["success", "connects", "takes hold", "turns it aside", "wrenches free", "shrugs off", "twists free", "keeps its feet"]
 failure = ["failure", "goes wide", "fizzles", "can't", "down it goes"]
 
+# The line after a Tarmar roll says in its own words what came of it ("Wulf has
+# no retreat hex but keeps their feet"). These are the words to print green
+# where the roll succeeded for the figure that made it, and, in the table below,
+# red where it failed, by what the roll was for (the key must match exactly).
+# They are looked for in the order given and the first found is coloured, then
+# the engine's own name for the outcome ("Wulf's pushed Heal: Minor deviation").
+# A line that holds none of them has that name added after it. Changing a word
+# here changes which part of the line is coloured, never the line or the colour.
+[battle_log.told_won]
+"retreat save" = ["keeps their feet"]
+"survival" = ["clings to life"]
+"escape" = ["struggles free", "disengages"]
+"draw dagger" = ["draws"]
+"concentration" = ["keeps"]
+"control" = ["holds"]
+"debt" = ["holds"]
+"anchor" = ["anchors"]
+"counter" = ["gets through"]
+# A spell's aim. It is green where the spell went where it was aimed, whoever
+# was there: "lands in the hex 2 east and strikes nobody".
+"attack" = ["lands", "bursts"]
+
+[battle_log.told_lost]
+"retreat save" = ["falls"]
+"escape" = ["remains held", "remains in hand-to-hand"]
+"draw dagger" = ["fails"]
+"concentration" = ["is broken"]
+"control" = ["runs away"]
+"debt" = ["fails"]
+"anchor" = ["fails"]
+"counter" = ["is countered"]
+"attack" = ["misses"]
+
 # One line per option either rules profile can choose, keyed by the engine's
 # name for it (the key must match exactly). {name} is the figure choosing,
 # {target} the figure the option is aimed at, {spell} the spell or working
