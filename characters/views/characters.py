@@ -66,7 +66,7 @@ from ..constants import (
     unnamed_character,
 )
 from ..dice import build_point_buy_character_stats, roll_all_character_stats
-from ..equipment import ITEM_CATEGORIES, get_item
+from ..equipment import ITEM_CATEGORIES, barred_on_foot, get_item, get_item_name
 from ..equipment_rules import CATALOG_GROUPS, equipment_catalog, equipment_rules
 from ..import_service import (
     IMPORT_NOTICE_KEY,
@@ -861,18 +861,33 @@ def survival_naturals_note() -> str:
 ATTACK_PANEL_WORDS_CONTEXT = "attack_panel_words"
 
 
-def attack_weapon_choices(character) -> tuple[list[dict], list[str]]:
+@dataclasses.dataclass(frozen=True)
+class AttackWeaponChoices:
     """The Attack Resolution panel's weapons, from the character's saved sheet.
 
-    Returns ``(attack_weapons, gm_adjudicated)``: the options the weapon
-    select offers -- each carrying its *equipment index*, so an option can
-    only mean what the server thinks it means -- and the names of weapons
-    with a class but no rollable damage, which the panel's footnote lists.
-    The edit page renders both, and the equipment endpoints return them so
-    the page can refresh the select after an edit (issue #339, item 24).
+    The edit page renders all three, and the equipment endpoints return them
+    so the page can refresh the select after an edit (issue #339, item 24).
+
+    Attributes:
+        offered: The options the weapon select offers, each carrying its
+            *equipment index*, so an option can only mean what the server
+            thinks it means.
+        gm_adjudicated: The names of weapons with a class but no rollable
+            damage, which the panel's footnote lists.
+        mounted_only: The names of weapons used mounted only that no Game
+            Master has readied (#372), which a second footnote lists.
     """
+
+    offered: list[dict]
+    gm_adjudicated: list[str]
+    mounted_only: list[str]
+
+
+def attack_weapon_choices(character) -> AttackWeaponChoices:
+    """The weapons the Attack panel offers, and those it names and leaves out."""
     attack_weapons = []
     gm_adjudicated = []
+    mounted_only = []
     in_hand = character.weapon_in_hand_index
     # Each option prints the damage a blow with it rolls, the wielder's STR
     # (or finesse) bonus folded in (issue #293), once both are recorded.
@@ -891,6 +906,9 @@ def attack_weapon_choices(character) -> tuple[list[dict], list[str]]:
             # below says why rather than leaving a player hunting for a
             # weapon they can see in their pack.
             gm_adjudicated.append(item_data.get("name", item.get("item_id", "")))
+            continue
+        if barred_on_foot(item):
+            mounted_only.append(get_item_name(item["item_id"]))
             continue
         attack_weapons.append(
             {
@@ -914,7 +932,7 @@ def attack_weapon_choices(character) -> tuple[list[dict], list[str]]:
                 "in_hand": index == in_hand,
             }
         )
-    return attack_weapons, gm_adjudicated
+    return AttackWeaponChoices(attack_weapons, gm_adjudicated, mounted_only)
 
 
 def skill_check_skills(character: Character) -> list[dict]:
@@ -1317,7 +1335,7 @@ class CharacterEditView(
         equipment endpoints also return, so adding or removing a weapon
         refreshes the select without a reload (issue #339, item 24).
         """
-        attack_weapons, gm_adjudicated = attack_weapon_choices(self.object)
+        choices = attack_weapon_choices(self.object)
         return {
             "attack_panel_config": {
                 "attackUrl": reverse("characters:attack", args=[self.object.pk]),
@@ -1326,8 +1344,9 @@ class CharacterEditView(
                 "words": dataclasses.asdict(refusal_words().attack_breakdown),
             },
             ATTACK_PANEL_WORDS_CONTEXT: refusal_words().attack_panel,
-            "attack_weapons": attack_weapons,
-            "attack_gm_adjudicated_weapons": gm_adjudicated,
+            "attack_weapons": choices.offered,
+            "attack_gm_adjudicated_weapons": choices.gm_adjudicated,
+            "attack_mounted_only_weapons": choices.mounted_only,
             "attack_armour_tiers": ARMOUR_TIERS,
             "attack_shields": [
                 {"item_id": item_id, "name": shield.name}
@@ -1994,10 +2013,11 @@ def movement_response(character: Character) -> dict:
     with the STR (or finesse) bonus in it, which STR, DEX and armour move, so
     they ride here too (issue #293).
     """
-    attack_weapons, gm_adjudicated = attack_weapon_choices(character)
+    choices = attack_weapon_choices(character)
     return {
-        "attack_weapons": attack_weapons,
-        "attack_gm_adjudicated_weapons": gm_adjudicated,
+        "attack_weapons": choices.offered,
+        "attack_gm_adjudicated_weapons": choices.gm_adjudicated,
+        "attack_mounted_only_weapons": choices.mounted_only,
         "carried_weight": character.carried_weight,
         "pack_weight": character.pack_weight,
         "lightest_load_limit": character.lightest_load_limit,

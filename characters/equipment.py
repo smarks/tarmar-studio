@@ -37,6 +37,7 @@ from typing import Any
 from common.prose_list import listed_in_words
 from reference.rules_file import derived_from_rules
 
+from .dice import parse_dice_expression
 from .equipment_rules import equipment_catalog, equipment_rules
 from .rules import PROMPT_OR_WORD
 
@@ -125,6 +126,55 @@ def entry_category(item: dict) -> str:
     if catalog_item:
         return str(catalog_item.get("category", ""))
     return str(item.get("category", ""))
+
+
+#: What the Notes of a weapon usable only from the saddle say (weapons.md,
+#: Pole Weapons), compared without regard to case.
+MOUNTED_ONLY_NOTE = "mounted only"
+
+
+def is_mounted_only(item_id: str) -> bool:
+    """Whether a catalog weapon's Notes say it is used mounted only (#372)."""
+    return MOUNTED_ONLY_NOTE in str((get_item(item_id) or {}).get("notes")).casefold()
+
+
+def is_two_handed(item_id: str) -> bool:
+    """Whether a catalog weapon takes both hands; an unknown one doesn't."""
+    return bool((get_item(item_id) or {}).get("two_handed"))
+
+
+def barred_on_foot(item: dict) -> bool:
+    """Whether an equipment entry is a weapon its character can't hold on foot.
+
+    Spencer ruled on 2026-12-15 (#372) that a mounted-only weapon can't be
+    taken in hand on foot, and the app has no mounts, so every character is on
+    foot. A Game Master may rule otherwise by readying the weapon. No other
+    account can, so an entry ``equipped`` and out of the pack is that ruling
+    and is not barred. Every reader of the weapon in hand, of the spares and
+    of the Attack panel's weapons asks this.
+    """
+    readied = bool(item.get("equipped")) and not item.get("in_pack")
+    return is_mounted_only(item.get("item_id", "")) and not readied
+
+
+def board_can_fight_with(item_id: str) -> bool:
+    """Whether the battle board has the numbers to fight with this weapon.
+
+    A catalog weapon with a class and a rollable damage expression; a custom
+    weapon, or "varies" / "by STR" damage, the board passes over. Who may take
+    it in hand is :func:`characters.models.board_can_seat_weapon`'s question.
+    """
+    item_data = get_item(item_id)
+    if not item_data or item_data.get("category") != "weapons":
+        return False
+    damage = item_data.get("damage")
+    if not item_data.get("weapon_class") or not isinstance(damage, str):
+        return False
+    try:
+        parse_dice_expression(damage)
+    except ValueError:
+        return False
+    return True
 
 
 def is_worn_armour(item: dict) -> bool:

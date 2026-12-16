@@ -15,6 +15,7 @@ from typing import Any
 from django.http import JsonResponse
 
 from common.helpers import _json_error, _require_field, whole_number
+from common.roles import with_role_names
 
 from .constants import (
     DAMAGE_DICE_PATTERN,
@@ -30,7 +31,8 @@ from .constants import (
     strip_control_characters,
     too_long,
 )
-from .equipment import ITEM_CATEGORIES, get_item
+from .equipment import ITEM_CATEGORIES, get_item, get_item_name
+from .refusal_words import refusal_words
 
 
 def validate_modifier(data, field, target, default=None):
@@ -145,6 +147,17 @@ def ready_in_hand(equipment_list: list[dict], index: int, category: str) -> None
             item["equipped"] = False
     equipment_list[index]["equipped"] = True
     equipment_list[index]["in_pack"] = False
+
+
+def mounted_only_refusal(item_id: str) -> str:
+    """Why a player can't take this mounted-only weapon in hand (#372).
+
+    The one sentence the sheet, its Attack panel and the battle board's PICK
+    UP WEAPON refuse with.
+    """
+    return with_role_names(
+        refusal_words().common.mounted_only, weapon=get_item_name(item_id)
+    )
 
 
 def build_custom_equipment_item(data) -> tuple[dict, dict, JsonResponse | None]:

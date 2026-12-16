@@ -740,8 +740,8 @@ no_spell_crosses = "No spell crosses into a classic battle: {names} enter as cla
 reach_no_spell = "{names} cast in Tarmar but reach no classic spell at this IQ, and fight as warriors."
 # Characters with no weapon: before a session's fight, and on the board.
 # The sheet's gear step says unarmed_one of its own character.
-unarmed_one = "{names} carries no weapon and would fight bare-handed."
-unarmed = "{names} carry no weapon and would fight bare-handed."
+unarmed_one = "{names} carries no weapon to fight with and would fight bare-handed."
+unarmed = "{names} carry no weapon to fight with and would fight bare-handed."
 # Before a session's fight; {unarmed} is unarmed_one or unarmed, filled.
 unarmed_attached = "{unarmed} Buy gear on the character's sheet before the fight."
 bare_handed_one = "{names} is on the board with no weapon, fighting bare-handed."

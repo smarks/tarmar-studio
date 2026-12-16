@@ -60,9 +60,7 @@ from tarmar_engine.policy import (
     ANCHOR_OPTION,
     Candidate,
     Forecast,
-    best_weapon,
     casting_drops_the_weapon,
-    weapons_in_reach,
 )
 from tarmar_engine.resolution import DIE_FACES
 from tarmar_engine.spells import Spell
@@ -70,7 +68,7 @@ from tarmar_engine.state import BattleState, CombatantState
 
 from common.signed_numbers import signed
 
-from . import magic_bounds, profiles, workings
+from . import magic_bounds, mounted_only, profiles, workings
 from .classic_adaptation import figure_by_id as classic_figure_by_id
 from .magic_rules import loaded_spell, magic_rules, totals_in_words
 from .persistence import TARMAR_PROFILE
@@ -89,6 +87,11 @@ from .wording import (
 #: (:func:`stored_menu`).
 DESTINATIONS_KEY = "destinations"
 DESTINATION_BEARINGS_KEY = "destination_bearings"
+#: The pending menu's key on an option that would put a weapon used mounted
+#: only in a hand: its catalog id (:func:`battle.mounted_only.barred_weapon`).
+#: Only a Game Master may choose it (Spencer's ruling of 2026-12-15, #372);
+#: ``battle.services.record_player_action`` holds everyone else to it.
+MOUNTED_ONLY_KEY = "mounted_only"
 RULES_LETTER_KEY = "rules_letter"
 
 
@@ -789,8 +792,7 @@ def _plain_line(
             gait=drop_gait, hexes=movement.gait_allowance(actor, drop_gait)
         )
     elif option == "e":
-        spares = [spare for spare in actor.spare_weapons if spare.item_id]
-        choice = best_weapon(actor, spares)
+        choice = mounted_only.taken_up(state, actor, option)
         plain = _ready_line(choice.name if choice else None)
     elif option == "f":
         plain = _with_odds(shared.shoot.format(aimed=aimed, weapon=weapon), forecast)
@@ -859,12 +861,7 @@ def _plain_line(
             shared.last_shot.format(aimed=aimed, weapon=weapon), forecast
         )
     elif option == "m":
-        spares = [
-            spare
-            for spare in actor.spare_weapons
-            if spare.item_id and not spare.is_missile
-        ]
-        choice = best_weapon(actor, spares)
+        choice = mounted_only.taken_up(state, actor, option)
         plain = _change_line(choice.name if choice else None)
         if actor.weapon.item_id:
             cost = _drops_weapon_in_hand(actor)
@@ -877,7 +874,7 @@ def _plain_line(
         plain = tarmar.grapple.format(aimed=aimed)
         cost = _dropped_to_close(actor)
     elif option == "q":
-        choice = best_weapon(actor, weapons_in_reach(state, actor))
+        choice = mounted_only.taken_up(state, actor, option)
         plain = (
             shared.pick_up.format(weapon=choice.name) if choice else tarmar.pick_up_any
         )
@@ -963,6 +960,8 @@ class DescribedCandidate(Candidate):
             for the continuation of one that stands the mana still to
             gather less the pool. That is not the ``owed`` a continuation's
             cost names, which is what this turn's share alone borrows.
+        mounted_only_weapon: The catalog id of the mounted-only weapon the
+            option would put in hand (:data:`MOUNTED_ONLY_KEY`), or "".
     """
 
     ai_choice: bool = False
@@ -973,6 +972,7 @@ class DescribedCandidate(Candidate):
     destinations: tuple[tuple[int, int], ...] = ()
     destination_bearings: tuple[str, ...] = ()
     borrowed: int = 0
+    mounted_only_weapon: str = ""
 
     def to_payload(self) -> dict:
         payload = super().to_payload()
@@ -998,6 +998,8 @@ class DescribedCandidate(Candidate):
         if self.destinations:
             payload[DESTINATIONS_KEY] = [list(cell) for cell in self.destinations]
             payload[DESTINATION_BEARINGS_KEY] = list(self.destination_bearings)
+        if self.mounted_only_weapon:
+            payload[MOUNTED_ONLY_KEY] = self.mounted_only_weapon
         return payload
 
 
@@ -1174,6 +1176,7 @@ def describe(
         destination_bearings=tuple(
             profiles.tarmar_hex_bearing(actor.position, cell) for cell in destinations
         ),
+        mounted_only_weapon=mounted_only.barred_weapon(state, actor, candidate.letter),
     )
 
 
