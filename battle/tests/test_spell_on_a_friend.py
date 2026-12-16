@@ -12,6 +12,7 @@ from tarmar_engine.state import FriendSpell
 from battle import profiles, turn_menu, viewmodel
 from battle.access import Actor
 from battle.engine.state import BattleState
+from battle.log_lines import decision_play_line
 from battle.models import Battle
 from battle.persistence import TARMAR_PROFILE
 from battle.profiles import PAUSED_BOARD_KEY
@@ -27,6 +28,7 @@ from common.test_helpers import BaseTestCase
 from .cast_rows import cast_rows
 from .magic_fixtures import seated_rules
 from .rulings_words import with_fixed_words
+from .test_log_lines import with_option_words
 
 #: What makes a seated fighter a caster of both spells.
 HEALER = {
@@ -268,6 +270,27 @@ class WhomASpellMayGoOnTest(SimpleTestCase):
                 for whom in ("tarmar_menu.yourself", "Bram", "Cara")
             ],
         )
+
+    @with_option_words
+    def test_the_log_says_on_whom_each_went(self):
+        state = self.board()
+        menu = turn_menu.player_menu(TARMAR_PROFILE, state, state.by_id(1))
+        names = {figure.combatant_id: figure.name for figure in state.combatants}
+        caster = names[1]
+        for key, spell in (("heal", "Heal"), ("shield", "Shield")):
+            with self.subTest(key):
+                self.assertEqual(
+                    [
+                        decision_play_line(caster, option.to_payload(), names)
+                        for option in menu
+                        if option.spell_key == key and not option.push_mana
+                    ],
+                    [
+                        f"battle_log.cast_on_themselves {caster} {spell}",
+                        f"battle_log.cast_on {caster} {spell} Bram",
+                        f"battle_log.cast_on {caster} {spell} Cara",
+                    ],
+                )
 
 
 @with_fixed_words

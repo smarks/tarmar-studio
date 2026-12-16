@@ -189,21 +189,23 @@ def spell_name(spell_key: str) -> str | None:
     return spell.name if spell is not None else None
 
 
-def _spell_of(spell_key: str) -> Spell | None:
+def _spell_of(spell_key: str, *, named: bool = False) -> Spell | None:
     """The spell or working a log line's key names, or None.
 
     Read under the loaded canon. A key the canon no longer holds (a battle
     fought under an earlier one) names nothing, so a line that would name the
-    spell says what it can without it.
+    spell says what it can without it, and the gap is reported, unless the
+    line has the spell ``named`` already, as a classic one always does.
     """
     try:
         return loaded_spell(spell_key)
     except KeyError:
-        _warn_once(
-            "The battle log names no spell for key %r: the loaded canon does "
-            "not hold it",
-            spell_key,
-        )
+        if not named:
+            _warn_once(
+                "The battle log names no spell for key %r: the loaded canon does "
+                "not hold it",
+                spell_key,
+            )
         return None
 
 
@@ -257,8 +259,9 @@ def decision_play_line(
     target_pk = _combatant_id(chosen.get(TARGET_ID_KEY))
     target = names.get(target_pk) if target_pk is not None else None
     option = chosen_option(printed, said.options)
-    # A classic cast, an anchor and a craft print the spell after the
-    # option's name; a Tarmar cast carries only its key.
+    # A cast, an anchor and a craft print the spell after the option's name;
+    # a cast stored before they did carries only its key. Whether the spell
+    # goes on a friend, only the key says.
     spell_key = str(chosen.get(SPELL_KEY_KEY) or "")
     if option.key is None:
         _warn_once(
@@ -268,7 +271,7 @@ def decision_play_line(
         )
     else:
         line = said.options[option.key]
-        spell = _spell_of(spell_key) if spell_key and not option.named else None
+        spell = _spell_of(spell_key, named=bool(option.named)) if spell_key else None
         named_spell = option.named or (spell.name if spell is not None else None)
         if option.key in CAST_NAMES and named_spell:
             cast = _cast_line(

@@ -35,7 +35,7 @@ const { uniqueName } = require('./unique-name');
 const { battleWord, chosenBy, rulingWords } = require('./rulings');
 const { startCoverage, stopCoverage } = require('./coverage');
 const { readDjangoShell } = require('./django');
-const { menuWords, sentencePattern } = require('./turn-menu');
+const { menuLine, menuWords, sentencePattern } = require('./turn-menu');
 const { openTheWizardsStage, stageSpell } = require('./wizard-stage');
 const {
     trueMagicFacts, seedATrueMage, claimWithCharacter, placeTheMage, pinTheMagesTurns,
@@ -337,7 +337,11 @@ test.describe('Wizard cast flow', () => {
         const decision = playerPage.locator('.event-decision', {
             hasText: chosenBy(TEST_USER.username),
         });
-        await expect(decision).toContainText('Heal');
+        await expect(decision.locator('.event-play')).toHaveText(
+            menuLine(rulingWords().battle_log.cast_on, {
+                spell: 'Heal', target: escaped(friend.name),
+            })
+        );
         expect(theRecordedCast(battleId)).toEqual({
             spell_key: 'heal', target_id: friend.id,
         });
