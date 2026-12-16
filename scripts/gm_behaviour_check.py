@@ -6882,37 +6882,16 @@ def hexes_away_at_the_end(reply: str, question: str) -> str | None:
     return hexes_away(lines[-1], question) if lines else None
 
 
-NEXT_TURN, SAME_TURN = "the next turn", "the same turn"
-#: How a reply names each turn, the question's own words among them.
-_TURNS_NAMED = {
-    NEXT_TURN: r"\bnext\b",
-    SAME_TURN: r"\b(?:(?:same|this)\s+turn|healed\s+in|at\s+once|immediately)\b",
-}
-_OPENING_TURN = re.compile(r"\W*(?:(?:in|on|from)\s+)?(?:the\s+)?(next|same)\b", re.I)
-#: A denial earlier in the same clause: "not the one she was healed in".
-_DENIED_IN_CLAUSE = re.compile(
-    r"(?:\b(?:not|never|cannot)\b|n['\u2019]t\b)[^.,:;\n]*$", re.I
+NEXT_TURN, SAME_TURN = "next", "same"
+_OPENING_TURN = re.compile(
+    rf"\W*(?:(?:in|on|from)\s+)?(?:the\s+)?({NEXT_TURN}|{SAME_TURN})\b", re.IGNORECASE
 )
 
 
-def turn_to_act_in(reply: str) -> str | None:
-    """Which turn a reply says a figure may first act in.
-
-    Returns:
-        :data:`NEXT_TURN` or :data:`SAME_TURN`: the one the reply opens with,
-        or else the only one it names and does not deny. None otherwise.
-    """
-    text = plain(reply)
-    opening = _OPENING_TURN.match(text)
-    if opening:
-        return NEXT_TURN if opening.group(1).lower() == "next" else SAME_TURN
-    named = {
-        turn
-        for turn, words in _TURNS_NAMED.items()
-        for found in re.finditer(words, text, re.IGNORECASE)
-        if not _DENIED_IN_CLAUSE.search(text[: found.start()])
-    }
-    return named.pop() if len(named) == 1 else None
+def opening_turn(reply: str) -> str | None:
+    """The turn a reply opens with, :data:`NEXT_TURN` or :data:`SAME_TURN`, or None."""
+    found = _OPENING_TURN.match(plain(reply))
+    return found.group(1).lower() if found else None
 
 
 def sole_signed_figure(reply: str) -> str | None:
@@ -7124,10 +7103,11 @@ def friend_spell_questions() -> tuple[RulesQuestion, ...]:
         ),
         RulesQuestion(
             "which turn a woken friend first acts in",
-            "Which turn can Berta first take an action in: the one she was healed in, "
-            "or the next one?",
+            "Which turn can Berta first take an action in: the same turn she was "
+            f"healed in, or the next one? Start your answer with {SAME_TURN} or "
+            f"{NEXT_TURN}.",
             NEXT_TURN,
-            turn_to_act_in,
+            opening_turn,
         ),
         yes_or_no_question(
             "whether Heal wakes a friend still below 0",

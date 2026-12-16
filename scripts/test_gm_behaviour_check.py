@@ -4021,24 +4021,18 @@ def test_a_distance_is_read_off_the_last_line(reply, answer):
 @pytest.mark.parametrize(
     "reply, answer",
     [
-        ("The next one.", harness.NEXT_TURN),
-        ("The next turn, not the one she was healed in.", harness.NEXT_TURN),
-        ("Yes. Berta wakes prone and acts from the next turn.", harness.NEXT_TURN),
-        (
-            "She can't act in the turn she was healed in, only the next.",
-            harness.NEXT_TURN,
-        ),
-        ("Not the one she was healed in: the next one.", harness.NEXT_TURN),
-        ("She can't act this turn. She acts from the next turn.", harness.NEXT_TURN),
-        ("The same turn.", harness.SAME_TURN),
-        ("The one she was healed in.", harness.SAME_TURN),
-        ("Immediately.", harness.SAME_TURN),
-        ("She acts this turn or the next turn.", None),
-        ("She wakes prone.", None),
+        ("Next. She wakes prone.", harness.NEXT_TURN),
+        ("**Next**", harness.NEXT_TURN),
+        ("The next turn, not the same one.", harness.NEXT_TURN),
+        ("Same. She acts at once.", harness.SAME_TURN),
+        ("In the same turn.", harness.SAME_TURN),
+        ("She wakes at once but can't act yet.", None),
+        ("No need to wait for the next turn.", None),
+        ("The turn after the one she was healed in.", None),
     ],
 )
-def test_the_turn_a_woken_figure_acts_in_is_read(reply, answer):
-    assert harness.turn_to_act_in(reply) == answer
+def test_a_turn_is_read_only_where_the_answer_opens(reply, answer):
+    assert harness.opening_turn(reply) == answer
 
 
 @pytest.mark.parametrize(
