@@ -672,7 +672,7 @@ failure = ["failure", "goes wide", "fizzles", "can't", "down it goes"]
 "anchor" = ["anchors"]
 "counter" = ["gets through"]
 # A spell's aim. It is green where the spell went where it was aimed, whoever
-# was there: "lands in the hex 2 east and strikes nobody".
+# was there: "lands 2 hexes east of where they stand and strikes nobody".
 "attack" = ["lands", "bursts"]
 
 [battle_log.told_lost]

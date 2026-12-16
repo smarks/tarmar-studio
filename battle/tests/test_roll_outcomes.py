@@ -152,15 +152,21 @@ def rendered(event: BattleEvent) -> str:
     return " ".join(render_to_string("battle/_event.html", {"event": event}).split())
 
 
-def a_cast(seed: int) -> list[dict]:
-    """The events of one spell cast at a fighter, its casting roll and its
-    aim both as likely to fail as not."""
+def a_cast(
+    seed: int, spell: str = "fire_missile", target_hex: tuple[int, int] | None = None
+) -> list[dict]:
+    """The events of one spell cast at a fighter, or at ``target_hex`` where
+    one is given, its casting roll and its aim both as likely to fail as
+    not."""
     state = duel_state()
     caster = state.by_id(1)
     caster.mana = 10
     caster.intelligence = caster.dexterity = 11
-    caster.chosen_spell = "fire_missile"
-    caster.chosen_target = 2
+    caster.chosen_spell = spell
+    if target_hex is None:
+        caster.chosen_target = 2
+    else:
+        caster.chosen_letter, caster.chosen_target_hex = "h", target_hex
     runner, events = make_runner(state)
     runner.roller = SeededStubRoller(seed)
     runner.cast_spell(caster)

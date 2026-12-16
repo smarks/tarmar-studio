@@ -104,13 +104,13 @@ SENTENCES = (
     (
         "attack",
         "hit",
-        "Ulfa's Dart lands in the hex 2 east and strikes nobody",
+        "Ulfa's Dart lands 2 hexes east of where they stand and strikes nobody",
         "lands",
     ),
     (
         "attack",
         "hit",
-        "Ulfa's Dart bursts in the hex 2 east and strikes Wulf",
+        "Ulfa's Dart bursts 2 hexes east of where they stand and strikes Wulf",
         "bursts",
     ),
 )
@@ -280,3 +280,35 @@ class EngineSentencesTest(SimpleTestCase):
                     self.assertEqual(whole(shown), event["message"])
                     told.add(payload[OUTCOME_KEY])
         self.assertIn("miss", told)
+
+    def test_a_spell_aimed_at_a_hex_is_marked_by_whether_it_went_there(self) -> None:
+        """A Missile strikes whoever is in the hex, or nobody; a Ball bursts in
+        it, or goes wide and bursts elsewhere, which is told and not marked
+        again (#365, #368). The fighters stand at (0, 0) and (1, 0)."""
+        hits = {"fire_missile": "lands", "fire_ball": "bursts"}
+        for spell, hit in hits.items():
+            marked, wide = set(), 0
+            for seed in range(40):
+                for target_hex in ((0, 0), (1, 0), (2, 1), (-1, 2), (3, 0)):
+                    for event in a_cast(seed, spell, target_hex):
+                        payload = event["payload"]
+                        if event["event_type"] == "roll":
+                            continue
+                        shown = marked_outcome(
+                            BattleEvent(
+                                event_type=event["event_type"],
+                                message=event["message"],
+                                payload=payload,
+                            )
+                        )
+                        with self.subTest(message=event["message"]):
+                            if payload.get("scattered"):
+                                wide += 1
+                                self.assertIsNone(shown)
+                            elif PURPOSE_KEY in payload:
+                                assert shown is not None
+                                self.assertEqual(whole(shown), event["message"])
+                                marked.add((shown.word, shown.won))
+            with self.subTest(spell=spell):
+                self.assertEqual(marked, {(hit, True), ("misses", False)})
+                self.assertEqual(wide > 0, spell == "fire_ball")
