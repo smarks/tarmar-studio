@@ -825,7 +825,7 @@ Fatigue tracks the depletion of physical or mental energy due to exertion, stres
 
 - Fatigue = CON + WIS + INT + (DEX or STR, whichever is higher) + 2d6
 - Normal hits reduce Fatigue only.
-- At 0 Fatigue your character is unconscious. Below 0, survival saving throws begin — see [Injury Thresholds & Death](../injury-thresholds-death) for the exact thresholds (negative ½ to start, negative full to add a penalty).
+- At 0 Fatigue your character is unconscious, until healed above 0: see [Coming Round](../injury-thresholds-death#coming-round). Below 0, survival saving throws begin — see [Injury Thresholds & Death](../injury-thresholds-death) for the exact thresholds (negative ½ to start, negative full to add a penalty).
 
 ### Body Points
 
@@ -833,7 +833,7 @@ Body points represent how many wounds a character can sustain before dying.
 
 - Body = 2/3 x Fatigue (round up)
 - Severe critical hits — a confirmed natural 20 (see [Attack Rolls](../../combat/action-options/attack-rolls)) — reduce both Fatigue AND Body.
-- At 0 Body your character is unconscious. Below 0, survival saving throws begin — see [Injury Thresholds & Death](../injury-thresholds-death) for the exact thresholds (negative ½ to start, negative full to add a penalty).
+- At 0 Body your character is unconscious, until healed above 0 in the same way. Below 0, survival saving throws begin — see [Injury Thresholds & Death](../injury-thresholds-death) for the exact thresholds (negative ½ to start, negative full to add a penalty).
 
 ### Physical
 
@@ -900,6 +900,26 @@ These apply to both Fatigue and Body (whichever is worse):
 **Survival saves continue each turn** until the character is healed above the threshold or fails a save and dies.
 
 *Example: A character with Body 30 goes unconscious at 0. At −15, they begin making survival saves (3d6 ≤ CON). At −30, saves continue but are now penalized. At −35, the penalty is −5 (3d6 ≤ CON − 5). Each turn they must save again until healed above −15 or they fail and die.*
+
+### Coming Round
+
+An unconscious character wakes when healing leaves nothing that keeps them
+down. That takes all of these:
+
+- Fatigue above 0.
+- Body above 0.
+- Mana that no [Runaway](../../magic/runaway) has emptied.
+
+So a friend down to 0 Fatigue, with Body left, wakes at the first
+[Heal](../../magic/spell-descriptions#heal-and-shield-on-a-friend) that brings
+Fatigue above 0. One who is still at −3 after it, or has no Body left, is healed
+and stays down. The dead don't wake.
+
+In a fight, you wake lying where you fell, with whatever is still in your hand.
+You can act from the next turn, not the one you were healed in. An enemy may
+strike you from the moment you wake. What ended when you fell stays ended: your
+Dodge or Defend, your hand-to-hand, a hold, and a Shield you kept up on a
+friend.
 
 ---
 
@@ -1466,7 +1486,7 @@ What each spell does when it lands is under [Spells in a Fight](../spell-descrip
 
 ### Renewing Spells
 
-Continuing spells require mana payment each turn during Phase 2 of combat. Unrenewed spells end immediately. An unconscious caster cannot renew, so their spells end in the next Phase 2.
+Continuing spells require mana payment each turn during Phase 2 of combat. Unrenewed spells end immediately. An unconscious caster cannot renew, so their spells end in the next Phase 2, unless they have [come round](../../characters/injury-thresholds-death#coming-round) by then. A Shield (Protection) on a friend ends at once when its caster falls.
 
 ---
 
@@ -1673,9 +1693,12 @@ Cast Heal or Shield (Protection) on yourself, or on a friend in a hex next to
 you, conscious or not.
 
 - **Heal:** the Game Master settles which casting rolls are strong.
+- **Heal wakes a friend** who is unconscious, if it leaves nothing that keeps
+  them down: see [Coming Round](../../characters/injury-thresholds-death#coming-round).
 - **Shield** stays on a friend who walks away: you need to be next to each
-  other only when you cast it. You pay to renew it. It ends when the friend
-  dies, as well as when any continuing spell of yours would.
+  other only when you cast it. You pay to renew it. It ends at once when
+  the friend dies, when you fall, or when the two of you are no longer on the
+  same side, as well as when you stop renewing it.
 - Two Shields on one figure count as one.
 - A Shield makes its wearer harder to aim at. It takes nothing off a Ball's
   burst, or off a spell that needs no aim roll.
@@ -1957,6 +1980,7 @@ the time you take it:
 | ----------------- | ----------- |
 | The enemy you chose to shoot is dead or unconscious | You shoot at the nearest enemy still conscious |
 | The enemy you chose for a spell is dead or unconscious | The spell goes at the nearest enemy still conscious |
+| The friend you chose for a Heal or a Shield has died, or is no longer beside you | The action is lost. The spell costs no mana and goes to nobody else |
 | Someone has come into the hex you aimed a spell at, or left it | The spell goes at that hex all the same |
 | The enemy you chose to strike is dead or unconscious | You strike the nearest enemy still conscious if one is next to you; if not, the blow is lost |
 | The enemy you chose to strike is no longer next to you | The blow is lost, even with another enemy beside you, unless the enemy took DISENGAGE (`n`): then you still strike at it, with the minus in [Disengaging](special-combat-situations#disengaging) |
@@ -2027,7 +2051,8 @@ Each figure faces one hex side, determining front, side, and rear hexes.
   is free, so you can attack an enemy on any side of you. An attack leaves you
   facing your target
 - Spells: Your hex, adjacent hexes, or any hex "in front", with the same free
-  turn to face your target
+  turn to face your target. A spell you aim may go at any hex on the board:
+  see [Aiming a Spell](../../../magic/casting-spells#aiming-a-spell)
 - Prone/crawling: All hexes count as rear
 
 ### Engagement
@@ -2417,8 +2442,9 @@ with it.
    hand-to-hand.
 
 There is no free attack, and you are simply inside, if the enemy is down,
-unconscious or held in a grapple, if you aren't in one of the hexes in front of
-it, or if it has already made one this turn.
+unconscious, held in a grapple or already in hand-to-hand with someone else, if
+you aren't in one of the hexes in front of it, or if it has already made one
+this turn.
 
 The free attack counts for [Forced Retreat](#forced-retreat) like any other
 blow. Going into hand-to-hand in one of the other ways draws none.
@@ -2580,9 +2606,9 @@ any other weapon, you have three choices:
   you can't strike anyone. With a **medium** one, your attack on an enemy in
   hand-to-hand with you is **a melee attack with the weapon you hold, −4 to
   hit** (see [DEX Adjustments](../dex-adjustments)). The HTH +4 is for bare
-  hands and daggers, so it does not offset the −4. An attack at an enemy no
-  longer beside you, as when you strike at one stepping away with DISENGAGE, is an
-  ordinary melee attack: no −4 and no +4.
+  hands and daggers, so it does not offset the −4. With a medium weapon, an
+  attack at an enemy no longer beside you, as when you strike at one stepping
+  away with DISENGAGE, is an ordinary melee attack: no −4 and no +4.
 
 The choice is yours each time. Held in a grapple, you have no such attack:
 your choices are the three under [Being Grappled](#being-grappled).
@@ -2827,6 +2853,7 @@ three turns this way.
 | What to do if your target has fallen | [When Your Action Comes](../action-options#when-your-action-comes) |
 | Damage, healing and protection | [Spells in a Fight](../../magic/spell-descriptions#spells-in-a-fight) |
 | Healing or shielding a friend | [Heal and Shield on a Friend](../../magic/spell-descriptions#heal-and-shield-on-a-friend) |
+| Waking an unconscious friend | [Coming Round](../../characters/injury-thresholds-death#coming-round) |
 | Whom a Ball strikes, and where a miss lands | [The Ball](../../magic/spell-descriptions#the-ball) |
 | Casting without hands or words | [Spell Mastery](../../magic/spell-mastery) |
 | Putting more mana into a spell, or mana you do not have | [Push (Boosting)](../../magic/push-boosting) |
@@ -3082,7 +3109,7 @@ Bare hands are Short. Missile weapons have no length.
 
 **The Cavalry Lance** is for a mounted fighter only. On foot you can carry one,
 but you can't fight with it or Defend with it. The battle board has no mounts,
-so nobody there has one in hand.
+so only a Game Master can put one in a fighter's hand there.
 
 ### Unusual Weapons
 

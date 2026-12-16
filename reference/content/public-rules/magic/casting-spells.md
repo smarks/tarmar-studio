@@ -48,4 +48,4 @@ What each spell does when it lands is under [Spells in a Fight](../spell-descrip
 
 ## Renewing Spells
 
-Continuing spells require mana payment each turn during Phase 2 of combat. Unrenewed spells end immediately. An unconscious caster cannot renew, so their spells end in the next Phase 2.
+Continuing spells require mana payment each turn during Phase 2 of combat. Unrenewed spells end immediately. An unconscious caster cannot renew, so their spells end in the next Phase 2, unless they have [come round](../../characters/injury-thresholds-death#coming-round) by then. A Shield (Protection) on a friend ends at once when its caster falls.

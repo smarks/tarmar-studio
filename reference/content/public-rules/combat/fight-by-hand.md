@@ -86,6 +86,7 @@ three turns this way.
 | What to do if your target has fallen | [When Your Action Comes](../action-options#when-your-action-comes) |
 | Damage, healing and protection | [Spells in a Fight](../../magic/spell-descriptions#spells-in-a-fight) |
 | Healing or shielding a friend | [Heal and Shield on a Friend](../../magic/spell-descriptions#heal-and-shield-on-a-friend) |
+| Waking an unconscious friend | [Coming Round](../../characters/injury-thresholds-death#coming-round) |
 | Whom a Ball strikes, and where a miss lands | [The Ball](../../magic/spell-descriptions#the-ball) |
 | Casting without hands or words | [Spell Mastery](../../magic/spell-mastery) |
 | Putting more mana into a spell, or mana you do not have | [Push (Boosting)](../../magic/push-boosting) |

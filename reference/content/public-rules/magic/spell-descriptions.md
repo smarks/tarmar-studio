@@ -43,9 +43,12 @@ Cast Heal or Shield (Protection) on yourself, or on a friend in a hex next to
 you, conscious or not.
 
 - **Heal:** the Game Master settles which casting rolls are strong.
+- **Heal wakes a friend** who is unconscious, if it leaves nothing that keeps
+  them down: see [Coming Round](../../characters/injury-thresholds-death#coming-round).
 - **Shield** stays on a friend who walks away: you need to be next to each
-  other only when you cast it. You pay to renew it. It ends when the friend
-  dies, as well as when any continuing spell of yours would.
+  other only when you cast it. You pay to renew it. It ends at once when
+  the friend dies, when you fall, or when the two of you are no longer on the
+  same side, as well as when you stop renewing it.
 - Two Shields on one figure count as one.
 - A Shield makes its wearer harder to aim at. It takes nothing off a Ball's
   burst, or off a spell that needs no aim roll.

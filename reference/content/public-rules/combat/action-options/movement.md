@@ -46,7 +46,8 @@ Each figure faces one hex side, determining front, side, and rear hexes.
   is free, so you can attack an enemy on any side of you. An attack leaves you
   facing your target
 - Spells: Your hex, adjacent hexes, or any hex "in front", with the same free
-  turn to face your target
+  turn to face your target. A spell you aim may go at any hex on the board:
+  see [Aiming a Spell](../../../magic/casting-spells#aiming-a-spell)
 - Prone/crawling: All hexes count as rear
 
 ## Engagement

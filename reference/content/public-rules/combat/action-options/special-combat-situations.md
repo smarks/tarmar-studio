@@ -60,8 +60,9 @@ with it.
    hand-to-hand.
 
 There is no free attack, and you are simply inside, if the enemy is down,
-unconscious or held in a grapple, if you aren't in one of the hexes in front of
-it, or if it has already made one this turn.
+unconscious, held in a grapple or already in hand-to-hand with someone else, if
+you aren't in one of the hexes in front of it, or if it has already made one
+this turn.
 
 The free attack counts for [Forced Retreat](#forced-retreat) like any other
 blow. Going into hand-to-hand in one of the other ways draws none.

@@ -554,14 +554,22 @@ class WeaponLengthTest(SimpleTestCase):
 
     def test_when_the_enemy_gets_no_free_attack(self):
         self.assertIn(
-            "if the enemy is down, unconscious or held in a grapple, if you aren't in "
-            "one of the hexes in front of it, or if it has already made one this turn",
+            "if the enemy is down, unconscious, held in a grapple or already in "
+            "hand-to-hand with someone else, if you aren't in one of the hexes in "
+            "front of it, or if it has already made one this turn",
             self.page,
         )
-        for fields in ({"prone": True}, {"grappled_by": 3}, {"facing": 0}):
+        for fields in (
+            {"prone": True},
+            {"grappled_by": 3},
+            {"hth_with": [3]},
+            {"facing": 0},
+        ):
             with self.subTest(**fields):
                 state = self._approach(**fields)
-                state.combatants.append(make_combatant(3, q=2, r=0))
+                third = make_combatant(3, q=2, r=0)
+                third.hth_with = [2] if "hth_with" in fields else []
+                state.combatants.append(third)
                 self.assertEqual(self._step(state), (0, True))
         crowded = self._approach(facing=3)
         second = make_combatant(3, q=1, r=-1)
@@ -759,6 +767,74 @@ class FriendSpellsTest(SimpleTestCase):
         caster.mana = 0
         self._renewed(state)
         self.assertEqual(self._aimed_at(state), unshielded)
+
+    def test_a_shield_on_a_friend_ends_at_once_when_its_caster_falls(self):
+        self.assertIn(
+            "A Shield (Protection) on a friend ends at once when its caster falls",
+            prose(CASTING),
+        )
+        self.assertIn("when you fall, or when the two of you are no", self.page)
+        state = self._state()
+        unshielded = self._aimed_at(state)
+        self._cast(state, self.CASTER, "shield", self.FRIEND)
+        self.assertEqual(self._aimed_at(state), unshielded - SHIELD_OFF_AIM)
+        caster = state.by_id(self.CASTER)
+        caster.fatigue = 1
+        hit_for_six = [[3, 4, 4], [3, 3, 3], [6]]
+        self._cast(state, self.ENEMY, "fire_missile", self.CASTER, *hit_for_six)
+        self.assertFalse(caster.conscious)
+        self.assertEqual(self._aimed_at(state), unshielded)
+
+    def _felled(self, **pools: int) -> BattleState:
+        """The friend down, with these pools."""
+        state = self._state()
+        friend = state.by_id(self.FRIEND)
+        friend.conscious, friend.prone = False, True
+        for pool, value in pools.items():
+            setattr(friend, pool, value)
+        return state
+
+    def test_heal_wakes_a_friend_when_nothing_else_keeps_them_down(self):
+        self.assertIn("Heal wakes a friend", self.page)
+        injury = prose(INJURY)
+        self.assertIn("leaves nothing that keeps them down", injury)
+        self.assertIn("Fatigue above 0. - Body above 0. - Mana that no", injury)
+        weak_roll = [3, 4, 4]
+        for label, pools, wakes in (
+            ("Fatigue passes 0", {"fatigue": 0}, True),
+            ("Fatigue still below 0", {"fatigue": -8}, False),
+            ("no Body left", {"fatigue": 0, "body": 0}, False),
+        ):
+            with self.subTest(label):
+                state = self._felled(**pools)
+                friend = state.by_id(self.FRIEND)
+                self._cast(state, self.CASTER, "heal", self.FRIEND, weak_roll, [5])
+                self.assertEqual(friend.fatigue, pools["fatigue"] + 5, "healed")
+                self.assertEqual(friend.conscious, wakes)
+                self.assertTrue(friend.prone, "lying where it fell")
+
+    def test_a_woken_friend_acts_from_the_next_turn(self):
+        self.assertIn(
+            "You can act from the next turn, not the one you were healed in",
+            prose(INJURY),
+        )
+        state = self._felled(fatigue=0)
+        friend = state.by_id(self.FRIEND)
+        friend.weapon = WeaponState()
+        self._cast(state, self.CASTER, "heal", self.FRIEND, [3, 4, 4], [5])
+        acted: list[str] = []
+
+        def noted(runner: engine.TurnRunner, figure: CombatantState) -> None:
+            acted.append(figure.name)
+
+        runner = engine.TurnRunner(state, ScriptedRoller(), lambda _: None)
+        with mock.patch.object(engine.TurnRunner, "_execute_option", noted):
+            runner.phase_actions()
+            self.assertTrue(friend.conscious)
+            self.assertNotIn(friend.name, acted)
+            friend.reset_for_turn()
+            runner.phase_actions()
+            self.assertIn(friend.name, acted)
 
 
 class BallTablesTest(SimpleTestCase):
@@ -1095,7 +1171,31 @@ class WhenYourActionComesTest(SimpleTestCase):
         return answer
 
     def test_the_table_has_the_rows_tested_here(self):
-        self.assertEqual(len(body_rows(ACTION_OPTIONS, self.HEADING)), 10)
+        self.assertEqual(len(body_rows(ACTION_OPTIONS, self.HEADING)), 11)
+
+    def test_a_spell_for_a_friend_who_died_or_left_goes_to_nobody_else(self):
+        self.assertEqual(
+            self._row_says("chose for a Heal or a Shield"),
+            "The action is lost. The spell costs no mana and goes to nobody else",
+        )
+        for change in ({"alive": False, "conscious": False}, {"position": (4, 0)}):
+            for spell in ("heal", "shield"):
+                with self.subTest(spell=spell, **change):
+                    state = self._trio()
+                    for figure in state.combatants:
+                        figure.team = "near"
+                        figure.fatigue = 10
+                    caster, friend = state.by_id(1), state.by_id(2)
+                    caster.mana = caster.max_mana = 9
+                    caster.spells, caster.chosen_spell = [spell], spell
+                    caster.spell_skill_levels = {spell: 1}
+                    for field, value in change.items():
+                        setattr(friend, field, value)
+                    events = run_action(state, "cast_spell", caster)
+                    self.assertFalse([e for e in events if e["event_type"] == "roll"])
+                    self.assertEqual(caster.mana, 9)
+                    self.assertEqual([f.fatigue for f in state.combatants], [10] * 3)
+                    self.assertFalse(caster.active_spells)
 
     def test_a_spell_at_a_fallen_enemy_goes_at_the_nearest(self):
         self.assertIn(
@@ -1752,7 +1852,7 @@ class RollsBeingHurtCountsAgainstTest(SimpleTestCase):
         )
         fought("cast_spell", [3, 3, 3], [3, 3, 3], chosen_spell="fire_missile")
         fought("cast_spell", [3, 3, 3], [6, 6, 6], [3], chosen_spell="fire_ball")
-        fought("cast_spell", [3, 3, 3], chosen_spell="heal")
+        fought("cast_spell", [3, 3, 3], chosen_spell="heal", chosen_target=None)
         fought(
             "anchor_runaway",
             [6, 6, 6],
@@ -1793,7 +1893,7 @@ class ThrownAndShieldTest(SimpleTestCase):
     def test_the_lance_is_for_a_mounted_fighter(self):
         page = prose(WEAPONS)
         self.assertIn("The Cavalry Lance** is for a mounted fighter only", page)
-        self.assertIn("nobody there has one in hand", page)
+        self.assertIn("only a Game Master can put one in a fighter's hand there", page)
         mounted = {
             weapon_id
             for weapon_id, weapon in equipment_catalog().weapons.items()
@@ -1926,16 +2026,38 @@ def module_numbers(module: str, path: Path) -> set[str]:
     return names
 
 
-def roll_purposes(path: Path) -> set[str]:
-    """Every purpose written out in a call in this module."""
+def named_strings(path: Path) -> dict[str, str]:
+    """Each top-level name this module gives a string, and the string."""
     return {
-        keyword.value.value
+        target.id: statement.value.value
+        for statement in parsed(path).body
+        if isinstance(statement, ast.Assign)
+        and isinstance(statement.value, ast.Constant)
+        and isinstance(statement.value.value, str)
+        for target in statement.targets
+        if isinstance(target, ast.Name)
+    }
+
+
+def roll_purposes(path: Path) -> set[str]:
+    """Every purpose a call in this module gives, written out or by the name
+    of one of the module's own constants."""
+    names = named_strings(path)
+    given = [
+        keyword.value
         for node in ast.walk(parsed(path))
         if isinstance(node, ast.Call)
         for keyword in node.keywords
         if keyword.arg == "purpose"
-        and isinstance(keyword.value, ast.Constant)
-        and isinstance(keyword.value.value, str)
+    ]
+    return {
+        value.value
+        for value in given
+        if isinstance(value, ast.Constant) and isinstance(value.value, str)
+    } | {
+        names[value.id]
+        for value in given
+        if isinstance(value, ast.Name) and value.id in names
     }
 
 

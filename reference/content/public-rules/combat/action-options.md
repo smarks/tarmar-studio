@@ -64,6 +64,7 @@ the time you take it:
 | ----------------- | ----------- |
 | The enemy you chose to shoot is dead or unconscious | You shoot at the nearest enemy still conscious |
 | The enemy you chose for a spell is dead or unconscious | The spell goes at the nearest enemy still conscious |
+| The friend you chose for a Heal or a Shield has died, or is no longer beside you | The action is lost. The spell costs no mana and goes to nobody else |
 | Someone has come into the hex you aimed a spell at, or left it | The spell goes at that hex all the same |
 | The enemy you chose to strike is dead or unconscious | You strike the nearest enemy still conscious if one is next to you; if not, the blow is lost |
 | The enemy you chose to strike is no longer next to you | The blow is lost, even with another enemy beside you, unless the enemy took DISENGAGE (`n`): then you still strike at it, with the minus in [Disengaging](special-combat-situations#disengaging) |

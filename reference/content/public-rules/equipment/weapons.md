@@ -63,7 +63,7 @@ Bare hands are Short. Missile weapons have no length.
 
 **The Cavalry Lance** is for a mounted fighter only. On foot you can carry one,
 but you can't fight with it or Defend with it. The battle board has no mounts,
-so nobody there has one in hand.
+so only a Game Master can put one in a fighter's hand there.
 
 ## Unusual Weapons
 

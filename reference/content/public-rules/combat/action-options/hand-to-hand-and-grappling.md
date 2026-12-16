@@ -45,9 +45,9 @@ any other weapon, you have three choices:
   you can't strike anyone. With a **medium** one, your attack on an enemy in
   hand-to-hand with you is **a melee attack with the weapon you hold, −4 to
   hit** (see [DEX Adjustments](../dex-adjustments)). The HTH +4 is for bare
-  hands and daggers, so it does not offset the −4. An attack at an enemy no
-  longer beside you, as when you strike at one stepping away with DISENGAGE, is an
-  ordinary melee attack: no −4 and no +4.
+  hands and daggers, so it does not offset the −4. With a medium weapon, an
+  attack at an enemy no longer beside you, as when you strike at one stepping
+  away with DISENGAGE, is an ordinary melee attack: no −4 and no +4.
 
 The choice is yours each time. Held in a grapple, you have no such attack:
 your choices are the three under [Being Grappled](#being-grappled).
