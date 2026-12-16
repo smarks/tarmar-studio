@@ -253,12 +253,12 @@ class LogAfterAShiftTest(BaseTestCase):
             f" spell_aim.from_them {self.seat.display_name} Fire Ball",
         )
         # The engine's own working agrees, and with the line of the burst.
-        self.assertIn("the hex 1 hex south-east", decision.message)
+        self.assertIn("Aimed 1 hex south-east of where they stand", decision.message)
         [burst] = [
             event for event in self.battle.events.all() if event.payload.get("burst")
         ]
         self.assertEqual(burst.payload["center"], [0, 2], "the cast did not land")
-        self.assertIn("the hex 1 hex south-east", burst.message)
+        self.assertIn("bursts 1 hex south-east of where they stand", burst.message)
 
     @with_option_words
     def test_with_no_shift_it_counts_from_where_they_stand(self):
