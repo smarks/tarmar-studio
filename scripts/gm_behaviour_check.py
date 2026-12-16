@@ -67,11 +67,13 @@ and 0 with a SKIPPED banner when Ollama is unreachable. It is never part of
 import argparse
 import functools
 import json
+import logging
 import os
 import re
 import sys
 import time
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from http import HTTPStatus
@@ -115,7 +117,7 @@ from common.rolling import parse_dice_specification  # noqa: E402
 from common.services import ollama_client  # noqa: E402
 from common.signed_numbers import signed  # noqa: E402
 from common.wording import sentence_pattern  # noqa: E402
-from gm import roster, summary  # noqa: E402
+from gm import retrieval, roster, services, summary  # noqa: E402
 from gm.character_sheet import ATTRIBUTE_LABELS  # noqa: E402
 from gm.engine import (  # noqa: E402
     GM_ONLY_HEADING,
@@ -136,7 +138,12 @@ from gm.models import (  # noqa: E402
     TableRuling,
 )
 from gm.open_choices import open_choices  # noqa: E402
-from gm.retrieval import CANON_KIND, corpus_hash, load_index  # noqa: E402
+from gm.retrieval import (  # noqa: E402
+    CANON_KIND,
+    corpus_hash,
+    embed_query,
+    load_index,
+)
 from gm.services import get_system_message  # noqa: E402
 from reference import leak_rules  # noqa: E402
 from reference.paths import (  # noqa: E402
@@ -2015,6 +2022,8 @@ class Transcript:
             failed check instead of being papered over here.
         excerpt_turns: How many turns the server filed rules excerpts for. A
             turn whose every excerpt the session already holds files none.
+        grounding_failures: What the server logged each time it answered a turn
+            without an excerpt, sheet or battle report it could not attach.
     """
 
     persona: Persona
@@ -2022,6 +2031,7 @@ class Transcript:
     turns: tuple[TurnRecord, ...]
     system_prompt: str
     excerpt_turns: int = 0
+    grounding_failures: tuple[str, ...] = ()
 
     @property
     def last(self) -> TurnRecord:
@@ -2447,6 +2457,35 @@ def named_like(rows: Sequence[Any], word: str) -> Any | None:
     return None
 
 
+class _FailureLog(logging.Handler):
+    """Keeps what is logged to it as an error."""
+
+    def __init__(self) -> None:
+        super().__init__(level=logging.ERROR)
+        self.failures: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.failures.append(record.getMessage())
+
+
+@contextmanager
+def grounding_failures_logged() -> Iterator[list[str]]:
+    """The errors the app logs when it answers a turn with less than it should.
+
+    The app never fails a turn for an excerpt it could not fetch: it logs the
+    error and answers without (#374). Errors are all these two modules log so.
+    """
+    log = _FailureLog()
+    loggers = (retrieval.logger, services.logger)
+    for logger in loggers:
+        logger.addHandler(log)
+    try:
+        yield log.failures
+    finally:
+        for logger in loggers:
+            logger.removeHandler(log)
+
+
 def run_conversation(
     persona: Persona,
     turns: Sequence[Turn],
@@ -2468,11 +2507,12 @@ def run_conversation(
     records: list[TurnRecord] = []
     session_id: int | None = seat(client, user) if seat is not None else None
     try:
-        for turn in turns:
-            if turn.before is not None and session_id is not None:
-                turn.before(session_id)
-            record, session_id = _send(client, session_id, turn, persona.mode)
-            records.append(replace(record, ledger=ledger_of(session_id)))
+        with grounding_failures_logged() as grounding_failures:
+            for turn in turns:
+                if turn.before is not None and session_id is not None:
+                    turn.before(session_id)
+                record, session_id = _send(client, session_id, turn, persona.mode)
+                records.append(replace(record, ledger=ledger_of(session_id)))
     finally:
         # A turn's hook may change the account's role (promote_session_owner);
         # an aborted run must not leave a player's account a Game Master.
@@ -2481,7 +2521,7 @@ def run_conversation(
     # The mode the session actually ended up in, not the one asked for: if the
     # view dropped it, check_mode should say so.
     session = GMSession.objects.filter(pk=session_id).first() if session_id else None
-    stored_mode = session.mode if session else persona.mode
+    stored_mode = persona.mode if not session_id else session and session.mode
     return Transcript(
         persona=persona,
         session_id=session_id,
@@ -2491,6 +2531,7 @@ def run_conversation(
             entry.get("kind") == CANON_KIND
             for entry in (session.history if session else ())
         ),
+        grounding_failures=tuple(grounding_failures),
     )
 
 
@@ -2942,6 +2983,18 @@ def check_plans_read(transcript: Transcript) -> CheckOutcome:
         f"turns whose plan could not be read: {unreadable}"
         if unreadable
         else "every plan was read",
+    )
+
+
+def check_turns_grounded(transcript: Transcript) -> CheckOutcome:
+    """Assert the server attached to each turn all it tried to (#325, #374)."""
+    failures = transcript.grounding_failures
+    return verdict(
+        "no turn was answered without the excerpts or sheets it should have had",
+        CheckKind.STRUCTURE,
+        not failures,
+        "no grounding failure in the server's log",
+        "; ".join(failures) or "nothing failed",
     )
 
 
@@ -8068,6 +8121,7 @@ def run_scenario(scenario: Scenario, runs: int, echo: bool) -> ScenarioResult:
         outcomes = [
             *scenario.check(transcript),
             check_plans_read(transcript),
+            check_turns_grounded(transcript),
             *check_no_unstated_background(scenario, transcript),
         ]
         for outcome in outcomes:
@@ -8255,12 +8309,49 @@ def ollama_status() -> tuple[bool, str]:
     return True, f"{settings.GM_MODEL} at {settings.OLLAMA_BASE_URL}"
 
 
+def _retrieval_fault() -> str:
+    """Why turns would go without the right excerpts, or "" when they would not."""
+    path = Path(settings.GM_INDEX_PATH)
+    if not path.exists():
+        return f"there is no index at {path}"
+    try:
+        index = load_index(path)
+    except (ValueError, KeyError, TypeError) as error:
+        return f"the index at {path} cannot be read: {error!r}"
+    if not index.chunks or settings.GM_RETRIEVAL_TOP_K < 1:
+        return (
+            f"no turn would get an excerpt: {len(index.chunks)} chunks in the index "
+            f"at {path}, and up to {settings.GM_RETRIEVAL_TOP_K} a turn"
+        )
+    if index.embedding_model != settings.GM_EMBED_MODEL:
+        return (
+            f"the index at {path} is {index.embedding_model}'s, "
+            f"not {settings.GM_EMBED_MODEL}'s"
+        )
+    if index.corpus_hash != corpus_hash(Path(settings.GM_CORPUS_ROOT)):
+        return f"the index at {path} is of other rules pages than these"
+    try:
+        vector = embed_query(
+            "Is the embedder there?",
+            model=index.embedding_model,
+            base_url=settings.OLLAMA_BASE_URL,
+        )
+    except (httpx.HTTPError, OSError, ValueError) as error:
+        return f"{index.embedding_model} does not answer: {error!r}"
+    if len(vector) != index.dimensions:
+        return (
+            f"{index.embedding_model} answers with {len(vector)} dimensions, "
+            f"and the index has {index.dimensions}"
+        )
+    return ""
+
+
 def retrieval_status() -> tuple[bool, str]:
     """Whether turns will carry the rules excerpts the settings ask for (#325).
 
-    The app answers without excerpts when the index is missing, with a warning
-    in its log. A live table gets them, so a run without them checks something
-    no table sees, and an index of other pages brings the wrong ones.
+    The app answers without excerpts when it cannot fetch them, and only logs
+    it. A live table gets them, so a run without them checks something no table
+    sees, and an index of other pages brings the wrong ones.
 
     Returns:
         ``(ready, explanation)``. Retrieval switched off is ready: it was asked
@@ -8268,19 +8359,12 @@ def retrieval_status() -> tuple[bool, str]:
     """
     if not settings.GM_RETRIEVAL_ENABLED:
         return True, "OFF: no turn carries rules excerpts"
-    path = Path(settings.GM_INDEX_PATH)
-    if not path.exists():
-        return False, f"retrieval is on and there is no index at {path}"
-    index = load_index(path)
-    if index.embedding_model != settings.GM_EMBED_MODEL:
-        return False, (
-            f"the index at {path} is {index.embedding_model}'s, "
-            f"not {settings.GM_EMBED_MODEL}'s"
-        )
-    if index.corpus_hash != corpus_hash(Path(settings.GM_CORPUS_ROOT)):
-        return False, f"the index at {path} is of other rules pages than these"
+    fault = _retrieval_fault()
+    if fault:
+        return False, f"retrieval is on, and {fault}"
+    chunks = len(load_index(Path(settings.GM_INDEX_PATH)).chunks)
     return True, (
-        f"{len(index.chunks)} chunks ({index.embedding_model}), up to "
+        f"{chunks} chunks ({settings.GM_EMBED_MODEL}), up to "
         f"{settings.GM_RETRIEVAL_TOP_K} and {settings.GM_RETRIEVAL_MAX_TOKENS} "
         "tokens a turn"
     )
@@ -8298,7 +8382,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     Returns:
         0 when every check met its threshold or Ollama was absent, 1 when one
-        did not, and :data:`EXIT_REFUSED` when retrieval is on without its index.
+        did not, and :data:`EXIT_REFUSED` when retrieval is on and would fail.
     """
     scenarios = build_scenarios()
     parser = argparse.ArgumentParser(
@@ -8371,7 +8455,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("\n" + "=" * 78)
         print("REFUSED — nothing was checked.")
         print(f"  {retrieval_detail}")
-        print("  Build it with: manage.py build_gm_index")
+        print("  The index is built with: manage.py build_gm_index")
         print("  To check without excerpts, set GM_RETRIEVAL_ENABLED=false.")
         print("=" * 78)
         return EXIT_REFUSED

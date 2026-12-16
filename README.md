@@ -104,7 +104,7 @@ The GM prompt lives in code (`gm/engine.py`), so there is no custom model to bui
 DEBUG=true uv run python scripts/gm_behaviour_check.py
 ```
 
-It runs each scenario three times and reports a flake rate rather than a pass. `--list` shows the scenarios, `--only <key>` runs some of them, `--runs N` changes the repeat count, and `--echo` prints every conversation instead of only the failing ones. With Ollama unreachable it prints SKIPPED and exits 0. With retrieval on and the rules index missing or out of date it refuses to run: build it first with `manage.py build_gm_index`.
+It runs each scenario three times and reports a flake rate rather than a pass. `--list` shows the scenarios, `--only <key>` runs some of them, `--runs N` changes the repeat count, and `--echo` prints every conversation instead of only the failing ones. With Ollama unreachable it prints SKIPPED and exits 0. With retrieval on and the rules index missing or out of date, or the embedding model not answering, it refuses to run: build the index first with `manage.py build_gm_index`.
 
 This is on demand only. pytest does not collect it, `scripts/` is outside the coverage source, and it is not part of `./run check` — nothing in CI can come to depend on a model. Its own text scanners and the oracle that reads the survival rule out of `characters/skills.py` are unit-tested in `scripts/test_gm_behaviour_check.py`, which reaches no model at all.
 

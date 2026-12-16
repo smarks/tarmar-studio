@@ -2270,8 +2270,9 @@ Its rules truth is learned by running the code —
 each of its scenarios three times and reports a flake rate rather than a
 pass; `STRUCTURE`, `PROVENANCE` and `CONTRADICTION` checks require 1.0, `RUBRIC`
 requires 2 of 3. With Ollama unreachable it prints SKIPPED and exits 0. With
-retrieval on and its index missing or out of date it refuses to run, because a
-live table gets the excerpts. It is
+retrieval on and its index missing or out of date, or the embedding model not
+answering, it refuses to run, because a live table gets the excerpts; a lookup
+that fails later fails its scenario. It is
 deliberately outside `python_files` and outside the coverage source so nothing
 in the gate can come to depend on a model.
 
