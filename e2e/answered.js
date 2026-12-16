@@ -10,9 +10,12 @@
  * and a repaint that never comes still fails in five seconds.
  *
  * An action that posts nothing to the path named fails at the test's timeout,
- * instead of passing on a page that happened to look right. A post the spec
- * aborts with ``route.abort`` has no answer to wait for: such an action is
- * left bare.
+ * instead of passing on a page that happened to look right.
+ *
+ * A post the spec aborts with ``route.abort`` has no answer, and the same
+ * five seconds would cover the browser failing it: the gate once found the
+ * failure's notice a moment after giving up on it (issue #376).
+ * ``untilAborted`` waits for the browser to report the request as failed.
  *
  * The answer is checked too: an error status fails here, naming the post,
  * rather than five seconds later as a page check that timed out, which is
@@ -61,6 +64,7 @@ const POSTS = {
     rollLiteracy: '/roll-literacy/',
     ruleLiteracy: '/rule-literacy/',
     setVisibility: '/set-visibility/',
+    markDead: '/mark-dead/',
     dismissImportNotice: '/dismiss-import-notice/',
     // The character list.
     restore: '/restore/',
@@ -70,6 +74,7 @@ const POSTS = {
     detach: '/gm/characters/detach/',
     fight: '/gm/fight/',
     mode: '/gm/mode/',
+    turn: '/gm/stream/',
     sessionDelete: '/gm/delete/',
     sessionSave: '/gm/save/',
     review: '/gm/reviews/',
@@ -79,6 +84,23 @@ const POSTS = {
     thread: '/threads/',
     recap: '/recap/',
 };
+
+/** The page a target is, or is on. */
+function pageOf(target) {
+    return typeof target.page === 'function' ? target.page() : target;
+}
+
+/**
+ * Whether a request is a POST to ``post``.
+ * @param {string|RegExp} post - one of POSTS
+ * @param {import('@playwright/test').Request} request
+ * @returns {boolean}
+ */
+function isPostTo(post, request) {
+    if (request.method() !== 'POST') return false;
+    const { pathname } = new URL(request.url());
+    return typeof post === 'string' ? pathname.endsWith(post) : post.test(pathname);
+}
 
 /**
  * Do something on a page that posts to the server, and come back once the
@@ -95,14 +117,8 @@ const POSTS = {
  * @returns {Promise<import('@playwright/test').Response>} the server's answer
  */
 async function untilAnswered(target, post, action, { expectStatus, requestMatches = () => true } = {}) {
-    const page = typeof target.page === 'function' ? target.page() : target;
-    const matches = typeof post === 'string'
-        ? (pathname) => pathname.endsWith(post)
-        : (pathname) => post.test(pathname);
-    const answered = page.waitForResponse((response) => (
-        response.request().method() === 'POST'
-        && matches(new URL(response.url()).pathname)
-        && requestMatches(response.request())
+    const answered = pageOf(target).waitForResponse((response) => (
+        isPostTo(post, response.request()) && requestMatches(response.request())
     ));
     // An action that throws leaves the wait unawaited; its rejection, when
     // the page closes, must not surface as a second, unhandled error.
@@ -119,6 +135,23 @@ async function untilAnswered(target, post, action, { expectStatus, requestMatche
         expect(response.status(), answer).toBe(expectStatus);
     }
     return response;
+}
+
+/**
+ * Do something on a page that posts to ``post`` while the spec aborts it, and
+ * come back once the browser has failed the request (issue #376).
+ * @param {import('@playwright/test').Page|import('@playwright/test').Locator} target
+ *   the page that posts, or a locator on it
+ * @param {string|RegExp} post - one of POSTS
+ * @param {() => Promise<unknown>} action - what posts, e.g. a click
+ * @returns {Promise<void>}
+ */
+async function untilAborted(target, post, action) {
+    const aborted = pageOf(target).waitForEvent('requestfailed', (request) => isPostTo(post, request));
+    // As in untilAnswered: an action that throws leaves this unawaited.
+    aborted.catch(() => {});
+    await action();
+    await aborted;
 }
 
 /**
@@ -273,5 +306,5 @@ async function confirmTurn(confirm, options) {
 }
 
 module.exports = {
-    POSTS, untilAnswered, untilLoadedAfter, requestSavingField, saveCell, advanceTurn, confirmTurn,
+    POSTS, untilAnswered, untilAborted, untilLoadedAfter, requestSavingField, saveCell, advanceTurn, confirmTurn,
 };

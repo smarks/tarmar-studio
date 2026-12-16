@@ -257,7 +257,7 @@ test.describe('The GM chat keeps what the player typed (#339)', () => {
             body: '<html><body>Bad Gateway</body></html>',
         }));
         await page.fill('#user-input', 'I ask the barkeep about the cellar');
-        await page.click('#send-btn');
+        await untilAnswered(page, POSTS.turn, () => page.click('#send-btn'), { expectStatus: 502 });
 
         const notice = page.locator('.notice-error');
         await expect(notice).toContainText('502');

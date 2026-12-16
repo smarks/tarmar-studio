@@ -228,6 +228,10 @@ code (issue #966). A server started by hand with `./run dev` lacks
 the dice-seed header and the specs that assert an exact pinned roll fail
 loudly against it; stop it and let Playwright start its own.
 
+A browser test that fails locally keeps a recording of what the browser did,
+under `test-results/`; the end of the run's output names it. Open it with
+`npx playwright show-trace <file>` (tarmar-studio #376).
+
 ## Dependency Groups
 
 | Group | Install | Purpose |

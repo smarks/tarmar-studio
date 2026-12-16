@@ -49,6 +49,7 @@ node_modules
 
 # Playwright
 /test-results/
+/test-results-ship/
 /playwright-report/
 /playwright/.cache/
 

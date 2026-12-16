@@ -7,7 +7,7 @@
  * turn again, marked as a retry.
  */
 
-const { test, expect } = require('./fixtures');
+const { test, expect, POSTS, untilAborted, untilAnswered } = require('./fixtures');
 const { ROLE_NAMES } = require('./role-names');
 const { sseBody } = require('./gm-session');
 
@@ -25,11 +25,11 @@ test.describe('GM chat — a broken connection', () => {
         });
 
         await page.fill('#user-input', 'I knock on the gate');
-        await page.click('#send-btn');
+        await untilAborted(page, POSTS.turn, () => page.click('#send-btn'));
 
         const notice = page.locator('.notice', { hasText: `The connection to the ${ROLE_NAMES.ai.formal} broke` });
         await expect(notice).toBeVisible();
-        await notice.getByRole('button', { name: 'Retry' }).click();
+        await untilAnswered(page, POSTS.turn, () => notice.getByRole('button', { name: 'Retry' }).click());
 
         await expect(page.locator('.message.assistant')).toContainText('The gate opens.');
         await expect(notice).toHaveCount(0);

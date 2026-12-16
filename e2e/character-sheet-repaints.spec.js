@@ -238,15 +238,20 @@ test.describe('The sheet repaints without a reload', () => {
         const characterId = seedCharacter(uniqueName('Offline'),
             "equipment=[{'item_id': 'backpack', 'quantity': 1}]");
         await loginAs(page, TEST_USER);
-        await page.route('**/characters/equipment/catalog/', (route) => route.abort());
+        const catalog = '**/characters/equipment/catalog/';
+        await page.route(catalog, (route) => route.abort());
+        const failed = page.waitForEvent('requestfailed', (request) => request.url().endsWith('/equipment/catalog/'));
         await page.goto(`/tarmar/characters/${characterId}/`);
+        await failed;
 
         const notice = page.locator('#equipment-catalog-error');
         await expect(notice).toBeVisible();
         await expect(page.locator('.equipment-row .item-name')).toContainText('backpack');
 
-        await page.unroute('**/characters/equipment/catalog/');
+        await page.unroute(catalog);
+        const loaded = page.waitForResponse(catalog);
         await page.locator('#equipment-catalog-retry').click();
+        await loaded;
         await expect(notice).toBeHidden();
         await expect(page.locator('.equipment-row .item-name')).toContainText('Backpack');
     });
