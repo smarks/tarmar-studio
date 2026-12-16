@@ -10,7 +10,7 @@
  * the AI in its title, its trail, its menu link and the label on its replies.
  */
 
-const { test, expect, escaped } = require('./fixtures');
+const { test, expect, escaped, POSTS, untilAnswered } = require('./fixtures');
 const { ROLE_NAMES } = require('./role-names');
 const { sseBody } = require('./gm-session');
 
@@ -49,7 +49,7 @@ test.describe('role names', () => {
             status: 200, contentType: 'text/event-stream', body: sseBody('The gate is shut.'),
         }));
         await page.fill('#user-input', 'I knock on the gate');
-        await page.click('#send-btn');
+        await untilAnswered(page, POSTS.turn, () => page.click('#send-btn'));
 
         const reply = page.locator('.message.assistant').last();
         await expect(reply).toContainText('The gate is shut.');

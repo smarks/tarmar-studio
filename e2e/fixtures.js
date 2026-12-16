@@ -9,7 +9,7 @@ const { testTraces } = require('./traces');
 const { BASE_ACCOUNTS, workerAccount } = require('./accounts');
 const { readDjangoJson, readDjangoJsonOnce } = require('./django');
 const {
-    POSTS, untilAnswered, untilLoadedAfter, requestSavingField, saveCell, advanceTurn, confirmTurn,
+    POSTS, untilAnswered, untilAborted, untilLoadedAfter, requestSavingField, saveCell, advanceTurn, confirmTurn,
 } = require('./answered');
 const { battleWord } = require('./rulings');
 
@@ -599,6 +599,7 @@ module.exports = {
     createNamedCharacter,
     POSTS,
     untilAnswered,
+    untilAborted,
     untilLoadedAfter,
     requestSavingField,
     saveCell,
