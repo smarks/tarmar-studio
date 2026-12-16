@@ -53,6 +53,7 @@ Tarmar-only battle never pulls it in.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -586,7 +587,8 @@ def classic_caster_magic(state, combatant_id: int) -> dict | None:
     **A row is one cast, not one spell.** ``classic.ai.castable_spells``
     yields one offer per *(spell, target)* pair where Tarmar yields one per
     spell, and a candidate names both; a row per spell would collapse a
-    wizard's targets to whichever came last. A spell nothing can be cast at
+    wizard's targets to whichever came last. ``casts`` holds the rows a spell
+    at a time (:func:`spell_groups`). A spell nothing can be cast at
     gets a single uncastable row saying why, so the wizard's whole hand is
     on the stage either way.
 
@@ -648,8 +650,9 @@ def classic_caster_magic(state, combatant_id: int) -> dict | None:
         rows.append(
             {
                 "key": spell_id,
-                "target_id": None,
                 "name": spell.name,
+                "target_id": None,
+                "target_name": "",
                 "cost": _classic_cast_cost(spell, spell.st_cost),
                 "note": "",
                 "castable": False,
@@ -660,15 +663,54 @@ def classic_caster_magic(state, combatant_id: int) -> dict | None:
         "pool_label": words().cast_stage.strength_pool,
         "pool": figure.current_st,
         "max_pool": figure.strength,
-        "spells": rows,
+        "casts": spell_groups(rows, {}),
+        # A classic spell is aimed at a figure (#365).
+        "aim": None,
+        "shifts": {},
     }
 
 
-def cast_row_name(spell_name: str, target_name: str) -> str:
-    """ "Magic Fist → Bram": a cast stage row for a spell aimed at one of
-    several figures, in either profile, so the rows for its targets are told
-    apart (the words are ``[cast_stage]``'s, #145)."""
-    return words().cast_stage.row_at.format(spell=spell_name, target=target_name)
+def spell_groups(rows: Iterable[dict], area_of: dict[str, int]) -> list[dict]:
+    """The cast stage's rows as the player chooses: a spell, and then whom to
+    cast it on or at (#365).
+
+    A spell keeps the place of its first row, and a True cast is apart from
+    the recipe cast of the same spell. Each target keeps its own cost, note
+    and reason: a Shield already on one friend is withheld for them alone,
+    and a classic spell may cost more at one figure than another.
+
+    Args:
+        rows: The stage's rows, one to a spell and target, in either profile.
+        area_of: By spell key, the area in
+            :func:`battle.spell_aim.aim_payload` of each spell that may be
+            aimed at a hex.
+
+    Returns:
+        For each spell its ``key``, ``name``, whether it is a ``true_cast``,
+        its ``area`` or ``None`` for a spell that takes no hex, and its
+        ``targets``, each a row without those.
+    """
+    groups: dict[tuple[str, bool], dict] = {}
+    for row in rows:
+        key, true_cast = row["key"], bool(row.get("true_cast"))
+        group = groups.setdefault(
+            (key, true_cast),
+            {
+                "key": key,
+                "name": row["name"],
+                "true_cast": true_cast,
+                "area": area_of.get(key),
+                "targets": [],
+            },
+        )
+        group["targets"].append(
+            {
+                name: value
+                for name, value in row.items()
+                if name not in ("key", "name", "true_cast")
+            }
+        )
+    return list(groups.values())
 
 
 def _classic_cast_cost(spell: Spell, strength: int) -> str:
@@ -699,8 +741,9 @@ def _classic_cast_row(state, figure, spell, target, spent: int) -> dict:
     range_note = "" if at_self else stage.before_range
     return {
         "key": spell.id,
+        "name": spell.name,
         "target_id": target.uid,
-        "name": spell.name if at_self else cast_row_name(spell.name, target.name),
+        "target_name": words().tarmar_menu.yourself if at_self else target.name,
         "cost": _classic_cast_cost(spell, spent),
         "note": stage.strength_chance.format(
             chance=f"{chance:.0%}", needed=needed, range=range_note

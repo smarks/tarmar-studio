@@ -36,6 +36,7 @@ from common.refusal_words import refusal_words as common_refusal_words
 from common.test_helpers import BaseTestCase, forms_of_class, inner_markup_of
 
 from . import true_magic_play as play
+from .cast_rows import cast_rows
 from .magic_fixtures import DEFAULT_MAGIC_RULES, seated_rules
 from .rulings_words import with_fixed_words
 from .test_true_magic_stage import menu_and_stage
@@ -857,8 +858,10 @@ class ThePageCarriesTheCraftTest(BaseTestCase):
     def test_the_page_draws_from_the_true_casts_and_the_workings(self) -> None:
         pending = json_block(self.page(), "battle-pending")
         magic = pending["magic"]
-        self.assertTrue(magic["true_casts"])
-        self.assertTrue(all(row["true_cast"] for row in magic["true_casts"]))
+        self.assertTrue(cast_rows(magic, true_cast=True))
+        self.assertTrue(
+            all(row["true_cast"] for row in cast_rows(magic, true_cast=True))
+        )
         craft = magic["craft"]
         self.assertEqual((craft["skill"], craft["tier_cap"]), ("Arcane", 4))
         self.assertIsNone(craft["standing"])

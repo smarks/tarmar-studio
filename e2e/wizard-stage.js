@@ -12,7 +12,7 @@
 
 const {
     expect, TEST_USER, loginAs, submitPassphrase, createBattleViaSetup, battleRowOnList,
-    advanceTurn,
+    advanceTurn, escaped,
 } = require('./fixtures');
 const { startCoverage } = require('./coverage');
 const { pinDice } = require('./dice');
@@ -130,7 +130,40 @@ async function openTheWizardsStage(
     return page;
 }
 
+/**
+ * One spell on the open cast stage (#365): its row, the whole it opens into
+ * with its targets and the mana for it, and a target's button by name.
+ *
+ * @param {import('@playwright/test').Page} page
+ * @param {string} name - the spell's
+ * @param {{trueCast?: boolean}} [options] - whether the True cast of it is
+ *     meant, where the stage has both
+ * @returns {{row: import('@playwright/test').Locator, open:
+ *     import('@playwright/test').Locator, targets:
+ *     import('@playwright/test').Locator, aHex:
+ *     import('@playwright/test').Locator, target: (name: string) =>
+ *     import('@playwright/test').Locator}} `targets` are the figures' buttons,
+ *     `aHex` the choice of a hex in their place
+ */
+function stageSpell(page, name, { trueCast = false } = {}) {
+    const called = {
+        has: page.locator('.turn-spell-name', { hasText: new RegExp(`^${escaped(name)}$`) }),
+    };
+    const stage = page.locator('#turn-panel .turn-cast-stage');
+    const row = stage.locator(
+        trueCast ? '.turn-spell.turn-true-cast' : '.turn-spell:not(.turn-true-cast)', called
+    );
+    const open = stage.locator('.turn-spell-group', called);
+    const targets = open.locator('.turn-craft-target-figure:not(.turn-cast-hex)');
+    return {
+        row,
+        open,
+        targets,
+        aHex: open.locator('.turn-cast-hex').last(),
+        target: (figure) => targets.filter({ hasText: figure }),
+    };
+}
 
 module.exports = {
-    BATTLE_SEED, PUSH_TURNS_SEED, WIZARD_SEED, pinTheTurns, claimAWizard, openTheWizardsStage,
+    stageSpell, BATTLE_SEED, PUSH_TURNS_SEED, WIZARD_SEED, pinTheTurns, claimAWizard, openTheWizardsStage,
 };

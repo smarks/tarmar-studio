@@ -1180,8 +1180,8 @@ offered: `true_cast` is one of the things that set an option apart
 (`battle/services.py::option_variant`), and a craft is the engine's craft
 option with the working's key, its push, its borrowing and the figure it names.
 The cast stage's payload (`caster_magic`, `pending.magic`) restates none of the
-engine's filters for them: `true_casts` and `craft.workings` are rows read off
-the pending menu's own options, `craft.standing` is the craft that stands, and
+engine's filters for them: the casts marked `true_cast` and `craft.workings`
+are rows read off the pending menu's own options, `craft.standing` is the craft that stands, and
 `craft.granted` the workings a Game Master granted this figure, with whether
 each waits on Channel. Every number they print is the engine's count
 (`battle/workings.py`).

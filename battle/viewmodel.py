@@ -78,6 +78,7 @@ from .engine.combat_math import (
 from .engine.state import BattleState, CombatantState, WeaponLength
 from .magic_rules import loaded_spell, magic_rules
 from .persistence import CLASSIC_PROFILE, TARMAR_PROFILE
+from .spell_aim import Told, aimed_where
 from .wording import words
 
 #: Pointy-top hexes — vertices up and down, rows offset. The Tarmar arena.
@@ -386,7 +387,8 @@ def _tarmar_runaway(state: BattleState, combatant: CombatantState) -> dict | Non
     (:meth:`~tarmar_engine.magic.RunawayRules.drain`) and where it comes
     from, mana while any is left and the injected overflow pool after, and
     whose Runaway a failed helper caught it from, when that figure is still
-    on the board. ``line`` is the sentence the card prints.
+    on the board. ``line`` is the sentence the card prints, in the configured
+    words.
     """
     running = combatant.runaway
     if running is None or not combatant.alive:
@@ -398,26 +400,26 @@ def _tarmar_runaway(state: BattleState, combatant: CombatantState) -> dict | Non
         if running.caught_from is None
         else _figure_name(state, running.caught_from)
     )
+    said = words().runaway_card
     if running.turns_running == 0:
-        fed = "began this turn"
+        line = said.began.format(spell=spell.name)
     elif running.turns_running == 1:
-        fed = "has fed for 1 turn"
+        line = said.fed_once.format(spell=spell.name)
     else:
-        fed = f"has fed for {running.turns_running} turns"
-    line = f"Runaway {spell.name}: {fed}"
+        line = said.fed.format(spell=spell.name, turns=running.turns_running)
     if caught_from is not None:
-        line += f", caught from {caught_from}"
+        line = said.caught_from.format(line=line, name=caught_from)
     drain = None
     draining = ""
     if rules is not None:
         drain = rules.drain(running.original_cost)
         if combatant.mana >= drain:
-            draining = "mana"
+            draining = said.from_mana
         elif combatant.mana > 0:
-            draining = f"mana, then {rules.overflow_pool}"
+            draining = said.from_mana_then.format(pool=rules.overflow_pool)
         else:
             draining = rules.overflow_pool
-        line += f"; it takes {drain} a turn from {draining}"
+        line = said.drains.format(line=line, drain=drain, pool=draining)
     return {
         "spell": spell.name,
         "spell_key": running.spell_key,
@@ -435,8 +437,9 @@ def _tarmar_contest(state: BattleState, combatant: CombatantState) -> dict | Non
 
     Read from the engine's ``ContestState``: the spell, its target, who
     countered it last and how many times it has been countered. Casting it
-    again at the same target presses it; anything else ends the contest.
-    ``line`` is the sentence the card prints.
+    again at the same target presses it, whether that is a figure or a hex
+    (#365); anything else ends the contest. ``line`` is the sentence the card
+    prints, in the configured words.
     """
     contest = combatant.contest
     if contest is None or not combatant.alive:
@@ -450,11 +453,28 @@ def _tarmar_contest(state: BattleState, combatant: CombatantState) -> dict | Non
         )
         if name is not None
     ]
-    times = "once" if contest.turns == 1 else f"{contest.turns} times"
-    line = f"{spell.name} countered {times}"
+    said = words().contest_card
+    if contest.turns == 1:
+        line = said.countered_once.format(spell=spell.name)
+    else:
+        line = said.countered_times.format(spell=spell.name, times=contest.turns)
     if defenders:
-        line += f" by {', '.join(defenders)}"
-    line += "; cast it again" + (f" at {target}" if target else "") + " to press it"
+        line = said.countered_by.format(line=line, defenders=", ".join(defenders))
+    if contest.target_hex is not None:
+        at = aimed_where(state, combatant, contest.target_hex, Told.EVERYONE)
+        line = said.press_hex.format(line=line, at=at)
+    elif spell.friend_beside:
+        own = contest.target_id in (None, combatant.combatant_id)
+        recipient = said.themselves if own else target
+        line = (
+            said.press_on.format(line=line, recipient=recipient)
+            if recipient
+            else said.press.format(line=line)
+        )
+    elif target:
+        line = said.press_at.format(line=line, aimed=target)
+    else:
+        line = said.press.format(line=line)
     return {
         "spell": spell.name,
         "spell_key": contest.spell_key,

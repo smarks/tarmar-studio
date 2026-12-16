@@ -23,8 +23,10 @@ not shown either: the log's own heading already marks every turn that has a
 line in it (``battle/_turn_group.html``).
 
 The figure aimed at is named as its roster row is named now: the payload
-carries only its id. The deciding figure is named as the engine named it,
-the event's ``actor``; after a rename the two can differ, which is accepted.
+carries only its id. The deciding figure is named as the engine named it, the
+event's ``actor``; after a rename the two can differ, which is accepted. A hex
+a spell is aimed at is told as it was when the choice was made, from where the
+caster then stood.
 """
 
 from __future__ import annotations
@@ -38,12 +40,15 @@ from tarmar_engine import actions
 from tarmar_engine import policy as tarmar_policy
 from tarmar_engine.classic.narrative import narrate_turn
 from tarmar_engine.classic.options import CATALOG as CLASSIC_CATALOG
+from tarmar_engine.classic.options import Option as ClassicOption
+from tarmar_engine.spells import Spell
 
 from .magic_rules import loaded_spell
 from .models import Battle, BattleCombatant, BattleEvent
 from .profiles import EVENTS_SO_FAR_KEY
 from .roll_outcomes import mark_outcomes
 from .services import VERDICT_KEYS
+from .turn_menu import AIMED_AT_KEY
 from .wording import words
 
 logger = logging.getLogger(__name__)
@@ -69,6 +74,15 @@ SPELL_KEY_KEY = "spell_key"
 NAME_PLACEHOLDER = "name"
 TARGET_PLACEHOLDER = "target"
 SPELL_PLACEHOLDER = "spell"
+
+#: The options that cast a spell, as each engine names them: their lines say on
+#: whom or where (:func:`_cast_line`).
+CAST_NAMES: frozenset[str] = frozenset(
+    {
+        *(actions.option_name(letter) for letter in actions.CAST_OPTIONS),
+        CLASSIC_CATALOG.spec(ClassicOption.CAST).name,
+    }
+)
 
 #: What opens the tail an engine adds to an option's name for a variant of
 #: it: "CAST SPELL (PUSH 2 MANA)", "MOVE (YIELD: MOVE IN FINAL MOVEMENT)".
@@ -169,21 +183,56 @@ def _warn_once(message: str, value: str) -> None:
 
 
 def spell_name(spell_key: str) -> str | None:
-    """The name of the spell or working a log line's key names, or None.
+    """The name of the spell or working a log line's key names, or None
+    (:func:`_spell_of`)."""
+    spell = _spell_of(spell_key)
+    return spell.name if spell is not None else None
 
-    Named under the loaded canon. A key the canon no longer holds (a battle
+
+def _spell_of(spell_key: str, *, named: bool = False) -> Spell | None:
+    """The spell or working a log line's key names, or None.
+
+    Read under the loaded canon. A key the canon no longer holds (a battle
     fought under an earlier one) names nothing, so a line that would name the
-    spell says what it can without it.
+    spell says what it can without it, and the gap is reported, unless the
+    line has the spell ``named`` already, as a classic one always does.
     """
     try:
-        return loaded_spell(spell_key).name
+        return loaded_spell(spell_key)
     except KeyError:
-        _warn_once(
-            "The battle log names no spell for key %r: the loaded canon does "
-            "not hold it",
-            spell_key,
-        )
+        if not named:
+            _warn_once(
+                "The battle log names no spell for key %r: the loaded canon does "
+                "not hold it",
+                spell_key,
+            )
         return None
+
+
+def _cast_line(
+    actor: str, spell: str, target: str | None, aimed_at: str, *, on_a_friend: bool
+) -> str | None:
+    """A cast's line, for one that says on whom or where, or None.
+
+    Args:
+        actor: The caster's name.
+        spell: The spell's.
+        target: The name of the figure it names, if it names one.
+        aimed_at: Where the hex is that it is aimed at
+            (``DescribedCandidate.aimed_at``), or "".
+        on_a_friend: Whether the spell goes on the caster or a friend beside
+            them; stored before the menu named one, it was the caster's own
+            (:func:`battle.turn_menu.naming_the_caster`).
+    """
+    said = words().battle_log
+    if aimed_at:
+        return said.cast_aimed.format(name=actor, spell=spell, at=aimed_at)
+    if target == actor or (on_a_friend and target is None):
+        return said.cast_on_themselves.format(name=actor, spell=spell)
+    if target is None:
+        return None
+    sentence = said.cast_on if on_a_friend else said.cast_at
+    return sentence.format(name=actor, spell=spell, target=target)
 
 
 def decision_play_line(
@@ -197,8 +246,9 @@ def decision_play_line(
         names: The battle's figures' names by ``BattleCombatant`` pk.
 
     Returns:
-        The option's configured line ("Ulfa decides to attack"), or the
-        generic one ("Ulfa decides to cast spell") for an option the
+        The option's configured line ("Ulfa decides to attack"), a cast's with
+        the figure or the hex it names ("Ulfa decides to cast Heal on Bram"),
+        or the generic one ("Ulfa decides to cast spell") for an option the
         configuration does not name, or whose line needs a target or a
         spell the decision does not carry. The generic line names the option
         as the configuration keys it, without an engine's decorations
@@ -209,8 +259,9 @@ def decision_play_line(
     target_pk = _combatant_id(chosen.get(TARGET_ID_KEY))
     target = names.get(target_pk) if target_pk is not None else None
     option = chosen_option(printed, said.options)
-    # A classic cast, an anchor and a craft print the spell after the
-    # option's name; a Tarmar cast carries only its key.
+    # A cast, an anchor and a craft print the spell after the option's name;
+    # a cast stored before they did carries only its key. Whether the spell
+    # goes on a friend, only the key says.
     spell_key = str(chosen.get(SPELL_KEY_KEY) or "")
     if option.key is None:
         _warn_once(
@@ -220,11 +271,22 @@ def decision_play_line(
         )
     else:
         line = said.options[option.key]
+        spell = _spell_of(spell_key, named=bool(option.named)) if spell_key else None
+        named_spell = option.named or (spell.name if spell is not None else None)
+        if option.key in CAST_NAMES and named_spell:
+            cast = _cast_line(
+                actor,
+                named_spell,
+                target,
+                str(chosen.get(AIMED_AT_KEY) or ""),
+                on_a_friend=spell is not None and spell.friend_beside,
+            )
+            if cast is not None:
+                return cast
         filling = {
             NAME_PLACEHOLDER: actor,
             TARGET_PLACEHOLDER: target,
-            SPELL_PLACEHOLDER: option.named
-            or (spell_name(spell_key) if spell_key else None),
+            SPELL_PLACEHOLDER: named_spell,
         }
         used = {
             placeholder

@@ -33,6 +33,7 @@ from battle.viewmodel import tarmar_view
 from common.test_helpers import BaseTestCase
 
 from . import true_magic_play as play
+from .cast_rows import cast_rows
 from .magic_fixtures import DEFAULT_MAGIC_RULES, seated_rules
 from .rulings_words import with_fixed_words
 from .test_working_grants import FIRST_AT, DefaultCanonTestCase, record_granting
@@ -99,16 +100,20 @@ class WhoHasAStageTest(DefaultCanonTestCase):
         state = play.board(mage={"spells": [], "spell_skill_levels": {}})
         menu, magic = menu_and_stage(state)
         assert magic is not None
-        self.assertEqual(magic["spells"], [])
+        self.assertEqual(cast_rows(magic), [])
         # Knowing no spell it has nothing to True cast, and may still craft.
-        self.assertEqual(magic["true_casts"], [])
+        self.assertEqual(cast_rows(magic, true_cast=True), [])
         self.assertTrue(magic["craft"]["workings"])
         self.assertEqual((magic["pool"], magic["max_pool"]), (10, 10))
         # With no menu to read there is still a stage, with nothing on it.
         bare = caster_magic(state, play.MAGE)
         assert bare is not None
         self.assertEqual(
-            (bare["spells"], bare["true_casts"], bare["craft"]["workings"]),
+            (
+                cast_rows(bare),
+                cast_rows(bare, true_cast=True),
+                bare["craft"]["workings"],
+            ),
             ([], [], []),
         )
 
@@ -126,8 +131,8 @@ class WhoHasAStageTest(DefaultCanonTestCase):
         state = play.board(mage={"skill_levels": {}})
         menu, magic = menu_and_stage(state)
         assert magic is not None
-        self.assertEqual([row["key"] for row in magic["spells"]], ["shield"])
-        self.assertEqual((magic["true_casts"], magic["craft"]), ([], None))
+        self.assertEqual([row["key"] for row in cast_rows(magic)], ["shield"])
+        self.assertEqual((cast_rows(magic, true_cast=True), magic["craft"]), ([], None))
         self.assertEqual(castings(menu, craft=True) + castings(menu, craft=False), [])
 
 
@@ -140,9 +145,13 @@ class TrueCastRowsTest(DefaultCanonTestCase):
         # Fire Missile, and the same rung of each other element's ladder.
         self.assertEqual(len(offered), 5)
         self.assertEqual(
-            [(row["key"], row["target_id"]) for row in magic["true_casts"]], offered
+            [
+                (row["key"], row["target_id"])
+                for row in cast_rows(magic, true_cast=True)
+            ],
+            offered,
         )
-        for row in magic["true_casts"]:
+        for row in cast_rows(magic, true_cast=True):
             with self.subTest(row["key"]):
                 self.assertIs(row["true_cast"], True)
                 self.assertEqual(
@@ -150,16 +159,25 @@ class TrueCastRowsTest(DefaultCanonTestCase):
                     (True, False, ""),
                 )
 
+    def test_a_spell_held_only_as_a_true_cast_may_be_aimed(self) -> None:
+        """Four of the five are on the stage by no recipe (#365)."""
+        _menu, magic = menu_and_stage(play.board(mage=play.MISSILE_MAGE))
+        assert magic is not None
+        self.assertEqual(
+            [(cast["true_cast"], cast["area"]) for cast in magic["casts"]],
+            [(False, 0), *[(True, 0)] * 5],
+        )
+
     def test_a_true_cast_row_reads_as_the_recipe_row_but_for_its_channel(self) -> None:
         _menu, magic = menu_and_stage(play.board(mage=play.MISSILE_MAGE))
         assert magic is not None
-        (recipe,) = magic["spells"]
-        true_cast = magic["true_casts"][0]
+        (recipe,) = cast_rows(magic)
+        true_cast = cast_rows(magic, true_cast=True)[0]
         self.assertEqual(true_cast["key"], "fire_missile")
         for field in ("name", "cost", "note", "target_id"):
             with self.subTest(field):
                 self.assertEqual(true_cast[field], recipe[field])
-        self.assertNotIn("true_cast", recipe)
+        self.assertEqual((recipe["true_cast"], true_cast["true_cast"]), (False, True))
         # The recipe cast's Channel is 2 x its level + 6; the True cast's is
         # 3 x the two levels of the True skill.
         self.assertEqual((recipe["channel"], true_cast["channel"]), (8, 6))
@@ -168,7 +186,7 @@ class TrueCastRowsTest(DefaultCanonTestCase):
         menu, magic = menu_and_stage(play.board(mage={**play.MISSILE_MAGE, "mana": 0}))
         assert magic is not None
         self.assertEqual(offered_from_the_pool(castings(menu, craft=False)), [])
-        row = magic["true_casts"][0]
+        row = cast_rows(magic, true_cast=True)[0]
         self.assertEqual(
             (row["castable"], row["borrowable"], row["shortfall"]), (False, True, 1)
         )
@@ -180,7 +198,7 @@ class TrueCastRowsTest(DefaultCanonTestCase):
         # With no menu there is no row, whatever the mage could cast.
         bare = caster_magic(state, play.MAGE)
         assert bare is not None
-        self.assertEqual(bare["true_casts"], [])
+        self.assertEqual(cast_rows(bare, true_cast=True), [])
         # And a True cast only a menu could offer has its row: Heal is no
         # spell this mage may True cast, and the stage does not ask.
         only_on_this_menu = Candidate(
@@ -189,7 +207,7 @@ class TrueCastRowsTest(DefaultCanonTestCase):
         told = caster_magic(state, play.MAGE, [only_on_this_menu])
         assert told is not None
         self.assertEqual(
-            [(row["key"], row["castable"]) for row in told["true_casts"]],
+            [(row["key"], row["castable"]) for row in cast_rows(told, true_cast=True)],
             [("heal", True)],
         )
 
@@ -226,6 +244,7 @@ class CraftRowsTest(DefaultCanonTestCase):
             {
                 "key": play.SEAR_TWO,
                 "target_id": play.FOE,
+                "target_name": "Foe",
                 "name": "Sear (tier 2)",
                 # level, school.
                 "cost": "cast_stage.mana_cost 2 Arcane/True Magic",
@@ -252,13 +271,13 @@ class CraftRowsTest(DefaultCanonTestCase):
         assert magic is not None
         self.assertEqual(
             [
-                (row["target_id"], row["name"])
+                (row["target_id"], row["name"], row["target_name"])
                 for row in magic["craft"]["workings"]
                 if row["key"] == play.KNIT
             ],
             [
-                (play.MAGE, "cast_stage.row_at Knit (tier 1) Mage"),
-                (play.FRIEND, "cast_stage.row_at Knit (tier 1) Friend"),
+                (play.MAGE, "Knit (tier 1)", "Mage"),
+                (play.FRIEND, "Knit (tier 1)", "Friend"),
             ],
         )
 
@@ -589,11 +608,14 @@ class PendingPayloadCarriesTheMenusCastingsTest(BaseTestCase):
                     offered_from_the_pool(castings(menu, craft=True)),
                 )
                 self.assertEqual(
-                    [(row["key"], row["target_id"]) for row in magic["true_casts"]],
+                    [
+                        (row["key"], row["target_id"])
+                        for row in cast_rows(magic, true_cast=True)
+                    ],
                     offered_from_the_pool(castings(menu, craft=False)),
                 )
                 self.assertTrue(magic["craft"]["workings"])
-                self.assertTrue(magic["true_casts"])
+                self.assertTrue(cast_rows(magic, true_cast=True))
 
     def test_a_spectator_is_told_nothing_of_the_mages_castings(self) -> None:
         pending = self.pending_for(self.create_user(username="watcher"))

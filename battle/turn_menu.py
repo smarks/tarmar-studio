@@ -63,7 +63,7 @@ from tarmar_engine.policy import (
     casting_drops_the_weapon,
 )
 from tarmar_engine.resolution import DIE_FACES
-from tarmar_engine.spells import Spell
+from tarmar_engine.spells import SPELLS, Spell
 from tarmar_engine.state import BattleState, CombatantState
 
 from common.prose_list import listed_in_words
@@ -73,6 +73,7 @@ from . import magic_bounds, mounted_only, profiles, workings
 from .classic_adaptation import figure_by_id as classic_figure_by_id
 from .magic_rules import loaded_spell, magic_rules, totals_in_words
 from .persistence import TARMAR_PROFILE
+from .spell_aim import Told, aimed_where, cast_from
 from .wording import (
     ClassicMenuWords,
     TarmarMenuWords,
@@ -93,6 +94,8 @@ DESTINATION_BEARINGS_KEY = "destination_bearings"
 #: Only a Game Master may choose it (Spencer's ruling of 2026-12-15, #372);
 #: ``battle.services.record_player_action`` holds everyone else to it.
 MOUNTED_ONLY_KEY = "mounted_only"
+#: The key, on a decision's cast aimed at a hex, for where that was (#365).
+AIMED_AT_KEY = "aimed_at"
 RULES_LETTER_KEY = "rules_letter"
 
 
@@ -448,6 +451,36 @@ def _cast_line(spell_name: str, aimed: str) -> str:
     return shared.cast.format(spell=spell_name)
 
 
+def recipient_name(actor: CombatantState, recipient: CombatantState) -> str:
+    """Whom a Heal or a Shield goes on, to the one casting it (#372): a
+    friend by name, the caster as "yourself"."""
+    return _tarmar().yourself if recipient is actor else recipient.name
+
+
+def naming_the_caster(choice: dict, caster_id: int | str) -> dict:
+    """A menu option or a recorded choice, its Heal or Shield on the caster
+    when it names nobody.
+
+    A spell that may go on a friend beside the caster
+    (:attr:`~tarmar_engine.spells.Spell.friend_beside`, #372) is on the menu
+    once for each figure it may go on, the caster among them, and the option
+    names that figure. A menu and a choice stored before that name nobody. It
+    was the caster's own, and the engine still reads it so
+    (``policy.same_recipient``); without this the player would be asked again.
+
+    Args:
+        choice: The option's payload or the choice, as the battle stores it.
+            It is left as it is.
+        caster_id: The figure whose choice it is.
+    """
+    spell = SPELLS.get(choice.get("spell_key") or "")
+    if spell is None or not spell.friend_beside:
+        return choice
+    if choice.get("target_id") is not None:
+        return choice
+    return {**choice, "target_id": caster_id}
+
+
 def _no_step_away(state: BattleState, actor: CombatantState, letter: str) -> str:
     """Why a step away the engine would not take stays put, or "".
 
@@ -700,7 +733,7 @@ def _craft_naming(line: str, kind: SpellEffectKind | None, aimed: str) -> str:
 
 
 def _craft_line(
-    actor: CombatantState, candidate: Candidate, aimed: str
+    actor: CombatantState, candidate: Candidate, aimed: str, aimed_at_hex: str
 ) -> tuple[str, str]:
     """A craft option's sentence and cost (tarmar-engine #77).
 
@@ -717,6 +750,8 @@ def _craft_line(
         actor: The figure choosing.
         candidate: The craft option, whose ``spell_key`` is the working's.
         aimed: The name of the figure the option names, or "".
+        aimed_at_hex: Where the hex is that it names in place of one
+            (:func:`battle.spell_aim.aimed_where`), or "".
 
     Returns:
         ``(plain, cost)``, as :func:`_plain_line` gives them.
@@ -739,6 +774,8 @@ def _craft_line(
         plain = craft_continuation_line(craft)
     if aimed:
         plain = _craft_naming(plain, craft.kind, aimed)
+    elif aimed_at_hex:
+        plain = said.craft_aimed_hex.format(line=plain, at=aimed_at_hex)
     if standing is not None:
         share = workings.share_due(standing)
         cost = (
@@ -790,6 +827,11 @@ def _plain_line(
     """
     option = actions.base_option(candidate.letter)
     aimed = target.name if target is not None else ""
+    aimed_at_hex = (
+        aimed_where(*cast_from(state, actor, candidate), candidate.target_hex)
+        if candidate.target_hex is not None
+        else ""
+    )
     weapon = _weapon_phrase(actor)
     forecast = candidate.forecast
     plain, cost = "", ""
@@ -907,7 +949,15 @@ def _plain_line(
         plain = shared.stand_up
     elif option in ("h", "r") and candidate.spell_key:
         spell = loaded_spell(candidate.spell_key)
-        if not candidate.escalate:
+        if spell.friend_beside:
+            on = tarmar.press_again_on if candidate.escalate else tarmar.cast_on
+            plain = on.format(
+                spell=spell.name, recipient=recipient_name(actor, target or actor)
+            )
+        elif aimed_at_hex:
+            at_hex = tarmar.press_again_hex if candidate.escalate else tarmar.cast_hex
+            plain = at_hex.format(spell=spell.name, at=aimed_at_hex)
+        elif not candidate.escalate:
             plain = _cast_line(spell.name, aimed)
         elif aimed:
             plain = tarmar.press_again_at.format(spell=spell.name, aimed=aimed)
@@ -946,7 +996,7 @@ def _plain_line(
             cost = with_drain(cost, actor, spell, candidate.push_mana)
         cost = _dropped_to_cast(state, actor, candidate.spell_key, cost)
     elif option == actions.CRAFT_OPTION and candidate.spell_key:
-        plain, cost = _craft_line(actor, candidate, aimed)
+        plain, cost = _craft_line(actor, candidate, aimed, aimed_at_hex)
         cost = _dropped_to_cast(state, actor, candidate.spell_key, cost)
     elif option == ANCHOR_OPTION:
         plain, cost = _anchor_line(actor, target)
@@ -1074,6 +1124,10 @@ class DescribedCandidate(Candidate):
             cost names, which is what this turn's share alone borrows.
         mounted_only_weapon: The catalog id of the mounted-only weapon the
             option would put in hand (:data:`MOUNTED_ONLY_KEY`), or "".
+        aimed_at: Where the hex is that a cast is aimed at, as the battle
+            log says it (:func:`battle.spell_aim.aimed_where`), or "": the
+            decision keeps the hex, and not where its caster then stood or
+            who was in it.
     """
 
     ai_choice: bool = False
@@ -1085,6 +1139,7 @@ class DescribedCandidate(Candidate):
     destination_bearings: tuple[str, ...] = ()
     borrowed: int = 0
     mounted_only_weapon: str = ""
+    aimed_at: str = ""
 
     def to_payload(self) -> dict:
         payload = super().to_payload()
@@ -1095,6 +1150,8 @@ class DescribedCandidate(Candidate):
             payload["target_name"] = self.target_name
         if self.borrowed:
             payload["borrowed"] = self.borrowed
+        if self.aimed_at:
+            payload[AIMED_AT_KEY] = self.aimed_at
         return payload
 
     def menu_payload(self) -> dict:
@@ -1155,7 +1212,9 @@ def menu_payload(candidate: Candidate) -> dict:
 
 
 def stored_menu(
-    candidates: list[dict], origin: Callable[[], tuple[int, int]]
+    candidates: list[dict],
+    origin: Callable[[], tuple[int, int]],
+    figure_id: int | str,
 ) -> list[dict]:
     """A pending menu as the page reads it, from the menu as stored.
 
@@ -1174,19 +1233,24 @@ def stored_menu(
     are, so a choice made on the page is checked against the menu as
     stored.
 
+    One stored before a Heal or a Shield could go on a friend names nobody
+    for it, and is read as naming the caster (:func:`naming_the_caster`), as
+    the cast stage's rows name everyone (#372).
+
     Args:
         candidates: The menu, as ``pending_input_json`` stores it.
         origin: The awaited figure's hex, called only for a stored menu
             with hexes and no bearings. A figure moves in Initial Movement
             only after its own choice, so its hex at the pause is its hex on
             the stored board.
+        figure_id: The awaited figure.
 
     Returns:
         The menu with every key the page reads.
     """
     filled = []
     for candidate in candidates:
-        entry = dict(candidate)
+        entry = {**naming_the_caster(candidate, figure_id)}
         entry[RULES_LETTER_KEY] = rules_letter(entry["letter"])
         cells = entry.get(DESTINATIONS_KEY)
         if cells and DESTINATION_BEARINGS_KEY not in entry:
@@ -1287,6 +1351,15 @@ def describe(
             profiles.tarmar_hex_bearing(actor.position, cell) for cell in destinations
         ),
         mounted_only_weapon=mounted_only.barred_weapon(state, actor, candidate.letter),
+        aimed_at=(
+            aimed_where(
+                *cast_from(state, actor, candidate),
+                candidate.target_hex,
+                Told.EVERYONE,
+            )
+            if candidate.target_hex is not None
+            else ""
+        ),
     )
 
 

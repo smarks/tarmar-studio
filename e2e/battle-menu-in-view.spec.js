@@ -18,6 +18,7 @@ const { battleWord } = require('./rulings');
 const { uniqueName } = require('./unique-name');
 const {
     awaited, battleIdFromUrl, firstManualTurn, optionRow, secondFigureHolds, waitingOn,
+    whollyOnScreen,
 } = require('./battle-turn');
 const { FONTS, expectFont, inFont, wearFont } = require('./fonts');
 const { openTheWizardsStage } = require('./wizard-stage');
@@ -46,21 +47,6 @@ async function scrollToLog(page) {
         window.scrollBy(0, panel.getBoundingClientRect().top - below);
     });
     expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
-}
-
-/**
- * Whether the whole of ``locator`` is in the window with nothing drawn over
- * its middle.
- * @param {import('@playwright/test').Locator} locator
- * @returns {Promise<boolean>}
- */
-function whollyOnScreen(locator) {
-    return locator.evaluate((node) => {
-        const { top, bottom, left, right } = node.getBoundingClientRect();
-        const there = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
-        return top >= 0 && bottom <= window.innerHeight
-            && Boolean(there) && (node.contains(there) || there.contains(node));
-    });
 }
 
 /**

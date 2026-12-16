@@ -95,10 +95,11 @@ const {
     confirmTurn,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
-const { chosenBy } = require('./rulings');
+const { battleWord, chosenBy, rulingWords } = require('./rulings');
+const { filledSentence } = require('./sentences');
 const { startCoverage, stopCoverage } = require('./coverage');
 const {
-    BATTLE_SEED, PUSH_TURNS_SEED, WIZARD_SEED, pinTheTurns, claimAWizard, openTheWizardsStage,
+    BATTLE_SEED, PUSH_TURNS_SEED, WIZARD_SEED, pinTheTurns, claimAWizard, openTheWizardsStage, stageSpell,
 } = require('./wizard-stage');
 const { readDjangoJson, readDjangoShell, runDjangoShell } = require('./django');
 const { menuWords, menuLine, sentencePattern } = require('./turn-menu');
@@ -454,18 +455,15 @@ test.describe('Pushing mana into a cast', () => {
                 if (defaultCanon) { pinTheTurns(battleId, PUSH_TURNS_SEED); }
             },
         });
-        const stage = playerPage.locator('#turn-panel .turn-cast-stage');
         const { channel, cost, most_push: mostPush } = wizardsPush(wizardsBattle, 'fire_missile');
 
         // The spell stage: Fire Missile carries the push control, with
         // nothing pushed until the player picks an amount.
-        const missileGroup = stage.locator('.turn-spell-group', {
-            has: playerPage.locator('.turn-spell-name', { hasText: 'Fire Missile' }),
-        });
+        const { row: missile, open: missileGroup } = stageSpell(playerPage, 'Fire Missile');
         // A cast the menu offers pushed copies of carries the push control;
         // asserted, so a menu without them fails here and says so.
+        await missile.click();
         await expect(missileGroup.locator('.turn-push')).toBeVisible();
-        await missileGroup.locator('.turn-spell').click();
         const amounts = missileGroup.locator('.turn-push-amount');
         if (defaultCanon) {
             // The default canon caps a push at three mana, and the wizard
@@ -551,17 +549,17 @@ test.describe('Pushing mana into a cast', () => {
         ));
 
         // Fire Missile has no plain cast with an empty pool: its row is
-        // disabled with the server's reason, and its borrowing control lists
-        // what the menu offers, nothing picked.
-        const missileGroup = stage.locator('.turn-spell-group', {
-            has: playerPage.locator('.turn-spell-name', { hasText: 'Fire Missile' }),
-        });
-        await expect(missileGroup.locator('.turn-spell')).toBeDisabled();
+        // marked with the server's reason, and opens on a borrowing control
+        // that lists what the menu offers, nothing picked.
+        const { row: missile, open: missileGroup } = stageSpell(playerPage, 'Fire Missile');
+        await expect(missile.locator('.turn-spell-note')).toHaveClass(/is-blocked/);
         // Fire Missile's level 1 against an empty pool: one short, borrowed.
-        await expect(missileGroup.locator('.turn-spell-note'))
+        await expect(missile.locator('.turn-spell-note'))
             .toHaveText(menuLine(menuWords().stage.mana_borrowable, {
                 level: '1', mana: '0', shortfall: '1',
             }));
+        await missile.click();
+        await expect(playerPage.locator('#turn-panel .turn-confirm')).toBeDisabled();
         const copies = missileGroup.locator('.turn-borrow-amount');
         const { panel } = menuWords();
         const borrowOne = menuLine(panel.borrow_amount, { borrowed: '1' });
@@ -621,9 +619,8 @@ test.describe('Pushing mana into a cast', () => {
                 adminPage, browser, uniqueName('E2E Debt Band'),
                 { beforeTurn: (battleId) => { band = setTheWizardsDebtRoll(battleId, which); } }
             );
-            const missileGroup = playerPage.locator('#turn-panel .turn-cast-stage .turn-spell-group', {
-                has: playerPage.locator('.turn-spell-name', { hasText: 'Fire Missile' }),
-            });
+            const { row: missile, open: missileGroup } = stageSpell(playerPage, 'Fire Missile');
+            await missile.click();
             await missileGroup.locator('.turn-borrow-amount').first().click();
             await confirmTurn(playerPage.locator('#turn-panel .turn-confirm'));
 
@@ -671,10 +668,8 @@ test.describe('Pushing mana into a cast', () => {
         if (defaultCanon) {
             // Turn 1: Fire Missile pushed by 2, a 3 mana casting, whose
             // Control Roll is the default canon's automatic Runaway total.
-            const missileGroup = playerPage.locator('#turn-panel .turn-spell-group', {
-                has: playerPage.locator('.turn-spell-name', { hasText: 'Fire Missile' }),
-            });
-            await missileGroup.locator('.turn-spell').click();
+            const { row: missile, open: missileGroup } = stageSpell(playerPage, 'Fire Missile');
+            await missile.click();
             await missileGroup.locator('.turn-push-amount').nth(2).click();
             await confirmTurn(playerPage.locator('#turn-panel .turn-confirm'));
             await expect(playerPage.locator('#battle-turn')).toHaveText('1');
@@ -685,7 +680,11 @@ test.describe('Pushing mana into a cast', () => {
             })).toContainText('(3 mana cast)');
             // The card says so, from the state: the drain is the cost and 1.
             await expect(runawayLine).toHaveText(
-                'Runaway Fire Missile: began this turn; it takes 4 a turn from mana'
+                battleWord('runaway_card', 'drains', {
+                    line: battleWord('runaway_card', 'began', { spell: 'Fire Missile' }),
+                    drain: 4,
+                    pool: battleWord('runaway_card', 'from_mana'),
+                })
             );
 
             await advanceTurn(adminPage);
@@ -747,9 +746,7 @@ test.describe('Pushing mana into a cast', () => {
             );
             const poolBefore = (await wizardsPool(playerPage).textContent()).trim();
             // The plain cast, under either canon: no push picked.
-            await playerPage.locator('#turn-panel .turn-cast-stage .turn-spell', {
-                has: playerPage.locator('.turn-spell-name', { hasText: 'Fire Missile' }),
-            }).click();
+            await stageSpell(playerPage, 'Fire Missile').row.click();
             await confirmTurn(playerPage.locator('#turn-panel .turn-confirm'));
 
             await expect(playerPage.locator('#battle-turn')).toHaveText('1');
@@ -855,9 +852,7 @@ test.describe('Pushing mana into a cast', () => {
                 page: adminPage,
                 choose: async () => {
                     await adminPage.locator('#turn-panel .turn-option-cast').click();
-                    await adminPage.locator('#turn-panel .turn-spell', {
-                        has: adminPage.locator('.turn-spell-name', { hasText: 'Fire Missile' }),
-                    }).click();
+                    await stageSpell(adminPage, 'Fire Missile').row.click();
                     await confirmTurn(adminPage.locator('#turn-panel .turn-confirm'));
                 },
             },
@@ -883,9 +878,14 @@ test.describe('Pushing mana into a cast', () => {
         })).toHaveCount(1);
         // The caster's card shows the spell standing countered.
         const contest = playerPage.locator('.combatant-contest');
-        await expect(contest).toHaveText(
-            `Fire Missile countered once by ${defender}; cast it again at ${defender} to press it`
-        );
+        const card = rulingWords().contest_card;
+        await expect(contest).toHaveText(filledSentence(card.press_at, {
+            line: filledSentence(card.countered_by, {
+                line: filledSentence(card.countered_once, { spell: 'Fire Missile' }),
+                defenders: defender,
+            }),
+            aimed: defender,
+        }));
 
         // Turn 2: the caster presses it again; the defender does something
         // else, so no counter meets it.

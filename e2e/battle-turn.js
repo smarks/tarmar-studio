@@ -228,7 +228,23 @@ function newestRuling(page) {
     return page.locator('.turn-group .event-status').first();
 }
 
+/**
+ * Whether the whole of ``locator`` is in the window with nothing drawn over
+ * its middle.
+ * @param {import('@playwright/test').Locator} locator
+ * @returns {Promise<boolean>}
+ */
+function whollyOnScreen(locator) {
+    return locator.evaluate((node) => {
+        const { top, bottom, left, right } = node.getBoundingClientRect();
+        const there = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+        return top >= 0 && bottom <= window.innerHeight
+            && Boolean(there) && (node.contains(there) || there.contains(node));
+    });
+}
+
 module.exports = {
+    whollyOnScreen,
     asPlayed,
     newestRuling,
     battleIdFromUrl,

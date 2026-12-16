@@ -70,6 +70,7 @@ PLAIN_PURPOSES = frozenset(
         "damage",
         "healing",
         "spell damage",
+        "spell scatter",
         "working magnitude",
     }
 )

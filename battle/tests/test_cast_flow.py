@@ -51,6 +51,7 @@ from battle.services import (
 from battle.turn_menu import borrowed_mana
 from common.test_helpers import BaseTestCase, FacesRoller
 
+from .cast_rows import cast_rows
 from .magic_fixtures import (
     BORROWING_RULES,
     CASTING_FAILURE,
@@ -127,8 +128,8 @@ class CasterMagicTest(SimpleTestCase):
         self.assertEqual(magic["pool_label"], "cast_stage.mana_pool")
         self.assertEqual(magic["pool"], 6)
         self.assertEqual(magic["max_pool"], 10)
-        self.assertEqual([spell["key"] for spell in magic["spells"]], WIZARD_SPELLS)
-        missile = magic["spells"][0]
+        self.assertEqual([spell["key"] for spell in cast_rows(magic)], WIZARD_SPELLS)
+        missile = cast_rows(magic)[0]
         self.assertEqual(missile["name"], "Fire Missile")
         self.assertEqual(missile["cost"], "cast_stage.mana_cost 1 Elemental")
         self.assertEqual(missile["target_id"], 2)
@@ -144,7 +145,7 @@ class CasterMagicTest(SimpleTestCase):
         )
         magic = caster_magic(state, 1)
         assert magic is not None
-        self.assertEqual([spell["key"] for spell in magic["spells"]], WIZARD_SPELLS)
+        self.assertEqual([spell["key"] for spell in cast_rows(magic)], WIZARD_SPELLS)
 
     def test_a_figure_who_knows_only_a_counter_has_no_stage(self):
         state = wizard_state(spells=["counter_1"], spell_skill_levels={"counter_1": 1})
@@ -167,7 +168,7 @@ class CasterMagicTest(SimpleTestCase):
         )
         magic = caster_magic(alone, 1)
         assert magic is not None
-        missile = magic["spells"][0]
+        missile = cast_rows(magic)[0]
         self.assertIsNone(missile["target_id"])
         self.assertFalse(missile["castable"])
         self.assertEqual(missile["reason"], "cast_stage.nothing_to_aim_at")
@@ -176,7 +177,7 @@ class CasterMagicTest(SimpleTestCase):
         magic = caster_magic(wizard_state(mana=2), 1)
         assert magic is not None
         bolt = next(
-            spell for spell in magic["spells"] if spell["key"] == "lightning_bolt"
+            spell for spell in cast_rows(magic) if spell["key"] == "lightning_bolt"
         )
         self.assertFalse(bolt["castable"])
         self.assertEqual(bolt["reason"], "cast_stage.mana_short 3 2")
@@ -184,14 +185,14 @@ class CasterMagicTest(SimpleTestCase):
     def test_a_continuing_spell_already_up_is_shown_as_up(self):
         magic = caster_magic(wizard_state(active_spells=["shield"]), 1)
         assert magic is not None
-        shield = next(spell for spell in magic["spells"] if spell["key"] == "shield")
+        shield = next(spell for spell in cast_rows(magic) if spell["key"] == "shield")
         self.assertFalse(shield["castable"])
         self.assertEqual(shield["reason"], "cast_stage.renews")
 
     def test_the_casting_chance_is_worded_per_spell(self):
         magic = caster_magic(wizard_state(), 1)
         assert magic is not None
-        by_key = {spell["key"]: spell for spell in magic["spells"]}
+        by_key = {spell["key"]: spell for spell in cast_rows(magic)}
         # 3d6 <= INT for the INT spells, <= WIS for Heal (a Mending spell),
         # already worded here because a classic cast rolls against neither
         # (#263) and the page must not phrase one profile's odds for both.
@@ -209,7 +210,7 @@ class CasterMagicTest(SimpleTestCase):
         with patch("battle.services.CASTING_DICE", "4d6"):
             magic = caster_magic(wizard_state(), 1)
         assert magic is not None
-        heal = next(spell for spell in magic["spells"] if spell["key"] == "heal")
+        heal = next(spell for spell in cast_rows(magic) if spell["key"] == "heal")
         self.assertIn(" 4d6 ", heal["note"])
 
     def test_a_hurt_off_balance_caster_is_shown_the_roll_it_makes(self):
@@ -223,7 +224,7 @@ class CasterMagicTest(SimpleTestCase):
         self.assertGreater(off_balance, 0)
         magic = caster_magic(state, 1)
         assert magic is not None
-        by_key = {spell["key"]: spell for spell in magic["spells"]}
+        by_key = {spell["key"]: spell for spell in cast_rows(magic)}
         # The note says why the chance dropped, in the engine's words for it.
         self.assertEqual(
             by_key["heal"]["note"],
@@ -250,7 +251,7 @@ class CasterMagicTest(SimpleTestCase):
             with self.subTest(words=words):
                 magic = caster_magic(state, 1)
                 assert magic is not None
-                heal = next(row for row in magic["spells"] if row["key"] == "heal")
+                heal = next(row for row in cast_rows(magic) if row["key"] == "heal")
                 self.assertEqual(
                     heal["note"],
                     chance_note(policy.three_d6_at_most(12 - taken), words),
@@ -263,7 +264,7 @@ class CasterMagicTest(SimpleTestCase):
         with seated_rules(replace(INVENTED_RULES, casting_failure=CASTING_FAILURE)):
             magic = caster_magic(wizard_state(), 1)
         assert magic is not None
-        by_key = {spell["key"]: spell for spell in magic["spells"]}
+        by_key = {spell["key"]: spell for spell in cast_rows(magic)}
         # INT 14 past the floor: 3d6 at most 11, not at most 14.
         self.assertEqual(
             by_key["fire_missile"]["note"],
@@ -291,7 +292,7 @@ class CasterMagicTest(SimpleTestCase):
         with seated_rules(replace(INVENTED_RULES, casting_failure=high_floor)):
             magic = caster_magic(wizard_state(), 1)
         assert magic is not None
-        heal = next(spell for spell in magic["spells"] if spell["key"] == "heal")
+        heal = next(spell for spell in cast_rows(magic) if spell["key"] == "heal")
         self.assertEqual(heal["note"], chance_note(policy.three_d6_at_most(12), "WIS"))
 
     def test_a_spell_at_two_foes_gets_a_row_each_nearest_first(self):
@@ -301,19 +302,18 @@ class CasterMagicTest(SimpleTestCase):
         magic = caster_magic(state, 1)
         assert magic is not None
         near = state.by_id(2)
-        missiles = [row for row in magic["spells"] if row["key"] == "fire_missile"]
+        missiles = [row for row in cast_rows(magic) if row["key"] == "fire_missile"]
         self.assertEqual([row["target_id"] for row in missiles], [2, 3])
         self.assertEqual(
-            [row["name"] for row in missiles],
-            [
-                f"cast_stage.row_at Fire Missile {near.name}",
-                f"cast_stage.row_at Fire Missile {far.name}",
-            ],
+            [row["target_name"] for row in missiles], [near.name, far.name]
         )
-        # A spell aimed at nobody keeps its one row and its own name.
-        shield = [row for row in magic["spells"] if row["key"] == "shield"]
+
+    def test_a_spell_on_the_caster_alone_has_one_row_that_names_nobody(self):
+        magic = caster_magic(wizard_state(spells=["blur"]), 1)
+        assert magic is not None
         self.assertEqual(
-            [(row["target_id"], row["name"]) for row in shield], [(None, "Shield")]
+            [(row["target_id"], row["target_name"]) for row in cast_rows(magic)],
+            [(None, "")],
         )
 
     def test_a_dead_or_missing_combatant_has_no_magic(self):
@@ -324,7 +324,7 @@ class CasterMagicTest(SimpleTestCase):
         magic = caster_magic(wizard_state(), 1)
         assert magic is not None
         self.assertEqual(
-            {spell["key"]: spell["channel"] for spell in magic["spells"]},
+            {spell["key"]: spell["channel"] for spell in cast_rows(magic)},
             {key: 2 * level for key, level in WIZARD_SPELL_LEVELS.items()},
         )
 
@@ -332,7 +332,7 @@ class CasterMagicTest(SimpleTestCase):
         with seated_rules(replace(INVENTED_RULES, channel=None)):
             magic = caster_magic(wizard_state(), 1)
         assert magic is not None
-        self.assertEqual({spell["channel"] for spell in magic["spells"]}, {None})
+        self.assertEqual({spell["channel"] for spell in cast_rows(magic)}, {None})
 
     def test_a_spell_past_the_channel_says_so(self):
         # Level 1 in Lightning Bolt: the invented Channel is 2, its cost 3.
@@ -344,7 +344,7 @@ class CasterMagicTest(SimpleTestCase):
         )
         assert magic is not None
         bolt = next(
-            spell for spell in magic["spells"] if spell["key"] == "lightning_bolt"
+            spell for spell in cast_rows(magic) if spell["key"] == "lightning_bolt"
         )
         self.assertFalse(bolt["castable"])
         self.assertEqual(bolt["reason"], "cast_stage.past_channel 3 2")
@@ -356,7 +356,7 @@ class CasterMagicTest(SimpleTestCase):
             magic = caster_magic(wizard_state(), 1)
         assert magic is not None
         self.assertEqual(
-            {spell["key"]: spell["channel"] for spell in magic["spells"]},
+            {spell["key"]: spell["channel"] for spell in cast_rows(magic)},
             {key: 2 * level for key, level in WIZARD_SPELL_LEVELS.items()},
         )
 
@@ -372,7 +372,7 @@ class CasterMagicTest(SimpleTestCase):
             )
         assert magic is not None
         bolt = next(
-            spell for spell in magic["spells"] if spell["key"] == "lightning_bolt"
+            spell for spell in cast_rows(magic) if spell["key"] == "lightning_bolt"
         )
         self.assertTrue(bolt["castable"])
         self.assertEqual(bolt["reason"], "")
@@ -394,7 +394,7 @@ class BorrowableSpellTest(SimpleTestCase):
     def row(self, state, key: str) -> dict:
         magic = caster_magic(state, 1)
         assert magic is not None
-        return next(spell for spell in magic["spells"] if spell["key"] == key)
+        return next(spell for spell in cast_rows(magic) if spell["key"] == key)
 
     def test_a_spell_short_of_mana_is_borrowable_with_its_shortfall(self):
         bolt = self.row(wizard_state(mana=1), "lightning_bolt")
@@ -486,12 +486,12 @@ def assert_stage_agrees_with_menu(test: SimpleTestCase, state: BattleState) -> N
     # candidate names, and what the stage must pair a row with (#263).
     shown = {
         (spell["key"], spell["target_id"])
-        for spell in magic["spells"]
+        for spell in cast_rows(magic)
         if spell["castable"]
     }
     borrowable = {
         (spell["key"], spell["target_id"]): spell["shortfall"]
-        for spell in magic["spells"]
+        for spell in cast_rows(magic)
         if spell["borrowable"]
     }
     # The menu as the decider builds it for a seated player, with the magic
@@ -747,7 +747,7 @@ class CastAtTheFarFoeTest(BaseTestCase):
         )
         magic = caster_magic(BattleState.from_dict(battle.state_json), seat.pk)
         assert magic is not None
-        rows = [row for row in magic["spells"] if row["key"] == "fire_missile"]
+        rows = [row for row in cast_rows(magic) if row["key"] == "fire_missile"]
         self.assertEqual(
             [row["target_id"] for row in rows], [self.near_id, self.far_id]
         )
@@ -818,7 +818,7 @@ class PendingPayloadCarriesMagicTest(BaseTestCase):
         self.assertEqual(pending["combatant_id"], seat.pk)
         magic = pending["magic"]
         self.assertIsNotNone(magic)
-        self.assertTrue(magic["spells"])
+        self.assertTrue(cast_rows(magic))
         self.assertEqual(magic["pool_label"], "cast_stage.mana_pool")
         self.assertEqual(magic["max_pool"], magic["pool"])
         # Beside the payload too, for a stage with none to read (#145 review).
@@ -888,27 +888,39 @@ class ClassicCasterMagicTest(SimpleTestCase):
     def test_a_spell_offered_at_two_foes_gets_a_row_each(self):
         magic = classic_caster_magic(classic_wizard_state(), 1)
         assert magic is not None
-        fists = [spell for spell in magic["spells"] if spell["key"] == "magic_fist"]
+        fists = [spell for spell in cast_rows(magic) if spell["key"] == "magic_fist"]
         self.assertEqual([row["target_id"] for row in fists], ["2", "3"])
         self.assertEqual(
-            [row["name"] for row in fists],
-            ["cast_stage.row_at Magic Fist Bram", "cast_stage.row_at Magic Fist Cyn"],
+            [(row["name"], row["target_name"]) for row in fists],
+            [("Magic Fist", "Bram"), ("Magic Fist", "Cyn")],
         )
 
-    def test_a_self_cast_names_no_target_in_its_row(self):
+    def test_a_self_cast_is_on_the_caster(self):
         magic = classic_caster_magic(classic_wizard_state(), 1)
         assert magic is not None
-        blur = next(spell for spell in magic["spells"] if spell["key"] == "blur")
+        blur = next(spell for spell in cast_rows(magic) if spell["key"] == "blur")
         self.assertEqual(blur["target_id"], "1")
-        self.assertEqual(blur["name"], "Blur")
+        self.assertEqual(blur["target_name"], "tarmar_menu.yourself")
         # No range to aim: a self-cast takes no distance penalty, so its
         # printed chance is the whole of it.
         self.assertNotIn("cast_stage.before_range", blur["note"])
 
+    def test_the_stage_groups_its_targets_and_aims_at_no_hex(self):
+        magic = classic_caster_magic(classic_wizard_state(), 1)
+        assert magic is not None
+        targets = {
+            cast["key"]: [one["target_name"] for one in cast["targets"]]
+            for cast in magic["casts"]
+        }
+        self.assertEqual(targets["magic_fist"], ["Bram", "Cyn"])
+        self.assertEqual(targets["blur"], ["tarmar_menu.yourself"])
+        self.assertIsNone(magic["aim"])
+        self.assertEqual({cast["area"] for cast in magic["casts"]}, {None})
+
     def test_a_cast_costs_st_and_says_what_it_rolls(self):
         magic = classic_caster_magic(classic_wizard_state(), 1)
         assert magic is not None
-        fist = next(spell for spell in magic["spells"] if spell["key"] == "magic_fist")
+        fist = next(spell for spell in cast_rows(magic) if spell["key"] == "magic_fist")
         # The kind in the stage's words, and ST, never mana.
         self.assertEqual(
             fist["cost"], "cast_stage.strength_cost cast_stage.missile_spell 3"
@@ -924,7 +936,7 @@ class ClassicCasterMagicTest(SimpleTestCase):
         # nobody, so it is listed and disabled rather than quietly dropped.
         magic = classic_caster_magic(classic_wizard_state(), 1)
         assert magic is not None
-        staff = next(spell for spell in magic["spells"] if spell["key"] == "staff")
+        staff = next(spell for spell in cast_rows(magic) if spell["key"] == "staff")
         self.assertFalse(staff["castable"])
         self.assertEqual(staff["reason"], "cast_stage.nothing_to_cast_at")
         self.assertIsNone(staff["target_id"])
@@ -938,9 +950,9 @@ class ClassicCasterMagicTest(SimpleTestCase):
         wizard.spells_known = [*wizard.spells_known, "spell_from_a_lost_age"]
         magic = classic_caster_magic(state, 1)
         assert magic is not None
-        self.assertTrue(magic["spells"])
+        self.assertTrue(cast_rows(magic))
         self.assertNotIn(
-            "spell_from_a_lost_age", {spell["key"] for spell in magic["spells"]}
+            "spell_from_a_lost_age", {spell["key"] for spell in cast_rows(magic)}
         )
 
     def test_a_wizard_that_cannot_cast_at_all_is_told_once_per_spell(self):
@@ -951,10 +963,10 @@ class ClassicCasterMagicTest(SimpleTestCase):
         state = raise_shield(classic_wizard_state())
         magic = classic_caster_magic(state, 1)
         assert magic is not None
-        self.assertTrue(magic["spells"])
-        self.assertTrue(all(not spell["castable"] for spell in magic["spells"]))
+        self.assertTrue(cast_rows(magic))
+        self.assertTrue(all(not spell["castable"] for spell in cast_rows(magic)))
         self.assertEqual(
-            {spell["reason"] for spell in magic["spells"]},
+            {spell["reason"] for spell in cast_rows(magic)},
             {"cannot cast with a shield ready"},
         )
 
@@ -997,7 +1009,7 @@ class CastStageWordsAreReadFromTheConfigurationTest(SimpleTestCase):
     def assert_configured(self, magic: dict | None) -> None:
         assert magic is not None
         self.assert_whole("pool_label", magic["pool_label"])
-        for row in magic["spells"]:
+        for row in cast_rows(magic):
             for field in ("cost", "note", "reason"):
                 with self.subTest(spell=row["key"], field=field):
                     if row[field]:
@@ -1038,7 +1050,7 @@ class ClassicCastableSetAgreesWithPolicyTest(SimpleTestCase):
         assert magic is not None
         shown = {
             (spell["key"], spell["target_id"])
-            for spell in magic["spells"]
+            for spell in cast_rows(magic)
             if spell["castable"]
         }
         wizard = next(one for one in state.figures if one.uid == "1")

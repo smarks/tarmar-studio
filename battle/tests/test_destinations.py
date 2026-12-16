@@ -101,7 +101,7 @@ class DestinationMenuTest(BaseTestCase):
             with self.subTest(key=key):
                 self.assertEqual(turn_menu.rules_letter(key), letter)
                 stored = turn_menu.menu_payload(Candidate(key, key.upper(), 0.0, ""))
-                (served,) = turn_menu.stored_menu([stored], lambda: (0, 0))
+                (served,) = turn_menu.stored_menu([stored], lambda: (0, 0), 1)
                 self.assertEqual(served[turn_menu.RULES_LETTER_KEY], letter)
                 # Served only: the stored entry, and so the menu's token and
                 # the decision the log records, hold the engine's option.
@@ -324,7 +324,16 @@ class PickedDestinationTest(BaseTestCase):
             "letter": move["letter"],
             "target_id": move.get("target_id"),
         }
-        for bad in ("x", [1], [1, "q"]):
+        picked = move["destinations"][0]
+        for bad in (
+            "x",
+            [1],
+            [1, "q"],
+            # Nothing is converted: each of these named a marked hex once
+            # rounded or read as a number.
+            [picked[0] + 0.5 if picked[0] >= 0 else picked[0] - 0.5, picked[1]],
+            [str(picked[0]), str(picked[1])],
+        ):
             with self.subTest(destination=bad):
                 response = self.post_json(url, {**body, "destination": bad})
                 self.assertEqual(response.status_code, 400)
