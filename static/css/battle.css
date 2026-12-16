@@ -922,7 +922,7 @@
    it, next to the board they move it on. A phone on its side at ordinary text
    has room for those lines by the button, until the browser's own bars take
    it. */
-@media (max-width: 15em), (max-width: 45em) and (max-height: 19em), (max-height: 12em) {
+@media (max-width: 15em), (max-height: 19em) {
     .battle-pinned .turn-footer:has(.turn-cast-room) {
         display: contents;
     }

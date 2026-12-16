@@ -4060,6 +4060,8 @@ describe('the menu is never out of reach (#359)', () => {
             expect(moved).toHaveBeenCalledWith(0, 89.6 - 60 + 12);
         } finally {
             moved.mockRestore();
+            // As above: this page still hears the next one's keyboard.
+            footer.style.position = '';
         }
     });
 
@@ -7321,6 +7323,40 @@ describe('aiming a spell (#365, #368)', () => {
         expect(warned()).toBe(true);
         clickHex(0, -2);
         expect(warned()).toBe(false);
+    });
+
+    test('the board does not move by part of a pixel while the menu above it changes', () => {
+        const { panel, arena, clickHex, line } = mountAiming();
+        // jsdom lays nothing out: the menu is as tall as its line is long,
+        // and the page scrolls by whole pixels, as a browser's does.
+        const LETTER = 0.3;
+        let scrolled = 0;
+        Object.defineProperty(document, 'scrollingElement', {
+            configurable: true,
+            value: {
+                get scrollTop() { return scrolled; },
+                set scrollTop(value) { scrolled = Math.round(value); },
+            },
+        });
+        arena.getBoundingClientRect = () => {
+            const top = 500 + (line() || '').length * LETTER - scrolled
+                + (parseFloat(arena.style.marginTop) || 0);
+            return { top, bottom: top + 300, height: 300 };
+        };
+        try {
+            openSpell(panel, 'Ball');
+            clickHex(0, -2);
+            const { top } = arena.getBoundingClientRect();
+            const menus = new Set([line().length]);
+            [[2, -2], [0, -1], [0, -2], [2, -2]].forEach(([q, r]) => {
+                clickHex(q, r);
+                menus.add(line().length);
+                expect(arena.getBoundingClientRect().top).toBeCloseTo(top, 6);
+            });
+            expect(menus.size).toBeGreaterThan(1);
+        } finally {
+            delete document.scrollingElement;
+        }
     });
 
     test('nothing is drawn off the board\'s edge', () => {

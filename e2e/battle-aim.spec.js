@@ -34,8 +34,12 @@ const { FONTS, expectFont, inFont, wearFont } = require('./fonts');
 const LAPTOP = { width: 1280, height: 720 };
 const PHONE = { width: 390, height: 844 };
 const PHONE_ON_ITS_SIDE = { width: 568, height: 320 };
-/** The same with the browser's own bars on the screen: too low for both. */
-const UNDER_THE_BROWSERS_BARS = { width: 568, height: 232 };
+/** The same and larger ones with the browser's own bars: too low for both. */
+const UNDER_THE_BROWSERS_BARS = [
+    { width: 932, height: 200 },
+    { width: 844, height: 250 },
+    { width: 568, height: 232 },
+];
 /** Names that take the line of whom a spell would strike onto more lines. */
 const LONG_NAMES = {
     friend: 'Bartholomew of the Three Bridges, Sworn to Wend',
@@ -385,9 +389,11 @@ test.describe('Aiming a spell from the board', () => {
             expect(await whollyOnScreen(confirm)).toBe(true);
 
             // Lower still, the choices come first, and the button stays.
-            await page.setViewportSize(UNDER_THE_BROWSERS_BARS);
-            await everyChoicePresses();
-            expect(await whollyOnScreen(confirm)).toBe(true);
+            for (const size of UNDER_THE_BROWSERS_BARS) {
+                await page.setViewportSize(size);
+                await everyChoicePresses();
+                expect(await whollyOnScreen(confirm)).toBe(true);
+            }
             await page.context().close();
         });
     }

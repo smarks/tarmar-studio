@@ -4669,8 +4669,15 @@ if (typeof module !== 'undefined' && module.exports) {
             pinnedHeight.hold();
             change();
             // Where the menu is above the board and not pinned, it may have
-            // changed its height.
-            scrollerOf(arena).scrollTop += arena.getBoundingClientRect().top - top;
+            // changed its height. Browsers scroll by whole pixels, and draw
+            // the board on whole pixels too: the part of one left over could
+            // show as one, so the board's own margin takes it. Never above 0,
+            // where it would be lost in the margin of the heading above.
+            arena.style.marginTop = '';
+            const moved = arena.getBoundingClientRect().top - top;
+            const scrolled = Math.floor(moved);
+            scrollerOf(arena).scrollTop += scrolled;
+            arena.style.marginTop = `${scrolled - moved}px`;
         }
 
         /**
