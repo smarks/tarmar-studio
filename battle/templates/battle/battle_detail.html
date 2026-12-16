@@ -442,9 +442,12 @@ is drawn from stored state, so the reload the post causes is the update.
 The way back to the action menu where it is not pinned (tarmar-studio #359).
 battle.js shows it while the battle waits on this viewer, or on a figure they
 may have the AI choose for, and what takes that choice is off the screen; it
-writes its words.
+writes its words. Once the battle is over it is the way to the result, for a
+player who has no Advance button to say so (#366), in the words of its status.
 {% endcomment %}
 <button type="button" id="menu-return"
+        data-{{ battle.STATUS_FINISHED }}="{{ control_words.battle_over }}"
+        data-{{ battle.STATUS_STALEMATE }}="{{ control_words.stalemate }}"
         class="battle-button battle-button-primary battle-menu-return" hidden></button>
 {% endif %}
 {% endblock %}

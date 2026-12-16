@@ -767,6 +767,13 @@
    (uncover): a scroll-padding would do it, but it also counts the block's own
    controls as covered, and then the page jumps at every press on the menu. */
 @media (width > 40em) and (height >= 37.5em) {
+    /* The browser holds a page still as it grows above the reader, and knows
+       nothing of the block: a menu arriving in it would cover the line they
+       were on. battle.js keeps their place instead (keepClearOfTheBlock). */
+    html:has(.may-pin),
+    html:has(.may-pin) body {
+        overflow-anchor: none;
+    }
     .may-pin {
         position: sticky;
         top: 0;
@@ -1227,7 +1234,7 @@
 /* The way back to a menu that has scrolled away (#359): it keeps to the
    window's bottom edge, and is there only while the battle waits on you, or
    on a figure you may have the AI choose for, and what takes the choice is
-   off the screen. */
+   off the screen, or the battle is over and who won is. */
 .battle-menu-return[hidden] {
     display: none;
 }

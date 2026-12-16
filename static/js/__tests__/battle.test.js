@@ -767,6 +767,53 @@ describe('holdReadersPlace', () => {
         expect(topOf(log, 'event-30')).toBe(reading);
     });
 
+    test('a reader down the log\'s own box is moved once, clear of the block, and then left', () => {
+        const log = laidOut(100);
+        const resize = pinned(20);
+        battle.insertTurns(log, [turnOfLines(1, 1, 30)]);
+        pageScroll = 50;
+        log.scrollTop = 11 * LINE;
+        expect(topOf(log, 'event-20')).toBe(50);
+        const change = (height, turn, first) => {
+            const keep = battle.holdReadersPlace(log);
+            aboveTheLog += height - document.querySelector(battle.PINNED_BLOCK)
+                .getBoundingClientRect().bottom;
+            resize(height);
+            battle.insertTurns(log, [turnOfLines(turn, first, 5)]);
+            keep();
+            return topOf(log, 'event-20');
+        };
+        // The block comes down over the line, and pushes the log clear of it.
+        expect(change(150, 2, 31)).toBe(180);
+        // It goes, and comes back, with the reader where they were left.
+        expect(change(20, 3, 36)).toBe(180);
+        expect(change(150, 4, 41)).toBe(180);
+        // Scrolled since, they are on what their screen now begins with: the
+        // line they were on before goes behind the block, and this one not.
+        log.scrollTop += 2 * LINE;
+        pageScroll += 20;
+        expect(topOf(log, 'event-18')).toBe(160);
+        expect(change(250, 5, 46)).toBeLessThan(250);
+        expect(topOf(log, 'event-18')).toBeGreaterThanOrEqual(250);
+    });
+
+    test.each([[50, 150], [0, 230]])(
+        'a reader at the log\'s top, the page scrolled %i, has it at %i as the block grows',
+        (scrolled, top) => {
+            const log = laidOut(100);
+            const resize = pinned(20);
+            battle.insertTurns(log, [turnOfLines(1, 1, 30)]);
+            pageScroll = scrolled;
+            const keep = battle.holdReadersPlace(log);
+            resize(150);
+            aboveTheLog += 130;
+            battle.insertTurns(log, [turnOfLines(2, 31, 5)]);
+            keep();
+            expect(log.scrollTop).toBe(0);
+            expect(log.getBoundingClientRect().top).toBe(top);
+        }
+    );
+
     test('a reader of the turn so far keeps their place in the saved turn', () => {
         const log = laidOut(100);
         const soFar = turnSoFarFragment('Turn 2 so far', Array(20).fill('line'), 2);
@@ -3293,15 +3340,16 @@ function mountPage(pending) {
  * @param {Object|null} pending
  * @param {{label: string, enabled: boolean, waiting_on: string}} [readout] -
  *     what the server wrote on the Advance button
- * @param {{isDm: boolean, status: string, result: string}} [page] - whether the
- *     viewer is a Game Master, the battle's status, and how it came out
+ * @param {{isDm: boolean, status: string, result: string, runs: boolean}} [page] -
+ *     whether the viewer is a Game Master, the battle's status, how it came
+ *     out, and whether the viewer runs it, and so has the Advance button
  * @returns {Object} the page's parts, `stand(top, bottom)` for where the
  *     panel is in the window, and `standAt(top, bottom)` for where the button
  *     that takes the choice is, the page having been scrolled there
  */
 function mountWaitingPage(pending, readout = {
     label: 'Waiting', enabled: false, waiting_on: pending ? pending.display_name : '',
-}, { isDm = false, status = 'Awaiting players', result = '' } = {}) {
+}, { isDm = false, status = 'Awaiting players', result = '', runs = true } = {}) {
     const resized = [];
     global.ResizeObserver = class {
         constructor(callback) { this.callback = callback; }
@@ -3310,8 +3358,8 @@ function mountWaitingPage(pending, readout = {
     };
     document.body.innerHTML = `
         <div id="battle-pinned" class="battle-pinned may-pin">
-            <button type="button" id="advance-turn" data-url="/tarmar/battles/1/advance/"
-                data-waiting-on="${readout.waiting_on}" ${readout.enabled ? '' : 'disabled'}>${readout.label}</button>
+            ${runs ? `<button type="button" id="advance-turn" data-url="/tarmar/battles/1/advance/"
+                data-waiting-on="${readout.waiting_on}" ${readout.enabled ? '' : 'disabled'}>${readout.label}</button>` : ''}
             <div id="turn-panel" hidden ${isDm ? 'data-is-dm="true"' : ''}
                  data-act-url="/tarmar/battles/1/act/"
                  data-state-url="/tarmar/battles/1/state/"></div>
@@ -3322,7 +3370,7 @@ function mountWaitingPage(pending, readout = {
         <div id="battle-roster"></div>
         <svg id="battle-arena"></svg>
         <div id="battle-log"></div>
-        <button type="button" id="menu-return" hidden></button>
+        <button type="button" id="menu-return" data-finished="Battle over" data-stalemate="Nobody won" hidden></button>
         <script id="battle-view" type="application/json">${JSON.stringify(sampleState([sampleCombatant()]))}</script>
         <script id="battle-seats" type="application/json">[]</script>
         <script id="battle-status-labels" type="application/json">${JSON.stringify(STATUS_CHOICES)}</script>
@@ -3415,6 +3463,26 @@ describe('the menu is never out of reach (#359)', () => {
         expect(result.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
         expect(document.activeElement).toBe(result);
         expect(global.fetch).not.toHaveBeenCalled();
+    });
+
+    test('a viewer with no Advance button is told the battle is over, and led to the result (#366)', () => {
+        const { menuReturn } = mountWaitingPage(null, undefined, {
+            status: 'Stalemate', result: '<p>Nobody wins.</p>', runs: false,
+        });
+        const result = document.getElementById('battle-result');
+        const stand = (top) => {
+            result.firstElementChild.getBoundingClientRect = () => ({ top, bottom: top + 20 });
+            result.getBoundingClientRect = () => ({ top, bottom: top + 40 });
+            window.dispatchEvent(new Event('scroll'));
+        };
+        stand(100);
+        expect(menuReturn.hidden).toBe(true);
+        stand(-60);
+        expect(menuReturn.hidden).toBe(false);
+        expect(menuReturn.textContent).toBe('Nobody won');
+        expect(menuReturn.title).toBe('turn_panel.to_result');
+        menuReturn.click();
+        expect(document.activeElement).toBe(result);
     });
 
     test('a battle over with no result to lead to leaves the button a statement', () => {

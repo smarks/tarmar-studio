@@ -14,9 +14,10 @@ const { LONG_NAME } = require('./battle-windows');
  * the turn's, and only the Runaway's beginning is written here, after an
  * initiative like any turn's: it ties the log's names to the figures.
  * @param {string} name - the battle's name
- * @param {{winnerPlayed?: boolean, linesBefore?: number, longNames?: boolean}} [fight]
+ * @param {{winnerPlayed?: boolean, player?: string, linesBefore?: number, longNames?: boolean}} [fight]
  *     ``winnerPlayed``: a person decides for the winner, so the turn that ends
- *     the fight first waits on them, the loser already down; ``linesBefore``:
+ *     the fight first waits on them, the loser already down; ``player``: the
+ *     account that person signs in with, not the Game Master's; ``linesBefore``:
  *     how many lines the log has from before the fight; ``longNames``: near
  *     the longest a figure may have
  * @returns {{battle: number, session: number, winner: string, loser: string,
@@ -24,7 +25,9 @@ const { LONG_NAME } = require('./battle-windows');
  *     The battle, a Games Master session it is the fight of, its figures, and
  *     the loser's gauges as their card will print them.
  */
-function seedRunawayEnding(name, { winnerPlayed = false, linesBefore = 0, longNames = false } = {}) {
+function seedRunawayEnding(name, {
+    winnerPlayed = false, player = '', linesBefore = 0, longNames = false,
+} = {}) {
     const surname = longNames ? ` ${LONG_NAME}` : '';
     const loserName = `Tamor Stonemead${surname}`;
     const winnerName = `Doris Coldwater${surname}`;
@@ -45,6 +48,9 @@ rename_combatant(battle.pk, loser.pk, loser_name)
 rename_combatant(battle.pk, winner.pk, winner_name)
 if ${winnerPlayed ? 'True' : 'False'}:
     set_combatant_control_mode(battle.pk, winner.pk, control.MANUAL)
+player = get_user_model().objects.filter(username=${JSON.stringify(player)}).first()
+if player:
+    battle.combatants.filter(pk=winner.pk).update(player=player)
 battle.refresh_from_db()
 state = battle.state_json
 entry = next(e for e in state["combatants"] if e["combatant_id"] == loser.pk)

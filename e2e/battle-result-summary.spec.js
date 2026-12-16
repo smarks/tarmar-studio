@@ -6,16 +6,20 @@
  * and takes none of the room the board and the log have.
  */
 
-const { test, expect, advanceTurn, untilAnswered, POSTS } = require('./fixtures');
+const {
+    test, expect, advanceTurn, loginAs, untilAnswered, POSTS, TEST_USER,
+} = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { battleWord } = require('./rulings');
 const { awaited, expectOver } = require('./battle-turn');
 const { WINDOWS } = require('./battle-windows');
-const { measurePinned, scrollToFoot, placeOf, expectKept } = require('./reading-place');
+const { A_PIXEL, measurePinned, scrollToFoot, placeOf, expectKept } = require('./reading-place');
 const { seedRunawayEnding } = require('./runaway-ending');
 
 /** How far under the pinned block the line being read stands, or near it. */
 const READ_AT = 60;
+/** The share of a thing on the screen that is all of it, for part pixels. */
+const WHOLE = 0.99;
 
 /** The result names the winner, and what put the loser down. */
 async function expectResult(page, { winner, loser, spell }) {
@@ -147,9 +151,56 @@ for (const size of [
             expect(await inSight()).toBe(false);
             await expectOver(page);
             await page.getByRole('button', { name: battleWord('control', 'battle_over') }).click();
-            await expect(result).toBeInViewport({ ratio: 1 });
+            await expect(result).toBeInViewport({ ratio: WHOLE });
             await expect(result).toBeFocused();
             const shown = await placeOf(page, 'battle-result');
             expect(shown.top).toBeGreaterThanOrEqual(shown.foot);
+        });
+}
+
+for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
+    test(`at ${size.width}x${size.height}, a player who does not run the battle is told it is over, and led to the result`,
+        async ({ adminPage, browser }) => {
+            const fight = seedRunawayEnding(uniqueName('Player told'), {
+                winnerPlayed: true, player: TEST_USER.username, linesBefore: 60,
+            });
+            await adminPage.goto(`/tarmar/battles/${fight.battle}/`);
+            await advanceTurn(adminPage);
+            const page = await (await browser.newContext()).newPage();
+            await loginAs(page, TEST_USER);
+            await measurePinned(page);
+            await page.setViewportSize(size);
+            await page.goto(`/tarmar/battles/${fight.battle}/`);
+            await expect(page.locator('#advance-turn')).toHaveCount(0);
+            await page.locator('#turn-panel .turn-option:not(:disabled)').first().click();
+
+            // Down the log as their own choice ends it.
+            const line = page.locator('#battle-log li.battle-event', { hasText: 'Line 30 from' });
+            await line.evaluate((item) => item.scrollIntoView({ block: 'center' }));
+            await scrollToFoot(line, 'top', READ_AT);
+            await untilAnswered(page, POSTS.act, () => (
+                page.locator('.turn-confirm').evaluate((button) => button.click())
+            ));
+            await expectResult(page, fight);
+            const wayBack = page.locator('#menu-return');
+            await expect(wayBack).toHaveText(battleWord('control', 'battle_over'));
+            await expect(wayBack).toHaveAttribute('title', battleWord('turn_panel', 'to_result'));
+            await expect(wayBack).toBeInViewport({ ratio: WHOLE });
+
+            await wayBack.click();
+            const result = page.locator('#battle-result');
+            await expect(result).toBeFocused();
+            await expect(result).toBeInViewport({ ratio: WHOLE });
+            const shown = await placeOf(page, 'battle-result');
+            expect(shown.top).toBeGreaterThanOrEqual(shown.foot - A_PIXEL);
+            await expect(wayBack).toBeHidden();
+
+            // And again after a reload, for as long as it is out of sight.
+            await page.reload();
+            await line.evaluate((item) => item.scrollIntoView({ block: 'center' }));
+            await expect(wayBack).toBeInViewport({ ratio: WHOLE });
+            await page.evaluate(() => window.scrollTo(0, 0));
+            await expect(wayBack).toBeHidden();
+            await page.context().close();
         });
 }
