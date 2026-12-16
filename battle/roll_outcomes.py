@@ -7,7 +7,9 @@ the roll succeeded for the figure that made it, red and bold where it failed
 A roll nobody wins or loses (damage, the fumble table, healing, a working's
 magnitude) is left plain. The lines that say what a blow, a grapple, a cast or
 a completed working came to are marked as their rolls are, so a reader who has
-switched the dice off still sees it.
+switched the dice off still sees it. A choice the board overtook before the
+figure could act on it, a blow with a weapon too long for hand-to-hand among
+them (#369), is marked as lost where its line says so.
 
 The outcome is read from the event's stored payload, never from its sentence:
 ``purpose`` says what the roll was for and ``outcome`` how it came out, as the
@@ -27,6 +29,8 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
+from tarmar_engine import actions
+
 from .models import BattleEvent
 from .true_magic_narration import WORKING
 from .wording import words
@@ -43,6 +47,9 @@ TOTAL_KEY = "total"
 ATTACK_ROLL_KEY = "attack_roll"
 CAST_SUCCEEDED_KEY = "success"
 ORDER_KEY = "order"
+#: On the line of a choice the engine refused as the figure acted, why: one of
+#: the values :data:`REFUSAL_WORDS` names.
+REFUSED_KEY = "stale_choice_refused"
 
 #: The purposes of the rolls this module names.
 ATTACK_PURPOSE = "attack"
@@ -92,6 +99,15 @@ GRAPPLE_VERBS: Mapping[str, str] = {
     "hit": "holds",
     "miss": "fails",
     "fumble": "fumbles",
+}
+
+#: For each reason the engine refuses a choice made before an enemy closed,
+#: the turn lost with it, the words of its line that say so.
+REFUSAL_WORDS: Mapping[str, str] = {
+    actions.REFUSED_WHILE_HELD: "cannot",
+    actions.REFUSED_WHILE_HOLDING: "cannot",
+    actions.REFUSED_SHOT_IN_HAND_TO_HAND: "cannot",
+    actions.REFUSED_LONG_WEAPON_IN_HAND_TO_HAND: "loses the attack",
 }
 
 #: The outcomes of a grapple that take hold.
@@ -162,6 +178,21 @@ def _grapple_outcome(event: BattleEvent, outcome: str) -> MarkedOutcome:
     return _split_at(event.message, places[0], verb, won)
 
 
+def _refusal_outcome(message: str, reason: str) -> MarkedOutcome | None:
+    """The line of a refused choice, split at the words that say it is lost.
+
+    The last place they stand is the one marked, since the figures' and the
+    weapon's names come before it. A line that holds none of them, or a reason
+    this module does not know, is plain: it says what happened in its own
+    words, and nothing is added to it.
+    """
+    words_of_loss = REFUSAL_WORDS.get(reason)
+    places = _places(message, words_of_loss) if words_of_loss else []
+    if not words_of_loss or not places:
+        return None
+    return _split_at(message, places[-1], words_of_loss, won=False)
+
+
 def _cast_outcome(message: str, payload: Mapping[str, object]) -> MarkedOutcome:
     """A cast's line, or a completed working's, split at its outcome.
 
@@ -190,7 +221,8 @@ def marked_outcome(event: BattleEvent) -> MarkedOutcome | None:
     A roll's line carries one, and so do the lines that say what came of it
     and stay on screen while the dice are hidden: what a blow did ("Wulf
     attacks Sara with Saber ...: hit"), what a grapple did ("Wulf fails to
-    grapple Sara"), and how a cast or a completed working came out.
+    grapple Sara"), and how a cast or a completed working came out. So does the
+    line of a choice refused as the figure acted ("loses the attack chosen").
 
     Args:
         event: The event, saved or not.
@@ -200,6 +232,8 @@ def marked_outcome(event: BattleEvent) -> MarkedOutcome | None:
         outcome, or the roll is one nobody wins or loses.
     """
     payload = event.payload or {}
+    if payload.get(REFUSED_KEY):
+        return _refusal_outcome(event.message, payload[REFUSED_KEY])
     if (
         event.event_type == BattleEvent.ACTION
         and payload.get(CAST_SUCCEEDED_KEY) is not None

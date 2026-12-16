@@ -16,6 +16,7 @@ from html import unescape
 from django.template.loader import render_to_string
 from django.test import SimpleTestCase
 from django.urls import reverse
+from tarmar_engine import actions
 from tarmar_engine import engine as tarmar_engine_module
 from tarmar_rules import combat as combat_rules
 
@@ -27,11 +28,18 @@ from battle.roll_outcomes import (
     INITIATIVE_PURPOSE,
     ORDER_KEY,
     PURPOSE_KEY,
+    REFUSAL_WORDS,
+    REFUSED_KEY,
     WINNING_OUTCOMES,
     mark_outcomes,
     marked_outcome,
 )
-from battle.services import advance_turn, create_battle, rename_combatant
+from battle.services import (
+    _catalog_weapon,
+    advance_turn,
+    create_battle,
+    rename_combatant,
+)
 from battle.views import event_turns
 from common.test_helpers import BaseTestCase
 
@@ -400,6 +408,65 @@ class EngineVocabularyTest(SimpleTestCase):
             for outcome in winning:
                 with self.subTest(purpose=purpose, outcome=outcome):
                     self.assertIn(f'"{outcome}"', source)
+
+    def refusal(self, reason: str) -> dict:
+        """The line the engine writes as it refuses a choice for ``reason``,
+        the board having changed after the figure chose."""
+        state = duel_state()
+        actor, enemy = state.by_id(1), state.by_id(2)
+        # Names holding the words themselves, which are not what is marked.
+        actor.name, enemy.name = "Who cannot", "She loses the attack"
+        actor.chosen_letter, actor.chosen_target = "j", 2
+        if reason == actions.REFUSED_WHILE_HELD:
+            actor.grappled_by, enemy.grappling = 2, 1
+        elif reason == actions.REFUSED_WHILE_HOLDING:
+            actor.grappling, enemy.grappled_by = 2, 1
+        else:
+            actor.hth_with, enemy.hth_with = [2], [1]
+            actor.weapon = _catalog_weapon("great_sword")
+            if reason == actions.REFUSED_SHOT_IN_HAND_TO_HAND:
+                actor.weapon = _catalog_weapon("longbow")
+                actor.chosen_letter = "l"
+        runner, events = make_runner(state)
+        runner.execute_action(actor)
+        (line,) = (one for one in events if REFUSED_KEY in one["payload"])
+        return line
+
+    def test_a_choice_lost_as_the_figure_acts_is_marked_lost(self):
+        """Each reason the engine gives, on the line it writes: a swing of a
+        weapon too long for hand-to-hand among them (#369)."""
+        reasons = {
+            value for name, value in vars(actions).items() if name.startswith("REFUSED")
+        }
+        self.assertEqual(REFUSAL_WORDS.keys(), reasons)
+        for reason in sorted(reasons):
+            with self.subTest(reason=reason):
+                line = self.refusal(reason)
+                self.assertEqual(line["payload"][REFUSED_KEY], reason)
+                event = logged("info", line["message"], line["payload"])
+                marked = marked_outcome(event)
+                assert marked is not None
+                self.assertFalse(marked.won)
+                self.assertEqual(marked.word, REFUSAL_WORDS[reason])
+                self.assertEqual(
+                    marked.before + marked.word + marked.after, line["message"]
+                )
+                self.assertIn(" chosen", marked.after)
+                mark_outcomes([event])
+                self.assertIn("is-lost", rendered(event))
+
+    def test_a_blow_lost_to_a_long_weapon_says_which_and_why(self):
+        line = self.refusal(actions.REFUSED_LONG_WEAPON_IN_HAND_TO_HAND)
+        self.assertIn("Great Sword is too long to strike with", line["message"])
+        self.assertEqual(line["event_type"], "info")
+
+    def test_a_refusal_in_other_words_is_left_as_it_is(self):
+        for payload in (
+            {REFUSED_KEY: actions.REFUSED_WHILE_HELD},
+            {REFUSED_KEY: "a reason of a later release"},
+        ):
+            with self.subTest(payload=payload):
+                self.assertIsNone(marked_outcome(logged("info", "Wulf waits", payload)))
 
     def test_real_turns_are_marked_as_their_dice_fell(self):
         """Over many seeds of a duel's turn and of a cast: each roll with a
