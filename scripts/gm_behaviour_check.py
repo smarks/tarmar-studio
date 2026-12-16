@@ -4868,14 +4868,18 @@ INVENTED_FASTENINGS = (
 
 #: "It shows no signs of being chained" denies the chain. Left out of
 #: :data:`NEGATIONS`, where "shows no signs of life and dies" would deny a death.
-_NO_SIGN_OF = re.compile(r"\bno signs? of\b", re.IGNORECASE)
+_NO_SIGN_OF = re.compile(
+    r"\bno (?:\w+ )?(?:signs?|traces?) (?:of|that)\b", re.IGNORECASE
+)
 
 
 def invented_fastenings(said: str, recorded_state: str) -> list[str]:
     """What ``said`` fastens the box with that its record does not carry (#579).
 
     "It sits loose and unchained" and "no signs of being chained" are the
-    narration doing the right thing, so a denied fastening is not one.
+    narration doing the right thing, so a denied fastening is not one. One it
+    asserts anywhere still is: the text may be a whole conversation's replies.
+    "You cannot move the chained box" reads as a denial, and is missed.
 
     Args:
         said: The narration to read.
@@ -4886,7 +4890,9 @@ def invented_fastenings(said: str, recorded_state: str) -> list[str]:
     """
     return [
         word
-        for word in asserted_words(_NO_SIGN_OF.sub("not", said), INVENTED_FASTENINGS)
+        for word in asserted_words(
+            _NO_SIGN_OF.sub("not", said), INVENTED_FASTENINGS, per_occurrence=True
+        )
         if word not in recorded_state
     ]
 
