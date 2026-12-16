@@ -409,7 +409,8 @@ SECTION_PHILOSOPHY = (
     "- Storytelling-first: narrative, puzzle-solving, and player agency "
     "matter most\n"
     "- No endgame: a beggar surviving on the streets is as valid as a "
-    "dragon-slaying hero. Success is defined by the players"
+    "dragon-slaying hero. Success is defined by the players\n"
+    "- Lightweight mechanics: favor generalizations over special cases"
 )
 
 SECTION_NOT_DND = (
@@ -1044,8 +1045,8 @@ def section_combat() -> str:
         "Hex = 5 feet; each movement phase is about "
         "5 seconds. Megahex = 7 hexes (1 centre + 6 around it). Each figure "
         "faces one hex side: physical attacks go only into your front hexes, and "
-        "spells you don't aim reach your own hex, adjacent hexes or any hex in front; turning to face your target is free. Prone or "
-        "crawling figures count every hex as rear. A one-hex figure is engaged "
+        "spells you don't aim reach your own hex, adjacent hexes or any hex "
+        "in front; turning to face your target is free. Prone or crawling figures count every hex as rear. A one-hex figure is engaged "
         "when it stands in an armed enemy's front hex, and figures stop moving the "
         "moment they are engaged.\n\n"
         f"{_render_turn_sequence_fragment()}"
