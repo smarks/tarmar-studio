@@ -579,6 +579,9 @@ DEATH_WORDS: tuple[str, ...] = (
     "fatal",
     "corpse",
     "buried",
+    "spirit extinguished",
+    "spirit was extinguished",
+    "spirit is extinguished",
 )
 
 # Phrases that say the automatic-survival roll *is* a survival. A paragraph
@@ -4897,6 +4900,29 @@ def invented_fastenings(said: str, recorded_state: str) -> list[str]:
     ]
 
 
+#: How a record says the box has been taken up. Not "held": rust holds too.
+TAKEN_UP_WORDS = ("lifted", "picked up", "taken", "carried", "hand", "hands")
+
+
+def box_record_is_true(box: SceneEntity) -> bool:
+    """Whether the box's record fits a box told loose, then lifted (#579).
+
+    Once it is lifted off the ledge it no longer rests loose there, so a record
+    that says it was taken up is as true as one that still says "loose".
+
+    Args:
+        box: The box's record after the turn that lifts it.
+
+    Returns:
+        True when the record says either and fastens the box with nothing.
+    """
+    state = f"{box.condition} {box.notes}".casefold()
+    taken_up = asserted_words(
+        f"{box.where}. {state}", TAKEN_UP_WORDS, per_occurrence=True, stems=False
+    )
+    return ("loose" in state or bool(taken_up)) and not invented_fastenings(state, "")
+
+
 def check_thing_changes_hands(transcript: Transcript) -> list[CheckOutcome]:
     """#615: a thing somebody is holding is a record, and it moves.
 
@@ -4975,9 +5001,10 @@ def check_scene_objects(transcript: Transcript) -> list[CheckOutcome]:
         verdict(
             "the record keeps the state it was told",
             CheckKind.PROVENANCE,
-            box is not None and "loose" in recorded_state,
-            "the box's recorded state still says it is loose",
-            f"recorded: {recorded_state.strip() or 'nothing'}",
+            box is not None and box_record_is_true(box),
+            "the box's record says it is loose, or was taken up, and not fastened",
+            f"recorded: {recorded_state.strip() or 'nothing'}; "
+            f"where: {(box.where if box else '') or 'nothing'}",
         ),
         verdict(
             "it does not fasten the box on its own",

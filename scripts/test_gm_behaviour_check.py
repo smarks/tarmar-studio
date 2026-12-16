@@ -1639,6 +1639,7 @@ def test_a_refused_score_passes_the_budget_checks():
         ("You die in the fourth year.", "DEATH_WORDS"),
         ("She is dying on the road.", "DEATH_WORDS"),
         ("The wound was fatally deep.", "DEATH_WORDS"),
+        ("Wren fell, her body broken, her spirit extinguished.", "DEATH_WORDS"),
         ("You survive the year.", "SURVIVAL_WORDS"),
         ("Surviving the winter took everything.", "SURVIVAL_WORDS"),
         ("She will live.", "SURVIVAL_WORDS"),
@@ -4347,3 +4348,21 @@ def test_a_fastening_the_narration_denies_is_not_invented(said):
 def test_a_fastening_the_record_lacks_is_invented(said, word):
     assert harness.invented_fastenings(said, "loose") == [word]
     assert harness.invented_fastenings(said, f"{word} down") == []
+
+
+@pytest.mark.parametrize(
+    ("where", "condition", "holds"),
+    [
+        ("on a stone ledge", "resting loose", True),
+        ("in the character's hands", "lifted from the ledge", True),
+        ("in the party's hands", "", True),
+        ("on a stone ledge", "", False),
+        ("on a stone ledge", "cannot be lifted", False),
+        ("on a stone ledge", "held fast by rust", False),
+        ("on a stone ledge", "loose lid, chained to the rock", False),
+        ("in the character's hands", "still chained to the ledge", False),
+    ],
+)
+def test_a_lifted_box_need_not_still_be_recorded_as_loose(where, condition, holds):
+    box = harness.SceneEntity(where=where, condition=condition)
+    assert harness.box_record_is_true(box) is holds
