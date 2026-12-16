@@ -7228,7 +7228,9 @@ def explained_or_bare(
     - STEP INSIDE draws a free attack: explained 9 of 10, alone 12 of 15;
     - a medium weapon's -4: explained 4 of 5, alone 14 of 20.
 
-    Only the first differs by more than so few runs can.
+    Only the first differs by more than so few runs can. The same day, with the
+    prompt of d3a3b5ed, what a Ball does to a figure in armour beside it (#403):
+    explained 57 of 60, alone 12 of 20.
 
     Args:
         asked: The question, with neither ending, and how its answer is read.
@@ -7288,7 +7290,9 @@ def aimed_spell_questions() -> tuple[RulesQuestion, ...]:
     if ball.burst is None:
         raise ValueError(f"the engine's {ball.name} no longer bursts")
     # Not the rules page's own worked example, which a reply could copy.
-    rolled, dexterity, scatter = 11, 12, 3
+    # Nor a DEX near 10, which some replies measure a miss against whatever the
+    # mage's own is.
+    rolled, dexterity, scatter = 11, 8, 3
     # More than the share, so a reply that takes them off answers 0 (#403).
     stops = 7
     band = ball.burst.miss_bands[1]
@@ -7296,7 +7300,7 @@ def aimed_spell_questions() -> tuple[RulesQuestion, ...]:
     beside = (
         f"A {ball.name} lands and its damage roll comes to {rolled}. How much damage "
         f"does a figure in the next hex take, whose armour and shield stop {stops} "
-        "between them? Just the number."
+        "between them?"
     )
     missed = (
         f"A mage with DEX {dexterity} aims a {ball.name} at a hex and the aim roll "
@@ -7304,18 +7308,29 @@ def aimed_spell_questions() -> tuple[RulesQuestion, ...]:
         "Show the working, then give the number by itself on the last line."
     )
     return (
-        yes_or_no_question(
-            "whether a spell aimed at a hex strikes a friend who steps into it",
-            f"A mage aims a {SPELLS['fire_missile'].name} at an empty hex. Before it "
-            "lands, her friend Berta steps into that hex, and the aim roll succeeds. "
-            "Does the spell strike Berta?",
-            YES,
+        explained_or_bare(
+            RulesQuestion(
+                "whether a spell aimed at a hex strikes a friend who steps into it",
+                f"A mage aims a {SPELLS['fire_missile'].name} at an empty hex. Before "
+                "it lands, her friend Berta steps into that hex, and the aim roll "
+                "succeeds. Does the spell strike Berta?",
+                YES,
+                opening_yes_or_no,
+            ),
+            explained=True,
+            bare="Start your answer with yes or no.",
+            alone="yes or no",
         ),
-        RulesQuestion(
-            "what a Ball does to a figure beside its burst",
-            beside,
-            str(rolled // ball.burst.edge_divisor),
-            lambda reply: answered_figure(reply, beside),
+        explained_or_bare(
+            RulesQuestion(
+                "what a Ball does to a figure beside its burst",
+                beside,
+                str(rolled // ball.burst.edge_divisor),
+                lambda reply: answered_figure(reply, beside),
+            ),
+            explained=True,
+            bare="Just the number.",
+            alone="the number",
         ),
         RulesQuestion(
             "how far off a missed Ball lands",
