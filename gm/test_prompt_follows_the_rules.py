@@ -130,7 +130,7 @@ DEFAULT_SECTION_HASHES: dict[Callable[[], str], str] = {
         "3597341f310fc1eac85daef42bc90064556040b5f41f5fe406155699cb91c5c8"
     ),
     engine.section_combat: (
-        "bbb12d6c7c93e4ccf03acf127b07c40fc89003a5392af0b3db0bb99b195857e8"
+        "cd74e8f32938652d202cfcb6cc9b9cb2c54c2a2b891c0a0866624e5cac7078c5"
     ),
     engine.section_equipment: (
         "470a42856d6c35e32d9f560c1f2014736dd44079e99e187e8c19ef2a5fe4d987"
@@ -547,6 +547,9 @@ class DefaultCanonTextTest(SimpleTestCase):
             "A figure may enter it if the enemy has a back to the wall",
             "such as a bow), as its action and with no attack, keeping its weapon: "
             "the enemy makes a free attack first",
+            "the enemy makes a free attack first (one a turn), unless down, held, in "
+            "hand-to-hand already or not facing it; if it does any damage, the "
+            "figure stays outside.\nIn hand-to-hand a weapon's length decides. ",
             "Short, or bare hands: +4 to hit. Medium: −4 to hit, and the figure "
             "keeps it. Long: it can't strike anyone or parry. A figure holding a "
             "medium or long weapon drops it, free, the same turn, to enter or "
@@ -567,7 +570,8 @@ class DefaultCanonTextTest(SimpleTestCase):
             "help. These and True Magic workings go at a figure, never at a hex.",
             "A Missile or Bolt that misses strikes nobody.",
             "if the friend has died or moved away by then, the action is lost but no "
-            "mana is spent. If the caster falls, a Shield on a friend ends at once, "
+            "mana is spent. If the caster falls unconscious or dies, "
+            "a Shield on a friend ends at once, "
             "even in the middle of a turn. Heal: 1d6 Fatigue, and 1 Body too on a casting roll that "
             "is strong or better.",
             "Casting in hand-to-hand drops a weapon too",
