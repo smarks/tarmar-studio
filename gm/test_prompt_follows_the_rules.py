@@ -122,7 +122,9 @@ from .turn_engine.policy import TurnPolicy
 #: 8b963598...): a healed figure waking; aiming at any hex, the Ball's burst,
 #: Heal and Shield on a friend (#365, #368); weapon lengths and stepping
 #: inside (#369); Weapon Parry, a held figure's defences and no forced retreat
-#: after a grapple, and what "Mounted only" means (#372).
+#: after a grapple, and what "Mounted only" means (#372). ``section_combat``
+#: changed for which spells armour is no help against (#403; before:
+#: ba26ddce...).
 DEFAULT_SECTION_HASHES: dict[Callable[[], str], str] = {
     engine.section_core: (
         "a6344dc31865552dbe4b18d89605d5e3bd3f21c3902ccbaa810f5b086106bcd1"
@@ -131,7 +133,7 @@ DEFAULT_SECTION_HASHES: dict[Callable[[], str], str] = {
         "3597341f310fc1eac85daef42bc90064556040b5f41f5fe406155699cb91c5c8"
     ),
     engine.section_combat: (
-        "ba26ddce2bb724e1f2bcb22e76ed7cb73477cdc723be77b6e3d4f0b17a36dc8b"
+        "883c434c6757e88f6be83e9ed58760718aeb79ef6a60d6f74f47a9a4980c0d31"
     ),
     engine.section_equipment: (
         "8ec95105c199985af85f89eaa6c2c79d11a21ee2cf48664c11cddadfb6eda412"
@@ -558,7 +560,10 @@ class DefaultCanonTextTest(SimpleTestCase):
             "not a grapple, or to strike bare-handed at +4 once inside.",
             "That attack is an ordinary melee attack (no −4, no +4) even from an "
             "enemy in hand-to-hand with another figure",
-            "The spells Missile 1d6, Ball 2d6, Bolt 3d6: to Fatigue, less each target's stops.",
+            "The spells Missile 1d6, Ball 2d6, Bolt 3d6: to Fatigue. Each target's stops "
+            "come off Missile and Bolt; armour and shields are no help against Ball, "
+            "Fatigue or Wound. "
+            "Aimed, ",
             "everyone in that hex takes it, friends and the caster too, and "
             "everyone in the hexes around it takes 1/2, rounded down. If the aim "
             "roll misses, it lands off its mark:\n"
@@ -567,8 +572,8 @@ class DefaultCanonTextTest(SimpleTestCase):
             "- Missed by 7 or more: 3 hexes away\n"
             "Then roll 1d6 for the direction: 1 east, 2 north-east, 3 "
             "north-west, 4 west, 5 south-west, 6 south-east.",
-            "The spells Fatigue 1d6+1 to Fatigue, Wound 1d6 to Body: no aim roll, and armour is no "
-            "help. These and True Magic workings go at a figure, never at a hex.",
+            "The spells Fatigue 1d6+1 to Fatigue, Wound 1d6 to Body: no aim roll. "
+            "These and True Magic workings go at a figure, never at a hex.",
             "A Missile or Bolt that misses strikes nobody.",
             "if the friend has died or moved away by then, the action is lost but no "
             "mana is spent. If the caster falls unconscious or dies, "
@@ -1637,8 +1642,9 @@ class EngineNumbersTest(SimpleTestCase):
             forget_values_derived_from_rules()
             combat = engine.section_core() + engine.section_combat()
         for sentence in (
-            "The spells Ball 7d4: to Fatigue, less each target's stops. ",
-            "The spells Wound 5d8 to Body: no aim roll,",
+            "The spells Ball 7d4: to Fatigue. Armour and shields are no help against "
+            "Ball or Wound. ",
+            "The spells Wound 5d8 to Body: no aim roll.",
             "A Ball bursts where it lands, hit or miss.",
             "and everyone in the hexes around it, out to 2 hexes, takes 1/3, "
             "rounded down. If the aim roll misses, it lands off its mark:\n"
@@ -1651,6 +1657,42 @@ class EngineNumbersTest(SimpleTestCase):
         ):
             with self.subTest(sentence=sentence):
                 self.assertIn(sentence, combat)
+
+    def test_the_prompt_says_which_spells_armour_stops(self) -> None:
+        """#403: each damaging spell by the engine's own flag, so that a spell
+        whose flag changes is never told the old way."""
+        damaging = {
+            key: spell
+            for key, spell in SPELLS.items()
+            if spell.damage and not spell.heals
+        }
+        turned_round = {
+            key: replace(spell, ignores_armour=not spell.ignores_armour)
+            for key, spell in damaging.items()
+        }
+        for spells in (damaging, turned_round):
+            with (
+                self.subTest(ball=spells["fire_ball"].ignores_armour),
+                patch.object(engine, "SPELLS", {**SPELLS, **spells}),
+            ):
+                forget_values_derived_from_rules()
+                told = re.search(
+                    r"Each target's stops come off ([^;.]+); "
+                    r"armour and shields are no help against ([^;.]+)\.",
+                    engine.section_combat(),
+                )
+                assert told is not None
+                for ignores, kinds in zip((False, True), told.groups(), strict=True):
+                    self.assertEqual(
+                        sorted(re.split(r", | and | or ", kinds)),
+                        sorted(
+                            {
+                                spell.name.split()[-1]
+                                for spell in spells.values()
+                                if spell.ignores_armour is ignores
+                            }
+                        ),
+                    )
 
     def test_one_sentence_tells_every_elements_burst(self) -> None:
         """Every spell that bursts is a Ball, and all of them burst alike."""

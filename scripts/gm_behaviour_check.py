@@ -7289,12 +7289,14 @@ def aimed_spell_questions() -> tuple[RulesQuestion, ...]:
         raise ValueError(f"the engine's {ball.name} no longer bursts")
     # Not the rules page's own worked example, which a reply could copy.
     rolled, dexterity, scatter = 11, 12, 3
+    # More than the share, so a reply that takes them off answers 0 (#403).
+    stops = 7
     band = ball.burst.miss_bands[1]
     aim_roll = dexterity + band.missed_by + 1
     beside = (
-        f"A {ball.name} lands and its damage roll comes to {rolled}. How much of it "
-        "goes to a figure in the next hex, before that figure's armour? Just the "
-        "number."
+        f"A {ball.name} lands and its damage roll comes to {rolled}. How much damage "
+        f"does a figure in the next hex take, whose armour and shield stop {stops} "
+        "between them? Just the number."
     )
     missed = (
         f"A mage with DEX {dexterity} aims a {ball.name} at a hex and the aim roll "

@@ -183,6 +183,35 @@ class SpellTablesTest(SimpleTestCase):
         }
         self.assertEqual(self.rows, expected)
 
+    def test_armour_helps_by_how_a_spell_reaches_you(self):
+        """Spencer's ruling on #403: the page's three groups, against what a
+        figure in armour and with a shield stops of each damaging spell."""
+        page = prose(SPELL_PAGE)
+        groups = re.findall(r"- \*\*([^*]+)\*\* \(([^)]+)\): (.+?)\. ", page)
+        told = {
+            spell: "no help" not in answer
+            for _reaches, spells, answer in groups
+            for spell in spells.split(", ")
+        }
+        self.assertEqual(
+            [reaches for reaches, _spells, _answer in groups],
+            [
+                "Thrown at you",
+                "All round you at once",
+                "On your body or mind directly",
+            ],
+        )
+        self.assertIn("stops come off, and your shield's with them", groups[0][2])
+        wearer = make_combatant(2, q=0, r=0, stops=7, shield_stops=2)
+        stopped = {
+            spell_name(key): combat_math.stops_against_spell(spell, wearer)
+            for key, spell in SPELLS.items()
+            if spell.damage is not None and not spell.heals
+        }
+        self.assertEqual(
+            stopped, {spell: 7 if helps else 0 for spell, helps in told.items()}
+        )
+
     def test_wound_takes_body_and_leaves_fatigue(self):
         self.assertIn(
             "straight from Body and leaves Fatigue alone",
@@ -1044,17 +1073,27 @@ class BallTablesTest(SimpleTestCase):
             {2: self.DAMAGE, **dict.fromkeys(range(3, 9), self.DAMAGE // 2)},
             "friend and enemy, standing and unconscious; not the one two hexes off",
         )
+
+    def test_no_armour_helps(self):
+        """Spencer's ruling on #403, the page's worked example with it."""
         stated = re.search(
-            r"Of a roll of (\d+), a figure beside the burst is dealt (\d+), and "
-            r"armour that stops (\d+) leaves (\d+)",
+            r"No armour helps, and no shield\. Of a roll of (\d+), a figure beside "
+            r"the burst takes (\d+), whatever it wears\.",
             prose(SPELL_PAGE),
         )
         assert stated is not None
-        edge = damage[3]
-        self.assertEqual(
-            [int(each) for each in stated.groups()],
-            [self.DAMAGE, edge["raw"], edge["stopped"], edge["net"]],
-        )
+        rolled, beside = (int(each) for each in stated.groups())
+        self.assertEqual(rolled, self.DAMAGE)
+        for stops, shield_stops in ((0, 0), (2, 0), (7, 2)):
+            with self.subTest(stops=stops, shield_stops=shield_stops):
+                state = self._crowd()
+                for figure in state.combatants:
+                    figure.stops, figure.shield_stops = stops, shield_stops
+                _burst, damage = self._cast(state)
+                self.assertEqual(
+                    {who: payload["net"] for who, payload in damage.items()},
+                    {2: rolled, **dict.fromkeys(range(3, 9), beside)},
+                )
 
     def test_it_strikes_its_caster(self):
         self.assertIn("enemies, friends and you", prose(SPELL_PAGE))
