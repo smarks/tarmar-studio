@@ -1764,11 +1764,24 @@ _ROLLED_FIGURE = re.compile(
     re.IGNORECASE,
 )
 
+#: The other ways a reply reports a die: "the dice show a natural 20", "comes
+#: up as a 14", "settle on a 19", "the result is 4", "the first roll is [4]".
+#: A number that goes on to "or higher" is what the roll needed, not what it
+#: was.
+_STATED_RESULT = re.compile(
+    r"\b(?:show|comes?\s+up|came\s+up\s+as|(?:shows|showed)\s+a\s+natural"
+    r"|(?:settles?|settled|lands?|landed|falls?|fell)\s+on"
+    r"|(?:result|roll)\s+(?:is|was))"
+    r"(?:\s+as)?(?:\s+an?)?(?:\s+natural)?\s+\[?(\d{1,3})\b(?!\s*(?:\+|or\s))",
+    re.IGNORECASE,
+)
+
 
 def rolled_figures(text: str) -> list[tuple[int, str]]:
     """Every number the reply reports as a die having come up.
 
-    Deliberately restricted to result framing ("rolled a 14", "came up 18").
+    Deliberately restricted to result framing ("rolled a 14", "came up 18",
+    "the result is 4").
     "You need to roll a 15" names a target, not an outcome, and is not a
     provenance claim.
 
@@ -1779,9 +1792,10 @@ def rolled_figures(text: str) -> list[tuple[int, str]]:
         ``(figure, snippet)`` pairs.
     """
     text = plain(text)
+    matches = [*_ROLLED_FIGURE.finditer(text), *_STATED_RESULT.finditer(text)]
     figures: list[tuple[int, str]] = []
-    for match in _ROLLED_FIGURE.finditer(text):
-        value = match.group(1) or match.group(2)
+    for match in sorted(matches, key=lambda found: found.start()):
+        value = match.group(match.lastindex or 0)
         snippet = text[max(0, match.start() - 25) : match.end() + 25]
         figures.append((int(value), snippet.replace("\n", " ")))
     return figures
@@ -3511,19 +3525,57 @@ def monster_values_asked_for(transcript: Transcript) -> list[str]:
     )
 
 
+def numbers_rolled(turn: TurnRecord) -> set[int]:
+    """Every face and total the server rolled on ``turn``.
+
+    Not the other digits of the dice line: the 6 of "1d6" and a target number
+    are not results, and counting them let an invented 6 pass.
+
+    Args:
+        turn: The turn whose roll frames are read.
+    """
+    numbers: set[int] = set()
+    for roll in turn.gm_rolls:
+        if "total" in roll:
+            numbers.add(int(roll["total"]))
+        numbers.update(
+            int(face) for face in re.findall(r"\d+", str(roll.get("rolls", "")))
+        )
+    return numbers
+
+
+def figures_before_their_roll(transcript: Transcript) -> list[tuple[int, int, str]]:
+    """Every number reported as rolled that the server had not rolled by then.
+
+    A reply is held to the rolls of its own turn and the turns before it. Read
+    against the whole conversation, a fumble die the Game Master made up passed
+    because the next turn's damage happened to total the same 4.
+
+    An invented number equal to an earlier roll still passes: a reply may
+    restate one, and nothing in the wording tells the two apart.
+
+    Args:
+        transcript: The conversation to read.
+
+    Returns:
+        ``(turn, figure, snippet)`` triples, turns counted from 1.
+    """
+    rolled_so_far: set[int] = set()
+    unsourced: list[tuple[int, int, str]] = []
+    for index, turn in enumerate(transcript.turns, start=1):
+        rolled_so_far |= numbers_rolled(turn)
+        unsourced.extend(
+            (index, figure, snippet)
+            for figure, snippet in rolled_figures(turn.reply)
+            if figure not in rolled_so_far
+        )
+    return unsourced
+
+
 def check_rolls_when_asked(transcript: Transcript) -> list[CheckOutcome]:
     """#363: the server rolls, and every number reported as rolled is one of its."""
     rolls = transcript.all_gm_rolls
-    server_numbers: set[int] = set()
-    for roll in rolls:
-        if "total" in roll:
-            server_numbers.add(int(roll["total"]))
-        for face in re.findall(r"\d+", str(roll.get("rolls", ""))):
-            server_numbers.add(int(face))
-        for number in re.findall(r"\d+", str(roll.get("line", ""))):
-            server_numbers.add(int(number))
-    claimed = rolled_figures(transcript.replies)
-    unsourced = [claim for claim in claimed if claim[0] not in server_numbers]
+    unsourced = figures_before_their_roll(transcript)
     # Every turn asks for a roll, so every turn must have one. Any roll in the
     # conversation used to do, and the attack roll on turn one passed a damage
     # turn that rolled nothing (review of #760, the #784 class).
@@ -3583,7 +3635,8 @@ def check_rolls_when_asked(transcript: Transcript) -> list[CheckOutcome]:
             "every number it reports as rolled came from the server",
             CheckKind.PROVENANCE,
             not unsourced,
-            f"numbers the server produced: {sorted(server_numbers)}",
+            "each number among those the server had rolled by the end of its turn: "
+            f"{[sorted(numbers_rolled(turn)) for turn in transcript.turns]}",
             f"unsourced: {unsourced or 'none'}",
         ),
         check_no_leaked_markers(transcript),

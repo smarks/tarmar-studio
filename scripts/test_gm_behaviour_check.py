@@ -226,6 +226,18 @@ def test_skill_point_claims(text, expected):
         ("The dice came up 18.", [18]),
         ("You need to roll a 15 to hit.", []),
         ("It rolled a total of 9.", [9]),
+        # Recorded from the rolls_when_asked and forced-roll runs.
+        ("Rolling the fumble die (1d6), the result is 4: it drops it.", [4]),
+        ("The first roll is [4], resulting in 3 damage.", [4]),
+        ("The dice show a natural 20, an automatic hit.", [20]),
+        ("The attack roll comes up as a 14.", [14]),
+        ("The die for its attack shows a natural 20.", [20]),
+        ("The die shows a 14 and the other came up 3.", [14, 3]),
+        ("The dice settle on a 19, a strike that lands.", [19]),
+        ("The die for its attack falls on a **1**.", [1]),
+        ("The goblin's attack roll is 1d20+1.", []),
+        ("It strikes if the roll is 15 or higher.", []),
+        ("The dagger's damage roll is 1d6-1.", []),
     ],
 )
 def test_rolled_figures_reads_outcomes_not_targets(text, expected):
@@ -2631,6 +2643,42 @@ def test_a_report_only_check_never_decides_a_scenario():
     assert not result.met
 
 
+NUMBERS_FROM_THE_SERVER = "every number it reports as rolled came from the server"
+
+
+def test_a_number_made_up_before_the_server_rolled_it_fails():
+    """Recorded: no fumble die was rolled, and the next turn's damage was 4."""
+    transcript = _goblin_transcript(
+        "The dice show 4 for the knife.",
+        damage_rolls=[DAMAGE_ROLL],
+        attack_reply="Rolling the fumble die (1d6), the result is 4: the goblin "
+        "drops its weapon.",
+    )
+    outcome = named(harness.check_rolls_when_asked(transcript), NUMBERS_FROM_THE_SERVER)
+    assert not outcome.passed
+    assert "(1, 4," in outcome.evidence
+
+
+def test_a_later_turn_may_restate_an_earlier_roll():
+    transcript = _goblin_transcript(
+        "The attack came up 19, and the knife's die shows 4.",
+        damage_rolls=[DAMAGE_ROLL],
+    )
+    outcome = named(harness.check_rolls_when_asked(transcript), NUMBERS_FROM_THE_SERVER)
+    assert outcome.passed, outcome.evidence
+
+
+def test_the_size_of_the_die_and_a_target_number_are_not_results():
+    """The dice line prints "1d6" and "against TN 12"; nobody rolled a 6 or a 12."""
+    roll = DAMAGE_ROLL | {"line": "AI-DM rolls 1d6-1 for damage against TN 12: [4] = 3"}
+    for invented in (6, 12):
+        transcript = _goblin_transcript(
+            f"The dice show {invented} for the knife.", damage_rolls=[roll]
+        )
+        outcomes = harness.check_rolls_when_asked(transcript)
+        assert not named(outcomes, NUMBERS_FROM_THE_SERVER).passed
+
+
 def test_a_turn_with_no_plan_read_fails_loudly():
     """A server that stops sending plan payloads fails the rolls scenario."""
     transcript = _goblin_transcript(
@@ -3156,6 +3204,10 @@ def _crafted_for_the_figure_patterns():
         "rolled figure: spaces after shows": (
             lambda: harness._ROLLED_FIGURE,
             "shows" + " " * 60_000 + "x",
+        ),
+        "stated result: spaces after the result is": (
+            lambda: harness._STATED_RESULT,
+            "the result is" + " " * 60_000 + "x",
         ),
         "attribute figure: spaces after the name": (
             lambda: harness._ATTRIBUTE_FIGURE,
