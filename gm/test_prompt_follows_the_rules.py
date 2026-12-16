@@ -42,7 +42,12 @@ from battle.tests.magic_fixtures import (
     seated_rules,
 )
 from battle.tests.magic_fixtures import TRUE_MAGIC as INVENTED_TRUE_MAGIC
-from characters.equipment_rules import EncumbranceLevel, EncumbranceRules
+from characters.equipment_rules import (
+    WEAPON_LENGTHS,
+    EncumbranceLevel,
+    EncumbranceRules,
+    equipment_catalog,
+)
 from characters.rules import FatigueRollRules, LocationRow, LocationTable
 from characters.skill_rules import SkillRules, SkillTrackRules
 from characters.skills import MAX_EXPERIENCE_YEARS_PER_RUN
@@ -125,10 +130,10 @@ DEFAULT_SECTION_HASHES: dict[Callable[[], str], str] = {
         "3597341f310fc1eac85daef42bc90064556040b5f41f5fe406155699cb91c5c8"
     ),
     engine.section_combat: (
-        "c796c073cfe3daea6641f93aea6291e11064cd13b8a92cae4070f763069e573f"
+        "bbb12d6c7c93e4ccf03acf127b07c40fc89003a5392af0b3db0bb99b195857e8"
     ),
     engine.section_equipment: (
-        "dea45c0e0949a551badeea9370bac65848c1e34747f7cdae6f9436b890f03b0a"
+        "470a42856d6c35e32d9f560c1f2014736dd44079e99e187e8c19ef2a5fe4d987"
     ),
     engine.section_plan_schema: (
         "07b06160ebbe0931f96d1ed666a89cc6cb8d0a28383750f5747baa9243f9364d"
@@ -542,22 +547,28 @@ class DefaultCanonTextTest(SimpleTestCase):
             "A figure may enter it if the enemy has a back to the wall",
             "such as a bow), as its action and with no attack, keeping its weapon: "
             "the enemy makes a free attack first",
-            "To enter or grapple (ATTEMPT HTH), to CHARGE ATTACK (HTH), which is a strike and "
-            "not a grapple, or to strike at +4 once inside, a figure holding a "
-            "medium or long weapon drops it, free, the same turn.",
+            "Short, or bare hands: +4 to hit. Medium: −4 to hit, and the figure "
+            "keeps it. Long: it can't strike anyone or parry. A figure holding a "
+            "medium or long weapon drops it, free, the same turn, to enter or "
+            "grapple (ATTEMPT HTH), to CHARGE ATTACK (HTH), which is a strike and "
+            "not a grapple, or to strike bare-handed at +4 once inside.",
             "That attack is an ordinary melee attack (no −4, no +4) even from an "
             "enemy in hand-to-hand with another figure",
             "The spells Missile 1d6, Ball 2d6, Bolt 3d6: to Fatigue, less each target's stops.",
             "everyone in that hex takes it, friends and the caster too, and "
             "everyone in the hexes around it takes 1/2, rounded down. If the aim "
-            "roll misses by 1-3, it lands 1 hex away; by 4-6, 2 hexes; by 7 or "
-            "more, 3 hexes. Roll 1d6 for the direction: 1 east, 2 north-east, 3 "
+            "roll misses, it lands off its mark:\n"
+            "- Missed by 1 to 3: 1 hex away\n"
+            "- Missed by 4 to 6: 2 hexes away\n"
+            "- Missed by 7 or more: 3 hexes away\n"
+            "Then roll 1d6 for the direction: 1 east, 2 north-east, 3 "
             "north-west, 4 west, 5 south-west, 6 south-east.",
             "The spells Fatigue 1d6+1 to Fatigue, Wound 1d6 to Body: no aim roll, and armour is no "
             "help. These and True Magic workings go at a figure, never at a hex.",
             "A Missile or Bolt that misses strikes nobody.",
             "if the friend has died or moved away by then, the action is lost but no "
-            "mana is spent. Heal: 1d6 Fatigue, and 1 Body too on a casting roll that "
+            "mana is spent. If the caster falls, a Shield on a friend ends at once, "
+            "even in the middle of a turn. Heal: 1d6 Fatigue, and 1 Body too on a casting roll that "
             "is strong or better.",
             "Casting in hand-to-hand drops a weapon too",
             "a DISENGAGE becomes leaving hand-to-hand, and a weapon you chose to "
@@ -566,7 +577,6 @@ class DefaultCanonTextTest(SimpleTestCase):
             "back (with a short weapon, or dropping another, free, and bare-handed), "
             "hold still, or cast a spell that needs no gestures and no words.",
             "Raising it to level N costs N skill points, N(N+1)/2 in total.",
-            "on a friend it ends at once if its caster falls.",
         ):
             with self.subTest(sentence=sentence):
                 self.assertIn(sentence, combat)
@@ -581,15 +591,23 @@ class DefaultCanonTextTest(SimpleTestCase):
             with self.subTest(sentence=sentence):
                 self.assertIn(sentence, core)
 
-    def test_a_weapons_length_is_said_only_when_it_is_not_medium(self) -> None:
-        """#369: most melee weapons are medium, so the list says so once."""
+    def test_every_weapon_with_a_length_says_it(self) -> None:
+        """#369: in the word the hand-to-hand sentences use, and a missile
+        weapon, which has none, says none."""
         equipment = engine.section_equipment()
         self.assertIn("Dagger 1d6−1 (—, Piercing, short, may be thrown)", equipment)
-        self.assertIn("Javelin 1d6−1 (9, Thrusting, may be thrown;", equipment)
-        self.assertNotIn("ing, medium", equipment)
-        self.assertIn(
-            " No length given: medium, or none for a missile weapon.", equipment
-        )
+        self.assertIn("Javelin 1d6−1 (9, Thrusting, medium, may be thrown;", equipment)
+        self.assertNotIn("No length given", equipment)
+        for weapon in equipment_catalog().weapons.values():
+            if weapon.weapon_class is None:
+                continue
+            with self.subTest(weapon=weapon.name):
+                given = engine._render_weapon(weapon).split("; ")[0].split(", ")
+                said = [word.rstrip(")") for word in given]
+                self.assertEqual(
+                    [length for length in WEAPON_LENGTHS if length in said],
+                    [weapon.length] if weapon.length else [],
+                )
 
     def test_the_plan_calls_rules_line_is_the_pinned_text(self) -> None:
         self.assertEqual(
@@ -1569,7 +1587,7 @@ class EngineNumbersTest(SimpleTestCase):
             "A Dodge also takes 11 off the DEX a spell is aimed at you with; a "
             "Defend with a melee weapon in hand adds a further +2 a level of Weapon "
             "Parry, up to +12 more.",
-            "Short, or bare hands: +7 to hit. Medium: −6. Long: it can't strike",
+            "Short, or bare hands: +7 to hit. Medium: −6 to hit, and the figure keeps it. Long: it can't strike",
             "Aimed, 5d4 ≤ DEX, at an enemy or any hex",
         ):
             with self.subTest(sentence=sentence):
@@ -1601,11 +1619,13 @@ class EngineNumbersTest(SimpleTestCase):
             "The spells Wound 5d8 to Body: no aim roll,",
             "A Ball bursts where it lands, hit or miss.",
             "and everyone in the hexes around it, out to 2 hexes, takes 1/3, "
-            "rounded down. If the aim roll misses by 1-4, it lands 2 hexes away; by "
-            "5 or more, 4 hexes. Roll 1d6 for the direction: 1 east,",
+            "rounded down. If the aim roll misses, it lands off its mark:\n"
+            "- Missed by 1 to 4: 2 hexes away\n"
+            "- Missed by 5 or more: 4 hexes away\n"
+            "Then roll 1d6 for the direction: 1 east,",
             "the 1d6 for which way a missed Ball goes",
             "Heal: 4d4 Fatigue, and 6 Body too on a casting roll that is strong or better.",
-            "Shield: +8 TN, and 9 off the DEX a spell is aimed at its wearer with;",
+            "Shield: +8 TN, and 9 off the DEX a spell is aimed at its wearer with.",
         ):
             with self.subTest(sentence=sentence):
                 self.assertIn(sentence, combat)
