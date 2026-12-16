@@ -7283,6 +7283,7 @@ describe('aiming a spell (#365, #368)', () => {
         const CLEARANCE = 12;
         const windowHeight = window.innerHeight;
         let scrolled;
+        let targetsAt;
         let keeps;
 
         /**
@@ -7295,6 +7296,9 @@ describe('aiming a spell (#365, #368)', () => {
             const box = (top, height) => ({ top, height, bottom: top + height });
             jest.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function rect() {
                 if (this.matches('.turn-footer')) { return box(WINDOW - FOOTER, FOOTER); }
+                if (targetsAt && this.matches('.turn-craft-target-figure')) {
+                    return box(targetsAt - scrolled, ROW);
+                }
                 if (this.matches('.turn-spell-group')) { return box(at - scrolled, tall); }
                 if (this.matches('.turn-spell, .turn-spell-group *')) { return box(at - scrolled, ROW); }
                 return box(0, 0);
@@ -7304,6 +7308,7 @@ describe('aiming a spell (#365, #368)', () => {
 
         beforeEach(() => {
             scrolled = 0;
+            targetsAt = null;
             window.innerHeight = WINDOW;
             keeps = document.head.appendChild(document.createElement('style'));
             keeps.textContent = '.turn-footer { position: sticky; bottom: 0px; }';
@@ -7339,6 +7344,23 @@ describe('aiming a spell (#365, #368)', () => {
             const { panel } = laidOut(560, 900);
             openSpell(panel, 'Ball');
             expect(scrolled).toBe(560);
+        });
+
+        test.each([
+            ['which then has the focus', (control) => control.focus()],
+            // Safari gives a pressed button no focus, and nor does click().
+            ['which Safari leaves without it', () => {}],
+        ])('a target pressed in one too tall to show whole, %s, stays put', (_, press) => {
+            const { panel } = laidOut(560, 900);
+            openSpell(panel, 'Ball');
+            document.activeElement.blur();
+            scrolled = 900;
+            targetsAt = 1260;
+            const [target] = targets(panel);
+            press(target);
+            target.click();
+            expect(pressedTargets(panel)).toHaveLength(1);
+            expect(scrolled).toBe(900);
         });
 
         test('closed again, it leaves the page where it is', () => {

@@ -120,6 +120,35 @@ async function openToAim(adminPage, browser, placing = {}) {
 }
 
 test.describe('What a player has chosen, on a phone', () => {
+    for (const { focuses, browsers } of [
+        { focuses: true, browsers: 'where a press gives it the focus' },
+        { focuses: false, browsers: 'where it does not, as in Safari' },
+    ]) {
+        test(`mana pressed in more than there is room for stays under the finger, ${browsers}`, async ({ adminPage, browser }) => {
+            test.setTimeout(120000);
+            const { page, ball } = await openToAim(adminPage, browser);
+            await page.setViewportSize({ width: 320, height: 480 });
+            if (!focuses) {
+                await page.evaluate(() => {
+                    document.activeElement.blur();
+                    document.addEventListener('mousedown', (event) => event.preventDefault(), true);
+                });
+            }
+            await ball.row.click();
+            const [open, footer] = await Promise.all(
+                [ball.open, page.locator('.turn-footer')].map((part) => part.boundingBox())
+            );
+            expect(open.height).toBeGreaterThan(480 - footer.height);
+            const oneMana = ball.open.locator('.turn-push-amount').nth(1);
+            await bringToTheFoot(page, oneMana);
+            const { y } = await oneMana.boundingBox();
+            await pressWhereItIs(page, oneMana);
+            await expect(oneMana).toHaveAttribute('aria-pressed', 'true');
+            expect((await oneMana.boundingBox()).y).toBe(y);
+            await page.context().close();
+        });
+    }
+
     for (const size of PHONES) {
         const at = `at ${size.width}x${size.height}`;
         for (const font of FONTS) {

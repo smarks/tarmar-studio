@@ -4452,29 +4452,40 @@ if (typeof module !== 'undefined' && module.exports) {
         }
 
         /**
-         * Make a choice on the menu and keep it in sight (#365): what it
-         * opens, and what the footer then says of it, may push it off a
-         * phone or cover it. The row pressed stays under the finger while
-         * another above it closes, as far as there is room. Pinned, the
-         * choices keep their own place (:func:`showOpenSpell`).
-         * @param {string} rowKey - the pressed row's focus key, '' for none
+         * The focus key of the control last pressed on the menu. Read from
+         * the press, since Safari gives a pressed button no focus.
+         */
+        let pressedKey = '';
+        if (panel) {
+            panel.addEventListener('click', ({ target }) => {
+                const control = target.closest('[data-focus-key]');
+                pressedKey = control ? control.dataset.focusKey : '';
+            }, true);
+        }
+
+        /**
+         * Make the choice a press on the menu asks for and keep it in sight
+         * (#365): what it opens, and what the footer then says of it, may
+         * push it off a phone or cover it. What was pressed stays under the
+         * finger while a row above it closes, as far as there is room.
+         * Pinned, the choices keep their own place (:func:`showOpenSpell`).
          * @param {function} choose
          */
-        function keepingTheChoice(rowKey, choose) {
-            const place = () => {
-                const row = rowKey && elementByFocusKey(panel, rowKey);
-                return row ? row.getBoundingClientRect().top : 0;
-            };
-            const was = place();
+        function keepingTheChoice(choose) {
+            const pressed = () => elementByFocusKey(panel, pressedKey);
+            const before = pressed();
+            const was = before && before.getBoundingClientRect().top;
             choose();
             if (pinned && sticks(pinned)) { return; }
-            scrollerOf(panel).scrollTop += place() - was;
+            const held = pressed();
+            if (before && held) {
+                scrollerOf(panel).scrollTop += held.getBoundingClientRect().top - was;
+            }
             const chosen = chosenOnMenu();
             // With a spell closed again nothing is chosen but to cast one,
             // and the reader is among the spells.
             if (!chosen || chosen.control.matches('.turn-option-cast')) { return; }
-            const { activeElement: held } = document;
-            showChosen(chosen, chosen.opened.contains(held) ? held : chosen.control);
+            showChosen(chosen, held && chosen.opened.contains(held) ? held : chosen.control);
         }
 
         /**
@@ -4997,7 +5008,7 @@ if (typeof module !== 'undefined' && module.exports) {
                         castPick = cast.row ? cast : null;
                     }
                     keepShift(wasOpen);
-                    keepingTheChoice('', () => {
+                    keepingTheChoice(() => {
                         drawArena();
                         renderPanel();
                     });
@@ -5007,13 +5018,12 @@ if (typeof module !== 'undefined' && module.exports) {
                 // is left to choose.
                 onCastPick: (pick, index) => {
                     const wasOpen = Boolean(openRow());
-                    const { row } = pick || castPick || NO_CAST_PICK;
                     castPick = pick;
                     letGoOfLost();
                     craftPick = null;
                     selectedIndex = index;
                     keepShift(wasOpen);
-                    keepingTheChoice(`${SPELL_FOCUS}${row}`, () => {
+                    keepingTheChoice(() => {
                         drawArena();
                         renderPanel();
                     });
@@ -5023,18 +5033,13 @@ if (typeof module !== 'undefined' && module.exports) {
                 // what it has open, and the option that names, when the menu
                 // holds one for it; picking an open tier again closes it.
                 onCraftPick: (pick, index) => {
-                    const { working } = pick || craftPickOf(
-                        everyCasting(splitCastCandidates(
-                            answering.candidates, answering.magic
-                        ).crafts), { selectedIndex, craftPick }
-                    );
                     craftPick = pick;
                     letGoOfLost();
                     castPick = null;
                     selectedIndex = index;
                     destination = null;
                     pickingShift = false;
-                    keepingTheChoice(`${CRAFT_TIER_FOCUS}${working}`, () => {
+                    keepingTheChoice(() => {
                         drawArena();
                         renderPanel();
                     });
