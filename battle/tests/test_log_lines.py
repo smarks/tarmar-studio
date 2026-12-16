@@ -38,7 +38,7 @@ from battle.log_lines import (
 )
 from battle.models import BattleEvent
 from battle.persistence import CLASSIC_PROFILE, TARMAR_PROFILE
-from battle.services import VERDICT_KEYS, advance_turn, create_battle
+from battle.services import VERDICT_KEYS, _catalog_weapon, advance_turn, create_battle
 from battle.views import event_turns
 from common.test_helpers import BaseTestCase
 from common.wording import fixed_sentence
@@ -705,6 +705,9 @@ class EveryShippedLineIsMetByTheEnginesTest(BaseTestCase):
         state, striker, foe = plain_line_board()
         striker.hth_with, foe.hth_with = [foe.combatant_id], [striker.combatant_id]
         menus.append(self.tarmar_menu("in hand-to-hand", state, striker))
+        state, stepper, foe = plain_line_board()
+        foe.weapon = _catalog_weapon("great_sword")
+        menus.append(self.tarmar_menu("beside a longer weapon", state, stepper))
         with seated_rules(RUNAWAY_RULES):
             wizard = _wizard(runaway=RunawayState("fire_missile", 3))
             friend = figure(3, "Bram", (0, 1), runaway=RunawayState("fire_missile", 3))

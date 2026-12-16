@@ -914,6 +914,49 @@ class PlainLineTest(BaseTestCase):
         self.assertEqual((self.line("j")[1], self.line("b")[1]), ("", ""))
         self.assertTrue(self.line("k")[0].startswith("tarmar_menu.defend_parts "))
 
+    def test_a_step_inside_says_what_each_weapon_does_there(self):
+        """The engine offers it only from a longer weapon, and the line names
+        that weapon and what both do in hand-to-hand, by their lengths (#369)."""
+        strikes = f"tarmar_menu.yours_strikes {IN_CLOSE}"
+        penalty = signed(hexes.RANGE_ZERO_TO_HIT)
+        for own, theirs, wanted in (
+            ("dagger", "great_sword", f"tarmar_menu.theirs_too_long {strikes}"),
+            ("", "great_sword", f"tarmar_menu.theirs_too_long {strikes}"),
+            ("dagger", "broadsword", f"tarmar_menu.theirs_swings {penalty} {strikes}"),
+            (
+                "broadsword",
+                "great_sword",
+                "tarmar_menu.theirs_too_long "
+                f"tarmar_menu.yours_swings {penalty} Broadsword",
+            ),
+            ("broadsword", "broadsword", None),
+            ("great_sword", "dagger", None),
+        ):
+            with self.subTest(own=own, theirs=theirs):
+                self.actor.weapon = _catalog_weapon(own) if own else WeaponState()
+                self.foe.weapon = _catalog_weapon(theirs)
+                menu = turn_menu.player_menu(TARMAR_PROFILE, self.state, self.actor)
+                steps = [entry for entry in menu if entry.letter == "y"]
+                if wanted is None:
+                    self.assertEqual(steps, [])
+                    continue
+                (step,) = steps
+                self.assertEqual(
+                    step.plain,
+                    f"tarmar_menu.step_inside Foe {wanted.split(' tarmar_menu.yours')[0]}"
+                    f" {self.foe.weapon.name} tarmar_menu.yours"
+                    f"{wanted.split(' tarmar_menu.yours')[1]}",
+                )
+                self.assertEqual(step.cost, "tarmar_menu.free_attack Foe")
+
+    def test_a_step_inside_says_when_there_is_no_free_attack(self):
+        """The engine's own reason, as the board stands (#369)."""
+        self.actor.weapon = _catalog_weapon("dagger")
+        self.foe.prone = True
+        reason = movement.why_no_free_strike(self.state, self.foe, self.actor)
+        self.assertTrue(reason)
+        self.assertEqual(self.line("y")[1], f"tarmar_menu.no_free_attack Foe {reason}")
+
     def test_a_long_weapon_in_hand_to_hand_is_too_long_to_strike_with(self):
         """The engine offers no swing of it there, and the strike that drops
         it says why (#369). At weapon's length it is dropped to close, with
@@ -925,7 +968,7 @@ class PlainLineTest(BaseTestCase):
         menu = turn_menu.player_menu(TARMAR_PROFILE, self.state, self.actor)
         self.assertNotIn("j", [entry.letter for entry in menu])
         strike = next(entry for entry in menu if entry.letter == "t")
-        self.assertEqual(strike.cost, f"tarmar_menu.dropped_too_long {dropped}")
+        self.assertEqual(strike.cost, "tarmar_menu.dropped_too_long Great Sword")
 
     def test_bare_hands_and_nothing_to_ready(self):
         self.actor.weapon = WeaponState(damage="1d6-2")

@@ -274,10 +274,9 @@ def _dropped_to_close(state: BattleState, actor: CombatantState) -> str:
     """
     if not weapons.holds_weapon_unusable_in_close(actor):
         return ""
-    dropped = _drops_weapon_in_hand(actor)
     if weapons.too_long_in_close(actor) and movement.in_hand_to_hand(state, actor):
-        return _tarmar().dropped_too_long.format(dropped=dropped)
-    return dropped
+        return _tarmar().dropped_too_long.format(weapon=actor.weapon.name)
+    return _drops_weapon_in_hand(actor)
 
 
 def _lost_if_closed(state: BattleState, actor: CombatantState) -> str:
@@ -287,6 +286,41 @@ def _lost_if_closed(state: BattleState, actor: CombatantState) -> str:
     if not weapons.too_long_in_close(actor) or movement.in_hand_to_hand(state, actor):
         return ""
     return _tarmar().lost_if_closed.format(weapon=actor.weapon.name)
+
+
+def _step_inside_line(
+    state: BattleState, actor: CombatantState, target: CombatantState
+) -> tuple[str, str]:
+    """STEP INSIDE (y) at ``target``: what it gains, and what it risks (#369).
+
+    It gains hand-to-hand with no attack made, where each weapon does what its
+    length lets it: the enemy's longer one swings at range zero's penalty or
+    cannot strike or parry at all, and the figure's own strikes at the
+    hand-to-hand bonus or swings at that penalty too. It risks the one free
+    attack the enemy makes first, which keeps the figure out if it does
+    damage. An enemy that would get none as the board stands says why, in the
+    engine's own words (``movement.why_no_free_strike``); the engine asks
+    again when the figure acts.
+
+    Returns:
+        The plain line and the cost.
+    """
+    tarmar = _tarmar()
+    penalty, bonus = signed(hexes.RANGE_ZERO_TO_HIT), signed(hexes.HTH_TO_HIT_BONUS)
+    plain = tarmar.step_inside.format(
+        aimed=target.name,
+        weapon=target.weapon.name,
+        theirs=tarmar.theirs_too_long
+        if weapons.too_long_in_close(target)
+        else tarmar.theirs_swings.format(penalty=penalty),
+        yours=tarmar.yours_swings.format(weapon=actor.weapon.name, penalty=penalty)
+        if weapons.swings_in_close(actor)
+        else tarmar.yours_strikes.format(bonus=bonus),
+    )
+    unopposed = movement.why_no_free_strike(state, target, actor)
+    if unopposed is None:
+        return plain, tarmar.free_attack.format(aimed=target.name)
+    return plain, tarmar.no_free_attack.format(aimed=target.name, reason=unopposed)
 
 
 def _dropped_to_cast(
@@ -956,6 +990,8 @@ def _plain_line(
         cost = _dropped_to_close(state, actor)
     elif option == "u":
         plain = tarmar.draw_dagger
+    elif option == actions.STEP_INSIDE_OPTION and target is not None:
+        plain, cost = _step_inside_line(state, actor, target)
     elif option in actions.SHEATHE_OPTIONS:
         plain = tarmar.sheathe.format(weapon=weapon)
     elif option == "v" and actor.grappled_by is None:

@@ -95,6 +95,7 @@ class DestinationMenuTest(BaseTestCase):
             ("b_yield", "b"),
             ("w", "w"),
             ("x", "x"),
+            ("y", "y"),
             ("hold_still", "hold_still"),
         ):
             with self.subTest(key=key):

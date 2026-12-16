@@ -325,6 +325,18 @@
    "cost": ""
   },
   {
+   "letter": "y",
+   "target_id": 2,
+   "plain": "Step inside Foe's Broadsword, into hand-to-hand, with no attack of your own this turn: there it swings at −4 to hit, and your Broadsword swings at −4",
+   "cost": "one free attack by Foe, who strikes first at no cost to their own turn; if it does damage you are stopped outside"
+  },
+  {
+   "letter": "y",
+   "target_id": null,
+   "plain": "Y",
+   "cost": ""
+  },
+  {
    "letter": "hold_still",
    "target_id": 2,
    "plain": "Hold still in Foe's grip",
@@ -708,6 +720,18 @@
    "letter": "x",
    "target_id": null,
    "plain": "Sheathe the Dagger: your hands are free, but it takes your action this turn",
+   "cost": ""
+  },
+  {
+   "letter": "y",
+   "target_id": 2,
+   "plain": "Step inside Foe's Broadsword, into hand-to-hand, with no attack of your own this turn: there it swings at −4 to hit, and you strike at +4",
+   "cost": "one free attack by Foe, who strikes first at no cost to their own turn; if it does damage you are stopped outside"
+  },
+  {
+   "letter": "y",
+   "target_id": null,
+   "plain": "Y",
    "cost": ""
   },
   {
@@ -1097,6 +1121,18 @@
    "cost": ""
   },
   {
+   "letter": "y",
+   "target_id": 2,
+   "plain": "Step inside Foe's Broadsword, into hand-to-hand, with no attack of your own this turn: there it swings at −4 to hit, and you strike at +4",
+   "cost": "one free attack by Foe, who strikes first at no cost to their own turn; if it does damage you are stopped outside"
+  },
+  {
+   "letter": "y",
+   "target_id": null,
+   "plain": "Y",
+   "cost": ""
+  },
+  {
    "letter": "hold_still",
    "target_id": 2,
    "plain": "Hold still in Foe's grip",
@@ -1483,6 +1519,18 @@
    "cost": ""
   },
   {
+   "letter": "y",
+   "target_id": 2,
+   "plain": "Step inside Foe's Broadsword, into hand-to-hand, with no attack of your own this turn: there it swings at −4 to hit, and your Broadsword swings at −4",
+   "cost": "nothing as things stand, with no free attack to face: Foe is in hand-to-hand already"
+  },
+  {
+   "letter": "y",
+   "target_id": null,
+   "plain": "Y",
+   "cost": ""
+  },
+  {
    "letter": "hold_still",
    "target_id": 2,
    "plain": "Hold still in Foe's grip",
@@ -1596,25 +1644,25 @@
    "letter": "b",
    "target_id": 2,
    "plain": "Charge Foe: jog up to 7 hexes and attack with the Great Sword",
-   "cost": "lost if an enemy gets into hand-to-hand with you first, where the Great Sword is too long to strike with"
+   "cost": "the attack, if an enemy gets into hand-to-hand with you first: the Great Sword is too long to strike with there"
   },
   {
    "letter": "b",
    "target_id": null,
    "plain": "Charge : jog up to 7 hexes and attack with the Great Sword",
-   "cost": "lost if an enemy gets into hand-to-hand with you first, where the Great Sword is too long to strike with"
+   "cost": "the attack, if an enemy gets into hand-to-hand with you first: the Great Sword is too long to strike with there"
   },
   {
    "letter": "b_yield",
    "target_id": 2,
    "plain": "Charge Foe: jog up to 7 hexes and attack with the Great Sword, moving in Final Movement instead",
-   "cost": "lost if an enemy gets into hand-to-hand with you first, where the Great Sword is too long to strike with"
+   "cost": "the attack, if an enemy gets into hand-to-hand with you first: the Great Sword is too long to strike with there"
   },
   {
    "letter": "b_yield",
    "target_id": null,
    "plain": "Charge : jog up to 7 hexes and attack with the Great Sword, moving in Final Movement instead",
-   "cost": "lost if an enemy gets into hand-to-hand with you first, where the Great Sword is too long to strike with"
+   "cost": "the attack, if an enemy gets into hand-to-hand with you first: the Great Sword is too long to strike with there"
   },
   {
    "letter": "charge_hth",
@@ -1728,13 +1776,13 @@
    "letter": "j",
    "target_id": 2,
    "plain": "Attack Foe with the Great Sword",
-   "cost": "lost if an enemy gets into hand-to-hand with you first, where the Great Sword is too long to strike with"
+   "cost": "the attack, if an enemy gets into hand-to-hand with you first: the Great Sword is too long to strike with there"
   },
   {
    "letter": "j",
    "target_id": null,
    "plain": "Attack  with the Great Sword",
-   "cost": "lost if an enemy gets into hand-to-hand with you first, where the Great Sword is too long to strike with"
+   "cost": "the attack, if an enemy gets into hand-to-hand with you first: the Great Sword is too long to strike with there"
   },
   {
    "letter": "k",
@@ -1866,6 +1914,18 @@
    "letter": "x",
    "target_id": null,
    "plain": "Sheathe the Great Sword: your hands are free, but it takes your action this turn",
+   "cost": ""
+  },
+  {
+   "letter": "y",
+   "target_id": 2,
+   "plain": "Step inside Foe's Broadsword, into hand-to-hand, with no attack of your own this turn: there it swings at −4 to hit, and you strike at +4",
+   "cost": "one free attack by Foe, who strikes first at no cost to their own turn; if it does damage you are stopped outside"
+  },
+  {
+   "letter": "y",
+   "target_id": null,
+   "plain": "Y",
    "cost": ""
   },
   {
@@ -2006,25 +2066,25 @@
    "letter": "charge_hth",
    "target_id": 2,
    "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit",
-   "cost": "the Great Sword is dropped: it is too long to strike with here"
+   "cost": "the Great Sword, which you drop: it is too long to strike with here"
   },
   {
    "letter": "charge_hth",
    "target_id": null,
    "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit",
-   "cost": "the Great Sword is dropped: it is too long to strike with here"
+   "cost": "the Great Sword, which you drop: it is too long to strike with here"
   },
   {
    "letter": "charge_hth_yield",
    "target_id": 2,
    "plain": "Charge Foe into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit, moving in Final Movement instead",
-   "cost": "the Great Sword is dropped: it is too long to strike with here"
+   "cost": "the Great Sword, which you drop: it is too long to strike with here"
   },
   {
    "letter": "charge_hth_yield",
    "target_id": null,
    "plain": "Charge  into hand-to-hand: jog up to 7 hexes and strike with bare hands, +4 to hit, moving in Final Movement instead",
-   "cost": "the Great Sword is dropped: it is too long to strike with here"
+   "cost": "the Great Sword, which you drop: it is too long to strike with here"
   },
   {
    "letter": "c",
@@ -2174,13 +2234,13 @@
    "letter": "o",
    "target_id": 2,
    "plain": "Try to grapple Foe: a hold pins them rather than hurting them",
-   "cost": "the Great Sword is dropped: it is too long to strike with here"
+   "cost": "the Great Sword, which you drop: it is too long to strike with here"
   },
   {
    "letter": "o",
    "target_id": null,
    "plain": "Try to grapple : a hold pins them rather than hurting them",
-   "cost": "the Great Sword is dropped: it is too long to strike with here"
+   "cost": "the Great Sword, which you drop: it is too long to strike with here"
   },
   {
    "letter": "q",
@@ -2198,13 +2258,13 @@
    "letter": "t",
    "target_id": 2,
    "plain": "Strike Foe in close with bare hands, +4 to hit",
-   "cost": "the Great Sword is dropped: it is too long to strike with here"
+   "cost": "the Great Sword, which you drop: it is too long to strike with here"
   },
   {
    "letter": "t",
    "target_id": null,
    "plain": "Strike  in close with bare hands, +4 to hit",
-   "cost": "the Great Sword is dropped: it is too long to strike with here"
+   "cost": "the Great Sword, which you drop: it is too long to strike with here"
   },
   {
    "letter": "u",
@@ -2252,6 +2312,18 @@
    "letter": "x",
    "target_id": null,
    "plain": "Sheathe the Great Sword: your hands are free, but it takes your action this turn",
+   "cost": ""
+  },
+  {
+   "letter": "y",
+   "target_id": 2,
+   "plain": "Step inside Foe's Broadsword, into hand-to-hand, with no attack of your own this turn: there it swings at −4 to hit, and you strike at +4",
+   "cost": "nothing as things stand, with no free attack to face: Foe is in hand-to-hand already"
+  },
+  {
+   "letter": "y",
+   "target_id": null,
+   "plain": "Y",
    "cost": ""
   },
   {
@@ -2641,6 +2713,18 @@
    "cost": ""
   },
   {
+   "letter": "y",
+   "target_id": 2,
+   "plain": "Step inside Foe's Broadsword, into hand-to-hand, with no attack of your own this turn: there it swings at −4 to hit, and your Broadsword swings at −4",
+   "cost": "one free attack by Foe, who strikes first at no cost to their own turn; if it does damage you are stopped outside"
+  },
+  {
+   "letter": "y",
+   "target_id": null,
+   "plain": "Y",
+   "cost": ""
+  },
+  {
    "letter": "hold_still",
    "target_id": 2,
    "plain": "Hold still in Foe's grip",
@@ -3024,6 +3108,18 @@
    "letter": "x",
    "target_id": null,
    "plain": "Sheathe the Broadsword: your hands are free, but it takes your action this turn",
+   "cost": ""
+  },
+  {
+   "letter": "y",
+   "target_id": 2,
+   "plain": "Step inside Foe's Broadsword, into hand-to-hand, with no attack of your own this turn: there it swings at −4 to hit, and your Broadsword swings at −4",
+   "cost": "one free attack by Foe, who strikes first at no cost to their own turn; if it does damage you are stopped outside"
+  },
+  {
+   "letter": "y",
+   "target_id": null,
+   "plain": "Y",
    "cost": ""
   },
   {
@@ -3413,6 +3509,18 @@
    "cost": ""
   },
   {
+   "letter": "y",
+   "target_id": 2,
+   "plain": "Step inside Foe's Broadsword, into hand-to-hand, with no attack of your own this turn: there it swings at −4 to hit, and your Broadsword swings at −4",
+   "cost": "nothing as things stand, with no free attack to face: Foe is in hand-to-hand already"
+  },
+  {
+   "letter": "y",
+   "target_id": null,
+   "plain": "Y",
+   "cost": ""
+  },
+  {
    "letter": "hold_still",
    "target_id": 2,
    "plain": "Hold still in Foe's grip",
@@ -3799,6 +3907,18 @@
    "cost": ""
   },
   {
+   "letter": "y",
+   "target_id": 2,
+   "plain": "Step inside Foe's Broadsword, into hand-to-hand, with no attack of your own this turn: there it swings at −4 to hit, and you strike at +4",
+   "cost": "nothing as things stand, with no free attack to face: Foe does not have Harar in front"
+  },
+  {
+   "letter": "y",
+   "target_id": null,
+   "plain": "Y",
+   "cost": ""
+  },
+  {
    "letter": "hold_still",
    "target_id": 2,
    "plain": "Hold still in Foe's grip",
@@ -4097,6 +4217,12 @@
    "target_id": null,
    "plain": "Sheathe the Dagger: your hands are free, but it takes your action this turn",
    "cost": ""
+  },
+  {
+   "letter": "y",
+   "target_id": 2,
+   "plain": "Step inside Foe's Broadsword, into hand-to-hand, with no attack of your own this turn: there it swings at −4 to hit, and you strike at +4",
+   "cost": "one free attack by Foe, who strikes first at no cost to their own turn; if it does damage you are stopped outside"
   }
  ],
  "tarmar a dagger at heavy armour": [
@@ -4123,6 +4249,12 @@
    "target_id": null,
    "plain": "Sheathe the Dagger: your hands are free, but it takes your action this turn",
    "cost": ""
+  },
+  {
+   "letter": "y",
+   "target_id": 2,
+   "plain": "Step inside Plate's Broadsword, into hand-to-hand, with no attack of your own this turn: there it swings at −4 to hit, and you strike at +4",
+   "cost": "one free attack by Plate, who strikes first at no cost to their own turn; if it does damage you are stopped outside"
   }
  ],
  "tarmar boxed in": [

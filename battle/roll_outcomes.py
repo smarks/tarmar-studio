@@ -50,6 +50,8 @@ ORDER_KEY = "order"
 #: On the line of a choice the engine refused as the figure acted, why: one of
 #: the values :data:`REFUSAL_WORDS` names.
 REFUSED_KEY = "stale_choice_refused"
+#: On the line of what a STEP INSIDE came to, whether the figure got in.
+STEPPED_INSIDE_KEY = "stepped_inside"
 
 #: The purposes of the rolls this module names.
 ATTACK_PURPOSE = "attack"
@@ -100,6 +102,10 @@ GRAPPLE_VERBS: Mapping[str, str] = {
     "miss": "fails",
     "fumble": "fumbles",
 }
+
+#: The words of the engine's STEP INSIDE line that say what it came to, by
+#: whether the figure got inside (#369).
+STEP_INSIDE_WORDS: Mapping[bool, str] = {True: "steps inside", False: "is stopped"}
 
 #: For each reason the engine refuses a choice made before an enemy closed,
 #: the turn lost with it, the words of its line that say so.
@@ -162,20 +168,23 @@ def _added(message: str, word: str, won: bool) -> MarkedOutcome:
     return MarkedOutcome(f"{message}{ROLL_SEPARATOR}", word, won)
 
 
-def _grapple_outcome(event: BattleEvent, outcome: str) -> MarkedOutcome:
-    """A grapple's line split at its verb.
+def _marked_verb(event: BattleEvent, verb: str, won: bool) -> MarkedOutcome:
+    """The line of what a figure did, split at its verb.
 
-    The verb is the first after the name of the figure that grappled, which
+    The verb is the first after the name of the figure that acted, which
     opens the line: the other's name follows it, and either name may hold the
     same word ("Wulf grapples and holds Who holds").
     """
-    verb = GRAPPLE_VERBS[outcome]
-    won = outcome in GRAPPLES_HELD
     named = len(event.actor) if event.message.startswith(event.actor) else 0
     places = _places(event.message, verb, named)
     if not places:
         return _added(event.message, verb, won)
     return _split_at(event.message, places[0], verb, won)
+
+
+def _grapple_outcome(event: BattleEvent, outcome: str) -> MarkedOutcome:
+    """A grapple's line split at the verb that says how it came out."""
+    return _marked_verb(event, GRAPPLE_VERBS[outcome], outcome in GRAPPLES_HELD)
 
 
 def _refusal_outcome(message: str, reason: str) -> MarkedOutcome | None:
@@ -222,7 +231,8 @@ def marked_outcome(event: BattleEvent) -> MarkedOutcome | None:
     and stay on screen while the dice are hidden: what a blow did ("Wulf
     attacks Sara with Saber ...: hit"), what a grapple did ("Wulf fails to
     grapple Sara"), and how a cast or a completed working came out. So does the
-    line of a choice refused as the figure acted ("loses the attack chosen").
+    line of a choice refused as the figure acted ("loses the attack chosen"),
+    and of a figure that got inside a longer weapon or was stopped outside it.
 
     Args:
         event: The event, saved or not.
@@ -234,6 +244,9 @@ def marked_outcome(event: BattleEvent) -> MarkedOutcome | None:
     payload = event.payload or {}
     if payload.get(REFUSED_KEY):
         return _refusal_outcome(event.message, payload[REFUSED_KEY])
+    if payload.get(STEPPED_INSIDE_KEY) is not None:
+        got_in = bool(payload[STEPPED_INSIDE_KEY])
+        return _marked_verb(event, STEP_INSIDE_WORDS[got_in], got_in)
     if (
         event.event_type == BattleEvent.ACTION
         and payload.get(CAST_SUCCEEDED_KEY) is not None

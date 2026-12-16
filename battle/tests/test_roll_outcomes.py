@@ -30,6 +30,8 @@ from battle.roll_outcomes import (
     PURPOSE_KEY,
     REFUSAL_WORDS,
     REFUSED_KEY,
+    STEP_INSIDE_WORDS,
+    STEPPED_INSIDE_KEY,
     WINNING_OUTCOMES,
     mark_outcomes,
     marked_outcome,
@@ -459,6 +461,44 @@ class EngineVocabularyTest(SimpleTestCase):
         line = self.refusal(actions.REFUSED_LONG_WEAPON_IN_HAND_TO_HAND)
         self.assertIn("Great Sword is too long to strike with", line["message"])
         self.assertEqual(line["event_type"], "info")
+
+    def test_a_step_inside_is_marked_by_whether_it_got_in(self):
+        """Past the free attack a longer weapon makes, or stopped by it, as
+        the engine writes each; and with none made (#369)."""
+        for got_in, faces, prone in (
+            (True, [[2]], False),
+            (False, [[19], [4, 4, 4]], False),
+            (True, [], True),
+        ):
+            with self.subTest(got_in=got_in, prone=prone):
+                state = duel_state()
+                actor, enemy = state.by_id(1), state.by_id(2)
+                # A name holding the verbs, which is not what is marked.
+                actor.name = "Who steps inside is stopped"
+                actor.weapon = _catalog_weapon("dagger")
+                enemy.weapon = _catalog_weapon("great_sword")
+                enemy.prone = prone
+                actor.chosen_letter, actor.chosen_target = "y", 2
+                runner, events = make_runner(state)
+                runner.roller = ScriptedRoller(faces)
+                runner.execute_action(actor)
+                (line,) = (
+                    one for one in events if STEPPED_INSIDE_KEY in one["payload"]
+                )
+                event = BattleEvent(
+                    event_type=line["event_type"],
+                    message=line["message"],
+                    actor=line["actor"],
+                    payload=line["payload"],
+                )
+                marked = marked_outcome(event)
+                assert marked is not None
+                self.assertIs(marked.won, got_in)
+                self.assertEqual(marked.word, STEP_INSIDE_WORDS[got_in])
+                self.assertEqual(marked.before, f"{actor.name} ")
+                self.assertEqual(
+                    marked.before + marked.word + marked.after, line["message"]
+                )
 
     def test_a_refusal_in_other_words_is_left_as_it_is(self):
         for payload in (

@@ -95,6 +95,10 @@ names the +4 it takes. No other line, option or cost on a board already here
 changed. Two boards are new, a Great Sword beside a foe and in hand-to-hand
 with one: a long weapon's attack says it is lost if an enemy gets inside
 first, and the strike in close that it is too long to strike with there.
+The every-letter boards describe STEP INSIDE (y) too, with the frozen words'
+new ``step_inside``, what each weapon does inside, ``free_attack`` and
+``no_free_attack``, and the engine offers it on the two boards whose figure
+holds a Dagger beside a Broadsword.
 
 The shipped file is Spencer's to reword, so this test reads the frozen copy,
 never the shipped tables, and goes on passing when he does. The boards seat
@@ -212,6 +216,7 @@ TARMAR_LETTERS = (
     "v",
     "w",
     "x",
+    "y",
     "hold_still",
     "squeeze",
     "maintain",

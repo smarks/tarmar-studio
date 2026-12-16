@@ -147,11 +147,25 @@ grapple = "Try to grapple {aimed}: a hold pins them rather than hurting them"
 # {bonus} is the hand-to-hand bonus, signed ("+4").
 close_strike = "Strike {aimed} in close with {weapon}, {bonus} to hit"
 # What a figure in hand-to-hand with a long weapon pays to strike, and why its
-# menu has no swing of that weapon (#369): {dropped} is turn_menu.dropped.
-dropped_too_long = "{dropped}: it is too long to strike with here"
+# menu has no swing of that weapon (#369). This and the cost lines of #369
+# below follow turn_panel.costs ("Costs ...").
+dropped_too_long = "the {weapon}, which you drop: it is too long to strike with here"
 # What an attack or a charge with a long weapon risks (#369).
-lost_if_closed = "lost if an enemy gets into hand-to-hand with you first, where the {weapon} is too long to strike with"
+lost_if_closed = "the attack, if an enemy gets into hand-to-hand with you first: the {weapon} is too long to strike with there"
 draw_dagger = "Try to draw your dagger: 3d6 at or under your DEX"
+# STEP INSIDE (#369), from an enemy whose weapon is longer: {weapon} is the
+# enemy's, {theirs} one of the two lines for what that weapon does in
+# hand-to-hand, and {yours} one of the two for what the figure does there.
+# {penalty} and {bonus} are the engine's numbers to hit, signed.
+step_inside = "Step inside {aimed}'s {weapon}, into hand-to-hand, with no attack of your own this turn: there {theirs}, and {yours}"
+theirs_too_long = "it can neither strike nor parry"
+theirs_swings = "it swings at {penalty} to hit"
+yours_strikes = "you strike at {bonus}"
+yours_swings = "your {weapon} swings at {penalty}"
+# What the step risks, and why it risks nothing as the board stands: {reason}
+# is the engine's, what the enemy is ("is down").
+free_attack = "one free attack by {aimed}, who strikes first at no cost to their own turn; if it does damage you are stopped outside"
+no_free_attack = "nothing as things stand, with no free attack to face: {aimed} {reason}"
 # SHEATHE WEAPON, w engaged and x in hand-to-hand (tarmar-engine #116);
 # {weapon} is turn_menu.the_weapon.
 sheathe = "Sheathe {weapon}: your hands are free, but it takes your action this turn"
@@ -663,6 +677,7 @@ initiative_won = "wins initiative"
 "SHIFT AND DEFEND" = "{name} decides to shift and defend"
 "SQUEEZE" = "{name} decides to squeeze {target}"
 "STAND UP" = "{name} decides to stand up"
+"STEP INSIDE" = "{name} decides to step inside {target}'s reach"
 "STRIKE BACK" = "{name} decides to strike back at {target}"
 "STRUGGLE FREE" = "{name} decides to struggle free of {target}"
 
