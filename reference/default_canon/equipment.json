@@ -10,7 +10,8 @@
       "weight": 0.2,
       "throwable": true,
       "two_handed": false,
-      "weapon_class": "Piercing"
+      "weapon_class": "Piercing",
+      "length": "short"
     },
     "rapier": {
       "name": "Rapier",
@@ -22,7 +23,8 @@
       "weight": 1.0,
       "throwable": false,
       "two_handed": false,
-      "weapon_class": "Piercing"
+      "weapon_class": "Piercing",
+      "length": "medium"
     },
     "saber": {
       "name": "Saber",
@@ -34,7 +36,8 @@
       "weight": 3.0,
       "throwable": false,
       "two_handed": false,
-      "weapon_class": "Striking"
+      "weapon_class": "Striking",
+      "length": "medium"
     },
     "shortsword": {
       "name": "Shortsword",
@@ -46,7 +49,8 @@
       "weight": 4.0,
       "throwable": false,
       "two_handed": false,
-      "weapon_class": "Striking"
+      "weapon_class": "Striking",
+      "length": "medium"
     },
     "broadsword": {
       "name": "Broadsword",
@@ -58,7 +62,8 @@
       "weight": 5.0,
       "throwable": false,
       "two_handed": false,
-      "weapon_class": "Striking"
+      "weapon_class": "Striking",
+      "length": "medium"
     },
     "bastard_sword_1h": {
       "name": "Bastard Sword (1 hand)",
@@ -70,7 +75,8 @@
       "weight": 7.0,
       "throwable": false,
       "two_handed": false,
-      "weapon_class": "Striking"
+      "weapon_class": "Striking",
+      "length": "medium"
     },
     "bastard_sword_2h": {
       "name": "Bastard Sword (2 hands)",
@@ -82,7 +88,8 @@
       "weight": 7.0,
       "throwable": false,
       "two_handed": true,
-      "weapon_class": "Heavy Striking"
+      "weapon_class": "Heavy Striking",
+      "length": "long"
     },
     "two_handed_sword": {
       "name": "2-Handed Sword",
@@ -94,7 +101,8 @@
       "weight": 10.0,
       "throwable": false,
       "two_handed": true,
-      "weapon_class": "Heavy Striking"
+      "weapon_class": "Heavy Striking",
+      "length": "long"
     },
     "great_sword": {
       "name": "Great Sword",
@@ -106,7 +114,8 @@
       "weight": 15.0,
       "throwable": false,
       "two_handed": true,
-      "weapon_class": "Heavy Striking"
+      "weapon_class": "Heavy Striking",
+      "length": "long"
     },
     "club": {
       "name": "Club",
@@ -118,7 +127,8 @@
       "weight": 3.0,
       "throwable": true,
       "two_handed": false,
-      "weapon_class": "Striking"
+      "weapon_class": "Striking",
+      "length": "medium"
     },
     "hatchet": {
       "name": "Hatchet",
@@ -130,7 +140,8 @@
       "weight": 2.0,
       "throwable": true,
       "two_handed": false,
-      "weapon_class": "Striking"
+      "weapon_class": "Striking",
+      "length": "medium"
     },
     "hammer": {
       "name": "Hammer",
@@ -142,7 +153,8 @@
       "weight": 4.0,
       "throwable": true,
       "two_handed": false,
-      "weapon_class": "Striking"
+      "weapon_class": "Striking",
+      "length": "medium"
     },
     "mace": {
       "name": "Mace",
@@ -154,7 +166,8 @@
       "weight": 6.0,
       "throwable": true,
       "two_handed": false,
-      "weapon_class": "Striking"
+      "weapon_class": "Striking",
+      "length": "medium"
     },
     "small_ax": {
       "name": "Small Ax",
@@ -166,7 +179,8 @@
       "weight": 5.0,
       "throwable": false,
       "two_handed": false,
-      "weapon_class": "Striking"
+      "weapon_class": "Striking",
+      "length": "medium"
     },
     "war_ax": {
       "name": "War Ax",
@@ -178,7 +192,8 @@
       "weight": 8.0,
       "throwable": false,
       "two_handed": false,
-      "weapon_class": "Striking"
+      "weapon_class": "Striking",
+      "length": "medium"
     },
     "morningstar": {
       "name": "Morningstar",
@@ -190,7 +205,8 @@
       "weight": 12.0,
       "throwable": false,
       "two_handed": false,
-      "weapon_class": "Striking"
+      "weapon_class": "Striking",
+      "length": "medium"
     },
     "great_hammer": {
       "name": "Great Hammer",
@@ -202,7 +218,8 @@
       "weight": 16.0,
       "throwable": false,
       "two_handed": true,
-      "weapon_class": "Heavy Striking"
+      "weapon_class": "Heavy Striking",
+      "length": "long"
     },
     "battle_axe": {
       "name": "Battle Axe",
@@ -214,7 +231,8 @@
       "weight": 22.0,
       "throwable": false,
       "two_handed": true,
-      "weapon_class": "Heavy Striking"
+      "weapon_class": "Heavy Striking",
+      "length": "long"
     },
     "thrown_rock": {
       "name": "Thrown Rock",
@@ -340,6 +358,7 @@
       "two_handed": false,
       "notes": "Too short for 2-hex",
       "weapon_class": "Thrusting",
+      "length": "medium",
       "alt_class": "Missile — Bows"
     },
     "spear_1h": {
@@ -353,7 +372,8 @@
       "throwable": true,
       "two_handed": false,
       "notes": "2-2.5 yards",
-      "weapon_class": "Thrusting"
+      "weapon_class": "Thrusting",
+      "length": "long"
     },
     "spear_2h": {
       "name": "Spear (2 hands)",
@@ -366,7 +386,8 @@
       "throwable": true,
       "two_handed": true,
       "notes": "2-2.5 yards",
-      "weapon_class": "Thrusting"
+      "weapon_class": "Thrusting",
+      "length": "long"
     },
     "halberd": {
       "name": "Halberd",
@@ -379,7 +400,8 @@
       "throwable": false,
       "two_handed": true,
       "notes": "2-2.5 yards",
-      "weapon_class": "Heavy Thrusting"
+      "weapon_class": "Heavy Thrusting",
+      "length": "long"
     },
     "pike_axe": {
       "name": "Pike Axe",
@@ -392,7 +414,8 @@
       "throwable": false,
       "two_handed": true,
       "notes": "2.5-3 yards",
-      "weapon_class": "Heavy Thrusting"
+      "weapon_class": "Heavy Thrusting",
+      "length": "long"
     },
     "trident": {
       "name": "Trident",
@@ -405,7 +428,8 @@
       "throwable": false,
       "two_handed": false,
       "notes": "Too short for 2-hex",
-      "weapon_class": "Thrusting"
+      "weapon_class": "Thrusting",
+      "length": "medium"
     },
     "cavalry_lance": {
       "name": "Cavalry Lance",
@@ -418,7 +442,8 @@
       "throwable": false,
       "two_handed": false,
       "notes": "Mounted only",
-      "weapon_class": "Heavy Thrusting"
+      "weapon_class": "Heavy Thrusting",
+      "length": "long"
     },
     "pike": {
       "name": "Pike",
@@ -431,7 +456,8 @@
       "throwable": false,
       "two_handed": true,
       "notes": "5 yards",
-      "weapon_class": "Heavy Thrusting"
+      "weapon_class": "Heavy Thrusting",
+      "length": "long"
     },
     "quarterstaff": {
       "name": "Quarterstaff",
@@ -443,7 +469,8 @@
       "weight": 5.0,
       "throwable": false,
       "two_handed": true,
-      "weapon_class": "Striking"
+      "weapon_class": "Striking",
+      "length": "long"
     },
     "net": {
       "name": "Net",
@@ -455,7 +482,8 @@
       "weight": 2.0,
       "throwable": true,
       "two_handed": false,
-      "weapon_class": "Flexible / Snare"
+      "weapon_class": "Flexible / Snare",
+      "length": "medium"
     },
     "cestus": {
       "name": "Cestus",
@@ -467,7 +495,8 @@
       "weight": 2.0,
       "throwable": false,
       "two_handed": false,
-      "weapon_class": "Striking"
+      "weapon_class": "Striking",
+      "length": "short"
     },
     "whip": {
       "name": "Whip",
@@ -479,7 +508,8 @@
       "weight": 1.0,
       "throwable": false,
       "two_handed": false,
-      "weapon_class": "Flexible / Snare"
+      "weapon_class": "Flexible / Snare",
+      "length": "long"
     },
     "lasso": {
       "name": "Lasso",
@@ -491,7 +521,8 @@
       "weight": 1.0,
       "throwable": true,
       "two_handed": false,
-      "weapon_class": "Flexible / Snare"
+      "weapon_class": "Flexible / Snare",
+      "length": "medium"
     },
     "boomerang": {
       "name": "Boomerang",
@@ -515,7 +546,8 @@
       "weight": 4.0,
       "throwable": false,
       "two_handed": false,
-      "weapon_class": "Striking"
+      "weapon_class": "Striking",
+      "length": "medium"
     },
     "torch_weapon": {
       "name": "Torch (weapon)",
@@ -527,7 +559,8 @@
       "weight": 1.0,
       "throwable": false,
       "two_handed": false,
-      "weapon_class": "Striking"
+      "weapon_class": "Striking",
+      "length": "medium"
     },
     "bola": {
       "name": "Bola",
@@ -539,7 +572,8 @@
       "weight": 1.0,
       "throwable": true,
       "two_handed": false,
-      "weapon_class": "Flexible / Snare"
+      "weapon_class": "Flexible / Snare",
+      "length": "medium"
     }
   },
   "armor": {

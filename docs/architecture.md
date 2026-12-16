@@ -395,8 +395,9 @@ Notes on the edges, each checkable:
   it through the cached `equipment_catalog()` when they run, never at import,
   mostly by way of `characters/equipment.py`'s `get_item` and its siblings, and
   a refused file, an armour restriction code the equipment rules do not give,
-  or a weapon class or armour tier the combat matrix lacks is reported by
-  `characters.E003`. The same module reads `equipment-rules.json` into
+  a weapon class or armour tier the combat matrix lacks, or a melee weapon left
+  without a `length` in a canon that gives them (a canon may give none,
+  tarmar-studio #369) is reported by `characters.E003`. The same module reads `equipment-rules.json` into
   `EquipmentRules` (`characters.E004`): the encumbrance levels, the armour
   restriction codes, the gaits and their base distances, the Missile classes
   Archery covers and the defender's dodge bounds, read through the cached
