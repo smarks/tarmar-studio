@@ -10,7 +10,11 @@ battle.views.arena_context.
 battle.js finds every element here by id within the scope it was given
 (initBattlePage(container)); at load it scans the document, which is why
 one arena per page is the rule and the ids need no prefix.
+
+A finished battle's result stands above the board (tarmar-studio #366), outside
+the pinned block: it is read once, and the board and the log have the window.
 {% endcomment %}
+{% include "battle/_battle_result.html" %}
 <div class="battle-layout">
     <div class="battle-panel battle-arena-panel">
         <h2>Arena</h2>

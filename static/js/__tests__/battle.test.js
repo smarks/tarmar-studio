@@ -752,6 +752,21 @@ describe('holdReadersPlace', () => {
         expect(topOf(log, 'event-40')).toBe(200 + 20);
     });
 
+    test('a pinned block that shrinks leaves the lines where they were', () => {
+        const log = laidOut(null);
+        const resize = pinned(200);
+        battle.insertTurns(log, [turnOfLines(1, 1, 50)]);
+        pageScroll = 220;
+        const reading = topOf(log, 'event-30');
+        expect(reading).toBe(300);
+        const keep = battle.holdReadersPlace(log);
+        resize(80);
+        aboveTheLog -= 120;
+        battle.insertTurns(log, [turnOfLines(2, 51, 10)]);
+        keep();
+        expect(topOf(log, 'event-30')).toBe(reading);
+    });
+
     test('a reader of the turn so far keeps their place in the saved turn', () => {
         const log = laidOut(100);
         const soFar = turnSoFarFragment('Turn 2 so far', Array(20).fill('line'), 2);

@@ -16,19 +16,13 @@ const { chromium } = require('@playwright/test');
 const { test, expect, TEST_ADMIN } = require('./fixtures');
 const { readDjangoJson } = require('./django');
 const { optionRow } = require('./battle-turn');
+const { LONG_NAME, WINDOWS } = require('./battle-windows');
 const { uniqueName, uniqueStamp } = require('./unique-name');
 
 /** The browser's text sizes a reader can choose: its default and up. */
 const TEXT_SIZES = [16, 20, 24, 32];
-/** Both sides of every size the layout changes at, and some between. */
-const WINDOWS = [
-    [320, 640], [390, 844], [640, 700], [641, 599], [641, 600], [700, 700], [768, 1024],
-    [860, 600], [861, 600], [1024, 640], [1280, 600], [1280, 720], [1147, 1064], [1920, 1200],
-];
 /** How far down the page to look, as shares of its length. */
 const DEPTHS = [0, 0.3, 0.6, 1];
-/** As long a name as a figure may have, near enough. */
-const LONG_NAME = 'Bartholomew Featherstonehaugh-Cholmondeley of the Seven Windswept Marches and the Northern Reaches';
 
 /**
  * Two figures of the admin's own, waiting on the first. With ``crowded`` the

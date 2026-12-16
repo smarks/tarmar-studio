@@ -20,11 +20,12 @@ const {
 const { uniqueName } = require('./unique-name');
 const { readDjangoJson } = require('./django');
 const { asPlayed, waitingOnAnyone } = require('./battle-turn');
+const {
+    A_PIXEL, measurePinned, scrollToFoot, placeOf, expectKept,
+} = require('./reading-place');
 
 /** One turn more than the log opens on, and one to spare. */
 const PAST_THE_WINDOW = 12;
-/** How far a kept line may land from where it was, for part pixels. */
-const A_PIXEL = 1;
 /** How far above the pinned block's foot a heading hidden behind it ends. */
 const JUST_HIDDEN = 2;
 /** How far below that foot a line at the top of the screen is read: less than
@@ -130,67 +131,13 @@ async function expectNewestFirst(page, latest) {
  * part of the screen, and say which line and where it is.
  * @param {import('@playwright/test').Page} page
  * @param {number} turn
- * @returns {Promise<{id: string, top: number}>}
+ * @returns {Promise<{id: string, top: number, foot: number}>} see placeOf
  */
 async function readALineOf(page, turn) {
     const id = await page.locator(`.turn-group[data-turn="${turn}"] li.battle-event`)
         .first().getAttribute('id');
     await page.locator(`#${id}`).evaluate((line) => line.scrollIntoView({ block: 'center' }));
-    return { id, top: await topOf(page, id) };
-}
-
-/**
- * Give the page ``window.coveredTo()``: how far down the window something
- * pinned over the page covers what scrolls beneath it, 0 where nothing is. It
- * asks what is drawn at the window's top, not for a block by name, so it
- * answers for whatever the page pins there.
- * @param {import('@playwright/test').Page} page
- */
-async function measurePinned(page) {
-    await page.addInitScript(() => {
-        window.coveredTo = () => {
-            let foot = 0;
-            let element = document.elementFromPoint(window.innerWidth / 2, 0);
-            for (; element; element = element.parentElement) {
-                if (getComputedStyle(element).position === 'sticky') {
-                    foot = element.getBoundingClientRect().bottom;
-                }
-            }
-            return foot;
-        };
-    });
-}
-
-/**
- * Scroll the page until an element's edge stands ``offset`` below the foot of
- * what is pinned over it.
- * @param {import('@playwright/test').Locator} locator
- * @param {'top'|'bottom'} edge
- * @param {number} offset
- */
-async function scrollToFoot(locator, edge, offset) {
-    // Twice: the first scroll is what pins the block.
-    for (let scroll = 0; scroll < 2; scroll += 1) {
-        await locator.evaluate((element, to) => {
-            window.scrollBy(0, element.getBoundingClientRect()[to.edge]
-                - window.coveredTo() - to.offset);
-        }, { edge, offset });
-    }
-}
-
-/** Where a line stands, from the foot of whatever is pinned over the page. */
-async function topOf(page, id) {
-    return page.locator(`#${id}`).evaluate(
-        (line) => line.getBoundingClientRect().top - window.coveredTo()
-    );
-}
-
-/** The line is where it was, once the page has settled a frame or two. */
-async function expectKept(page, { id, top }) {
-    await page.evaluate(() => new Promise((settled) => {
-        requestAnimationFrame(() => requestAnimationFrame(settled));
-    }));
-    expect(Math.abs((await topOf(page, id)) - top)).toBeLessThanOrEqual(A_PIXEL);
+    return placeOf(page, id);
 }
 
 /** The log's first heading is behind what is pinned over the page, or is not. */
@@ -287,8 +234,8 @@ test.describe('The battle log, newest first', () => {
                 await expectFirstHeading(page, { hidden: true });
                 const id = await page.locator('#battle-log li.battle-event')
                     .first().getAttribute('id');
-                const reading = { id, top: await topOf(page, id) };
-                expect(reading.top).toBeGreaterThanOrEqual(-JUST_HIDDEN);
+                const reading = await placeOf(page, id);
+                expect(reading.top - reading.foot).toBeGreaterThanOrEqual(-JUST_HIDDEN);
                 await pressAdvance(page);
                 await expectKept(page, reading);
             });
@@ -315,13 +262,14 @@ print("manual 1")
                 const { id } = await readALineOf(page, PAST_THE_WINDOW - 4);
                 await scrollToFoot(page.locator(`#${id}`), 'top', JUST_BELOW);
                 await expectFirstHeading(page, { hidden: true });
-                const reading = { id, top: await topOf(page, id) };
-                expect(Math.abs(reading.top - JUST_BELOW)).toBeLessThanOrEqual(A_PIXEL);
+                const reading = await placeOf(page, id);
+                expect(Math.abs(reading.top - reading.foot - JUST_BELOW)).toBeLessThanOrEqual(A_PIXEL);
                 await untilAnswered(page, POSTS.advance, () => (
                     page.locator('#advance-turn').evaluate((button) => button.click())
                 ));
                 await expect(page.locator('#advance-turn')).toHaveText(waitingOnAnyone());
                 await expectKept(page, reading);
+                await expect(page.locator(`#${id}`)).toBeInViewport();
             });
     }
 

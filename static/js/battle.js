@@ -2610,9 +2610,9 @@ if (typeof module !== 'undefined' && module.exports) {
      * may be down it by either: the box is put back first, and whatever the
      * page then lacks is made up by scrolling the page, only if the log's top
      * had already gone off it. What the pinned block covers is off the screen
-     * too, and the reader's place is kept from its foot: a block that grows,
-     * as when a menu arrives in it, would cover a line held still in the
-     * window.
+     * too. What is being read stays where it was in the window, and moves
+     * down only by what the block has grown, as when a menu arrives in it,
+     * which would otherwise cover the first lines of it.
      *
      * @param {Element} log - #battle-log, before it changes
      * @returns {function(): void} puts the reader back, once it has changed
@@ -2638,13 +2638,16 @@ if (typeof module !== 'undefined' && module.exports) {
         const place = () => find().getBoundingClientRect()[edge];
         const beforeInLog = place() - box.top;
         const coveredTo = wholePage ? pinnedFoot : () => 0;
-        const before = place() - coveredTo();
+        const before = place();
+        const foot = coveredTo();
         return () => {
             // Gone altogether, as when a restart empties the log: there is
             // no place left to keep.
             if (!find()) { return; }
             log.scrollTop += place() - log.getBoundingClientRect().top - beforeInLog;
-            if (topGone) { page.scrollTop += place() - coveredTo() - before; }
+            if (!topGone) { return; }
+            const grown = Math.max(0, coveredTo() - foot);
+            page.scrollTop += place() - before - grown;
         };
     }
 
