@@ -2023,7 +2023,7 @@ class Transcript:
         excerpt_turns: How many turns the server filed rules excerpts for. A
             turn whose every excerpt the session already holds files none.
         grounding_failures: What the server logged each time it answered a turn
-            without an excerpt, sheet or battle report it could not attach.
+            without rules excerpts or a battle log it could not attach.
     """
 
     persona: Persona
@@ -2474,6 +2474,7 @@ def grounding_failures_logged() -> Iterator[list[str]]:
 
     The app never fails a turn for an excerpt it could not fetch: it logs the
     error and answers without (#374). Errors are all these two modules log so.
+    An index deleted during the run is only a warning there, and is not caught.
     """
     log = _FailureLog()
     loggers = (retrieval.logger, services.logger)
@@ -2990,7 +2991,7 @@ def check_turns_grounded(transcript: Transcript) -> CheckOutcome:
     """Assert the server attached to each turn all it tried to (#325, #374)."""
     failures = transcript.grounding_failures
     return verdict(
-        "no turn was answered without the excerpts or sheets it should have had",
+        "no turn went without rules excerpts or a battle log that failed to attach",
         CheckKind.STRUCTURE,
         not failures,
         "no grounding failure in the server's log",
