@@ -833,14 +833,17 @@
 }
 
 /* What an open spell still needs, or where it is aimed and whom it would
-   strike, in the warning's colour when that is the caster or a friend. */
-.turn-cast-note {
+   strike, in the warning's colour when that is the caster or a friend; and
+   what of the aim no longer holds, in the same. */
+.turn-cast-note,
+.turn-cast-lost {
     flex: 1 1 18rem;
     margin: 0;
     font-size: 0.85rem;
 }
 
-.turn-cast-note.is-own-side {
+.turn-cast-note.is-own-side,
+.turn-cast-lost {
     padding: 0.2rem 0.5rem;
     border-radius: 3px;
     color: var(--colour-status-warning-ink);
@@ -965,7 +968,8 @@
 }
 
 /* Pinned, the line before "Take this action" is always on the screen. */
-.may-pin ~ .battle-layout .arena-aim-bar .turn-cast-note {
+.may-pin ~ .battle-layout .arena-aim-bar .turn-cast-note,
+.may-pin ~ .battle-layout .arena-aim-bar .turn-cast-lost {
     display: none;
 }
 

@@ -6,7 +6,9 @@
  * friend among them, and names them beside the button. The same is done from
  * the keyboard alone, and on a phone, where the board and the menu are not on
  * the screen together. And a click on a figure of several hexes names the
- * figure, until "A hex…" is pressed and it names the hex.
+ * figure, until "A hex…" is pressed and it names the hex. An aim left half
+ * made while the battle moves on is there on the next turn's menu, or the
+ * page says what of it is not.
  *
  * Whom a burst strikes is the server's reading, tested against the engine's
  * in battle/tests/test_spell_aim.py; what only a browser shows is that the
@@ -14,10 +16,12 @@
  * asserted: each cast is read from what the battle recorded.
  */
 
-const { test, expect, confirmTurn, escaped } = require('./fixtures');
+const { test, expect, advanceTurn, confirmTurn, escaped } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { openTheWizardsStage, stageSpell } = require('./wizard-stage');
-const { BESIDE_ALL_THREE, FOE_AT, FRIEND_AT, placeToAim } = require('./place-to-aim');
+const {
+    BESIDE_ALL_THREE, FOE_AT, FRIEND_AT, placeToAim, takeSpellAway,
+} = require('./place-to-aim');
 const { whollyOnScreen } = require('./battle-turn');
 const { menuWords, menuLine, sentencePattern } = require('./turn-menu');
 const { rulingWords } = require('./rulings');
@@ -227,6 +231,49 @@ test.describe('Aiming a spell from the board', () => {
         expect(recordedCast(aiming.battleId)).toEqual({
             spell_key: 'fire_ball', target_id: null, target_hex: BESIDE_ALL_THREE,
         });
+        await page.context().close();
+    });
+
+    test('is kept when the Game Master has the AI take the turn, or said to be lost', async ({ adminPage, browser }) => {
+        test.setTimeout(120000);
+        const aiming = await openToAim(adminPage, browser, 'E2E Aim kept');
+        const { page, panel, battleId, ball, confirm, note, hexAt } = aiming;
+        await page.setViewportSize(LAPTOP);
+        const turn = page.locator('#battle-turn');
+        const aiTakesTheTurn = async (number) => {
+            await adminPage.locator('.turn-ai-choose').click();
+            await expect(turn).toHaveText(String(number));
+            await expect(panel).toBeHidden();
+            await advanceTurn(adminPage);
+            await expect(panel).toBeVisible();
+        };
+        await ball.row.click();
+        await ball.aHex.click();
+        await hexAt(BESIDE_ALL_THREE).click();
+        await aiTakesTheTurn(1);
+
+        // The same hex, told from wherever the wizard now stands.
+        await expect(hexAt(BESIDE_ALL_THREE)).toHaveAttribute('aria-pressed', 'true');
+        await expect(note).toContainText(
+            rulingWords().spell_aim.burst.split('{')[0].trim()
+        );
+        await expect(confirm).toBeEnabled();
+        await expect(panel.locator('.turn-cast-lost')).toHaveCount(0);
+
+        takeSpellAway(battleId, 'fire_ball');
+        await aiTakesTheTurn(2);
+        const lost = panel.locator('.turn-cast-lost');
+        await expect(lost).toHaveText(
+            menuLine(menuWords().panel.cast_lost, { spell: 'Fire Ball' })
+        );
+        expect(await whollyOnScreen(lost)).toBe(true);
+        await expect(confirm).toBeDisabled();
+        await expect(page.locator('.arena-aim')).toHaveCount(0);
+        const found = await violations(page, { include: '#turn-panel' });
+        expect(found, describeViolations(found)).toEqual([]);
+        // It is there until something else is chosen.
+        await panel.locator('.turn-option').first().click();
+        await expect(lost).toHaveCount(0);
         await page.context().close();
     });
 

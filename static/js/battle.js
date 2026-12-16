@@ -1374,8 +1374,8 @@ if (typeof module !== 'undefined' && module.exports) {
      * stands is one option of the menu itself (:func:`buildContinuation`),
      * or, where the menu withholds it, a line saying why.
      *
-     * ``options``: { isDm, selectedIndex, castOpen, castPick, craftPick,
-     * showScoring, busy, onSelect(index), onCastPick(pick, index),
+     * ``options``: { isDm, selectedIndex, castOpen, castPick, castLost,
+     * craftPick, showScoring, busy, onSelect(index), onCastPick(pick, index),
      * onGoToBoard(), onCraftPick(pick, index), onCastOpen(), onCastClose(),
      * onToggleScoring(), onConfirm(candidate), onAiChoose() }.
      */
@@ -1845,12 +1845,97 @@ if (typeof module !== 'undefined' && module.exports) {
     function sameMana(row, offer, selectedIndex) {
         const selected = row.offers.flatMap(({ entries }) => entries)
             .find(({ index }) => index === selectedIndex);
-        const alike = selected && offer.entries.find(({ candidate }) => (
-            (candidate.push_mana || 0) === (selected.candidate.push_mana || 0)
-            && Boolean(candidate.borrow) === Boolean(selected.candidate.borrow)
-        ));
-        const entry = alike || offer.plain;
+        const entry = (selected && paidAlike(offer, selected.candidate)) || offer.plain;
         return entry ? entry.index : null;
+    }
+
+    /** The option of an offer that puts in what another cast did, if any. */
+    const paidAlike = (offer, cast) => offer.entries.find(({ candidate }) => (
+        (candidate.push_mana || 0) === (cast.push_mana || 0)
+        && Boolean(candidate.borrow) === Boolean(cast.borrow)
+    ));
+
+    /**
+     * The spell a pause's cast stage has open, with all the reader has
+     * settled about it, to be looked for on the menu of a later one (#365).
+     *
+     * @param {object|null} pause - the pending payload
+     * @param {object} stage - the panel's ``castOpen``, ``castPick`` and
+     *     ``selectedIndex``
+     * @returns {{combatantId: number, pick: object, spell: string, name:
+     *     string, cast: object|null}|null} whose it is, what is picked
+     *     (:func:`castPickOf`), the spell's and its target's names, and the
+     *     option selected; null when no spell is open, or it is nobody's the
+     *     viewer plays
+     */
+    function heldCast(pause, stage) {
+        if (!pause || !pause.is_you || !stage.castOpen) { return null; }
+        const rows = castRows(
+            pause.magic, splitCastCandidates(pause.candidates, pause.magic)
+        );
+        const pick = castPickOf(rows, stage);
+        const row = rows.find(({ key }) => key === pick.row);
+        if (!row) { return null; }
+        const offer = pick.target && offerOf(row, pick);
+        return {
+            combatantId: pause.combatant_id,
+            pick,
+            spell: row.spell.name,
+            name: offer ? offer.target.target_name : '',
+            cast: stage.selectedIndex === null ? null : pause.candidates[stage.selectedIndex],
+        };
+    }
+
+    /**
+     * The held spell on the menu as it now is: what of it may still be had,
+     * and, when some of it may not, a sentence that says so (#365). Nothing
+     * is put in the place of what is lost, so nobody casts at a figure or a
+     * hex they did not choose.
+     *
+     * @param {Object<string, string>} words - the panel's words (#94)
+     * @param {object} pause - the pending payload
+     * @param {object} held - :func:`heldCast`
+     * @returns {{castPick: object|null, selectedIndex: number|null, castLost:
+     *     string}} for the panel, ``castLost`` empty when all of it holds
+     */
+    function castStillHeld(words, pause, { pick, spell, name, cast }) {
+        const { magic, candidates } = pause;
+        const rows = castRows(magic, splitCastCandidates(candidates, magic));
+        const row = rows.find(({ key }) => key === pick.row);
+        if (!row || !openOffers(row).length) {
+            return {
+                castPick: null, selectedIndex: null,
+                castLost: filledWords(words.cast_lost, { spell }),
+            };
+        }
+        const unaimed = { ...NO_CAST_PICK, row: row.key };
+        const { aim } = magic;
+        const takesHex = Boolean(aim) && row.spell.area !== null;
+        if (pick.hex && !(takesHex && aim.hexes.some(({ hex }) => sameHex(hex, pick.hex)))) {
+            return {
+                castPick: unaimed, selectedIndex: null,
+                castLost: filledWords(words.hex_lost, { spell }),
+            };
+        }
+        const offer = pick.hex || pick.target ? offerOf(row, pick) : null;
+        if (pick.target && !(offer && offer.entries.length)) {
+            return {
+                castPick: unaimed, selectedIndex: null,
+                castLost: filledWords(words.target_lost, { spell, name }),
+            };
+        }
+        // Where the figure was pressed, only while it still stands there.
+        const at = offer && pick.at && takesHex && aim.hexes.some((entry) => (
+            sameHex(entry.hex, pick.at) && entry.target_id === offer.target.target_id
+        )) ? pick.at : null;
+        const castPick = { ...pick, at };
+        if (!cast) { return { castPick, selectedIndex: null, castLost: '' }; }
+        const entry = paidAlike(offer, cast);
+        return {
+            castPick,
+            selectedIndex: entry ? entry.index : null,
+            castLost: entry ? '' : filledWords(words.mana_lost, { spell }),
+        };
     }
 
     /**
@@ -2587,6 +2672,14 @@ if (typeof module !== 'undefined' && module.exports) {
         return line;
     }
 
+    /** What of a half-made cast no longer holds (:func:`castStillHeld`). */
+    function castLostLine(lost) {
+        const line = document.createElement('p');
+        line.className = 'turn-cast-lost';
+        line.textContent = lost;
+        return line;
+    }
+
     /**
      * Beneath the board while a spell is aimed (#365), for a screen that has
      * no room for the board and the menu at once and a finger wider than a
@@ -2595,16 +2688,19 @@ if (typeof module !== 'undefined' && module.exports) {
      *
      * @param {HTMLElement} bar - #arena-aim-bar
      * @param {Object<string, string>} words - the panel's words (#94)
+     * @param {string} lost - what of the aim no longer holds
+     *     (:func:`castStillHeld`), said here too, where it was being aimed
      * @param {{note: object, aiming: object, orientation: string, onAim:
      *     function}|null} aimed - the line (:func:`castNoteOf`), the aiming
      *     (:func:`aimingOf`) and what moving it to a hex does, or null when
      *     no spell is being aimed
      */
-    function renderAimBar(bar, words, aimed) {
+    function renderAimBar(bar, words, lost, aimed) {
         const active = document.activeElement;
         const held = bar.contains(active) ? active.dataset.focusKey : '';
         bar.textContent = '';
-        bar.hidden = !aimed;
+        bar.hidden = !aimed && !lost;
+        if (lost) { bar.appendChild(castLostLine(lost)); }
         if (!aimed) { return; }
         const { note, aiming, orientation, onAim } = aimed;
         bar.appendChild(castNoteLine(note));
@@ -3041,6 +3137,11 @@ if (typeof module !== 'undefined' && module.exports) {
             words, casting.rows, casting.pick,
             aimingOf(pending.magic, casting.rows, casting.pick)
         ) : null;
+        if (opts.castLost) {
+            const lost = castLostLine(opts.castLost);
+            lost.setAttribute('role', 'alert');
+            footer.appendChild(lost);
+        }
         if (castNote) { footer.appendChild(castNoteLine(castNote)); }
         footer.appendChild(confirm);
 
@@ -3899,6 +4000,12 @@ if (typeof module !== 'undefined' && module.exports) {
         // The spell the cast stage has open, whom it names or the hex it is
         // aimed at (#365), or null: as castPickOf reads it.
         let castPick = null;
+        // A spell left half made when the battle moved on (heldCast), until
+        // its figure's menu has all of it, or null; and what that menu does
+        // not have of it (castStillHeld), which stays in words until the
+        // reader chooses something else.
+        let halfMade = null;
+        let castLost = '';
         // The tier the reader has picked in the craft control while the
         // figure it names is still to be chosen (tarmar-studio #208), or
         // null: {working, row}, as craftPickOf reads it.
@@ -4002,6 +4109,7 @@ if (typeof module !== 'undefined' && module.exports) {
         /** Hold a pick of the open spell, with the mana put into it kept. */
         function takeAim(row, pick) {
             castPick = pick;
+            letGoOfLost();
             const offer = offerOf(row, pick);
             selectedIndex = offer ? sameMana(row, offer, selectedIndex) : null;
             renderPanel();
@@ -4024,7 +4132,7 @@ if (typeof module !== 'undefined' && module.exports) {
             const casting = openCasting();
             const aiming = casting && casting.aiming;
             if (aimBar) {
-                renderAimBar(aimBar, panelWords, aiming ? {
+                renderAimBar(aimBar, panelWords, yourMove() ? castLost : '', aiming ? {
                     note: castNoteOf(panelWords, casting.rows, casting.pick, aiming),
                     aiming,
                     orientation: view.arena.orientation,
@@ -4093,6 +4201,7 @@ if (typeof module !== 'undefined' && module.exports) {
          */
         function closeCastStage() {
             castOpen = false;
+            letGoOfLost();
             castPick = null;
             craftPick = null;
             if (!pending || selectedIndex == null) { return; }
@@ -4118,6 +4227,7 @@ if (typeof module !== 'undefined' && module.exports) {
                 selectedIndex,
                 castOpen,
                 castPick,
+                castLost,
                 craftPick,
                 showScoring,
                 busy: actionBusy,
@@ -4134,6 +4244,7 @@ if (typeof module !== 'undefined' && module.exports) {
                     renderPanel();
                 },
                 onSelect: (index) => {
+                    letGoOfLost();
                     selectedIndex = index === selectedIndex ? null : index;
                     if (selectedIndex != null) {
                         // The spell and the craft control stay open on the
@@ -4158,6 +4269,7 @@ if (typeof module !== 'undefined' && module.exports) {
                 // is left to choose.
                 onCastPick: (pick, index) => {
                     castPick = pick;
+                    letGoOfLost();
                     craftPick = null;
                     selectedIndex = index;
                     destination = null;
@@ -4170,6 +4282,7 @@ if (typeof module !== 'undefined' && module.exports) {
                 // holds one for it; picking an open tier again closes it.
                 onCraftPick: (pick, index) => {
                     craftPick = pick;
+                    letGoOfLost();
                     castPick = null;
                     selectedIndex = index;
                     destination = null;
@@ -4226,6 +4339,38 @@ if (typeof module !== 'undefined' && module.exports) {
             fitPinned();
         }
 
+        /** Forget what was chosen on the menu before. */
+        function dropChoice() {
+            selectedIndex = null;
+            castOpen = false;
+            castPick = null;
+            castLost = '';
+            craftPick = null;
+            destination = null;
+        }
+
+        /**
+         * Open the spell left half made on its figure's new menu, aimed as it
+         * was wherever that still may be (#365). While some of it may not, it
+         * is looked for again on every menu after, as it first was.
+         */
+        function takeUpCast() {
+            if (!halfMade || !yourMove()
+                    || pending.combatant_id !== halfMade.combatantId) { return; }
+            castOpen = true;
+            ({ castPick, selectedIndex, castLost } = castStillHeld(
+                panelWords, pending, halfMade
+            ));
+            if (!castLost) { halfMade = null; }
+        }
+
+        /** The reader has chosen something else than what was lost. */
+        function letGoOfLost() {
+            if (!castLost) { return; }
+            castLost = '';
+            halfMade = null;
+        }
+
         // Advance, restart, act, and the state poll all answer in the same
         // shape — status, turn, view, events, seats, pending — so one
         // function applies any of them to the page.
@@ -4247,19 +4392,28 @@ if (typeof module !== 'undefined' && module.exports) {
             currentTurn = data.turn;
             lastSequence = (view.next_sequence || 1) - 1;
             appliedCount += 1;
-            const wasMenu = awaitedMenu(pending);
+            const before = pending;
             pending = data.pending || null;
             lastSeatsAndPause = seatsAndPause(seats, pending);
-            if (!pending || awaitedMenu(pending) !== wasMenu) {
-                selectedIndex = null;
-                castOpen = false;
-                castPick = null;
-                craftPick = null;
-                destination = null;
+            if (!pending || awaitedMenu(pending) !== awaitedMenu(before)) {
+                if (!castLost) {
+                    halfMade = heldCast(before, { selectedIndex, castOpen, castPick })
+                        || halfMade;
+                }
+                dropChoice();
+                takeUpCast();
             }
             renderResult(data.result_html);
+            const onTheBoard = [arena, aimBar]
+                .some((part) => part && part.contains(document.activeElement));
             drawArena();
             renderPanel();
+            if (onTheBoard && document.activeElement === document.body) {
+                // What the keyboard was on went with the aim: to the menu,
+                // which says why.
+                const option = panel && panel.querySelector('.turn-option:not(:disabled)');
+                if (option) { option.focus({ preventScroll: true }); }
+            }
             refusedMoveNotices(data.events || [], seats).forEach(
                 (message) => uiNotify(message)
             );
@@ -4350,6 +4504,9 @@ if (typeof module !== 'undefined' && module.exports) {
                 renderPanel();
                 return;
             }
+            // Taken, so there is nothing half made to keep.
+            dropChoice();
+            halfMade = null;
             applyBattleResponse(data);
         }
 
@@ -4632,6 +4789,7 @@ if (typeof module !== 'undefined' && module.exports) {
             sameHex,
             hexBearing,
             destinationPicker,
+            castStillHeld,
             teamOrderOf,
             teamTint,
             renderArena,

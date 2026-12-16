@@ -302,6 +302,14 @@ pick_aim = "Choose a target, or pick any hex on the board."
 aimed_figure = "Aimed at {name} wherever they go, or at the nearest enemy still standing if they are down by then."
 aimed_figure_burst = "Aimed at {name} wherever they go, or at the nearest enemy still standing if they are down by then. {strikes}"
 aimed_hex = "Aimed {at}. {strikes}"
+# The board and the menu may change while a spell is being aimed, when a Game
+# Master rules or the turn moves on. The aim is kept where it still may be;
+# these say what of it may not: the spell itself, the figure it named, the hex
+# it was aimed at, or the mana picked for it.
+cast_lost = "The battle has changed, and {spell} can no longer be cast."
+target_lost = "The battle has changed, and {name} can no longer be chosen for {spell}."
+hex_lost = "The battle has changed, and {spell} can no longer be aimed at that hex."
+mana_lost = "The battle has changed, and {spell} can no longer be cast with the mana you picked."
 # The board while a spell is aimed, and each hex on it, to a screen reader; a
 # hex with an enemy in it aims at them, until "A hex…" is pressed; {hex} is the
 # hex as [spell_aim] names it. Then the buttons that move the aim one

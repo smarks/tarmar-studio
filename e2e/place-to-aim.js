@@ -5,7 +5,7 @@
  * move, and the friend and the foe stand where they are put when it casts.
  */
 
-const { readDjangoShell } = require('./django');
+const { readDjangoShell, runDjangoShell } = require('./django');
 
 /** The empty hex beside the wizard, the friend and the foe. */
 const BESIDE_ALL_THREE = [1, -1];
@@ -51,4 +51,22 @@ print("PLACED " + json.dumps({
     return JSON.parse(output.match(/^PLACED (.*)$/m)[1]);
 }
 
-module.exports = { BESIDE_ALL_THREE, FRIEND_AT, FOE_AT, placeToAim };
+/**
+ * Take a spell from the wizard, as of the next menu made for it.
+ * @param {number} battleId
+ * @param {string} spell - its catalog key
+ */
+function takeSpellAway(battleId, spell) {
+    runDjangoShell(`
+from battle.models import Battle
+from battle.persistence import dump_state, load_state
+battle = Battle.objects.get(pk=${battleId})
+state = load_state(battle.state_json, battle.rules_profile)
+wizard = next(figure for figure in state.combatants if figure.spells)
+wizard.spells = [known for known in wizard.spells if known != ${JSON.stringify(spell)}]
+battle.state_json = dump_state(state)
+battle.save(update_fields=["state_json"])
+`);
+}
+
+module.exports = { BESIDE_ALL_THREE, FRIEND_AT, FOE_AT, placeToAim, takeSpellAway };

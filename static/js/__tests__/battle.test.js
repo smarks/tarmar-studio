@@ -6745,9 +6745,18 @@ describe('the turn panel writes only the server\'s words (#94)', () => {
         openSpell(aimed.panel, 'Ball');
         aimed.clickHex(0, 1);
         const backToCast = aimed.menuReturn.textContent;
+        // What of a half-made cast a changed menu no longer has (#365).
+        const half = { spell: 'Ball', name: 'Cora', cast: null };
+        const lost = [
+            openAt('recipe-gone'), openAt('recipe-ball', { hex: [9, 9] }),
+            openAt('recipe-ball', { target: 'ball\u00009' }),
+            openAt('recipe-ball', { hex: [0, 1] }),
+        ].map((pick, index) => battle.castStillHeld(PANEL_WORDS, aimPending(), {
+            ...half, pick, cast: index === 3 ? { push_mana: 9 } : null,
+        }).castLost);
         const words = [
             drawn, seen(arena), seen(roster), ...pressing, ...waysBack,
-            seen(aimed.arena), seen(aimed.bar), backToCast,
+            seen(aimed.arena), seen(aimed.bar), backToCast, ...lost,
         ].join('\n');
         Object.keys(PANEL_WORDS).forEach((key) => {
             // Whole keys: "costs" is not found inside "costs_nothing".
@@ -7271,6 +7280,247 @@ describe('aiming a spell (#365, #368)', () => {
             step(way).click();
             expect(pressedTargets(panel)).toEqual([`hex ${hex}`]);
         }
+    });
+});
+
+/**
+ * The battle changing under a spell being aimed (#365): a Game Master's ruling
+ * rebuilds the menu, or the turn moves on. The page hears of it from its poll.
+ */
+describe('a half-made cast when the battle changes (#365)', () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => {
+        jest.useRealTimers();
+        delete global.ResizeObserver;
+    });
+
+    const pressed = (panel) => Array.from(
+        panel.querySelectorAll('.turn-spell-controls [aria-pressed="true"]')
+    ).map((button) => button.firstChild.textContent);
+    const lost = (panel) => Array.from(panel.querySelectorAll('.turn-cast-lost'))
+        .map((line) => line.textContent);
+    const confirm = (panel) => panel.querySelector('.turn-confirm');
+
+    /** The battle's answer while it waits on `pending`, a pause of `turn`. */
+    const waitingOn = (pending, turn) => ({
+        ok: true,
+        json: async () => ({
+            status: 'awaiting', turn, events: [], seats: [], pending,
+            view: {
+                ...sampleState(AIM_FIGURES),
+                arena: { orientation: 'pointy', cells: AIM_CELLS },
+            },
+        }),
+    });
+
+    /** The page's next poll answered with that. */
+    async function moveOn(pending, turn = 1) {
+        global.fetch = jest.fn().mockResolvedValue(waitingOn(pending, turn));
+        await jest.advanceTimersByTimeAsync(2100);
+        expect(global.fetch).toHaveBeenCalled();
+    }
+
+    /** The pause with the ball's casts changed: those `keep` refuses go. */
+    function without(keep, change = () => {}) {
+        const pending = aimPending();
+        pending.candidates = pending.candidates.filter(keep);
+        pending.magic.casts.forEach((spell) => spell.targets.forEach((target) => {
+            target.castable = pending.candidates.some((option) => (
+                option.spell_key === spell.key && option.target_id === target.target_id
+            ));
+        }));
+        change(pending);
+        return pending;
+    }
+    const noCora = () => without((option) => option.target_id !== 6);
+    const CORAS_MOVE = {
+        combatant_id: 6, turn: 2, display_name: 'Cora', player: 'alex',
+        is_you: false, candidates: [],
+    };
+    const noBall = () => without((option) => option.spell_key !== 'ball');
+
+    test('an aim at a hex is kept, and told for the board as it now is', async () => {
+        const { panel, hexAt, clickHex, line, bar } = mountAiming();
+        openSpell(panel, 'Ball');
+        clickHex(0, 1);
+        hexAt(0, 1).focus();
+        const pending = aimPending();
+        pending.turn = 3;
+        pending.menu = 'the new menu';
+        pending.magic.aim.areas[1].struck['0,1'].line = 'strikes only 4';
+        await moveOn(pending, 2);
+        expect(pressed(panel)).toEqual(['hex 0,1', 'turn_panel.push_none']);
+        expect(line()).toBe('turn_panel.aimed_hex at 0,1 strikes only 4');
+        expect(lost(panel)).toEqual([]);
+        expect(lost(bar)).toEqual([]);
+        expect(document.activeElement).toBe(hexAt(0, 1));
+        global.fetch = jest.fn().mockResolvedValue({ ok: false, status: 400, json: async () => ({}) });
+        require('../api.js');
+        confirm(panel).click();
+        expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toMatchObject({
+            turn: 3, menu: 'the new menu', spell_key: 'ball', target_hex: [0, 1],
+        });
+    });
+
+    test('a figure named, and the mana pushed, are kept', async () => {
+        const { panel, clickHex, line } = mountAiming();
+        openSpell(panel, 'Ball');
+        clickHex(-2, 0);
+        panel.querySelectorAll('.turn-push-amount')[1].click();
+        const before = pressed(panel);
+        expect(before[0]).toBe('Cora');
+        // Another option ahead of them: the choice is the cast, not its place.
+        const pending = aimPending();
+        pending.candidates.unshift({ ...pending.candidates[0], name: 'DODGE' });
+        await moveOn(pending);
+        expect(pressed(panel)).toEqual(before);
+        expect(line()).toContain('turn_panel.aimed_figure_burst Cora');
+        expect(confirm(panel).disabled).toBe(false);
+    });
+
+    test('a figure no longer to be had is said to be, and nobody put in their place', async () => {
+        const { panel, arena, bar, clickHex, line } = mountAiming();
+        openSpell(panel, 'Ball');
+        clickHex(-2, 0);
+        await moveOn(noCora());
+        const words = 'turn_panel.target_lost Cora Ball';
+        expect(lost(panel)).toEqual([words]);
+        expect(lost(bar)).toEqual([words]);
+        expect(panel.querySelector('.turn-cast-lost').getAttribute('role')).toBe('alert');
+        // Dorn is the one left, and is still the reader's to choose.
+        expect(pressed(panel)).toEqual([]);
+        expect(line()).toBe('turn_panel.pick_aim');
+        expect(confirm(panel).disabled).toBe(true);
+        // It stays said while the battle goes on, until something is chosen.
+        const later = noCora();
+        later.turn = 3;
+        await moveOn(later, 2);
+        expect(lost(panel)).toEqual([words]);
+        clickHex(0, 1);
+        expect(lost(panel)).toEqual([]);
+        expect(lost(bar)).toEqual([]);
+        // And what was chosen since is what the next change finds.
+        await moveOn(aimPending(), 3);
+        expect(pressed(panel)).toEqual(['hex 0,1', 'turn_panel.push_none']);
+        expect(arena.querySelectorAll('.arena-struck-full')).toHaveLength(1);
+    });
+
+    test('what was lost is taken up again if the menu has it again', async () => {
+        const { panel, clickHex } = mountAiming();
+        openSpell(panel, 'Ball');
+        clickHex(-2, 0);
+        await moveOn(noCora());
+        await moveOn(aimPending(), 2);
+        expect(pressed(panel)[0]).toBe('Cora');
+        expect(lost(panel)).toEqual([]);
+    });
+
+    test('a spell no longer on the menu is said to be', async () => {
+        const { panel, hexAt, bar, clickHex } = mountAiming();
+        openSpell(panel, 'Ball');
+        clickHex(0, 1);
+        hexAt(0, 1).focus();
+        await moveOn(noBall());
+        expect(lost(panel)).toEqual(['turn_panel.cast_lost Ball']);
+        // Beneath the board too, where it was being aimed, and nothing else.
+        expect(bar.hidden).toBe(false);
+        expect(bar.children).toHaveLength(1);
+        expect(confirm(panel).disabled).toBe(true);
+        // The hex the keyboard was on is no control now.
+        expect(panel.contains(document.activeElement)).toBe(true);
+        panel.querySelector('.turn-option').click();
+        expect(lost(panel)).toEqual([]);
+        expect(bar.hidden).toBe(true);
+        await moveOn(aimPending(), 2);
+        expect(panel.querySelector('.turn-cast-stage')).toBeNull();
+    });
+
+    test('a hex the spell no longer takes is said to be', async () => {
+        const { panel, clickHex } = mountAiming();
+        openSpell(panel, 'Ball');
+        clickHex(0, 1);
+        await moveOn(without(() => true, (pending) => {
+            pending.magic.aim.hexes = pending.magic.aim.hexes
+                .filter(({ hex }) => hex.join() !== '0,1');
+        }));
+        expect(lost(panel)).toEqual(['turn_panel.hex_lost Ball']);
+        expect(pressed(panel)).toEqual([]);
+        expect(confirm(panel).disabled).toBe(true);
+    });
+
+    test('mana no longer to be pushed is said to be, the aim kept', async () => {
+        const { panel, clickHex, line } = mountAiming();
+        openSpell(panel, 'Ball');
+        clickHex(0, 1);
+        panel.querySelectorAll('.turn-push-amount')[1].click();
+        await moveOn(without((option) => !option.push_mana));
+        expect(lost(panel)).toEqual(['turn_panel.mana_lost Ball']);
+        expect(pressed(panel)).toEqual(['hex 0,1']);
+        expect(line()).toContain('turn_panel.aimed_hex at 0,1');
+        expect(confirm(panel).disabled).toBe(true);
+    });
+
+    test('it waits while somebody else is awaited', async () => {
+        const { panel, clickHex } = mountAiming();
+        openSpell(panel, 'Ball');
+        clickHex(0, 1);
+        await moveOn(CORAS_MOVE);
+        expect(panel.querySelector('.turn-cast-stage')).toBeNull();
+        // Another caster of the same player's has an aim of their own to make.
+        await moveOn({ ...aimPending(), combatant_id: 5, display_name: 'Bram' }, 2);
+        expect(panel.querySelector('.turn-cast-stage')).toBeNull();
+        await moveOn(aimPending(), 3);
+        expect(pressed(panel)[0]).toBe('hex 0,1');
+    });
+
+    test('the aim moves on from where the figure now is', async () => {
+        const { panel, arena, clickHex } = mountAiming();
+        const cursor = () => arena.querySelector('.arena-aim-hex[tabindex="0"]').dataset.hex;
+        openSpell(panel, 'Ball');
+        clickHex(2, -2);
+        await moveOn(without(() => true, (pending) => { pending.turn = 3; }), 2);
+        expect(cursor()).toBe('2,-2');
+        // Dorn has stepped back: the hex he was pressed in is empty.
+        await moveOn(without(() => true, (pending) => {
+            pending.magic.aim.hexes.find(({ hex }) => hex.join() === '2,-2').target_id = null;
+        }), 3);
+        expect(pressed(panel)[0]).toBe('Dorn');
+        expect(cursor()).toBe('1,-1');
+    });
+
+    test('a cast that was taken is not taken up again', async () => {
+        const { panel, clickHex } = mountAiming();
+        openSpell(panel, 'Ball');
+        clickHex(0, 1);
+        require('../api.js');
+        const next = aimPending();
+        next.turn = 3;
+        global.fetch = jest.fn().mockResolvedValue(waitingOn(next, 2));
+        confirm(panel).click();
+        await jest.advanceTimersByTimeAsync(0);
+        expect(panel.querySelector('.turn-prompt').textContent).toContain('3');
+        expect(panel.querySelector('.turn-cast-stage')).toBeNull();
+        next.turn = 4;
+        await moveOn(next, 3);
+        expect(panel.querySelector('.turn-cast-stage')).toBeNull();
+    });
+
+    test('nor when the page hears the turn move on before its answer', async () => {
+        const { panel, clickHex } = mountAiming();
+        openSpell(panel, 'Ball');
+        clickHex(0, 1);
+        require('../api.js');
+        let answer = null;
+        global.fetch = jest.fn((url) => (url === '/act/'
+            ? new Promise((resolve) => { answer = resolve; })
+            : Promise.resolve(waitingOn(CORAS_MOVE, 2))));
+        confirm(panel).click();
+        await jest.advanceTimersByTimeAsync(2100);
+        expect(panel.textContent).toContain('Cora');
+        answer(waitingOn(CORAS_MOVE, 2));
+        await jest.advanceTimersByTimeAsync(0);
+        await moveOn(aimPending(), 3);
+        expect(panel.querySelector('.turn-cast-stage')).toBeNull();
     });
 });
 
