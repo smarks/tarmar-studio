@@ -1,0 +1,19 @@
+{% comment %}
+One turn's lines, newest first (tarmar-studio #364): what _turn_group.html
+and _turn_so_far.html both hold, from battle.log_lines.phases_newest_first.
+Each phase's heading stands above its own lines, and lines no phase wrote
+stand under none. A list counts down, each line carrying its place in the turn
+as it was played, so the order can be read from the numbers, by eye and by a
+screen reader alike; they are written out, so they hold while a switch hides
+the dice among them.
+{% endcomment %}
+{% for phase in phases %}
+<div class="turn-phase">
+    {% if phase.banner %}{% include "battle/_phase_heading.html" with event=phase.banner %}{% endif %}
+    <ol class="turn-events" reversed>
+        {% for event in phase.lines %}
+        {% include "battle/_event.html" %}
+        {% endfor %}
+    </ol>
+</div>
+{% endfor %}

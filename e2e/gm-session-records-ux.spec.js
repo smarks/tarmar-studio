@@ -115,21 +115,24 @@ test.describe('GM session — a fight on the board', () => {
         await expect(battleName).toHaveCSS('white-space', 'nowrap');
         const box = await battleName.boundingBox();
         expect(box.height).toBeLessThan(40);
-        await expect(page.locator('#gm-battle-verdict')).toBeHidden();
+        await expect(page.locator('#gm-battle-party')).toBeHidden();
 
         // One turn: the survival save cannot be made, and the fight is over.
         await advanceTurn(page);
         await expect(page.locator('#battle-status')).toHaveText('Finished');
 
         // Told at once, without a message from the player or a reload.
-        const verdict = page.locator('#gm-battle-verdict');
-        await expect(verdict).toBeVisible();
         const foesWon = refusalFixedParts('gm', 'battle_report', 'foes_victorious')[0];
-        await expect(verdict).toContainText(`${refusal('gm', 'battle_report', 'fight_over')}: ${foesWon}`);
-        await expect(verdict).toContainText(`${name}: dead`);
-        await expect(verdict).not.toContainText('Foes stands');
+        // The pane says how the party was left; the winner is the result's to
+        // say there (#366), and the chat's notice says both.
+        const party = page.locator('#gm-battle-party');
+        await expect(party).toBeVisible();
+        await expect(party).toContainText(`${name}: dead`);
+        await expect(party).not.toContainText(foesWon);
         const notice = page.locator('#messages .message.notice[data-battle-verdict]');
         await expect(notice).toHaveCount(1);
+        await expect(notice).toContainText(`${refusal('gm', 'battle_report', 'fight_over')}: ${foesWon}`);
+        await expect(notice).not.toContainText('Foes stands');
         await expect(notice).toContainText(`${name}: dead`);
         // The app speaking, not the Game Master (#339 item 11).
         await expect(notice.locator('.message-role')).toHaveText('Notice');
@@ -139,7 +142,8 @@ test.describe('GM session — a fight on the board', () => {
         await page.reload();
         await expect(page.locator('#messages .message.notice[data-battle-verdict]')).toHaveCount(1);
         await page.click('#gm-panel-tab-battle');
-        await expect(page.locator('#gm-battle-verdict')).toContainText(foesWon);
+        await expect(party).toContainText(`${name}: dead`);
+        await expect(party).not.toContainText(foesWon);
     });
 });
 

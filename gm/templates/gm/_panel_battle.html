@@ -4,12 +4,12 @@ inside <aside id="gm-panel">; gm-panel.js shows and hides it by the
 data-panel-container name, and gm-panel-battle.js drives the fight form.
 
 The board is the battle app's own arena: battle/_arena_advance.html,
-battle/_arena_restart.html and battle/_arena.html rendered from
-battle.views.arena_context for the
-session's battle (GMSession.battle), and driven by battle.js exactly as the
-battle page is -- advance, the player's turn menu, the roster, the log, the
-poll. battle.js finds the arena by id at load, so this tab carries the
-page's one arena; the battle-page class scopes battle.css's tokens to it.
+battle/_arena_restart.html, battle/_turn_panel.html and battle/_arena.html
+rendered from battle.views.arena_context for the session's battle
+(GMSession.battle), and driven by battle.js exactly as the battle page is --
+advance, the player's turn menu, the roster, the log, the poll. battle.js
+finds the arena by id at load, so this tab carries the page's one arena; the
+battle-page class scopes battle.css's tokens to it.
 
 gm:battle_panel renders this same partial for the tab to be drawn again in
 place (issue #89): when a fight starts from the page, when the board was
@@ -50,8 +50,8 @@ data-popout-empty is what the disabled control says instead.
                 </span>
             </p>
         </header>
-        {% comment %}How the fight ended (issue #785), from the battle as it stands; the chat carries the same line as a notice. Filled in by gm-panel-battle.js when the fight ends while the page is open.{% endcomment %}
-        <p class="gm-battle-verdict" id="gm-battle-verdict" role="status"{% if not panel_verdict %} hidden{% endif %}>{{ panel_verdict|default:"" }}</p>
+        {% comment %}How the fight left the party (issue #785), from the battle as it stands; who won is said by battle/_battle_result.html, and the chat's notice says both. Filled in by gm-panel-battle.js when the fight ends while the page is open.{% endcomment %}
+        <p class="gm-battle-party" id="gm-battle-party" role="status"{% if not panel_party %} hidden{% endif %}>{{ panel_party }}</p>
         {% if can_control %}
         <div class="battle-actions gm-battle-actions">
             {% include "battle/_arena_advance.html" %}
@@ -60,6 +60,7 @@ data-popout-empty is what the disabled control says instead.
         </div>
         {% endif %}
         {% include "battle/_counts_note.html" with battle=panel_battle %}
+        {% include "battle/_turn_panel.html" %}
         {% include "battle/_arena.html" %}
         {# A Game Master's "HTH by agreement" ruling (#867), from arena_context's hth_agreement: session fights are where it is wanted. #}
         {% if hth_agreement %}{% include "battle/_hth_agreement.html" with battle=panel_battle %}{% endif %}

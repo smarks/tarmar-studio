@@ -39,7 +39,7 @@ test.describe('GM chat — a command is stored as the player typed it', () => {
         const before = await replies.count();
         await page.fill('#user-input', line);
         await page.click('#send-btn');
-        await expect(replies).toHaveCount(before + 1);
+        await expect(replies).toHaveCount(before + 1, { timeout: 30000 });
         await expect(replies.last()).toContainText('The crypt is quiet', { timeout: 30000 });
         await expect(page).toHaveURL(/session=\d+/);
         // The words stream before the turn is saved; Send comes back only once

@@ -250,6 +250,9 @@ class TurnPanelWords:
     pick_hex: str = sentence("count")
     leave_hex: str = sentence()
     confirm: str = sentence()
+    to_menu: str = sentence("name", required=("name",))
+    to_ai_choice: str = sentence("name", required=("name",))
+    to_result: str = sentence()
     #: The roster card's hand-off of a saved character (#853,
     #: tarmar-studio #334): its two buttons, and what a failed press was doing.
     take_for_owner: str = sentence()
@@ -446,6 +449,10 @@ class TrueMagicLogWords:
         "channel",
         required=("working", "roll"),
     )
+    # The word of those sentences that says how the working came out, marked as
+    # a roll's outcome is (tarmar-studio #363).
+    completed_word: str = sentence()
+    failed_word: str = sentence()
     narrated: str = sentence(
         "name", "working", "tier", "magnitude", required=("working", "magnitude")
     )
@@ -529,6 +536,42 @@ class BattleLogWords:
     # first turn, the battle's setup (tarmar-studio #351).
     turn_heading: str = sentence("turn", required=("turn",))
     setup_heading: str = sentence()
+    # What the initiative roll that won says after its total
+    # (tarmar-studio #363).
+    initiative_won: str = sentence()
+
+
+@dataclass(frozen=True)
+class FigureStateWords:
+    """A figure's state in a word (tarmar-studio #366): inside a sentence as
+    it stands, and with a capital on its roster card and its token."""
+
+    standing: str = sentence()
+    unconscious: str = sentence()
+    dead: str = sentence()
+
+
+@dataclass(frozen=True)
+class BattleResultWords:
+    """How a finished battle came out (tarmar-studio #366,
+    :mod:`battle.battle_result`): the headline, a sentence for each figure
+    that is down, and the clauses that say what did it."""
+
+    winner: str = sentence("name", required=("name",))
+    winning_team: str = sentence("team", "names", required=("team",))
+    draw: str = sentence()
+    stalemate: str = sentence("turns", "names")
+    fallen: str = sentence("name", "state", required=("name", "state"))
+    fallen_because: str = sentence(
+        "name", "state", "cause", required=("name", "state", "cause")
+    )
+    blow: str = sentence("name", "weapon", required=("name",))
+    spell: str = sentence("name", "spell", required=("name",))
+    own_runaway: str = sentence("spell")
+    caught_runaway: str = sentence("spell", "name", required=("name",))
+    spent: str = sentence("cost", "pool", "reason", required=("reason",))
+    failed_save: str = sentence()
+    failed_save_after: str = sentence("cause", required=("cause",))
 
 
 @dataclass(frozen=True)
@@ -802,6 +845,8 @@ class RulingsWording:
     true_magic_log: TrueMagicLogWords
     cast_stage: CastStageWords
     battle_log: BattleLogWords
+    figure_state: FigureStateWords
+    battle_result: BattleResultWords
     services: ServicesWords
     control: ControlWords
     battle_list: BattleListWords

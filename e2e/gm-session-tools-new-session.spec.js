@@ -33,7 +33,7 @@ test('Transcript and Send to Claude work on a session started from a fresh page'
     }));
 
     await page.fill('#user-input', 'Build the twins.');
-    await page.click('#send-btn');
+    await untilAnswered(page, POSTS.turn, () => page.click('#send-btn'));
     await expect(page).toHaveURL(new RegExp(`session=${sessionId}`));
 
     const notices = page.locator('.chat-container #notice-region');

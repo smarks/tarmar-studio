@@ -90,6 +90,7 @@ from battle.models import Battle
 print('HELD', json.dumps(Battle.objects.get(name=${JSON.stringify(battleName)}).created_at.isoformat()))
 `.trim(), 'HELD');
             // The script never arrives (blocked, or the page is read before it runs).
+            // no abort awaited: the page loads with or without it, and goto waits
             await page.route('**/local-time.js', (route) => route.abort());
 
             await page.goto('/tarmar/battles/');

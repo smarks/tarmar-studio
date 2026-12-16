@@ -2,6 +2,7 @@
 """Update JS e2e coverage threshold in package.json based on current coverage."""
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -10,8 +11,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from coverage_ratchet import apply_ratchet, running_in_ci
+from playwright_report import failure_lines
 
 IS_CI = running_in_ci()
+# Where Playwright's json reporter writes; with it unset the report is printed.
+PLAYWRIGHT_REPORT_ENV = "PLAYWRIGHT_JSON_OUTPUT_FILE"
 
 
 @dataclass(frozen=True)
@@ -20,6 +24,8 @@ class PlaywrightRun:
 
     returncode: int
     output: str
+    # Each failed test, its assertion and where its trace is (issue #376).
+    failures: tuple[str, ...] = ()
 
     @property
     def test_count(self) -> int | None:
@@ -39,14 +45,19 @@ def run_e2e_tests() -> PlaywrightRun:
     # Clean previous coverage data
     subprocess.run(["npx", "rimraf", ".nyc_output"], capture_output=True)
 
-    result = subprocess.run(
-        ["npx", "playwright", "test"],
-        capture_output=True,
-        text=True,
-    )
+    with tempfile.TemporaryDirectory() as report_directory:
+        report_path = Path(report_directory) / "report.json"
+        result = subprocess.run(
+            ["npx", "playwright", "test", "--reporter=list,json"],
+            capture_output=True,
+            text=True,
+            env={**os.environ, PLAYWRIGHT_REPORT_ENV: str(report_path)},
+        )
+        failures = failure_lines(report_path) if result.returncode != 0 else []
     return PlaywrightRun(
         returncode=result.returncode,
         output=result.stdout + result.stderr,
+        failures=tuple(failures),
     )
 
 
@@ -141,6 +152,9 @@ def main(check_only: bool = False) -> int:
 
     if run.returncode != 0:
         print(f"E2E tests failed (npx playwright test exited {run.returncode})")
+        # Last, because the gate's failure report repeats the end of a step's
+        # output, and the output above ends with the test servers' log.
+        print("\n".join(run.failures))
         return 1
 
     # A run that never started a test tells us nothing about coverage. Tolerate

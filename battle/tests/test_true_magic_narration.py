@@ -20,6 +20,7 @@ filled it, in the order of the names it may use.
 from dataclasses import replace
 from unittest.mock import patch
 
+from django.test import override_settings
 from tarmar_engine.engine import CRAFT_LOSS_REASONS, DRAIN_REASON, DROPPED_TO_CRAFT
 from tarmar_engine.engine import run_turn as run_engine_turn
 from tarmar_engine.magic import CastingEnding, MagicRules
@@ -28,7 +29,8 @@ from tarmar_engine.state import RunawayState
 
 from battle import magic_bounds, profiles, true_magic_narration
 from battle.engine.state import BattleState
-from battle.models import Battle
+from battle.models import Battle, BattleEvent
+from battle.roll_outcomes import MarkedOutcome, marked_outcome
 
 from . import true_magic_play as play
 from .magic_fixtures import DEFAULT_MAGIC_RULES, seated_rules
@@ -350,22 +352,23 @@ class LostWorkingTest(DefaultCanonTestCase):
         )
 
 
+def completed_craft(craft: play.Pick = SEAR, **keywords) -> list[dict]:
+    """The three turns of a craft, the foe standing by."""
+    faces = keywords.pop("faces", None)
+    return play.play(
+        play.board(**keywords),
+        [{play.MAGE: craft, play.FOE: play.idle}] * 3,
+        None if faces is None else {2: faces},
+    )
+
+
 @with_fixed_words
 class CompletionTest(DefaultCanonTestCase):
     """A working's roll when its craft is whole: 3d6 at or under WIS 14 and 5
     a level of the True skill, 24 for this mage."""
 
-    def completed(self, craft: play.Pick = SEAR, **keywords) -> list[dict]:
-        """The three turns of the craft, the foe standing by."""
-        faces = keywords.pop("faces", None)
-        return play.play(
-            play.board(**keywords),
-            [{play.MAGE: craft, play.FOE: play.idle}] * 3,
-            None if faces is None else {2: faces},
-        )
-
     def test_a_success_reads_its_roll_and_the_mana_gathered(self) -> None:
-        events = self.completed()
+        events = completed_craft()
         # channel, mana, mana_left, name, roll, working; the roll is dice,
         # target, total, versus.
         self.assertEqual(
@@ -377,7 +380,7 @@ class CompletionTest(DefaultCanonTestCase):
         )
 
     def test_a_pushed_working_counts_its_pushed_mana(self) -> None:
-        events = self.completed(PUSHED_SEAR)
+        events = completed_craft(PUSHED_SEAR)
         self.assertEqual(
             lines(events, "completed"),
             [
@@ -387,7 +390,7 @@ class CompletionTest(DefaultCanonTestCase):
         )
 
     def test_a_failure_that_keeps_the_mana_hands_every_share_back(self) -> None:
-        events = self.completed(faces=FAILS_KEPT)
+        events = completed_craft(faces=FAILS_KEPT)
         # channel, mana_left, mana_returned, name, roll, working.
         self.assertEqual(
             lines(events, "failed_handed_back"),
@@ -402,7 +405,7 @@ class CompletionTest(DefaultCanonTestCase):
     def test_a_hand_back_pays_off_what_the_craft_borrowed(self) -> None:
         # One mana paid and two borrowed: one goes back to the pool and two
         # come off the debt. debt, debt_returned, line.
-        events = self.completed(BORROWING_SEAR, mage={"mana": 1}, faces=FAILS_KEPT)
+        events = completed_craft(BORROWING_SEAR, mage={"mana": 1}, faces=FAILS_KEPT)
         self.assertEqual(
             lines(events, "debt_handed_back"),
             [
@@ -414,7 +417,7 @@ class CompletionTest(DefaultCanonTestCase):
         )
 
     def test_a_failure_on_a_total_that_loses_the_mana_spends_it(self) -> None:
-        events = self.completed(faces=FAILS_SPENT)
+        events = completed_craft(faces=FAILS_SPENT)
         # channel, mana, mana_left, name, roll, working.
         self.assertEqual(
             lines(events, "failed_spent"),
@@ -424,6 +427,80 @@ class CompletionTest(DefaultCanonTestCase):
             ],
         )
         self.assertEqual(lines(events, "failed_handed_back"), [])
+
+
+#: Sentences for a completed working in which its marks can be told from the
+#: engine's "success" and "failure", and from the sentence around them.
+MARKED_WORDS = replace(
+    FIXED_WORDS,
+    true_magic_log=replace(
+        FIXED_WORDS.true_magic_log,
+        completed="{name} makes {working}: {roll}, well made, {mana_left} left",
+        failed_handed_back="{name}'s {working} fizzles: {roll}",
+        failed_spent="{name}'s {working} fizzles: {roll}, {mana} gone",
+        debt_handed_back="{line}, {debt_returned} off the debt",
+        completed_word="made",
+        failed_word="fizzles",
+    ),
+)
+
+
+class CompletionMarkTest(DefaultCanonTestCase):
+    """A completed working's line is marked, by the result it stored, at the
+    configured word of its sentence (tarmar-studio #363)."""
+
+    def marked(self, craft: play.Pick = SEAR, **keywords) -> MarkedOutcome:
+        events = completed_craft(craft, **keywords)
+        (line,) = [
+            event
+            for event in events
+            if event["event_type"] == "action" and event["payload"].get("working")
+        ]
+        marked = marked_outcome(as_row(line))
+        assert marked is not None
+        self.assertTrue(line["message"].startswith(marked.before.split(" — ")[0]))
+        return marked
+
+    @override_settings(BATTLE_RULINGS_WORDING=MARKED_WORDS)
+    def test_each_sentence_is_marked_at_its_word(self) -> None:
+        for name, craft, keywords, word, after in (
+            ("completed", SEAR, {}, "made", ", 9 left"),
+            ("handed back", SEAR, {"faces": FAILS_KEPT}, "fizzles", ": "),
+            ("spent", SEAR, {"faces": FAILS_SPENT}, "fizzles", ": "),
+            (
+                "off the debt",
+                BORROWING_SEAR,
+                {"mage": {"mana": 1}, "faces": FAILS_KEPT},
+                "fizzles",
+                ": ",
+            ),
+        ):
+            with self.subTest(name):
+                marked = self.marked(craft, **keywords)
+                self.assertEqual(marked.word, word)
+                self.assertIs(marked.won, word == "made")
+                self.assertTrue(marked.after.startswith(after), marked.after)
+
+    @with_fixed_words
+    def test_a_sentence_without_its_word_has_it_added(self) -> None:
+        """As when a line was stored before its sentence was reworded."""
+        self.assertEqual(self.marked().word, "true_magic_log.completed_word")
+        failed = self.marked(faces=FAILS_KEPT)
+        self.assertEqual(failed.word, "true_magic_log.failed_word")
+        self.assertFalse(failed.won)
+
+    @with_fixed_words
+    def test_a_line_stored_in_the_engines_words_is_marked_at_them(self) -> None:
+        """As a battle fought before this app worded its workings."""
+        marked = marked_outcome(
+            BattleEvent(
+                event_type=BattleEvent.ACTION,
+                message="Mage completes Sear (3d6 ≤ WIS 14): failure (1 mana back)",
+                payload={"success": False, "working": True},
+            )
+        )
+        assert marked is not None
+        self.assertEqual((marked.word, marked.after), ("failure", " (1 mana back)"))
 
 
 @with_fixed_words
@@ -735,6 +812,9 @@ class NoEventFallsThroughTest(DefaultCanonTestCase):
                 "casting_roll",
                 "magnitude_clause",
                 "failed_handed_back",
+                # Words of the sentences above them, which the log marks.
+                "completed_word",
+                "failed_word",
                 # Endings LostWorkingTest plays one by one, and the narrated
                 # effect with nobody named, which EffectAndDrainTest plays.
                 "lost_blocked",
