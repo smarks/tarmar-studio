@@ -2012,6 +2012,7 @@ def claim_seat(
         seat.character = character if character.pk else None
         seat.display_name = display_name
         seat.snapshot_json = asdict(snapshot)
+        seat.snapshot_additions_json = {}
         seat.is_saved_character = bool(character_id)
         seat.is_ready = False
         # A ruling made on the seat while it stood empty named no figure,
@@ -2066,6 +2067,7 @@ def release_seat(
         # to the AI until somebody claims it (#308, #211, #337).
         changed = _drop_seat_rulings(battle, seat)
         seat.snapshot_json = {}
+        seat.snapshot_additions_json = {}
         seat.display_name = _display_name_for(
             battle, words().services.open_seat.format(number=rank + 1)
         )
@@ -2163,6 +2165,14 @@ def _readied_a_mounted_only_weapon(combatant: BattleCombatant) -> bool:
     )
 
 
+def _put_lances_down(state: BattleState, rows: Collection[BattleCombatant]) -> None:
+    """Start every figure without a mounted-only weapon, but for one whose
+    sheet a Game Master has readied it on (#372)."""
+    mounted_only.put_down(
+        state, {row.pk for row in rows if _readied_a_mounted_only_weapon(row)}
+    )
+
+
 def dead_seats(battle: Battle) -> list[BattleCombatant]:
     """Claimed seats whose saved character has died since the claim.
 
@@ -2223,9 +2233,7 @@ def _start_locked(battle: Battle) -> Battle:
         entry["facing"] = hexes.direction_towards(position, (0, 0))
         entries.append(entry)
     state = tarmar_state({"arena_radius": arena_radius, "combatants": entries})
-    mounted_only.put_down(
-        state, {row.pk for row in combatants if _readied_a_mounted_only_weapon(row)}
-    )
+    _put_lances_down(state, combatants)
     playable = _playable_state(battle, state)
     battle.status = Battle.STATUS_SETUP
     battle.state_json = dump_state(playable)
@@ -2694,8 +2702,13 @@ def restart_battle(battle_id: int, *, is_game_master: bool = False) -> Battle:
             else starting
         )
         abandoned_turn = battle.turn_number
-        for combatant in battle.combatants.all():
+        combatants = list(battle.combatants.select_related("character"))
+        for combatant in combatants:
             profile.rename(state, combatant.pk, combatant.display_name)
+        if isinstance(state, BattleState):
+            # A restart is a start, so it follows the lobby's rule
+            # (coordinator's ruling on #372).
+            _put_lances_down(state, combatants)
         laid_dead = _lay_recorded_dead(battle, profile, state)
         kept_off = _leave_withdrawn_off(battle, state)
         # Two steps because a JSON key lookup is NULL (not false) for rows

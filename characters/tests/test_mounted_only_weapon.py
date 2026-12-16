@@ -223,7 +223,14 @@ class LancesPutDownMigrationTest(TransactionTestCase):
     )
     def test_it_waits_for_an_edit_not_yet_saved(self) -> None:
         """The sheet's edit holds the row's lock: the migration waits for it,
-        then reads what it saved."""
+        then reads what it saved.
+
+        Neither CI nor the gate runs on Postgres, so both skip this. Run it by
+        hand against a throwaway server, with the ``prod`` extra installed::
+
+            DATABASE_URL=postgres://user@127.0.0.1:5499/postgres \\
+                pytest characters/tests/test_mounted_only_weapon.py -n 0 --create-db
+        """
         before, lancer = self.lancer_then()
         rows = before.apps.get_model("characters", "Character").objects
         rope = {"item_id": "rope", "quantity": 1}

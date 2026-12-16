@@ -9,6 +9,8 @@ half is ``characters/tests/test_mounted_only_weapon.py``.
 from dataclasses import asdict
 from typing import Any
 
+from tarmar_engine import actions
+
 from battle import control, mounted_only
 from battle.engine import hexes
 from battle.engine.state import (
@@ -19,7 +21,7 @@ from battle.engine.state import (
     bare_handed_damage,
 )
 from battle.generation import _WEAPON_CANDIDATES
-from battle.models import Battle
+from battle.models import Battle, BattleCombatant
 from battle.persistence import dump_state
 from battle.services import (
     _catalog_weapon,
@@ -27,6 +29,9 @@ from battle.services import (
     claim_seat,
     create_battle,
     record_player_action,
+    release_seat,
+    rename_combatant,
+    restart_battle,
     set_combatant_control_mode,
     set_seat_ready,
     snapshot_character,
@@ -175,14 +180,15 @@ class MountedOnlyTurnTest(BaseTestCase):
         """The engine would pick the lance, the harder blow: the player's
         option is the saber, and the lance stays where it was."""
         options: dict[str, dict[str, Any]] = {
-            "e": {"spares": (LANCE_ID, "saber"), "apart": 3},
+            "e": {"in_hand": "longbow", "spares": (LANCE_ID, "saber"), "apart": 3},
             "m": {"in_hand": "dagger", "spares": (LANCE_ID, "saber")},
-            "q": {"lying": (LANCE_ID, "saber")},
+            "q": {"in_hand": "dagger", "lying": (LANCE_ID, "saber")},
         }
         for letter, armed in options.items():
             with self.subTest(letter=letter):
                 self.new_battle()
                 self.arm(**armed)
+                weapons = self.every_weapon()
                 option = self.pause()[letter]
                 self.assertNotIn(MOUNTED_ONLY_KEY, option)
                 self.assertIn("Saber", option["plain"])
@@ -195,6 +201,16 @@ class MountedOnlyTurnTest(BaseTestCase):
                     else figure.spare_weapons
                 )
                 self.assertEqual(left[0].item_id, LANCE_ID)
+                # What was in hand before is slung or on the ground, not gone.
+                self.assertEqual(self.every_weapon(), weapons)
+
+    def every_weapon(self) -> list[str]:
+        """The ids of every weapon on the board, carried or lying, sorted."""
+        board = self.board()
+        weapons = [each.weapon for each in board.ground_weapons]
+        for figure in board.combatants:
+            weapons += [figure.weapon, *figure.spare_weapons]
+        return sorted(weapon.item_id for weapon in weapons if weapon.item_id)
 
     def board(self) -> BattleState:
         return BattleState.from_dict(self.battle.state_json)
@@ -212,6 +228,25 @@ class MountedOnlyTurnTest(BaseTestCase):
             self.battle, _events = advance_turn(self.battle.pk)
             for figure in self.board().combatants:
                 self.assertNotEqual(figure.weapon.item_id, LANCE_ID)
+
+    def test_the_ai_is_offered_no_option_that_would_take_one_up(self):
+        """Nor spends a turn on one that would then do nothing."""
+        cases: tuple[dict[str, Any], ...] = (
+            {"spares": (LANCE_ID,), "apart": 3},
+            {"in_hand": "dagger", "spares": (LANCE_ID,)},
+            {"lying": (LANCE_ID,)},
+        )
+        for armed in cases:
+            with self.subTest(armed=armed):
+                self.arm(**armed)
+                state = self.board()
+                decision = mounted_only.choose_option(
+                    state, state.by_id(self.chooser_id), every_target=False
+                )
+                offered = {candidate.letter for candidate in decision.candidates}
+                self.assertTrue(offered)
+                self.assertTrue(offered.isdisjoint(actions.REARM_OPTIONS))
+                self.assertIn(decision.chosen.letter, offered)
 
     def test_the_ai_would_take_the_same_weapon_were_it_not_mounted_only(self):
         """So the test above doesn't pass by the AI's own preference."""
@@ -252,13 +287,24 @@ class MountedOnlyTurnTest(BaseTestCase):
 class MountedOnlyLobbyTest(BaseTestCase):
     """A lobby saved before the ruling, with a lance in a seat's snapshot."""
 
-    def started(self, *equipment: dict, after_claim: list[dict] | None = None):
+    def setUp(self):
+        super().setUp()
+        self.dungeon_master, self.player = self.create_dm(), self.create_player()
+
+    def started(
+        self,
+        *equipment: dict,
+        after_claim: list[dict] | None = None,
+        skills: dict[str, int] | None = None,
+    ) -> CombatantState:
         """Claim a seat with this gear, change the sheet, start the battle."""
-        dungeon_master, player = self.create_dm(), self.create_player()
+        player = self.player
         battle = create_battle(
-            dungeon_master, name="Old lobby", count=1, seed=7, player_seats=1
+            self.dungeon_master, name="Old lobby", count=1, seed=7, player_seats=1
         )
-        character = create_character(player, equipment=list(equipment))
+        character = create_character(
+            player, equipment=list(equipment), skills=skills or {}
+        )
         seat = claim_seat(
             battle.pk,
             battle.combatants.get(is_open_seat=True).pk,
@@ -288,6 +334,45 @@ class MountedOnlyLobbyTest(BaseTestCase):
         self.assertEqual(figure.weapon.item_id, "dagger")
         self.assertEqual(figure.spare_weapons, [])
 
+    def test_the_weapon_taken_instead_is_used_at_its_own_skill(self):
+        figure = self.started(
+            {**LANCE, "equipped": True},
+            DAGGER,
+            after_claim=[LANCE, DAGGER],
+            skills={"weapon (dagger)": points_for_level(2)},
+        )
+        self.assertEqual(figure.weapon_skill_level, 2)
+
+    def test_the_weapon_taken_instead_is_the_one_the_sheet_would_choose(self):
+        """Beside a shield, the first that leaves it a hand; with none such, a
+        two-handed one and no bonus from the shield."""
+        bow, saber, shield = (
+            {"item_id": item_id, "quantity": 1}
+            for item_id in ("longbow", "saber", "large_shield")
+        )
+        for carried, in_hand in (
+            ([bow, saber, shield], "saber"),
+            ([bow, shield], "longbow"),
+            ([bow, saber], "longbow"),
+        ):
+            with self.subTest(carried=[item["item_id"] for item in carried]):
+                figure = self.started(
+                    {**LANCE, "equipped": True}, *carried, after_claim=[LANCE, *carried]
+                )
+                seated = snapshot_character(
+                    create_character(self.player, equipment=[LANCE, *carried]),
+                    1,
+                    display_name="Seated",
+                    archetype="",
+                    spells=(),
+                    mana=0,
+                )
+                self.assertEqual(figure.weapon.item_id, in_hand)
+                self.assertEqual(
+                    (figure.weapon, figure.spare_weapons, figure.shield_bonus),
+                    (seated.weapon, seated.spare_weapons, seated.shield_bonus),
+                )
+
     def test_with_nothing_else_the_figure_is_bare_handed(self):
         figure = self.started({**LANCE, "equipped": True}, after_claim=[LANCE])
         self.assertEqual(figure.weapon.item_id, "")
@@ -298,6 +383,82 @@ class MountedOnlyLobbyTest(BaseTestCase):
         figure = self.started({**LANCE, "equipped": True}, DAGGER)
         self.assertEqual(figure.weapon.item_id, LANCE_ID)
         self.assertEqual([each.item_id for each in figure.spare_weapons], ["dagger"])
+
+
+class MountedOnlyRestartTest(BaseTestCase):
+    """A restart is a start: the battle's first board follows the same rule."""
+
+    def setUp(self):
+        super().setUp()
+        self.dungeon_master = self.create_dm()
+        self.lancer = create_character(
+            self.dungeon_master, equipment=[{**LANCE, "equipped": True}, DAGGER]
+        )
+        self.battle = create_battle(
+            self.dungeon_master,
+            name="Begun before",
+            count=1,
+            seed=7,
+            character_ids=(self.lancer.pk,),
+        )
+        self.seat = self.battle.combatants.get(character=self.lancer)
+        self.assertEqual(self.in_hand(), LANCE_ID)
+
+    def in_hand(self) -> str:
+        self.battle.refresh_from_db()
+        state = BattleState.from_dict(self.battle.state_json)
+        return state.by_id(self.seat.pk).weapon.item_id
+
+    def test_a_lance_no_sheet_has_in_hand_is_put_down(self):
+        self.lancer.equipment = [LANCE, DAGGER]
+        self.lancer.save()
+        advance_turn(self.battle.pk)
+        restart_battle(self.battle.pk, is_game_master=True)
+        self.assertEqual(self.in_hand(), "dagger")
+
+    def test_a_lance_a_game_master_readied_is_back_in_hand(self):
+        restart_battle(self.battle.pk, is_game_master=True)
+        self.assertEqual(self.in_hand(), LANCE_ID)
+
+    def test_a_figure_whose_character_is_gone_has_no_ruling_to_keep_one(self):
+        BattleCombatant.objects.filter(pk=self.seat.pk).update(character=None)
+        restart_battle(self.battle.pk, is_game_master=True)
+        self.assertEqual(self.in_hand(), "dagger")
+
+    def test_a_battle_that_goes_on_keeps_the_lance_it_has(self):
+        self.lancer.equipment = [LANCE, DAGGER]
+        self.lancer.save()
+        self.assertEqual(self.in_hand(), LANCE_ID)
+        rename_combatant(self.battle.pk, self.seat.pk, "Still Armed")
+        self.assertEqual(self.in_hand(), LANCE_ID)
+
+
+class SeatAdditionsTest(BaseTestCase):
+    """The column the next release fills holds nothing of a figure that left."""
+
+    def test_a_seat_that_changes_hands_empties_it(self):
+        owner = self.create_dm()
+        battle = create_battle(owner, name="Rolled back", count=1, player_seats=1)
+        seat = battle.combatants.get(is_open_seat=True)
+        left = {"weapon_parry_level": 3}
+
+        def leave() -> None:
+            BattleCombatant.objects.filter(pk=seat.pk).update(
+                snapshot_additions_json=left
+            )
+
+        def kept() -> dict:
+            seat.refresh_from_db()
+            return seat.snapshot_additions_json
+
+        leave()
+        claim_seat(battle.pk, seat.pk, owner, character_id=create_character(owner).pk)
+        self.assertEqual(kept(), {})
+        leave()
+        rename_combatant(battle.pk, seat.pk, "The Same Figure")
+        self.assertEqual(kept(), left)
+        release_seat(battle.pk, seat.pk, owner)
+        self.assertEqual(kept(), {})
 
 
 class MountedOnlyGenerationTest(BaseTestCase):

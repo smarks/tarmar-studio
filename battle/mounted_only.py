@@ -10,8 +10,8 @@ AI's alike:
   shown none: neither while a figure decides (:func:`choose_option`) nor while
   its option is played (:class:`OnFootRunner`). It takes the best of the rest.
   DRAW DAGGER takes only a dagger.
-* **as a lobby starts**, from a figure saved before the ruling
-  (:func:`put_down`). A figure seated since is dealt none
+* **as a battle starts or is restarted**, from a figure saved before the
+  ruling (:func:`put_down`). A figure seated since is dealt none
   (``characters.equipment.barred_on_foot``).
 
 A Game Master may rule otherwise. On the sheet he readies the weapon, and the
@@ -22,7 +22,8 @@ nothing else is on a person's menu and names the weapon
 have it. A weapon already in hand in a battle under way stays there: the board
 doesn't say who put it there.
 
-Classic has no such weapon, so nothing here touches a classic battle.
+Classic has no such weapon, so no turn of a classic battle comes here. A classic
+lobby's figures do, as it starts: they are the studio's own until they cross.
 """
 
 from __future__ import annotations
@@ -42,6 +43,7 @@ from tarmar_engine.state import (
 )
 
 from characters.equipment import is_mounted_only
+from characters.equipment_rules import equipment_catalog
 
 from . import policy
 
@@ -210,13 +212,38 @@ class OnFootRunner(TurnRunner):
             super().pick_up_weapon(combatant)
 
 
+def _next_in_hand(figure: CombatantState) -> WeaponState:
+    """Take what the sheet would put in hand from the figure's spares.
+
+    With a shield carried, the first that leaves it a hand, as
+    ``Character.weapon_in_hand_index`` chooses; else the first; with none, bare
+    hands. Beside a weapon that takes both hands the shield's bonus is gone. Its
+    stops and DEX penalty aren't told apart in a snapshot this old, and stay.
+    """
+    spares = figure.spare_weapons
+    if not spares:
+        return WeaponState(damage=bare_handed_damage(figure.strength))
+    catalog = equipment_catalog().weapons
+    place = next(
+        (
+            index
+            for index, spare in enumerate(spares)
+            if figure.shield_bonus and not catalog[spare.item_id].two_handed
+        ),
+        0,
+    )
+    chosen = spares.pop(place)
+    if catalog[chosen.item_id].two_handed:
+        figure.shield_bonus = 0
+    return chosen
+
+
 def put_down(state: BattleState, readied: Collection[int]) -> None:
-    """Leave every mounted-only weapon off the board a lobby starts on.
+    """Leave every mounted-only weapon off the board a battle starts on.
 
     A figure's snapshot is taken as its seat is filled, so one filled before
     the ruling may hold a lance a player readied, in hand or slung. Its figure
-    is armed as it would be seated now: the first weapon it carries, or bare
-    hands.
+    is armed as the sheet would arm it now (:func:`_next_in_hand`).
 
     Args:
         state: The board, changed in place.
@@ -233,9 +260,5 @@ def put_down(state: BattleState, readied: Collection[int]) -> None:
             continue
         if figure.combatant_id in readied:
             continue
-        figure.weapon = (
-            figure.spare_weapons.pop(0)
-            if figure.spare_weapons
-            else WeaponState(damage=bare_handed_damage(figure.strength))
-        )
+        figure.weapon = _next_in_hand(figure)
         figure.weapon_skill_level = figure.weapon_skills.get(figure.weapon.item_id, 0)
