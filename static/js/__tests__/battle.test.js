@@ -7275,6 +7275,101 @@ describe('aiming a spell (#365, #368)', () => {
         expect(menuReturn.textContent).toBe(toMenu);
     });
 
+    describe('on a phone, where the page scrolls and the footer keeps to its foot', () => {
+        const WINDOW = 844;
+        const FOOTER = 200;
+        const ROW = 60;
+        /** The room left between a control and what would cover it. */
+        const CLEARANCE = 12;
+        const windowHeight = window.innerHeight;
+        let scrolled;
+        let keeps;
+
+        /**
+         * The stage laid out with the open spell's row ``at`` pixels down the
+         * page, and ``tall`` with what it opened.
+         */
+        function laidOut(at, tall) {
+            const mounted = mountAiming();
+            mounted.panel.scrollIntoView = jest.fn();
+            const box = (top, height) => ({ top, height, bottom: top + height });
+            jest.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function rect() {
+                if (this.matches('.turn-footer')) { return box(WINDOW - FOOTER, FOOTER); }
+                if (this.matches('.turn-spell-group')) { return box(at - scrolled, tall); }
+                if (this.matches('.turn-spell, .turn-spell-group *')) { return box(at - scrolled, ROW); }
+                return box(0, 0);
+            });
+            return mounted;
+        }
+
+        beforeEach(() => {
+            scrolled = 0;
+            window.innerHeight = WINDOW;
+            keeps = document.head.appendChild(document.createElement('style'));
+            keeps.textContent = '.turn-footer { position: sticky; bottom: 0px; }';
+            Object.defineProperty(document, 'scrollingElement', {
+                configurable: true,
+                value: {
+                    get scrollTop() { return scrolled; },
+                    set scrollTop(value) { scrolled = value; },
+                },
+            });
+        });
+
+        afterEach(() => {
+            jest.restoreAllMocks();
+            delete document.scrollingElement;
+            window.innerHeight = windowHeight;
+            keeps.remove();
+        });
+
+        test('a pressed spell comes clear of the footer with what it opened', () => {
+            const { panel } = laidOut(560, 180);
+            openSpell(panel, 'Ball');
+            expect(scrolled).toBe(560 + 180 + CLEARANCE - (WINDOW - FOOTER));
+        });
+
+        test('one in sight already moves nothing', () => {
+            const { panel } = laidOut(300, 180);
+            openSpell(panel, 'Ball');
+            expect(scrolled).toBe(0);
+        });
+
+        test('its own row comes first where there is not the room for all of it', () => {
+            const { panel } = laidOut(560, 900);
+            openSpell(panel, 'Ball');
+            expect(scrolled).toBe(560);
+        });
+
+        test('closed again, it leaves the page where it is', () => {
+            const { panel } = laidOut(300, 180);
+            openSpell(panel, 'Ball');
+            scrolled = 250;
+            openSpell(panel, 'Ball');
+            expect(panel.querySelector('.turn-spell-group')).toBeNull();
+            expect(scrolled).toBe(250);
+        });
+
+        test('the way back leads to the spell, with the keyboard on what casts it', () => {
+            const { panel, menuReturn, clickHex } = laidOut(1500, 180);
+            openSpell(panel, 'Ball');
+            clickHex(0, 1);
+            scrolled = 4000;
+            menuReturn.click();
+            expect(document.activeElement).toBe(panel.querySelector('.turn-confirm'));
+            expect(scrolled).toBe(1500 - CLEARANCE);
+        });
+
+        test('it leads to a spell not aimed yet as well, and to its row', () => {
+            const { panel, menuReturn } = laidOut(1500, 180);
+            openSpell(panel, 'Ball');
+            scrolled = 4000;
+            menuReturn.click();
+            expect(document.activeElement).toBe(panel.querySelector('.turn-spell-group .turn-spell'));
+            expect(scrolled).toBe(1500 - CLEARANCE);
+        });
+    });
+
     test('standing down takes the aim off the board', () => {
         const { panel, arena } = mountAiming();
         openSpell(panel, 'Ball');
