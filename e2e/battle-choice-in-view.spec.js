@@ -133,6 +133,7 @@ test.describe('What a player has chosen, on a phone', () => {
             await page.setViewportSize({ width: 320, height: 480 });
             if (!focuses) {
                 await page.evaluate(() => {
+                    // no answer awaited: no field has the focus, so nothing saves
                     document.activeElement.blur();
                     document.addEventListener('mousedown', (event) => event.preventDefault(), true);
                 });
