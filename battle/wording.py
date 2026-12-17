@@ -686,6 +686,31 @@ class BattleLogWords:
     # first turn, the battle's setup (tarmar-studio #351).
     turn_heading: str = sentence("turn", required=("turn",))
     setup_heading: str = sentence()
+    # A roll as a sentence (tarmar-studio #410, :mod:`battle.roll_lines`): what
+    # the roll is for, keyed by the engine's name for it, with what it was
+    # made with where the log knows; then what the dice came up, what was
+    # added and what was needed, each taking the {line} so far.
+    roll: str = sentence("opening", "dice", required=("opening", "dice"))
+    rolls: dict[str, str] = sentences("name", required=("name",))
+    rolls_with: dict[str, str] = sentences(
+        "name", "made_with", required=("name", "made_with")
+    )
+    one_die: str = sentence("sides", "face", required=("face",))
+    several_dice: str = sentence("count", "sides", "faces", required=("faces",))
+    dice_total: str = sentence("line", "total", required=("line", "total"))
+    dice_plus: str = sentence(
+        "line", "modifier", "total", required=("line", "modifier", "total")
+    )
+    dice_minus: str = sentence(
+        "line", "modifier", "total", required=("line", "modifier", "total")
+    )
+    needed_or_more: str = sentence("line", "needed", required=("line", "needed"))
+    needed_or_less: str = sentence("line", "needed", required=("line", "needed"))
+    needed_or_less_on: str = sentence(
+        "line", "needed", "attribute", required=("line", "needed")
+    )
+    # A figure that could not get in close to fight hand-to-hand or to grapple.
+    no_way_in_close: str = sentence("name", "target", required=("name",))
     # What the initiative roll that won says after its total
     # (tarmar-studio #363).
     initiative_won: str = sentence()
@@ -733,6 +758,20 @@ class BattleResultWords:
     spent: str = sentence("cost", "pool", "reason", required=("reason",))
     failed_save: str = sentence()
     failed_save_after: str = sentence("cause", required=("cause",))
+    surrendered: str = sentence("name", required=("name",))
+
+
+@dataclass(frozen=True)
+class SurrenderWords:
+    """A figure giving up the fight (tarmar-studio #411): its button, what the
+    page asks first, and the log's line."""
+
+    button: str = sentence()
+    button_label: str = sentence("name", required=("name",))
+    question: str = sentence("name", required=("name",))
+    question_ends: str = sentence("name", required=("name",))
+    confirm: str = sentence()
+    log_line: str = sentence("name", required=("name",))
 
 
 @dataclass(frozen=True)
@@ -761,6 +800,7 @@ class ServicesWords:
     seat_taken: str = sentence("taker", "name", "owner")
     seat_returned: str = sentence("name", "owner")
     leaves_fight: str = sentence("name", "owner")
+    withdrawn_after_surrender: str = sentence("name", "owner")
     team_victorious: str = sentence("team", "names")
     victorious: str = sentence("name")
     stalemate: str = sentence("turns", "names")
@@ -1033,6 +1073,7 @@ class RulingsWording:
     battle_log: BattleLogWords
     figure_state: FigureStateWords
     battle_result: BattleResultWords
+    surrender: SurrenderWords
     services: ServicesWords
     control: ControlWords
     battle_list: BattleListWords

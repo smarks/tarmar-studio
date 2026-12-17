@@ -21,6 +21,9 @@ battle.roll_outcomes, tarmar-studio #363), and so do the lines that say what a
 blow, a grapple or a cast came to, which stay while the dice are hidden, and
 the roll that won initiative. The word is always printed, so the colour is
 never the only sign.
+A roll is told as a sentence built from its payload (event.log_line,
+battle.roll_lines, tarmar-studio #410), and its data-purpose is the engine's
+name for what it was for, since the words are configuration.
 An event of the turn so far (battle/_turn_so_far.html, tarmar-studio #330) is
 an unsaved line with no sequence: it takes no event-N id, so nothing anchors
 to it or polls after it, and a death among them links no fatal rolls, whose
@@ -28,7 +31,7 @@ numbers name no row yet. Event types are read off the event (BattleEvent's
 constants), never spelled here.
 {% endcomment %}
 {% load battle_rulings %}
-<li{% if event.played %} value="{{ event.played }}"{% endif %} {% if event.sequence is not None %}id="event-{{ event.sequence }}" {% endif %}class="battle-event event-{{ event.event_type }}{% if event.payload.destination_refused %} is-refused{% endif %}">
+<li{% if event.played %} value="{{ event.played }}"{% endif %} {% if event.sequence is not None %}id="event-{{ event.sequence }}" {% endif %}class="battle-event event-{{ event.event_type }}{% if event.payload.destination_refused %} is-refused{% endif %}"{% if event.event_type == event.ROLL and event.payload.purpose %} data-purpose="{{ event.payload.purpose }}"{% endif %}>
     {% if event.event_type == event.DECISION %}
     <span class="event-play">{{ event.play_line }}</span>
     <details class="event-working">
@@ -57,7 +60,7 @@ constants), never spelled here.
     {% elif event.outcome %}
     {{ event.outcome.before }}<strong class="event-outcome {% if event.outcome.won %}is-won{% else %}is-lost{% endif %}">{{ event.outcome.word }}</strong>{{ event.outcome.after }}
     {% else %}
-    {{ event.message }}
+    {{ event.log_line }}
     {% endif %}
     {% with past=event.payload|past_by_ruling %}{% if past %}
     <span class="event-past-by-ruling">{{ past|capfirst }}</span>

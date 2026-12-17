@@ -4113,6 +4113,36 @@ if (typeof module !== 'undefined' && module.exports) {
     }
 
     /**
+     * The Surrender buttons (#411), from a response: the command bar's, the
+     * server's rendering or ``""`` for none, and each figure's row's, hidden
+     * once its figure may no longer surrender. A button for the same figure
+     * and question keeps its nodes, so it is not replaced under the pointer.
+     * @param {string|undefined} html - the command bar's button, rendered
+     * @param {Array} seats - the seat summaries, whose ``surrender`` is null
+     *     where the viewer may not
+     * @param {string} backTo - this page, which the form returns to
+     * @param {ParentNode} scope - the battle page, or the GM chat's tab
+     */
+    function repaintSurrender(html, seats, backTo, scope) {
+        const bySeat = seatsById(seats);
+        scope.querySelectorAll('.control-combatant .battle-surrender-form').forEach((form) => {
+            const seat = bySeat[form.dataset.combatant];
+            form.hidden = !(seat && seat.surrender);
+            if (!form.hidden) { form.dataset.confirm = seat.surrender.question; }
+        });
+        const slot = scope.querySelector('#battle-surrender');
+        if (!slot || typeof html !== 'string') { return; }
+        const holder = document.createElement('template');
+        holder.innerHTML = html.trim();
+        const fresh = holder.content.querySelector('form');
+        const shown = slot.querySelector('form');
+        if (fresh && shown && fresh.dataset.combatant === shown.dataset.combatant
+            && fresh.dataset.confirm === shown.dataset.confirm) { return; }
+        if (fresh) { fresh.elements.next.value = backTo; }
+        slot.replaceChildren(holder.content);
+    }
+
+    /**
      * The stale-pools notice's record within ``container`` (#134): its
      * ``data-record``, or null when there is no notice.
      *
@@ -5336,6 +5366,12 @@ if (typeof module !== 'undefined' && module.exports) {
                 takeUpCast();
             }
             renderResult(data.result_html);
+            repaintSurrender(
+                data.surrender_html,
+                seats,
+                `${window.location.pathname}${window.location.search}`,
+                root
+            );
             const onTheBoard = [arena, aimBar]
                 .some((part) => part && part.contains(document.activeElement));
             drawArena();
@@ -5749,6 +5785,7 @@ if (typeof module !== 'undefined' && module.exports) {
             resetLog,
             rulingPanelChanges,
             repaintRulings,
+            repaintSurrender,
             lobbyEditing,
             initDiceToggle,
             initScoringToggle,

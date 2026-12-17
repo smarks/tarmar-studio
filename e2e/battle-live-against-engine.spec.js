@@ -210,7 +210,7 @@ function looseEventTypes() {
  *   saved: Object<string, number[]>,
  *   soFar: Array<{type: string, message: string, actor: string}>,
  *   menu: Array<{name: string, letter: string}>,
- *   log: Array<{type: string, message: string}>,
+ *   log: Array<{type: string, message: string, actor: string}>,
  * }}
  */
 function engineTruth(battleId) {
@@ -223,6 +223,8 @@ from battle import control, profiles, viewmodel
 from battle.models import Battle, BattleEvent
 from battle.persistence import TARMAR_PROFILE
 from battle.profiles import EVENTS_SO_FAR_KEY, PAUSED_BOARD_KEY
+from battle.log_lines import spell_name
+from battle.roll_lines import tell_in_full
 from battle.turn_menu import rules_letter
 from battle.views import turn_heading
 from battle.wording import words
@@ -231,6 +233,12 @@ profile = profiles.for_battle(battle)
 tarmar = battle.rules_profile == TARMAR_PROFILE
 rows = {row.pk: row for row in battle.combatants.all()}
 pending = battle.pending_input_json or {}
+def told(events):
+    tell_in_full(events, {pk: row.display_name for pk, row in rows.items()}, spell_name)
+    return [
+        {"type": event.event_type, "message": event.log_line, "actor": event.actor}
+        for event in events
+    ]
 def figures(state):
     if tarmar:
         return [
@@ -313,22 +321,15 @@ print("truth " + json.dumps({
         figure["id"]: [figure["q"], figure["r"]]
         for figure in figures(profile.load(battle.state_json))
     },
-    "soFar": [
-        {
-            "type": event["event_type"],
-            "message": event["message"],
-            "actor": event["actor"],
-        }
+    "soFar": told([
+        BattleEvent(battle=battle, **event)
         for event in pending.get(EVENTS_SO_FAR_KEY, [])
-    ],
+    ]),
     "menu": [
         {"name": option["name"], "letter": rules_letter(option["letter"])}
         for option in candidates
     ],
-    "log": [
-        {"type": event.event_type, "message": event.message}
-        for event in battle.events.filter(turn=log_turn).order_by("sequence")
-    ],
+    "log": told(list(battle.events.filter(turn=log_turn).order_by("sequence"))),
 }))
 `, 'truth');
 }
@@ -417,8 +418,9 @@ async function expectRosterAgrees(page, truth) {
  * The log entries of ``section``, as the engine's event type and message, in
  * the order they were played: the log prints them newest first (#364).
  * A decision reads its message from its working (the line it leads with is
- * the page's reading of the choice); every other entry is its message, the
- * page's additions to it aside.
+ * the page's reading of the choice); a roll is its sentence, which the truth
+ * has the server build from the engine's dice (battle.roll_lines, #410);
+ * every other entry is its message, the page's additions to it aside.
  * @param {import('@playwright/test').Locator} section - a turn of the log
  * @returns {Promise<Array<{type: string, message: string}>>}
  */

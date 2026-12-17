@@ -16,10 +16,10 @@ from tarmar_engine.policy import ANCHOR_OPTION, Candidate
 from battle.engine.state import BattleState, RunawayState
 from battle.models import Battle, BattleCombatant
 from battle.persistence import TARMAR_PROFILE, dump_state, load_state
+from battle.profiles import PROFILES
 from battle.refusal_words import refusal_words
 from battle.services import (
     _match_candidate,
-    _take_off_board,
     advance_turn,
     create_battle,
     names_option,
@@ -365,7 +365,7 @@ class TakenOffTheBoardTest(BaseTestCase):
         state = BattleState(
             arena_radius=6, combatants=[caught, make_combatant(2), helping]
         )
-        _take_off_board(state, 2)
+        PROFILES[TARMAR_PROFILE](Battle()).take_off_board(state, 2)
         runaway = state.by_id(1).runaway
         assert runaway is not None
         self.assertIsNone(runaway.caught_from)

@@ -1,0 +1,20 @@
+{% comment %}
+One figure's Surrender button (tarmar-studio #411), from its seat summary
+(``seat.surrender_button`` and, while the figure may surrender,
+``seat.surrender``; views.surrender_button, surrender_question): in
+#battle-surrender beside the Advance button for the figure the viewer is
+playing, and on each figure's row in the panel of who plays whom, hidden there
+until it may and shown by battle.js (``repaintSurrender``). notify.js asks the question before the form
+posts; the endpoint enforces who may (``decides_for``).
+{% endcomment %}
+<form method="post" action="{{ seat.surrender_button.url }}" class="battle-surrender-form"
+      data-combatant="{{ seat.combatant_id }}"
+      data-confirm="{{ seat.surrender.question }}"
+      data-confirm-label="{{ seat.surrender_button.confirm }}"
+      data-confirm-danger="true"
+      data-confirm-beside="true"{% if not seat.surrender %} hidden{% endif %}>
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+    <button type="submit" class="battle-button battle-button-quiet"
+            aria-label="{{ seat.surrender_button.label }}">{{ seat.surrender_button.button }}</button>
+</form>

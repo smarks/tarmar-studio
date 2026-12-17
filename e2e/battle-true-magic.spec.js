@@ -29,6 +29,7 @@ const { test, expect, TEST_USER, advanceTurn, confirmTurn } = require('./fixture
 const { uniqueName } = require('./unique-name');
 const { stopCoverage } = require('./coverage');
 const { rulingWords, chosenBy } = require('./rulings');
+const { madeTotal, rollLines } = require('./roll-lines');
 const { filledSentencePattern } = require('./turn-menu');
 const { openTheWizardsStage } = require('./wizard-stage');
 const { violations, describe } = require('./axe');
@@ -187,8 +188,8 @@ test.describe('Crafting a working', () => {
         // The hit's roll, with the total and target the dry run read, and the
         // craft kept through it.
         await expect(playerPage.locator('#battle-turn')).toHaveText('1');
-        await expect(playerPage.locator('.event-roll', { hasText: 'concentration' }))
-            .toContainText(`= ${roll.natural}`);
+        await expect(rollLines(playerPage, 'concentration'))
+            .toContainText(madeTotal(roll.natural));
         await expect(playerPage.locator('.battle-event').filter({
             hasText: filledSentencePattern(log.craft_kept, {
                 name: mageName, working: working.name,

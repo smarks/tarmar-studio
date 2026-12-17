@@ -79,10 +79,11 @@ print("classic " + json.dumps({"sends": sends, "outcomes": outcomes}))
  * first each turn.
  * @param {number} battleId
  * @returns {{won: string[], lost: string[], plain: string[], first: string[],
- *     actions: Object<string, string>}}
+ *     actions: Object<string, string>, names: string[]}}
  *     The rolls' element ids, those with no target in ``plain``; ``first``
  *     holds each turn's first mover by name; ``actions`` sorts each line that
- *     says what a roll came to, a blow's or a cast's, as that roll is sorted.
+ *     says what a roll came to, a blow's or a cast's, as that roll is sorted;
+ *     ``names`` holds every figure's.
  */
 function rollFacts(battleId) {
     return readDjangoJson(`
@@ -90,7 +91,7 @@ import json
 from battle.models import Battle
 battle = Battle.objects.get(pk=${battleId})
 names = dict(battle.combatants.values_list("pk", "display_name"))
-facts = {"won": [], "lost": [], "plain": [], "first": [], "actions": {}}
+facts = {"won": [], "lost": [], "plain": [], "first": [], "actions": {}, "names": list(names.values())}
 for event in battle.events.all():
     stored = event.payload
     if "order" in stored:
@@ -119,12 +120,13 @@ print("facts " + json.dumps(facts))
  * The marks on the page's roll lines.
  * @param {import('@playwright/test').Page} page
  * @param {string} initiativeWon the words on the roll that won initiative
+ * @param {string[]} names the battle's figures
  * @returns {Promise<{won: string[], lost: string[], first: string[]}>} as
  *     rollFacts', the rolls that won initiative apart in ``first``, each by
  *     the figure its line opens with.
  */
-async function rollMarks(page, initiativeWon) {
-    return page.evaluate((wonWords) => {
+async function rollMarks(page, initiativeWon, names) {
+    return page.evaluate(([wonWords, figures]) => {
         const marks = { won: [], lost: [], first: [] };
         document.querySelectorAll('#battle-log .event-roll').forEach((line) => {
             const words = [...line.querySelectorAll('.event-outcome')];
@@ -132,13 +134,18 @@ async function rollMarks(page, initiativeWon) {
             if (!words.length) { return; }
             const [word] = words;
             if (word.textContent === wonWords) {
-                marks.first.push(line.textContent.trim().split(' initiative ')[0]);
+                // The longest name that fits: "Dire Wolf 2", not "Dire Wolf".
+                marks.first.push(
+                    figures
+                        .filter((name) => line.textContent.trim().startsWith(`${name} `))
+                        .sort((one, other) => other.length - one.length)[0]
+                );
             } else {
                 marks[word.classList.contains('is-won') ? 'won' : 'lost'].push(line.id);
             }
         });
         return marks;
-    }, initiativeWon);
+    }, [initiativeWon, names]);
 }
 
 /** A marked roll's marks and facts, in one order whatever the log's. */
@@ -181,9 +188,9 @@ test.describe('The battle log marks how its rolls came out', () => {
             expect(facts.plain.length).toBeGreaterThan(facts.first.length);
             expect(facts.first).toHaveLength(4);
 
-            expect(sorted(await rollMarks(adminPage, initiativeWon))).toEqual(sorted(facts));
+            expect(sorted(await rollMarks(adminPage, initiativeWon, facts.names))).toEqual(sorted(facts));
             await adminPage.reload();
-            expect(sorted(await rollMarks(adminPage, initiativeWon))).toEqual(sorted(facts));
+            expect(sorted(await rollMarks(adminPage, initiativeWon, facts.names))).toEqual(sorted(facts));
 
             // With the dice hidden, the lines that say what they came to
             // still say it in the mark, and they are the only marks left.
@@ -211,7 +218,7 @@ test.describe('The battle log marks how its rolls came out', () => {
                     (element) => Number(getComputedStyle(element).fontWeight)
                 );
                 expect(weight).toBeGreaterThanOrEqual(700);
-                // In the page's face, whose bold is drawn: the rolls' own
+                // In the page's face, whose bold is drawn: a monospaced one
                 // has none on many a Mac, and the weight alone would not say.
                 expect(await fontOf(word)).toBe(await fontOf(adminPage.locator('body')));
             }
@@ -280,7 +287,7 @@ print("seeded " + json.dumps({"battle": battle.pk, "ai": ai.display_name}))
         const aiWon = async () => {
             await expect(marked.filter({ hasText: initiativeWon })).toHaveCount(1);
             await expect(marked.filter({ hasText: initiativeWon }))
-                .toContainText(`${seeded.ai} initiative`);
+                .toContainText(`${seeded.ai} `);
         };
         await aiWon();
         await adminPage.reload();

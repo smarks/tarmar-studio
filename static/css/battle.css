@@ -149,6 +149,17 @@
     border-left: 1px solid var(--colour-border-breadcrumb-link);
 }
 
+/* The Surrender button stands in the row like the others; the question it
+   asks takes the line beneath them all, so none of them moves (#411). */
+.battle-surrender {
+    display: contents;
+}
+
+.battle-surrender > .notice-confirm {
+    order: 1;
+    flex-basis: 100%;
+}
+
 .battle-button {
     display: inline-flex;
     align-items: center;
@@ -535,6 +546,11 @@
     background: var(--colour-surface-warm);
 }
 
+#battle-log:focus-visible {
+    outline: 2px solid var(--colour-accent-gold-strong);
+    outline-offset: 2px;
+}
+
 .turn-group + .turn-group {
     margin-top: 1rem;
     padding-top: 0.75rem;
@@ -613,22 +629,16 @@
     color: var(--colour-ink-breadcrumb);
 }
 
+/* The dice behind a line of play, a size smaller than it. They are sentences
+   (tarmar-studio #410), so they are in the page's own face. */
 .event-roll {
-    font-family: var(--font-mono);
-    font-size: 0.78rem;
+    font-size: 0.85rem;
 }
 
 /* A roll's outcome word (tarmar-studio #363), green where the roll succeeded
    for the figure that made it and red where it failed. Only the word, which
    is always printed, so the colour is never the only sign. Both read on the
-   log's ground and on a line the page is anchored to. The word is in the
-   page's own face on every line, a roll's monospaced one included: Monaco,
-   the face a Mac without SF Mono sets those in, has no bold, and the one a
-   browser makes up for it cannot be told from the plain at this size. */
-.event-outcome {
-    font-family: var(--font-body);
-}
-
+   log's ground and on a line the page is anchored to. */
 .event-outcome.is-won {
     color: var(--colour-status-success-ink);
 }

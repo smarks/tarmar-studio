@@ -31,6 +31,7 @@ from .views import (
     battle_state,
     battle_working_grants,
     combatant_control,
+    combatant_surrender,
     seat_claim,
     seat_ready,
     seat_release,
@@ -107,6 +108,11 @@ urlpatterns = [
         "<int:pk>/combatants/<int:combatant_id>/control/",
         combatant_control,
         name="combatant-control",
+    ),
+    path(
+        "<int:pk>/combatants/<int:combatant_id>/surrender/",
+        combatant_surrender,
+        name="combatant-surrender",
     ),
     path("<int:pk>/seats/<int:combatant_id>/claim/", seat_claim, name="seat-claim"),
     path(

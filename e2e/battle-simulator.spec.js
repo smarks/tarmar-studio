@@ -13,6 +13,7 @@ const { uniqueName } = require('./unique-name');
 const { readDjangoShell } = require('./django');
 const { menuWords, sentencePattern } = require('./turn-menu');
 const { battleWord } = require('./rulings');
+const { dieCameUp, neededOrMore, rollLines } = require('./roll-lines');
 const { battleIdFromUrl } = require('./battle-turn');
 
 test.describe('Battle simulator', () => {
@@ -34,10 +35,9 @@ test.describe('Battle simulator', () => {
             await expect(adminPage.locator('#battle-turn')).toHaveText(String(turn));
         }
 
-        // Every roll shows its faces: the initiative d6 line has the
-        // "[face] = total" shape.
-        const initiativeRoll = adminPage.locator('.event-roll', { hasText: 'initiative 1d6' }).first();
-        await expect(initiativeRoll).toContainText(/1d6: \[\d\]( [+-]\d+)? = -?\d+/);
+        // Every roll shows its faces.
+        const initiativeRoll = rollLines(adminPage, 'initiative').first();
+        await expect(initiativeRoll).toContainText(dieCameUp());
 
         // A decision is present and, with the AI's scoring shown (#205),
         // expands into scored candidates with a one-line rationale each.
@@ -52,8 +52,8 @@ test.describe('Battle simulator', () => {
         await expect(adminPage.locator('.turn-group[data-turn="1"]')).toBeVisible();
         await expect(adminPage.locator('.turn-group[data-turn="2"]')).toBeVisible();
         await expect(
-            adminPage.locator('.event-roll', { hasText: 'initiative 1d6' }).first()
-        ).toContainText(/1d6: \[\d\]( [+-]\d+)? = -?\d+/);
+            rollLines(adminPage, 'initiative').first()
+        ).toContainText(dieCameUp());
         await expect(adminPage.locator('#battle-turn')).toHaveText('2');
         await expect(adminPage.locator('#battle-arena .arena-combatant').first()).toBeVisible();
     });
@@ -71,15 +71,17 @@ test.describe('Battle simulator', () => {
         for (let turn = 1; turn <= 6; turn += 1) {
             await advanceTurn(adminPage);
             await expect(adminPage.locator(`.turn-group[data-turn="${turn}"]`)).toBeVisible();
-            if (await adminPage.locator('.event-roll', { hasText: 'attack 1d20' }).count()) {
+            if (await rollLines(adminPage, 'attack').count()) {
                 break;
             }
         }
 
-        // The d20 line carries its modifier, its Target Number, which way the
-        // comparison runs, and how it came out.
-        const attack = adminPage.locator('.event-roll', { hasText: 'attack 1d20' }).first();
-        await expect(attack).toContainText(/1d20: \[\d+\]( [+-]\d+)? = -?\d+ vs TN \d+ \(need \d+\+\) — [a-z]+/);
+        // The d20 line carries the face it came up, its Target Number, which way
+        // the comparison runs, and how it came out (#410).
+        const attack = rollLines(adminPage, 'attack').first();
+        await expect(attack).toContainText(dieCameUp());
+        await expect(attack).toContainText(neededOrMore());
+        await expect(attack).toContainText(/ — [a-z]+/);
 
         // The deliberation says it is a forecast, and its factors multiply
         // out to the score printed beside the option. It is the AI's working,
@@ -113,11 +115,11 @@ test.describe('Battle simulator', () => {
         await adminPage.reload();
         await expect(adminPage.locator('#battle-log-dice')).not.toBeChecked();
         await expect(
-            adminPage.locator('.event-roll', { hasText: 'attack 1d20' }).first()
+            rollLines(adminPage, 'attack').first()
         ).toBeHidden();
         await adminPage.locator('#battle-log-dice').check();
         await expect(
-            adminPage.locator('.event-roll', { hasText: 'attack 1d20' }).first()
+            rollLines(adminPage, 'attack').first()
         ).toBeVisible();
     });
 
@@ -141,8 +143,8 @@ test.describe('Battle simulator', () => {
         await advanceTurn(adminPage);
         await expect(adminPage.locator('.turn-group[data-turn="1"]')).toBeVisible();
         await expect(
-            adminPage.locator('.event-roll', { hasText: 'Dire Wolf initiative 1d6' })
-        ).toContainText(/1d6: \[\d\]( [+-]\d+)? = -?\d+/);
+            rollLines(adminPage, 'initiative').filter({ hasText: 'Dire Wolf' })
+        ).toContainText(dieCameUp());
     });
 
     test('Restart rewinds to turn 0 and replays the same battle', async ({ adminPage }) => {

@@ -238,6 +238,8 @@
    * than a script per page — battle_list.html loads no JavaScript of its
    * own, and a destructive button there still has to ask. `data-confirm-label`
    * names the confirming button and `data-confirm-danger` tints it.
+   * `data-confirm-beside` draws the question beside the form, for a page a
+   * reader scrolls; without it the question goes to the notice region.
    *
    * The form is submitted through HTMLFormElement.prototype.submit, which
    * does not re-fire this event; the guard flag is belt and braces for a
@@ -253,6 +255,7 @@
       confirmDialog(question, {
         confirmLabel: form.dataset.confirmLabel || "OK",
         danger: form.dataset.confirmDanger === "true",
+        anchor: form.dataset.confirmBeside === "true" ? form : undefined,
       }).then((confirmed) => {
         if (!confirmed) { return; }
         form.dataset.confirmed = "yes";

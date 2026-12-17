@@ -13,7 +13,7 @@ import hashlib
 import json
 import random
 from collections.abc import Callable, Collection, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from types import SimpleNamespace
 from typing import Any, Concatenate
 
@@ -96,7 +96,15 @@ from .generation import (
     stat_roller_for_slot,
 )
 from .magic_rules import CASTING_DICE, loaded_spell, magic_rules
-from .models import SEED_RANGE, Battle, BattleCombatant, BattleDraft, BattleEvent
+from .models import (
+    SEED_RANGE,
+    SURRENDERED_KEY,
+    VITALS_KEY,
+    Battle,
+    BattleCombatant,
+    BattleDraft,
+    BattleEvent,
+)
 from .persistence import (
     CLASSIC_PROFILE,
     PROFILE_CHOICES,
@@ -2660,6 +2668,48 @@ def fight_reports(
     return reports
 
 
+def surrendered(battle: Battle) -> dict[int, profiles.FigureVitals]:
+    """Who has surrendered in this battle, and as they were when they did.
+
+    A figure that surrenders leaves the board (:func:`surrender`), so the log
+    line that says so is the only record of it: a restart clears the log, and
+    the replay has everybody back.
+
+    Args:
+        battle: The battle.
+
+    Returns:
+        Each surrendered figure's vitals by its row id, in the order they
+        surrendered.
+    """
+    lines = battle.events.filter(payload__has_key=SURRENDERED_KEY).order_by(
+        BattleEvent.SEQUENCE
+    )
+    return {
+        payload[SURRENDERED_KEY]: profiles.FigureVitals(**payload[VITALS_KEY])
+        for payload in lines.values_list("payload", flat=True)
+    }
+
+
+def _vitals_reached(
+    battle: Battle, profile: profiles.BattleProfile
+) -> dict[int, profiles.FigureVitals]:
+    """Every figure's vitals as the fight has left it: the board's, and those
+    a figure that surrendered left it with.
+
+    A character that surrendered and was then withdrawn from the session is
+    left out, as any withdrawn one is off the board: the fight writes nothing
+    more to its record (:func:`withdraw_from_fight`).
+    """
+    left = surrendered(battle)
+    for row in battle.combatants.filter(
+        pk__in=left, character__isnull=False
+    ).select_related("character"):
+        if withdrawn_from_session(battle, row.character):
+            del left[row.pk]
+    return left | profile.figure_vitals(profile.load(battle.state_json))
+
+
 def results_recorded(battle: Battle) -> bool:
     """Whether this fight has already hurt or killed a character on the record.
 
@@ -2673,7 +2723,7 @@ def results_recorded(battle: Battle) -> bool:
         return False
     profile = profiles.for_battle(battle)
     starting = profile.figure_vitals(profile.load(battle.initial_state_json))
-    reached = profile.figure_vitals(profile.load(battle.state_json))
+    reached = _vitals_reached(battle, profile)
     return bool(fight_reports(battle, starting, reached, turn=battle.turn_number))
 
 
@@ -2723,11 +2773,7 @@ def restart_battle(battle_id: int, *, is_game_master: bool = False) -> Battle:
         profile = profiles.for_battle(battle)
         state = profile.load(battle.initial_state_json)
         starting = profile.figure_vitals(state)
-        reached = (
-            profile.figure_vitals(profile.load(battle.state_json))
-            if battle.state_json
-            else starting
-        )
+        reached = _vitals_reached(battle, profile) if battle.state_json else starting
         abandoned_turn = battle.turn_number
         combatants = list(battle.combatants.select_related("character"))
         for combatant in combatants:
@@ -4052,54 +4098,6 @@ def return_seat(
     return seat, event
 
 
-def _take_off_board(state, combatant_id: int) -> None:
-    """Remove one figure from a Tarmar board, and every reference to it.
-
-    What a figure that leaves the field leaves behind: its hex, its holds,
-    the per-turn lists that name it, an anchor aimed at its Runaway, the
-    record that another figure's Runaway was caught from it (tarmar-engine
-    #30), and a counter chosen or held against it and its place among the
-    defenders of another's countered spell (tarmar-engine #31). A contest
-    pressing a spell at it stays, and the engine ends it when its caster
-    next chooses, since no cast can be aimed at a figure gone. The
-    ``BattleCombatant`` row stays, so the roster and the log still know who
-    it was.
-    """
-    state.combatants = [
-        figure for figure in state.combatants if figure.combatant_id != combatant_id
-    ]
-    for figure in state.combatants:
-        for listed in ("hth_with", "disengaged_from", "retreat_push_targets_this_turn"):
-            setattr(
-                figure,
-                listed,
-                [other for other in getattr(figure, listed) if other != combatant_id],
-            )
-        if figure.grappling == combatant_id:
-            figure.grappling = None
-        if figure.grappled_by == combatant_id:
-            figure.grappled_by = None
-        if figure.chosen_target == combatant_id:
-            figure.chosen_target = None
-        if figure.chosen_anchor == combatant_id:
-            figure.chosen_anchor = None
-        if figure.runaway is not None and figure.runaway.caught_from == combatant_id:
-            figure.runaway.caught_from = None
-        if (
-            figure.chosen_counter is not None
-            and figure.chosen_counter[0] == combatant_id
-        ):
-            figure.chosen_counter = None
-        if figure.counter is not None and figure.counter.caster_id == combatant_id:
-            figure.counter = None
-        if figure.contest is not None:
-            figure.contest.defender_ids = [
-                defender
-                for defender in figure.contest.defender_ids
-                if defender != combatant_id
-            ]
-
-
 def withdraw_from_fight(battle_id: int, character: Character, *, by) -> bool:
     """Take a withdrawn character's figure off a live fight (#871 review).
 
@@ -4114,14 +4112,18 @@ def withdraw_from_fight(battle_id: int, character: Character, *, by) -> bool:
     figure stood on. A person whose move was awaited is asked again at once
     (:func:`_clear_seated_choices`).
 
+    One that had already surrendered (:func:`surrender`) has no figure to take
+    off, so no seat is asked again: the seat goes back and the log says so.
+
     Args:
         battle_id: The session's battle.
         character: The withdrawn character.
         by: The owner who withdrew it.
 
     Returns:
-        Whether a figure left the board; False when the battle is over, not
-        Tarmar, or the character is not on it.
+        Whether the fight let the character go; False when the battle is over,
+        not Tarmar, or the character is neither on the board nor gone from it
+        by surrender.
     """
     with transaction.atomic():
         battle = Battle.objects.select_for_update().get(pk=battle_id)
@@ -4136,28 +4138,213 @@ def withdraw_from_fight(battle_id: int, character: Character, *, by) -> bool:
             return False
         profile = profiles.for_battle(battle)
         state = profile.load(battle.state_json)
-        if not any(figure.combatant_id == seat.pk for figure in state.combatants):
+        on_the_board = profile.holds(state, seat.pk)
+        if not on_the_board and not seat.has_surrendered():
             return False
-        _take_off_board(state, seat.pk)
-        battle.state_json = dump_state(state)
         seat.player = character.user
         seat.guest_key = ""
         seat.save(update_fields=["player", "guest_key"])
+        said = words().services
+        names = {"name": seat.display_name, "owner": by.username}
+        payload = {"withdrawn": seat.pk, "by": by.username}
+        if not on_the_board:
+            _control_event(
+                battle, said.withdrawn_after_surrender.format(**names), payload
+            )
+            battle.save()
+            return True
+        profile.take_off_board(state, seat.pk)
+        battle.state_json = dump_state(state)
         # The withdrawn figure's own choice goes with it unremarked; the other
         # seats' were made against a board it stood on, so they go too, and
         # the line says so (#154).
         inputs = dict(battle.turn_inputs_json or {})
         inputs.pop(str(seat.pk), None)
         battle.turn_inputs_json = inputs
-        _clear_seated_choices(
-            battle,
-            words().services.leaves_fight.format(
-                name=seat.display_name, owner=by.username
-            ),
-            {"withdrawn": seat.pk, "by": by.username},
-        )
+        _clear_seated_choices(battle, said.leaves_fight.format(**names), payload)
         battle.save()
     return True
+
+
+def may_surrender(battle: Battle) -> frozenset[int]:
+    """The figures that could surrender now, by row id.
+
+    Those still standing on the board the page shows, in a battle under way,
+    that a person plays: the AI never surrenders, and whoever may act for its
+    figure can take the figure over first. Who may act for each is the
+    view's question (:func:`battle.access.decides_for`).
+    """
+    if battle.is_over or not battle.state_json:
+        return frozenset()
+    profile = profiles.for_battle(battle)
+    standing = {
+        profile.actor_id(figure)
+        for figure in profile.survivors(profiles.shown_state(battle))
+    }
+    return frozenset(
+        row.pk
+        for row in battle.combatants.all()
+        if row.pk in standing and control.is_manual(battle, row)
+    )
+
+
+def surrender_ends_battle(battle: Battle, combatant_id: int) -> bool:
+    """Whether the figure's surrender would leave one side or nobody standing.
+
+    Args:
+        battle: The battle, under way.
+        combatant_id: A figure :func:`may_surrender` names.
+    """
+    profile = profiles.for_battle(battle)
+    others = [
+        figure
+        for figure in profile.survivors(profiles.shown_state(battle))
+        if profile.actor_id(figure) != combatant_id
+    ]
+    return len(standing_sides(profile, others)) <= 1
+
+
+def surrender(battle_id: int, combatant_id: int) -> tuple[Battle, list[BattleEvent]]:
+    """A figure gives up the fight and leaves the board (tarmar-studio #411).
+
+    Nobody can strike it again, and no turn waits for it. It leaves as it
+    stands on the board the page shows: where the battle waits on a person
+    mid-turn, what the turn has done so far has happened to it, so its record
+    takes those wounds.
+
+    With one side left standing the battle ends there and that side wins, the
+    turn so far kept as the page shows it. With more, the fight goes on: a
+    turn stopped for a person is asked again without the figure, as when one
+    is withdrawn (:func:`_clear_seated_choices`).
+
+    Who may give up for a figure is the view's question
+    (:func:`battle.access.decides_for`).
+
+    Args:
+        battle_id: The battle.
+        combatant_id: The figure's row id.
+
+    Returns:
+        The battle, and the log lines the surrender wrote.
+
+    Raises:
+        BattleRefusal: The battle has not started or is over, the figure is
+            out of the fight already, or the AI plays it.
+    """
+    with transaction.atomic():
+        battle = Battle.objects.select_for_update().get(pk=battle_id)
+        refused = refusal_words().services
+        if battle.is_over:
+            raise BattleRefusal(refused.battle_over)
+        if not battle.state_json:
+            raise BattleRefusal(refused.not_started)
+        row = battle.combatants.filter(pk=combatant_id).first()
+        if row is None:
+            raise BattleRefusal(refused.no_such_combatant)
+        profile = profiles.for_battle(battle)
+        shown = profiles.shown_state(battle)
+        if combatant_id not in map(profile.actor_id, profile.survivors(shown)):
+            raise BattleRefusal(refused.out_of_the_fight.format(name=row.display_name))
+        if not control.is_manual(battle, row):
+            raise BattleRefusal(
+                refused.ai_never_surrenders.format(name=row.display_name)
+            )
+        before = profile.figure_vitals(profile.load(battle.state_json))
+        after = profile.figure_vitals(shown)
+        message = words().surrender.log_line.format(name=row.display_name)
+        payload = {
+            SURRENDERED_KEY: combatant_id,
+            VITALS_KEY: asdict(after[combatant_id]),
+        }
+        ends = surrender_ends_battle(battle, combatant_id)
+        if ends:
+            events = _end_by_surrender(battle, profile, shown, message, payload)
+            leaving = after
+        else:
+            state = profile.load(battle.state_json)
+            profile.take_off_board(state, combatant_id)
+            battle.state_json = dump_state(state)
+            # A fight that has lost a figure is not going nowhere.
+            battle.turns_without_progress = 0
+            # Its own choice goes with it unremarked, as a withdrawn one's.
+            inputs = dict(battle.turn_inputs_json or {})
+            inputs.pop(str(combatant_id), None)
+            battle.turn_inputs_json = inputs
+            line = _clear_seated_choices(battle, message, payload)
+            events = [line] if line is not None else []
+            # The fight goes on for everyone else, so their turn is not over.
+            leaving = {combatant_id: after[combatant_id]}
+        battle.save()
+        _write_back(
+            fight_reports(
+                battle,
+                before,
+                leaving,
+                turn=battle.turn_number,
+                # Either way this figure's fight is over, so its one history
+                # line is due now.
+                closes=character_services.FIGHT_ENDED,
+                started=_vitals_at_start(battle, profile),
+            )
+        )
+        _note_withheld(battle)
+    if ends:
+        battle_ended.send(sender=Battle, battle=battle)
+    return battle, events
+
+
+def _end_by_surrender(
+    battle: Battle,
+    profile: profiles.BattleProfile,
+    state: Any,
+    message: str,
+    payload: dict,
+) -> list[BattleEvent]:
+    """End a battle on the board the page shows, one figure having given up.
+
+    A turn stopped for a person has no rest to play, so what it did before
+    the stop goes into the log as the page showed it.
+
+    Args:
+        battle: The battle, locked by the caller, which saves it.
+        profile: The battle's profile.
+        state: The board shown, which becomes the battle's last.
+        message: The surrender's log line.
+        payload: That line's payload, naming the figure.
+
+    Returns:
+        The lines written: the turn so far, the surrender and the victory.
+    """
+    pending = battle.pending_input_json or {}
+    turn = pending.get("turn", battle.turn_number)
+    raw_events = [
+        profile.mint_event(state, **event)
+        for event in pending.get(EVENTS_SO_FAR_KEY, [])
+    ]
+    raw_events.append(
+        profile.mint_event(
+            state,
+            turn=turn,
+            phase=VICTORY_PHASE,
+            event_type=BattleEvent.STATUS,
+            actor="",
+            payload=payload,
+            message=message,
+        )
+    )
+    profile.take_off_board(state, payload[SURRENDERED_KEY])
+    raw_events.extend(
+        _victory_lines(profile, state, profile.survivors(state), turn=turn)
+    )
+    events = BattleEvent.objects.bulk_create(
+        BattleEvent(battle=battle, **event) for event in raw_events
+    )
+    battle.status = Battle.STATUS_FINISHED
+    battle.state_json = dump_state(state)
+    battle.turn_number = turn
+    battle.turn_inputs_json = {}
+    battle.pending_input_json = {}
+    return events
 
 
 def _leave_withdrawn_off(battle: Battle, state) -> list[str]:
@@ -4179,7 +4366,7 @@ def _leave_withdrawn_off(battle: Battle, state) -> list[str]:
         if withdrawn_from_session(battle, combatant.character) and any(
             figure.combatant_id == combatant.pk for figure in state.combatants
         ):
-            _take_off_board(state, combatant.pk)
+            profiles.for_battle(battle).take_off_board(state, combatant.pk)
             names.append(combatant.display_name)
     return names
 
@@ -4395,6 +4582,62 @@ def _turn_hurt_somebody(before: dict, after: dict) -> bool:
     return False
 
 
+def _victory_lines(
+    profile: profiles.BattleProfile, state: Any, survivors: list, *, turn: int
+) -> list[dict]:
+    """The log line that names who won, once one side or nobody is standing.
+
+    Args:
+        profile: The battle's profile.
+        state: The board, whose numbering the line takes.
+        survivors: Who is still standing, all of one side.
+        turn: The turn the line belongs to.
+
+    Returns:
+        The line as an event dict, alone in a list; empty when nobody is
+        standing, for a fight nobody won has no such line.
+    """
+    if not survivors:
+        return []
+    said = words().services
+    winner = survivors[0]
+    team = profile.actor_team(winner)
+    if team:
+        actor = team
+        payload = {
+            WINNING_TEAM_KEY: team,
+            "winners": [profile.actor_id(figure) for figure in survivors],
+        }
+        message = said.team_victorious.format(
+            team=team, names=", ".join(map(profile.actor_name, survivors))
+        )
+    else:
+        actor = profile.actor_name(winner)
+        payload = {WINNER_KEY: profile.actor_id(winner)}
+        message = said.victorious.format(name=actor)
+    return [
+        profile.mint_event(
+            state,
+            turn=turn,
+            phase=VICTORY_PHASE,
+            event_type=BattleEvent.INFO,
+            actor=actor,
+            payload=payload,
+            message=message,
+        )
+    ]
+
+
+def _vitals_at_start(
+    battle: Battle, profile: profiles.BattleProfile
+) -> dict[int, profiles.FigureVitals] | None:
+    """The figures' vitals as the fight began, for the history line its end
+    writes; None for a fight that writes to no record."""
+    if not (battle.writes_to_records and battle.initial_state_json):
+        return None
+    return profile.figure_vitals(profile.load(battle.initial_state_json))
+
+
 def _advance_turn_once(battle_id: int) -> tuple[Battle, list[BattleEvent]]:
     """One attempt at running the turn; raises PlayerInputNeeded to pause."""
     with transaction.atomic():
@@ -4419,42 +4662,11 @@ def _advance_turn_once(battle_id: int) -> tuple[Battle, list[BattleEvent]]:
         survivors = profile.survivors(state)
         if len(standing_sides(profile, survivors)) <= 1:
             battle.status = Battle.STATUS_FINISHED
-            if survivors:
-                winning_team = profile.actor_team(survivors[0])
-                if winning_team:
-                    names = ", ".join(profile.actor_name(actor) for actor in survivors)
-                    raw_events.append(
-                        profile.mint_event(
-                            state,
-                            phase=VICTORY_PHASE,
-                            event_type=BattleEvent.INFO,
-                            actor=winning_team,
-                            payload={
-                                WINNING_TEAM_KEY: winning_team,
-                                "winners": [
-                                    profile.actor_id(actor) for actor in survivors
-                                ],
-                            },
-                            message=words().services.team_victorious.format(
-                                team=winning_team, names=names
-                            ),
-                        )
-                    )
-                else:
-                    winner = survivors[0]
-                    winner_name = profile.actor_name(winner)
-                    raw_events.append(
-                        profile.mint_event(
-                            state,
-                            phase=VICTORY_PHASE,
-                            event_type=BattleEvent.INFO,
-                            actor=winner_name,
-                            payload={WINNER_KEY: profile.actor_id(winner)},
-                            message=words().services.victorious.format(
-                                name=winner_name
-                            ),
-                        )
-                    )
+            raw_events.extend(
+                _victory_lines(
+                    profile, state, survivors, turn=profile.turn_number(state)
+                )
+            )
         else:
             # No winner yet: count how long the fight has been going nowhere.
             # A turn "hurt somebody" when anyone's vitals ended it lower than
@@ -4514,11 +4726,7 @@ def _advance_turn_once(battle_id: int) -> tuple[Battle, list[BattleEvent]]:
                 closes=character_services.FIGHT_ENDED if ended else "",
                 # The history line (at the end, or at a death) carries the
                 # pools the fight found each character at.
-                started=(
-                    profile.figure_vitals(profile.load(battle.initial_state_json))
-                    if battle.writes_to_records and battle.initial_state_json
-                    else None
-                ),
+                started=_vitals_at_start(battle, profile),
                 # A save the board rolled holds a player to it off the board
                 # too (Spencer's ruling on #248).
                 survival_savers=profile.survival_savers(raw_events),
@@ -5606,12 +5814,20 @@ def rename_combatant(
         if battle.status != Battle.STATUS_LOBBY:
             profile = profiles.for_battle(battle)
             state = profile.load(battle.state_json)
-            profile.rename(state, combatant_id, new_name)
+            _rename_on(profile, state, combatant_id, new_name)
             battle.state_json = dump_state(state)
             if battle.status == Battle.STATUS_AWAITING:
                 _repark_after_rename(battle, profile, combatant_id, new_name)
             battle.save()
     return battle, combatant
+
+
+def _rename_on(
+    profile: profiles.BattleProfile, state: Any, combatant_id: int, new_name: str
+) -> None:
+    """Rename a figure on a board, if the board still holds it."""
+    if profile.holds(state, combatant_id):
+        profile.rename(state, combatant_id, new_name)
 
 
 def _repark_after_rename(
@@ -5645,7 +5861,7 @@ def _repark_after_rename(
         _rewrite_paused_board(
             battle,
             profile,
-            lambda paused: profile.rename(paused, combatant_id, new_name),
+            lambda paused: _rename_on(profile, paused, combatant_id, new_name),
         )
         return
     _park_on_awaited_seat(battle, run.needed)

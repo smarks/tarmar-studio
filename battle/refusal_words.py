@@ -86,6 +86,8 @@ class ServicesWords:
     already_play_seat: str = sentence("name")
     owner_already_plays: str = sentence("owner", "name")
     battle_over: str = sentence()
+    out_of_the_fight: str = sentence("name", required=("name",))
+    ai_never_surrenders: str = sentence("name", required=("name",))
     no_owner_to_stand_in_for: str = sentence()
     no_input_pending: str = sentence()
     stale_choice: str = sentence(

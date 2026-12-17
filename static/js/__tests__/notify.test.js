@@ -329,6 +329,17 @@ describe('data-confirm forms', () => {
         expect(ok.classList.contains('danger')).toBe(true);
     });
 
+    test('data-confirm-beside asks next to the form, not at the top of the page (#411)', () => {
+        const form = deleteForm('data-confirm-beside="true"');
+        form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        expect(form.nextElementSibling).toBe(document.querySelector('.notice-confirm'));
+        document.querySelector('.notice-confirm').remove();
+
+        const elsewhere = deleteForm();
+        elsewhere.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        expect(document.querySelector('.notice-confirm').parentElement.id).toBe('notice-region');
+    });
+
     test('a form without data-confirm is left alone', () => {
         document.body.innerHTML = `
             <main></main>

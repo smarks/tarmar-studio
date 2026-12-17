@@ -41,19 +41,22 @@ from dataclasses import dataclass
 from tarmar_engine import actions
 
 from .models import BattleCombatant, BattleEvent
+from .roll_lines import (
+    ATTACK_ROLL_KEY,
+    OUTCOME_KEY,
+    OUTCOME_SEPARATOR,
+    PURPOSE_KEY,
+    TOTAL_KEY,
+)
 from .true_magic_narration import WORKING
 from .wording import words
 
-#: The payload keys an outcome is read from: what a roll was for, how it came
-#: out and its total, as the engine's ``emit_roll`` writes them; on the line
-#: that says what a blow did, the number of the attack roll behind it; on the
-#: line of a cast or a completed working, whether it succeeded, and that it was
+#: The payload keys an outcome is read from, beside a roll's own
+#: (:mod:`battle.roll_lines`) and, on the line that says what a blow did, the
+#: number of the attack roll behind it (``ATTACK_ROLL_KEY``): on the line of a
+#: cast or a completed working, whether it succeeded, and that it was
 #: a working; and on the "Movement order" line, the figures in the order they
 #: move.
-PURPOSE_KEY = "purpose"
-OUTCOME_KEY = "outcome"
-TOTAL_KEY = "total"
-ATTACK_ROLL_KEY = "attack_roll"
 CAST_SUCCEEDED_KEY = "success"
 ORDER_KEY = "order"
 #: On the line of a choice the engine refused as the figure acted, why: one of
@@ -73,9 +76,8 @@ INITIATIVE_PURPOSE = "initiative"
 #: spell, a craft through a hit, a debt, an anchored Runaway.
 HELD = "held"
 
-#: What stands between a sentence and the outcome after it: on a roll, and on
-#: the line that says what a blow did ("... vs TN 14): hit").
-ROLL_SEPARATOR = " — "
+#: What stands between the line that says what a blow did and the outcome after
+#: it ("... vs TN 14): hit"); a roll's is ``OUTCOME_SEPARATOR``.
 BLOW_SEPARATOR = ": "
 
 #: For each purpose whose roll succeeds or fails, the outcomes that are a
@@ -199,7 +201,7 @@ def _split_at(message: str, place: int, word: str, won: bool) -> MarkedOutcome:
 
 def _added(message: str, word: str, won: bool) -> MarkedOutcome:
     """``message`` followed by ``word``, for a sentence that does not hold it."""
-    return MarkedOutcome(f"{message}{ROLL_SEPARATOR}", word, won)
+    return MarkedOutcome(f"{message}{OUTCOME_SEPARATOR}", word, won)
 
 
 def _marked_verb(event: BattleEvent, verb: str, won: bool) -> MarkedOutcome:
@@ -432,7 +434,7 @@ def marked_outcome(event: BattleEvent, names: Names = ()) -> MarkedOutcome | Non
     if payload.get(PURPOSE_KEY) in WINNING_OUTCOMES:
         purpose = payload[PURPOSE_KEY]
         if event.event_type == BattleEvent.ROLL:
-            return _judged(event.message, ROLL_SEPARATOR, outcome, purpose)
+            return _judged(event.log_line, OUTCOME_SEPARATOR, outcome, purpose)
         return _told_outcome(event.message, purpose, outcome, names)
     if _tells_a_classic_outcome(payload):
         return _classic_outcome(event.message, outcome, names)
@@ -540,7 +542,7 @@ def mark_outcomes(events: Sequence[BattleEvent]) -> None:
         winner = initiative_winner(events, index)
         if winner is not None:
             events[winner].outcome = MarkedOutcome(
-                before=f"{events[winner].message}{ROLL_SEPARATOR}",
+                before=f"{events[winner].log_line}{OUTCOME_SEPARATOR}",
                 word=words().battle_log.initiative_won,
                 won=True,
             )

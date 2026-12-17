@@ -1,5 +1,6 @@
 """Battle views: DM gating, creation form, detail rendering, advance JSON."""
 
+import re
 from unittest import mock
 
 from django.urls import reverse
@@ -92,7 +93,7 @@ class BattleDetailTest(BaseTestCase):
         response = self.client.get(reverse("battle:detail", args=[self.battle.pk]))
         self.assertContains(response, 'data-turn="1"')
         self.assertContains(response, "Phase 1: Initiative")
-        self.assertContains(response, "initiative 1d6")
+        self.assertContains(response, 'data-purpose="initiative"', count=2)
         # A decision's candidates, behind the scoring switch (#205).
         self.assertContains(response, '<details class="event-working">')
 
@@ -112,8 +113,10 @@ class BattleDetailTest(BaseTestCase):
         self.assertContains(response, "Show every die roll")
         rolls = BattleEvent.objects.filter(battle=self.battle, event_type="roll")
         self.assertTrue(rolls.exists())
+        self.assertContains(response, 'class="battle-event event-roll"', rolls.count())
         for event in rolls:
-            self.assertContains(response, event.message.split(":")[0])
+            opening = words().battle_log.rolls[event.payload["purpose"]]
+            self.assertContains(response, opening.format(name=event.actor))
 
     def test_the_log_opens_on_play_with_the_ais_working_switched_off(self):
         """#205: each decision reads as play, its working behind the switch.
@@ -129,7 +132,12 @@ class BattleDetailTest(BaseTestCase):
         advance_turn(self.battle.pk)
         response = self.client.get(reverse("battle:detail", args=[self.battle.pk]))
         html = response.content.decode()
-        self.assertIn('<div id="battle-log" class="scoring-hidden">', html)
+        (log,) = re.findall(r'<div id="battle-log"[^>]*>', html)
+        self.assertIn('class="scoring-hidden"', log)
+        # It scrolls, so a keyboard can reach it, and it has a name.
+        self.assertIn('tabindex="0"', log)
+        self.assertIn('aria-labelledby="battle-log-heading"', log)
+        self.assertIn('id="battle-log-heading"', html)
         self.assertRegex(html, r'<input type="checkbox" id="battle-log-scoring">')
         self.assertContains(response, words().turn_panel.show_scoring)
         self.assertContains(response, words().battle_log.dice_switch)

@@ -52,7 +52,7 @@ from tarmar_engine.combat_math import (
     WEAPON_PARRY_TN_PER_LEVEL,
     with_article,
 )
-from tarmar_engine.engine import PHASES, SURVIVAL_SAVE_DICE, WALK_SLOW_MAX
+from tarmar_engine.engine import PHASES, SURVIVAL_SAVE_DICE
 from tarmar_engine.hexes import (
     DEFEND_DODGE_TN_BONUS,
     DIRECTION_NAMES,
@@ -93,6 +93,7 @@ from tarmar_engine.spells import (
     MissBand,
     Spell,
 )
+from tarmar_engine.step_back import WALK_SLOW_MAX
 
 from battle.engine.state import BARE_HANDED_DAMAGE_TABLE
 from battle.magic_rules import CASTING_DICE, magic_rules, totals_in_words

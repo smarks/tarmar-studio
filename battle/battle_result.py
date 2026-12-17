@@ -34,7 +34,7 @@ from tarmar_engine.state import CASTER_POOLS
 
 from . import profiles, viewmodel
 from .log_lines import spell_name
-from .models import Battle, BattleEvent
+from .models import Battle, BattleCombatant, BattleEvent
 from .profiles import SURVIVAL_ROLL_PURPOSE
 from .roll_outcomes import (
     ATTACK_ROLL_KEY,
@@ -42,7 +42,7 @@ from .roll_outcomes import (
     PURPOSE_KEY,
     initiative_rolls,
 )
-from .services import RESNAPSHOT_KEY
+from .services import RESNAPSHOT_KEY, surrendered
 from .wording import listed, words
 
 #: The payload keys a cause is read from, as the engine writes them: on a fall
@@ -79,7 +79,8 @@ class BattleResult:
 
     #: Who won, or that nobody did.
     headline: str
-    #: One sentence for each figure out of the fight, in roster order.
+    #: One sentence for each figure down, in roster order, then one for each
+    #: that surrendered, in the order they did.
     fallen: tuple[str, ...]
 
 
@@ -105,8 +106,33 @@ def result_of(battle: Battle) -> BattleResult | None:
             _fallen_line(figure, record)
             for figure in figures
             if not viewmodel.is_standing(figure)
-        ),
+        )
+        + tuple(surrender_lines(battle)),
     )
+
+
+def surrender_lines(battle: Battle, *, team: str | None = None) -> list[str]:
+    """A sentence for each figure that surrendered, in the order they did.
+
+    A figure that surrenders leaves the board, so no reader of the board finds
+    it there (tarmar-studio #411).
+
+    Args:
+        battle: The battle.
+        team: Only this team's figures; None for everyone's.
+    """
+    return [
+        words().battle_result.surrendered.format(name=row.display_name)
+        for row in _gone(battle)
+        if team is None or row.team == team
+    ]
+
+
+def _gone(battle: Battle) -> list[BattleCombatant]:
+    """The figures that surrendered, in the order they did."""
+    order = surrendered(battle)
+    rows = battle.combatants.in_bulk(order) if order else {}
+    return [rows[pk] for pk in order if pk in rows]
 
 
 def _headline(battle: Battle, standing: list[dict]) -> str:
@@ -145,7 +171,7 @@ class _Record:
         """
         self.names: dict[int, str] = {
             figure["combatant_id"]: figure["name"] for figure in figures
-        }
+        } | {row.pk: row.display_name for row in _gone(battle)}
         marks = list(battle.events.filter(MARKS).order_by(BattleEvent.SEQUENCE))
         # A spell that ends on an unconscious caster is marked so too; only
         # the fall itself carries the rolls behind it.

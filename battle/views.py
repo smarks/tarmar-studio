@@ -139,6 +139,7 @@ from .services import (
     dead_seats,
     held_by_another,
     import_party_into_draft,
+    may_surrender,
     quick_start,
     quick_start_missing_character,
     record_player_action,
@@ -163,6 +164,8 @@ from .services import (
     stale_pools_refusal,
     start_battle,
     start_draft,
+    surrender,
+    surrender_ends_battle,
     take_seat,
     withdrawn_from_session,
 )
@@ -1469,7 +1472,7 @@ def serialize_event(event) -> dict:
         BattleEvent.SEQUENCE: event.sequence,
         "event_type": event.event_type,
         "actor": event.actor,
-        "payload": event.payload,
+        "payload": event.public_payload,
         "message": event.message,
     }
 
@@ -1488,6 +1491,7 @@ def seat_summaries(battle, actor: Actor) -> list[dict]:
     a seat is ``open`` only while genuinely unclaimed.
     """
     summaries = []
+    able = may_surrender(battle)
     for combatant in battle.combatants.select_related("player", "character"):
         claimed = seat_is_held(combatant)
         # Who plays the figure is what the card says and the menu follows;
@@ -1545,6 +1549,16 @@ def seat_summaries(battle, actor: Actor) -> list[dict]:
                 # the click on exactly the figures the endpoint would take.
                 "can_set_control": acts_for,
                 "can_rename": acts_for,
+                # The figure's Surrender button, for a viewer who acts for it,
+                # and what it asks while the figure may surrender (#411).
+                "surrender_button": (
+                    surrender_button(battle, combatant) if acts_for else None
+                ),
+                "surrender": (
+                    surrender_question(battle, combatant)
+                    if acts_for and combatant.pk in able
+                    else None
+                ),
                 # A character's owner plays it; a Game Master takes an absent
                 # owner's seat and the owner or he hands it back (#853).
                 # Empty where this viewer has no such control.
@@ -1660,6 +1674,73 @@ def start_question(open_places: int) -> tuple[str, str]:
         lobby_words.start_open_many.format(count=open_places),
         lobby_words.start_open_many_button,
     )
+
+
+def surrender_button(battle: Battle, combatant: BattleCombatant) -> dict[str, str]:
+    """One figure's Surrender button (#411): where it posts, and its words.
+
+    The figure's row in the panel of who plays whom has the button hidden
+    until the figure may surrender, so one handed to a person later gets it
+    without a reload; what it asks then is :func:`surrender_question`.
+
+    Args:
+        battle: The battle.
+        combatant: The figure.
+    """
+    said = words().surrender
+    return {
+        "url": reverse("battle:combatant-surrender", args=[battle.pk, combatant.pk]),
+        "button": said.button,
+        "label": said.button_label.format(name=combatant.display_name),
+        "confirm": said.confirm,
+    }
+
+
+def surrender_question(battle: Battle, combatant: BattleCombatant) -> dict[str, str]:
+    """What a figure's Surrender button asks before it posts (#411).
+
+    Args:
+        battle: The battle, under way.
+        combatant: A figure that may surrender (``services.may_surrender``).
+    """
+    said = words().surrender
+    ends = surrender_ends_battle(battle, combatant.pk)
+    asked = said.question_ends if ends else said.question
+    return {"question": asked.format(name=combatant.display_name)}
+
+
+def surrender_offer(battle: Battle, seats: list[dict]) -> dict | None:
+    """The figure the command bar's Surrender button gives up (#411), or None.
+
+    One the viewer plays: the one the battle waits on, or else their only one.
+    A viewer playing several has a button on each figure's own row.
+
+    Args:
+        battle: The battle.
+        seats: Its :func:`seat_summaries` for this viewer.
+    """
+    mine = [seat for seat in seats if seat["you_decide"] and seat["surrender"]]
+    awaited = (battle.pending_input_json or {}).get("combatant_id")
+    asked = [seat for seat in mine if seat["combatant_id"] == awaited]
+    if asked:
+        return asked[0]
+    return mine[0] if len(mine) == 1 else None
+
+
+#: The payload's key for the command bar's Surrender button, rendered, and the
+#: arena context's name for the seat it is drawn from.
+SURRENDER_HTML_KEY = "surrender_html"
+SURRENDER_CONTEXT = "surrender_offer"
+
+
+def rendered_surrender(
+    battle: Battle, seats: list[dict], request: HttpRequest | None
+) -> str:
+    """The command bar's Surrender button as the page renders it, or ``""``."""
+    offer = surrender_offer(battle, seats)
+    if offer is None:
+        return ""
+    return render_to_string("battle/_surrender.html", {"seat": offer}, request=request)
 
 
 def seat_hand_offs(battle, combatant, actor: Actor) -> dict[str, str]:
@@ -1825,6 +1906,7 @@ def battle_payload(
     full attributes it carries is decided here, from the actor, so a poll
     can never hand a spectator numbers the page would not have rendered.
     """
+    seats = seat_summaries(battle, actor)
     return {
         "status": battle.status,
         "turn": battle.turn_number,
@@ -1836,8 +1918,9 @@ def battle_payload(
         # place of what the page holds: "" once nobody is awaited, which the
         # saved turn's lines replace.
         TURN_SO_FAR_KEY: rendered_turn_so_far(battle),
-        "seats": seat_summaries(battle, actor),
+        "seats": seats,
         "pending": pending_payload(battle, actor),
+        SURRENDER_HTML_KEY: rendered_surrender(battle, seats, request),
         # The Advance readout and the stale-pools notice, rendered for every
         # response (#842): a poll while a player's move is awaited shows the
         # notice too, and "" clears it.
@@ -2090,6 +2173,7 @@ def arena_context(battle, actor: Actor, *, show_all_turns: bool = False) -> dict
         # exactly the seats whose facts say so. A spectator's page has none.
         "can_rename_any": any(seat["can_rename"] for seat in seats),
         "pending": pending_payload(battle, actor),
+        SURRENDER_CONTEXT: surrender_offer(battle, seats),
         # The turn panel's own words (#94): config/battle-rulings.toml's
         # [turn_panel], once per page, since they cannot change while the
         # server runs, so battle.js prints no wording of its own.
@@ -2816,6 +2900,31 @@ def combatant_control(request, pk, combatant_id):
     if wants_json(request):
         return JsonResponse(battle_payload(battle, actor, [], request))
     return redirect("battle:detail", pk=battle.pk)
+
+
+@require_POST
+@internal_errors_logged()
+def combatant_surrender(request, pk, combatant_id):
+    """A figure gives up the fight and leaves the board (tarmar-studio #411).
+
+    Asked of whoever acts for the figure (:func:`battle.access.decides_for`):
+    a held seat's own player or a Game Master, an unseated figure's runner.
+    The page asks first; the post is the answer.
+    """
+    actor, battle = _actor_and_readable_battle(request, pk)
+    combatant = battle.combatants.filter(pk=combatant_id).first()
+    if combatant is None:
+        return _json_error(refusal_words().services.no_such_combatant, status=404)
+    refusal = _figure_refusal(actor, battle, combatant)
+    if refusal is not None:
+        return _refuse(request, battle, refusal, status=403)
+    try:
+        battle, events = surrender(battle.pk, combatant.pk)
+    except BattleRefusal as refused:
+        return _refuse(request, battle, str(refused))
+    if wants_json(request):
+        return JsonResponse(battle_payload(battle, actor, events, request))
+    return _back_or_detail(request, battle)
 
 
 @require_POST

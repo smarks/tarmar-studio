@@ -150,6 +150,7 @@ battle.js finds no room for it (it takes may-pin off), it is not pinned, and
         <div class="battle-actions-secondary">
             {# A Games Master session's fight is the Game Master's to restart (#762). #}
             {% if restart_offered %}{% include "battle/_arena_restart.html" %}{% endif %}
+            {% include "battle/_surrender_slot.html" %}
 
             {% comment %}It goes to the battle list, so it says so (issue #339, item 30);
                it used to read "New battle". The list is where a new one starts.{% endcomment %}
@@ -158,6 +159,7 @@ battle.js finds no room for it (it takes may-pin off), it is not pinned, and
         </div>
         {% else %}
         <div class="battle-actions-secondary">
+            {% include "battle/_surrender_slot.html" %}
             <a href="{% url 'battle:list' %}" class="battle-button battle-button-quiet">All battles</a>
         </div>
         {% endif %}

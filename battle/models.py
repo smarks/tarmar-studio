@@ -302,6 +302,16 @@ class BattleDraft(models.Model):
         return f"Draft: {self.name or 'unnamed battle'}"
 
 
+#: The payload keys of the line that says a figure surrendered
+#: (``battle.services.surrender``): its row id, and its vitals as it left.
+SURRENDERED_KEY = "surrendered"
+VITALS_KEY = "vitals"
+
+#: The payload keys kept for the server alone (:attr:`BattleEvent.public_payload`):
+#: a figure's vitals include its Mana and its debt, which no card shows.
+PRIVATE_PAYLOAD_KEYS = frozenset({VITALS_KEY})
+
+
 class BattleCombatant(models.Model):
     """Provenance row linking a battle to the Character or Beast that fought.
 
@@ -420,6 +430,14 @@ class BattleCombatant(models.Model):
     def __str__(self):
         return f"{self.display_name} in {self.battle.name}"
 
+    def has_surrendered(self) -> bool:
+        """Whether the figure gave up this battle (tarmar-studio #411): it has
+        left the board for good, though the battle may go on. A restart, which
+        clears the log, has it back."""
+        return self.battle.events.filter(
+            **{f"payload__{SURRENDERED_KEY}": self.pk}
+        ).exists()
+
 
 #: ``BattleEvent``'s field for its battle-global number, and the same key on
 #: the event dicts the profiles build before a row exists: named once here,
@@ -474,6 +492,11 @@ class BattleEvent(models.Model):
         (INFO, "Info"),
     ]
 
+    #: The sentence the battle log shows in place of ``message``, or None
+    #: (:func:`battle.roll_lines.tell_in_full`, tarmar-studio #410). Never
+    #: saved: the message stays as the engine wrote it.
+    said_as: str | None = None
+
     battle = models.ForeignKey(Battle, on_delete=models.CASCADE, related_name="events")
     turn = models.PositiveIntegerField()
     phase = models.PositiveSmallIntegerField()
@@ -497,3 +520,17 @@ class BattleEvent(models.Model):
 
     def __str__(self):
         return f"[{self.battle_id}:{self.sequence}] {self.event_type}: {self.message}"
+
+    @property
+    def public_payload(self) -> dict:
+        """The payload as any viewer of the battle may read it."""
+        return {
+            key: value
+            for key, value in (self.payload or {}).items()
+            if key not in PRIVATE_PAYLOAD_KEYS
+        }
+
+    @property
+    def log_line(self) -> str:
+        """The line as the battle log shows it."""
+        return self.message if self.said_as is None else self.said_as

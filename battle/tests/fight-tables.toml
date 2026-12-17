@@ -59,7 +59,7 @@ purposes = ["cast", "craft", "craft on", "fight in close"]
 "combat_math.WEAPON_PARRY_TN_PER_LEVEL" = "combat/action-options/special-combat-situations#weapon-parry"
 "combat_math.OFF_BALANCE_PENALTY" = "combat/action-options/attack-rolls#natural-rolls"
 "engine.PHASES" = "combat/turn-sequence"
-"engine.WALK_SLOW_MAX" = "combat/action-options/movement"
+"step_back.WALK_SLOW_MAX" = "combat/action-options/movement"
 "hexes.HEXES_PER_MEGAHEX_STEP" = "combat/action-options/dex-adjustments#range-missile-weapons"
 "hexes.SIDE_HEX_BONUS" = "combat/action-options/dex-adjustments#positional-advantage-add-to-attackers-to-hit-roll"
 "hexes.REAR_HEX_BONUS" = "combat/action-options/dex-adjustments#positional-advantage-add-to-attackers-to-hit-roll"
@@ -79,7 +79,7 @@ purposes = ["cast", "craft", "craft on", "fight in close"]
 # Numbers that are not a rule of the Tarmar fight, each with what it is.
 [not_rules]
 "combat_math.HIT_CHANCE_TOLERANCE" = "rounding in the odds the board prints"
-"engine.PREFERRED_STANDOFF" = "where a computer-run archer likes to stand"
+"step_back.PREFERRED_STANDOFF" = "where a computer-run archer likes to stand"
 "hexes._DEGREES_PER_DIRECTION" = "drawing the compass"
 "hexes._DEGREES_PER_COMPASS_POINT" = "drawing the compass"
 "magic.LIFTED_COUNTER_MINIMUM" = "a bound a Game Master has lifted"
