@@ -153,7 +153,8 @@ const WORDS_MAY_BREAK_EM = 10;
 
 /**
  * The actions' names with a word broken over two lines, where the window has
- * room for every word.
+ * room for every word. The figure an option strikes is named in a piece of
+ * its own (#415), which may break: a figure's name may be one long word.
  * @param {import('@playwright/test').Page} page
  * @param {number} textSize
  * @returns {Promise<string[]>}
@@ -161,13 +162,15 @@ const WORDS_MAY_BREAK_EM = 10;
 async function brokenNames(page, textSize) {
     if (page.viewportSize().width <= WORDS_MAY_BREAK_EM * textSize) { return []; }
     return page.locator('#turn-panel .turn-option-name').evaluateAll((names) => names
-        .filter((name) => Array.from(name.textContent.matchAll(/[^\s-]+/g)).some((word) => {
-            const range = document.createRange();
-            range.setStart(name.firstChild, word.index);
-            range.setEnd(name.firstChild, word.index + word[0].length);
-            const tops = Array.from(range.getClientRects(), ({ top }) => Math.round(top));
-            return new Set(tops).size > 1;
-        }))
+        .filter((name) => Array.from(name.childNodes)
+            .filter((piece) => piece.nodeType === Node.TEXT_NODE)
+            .some((piece) => Array.from(piece.data.matchAll(/[^\s-]+/g)).some((word) => {
+                const range = document.createRange();
+                range.setStart(piece, word.index);
+                range.setEnd(piece, word.index + word[0].length);
+                const tops = Array.from(range.getClientRects(), ({ top }) => Math.round(top));
+                return new Set(tops).size > 1;
+            })))
         .map((name) => name.textContent));
 }
 

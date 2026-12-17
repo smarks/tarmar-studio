@@ -17,6 +17,7 @@ const { expect } = require('@playwright/test');
 const { createBattleViaSetup, escaped, advanceTurn, confirmTurn } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { battleWord, rulingWords } = require('./rulings');
+const { sentencePattern } = require('./turn-menu');
 
 /** The waiting line's placeholder for the awaited figure's name. */
 const AWAITED_NAME = '{name}';
@@ -137,15 +138,20 @@ async function firstManualTurn(page, label) {
 }
 
 /**
- * The turn menu's option with this exact name, on the menu shown now.
+ * The turn menu's options with this exact name, on the menu shown now: one,
+ * or one for each enemy it may be aimed at, whose name follows it (#415).
  *
  * @param {import('@playwright/test').Page} page
  * @param {string} name - the engine's printed option name
  * @returns {import('@playwright/test').Locator}
  */
 function optionRow(page, name) {
+    const aimed = sentencePattern(rulingWords().turn_panel.option_aimed, {
+        option: escaped(name), aimed: '.+',
+    });
+    const headed = new RegExp(`^(${escaped(name)}|${aimed})$`);
     return page.locator('#turn-panel .turn-option').filter({
-        has: page.locator('.turn-option-name', { hasText: new RegExp(`^${escaped(name)}$`) }),
+        has: page.locator('.turn-option-name', { hasText: headed }),
     });
 }
 

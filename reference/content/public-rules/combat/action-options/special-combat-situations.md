@@ -149,7 +149,8 @@ once you are in hand-to-hand. It adds nothing to a Dodge, or while you are held 
 
 ## Forced Retreat
 
-If you dealt physical hits and took none:
+If you dealt physical hits and took none, you may force the enemy back, or let
+them be. To force them back:
 
 1. Push enemy back 1 hex in any direction
 2. Choose to advance into vacated hex or stand still
@@ -158,6 +159,10 @@ If you dealt physical hits and took none:
 You push the enemy you chose this turn, if they are next to you, whether or
 not it was they who took the hit, and even if they are unconscious. Figures
 push in the order of the [list for ties](../../turn-sequence).
+
+**In hand-to-hand:** a push puts the two of you back at weapon's length, even if
+you advance. If you would rather stay in hand-to-hand, don't push. An enemy with
+no retreat hex isn't moved, so you stay in hand-to-hand with them.
 
 **After a grapple:** a figure that was held this turn, or was holding someone,
 forces no retreat and is forced into none, however the hold ended. Next turn it

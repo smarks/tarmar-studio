@@ -11,6 +11,7 @@ from __future__ import annotations
 import functools
 import hashlib
 import json
+import logging
 import random
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import asdict, dataclass, replace
@@ -68,6 +69,7 @@ from . import (
     mounted_only,
     policy,
     profiles,
+    push_menu,
     spell_aim,
     turn_menu,
     working_grants,
@@ -122,6 +124,8 @@ from .signals import battle_ended
 from .spells import get_spell
 from .wording import game_master_name, words
 from .wording import listed as in_prose
+
+logger = logging.getLogger(__name__)
 
 
 class DraftFieldError(BattleRefusal):
@@ -2503,7 +2507,9 @@ def resnapshot_pools(battle_id: int, *, is_game_master: bool) -> Battle:
     Every seated choice stored this turn is cleared with the take, and the
     log says so (issue #154): each was made against the old pools. A person
     whose move was awaited is asked again at once
-    (:func:`_clear_seated_choices`).
+    (:func:`_clear_seated_choices`). That holds for a turn stopped at a push
+    too, whose dice are on the page (#385): it was rolled on pools the Game
+    Master is replacing, so it is played again on the new ones.
 
     A battle that is over takes nothing: its board is how the fight came out
     (tarmar-studio #366), and a record healed since would rewrite that.
@@ -2867,14 +2873,33 @@ class PlayerInputNeeded(profiles.TurnPaused):
     which the rolled-back turn does not otherwise keep.
     """
 
-    def __init__(self, combatant_id: int, candidates: list, *, stale: bool = False):
+    def __init__(
+        self,
+        combatant_id: int,
+        candidates: list,
+        *,
+        stale: bool = False,
+        choice_key: str | None = None,
+    ):
         super().__init__(f"Combatant {combatant_id} awaits a player choice")
         self.combatant_id = combatant_id
+        # Where the answer is stored among the turn's choices: the figure's
+        # action, or its push (#385).
+        self.choice_key = choice_key or str(combatant_id)
         self.candidates = candidates
         # A recorded choice no longer matching the replayed menu (by
         # tampering, a bug, or an update that stopped offering the option)
         # is dropped and re-asked.
         self.stale = stale
+
+
+class TurnOvertaken(Exception):
+    """The turn a choice was stored for was finished before it resumed, by a
+    change that could not leave it waiting (:func:`_finish_turn_at_a_push`)."""
+
+    def __init__(self, battle: Battle):
+        super().__init__(f"Battle {battle.pk}: the turn was finished already")
+        self.battle = battle
 
 
 def same_target(one, other) -> bool:
@@ -3255,6 +3280,63 @@ SEATED_CHOICE_FIELDS = (
 )
 
 
+def _awaits_a_push(battle: Battle) -> bool:
+    """Whether the turn has stopped to ask about a push (#385): every action
+    is played by then, and its dice are on the page."""
+    pending = battle.pending_input_json or {}
+    return battle.status == Battle.STATUS_AWAITING and push_menu.asks_about_a_push(
+        pending.get("candidates", [])
+    )
+
+
+def _finish_turn_at_a_push(battle: Battle) -> tuple[Battle, list[BattleEvent]]:
+    """Finish a turn that waits only on a push, before the battle changes.
+
+    The pause for a push comes after every blow (#385), and the changes that
+    ask the seats again (:func:`_clear_seated_choices`) take the turn back to
+    its start and the same seed. There a player would choose again having
+    seen the dice, or leave the fight without the wounds. So the turn is
+    played out first, to the records too, and the change falls between two
+    turns. A push nobody had chosen is not made, and the log says whose. A
+    figure that leaves the fight gains nothing by that, and nobody is kept in
+    it by a question another player has not answered.
+
+    Args:
+        battle: The battle, locked by the caller, the change not yet made.
+
+    Returns:
+        The battle, which the turn may have ended, and the turn's log lines;
+        the battle as given and no lines where it waits on no push, or where
+        a stored choice is no longer offered (an update dropped the option)
+        and the turn cannot be finished.
+
+    Raises:
+        StalePools: The records moved under a record-writing fight, so the
+            turn cannot be finished until the Game Master settles them.
+    """
+    if not _awaits_a_push(battle):
+        return battle, []
+    unanswered: list[str] = []
+    try:
+        battle, events = _advance_turn_once(battle.pk, unanswered=unanswered)
+    except PlayerInputNeeded:
+        logger.warning("Battle %s: its turn could not be finished", battle.pk)
+        return battle, []
+    line = None
+    if unanswered:
+        line = _control_event(
+            battle,
+            words().services.push_not_chosen.format(
+                names=_seat_names(battle, unanswered)
+            ),
+            {"push_not_chosen": [push_menu.figure_of(key) for key in unanswered]},
+        )
+        battle.save()
+    if battle.is_over:
+        transaction.on_commit(lambda: battle_ended.send(sender=Battle, battle=battle))
+    return battle, [*events, line] if line is not None else events
+
+
 def _clear_seated_choices(
     battle: Battle,
     message: str,
@@ -3331,13 +3413,13 @@ def _clear_seated_choices(
 
 
 def _seat_names(battle: Battle, seats: list[str]) -> str:
-    """The figures ``seats`` (stored-choice keys) name, in prose, in order."""
+    """The figures ``seats`` (stored-choice keys) name, in prose, in order,
+    each once though its action and its push (#385) are both among them."""
+    figures = list(dict.fromkeys(push_menu.figure_of(seat) for seat in seats))
     names = dict(
-        battle.combatants.filter(pk__in=[int(seat) for seat in seats]).values_list(
-            "pk", "display_name"
-        )
+        battle.combatants.filter(pk__in=figures).values_list("pk", "display_name")
     )
-    return in_prose([names[int(seat)] for seat in seats if int(seat) in names])
+    return in_prose([names[figure] for figure in figures if figure in names])
 
 
 @dataclass(frozen=True)
@@ -3345,7 +3427,9 @@ class _DryRun:
     """What a run of the turn on a copy of the board found (#215).
 
     Attributes:
-        kept: The stored choices that stand, by seat.
+        kept: The stored actions that stand, by seat. An answered push (#385)
+            is not among them: a change that clears choices finds the turn
+            finished (:func:`_finish_turn_at_a_push`).
         needed: Where the run stopped for a person; None when nobody
             stopped it.
     """
@@ -3387,7 +3471,9 @@ def _dry_run_turn(
     # The decider reads this as each seat decides, so a choice set aside here
     # is asked again when its seat's turn comes.
     standing = dict(inputs)
-    decide = _human_decider(profile, manual_controllers(battle), standing)
+    controllers = manual_controllers(battle)
+    decide = _human_decider(profile, controllers, standing)
+    choose_retreat = _human_retreat(profile, controllers, standing)
     kept: dict[str, Any] = {}
     reached_the_change = False
 
@@ -3404,7 +3490,7 @@ def _dry_run_turn(
         return decide(state, actor)
 
     try:
-        profile.run_turn(state, profile.roller(), deciding)
+        profile.run_turn(state, profile.roller(), deciding, choose_retreat)
     except PlayerInputNeeded as needed:
         return _DryRun(kept=kept, needed=needed)
     return _DryRun(kept=kept, needed=None)
@@ -3476,7 +3562,7 @@ def _park_on_awaited_seat(battle: Battle, needed: PlayerInputNeeded) -> None:
     _number_paused_board(battle, profile, profile.load(battle.state_json))
     if needed.stale:
         inputs = dict(battle.turn_inputs_json or {})
-        inputs.pop(str(needed.combatant_id), None)
+        inputs.pop(needed.choice_key, None)
         battle.turn_inputs_json = inputs
 
 
@@ -3647,6 +3733,7 @@ def _record_ruling(
         ruled = change(battle, game_master, figures)
         if ruled is None:
             return battle, None
+        battle, _events = _finish_turn_at_a_push(battle)
         setattr(battle, ruled.battle_field, ruled.stored)
         event = _clear_seated_choices(battle, ruled.message, ruled.payload)
         battle.save()
@@ -3860,7 +3947,7 @@ def set_working_granted(
 
 
 def set_combatant_control_mode(
-    battle_id: int, combatant_id: int, mode: str
+    battle_id: int, combatant_id: int, mode: str, *, by: Actor | None = None
 ) -> tuple[Battle, BattleCombatant, BattleEvent | None]:
     """Name who plays one combatant: its person, or the AI (#308, #337).
 
@@ -3872,9 +3959,21 @@ def set_combatant_control_mode(
     (the seat's holder, or whoever runs the battle); ``automatic`` to the
     AI, a held seat keeping its holder.
 
+    A turn waiting only on a push is finished first, and the push not made
+    (:func:`_finish_turn_at_a_push`). So only someone who may answer for the
+    pusher may make the change then: anyone else could take the push away, the
+    enemy about to be pushed among them.
+
+    Args:
+        battle_id: The battle.
+        combatant_id: The figure's row id.
+        mode: ``control.MANUAL`` or ``control.AUTOMATIC``.
+        by: Who asks; None for a caller that is no player.
+
     Raises:
-        BattleRefusal: for a mode that is not automatic or manual, or a
-            combatant not in this battle.
+        BattleRefusal: for a mode that is not automatic or manual, a
+            combatant not in this battle, or a push that another player has
+            still to choose.
     """
     mode = control.clean_combatant_mode(mode)
     with transaction.atomic():
@@ -3884,8 +3983,21 @@ def set_combatant_control_mode(
         )
         if combatant is None:
             raise BattleRefusal(refusal_words().services.no_such_combatant)
-        manual_before = set(manual_controllers(battle))
+        was_manual = control.is_manual(battle, combatant)
         combatant.control_mode = mode
+        if control.is_manual(battle, combatant) != was_manual:
+            if by is not None and _awaits_a_push(battle):
+                pusher = battle.combatants.get(
+                    pk=battle.pending_input_json["combatant_id"]
+                )
+                if not decides_for(by, battle, pusher):
+                    raise BattleRefusal(
+                        refusal_words().services.push_comes_first.format(
+                            pusher=pusher.display_name, name=combatant.display_name
+                        )
+                    )
+            battle, _events = _finish_turn_at_a_push(battle)
+        manual_before = set(manual_controllers(battle))
         combatant.save(update_fields=["control_mode"])
         event = _settle_control_change(
             battle,
@@ -4115,6 +4227,9 @@ def withdraw_from_fight(battle_id: int, character: Character, *, by) -> bool:
     One that had already surrendered (:func:`surrender`) has no figure to take
     off, so no seat is asked again: the seat goes back and the log says so.
 
+    A turn waiting only on a push is finished first, so the figure leaves with
+    the wounds that turn gave it (:func:`_finish_turn_at_a_push`).
+
     Args:
         battle_id: The session's battle.
         character: The withdrawn character.
@@ -4137,8 +4252,7 @@ def withdraw_from_fight(battle_id: int, character: Character, *, by) -> bool:
         if seat is None:
             return False
         profile = profiles.for_battle(battle)
-        state = profile.load(battle.state_json)
-        on_the_board = profile.holds(state, seat.pk)
+        on_the_board = profile.holds(profile.load(battle.state_json), seat.pk)
         if not on_the_board and not seat.has_surrendered():
             return False
         seat.player = character.user
@@ -4153,14 +4267,23 @@ def withdraw_from_fight(battle_id: int, character: Character, *, by) -> bool:
             )
             battle.save()
             return True
+        try:
+            battle, _events = _finish_turn_at_a_push(battle)
+        except StalePools:
+            # The owner's withdrawal wins; every seat is asked again once the
+            # Game Master takes the pools from the records.
+            logger.warning("Battle %s: withdrawn from with stale pools", battle.pk)
+        if battle.is_over:
+            return False
+        state = profile.load(battle.state_json)
         profile.take_off_board(state, seat.pk)
         battle.state_json = dump_state(state)
         # The withdrawn figure's own choice goes with it unremarked; the other
         # seats' were made against a board it stood on, so they go too, and
         # the line says so (#154).
-        inputs = dict(battle.turn_inputs_json or {})
-        inputs.pop(str(seat.pk), None)
-        battle.turn_inputs_json = inputs
+        battle.turn_inputs_json = push_menu.without_figure(
+            battle.turn_inputs_json or {}, seat.pk
+        )
         _clear_seated_choices(battle, said.leaves_fight.format(**names), payload)
         battle.save()
     return True
@@ -4215,7 +4338,9 @@ def surrender(battle_id: int, combatant_id: int) -> tuple[Battle, list[BattleEve
     With one side left standing the battle ends there and that side wins, the
     turn so far kept as the page shows it. With more, the fight goes on: a
     turn stopped for a person is asked again without the figure, as when one
-    is withdrawn (:func:`_clear_seated_choices`).
+    is withdrawn (:func:`_clear_seated_choices`). A turn waiting only on a push
+    is finished first (:func:`_finish_turn_at_a_push`); where that ends the
+    battle, or drops the figure, there is nothing left to surrender.
 
     Who may give up for a figure is the view's question
     (:func:`battle.access.decides_for`).
@@ -4249,6 +4374,14 @@ def surrender(battle_id: int, combatant_id: int) -> tuple[Battle, list[BattleEve
             raise BattleRefusal(
                 refused.ai_never_surrenders.format(name=row.display_name)
             )
+        ends = surrender_ends_battle(battle, combatant_id)
+        turn_events: list[BattleEvent] = []
+        if not ends:
+            battle, turn_events = _finish_turn_at_a_push(battle)
+            shown = profiles.shown_state(battle)
+            standing = map(profile.actor_id, profile.survivors(shown))
+            if battle.is_over or combatant_id not in standing:
+                return battle, turn_events
         before = profile.figure_vitals(profile.load(battle.state_json))
         after = profile.figure_vitals(shown)
         message = words().surrender.log_line.format(name=row.display_name)
@@ -4256,7 +4389,6 @@ def surrender(battle_id: int, combatant_id: int) -> tuple[Battle, list[BattleEve
             SURRENDERED_KEY: combatant_id,
             VITALS_KEY: asdict(after[combatant_id]),
         }
-        ends = surrender_ends_battle(battle, combatant_id)
         if ends:
             events = _end_by_surrender(battle, profile, shown, message, payload)
             leaving = after
@@ -4267,11 +4399,11 @@ def surrender(battle_id: int, combatant_id: int) -> tuple[Battle, list[BattleEve
             # A fight that has lost a figure is not going nowhere.
             battle.turns_without_progress = 0
             # Its own choice goes with it unremarked, as a withdrawn one's.
-            inputs = dict(battle.turn_inputs_json or {})
-            inputs.pop(str(combatant_id), None)
-            battle.turn_inputs_json = inputs
+            battle.turn_inputs_json = push_menu.without_figure(
+                battle.turn_inputs_json or {}, combatant_id
+            )
             line = _clear_seated_choices(battle, message, payload)
-            events = [line] if line is not None else []
+            events = [*turn_events, *([line] if line is not None else [])]
             # The fight goes on for everyone else, so their turn is not over.
             leaving = {combatant_id: after[combatant_id]}
         battle.save()
@@ -4529,7 +4661,55 @@ def _human_decider(profile, controllers: dict, inputs: dict):
     return decide
 
 
-def advance_turn(battle_id: int) -> tuple[Battle, list[BattleEvent]]:
+def _human_retreat(
+    profile, controllers: dict, inputs: dict, unanswered: list[str] | None = None
+):
+    """Wrap the AI's forced retreats: a manual figure's push is its owner's.
+
+    The engine asks as the turn ends, once for each figure that hurt an enemy
+    and came through unhurt (#385). ``controllers`` and ``inputs`` are
+    :func:`_human_decider`'s, and an answer not yet given pauses the turn the
+    same way; the resumed turn replays every choice and asks again. A push is
+    not asked about once the fight is decided: nobody chose one, so none is
+    made, and the log says nothing of it.
+
+    Args:
+        profile: The battle's profile.
+        controllers: Combatant id to the owner's label.
+        inputs: The choices recorded for the turn in progress.
+        unanswered: Given a list, the turn does not pause: a push with no
+            answer is not made, and its key is added to the list.
+    """
+
+    def choose_retreat(state, pusher, victim, hexes, may_follow):
+        combatant_id = profile.actor_id(pusher)
+        if combatant_id not in controllers:
+            return policy.choose_retreat(state, pusher, victim, hexes, may_follow)
+        if len(standing_sides(profile, profile.survivors(state))) <= 1:
+            return None
+        menu = push_menu.push_menu(state, pusher, victim, hexes, may_follow)
+        key = push_menu.push_key(combatant_id)
+        recorded = inputs.get(key)
+        chosen = _match_candidate(menu, recorded) if recorded is not None else None
+        answer = (
+            push_menu.retreat_choice(chosen, recorded.get("destination"))
+            if recorded is not None and chosen is not None
+            else None
+        )
+        if answer is None and unanswered is None:
+            raise PlayerInputNeeded(
+                combatant_id, menu, stale=recorded is not None, choice_key=key
+            )
+        if answer is None and unanswered is not None:
+            unanswered.append(key)
+        return answer
+
+    return choose_retreat
+
+
+def advance_turn(
+    battle_id: int, *, resuming: int | None = None
+) -> tuple[Battle, list[BattleEvent]]:
     """Run one full turn in a transaction; returns (battle, new events).
 
     The Roller is seeded ``battle.seed + battle.turn_number`` so a battle can
@@ -4544,9 +4724,19 @@ def advance_turn(battle_id: int) -> tuple[Battle, list[BattleEvent]]:
     the same persisted state and seed, reproducing every roll and every
     earlier decision identically until it either completes or pauses on the
     next seated combatant.
+
+    Args:
+        battle_id: The battle.
+        resuming: The turn a choice was just stored for. Where something else
+            finished that turn first (:func:`_finish_turn_at_a_push`), no
+            turn is played, and its log lines are returned.
     """
     try:
-        battle, events = _advance_turn_once(battle_id)
+        battle, events = _advance_turn_once(battle_id, resuming=resuming)
+    except TurnOvertaken as overtaken:
+        # Whoever finished it has said so if it ended the battle.
+        battle = overtaken.battle
+        return battle, list(battle.events.filter(turn=resuming).order_by("sequence"))
     except PlayerInputNeeded as needed:
         with transaction.atomic():
             battle = Battle.objects.select_for_update().get(pk=battle_id)
@@ -4638,10 +4828,22 @@ def _vitals_at_start(
     return profile.figure_vitals(profile.load(battle.initial_state_json))
 
 
-def _advance_turn_once(battle_id: int) -> tuple[Battle, list[BattleEvent]]:
-    """One attempt at running the turn; raises PlayerInputNeeded to pause."""
+def _advance_turn_once(
+    battle_id: int,
+    *,
+    unanswered: list[str] | None = None,
+    resuming: int | None = None,
+) -> tuple[Battle, list[BattleEvent]]:
+    """One attempt at running the turn; raises PlayerInputNeeded to pause.
+
+    Given a list as ``unanswered``, it pauses for no push (#385): one nobody
+    has answered is not made, and is named there (:func:`_human_retreat`).
+    ``resuming`` is :func:`advance_turn`'s.
+    """
     with transaction.atomic():
         battle = Battle.objects.select_for_update().get(pk=battle_id)
+        if resuming is not None and battle.turn_number >= resuming:
+            raise TurnOvertaken(battle)
         if battle.status in (Battle.STATUS_FINISHED, Battle.STATUS_STALEMATE):
             return battle, []
         if battle.status == Battle.STATUS_LOBBY:
@@ -4657,7 +4859,10 @@ def _advance_turn_once(battle_id: int) -> tuple[Battle, list[BattleEvent]]:
         _refuse_moved_figures(battle, state)
         vitals_before = profile.vitals(state)
         figures_before = profile.figure_vitals(state)
-        raw_events = profile.run_turn(state, profile.roller(), decide)
+        choose_retreat = _human_retreat(
+            profile, controllers, battle.turn_inputs_json or {}, unanswered
+        )
+        raw_events = profile.run_turn(state, profile.roller(), decide, choose_retreat)
 
         survivors = profile.survivors(state)
         if len(standing_sides(profile, survivors)) <= 1:
@@ -5440,7 +5645,7 @@ def _unmarked_destination(
 ) -> str:
     """The refusal of a hex the chosen option does not offer (#326).
 
-    The hex is named by its bearing from the figure on the board the menu
+    The hex is named by its bearing from the figure moved on the board the menu
     was built on, never by coordinates (tarmar-engine #97); a hex off that
     board is not named at all, since counting the way to it would cost time
     in its distance under the battle's lock.
@@ -5456,15 +5661,19 @@ def _unmarked_destination(
     """
     said = refusal_words().services
     option_name = option.get("name", said.unnamed_option)
+    # A push moves the enemy it names (#385); every other option, the figure.
+    moved, moved_name = (
+        (option["target_id"], option["target_name"])
+        if push_menu.asks_about_a_push([option])
+        else (seat.pk, seat.display_name)
+    )
     bearing = profiles.for_battle(battle).hex_bearing(
-        profiles.shown_state(battle), seat.pk, destination
+        profiles.shown_state(battle), moved, destination
     )
     if bearing is None:
-        return said.destination_off_arena.format(
-            option=option_name, name=seat.display_name
-        )
+        return said.destination_off_arena.format(option=option_name, name=moved_name)
     return said.destination_not_marked.format(
-        option=option_name, name=seat.display_name, bearing=bearing
+        option=option_name, name=moved_name, bearing=bearing
     )
 
 
@@ -5719,7 +5928,11 @@ def record_player_action(
             _refuse_moved_figures(
                 battle, profiles.for_battle(battle).load(battle.state_json)
             )
-        choice_key = str(combatant_id)
+        choice_key = (
+            push_menu.push_key(combatant_id)
+            if push_menu.asks_about_a_push(candidates)
+            else str(combatant_id)
+        )
         inputs = dict(battle.turn_inputs_json or {})
         inputs[choice_key] = {
             "letter": letter,
@@ -5734,7 +5947,7 @@ def record_player_action(
         battle.turn_inputs_json = inputs
         battle.save(update_fields=["turn_inputs_json", "updated_at"])
     try:
-        return advance_turn(battle_id)
+        return advance_turn(battle_id, resuming=turn)
     except StalePools:
         # A record moved between the two transactions: the choice was
         # stored, and the refusal must not leave it to replay (#133).

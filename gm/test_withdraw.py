@@ -7,11 +7,13 @@ row and any fight stay.
 
 from django.urls import reverse
 
-from battle import control
+from battle import control, push_menu
 from battle.models import Battle, BattleEvent
-from battle.profiles import for_battle
+from battle.profiles import for_battle, shown_state
 from battle.refusal_words import refusal_words
 from battle.services import (
+    advance_turn,
+    record_player_action,
     restart_battle,
     set_combatant_control_mode,
     surrender,
@@ -41,6 +43,41 @@ from .views import _unplayed_continuation
 from .withdraw import holding_sessions, withdraw
 
 HOLDING_LIST = 'id="sessions-holding"'
+
+#: More pauses than the fight takes to reach the push it is played to.
+PAUSE_LIMIT = 60
+
+
+def on_board(battle: Battle) -> set[int]:
+    """The figures the battle's stored board holds."""
+    battle = Battle.objects.get(pk=battle.pk)
+    state = for_battle(battle).load(battle.state_json)
+    return {figure.combatant_id for figure in state.combatants}
+
+
+def at_a_push_after_a_blow(battle: Battle, seat_id: int, game_master):
+    """Play the fight to a push that is asked about after the seat's figure
+    was struck that turn; the figure, as the page shows it then."""
+    for _pause in range(PAUSE_LIMIT):
+        battle.refresh_from_db()
+        pending = battle.pending_input_json
+        if not pending:
+            advance_turn(battle.pk)
+            continue
+        if push_menu.asks_about_a_push(pending["candidates"]):
+            began = for_battle(battle).load(battle.state_json).by_id(seat_id)
+            shown = shown_state(battle).by_id(seat_id)
+            if shown.fatigue < began.fatigue:
+                return shown
+        record_player_action(
+            battle.pk,
+            game_master,
+            combatant_id=pending["combatant_id"],
+            turn=pending["turn"],
+            letter="",
+            as_ai=True,
+        )
+    raise AssertionError("no push was asked about after a blow to the figure")
 
 
 class WithdrawTest(BaseTestCase):
@@ -169,9 +206,7 @@ class WithdrawMidFightTest(BaseTestCase):
         self.seat = self.battle.combatants.get(character=self.aldwin)
 
     def on_board(self) -> set[int]:
-        battle = Battle.objects.get(pk=self.battle.pk)
-        state = for_battle(battle).load(battle.state_json)
-        return {figure.combatant_id for figure in state.combatants}
+        return on_board(self.battle)
 
     def test_withdraw_then_advance_then_take(self) -> None:
         take_seat(self.battle.pk, self.seat.pk, game_master=self.game_master)
@@ -381,6 +416,44 @@ class WithdrawMidFightTest(BaseTestCase):
         self.assertFalse(
             withdraw_from_fight(self.battle.pk, self.aldwin, by=self.player)
         )
+
+
+class WithdrawAtAPushTest(BaseTestCase):
+    """The turn has stopped for a push with its blows on the page (#385)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.game_master = self.create_dm(username="keeper")
+        self.player = self.create_user(username="alice")
+        self.aldwin = create_character(self.player, name="Aldwin")
+        self.brand = create_character(self.game_master, name="Brand")
+        self.session = GMSession.objects.create(user=self.game_master, name="Road")
+        self.session.characters.add(self.aldwin, self.brand)
+        # A fight whose first turn strikes Aldwin and asks about a push.
+        self.battle = start_fight(
+            self.session, foes_text="two gray wolves", seed=2
+        ).battle
+        self.seat = self.battle.combatants.get(character=self.aldwin)
+
+    def test_the_withdrawn_take_the_wounds_the_page_has_shown(self) -> None:
+        """The turn stops for a push after every blow of it, so withdrawing
+        there leaves with those blows on the sheet (tarmar-studio #385)."""
+        shown = at_a_push_after_a_blow(self.battle, self.seat.pk, self.game_master)
+        self.aldwin.refresh_from_db()
+        left = self.aldwin.current_fatigue
+        assert left is not None
+        self.assertLess(shown.fatigue, left)
+        withdraw(self.aldwin, self.session.pk, self.player)
+        self.aldwin.refresh_from_db()
+        self.assertEqual(self.aldwin.current_fatigue, shown.fatigue)
+        self.assertNotIn(self.seat.pk, on_board(self.battle))
+
+    def test_the_withdrawal_wins_over_records_that_moved(self) -> None:
+        """The turn cannot be finished then, and the figure still leaves."""
+        at_a_push_after_a_blow(self.battle, self.seat.pk, self.game_master)
+        Character.objects.filter(pk=self.brand.pk).update(fatigue_damage=3)
+        withdraw(self.aldwin, self.session.pk, self.player)
+        self.assertNotIn(self.seat.pk, on_board(self.battle))
 
 
 class WithdrawalIsNotPlayTest(BaseTestCase):

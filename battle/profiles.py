@@ -44,6 +44,7 @@ from typing import Any
 from django.db.models import Max
 from hexarena.dice import Dice
 from tarmar_engine import hexes
+from tarmar_engine.engine import RetreatChooser
 from tarmar_engine.policy import Decision
 from tarmar_engine.profile import TarmarProfile as EngineTarmarProfile
 
@@ -194,7 +195,13 @@ class BattleProfile:
         raise NotImplementedError
 
     # -- the turn ------------------------------------------------------
-    def run_turn(self, state: Any, roller: Any, decide: Decider) -> list[dict]:
+    def run_turn(
+        self,
+        state: Any,
+        roller: Any,
+        decide: Decider,
+        choose_retreat: RetreatChooser | None = None,
+    ) -> list[dict]:
         """Run one turn; return this app's event dicts, in order.
 
         ``decide(state, actor)`` returns a
@@ -213,6 +220,8 @@ class BattleProfile:
             state: This profile's state, advanced in place.
             roller: This profile's dice (:meth:`roller`).
             decide: The decider each figure's choice comes from.
+            choose_retreat: Who answers for each figure that may force a
+                retreat as the turn ends (#385); omitted, the engine's AI.
 
         Returns:
             The turn's events, in order.
@@ -223,7 +232,7 @@ class BattleProfile:
         """
         produced: list[dict] = []
         try:
-            self._play_turn(state, roller, decide, produced)
+            self._play_turn(state, roller, decide, produced, choose_retreat)
         except TurnPaused as paused:
             paused.board = dump_state(state)
             paused.events_so_far = [
@@ -238,7 +247,12 @@ class BattleProfile:
         return self._finished_events(state, produced)
 
     def _play_turn(
-        self, state: Any, roller: Any, decide: Decider, produced: list[dict]
+        self,
+        state: Any,
+        roller: Any,
+        decide: Decider,
+        produced: list[dict],
+        choose_retreat: RetreatChooser | None = None,
     ) -> None:
         """Play one turn on ``state``, putting its events on ``produced``.
 
@@ -255,6 +269,9 @@ class BattleProfile:
             decide: The decider each figure's choice comes from.
             produced: Where the turn's events go, in the form
                 :meth:`_finished_events` reads.
+            choose_retreat: Who answers for each figure that may force a
+                retreat (#385); omitted, the engine's AI. The classic rules
+                have their own retreat, which nobody is asked about.
         """
         raise NotImplementedError
 
@@ -444,14 +461,23 @@ class TarmarProfile(BattleProfile):
         return Roller(seed=self.battle.seed + self.battle.turn_number)
 
     def _play_turn(
-        self, state: BattleState, roller: Any, decide: Decider, produced: list[dict]
+        self,
+        state: BattleState,
+        roller: Any,
+        decide: Decider,
+        produced: list[dict],
+        choose_retreat: RetreatChooser | None = None,
     ) -> None:
         # A Game Master's "HTH by agreement" ruling, read from the battle
         # every turn so a change takes effect on the next one (#867).
         agreement.fill(state, agreement.Agreement.of(self.battle))
         self._fill_magic_rulings(state)
         mounted_only.OnFootRunner(
-            state, roller, produced.append, profile=tarmar_engine_profile()
+            state,
+            roller,
+            produced.append,
+            profile=tarmar_engine_profile(),
+            choose_retreat=choose_retreat,
         ).run(decide)
 
     def _finished_events(self, state: BattleState, produced: list[dict]) -> list[dict]:
@@ -663,7 +689,12 @@ class ClassicProfile(BattleProfile):
         return 0 if highest is None else highest + 1
 
     def _play_turn(
-        self, state: Any, roller: Any, decide: Decider, produced: list[dict]
+        self,
+        state: Any,
+        roller: Any,
+        decide: Decider,
+        produced: list[dict],
+        choose_retreat: RetreatChooser | None = None,
     ) -> None:
         """Drive a classic turn, logging each decision the way Tarmar does.
 

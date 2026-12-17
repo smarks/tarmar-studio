@@ -360,10 +360,17 @@ class GoldenSeedsStillFinishTest(BaseTestCase):
         # turn and steps back, so the charge fell short; the charge is now held for
         # Final Movement. Everything after plays on a board that moved. Yaria
         # Hawkridge still wins at 23, in 545 lines where there were 529.
+        #
+        # Re-pinned for tarmar-engine v0.9.38 (a push ends hand-to-hand, #385).
+        # The first changed line is the end of turn 1: Harar Redfen, dagger in
+        # hand and in close with Yaria Hawkridge, forced them back a hex and
+        # followed; with a dagger the AI now stays in close with an enemy whose
+        # weapon is longer, and "does not push Yaria Hawkridge back". Yaria
+        # Hawkridge still wins at 23, in 531 lines.
         self.assertEqual(battle.turn_number, 23)
         self.assertEqual(
             stream_hash(battle),
-            "5efc7b9a522b2201ee383d1cfd3f93818cd28151d898d6796155ad53d271a222",
+            "99de32ff4a6db03eb4b2a600ec7c95ef0d5f0a64c2ef7758c03267918a538184",
         )
 
     def test_classic_golden_seed_unchanged(self):

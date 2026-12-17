@@ -5,6 +5,7 @@
     "your_move": "turn_panel.your_move {name} {turn}",
     "options_group": "turn_panel.options_group",
     "ai_pick": "turn_panel.ai_pick",
+    "option_aimed": "turn_panel.option_aimed {aimed} {option}",
     "advice": "turn_panel.advice {rationale} {score}",
     "show_scoring": "turn_panel.show_scoring",
     "hide_scoring": "turn_panel.hide_scoring",

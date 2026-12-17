@@ -986,11 +986,11 @@ class StalePoolsAnsweredAlikeTest(BaseTestCase):
         resumes. ``before_the_advance`` runs after the wound, before it."""
         real_advance = advance_turn
 
-        def advance(battle_id: int):
+        def advance(battle_id: int, **resuming):
             Character.objects.filter(pk=self.character.pk).update(fatigue_damage=2)
             if before_the_advance is not None:
                 before_the_advance()
-            return real_advance(battle_id)
+            return real_advance(battle_id, **resuming)
 
         return mock.patch("battle.services.advance_turn", side_effect=advance)
 
@@ -1195,13 +1195,13 @@ class SeatedChoicesClearedTest(BaseTestCase):
         real_run = profiles.TarmarProfile.run_turn
         runs = []
 
-        def run_turn(profile, state, roller, decide):
+        def run_turn(profile, state, roller, decide, choose_retreat=None):
             # The AI's figure enters hand-to-hand with a seat before the
             # awaited seat acts, as the engine itself enters it.
             by_id = {figure.combatant_id: figure for figure in state.combatants}
             TurnRunner._enter_hth(by_id[fighter], by_id[next(iter(manual))])
             runs.append(state)
-            return real_run(profile, state, roller, decide)
+            return real_run(profile, state, roller, decide, choose_retreat)
 
         with mock.patch.object(profiles.TarmarProfile, "run_turn", run_turn):
             set_hth_agreement(

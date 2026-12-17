@@ -51,6 +51,7 @@ from tarmar_engine.classic.combat import AttackForecast
 from tarmar_engine.classic.data import DIE_FACES as CLASSIC_DIE_FACES
 from tarmar_engine.classic.data import THREE_DICE, DamageDice
 from tarmar_engine.classic.figure import Figure
+from tarmar_engine.classic.options import MOVEMENT_ONLY_OPTIONS
 from tarmar_engine.classic.options import Option as ClassicOption
 from tarmar_engine.classic.options import spec as classic_spec
 from tarmar_engine.classic.state import BARE_HANDS_CHOICE, GameState
@@ -98,6 +99,16 @@ MOUNTED_ONLY_KEY = "mounted_only"
 AIMED_AT_KEY = "aimed_at"
 RULES_LETTER_KEY = "rules_letter"
 
+#: The key of whom an option strikes, added as the menu is served.
+STRIKES_KEY = "strikes"
+
+#: The menu keys of a push's three answers (#385, :mod:`battle.push_menu`).
+#: The engine lettered no option so, and the rules give them no letter.
+PUSH_AND_FOLLOW = "push_follow"
+PUSH_AND_STAND = "push_stand"
+LET_BE = "push_none"
+PUSH_OPTIONS = frozenset({PUSH_AND_FOLLOW, PUSH_AND_STAND, LET_BE})
+
 
 def _shared() -> TurnMenuWords:
     """The menu's words both profiles use: every sentence a player reads on
@@ -124,6 +135,30 @@ def _true_magic() -> TrueMagicWords:
 #: where it takes them, so a route that goes nowhere is read as standing
 #: (issue #57). A CHARGE says its reach instead.
 STANDING_MOVERS: frozenset[str] = frozenset({"a", "sprint", "c"})
+
+#: The options headed by their name alone though they carry an enemy (#415):
+#: the moves toward one, a push's answers, and the classic options that strike
+#: nobody, every one of which the classic engine stores with its figure's foe.
+_HEADED_BY_NAME_ALONE: frozenset[str] = (
+    STANDING_MOVERS
+    | PUSH_OPTIONS
+    | MOVEMENT_ONLY_OPTIONS
+    | frozenset(
+        {
+            ClassicOption.DODGE,
+            ClassicOption.READY_WEAPON,
+            ClassicOption.CHANGE_WEAPONS,
+            ClassicOption.PICK_UP,
+            ClassicOption.SHIFT_DEFEND,
+            ClassicOption.DISENGAGE,
+            ClassicOption.STAND_UP,
+            ClassicOption.GO_PRONE,
+            ClassicOption.KNEEL,
+            ClassicOption.DO_NOTHING,
+            ClassicOption.PASS,
+        }
+    )
+)
 
 #: The winning faces of a d20 attack that only a natural 20 lands: the 20
 #: always hits (``tarmar_rules.combat.hit_probability``), so a forecast with
@@ -1178,13 +1213,16 @@ def rules_letter(key: str) -> str:
     "charge_hth" is "CHARGE ATTACK (HTH)", option b ending in hand-to-hand
     (tarmar-engine #116). A yielded copy keeps its option's letter. Every
     other key, a classic option's and a grapple token ("hold_still") among
-    them, is its own letter.
+    them, is its own letter; but a push's answers (:data:`PUSH_OPTIONS`) have
+    none, "", and the page then draws no badge.
 
     Raises:
         LookupError: a variant whose name begins with no row's name, or
             with more than one, a change to the engine's naming this has to
             follow.
     """
+    if key in PUSH_OPTIONS:
+        return ""
     base = actions.base_option(key)
     variant = actions.MOVE_VARIANTS.get(base)
     if variant is None:
@@ -1197,6 +1235,21 @@ def rules_letter(key: str) -> str:
     if len(rows) != 1:
         raise LookupError(f"no one action-options.md row names the variant {variant!r}")
     return rows[0]
+
+
+def struck_by(entry: dict) -> str:
+    """Whom an option strikes, for its heading to name (#415), or "".
+
+    The menu holds an attack once for each enemy it may be aimed at, and two
+    cards headed "HTH ATTACK" read as one printed twice. An option that
+    strikes nobody keeps its name alone (:data:`_HEADED_BY_NAME_ALONE`).
+
+    Args:
+        entry: The option, as the pending menu stores it.
+    """
+    if actions.base_option(entry["letter"]) in _HEADED_BY_NAME_ALONE:
+        return ""
+    return entry.get("target_name") or ""
 
 
 def menu_payload(candidate: Candidate) -> dict:
@@ -1214,11 +1267,11 @@ def stored_menu(
 ) -> list[dict]:
     """A pending menu as the page reads it, from the menu as stored.
 
-    Each entry gains its :func:`rules_letter` for the badge. The letter is
-    worked out here rather than stored: it follows from the entry's own
-    key, so the stored menu, the token hashed from it
-    (``battle.services.menu_token``) and the decision the log records hold
-    the engine's option alone.
+    Each entry gains its :func:`rules_letter` for the badge and, for its
+    heading, whom it strikes (:func:`struck_by`). Both are worked out here
+    rather than stored: they follow from the entry's own fields, so the stored
+    menu, the token hashed from it (``battle.services.menu_token``) and the
+    decision the log records hold the engine's option alone.
 
     A battle parked on a player keeps the menu built at the pause, so one
     stored before tarmar-engine v0.9.31 has, beside its
@@ -1248,6 +1301,7 @@ def stored_menu(
     for candidate in candidates:
         entry = {**naming_the_caster(candidate, figure_id)}
         entry[RULES_LETTER_KEY] = rules_letter(entry["letter"])
+        entry[STRIKES_KEY] = struck_by(entry)
         cells = entry.get(DESTINATIONS_KEY)
         if cells and DESTINATION_BEARINGS_KEY not in entry:
             start = origin()

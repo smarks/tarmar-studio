@@ -1423,9 +1423,20 @@
     overflow-wrap: anywhere;
 }
 
+/* An option with no letter of the rules' starts where the badge would (#385). */
+.turn-option:not(:has(.turn-option-letter)) .turn-option-name {
+    grid-column: 1 / 3;
+}
+
 .turn-option-name {
     font-weight: 600;
     letter-spacing: 0.02em;
+}
+
+/* Whom the option is aimed at: a figure's name may be one word as wide as the
+   card, and takes as many lines as it needs (#415). */
+.turn-option-struck {
+    overflow-wrap: anywhere;
 }
 
 .turn-option-ai-pick {
@@ -1450,6 +1461,16 @@
     .turn-option-name,
     .turn-option-ai-pick {
         grid-column: 1 / -1;
+    }
+}
+
+/* A phone on its side: the line of whom an aimed spell would strike takes most
+   of the window, and the longest option must fit in what is left (#415). */
+@media (max-height: 24em) {
+    .turn-option {
+        row-gap: 0;
+        padding-block: 0.3rem;
+        line-height: 1.25;
     }
 }
 

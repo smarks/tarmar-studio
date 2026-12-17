@@ -225,6 +225,7 @@ class TurnPanelWords:
     your_move: str = sentence("name", "turn", required=("name",))
     options_group: str = sentence()
     ai_pick: str = sentence()
+    option_aimed: str = sentence("option", "aimed", required=("option", "aimed"))
     advice: str = sentence("score", "rationale", required=("rationale",))
     show_scoring: str = sentence()
     hide_scoring: str = sentence()
@@ -315,6 +316,38 @@ class TurnPanelWords:
     taking_over: str = sentence()
     giving_back: str = sentence()
     free_for_all: str = sentence()
+
+
+@dataclass(frozen=True)
+class PushWords:
+    """What a player is asked when their figure may push an enemy back
+    (#385, :mod:`battle.push_menu`)."""
+
+    follow_name: str = sentence()
+    stand_name: str = sentence()
+    blocked_name: str = sentence()
+    let_be_name: str = sentence()
+    follow: str = sentence("aimed", "bearing", required=("aimed", "bearing"))
+    stand: str = sentence("aimed", "bearing", required=("aimed", "bearing"))
+    blocked: str = sentence("aimed", required=("aimed",))
+    let_be: str = sentence("aimed", required=("aimed",))
+    ends_close: str = sentence("line", "aimed", required=("line",))
+    ai_rule: str = sentence()
+
+
+@dataclass(frozen=True)
+class PushPanelWords:
+    """The turn panel's words that a push's menu has its own of (#385): each
+    key is one of :class:`TurnPanelWords`, and takes its place."""
+
+    your_move: str = sentence("name", "turn", required=("name",))
+    options_group: str = sentence()
+    moving_to: str = sentence("bearing")
+    move_board: str = sentence()
+    move_hex: str = sentence("bearing")
+    pick_hex: str = sentence("count")
+    leave_hex: str = sentence()
+    to_menu: str = sentence("name", required=("name",))
 
 
 @dataclass(frozen=True)
@@ -790,6 +823,7 @@ class ServicesWords:
     )
     figure_owed: str = sentence("owed_was", "owed")
     choices_cleared: str = sentence()
+    push_not_chosen: str = sentence("names", required=("names",))
     later_choices_cleared: str = sentence("names", required=("names",))
     stale_choice_dropped: str = sentence("name", required=("name",))
     play_resumed: str = sentence()
@@ -1061,6 +1095,8 @@ class RulingsWording:
     tarmar_menu: TarmarMenuWords
     classic_menu: ClassicMenuWords
     turn_panel: TurnPanelWords
+    push: PushWords
+    push_panel: PushPanelWords
     hth_agreement: HthAgreementWords
     magic_bounds: MagicBoundsWords
     working_grants: WorkingGrantsWords

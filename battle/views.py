@@ -79,6 +79,7 @@ from . import (
     control,
     magic_bounds,
     profiles,
+    push_menu,
     turn_menu,
     working_grants,
 )
@@ -1838,7 +1839,14 @@ def pending_payload(battle, actor: Actor) -> dict | None:
             lambda: state.by_id(seat.pk).position,
             seat.pk,
         )
-        payload["magic"] = profile.caster_magic(state, seat.pk, payload["candidates"])
+        if push_menu.asks_about_a_push(payload["candidates"]):
+            # The figure has acted: no cast or craft is open to it, and the
+            # panel asks about the push in words of its own (#385).
+            payload["panel_words"] = asdict(words().push_panel)
+        else:
+            payload["magic"] = profile.caster_magic(
+                state, seat.pk, payload["candidates"]
+            )
     return payload
 
 
@@ -2893,7 +2901,7 @@ def combatant_control(request, pk, combatant_id):
         return err
     try:
         battle, _combatant, _event = set_combatant_control_mode(
-            battle.pk, combatant.pk, str(data.get("control_mode") or "")
+            battle.pk, combatant.pk, str(data.get("control_mode") or ""), by=actor
         )
     except BattleRefusal as mode_error:
         return _refuse(request, battle, str(mode_error))
