@@ -3286,9 +3286,27 @@ if (typeof module !== 'undefined' && module.exports) {
             - choices.getBoundingClientRect().top - down;
     }
 
+    /**
+     * The turn panel's words for one pause: the panel's own, with the ones
+     * the server sends with the pause in their place. A figure asked whether
+     * it pushes an enemy back (#385) is asked in words of its own.
+     */
+    function wordsFor(panelWords, pending) {
+        return pending && pending.panel_words
+            ? { ...panelWords, ...pending.panel_words } : panelWords;
+    }
+
+    /** Which menu a pause shows: whose, on which turn, and whether it is the
+     * figure's action or its push (#385), one after the other in a turn. */
+    function menuName(pending) {
+        if (!pending) { return ''; }
+        const asked = pending.panel_words ? '-push' : '';
+        return `${pending.combatant_id}-${pending.turn}${asked}`;
+    }
+
     function renderTurnPanel(panel, pending, options) {
         const focusKey = focusKeyToRestore(panel);
-        const menuOf = pending ? `${pending.combatant_id}-${pending.turn}` : '';
+        const menuOf = menuName(pending);
         const sameMenu = panel.dataset.menuOf === menuOf;
         const onView = choicesOnView(panel, sameMenu);
         const before = {
@@ -3388,10 +3406,22 @@ if (typeof module !== 'undefined' && module.exports) {
             const letterNode = document.createElement('span');
             letterNode.className = 'turn-option-letter';
             letterNode.textContent = optionLetter(candidate);
-            option.appendChild(letterNode);
+            // The rules give a push's answers no letter (#385).
+            if (letterNode.textContent) { option.appendChild(letterNode); }
             const label = document.createElement('span');
             label.className = 'turn-option-name';
-            label.textContent = name;
+            if (described && described.strikes) {
+                // Two attacks of one name are told apart by whom each is
+                // aimed at (#415); a row that opens others names nobody. The
+                // figure's name is a piece of its own: it may break where the
+                // action's is read whole.
+                const struck = document.createElement('span');
+                struck.className = 'turn-option-struck';
+                struck.textContent = described.strikes;
+                appendFilledWords(label, words.option_aimed, { option: name, aimed: struck });
+            } else {
+                label.textContent = name;
+            }
             option.appendChild(label);
             const plainLine = described && described.plain;
             if (plainLine) {
@@ -4552,7 +4582,9 @@ if (typeof module !== 'undefined' && module.exports) {
             button.classList.toggle('is-way-to-menu', toMenu);
             button.classList.toggle('is-way-to-result', toResult);
             if (toMenu) {
-                button.title = filledWords(panelWords.to_menu, { name: pending.display_name });
+                button.title = filledWords(
+                    wordsFor(panelWords, pending).to_menu, { name: pending.display_name }
+                );
             } else if (toResult) {
                 button.title = panelWords.to_result;
             } else {
@@ -4755,7 +4787,8 @@ if (typeof module !== 'undefined' && module.exports) {
                     ready
                         ? filledWords(panelWords.to_cast, { spell: ready.name })
                         : filledWords(
-                            yourMove() ? panelWords.to_menu : panelWords.to_ai_choice,
+                            yourMove() ? wordsFor(panelWords, pending).to_menu
+                                : panelWords.to_ai_choice,
                             { name: pending.display_name }
                         ),
                     landing && landing.own ? filledWords(panelWords.to_cast_own_side) : ''
@@ -4891,7 +4924,8 @@ if (typeof module !== 'undefined' && module.exports) {
          */
         function drawnPicker(aims) {
             const picker = destinationPicker(
-                openRow() ? openShifts() : selectedCandidate(), destination, panelWords,
+                openRow() ? openShifts() : selectedCandidate(), destination,
+                wordsFor(panelWords, pending),
                 (hex) => {
                     const picked = sameHex(hex, destination) ? null : hex;
                     if (aims) {
@@ -5171,7 +5205,7 @@ if (typeof module !== 'undefined' && module.exports) {
                 pickingShift = false;
             };
             renderTurnPanel(panel, pauseShown(), {
-                words: panelWords,
+                words: wordsFor(panelWords, answering),
                 isDm,
                 selectedIndex,
                 castOpen,
@@ -5315,7 +5349,8 @@ if (typeof module !== 'undefined' && module.exports) {
          * on every menu after, as it first was.
          */
         function takeUpCast() {
-            if (!halfMade || !yourMove()
+            // A push's menu (#385) has no spell on it: the cast waits.
+            if (!halfMade || !yourMove() || pending.panel_words
                     || pending.combatant_id !== halfMade.combatantId) { return; }
             castOpen = true;
             ({

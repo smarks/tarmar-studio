@@ -52,6 +52,7 @@ from battle.services import (
 )
 from battle.tests.fixed_refusals import with_fixed_refusals
 from battle.tests.played_by_hand import create_battle_played_by_hand
+from battle.tests.push_answers import past_pushes
 from battle.views import advance_control
 from battle.wording import words
 from common.guest import GUEST_KEY_SESSION_FIELD
@@ -288,6 +289,8 @@ class MixedBattleTest(BaseTestCase):
             target_id=top.get("target_id"),
             spell_key=top.get("spell_key") or "",
         )
+        if not events:
+            battle, events = past_pushes(battle, self.dm)
         self.assertNotEqual(battle.status, Battle.STATUS_AWAITING)
         self.assertEqual(battle.turn_number, 1)
         self.assertTrue(events)
@@ -535,8 +538,10 @@ class HandOffMidTurnTest(BaseTestCase):
         battle = self.hand(third, control.AUTOMATIC)
 
         self.assertEqual(battle.turn_inputs_json, stored)
-        self.assertNotEqual(battle.status, Battle.STATUS_AWAITING)
         self.assertEqual(battle.turn_number, self.turns_played)
+        # Every action is chosen: if the turn stops at all, it is for a push.
+        battle, _events = past_pushes(battle, self.dm)
+        self.assertNotEqual(battle.status, Battle.STATUS_AWAITING)
 
     def test_a_middle_seat_handed_over_clears_its_choice_and_says_from_whom(self):
         first, second, third = self.three_seats()
@@ -998,6 +1003,8 @@ class AiStandsInForAnAbsentPlayerTest(BaseTestCase):
             letter="",
             as_ai=True,
         )
+        # The archer claimed is rolled afresh each run, and some can push.
+        battle, _events = past_pushes(battle, game_master)
         self.assertNotEqual(battle.status, Battle.STATUS_AWAITING)
 
     def test_a_bystander_may_not(self):

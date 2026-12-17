@@ -88,6 +88,7 @@ class ServicesWords:
     battle_over: str = sentence()
     out_of_the_fight: str = sentence("name", required=("name",))
     ai_never_surrenders: str = sentence("name", required=("name",))
+    push_comes_first: str = sentence("pusher", "name", required=("pusher",))
     no_owner_to_stand_in_for: str = sentence()
     no_input_pending: str = sentence()
     stale_choice: str = sentence(

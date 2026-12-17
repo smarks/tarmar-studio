@@ -2619,6 +2619,50 @@ describe('renderTurnPanel (#250)', () => {
         expect(toggle.getAttribute('aria-pressed')).toBe('false');
     });
 
+    test('two attacks of one name are headed by whom each is aimed at (#415)', () => {
+        const pending = describedPending();
+        pending.candidates[0].strikes = 'Gray Wolf';
+        pending.candidates[1].strikes = 'Dire Wolf';
+        pending.candidates[2].strikes = '';
+        const panel = panelNode();
+        battle.renderTurnPanel(panel, pending, { words: PANEL_WORDS,  selectedIndex: null });
+        const names = Array.from(
+            panel.querySelectorAll('.turn-option-name'), (name) => name.textContent
+        );
+        expect(names).toEqual([
+            'turn_panel.option_aimed Gray Wolf ATTACK',
+            'turn_panel.option_aimed Dire Wolf ATTACK',
+            'MOVE',
+        ]);
+        // The figure's name may break over two lines, and only that.
+        expect(Array.from(
+            panel.querySelectorAll('.turn-option-struck'), (name) => name.textContent
+        )).toEqual(['Gray Wolf', 'Dire Wolf']);
+    });
+
+    test('the option that opens the spells names nobody (#415)', () => {
+        const pending = describedPending();
+        pending.candidates.push({
+            letter: 'h', rules_letter: 'h', name: 'CAST SPELL missile', score: 0,
+            rationale: 'cast', target_id: 2, strikes: 'Gray Wolf', spell_key: 'missile',
+            plain: '', cost: '1 mana',
+        });
+        const panel = panelNode();
+        battle.renderTurnPanel(panel, pending, { words: PANEL_WORDS, selectedIndex: null });
+        expect(panel.querySelector('.turn-option-cast .turn-option-name').textContent)
+            .toBe('turn_panel.cast_option');
+    });
+
+    test('an option the rules give no letter has no badge (#385)', () => {
+        const pending = describedPending();
+        pending.candidates[0].rules_letter = '';
+        const panel = panelNode();
+        battle.renderTurnPanel(panel, pending, { words: PANEL_WORDS,  selectedIndex: null });
+        const options = panel.querySelectorAll('.turn-option');
+        expect(options[0].querySelector('.turn-option-letter')).toBeNull();
+        expect(options[1].querySelector('.turn-option-letter').textContent).toBe('j');
+    });
+
     test('every row the engine offers is drawn with its line and can be picked', () => {
         // tarmar-engine 0.9.25 offers only options that play (#68, #69, #73),
         // so no row is drawn unselectable: the classic switch with nothing
@@ -7178,7 +7222,7 @@ describe('the turn panel writes only the server\'s words (#94)', () => {
           spell_key: '', plain: 'Move', cost: '', destinations: [[0, 1], [1, 0]],
           destination_bearings: ['1 hex south-east', '1 hex east'] },
         { letter: 'j', rules_letter: 'j', name: 'ATTACK', score: 0.9, rationale: 'Strike', target_id: 2,
-          spell_key: '', plain: 'Attack', cost: '1 Fatigue', ai_choice: true },
+          strikes: 'Wren', spell_key: '', plain: 'Attack', cost: '1 Fatigue', ai_choice: true },
     ];
 
     const cast = (spell, extra) => ({

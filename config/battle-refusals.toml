@@ -92,6 +92,9 @@ battle_over = "This battle is over"
 # AI plays.
 out_of_the_fight = "{name} is already out of the fight"
 ai_never_surrenders = "The AI plays {name}, and the AI never surrenders. Play them yourself first, then surrender"
+# A turn waiting on {pusher}'s push (#385) ends before anyone changes hands, and
+# no other player may end it for them.
+push_comes_first = "{pusher} is choosing whether to push an enemy back. Once they have, you can change who plays {name}"
 no_owner_to_stand_in_for = "Only a saved character has an owner to stand in for"
 
 # A player's choice at a paused turn.

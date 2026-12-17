@@ -366,7 +366,7 @@ class WorkedFightTest(SimpleTestCase):
             _pusher: CombatantState,
             _victim: CombatantState,
             destinations: list[tuple[int, int]],
-            _may_advance: bool,
+            _may_follow: list[tuple[int, int]],
         ) -> RetreatChoice:
             follows = "steps after him" in " ".join(turn_section(turn).split())
             return RetreatChoice(destinations[0], follows)

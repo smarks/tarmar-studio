@@ -225,7 +225,7 @@ from battle.persistence import TARMAR_PROFILE
 from battle.profiles import EVENTS_SO_FAR_KEY, PAUSED_BOARD_KEY
 from battle.log_lines import spell_name
 from battle.roll_lines import tell_in_full
-from battle.turn_menu import rules_letter
+from battle.turn_menu import rules_letter, struck_by
 from battle.views import turn_heading
 from battle.wording import words
 battle = Battle.objects.get(pk=${battleId})
@@ -326,7 +326,16 @@ print("truth " + json.dumps({
         for event in pending.get(EVENTS_SO_FAR_KEY, [])
     ]),
     "menu": [
-        {"name": option["name"], "letter": rules_letter(option["letter"])}
+        {
+            "name": (
+                words().turn_panel.option_aimed.format(
+                    option=option["name"], aimed=struck_by(option)
+                )
+                if struck_by(option)
+                else option["name"]
+            ),
+            "letter": rules_letter(option["letter"]),
+        }
         for option in candidates
     ],
     "log": told(list(battle.events.filter(turn=log_turn).order_by("sequence"))),

@@ -287,6 +287,8 @@ your_move = "Your move — {name}, turn {turn}. Pick one action."
 options_group = "Action options"
 # The tag on the option the AI would take.
 ai_pick = "AI pick"
+# The heading of an option aimed at a figure: "HTH ATTACK: Wren" (#415).
+option_aimed = "{option}: {aimed}"
 # The AI's scoring, behind the switch: its score and its working.
 advice = "score {score} — {rationale}"
 show_scoring = "Show the AI's scoring"
@@ -453,6 +455,37 @@ taking_over = "Taking the figure over"
 giving_back = "Giving the figure back"
 # The roster's group, and the setup's, for the entries on no team (#275).
 free_for_all = "Free-for-all"
+
+# A figure that hurt an enemy and came through the turn unhurt may push them
+# back as the turn ends (special-combat-situations.md, Forced Retreat). The
+# player's answers (#385): {aimed} is the enemy, {bearing} the hex they go to
+# when no other is picked, counted from where they stand ("1 hex east").
+[push]
+follow_name = "PUSH BACK AND FOLLOW"
+stand_name = "PUSH BACK AND STAND STILL"
+blocked_name = "PUSH"
+let_be_name = "DON'T PUSH"
+follow = "Push {aimed} {bearing}, and step into the hex they leave."
+stand = "Push {aimed} {bearing}, and stay where you are."
+# An enemy with no clear hex beside them.
+blocked = "{aimed} has no clear hex to go to, so they roll 3d6 against their DEX and fall if they fail."
+let_be = "{aimed} stays where they are."
+# {line} is one of the two pushes above, between two in hand-to-hand.
+ends_close = "{line} This ends hand-to-hand with {aimed}."
+# Behind the switch that shows the AI's scoring.
+ai_rule = "The AI pushes straight back where that hex is clear, and follows unless it holds a missile weapon. With a dagger in hand it stays in hand-to-hand with an enemy who has a longer weapon, in hand or within reach, and could be pushed away."
+
+# The turn panel's lines while it asks about a push: each key is one of
+# [turn_panel]'s and takes its place. {bearing} is counted from the enemy.
+[push_panel]
+your_move = "{name} hurt an enemy in turn {turn} and was not hurt by any blow, so they may push an enemy back. Choose what they do."
+options_group = "Push options"
+moving_to = "Pushing them {bearing}."
+move_board = "Hexes you can push them to"
+move_hex = "Push them {bearing}"
+pick_hex = "Pick one of the {count} marked hexes on the board to push them there, or leave it and they go where this choice says."
+leave_hex = "Leave the hex unpicked"
+to_menu = "Choose whether {name} pushes"
 
 [hth_agreement]
 heading = "Hand-to-hand by agreement"
@@ -1044,6 +1077,9 @@ figure_owed = ", owed {owed_was}→{owed}"
 # chosen this turn (#154, #169): those choices were made against the old board
 # and rulings, so each seat is asked again.
 choices_cleared = ". The choices already made this turn were cleared: each figure's player chooses again as things now stand"
+# A turn that waited only on a push is finished before the battle changes
+# under it (#385). {names} are the figures not yet asked or not yet answered for.
+push_not_chosen = "{names} had not yet chosen whether to push an enemy back, so the turn ended without it"
 # Added instead to a control change mid-turn that kept some choices: the
 # seats acting before the first figure whose controller changed chose on a
 # turn it does not alter. {names} are the seats whose choices were cleared.

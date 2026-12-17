@@ -16,6 +16,7 @@ from battle.services import (
     return_seat,
     take_seat,
 )
+from battle.tests.push_answers import past_pushes
 from battle.wording import words
 from common.test_helpers import BaseTestCase, create_character
 from gm.testing import game_master_sets_the_foes_asked_for
@@ -71,6 +72,7 @@ class SessionFightSeatsTest(BaseTestCase):
             letter=candidate["letter"],
             target_id=candidate.get("target_id"),
         )
+        battle, _events = past_pushes(battle, self.game_master)
         self.assertNotEqual(battle.status, Battle.STATUS_AWAITING)
 
     def test_a_game_master_may_choose_for_a_seated_player_s_character(self):
@@ -89,6 +91,7 @@ class SessionFightSeatsTest(BaseTestCase):
             letter=candidate["letter"],
             target_id=candidate.get("target_id"),
         )
+        battle, _events = past_pushes(battle, self.game_master)
         self.assertNotEqual(battle.status, Battle.STATUS_AWAITING)
 
     def test_a_game_master_takes_an_absent_owners_seat_and_the_log_says_so(self):

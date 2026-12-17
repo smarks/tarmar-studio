@@ -1250,12 +1250,12 @@ sequenceDiagram
     JS->>V: POST battle:act {combatant_id, turn,<br/>letter, target_id, spell_key}
     V->>S: record_player_action
     S->>S: refuse a combatant_id/turn that is not<br/>the pending pause, then decides_for, then match<br/>the choice against pending candidates
-    S->>DB: turn_inputs_json[combatant_pk] = choice
+    S->>DB: turn_inputs_json[combatant_pk] = choice<br/>("pk:push" for a push)
     S->>S: advance_turn(battle_id)
     S->>DB: select_for_update inside transaction.atomic
     S->>PR: roller() seeded with seed + turn_number
     S->>PR: load(state_json)
-    S->>E: run_turn(state, roller, decide)
+    S->>E: run_turn(state, roller, decide, choose_retreat)
     E->>E: phase 1 initiative, 1d6 + adjusted DEX
     E->>E: phase 2 renew spells
     E->>E: phase 3 initial movement, policy picks the option
@@ -1267,7 +1267,7 @@ sequenceDiagram
     E-->>S: action event, then apply_damage<br/>fatigue first, body when it reaches
     E->>E: phase 6 forced retreat and survival saves
     E-->>S: event dicts numbered off state.next_sequence
-    alt a manual combatant had no recorded choice
+    alt a manual combatant had no recorded action or push
         S-->>V: PlayerInputNeeded, roll back,<br/>status awaiting, store candidates
     else turn completed
         S->>DB: bulk_create BattleEvent rows
@@ -1298,6 +1298,13 @@ A human's choice does not bypass the AI: `services._human_decider` lets the
 policy build the menu and then replaces the chosen option, rewriting the
 rationale as "chosen by <owner>". A choice that is no longer on the menu pauses
 again as `stale`.
+
+A turn can stop for the same figure twice. One that hurt an enemy and came
+through unhurt may push it back as the turn ends, and `services._human_retreat`
+asks its player the same way: push and follow, push and stand still, or let the
+enemy be (`battle/push_menu.py`, tarmar-studio #385). The answer is stored under
+a key of its own, so the resumed turn replays the action and then the push. The
+pause carries `panel_words`, which take the place of the turn panel's own.
 
 ### Spectating
 
