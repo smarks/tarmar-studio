@@ -24,4 +24,5 @@ in the runner's panel and in a seated player's own; takes ``seat``, a
         <button type="submit" class="battle-button battle-button-outline"
                 aria-label="{% filled control_words.set_who_plays name=seat.display_name %}">{{ control_words.set_player }}</button>
     </form>
+    {% if seat.surrender_button %}{% include "battle/_surrender.html" %}{% endif %}
 </li>

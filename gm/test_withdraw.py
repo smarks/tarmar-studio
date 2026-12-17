@@ -14,10 +14,12 @@ from battle.refusal_words import refusal_words
 from battle.services import (
     restart_battle,
     set_combatant_control_mode,
+    surrender,
     take_seat,
     withdraw_from_fight,
 )
 from battle.wording import words
+from characters.models import Character
 from common.roles import AI_GAME_MASTER
 from common.test_helpers import BaseTestCase, create_character, sentence_parts
 
@@ -226,6 +228,40 @@ class WithdrawMidFightTest(BaseTestCase):
             seat for seat in state["seats"] if seat["combatant_id"] == self.seat.pk
         ]
         self.assertEqual(offer["take_seat_url"], "")
+
+    def test_one_who_surrendered_first_is_let_go_as_fully(self) -> None:
+        """Off the board already (#411), so the seat goes back, the log says
+        so, and a restart leaves the record alone, as after any withdrawal."""
+        take_seat(self.battle.pk, self.seat.pk, game_master=self.game_master)
+        battle = Battle.objects.get(pk=self.battle.pk)
+        (figure,) = [
+            figure
+            for figure in battle.state_json["combatants"]
+            if figure["combatant_id"] == self.seat.pk
+        ]
+        figure["fatigue"] -= 5
+        battle.save()
+        Character.objects.filter(pk=self.aldwin.pk).update(fatigue_damage=5)
+        set_combatant_control_mode(battle.pk, self.seat.pk, control.MANUAL)
+        surrender(battle.pk, self.seat.pk)
+
+        withdraw(self.aldwin, self.session.pk, self.player)
+
+        self.seat.refresh_from_db()
+        self.assertEqual(self.seat.player, self.player)
+        (line,) = BattleEvent.objects.filter(
+            battle=battle, payload__has_key="withdrawn"
+        )
+        self.assertEqual(
+            line.message,
+            words().services.withdrawn_after_surrender.format(
+                name="Aldwin", owner="alice"
+            ),
+        )
+        restart_battle(battle.pk, is_game_master=True)
+        self.aldwin.refresh_from_db()
+        self.assertEqual(self.aldwin.fatigue_damage, 5)
+        self.assertNotIn(self.seat.pk, self.on_board())
 
     def await_the_withdrawn_figure(self) -> None:
         """The turn paused on the leaver, its own choice already stored."""

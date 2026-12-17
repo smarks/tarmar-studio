@@ -1,0 +1,2 @@
+{# Where the Surrender button stands while the viewer has a figure to surrender (#411); battle.js fills and empties it from surrender_html. #}
+<div id="battle-surrender" class="battle-surrender">{% if surrender_offer %}{% include "battle/_surrender.html" with seat=surrender_offer %}{% endif %}</div>

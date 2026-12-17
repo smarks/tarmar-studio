@@ -96,6 +96,7 @@ const {
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { battleWord, chosenBy, rulingWords } = require('./rulings');
+const { diceCameUp, diceTotal, madeTotal, neededOn, rollLines } = require('./roll-lines');
 const { filledSentence } = require('./sentences');
 const { startCoverage, stopCoverage } = require('./coverage');
 const {
@@ -514,9 +515,9 @@ test.describe('Pushing mana into a cast', () => {
             await stopCoverage(playerPage, `${testInfo.title} (player context)`);
             return;
         }
-        const controlRoll = playerPage.locator('.event-roll', { hasText: 'control 3d6' });
+        const controlRoll = rollLines(playerPage, 'control');
         await expect(controlRoll).toHaveCount(1);
-        await expect(controlRoll).toContainText('vs INT');
+        await expect(controlRoll).toContainText(neededOn('INT'));
         await expect(playerPage.locator('.battle-event', {
             hasText: /pushed Fire Missile|Fire Missile runs away/,
         })).toHaveCount(1);
@@ -598,10 +599,10 @@ test.describe('Pushing mana into a cast', () => {
         })).toContainText('Fire Missile (BORROW 1 MANA)');
         await expect(playerPage.locator('.event-action', { hasText: 'casts Fire Missile' }))
             .toContainText('borrows 1, debt 1');
-        const debtRoll = playerPage.locator('.event-roll', { hasText: ' debt ' });
+        const debtRoll = rollLines(playerPage, 'debt');
         await expect(debtRoll).toHaveCount(1);
         if (defaultCanon) {
-            await expect(debtRoll).toContainText('vs WIS');
+            await expect(debtRoll).toContainText(neededOn('WIS'));
         }
         await expect(playerPage.locator('.battle-event', {
             hasText: /(holds|fails) the debt roll for Fire Missile \(1 owed\)/,
@@ -627,8 +628,8 @@ test.describe('Pushing mana into a cast', () => {
             await expect(playerPage.locator('#battle-turn')).toHaveText('1');
             // The real turn rolled the total the dry run read: WIS fed nothing
             // rolled before it.
-            await expect(playerPage.locator('.event-roll', { hasText: ' debt ' }))
-                .toContainText(`= ${band.natural} vs `);
+            await expect(rollLines(playerPage, 'debt'))
+                .toContainText(madeTotal(band.natural));
             await expect(playerPage.locator('.battle-event', {
                 hasText: `fails the debt roll for Fire Missile (${band.owed} owed)`,
             })).toHaveCount(1);
@@ -673,8 +674,9 @@ test.describe('Pushing mana into a cast', () => {
             await missileGroup.locator('.turn-push-amount').nth(2).click();
             await confirmTurn(playerPage.locator('#turn-panel .turn-confirm'));
             await expect(playerPage.locator('#battle-turn')).toHaveText('1');
-            await expect(playerPage.locator('.event-roll', { hasText: 'control 3d6' }))
-                .toContainText('= 18 vs INT');
+            await expect(rollLines(playerPage, 'control'))
+                .toContainText(madeTotal(18));
+            await expect(rollLines(playerPage, 'control')).toContainText(neededOn('INT'));
             await expect(playerPage.locator('.battle-event', {
                 hasText: 'Fire Missile runs away and will feed on',
             })).toContainText('(3 mana cast)');
@@ -713,11 +715,11 @@ test.describe('Pushing mana into a cast', () => {
         const drain = playerPage.locator('.battle-event', { hasText: 'Fire Missile feeds on' });
         await expect(drain).toHaveCount(1);
         await expect(drain).toContainText('turn 1: it drains');
-        const anchorRoll = playerPage.locator('.event-roll', { hasText: ' anchor ' });
+        const anchorRoll = rollLines(playerPage, 'anchor');
         await expect(anchorRoll).toHaveCount(1);
         if (defaultCanon) {
             await expect(drain).toContainText('turn 1: it drains 4 mana (3 left)');
-            await expect(anchorRoll).toContainText('vs WIS');
+            await expect(anchorRoll).toContainText(neededOn('WIS'));
             await expect(anchorRoll).toContainText('— held');
             // Fire Missile is not a continuing spell: held, the Runaway ends,
             // and the card no longer shows one.
@@ -750,10 +752,11 @@ test.describe('Pushing mana into a cast', () => {
             await confirmTurn(playerPage.locator('#turn-panel .turn-confirm'));
 
             await expect(playerPage.locator('#battle-turn')).toHaveText('1');
-            const castingRoll = playerPage.locator('.event-roll', { hasText: ' casting 3d6' });
+            const castingRoll = rollLines(playerPage, 'casting');
             await expect(castingRoll).toHaveCount(1);
-            const [, total, attribute] = (await castingRoll.textContent())
-                .match(/= (\d+) vs INT (\d+)/).map(Number);
+            const rolled = await castingRoll.textContent();
+            const [total, attribute] = [diceTotal(), neededOn('INT')]
+                .map((said) => Number(rolled.match(said)[1]));
             if (defaultCanon) {
                 // The pin took, and the roll is the case this test is for.
                 expect(block).not.toBeNull();
@@ -861,7 +864,7 @@ test.describe('Pushing mana into a cast', () => {
         await expect(playerPage.locator('.battle-event', {
             hasText: `${defender} commits ${committed} mana to counter`,
         })).toHaveCount(1);
-        const opposed = playerPage.locator('.event-roll', { hasText: / counter \d+d\d+/ });
+        const opposed = rollLines(playerPage, 'counter');
         await expect(opposed).toHaveCount(2);
         const result = playerPage.locator('.battle-event', {
             hasText: /Fire Missile (is countered|gets through): \d+ against \d+/,
@@ -871,7 +874,7 @@ test.describe('Pushing mana into a cast', () => {
             await stopCoverage(playerPage, `${testInfo.title} (player context)`);
             return;
         }
-        await expect(opposed.first()).toContainText(' counter 2d10');
+        await expect(opposed.first()).toContainText(diceCameUp('two', 'ten'));
         await expect(result).toContainText('Fire Missile is countered');
         await expect(playerPage.locator('.battle-event', {
             hasText: `Fire Missile is countered by ${defender}: no casting roll`,
@@ -918,7 +921,7 @@ test.describe('Pushing mana into a cast', () => {
             hasText: 'presses it again and no counter meets it: the contest over Fire '
                 + 'Missile ends after 1 counter(s)',
         })).toHaveCount(1);
-        await expect(playerPage.locator('.event-roll', { hasText: ' casting 3d6' }))
+        await expect(rollLines(playerPage, 'casting'))
             .toHaveCount(1);
         await expect(contest).toHaveCount(0);
 

@@ -46,6 +46,7 @@ from tarmar_engine.spells import Spell
 from .magic_rules import loaded_spell
 from .models import Battle, BattleCombatant, BattleEvent
 from .profiles import EVENTS_SO_FAR_KEY
+from .roll_lines import found_no_way_in, tell_in_full
 from .roll_outcomes import mark_outcomes
 from .services import VERDICT_KEYS
 from .turn_menu import AIMED_AT_KEY
@@ -417,13 +418,14 @@ def readable_log(events: Sequence[BattleEvent]) -> list[BattleEvent]:
 
     Each decision carries ``play_line``. Each phase banner carries
     ``play_line``, its name ("Phase 5: Actions"), and ``working_tail``, the
-    engine's detail after it ("" when it has none). Every event carries
-    ``outcome``, the roll's outcome to mark or None
+    engine's detail after it ("" when it has none). A roll carries its
+    sentence (:func:`battle.roll_lines.tell_in_full`, tarmar-studio #410).
+    Every event carries ``outcome``, the roll's outcome to mark or None
     (:func:`battle.roll_outcomes.mark_outcomes`, tarmar-studio #363). A banner
     for a phase in which nothing happened is left out, and so is the classic
     engine's turn marker, which repeats the next turn's heading. The names of
-    the figures aimed at are read once, from the battle of the first
-    decision: every caller hands over one battle's events.
+    the figures aimed at are read once, and only for a log with a line that
+    needs them: every caller hands over one battle's events.
 
     Args:
         events: One battle's events, in log order.
@@ -443,20 +445,21 @@ def readable_log(events: Sequence[BattleEvent]) -> list[BattleEvent]:
             or _phase_logged_something(events, index)
         )
     ]
+    decisions = [event for event in shown if event.event_type == BattleEvent.DECISION]
+    names: dict[int, str] = {}
+    if decisions or any(found_no_way_in(event) for event in shown):
+        names = dict(
+            BattleCombatant.objects.filter(battle_id=shown[0].battle_id).values_list(
+                "pk", "display_name"
+            )
+        )
+    tell_in_full(shown, names, spell_name)
     mark_outcomes(shown)
     for event in shown:
         if event.event_type == BattleEvent.PHASE:
             head, separator, detail = event.message.partition(PHASE_DETAIL_SEPARATOR)
             event.play_line = head
             event.working_tail = f"{separator}{detail}"
-    decisions = [event for event in shown if event.event_type == BattleEvent.DECISION]
-    if not decisions:
-        return shown
-    names = dict(
-        BattleCombatant.objects.filter(battle_id=decisions[0].battle_id).values_list(
-            "pk", "display_name"
-        )
-    )
     for event in decisions:
         event.play_line = decision_play_line(
             event.actor, (event.payload or {}).get(CHOSEN_KEY) or {}, names

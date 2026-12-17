@@ -38,7 +38,7 @@ the pinned block: it is read once, and the board and the log have the window.
         </div>
 
         <div class="battle-panel battle-log-panel">
-            <h2>Event log</h2>
+            <h2 id="battle-log-heading">Event log</h2>
             <!-- Every die the engine throws is written to the log and
                  rendered here. This control only chooses how much of it is
                  on screen: it toggles a class on #battle-log, so it is a
@@ -60,9 +60,12 @@ the pinned block: it is read once, and the board and the log have the window.
             {% comment %}
             The log reads newest first (tarmar-studio #364): the turn so far
             while the battle waits on a player, then the latest turn down to
-            what was filed before the first. battle.js keeps it so.
+            what was filed before the first. battle.js keeps it so. It
+            scrolls, and often holds nothing to tab to, so it takes the focus
+            itself: Safari gives a keyboard no other way to scroll it.
             {% endcomment %}
-            <div id="battle-log" class="scoring-hidden">
+            <div id="battle-log" class="scoring-hidden"
+                 role="region" aria-labelledby="battle-log-heading" tabindex="0">
                 {% if turn_so_far %}{% include "battle/_turn_so_far.html" %}{% endif %}
                 {% for group in event_turns %}
                 {% include "battle/_turn_group.html" %}

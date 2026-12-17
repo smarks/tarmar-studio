@@ -41,6 +41,7 @@ from django.db import transaction
 from django.utils.text import capfirst
 
 from battle import profiles, viewmodel
+from battle.battle_result import surrender_lines
 from battle.magic_bounds import event_past_by_ruling
 from battle.models import Battle, BattleEvent
 from battle.services import VERDICT_KEYS, WINNING_TEAM_KEY
@@ -168,7 +169,9 @@ def event_lines(event: BattleEvent) -> list[str]:
     each ending, the working's roll when its craft is whole, a hand-back, an
     effect left to the Game Master with its tier and its magnitude, the
     drain and a collapse from it, and a True cast. So the model reads them
-    here exactly as the battle log prints them. A cast or counter past a
+    here as the engine wrote them; the battle page tells the rolls, and a
+    figure that could not get in close, in fuller sentences
+    (``battle.roll_lines``). A cast or counter past a
     bound a Game Master lifted (#37) carries a line beneath it saying so.
 
     Args:
@@ -263,7 +266,8 @@ def closing_line(battle: Battle) -> str:
 
 
 def summary_block(battle: Battle) -> str:
-    """The closing summary: the verdict, then every figure by team."""
+    """The closing summary: the verdict, every figure by team, and those that
+    surrendered, who are off the board."""
     view = profiles.view_of(battle)
     lines = [f"{SUMMARY_PREAMBLE} — {battle.name}: {closing_line(battle)}."]
     for team, group in groupby(
@@ -272,6 +276,7 @@ def summary_block(battle: Battle) -> str:
     ):
         lines.append(f"{team or 'Unaligned'}:")
         lines.extend(f"- {combatant_line(combatant)}" for combatant in group)
+    lines.extend(surrender_lines(battle))
     lines.append(
         "Deaths and the Fatigue and Body each character has left are already "
         "on their records; the session's character list carries them from here."
@@ -282,7 +287,8 @@ def summary_block(battle: Battle) -> str:
 def party_pools(battle: Battle) -> str:
     """Each of the party's figures as a finished fight left them, a line each.
 
-    Standing, unconscious or dead, and the pools they have left. The Battle
+    Standing, unconscious or dead, and the pools they have left; then each
+    that surrendered, who is off the board (tarmar-studio #411). The Battle
     tab shows this beside the battle's own result, which names the winner
     (tarmar-studio #366); the chat's notice says both.
 
@@ -302,7 +308,12 @@ def party_pools(battle: Battle) -> str:
         ),
         key=lambda item: item["name"],
     )
-    return "\n".join(f"{combatant_line(combatant)}." for combatant in party)
+    return "\n".join(
+        [
+            *(f"{combatant_line(combatant)}." for combatant in party),
+            *surrender_lines(battle, team=PARTY_TEAM),
+        ]
+    )
 
 
 def fight_verdict(battle: Battle, *, after_restart: bool = False) -> str | None:

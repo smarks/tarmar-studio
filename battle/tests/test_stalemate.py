@@ -353,10 +353,17 @@ class GoldenSeedsStillFinishTest(BaseTestCase):
         # wins at 23, in the same 529 lines. The same 11 movement lines changed
         # one word each: turn 1's "ending 5 hexes (3 north-west, 2 north-east)
         # of its start" ends "of their start".
+        #
+        # Re-pinned for tarmar-engine v0.9.37 (a charge at an archer about to
+        # step back, tarmar-engine #140). The first changed line is turn 1's
+        # second decision: Ulfan Ashvale charged Dorra Redfen, who shoots this
+        # turn and steps back, so the charge fell short; the charge is now held for
+        # Final Movement. Everything after plays on a board that moved. Yaria
+        # Hawkridge still wins at 23, in 545 lines where there were 529.
         self.assertEqual(battle.turn_number, 23)
         self.assertEqual(
             stream_hash(battle),
-            "4927cab67361d2bc1a4ed13ae6efb4c6b102536156cbeaa3423e69e3773f1744",
+            "5efc7b9a522b2201ee383d1cfd3f93818cd28151d898d6796155ad53d271a222",
         )
 
     def test_classic_golden_seed_unchanged(self):

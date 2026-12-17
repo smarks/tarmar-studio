@@ -1669,6 +1669,66 @@ describe('initBattlePage', () => {
         expect(document.getElementById('battle-working-grants')).toBeNull();
     });
 
+    describe('the Surrender buttons (tarmar-studio #411)', () => {
+        const button = (combatant, question) => `<form class="battle-surrender-form"
+            action="/surrender/${combatant}/" data-combatant="${combatant}"
+            data-confirm="${question}"><input type="hidden" name="next" value="/state/">
+            <button type="submit">Surrender</button></form>`;
+        const seat = (combatant, question) => ({
+            combatant_id: combatant, surrender: question ? { question } : null,
+        });
+        const inTheBar = () => document.querySelector('#battle-surrender form');
+        const onTheRow = () => document.querySelector('.control-combatant form');
+
+        beforeEach(() => {
+            document.body.innerHTML = `<main><div id="battle-surrender"></div>
+                <div class="control-combatant">${button(7, 'Give up?')}</div></main>`;
+        });
+
+        const repaint = (html, seats) => {
+            battle.repaintSurrender(html, seats, '/battles/3/', document);
+        };
+
+        test('the command bar\'s comes, stays while it is the same, changes and goes', () => {
+            repaint(button(7, 'Give up?'), [seat(7, 'Give up?')]);
+            const first = inTheBar();
+            // It returns to this page, not to the address the state came from.
+            expect(first.elements.next.value).toBe('/battles/3/');
+
+            // The same figure and question: the nodes under the pointer stay.
+            repaint(button(7, 'Give up?'), [seat(7, 'Give up?')]);
+            expect(inTheBar()).toBe(first);
+
+            repaint(button(7, 'That ends it?'), [seat(7, 'That ends it?')]);
+            expect(inTheBar()).not.toBe(first);
+            expect(inTheBar().dataset.confirm).toBe('That ends it?');
+
+            repaint('', [seat(7, null)]);
+            expect(inTheBar()).toBeNull();
+        });
+
+        test('a row\'s hides once its figure may not, and asks the question of now', () => {
+            repaint('', [seat(7, 'That ends it?')]);
+            expect(onTheRow().hidden).toBe(false);
+            expect(onTheRow().dataset.confirm).toBe('That ends it?');
+            repaint('', [seat(7, null)]);
+            expect(onTheRow().hidden).toBe(true);
+            repaint('', []);
+            expect(onTheRow().hidden).toBe(true);
+        });
+
+        test('a response that says nothing of it leaves the bar\'s button', () => {
+            repaint(button(7, 'Give up?'), [seat(7, 'Give up?')]);
+            repaint(undefined, [seat(7, 'Give up?')]);
+            expect(inTheBar()).not.toBeNull();
+        });
+
+        test('a page with no place for it is left alone', () => {
+            document.body.innerHTML = '<main></main>';
+            expect(() => repaint(button(7, 'Give up?'), [seat(7, 'Give up?')])).not.toThrow();
+        });
+    });
+
     test('the chip takes its label from the page, not from battle.js', async () => {
         // #338 item 20: battle.js used to restate Battle.STATUS_CHOICES.
         mountDetailPage();

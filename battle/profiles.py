@@ -376,6 +376,21 @@ class BattleProfile:
         """
         raise NotImplementedError
 
+    def holds(self, state, combatant_id: int) -> bool:
+        """Whether the figure is on the board: one that surrendered or was
+        withdrawn has left it, and its ``BattleCombatant`` row stays."""
+        return combatant_id in self.figure_vitals(state)
+
+    def take_off_board(self, state, combatant_id: int) -> None:
+        """Remove one combatant from the state, and every reference to it.
+
+        For a figure that leaves the field alive: one its owner withdrew
+        (#871 review), or one that surrendered (tarmar-studio #411). The
+        ``BattleCombatant`` row stays, so the roster and the log still know
+        who it was.
+        """
+        raise NotImplementedError
+
     def lay_dead(self, state, combatant_id: int) -> None:
         """Put one combatant on the board dead (issue #854).
 
@@ -539,6 +554,62 @@ class TarmarProfile(BattleProfile):
         if not hexes.in_arena(page_hex, state.arena_radius):
             return None
         return tarmar_hex_bearing(state.by_id(combatant_id).position, page_hex)
+
+    def take_off_board(self, state: BattleState, combatant_id: int) -> None:
+        """Remove one figure from the board, and every reference to it.
+
+        What a figure that leaves the field leaves behind: its hex, its holds,
+        the per-turn lists that name it, an anchor aimed at its Runaway, the
+        record that another figure's Runaway was caught from it (tarmar-engine
+        #30), and a counter chosen or held against it and its place among the
+        defenders of another's countered spell (tarmar-engine #31). A contest
+        pressing a spell at it stays, and the engine ends it when its caster
+        next chooses, since no cast can be aimed at a figure gone.
+        """
+        state.combatants = [
+            figure for figure in state.combatants if figure.combatant_id != combatant_id
+        ]
+        for figure in state.combatants:
+            for listed in (
+                "hth_with",
+                "disengaged_from",
+                "retreat_push_targets_this_turn",
+            ):
+                setattr(
+                    figure,
+                    listed,
+                    [
+                        other
+                        for other in getattr(figure, listed)
+                        if other != combatant_id
+                    ],
+                )
+            if figure.grappling == combatant_id:
+                figure.grappling = None
+            if figure.grappled_by == combatant_id:
+                figure.grappled_by = None
+            if figure.chosen_target == combatant_id:
+                figure.chosen_target = None
+            if figure.chosen_anchor == combatant_id:
+                figure.chosen_anchor = None
+            if (
+                figure.runaway is not None
+                and figure.runaway.caught_from == combatant_id
+            ):
+                figure.runaway.caught_from = None
+            if (
+                figure.chosen_counter is not None
+                and figure.chosen_counter[0] == combatant_id
+            ):
+                figure.chosen_counter = None
+            if figure.counter is not None and figure.counter.caster_id == combatant_id:
+                figure.counter = None
+            if figure.contest is not None:
+                figure.contest.defender_ids = [
+                    defender
+                    for defender in figure.contest.defender_ids
+                    if defender != combatant_id
+                ]
 
     def lay_dead(self, state: BattleState, combatant_id: int) -> None:
         state.by_id(combatant_id).alive = False
@@ -804,6 +875,18 @@ class ClassicProfile(BattleProfile):
         if figure is None:
             raise ValueError(f"no combatant {combatant_id} in this battle's state")
         return figure
+
+    def take_off_board(self, state, combatant_id: int) -> None:
+        """Remove the figure, its grapples and the forced retreats owed it."""
+        gone = self._figure(state, combatant_id)
+        state.figures = [figure for figure in state.figures if figure is not gone]
+        for figure in state.figures:
+            for named in (
+                figure.hth_opponents,
+                figure.force_retreat_targets_this_turn,
+            ):
+                if gone.uid in named:
+                    named.remove(gone.uid)
 
     def lay_dead(self, state, combatant_id: int) -> None:
         """ST -1 is dead in classic (p.3): the hits that put it there."""

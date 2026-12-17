@@ -1,7 +1,8 @@
 """``manage.py simulate`` — run a battle royale in the terminal.
 
 This is the engine the web UI uses, character generation included, printing
-the same event lines the battle page's log shows. It is a management command
+each event as the engine words it; the battle page's log tells the rolls in
+fuller sentences (``battle.roll_lines``). It is a management command
 (rather than a standalone script) because generation builds real Character
 rows and therefore needs Django configured; the ``tarmar simulate``
 subcommand and the ``./run simulate`` task both wrap this one implementation.

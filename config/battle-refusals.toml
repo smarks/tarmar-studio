@@ -88,6 +88,10 @@ no_seat_to_take = "Nobody plays {name}, so there is no absent player to stand in
 already_play_seat = "You already play {name}"
 owner_already_plays = "{owner} already plays {name}"
 battle_over = "This battle is over"
+# A surrender (tarmar-studio #411) for a figure down or gone, and for one the
+# AI plays.
+out_of_the_fight = "{name} is already out of the fight"
+ai_never_surrenders = "The AI plays {name}, and the AI never surrenders. Play them yourself first, then surrender"
 no_owner_to_stand_in_for = "Only a saved character has an owner to stand in for"
 
 # A player's choice at a paused turn.

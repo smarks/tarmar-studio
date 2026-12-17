@@ -805,9 +805,66 @@ turn_heading = "Turn {turn}"
 # rules cost, or a figure handed to a player before the first Advance.
 setup_heading = "Before the first turn"
 so_far_note = "Not settled yet: the turn is recorded when it finishes."
+# A roll's line (tarmar-studio #410): {opening} is what the roll is for, from
+# [battle_log.rolls] below, and {dice} is what the dice came up, built from the
+# sentences after it. Each of those takes the {line} so far and adds to it:
+# "Fena rolls to hit: one 20-sided die came up 17, plus 6 makes 23; they
+# needed 15 or more". How it came out follows after a dash, in the engine's
+# words. {sides} and {count} are spelled out up to twelve.
+roll = "{opening}: {dice}"
+one_die = "one {sides}-sided die came up {face}"
+several_dice = "{count} {sides}-sided dice came up {faces}"
+dice_total = "{line}, which makes {total}"
+dice_plus = "{line}, plus {modifier} makes {total}"
+dice_minus = "{line}, minus {modifier} makes {total}"
+needed_or_more = "{line}; they needed {needed} or more"
+needed_or_less = "{line}; they needed {needed} or less"
+# A roll measured by an attribute. {needed} is what was left of it once any
+# penalty had come off.
+needed_or_less_on = "{line}; they needed {needed} or less on their {attribute}"
+# A figure that set out to fight an enemy hand-to-hand, or to grapple them, and
+# could not get in close: its attack is lost. The line says what getting in
+# takes. The same line serves one whose enemy has moved out of reach, so it must
+# not say the two are side by side. "Willing to close in too" covers an enemy
+# closing in, two bare-handed figures and a pair the Game Master has marked.
+no_way_in_close = "{name} can't get in close to {target}, and loses the attack: that takes being right beside an enemy who is down, slower than they are, turned away from them, backed against the edge of the arena, or willing to close in too"
 # Follows the initiative roll of the figure that moves first, in the green of
-# a roll that succeeded: "Wulf initiative 1d6: [5] +1 = 6 — wins initiative".
+# a roll that succeeded: "... plus 1 makes 6 — wins initiative".
 initiative_won = "wins initiative"
+
+# What each roll is for, by the engine's name for it (the key must match
+# exactly). A roll with no line here is shown as the engine writes it.
+[battle_log.rolls]
+"initiative" = "{name} rolls for initiative"
+"attack" = "{name} rolls to hit"
+"confirm" = "{name} rolls again, to see whether the critical is a severe one"
+"fumble" = "{name} rolls to see what the fumble does"
+"damage" = "{name} rolls for damage"
+"retreat save" = "{name} rolls to keep their feet"
+"survival" = "{name} rolls to cling to life"
+"grapple attempt" = "{name} rolls to get a hold"
+"escape" = "{name} rolls to break away"
+"draw dagger" = "{name} rolls to draw the dagger"
+"casting" = "{name} rolls to cast the spell"
+"spell aim" = "{name} rolls to aim the spell"
+"spell scatter" = "{name} rolls to see which way the spell goes wide"
+"spell damage" = "{name} rolls for the spell's damage"
+"healing" = "{name} rolls for the healing"
+"control" = "{name} rolls to control the pushed spell"
+"concentration" = "{name} rolls to keep their concentration"
+"debt" = "{name} rolls to see whether the mana they have borrowed costs them"
+"anchor" = "{name} rolls to anchor the runaway spell"
+"counter" = "{name} rolls in the contest over the spell"
+"working magnitude" = "{name} rolls for the strength of the working"
+
+# The same, where the log knows what the roll was made with: {made_with} is the
+# weapon ([turn_menu] the_weapon) or the spell.
+[battle_log.rolls_with]
+"damage" = "{name} rolls for damage with {made_with}"
+"spell aim" = "{name} rolls to aim {made_with}"
+"spell scatter" = "{name} rolls to see which way {made_with} goes wide"
+"spell damage" = "{name} rolls for damage with {made_with}"
+"healing" = "{name} rolls for the healing from {made_with}"
 
 # A Classic battle's lines tell a roll's outcome in prose, each its own way
 # ("... and connects for 3", "... who dodges clear"), and the engine says
@@ -948,6 +1005,21 @@ spent = "they spent their last strength, {cost} {pool} {reason}"
 # clause for what knocked it unconscious first.
 failed_save = "they failed a survival save"
 failed_save_after = "{cause}, and they failed a survival save"
+# A figure that gave up the fight, and so is not down but gone from the board.
+surrendered = "{name} surrendered."
+
+# A figure giving up the fight (tarmar-studio #411). {name} is the figure.
+# Its button, beside the command bar's others and on the figure's row, with the
+# name a screen reader hears for it, which begins with the button's own word;
+# what the page asks first, when the fight goes on without the figure and when
+# the surrender ends it; and the button that goes ahead.
+[surrender]
+button = "Surrender"
+button_label = "Surrender {name}"
+question = "Surrender {name}? They leave the fight now and cannot come back to it."
+question_ends = "Surrender {name}? That ends the battle."
+confirm = "Surrender"
+log_line = "{name} surrenders and leaves the fight"
 
 # The battle's own lines that are not a ruling (issue #136): the battle log's
 # lines and the notes a fight's roster and seats carry. A cast option's cost is
@@ -995,6 +1067,8 @@ stay_off = "{names} stay off the board: withdrawn from the session by the player
 seat_taken = "{taker}, the Game Master, plays {name}: {owner}, who owns the character, is absent"
 seat_returned = "{name} goes back to {owner}, who owns the character"
 leaves_fight = "{name} leaves the fight: {owner}, who owns the character, withdrew them from the session"
+# The same, for one who had surrendered and so was off the board already.
+withdrawn_after_surrender = "{owner}, who owns the character, withdrew {name} from the session; {name} had already surrendered"
 # The end of a fight; {turns} is how many turns passed with nobody hurt.
 team_victorious = "{team} stands victorious — {names} left on the field"
 victorious = "{name} stands victorious"

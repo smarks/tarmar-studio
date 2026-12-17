@@ -57,6 +57,7 @@ data-popout-empty is what the disabled control says instead.
             {% include "battle/_arena_advance.html" %}
             {# The fight's foes are the Game Master's: so is its restart (#762). #}
             {% if restart_offered %}{% include "battle/_arena_restart.html" %}{% endif %}
+            {% include "battle/_surrender_slot.html" %}
         </div>
         {% endif %}
         {% include "battle/_counts_note.html" with battle=panel_battle %}

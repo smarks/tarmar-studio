@@ -19,10 +19,10 @@ from tarmar_engine.policy import Candidate
 from battle.engine.state import BattleState, ContestState, CounterState
 from battle.models import Battle, BattleCombatant
 from battle.persistence import TARMAR_PROFILE, dump_state, load_state
+from battle.profiles import PROFILES
 from battle.refusal_words import refusal_words
 from battle.services import (
     _match_candidate,
-    _take_off_board,
     advance_turn,
     create_battle,
     names_option,
@@ -393,7 +393,7 @@ class TakenOffTheBoardTest(BaseTestCase):
             arena_radius=6,
             combatants=[defender, make_combatant(2), pressing, make_combatant(4)],
         )
-        _take_off_board(state, 2)
+        PROFILES[TARMAR_PROFILE](Battle()).take_off_board(state, 2)
         self.assertIsNone(state.by_id(1).counter)
         self.assertIsNone(state.by_id(1).chosen_counter)
         self.assertEqual(state.by_id(3).contest, ContestState(SPELL, 4, [1], 1))

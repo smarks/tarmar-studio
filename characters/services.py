@@ -3447,7 +3447,8 @@ def seated_in_a_live_fight(character: Character) -> bool:
 
     Read through the reverse relation, so this module needs no import of the
     battle app. A lobby has no board yet; a character its owner withdrew from
-    the fight's session has left the board (#871 review).
+    the fight's session has left the board (#871 review), and so has one that
+    surrendered (#411).
     """
     live = character.battle_combatants.filter(
         battle__writes_to_records=True, battle__is_deleted=False
@@ -3455,7 +3456,8 @@ def seated_in_a_live_fight(character: Character) -> bool:
     held = Q(battle__gm_sessions__isnull=True) | Q(
         battle__gm_sessions__characters=character
     )
-    return live.filter(held).exists()
+    seats = live.filter(held).select_related("battle")
+    return any(not seat.has_surrendered() for seat in seats)
 
 
 def survival_save_refusal(character: Character, *, is_game_master: bool) -> str | None:

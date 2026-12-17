@@ -18,13 +18,26 @@ from unittest.mock import patch
 from django.urls import reverse
 from django.utils import timezone
 
+from battle import control
 from battle.battle_result import result_of
 from battle.models import Battle
-from battle.services import advance_turn, restart_battle
+from battle.services import (
+    advance_turn,
+    restart_battle,
+    set_combatant_control_mode,
+    surrender,
+)
+from battle.wording import words
 from common.test_helpers import BaseTestCase, create_character, says
 
 from . import summary
-from .battle_report import ending_of, fight_verdict, file_fight_verdict, party_pools
+from .battle_report import (
+    ending_of,
+    fight_verdict,
+    file_fight_verdict,
+    party_pools,
+    summary_block,
+)
 from .fight import FOE_TEAM, PARTY_TEAM, start_fight
 from .models import GMSession
 from .refusal_words import refusal_words
@@ -100,6 +113,22 @@ class FightVerdictTest(BaseTestCase):
         self.assertTrue(any(says(text, verdict) for verdict in verdicts), text)
         # Only the party's figures are listed after the verdict.
         self.assertNotIn("Gray Wolf: ", text)
+
+    def test_one_of_the_party_who_surrendered_is_named_though_off_the_board(self):
+        """They leave the board (#411), so no list read from it has them."""
+        figure = self.battle.combatants.get(character=self.aldwin)
+        set_combatant_control_mode(self.battle.pk, figure.pk, control.MANUAL)
+        advance_turn(self.battle.pk)
+        battle, _events = surrender(self.battle.pk, figure.pk)
+
+        gave_up = words().battle_result.surrendered.format(name="Aldwin")
+        text = fight_verdict(battle)
+        assert text is not None
+        self.assertTrue(says(text, refusal_words().battle_report.foes_victorious))
+        self.assertEqual(party_pools(battle), gave_up)
+        self.assertIn(gave_up, summary_block(battle))
+        self.assertEqual(len(self.verdicts()), 1)
+        self.assertIn(gave_up, self.verdicts()[0]["content"])
 
     def test_the_turn_that_ends_the_fight_files_the_notice_once(self):
         """Filed by the advance path, not by a page (review of #785)."""
