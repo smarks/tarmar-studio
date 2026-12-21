@@ -156,6 +156,28 @@ function optionRow(page, name) {
 }
 
 /**
+ * Confirm the chosen move, and let be the enemy if the turn then asks whether
+ * to push it, until the counter shows `turn` (tarmar-studio #423).
+ *
+ * A fight whose seed nobody fixed (a `/fight`, a quick start) is down to its
+ * dice: a turn stops to ask about a push when the player's figure hurt an
+ * enemy and took no blow (#385). It asks once per figure played by hand, and
+ * these fights have one, so a second question fails here rather than being
+ * answered from a menu that may not have been redrawn yet.
+ */
+async function confirmThroughAPush(page, turn) {
+    const panel = page.locator('#turn-panel');
+    const over = page.locator('#battle-turn').filter({ hasText: new RegExp(`^${turn}$`) });
+    const letBe = optionRow(page, rulingWords().push.let_be_name);
+    await confirmTurn(panel.locator('.turn-confirm'));
+    await expect(over.or(letBe)).not.toHaveCount(0);
+    if (await over.count()) { return; }
+    await letBe.click();
+    await confirmTurn(panel.locator('.turn-confirm'));
+    await expect(over).toHaveCount(1);
+}
+
+/**
  * Take the option with this exact name for the awaited figure.
  *
  * Once confirmed, the panel shows the next figure's menu, so nothing about
@@ -261,6 +283,7 @@ async function whollyOnScreen(locator) {
 }
 
 module.exports = {
+    confirmThroughAPush,
     settled,
     whollyOnScreen,
     asPlayed,
