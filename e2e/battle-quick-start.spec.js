@@ -13,9 +13,10 @@
  */
 
 const {
-    test, expect, loginAs, submitPassphrase, escaped, advanceTurn, confirmTurn,
+    test, expect, loginAs, submitPassphrase, escaped, advanceTurn,
     scrollsSideways,
 } = require('./fixtures');
+const { confirmThroughAPush } = require('./battle-turn');
 const { uniqueName } = require('./unique-name');
 const { readDjangoShell, runDjangoShell } = require('./django');
 const { specAccount, specAccountsScript, deleteSpecAccountsScript } = require('./accounts');
@@ -170,7 +171,7 @@ test.describe('Quick start', () => {
 
             // Clicks four and five: an action, confirmed; the turn commits.
             await panel.locator('.turn-option').first().click();
-            await confirmTurn(panel.locator('.turn-confirm'));
+            await confirmThroughAPush(page, 1);
             await expect(page.locator('.turn-group[data-turn="1"]')).toBeVisible();
             await expect(page.locator('#battle-turn')).toHaveText('1');
         });

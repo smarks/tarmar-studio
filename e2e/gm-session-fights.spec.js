@@ -29,13 +29,13 @@
 
 const { refusal } = require('./refusals');
 const {
-    test, expect, loginAs, submitPassphrase, chooseToAttach, advanceTurn, confirmTurn, untilAnswered, untilLoadedAfter, POSTS,
+    test, expect, loginAs, submitPassphrase, chooseToAttach, advanceTurn, untilAnswered, untilLoadedAfter, POSTS,
 } = require('./fixtures');
 const { readDjangoShell, runDjangoShell } = require('./django');
 const { specAccountsScript } = require('./accounts');
 const { battleLine, battleWord, rulingWords } = require('./rulings');
 const { uniqueStamp } = require('./unique-name');
-const { rosterCard } = require('./battle-turn');
+const { confirmThroughAPush, rosterCard } = require('./battle-turn');
 const { markThePage, stillTheSamePage } = require('./page-mark');
 
 const WORKER = Number(process.env.TEST_PARALLEL_INDEX || 0);
@@ -275,7 +275,7 @@ mira = create_character(master, name=name('Restart Mira'), equipment=${DAGGER})`
         const panel = page.locator('#turn-panel');
         await expect(panel).toContainText(miraName);
         await panel.locator('.turn-option').first().click();
-        await confirmTurn(panel.locator('.turn-confirm'));
+        await confirmThroughAPush(page, 1);
         await expect(page.locator('#battle-turn')).toHaveText('1');
         await expect(rosterCard(page, dainName)).toHaveClass(/is-down/);
 
