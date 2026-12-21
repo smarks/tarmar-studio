@@ -2701,19 +2701,8 @@ def _vitals_reached(
     battle: Battle, profile: profiles.BattleProfile
 ) -> dict[int, profiles.FigureVitals]:
     """Every figure's vitals as the fight has left it: the board's, and those
-    a figure that surrendered left it with.
-
-    A character that surrendered and was then withdrawn from the session is
-    left out, as any withdrawn one is off the board: the fight writes nothing
-    more to its record (:func:`withdraw_from_fight`).
-    """
-    left = surrendered(battle)
-    for row in battle.combatants.filter(
-        pk__in=left, character__isnull=False
-    ).select_related("character"):
-        if withdrawn_from_session(battle, row.character):
-            del left[row.pk]
-    return left | profile.figure_vitals(profile.load(battle.state_json))
+    a figure that surrendered left it with."""
+    return surrendered(battle) | profile.figure_vitals(profile.load(battle.state_json))
 
 
 def results_recorded(battle: Battle) -> bool:
@@ -2758,9 +2747,11 @@ def restart_battle(battle_id: int, *, is_game_master: bool = False) -> Battle:
     the abandoned run did to saved characters' pools is handed back to their
     records, because the replay takes it again; a death stays recorded
     (issue #750), and the dead go back on the board dead, which the log
-    says (issue #854). Once such a fight has marked a record at all, only a Game
-    Master may restart it (:func:`results_recorded`). A player's own battle
-    writes nothing and restarts as it always has (#188).
+    says (issue #854). A character no longer in the fight's session stays off
+    the replay (:func:`withdrawn_seats`), so its record keeps what the fight
+    did to it (tarmar-studio #413). Once such a fight has marked a record at
+    all, only a Game Master may restart it (:func:`results_recorded`). A
+    player's own battle writes nothing and restarts as it always has (#188).
 
     Args:
         battle_id: The battle.
@@ -2780,6 +2771,10 @@ def restart_battle(battle_id: int, *, is_game_master: bool = False) -> Battle:
         state = profile.load(battle.initial_state_json)
         starting = profile.figure_vitals(state)
         reached = _vitals_reached(battle, profile) if battle.state_json else starting
+        for seat in withdrawn_seats(battle):
+            # On the finished board or in the log of who surrendered, and not
+            # this restart's to undo (#413).
+            reached.pop(seat.pk, None)
         abandoned_turn = battle.turn_number
         combatants = list(battle.combatants.select_related("character"))
         for combatant in combatants:
@@ -4013,14 +4008,23 @@ def set_combatant_control_mode(
     return battle, combatant, event
 
 
+def _session_of(battle: Battle):
+    """The Games Master session whose fight this is now, or None.
+
+    A session holds one fight, so once it has started another, or is deleted,
+    this one has no session. Read through the reverse relation, so the battle
+    app needs no import of the Games Master app.
+    """
+    return battle.gm_sessions.order_by("pk").first()
+
+
 def battle_runner_id(battle: Battle) -> int | None:
     """Whose fight this is, for standing in at a seat (issue #853 review).
 
     A Games Master session's fight is its session owner's; any other battle
-    is its maker's (``created_by``). Read through the reverse relation, so
-    the battle app needs no import of the Games Master app.
+    is its maker's (``created_by``).
     """
-    session = battle.gm_sessions.order_by("pk").first()
+    session = _session_of(battle)
     if session is not None:
         return session.user_id
     return battle.created_by_id
@@ -4044,9 +4048,25 @@ def runs_the_seats(battle: Battle, user) -> bool:
 def withdrawn_from_session(battle: Battle, character: Character) -> bool:
     """Whether ``character`` sits in a session fight whose session no longer
     holds it: its owner withdrew it (#871 review)."""
-    session = battle.gm_sessions.order_by("pk").first()
+    session = _session_of(battle)
     return (
         session is not None and not session.characters.filter(pk=character.pk).exists()
+    )
+
+
+def withdrawn_seats(battle: Battle) -> QuerySet[BattleCombatant]:
+    """The seats of the saved characters :func:`withdrawn_from_session` is true
+    of, in roster order: the same question asked of the whole fight at once.
+
+    Nobody, for a fight that no longer has its session (:func:`_session_of`).
+    """
+    session = _session_of(battle)
+    if session is None:
+        return battle.combatants.none()
+    return (
+        battle.combatants.filter(is_saved_character=True, character__isnull=False)
+        .exclude(character__in=session.characters.all())
+        .order_by("pk")
     )
 
 
@@ -4482,24 +4502,20 @@ def _end_by_surrender(
 def _leave_withdrawn_off(battle: Battle, state) -> list[str]:
     """On a restart, keep withdrawn characters off the board (#871 review).
 
-    The turn-0 snapshot has every figure the fight began with; one whose owner
-    has since withdrawn it from the session stays off, as it left.
+    The turn-0 snapshot has every figure the fight began with; one no longer
+    in the fight's session (:func:`withdrawn_seats`) stays off, as it left.
 
     Returns:
         The names kept off, in roster order.
     """
     if battle.rules_profile != TARMAR_PROFILE:
         return []
+    profile = profiles.for_battle(battle)
     names = []
-    rows = battle.combatants.filter(
-        is_saved_character=True, character__isnull=False
-    ).select_related("character")
-    for combatant in rows.order_by("pk"):
-        if withdrawn_from_session(battle, combatant.character) and any(
-            figure.combatant_id == combatant.pk for figure in state.combatants
-        ):
-            profiles.for_battle(battle).take_off_board(state, combatant.pk)
-            names.append(combatant.display_name)
+    for seat in withdrawn_seats(battle):
+        if profile.holds(state, seat.pk):
+            profile.take_off_board(state, seat.pk)
+            names.append(seat.display_name)
     return names
 
 
@@ -4580,7 +4596,7 @@ def bare_handed_line(battle: Battle) -> str:
     and the payload that repaints it say the same thing.
     """
     if battle.is_over:
-        return unarmed_attached_line(battle.gm_sessions.order_by("pk").first())
+        return unarmed_attached_line(_session_of(battle))
     names = bare_handed_figures(battle)
     if not names:
         return ""
