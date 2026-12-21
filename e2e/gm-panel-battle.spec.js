@@ -12,7 +12,8 @@
  */
 
 const { refusal } = require('./refusals');
-const { test, expect, loginAs, TEST_USER, chooseToAttach, advanceTurn, confirmTurn, untilAnswered, POSTS } = require('./fixtures');
+const { test, expect, loginAs, TEST_USER, chooseToAttach, advanceTurn, untilAnswered, POSTS } = require('./fixtures');
+const { confirmThroughAPush } = require('./battle-turn');
 const { uniqueName } = require('./unique-name');
 const { battleLine, battleWord } = require('./rulings');
 const { readDjangoShell } = require('./django');
@@ -141,7 +142,7 @@ test.describe('GM panel — Battle tab', () => {
         await expect(panel.locator('.turn-option').first()).toBeFocused();
         await expect(panel.locator('.turn-option').first()).toBeInViewport();
         await panel.locator('.turn-option').first().click();
-        await confirmTurn(panel.locator('.turn-confirm'));
+        await confirmThroughAPush(page, 1);
 
         // The turn commits: the log shows turn 1 and the counter moves.
         await expect(page.locator('#battle-log .turn-group[data-turn="1"]')).toBeVisible();
@@ -198,7 +199,7 @@ test.describe('GM panel — Battle tab', () => {
         const panel = page.locator('#turn-panel');
         await expect(panel).toContainText(name);
         await panel.locator('.turn-option').first().click();
-        await confirmTurn(panel.locator('.turn-confirm'));
+        await confirmThroughAPush(page, 1);
         await expect(page.locator('#battle-log .turn-group[data-turn="1"]')).toBeVisible();
         await expect(page.locator('#battle-turn')).toHaveText('1');
         await expect(moves.first()).toHaveText('Player move 1.');

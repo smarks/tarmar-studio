@@ -5,6 +5,8 @@ Ruling: a player's withdrawal leaves the session's records intact. Only the
 row and any fight stay.
 """
 
+from unittest.mock import patch
+
 from django.urls import reverse
 
 from battle import control, push_menu
@@ -12,9 +14,11 @@ from battle.models import Battle, BattleEvent
 from battle.profiles import for_battle, shown_state
 from battle.refusal_words import refusal_words
 from battle.services import (
+    _finish_turn_at_a_push,
     advance_turn,
     record_player_action,
     restart_battle,
+    results_recorded,
     set_combatant_control_mode,
     surrender,
     take_seat,
@@ -417,6 +421,71 @@ class WithdrawMidFightTest(BaseTestCase):
             withdraw_from_fight(self.battle.pk, self.aldwin, by=self.player)
         )
 
+    def hurt_on_the_board(self, battle: Battle, *characters: Character) -> None:
+        """Take 5 fatigue from each one's figure; the caller saves the battle."""
+        hurt = set(
+            battle.combatants.filter(character__in=characters).values_list(
+                "pk", flat=True
+            )
+        )
+        for figure in battle.state_json["combatants"]:
+            if figure["combatant_id"] in hurt:
+                figure["fatigue"] -= 5
+
+    def end_the_fight_with_both_hurt(self) -> Battle:
+        """The fight over, 5 fatigue gone from Aldwin and from Brand, on the
+        board and on their records."""
+        battle = Battle.objects.get(pk=self.battle.pk)
+        self.hurt_on_the_board(battle, self.aldwin, self.brand)
+        battle.status = Battle.STATUS_FINISHED
+        battle.save()
+        Character.objects.filter(pk__in=(self.aldwin.pk, self.brand.pk)).update(
+            fatigue_damage=5
+        )
+        return battle
+
+    def test_a_restart_leaves_the_record_of_one_withdrawn_after_the_end(self) -> None:
+        """The figure stays on the finished board, and its wounds are still the
+        record's to keep (tarmar-studio #413)."""
+        self.end_the_fight_with_both_hurt()
+        withdraw(self.aldwin, self.session.pk, self.player)
+        self.aldwin.refresh_from_db()
+        history = list(self.aldwin.history)
+
+        restart_battle(self.battle.pk, is_game_master=True)
+
+        self.aldwin.refresh_from_db()
+        self.assertEqual(self.aldwin.fatigue_damage, 5)
+        self.assertEqual(self.aldwin.history, history)
+        self.assertNotIn(self.seat.pk, self.on_board())
+        # Brand is still in the session, and fights the replay unhurt.
+        self.brand.refresh_from_db()
+        self.assertEqual(self.brand.fatigue_damage, 0)
+
+    def test_one_who_rejoins_a_finished_fight_is_restarted_with_it(self) -> None:
+        self.end_the_fight_with_both_hurt()
+        withdraw(self.aldwin, self.session.pk, self.player)
+        self.session.characters.add(self.aldwin)
+        restart_battle(self.battle.pk, is_game_master=True)
+        self.aldwin.refresh_from_db()
+        self.assertEqual(self.aldwin.fatigue_damage, 0)
+        self.assertIn(self.seat.pk, self.on_board())
+
+    def test_a_restart_stays_a_game_masters_once_the_hurt_have_left(self) -> None:
+        """Taking the hurt characters out of the session opens no way round,
+        though one of them left the board by surrender."""
+        battle = Battle.objects.get(pk=self.battle.pk)
+        self.hurt_on_the_board(battle, self.aldwin)
+        battle.save()
+        set_combatant_control_mode(battle.pk, self.seat.pk, control.MANUAL)
+        battle, _events = surrender(battle.pk, self.seat.pk)
+        self.session.characters.remove(self.aldwin, self.brand)
+        self.assertTrue(results_recorded(battle))
+        with self.assertRaisesMessage(
+            ValueError, refusal_words().services.results_recorded
+        ):
+            restart_battle(battle.pk)
+
 
 class WithdrawAtAPushTest(BaseTestCase):
     """The turn has stopped for a push with its blows on the page (#385)."""
@@ -447,6 +516,30 @@ class WithdrawAtAPushTest(BaseTestCase):
         self.aldwin.refresh_from_db()
         self.assertEqual(self.aldwin.current_fatigue, shown.fatigue)
         self.assertNotIn(self.seat.pk, on_board(self.battle))
+
+    def test_a_push_that_ends_the_fight_leaves_the_withdrawn_their_wounds(
+        self,
+    ) -> None:
+        """The withdrawal finishes the turn, and the fight with it, so the
+        figure stays on the finished board; a restart takes nothing back
+        (tarmar-studio #413)."""
+        at_a_push_after_a_blow(self.battle, self.seat.pk, self.game_master)
+
+        def ends_the_fight(battle: Battle):
+            battle, events = _finish_turn_at_a_push(battle)
+            battle.status = Battle.STATUS_FINISHED
+            battle.save()
+            return battle, events
+
+        with patch("battle.services._finish_turn_at_a_push", ends_the_fight):
+            withdraw(self.aldwin, self.session.pk, self.player)
+        self.assertIn(self.seat.pk, on_board(self.battle))
+        self.aldwin.refresh_from_db()
+        wounds = self.aldwin.fatigue_damage
+        self.assertGreater(wounds, 0)
+        restart_battle(self.battle.pk, is_game_master=True)
+        self.aldwin.refresh_from_db()
+        self.assertEqual(self.aldwin.fatigue_damage, wounds)
 
     def test_the_withdrawal_wins_over_records_that_moved(self) -> None:
         """The turn cannot be finished then, and the figure still leaves."""
