@@ -545,7 +545,16 @@ class CanonFileWatchTest(SimpleTestCase):
         self.assertEqual(
             paths.WORLD_PROMPT_FILE.parent, paths.DM_RULES_DIR / "gm-prompt"
         )
-        self.assertEqual(reloader.watch_dir.call_count, 2)
+        self.assertEqual(reloader.watch_dir.call_count, 3)
+
+    def test_the_reloader_watches_the_books_manifest(self) -> None:
+        # reference.books reads books/books.json once per process (issue #425).
+        reloader = Mock()
+        watch_canon_files(reloader)
+        reloader.watch_dir.assert_any_call(
+            paths.DM_RULES_DIR / paths.CANON_BOOKS_DIR_NAME,
+            paths.CANON_BOOKS_MANIFEST_FILE_NAME,
+        )
 
     def test_the_search_fingerprint_covers_the_canon_json_files(self) -> None:
         canon_directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -577,6 +586,7 @@ class CanonRepositoryLayoutTest(SimpleTestCase):
             "guides/tarmar_gms_guide.md",
             "tests/notes.md",
             "gm-prompt/world.md",
+            f"{paths.CANON_BOOKS_DIR_NAME}/notes.md",
         ):
             page = canon_directory / relative
             page.parent.mkdir(parents=True, exist_ok=True)

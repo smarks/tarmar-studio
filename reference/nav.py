@@ -14,9 +14,17 @@
 
 import json
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from common.roles import DM
 from reference.paths import CANON_NAV_FILE_NAME, CANON_URL_PREFIX, DM_RULES_DIR
+
+if TYPE_CHECKING:  # pragma: no cover - read by the type checker alone
+    # Named for the annotation alone: importing either at module level would
+    # load Django's auth models, and ``scripts/build_guides.py`` reads this
+    # module's nav.
+    from django.contrib.auth.base_user import AbstractBaseUser
+    from django.contrib.auth.models import AnonymousUser
 
 
 def _build_nav_path(prefix: str, slug: str) -> str:
@@ -141,6 +149,9 @@ def _load_canon_nav(nav_file: Path = CANON_NAV_FILE) -> list[dict]:
 #: nav that publishes a page and the link that opens it cannot name two pages.
 GET_STARTED_PAGE = "get-started"
 INTRODUCTION_PAGE = "introduction"
+#: The Reference's own landing page, which the bare reference URL serves and
+#: which lists the canon's books (issue #425).
+OVERVIEW_PAGE = "overview"
 WORLD_PAGE = "the-world-of-tarmar"
 
 REFERENCE_NAV = [
@@ -150,7 +161,7 @@ REFERENCE_NAV = [
         "slug": "first-session",
         "guides": ["players_guide"],
     },
-    {"title": "Overview", "slug": "overview", "guides": ["players_guide"]},
+    {"title": "Overview", "slug": OVERVIEW_PAGE, "guides": ["players_guide"]},
     {"title": "Introduction", "slug": INTRODUCTION_PAGE, "guides": ["players_guide"]},
     {
         "title": "The World of Tarmar",
@@ -296,3 +307,25 @@ def is_dm_only_path(path: str) -> bool:
     return path.startswith(CANON_URL_PREFIX) or path in collect_dm_only_paths(
         REFERENCE_NAV
     )
+
+
+def sees_dm_material(user: "AbstractBaseUser | AnonymousUser") -> bool:
+    """Whether ``user`` may read what the reference keeps for a DM alone.
+
+    The reference pages and their search, and the books a canon offers for
+    download (issue #425), all ask this. A DM or an Admin may, by
+    ``origami_auth``'s ``can_manage_users``, the same roles its
+    ``AdminOrDMRequiredMixin`` admits; a player, or a visitor who is not
+    signed in, may not. Only a signed-in account is an ``AbstractOrigamiUser``
+    (``accounts.User``), so the one test both narrows the type to where
+    ``can_manage_users`` is defined and turns the visitor away.
+
+    Args:
+        user: The request's user as Django types it, signed in or not.
+
+    Returns:
+        True for a signed-in DM or Admin.
+    """
+    from origami_auth.base import AbstractOrigamiUser
+
+    return isinstance(user, AbstractOrigamiUser) and user.can_manage_users

@@ -1,0 +1,17 @@
+# The words the reference pages show around the canon's own pages (issue
+# #425): the block of books under the Reference overview. The books' titles
+# and descriptions are not here: they are the canon's, read from its
+# books/books.json.
+#
+# Read once at startup (reference.wording.load_pages_wording); a missing key or
+# an unknown key stops the server there rather than on a page.
+# REFERENCE_PAGES_WORDING_FILE names another file. Change the wording freely,
+# but keep it true to what the site does: each book opens as a PDF in the
+# browser, from where the reader may save it. A reader is shown only the
+# books they may have; a Game Master sees the Game Master's books as well.
+
+[books]
+# Above the list of books, under the overview's own text.
+heading = "Books"
+# The line under the heading, before the list.
+intro = "Each book opens as a PDF, to read in your browser or save."

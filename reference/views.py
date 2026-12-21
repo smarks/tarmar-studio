@@ -1,16 +1,21 @@
 import logging
 import re
 
+from django.http import FileResponse, Http404, HttpRequest
 from django.shortcuts import render
 from django.urls import reverse
+from django.views.decorators.cache import cache_control
+from django.views.decorators.http import require_safe
 from django.views.generic import TemplateView
 
 from accounts.wording import InvitationWords, pages_words
 from common.breadcrumbs import BreadcrumbMixin, step, trail
 from common.mixins import ActivePageMixin
-from reference.paths import file_inside, page_markdown_file
+from reference.books import book_file, books_for
+from reference.paths import PathOutsideRoot, file_inside, page_markdown_file
 from reference.rendering import render_reference_markdown
 from reference.tables import annotate_tables
+from reference.wording import pages_words as reference_pages_words
 from ruins.table_rolls import table_page_slug_for_reference_path
 
 logger = logging.getLogger(__name__)
@@ -42,17 +47,22 @@ class ReferenceView(BreadcrumbMixin, ActivePageMixin, TemplateView):
         """The page's navigation, title and rendered content, added to ``context``."""
 
         # Import navigation config
-        from .nav import REFERENCE_NAV, is_dm_only_path, process_nav_items
+        from .nav import (
+            OVERVIEW_PAGE,
+            REFERENCE_NAV,
+            is_dm_only_path,
+            process_nav_items,
+            sees_dm_material,
+        )
 
         # Get the path from URL
-        path = self.kwargs.get("path", "overview")
+        path = self.kwargs.get("path", OVERVIEW_PAGE)
 
         # No invitation to play unless a page is served, at the end.
         context["invitation"] = None
 
         # Filter nav for DM-only sections
-        user = self.request.user
-        is_dm = user.is_authenticated and (user.is_dm or user.is_role_admin)
+        is_dm = sees_dm_material(self.request.user)
 
         # Process nav items once - get both filtered nav and title lookup
         nav_items, title_map = process_nav_items(REFERENCE_NAV, is_dm)
@@ -120,8 +130,25 @@ class ReferenceView(BreadcrumbMixin, ActivePageMixin, TemplateView):
             _table_roller_url(path) if md_file.exists() else None
         )
         context["invitation"] = self._invitation(page_served)
+        if page_served and path == OVERVIEW_PAGE:
+            context.update(self._books_context())
 
         return context
+
+    def _books_context(self) -> dict[str, object]:
+        """The books the overview offers this reader, and the words around them.
+
+        The overview alone lists the canon's books (issue #425), each as a
+        link to :func:`book_download`. A reader offered none gets no block at
+        all, so neither ``books`` nor its words reach the template.
+
+        Returns:
+            ``books`` and ``books_words``, or nothing when there are no books.
+        """
+        books = books_for(self.request.user)
+        if not books:
+            return {}
+        return {"books": books, "books_words": reference_pages_words().books}
 
     def _invitation(self, page_served: bool) -> InvitationWords | None:
         """The invitation to play that ends a page, for a visitor it is for.
@@ -229,13 +256,12 @@ def _search_breadcrumb():
 
 def search(request):
     """Search reference content."""
-    from .nav import REFERENCE_NAV, process_nav_items
+    from .nav import REFERENCE_NAV, process_nav_items, sees_dm_material
 
     query = request.GET.get("q", "").strip()
 
     # Filter nav for sidebar
-    user = request.user
-    is_dm = user.is_authenticated and (user.is_dm or user.is_role_admin)
+    is_dm = sees_dm_material(request.user)
     nav_items, _ = process_nav_items(REFERENCE_NAV, is_dm)
 
     if not query or len(query) < 2:
@@ -262,3 +288,35 @@ def search(request):
             "breadcrumb": _search_breadcrumb(),
         },
     )
+
+
+@require_safe
+@cache_control(private=True)
+def book_download(request: HttpRequest, slug: str) -> FileResponse:
+    """Serve one of the canon's books as a PDF, read in the browser (issue #425).
+
+    A book the reader may not have is answered exactly as one that does not
+    exist, so a Game-Master-only book's slug tells a player nothing. Every
+    book is marked private, so no shared cache keeps a Game Master's copy to
+    hand to someone else.
+
+    Args:
+        request: The GET or HEAD request.
+        slug: The book's slug in the canon's manifest.
+
+    Returns:
+        The PDF, inline, named ``<slug>.pdf``.
+
+    Raises:
+        Http404: No book the reader may have has ``slug``, or its file has
+            gone from the canon's ``books/`` since the manifest was loaded.
+    """
+    book = next((book for book in books_for(request.user) if book.slug == slug), None)
+    if book is None:
+        raise Http404
+    try:
+        pdf = book_file(book).open("rb")
+    except (PathOutsideRoot, FileNotFoundError):
+        logger.exception("Book %r cannot be served from the canon's books/", slug)
+        raise Http404 from None
+    return FileResponse(pdf, content_type="application/pdf", filename=f"{slug}.pdf")

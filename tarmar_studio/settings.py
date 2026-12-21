@@ -86,6 +86,9 @@ from reference.paths import (  # noqa: E402
     PUBLIC_RULES_DIR,
     warn_if_production_lacks_its_canon,
 )
+from reference.wording import (  # noqa: E402
+    load_pages_wording as load_reference_pages_wording,
+)
 
 # Load BASE_DIR/.env if it exists, so local development does not need env vars
 # prefixed onto every manage.py command. Real environment variables always take
@@ -254,6 +257,13 @@ ACCOUNTS_PAGES_WORDING_FILE = BASE_DIR / (
     os.environ.get("ACCOUNTS_PAGES_WORDING_FILE") or "config/accounts-pages.toml"
 )
 ACCOUNTS_PAGES_WORDING = load_pages_wording(ACCOUNTS_PAGES_WORDING_FILE)
+# The words the reference pages show around the canon's own: the heading and
+# line above the books the overview offers (#425), read and checked the same
+# way. REFERENCE_PAGES_WORDING_FILE names another file.
+REFERENCE_PAGES_WORDING_FILE = BASE_DIR / (
+    os.environ.get("REFERENCE_PAGES_WORDING_FILE") or "config/reference-pages.toml"
+)
+REFERENCE_PAGES_WORDING = load_reference_pages_wording(REFERENCE_PAGES_WORDING_FILE)
 
 # How many wrong guesses in a window before a hint is shown. Three because of
 # the #55 evidence, stated once beside the hints comment in common/gate.py. It

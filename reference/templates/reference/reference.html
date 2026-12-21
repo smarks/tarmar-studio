@@ -29,6 +29,27 @@
     {% endif %}
     {{ content|safe }}
     {% comment %}
+    The canon's books (issue #425), under the overview's own text: ReferenceView
+    hands `books` over only on the overview, and only the books this reader may
+    have, so a reader offered none gets no block. The titles and descriptions
+    are the canon's; the heading and the line under it are config
+    (config/reference-pages.toml).
+    {% endcomment %}
+    {% if books %}
+    <section class="reference-books" id="reference-books" aria-labelledby="reference-books-heading">
+        <h2 id="reference-books-heading">{{ books_words.heading }}</h2>
+        <p>{{ books_words.intro }}</p>
+        <ul>
+            {% for book in books %}
+            <li>
+                <a href="{% url 'reference:book' book.slug %}" type="application/pdf">{{ book.title }}</a>
+                <span class="reference-book-description">{{ book.description }}</span>
+            </li>
+            {% endfor %}
+        </ul>
+    </section>
+    {% endif %}
+    {% comment %}
     The invitation to play (issue #312), for a visitor who is not signed in:
     the home page's own partial and words, in a box at the foot of the page.
     ReferenceView hands `invitation` over only under a page it served to such
