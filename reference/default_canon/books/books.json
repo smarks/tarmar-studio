@@ -7,10 +7,10 @@
         "game_master_only": false
     },
     {
-        "slug": "corran-reach-game-masters-notes",
+        "slug": "corran-reach-hidden-notes",
         "title": "The Corran Reach: Game Master's Notes",
         "description": "A stand-in book for the default canon's Game Masters.",
-        "file": "corran-reach-game-masters-notes.pdf",
+        "file": "corran-reach-hidden-notes.pdf",
         "game_master_only": true
     }
 ]
