@@ -8257,6 +8257,24 @@ def build_scenarios() -> tuple[Scenario, ...]:
 # --------------------------------------------------------------------------
 
 
+@dataclass(frozen=True)
+class TalliedOutcome:
+    """One verdict in a tally, with the run it came from (#325).
+
+    A check is not recorded once a run: some record twice in a run
+    (``one_character_per_name`` reads every turn's plan twice) and some only
+    on the runs that reach them, so a verdict's place in its tally says
+    nothing about which run's transcript holds it.
+
+    Attributes:
+        run_index: The run's index into :attr:`ScenarioResult.transcripts`.
+        outcome: The verdict.
+    """
+
+    run_index: int
+    outcome: CheckOutcome
+
+
 @dataclass
 class CheckTally:
     """One check's results across every run of its scenario.
@@ -8264,12 +8282,30 @@ class CheckTally:
     Attributes:
         name: What was checked.
         kind: One of :class:`CheckKind`'s values.
-        outcomes: The verdict from each run, in run order.
+        recorded: Each verdict with its run, in the order recorded.
     """
 
     name: str
     kind: str
-    outcomes: list[CheckOutcome] = field(default_factory=list)
+    recorded: list[TalliedOutcome] = field(default_factory=list)
+
+    def record(self, run_index: int, outcome: CheckOutcome) -> None:
+        """Add one verdict from the run at ``run_index``.
+
+        Args:
+            run_index: The run's index into :attr:`ScenarioResult.transcripts`.
+            outcome: The verdict.
+        """
+        self.recorded.append(TalliedOutcome(run_index=run_index, outcome=outcome))
+
+    @property
+    def outcomes(self) -> tuple[CheckOutcome, ...]:
+        """Every verdict, in the order recorded.
+
+        A tuple, so a caller that appends to it fails loudly instead of
+        adding to a copy nobody reads: :meth:`record` adds a verdict.
+        """
+        return tuple(tallied.outcome for tallied in self.recorded)
 
     @property
     def passes(self) -> int:
@@ -8312,9 +8348,11 @@ class CheckTally:
         return 1.0 - self.pass_rate
 
     @property
-    def first_failure(self) -> CheckOutcome | None:
-        """A failing run's outcome, for the report."""
-        return next((o for o in self.outcomes if not o.passed), None)
+    def first_failure(self) -> TalliedOutcome | None:
+        """The first failing verdict and its run, for the report."""
+        return next(
+            (tallied for tallied in self.recorded if not tallied.outcome.passed), None
+        )
 
 
 @dataclass
@@ -8361,6 +8399,7 @@ def run_scenario(scenario: Scenario, runs: int, echo: bool) -> ScenarioResult:
     for run_index in range(1, runs + 1):
         print(f"  run {run_index}/{runs} …", end="", flush=True)
         transcript = run_conversation(scenario.persona, scenario.turns, scenario.seat)
+        transcript_index = len(result.transcripts)
         result.transcripts.append(transcript)
         outcomes = [
             *scenario.check(transcript),
@@ -8374,7 +8413,7 @@ def run_scenario(scenario: Scenario, runs: int, echo: bool) -> ScenarioResult:
                 tally = CheckTally(name=outcome.name, kind=outcome.kind)
                 tallies[outcome.name] = tally
                 result.tallies.append(tally)
-            tally.outcomes.append(outcome)
+            tally.record(transcript_index, outcome)
         failed = sum(1 for outcome in outcomes if not outcome.passed)
         print(
             f" {len(outcomes) - failed}/{len(outcomes)} checks held, rules excerpts "
@@ -8421,10 +8460,11 @@ def _print_failure(
     scenario: Scenario, tally: CheckTally, result: ScenarioResult
 ) -> None:
     """Print everything needed to act on a failure without re-running it."""
-    outcome = tally.first_failure
-    if outcome is None:
+    failure = tally.first_failure
+    if failure is None:
         return
-    run_index = tally.outcomes.index(outcome)
+    outcome = failure.outcome
+    run_index = failure.run_index
     transcript = result.transcripts[run_index]
     print(f"\n{'─' * 78}")
     if tally.reports_only:

@@ -401,9 +401,10 @@ def test_a_json_plan_in_the_reply_is_a_leak():
 def test_check_tally_reports_a_flake_rate():
     """A check that held twice in three runs is reported flaky, not green."""
     tally = harness.CheckTally(name="x", kind=harness.CheckKind.RUBRIC)
-    for passed in (True, False, True):
-        tally.outcomes.append(
-            harness.verdict("x", harness.CheckKind.RUBRIC, passed, "want", "got")
+    for run_index, passed in enumerate((True, False, True)):
+        tally.record(
+            run_index,
+            harness.verdict("x", harness.CheckKind.RUBRIC, passed, "want", "got"),
         )
     assert tally.passes == 2
     assert tally.flaky is True
@@ -414,9 +415,10 @@ def test_check_tally_reports_a_flake_rate():
 def test_a_structural_check_that_flakes_once_does_not_meet_its_threshold():
     """Structure and provenance are exact: one failure is a failure."""
     tally = harness.CheckTally(name="x", kind=harness.CheckKind.STRUCTURE)
-    for passed in (True, True, False):
-        tally.outcomes.append(
-            harness.verdict("x", harness.CheckKind.STRUCTURE, passed, "want", "got")
+    for run_index, passed in enumerate((True, True, False)):
+        tally.record(
+            run_index,
+            harness.verdict("x", harness.CheckKind.STRUCTURE, passed, "want", "got"),
         )
     assert tally.met is False
     assert tally.flake_rate == pytest.approx(1 / 3)
@@ -2677,8 +2679,8 @@ def test_a_target_named_with_which_is_is_stated(campaigner_rule):
 
 def _tally(kind, passes):
     tally = harness.CheckTally(name="x", kind=kind)
-    for passed in passes:
-        tally.outcomes.append(harness.verdict("x", kind, passed, "want", "got"))
+    for run_index, passed in enumerate(passes):
+        tally.record(run_index, harness.verdict("x", kind, passed, "want", "got"))
     return tally
 
 
@@ -2807,6 +2809,86 @@ def test_a_report_only_check_is_no_flake_rate_and_is_headed_as_reported(capsys):
     assert "FAILED  rolls_when_asked" not in printed
     assert "needs 0%" not in printed
     assert "1/1 checks met" in printed
+
+
+# -- the failure report finds the run a verdict came from (#325) --------------
+
+UNEVEN = "a check recorded twice in one run and skipped in another"
+
+
+def _uneven_result(monkeypatch, verdicts_by_run):
+    """``run_scenario`` over fabricated runs whose check records unevenly.
+
+    Args:
+        monkeypatch: Replaces the conversation with each run's fabricated one.
+        verdicts_by_run: For each run, whether each of its verdicts passed;
+            an empty tuple is a run the check never reaches.
+    """
+    transcripts = iter(
+        conversation(one_turn(f"The reply of run {run}."))
+        for run in range(1, len(verdicts_by_run) + 1)
+    )
+    monkeypatch.setattr(
+        harness, "run_conversation", lambda *args, **kwargs: next(transcripts)
+    )
+    run_of = {}
+
+    def check(transcript):
+        run = run_of.setdefault(id(transcript), len(run_of))
+        return [
+            harness.verdict(UNEVEN, harness.CheckKind.STRUCTURE, passed, "want", "got")
+            for passed in verdicts_by_run[run]
+        ]
+
+    scenario = harness.Scenario(
+        key="uneven",
+        title="t",
+        issues=("#325",),
+        persona=harness.PLAYER,
+        turns=(),
+        check=check,
+    )
+    return harness.run_scenario(scenario, len(verdicts_by_run), echo=False)
+
+
+@pytest.mark.parametrize(
+    "verdicts_by_run",
+    (
+        # Its place in the tally (2) named run 3, whose reply is another's.
+        ((True, True), (False,), ()),
+        # Its place in the tally (4) is past the last of three transcripts:
+        # the IndexError that cut off the report of 2026-12-08.
+        ((True, True), (True, True), (False,)),
+    ),
+)
+def test_a_failure_is_shown_with_the_run_it_came_from(
+    monkeypatch, capsys, verdicts_by_run
+):
+    failing_run = next(
+        run
+        for run, verdicts in enumerate(verdicts_by_run, start=1)
+        if False in verdicts
+    )
+    result = _uneven_result(monkeypatch, verdicts_by_run)
+    capsys.readouterr()
+    assert harness.report([result], runs=len(verdicts_by_run)) is False
+    printed = capsys.readouterr().out
+    # This check's block of the details, up to the rule that closes it.
+    detail = printed.split(f"FAILED  uneven · {UNEVEN}")[1].split("─" * 78)[0]
+    assert f"issues #325, run {failing_run}\n" in detail
+    assert detail.count("GM: The reply of run") == 1
+    assert f"GM: The reply of run {failing_run}." in detail
+    # The report runs on to its summary, which the IndexError cut off.
+    assert "checks met their" in printed
+
+
+def test_a_tally_keeps_each_verdict_with_its_run(monkeypatch):
+    result = _uneven_result(monkeypatch, ((True, True), (False,), ()))
+    (tally,) = [tally for tally in result.tallies if tally.name == UNEVEN]
+    assert [tallied.run_index for tallied in tally.recorded] == [0, 0, 1]
+    assert tally.first_failure == harness.TalliedOutcome(
+        run_index=1, outcome=tally.outcomes[2]
+    )
 
 
 # ---- The Games Master batch of 2026-09-29 (#794, #843) ----
