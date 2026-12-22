@@ -46,6 +46,9 @@ const CONFIG_DEFAULTS = {
     // What a roll or a pick says when a save before it was not kept (#255
     // review): the server's words, here a test's own.
     earlierSaveNotKept: 'Not sent: an earlier change was not kept (test words).',
+    // What an unset starting coin reads as (#160): the server's configured
+    // phrase, here a test's own.
+    unknownStartingCoin: 'Coin not yet set (test words)',
     updateFieldUrl: '/tarmar/characters/7/update-field/',
     addYearsUrl: '/tarmar/characters/7/add-years/',
     trackLabels: { civil_service: 'Civil Service', merchant: 'Merchant', hunter_gatherer: 'Hunter/Gatherer' },
@@ -3380,7 +3383,7 @@ describe('autosave wiring', () => {
 
 
 describe("a player's sheet: rolled and awarded values (issues #748, #749, #752)", () => {
-    test('a read-only value repaints as text, an unset coin as Consult DM', async () => {
+    test('a read-only value repaints as text, an unset coin as the configured phrase', async () => {
         await loadPage();
         document.querySelector('[data-field="total_xp"]').outerHTML =
             '<span class="value" data-readonly-field="total_xp">1500</span>';
@@ -3388,11 +3391,18 @@ describe("a player's sheet: rolled and awarded values (issues #748, #749, #752)"
             '<span class="value" data-readonly-field="starting_coin">100</span>';
 
         characterEdit.paintFieldInput('total_xp', 2500);
-        characterEdit.paintFieldInput('starting_coin', null, 'Consult DM');
-
         expect(document.querySelector('[data-readonly-field="total_xp"]').textContent).toBe('2500');
+
+        // A save whose response unsets the coin repaints it in the server's
+        // words, never ones typed in the script (#160).
+        routeFetch([jsonResponse({ success: true, starting_coin: null })]);
+        const input = document.getElementById('id_name');
+        input.value = 'Aldwin the Bolder';
+        input.dispatchEvent(new Event('blur'));
+        await flush();
+
         expect(document.querySelector('[data-readonly-field="starting_coin"]').textContent)
-            .toBe('Consult DM');
+            .toBe(CONFIG_DEFAULTS.unknownStartingCoin);
     });
 
     test('a player sees an item\'s modifiers as text with who set them, and no inputs', async () => {

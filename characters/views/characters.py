@@ -97,7 +97,7 @@ from ..models import (
 )
 from ..pickers import owner_filter_picker
 from ..purse import format_coin, format_purse
-from ..refusal_words import refusal_words
+from ..refusal_words import refusal_words, unknown_starting_coin
 from ..rules import character_rules
 from ..services import CharacterChangeError
 from ..skill_checks import (
@@ -1230,6 +1230,8 @@ class CharacterEditView(
         # what keeps these values inert.
         context["character_edit_config"] = {
             "updateFieldUrl": reverse("characters:update_field", args=[self.object.pk]),
+            # What an unset starting coin repaints as (issue #160).
+            "unknownStartingCoin": unknown_starting_coin(),
             # Skills / experience
             "addYearsUrl": reverse("characters:add_years", args=[self.object.pk]),
             "allocateUrl": reverse("characters:allocate_skill", args=[self.object.pk]),

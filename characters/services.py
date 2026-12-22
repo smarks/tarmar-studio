@@ -39,7 +39,7 @@ from tarmar_engine.engine import SURVIVAL_SAVE_DICE
 from accounts.models import User
 from battle.magic_rules import magic_schools
 from battle.wording import words as battle_words
-from common.roles import AI_GAME_MASTER, DM, GAME_MASTER, with_role_names
+from common.roles import AI_GAME_MASTER, GAME_MASTER, with_role_names
 
 from .constants import (
     CHARACTER_ATTRIBUTE_FIELDS,
@@ -92,7 +92,7 @@ from .purse import (
     charge_for_more_of_custom_item,
     hold_purchase_to_wealth,
 )
-from .refusal_words import ServicesWords, refusal_words
+from .refusal_words import ServicesWords, refusal_words, unknown_starting_coin
 from .rules import character_rules, game_master_origins_in_words
 from .skill_rules import skill_rules
 from .skills import (
@@ -2678,7 +2678,7 @@ def append_dice_log(character: Character, line: str) -> None:
 
 
 def _format_coin(coin: int | None) -> str:
-    return f"Consult {DM}" if coin is None else str(coin)
+    return unknown_starting_coin() if coin is None else str(coin)
 
 
 def apply_wealth_to_coin(character: Character) -> str:
@@ -2935,7 +2935,7 @@ def apply_starting_coin_roll(
     if not wealth_gives_coin(character.wealth_level):
         raise CharacterChangeError(
             f"The wealth table gives {character.wealth_level} no coin to roll "
-            f"(Consult {DM}); type the {GAME_MASTER}'s figure instead"
+            f"({unknown_starting_coin()}); type the {GAME_MASTER}'s figure instead"
         )
     coin, detail = starting_coin_for_wealth(character.wealth_level)
     character.starting_coin = coin

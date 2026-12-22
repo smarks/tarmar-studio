@@ -24,7 +24,6 @@ const {
 const { runDjangoShell, readDjangoShell } = require('./django');
 const { loadedCharacterRules } = require('./character-rules');
 const { refusal, rolledOriginFixed } = require('./refusals');
-const { ROLE_NAMES } = require('./role-names');
 
 /**
  * The note that says once why a recorded attribute is locked (#84), found by
@@ -165,7 +164,8 @@ test.describe('Rolled and awarded values (#748, #749, #752)', () => {
         }
         await page.reload();
         const kept = await page.locator('[data-field="starting_coin"] input').inputValue();
-        expect(kept === '' ? `Consult ${ROLE_NAMES.human.informal}` : kept).toBe(coin.trim());
+        // An unset coin shows the configured phrase (#160).
+        expect(kept === '' ? refusal('characters', 'purse', 'consult_gm') : kept).toBe(coin.trim());
     });
 
     test('a player rolls the missing scores and the appearance, once each', async ({ page }) => {

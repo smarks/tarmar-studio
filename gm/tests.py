@@ -2336,10 +2336,10 @@ class PromptMatchesTheRulesPagesTest(SimpleTestCase):
         )
 
     def test_the_starting_coin_is_the_pages(self):
-        from characters.refusal_words import refusal_words as character_words
+        from characters.refusal_words import unknown_starting_coin
         from gm import rules_lookup
 
-        consult_dm = character_words().purse.consult_gm
+        consult_dm = unknown_starting_coin()
         coin = rules_lookup.look_up("starting_coin")
         page = _rules_page("characters/wealth.md")
         for row, said in (

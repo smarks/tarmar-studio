@@ -4,8 +4,12 @@ The purse is starting coin + prior-experience earnings + every movement
 since; ``characters.purse.move_coin`` is the one writer.
 """
 
+import re
+from collections.abc import Iterable
 from decimal import Decimal
+from pathlib import Path
 
+from django.test import SimpleTestCase
 from django.urls import reverse
 from django.utils.html import escape
 
@@ -18,8 +22,14 @@ from characters.purse import (
     given_by_game_master,
     move_coin,
 )
-from characters.refusal_words import refusal_words
-from common.test_helpers import BaseTestCase, create_character, says
+from characters.refusal_words import refusal_words, unknown_starting_coin
+from common.role_names import ROLE_PLACEHOLDERS
+from common.test_helpers import (
+    BaseTestCase,
+    create_character,
+    says,
+    tracked_text_files,
+)
 
 
 def held(coin: str) -> str:
@@ -30,7 +40,9 @@ def held(coin: str) -> str:
 def held_and_unknown(coin: str) -> str:
     """The purse while the starting coin is still the Game Master's to record."""
     words = refusal_words().purse
-    return words.held_and_unknown.format(held=held(coin), unknown=words.consult_gm)
+    return words.held_and_unknown.format(
+        held=held(coin), unknown=unknown_starting_coin()
+    )
 
 
 class PurseRuleTest(BaseTestCase):
@@ -352,12 +364,12 @@ class ConsultGameMasterPurseTest(BaseTestCase):
 
     def test_the_purse_reads_consult_dm_and_holds_nothing(self):
         self.assertEqual(self.character.purse, Decimal(0))
-        self.assertEqual(format_purse(self.character), refusal_words().purse.consult_gm)
+        self.assertEqual(format_purse(self.character), unknown_starting_coin())
 
     def test_nothing_is_bought_until_coin_is_given_or_recorded(self):
         with self.assertRaises(PurseError) as refused:
             charge_for_catalog_item(self.character, "dagger", 1)
-        self.assertIn(refusal_words().purse.consult_gm, str(refused.exception))
+        self.assertIn(unknown_starting_coin(), str(refused.exception))
         self.assertEqual(self.character.coin_adjustment, 0)
         charge_for_catalog_item(self.character, "dagger", 1, free=True)
 
@@ -380,11 +392,97 @@ class ConsultGameMasterPurseTest(BaseTestCase):
         page = self.client.get(reverse("characters:edit", args=[self.character.pk]))
         self.assertContains(
             page,
-            f'<strong id="purse">{escape(refusal_words().purse.consult_gm)}</strong>',
+            f'<strong id="purse">{escape(unknown_starting_coin())}</strong>',
         )
 
     def test_the_markdown_export_says_consult_dm(self):
         from character_export.export_utils import generate_character_markdown
 
         markdown = generate_character_markdown(self.character)
-        self.assertIn(f"- **Purse:** {refusal_words().purse.consult_gm}\n", markdown)
+        self.assertIn(f"- **Purse:** {unknown_starting_coin()}\n", markdown)
+
+
+#: How code fills a role into words it builds itself: a Python or JavaScript
+#: placeholder, a template tag, or a template's ``"..."|add:`` join.
+ROLE_FILLED_IN_CODE = r"(?:\{|\$\{|%|[\"'`]\s*(?:\+|\|add))"
+
+
+def role_built_copies(sentence: str, files: Iterable[tuple[Path, str]]) -> list[str]:
+    """Each place a file builds ``sentence`` itself: the words before one of
+    its roles, followed by code filling that role in.
+
+    Args:
+        sentence: A configured sentence, its role placeholders unfilled.
+        files: Each file's path and text.
+
+    Returns:
+        ``path:line`` for every copy found.
+
+    Raises:
+        ValueError: ``sentence`` has no words before any of its roles, so
+            there is nothing to look for and a search would find nothing
+            whatever the files hold.
+    """
+    leads = [
+        sentence[: sentence.index(f"{{{placeholder}}}")].strip()
+        for placeholder in ROLE_PLACEHOLDERS
+        if f"{{{placeholder}}}" in sentence
+    ]
+    patterns = [
+        re.compile(rf"{re.escape(lead)}\s?{ROLE_FILLED_IN_CODE}")
+        for lead in leads
+        if lead
+    ]
+    if not patterns:
+        raise ValueError(f"no words lead a role in {sentence!r}; nothing to find")
+    return [
+        f"{path}:{number}"
+        for path, text in files
+        for number, line in enumerate(text.splitlines(), start=1)
+        if any(pattern.search(line) for pattern in patterns)
+    ]
+
+
+class UnknownStartingCoinIsConfiguredTest(SimpleTestCase):
+    """Issue #160: what an unset starting coin reads as is one configured
+    phrase, which the sheet, the purse, the export, the dice log, the Games
+    Master's panel and the specs read; none builds it."""
+
+    def test_no_code_builds_the_phrase_itself(self):
+        copies = role_built_copies(
+            refusal_words().purse.consult_gm,
+            tracked_text_files("*.py", "*.html", "*.js"),
+        )
+        self.assertEqual(copies, [], "\n".join(copies))
+
+    def test_a_copy_built_in_each_language_is_found(self):
+        sentence = "Ask the {dm} for it"
+        files = [
+            (Path("code.py"), 'coin = f"Ask the {DM} for it"'),
+            (Path("page.html"), '{% role_name "human" "informal" %}'),
+            (Path("sheet.html"), 'Ask the {% role_name "human" "informal" %}'),
+            (Path("join.html"), 'empty="Ask the "|add:dm'),
+            (Path("sheet.js"), "`Ask the ${roleName('human', 'informal')}`"),
+            (Path("joined.py"), 'coin = "Ask the " + DM + " for it"'),
+            (Path("joined.js"), "const coin = `Ask the ` + roleName('human');"),
+            (Path("percent.py"), 'coin = "Ask the %s for it" % DM'),
+            (Path("plain.py"), '"Ask the reader"'),
+        ]
+        self.assertEqual(
+            role_built_copies(sentence, files),
+            [
+                "code.py:1",
+                "sheet.html:1",
+                "join.html:1",
+                "sheet.js:1",
+                "joined.py:1",
+                "joined.js:1",
+                "percent.py:1",
+            ],
+        )
+
+    def test_a_sentence_led_by_its_role_is_refused_not_passed(self):
+        """Reworded to open with its role, the sentence leaves no words to
+        look for; the search says so rather than finding nothing."""
+        with self.assertRaises(ValueError):
+            role_built_copies("{dm} has it", [(Path("code.py"), "DM")])

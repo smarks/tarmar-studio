@@ -12,7 +12,7 @@ from characters.equipment import format_pounds
 from characters.help_text import injury_table_words
 from characters.magic import known_spells
 from characters.purse import format_purse
-from characters.refusal_words import refusal_words as characters_words
+from characters.refusal_words import unknown_starting_coin
 from characters.rules import social_class_display
 from characters.skills import track_label
 from characters.templatetags.dice_display import survival_roll
@@ -336,7 +336,7 @@ def generate_character_markdown(character) -> str:
     # A Rich character's coin is the purse's "Consult DM" until set (issues
     # #749, #136).
     coin = (
-        characters_words().purse.consult_gm
+        unknown_starting_coin()
         if character.starting_coin is None
         else character.starting_coin
     )

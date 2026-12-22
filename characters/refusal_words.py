@@ -86,10 +86,12 @@ class PurseWords:
     history lines a coin movement writes, and its refusals."""
 
     held: str = sentence("coin", required=("coin",))
-    consult_gm: str = sentence()
+    consult_gm: str = sentence(*ROLE_PLACEHOLDERS)
     held_and_unknown: str = sentence("held", "unknown", required=("held", "unknown"))
     not_enough: str = sentence("reason", "cost", "held", "unknown", required=("cost",))
-    starting_coin_unknown: str = sentence()
+    starting_coin_unknown: str = sentence(
+        "consult_gm", *ROLE_PLACEHOLDERS, required=("consult_gm",)
+    )
     paid: str = sentence("coin", "reason", "purse", required=("coin",))
     received: str = sentence("coin", "reason", "purse", required=("coin",))
     label_reason: str = sentence()
@@ -618,6 +620,18 @@ def load_refusal_words(path: Path) -> CharactersRefusalWords:
 def refusal_words() -> CharactersRefusalWords:
     """The loaded words (``settings.CHARACTERS_REFUSAL_WORDS``)."""
     return settings.CHARACTERS_REFUSAL_WORDS
+
+
+def unknown_starting_coin() -> str:
+    """What a Rich character's starting coin reads as until a Game Master
+    records it (wealth.md; issues #749, #160): the purse's configured phrase,
+    its role filled. The sheet, the purse, the export, the dice log and the
+    Games Master's panel all print this, and none types it."""
+    # Imported here: settings.py imports this module before it has checked
+    # the role-names file, and common.roles reads that file on import.
+    from common.roles import with_role_names
+
+    return with_role_names(refusal_words().purse.consult_gm)
 
 
 def game_master_call_note(call: str) -> str:

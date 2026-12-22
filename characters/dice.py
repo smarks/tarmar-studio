@@ -26,7 +26,6 @@ import random  # noqa: F401
 import re
 from collections.abc import Iterable
 
-from common.roles import DM
 from common.rolling import Roller, RollRecord, parse_dice_specification
 
 from .constants import (
@@ -568,6 +567,10 @@ def starting_coin_for_wealth(
 
     Raises:
         KeyError: ``wealth_level`` is not a label of the wealth table.
+        ImproperlyConfigured: The level's coin is the Game Master's to set and
+            Django's settings are not configured: its words are read from
+            them when it is asked for, so a level with no coin needs them at
+            call time (the other levels do not).
     """
     row = character_rules().wealth.row_labelled(wealth_level)
     if row is None:
@@ -585,7 +588,11 @@ def starting_coin_for_wealth(
         total = coin.base + bonus_roll
         return total, f"{coin.base} + {coin.dice_label}({bonus_roll}) = {total}"
     if coin is None:
-        return None, f"Consult {DM}"
+        # Imported here: the words are Django settings, and this module is
+        # imported where there are none (the command-line Games Master).
+        from characters.refusal_words import unknown_starting_coin
+
+        return None, unknown_starting_coin()
     return coin, str(coin)
 
 

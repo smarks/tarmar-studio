@@ -51,7 +51,7 @@ from characters.models import (
     validate_literacy_roll,
     validate_starting_age,
 )
-from characters.refusal_words import refusal_words
+from characters.refusal_words import refusal_words, unknown_starting_coin
 from characters.rules import LocationRow, LocationTable
 from characters.services import (
     CharacterChangeError,
@@ -77,7 +77,6 @@ from characters.views.characters import (
     _parse_point_buy_attributes,
     _point_buy_defaults,
 )
-from common.roles import DM
 from common.rolling import Roller
 from common.test_helpers import BaseTestCase, create_character
 from gm.character_schema import character_json_schema, extraction_prompt
@@ -275,7 +274,9 @@ class TablesTest(SeatedRulesTestCase):
 
     def test_the_starting_coin_is_the_canons(self) -> None:
         self.assertEqual(starting_coin_for_wealth("Poor"), (5, "5"))
-        self.assertEqual(starting_coin_for_wealth("Wealthy"), (None, f"Consult {DM}"))
+        self.assertEqual(
+            starting_coin_for_wealth("Wealthy"), (None, unknown_starting_coin())
+        )
         self.assertFalse(wealth_gives_coin("Wealthy"))
         self.assertTrue(wealth_gives_coin("Comfortable"))
         bonus = Roller(seed=59).roll("2d6", purpose="2d6").total

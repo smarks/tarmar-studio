@@ -22,6 +22,7 @@ from django.utils.html import escape
 from characters.constants import CHARACTER_TEXT_LIMITS
 from characters.models import Character, character_field_options
 from characters.refusal_words import refusal_words as characters_refusal_words
+from characters.refusal_words import unknown_starting_coin
 from characters.skill_rules import skill_rules
 from characters.skills import (
     DEFAULT_RUN_YEARS,
@@ -103,6 +104,8 @@ EXPECTED_KEYS = {
     # What a roll or a pick says when a save before it was not kept, so it
     # was not sent (issue #255 review).
     "earlierSaveNotKept",
+    # What an unset starting coin repaints as, the configured phrase (#160).
+    "unknownStartingCoin",
 }
 
 
@@ -134,6 +137,11 @@ class CharacterEditConfigBlockTest(BaseTestCase):
 
     def test_config_block_carries_exactly_the_keys_the_module_reads(self):
         self.assertEqual(set(self._config()), EXPECTED_KEYS)
+
+    def test_the_unset_coin_is_the_configured_phrase(self):
+        """Issue #160: the script repaints an unset coin in the server's
+        words, not ones it builds."""
+        self.assertEqual(self._config()["unknownStartingCoin"], unknown_starting_coin())
 
     def test_config_urls_point_at_this_character(self):
         config = self._config()
