@@ -392,7 +392,9 @@ print('WIZARDS_PUSH', json.dumps({
  * @returns {import('@playwright/test').Locator}
  */
 function wizardsPool(page) {
-    return page.locator('.combatant-card dt:text-is("Mana") + dd .detail-value');
+    // The row is named as the cast stage names the pool (#159).
+    const pool = battleWord('cast_stage', 'mana_pool');
+    return page.locator(`.combatant-card dt:text-is(${JSON.stringify(pool)}) + dd .detail-value`);
 }
 
 /**

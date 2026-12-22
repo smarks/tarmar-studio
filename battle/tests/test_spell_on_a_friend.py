@@ -408,7 +408,7 @@ class SpellKeptUpByAFriendTest(BaseTestCase):
         )
         rows = rows_of(details[1], "Magic")
         self.assertEqual(rows["In effect"], f"blur, {self.kept('shield', 'Bram')}")
-        self.assertEqual(rows["Mana"], "3 / 5")
+        self.assertEqual(rows[words().cast_stage.mana_pool], "3 / 5")
 
     def test_a_friend_taken_off_the_board_is_not_named(self):
         details = self.detail_of(friend_spells=[FriendSpell("shield", 9)])

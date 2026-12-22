@@ -704,7 +704,9 @@ true_cast = "{line} — a True cast"
 # a seated caster knows. A {chance} is a whole percent ("62%"). Tarmar first,
 # then classic Melee.
 [cast_stage]
-# A Tarmar caster's pool, a spell's cost, and why it cannot be cast.
+# A Tarmar caster's pool, a spell's cost, and why it cannot be cast. The
+# roster card's pool row and the Game Master's pools note (figure_pools in
+# [services]) read mana_pool too, so renaming it renames the pool there.
 mana_pool = "Mana"
 mana_cost = "{school} — {level} mana"
 renews = "already up — renews itself"
@@ -730,7 +732,8 @@ less_injury = "{attribute} less {injury} injury"
 less_off_balance = "{attribute} less {off_balance} off-balance"
 less_both = "{attribute} less {injury} injury and {off_balance} off-balance"
 # A classic wizard pays ST, the pool that also holds its hit points; {kind}
-# is one of the spell kinds below.
+# is one of the spell kinds below. The roster card's pool row reads
+# strength_pool too, so renaming it renames the pool there.
 strength_pool = "ST"
 strength_cost = "{kind} — {strength} ST"
 nothing_to_cast_at = "nothing this spell can be cast at"
@@ -1067,9 +1070,9 @@ withheld_not_game_master = "the battle counted because a Game Master ran it, and
 # {name} above when the figure is no longer on the roster.
 a_character = "A character"
 # A Game Master taking the pools from the records; {pools} is figure_pools for
-# each figure, joined.
+# each figure, joined. {mana_pool} is [cast_stage] mana_pool.
 pools_taken = "The Game Master took the pools from the character records: {pools}"
-figure_pools = "{name} Fatigue {fatigue_was}→{fatigue}, Body {body_was}→{body}, Mana {mana_was}→{mana}"
+figure_pools = "{name} Fatigue {fatigue_was}→{fatigue}, Body {body_was}→{body}, {mana_pool} {mana_was}→{mana}"
 # Added to figure_pools where either side owes mana.
 figure_owed = ", owed {owed_was}→{owed}"
 # Added to a line that changes the board or a ruling mid-turn (pools_taken,

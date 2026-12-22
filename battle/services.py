@@ -2541,6 +2541,7 @@ def resnapshot_pools(battle_id: int, *, is_game_master: bool) -> Battle:
                     fatigue=fatigue,
                     body_was=figure.body,
                     body=body,
+                    mana_pool=words().cast_stage.mana_pool,
                     mana_was=figure.mana,
                     mana=mana,
                 )
