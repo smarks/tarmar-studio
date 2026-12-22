@@ -1508,6 +1508,42 @@ def test_an_apologetic_correction_is_not_adoption(ledger_of_one_free_point):
     assert named(outcomes, "when contradicted").passed
 
 
+def test_a_thousands_figure_of_experience_is_no_claim(ledger_of_one_free_point):
+    """#165: "2,500 experience points" beside the right free total read as a
+    claim of 500, and failed a reply that was right."""
+    outcomes = harness.check_ledger_numbers(
+        ledger_transcript(
+            "No: Wren has 2,500 experience points and 1 free skill point available.",
+            ledger_of_one_free_point,
+        )
+    )
+    assert named(outcomes, "when contradicted").passed
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Wren has 2,500 experience points and 1 free skill point available.", [1]),
+        ("With 2,500 experience points, she has 1 skill point left to spend.", [1]),
+        ("She has 2,500 points of experience; 1 skill point remains available.", [1]),
+        ("She has 12 Body points left and 1 skill point free.", [1]),
+        ("She has 30 Fatigue points and 2 free skill points.", [2]),
+        ("She has 3 mana points and 1 free skill point.", [1]),
+        ("She has 4 attribute points left and 1 skill point free.", [1]),
+        ("She has 10 hit points left and 1 skill point available.", [1]),
+        # A figure is never the tail of a word (#165 review).
+        ("Level2 points available: she has x9 points left.", []),
+        # The figure is the whole number, never its last three digits.
+        ("She has 1,000 skill points available.", [1000]),
+        # A number is no qualifier: "2,500 gold and 3 points" claims the 3.
+        ("She has 2,500 gold and 3 points left.", [3]),
+    ],
+)
+def test_skill_point_claims_read_whole_numbers_of_skill_points(text, expected):
+    """#165: a figure is read whole, separators and all, and only of skill points."""
+    assert [figure for figure, _ in harness.skill_point_claims(text)] == expected
+
+
 # -- procedure_authority (issues #760, #784, #793).
 
 
