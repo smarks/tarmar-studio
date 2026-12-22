@@ -23,10 +23,10 @@ is imported only on the path that raises it, so a correct configuration loads
 no Django module at all (``gm.tests`` holds ``gm.engine``'s import chain to
 that).
 
-A canon directory holds the ``dm-rules/`` pages plus eight JSON files and
+A canon directory holds the ``dm-rules/`` pages plus nine JSON files and
 the Games Master's world digest, all read once per process (issues #918,
-#919, #960, #59, #70 and #75; ``reference.apps`` has ``runserver`` watch
-them):
+#919, #960, #59, #70, #75 and #425; ``reference.apps`` has ``runserver``
+watch them):
 
 - ``canon.json`` (optional): ``{"name": "tarmar" | "default"}``, which canon
   this is, as :data:`CANON_NAME` reports it. Without the file a directory is
@@ -108,6 +108,13 @@ them):
   Special Casting Results, Push (Boosting), Channel, Borrowing, Runaway and
   Counterspell headings carry no body: ``gm.engine`` builds each from
   ``magic-rules.json`` and refuses a file that writes one (issues #48, #127).
+
+- ``books/books.json`` (optional): the books the site offers for download,
+  a JSON list of objects, each with a URL-safe ``slug`` (no two alike), a
+  ``title``, a one-line ``description``, the ``file`` name of a PDF inside
+  ``books/``, and a boolean ``game_master_only``. Without it the site offers
+  no books. Read by ``reference.books``, whose docstring gives the full
+  schema; the ``reference.E001`` system check loads it (issue #425).
 
 Four more entries a canon may carry are not pages either, so
 :func:`iter_content_markdown` skips them like ``gm-prompt/`` (issue #921;
@@ -413,6 +420,14 @@ CANON_AUTHOR_DIR_NAME = "author"
 CANON_GUIDES_DIR_NAME = "guides"
 CANON_TESTS_DIR_NAME = "tests"
 CANON_README_NAME = "README.md"
+
+# The books the site offers for download (issue #425): PDFs and the manifest
+# that lists them, read by ``reference.books``. Not pages either.
+CANON_BOOKS_DIR_NAME = "books"
+CANON_BOOKS_MANIFEST_FILE_NAME = "books.json"
+BOOKS_DIR = DM_RULES_DIR / CANON_BOOKS_DIR_NAME
+BOOKS_MANIFEST_FILE = BOOKS_DIR / CANON_BOOKS_MANIFEST_FILE_NAME
+
 CANON_NON_PAGE_NAMES: frozenset[str] = frozenset(
     {
         CANON_PROMPT_DIR_NAME,
@@ -420,6 +435,7 @@ CANON_NON_PAGE_NAMES: frozenset[str] = frozenset(
         CANON_GUIDES_DIR_NAME,
         CANON_TESTS_DIR_NAME,
         CANON_README_NAME,
+        CANON_BOOKS_DIR_NAME,
     }
 )
 
@@ -522,9 +538,10 @@ def iter_content_markdown(
     absolute paths of the in-tree layout gave.
 
     The canon's entries in :data:`CANON_NON_PAGE_NAMES` are left out:
-    ``gm-prompt/`` is prompt text for ``gm.engine`` (issue #919), and
+    ``gm-prompt/`` is prompt text for ``gm.engine`` (issue #919),
     ``author/``, ``guides/`` and ``README.md`` are documents about the canon
-    (issue #921), not pages.
+    (issue #921), and ``books/`` holds the books offered for download (issue
+    #425); none of them is a page.
 
     Args:
         content_root: The tree to walk (default :data:`CONTENT_DIR`).

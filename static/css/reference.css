@@ -71,6 +71,16 @@ main.reference-page > .breadcrumb {
     font-size: 1.1rem;
     margin-bottom: 0.9rem;
 }
+/* The canon's books under the overview (issue #425): the article's own
+   heading and list, each book's description on the line under its title. */
+.reference-book-description {
+    display: block;
+    color: var(--colour-ink-secondary);
+}
+.reference-book-description,
+.reference-books a {
+    overflow-wrap: anywhere;
+}
 /* Rules tables are never scrolled or clipped — the whole table is always on
    screen. Wide ones shrink and wrap while they still fit, then restack into
    labelled blocks at the breakpoints further down. */

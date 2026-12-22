@@ -1,0 +1,16 @@
+[
+    {
+        "slug": "corran-reach-players-primer",
+        "title": "The Corran Reach: A Player's Primer",
+        "description": "A stand-in book for the default canon's players.",
+        "file": "corran-reach-players-primer.pdf",
+        "game_master_only": false
+    },
+    {
+        "slug": "corran-reach-hidden-notes",
+        "title": "The Corran Reach: Game Master's Notes",
+        "description": "A stand-in book for the default canon's Game Masters.",
+        "file": "corran-reach-hidden-notes.pdf",
+        "game_master_only": true
+    }
+]

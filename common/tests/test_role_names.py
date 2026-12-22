@@ -41,7 +41,13 @@ from common.role_names import (
 from common.roles import with_role_names
 from common.test_helpers import BaseTestCase, tracked_text_files
 from gm.retrieval import EXCLUDED_CORPUS_DIRS
-from reference.paths import CANON_NON_PAGE_NAMES, DEFAULT_CANON_DIR, DM_RULES_DIR
+from reference.paths import (
+    CANON_BOOKS_DIR_NAME,
+    CANON_BOOKS_MANIFEST_FILE_NAME,
+    CANON_NON_PAGE_NAMES,
+    DEFAULT_CANON_DIR,
+    DM_RULES_DIR,
+)
 from reference.rules_file import RULINGS_FIELD
 
 ROOT = Path(settings.BASE_DIR)
@@ -667,10 +673,20 @@ class NoPageSpellsARoleNameTest(SimpleTestCase):
         self.assertEqual(gone, [], "\n".join(gone))
 
 
+#: The files under ``CANON_NON_PAGE_NAMES`` whose strings a page still shows,
+#: by their parts relative to the canon directory: the books manifest, whose
+#: titles and descriptions the Reference overview lists (issue #425). The rest
+#: of ``books/`` is the PDFs, which no page reads.
+SHOWN_NON_PAGE_FILES: frozenset[tuple[str, ...]] = frozenset(
+    {(CANON_BOOKS_DIR_NAME, CANON_BOOKS_MANIFEST_FILE_NAME)}
+)
+
+
 def loaded_canon_strays(canon_dir: Path) -> list[str]:
     """Each role spelling role-names.toml does not declare in what a canon
     shows: its pages' lines and its JSON files' strings, but its non-pages
-    (``CANON_NON_PAGE_NAMES``), hidden files and :data:`UNSHOWN_RULES_KEYS`.
+    (``CANON_NON_PAGE_NAMES``, save :data:`SHOWN_NON_PAGE_FILES`), hidden
+    files and :data:`UNSHOWN_RULES_KEYS`.
 
     Args:
         canon_dir: The canon directory, which this repository need not track.
@@ -685,7 +701,10 @@ def loaded_canon_strays(canon_dir: Path) -> list[str]:
         if (
             not path.is_file()
             or path.suffix not in {".md", ".json"}
-            or CANON_NON_PAGE_NAMES.intersection(parts)
+            or (
+                CANON_NON_PAGE_NAMES.intersection(parts)
+                and parts not in SHOWN_NON_PAGE_FILES
+            )
             or any(part.startswith(".") for part in parts)
         ):
             continue
@@ -720,15 +739,25 @@ class LoadedCanonRoleNamesTest(SimpleTestCase):
         self.assertEqual(stray, [], "\n".join(stray))
 
     def test_a_stray_in_a_canon_page_or_rules_file_is_found(self) -> None:
-        """The reader finds a label and a page line, and passes over the
-        rulings, a former label, the prompt text and the author's notes."""
+        """The reader finds a label, a page line and a book's title, and
+        passes over the rulings, a former label, the prompt text, the author's
+        notes and anything else in ``books/``."""
         with tempfile.TemporaryDirectory() as scratch:
             canon_dir = Path(scratch)
             (canon_dir / "gm-prompt").mkdir()
             (canon_dir / "author").mkdir()
+            (canon_dir / CANON_BOOKS_DIR_NAME).mkdir()
             (canon_dir / "page.md").write_text("Ask the GM.\nAsk the DM.\n")
             (canon_dir / "gm-prompt" / "world.md").write_text("The GM knows.\n")
             (canon_dir / "author" / "notes.md").write_text("The GM knows.\n")
+            (canon_dir / CANON_BOOKS_DIR_NAME / "notes.md").write_text(
+                "The GM knows.\n"
+            )
+            (
+                canon_dir / CANON_BOOKS_DIR_NAME / CANON_BOOKS_MANIFEST_FILE_NAME
+            ).write_text(
+                json.dumps([{"title": "The GM's Book", "description": "For a DM."}])
+            )
             rules = {
                 "location": {
                     "rows": [{"label": "Consult GM"}, {"former_labels": ["Ask GM"]}]
@@ -739,6 +768,8 @@ class LoadedCanonRoleNamesTest(SimpleTestCase):
             self.assertEqual(
                 loaded_canon_strays(canon_dir),
                 [
+                    f"{CANON_BOOKS_DIR_NAME}/{CANON_BOOKS_MANIFEST_FILE_NAME}: "
+                    "'GM' in \"The GM's Book\"",
                     "page.md: 'GM' in 'Ask the GM.'",
                     "rules.json: 'GM' in 'Consult GM'",
                 ],
