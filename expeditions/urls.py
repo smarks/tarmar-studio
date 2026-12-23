@@ -48,8 +48,8 @@ from .views import (
     member_sheet,
     member_survival_save,
     party_add,
-    party_add_return,
     party_choose,
+    party_create_character,
     party_remove,
     update_field,
 )
@@ -74,11 +74,11 @@ urlpatterns = [
     path("<int:pk>/party/choose/", party_choose, name="party_choose"),
     path("<int:pk>/party/addable/", addable_picker_page, name="addable_picker"),
     path("<int:pk>/party/add/", party_add, name="party_add"),
-    # Where the way back from a new character's sheet posts it (a form post).
+    # One press makes a character at random and puts it in the party.
     path(
-        "<int:pk>/party/add-and-return/",
-        party_add_return,
-        name="party_add_return",
+        "<int:pk>/party/create-character/",
+        party_create_character,
+        name="expedition_create_character",
     ),
     path(
         "<int:pk>/party/<int:character_id>/remove/",

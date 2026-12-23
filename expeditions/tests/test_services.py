@@ -16,6 +16,7 @@ from expeditions import (
     combat,
     encounters,
     falls,
+    new_character,
     person_tables,
     refine,
     resolve,
@@ -171,6 +172,9 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
             "end_combat": lambda: combat.end_combat(self.expedition.pk, self.player),
             "act": lambda: resolve.act(self.expedition.pk, self.player, 1),
             "resolve_all": lambda: resolve.resolve_all(self.expedition.pk, self.player),
+            "create_character": lambda: new_character.create_character(
+                self.expedition.pk, self.player
+            ),
             "undo": lambda: undo.undo(self.expedition.pk, self.player, 1),
             "state_die": lambda: resolve.state_die(
                 self.expedition.pk, self.player, 1, 10, 0
@@ -221,6 +225,7 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
                 resolve,
                 undo,
                 falls,
+                new_character,
             )
             for name, function in inspect.getmembers(module, inspect.isfunction)
             if function.__module__ == module.__name__
@@ -234,7 +239,7 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
         # clear_departed are parts
         # of a change, each called by a service that has the row locked and
         # the gate behind it, and take the actor only to name whose change
-        # it was.
+        # it was; so is take_off_roster.
         elsewhere = {
             "require_game_master",
             "locked",
@@ -244,6 +249,7 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
             "close_fights",
             "clear_departed",
             "save_for_character",
+            "take_off_roster",
         }
         self.assertEqual(taking_an_actor - elsewhere, set(self.calls_as_the_player()))
 

@@ -344,7 +344,11 @@ class CombatPanelWords:
     resolve_all_button: str = sentence()
     act_button: str = sentence("letter")
     resolved_all: str = sentence("count")
-    resolved_none: str = sentence()
+    resolved_some: str = sentence("count", "passed")
+    resolved_none: str = sentence("passed")
+    no_monster_set: str = sentence()
+    passed_over: str = sentence("attacker", "target", "reason")
+    passed_over_joiner: str = sentence()
     member_note: str = sentence("name")
     rolled_here_button: str = sentence()
     rolled_at_table_button: str = sentence()
@@ -474,13 +478,23 @@ class LogWords:
 
 
 @dataclass(frozen=True)
+class CreateCharacterWords:
+    """The party panel's "Create a character": one press makes a character
+    at random and puts it in the party (``expeditions.new_character``).
+    The button's own words are the party panel's ``create_character``."""
+
+    character_created: str = sentence("name", "archetype")
+    undo_confirm: str = sentence("line", "name")
+    undo_kept: str = sentence("name")
+
+
+@dataclass(frozen=True)
 class ReturnLinkWords:
     """The way back to a dashboard from a page it sent the Game Master to
     (``expeditions.return_links``)."""
 
     back: str = sentence()
     note: str = sentence()
-    add: str = sentence("name")
 
 
 @dataclass(frozen=True)
@@ -499,6 +513,7 @@ class ExpeditionsWording:
     notes_panel: NotesPanelWords
     log: LogWords
     return_link: ReturnLinkWords
+    create_character: CreateCharacterWords
 
 
 def load_expeditions_wording(path: Path) -> ExpeditionsWording:

@@ -493,9 +493,21 @@ resolve_button = "Resolve"
 resolve_all_button = "Resolve every attack rolled here"
 # Beside an option the dashboard resolves. {letter}: the engine's letter.
 act_button = "Do {letter}"
-# Said after Resolve every monster's attack. {count}: how many were.
-resolved_all = "{count} resolved"
-resolved_none = "Nobody whose dice are rolled here has an attack to resolve"
+# Shown under "Resolve every attack rolled here" after a press, and kept until
+# it is put away or the panel is drawn again. {count}: how many were
+# resolved. {passed}: those passed over, each as passed_over says, joined by
+# passed_over_joiner.
+resolved_all = "{count} resolved; each is a line in the log"
+resolved_some = "{count} resolved; each is a line in the log. Passed over: {passed}"
+# A press that resolved nothing, and why.
+resolved_none = "Nothing was resolved. Passed over: {passed}"
+# Nobody whose dice are rolled here is set against anyone: no monster, no
+# person, and no party member set to be rolled here.
+no_monster_set = "Nothing to resolve: no monster is set against anyone, and no party member set to be rolled here"
+# {attacker}, {target}: a pairing passed over. {reason}: why, in the words
+# its own Resolve would have been refused in.
+passed_over = "{attacker} against {target}: {reason}"
+passed_over_joiner = "; "
 # On a row whose attacker is a party member. {name}: the member.
 member_note = "Resolve rolls it here. Or type what {name}'s player rolled, one roll at a time."
 # On a party member's card: whose dice roll for them when every attack is
@@ -684,10 +696,20 @@ monster_revived = "brought back to life, as hurt as it was"
 stated_marked = "{line} ({stated})"
 
 [return_link]
-# On the character creator and on a new character's sheet, for a Game Master
-# the party panel's "Create a character" sent there.
+# On a character page reached with a dashboard as the way back.
 back = "Back to the adventure dashboard"
 note = "The expedition is as you left it."
-# The button that takes the new character into the party on the way back.
-# {name}: the character.
-add = "Add {name} to the party and go back"
+
+[create_character]
+# The party panel's "Create a character" (its button is the party panel's
+# create_character): one press rolls a character at random, the Game
+# Master's own, and puts it in the party.
+# The log's line. {name}: the character. {archetype}: what it was built as,
+# drawn with the site's dice.
+character_created = "{name} was made at random ({archetype}) and joined the party"
+# Asked before Undo takes that line back. {line}: the line. {name}: the
+# character.
+undo_confirm = "Undo \"{line}\"? {name} is taken out of the party, and the character is deleted unless somebody has taken it up (played it, or put it in another party or a battle)."
+# Under the undo's line when the character was left: somebody had taken it
+# up. {name}: the character.
+undo_kept = "{name} is out of the party; the character is kept, since somebody has taken it up"

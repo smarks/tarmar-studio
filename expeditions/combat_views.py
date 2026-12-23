@@ -25,7 +25,9 @@ from .views import (
     PANEL_LOG,
     PANEL_MONSTERS,
     PANEL_PARTY,
+    RESOLVED_ALL_OUTCOME,
     game_master_endpoint,
+    outcome_answer,
     panels_answer,
     said_answer,
 )
@@ -237,14 +239,24 @@ def start_over(request: HttpRequest, pk: int, pairing_id: int) -> HttpResponseBa
 
 @game_master_endpoint
 def resolve_all(request: HttpRequest, pk: int) -> HttpResponseBase:
-    """Resolve every monster's and person's paired attack, in order."""
-    events = resolve.resolve_all(pk, request.user)
+    """Resolve every monster's and person's paired attack, in order.
+
+    The answer shows how many were resolved, and which were passed over and
+    why, under the button as well as in the live status. A press that
+    resolves nothing is refused, in words that say why.
+    """
+    resolved = resolve.resolve_all(pk, request.user)
     said = words().combat_panel
-    return said_answer(
-        request,
-        pk,
-        said.resolved_all.format(count=len(events)) if events else said.resolved_none,
-        ACTION_PANELS,
+    count = len(resolved.events)
+    line = (
+        said.resolved_some.format(
+            count=count, passed=said.passed_over_joiner.join(resolved.passed_over)
+        )
+        if resolved.passed_over
+        else said.resolved_all.format(count=count)
+    )
+    return outcome_answer(
+        request, pk, line, ACTION_PANELS, {RESOLVED_ALL_OUTCOME: line}
     )
 
 

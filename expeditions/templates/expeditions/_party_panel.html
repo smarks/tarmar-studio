@@ -7,14 +7,14 @@ records, in the answer to every change, so nothing here is kept in the page.
 Takes the context expeditions.views.dashboard_context builds: expedition,
 party, members (expeditions.services.MemberRow), can_change, party_words,
 words, can_add when the roster may be added to, addable_picker when somebody
-is left to add, and panel_error for a refusal a form post came back with.
+is left to add.
 
 A refusal is written where its control is (data-expedition-error-scope): on
 the member's card, in the Add a character part, or here at the top for
 anything else.
 {% endcomment %}
 {% load wording %}
-{% include "expeditions/_refusal.html" with message=panel_error %}
+{% include "expeditions/_refusal.html" with message="" %}
 {% if members %}
 <ul class="expedition-members" id="expedition-members">
     {% for row in members %}{% include "expeditions/_party_row.html" %}{% endfor %}
@@ -33,8 +33,9 @@ anything else.
     {% else %}
     <p class="party-none" id="expedition-nothing-to-add">{{ party_words.nothing_to_add }}</p>
     {% endif %}
-    <p>
-        <a class="button secondary" id="expedition-create-character" data-focus-key="create-character" href="{% url 'characters:create' %}?next={{ expedition.get_absolute_url|urlencode }}">{{ party_words.create_character }}</a>
-    </p>
+    {% comment %}One press makes a character at random and puts it in the party (Spencer, 2026-12-23): no trip to the creator.{% endcomment %}
+    <form method="post" action="{% url 'expeditions:expedition_create_character' expedition.pk %}" data-expedition-action>
+        <button type="submit" class="button secondary" id="expedition-create-character" data-focus-key="create-character">{{ party_words.create_character }}</button>
+    </form>
 </div>
 {% endif %}

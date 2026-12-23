@@ -523,7 +523,22 @@ def state_die(
         return event
 
 
-def resolve_all(expedition_id: int, actor: Any) -> list[ExpeditionEvent]:
+@dataclass(frozen=True)
+class ResolvedAll:
+    """What one press of "Resolve every attack rolled here" did.
+
+    Attributes:
+        events: The log lines written, in order: one for each attack
+            resolved.
+        passed_over: One line for each pairing passed over, naming the two
+            and why, in the words its own Resolve would have been refused in.
+    """
+
+    events: list[ExpeditionEvent]
+    passed_over: list[str]
+
+
+def resolve_all(expedition_id: int, actor: Any) -> ResolvedAll:
     """Resolve the paired attack of everyone whose dice the site rolls, in
     the order the pairings stand: every monster and person, and each party
     member the Game Master has set to be rolled here
@@ -533,23 +548,51 @@ def resolve_all(expedition_id: int, actor: Any) -> list[ExpeditionEvent]:
     Each is its own action and its own log line, resolved from the records
     as the one before it left them, so a figure felled by an earlier blow
     strikes no later one. A pairing with no attack to resolve now is passed
-    over.
+    over, and the answer says which and why.
 
     Returns:
-        The log lines written, in order.
+        What was resolved and what was passed over.
+
+    Raises:
+        ExpeditionRefusal: Nobody whose dice are rolled here is set against
+            anyone, or every one that is was passed over: a press that
+            resolves nothing
+            says so, and why (Spencer, 2026-12-23, after four presses that
+            answered with the same page and said nothing).
     """
+    said = words().combat_panel
     with locked(expedition_id, actor) as expedition:
         clear_departed(expedition, actor)
-        waiting = list(
-            expedition.pairings.filter(
+        waiting = [
+            (pairing.pk, seat_name(pairing.attacker), seat_name(pairing.target))
+            for pairing in expedition.pairings.filter(
                 Q(attacker__member__isnull=True)
                 | Q(attacker__member_id__in=expedition.rolled_here)
-            ).values_list("pk", flat=True)
-        )
+            ).select_related(
+                "attacker__member",
+                "attacker__figure",
+                "target__member",
+                "target__figure",
+            )
+        ]
     events = []
-    for pairing_id in waiting:
+    passed_over = []
+    for pairing_id, attacker, target in waiting:
         try:
             events.append(act(expedition_id, actor, pairing_id))
-        except (ExpeditionRefusal, Pairing.DoesNotExist):
+        except ExpeditionRefusal as refusal:
+            passed_over.append(
+                said.passed_over.format(
+                    attacker=attacker, target=target, reason=str(refusal)
+                )
+            )
+        except Pairing.DoesNotExist:
+            # Parted since the list was read: nobody to resolve or to name.
             continue
-    return events
+    if not events and not passed_over:
+        raise ExpeditionRefusal(said.no_monster_set)
+    if not events:
+        raise ExpeditionRefusal(
+            said.resolved_none.format(passed=said.passed_over_joiner.join(passed_over))
+        )
+    return ResolvedAll(events, passed_over)

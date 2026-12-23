@@ -569,7 +569,7 @@ def restore_expedition(expedition_id: int, actor: Any) -> None:
         )
 
 
-def _party_to_change(expedition: Expedition) -> Party:
+def party_to_change(expedition: Expedition) -> Party:
     """The expedition's party, for a roster change.
 
     Raises:
@@ -594,7 +594,7 @@ def add_member(expedition_id: int, actor: Any, character_id: int) -> ExpeditionE
         ExpeditionRefusal: No party, or the character is already in it.
     """
     with locked(expedition_id, actor) as expedition:
-        party = _party_to_change(expedition)
+        party = party_to_change(expedition)
         character, created = seat_character(party, character_id, by=actor)
         if not created:
             raise ExpeditionRefusal(
@@ -630,12 +630,7 @@ def remove_member(expedition_id: int, actor: Any, character_id: int) -> Expediti
         if membership is None:
             raise NotAMember
         name = membership.character.name
-        # Their fight closes as they leave, and their place at the table
-        # goes with them.
-        seats = expedition.seats.filter(member_id=character_id).select_related("member")
-        closed = close_fights(expedition, actor, seats)
-        seats.delete()
-        membership.delete()
+        closed = take_off_roster(expedition, actor, membership)
         return record_event(
             expedition,
             KIND_MEMBER_REMOVED,
@@ -643,6 +638,29 @@ def remove_member(expedition_id: int, actor: Any, character_id: int) -> Expediti
             payload={PAYLOAD_CHARACTER: character_id, PAYLOAD_CLOSED: closed},
             name=name,
         )
+
+
+def take_off_roster(
+    expedition: Expedition, actor: Any, membership: PartyMembership
+) -> list[int]:
+    """Take a member off the party's roster: their fight closes as they
+    leave, and their place at the table goes with them.
+
+    Args:
+        expedition: The expedition, its row locked by the caller.
+        actor: The account making the change.
+        membership: The member's row in the expedition's party.
+
+    Returns:
+        The characters whose fights were closed (:func:`close_fights`).
+    """
+    seats = expedition.seats.filter(member_id=membership.character_id).select_related(
+        "member"
+    )
+    closed = close_fights(expedition, actor, seats)
+    seats.delete()
+    membership.delete()
+    return closed
 
 
 def damage_columns(character: Character) -> dict[str, int]:

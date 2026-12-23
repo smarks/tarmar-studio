@@ -39,8 +39,8 @@ class WayBackWordsTest(BaseTestCase):
         setup_url = reverse("battle:setup", args=[make_draft(self.dm).pk])
         link = self.link_for(setup_url)
         self.assertEqual(
-            (link.url, link.label, link.note, link.action_url),
-            (setup_url, "return_link.setup", "return_link.setup_note", ""),
+            (link.url, link.label, link.note),
+            (setup_url, "return_link.setup", "return_link.setup_note"),
         )
 
     def test_a_battle_s_way_back_is_the_battle_s_not_the_setup_s(self):

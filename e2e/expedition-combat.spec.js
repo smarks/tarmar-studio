@@ -54,6 +54,7 @@ import json
 from tarmar_engine import hexes
 from expeditions.combat import combat_table
 from expeditions.models import Expedition
+from expeditions.wording import words
 
 expedition = Expedition.objects.get(pk=${id})
 table = combat_table(expedition)
@@ -107,6 +108,10 @@ print("COMBAT_RECORD " + json.dumps({
     "side_bonus": hexes.arc_to_hit_bonus("side"),
     "rear_bonus": hexes.arc_to_hit_bonus("rear"),
     "defend_bonus": hexes.DEFEND_DODGE_TN_BONUS,
+    "resolve_words": {
+        "resolved_all": words().combat_panel.resolved_all,
+        "no_monster_set": words().combat_panel.no_monster_set,
+    },
 }))
 `, 'COMBAT_RECORD');
 }
@@ -645,6 +650,13 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         let record = onTheRecord(dashboard);
         expect(record.kinds.filter((kind) => kind === 'action')).toHaveLength(2);
         await expect(page.locator(`${LOG_ENTRY}[data-event-kind="action"]`)).toHaveCount(2);
+        // How many were resolved is shown under the button, not only said to
+        // a screen reader, and stays until it is put away.
+        const outcome = combat.locator('[data-expedition-outcome="resolve-all"]');
+        await expect(outcome).toBeVisible();
+        await expect(outcome.locator('[data-expedition-outcome-text]')).toHaveText(record.resolve_words.resolved_all.replace('{count}', '2'));
+        await outcome.locator('[data-expedition-outcome-dismiss]').click();
+        await expect(outcome).toBeHidden();
         expect(record.members[0].fatigue_damage + record.members[0].body_damage).toBe(0);
         expect(Object.values(record.stances)).toEqual([{}, {}, {}]);
 
@@ -658,6 +670,31 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         expect(Object.values(record.stances)).toContainEqual({ defending: true });
         await expect(combat.locator('[data-combat-side="others"] .expedition-chip')).toHaveCount(1);
         expect(record.kinds.filter((kind) => kind === 'action')).toHaveLength(3);
+    });
+
+    test('resolving every monster\'s attack when no monster is set against anyone says so where it was pressed', async ({ page }) => {
+        // Spencer's preview, 2026-12-23: the only pairing was a member against
+        // a beast, and four presses answered with the same page and said nothing.
+        test.setTimeout(120000);
+        const { dashboard, member } = await aTable(page, 'E2E Nothing To Resolve');
+        const combat = page.locator(COMBAT);
+        await memberButton(page, member).click();
+        await untilAnswered(page, EXPEDITION_POSTS.pair, () => beastButtons(page).first().click());
+        await expect(combat.locator(EXCHANGE)).toHaveCount(1);
+        const lines = await page.locator(LOG_ENTRY).count();
+
+        await untilAnswered(page, EXPEDITION_POSTS.resolveAll, () => page.click('#expedition-resolve-all'), { expectStatus: 400 });
+
+        const record = onTheRecord(dashboard);
+        const refusal = combat.locator('[data-expedition-error]').first();
+        await expect(refusal).toBeVisible();
+        await expect(refusal.locator('[data-expedition-error-text]')).toHaveText(record.resolve_words.no_monster_set);
+        await expect(combat.locator('[data-expedition-outcome="resolve-all"]')).toBeHidden();
+        expect(record.kinds.filter((kind) => kind === 'action')).toHaveLength(0);
+        await expect(page.locator(LOG_ENTRY)).toHaveCount(lines);
+        // It stays until it is put away.
+        await refusal.locator('[data-expedition-error-dismiss]').click();
+        await expect(refusal).toBeHidden();
     });
 
     test('a player\'s dice are stated one roll at a time, a reload keeps what is held, and the blow is resolved and undone', async ({ page }) => {

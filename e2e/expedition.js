@@ -16,6 +16,7 @@ const EXPEDITIONS_PATH = '/tarmar/gm/expeditions/';
 /** The posts the dashboard's controls make, by the end of the path. */
 const EXPEDITION_POSTS = {
     add: '/party/add/',
+    createCharacter: '/party/create-character/',
     remove: '/remove/',
     pools: '/pools/',
     survivalSave: '/survival-save/',

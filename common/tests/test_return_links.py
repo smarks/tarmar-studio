@@ -111,7 +111,6 @@ NEXT_SENDERS = {
     "battle/templates/battle/_shelf_rows.html": "battle:setup",
     "battle/templates/battle/battle_setup.html": "battle:setup",
     "battle/templates/battle/battle_detail.html": "battle:detail",
-    "expeditions/templates/expeditions/_party_panel.html": "expeditions:dashboard",
 }
 
 #: A link to the creator or a sheet that carries a way back.

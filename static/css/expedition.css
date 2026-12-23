@@ -118,6 +118,34 @@
     cursor: pointer;
 }
 
+/* What a press did (Resolve every monster's attack: how many, and which
+   were passed over), under its control. It stays until its own button puts
+   it away; the dismiss button is the refusal's. */
+.expedition-outcome {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    margin: 0.5rem 0;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--colour-status-info-ink);
+    border-radius: 4px;
+    background: var(--colour-status-info-surface);
+    color: var(--colour-status-info-ink);
+}
+
+.expedition-outcome[hidden] {
+    display: none;
+}
+
+.expedition-outcome-text {
+    flex: 1;
+    margin: 0;
+}
+
+.expedition-outcome-dismiss {
+    color: var(--colour-status-info-ink);
+}
+
 /* The members are cards across the panel, as many to a row as fit, so a
    party of six is two rows on a desktop and not six. */
 .expedition-members {

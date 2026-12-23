@@ -50,6 +50,7 @@ from .models import (
     EVENT_SEQUENCE,
     KIND_ACTION,
     KIND_BEASTS_ADDED,
+    KIND_CHARACTER_CREATED,
     KIND_DAYS,
     KIND_DEATH,
     KIND_ENCOUNTER_ROLLED,
@@ -67,6 +68,7 @@ from .models import (
     ExpeditionFigure,
     Seat,
 )
+from .new_character import PAYLOAD_NAME
 from .seating import seat_name
 from .services import (
     PAYLOAD_AFTER,
@@ -76,8 +78,10 @@ from .services import (
     ExpeditionRefusal,
     close_fights,
     damage_columns,
+    live_party,
     locked,
     retire_generated,
+    take_off_roster,
 )
 from .wording import words
 
@@ -111,7 +115,7 @@ SEALING_KINDS: frozenset[str] = frozenset({KIND_SURVIVAL_SAVE, KIND_DEATH, KIND_
 
 def _touched(event: ExpeditionEvent) -> set[int]:
     """The characters whose records a line that can be undone changed."""
-    if event.kind == KIND_POOLS:
+    if event.kind in (KIND_POOLS, KIND_CHARACTER_CREATED):
         return {event.payload[PAYLOAD_CHARACTER]}
     if event.kind == KIND_ACTION:
         return {
@@ -161,7 +165,8 @@ class Offer:
         event: The line Undo would take back now, or ``None``.
         why_not: Why Undo is stopped, in words, when it is; else ``""``.
         question: What the page asks before it sends the undo, when the
-            line stood figures: it names the line and what goes with it.
+            line stood figures or made a character for the party: it names
+            the line and what goes with it.
             ``""`` for every other line, which stays one press.
     """
 
@@ -176,6 +181,8 @@ def offer(expedition: Expedition) -> Offer:
     Reads only.
     """
     event, why_not = next_undo(expedition)
+    if event is not None and event.kind == KIND_CHARACTER_CREATED:
+        return Offer(event, why_not, _created_question(event))
     if event is None or event.kind not in STOOD_FIGURES:
         return Offer(event, why_not, "")
     standing = expedition.figures.filter(
@@ -189,6 +196,15 @@ def offer(expedition: Expedition) -> Offer:
     )
     return Offer(
         event, why_not, question.format(line=event.message, count=standing.count())
+    )
+
+
+def _created_question(event: ExpeditionEvent) -> str:
+    """What the page asks before Undo takes back a character made for the
+    party: it names the line and the character, as the line does, and what
+    goes with it. Reads no record: the line holds the name."""
+    return words().create_character.undo_confirm.format(
+        line=event.message, name=event.payload[PAYLOAD_NAME]
     )
 
 
@@ -311,6 +327,39 @@ def _undo_generated(expedition: Expedition, actor: Any, event: ExpeditionEvent) 
     for figure in figures:
         if figure.character_id is not None:
             retire_generated(figure.character_id)
+
+
+def _undo_created(
+    expedition: Expedition, actor: Any, event: ExpeditionEvent
+) -> list[str]:
+    """Take back a character made for the party: out of the party, as the
+    panel's Remove takes a member out (their fight closed, their place at
+    the table gone), and the character retired by the rule a generated
+    person is (:func:`expeditions.services.retire_generated`).
+
+    Returns:
+        A line when the character was kept, since somebody has taken it up;
+        else none.
+
+    Raises:
+        SetAside: The character is no longer in the expedition's party.
+    """
+    character_id = event.payload[PAYLOAD_CHARACTER]
+    party = live_party(expedition)
+    membership = (
+        None
+        if party is None
+        else party.memberships.filter(character_id=character_id)
+        .select_related("character")
+        .first()
+    )
+    if membership is None:
+        raise _changed_since()
+    name = membership.character.name
+    take_off_roster(expedition, actor, membership)
+    if retire_generated(character_id) is not None:
+        return []
+    return [words().create_character.undo_kept.format(name=name)]
 
 
 def _standing(expedition: Expedition, figure_id: int) -> ExpeditionFigure:
@@ -488,6 +537,7 @@ _UNDO: dict[str, Callable[[Expedition, Any, ExpeditionEvent], list[str]]] = {
     KIND_PERSON_TABLES_ROLLED: _nothing_to_say(_undo_figure_field("person_tables")),
     KIND_ACTION: _undo_action,
     KIND_SURVIVAL_SAVE: _nothing_to_say(_undo_save),
+    KIND_CHARACTER_CREATED: _undo_created,
 }
 
 

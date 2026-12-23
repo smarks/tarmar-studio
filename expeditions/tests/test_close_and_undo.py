@@ -13,13 +13,22 @@ from characters import services as character_services
 from characters.models import Character
 from common.rolling import pinned_dice
 from encounters.generation import TERRAINS
-from expeditions import combat, encounters, person_tables, refine, services, undo
+from expeditions import (
+    combat,
+    encounters,
+    new_character,
+    person_tables,
+    refine,
+    services,
+    undo,
+)
 from expeditions.combat import figure_ref
 from expeditions.encounters import PAYLOAD_ENCOUNTER, PAYLOAD_FIGURES
 from expeditions.figures import STOPS, block_mark
 from expeditions.models import (
     KIND_ACTION,
     KIND_BEASTS_ADDED,
+    KIND_CHARACTER_CREATED,
     KIND_COMBAT_ENDED,
     KIND_DAYS,
     KIND_FIGHT_CLOSED,
@@ -806,7 +815,10 @@ class UndoEveryKindTest(FightTestCase):
         lines = self.a_line_of_each_kind_that_stood_nothing()
         # Every kind Undo knows that stood nothing: one press each. (What
         # the canon's tables roll for a person needs a canon that has them.)
-        one_press = set(undo._UNDO) - undo.STOOD_FIGURES
+        # A character made for the party asks first too, with a question of
+        # its own (expeditions/tests/test_create_character.py holds it to
+        # its words); it is checked below to be the only other.
+        one_press = set(undo._UNDO) - undo.STOOD_FIGURES - {KIND_CHARACTER_CREATED}
         self.assertLessEqual(set(lines), one_press)
         self.assertLessEqual(one_press - set(lines), {KIND_PERSON_TABLES_ROLLED})
         for kind in one_press & set(lines):
@@ -819,6 +831,14 @@ class UndoEveryKindTest(FightTestCase):
                 assert offered.event is not None
                 self.assertEqual(offered.event.kind, kind)
                 self.assertEqual((offered.why_not, offered.question), ("", ""))
+        ExpeditionEvent.objects.filter(expedition=self.expedition).update(
+            undoable=False
+        )
+
+        created = new_character.create_character(self.expedition.pk, self.game_master)
+        offered = undo.offer(self.expedition)
+        self.assertEqual((offered.event, offered.why_not), (created, ""))
+        self.assertTrue(offered.question)
         ExpeditionEvent.objects.filter(expedition=self.expedition).update(
             undoable=False
         )

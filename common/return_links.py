@@ -38,16 +38,11 @@ class ReturnLink:
         url: The page they came from.
         label: What the link says.
         note: What it adds beside the link.
-        action_url: Where a form posts to take what was just made back with
-            it, or ``""`` when there is nothing to take.
-        action_label: What that form's button says.
     """
 
     url: str
     label: str
     note: str
-    action_url: str = ""
-    action_label: str = ""
 
 
 #: What a registered page is asked: the address to go back to, how the URL

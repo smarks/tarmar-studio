@@ -899,7 +899,7 @@ class WhoseDiceRollForAMemberTest(ResolveTestCase):
             self.wolf_ref,
         )
         # Nobody set to it: the wolf's attack alone.
-        events = resolve.resolve_all(self.expedition.pk, self.game_master)
+        events = resolve.resolve_all(self.expedition.pk, self.game_master).events
         self.assertEqual(
             [event.payload[PAYLOAD_PAIRING] for event in events],
             [self.wolf_at_kael.pk],
@@ -907,7 +907,7 @@ class WhoseDiceRollForAMemberTest(ResolveTestCase):
         # Kael set to it: his too, in the order the pairings stand. Mira's
         # is left for her player.
         self.rolled_here(self.kael_ref)
-        events = resolve.resolve_all(self.expedition.pk, self.game_master)
+        events = resolve.resolve_all(self.expedition.pk, self.game_master).events
         self.assertEqual(
             [event.payload[PAYLOAD_PAIRING] for event in events],
             [self.wolf_at_kael.pk, kaels.pk],
@@ -921,7 +921,7 @@ class WhoseDiceRollForAMemberTest(ResolveTestCase):
         )
         # Set back, his is left for his player again.
         self.rolled_here(self.kael_ref, False)
-        events = resolve.resolve_all(self.expedition.pk, self.game_master)
+        events = resolve.resolve_all(self.expedition.pk, self.game_master).events
         self.assertEqual(
             [event.payload[PAYLOAD_PAIRING] for event in events],
             [self.wolf_at_kael.pk],
@@ -953,11 +953,24 @@ class ResolveAllTest(ResolveTestCase):
         )
         kinds_before = self.kinds()
 
-        events = resolve.resolve_all(self.expedition.pk, self.game_master)
+        resolved = resolve.resolve_all(self.expedition.pk, self.game_master)
+        events = resolved.events
 
         self.assertEqual(
             [event.payload[PAYLOAD_PAIRING] for event in events],
             [self.wolf_at_kael.pk, second.pk, third.pk],
+        )
+        # The one with no attack now is named, with why; the member's own
+        # is no monster's attack, and is not mentioned at all.
+        self.assertEqual(
+            resolved.passed_over,
+            [
+                words().combat_panel.passed_over.format(
+                    attacker=mate.display_name,
+                    target=self.wolf.display_name,
+                    reason=words().refusals.charge_at_the_table,
+                )
+            ],
         )
         self.assertEqual(self.kinds(), [*kinds_before, *[KIND_ACTION] * 3])
         self.assertEqual(
@@ -990,12 +1003,45 @@ class ResolveAllTest(ResolveTestCase):
         self.assertLess(self.wolf_at_kael.pk, second.pk)
         self.assertLess(gone.pk, fourth.pk)
 
-        events = resolve.resolve_all(self.expedition.pk, self.game_master)
+        resolved = resolve.resolve_all(self.expedition.pk, self.game_master)
 
         self.assertEqual(
-            [event.payload[PAYLOAD_PAIRING] for event in events],
+            [event.payload[PAYLOAD_PAIRING] for event in resolved.events],
             [second.pk, fourth.pk],
         )
+        # Each passed over is named, in order, with why.
+        said = words().combat_panel
+        self.assertEqual(
+            resolved.passed_over,
+            [
+                said.passed_over.format(
+                    attacker=self.wolf.display_name,
+                    target=self.kael.name,
+                    reason=words().refusals.no_attack_to_resolve.format(
+                        attacker=self.wolf.display_name, target=self.kael.name
+                    ),
+                ),
+                said.passed_over.format(
+                    attacker=guard.display_name,
+                    target=self.kael.name,
+                    reason=words().refusals.not_seated.format(name=guard.display_name),
+                ),
+            ],
+        )
+
+    def test_a_pairing_parted_while_the_others_are_resolved_is_not_named(self):
+        """One parted between the list and its turn has nobody to resolve or
+        to name; with nothing else set, the press says no monster is."""
+        real = resolve.act
+
+        def parted(expedition_id, actor, pairing_id):
+            Pairing.objects.filter(pk=pairing_id).delete()
+            return real(expedition_id, actor, pairing_id)
+
+        with mock.patch.object(resolve, "act", parted):
+            with self.assertRaises(ExpeditionRefusal) as refused:
+                resolve.resolve_all(self.expedition.pk, self.game_master)
+        self.assertEqual(str(refused.exception), words().combat_panel.no_monster_set)
 
     def test_a_figure_felled_by_an_earlier_blow_strikes_no_later_one(self):
         """Each is resolved from the records as the one before left them."""
@@ -1014,7 +1060,21 @@ class ResolveAllTest(ResolveTestCase):
         with mock.patch.object(
             resolve, "Roller", lambda: Named(*A_SEVERE_CRITICAL, *DAMAGE)
         ):
-            events = resolve.resolve_all(self.expedition.pk, self.game_master)
+            resolved = resolve.resolve_all(self.expedition.pk, self.game_master)
+        events = resolved.events
+        # The wolf, felled, is passed over, and the answer says so.
+        self.assertEqual(
+            resolved.passed_over,
+            [
+                words().combat_panel.passed_over.format(
+                    attacker=self.wolf.display_name,
+                    target=guard.display_name,
+                    reason=words().refusals.acts_while_down.format(
+                        name=self.wolf.display_name
+                    ),
+                )
+            ],
+        )
         self.assertEqual(
             [event.payload[PAYLOAD_PAIRING] for event in events], [at_the_wolf.pk]
         )

@@ -74,6 +74,7 @@ from .models import (
     ExpeditionFigure,
     Pairing,
 )
+from .new_character import create_character
 from .pickers import (
     OFFERS_NEW_PARAMETER,
     OFFERS_NEW_VALUE,
@@ -121,6 +122,9 @@ PANEL_TEMPLATES = {
 #: is read from those records, and would otherwise say what was true a moment
 #: ago. What is typed in it and not sent is kept, as in any panel.
 PARTY_CHANGE_PANELS = (PANEL_PARTY, PANEL_COMBAT, PANEL_LOG)
+#: Where the combat panel shows what Resolve every monster's attack did
+#: (``data-expedition-outcome``, :func:`outcome_answer`).
+RESOLVED_ALL_OUTCOME = "resolve-all"
 #: What goes with one card drawn again after a change that was logged.
 CARD_CHANGE_PANELS = (PANEL_COMBAT, PANEL_LOG)
 DAYS_CHANGE_PANELS = (PANEL_DAYS, PANEL_LOG)
@@ -264,9 +268,7 @@ class ExpeditionPartyPickerView(ExpeditionAccessMixin, View):
         )
 
 
-def dashboard_context(
-    request: HttpRequest, expedition: Expedition, *, error: str = ""
-) -> dict[str, Any]:
+def dashboard_context(request: HttpRequest, expedition: Expedition) -> dict[str, Any]:
     """Everything the dashboard and its panels render, read fresh.
 
     Reads only: nothing is locked and nothing is written.
@@ -274,8 +276,6 @@ def dashboard_context(
     Args:
         request: The request, for who is looking.
         expedition: The expedition.
-        error: A refusal to show in the party panel, where a form post that
-            was refused lands back on the page.
 
     Returns:
         The context every dashboard template and panel partial reads.
@@ -284,7 +284,6 @@ def dashboard_context(
     said = words().dashboard
     context: dict[str, Any] = {
         "expedition": expedition,
-        "panel_error": error,
         # With no party left: an expedition under way is asked for another,
         # and one that has ended is only told.
         "no_party_notice": (
@@ -317,6 +316,7 @@ def dashboard_context(
         "encounters_words": words().encounters_panel,
         "monsters_words": words().monsters_panel,
         "combat_words": words().combat_panel,
+        "resolved_all_outcome": RESOLVED_ALL_OUTCOME,
         "refusal_words": words().refusals,
         # Seats every fighter and reads every pairing: only when drawn.
         "combat": functools.partial(combat_table, expedition),
@@ -469,8 +469,36 @@ def said_answer(
         said: What the page's live status says; ``""`` to say nothing.
         names: The panels to draw, each a key of :data:`PANEL_TEMPLATES`.
     """
+    return outcome_answer(request, pk, said, names, {})
+
+
+def outcome_answer(
+    request: HttpRequest,
+    pk: int,
+    said: str,
+    names: tuple[str, ...],
+    outcomes: dict[str, str],
+) -> JsonResponse:
+    """As :func:`said_answer`, with lines the page shows as well as says.
+
+    Each outcome is written into the element the panels drawn name for it
+    (``data-expedition-outcome``), where it stays until its own button puts
+    it away or its panel is drawn again, as a refusal does.
+
+    Args:
+        request: The request, for who is looking.
+        pk: The expedition's primary key.
+        said: What the page's live status says; ``""`` to say nothing.
+        names: The panels to draw, each a key of :data:`PANEL_TEMPLATES`.
+        outcomes: The lines to show, by the name of the element each goes in.
+    """
     return JsonResponse(
-        {"success": True, "said": said, "panels": _panels(request, pk, names)}
+        {
+            "success": True,
+            "said": said,
+            "panels": _panels(request, pk, names),
+            "outcomes": outcomes,
+        }
     )
 
 
@@ -598,6 +626,14 @@ def party_add(request: HttpRequest, pk: int) -> HttpResponseBase:
     event = services.add_member(
         pk, request.user, _character_id(data.get("character_id"))
     )
+    return panels_answer(request, pk, event, PARTY_CHANGE_PANELS)
+
+
+@game_master_endpoint
+def party_create_character(request: HttpRequest, pk: int) -> HttpResponseBase:
+    """Make a character at random and put it in the expedition's party, in
+    one press (:func:`expeditions.new_character.create_character`)."""
+    event = create_character(pk, request.user)
     return panels_answer(request, pk, event, PARTY_CHANGE_PANELS)
 
 
@@ -842,33 +878,3 @@ def party_choose(request: HttpRequest, pk: int) -> HttpResponseBase:
     except services.ExpeditionRefusal:
         pass
     return redirect("expeditions:dashboard", pk=pk)
-
-
-@require_POST
-@game_master_page
-def party_add_return(request: HttpRequest, pk: int) -> HttpResponseBase:
-    """Add a character just made to the party, on the way back (a form post).
-
-    Where the way back from a new character's sheet lands
-    (:mod:`expeditions.return_links`). The character joins through
-    :func:`expeditions.services.add_member`, the panel's own Add, so the same
-    gate and the same rule decide. A refusal lands on the dashboard too,
-    which says why in the party panel.
-    """
-    expedition = get_object_or_404(
-        Expedition.objects.select_related("party"), pk=pk, is_deleted=False
-    )
-    refusal, status = "", 400
-    try:
-        services.add_member(
-            pk, request.user, _character_id(request.POST.get("character_id"))
-        )
-    except services.ExpeditionRefusal as refused:
-        refusal = str(refused)
-    except Character.DoesNotExist:
-        refusal, status = words().refusals.not_found, 404
-    if not refusal:
-        return redirect("expeditions:dashboard", pk=pk)
-    context = dashboard_context(request, expedition, error=refusal)
-    context["breadcrumb"] = trail(_list_step(), step(expedition.name))
-    return render(request, DASHBOARD_TEMPLATE, context, status=status)

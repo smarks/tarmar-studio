@@ -72,6 +72,11 @@ if (typeof module !== 'undefined' && module.exports) {
   const ERROR = '[data-expedition-error]';
   const ERROR_TEXT = '[data-expedition-error-text]';
   const ERROR_DISMISS = '[data-expedition-error-dismiss]';
+  /** Where a press's outcome is shown, by the name the answer gives it. */
+  const OUTCOME_ATTRIBUTE = 'data-expedition-outcome';
+  const OUTCOME = `[${OUTCOME_ATTRIBUTE}]`;
+  const OUTCOME_TEXT = '[data-expedition-outcome-text]';
+  const OUTCOME_DISMISS = '[data-expedition-outcome-dismiss]';
   const STATUS = '[data-expedition-status]';
   const DETAILS = 'details[data-expedition-details]';
   /** A card a panel lists: a party member's, or a monster's. Its value
@@ -150,6 +155,8 @@ if (typeof module !== 'undefined' && module.exports) {
   /**
    * Write a refusal where the control that was refused is, and bring it into
    * view. It stays until its button puts it away or its panel is drawn again.
+   * What an earlier press of the panel did is put away, so the refusal is not
+   * read beside an outcome it has overtaken.
    * @param {Element} control - The form or button the refusal answers.
    * @param {string} message
    */
@@ -159,6 +166,8 @@ if (typeof module !== 'undefined' && module.exports) {
     const text = element.querySelector(ERROR_TEXT) || element;
     text.textContent = message;
     element.hidden = false;
+    const panel = element.closest(PANEL);
+    if (panel) panel.querySelectorAll(OUTCOME).forEach(hideOutcome);
     if (element.scrollIntoView) element.scrollIntoView({ block: 'nearest' });
   }
 
@@ -174,6 +183,44 @@ if (typeof module !== 'undefined' && module.exports) {
     element.hidden = true;
     const scope = element.closest(ERROR_SCOPE);
     const next = scope ? firstFocusable(scope) : null;
+    if (next) next.focus();
+  }
+
+  /**
+   * Show what a press did, each line in the element its name names, where
+   * it stays until its button puts it away or its panel is drawn again.
+   * @param {HTMLElement} page
+   * @param {Object<string, string>} [outcomes] - Lines by element name.
+   */
+  function showOutcomes(page, outcomes) {
+    Object.entries(outcomes || {}).forEach(([name, line]) => {
+      const element = Array.from(page.querySelectorAll(OUTCOME))
+        .find((candidate) => candidate.getAttribute(OUTCOME_ATTRIBUTE) === name);
+      if (!element) return;
+      element.querySelector(OUTCOME_TEXT).textContent = line;
+      element.hidden = false;
+    });
+  }
+
+  /**
+   * Hide an outcome and empty it.
+   * @param {Element} element - A ``data-expedition-outcome`` element.
+   */
+  function hideOutcome(element) {
+    element.querySelector(OUTCOME_TEXT).textContent = '';
+    element.hidden = true;
+  }
+
+  /**
+   * Put an outcome away, and leave the focus on the panel's first control.
+   * @param {Element} button - The outcome's own dismiss button.
+   */
+  function dismissOutcome(button) {
+    const element = button.closest(OUTCOME);
+    if (!element) return;
+    hideOutcome(element);
+    const panel = element.closest(PANEL);
+    const next = panel ? firstFocusable(panel) : null;
     if (next) next.focus();
   }
 
@@ -298,8 +345,9 @@ if (typeof module !== 'undefined' && module.exports) {
    * on one card when another member is removed) is put back afterwards.
    *
    * @param {{panels?: Object<string, string>, cards?: Object<string, string>,
-   *     said?: string}} answer - Markup by panel name and by card name, and
-   *     the line the change wrote.
+   *     said?: string, outcomes?: Object<string, string>}} answer - Markup by
+   *     panel name and by card name, the line the change wrote, and lines to
+   *     show by the name of the element each goes in.
    * @param {HTMLFormElement} [sent] - The form whose answer this is.
    */
   function paint(answer, sent) {
@@ -340,6 +388,7 @@ if (typeof module !== 'undefined' && module.exports) {
     restoreFocus(page, before);
     markPicked(page);
     drawArrows(page);
+    showOutcomes(page, answer.outcomes);
     say(page, answer.said);
   }
 
@@ -854,6 +903,11 @@ if (typeof module !== 'undefined' && module.exports) {
         openSheet(sheet);
         return;
       }
+      const putAway = target.closest(OUTCOME_DISMISS);
+      if (putAway) {
+        dismissOutcome(putAway);
+        return;
+      }
       const dismiss = target.closest(ERROR_DISMISS);
       if (dismiss) {
         dismissError(dismiss);
@@ -871,7 +925,7 @@ if (typeof module !== 'undefined' && module.exports) {
 
   const api = {
     init, submitAction, chooseParty, paint, paintPanels, openSheet, closeSheet, bodyOf, showError,
-    dismissError, onDocumentKeydown, onFieldSaved, fieldBody, paintName,
+    dismissError, showOutcomes, dismissOutcome, onDocumentKeydown, onFieldSaved, fieldBody, paintName,
     pick, pair, endDrag, drawArrows, arrowGeometry, arrowHeadPath, edgePoint,
   };
   if (typeof module !== 'undefined' && module.exports) {

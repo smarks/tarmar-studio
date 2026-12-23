@@ -24,7 +24,8 @@ from django.urls import reverse
 from .figures import BODY_POOL, FATIGUE_POOL, validate_stats
 
 #: What an event is, by the key of its line in ``config/expeditions.toml``'s
-#: ``[log]`` table, so a kind and its sentence are named once.
+#: ``[log]`` table (or the table :data:`KIND_SENTENCE_TABLES` names), so a
+#: kind and its sentence are named once.
 KIND_STARTED = "started"
 KIND_ENDED = "ended"
 KIND_MEMBER_ADDED = "member_added"
@@ -53,6 +54,9 @@ KIND_ACTION = "action"
 KIND_FIGHT_CLOSED = "fight_closed"
 KIND_COMBAT_ENDED = "combat_ended"
 KIND_UNDONE = "undone"
+#: A character made at random by the party panel's "Create a character" and
+#: put in the party (Spencer, 2026-12-23).
+KIND_CHARACTER_CREATED = "character_created"
 
 EVENT_KINDS: tuple[str, ...] = (
     KIND_STARTED,
@@ -83,14 +87,21 @@ EVENT_KINDS: tuple[str, ...] = (
     KIND_FIGHT_CLOSED,
     KIND_COMBAT_ENDED,
     KIND_UNDONE,
+    KIND_CHARACTER_CREATED,
 )
+
+#: The kinds whose sentence is kept with the rest of its feature's words, in
+#: a table of its own under the kind's name, and not in ``[log]``: the
+#: wording file's table for each, by kind.
+KIND_SENTENCE_TABLES: dict[str, str] = {KIND_CHARACTER_CREATED: "create_character"}
 
 #: The kinds a later undo may hand back, each with a payload that says what
 #: to put back: a pool set (a member's or a monster's), a figure varied, a
 #: stat block refined and a person's table roll hold what was there before
 #: and after; a change to the day count holds the count before and after;
 #: figures generated, by an encounter's roll or by hand, beasts or people,
-#: name the encounter they stand in.
+#: name the encounter they stand in; a character made at random for the party
+#: names the character.
 #:
 #: The rest are not undone here. A survival save, a death and a revive: a
 #: roll stands, and only an explicit revive reverses a death (Spencer's
@@ -126,6 +137,7 @@ UNDOABLE_KINDS = frozenset(
         KIND_PERSON_TABLES_ROLLED,
         KIND_ACTION,
         KIND_SURVIVAL_SAVE,
+        KIND_CHARACTER_CREATED,
     }
 )
 

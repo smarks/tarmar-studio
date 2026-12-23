@@ -1410,6 +1410,90 @@ describe('the combat panel', () => {
     });
 });
 
+describe('what a press did', () => {
+    const RESOLVE_ALL_URL = '/tarmar/gm/expeditions/4/combat/resolve-all/';
+    /** The combat panel with Resolve every monster's attack and the place
+     *  under it where what a press did is shown, hidden as the server draws it. */
+    const withOutcome = () => `${combatPanel()}
+        <form method="post" action="${RESOLVE_ALL_URL}" data-expedition-action>
+            <button type="submit" id="expedition-resolve-all" data-focus-key="resolve-all">Resolve every monster's attack</button>
+        </form>
+        <div class="expedition-outcome" data-expedition-outcome="resolve-all" hidden>
+            <p data-expedition-outcome-text></p>
+            <button type="button" data-expedition-outcome-dismiss aria-label="Dismiss">x</button>
+        </div>`;
+    const outcome = () => document.querySelector('[data-expedition-outcome="resolve-all"]');
+    const answered = (outcomes, said = '2 resolved') => jsonResponse(
+        { success: true, said, panels: { combat: withOutcome() }, outcomes },
+    );
+
+    test('is shown under its control, as well as said, and stays', async () => {
+        loadPage(undefined, { combat: withOutcome() });
+        expect(outcome().hidden).toBe(true);
+        global.fetch.mockReturnValue(answered({ 'resolve-all': '2 resolved' }));
+
+        await submit(RESOLVE_ALL_URL);
+        await flush();
+
+        expect(outcome().hidden).toBe(false);
+        expect(outcome().textContent).toContain('2 resolved');
+        expect(statusText()).toBe('2 resolved');
+    });
+
+    test('is put away by its own button, and the focus stays in the panel', async () => {
+        loadPage(undefined, { combat: withOutcome() });
+        global.fetch.mockReturnValue(answered({ 'resolve-all': '2 resolved' }));
+        await submit(RESOLVE_ALL_URL);
+
+        outcome().querySelector('[data-expedition-outcome-dismiss]').click();
+
+        expect(outcome().hidden).toBe(true);
+        expect(outcome().querySelector('[data-expedition-outcome-text]').textContent).toBe('');
+        expect(document.activeElement.closest('[data-expedition-panel="combat"]')).not.toBeNull();
+    });
+
+    test('is gone once its panel is drawn again by another change', async () => {
+        loadPage(undefined, { combat: withOutcome() });
+        global.fetch.mockReturnValueOnce(answered({ 'resolve-all': '2 resolved' }));
+        await submit(RESOLVE_ALL_URL);
+        global.fetch.mockReturnValue(answered(undefined, ''));
+
+        await submit(RESOLVE_ALL_URL);
+
+        expect(outcome().hidden).toBe(true);
+    });
+
+    test('is put away when a later press of the panel is refused', async () => {
+        loadPage(undefined, { combat: withOutcome() });
+        global.fetch.mockReturnValueOnce(answered({ 'resolve-all': '3 resolved' }));
+        await submit(RESOLVE_ALL_URL);
+        expect(outcome().hidden).toBe(false);
+        global.fetch.mockReturnValue(jsonResponse(
+            { error: 'Nothing to resolve' }, { ok: false, status: 400, statusText: 'Bad Request' },
+        ));
+
+        await submit(RESOLVE_ALL_URL);
+        await flush();
+
+        const combat = document.querySelector('[data-expedition-panel="combat"]');
+        expect(refusalIn(combat)).toBe('Nothing to resolve');
+        expect(outcome().hidden).toBe(true);
+        expect(outcome().textContent).not.toContain('3 resolved');
+    });
+
+    test('an outcome with no place on the page shows nothing and stops nothing', async () => {
+        loadPage(undefined, { combat: withOutcome() });
+        global.fetch.mockReturnValue(answered({ elsewhere: 'lost' }, 'said all the same'));
+
+        await submit(RESOLVE_ALL_URL);
+        await flush();
+
+        expect(outcome().hidden).toBe(true);
+        expect(document.body.textContent).not.toContain('lost');
+        expect(statusText()).toBe('said all the same');
+    });
+});
+
 describe('taking a party for an expedition that has none', () => {
     const SENTENCE = 'configured: use {party}? Changes here change {party} itself.';
 

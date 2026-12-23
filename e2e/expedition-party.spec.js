@@ -12,7 +12,7 @@
 
 const {
     test, expect, loginAs, logout, createNamedCharacter, TEST_ADMIN, TEST_USER,
-    untilAnswered, scrollsSideways, searchPicker, POSTS,
+    untilAnswered, scrollsSideways, searchPicker,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { runDjangoShell } = require('./django');
@@ -24,6 +24,7 @@ const {
     addMember, setFatigue, fatigueOf, choosePartyNamed, inTheDatabase,
     deleteExpeditionsNamed,
 } = require('./expedition');
+const { readDjangoJson } = require('./django');
 
 const LOG_ENTRY = '#expedition-log .expedition-log-entry';
 const SEARCH = '#expedition-character-filter';
@@ -306,7 +307,7 @@ for name in ${JSON.stringify(names)}:
         }
     });
 
-    test('an expedition takes an existing party, and a character made from the panel comes back into it', async ({ page }) => {
+    test('an expedition takes an existing party, and one press makes a character for it that Undo takes back after asking', async ({ page }) => {
         test.setTimeout(120000);
         const veteran = uniqueName('E2E Veteran');
         await loginAs(page, TEST_ADMIN);
@@ -321,31 +322,52 @@ for name in ${JSON.stringify(names)}:
         await page.locator('.party-addable-row', { hasText: veteran }).locator('button').click();
         await expect(page.locator('.party-member', { hasText: veteran })).toBeVisible();
 
-        const dashboard = await startExpedition(page, named('E2E Second Outing'), { party: partyName });
+        const outing = named('E2E Second Outing');
+        const dashboard = await startExpedition(page, outing, { party: partyName });
         await expect(page.locator('#expedition-party-line a')).toHaveText(partyName);
         await expect(memberRow(page, veteran)).toBeVisible();
+        await expect(page.locator('.expedition-member')).toHaveCount(1);
 
-        // Create a character: the creator and the new sheet both name the
-        // dashboard as the way back, never the battle setup.
-        await page.click('#expedition-create-character');
-        await page.waitForURL(/\/tarmar\/characters\/create\/\?next=/);
-        await expect(page.locator('#setup-return-link')).toHaveAttribute('href', dashboard);
-        await page.fill('#roll-name', 'E2E Recruit');
-        await page.click('button:has-text("Roll a New Character")');
-        await page.waitForURL(/\/tarmar\/characters\/\d+\/\?next=/);
-        const recruit = uniqueName('E2E Recruit');
-        await page.fill('#id_name', recruit);
-        await untilAnswered(page, POSTS.fieldSave, () => page.locator('#id_name').blur());
-        await expect(page.locator('.name-field')).toHaveClass(/saved/);
+        // One press, and no trip to the creator: the page stays where it is
+        // and a second member's card is drawn, with the line in the log.
+        await untilAnswered(page, EXPEDITION_POSTS.createCharacter, () => page.click('#expedition-create-character'));
+        await expect(page).toHaveURL(new RegExp(`${dashboard}$`));
+        await expect(page.locator('.expedition-member')).toHaveCount(2);
+        const made = readDjangoJson(`
+import json
+from characters.models import Character
+from expeditions.models import ExpeditionEvent
+event = ExpeditionEvent.objects.filter(expedition__name=${JSON.stringify(outing)}, kind="character_created").get()
+character = Character.objects.get(pk=event.payload["character_id"])
+print("MADE " + json.dumps({"id": character.pk, "name": character.name, "owner": character.user.username, "line": event.message}))
+`, 'MADE');
+        expect(made.owner).toBe(TEST_ADMIN.username);
+        await expect(memberRow(page, made.name)).toBeVisible();
+        const newest = page.locator(LOG_ENTRY).first();
+        await expect(newest).toHaveAttribute('data-event-kind', 'character_created');
+        await expect(newest).toContainText(made.line);
+        // On the record: after a reload it is a member like any other.
         await page.reload();
-        await expect(page.locator('#setup-return-link')).toHaveAttribute('href', dashboard);
-        // The way back takes the new character into the party with it.
-        await expect(page.locator('#setup-return-action')).toContainText(recruit);
-        await page.click('#setup-return-action');
-        await page.waitForURL(`**${dashboard}`);
-        await expect(memberRow(page, recruit)).toBeVisible();
+        await expect(memberRow(page, made.name)).toBeVisible();
         await expect(memberRow(page, veteran)).toBeVisible();
-        await expect(page.locator(LOG_ENTRY).first()).toContainText(recruit);
+
+        // Undo asks first, naming the line, and sends nothing until answered.
+        await page.click('#expedition-undo');
+        const question = page.locator('.notice-confirm');
+        await expect(question).toBeVisible();
+        await expect(question).toContainText(made.line);
+        await expect(page.locator('.expedition-member')).toHaveCount(2);
+        await untilAnswered(page, EXPEDITION_POSTS.undo, () => page.click(CONFIRM_YES));
+        await expect(memberRow(page, made.name)).toHaveCount(0);
+        await expect(memberRow(page, veteran)).toBeVisible();
+        await expect(page.locator(LOG_ENTRY).first()).toHaveAttribute('data-event-kind', 'undone');
+        // Nobody had taken it up, so the character is retired with it.
+        const retired = readDjangoJson(`
+import json
+from characters.models import Character
+print("RETIRED " + json.dumps(Character.objects.get(pk=${made.id}).is_deleted))
+`, 'RETIRED');
+        expect(retired).toBe(true);
     });
 
     test('an expedition is deleted and restored, and outlives its party', async ({ page }) => {

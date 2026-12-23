@@ -13,9 +13,17 @@ from typing import Any
 from django.db import IntegrityError, transaction
 from django.db.models import Max
 
-from .models import EVENT_KINDS, UNDOABLE_KINDS, Expedition, ExpeditionEvent
+from .models import (
+    EVENT_KINDS,
+    KIND_SENTENCE_TABLES,
+    UNDOABLE_KINDS,
+    Expedition,
+    ExpeditionEvent,
+)
 from .wording import words
 
+#: The wording file's table of the log's sentences (``ExpeditionsWording.log``).
+LOG_TABLE = "log"
 #: How many of the newest lines the dashboard's log shows.
 LOG_LINES_SHOWN = 50
 
@@ -28,6 +36,14 @@ SEQUENCE_ATTEMPTS = 5
 def last_sequence(expedition: Expedition) -> int:
     """The highest sequence number in the expedition's log; 0 for none."""
     return expedition.events.aggregate(last=Max("sequence"))["last"] or 0
+
+
+def kind_sentence(kind: str) -> str:
+    """The configured sentence a line of ``kind`` is written in: ``[log]``'s
+    of the kind's name, or the one in the table
+    :data:`~expeditions.models.KIND_SENTENCE_TABLES` names for it."""
+    table = KIND_SENTENCE_TABLES.get(kind, LOG_TABLE)
+    return getattr(getattr(words(), table), kind)
 
 
 def record_event(
@@ -43,7 +59,7 @@ def record_event(
     """Write one line to the expedition's log.
 
     The line's words are ``config/expeditions.toml``'s ``[log]`` sentence of
-    the kind's own name, filled with ``fields``.
+    the kind's own name (:func:`kind_sentence`), filled with ``fields``.
 
     The sequence number is the last one plus one. Callers hold the
     expedition's row locked, which keeps two writers apart on a database that
@@ -72,7 +88,7 @@ def record_event(
     """
     if kind not in EVENT_KINDS:
         raise ValueError(f"Unknown event kind: {kind}")
-    message = getattr(words().log, kind).format(**fields)
+    message = kind_sentence(kind).format(**fields)
     refused: IntegrityError | None = None
     for _attempt in range(SEQUENCE_ATTEMPTS):
         try:

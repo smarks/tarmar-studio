@@ -31,7 +31,12 @@ from expeditions.models import (
 )
 from expeditions.seating import DEFENDING, DODGING, PRONE
 from expeditions.undo import offer
-from expeditions.views import CARD_CHANGE_PANELS, PANEL_COMBAT, PANEL_LOG
+from expeditions.views import (
+    CARD_CHANGE_PANELS,
+    PANEL_COMBAT,
+    PANEL_LOG,
+    RESOLVED_ALL_OUTCOME,
+)
 from expeditions.wording import words
 from parties.models import PartyMembership
 
@@ -818,16 +823,73 @@ class ResolvingEndpointsTest(CombatPanelTestCase):
         self.assertEqual(answer["said"], said.resolved_all.format(count=2))
         self.assertEqual(self.expedition.events.filter(kind="action").count(), 2)
 
-    def test_resolve_all_says_how_many_and_none_when_there_are_none(self):
+    def test_resolve_all_shows_how_many_and_which_were_passed_over(self):
         said = words().combat_panel
         response = self.post_json(self.url("resolve_all"), {})
         self.assertEqual(response.status_code, 200)
         answer = response.json()
         self.assertEqual(tuple(answer["panels"]), ACTION_PANELS)
-        self.assertEqual(answer["said"], said.resolved_all.format(count=1))
+        line = said.resolved_all.format(count=1)
+        self.assertEqual(answer["said"], line)
+        # Shown under the button as well as said: the answer names the
+        # element, and the combat panel it draws has that element, hidden
+        # until the page writes the line in.
+        self.assertEqual(answer["outcomes"], {RESOLVED_ALL_OUTCOME: line})
+        self.assertIn(
+            f'data-expedition-outcome="{RESOLVED_ALL_OUTCOME}" hidden',
+            answer["panels"][PANEL_COMBAT],
+        )
+
+        # One resolved and one passed over: both are said.
+        (mate,) = self.stand()
+        combat.pair(
+            self.expedition.pk, self.game_master, figure_ref(mate.pk), self.kael_ref
+        )
+        Seat.objects.filter(figure=self.wolf).update(table_state={PRONE: True})
+        answer = self.post_json(self.url("resolve_all"), {}).json()
+        line = said.resolved_some.format(
+            count=1,
+            passed=said.passed_over.format(
+                attacker=self.wolf.display_name,
+                target="Kael",
+                reason=words().refusals.no_attack_to_resolve.format(
+                    attacker=self.wolf.display_name, target="Kael"
+                ),
+            ),
+        )
+        self.assertEqual(
+            (answer["said"], answer["outcomes"]), (line, {RESOLVED_ALL_OUTCOME: line})
+        )
+
+    def test_resolve_all_that_resolves_nothing_is_refused_saying_why(self):
+        """Spencer's preview, 2026-12-23: the only pairing was a party member
+        against a Gray Wolf, and four presses answered with the same page and
+        said nothing."""
+        said = words().combat_panel
         Pairing.objects.filter(pk=self.at_kael.pk).delete()
-        none = self.post_json(self.url("resolve_all"), {}).json()
-        self.assertEqual(none["said"], said.resolved_none)
+        lines = self.expedition.events.count()
+        response = self.post_json(self.url("resolve_all"), {})
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["error"], said.no_monster_set)
+        self.assertEqual(self.expedition.events.count(), lines)
+
+        # Every monster set against somebody passed over: each is named.
+        combat.pair(self.expedition.pk, self.game_master, self.wolf_ref, self.kael_ref)
+        Seat.objects.filter(figure=self.wolf).update(table_state={PRONE: True})
+        response = self.post_json(self.url("resolve_all"), {})
+        self.assertEqual(response.status_code, 400)
+        reason = words().refusals.no_attack_to_resolve.format(
+            attacker=self.wolf.display_name, target="Kael"
+        )
+        self.assertEqual(
+            response.json()["error"],
+            said.resolved_none.format(
+                passed=said.passed_over.format(
+                    attacker=self.wolf.display_name, target="Kael", reason=reason
+                )
+            ),
+        )
+        self.assertEqual(self.expedition.events.count(), lines)
 
     def test_ending_combat_with_no_fight_at_the_table_changes_and_logs_nothing(self):
         Seat.objects.all().delete()

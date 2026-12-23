@@ -16,6 +16,7 @@ from expeditions.models import (
     EVENT_KINDS,
     KIND_ACTION,
     KIND_BEASTS_ADDED,
+    KIND_CHARACTER_CREATED,
     KIND_COMBAT_ENDED,
     KIND_DAYS,
     KIND_DEATH,
@@ -30,6 +31,7 @@ from expeditions.models import (
     KIND_POOLS,
     KIND_RENAMED,
     KIND_REVIVE,
+    KIND_SENTENCE_TABLES,
     KIND_STARTED,
     KIND_SURVIVAL_SAVE,
     UNDOABLE_KINDS,
@@ -97,9 +99,29 @@ class SequenceTest(ExpeditionTestCase):
 
 
 class WordsAndFlagsTest(ExpeditionTestCase):
-    def test_every_kind_has_its_sentence_in_the_log_table(self):
+    def test_every_kind_has_its_sentence_in_the_log_table_or_its_own(self):
         sentences = set(LogWords.__dataclass_fields__)
-        self.assertLessEqual(set(EVENT_KINDS), sentences)
+        self.assertLessEqual(set(EVENT_KINDS) - set(KIND_SENTENCE_TABLES), sentences)
+        # A kind whose sentence is kept in its own feature's table has it
+        # there, under the kind's name, and not in [log] as well.
+        for kind, table in KIND_SENTENCE_TABLES.items():
+            with self.subTest(kind=kind):
+                self.assertIn(kind, EVENT_KINDS)
+                self.assertNotIn(kind, sentences)
+                self.assertIsInstance(getattr(getattr(words(), table), kind), str)
+
+    @with_fixed_wording
+    def test_a_kind_with_its_own_table_is_written_in_that_table_s_sentence(self):
+        event = record_event(
+            self.expedition,
+            KIND_CHARACTER_CREATED,
+            actor=self.game_master,
+            name="Kael",
+            archetype="archer",
+        )
+        self.assertEqual(
+            event.message, "create_character.character_created archer Kael"
+        )
 
     @with_fixed_wording
     def test_a_line_is_the_kind_s_configured_sentence_filled(self):
@@ -131,6 +153,9 @@ class WordsAndFlagsTest(ExpeditionTestCase):
                 # Slice 9: a survival save that was made, which holds what
                 # it left on the record and what was there before.
                 KIND_SURVIVAL_SAVE,
+                # Slice 8b: a character made at random for the party, which
+                # names the character to take out and retire.
+                KIND_CHARACTER_CREATED,
             },
         )
         # Every sentence's blanks, so one call writes a line of any kind.
@@ -161,6 +186,7 @@ class WordsAndFlagsTest(ExpeditionTestCase):
                 "fatigue_maximum",
                 "body",
                 "body_maximum",
+                "archetype",
             ),
             "x",
         )

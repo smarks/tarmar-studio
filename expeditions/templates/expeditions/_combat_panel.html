@@ -36,6 +36,7 @@ combat_words, party_words and words.
     </form>
     {% endif %}
 </div>
+{% if can_change %}{% include "expeditions/_outcome.html" with outcome_name=resolved_all_outcome %}{% endif %}
 {% if can_change %}
 <p class="expedition-saves-note" id="expedition-combat-note">{{ combat_words.no_dice_note }}</p>
 <p class="expedition-saves-note" id="expedition-pick-help">{{ combat_words.pick_help }}</p>

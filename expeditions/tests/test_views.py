@@ -138,7 +138,7 @@ class GatingTest(ExpeditionTestCase):
                 "list",
                 "dashboard",
                 "member_pools",
-                "party_add_return",
+                "expedition_create_character",
                 "days",
                 "update_field",
                 "reopen",
@@ -850,7 +850,8 @@ class DashboardPageTest(ExpeditionTestCase):
         content = main_of(self.page().content.decode())
         self.assertIn("party_panel.nothing_to_add", content)
         self.assertNotIn('id="expedition-character-filter"', content)
-        self.assertIn(reverse("characters:create"), content)
+        # Create a character is there still: one press makes one.
+        self.assertIn(f'action="{self.url("expedition_create_character")}"', content)
 
     def test_the_add_picker_is_gone_with_the_party_or_the_expedition(self):
         services.end_expedition(self.expedition.pk, self.game_master)

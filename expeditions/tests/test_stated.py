@@ -421,7 +421,20 @@ class RefusedAndHeldTest(StatedTestCase):
         with self.assertRaises(ExpeditionRefusal) as refused:
             act(self.expedition.pk, self.game_master, self.wolf_at_kael.pk)
         self.assertEqual(str(refused.exception), words().refusals.dice_held)
-        self.assertEqual(resolve.resolve_all(self.expedition.pk, self.game_master), [])
+        # Resolve every monster's attack resolves nothing, and says why.
+        with self.assertRaises(ExpeditionRefusal) as passed_over:
+            resolve.resolve_all(self.expedition.pk, self.game_master)
+        said = words().combat_panel
+        self.assertEqual(
+            str(passed_over.exception),
+            said.resolved_none.format(
+                passed=said.passed_over.format(
+                    attacker=self.wolf.display_name,
+                    target=self.kael.name,
+                    reason=words().refusals.dice_held,
+                )
+            ),
+        )
         self.assertEqual(self.kinds(), kinds)
 
     def test_dice_held_that_no_longer_fit_are_said_so_and_resolve_nothing(self):
