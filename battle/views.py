@@ -183,6 +183,7 @@ from .wording import (
     WorkingGrantsWords,
     battle_list_lede,
     game_master_name,
+    listed,
     listed_markup,
     name_of,
     words,
@@ -697,6 +698,33 @@ def _catalog_beast_groups() -> list[CatalogBeastGroup]:
     ]
 
 
+#: The id of the line that says the roster is full, which every add button
+#: greyed for it is described by (tarmar-studio #405).
+ROSTER_FULL_ID = "setup-roster-full"
+
+
+def _roster_full_context(total: int) -> dict:
+    """Whether the roster is full, and what the page says while it is.
+
+    The setup page and the shelf's picker body both grey their add buttons
+    once the roster is full (#405): each button is described by one line,
+    the refusal an add would meet with the way out after it, so the reason
+    is on the page and not only in the count.
+
+    Args:
+        total: How many entries the roster holds.
+    """
+    full = total >= MAX_COMBATANTS
+    line = (
+        words().battle_setup.roster_full.format(
+            full=refusal_words().services.muster_full.format(most=MAX_COMBATANTS)
+        )
+        if full
+        else ""
+    )
+    return {"muster_full": full, "roster_full": line, "roster_full_id": ROSTER_FULL_ID}
+
+
 def _setup_context(
     request,
     draft: BattleDraft,
@@ -788,7 +816,7 @@ def _setup_context(
         # The two text inputs' maxlength, the server's own (issue #938).
         "battle_name_max_length": BATTLE_NAME_MAX_LENGTH,
         "team_name_max_length": MAX_TEAM_NAME,
-        "muster_full": total >= MAX_COMBATANTS,
+        **_roster_full_context(total),
         "blockers": blockers,
         "error": error,
         "archetypes": ARCHETYPES,
@@ -999,7 +1027,7 @@ def battle_setup_picker(request, pk, kind: str) -> HttpResponse:
             "draft": draft,
             "setup_words": words().battle_setup,
             "setup_url": reverse("battle:setup", args=[draft.pk]),
-            "muster_full": len(rows) >= MAX_COMBATANTS,
+            **_roster_full_context(len(rows)),
             "user": request.user,
         },
     )
@@ -1939,6 +1967,9 @@ def pending_payload(battle, actor: Actor) -> dict | None:
         "is_you": is_you,
         "candidates": [],
         "magic": None,
+        # Who engages the figure, over its menu (tarmar-studio #360): said
+        # only to whoever sees the menu, and empty when nobody does.
+        "engaged": "",
         # The pool's name for a stage with no caster's payload (#145 review).
         "pool_label": profile.pool_label(),
     }
@@ -1965,12 +1996,20 @@ def pending_payload(battle, actor: Actor) -> dict | None:
         )
         if push_menu.asks_about_a_push(payload["candidates"]):
             # The figure has acted: no cast or craft is open to it, and the
-            # panel asks about the push in words of its own (#385).
+            # panel asks about the push in words of its own (#385), with no
+            # engaged line over a menu that is not the engaged one (the #405
+            # review).
             payload["panel_words"] = asdict(words().push_panel)
         else:
             payload["magic"] = profile.caster_magic(
                 state, seat.pk, payload["candidates"]
             )
+            engagement = profile.engagement(state, seat.pk)
+            if engagement is not None:
+                # The reason the menu was built from, in its own words (#360).
+                payload["engaged"] = getattr(
+                    words().turn_menu, engagement.way_out
+                ).format(names=listed(list(engagement.names)))
     return payload
 
 

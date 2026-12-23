@@ -655,6 +655,11 @@ def _battle_panel_context(
         # the arena's own result (tarmar-studio #366).
         "panel_party": party_pools(battle) if battle is not None else "",
         "battle_live": session is not None and fight_in_progress(session),
+        # What the greyed Fight button says beside it while a fight is on
+        # (tarmar-studio #405): the refusal a second fight meets.
+        "fight_under_way": refusal_words().fight.fight_under_way,
+        # The Battle tab's own mark while it is (the #405 review).
+        "battle_tab_live": refusal_words().fight.tab_live,
         **(
             arena_context(battle, Actor.for_user_or_guest(user, ""))
             if battle is not None
@@ -944,6 +949,15 @@ class GMChatView(BreadcrumbMixin, ActivePageMixin, LoginRequiredMixin, TemplateV
                     # an error page rather than the app's JSON (#94).
                     "fightTimeoutMessage": settings.GM_FIGHT_GATEWAY_TIMEOUT_MESSAGE,
                     "fightErrorPageMessage": settings.GM_FIGHT_ERROR_PAGE_MESSAGE,
+                    # What the tab says while a ruling is on its way (#405).
+                    "rulingSending": refusal_words().fight.ruling_sending,
+                    # The status line while a fight is on its way, the line
+                    # once it is set, and the tab's mark while it is on
+                    # (the #405 review).
+                    "settingTheBoard": refusal_words().fight.setting_the_board,
+                    "askingWhoYouFace": refusal_words().fight.asking_who_you_face,
+                    "boardSet": refusal_words().fight.board_set,
+                    "tabLive": refusal_words().fight.tab_live,
                 },
                 # Everything chat.js needs from Django, in one json_script
                 # block (issue #63). It replaces the last inline <script> on

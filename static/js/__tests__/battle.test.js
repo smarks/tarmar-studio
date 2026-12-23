@@ -357,6 +357,130 @@ describe('your own figures on the board (#399)', () => {
     });
 });
 
+describe('an engaged figure\'s menu says who engages it (tarmar-studio #360)', () => {
+    function draw(pending) {
+        const panel = document.createElement('div');
+        battle.renderTurnPanel(panel, pending, { words: PANEL_WORDS });
+        return panel;
+    }
+
+    const moves = [{ letter: 'n', rules_letter: 'n', name: 'DISENGAGE', score: 1, rationale: 'away' }];
+
+    test('the server\'s line is said over the options, and describes them', () => {
+        const panel = draw({
+            is_you: true, display_name: 'Wren', turn: 2, candidates: moves, magic: null,
+            engaged: 'ENGAGED_LINE',
+        });
+        const line = panel.querySelector('.turn-engaged');
+        expect(line.textContent).toBe('ENGAGED_LINE');
+        // Over the options, under the prompt.
+        expect(line.previousElementSibling.className).toBe('turn-prompt');
+        const options = panel.querySelector('.turn-options');
+        expect(line.compareDocumentPosition(options) & Node.DOCUMENT_POSITION_FOLLOWING)
+            .toBeTruthy();
+        expect(options.getAttribute('aria-describedby')).toBe(line.id);
+    });
+
+    test('a figure nobody engages has no line', () => {
+        const panel = draw({
+            is_you: true, display_name: 'Wren', turn: 2, candidates: moves, magic: null,
+            engaged: '',
+        });
+        expect(panel.querySelector('.turn-engaged')).toBeNull();
+        expect(panel.querySelector('.turn-options').hasAttribute('aria-describedby')).toBe(false);
+    });
+});
+
+describe('a button greyed while its request is out says so (tarmar-studio #405)', () => {
+    let realFetch;
+    beforeEach(() => { realFetch = global.fetch; });
+    afterEach(() => { global.fetch = realFetch; });
+
+    test('"Have the AI choose for them" says the AI is choosing', () => {
+        const panel = document.createElement('div');
+        const pending = {
+            is_you: false, display_name: 'Wren', turn: 2, candidates: [], magic: null,
+        };
+        battle.renderTurnPanel(panel, pending, { words: PANEL_WORDS, isDm: true });
+        const button = panel.querySelector('.turn-ai-choose');
+        expect(button.textContent).toBe('turn_panel.ai_choose');
+        expect(button.disabled).toBe(false);
+        battle.renderTurnPanel(panel, pending, { words: PANEL_WORDS, isDm: true, busy: true });
+        const busy = panel.querySelector('.turn-ai-choose');
+        expect(busy.textContent).toBe('turn_panel.ai_choose_busy');
+        expect(busy.disabled).toBe(true);
+    });
+
+    function page() {
+        document.body.innerHTML = `
+            <strong id="battle-status">Paused</strong>
+            <span id="battle-turn">3</span>
+            <button id="advance-turn" data-url="/advance/">Advance turn</button>
+            <div id="restart-group" data-confirming="false">
+                <button id="restart-battle" data-url="/restart/">Restart</button>
+                <button id="restart-confirm">Restart and clear the log</button>
+                <button id="restart-cancel">Keep the log</button>
+            </div>
+            <div id="battle-roster"></div>
+            <svg id="battle-arena"></svg>
+            <div id="battle-log"></div>
+            <script id="battle-view" type="application/json">${JSON.stringify(sampleState([sampleCombatant()]))}</script>
+            <script id="battle-seats" type="application/json">${JSON.stringify([{ combatant_id: 1, take_seat_url: '/take/' }])}</script>
+            <script id="battle-turn-panel-words" type="application/json">${JSON.stringify(PANEL_WORDS)}</script>
+        `;
+        global.uiNotify = jest.fn();
+        battle.initBattlePage();
+    }
+
+    /** A request held open until ``answer`` settles it. */
+    function heldRequest() {
+        let answer;
+        global.fetch = jest.fn(() => new Promise((resolve) => { answer = resolve; }));
+        return (response) => answer(response);
+    }
+
+    const refused = {
+        ok: false, status: 500, statusText: 'Server Error',
+        json: () => Promise.resolve({ error: 'no' }),
+        text: () => Promise.resolve('{"error": "no"}'),
+        headers: { get: () => 'application/json' },
+    };
+
+    test.each([
+        ['Advance', 'advance-turn', [], 'turn_panel.advancing'],
+        ['Restart\'s confirm', 'restart-confirm', ['restart-battle'], 'turn_panel.restarting'],
+    ])('%s says what it is doing, and says what it did again when it fails', async (_, id, first, busy) => {
+        page();
+        const answer = heldRequest();
+        first.forEach((before) => document.getElementById(before).click());
+        const button = document.getElementById(id);
+        const said = button.textContent;
+        button.click();
+        expect(button.disabled).toBe(true);
+        expect(button.textContent).toBe(busy);
+        answer(refused);
+        await new Promise((resolve) => { setTimeout(resolve, 0); });
+        await new Promise((resolve) => { setTimeout(resolve, 0); });
+        expect(button.textContent).toBe(said);
+        expect(button.disabled).toBe(false);
+    });
+
+    test('a seat hand-off says what it is doing, and its own words again when it fails', async () => {
+        page();
+        const answer = heldRequest();
+        const handOff = document.querySelector('[data-seat-hand-off="take"]');
+        expect(handOff.textContent).toBe(PANEL_WORDS.take_for_owner);
+        handOff.click();
+        expect(handOff.disabled).toBe(true);
+        expect(handOff.textContent).toBe(PANEL_WORDS.taking_over);
+        answer(refused);
+        await new Promise((resolve) => { setTimeout(resolve, 0); });
+        await new Promise((resolve) => { setTimeout(resolve, 0); });
+        expect(handOff.textContent).toBe(PANEL_WORDS.take_for_owner);
+        expect(handOff.disabled).toBe(false);
+    });
+});
+
 describe('what "Take this action" waits for (#401)', () => {
     const needs = (panel) => panel.querySelector('.turn-needs');
 
@@ -1249,6 +1373,8 @@ describe('initBattlePage', () => {
             <script id="battle-status-labels" type="application/json">${JSON.stringify(STATUS_CHOICES)}</script>
             <span id="battle-turn">0</span>
             <button id="advance-turn" data-url="/tarmar/battles/1/advance/"></button>
+            <!-- Advance and Restart say their requests in the panel's words (#405). -->
+            <script id="battle-turn-panel-words" type="application/json">${JSON.stringify(PANEL_WORDS)}</script>
             <div id="battle-roster"></div>
             <svg id="battle-arena"></svg>
             <div id="battle-log"></div>
@@ -1433,7 +1559,7 @@ describe('initBattlePage', () => {
         await new Promise((resolve) => { setTimeout(resolve, 0); });
 
         expect(global.uiNotify).toHaveBeenCalledWith(
-            'Advancing the turn failed (HTTP 500: RuntimeError: state_json missing footprint).'
+            'turn_panel.action_failed turn_panel.advancing HTTP 500: RuntimeError: state_json missing footprint'
         );
         expect(document.getElementById('advance-turn').disabled).toBe(false);
     });
@@ -1762,7 +1888,7 @@ describe('initBattlePage', () => {
         document.getElementById('advance-turn').click();
         await new Promise((resolve) => { setTimeout(resolve, 0); });
 
-        expect(global.uiNotify).toHaveBeenCalledWith('Advancing the turn failed (HTTP 502).');
+        expect(global.uiNotify).toHaveBeenCalledWith('turn_panel.action_failed turn_panel.advancing HTTP 502');
     });
 
     test('an accepted advance with an unreadable body is still reported as a failure', async () => {
@@ -1782,7 +1908,7 @@ describe('initBattlePage', () => {
         await new Promise((resolve) => { setTimeout(resolve, 0); });
 
         expect(global.uiNotify).toHaveBeenCalledWith(
-            'Advancing the turn failed (Unexpected end of JSON input).'
+            'turn_panel.action_failed turn_panel.advancing Unexpected end of JSON input'
         );
         expect(document.getElementById('advance-turn').disabled).toBe(false);
     });
@@ -2212,6 +2338,8 @@ describe('inline rename', () => {
             <strong id="battle-status">Paused</strong>
             <span id="battle-turn">0</span>
             <button id="advance-turn" data-url="/tarmar/battles/1/advance/"></button>
+            <!-- Advance and Restart say their requests in the panel's words (#405). -->
+            <script id="battle-turn-panel-words" type="application/json">${JSON.stringify(PANEL_WORDS)}</script>
             <div id="battle-roster" data-rename-url="/tarmar/battles/1/rename/"></div>
             <svg id="battle-arena"></svg>
             <div id="battle-log"></div>
@@ -2312,6 +2440,8 @@ describe('restart', () => {
             <strong id="battle-status">Paused</strong>
             <span id="battle-turn">3</span>
             <button id="advance-turn" data-url="/tarmar/battles/1/advance/"></button>
+            <!-- Advance and Restart say their requests in the panel's words (#405). -->
+            <script id="battle-turn-panel-words" type="application/json">${JSON.stringify(PANEL_WORDS)}</script>
             <div class="battle-restart-group" id="restart-group" data-confirming="false">
                 <button id="restart-battle" data-url="/tarmar/battles/1/restart/"></button>
                 <button id="restart-confirm"></button>
@@ -2407,7 +2537,7 @@ describe('restart', () => {
         expect(document.querySelector('.turn-group')).not.toBeNull();
         expect(document.getElementById('battle-turn').textContent).toBe('3');
         expect(window.showNotice).toHaveBeenCalledWith(
-            expect.stringContaining('Restarting the battle failed'), 'error'
+            'turn_panel.action_failed turn_panel.restarting HTTP 400: no starting snapshot', 'error'
         );
     });
 
@@ -2953,7 +3083,7 @@ describe('turn panel wiring on the battle page (#250)', () => {
 
         expect(document.getElementById('battle-stale-pools')).toBeNull();
         expect(global.uiNotify).toHaveBeenCalledWith(
-            "Sending the action failed (HTTP 409: Aldwin: the record's pools have changed)."
+            "turn_panel.action_failed turn_panel.sending_action HTTP 409: Aldwin: the record's pools have changed"
         );
     });
 });
@@ -7327,7 +7457,7 @@ describe('the turn panel writes only the server\'s words (#94)', () => {
         skill: 'Arcane', tier_cap: 2, standing: null, workings: [], granted: [], ...extra,
     });
 
-    test('every panel word turns up, and only as the server wrote it', () => {
+    test('every panel word turns up, and only as the server wrote it', async () => {
         const drawn = [
             draw(waitingFor(''), { isDm: true }),
             draw(waitingFor('sam'), {}),
@@ -7446,6 +7576,8 @@ describe('the turn panel writes only the server\'s words (#94)', () => {
         // The board while a spell is aimed, and the bar beneath it (#365).
         const aimed = mountAiming();
         openSpell(aimed.panel, 'Ball');
+        // Where it starts, a step off the board is dimmed and says why (#405).
+        const aimBarAtFirst = seen(aimed.bar);
         aimed.clickHex(0, 1);
         const backToCast = aimed.menuReturn.textContent;
         // What of a half-made cast a changed menu no longer has (#365).
@@ -7472,9 +7604,49 @@ describe('the turn panel writes only the server\'s words (#94)', () => {
         battle.renderTurnPanel(sending, choosing(moves), {
             words: PANEL_WORDS, selectedIndex: 0, busy: true,
         });
+        // So does "Have the AI choose for them" (#405).
+        const aiChoosing = document.createElement('div');
+        battle.renderTurnPanel(aiChoosing, { ...choosing(moves), is_you: false }, {
+            words: PANEL_WORDS, isDm: true, busy: true,
+        });
+        // And Advance and Restart's confirm, while theirs are (#405).
+        const realFetch = global.fetch;
+        global.fetch = jest.fn(() => new Promise(() => {}));
+        document.body.innerHTML = `
+            <strong id="battle-status">Paused</strong>
+            <span id="battle-turn">3</span>
+            <button id="advance-turn" data-url="/advance/">Advance turn</button>
+            <div id="restart-group" data-confirming="false">
+                <button id="restart-battle" data-url="/restart/">Restart</button>
+                <button id="restart-confirm">Restart and clear the log</button>
+                <button id="restart-cancel">Keep the log</button>
+            </div>
+            <div id="battle-roster"></div>
+            <svg id="battle-arena"></svg>
+            <div id="battle-log"></div>
+            <script id="battle-view" type="application/json">${JSON.stringify(sampleState([sampleCombatant()]))}</script>
+            <script id="battle-turn-panel-words" type="application/json">${JSON.stringify(PANEL_WORDS)}</script>
+        `;
+        battle.initBattlePage();
+        document.getElementById('advance-turn').click();
+        document.getElementById('restart-battle').click();
+        document.getElementById('restart-confirm').click();
+        const requestsOut = ['advance-turn', 'restart-confirm']
+            .map((id) => document.getElementById(id).textContent);
+        // A move whose sending fails says so, and what it was doing (the
+        // #405 review).
+        global.uiNotify = jest.fn();
+        const failing = mountWaitingPage(choosing(moves));
+        global.fetch = jest.fn(() => Promise.reject(new Error('offline')));
+        failing.panel.querySelector('.turn-option').click();
+        failing.panel.querySelector('.turn-confirm').click();
+        await new Promise((resolve) => { setTimeout(resolve, 0); });
+        const failedSend = global.uiNotify.mock.calls.map(([notice]) => notice);
+        global.fetch = realFetch;
         const words = [
-            drawn, seen(sending), seen(arena), seen(roster), ...pressing, ...waysBack,
-            seen(aimed.arena), seen(aimed.bar), backToCast, ...lost,
+            drawn, seen(sending), seen(aiChoosing), seen(arena), seen(roster), ...pressing,
+            ...waysBack, seen(aimed.arena), seen(aimed.bar), aimBarAtFirst, backToCast,
+            ...lost, ...requestsOut, ...failedSend,
         ].join('\n');
         Object.keys(PANEL_WORDS).forEach((key) => {
             // Whole keys: "costs" is not found inside "costs_nothing".
@@ -8324,8 +8496,14 @@ describe('aiming a spell (#365, #368)', () => {
         openSpell(panel, 'Ball');
         const step = (name) => Array.from(bar.querySelectorAll('.arena-aim-step'))
             .find((button) => button.getAttribute('aria-label') === `turn_panel.aim_step way ${name}`);
-        // From the foe the aim starts at, with nothing beyond the edge.
+        // From the foe the aim starts at, with nothing beyond the edge: the
+        // dimmed step is described by the line beneath that says why (#405),
+        // and a step that moves the aim is not.
         expect(step('-1,0').getAttribute('aria-disabled')).toBe('true');
+        const closed = bar.querySelector('.arena-aim-closed');
+        expect(closed.textContent).toBe('turn_panel.aim_step_closed');
+        expect(step('-1,0').getAttribute('aria-describedby')).toBe(closed.id);
+        expect(step('1,0').hasAttribute('aria-describedby')).toBe(false);
         step('-1,0').focus();
         step('-1,0').click();
         expect(pressedTargets(panel)).toEqual([]);

@@ -54,6 +54,12 @@ class TurnMenuWords:
 
     the_weapon: str = sentence("weapon")
     bare_hands: str = sentence()
+    #: Over an engaged figure's menu (tarmar-studio #360): who engages it.
+    engaged: str = sentence("names", required=("names",))
+    #: The same, for an engaged figure with no clear hex to step back into,
+    #: and for one that is down, whose menu is getting up.
+    engaged_no_free_hex: str = sentence("names", required=("names",))
+    engaged_down: str = sentence("names", required=("names",))
     with_odds: str = sentence("line", "odds", required=("line", "odds"))
     no_nearer: str = sentence("move", "aimed")
     ends_from: str = sentence("move", "distance", "aimed")
@@ -225,6 +231,7 @@ class TurnPanelWords:
     waiting: str = sentence("name", required=("name",))
     waiting_played: str = sentence("name", "player", required=("name",))
     ai_choose: str = sentence()
+    ai_choose_busy: str = sentence()
     your_move: str = sentence("name", "turn", required=("name",))
     options_group: str = sentence()
     ai_pick: str = sentence()
@@ -263,6 +270,7 @@ class TurnPanelWords:
     aim_hex: str = sentence("at", "strikes", required=("at",))
     aim_figure: str = sentence("name", "hex", "strikes", required=("name",))
     aim_step: str = sentence("direction", required=("direction",))
+    aim_step_closed: str = sentence()
     needs_action: str = sentence()
     needs_spell: str = sentence()
     needs_target: str = sentence()
@@ -319,6 +327,15 @@ class TurnPanelWords:
     give_back: str = sentence()
     taking_over: str = sentence()
     giving_back: str = sentence()
+    #: The Advance button and Restart's confirm while their request is out
+    #: (tarmar-studio #405), and what a failed press was doing.
+    advancing: str = sentence()
+    restarting: str = sentence()
+    #: What a turn's choice being sent is called in its failure, and the
+    #: failure's notice (the #405 review): ``{action}`` one of the doings
+    #: above, ``{detail}`` the HTTP status and the server's error.
+    sending_action: str = sentence()
+    action_failed: str = sentence("action", "detail", required=("action", "detail"))
     free_for_all: str = sentence()
 
 
@@ -941,6 +958,9 @@ class BattleSetupWords:
     march_stage: str = sentence()
     saved_as_you_go: str = sentence()
     roster_empty: str = sentence()
+    #: Over the roster's sources once it is full (tarmar-studio #405):
+    #: ``{full}`` is the refusal an add meets (battle-refusals ``muster_full``).
+    roster_full: str = sentence("full", required=("full",))
     remove_button: str = sentence()
     remove_entry: str = sentence("name", required=("name",))
     disband_button: str = sentence()

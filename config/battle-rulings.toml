@@ -36,6 +36,14 @@ undo_named = "{button}: {line}"
 [turn_menu]
 the_weapon = "the {weapon}"
 bare_hands = "bare hands"
+# Over the menu of a figure that enemies engage, in either profile
+# (tarmar-studio #360), each giving the reason its menu was built from: it
+# may disengage (step away) first; no hex beside it is clear, so its menu has
+# no DISENGAGE; or it is down, and its menu is getting up. {names} are the
+# enemies engaging it, joined with common.and_word.
+engaged = "Engaged by {names}: you must disengage before you can run."
+engaged_no_free_hex = "Engaged by {names}, with no free hex to step back into: you can neither disengage nor run."
+engaged_down = "Engaged by {names} while down: you cannot run until you are on your feet."
 # An attack's line and its chance to hit.
 with_odds = "{line}: {odds}"
 # Why a move stays put: {move} is tarmar_menu.clear_gait, or reach.
@@ -282,6 +290,8 @@ waiting = "Waiting for {name} to choose an action."
 waiting_played = "Waiting for {name} — played by {player} — to choose an action."
 # For whoever runs the battle, while another figure is awaited.
 ai_choose = "Have the AI choose for them"
+# The same button while the AI's choice is on its way (tarmar-studio #405).
+ai_choose_busy = "The AI is choosing"
 your_move = "Your move — {name}, turn {turn}. Pick one action."
 # The options' name to a screen reader.
 options_group = "Action options"
@@ -354,6 +364,9 @@ aim_board = "Aim {spell}: the arrow keys move between hexes, Enter aims, Escape 
 aim_hex = "Aim {at}. {strikes}"
 aim_figure = "Aim at {name}, in {hex}. {strikes}"
 aim_step = "Move the aim 1 hex {direction}"
+# Beneath those buttons while one cannot move the aim, because no hex that way
+# can be aimed at (tarmar-studio #405).
+aim_step_closed = "A dimmed arrow cannot move the aim: no hex that way can be aimed at."
 # Beside "Take this action" while it cannot be pressed (tarmar-studio #401):
 # nothing chosen; the spells open and none chosen; a working whose figure is
 # still to be named; a spell that costs {owed} more mana than the caster has,
@@ -456,6 +469,16 @@ take_for_owner = "Play this figure (owner absent)"
 give_back = "Give the figure back to its owner"
 taking_over = "Taking the figure over"
 giving_back = "Giving the figure back"
+# The Advance button and Restart's confirm while their request is on its way
+# (tarmar-studio #405), as the hand-offs above say theirs; and what a failed
+# press was doing.
+advancing = "Advancing the turn"
+restarting = "Restarting the battle"
+# What sending a turn's choice is called when it fails, and the notice any of
+# these presses leaves when it fails: {action} is what it was doing, {detail}
+# the HTTP status and the server's error.
+sending_action = "Sending the action"
+action_failed = "{action} failed ({detail})."
 # The roster's group, and the setup's, for the entries on no team (#275).
 free_for_all = "Free-for-all"
 
@@ -1246,6 +1269,10 @@ roster_stage = "The roster"
 march_stage = "The march"
 saved_as_you_go = "Saved with the draft as you go."
 roster_empty = "Nobody is on the roster yet. Add fighters, saved characters, beasts, or open places from the left — each appears here as a line."
+# Over the roster's sources once it is full, where every add button is greyed
+# (tarmar-studio #405): {full} is the refusal an add meets
+# (battle-refusals.toml muster_full).
+roster_full = "{full}. Remove an entry from the roster to add another."
 # Taking an entry off the roster (tarmar-studio #336: "Remove", never
 # "Strike", which is an attack): the button, and the question it asks first.
 remove_button = "Remove"

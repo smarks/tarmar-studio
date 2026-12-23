@@ -2,6 +2,7 @@
     "waiting": "turn_panel.waiting {name}",
     "waiting_played": "turn_panel.waiting_played {name} {player}",
     "ai_choose": "turn_panel.ai_choose",
+    "ai_choose_busy": "turn_panel.ai_choose_busy",
     "your_move": "turn_panel.your_move {name} {turn}",
     "options_group": "turn_panel.options_group",
     "ai_pick": "turn_panel.ai_pick",
@@ -40,6 +41,7 @@
     "aim_hex": "turn_panel.aim_hex {at} {strikes}",
     "aim_figure": "turn_panel.aim_figure {hex} {name} {strikes}",
     "aim_step": "turn_panel.aim_step {direction}",
+    "aim_step_closed": "turn_panel.aim_step_closed",
     "needs_action": "turn_panel.needs_action",
     "needs_spell": "turn_panel.needs_spell",
     "needs_target": "turn_panel.needs_target",
@@ -94,5 +96,9 @@
     "give_back": "turn_panel.give_back",
     "taking_over": "turn_panel.taking_over",
     "giving_back": "turn_panel.giving_back",
+    "advancing": "turn_panel.advancing",
+    "restarting": "turn_panel.restarting",
+    "sending_action": "turn_panel.sending_action",
+    "action_failed": "turn_panel.action_failed {action} {detail}",
     "free_for_all": "turn_panel.free_for_all"
 }

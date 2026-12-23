@@ -19,6 +19,12 @@ undo_named = "{button}: {line}"
 [turn_menu]
 the_weapon = "the {weapon}"
 bare_hands = "bare hands"
+# Over the menu of a figure that enemies engage, in either profile
+# (tarmar-studio #360): the menu offers no run until it disengages. {names}
+# are the enemies engaging it, joined with common.and_word.
+engaged = "Engaged by {names}: you must disengage before you can run."
+engaged_no_free_hex = "Engaged by {names}, with no free hex to step back into: you can neither disengage nor run."
+engaged_down = "Engaged by {names} while down: you cannot run until you are on your feet."
 # An attack's line and its chance to hit.
 with_odds = "{line}: {odds}"
 # Why a move stays put: {move} is tarmar_menu.clear_gait, or reach.

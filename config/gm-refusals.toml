@@ -149,6 +149,18 @@ other_players_characters = "The characters in this session belong to other playe
 attach_living_character = "Attach a living character before starting a fight"
 field_full = "The field holds {most} figures and the party fills it"
 no_foes = "No foes to fight"
+# While a ruling made in the Battle tab is on its way: said in the tab's status
+# line, which describes the greyed button meanwhile (tarmar-studio #405).
+ruling_sending = "Sending the ruling"
+# While a fight asked for in the tab is on its way, in the same status line,
+# which describes the greyed Fight controls meanwhile (the #405 review): with
+# foes named, and with none, when the AI-Game Master is asked who they are.
+setting_the_board = "Setting the board…"
+asking_who_you_face = "Asking the {ai_game_master} who you face…"
+# Once it is set, while the board loads. {battle}: the battle's name.
+board_set = "The board is set: {battle}. Loading…"
+# The Battle tab's own mark while a fight is on the board.
+tab_live = "A fight is under way"
 
 [executor]
 # Each of these follows "Not done: <the action>, because" in the chat, so it

@@ -120,27 +120,80 @@ if (typeof module !== 'undefined' && module.exports) {
     return `ruling:${form.action} ${named}`;
   }
 
+  /** The tab's status line, which says what is on its way. */
+  const STATUS_ID = 'gm-panel-battle-status';
+
+  /**
+   * What the status line says while a fight is on its way: set as the fight
+   * is asked for, and said again on a fresh draw of the tab (the #405
+   * review), which a held Fight button is described by.
+   */
+  let fightSending = '';
+
+  /**
+   * Add ``id`` to what describes ``control``, or take it away, leaving every
+   * other id there: a Fight button greyed by a fight on the board and held
+   * by a request on its way is described by both lines (the #405 review).
+   * @param {HTMLElement} control
+   * @param {string} id
+   * @param {boolean} describes
+   */
+  function describedBy(control, id, describes) {
+    const ids = (control.getAttribute('aria-describedby') || '')
+      .split(/\s+/)
+      .filter((each) => each && each !== id);
+    if (describes) ids.push(id);
+    if (ids.length) {
+      control.setAttribute('aria-describedby', ids.join(' '));
+    } else {
+      control.removeAttribute('aria-describedby');
+    }
+  }
+
+  /**
+   * Describe a held control by the status line, or stop doing so once it is
+   * freed. A description something else gave it is left alone.
+   * @param {HTMLElement} control
+   * @param {boolean} held
+   */
+  function tieToStatus(control, held) {
+    describedBy(control, STATUS_ID, held);
+  }
+
   /**
    * Hold every control in the tab whose request is on its way, and free the
-   * rest to the state they were drawn in.
+   * rest to the state they were drawn in. A held control is described by
+   * the status line, which says what is on its way for as long as it is, on
+   * a fresh draw of the tab too (tarmar-studio #405).
    */
   function paintHeld() {
     const fightHeld = root.requestHeld(fightKey());
     FIGHT_CONTROL_IDS.forEach((id) => {
       const control = byId(id);
-      if (control) root.paintHeldControl(control, fightHeld);
+      if (!control) return;
+      root.paintHeldControl(control, fightHeld);
+      tieToStatus(control, fightHeld);
     });
+    let rulingHeld = false;
     root.document.querySelectorAll(RULING_FORMS).forEach((form) => {
       root.submitButtonsOf(form).forEach((button) => {
-        root.paintHeldControl(button, root.requestHeld(rulingKey(form, button)));
+        const held = root.requestHeld(rulingKey(form, button));
+        root.paintHeldControl(button, held);
+        tieToStatus(button, held);
+        rulingHeld = rulingHeld || held;
       });
     });
+    const status = byId(STATUS_ID);
+    const sending = (fightHeld && fightSending) || (rulingHeld && config.rulingSending) || '';
+    if (sending) {
+      show('status', sending);
+    } else if (status && [config.rulingSending, fightSending].includes(status.textContent)) {
+      clear('status');
+    }
   }
 
-  /** What the Fight button says while a fight is on the board. */
-  const FIGHT_UNDER_WAY = 'A fight is already under way';
-  /** What the Battle tab's button says while a fight is on the board. */
-  const TAB_LIVE = 'A fight is under way';
+  /** The line beside the Fight form that says why it is greyed (#405). */
+  const FIGHT_UNDER_WAY_ID = 'gm-fight-under-way';
 
   /**
    * Paint the tab's Fight form, and the tab's own live mark, from whether
@@ -159,19 +212,20 @@ if (typeof module !== 'undefined' && module.exports) {
     if (input) root.setRenderedDisabled(input, live);
     if (button) {
       root.setRenderedDisabled(button, live);
-      if (live) {
-        button.title = FIGHT_UNDER_WAY;
-      } else {
-        button.removeAttribute('title');
-      }
+      // Why it is greyed is said beside it, where a phone shows it, and
+      // describes it while it holds (tarmar-studio #405). A request still
+      // on its way keeps the status line's description beside it.
+      describedBy(button, FIGHT_UNDER_WAY_ID, live);
     }
+    const underWay = byId(FIGHT_UNDER_WAY_ID);
+    if (underWay) underWay.hidden = !live;
     // The tab's own mark, rendered from the same state (the sweep of #868's
     // class): lit while a fight is on, quiet once it ends.
     const tab = byId('gm-panel-tab-battle');
     if (tab) {
       tab.classList.toggle('is-live', live);
       if (live) {
-        tab.title = TAB_LIVE;
+        tab.title = config.tabLive;
       } else {
         tab.removeAttribute('title');
       }
@@ -394,6 +448,9 @@ if (typeof module !== 'undefined' && module.exports) {
       show('error', 'This page has no fight endpoint.');
       return false;
     }
+    // What the status line says while it is on its way, set before the hold
+    // paints the controls, so a fresh draw of the tab says it too.
+    fightSending = foes ? config.settingTheBoard : config.askingWhoYouFace;
     return root.holdRequest(fightKey(), () => sendFight(sessionId, fightUrl, foes), paintHeld);
   }
 
@@ -406,7 +463,7 @@ if (typeof module !== 'undefined' && module.exports) {
    * @returns {Promise<boolean>} true when the fight started.
    */
   async function sendFight(sessionId, fightUrl, foes) {
-    show('status', foes ? 'Setting the board…' : `Asking the ${roleName('ai', 'formal')} who you face…`);
+    show('status', fightSending);
     let response;
     try {
       response = await postWithCsrf(fightUrl, csrfToken(), {
@@ -433,7 +490,7 @@ if (typeof module !== 'undefined' && module.exports) {
       show('error', data.error || response.statusText);
       return false;
     }
-    show('status', `The board is set: ${data.battle_name}. Loading…`);
+    show('status', root.filledWords(config.boardSet, { battle: data.battle_name }));
     // The fight writes its opening lines into the chat, and the board is
     // the session's now: both are shown in place (issue #89). The tab's own
     // form comes back as the server renders it, closed while the fight is on.

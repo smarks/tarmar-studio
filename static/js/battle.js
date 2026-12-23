@@ -3344,6 +3344,9 @@ if (typeof module !== 'undefined' && module.exports) {
         return room;
     }
 
+    /** The id of the line beneath the aim's steps that says why one is dimmed. */
+    const AIM_CLOSED_ID = 'arena-aim-closed';
+
     /**
      * Beneath the board while a spell is aimed (#365), for a screen that has
      * no room for the board and the menu at once and a finger wider than a
@@ -3390,15 +3393,24 @@ if (typeof module !== 'undefined' && module.exports) {
             const next = [fromQ + q, fromR + r];
             const entry = aiming.aim.hexes.find(({ hex }) => sameHex(hex, next));
             // At the board's edge it keeps the keyboard, which it would lose
-            // if it were disabled.
+            // if it were disabled, and is described by the line that says why
+            // it moves nothing (#405).
             if (entry) {
                 button.addEventListener('click', () => onAim(entry));
             } else {
                 button.setAttribute('aria-disabled', 'true');
+                button.setAttribute('aria-describedby', AIM_CLOSED_ID);
             }
             steps.appendChild(button);
         });
         bar.appendChild(steps);
+        if (steps.querySelector('[aria-disabled="true"]')) {
+            const closed = document.createElement('p');
+            closed.className = 'arena-aim-closed';
+            closed.id = AIM_CLOSED_ID;
+            closed.textContent = filledWords(words.aim_step_closed);
+            bar.appendChild(closed);
+        }
         const again = held ? elementByFocusKey(bar, held) : null;
         if (again) { again.focus({ preventScroll: true }); }
     }
@@ -3606,7 +3618,11 @@ if (typeof module !== 'undefined' && module.exports) {
                 aiButton.type = 'button';
                 aiButton.className = 'battle-button battle-button-outline turn-ai-choose';
                 aiButton.dataset.focusKey = 'ai-choose';
-                aiButton.textContent = filledWords(words.ai_choose);
+                // While its choice is on its way it says so, as "Take this
+                // action" does (#401, #405).
+                aiButton.textContent = filledWords(
+                    opts.busy ? words.ai_choose_busy : words.ai_choose
+                );
                 aiButton.disabled = Boolean(opts.busy);
                 aiButton.addEventListener('click', () => {
                     if (opts.onAiChoose) { opts.onAiChoose(); }
@@ -3623,6 +3639,16 @@ if (typeof module !== 'undefined' && module.exports) {
         name.textContent = pending.display_name;
         appendFilledWords(heading, words.your_move, { name, turn: pending.turn });
         panel.appendChild(heading);
+        // Who engages the figure, which is why its menu offers no run
+        // (tarmar-studio #360): the server's line, said over the options and
+        // describing them.
+        if (pending.engaged) {
+            const engaged = document.createElement('p');
+            engaged.className = 'turn-engaged';
+            engaged.id = ENGAGED_ID;
+            engaged.textContent = pending.engaged;
+            panel.appendChild(engaged);
+        }
         // What there is to choose from, and the footer that takes it: where
         // the panel is pinned the first scrolls and the second never does,
         // so "Take this action" is always on the screen (#359).
@@ -3636,6 +3662,7 @@ if (typeof module !== 'undefined' && module.exports) {
         menu.className = 'turn-options';
         menu.setAttribute('role', 'group');
         menu.setAttribute('aria-label', filledWords(words.options_group));
+        if (pending.engaged) { menu.setAttribute('aria-describedby', ENGAGED_ID); }
         const aiPick = topCandidateIndex(pending.candidates);
         const split = splitCastCandidates(pending.candidates, pending.magic);
         const {
@@ -3932,6 +3959,8 @@ if (typeof module !== 'undefined' && module.exports) {
     const CAST_SAID_ID = 'turn-cast-said';
     /** And of the line that says what the choice still waits for (#401). */
     const NEEDS_ID = 'turn-needs';
+    /** And of the line that names who engages the figure (#360). */
+    const ENGAGED_ID = 'turn-engaged';
 
     /** The id of the no-turns notice (battle/_log_empty.html). */
     const LOG_EMPTY_ID = 'battle-log-empty';
@@ -4709,9 +4738,10 @@ if (typeof module !== 'undefined' && module.exports) {
         const pendingScript = byId('battle-pending');
         // The turn panel's own words (#94), the server's, once per page.
         const panelWordsScript = byId('battle-turn-panel-words');
-        if (panel && !panelWordsScript) {
+        if ((panel || button || byId('restart-group')) && !panelWordsScript) {
             // battle/_arena.html renders it beside the panel; a page that
             // lost it would fail at the first word, with no name for why.
+            // Advance and Restart say their requests in its words (#405).
             throw new Error('the turn panel has no #battle-turn-panel-words block (#94)');
         }
         const panelWords = panelWordsScript ? JSON.parse(panelWordsScript.textContent) : null;
@@ -5760,11 +5790,29 @@ if (typeof module !== 'undefined' && module.exports) {
         }
 
         /**
+         * Grey ``button`` while its request is on its way, saying so on it
+         * (#405), as "Take this action" says "Sending your move" (#401).
+         * @param {HTMLButtonElement} button
+         * @param {string} busy - what the button says meanwhile
+         * @returns {function(): void} puts back what the button said
+         */
+        function sayBusy(button, busy) {
+            const said = button.textContent;
+            button.disabled = true;
+            button.textContent = busy;
+            return () => { button.textContent = said; };
+        }
+
+        /**
          * POST an action endpoint and hand the parsed body back, or null
-         * after leaving a persistent notice describing the failure.
+         * after leaving a persistent notice describing the failure, in the
+         * turn panel's ``action_failed`` words (the #405 review).
          * ``action`` names the attempt in that notice ("Advancing the turn").
          */
         async function postAction(url, action, body, onRefused) {
+            const failed = (detail) => uiNotify(
+                filledWords(panelWords.action_failed, { action, detail })
+            );
             try {
                 const { ok, status, data, parseError } = await postJson(url, body);
                 if (!ok && onRefused && onRefused(data, status)) {
@@ -5777,7 +5825,7 @@ if (typeof module !== 'undefined' && module.exports) {
                     const detail = data.error
                         ? `HTTP ${status}: ${data.error}`
                         : `HTTP ${status}`;
-                    uiNotify(`${action} failed (${detail}).`);
+                    failed(detail);
                     return null;
                 }
                 if (parseError) {
@@ -5786,7 +5834,7 @@ if (typeof module !== 'undefined' && module.exports) {
                 }
                 return data;
             } catch (error) {
-                uiNotify(`${action} failed (${error.message}).`);
+                failed(error.message);
                 return null;
             }
         }
@@ -5796,7 +5844,7 @@ if (typeof module !== 'undefined' && module.exports) {
             actionBusy = true;
             renderPanel();
             const data = await postAction(
-                panel.dataset.actUrl, 'Sending the action', body, showStale
+                panel.dataset.actUrl, panelWords.sending_action, body, showStale
             );
             actionBusy = false;
             if (!data) {
@@ -5965,15 +6013,18 @@ if (typeof module !== 'undefined' && module.exports) {
                     goToResult();
                     return;
                 }
-                button.disabled = true;
+                sayBusy(button, panelWords.advancing);
                 refusedAsStale = false;
                 const data = await postAction(
-                    button.dataset.url, 'Advancing the turn', undefined,
+                    button.dataset.url, panelWords.advancing, undefined,
                     (body, status) => {
                         refusedAsStale = showStale(body, status);
                         return refusedAsStale;
                     }
                 );
+                // What it says is the readout's again, which a refusal may
+                // have changed meanwhile (showStale).
+                paintAdvance(advance);
                 if (!data) {
                     button.disabled = refusedAsStale;
                     return;
@@ -5989,11 +6040,12 @@ if (typeof module !== 'undefined' && module.exports) {
             const handOff = event.target.closest
                 && event.target.closest('[data-seat-url]');
             if (!handOff) { return; }
-            handOff.disabled = true;
+            const unsay = sayBusy(handOff, handOff.dataset.seatAction);
             const data = await postAction(
                 handOff.dataset.seatUrl, handOff.dataset.seatAction
             );
             if (!data) {
+                unsay();
                 handOff.disabled = false;
                 return;
             }
@@ -6020,11 +6072,11 @@ if (typeof module !== 'undefined' && module.exports) {
                 restartButton.focus();
             });
             restartConfirm.addEventListener('click', async () => {
-                restartConfirm.disabled = true;
+                const unsay = sayBusy(restartConfirm, panelWords.restarting);
                 const data = await postAction(
-                    restartButton.dataset.url,
-                    'Restarting the battle'
+                    restartButton.dataset.url, panelWords.restarting
                 );
+                unsay();
                 restartConfirm.disabled = false;
                 setConfirming(false);
                 if (!data) { return; }

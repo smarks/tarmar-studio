@@ -206,9 +206,14 @@ test.describe('Battle page — a fight whose records moved under it', () => {
         await expect(page.locator('#advance-turn')).toBeDisabled();
         await expect(page.locator('#advance-turn')).toHaveText(battleWord('control', 'pools_changed'));
         // Rendered as a refusal, not reported as a failed request: a page
-        // that only the poll repaints says "Sending the action failed".
+        // that only the poll repaints says the sending failed, in the
+        // configured notice (the #405 review), whatever the detail.
+        const cut = '\u0000';
+        const sendingFailed = battleWord('turn_panel', 'action_failed', {
+            action: battleWord('turn_panel', 'sending_action'), detail: cut,
+        }).split(cut)[0];
         await expect(page.locator('#notice-region .notice-text', {
-            hasText: 'Sending the action failed',
+            hasText: sendingFailed,
         })).toHaveCount(0);
     });
 

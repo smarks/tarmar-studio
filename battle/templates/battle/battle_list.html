@@ -53,7 +53,7 @@ button, and any drafts still on the DM's desk.
         <form method="post" action="{% url 'battle:setup-create' %}">
             {% csrf_token %}
             <button type="submit" class="battle-button battle-button-outline"
-                    {% if creation_blocker %}disabled{% endif %}>
+                    {% if creation_blocker %}disabled aria-describedby="guest-standing-limit"{% endif %}>
                 New battle
             </button>
         </form>

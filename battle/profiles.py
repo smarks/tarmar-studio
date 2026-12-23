@@ -43,7 +43,7 @@ from typing import Any
 
 from django.db.models import Max
 from hexarena.dice import Dice
-from tarmar_engine import hexes
+from tarmar_engine import actions, combat_math, hexes, movement
 from tarmar_engine.engine import RetreatChooser
 from tarmar_engine.policy import Decision
 from tarmar_engine.profile import TarmarProfile as EngineTarmarProfile
@@ -451,6 +451,45 @@ class BattleProfile:
         payload to read the name from."""
         raise NotImplementedError
 
+    # -- the turn menu ---------------------------------------------------
+    def engagement(self, state, combatant_id: int) -> Engagement | None:
+        """Who engages this figure, and why its menu is the one it is
+        (tarmar-studio #360).
+
+        Read through the engine's own tests, the ones its menu is built from,
+        so the line over the menu never gives a reason the menu disagrees
+        with. A Tarmar figure in hand-to-hand or in a hold has none: its menu
+        is the hand-to-hand table or the hold's, and disengaging is not its
+        way out. A classic one is read as the classic menu reads it.
+
+        Args:
+            state: The board the menu was built on.
+            combatant_id: The figure whose menu it is.
+
+        Returns:
+            The engagement, or ``None`` when the figure is not engaged or its
+            menu is not the engaged one.
+        """
+        raise NotImplementedError
+
+
+#: Why an engaged figure's menu offers no run, each the ``[turn_menu]`` key
+#: of the line the turn panel says over it (tarmar-studio #360): it may step
+#: away first, it has no free hex to step into, or it is down and its menu
+#: is getting up.
+ENGAGED_MAY_DISENGAGE = "engaged"
+ENGAGED_NO_FREE_HEX = "engaged_no_free_hex"
+ENGAGED_DOWN = "engaged_down"
+
+
+@dataclass(frozen=True)
+class Engagement:
+    """An engaged figure's engagers, by name in the board's order, and which
+    of the ``ENGAGED_*`` reasons its menu was built from."""
+
+    names: tuple[str, ...]
+    way_out: str
+
 
 class TarmarProfile(BattleProfile):
     """The six-phase Tarmar profile — every battle this app has ever run."""
@@ -654,6 +693,33 @@ class TarmarProfile(BattleProfile):
 
     def pool_label(self) -> str:
         return words().cast_stage.mana_pool
+
+    def engagement(self, state: BattleState, combatant_id: int) -> Engagement | None:
+        actor = state.by_id(combatant_id)
+        # The facts the engine's menu reads (policy._attack_facts): a hold on
+        # either side, and hand-to-hand with a partner still beside the
+        # figure (never a beast's), each give a menu of their own.
+        if hexes.figure_locked_by_grapple(
+            actor.grappled_by, actor.grappling
+        ) or movement.in_hand_to_hand(state, actor):
+            return None
+        # Footprints and sizes counted as the engine counts them: a 3-6 hex
+        # figure is held only by two one-hex engagers.
+        if not combat_math.is_engaged(state, actor):
+            return None
+        body = set(actor.footprint)
+        names = tuple(
+            enemy.name
+            for enemy in state.enemies_of(actor)
+            if combat_math.engages(enemy) and enemy.front_hexes & body
+        )
+        # A prone figure's engaged menu is STAND UP alone; DISENGAGE is
+        # offered only with a hex clear to step into (tarmar-engine #85).
+        if actor.prone:
+            return Engagement(names, ENGAGED_DOWN)
+        if movement.legal_destinations(state, actor, actions.DISENGAGE_OPTION):
+            return Engagement(names, ENGAGED_MAY_DISENGAGE)
+        return Engagement(names, ENGAGED_NO_FREE_HEX)
 
 
 class ClassicProfile(BattleProfile):
@@ -971,6 +1037,37 @@ class ClassicProfile(BattleProfile):
     def pool_label(self) -> str:
         # ST, the pool that also holds a classic wizard's hit points (#263).
         return words().cast_stage.strength_pool
+
+    def engagement(self, state, combatant_id: int) -> Engagement | None:
+        # Deferred, as caster_magic's builder is: a Tarmar-only battle never
+        # pulls the classic subpackage in.
+        from tarmar_engine.classic.facing import is_engaged_by
+        from tarmar_engine.classic.figure import Posture
+        from tarmar_engine.classic.options import Option
+        from tarmar_engine.classic.policy import menu
+
+        figure = self._figure(state, combatant_id)
+        # The engine's engagement, a giant's two foes included: all the
+        # classic menu reads, a figure in hand-to-hand too (the #405 review;
+        # tarmar-engine #152 asks whether that menu is the right one).
+        if not state.engaged(figure):
+            return None
+        layout = state.arena.layout
+        names = tuple(
+            enemy.name
+            for enemy in state.enemies_of(figure)
+            if is_engaged_by(layout, figure, enemy)
+        )
+        # A figure kneeling or prone gets up before it steps away, and the
+        # menu offers DISENGAGE only with a hex to step into.
+        if figure.posture != Posture.STANDING:
+            return Engagement(names, ENGAGED_DOWN)
+        if any(
+            candidate.letter == Option.DISENGAGE.value
+            for candidate in menu(state, figure)
+        ):
+            return Engagement(names, ENGAGED_MAY_DISENGAGE)
+        return Engagement(names, ENGAGED_NO_FREE_HEX)
 
 
 #: Every profile this app can run, by the name a battle row records.

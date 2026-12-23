@@ -459,7 +459,11 @@ class GuestDeletedBattlesTest(GuestClientMixin):
             f"{escape(cap_sentence())}</p>",
             html=True,
         )
-        self.assertContains(listing, REFUSED_RESTORE.format(id="guest-standing-limit"))
+        # The Restore button and New battle beside it (tarmar-studio #405),
+        # both greyed for the cap the line gives.
+        self.assertContains(
+            listing, REFUSED_RESTORE.format(id="guest-standing-limit"), count=2
+        )
         self.assertNotContains(listing, 'id="guest-restore-limit"')
         self.assertContains(
             detail,
@@ -496,8 +500,10 @@ class GuestDeletedBattlesTest(GuestClientMixin):
             html=True,
         )
         self.assertContains(listing, REFUSED_RESTORE.format(id="guest-restore-limit"))
-        self.assertNotContains(
-            listing, REFUSED_RESTORE.format(id="guest-standing-limit")
+        # Only New battle points at the rate's line (tarmar-studio #405);
+        # no Restore does.
+        self.assertContains(
+            listing, REFUSED_RESTORE.format(id="guest-standing-limit"), count=1
         )
         self.assertContains(detail, REFUSED_RESTORE.format(id="battle-restore-limit"))
 

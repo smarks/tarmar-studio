@@ -16,6 +16,7 @@ from unittest.mock import MagicMock, patch
 import httpx
 from django.conf import settings
 from django.test import SimpleTestCase
+from django.utils.html import escape
 
 from battle import control
 from battle.models import Battle, BattleEvent
@@ -108,6 +109,17 @@ def play_turn(battle: Battle, user) -> Battle:
             as_ai=True,
         )
     return battle
+
+
+#: The line that says why the Fight form is greyed (tarmar-studio #405).
+UNDER_WAY_LINE = '<p class="gm-fight-under-way" id="gm-fight-under-way"'
+#: The same line kept, hidden, while no fight is on.
+UNDER_WAY_HIDDEN = f"{UNDER_WAY_LINE} hidden>"
+
+
+def under_way_said() -> str:
+    """The line shown beside the greyed Fight form, in its configured words."""
+    return f"{UNDER_WAY_LINE}>{escape(refusal_words().fight.fight_under_way)}</p>"
 
 
 class FoeTextTest(SimpleTestCase):
@@ -699,6 +711,10 @@ class ChatPageBattleTabTest(BaseTestCase):
         self.assertTrue(response.context["can_control"])
         self.assertEqual(response.context["battle"], battle)
         self.assertContains(response, "gm-panel-tab-button is-live")
+        # The tab's mark says why, in the configured words (the #405 review).
+        self.assertContains(
+            response, f'title="{escape(refusal_words().fight.tab_live)}">Battle<'
+        )
         self.assertContains(response, f'data-battle-id="{battle.pk}"')
         self.assertContains(response, f'href="/tarmar/battles/{battle.pk}/"')
         self.assertContains(response, 'id="battle-arena"')
@@ -719,8 +735,11 @@ class ChatPageBattleTabTest(BaseTestCase):
         # (#94), in the arena partial's own block.
         self.assertContains(response, 'id="battle-turn-panel-words"')
         self.assertContains(response, "css/battle.css")
-        # The fight form waits while this one is under way.
+        # The fight form waits while this one is under way, and says so
+        # beside it, not in a tooltip (tarmar-studio #405).
         self.assertContains(response, 'id="gm-fight-start" disabled')
+        self.assertContains(response, under_way_said())
+        self.assertContains(response, 'aria-describedby="gm-fight-under-way"')
         view = json.loads(
             response.context["view_json"] and json.dumps(response.context["view_json"])
         )
@@ -742,6 +761,9 @@ class ChatPageBattleTabTest(BaseTestCase):
         self.assertNotContains(response, "is-live")
         self.assertContains(response, 'id="battle-arena"')
         self.assertNotContains(response, 'id="gm-fight-start" disabled')
+        # The line stays on the page for gm-panel-battle.js, hidden (#405).
+        self.assertContains(response, UNDER_WAY_HIDDEN)
+        self.assertNotContains(response, 'aria-describedby="gm-fight-under-way"')
 
     def test_the_tab_alone_is_rendered_for_drawing_it_again(self):
         """gm:battle_panel renders the page's partial, from the page's context (#89).
@@ -768,6 +790,7 @@ class ChatPageBattleTabTest(BaseTestCase):
         # them again when it wires the tab drawn from this.
         self.assertContains(response, 'id="battle-turn-panel-words"')
         self.assertContains(response, 'id="gm-fight-start" disabled')
+        self.assertContains(response, under_way_said())
 
     def test_the_tabs_log_reads_newest_first_and_the_report_does_not(self):
         """One log, one order, on the board's own page and in the tab

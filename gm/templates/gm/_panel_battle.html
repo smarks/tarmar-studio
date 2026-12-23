@@ -29,8 +29,10 @@ data-popout-empty is what the disabled control says instead.
     <form class="gm-panel-picker gm-fight-form" id="gm-fight-form" data-fight-url="{% url 'gm:fight' %}" data-verdict-url="{% url 'gm:fight_verdict' %}" data-live="{% if battle_live %}true{% else %}false{% endif %}">
         <label class="sr-only" for="gm-fight-foes">Foes to fight (optional)</label>
         <input type="text" id="gm-fight-foes" placeholder="Foes, e.g. two gray wolves — or leave blank to ask the {% role_name "ai" "informal" %}" autocomplete="off" {% if battle_live %}disabled{% endif %}>
-        <button type="submit" class="btn btn-sm" id="gm-fight-start" {% if battle_live %}disabled title="A fight is already under way"{% endif %}>Fight</button>
+        <button type="submit" class="btn btn-sm" id="gm-fight-start" {% if battle_live %}disabled aria-describedby="gm-fight-under-way"{% endif %}>Fight</button>
     </form>
+    {# Why Fight is greyed, beside it while a fight is on (tarmar-studio #405); gm-panel-battle.js shows and hides it with the button. #}
+    <p class="gm-fight-under-way" id="gm-fight-under-way"{% if not battle_live %} hidden{% endif %}>{{ fight_under_way }}</p>
     <p class="gm-panel-status" id="gm-panel-battle-status" role="status" hidden></p>
     {% unarmed_notice_for active_session as unarmed %}
     {# Issue #844: who would fight bare-handed, from state -- the attached characters before a fight, the figures during one, repainted from the board's responses by gm-panel-battle.js. It stays while it is true. #}

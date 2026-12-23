@@ -158,6 +158,14 @@ whole flow works before any JavaScript runs.
     </h2>
     <div class="setup-muster">
         <div class="setup-sources">
+            {% comment %}
+            Once the roster is full every add button below is greyed, and
+            each is described by this line, which says why and the way out,
+            where a phone shows it (tarmar-studio #405).
+            {% endcomment %}
+            {% if muster_full %}
+            <p class="setup-roster-full" id="{{ roster_full_id }}">{{ roster_full }}</p>
+            {% endif %}
             <div class="setup-source">
                 {% setup_heading "fighters" %}
                 <p class="setup-source-hint">{{ setup_words.fighters_hint }}</p>
@@ -169,7 +177,7 @@ whole flow works before any JavaScript runs.
                         <input type="hidden" name="archetype" value="{{ archetype }}">
                         <button type="submit"
                                 class="battle-button setup-add-button"
-                                {% if muster_full %}disabled{% endif %}>
+                                {% if muster_full %}disabled aria-describedby="{{ roster_full_id }}"{% endif %}>
                             {{ archetype|title }}
                         </button>
                     </form>
@@ -230,7 +238,7 @@ whole flow works before any JavaScript runs.
                     {% csrf_token %}
                     {% include "_picker.html" with picker=party_picker %}
                     <button type="submit" class="battle-button setup-add-button"
-                            {% if muster_full %}disabled{% endif %}>
+                            {% if muster_full %}disabled aria-describedby="{{ roster_full_id }}"{% endif %}>
                         Import as a team
                     </button>
                 </form>
@@ -289,7 +297,7 @@ whole flow works before any JavaScript runs.
                         </select>
                     </div>
                     <button type="submit" class="battle-button setup-add-button"
-                            {% if muster_full %}disabled{% endif %}>
+                            {% if muster_full %}disabled aria-describedby="{{ roster_full_id }}"{% endif %}>
                         {{ setup_words.add_beast }}
                     </button>
                 </form>
@@ -316,7 +324,7 @@ whole flow works before any JavaScript runs.
                         </select>
                     </div>
                     <button type="submit" class="battle-button setup-add-button"
-                            {% if muster_full %}disabled{% endif %}>
+                            {% if muster_full %}disabled aria-describedby="{{ roster_full_id }}"{% endif %}>
                         {{ setup_words.add_random_beast }}
                     </button>
                 </form>
@@ -329,7 +337,7 @@ whole flow works before any JavaScript runs.
                     {% csrf_token %}
                     <input type="hidden" name="kind" value="{{ kinds.open_seat }}">
                     <button type="submit" class="battle-button setup-add-button"
-                            {% if muster_full %}disabled{% endif %}>
+                            {% if muster_full %}disabled aria-describedby="{{ roster_full_id }}"{% endif %}>
                         {{ setup_words.add_open_place }}
                     </button>
                 </form>
@@ -430,12 +438,12 @@ whole flow works before any JavaScript runs.
         {% csrf_token %}
         <button type="submit"
                 class="battle-button battle-button-primary setup-begin"
-                {% if blockers %}disabled{% endif %}>
+                {% if blockers %}disabled aria-describedby="setup-blockers"{% endif %}>
             Begin the battle
         </button>
     </form>
     {% if blockers %}
-    <ul class="setup-blockers">
+    <ul class="setup-blockers" id="setup-blockers">
         {% for blocker in blockers %}
         <li>{{ blocker }}</li>
         {% endfor %}

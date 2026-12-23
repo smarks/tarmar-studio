@@ -985,6 +985,12 @@ body.gm-panel-resizing, body.gm-panel-resizing-rows { user-select: none; }
     font-size: 0.85rem;
     color: var(--colour-ink-muted);
 }
+/* Why Fight is greyed while a fight is on (tarmar-studio #405): state. */
+.gm-fight-under-way {
+    margin: 0 0 0.75rem;
+    font-size: 0.85rem;
+    color: var(--colour-ink-muted);
+}
 /* Who would fight bare-handed (issue #844): state, not a toast. */
 .gm-panel-unarmed {
     margin: 0 0 0.75rem;

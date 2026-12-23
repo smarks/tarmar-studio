@@ -175,6 +175,11 @@ class FightWords:
     attach_living_character: str = sentence()
     field_full: str = sentence("most")
     no_foes: str = sentence()
+    ruling_sending: str = sentence()
+    setting_the_board: str = sentence()
+    asking_who_you_face: str = sentence()
+    board_set: str = sentence("battle", required=("battle",))
+    tab_live: str = sentence()
 
 
 @dataclass(frozen=True)
