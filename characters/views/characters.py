@@ -1394,9 +1394,7 @@ def delete_character(request, pk):
         if denied is not None:
             return denied
 
-        character.is_deleted = True
-        character.deleted_at = timezone.now()
-        character.save()
+        services.soft_delete(character)
 
         # Audit log when admin/DM deletes another user's character
         _log_character_event(

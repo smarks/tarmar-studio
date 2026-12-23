@@ -830,7 +830,8 @@ def _retire_generated(character_id: int) -> bool:
     Only while it is still what the encounter made: never played, in no
     party, seated in no battle, and standing on no other dashboard.
     Otherwise somebody has taken it up, and it is left alone. A soft delete,
-    as the sheet's own Delete is: it can be restored.
+    the sheet's own (:func:`characters.services.soft_delete`): it can be
+    restored.
 
     Returns:
         Whether the character was deleted.
@@ -848,9 +849,7 @@ def _retire_generated(character_id: int) -> bool:
         or ExpeditionFigure.objects.filter(character=character).exists()
     ):
         return False
-    character.is_deleted = True
-    character.deleted_at = timezone.now()
-    character.save(update_fields=["is_deleted", "deleted_at"])
+    character_services.soft_delete(character)
     return True
 
 

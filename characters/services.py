@@ -34,6 +34,7 @@ from typing import Any
 
 from django.db import transaction
 from django.db.models import Q
+from django.utils import timezone
 from tarmar_engine.engine import SURVIVAL_SAVE_DICE
 
 from accounts.models import User
@@ -3663,6 +3664,30 @@ def revive(
         authorize=authorize,
         dead=DeadCharacterWrite.DEATH_AND_REVIVAL,
     )
+
+
+#: The columns a soft delete sets, and the only ones it saves.
+SOFT_DELETE_FIELDS = ("is_deleted", "deleted_at")
+
+
+def soft_delete(character: Character) -> None:
+    """Soft-delete a character: the one place its soft-delete columns are set.
+
+    The sheet's Delete and the adventure dashboard's removal of a person it
+    generated (tarmar-studio #427) both end here, so "deleted" is one thing:
+    the flag and the time, together. A soft delete can be restored.
+
+    The caller decides who may, and holds the character's row locked inside
+    its own transaction: a deletion is a decision about the row as it now
+    stands. Only the two columns are written, so nothing else on a row read a
+    moment ago is saved back over a newer value.
+
+    Args:
+        character: The character, its row locked by the caller.
+    """
+    character.is_deleted = True
+    character.deleted_at = timezone.now()
+    character.save(update_fields=list(SOFT_DELETE_FIELDS))
 
 
 def mark_dead(

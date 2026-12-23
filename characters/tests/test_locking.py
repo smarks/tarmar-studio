@@ -212,11 +212,13 @@ class LockedCharacterWriteTest(BaseTestCase):
     # ---- delete / restore (issue #162) ----
 
     def test_delete_character_locks_row(self):
-        """delete_character does a full-row save, so it locks like the rest.
+        """delete_character locks the row it decides about, like the rest.
 
-        Without the lock, a concurrent equipment/skill write made under its
-        own row lock could be clobbered by this save's stale snapshot of the
-        other columns.
+        It used to save the whole row, and without the lock a concurrent
+        equipment/skill write made under its own row lock could be clobbered
+        by that save's stale snapshot of the other columns. The save is now
+        ``services.soft_delete``'s, of the two soft-delete columns alone; the
+        lock still holds the row while the right to delete it is checked.
         """
         self.login_as(self.owner)
         response, locked_fetches, outer_depth = self.post_locked(

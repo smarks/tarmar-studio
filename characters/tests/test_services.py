@@ -3,6 +3,8 @@
 from unittest.mock import patch
 
 from django.core.exceptions import PermissionDenied
+from django.urls import reverse
+from django.utils import timezone
 
 from battle.tests.rulings_words import with_fixed_words
 from battle.wording import words as battle_words
@@ -434,3 +436,56 @@ class RecordAndRollAttributesTest(BaseTestCase):
         services.roll_fatigue(
             self.character.pk, once_for_players=True, is_game_master=True
         )
+
+
+class SoftDeleteTest(BaseTestCase):
+    """One function sets a character's soft-delete columns, and every path
+    that deletes one character goes through it (tarmar-studio #427)."""
+
+    def setUp(self):
+        super().setUp()
+        self.owner = self.create_player(username="soft-delete-owner")
+        self.character = create_character(self.owner, name="Soft Delete Wren")
+
+    def test_it_sets_the_flag_and_the_time_together(self):
+        before = timezone.now()
+        services.soft_delete(self.character)
+        stored = Character.objects.get(pk=self.character.pk)
+        self.assertTrue(stored.is_deleted)
+        assert stored.deleted_at is not None
+        self.assertGreaterEqual(stored.deleted_at, before)
+        self.assertLessEqual(stored.deleted_at, timezone.now())
+
+    def test_it_saves_those_two_columns_and_no_other(self):
+        """A row read a moment ago is not saved back over a newer value."""
+        stale = Character.objects.get(pk=self.character.pk)
+        Character.objects.filter(pk=self.character.pk).update(name="Renamed Since")
+        services.soft_delete(stale)
+        stored = Character.objects.get(pk=self.character.pk)
+        self.assertEqual(stored.name, "Renamed Since")
+        self.assertTrue(stored.is_deleted)
+        self.assertEqual(set(services.SOFT_DELETE_FIELDS), {"is_deleted", "deleted_at"})
+
+    def test_the_sheet_s_delete_goes_through_it(self):
+        self.login_as(self.owner)
+        with patch.object(
+            services, "soft_delete", wraps=services.soft_delete
+        ) as deleted:
+            response = self.client.post(
+                reverse("characters:delete", args=[self.character.pk])
+            )
+        self.assertEqual(response.status_code, 302)
+        (call,) = deleted.call_args_list
+        self.assertEqual(call.args[0].pk, self.character.pk)
+        stored = Character.objects.get(pk=self.character.pk)
+        self.assertTrue(stored.is_deleted)
+        self.assertIsNotNone(stored.deleted_at)
+
+    def test_a_refused_delete_does_not_reach_it(self):
+        self.login_as(self.create_player(username="soft-delete-stranger"))
+        with patch.object(
+            services, "soft_delete", wraps=services.soft_delete
+        ) as deleted:
+            self.client.post(reverse("characters:delete", args=[self.character.pk]))
+        deleted.assert_not_called()
+        self.assertFalse(Character.objects.get(pk=self.character.pk).is_deleted)

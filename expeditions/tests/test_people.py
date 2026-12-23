@@ -12,6 +12,7 @@ from unittest import mock
 from django.db import IntegrityError, transaction
 from django.utils.html import escape
 
+from characters import services as character_services
 from characters.models import Character
 from common.rolling import Roller, pinned_dice, roll_payload
 from common.test_helpers import main_of, make_beast
@@ -297,6 +298,31 @@ class PersonFigureTest(PeopleTestCase):
         character = self.character()
         self.assertTrue(character.is_deleted)
         self.assertIsNotNone(character.deleted_at)
+
+    def test_their_character_is_deleted_by_the_sheet_s_own_soft_delete(self):
+        """One function sets a character's soft-delete columns
+        (``characters.services.soft_delete``), and the dashboard's removal
+        goes through it, as the sheet's Delete does."""
+        with mock.patch.object(
+            character_services, "soft_delete", wraps=character_services.soft_delete
+        ) as deleted:
+            encounters.remove_figure(
+                self.expedition.pk, self.game_master, self.person.pk
+            )
+        (call,) = deleted.call_args_list
+        self.assertEqual(call.args[0].pk, self.person.character_id)
+        self.assertTrue(self.character().is_deleted)
+
+    def test_a_character_left_alone_does_not_reach_the_soft_delete(self):
+        Character.objects.filter(pk=self.person.character_id).update(is_played=True)
+        with mock.patch.object(
+            character_services, "soft_delete", wraps=character_services.soft_delete
+        ) as deleted:
+            encounters.remove_figure(
+                self.expedition.pk, self.game_master, self.person.pk
+            )
+        deleted.assert_not_called()
+        self.assertFalse(self.character().is_deleted)
 
     def test_a_character_somebody_has_taken_up_is_left_alone(self):
         cases = {
