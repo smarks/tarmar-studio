@@ -165,13 +165,13 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
                 "defending",
                 True,
             ),
-            "next_turn": lambda: combat.next_turn(self.expedition.pk, self.player),
+            "next_turn": lambda: combat.next_turn(self.expedition.pk, self.player, 0),
             "end_combat": lambda: combat.end_combat(self.expedition.pk, self.player),
             "act": lambda: resolve.act(self.expedition.pk, self.player, 1),
             "resolve_all": lambda: resolve.resolve_all(self.expedition.pk, self.player),
-            "undo": lambda: undo.undo(self.expedition.pk, self.player),
+            "undo": lambda: undo.undo(self.expedition.pk, self.player, 1),
             "state_die": lambda: resolve.state_die(
-                self.expedition.pk, self.player, 1, 10
+                self.expedition.pk, self.player, 1, 10, 0
             ),
             "start_over": lambda: combat.start_over(self.expedition.pk, self.player, 1),
         }

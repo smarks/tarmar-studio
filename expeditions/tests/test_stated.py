@@ -43,14 +43,30 @@ class StatedTestCase(ResolveTestCase):
             side_effect=AssertionError("the site's roller was asked for a stated die"),
         )
         never.start()
-        self.addCleanup(never.stop)
+        self.addCleanup(mock.patch.stopall)
+        self.never = never
 
-    def state(self, total: object, pairing: Pairing | None = None, actor=None):
+    def a_person_rolled_here(self, calling: str):
+        """A generated person, whose own numbers the site's roller rolls:
+        stood with the roller let through, which no stated die is."""
+        self.never.stop()
+        try:
+            return self.a_person(calling)
+        finally:
+            self.never.start()
+
+    def state(
+        self, total: object, pairing: Pairing | None = None, actor=None, held=None
+    ):
+        """State a total, as a page just drawn would send it: saying how
+        many dice it shows as held, unless the test names another number."""
+        asked = pairing or self.mine
         return state_die(
             self.expedition.pk,
             actor or self.game_master,
-            (pairing or self.mine).pk,
+            asked.pk,
             total,
+            len(self.held(asked)) if held is None else held,
         )
 
     def held(self, pairing: Pairing | None = None) -> list[int]:
@@ -172,7 +188,12 @@ class TheLinesOfAStatedRollTest(StatedTestCase):
         stated = words().log.stated_faces.format(total=7)
         self.assertEqual(
             resolve._said(self.told("Kael's damage came to 9"), self.dice()),
-            ["Kael attacks", f"Kael's damage came to 9 ({stated})"],
+            [
+                "Kael attacks",
+                words().log.stated_marked.format(
+                    line="Kael's damage came to 9", stated=stated
+                ),
+            ],
         )
 
     def test_a_roll_that_is_not_one_of_the_stated_ones_is_left_as_written(self):
@@ -480,9 +501,124 @@ class RefusedAndHeldTest(StatedTestCase):
             self.state(15, actor=self.player)
         self.assertEqual(self.held(), [])
         with self.assertRaises(Pairing.DoesNotExist):
-            state_die(self.expedition.pk, self.game_master, self.mine.pk + 999, 15)
+            state_die(self.expedition.pk, self.game_master, self.mine.pk + 999, 15, 0)
         with self.assertRaises(Pairing.DoesNotExist):
             combat.start_over(self.expedition.pk, self.game_master, self.mine.pk + 999)
+
+
+class TheRollThePageAskedForTest(StatedTestCase):
+    """A total answers the roll the page asked for, and no other."""
+
+    def test_a_page_drawn_before_a_die_was_stated_states_nothing(self):
+        """A second tab still asks for the attack's d20. The d20 has been
+        stated since: a 3 typed there must not be taken as the damage."""
+        face = self.a_hit()
+        self.state(face)
+        self.assertEqual(self.held(), [face])
+        self.assert_refused(words().refusals.stated_out_of_step, 3, held=0)
+        # The page as it now is asks for the damage, and is answered.
+        self.assertNotIsInstance(self.state(3, held=1), Owed)
+        self.assertEqual(self.held(), [])
+
+    def test_a_page_drawn_before_the_dice_were_started_over_states_nothing(self):
+        face = self.a_hit()
+        self.state(face)
+        combat.start_over(self.expedition.pk, self.game_master, self.mine.pk)
+        # It asked for the damage; the row asks for the attack again.
+        self.assert_refused(words().refusals.stated_out_of_step, 7, held=1)
+        self.assertEqual(self.held(), [])
+
+    def test_how_many_are_held_is_a_number_and_is_never_guessed(self):
+        refusal = words().refusals.stated_out_of_step
+        for held in ("", "0", False, True, 0.5, [0], {}, -1, 1):
+            with self.subTest(held=held):
+                self.assert_refused(refusal, 15, held=held)
+        with self.assertRaises(ExpeditionRefusal) as refused:
+            state_die(self.expedition.pk, self.game_master, self.mine.pk, 15, None)
+        self.assertEqual(str(refused.exception), refusal)
+        self.assertEqual(self.held(), [])
+
+
+class DiceHeldOnARowWithNoNumberTest(StatedTestCase):
+    """Whatever else a row cannot say, dice held for it are shown, with the
+    way to let them go."""
+
+    def test_every_row_that_prices_nothing_still_shows_the_dice_held(self):
+        said = words().combat_panel
+        face = self.a_hit()
+        guard = self.a_person_rolled_here("guard")
+        theirs = combat.pair(
+            self.expedition.pk, self.game_master, self.kael_ref, figure_ref(guard.pk)
+        )
+        their_face = self.a_hit(theirs)
+
+        def kael(**record):
+            Character.objects.filter(pk=self.kael.pk).update(**record)
+
+        def the_wolf(**record):
+            ExpeditionFigure.objects.filter(pk=self.wolf.pk).update(**record)
+
+        def the_guard(**record):
+            Character.objects.filter(pk=guard.character_id).update(**record)
+
+        whole = {"fatigue_damage": 0, "body_damage": 0, "is_alive": True}
+        # Each of the six ways a row comes to price nothing, with what
+        # makes it so and what puts it right again.
+        cases = (
+            (
+                "the attacker cannot be seated",
+                self.mine,
+                face,
+                lambda: kael(is_deleted=True),
+                lambda: kael(is_deleted=False),
+            ),
+            (
+                "the target cannot be seated",
+                theirs,
+                their_face,
+                lambda: the_guard(is_deleted=True),
+                lambda: the_guard(is_deleted=False),
+            ),
+            (
+                "the attacker is dead",
+                self.mine,
+                face,
+                lambda: kael(is_alive=False),
+                lambda: kael(**whole),
+            ),
+            (
+                "the attacker is down",
+                self.mine,
+                face,
+                lambda: kael(fatigue_damage=self.fatigue),
+                lambda: kael(**whole),
+            ),
+            (
+                "the target is dead",
+                theirs,
+                their_face,
+                lambda: the_guard(is_alive=False),
+                lambda: the_guard(is_alive=True),
+            ),
+            (
+                "the target is down",
+                self.mine,
+                face,
+                lambda: the_wolf(body_damage=self.wolf.body_maximum),
+                lambda: the_wolf(body_damage=0),
+            ),
+        )
+        for label, pairing, held, undone_by, put_right in cases:
+            Pairing.objects.filter(pk=pairing.pk).update(stated=[held])
+            undone_by()
+            with self.subTest(label):
+                row = read_exchange(self.fresh(pairing))
+                self.assertEqual((row.line, row.owed), ("", None))
+                self.assertTrue(row.why_not)
+                self.assertEqual(row.stated, (held,))
+            put_right()
+            Pairing.objects.filter(pk=pairing.pk).update(stated=[])
+        self.assertTrue(said.start_over_button)
 
 
 class AMemberSOwnOptionsTest(StatedTestCase):
@@ -519,7 +655,7 @@ class AMemberSOwnOptionsTest(StatedTestCase):
         event = self.state(8)
         assert not isinstance(event, Owed)
         self.assertGreater(sum(self.wolf_s_damage()), 0)
-        line = undo.undo(self.expedition.pk, self.game_master)
+        line = undo.undo(self.expedition.pk, self.game_master, event.sequence)
         self.assertEqual(line.payload[undo.PAYLOAD_UNDONE], event.sequence)
         self.assertEqual(self.wolf_s_damage(), (0, 0))
         # Nothing of the dice is brought back: the row asks for the attack.

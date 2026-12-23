@@ -339,7 +339,7 @@ def _said(told: list[dict[str, Any]], dice: KeptRolls | StatedDice) -> list[str]
             if as_thrown in line:
                 line = line.replace(as_thrown, f"{record.specification}: {stated}", 1)
             else:
-                line = f"{line} ({stated})"
+                line = words().log.stated_marked.format(line=line, stated=stated)
         lines.append(line)
     return lines
 
@@ -465,7 +465,7 @@ def act(
 
 
 def state_die(
-    expedition_id: int, actor: Any, pairing_id: int, total: object
+    expedition_id: int, actor: Any, pairing_id: int, total: object, held: object
 ) -> ExpeditionEvent | Owed:
     """Take one total thrown at the table for a pairing's attack.
 
@@ -486,6 +486,11 @@ def state_die(
         pairing_id: The pairing.
         total: What the dice showed, the dice alone: the engine adds what
             the roll adds.
+        held: How many dice the page that asked was showing as held for
+            the row. A total answers the roll the page asked for, and a page
+            drawn before another die was stated or the dice were started
+            over asks for a different roll than the row now does: a 3 typed
+            for a d20 must not be taken as the damage.
 
     Returns:
         The log line when the action is resolved, else the die now owed.
@@ -493,14 +498,19 @@ def state_die(
     Raises:
         Pairing.DoesNotExist: The expedition has no such pairing.
         ExpeditionRefusal: ``total`` is no whole number, or one the dice the
-            engine asked for cannot show; the dice held no longer fit the
-            figures as they now stand; or any refusal of :func:`_resolve`.
+            engine asked for cannot show; the row holds another number of
+            dice than the page that asked was showing; the dice held no
+            longer fit the figures as they now stand; or any refusal of
+            :func:`_resolve`.
     """
+    refusals = words().refusals
     if isinstance(total, bool) or not isinstance(total, int):
-        raise ExpeditionRefusal(words().refusals.stated_not_a_number)
+        raise ExpeditionRefusal(refusals.stated_not_a_number)
     with locked(expedition_id, actor) as expedition:
         clear_departed(expedition, actor)
         pairing = _pairing(expedition, pairing_id)
+        if isinstance(held, bool) or held != len(pairing.stated):
+            raise ExpeditionRefusal(refusals.stated_out_of_step)
         stated = [*pairing.stated, total]
         dice = StatedDice(stated)
         try:

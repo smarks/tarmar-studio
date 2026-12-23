@@ -105,6 +105,13 @@ class TableTestCase(ExpeditionTestCase):
             )
         return ExpeditionFigure.objects.get(pk=event.payload[PAYLOAD_FIGURES][0])
 
+    def next_turn(self):
+        """Begin the next turn, as a page just drawn would ask for it."""
+        self.expedition.refresh_from_db()
+        return combat.next_turn(
+            self.expedition.pk, self.game_master, self.expedition.turn
+        )
+
     def pairing(self, attacker: Seat, target: Seat, **facts) -> Pairing:
         return Pairing.objects.create(
             expedition=self.expedition, attacker=attacker, target=target, **facts
@@ -1271,7 +1278,7 @@ class ArrangingTheTableTest(TableTestCase):
         self.assertEqual([card.name for card in read.party], ["Kael"])
         self.assertEqual(Pairing.objects.count(), 2)
         # The next change to the table clears her seat and her pairing.
-        combat.next_turn(self.expedition.pk, self.game_master)
+        self.next_turn()
         self.assertEqual(Pairing.objects.count(), 1)
         self.assertFalse(Seat.objects.filter(member=self.mira).exists())
 
@@ -1297,7 +1304,7 @@ class ArrangingTheTableTest(TableTestCase):
             "set_stance": lambda: combat.set_stance(
                 self.expedition.pk, self.game_master, kael, DEFENDING, True
             ),
-            "next_turn": lambda: combat.next_turn(self.expedition.pk, self.game_master),
+            "next_turn": self.next_turn,
             "end_combat": lambda: combat.end_combat(
                 self.expedition.pk, self.game_master
             ),
@@ -1321,7 +1328,7 @@ class ArrangingTheTableTest(TableTestCase):
         read = combat_table(self.expedition)
         self.assertEqual(read.exchanges, ())
         self.assertEqual(read.others, ())
-        combat.next_turn(self.expedition.pk, self.game_master)
+        self.next_turn()
         self.assertEqual(Pairing.objects.count(), 0)
         self.assertFalse(Seat.objects.filter(figure=self.wolf).exists())
 
@@ -1342,7 +1349,7 @@ class ArrangingTheTableTest(TableTestCase):
             lambda: combat.set_stance(
                 self.expedition.pk, self.game_master, kael, DEFENDING, True
             ),
-            lambda: combat.next_turn(self.expedition.pk, self.game_master),
+            self.next_turn,
         ):
             with self.assertRaises(combat.ExpeditionRefusal) as refused:
                 change()
@@ -1472,13 +1479,37 @@ class StanceAndTurnTest(TableTestCase):
         # Refused, the change leaves nothing behind: not even their seat.
         self.assertFalse(Seat.objects.filter(member=unfinished).exists())
 
+    def test_next_is_the_turn_after_the_one_the_page_showed(self):
+        """A page drawn before the turn moved on would begin yet another,
+        and let go of a stance taken in the turn it never showed."""
+        refusals = words().refusals
+        self.next_turn()
+        self.stance(member_ref(self.kael.pk), DEFENDING)
+        kinds_before = self.kinds()
+        for stale in (0, 2, -1, None, "1", True, 1.5, [1]):
+            with (
+                self.subTest(seen=stale),
+                self.assertRaises(combat.ExpeditionRefusal) as refused,
+            ):
+                combat.next_turn(self.expedition.pk, self.game_master, stale)
+            self.assertEqual(
+                str(refused.exception), refusals.turn_moved_on.format(turn=1)
+            )
+        self.expedition.refresh_from_db()
+        self.assertEqual(self.expedition.turn, 1)
+        self.assertEqual(self.state_of(member=self.kael), {DEFENDING: True})
+        self.assertEqual(self.kinds(), kinds_before)
+        combat.next_turn(self.expedition.pk, self.game_master, 1)
+        self.expedition.refresh_from_db()
+        self.assertEqual(self.expedition.turn, 2)
+
     def test_the_next_turn_begins_every_figure_s_turn_the_engine_s_way(self):
         """Defend and Dodge are let go and a figure down stays down, which
         is ``CombatantState.reset_for_turn``: the dashboard lists neither."""
         self.seat(member=self.kael, **{DEFENDING: True, OFF_BALANCE: True})
         self.seat(figure=self.wolf, **{DODGING: True, PRONE: True})
         self.seat(member=self.mira)
-        event = combat.next_turn(self.expedition.pk, self.game_master)
+        event = self.next_turn()
 
         self.expedition.refresh_from_db()
         self.assertEqual(self.expedition.turn, 1)
@@ -1488,7 +1519,7 @@ class StanceAndTurnTest(TableTestCase):
         self.assertEqual(event.kind, combat.KIND_TURN)
         self.assertFalse(event.undoable)
         self.assertEqual(event.message, words().log.turn.format(turn=1))
-        combat.next_turn(self.expedition.pk, self.game_master)
+        self.next_turn()
         self.expedition.refresh_from_db()
         self.assertEqual(self.expedition.turn, 2)
         self.assertEqual(combat_table(self.expedition).turn, 2)

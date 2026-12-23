@@ -9,9 +9,11 @@ arranging the table does not.
 
 from __future__ import annotations
 
+import re
+
 from django.http import HttpRequest, HttpResponseBase
 
-from common.helpers import _parse_json_body, database_integer
+from common.helpers import _parse_json_body
 
 from . import combat, resolve
 from . import undo as undoing
@@ -59,6 +61,27 @@ STANCE = "stance"
 TAKEN = "taken"
 LETTER = "letter"
 TOTAL = "total"
+HELD = "held"
+TURN = "turn"
+SEQUENCE = "sequence"
+
+#: A whole number as a form sends one: a sign and digits, of any length.
+_WHOLE = re.compile(r"[+-]?[0-9]+")
+
+
+def _whole(given: object) -> object:
+    """A whole number off a request's body, however large or small.
+
+    Returns:
+        The integer, for an ``int`` (no ``bool``) or text that writes one;
+        anything else as it came, for the service to refuse in its words.
+        Not held to any range here: the service's refusal says the range.
+    """
+    if isinstance(given, str) and _WHOLE.fullmatch(given.strip()):
+        return int(given.strip())
+    return given
+
+
 #: How a stance's form says a press takes it; anything else lets it go.
 TAKES = "1"
 LETS_GO = "0"
@@ -131,8 +154,11 @@ def stance(request: HttpRequest, pk: int) -> HttpResponseBase:
 
 @game_master_endpoint
 def next_turn(request: HttpRequest, pk: int) -> HttpResponseBase:
-    """Begin the next turn of combat."""
-    event = combat.next_turn(pk, request.user)
+    """Begin the turn after the one the page was showing (``turn``)."""
+    data, error = _parse_json_body(request)
+    if error:
+        return error
+    event = combat.next_turn(pk, request.user, _whole(data.get(TURN)))
     return panels_answer(request, pk, event, HAPPENED_PANELS)
 
 
@@ -157,12 +183,9 @@ def state_die(request: HttpRequest, pk: int, pairing_id: int) -> HttpResponseBas
     data, error = _parse_json_body(request)
     if error:
         return error
-    try:
-        total: object = database_integer(data.get(TOTAL))
-    except ValueError:
-        # Passed on as it came, for the service to refuse in its words.
-        total = None
-    outcome = resolve.state_die(pk, request.user, pairing_id, total)
+    outcome = resolve.state_die(
+        pk, request.user, pairing_id, _whole(data.get(TOTAL)), _whole(data.get(HELD))
+    )
     if isinstance(outcome, Owed):
         return said_answer(
             request,
@@ -212,6 +235,9 @@ def end_combat(request: HttpRequest, pk: int) -> HttpResponseBase:
 
 @game_master_endpoint
 def undo(request: HttpRequest, pk: int) -> HttpResponseBase:
-    """Undo the newest line that can be undone."""
-    event = undoing.undo(pk, request.user)
+    """Undo the line the page said Undo would take back (``sequence``)."""
+    data, error = _parse_json_body(request)
+    if error:
+        return error
+    event = undoing.undo(pk, request.user, _whole(data.get(SEQUENCE)))
     return panels_answer(request, pk, event, UNDO_PANELS)

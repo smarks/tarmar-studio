@@ -20,6 +20,8 @@ log_words.
 <form method="post" action="{% url 'expeditions:undo' expedition.pk %}" class="expedition-undo" data-expedition-action data-expedition-error-scope
       {% if would.question %}data-expedition-confirm="{{ would.question }}" data-expedition-confirm-label="{{ log_words.undo_button }}"{% endif %}>
     {% include "expeditions/_refusal.html" with message="" %}
+    {# The line this page says Undo would take back; if the log has moved on, nothing is undone. #}
+    <input type="hidden" name="sequence" value="{{ would.event.sequence }}">
     <button type="submit" class="button secondary" id="expedition-undo" data-focus-key="undo">{{ log_words.undo_button }}</button>
     <span class="expedition-saves-note" id="expedition-undo-would">{% filled log_words.undo_would line=would.event.message %}</span>
 </form>

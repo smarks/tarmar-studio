@@ -16,6 +16,8 @@ combat_words.
     {% with owed=exchange.owed %}
     <form method="post" action="{% url 'expeditions:state_die' expedition.pk pairing.pk %}" class="expedition-control-form" data-expedition-action
           data-owed-dice="{{ owed.dice }}" data-owed-purpose="{{ owed.purpose }}">
+        {# How many dice this page shows as held: the total typed answers the roll asked for here, and is refused if the row has moved on. #}
+        <input type="hidden" name="held" value="{{ exchange.stated|length }}">
         <label>{% filled combat_words.state_label dice=owed.dice purpose=owed.purpose minimum=owed.minimum maximum=owed.maximum %}
             <input type="number" name="total" min="{{ owed.minimum }}" max="{{ owed.maximum }}" required inputmode="numeric" autocomplete="off" data-focus-key="stated-{{ pairing.pk }}">
         </label>
@@ -27,7 +29,7 @@ combat_words.
     {% endwith %}
     {% endif %}
     {% if exchange.stated %}
-    <form method="post" action="{% url 'expeditions:start_over' expedition.pk pairing.pk %}" data-expedition-action>
+    <form method="post" action="{% url 'expeditions:start_over' expedition.pk pairing.pk %}" class="expedition-control-form" data-expedition-action>
         <button type="submit" class="button secondary" data-focus-key="start-over-{{ pairing.pk }}">{{ combat_words.start_over_button }}</button>
     </form>
     {% endif %}

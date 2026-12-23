@@ -20,7 +20,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from characters.refusal_words import refusal_words
+from characters.rules import DiceRollRules
+from characters.services import CharacterChangeError
+from characters.skill_checks import check_stated_total
 from common.rolling import Roller, RollRecord, parse_dice_specification
 
 from .services import ExpeditionRefusal
@@ -123,8 +125,10 @@ class StatedDice:
             ExpeditionRefusal: The total is one those dice cannot show.
         """
         count, sides, own = parse_dice_specification(specification)
-        dice = f"{count}d{sides}"
-        minimum, maximum = count, count * sides
+        # The dice alone are what is thrown and stated; what the roll adds
+        # is the engine's to add.
+        thrown = DiceRollRules(dice=f"{count}d{sides}")
+        dice, minimum, maximum = thrown.dice, thrown.minimum, thrown.maximum
         if not self._waiting:
             raise DieOwed(
                 Owed(
@@ -138,13 +142,12 @@ class StatedDice:
                 )
             )
         total = self._waiting.pop(0)
-        if not minimum <= total <= maximum:
-            # The sheet's own words for a stated total its dice cannot make.
-            raise ExpeditionRefusal(
-                refusal_words().skill_checks.stated_total_range.format(
-                    dice=dice, minimum=minimum, maximum=maximum
-                )
-            )
+        try:
+            # The sheet's own check, and its words, for a stated total its
+            # dice cannot make.
+            check_stated_total(thrown, total)
+        except CharacterChangeError as refused:
+            raise ExpeditionRefusal(str(refused)) from None
         record = RollRecord(
             purpose=purpose,
             specification=specification.strip().lower(),

@@ -86,6 +86,9 @@ class RefusalWords:
     acts_while_down: str = sentence("name")
     shot_at_the_table: str = sentence()
     stated_not_a_number: str = sentence()
+    stated_out_of_step: str = sentence()
+    turn_moved_on: str = sentence("turn")
+    undo_moved_on: str = sentence("line")
     dice_held: str = sentence()
     facts_locked: str = sentence()
     charge_at_the_table: str = sentence()
@@ -449,6 +452,7 @@ class LogWords:
     action: str = sentence("attacker", "option", "where", "against", "stated")
     action_stated: str = sentence()
     stated_faces: str = sentence("total")
+    stated_marked: str = sentence("line", "stated")
     action_against: str = sentence("target")
 
 

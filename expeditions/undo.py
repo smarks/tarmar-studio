@@ -445,8 +445,16 @@ _UNDO: dict[str, Callable[[Expedition, Any, ExpeditionEvent], list[str]]] = {
 }
 
 
-def undo(expedition_id: int, actor: Any) -> ExpeditionEvent:
+def undo(expedition_id: int, actor: Any, sequence: object) -> ExpeditionEvent:
     """Undo the newest line that can be undone.
+
+    Args:
+        expedition_id: The expedition's primary key.
+        actor: The account making the change.
+        sequence: The number of the line the page that asked said Undo
+            would take back. The page names one line, and for one that
+            stood figures it asks first: a page drawn before the log moved
+            on must not take back some other line it never named.
 
     Returns:
         The undo's own line, naming the line it undid.
@@ -454,7 +462,8 @@ def undo(expedition_id: int, actor: Any) -> ExpeditionEvent:
     Raises:
         ExpeditionRefusal: There is nothing to undo; every line left touches
             a character sealed since (a save, a death, a revive, a fight
-            closed); or a character it would write to is on a live board.
+            closed); the line Undo would take back is no longer the one the
+            page named; or a character it would write to is on a live board.
         SetAside: A character it would write to has died or is gone, or
             what the line left has been changed since by something else.
             Nothing is undone, and the line is set aside so that the next
@@ -466,6 +475,10 @@ def undo(expedition_id: int, actor: Any) -> ExpeditionEvent:
             event, why_not = next_undo(expedition)
             if event is None:
                 raise ExpeditionRefusal(why_not or words().refusals.undo_nothing)
+            if isinstance(sequence, bool) or sequence != event.sequence:
+                raise ExpeditionRefusal(
+                    words().refusals.undo_moved_on.format(line=event.message)
+                )
             trying = event.pk
             lines = _UNDO[event.kind](expedition, actor, event)
             event.undone_at = timezone.now()

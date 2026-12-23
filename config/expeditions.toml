@@ -119,6 +119,15 @@ member_rolls_at_the_table = "{name}'s dice are thrown at the table, not here"
 acts_while_down = "{name} is out of the fight and does nothing"
 # A stated total that is no whole number.
 stated_not_a_number = "State what the dice showed as a whole number"
+# A total sent from a page that shows the row as it no longer is: another
+# die was stated, or the dice were started over, since it was drawn.
+stated_out_of_step = "This row has moved on since the page was drawn, and now asks for a different roll. Nothing was taken. Reload the page and look at the row again."
+# Next turn pressed on a page drawn before the turn moved on. {turn}: the
+# turn it is now.
+turn_moved_on = "It is already turn {turn}: the turn moved on since this page was drawn. No turn was begun. Reload the page."
+# Undo pressed on a page drawn before the log moved on. {line}: the line
+# Undo would take back now.
+undo_moved_on = "The log has moved on since this page was drawn: Undo would now take back “{line}”. Nothing was undone. Reload the page."
 # Resolve, or an option's button, asked for while dice thrown at the table
 # are held for the row.
 dice_held = "Dice stated at the table are held for this row. State the rest, or start over."
@@ -637,6 +646,9 @@ action_stated = ", dice stated at the table"
 # In the rules' own line for a roll, where the dice rolled here would be
 # listed. {total}: what the dice thrown at the table showed.
 stated_faces = "{total} stated at the table"
+# A stated roll's line when the rules' own line lists no faces to replace.
+# {line}: the rules' line. {stated}: the words above.
+stated_marked = "{line} ({stated})"
 
 [return_link]
 # On the character creator and on a new character's sheet, for a Game Master

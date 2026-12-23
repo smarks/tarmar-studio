@@ -21,7 +21,9 @@ from expeditions.models import (
     KIND_ACTION,
     KIND_BEASTS_ADDED,
     KIND_COMBAT_ENDED,
+    KIND_DAYS,
     KIND_FIGHT_CLOSED,
+    KIND_PERSON_TABLES_ROLLED,
     KIND_STARTED,
     KIND_UNDONE,
     UNDOABLE_KINDS,
@@ -69,7 +71,14 @@ class FightTestCase(ResolveTestCase):
         return who.fatigue_damage, who.body_damage
 
     def undo(self):
-        return undo.undo(self.expedition.pk, self.game_master)
+        """Undo, as a page just drawn would ask for it: naming the line
+        it says Undo would take back."""
+        offered, _why = next_undo(self.expedition)
+        return undo.undo(
+            self.expedition.pk,
+            self.game_master,
+            offered.sequence if offered is not None else None,
+        )
 
 
 class ClosingTest(FightTestCase):
@@ -80,7 +89,7 @@ class ClosingTest(FightTestCase):
         assert found is not None
         self.act(A_BLOW)
         self.act(A_BLOW)
-        combat.next_turn(self.expedition.pk, self.game_master)
+        self.next_turn()
         self.assertEqual(self.fight_lines(), [])
 
         event = combat.end_combat(self.expedition.pk, self.game_master)
@@ -121,7 +130,7 @@ class ClosingTest(FightTestCase):
         self.assertEqual(len(self.fight_lines()), 1)
 
     def test_a_turn_counted_with_nobody_seated_is_still_a_fight_to_end(self):
-        combat.next_turn(self.expedition.pk, self.game_master)
+        self.next_turn()
         Seat.objects.all().delete()
         event = combat.end_combat(self.expedition.pk, self.game_master)
         assert event is not None
@@ -224,7 +233,7 @@ class ClosingTest(FightTestCase):
         self.act(A_BLOW)
         self.party.memberships.filter(character=self.kael).delete()
         self.assertEqual(self.fight_lines(), [])
-        combat.next_turn(self.expedition.pk, self.game_master)
+        self.next_turn()
         self.assertEqual(len(self.fight_lines()), 1)
         line = self.expedition.events.get(kind=KIND_FIGHT_CLOSED)
         said = words()
@@ -588,6 +597,79 @@ class PutBackTest(SimpleTestCase):
                 self.assertIsNot(undo._put_back(now, before, after)[0], now)
 
 
+class TheLineThePageNamedTest(FightTestCase):
+    """Undo takes back the line the page said it would, and no other."""
+
+    def test_a_page_drawn_before_the_log_moved_on_undoes_nothing(self):
+        """A second tab still says Undo would take back the wolf's arrival.
+        People have been added since: one press there must not take them
+        back, least of all without the question their line asks first."""
+        the_wolf_s, _why = next_undo(self.expedition)
+        assert the_wolf_s is not None
+        people = encounters.add_people(
+            self.expedition.pk, self.game_master, calling="guard", count=2
+        )
+        kinds_before = self.kinds()
+        figures_before = ExpeditionFigure.objects.count()
+        with self.assertRaises(ExpeditionRefusal) as refused:
+            undo.undo(self.expedition.pk, self.game_master, the_wolf_s.sequence)
+        self.assertEqual(
+            str(refused.exception),
+            words().refusals.undo_moved_on.format(line=people.message),
+        )
+        self.assertNotIsInstance(refused.exception, SetAside)
+        self.assertEqual(self.kinds(), kinds_before)
+        self.assertEqual(ExpeditionFigure.objects.count(), figures_before)
+        people.refresh_from_db()
+        self.assertIsNone(people.undone_at)
+        self.assertTrue(people.undoable)
+        # Named rightly, it is undone.
+        line = undo.undo(self.expedition.pk, self.game_master, people.sequence)
+        self.assertEqual(line.payload[PAYLOAD_UNDONE], people.sequence)
+
+    def test_a_line_that_is_no_number_or_is_missing_undoes_nothing(self):
+        offered, _why = next_undo(self.expedition)
+        assert offered is not None
+        kinds_before = self.kinds()
+        for sequence in (
+            None,
+            "",
+            str(offered.sequence),
+            True,
+            1.5,
+            [offered.sequence],
+        ):
+            with (
+                self.subTest(sequence=sequence),
+                self.assertRaises(ExpeditionRefusal) as refused,
+            ):
+                undo.undo(self.expedition.pk, self.game_master, sequence)
+            self.assertEqual(
+                str(refused.exception),
+                words().refusals.undo_moved_on.format(line=offered.message),
+            )
+        self.assertEqual(self.kinds(), kinds_before)
+
+    def test_true_is_not_the_first_line_s_number(self):
+        """To Python, True is 1. The log's first line is number 1."""
+        ExpeditionEvent.objects.filter(expedition=self.expedition).update(
+            undoable=False
+        )
+        first = self.expedition.events.get(sequence=1)
+        ExpeditionEvent.objects.filter(pk=first.pk).update(
+            kind=KIND_DAYS, undoable=True, payload={"before": 0, "after": 0}
+        )
+        offered, _why = next_undo(self.expedition)
+        assert offered is not None
+        self.assertEqual(offered.sequence, 1)
+        with self.assertRaises(ExpeditionRefusal):
+            undo.undo(self.expedition.pk, self.game_master, True)
+        self.assertEqual(
+            undo.undo(self.expedition.pk, self.game_master, 1).payload[PAYLOAD_UNDONE],
+            1,
+        )
+
+
 class SealedTest(FightTestCase):
     def test_a_fight_closed_seals_its_character_and_nobody_else(self):
         (mate,) = self.stand()
@@ -678,13 +760,12 @@ class UndoEveryKindTest(FightTestCase):
     def test_every_kind_marked_as_one_that_can_be_undone_has_its_undo(self):
         self.assertEqual(set(undo._UNDO), set(UNDOABLE_KINDS))
 
-    def test_undo_asks_first_for_a_line_that_stood_figures_and_for_no_other(self):
-        said = words().log
-        ExpeditionEvent.objects.filter(expedition=self.expedition).update(
-            undoable=False
-        )
-        # One press: a day, a pool set, a monster's pools, a blow.
-        one_press = [
+    def a_line_of_each_kind_that_stood_nothing(self) -> dict[str, ExpeditionEvent]:
+        """One line of every kind Undo takes back in one press, by kind,
+        oldest first."""
+        before = dict(self.wolf.stats)
+        guard = self.a_person("guard")
+        made: list[ExpeditionEvent | None] = [
             services.step_days(self.expedition.pk, self.game_master, 1),
             services.set_member_pools(
                 self.expedition.pk, self.game_master, self.kael.pk, fatigue=3
@@ -693,11 +774,43 @@ class UndoEveryKindTest(FightTestCase):
                 self.expedition.pk, self.game_master, self.wolf.pk, fatigue=5
             ),
             self.act(A_MISS),
+            refine.refine_figure(
+                self.expedition.pk,
+                self.game_master,
+                self.wolf.pk,
+                {WAS: block_mark(before), STOPS: before[STOPS] + 2},
+            ),
+            encounters.vary_figure(self.expedition.pk, self.game_master, self.wolf.pk),
         ]
-        for event in reversed(one_press):
-            with self.subTest(kind=event.kind):
-                self.assertEqual(undo.offer(self.expedition), undo.Offer(event, "", ""))
-                self.undo()
+        if person_tables.person_tables_page() is not None:
+            made.append(
+                person_tables.roll_person_tables(
+                    self.expedition.pk, self.game_master, guard.pk
+                )
+            )
+        return {event.kind: event for event in made if event is not None}
+
+    def test_undo_asks_first_for_a_line_that_stood_figures_and_for_no_other(self):
+        said = words().log
+        lines = self.a_line_of_each_kind_that_stood_nothing()
+        # Every kind Undo knows that stood nothing: one press each. (What
+        # the canon's tables roll for a person needs a canon that has them.)
+        one_press = set(undo._UNDO) - undo.STOOD_FIGURES
+        self.assertLessEqual(set(lines), one_press)
+        self.assertLessEqual(one_press - set(lines), {KIND_PERSON_TABLES_ROLLED})
+        for kind in one_press & set(lines):
+            ExpeditionEvent.objects.filter(expedition=self.expedition).update(
+                undoable=False
+            )
+            ExpeditionEvent.objects.filter(pk=lines[kind].pk).update(undoable=True)
+            with self.subTest(kind=kind):
+                offered = undo.offer(self.expedition)
+                assert offered.event is not None
+                self.assertEqual(offered.event.kind, kind)
+                self.assertEqual((offered.why_not, offered.question), ("", ""))
+        ExpeditionEvent.objects.filter(expedition=self.expedition).update(
+            undoable=False
+        )
 
         # Asked first: each kind that stood figures, naming the line and how
         # many of its figures still stand.
@@ -982,5 +1095,5 @@ class UndoEveryKindTest(FightTestCase):
         self.act(A_BLOW)
         taken = self.damage()
         with self.assertRaises(PermissionDenied):
-            undo.undo(self.expedition.pk, self.player)
+            undo.undo(self.expedition.pk, self.player, 0)
         self.assertEqual(self.damage(), taken)

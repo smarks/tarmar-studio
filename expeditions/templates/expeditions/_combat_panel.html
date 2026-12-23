@@ -23,6 +23,8 @@ combat_words, party_words and words.
     <strong id="expedition-turn" data-turn="{{ table.turn }}">{% filled combat_words.turn turn=table.turn %}</strong>
     {% if can_change %}
     <form method="post" action="{% url 'expeditions:next_turn' expedition.pk %}" data-expedition-action>
+        {# The turn this page shows: "next" is the one after it, and a page drawn before the turn moved on is told so. #}
+        <input type="hidden" name="turn" value="{{ table.turn }}">
         <button type="submit" class="button secondary" id="expedition-next-turn" data-focus-key="next-turn">{{ combat_words.next_turn_button }}</button>
     </form>
     <form method="post" action="{% url 'expeditions:resolve_all' expedition.pk %}" data-expedition-action>

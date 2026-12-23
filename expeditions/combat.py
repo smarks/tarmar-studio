@@ -492,17 +492,32 @@ def set_stance(
         )
 
 
-def next_turn(expedition_id: int, actor: Any) -> ExpeditionEvent:
+def next_turn(expedition_id: int, actor: Any, seen: object) -> ExpeditionEvent:
     """Begin the next turn of combat.
 
     The count goes up by one and every figure's turn begins the engine's
     way (``CombatantState.reset_for_turn``), which lets go of Defend and
     Dodge and leaves a figure that is down where it lies. Nothing is rolled.
 
+    Args:
+        expedition_id: The expedition's primary key.
+        actor: The account making the change.
+        seen: The turn the page that asked was showing. "Next" is the turn
+            after that one: a page drawn before the turn moved on would
+            otherwise begin yet another, and let go of stances taken in the
+            turn it never showed.
+
     Returns:
         The log line, naming the turn begun.
+
+    Raises:
+        ExpeditionRefusal: The turn is no longer the one the page showed.
     """
     with locked(expedition_id, actor) as expedition:
+        if isinstance(seen, bool) or seen != expedition.turn:
+            raise ExpeditionRefusal(
+                words().refusals.turn_moved_on.format(turn=expedition.turn)
+            )
         clear_departed(expedition, actor)
         for seat in expedition.seats.exclude(table_state={}):
             # Only the flags are the turn's to change; a weapon out of the
@@ -962,6 +977,9 @@ def read_exchange(pairing: Pairing) -> Exchange:
             target=target_name,
             attacker_ref=seat_ref(pairing.attacker),
             target_ref=seat_ref(pairing.target),
+            # Whatever else the row can or cannot say, dice held for it are
+            # shown, with the way to let them go.
+            stated=tuple(pairing.stated),
             **found,
         )
 
@@ -1053,7 +1071,6 @@ def read_exchange(pairing: Pairing) -> Exchange:
     owed, stale = _owed(pairing, laid, attacker, attack) if can_state else (None, "")
     return read(
         owed=owed,
-        stated=tuple(pairing.stated),
         stated_note=stale,
         line=line,
         target_number=target_number,

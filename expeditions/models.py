@@ -545,9 +545,11 @@ class Pairing(models.Model):
     modifier = models.SmallIntegerField(default=0)
     # Dice thrown at the table for the attack now being entered: the totals
     # stated so far, in the order the engine asks for its rolls. Empty once
-    # the action is resolved or started over. While any are held the facts
-    # above are locked, so the number a die was thrown against cannot move
-    # after the die is seen.
+    # the action is resolved or started over. While any are held the three
+    # facts the Game Master sets (arc, range_hexes, modifier) are locked, so
+    # that he cannot move the number a die was thrown against after the die
+    # is seen. Nothing else is: the figures' own records can still change
+    # under held dice, and the row then says the dice no longer fit.
     stated = models.JSONField(default=list, blank=True, db_default=[])
     created_at = models.DateTimeField(auto_now_add=True)
 

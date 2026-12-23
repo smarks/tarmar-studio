@@ -25,6 +25,7 @@ from expeditions.models import (
     KIND_STANCE,
     KIND_TURN,
     MAX_RANGE_HEXES,
+    ExpeditionFigure,
     Pairing,
     Seat,
 )
@@ -432,7 +433,7 @@ class ArrangingEndpointsTest(CombatPanelTestCase):
                 self.url("stance"),
                 {"fighter": self.kael_ref, "stance": DEFENDING, "taken": "1"},
             ),
-            (self.url("next_turn"), {}),
+            (self.url("next_turn"), {"turn": "0"}),
         ):
             with self.subTest(url=url):
                 response = self.post_json(url, body)
@@ -535,7 +536,7 @@ class StanceAndTurnEndpointsTest(CombatPanelTestCase):
 
     def test_the_next_turn_answers_with_the_panel_and_the_line(self):
         self.stance(DEFENDING)
-        response = self.post_json(self.url("next_turn"), {})
+        response = self.post_json(self.url("next_turn"), {"turn": "0"})
         self.assertEqual(response.status_code, 200)
         answer = response.json()
         line = self.expedition.events.get(kind=KIND_TURN)
@@ -786,7 +787,7 @@ class UndoEndpointTest(CombatPanelTestCase):
             f'data-expedition-confirm-label="{escape(words().log.undo_button)}"', form
         )
         # The answer to a change draws the log again, the question with it.
-        answer = self.post_json(self.url("next_turn"), {}).json()
+        answer = self.post_json(self.url("next_turn"), {"turn": "0"}).json()
         self.assertIn(
             f'data-expedition-confirm="{escape(offered.question)}"',
             answer["panels"][PANEL_LOG],
@@ -794,7 +795,10 @@ class UndoEndpointTest(CombatPanelTestCase):
 
     def test_an_undo_answers_with_every_panel_and_marks_the_line_undone(self):
         event = services.step_days(self.expedition.pk, self.game_master, 1)
-        response = self.post_json(self.url("undo"), {})
+        # The form as drawn names the line it would take back.
+        form = found(r'<form[^>]*class="expedition-undo".*?</form>', self.log())
+        self.assertEqual(form_fields(form), {"sequence": str(event.sequence)})
+        response = self.post_json(self.url("undo"), form_fields(form))
         self.assertEqual(response.status_code, 200)
         answer = response.json()
         self.assertEqual(tuple(answer["panels"]), UNDO_PANELS)
@@ -810,9 +814,36 @@ class UndoEndpointTest(CombatPanelTestCase):
     def test_with_nothing_to_undo_there_is_no_button_and_a_post_is_refused(self):
         self.expedition.events.update(undoable=False)
         self.assertNotIn(self.url("undo"), self.log())
-        response = self.post_json(self.url("undo"), {})
+        response = self.post_json(self.url("undo"), {"sequence": "1"})
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.json()["error"], words().refusals.undo_nothing)
+
+    def test_an_undo_from_a_page_the_log_has_left_behind_is_refused(self):
+        stale = found(r'<form[^>]*class="expedition-undo".*?</form>', self.log())
+        newer = services.step_days(self.expedition.pk, self.game_master, 1)
+        refusal = words().refusals.undo_moved_on.format(line=newer.message)
+        for body in (form_fields(stale), {}, {"sequence": ""}, {"sequence": "x"}):
+            with self.subTest(body=body):
+                response = self.post_json(self.url("undo"), body)
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json()["error"], refusal)
+        self.expedition.refresh_from_db()
+        self.assertEqual(self.expedition.days_in_wilderness, 1)
+
+    def test_next_turn_from_a_page_the_turn_has_left_behind_is_refused(self):
+        form = found(r'<form[^>]*/combat/next-turn/".*?</form>', self.panel())
+        self.assertEqual(form_fields(form), {"turn": "0"})
+        self.assertEqual(
+            self.post_json(self.url("next_turn"), form_fields(form)).status_code, 200
+        )
+        refusal = words().refusals.turn_moved_on.format(turn=1)
+        for body in (form_fields(form), {}, {"turn": ""}, {"turn": "soon"}):
+            with self.subTest(body=body):
+                response = self.post_json(self.url("next_turn"), body)
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json()["error"], refusal)
+        self.expedition.refresh_from_db()
+        self.assertEqual(self.expedition.turn, 1)
 
     def test_stopped_by_a_seal_the_log_says_why(self):
         self.expedition.events.update(undoable=False)
@@ -855,8 +886,12 @@ class StatedDiceEndpointsTest(CombatPanelTestCase):
         self.addCleanup(never.stop)
 
     def state(self, total: object, pairing: Pairing | None = None):
+        """Send a total as the row's own box would: with how many dice the
+        row holds, which is what a page just drawn shows."""
+        asked = pairing or self.mine
+        held = len(Pairing.objects.get(pk=asked.pk).stated)
         return self.post_json(
-            self.url("state_die", (pairing or self.mine).pk), {"total": total}
+            self.url("state_die", asked.pk), {"total": total, "held": str(held)}
         )
 
     def a_hit(self) -> int:
@@ -977,14 +1012,60 @@ class StatedDiceEndpointsTest(CombatPanelTestCase):
             (True, refusals.stated_not_a_number),
             ("0", range_words),
             (21, range_words),
+            # Below nothing and past any die: still told the range.
+            ("-3", range_words),
+            (-3, range_words),
+            (str(10**30), range_words),
+            (10**30, range_words),
         ):
             with self.subTest(total=total):
                 response = self.state(total)
                 self.assertEqual(response.status_code, 400)
                 self.assertEqual(response.json()["error"], refusal)
-        missing = self.post_json(self.url("state_die", self.mine.pk), {})
+        missing = self.post_json(self.url("state_die", self.mine.pk), {"held": "0"})
         self.assertEqual(missing.json()["error"], refusals.stated_not_a_number)
         self.assertEqual(Pairing.objects.get(pk=self.mine.pk).stated, [])
+
+    def test_a_total_from_a_page_the_row_has_left_behind_is_refused(self):
+        """The box as drawn says how many dice it shows as held. A second
+        tab's box, drawn before the d20 was stated, sends 0."""
+        stale = form_fields(self.box(self.row(self.mine, self.panel())))
+        self.assertEqual(stale, {"held": "0", "total": ""})
+        face = self.a_hit()
+        self.state(face)
+        refusal = words().refusals.stated_out_of_step
+        for body in (
+            {**stale, "total": "3"},
+            {"total": "3"},
+            {"total": "3", "held": ""},
+            {"total": "3", "held": "one"},
+        ):
+            with self.subTest(body=body):
+                response = self.post_json(self.url("state_die", self.mine.pk), body)
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json()["error"], refusal)
+        self.assertEqual(Pairing.objects.get(pk=self.mine.pk).stated, [face])
+        self.assertEqual(self.expedition.events.filter(kind="action").count(), 0)
+
+    def test_a_row_that_prices_nothing_still_shows_the_dice_held_and_start_over(self):
+        """Held, then the target goes down: the dice were gone from the row,
+        the facts refused with "start over", and there was no button."""
+        face = self.a_hit()
+        self.state(face)
+        ExpeditionFigure.objects.filter(pk=self.wolf.pk).update(
+            body_damage=self.wolf.body_maximum
+        )
+        row = self.row(self.mine, self.panel())
+        said = words().combat_panel
+        self.assertNotIn("expedition-exchange-line", row)
+        self.assertIn(escape(said.stated_so_far.format(totals=str(face))), row)
+        start_over = found(r'<form[^>]*/start-over/".*?</form>', row)
+        self.assertIn('class="expedition-control-form"', start_over)
+        self.assertNotIn(self.url("state_die", self.mine.pk), row)
+        self.assertEqual(
+            self.post_json(self.url("start_over", self.mine.pk), {}).status_code, 200
+        )
+        self.assertNotIn("/start-over/", self.row(self.mine, self.panel()))
 
     def test_a_body_that_is_not_json_states_nothing(self):
         response = self.client.post(
