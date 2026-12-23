@@ -111,26 +111,50 @@ def _pools(*entries: tuple[str, str, int, int]) -> list[dict]:
     ]
 
 
-def is_standing(figure: dict) -> bool:
-    """Whether a figure of the view is still in the fight."""
+#: The key a figure of the view carries its posture under, and the postures
+#: it may hold (tarmar-studio #390). A Tarmar figure stands or lies prone; a
+#: classic one may also kneel, under the classic engine's own names for the
+#: three, which this module does not import (see :func:`classic_view`).
+POSTURE_KEY = "posture"
+STANDING = "standing"
+KNEELING = "kneeling"
+PRONE = "prone"
+
+
+def is_conscious(figure: dict) -> bool:
+    """Whether a figure of the view is still in the fight: alive and
+    conscious, whether it stands or lies (tarmar-studio #390)."""
     return figure["alive"] and figure["conscious"]
 
 
-def state_word(alive: bool, conscious: bool) -> str:
-    """Dead, unconscious or standing, as it reads inside a sentence."""
+def state_word(alive: bool, conscious: bool, posture: str) -> str:
+    """Dead, unconscious, or for a conscious figure its posture (standing,
+    kneeling or prone), as it reads inside a sentence (tarmar-studio #390).
+
+    Raises:
+        KeyError: ``posture`` is none of :data:`STANDING`, :data:`KNEELING`
+            and :data:`PRONE`, so a posture the page has no word for is not
+            called standing.
+    """
     said = words().figure_state
     if not alive:
         return said.dead
-    return said.standing if conscious else said.unconscious
+    if not conscious:
+        return said.unconscious
+    return {
+        STANDING: said.standing,
+        KNEELING: said.kneeling,
+        PRONE: said.prone,
+    }[posture]
 
 
-def _status(alive: bool, conscious: bool, standing_line: str) -> str:
+def _status(alive: bool, conscious: bool, posture: str, standing_line: str) -> str:
     """The roster card's one line: the worst true thing about this combatant.
     The board prints it on the token of a figure that is down
     (tarmar-studio #366)."""
     if alive and conscious:
         return standing_line
-    return capfirst(state_word(alive, conscious))
+    return capfirst(state_word(alive, conscious, posture))
 
 
 #: What the card prints for a gait the figure may not use, as the sheet does.
@@ -541,6 +565,7 @@ def _tarmar_combatant(
     state: BattleState, combatant: CombatantState, detail_ids: frozenset[int]
 ) -> dict:
     faced = hexes.add((combatant.q, combatant.r), combatant.facing)
+    posture = PRONE if combatant.prone else STANDING
     return {
         "combatant_id": combatant.combatant_id,
         "name": combatant.name,
@@ -554,9 +579,11 @@ def _tarmar_combatant(
         # Empty = free-for-all; the page groups the roster and tints the
         # arena marker by this (#275).
         "team": combatant.team,
+        POSTURE_KEY: posture,
         "status": _status(
             combatant.alive,
             combatant.conscious,
+            posture,
             f"{combatant.archetype} — {combatant.weapon.name}",
         ),
         "pools": _pools(
@@ -741,6 +768,8 @@ def _classic_figure(figure, layout, detail_ids: frozenset[int]) -> dict:
     )
     weapon = figure.ready_weapon
     kind = figure.char_class or figure.race.value
+    # The classic engine's posture names are this module's (#390).
+    posture = str(figure.posture)
     return {
         "combatant_id": _classic_id(figure),
         "name": figure.name,
@@ -760,9 +789,11 @@ def _classic_figure(figure, layout, detail_ids: frozenset[int]) -> dict:
         # The team's name, decoded from the side key (#275, #930): a
         # teamless figure's side is its uid, a team's carries a prefix.
         "team": classic_team(figure),
+        POSTURE_KEY: posture,
         "status": _status(
             not figure.is_dead,
             not figure.collapsed and not figure.is_dead,
+            posture,
             f"{kind} — {weapon.name}" if weapon else f"{kind} — unarmed",
         ),
         # The cast stage's name for the pool a classic wizard pays (#159).

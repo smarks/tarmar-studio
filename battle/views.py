@@ -48,7 +48,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
-from django.utils.html import conditional_escape, format_html, format_html_join
+from django.utils.html import conditional_escape, format_html
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.text import capfirst
 from django.views.decorators.http import require_GET, require_POST
@@ -182,6 +182,7 @@ from .wording import (
     WorkingGrantsWords,
     battle_list_lede,
     game_master_name,
+    listed_markup,
     name_of,
     words,
 )
@@ -1704,8 +1705,6 @@ def players_panel(seats: list[dict]) -> dict:
 #: Each figure a sentence names in bold: the lobby's figures holding its
 #: start, and the figures a player decides for.
 BOLD_NAME_MARKUP = "<strong>{}</strong>"
-#: Between those figures' names.
-BOLD_NAME_SEPARATOR = ", "
 #: The placeholder a bold-names sentence fills by default.
 NAMES_PLACEHOLDER = "names"
 
@@ -1723,9 +1722,7 @@ def with_bold_names(
     Returns:
         The sentence as safe markup, its configured words escaped.
     """
-    bold_names = format_html_join(
-        BOLD_NAME_SEPARATOR, BOLD_NAME_MARKUP, ((name,) for name in names)
-    )
+    bold_names = listed_markup([format_html(BOLD_NAME_MARKUP, name) for name in names])
     return format_html(conditional_escape(sentence), **{placeholder: bold_names})
 
 

@@ -13,7 +13,7 @@ import hashlib
 import json
 import logging
 import random
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from types import SimpleNamespace
 from typing import Any, Concatenate
@@ -122,8 +122,7 @@ from .refusal_words import refusal_words
 from .refusals import BattleRefusal, RosterChanged
 from .signals import battle_ended
 from .spells import get_spell
-from .wording import game_master_name, words
-from .wording import listed as in_prose
+from .wording import game_master_name, listed, named_in, words
 
 logger = logging.getLogger(__name__)
 
@@ -679,11 +678,11 @@ def _record_crossing(battle: Battle, roster) -> list[BattleEvent]:
     notes: list[str] = []
     said = words().services
     if roster.disarmed:
-        notes.append(said.re_armed.format(names=", ".join(roster.disarmed)))
+        notes.append(said.re_armed.format(names=listed(roster.disarmed)))
     if roster.wizards:
-        notes.append(said.no_spell_crosses.format(names=", ".join(roster.wizards)))
+        notes.append(said.no_spell_crosses.format(names=listed(roster.wizards)))
     if roster.unspelled:
-        notes.append(said.reach_no_spell.format(names=", ".join(roster.unspelled)))
+        notes.append(said.reach_no_spell.format(names=listed(roster.unspelled)))
     return BattleEvent.objects.bulk_create(
         BattleEvent(
             battle=battle,
@@ -2498,10 +2497,10 @@ def _moved_figures(battle: Battle, state) -> list[tuple[BattleCombatant, object]
     return moved
 
 
-def stale_pools_refusal(names: Collection[str]) -> str:
+def stale_pools_refusal(names: Sequence[str]) -> str:
     """The stale-pools refusal naming ``names`` (#842): the one place it is
     worded, for the refusal and for the page's readout alike."""
-    return refusal_words().services.stale_pools.format(names=", ".join(names))
+    return refusal_words().services.stale_pools.format(names=listed(names))
 
 
 def _refuse_moved_figures(battle: Battle, state) -> None:
@@ -2843,17 +2842,15 @@ def restart_battle(battle_id: int, *, is_game_master: bool = False) -> Battle:
         battle.pending_input_json = {}
         said = words().services
         if laid_dead:
-            stay = said.stays_dead if len(laid_dead) == 1 else said.stay_dead
             _control_event(
                 battle,
-                stay.format(names=", ".join(laid_dead)),
+                named_in(laid_dead, said.stays_dead, said.stay_dead),
                 {"laid_dead": laid_dead},
             )
         if kept_off:
-            stay = said.stays_off if len(kept_off) == 1 else said.stay_off
             _control_event(
                 battle,
-                stay.format(names=", ".join(kept_off)),
+                named_in(kept_off, said.stays_off, said.stay_off),
                 {"withdrawn_kept_off": kept_off},
             )
         battle.save()
@@ -3456,7 +3453,7 @@ def _seat_names(battle: Battle, seats: list[str]) -> str:
     names = dict(
         battle.combatants.filter(pk__in=figures).values_list("pk", "display_name")
     )
-    return in_prose([names[figure] for figure in figures if figure in names])
+    return listed([names[figure] for figure in figures if figure in names])
 
 
 @dataclass(frozen=True)
@@ -4617,8 +4614,7 @@ def unarmed_line(names: list[str]) -> str:
         names: The characters' names, at least one.
     """
     said = words().services
-    line = said.unarmed if len(names) > 1 else said.unarmed_one
-    return line.format(names=", ".join(names))
+    return named_in(names, said.unarmed_one, said.unarmed)
 
 
 #: The key the bare-handed line travels under: in the board's payload, and in
@@ -4643,8 +4639,7 @@ def bare_handed_line(battle: Battle) -> str:
     if not names:
         return ""
     said = words().services
-    line = said.bare_handed if len(names) > 1 else said.bare_handed_one
-    return line.format(names=", ".join(names))
+    return named_in(names, said.bare_handed_one, said.bare_handed)
 
 
 def _human_decider(profile, controllers: dict, inputs: dict):
@@ -4857,7 +4852,8 @@ def _victory_lines(
             "winners": [profile.actor_id(figure) for figure in survivors],
         }
         message = said.team_victorious.format(
-            team=team, names=", ".join(map(profile.actor_name, survivors))
+            team=team,
+            names=listed([profile.actor_name(figure) for figure in survivors]),
         )
     else:
         actor = profile.actor_name(winner)
@@ -4941,7 +4937,7 @@ def _advance_turn_once(
                 battle.turns_without_progress += 1
             if battle.turns_without_progress >= STALEMATE_TURNS:
                 battle.status = Battle.STATUS_STALEMATE
-                names = ", ".join(profile.actor_name(actor) for actor in survivors)
+                names = listed([profile.actor_name(actor) for actor in survivors])
                 raw_events.append(
                     profile.mint_event(
                         state,

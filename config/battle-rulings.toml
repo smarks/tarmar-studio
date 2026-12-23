@@ -1006,22 +1006,26 @@ failure = ["failure", "goes wide", "fizzles", "can't", "down they go", "down it 
 "STRUGGLE FREE" = "{name} decides to struggle free of {target}"
 
 # A figure's state in a word: in the sentences of [battle_result] as it stands
-# here, and with a capital letter on its roster card and on its token.
+# here, and with a capital letter on its roster card and on its token. A figure
+# still conscious is named by its posture: standing, kneeling (classic battles
+# only) or prone.
 [figure_state]
 standing = "standing"
+kneeling = "kneeling"
+prone = "prone"
 unconscious = "unconscious"
 dead = "dead"
 
 # How a finished battle came out (tarmar-studio #366): the headline, then a
 # sentence for each figure that is down.
 [battle_result]
-# {name} is the last figure standing; {team} the last team, and {names} those
-# of it still standing.
+# {name} is the last figure still conscious; {team} the last team, and {names}
+# those of it still conscious, whether they stand or lie.
 winner = "{name} wins."
-winning_team = "{team} won. Still standing: {names}."
-draw = "Nobody wins: no one is left standing."
+winning_team = "{team} won. Still conscious: {names}."
+draw = "Nobody wins: no one is left conscious."
 # {turns} is how many turns in a row hurt nobody.
-stalemate = "Nobody wins: {turns} turns in a row hurt no one. Still standing: {names}."
+stalemate = "Nobody wins: {turns} turns in a row hurt no one. Still conscious: {names}."
 # {state} is a word of [figure_state]. {cause} is one of the clauses below;
 # a figure whose fall the log cannot explain gets the first sentence.
 fallen = "{name} is {state}."
@@ -1109,9 +1113,9 @@ leaves_fight = "{name} leaves the fight: {owner}, who owns the character, withdr
 # The same, for one who had surrendered and so was off the board already.
 withdrawn_after_surrender = "{owner}, who owns the character, withdrew {name} from the session; {name} had already surrendered"
 # The end of a fight; {turns} is how many turns passed with nobody hurt.
-team_victorious = "{team} stands victorious — {names} left on the field"
-victorious = "{name} stands victorious"
-stalemate = "Stalemate — {turns} turns without anyone hurt; {names} still standing"
+team_victorious = "{team} is victorious — {names} left on the field"
+victorious = "{name} is victorious"
+stalemate = "Stalemate — {turns} turns without anyone hurt; {names} still conscious"
 # What a Tarmar roster lost crossing into a classic battle.
 re_armed = "Re-armed from the classic weapon table: {names}."
 no_spell_crosses = "No spell crosses into a classic battle: {names} enter as classic wizards, staff in hand and knowing the classic spells their IQ allows."

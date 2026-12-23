@@ -142,8 +142,16 @@ test.describe('Battle teams', () => {
             adminPage.locator(`.arena-combatant[data-team="${partyName}"]`)
         ).toHaveCount(3);
 
+        // The roster's names, in its order, which is the order the victory
+        // names the winners in.
+        const rosterNames = (
+            await adminPage.locator('#battle-roster .combatant-name').allTextContents()
+        ).map((name) => name.trim());
+        expect(rosterNames).toHaveLength(3);
+
         // One team standing is a finished battle: the first advance ends it
-        // and the victory line names the team, not a lone fighter.
+        // and the victory line names the team, not a lone fighter, and its
+        // members as a sentence lists them, "A, B and C" (tarmar-studio #390).
         await advanceTurn(adminPage);
         await expect(adminPage.locator('#battle-status')).toHaveText('Finished');
         const log = adminPage.locator('#battle-log');
@@ -151,6 +159,11 @@ test.describe('Battle teams', () => {
         for (const part of battleLineParts('services', 'team_victorious')) {
             await expect(log).toContainText(part);
         }
+        const andWord = battleWord('common', 'and_word');
+        const listedNames = `${rosterNames.slice(0, -1).join(', ')} ${andWord} ${rosterNames.at(-1)}`;
+        await expect(log).toContainText(
+            battleWord('services', 'team_victorious', { team: partyName, names: listedNames })
+        );
         await expectOver(adminPage);
     });
 });

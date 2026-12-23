@@ -23,11 +23,14 @@ reads the settings at import time (``django.conf.settings`` is lazy).
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from django.conf import settings
+from django.utils.html import conditional_escape
+from django.utils.safestring import SafeString, mark_safe
 
 from common.prose_list import listed_in_words
 from common.wording import load_wording, phrase_lists, sentence, sentences
@@ -762,9 +765,12 @@ class BattleLogWords:
 @dataclass(frozen=True)
 class FigureStateWords:
     """A figure's state in a word (tarmar-studio #366): inside a sentence as
-    it stands, and with a capital on its roster card and its token."""
+    it stands, and with a capital on its roster card and its token. A
+    conscious figure's word is its posture (tarmar-studio #390)."""
 
     standing: str = sentence()
+    kneeling: str = sentence()
+    prone: str = sentence()
     unconscious: str = sentence()
     dead: str = sentence()
 
@@ -1169,10 +1175,33 @@ def name_of(names: dict[int, str], combatant_id: int) -> str:
     return names.get(combatant_id, words().common.unknown_figure)
 
 
-def listed(items: list[str]) -> str:
+def listed(items: Sequence[str]) -> str:
     """Items in prose: "A", "A and B", "A, B and C", with the configured
-    ``common.and_word``."""
+    ``common.and_word``. The one way the battle pages and the battle log list
+    names in a sentence (tarmar-studio #390), as the engine's own log lines
+    do (``tarmar_engine.combat_math.listed_text``)."""
     return listed_in_words(items, and_word=words().common.and_word)
+
+
+def named_in(names: Sequence[str], one: str, several: str) -> str:
+    """``one`` for a single name and ``several`` for more, its ``{names}``
+    filled with ``names`` as :func:`listed` lists them: "Ada stays dead",
+    "Ada and Bram stay dead" (tarmar-studio #390).
+
+    Args:
+        names: The names, at least one, in the order to name them.
+        one: The sentence for one name.
+        several: The sentence for more than one.
+    """
+    return (one if len(names) == 1 else several).format(names=listed(names))
+
+
+def listed_markup(items: Sequence[SafeString]) -> SafeString:
+    """:func:`listed` for items that are already markup (a name in bold),
+    the configured words between them escaped."""
+    return mark_safe(
+        listed_in_words(items, and_word=conditional_escape(words().common.and_word))
+    )
 
 
 def game_master_name(username: str) -> str:

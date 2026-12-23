@@ -25,6 +25,7 @@ from battle.services import (
     record_player_action,
     restart_battle,
 )
+from battle.wording import listed
 from bestiary.models import Beast
 from characters.models import Character
 from common.refusal_words import refusal_words as common_refusal_words
@@ -345,7 +346,10 @@ class FightStartTest(BaseTestCase):
         )
         self.assertIn("Foes (the AI plays them): Gray Wolf", hidden["content"])
         self.assertEqual(visible["role"], "assistant")
-        self.assertIn("Aldwin, Mira against Gray Wolf", visible["content"])
+        # Names listed as a sentence lists them (tarmar-studio #390).
+        self.assertIn(
+            f"{listed(['Aldwin', 'Mira'])} against Gray Wolf", visible["content"]
+        )
         self.assertEqual(self.session.message_count, 1)
 
     def test_a_seeded_fight_builds_the_same_stand_in_every_time(self):
@@ -1092,7 +1096,7 @@ class BattleReportTest(BaseTestCase):
             event_type="info",
             actor="Foes",
             payload={"winner_team": "Foes", "winners": [wolf.pk]},
-            message="Foes stands victorious — Gray Wolf left on the field",
+            message="Foes is victorious — Gray Wolf left on the field",
         )
         # A session fight's side is named in words that agree with it
         # (issue #785), built from the victory's record (#136).

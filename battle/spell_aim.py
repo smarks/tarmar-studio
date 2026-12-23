@@ -28,7 +28,7 @@ from tarmar_engine.spells import BurstRules, Spell
 from tarmar_engine.state import BattleState, CombatantState
 
 from . import profiles
-from .wording import SpellAimWords, listed, words
+from .wording import SpellAimWords, listed, named_in, words
 
 
 def _words() -> SpellAimWords:
@@ -202,7 +202,7 @@ def _who_is_in(state: BattleState, actor: CombatantState, cell: hexes.Hex) -> st
     lying = [figure.name for figure in there if not figure.active or figure.prone]
     return listed(
         [
-            (one if len(names) == 1 else several).format(names=listed(names))
+            named_in(names, one, several)
             for names, one, several in (
                 (standing, said.stands, said.stand),
                 (lying, said.lies, said.lie),

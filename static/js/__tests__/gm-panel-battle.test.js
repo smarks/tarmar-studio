@@ -309,7 +309,7 @@ describe('the verdict when the fight ends', () => {
     }
 
     const PARTY = 'Aldwin: unconscious; Fatigue 0/12, Body 3/10.';
-    const VERDICT = `The fight is over: The foes stand victorious — Gray Wolf left on the field.\n${PARTY}`;
+    const VERDICT = `The fight is over: The foes are victorious — Gray Wolf left on the field.\n${PARTY}`;
 
     test('shows the party in the tab, and the verdict once in the chat', async () => {
         setUpVerdictDom();

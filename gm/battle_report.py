@@ -45,6 +45,7 @@ from battle.battle_result import surrender_lines
 from battle.magic_bounds import event_past_by_ruling
 from battle.models import Battle, BattleEvent
 from battle.services import VERDICT_KEYS, WINNING_TEAM_KEY
+from battle.wording import listed
 
 from .models import GMSession
 from .refusal_words import refusal_words
@@ -199,7 +200,9 @@ def _pool_text(pool: dict) -> str:
 
 def combatant_line(combatant: dict) -> str:
     """``name: state; pools`` for one figure of the closing summary."""
-    state = viewmodel.state_word(combatant["alive"], combatant["conscious"])
+    state = viewmodel.state_word(
+        combatant["alive"], combatant["conscious"], combatant[viewmodel.POSTURE_KEY]
+    )
     pools = ", ".join(_pool_text(pool) for pool in combatant["pools"])
     wounds = sum(
         max(0, int(pool["maximum"]) - int(pool["current"]))
@@ -213,7 +216,7 @@ def combatant_line(combatant: dict) -> str:
 def _session_victories() -> dict[str, str]:
     """The verdict for each side of a session fight, by team (issue #785).
 
-    The battle's own line, ``[services] team_victorious``, reads "Foes stands
+    The battle's own line, ``[services] team_victorious``, reads "Foes is
     victorious" for the side a session fight calls Foes; the session names
     each side in words that agree with it, ``[battle_report]`` in
     config/gm-refusals.toml (issue #136). Imported here rather than at the
@@ -238,14 +241,14 @@ def _winner_names(battle: Battle, winners: object) -> str:
         else []
     )
     names = dict(battle.combatants.filter(pk__in=ids).values_list("pk", "display_name"))
-    return ", ".join(names[winner] for winner in ids if winner in names)
+    return listed([names[winner] for winner in ids if winner in names])
 
 
 def closing_line(battle: Battle) -> str:
     """The victory or stalemate line the engine wrote, or a plain fallback.
 
     A session fight's side is named in words that agree with it (issue
-    #785): "The foes stand victorious — ...", not "Foes stands ...", built
+    #785): "The foes are victorious — ...", not "Foes is ...", built
     from the victory's own record -- its team and the figures it left
     standing -- not from the line's words, which are configuration (#136).
     Any other team's line is the battle's as written.
@@ -287,7 +290,8 @@ def summary_block(battle: Battle) -> str:
 def party_pools(battle: Battle) -> str:
     """Each of the party's figures as a finished fight left them, a line each.
 
-    Standing, unconscious or dead, and the pools they have left; then each
+    Standing, kneeling or prone (tarmar-studio #390), unconscious or dead,
+    and the pools they have left; then each
     that surrendered, who is off the board (tarmar-studio #411). The Battle
     tab shows this beside the battle's own result, which names the winner
     (tarmar-studio #366); the chat's notice says both.
@@ -320,7 +324,7 @@ def fight_verdict(battle: Battle, *, after_restart: bool = False) -> str | None:
     """How a finished session fight ended, for the player (issue #785).
 
     The verdict, then each of the party's figures as the board left them --
-    standing, unconscious or dead, and the pools they have left, which the
+    by posture, unconscious or dead, and the pools they have left, which the
     board has already written to their records. ``None`` while the battle is
     still being fought.
 
