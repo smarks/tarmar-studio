@@ -113,6 +113,15 @@ class GenerateHookPartyCommandTests(BaseTestCase):
         with self.assertRaisesRegex(CommandError, "No party matches"):
             self.run_command("--party", "The Missing")
 
+    def test_a_party_named_by_digits_that_are_no_id_is_looked_up_by_name(self):
+        """isdigit() let "²" and 5,000 digits through to int() (#442)."""
+        for argument in ("²", "9" * 5000):
+            with (
+                self.subTest(argument=argument[:8]),
+                self.assertRaisesRegex(CommandError, "No party matches"),
+            ):
+                self.run_command("--party", argument)
+
     def test_empty_party_is_a_command_error(self):
         empty = Party.objects.create(name="The Unmanned", owner=self.owner)
         with self.assertRaisesRegex(CommandError, "no members"):

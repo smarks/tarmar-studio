@@ -351,15 +351,35 @@ class GMCharacterEndpointsTest(BaseTestCase):
         )
         self.assertEqual(response.status_code, 400)
 
+    def test_attach_refuses_an_id_no_database_integer_could_hold(self):
+        """ "²" and 5,000 digits read as numbers to isdigit() and not to int(),
+        a 30-digit one is past the database's integer, and int() would take
+        another script's digits (#442)."""
+        for bad_id in ("²", "9" * 5000, "9" * 30, "١٢", "１２"):
+            with self.subTest(bad_id=bad_id[:8]):
+                response = self._post(
+                    ATTACH_URL, {"session_id": self.session.pk, "character_id": bad_id}
+                )
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(
+                    response.json(),
+                    {"error": refusal_words().views.invalid_character_id},
+                )
+
     def test_detach_rejects_a_malformed_character_id(self):
-        for bad_id in ("abc", [1]):
-            response = self._post(
-                DETACH_URL, {"session_id": self.session.pk, "character_id": bad_id}
-            )
-            self.assertEqual(response.status_code, 400, bad_id)
-            self.assertEqual(
-                response.json(), {"error": refusal_words().views.invalid_character_id}
-            )
+        """Read as attach reads it: "²", 5,000 digits, a number past the
+        database's integer, another script's digits and no id at all are
+        refused (#442)."""
+        for bad_id in ("abc", [1], "²", "9" * 5000, "9" * 30, "١٢", "１２", None):
+            with self.subTest(bad_id=str(bad_id)[:8]):
+                response = self._post(
+                    DETACH_URL, {"session_id": self.session.pk, "character_id": bad_id}
+                )
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(
+                    response.json(),
+                    {"error": refusal_words().views.invalid_character_id},
+                )
 
     def test_detach_rejects_malformed_json(self):
         response = self.client.post(DETACH_URL, "{", content_type="application/json")

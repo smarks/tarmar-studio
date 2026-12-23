@@ -9,6 +9,7 @@ Examples:
 
 from django.core.management.base import BaseCommand, CommandError
 
+from common.helpers import database_integer
 from ruins.hook_generation import (
     NoHooksForLevel,
     generate_hook,
@@ -67,11 +68,12 @@ class Command(BaseCommand):
         """Resolve --party (id or exact name) to the level it rolls as."""
         from parties.models import Party, disbanded_refusal, live_parties
 
-        lookup = (
-            {"pk": int(party_argument)}
-            if party_argument.isdigit()
-            else {"name": party_argument}
-        )
+        try:
+            lookup: dict[str, object] = {"pk": database_integer(party_argument)}
+        except ValueError:
+            # Not an id ("²" passed isdigit() and int() refused it, #442), so
+            # it is a party's name.
+            lookup = {"name": party_argument}
         # A disbanded party rolls no hook until it is restored (#971); a
         # live one by the same name is the one meant.
         live = list(live_parties().filter(**lookup))

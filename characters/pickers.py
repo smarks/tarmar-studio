@@ -15,6 +15,7 @@ from django.db.models import QuerySet
 from django.urls import reverse
 
 from accounts.models import User
+from common.helpers import database_integer
 from common.pickers import PickerPage, PickerSource, picker_page
 
 #: A ``<select id="user-filter">`` after its "All Users" option.
@@ -41,9 +42,11 @@ def chosen_owner(raw_user: str) -> User | None:
     filters by whatever id the address names, and the select should say so
     rather than claim "All Users" over a filtered list.
     """
-    if not raw_user.isdigit():
+    try:
+        user_id = database_integer(raw_user)
+    except ValueError:
         return None
-    return User.objects.filter(pk=int(raw_user)).first()
+    return User.objects.filter(pk=user_id).first()
 
 
 def owner_filter_picker(

@@ -328,12 +328,14 @@ class CharacterListView(BreadcrumbMixin, ActivePageMixin, LoginRequiredMixin, Li
             )
             # ?user= comes straight off the URL bar, so it need not be a
             # number: filtering on a non-numeric value raised ValueError out
-            # of the view and answered 500 (issue #641). An owner filter that
-            # names no user filters nothing, which is what the unfiltered
-            # list already shows.
-            filter_user_id = self.request.GET.get("user", "")
-            if filter_user_id.isdigit():
-                qs = qs.filter(user_id=filter_user_id)
+            # of the view and answered 500 (issue #641), and so did "²" and a
+            # 5,000-digit run, which isdigit() let through (#442). An owner
+            # filter that names no user filters nothing, which is what the
+            # unfiltered list already shows.
+            try:
+                qs = qs.filter(user_id=database_integer(self.request.GET["user"]))
+            except (KeyError, ValueError):
+                pass
             if not show_deleted:
                 qs = qs.filter(is_deleted=False)
             return qs

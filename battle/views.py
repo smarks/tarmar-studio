@@ -63,6 +63,7 @@ from common.helpers import (
     _json_error,
     _parse_json_body,
     column_length,
+    database_integer,
     request_theme,
     wants_json,
     whole_number,
@@ -3132,12 +3133,13 @@ def battle_start(request, pk):
             refusal_words().views.start_denied,
             status=403,
         )
-    open_places = request.POST.get("open_places", "")
+    # "²" passed isdecimal() and a 5,000-digit run reached int() (#442).
     try:
-        start_battle(
-            battle.pk,
-            open_places_seen=int(open_places) if open_places.isdecimal() else 0,
-        )
+        open_places_seen = database_integer(request.POST.get("open_places", ""))
+    except ValueError:
+        open_places_seen = 0
+    try:
+        start_battle(battle.pk, open_places_seen=open_places_seen)
     except BattleRefusal as start_error:
         return _detail_with_error(request, battle, str(start_error))
     return redirect("battle:detail", pk=pk)
@@ -3407,7 +3409,7 @@ def battle_state(request, pk):
     events = []
     if after_raw:
         try:
-            after = int(after_raw)
+            after = database_integer(after_raw)
         except ValueError:
             return _json_error(refusal_words().views.numeric_after_marker)
         events = list(battle.events.filter(sequence__gt=after))

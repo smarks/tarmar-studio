@@ -76,7 +76,14 @@ class LobbyPageTest(LobbyViewTestMixin):
         battle = self.open_battle(count=2)
         self.login_as(self.dm)
         start = reverse("battle:start", args=[battle.pk])
-        for shown in ({"open_places": "0"}, {}, {"open_places": "lots"}):
+        for shown in (
+            {"open_places": "0"},
+            {},
+            {"open_places": "lots"},
+            # isdecimal() let these through to int(): a 500 (#442).
+            {"open_places": "²"},
+            {"open_places": "9" * 5000},
+        ):
             with self.subTest(posted=shown):
                 response = self.client.post(start, shown)
                 self.assertContains(

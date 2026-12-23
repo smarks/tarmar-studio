@@ -338,8 +338,10 @@ def _get_attachable_character(
     living, and the GM cannot play the dead.
     """
     try:
-        character = get_object_or_404(Character, pk=character_id, is_deleted=False)
-    except (ValueError, TypeError, OverflowError):
+        character = get_object_or_404(
+            Character, pk=database_integer(character_id), is_deleted=False
+        )
+    except ValueError:
         return None, _json_error(refusal_words().views.invalid_character_id)
     except Http404:
         return None, _json_error(refusal_words().views.character_not_found, status=404)
@@ -754,9 +756,9 @@ class GMMapView(LoginRequiredMixin, TemplateView):
         if session_id:
             try:
                 session = GMSession.objects.filter(
-                    pk=session_id, user=self.request.user
+                    pk=database_integer(session_id), user=self.request.user
                 ).first()
-            except (ValueError, TypeError):
+            except ValueError:
                 # A junk ?session= is a stale link, not a reason to fail:
                 # the page opens on the maps with no story to follow.
                 session = None
@@ -817,9 +819,9 @@ class GMChatView(BreadcrumbMixin, ActivePageMixin, LoginRequiredMixin, TemplateV
         # owner, so asking before the ownership check reveals nothing.
         if session_id:
             try:
-                requested_pk = int(session_id)
+                requested_pk = database_integer(session_id)
             except ValueError:
-                raise Http404(NO_SUCH_SESSION)
+                raise Http404(NO_SUCH_SESSION) from None
             running = running_turn_for(self.request.user, requested_pk)
             active_session = get_object_or_404(
                 GMSession, pk=requested_pk, user=self.request.user
@@ -2253,9 +2255,11 @@ def _own_session_or_none(request: HttpRequest, raw_id: str) -> GMSession | None:
     """The asker's session named by ``raw_id``; None for none; 404 otherwise."""
     if not raw_id:
         return None
-    if not raw_id.isdigit():
-        raise Http404(NO_SUCH_SESSION)
-    return get_object_or_404(GMSession, pk=int(raw_id), user=request.user)
+    try:
+        session_id = database_integer(raw_id)
+    except ValueError:
+        raise Http404(NO_SUCH_SESSION) from None
+    return get_object_or_404(GMSession, pk=session_id, user=request.user)
 
 
 @login_required
@@ -2433,9 +2437,10 @@ def gm_characters_detach(request: HttpRequest) -> JsonResponse:
         return error
     assert session is not None
     try:
-        character = session.characters.filter(pk=data.get("character_id")).first()
-    except (ValueError, TypeError, OverflowError):
+        character_id = database_integer(data.get("character_id"))
+    except ValueError:
         return _json_error(refusal_words().views.invalid_character_id)
+    character = session.characters.filter(pk=character_id).first()
     if character is not None:
         session.characters.remove(character)
     return JsonResponse(_session_characters_payload(session))
