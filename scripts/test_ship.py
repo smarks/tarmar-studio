@@ -369,6 +369,21 @@ def test_run_step_reports_a_failing_or_missing_program(tmp_path: Path) -> None:
         )
 
 
+def test_a_signal_ended_step_or_gate_is_reported_as_a_shell_reports_it(
+    tmp_path: Path,
+) -> None:
+    # 128 + SIGKILL, the number the run exits with, not subprocess's -9 (#287).
+    with pytest.raises(ship.ShipError, match=r"\(exit 137\)"):
+        ship.run_step(
+            ["bash", "-c", "kill -KILL $$"],
+            cwd=tmp_path,
+            environment=dict(os.environ),
+        )
+    write_script(tmp_path, "run", "kill -KILL $$")
+    with pytest.raises(ship.ShipError, match=r"the gate failed \(exit 137\)"):
+        ship.run_gate(tmp_path, dict(os.environ), deploy=True)
+
+
 # What gh printed for the failed request in issue #33.
 BAD_GATEWAY = "failed to get jobs: HTTP 502: Server Error"
 RUN_ADDRESS = "https://github.com/smarks/tarmar-studio/actions/runs/9"

@@ -12,6 +12,7 @@ import tomllib
 from pathlib import Path
 
 from coverage_ratchet import apply_ratchet, running_in_ci
+from exit_status import shell_status
 
 IS_CI = running_in_ci()
 
@@ -160,7 +161,7 @@ def main() -> int:
     returncode, actual_coverage = get_actual_coverage()
 
     if returncode != 0:
-        print(f"pytest failed with exit code {returncode}")
+        print(f"pytest failed with exit code {shell_status(returncode)}")
         return 1
 
     if actual_coverage is None:

@@ -48,6 +48,7 @@ from collections.abc import Callable, Collection, Iterable, Sequence
 from pathlib import Path
 
 import gate
+from exit_status import CTRL_C_STATUS, shell_status
 
 REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
 CANON_DIR_ENV = "TARMAR_CANON_DIR"
@@ -118,7 +119,7 @@ EXIT_LIVE = 0
 EXIT_NOT_DEPLOYED = 1
 EXIT_LEFT_BEHIND = 3
 EXIT_DEPLOY_UNKNOWN = 4
-EXIT_INTERRUPTED = 130
+EXIT_INTERRUPTED = CTRL_C_STATUS
 
 
 class ShipError(Exception):
@@ -251,7 +252,9 @@ def run_step(command: Sequence[str], *, cwd: Path, environment: dict[str, str]) 
     except FileNotFoundError as failure:
         raise ShipError(f"{command[0]} is not installed") from failure
     if completed.returncode != 0:
-        raise ShipError(f"{' '.join(command)} failed (exit {completed.returncode})")
+        raise ShipError(
+            f"{' '.join(command)} failed (exit {shell_status(completed.returncode)})"
+        )
 
 
 def find_deploy_run(commit_sha: str, app: Path) -> str:
@@ -328,7 +331,7 @@ def run_gate(app: Path, environment: dict[str, str], *, deploy: bool) -> str:
         raise
     if process.returncode != 0:
         raise ShipError(
-            f"the gate failed (exit {process.returncode}); nothing deployed"
+            f"the gate failed (exit {shell_status(process.returncode)}); nothing deployed"
         )
     if not deploy:
         return ""
@@ -923,7 +926,8 @@ def watch_deploy_to_its_end(run_id: str, app: Path) -> None:
                     f"{failed_run_report(run_id, app)}"
                 )
             poll_failure = (
-                f"gh run watch exited {watched.returncode} with the run still {status}"
+                f"gh run watch exited {shell_status(watched.returncode)} with the run "
+                f"still {status}"
             )
         failed_polls += 1
         if failed_polls > POLL_FAILURE_LIMIT:

@@ -183,6 +183,43 @@ def test_a_ctrl_c_before_the_child_exists_does_not_end_the_wrapper(
     assert returncode == 0
 
 
+# A Python child that Ctrl-C ends: its default handler raises KeyboardInterrupt,
+# and Python, left with it uncaught, ends itself by SIGINT as a shell expects.
+CHILD_ENDED_BY_CTRL_C = (
+    "import os, signal, time\nos.kill(os.getpid(), signal.SIGINT)\ntime.sleep(30)\n"
+)
+
+
+def ended_by(ending_signal: signal.Signals) -> str:
+    """Child source that ``ending_signal`` ends; Python sets no handler for it."""
+    return (
+        f"import os, time\nos.kill(os.getpid(), {int(ending_signal)})\ntime.sleep(30)\n"
+    )
+
+
+def test_a_child_ended_by_ctrl_c_is_reported_as_a_shell_reports_it(
+    start_driver: Callable[[str], subprocess.Popen[str]],
+) -> None:
+    wrapper = start_driver(wrapping(CHILD_ENDED_BY_CTRL_C))
+
+    returncode = wrapper.wait(timeout=WAIT_TIMEOUT_SECONDS)
+
+    # Not 254, which is what sys.exit(-2) reports (issue #287).
+    assert returncode == CTRL_C_STATUS
+
+
+@pytest.mark.parametrize("ending_signal", [signal.SIGTERM, signal.SIGKILL])
+def test_a_child_a_signal_ended_is_reported_as_128_plus_the_signal(
+    ending_signal: signal.Signals,
+    start_driver: Callable[[str], subprocess.Popen[str]],
+) -> None:
+    wrapper = start_driver(wrapping(ended_by(ending_signal)))
+
+    returncode = wrapper.wait(timeout=WAIT_TIMEOUT_SECONDS)
+
+    assert returncode == SHELL_SIGNAL_STATUS_OFFSET + ending_signal
+
+
 def test_the_child_keeps_the_default_ctrl_c_action(
     start_driver: Callable[[str], subprocess.Popen[str]],
 ) -> None:
@@ -264,6 +301,21 @@ def test_test_all_runs_every_step_and_reports_the_highest_status(
         ["npm", "test"],
         ["npm", "run", "test:e2e"],
     ]
+
+
+def test_a_test_all_step_a_signal_ended_is_not_a_success(
+    tmp_path: Path, start_driver: Callable[[str], subprocess.Popen[str]]
+) -> None:
+    later = [tmp_path / "second", tmp_path / "third"]
+    steps = [ended_by(signal.SIGKILL), writes(later[0]), writes(later[1])]
+    wrapper = start_driver(source_for_test_all(steps))
+
+    returncode = wrapper.wait(timeout=WAIT_TIMEOUT_SECONDS)
+
+    # The later steps still run, and the killed one is the highest status: as
+    # -9 it was lower than their 0, and the whole run reported success.
+    assert [marker.exists() for marker in later] == [True, True]
+    assert returncode == SHELL_SIGNAL_STATUS_OFFSET + signal.SIGKILL
 
 
 def test_a_ctrl_c_in_test_all_lets_the_step_finish_and_starts_no_more(
