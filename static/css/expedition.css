@@ -594,6 +594,36 @@ button.expedition-fighter-name[aria-pressed="true"] {
     overflow-wrap: anywhere;
 }
 
+.expedition-option-act {
+    display: inline-block;
+    margin-left: 0.4rem;
+}
+
+.expedition-option-act .button {
+    padding: 0.15rem 0.5rem;
+    font-size: 0.8rem;
+}
+
+/* Above the log: Undo, and what it would take back. */
+.expedition-undo {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 0.4rem;
+}
+
+.expedition-log-undone .expedition-log-line {
+    text-decoration: line-through;
+    color: var(--colour-ink-muted);
+}
+
+.expedition-log-undone-mark {
+    color: var(--colour-ink-secondary);
+    font-size: 0.85rem;
+}
+
 /* What the canon's tables rolled for a person: each column's heading and
    the row the die came to. */
 .expedition-person-tables {
@@ -765,7 +795,8 @@ button.expedition-fighter-name[aria-pressed="true"] {
     }
 
     button.expedition-fighter-name,
-    .expedition-stances .button {
+    .expedition-stances .button,
+    .expedition-option-act .button {
         min-height: 44px;
         box-sizing: border-box;
     }

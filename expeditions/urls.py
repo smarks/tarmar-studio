@@ -1,6 +1,16 @@
 from django.urls import path
 
-from .combat_views import next_turn, pair, pairing_facts, stance, unpair
+from .combat_views import (
+    end_combat,
+    next_turn,
+    pair,
+    pairing_facts,
+    resolve_all,
+    resolve_pairing,
+    stance,
+    undo,
+    unpair,
+)
 from .encounter_views import (
     beasts_add,
     beasts_add_random,
@@ -156,6 +166,14 @@ urlpatterns = [
         unpair,
         name="unpair",
     ),
+    path(
+        "<int:pk>/combat/pairings/<int:pairing_id>/resolve/",
+        resolve_pairing,
+        name="resolve",
+    ),
+    path("<int:pk>/combat/resolve-all/", resolve_all, name="resolve_all"),
+    path("<int:pk>/combat/end/", end_combat, name="end_combat"),
+    path("<int:pk>/undo/", undo, name="undo"),
     path("<int:pk>/combat/stance/", stance, name="stance"),
     path("<int:pk>/combat/next-turn/", next_turn, name="next_turn"),
     path(

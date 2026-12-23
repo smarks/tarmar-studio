@@ -20,6 +20,7 @@ const {
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { readDjangoJson, runDjangoShell } = require('./django');
+const { pinDice } = require('./dice');
 const { PHONE_SCREEN, inEitherFont, expectTouchTarget } = require('./phone-layout');
 const {
     EXPEDITION_POSTS, CONFIRM_YES, startExpedition, addMember, addBeastNamed,
@@ -82,10 +83,74 @@ print("COMBAT_RECORD " + json.dumps({
         for exchange in table.exchanges
     ],
     "stances": {seat.pk: seat.table_state for seat in expedition.seats.all()},
+    "pairings": expedition.pairings.count(),
+    "members": [
+        {
+            "name": membership.character.name,
+            "fatigue": membership.character.current_fatigue,
+            "fatigue_maximum": membership.character.pools()[0],
+            "fatigue_damage": membership.character.fatigue_damage,
+            "body_damage": membership.character.body_damage,
+            "fight_lines": sum(
+                expedition.name in str(entry.get("new", ""))
+                for entry in membership.character.history or []
+            ),
+        }
+        for membership in (expedition.party.memberships.select_related("character") if expedition.party else [])
+    ],
     "side_bonus": hexes.arc_to_hit_bonus("side"),
     "defend_bonus": hexes.DEFEND_DODGE_TN_BONUS,
 }))
 `, 'COMBAT_RECORD');
+}
+
+/**
+ * Seeds for the pinned dice of the expedition's first pairing: one whose
+ * attack lands and wounds without a natural 20, and one that misses without
+ * a natural 1. Found by asking the engine, not by knowing any beast's dice:
+ * each seed is played on the pairing's own table with a roller seeded as the
+ * pin seeds one (common.rolling.pinned_dice), and nothing is written.
+ * @param {string} dashboard - the dashboard's path
+ * @returns {{hit: number, miss: number}}
+ */
+function seedsFor(dashboard) {
+    const id = Number(dashboard.match(/(\d+)\/$/)[1]);
+    return readDjangoJson(`
+import json
+from tarmar_engine.engine import TurnRunner
+from battle.profiles import tarmar_engine_profile
+from common.rolling import Roller
+from expeditions.combat import ATTACKER_ID, TARGET_ID, lay_pairing, menu_for, paired_attack
+from expeditions.models import Expedition
+from expeditions.seating import seated
+
+pairing = Expedition.objects.get(pk=${id}).pairings.order_by("pk").first()
+
+def played(seed):
+    """The attack's d20 and what the blow took, with this seed's dice."""
+    attacker = seated(pairing.attacker, ATTACKER_ID)
+    target = seated(pairing.target, TARGET_ID)
+    laid = lay_pairing(pairing, attacker, target)
+    option = paired_attack(pairing, menu_for(laid, attacker))
+    attacker.chosen_letter, attacker.chosen_target = option.letter, option.target_id
+    before = (target.fatigue, target.body)
+    rolls = []
+    roller = Roller(seed=seed, on_roll=rolls.append)
+    TurnRunner(laid.state, roller, lambda event: None, tarmar_engine_profile()).execute_action(attacker)
+    took = before[0] - target.fatigue + before[1] - target.body
+    return rolls[0].faces[0], took, len(rolls)
+
+seeds = {}
+for seed in range(1, 2000):
+    d20, took, thrown = played(seed)
+    if "hit" not in seeds and took > 0 and d20 < 20:
+        seeds["hit"] = seed
+    if "miss" not in seeds and took == 0 and thrown == 1 and d20 > 1:
+        seeds["miss"] = seed
+    if len(seeds) == 2:
+        break
+print("COMBAT_SEEDS " + json.dumps(seeds))
+`, 'COMBAT_SEEDS');
 }
 
 /** The numbers a pairing's line carries on the page. */
@@ -314,6 +379,113 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         await expect(combat.locator(EXCHANGE).first().locator(LINE)).toHaveCount(0);
         await expect(combat.locator(EXCHANGE).first().locator('.expedition-exchange-none')).toHaveText(record.why_not);
         await expect(combat.locator('[data-combat-side="others"] .expedition-fighter-state').first()).toBeVisible();
+    });
+
+    test('a monster\'s attack is resolved with the server\'s dice, undone, and the fight closed with one line in the member\'s history', async ({ page }) => {
+        test.setTimeout(180000);
+        const { dashboard, member } = await aTable(page, 'E2E Resolve');
+        const combat = page.locator(COMBAT);
+        const party = page.locator('[data-expedition-panel="party"] .expedition-member', { hasText: member });
+        const pool = party.locator('.expedition-pool-fatigue .expedition-pool-figure');
+        const resolveAddress = '**/combat/pairings/*/resolve/';
+
+        // The beast is set against the member; the member's own row, the
+        // other way round, has no Resolve: their player throws those dice.
+        await beastButtons(page).first().click();
+        await untilAnswered(page, EXPEDITION_POSTS.pair, () => memberButton(page, member).click());
+        await memberButton(page, member).click();
+        await untilAnswered(page, EXPEDITION_POSTS.pair, () => beastButtons(page).first().click());
+        const rows = combat.locator(EXCHANGE);
+        await expect(rows).toHaveCount(2);
+        const beasts = rows.first();
+        const members = rows.nth(1);
+        await expect(beasts.locator('form[action$="/resolve/"]').first()).toBeVisible();
+        await expect(members.locator('form[action$="/resolve/"]')).toHaveCount(0);
+        await expect(members.locator('.expedition-exchange-table-note')).toBeVisible();
+
+        let record = onTheRecord(dashboard);
+        const whole = record.members[0].fatigue_maximum;
+        await expect(pool).toHaveText(`${whole}/${whole}`);
+        const seeds = seedsFor(dashboard);
+        expect(Object.keys(seeds).sort()).toEqual(['hit', 'miss']);
+
+        // A miss, the dice pinned: the log has the engine's lines and the
+        // member is as they were.
+        await pinDice(page, resolveAddress, seeds.miss);
+        await untilAnswered(page, EXPEDITION_POSTS.resolve, () => (
+            beasts.locator('form[action$="/resolve/"] button').first().click()
+        ));
+        let line = page.locator(LOG_ENTRY).first();
+        await expect(line).toHaveAttribute('data-event-kind', 'action');
+        expect(await line.locator('.expedition-log-under li').count()).toBeGreaterThan(0);
+        await expect(pool).toHaveText(`${whole}/${whole}`);
+        expect(onTheRecord(dashboard).members[0].fatigue_damage).toBe(0);
+
+        // A hit: the wound is on the member's record at once, and the party
+        // panel and the combat panel both show the record.
+        await page.unroute(resolveAddress);
+        await pinDice(page, resolveAddress, seeds.hit);
+        await untilAnswered(page, EXPEDITION_POSTS.resolve, () => (
+            beasts.locator('form[action$="/resolve/"] button').first().click()
+        ));
+        record = onTheRecord(dashboard);
+        const hurt = record.members[0];
+        expect(hurt.fatigue_damage + hurt.body_damage).toBeGreaterThan(0);
+        await expect(pool).toHaveText(`${hurt.fatigue}/${whole}`);
+        expect(hurt.fight_lines).toBe(0);
+        await expect(page.locator('#expedition-undo-would')).toBeVisible();
+
+        // Undo hands it back, and the line stays in the log, marked.
+        await untilAnswered(page, EXPEDITION_POSTS.undo, () => page.click('#expedition-undo'));
+        await expect(pool).toHaveText(`${whole}/${whole}`);
+        expect(onTheRecord(dashboard).members[0].fatigue_damage).toBe(0);
+        await expect(page.locator(LOG_ENTRY).first()).toHaveAttribute('data-event-kind', 'undone');
+        await expect(page.locator(`${LOG_ENTRY}.expedition-log-undone`)).toHaveCount(1);
+
+        // Struck again, and the fight ended, asked first: one line in the
+        // member's history, the table cleared, the wound kept.
+        await untilAnswered(page, EXPEDITION_POSTS.resolve, () => (
+            beasts.locator('form[action$="/resolve/"] button').first().click()
+        ));
+        await page.click('#expedition-end-combat');
+        await untilAnswered(page, EXPEDITION_POSTS.endCombat, () => page.click(CONFIRM_YES));
+        await expect(combat.locator(EXCHANGE)).toHaveCount(0);
+        await expect(page.locator(LOG_ENTRY).first()).toHaveAttribute('data-event-kind', 'combat_ended');
+        record = onTheRecord(dashboard);
+        expect(record.pairings).toBe(0);
+        expect(record.turn).toBe(0);
+        expect(record.members[0].fight_lines).toBe(1);
+        expect(record.members[0].fatigue_damage + record.members[0].body_damage).toBeGreaterThan(0);
+        await page.reload();
+        await expect(page.locator('[data-expedition-panel="party"] .expedition-member', { hasText: member })
+            .locator('.expedition-pool-fatigue .expedition-pool-figure')).toHaveText(`${record.members[0].fatigue}/${whole}`);
+    });
+
+    test('every monster\'s attack is resolved by one press, and an option of the engine\'s menu by its own button', async ({ page }) => {
+        test.setTimeout(150000);
+        const { dashboard, member } = await aTable(page, 'E2E Resolve All');
+        const combat = page.locator(COMBAT);
+        for (const index of [0, 1]) {
+            await beastButtons(page).nth(index).click();
+            await untilAnswered(page, EXPEDITION_POSTS.pair, () => memberButton(page, member).click());
+        }
+        await expect(combat.locator(EXCHANGE)).toHaveCount(2);
+
+        await untilAnswered(page, EXPEDITION_POSTS.resolveAll, () => page.click('#expedition-resolve-all'));
+        let record = onTheRecord(dashboard);
+        expect(record.kinds.filter((kind) => kind === 'action')).toHaveLength(2);
+        await expect(page.locator(`${LOG_ENTRY}[data-event-kind="action"]`)).toHaveCount(2);
+
+        // The first beast defends, through the engine's own option.
+        const row = combat.locator(EXCHANGE).first();
+        await row.locator('details summary').click();
+        await untilAnswered(page, EXPEDITION_POSTS.resolve, () => (
+            row.locator('.expedition-option-act input[value="k"] ~ button').click()
+        ));
+        record = onTheRecord(dashboard);
+        expect(Object.values(record.stances)).toContainEqual({ defending: true });
+        await expect(combat.locator('[data-combat-side="others"] .expedition-chip')).toHaveCount(1);
+        expect(record.kinds.filter((kind) => kind === 'action')).toHaveLength(3);
     });
 
     test('an ended expedition shows the table as it was left and offers no way to change it', async ({ page }) => {

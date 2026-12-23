@@ -87,6 +87,7 @@ from .pickers import (
     party_picker,
 )
 from .refine import refine_form
+from .undo import next_undo
 from .wording import words
 
 #: The ``active_page`` every expedition page marks in the site menu.
@@ -300,6 +301,9 @@ def dashboard_context(
         ),
         "members": services.member_rows(expedition, request.user),
         "log": newest_events(expedition),
+        # What Undo would take back now, or why it is stopped: read when the
+        # log is drawn.
+        "undo": functools.partial(next_undo, expedition),
         "can_change": expedition.is_under_way,
         "words": said,
         # The question before Delete says what goes with it when people

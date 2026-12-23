@@ -4,18 +4,34 @@ server wrote it when it happened and numbered with its own place in the log
 (a line's value is its sequence number, so the newest 50 of 73 read 73 down
 to 24, not 50 down to 1). Under a line come the lines it carries, when it has
 any: the rolls that led to an encounter, a varied figure's new numbers.
+A line that has been undone stays, marked as undone. Above the list, Undo and
+what it would take back now, or why it is stopped (expeditions.undo).
 Rendered for the dashboard and again in the answer to every change. Takes log
-(expeditions.events.LogPage) and log_words.
+(expeditions.events.LogPage), undo (the line Undo would undo and why not),
+expedition, can_change and log_words.
 {% endcomment %}
 {% load wording %}
 {% load local_time %}
+{% if can_change %}
+{% with would=undo %}
+{% if would.0 %}
+<form method="post" action="{% url 'expeditions:undo' expedition.pk %}" class="expedition-undo" data-expedition-action data-expedition-error-scope>
+    {% include "expeditions/_refusal.html" with message="" %}
+    <button type="submit" class="button secondary" id="expedition-undo" data-focus-key="undo">{{ log_words.undo_button }}</button>
+    <span class="expedition-saves-note" id="expedition-undo-would">{% filled log_words.undo_would line=would.0.message %}</span>
+</form>
+{% elif would.1 %}
+<p class="expedition-saves-note" id="expedition-undo-stopped">{% filled log_words.undo_cannot reason=would.1 %}</p>
+{% endif %}
+{% endwith %}
+{% endif %}
 {% if log.events %}
 {% if log.shown_line %}<p class="expedition-log-shown" id="expedition-log-shown">{{ log.shown_line }}</p>{% endif %}
 {# The list scrolls once it is long, so it takes the keyboard's focus (the arrow keys then scroll it) and says what it is. #}
 <ol class="expedition-log" id="expedition-log" tabindex="0" aria-labelledby="expedition-log-heading" data-focus-key="expedition-log">
     {% for event in log.events %}
-    <li class="expedition-log-entry" value="{{ event.sequence }}" data-event-kind="{{ event.kind }}" data-event-sequence="{{ event.sequence }}">
-        <span class="expedition-log-line">{{ event.message }}</span>
+    <li class="expedition-log-entry{% if event.undone_at %} expedition-log-undone{% endif %}" value="{{ event.sequence }}" data-event-kind="{{ event.kind }}" data-event-sequence="{{ event.sequence }}">
+        <span class="expedition-log-line">{{ event.message }}</span>{% if event.undone_at %} <span class="expedition-log-undone-mark">({{ log_words.undone_mark }})</span>{% endif %}
         {% if event.lines %}
         <ul class="expedition-log-under">
             {% for line in event.lines %}<li>{{ line }}</li>{% endfor %}

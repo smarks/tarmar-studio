@@ -39,6 +39,10 @@ const EXPEDITION_POSTS = {
     unpair: /\/combat\/pairings\/\d+\/unpair\/$/,
     stance: '/combat/stance/',
     nextTurn: '/combat/next-turn/',
+    resolve: /\/combat\/pairings\/\d+\/resolve\/$/,
+    resolveAll: '/combat/resolve-all/',
+    endCombat: '/combat/end/',
+    undo: /\/expeditions\/\d+\/undo\/$/,
     figureRemove: /\/figures\/\d+\/remove\/$/,
     // The name and the notes, each saved when its box is left (autosave.js).
     field: /\/expeditions\/\d+\/update-field\/$/,

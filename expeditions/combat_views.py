@@ -13,10 +13,15 @@ from django.http import HttpRequest, HttpResponseBase
 
 from common.helpers import _parse_json_body
 
-from . import combat
+from . import combat, resolve
+from . import undo as undoing
 from .views import (
     PANEL_COMBAT,
+    PANEL_DAYS,
+    PANEL_ENCOUNTERS,
     PANEL_LOG,
+    PANEL_MONSTERS,
+    PANEL_PARTY,
     game_master_endpoint,
     panels_answer,
     said_answer,
@@ -28,6 +33,20 @@ from .wording import words
 ARRANGED_PANELS = (PANEL_COMBAT,)
 HAPPENED_PANELS = (PANEL_COMBAT, PANEL_LOG)
 
+#: What an action resolved draws again: whoever it struck has a card in the
+#: party panel or the monsters panel, and both sides have one on the table.
+ACTION_PANELS = (PANEL_PARTY, PANEL_MONSTERS, PANEL_COMBAT, PANEL_LOG)
+#: An undo may put back anything the dashboard changed: every panel a change
+#: draws.
+UNDO_PANELS = (
+    PANEL_PARTY,
+    PANEL_ENCOUNTERS,
+    PANEL_MONSTERS,
+    PANEL_DAYS,
+    PANEL_COMBAT,
+    PANEL_LOG,
+)
+
 #: What the endpoints read off a request's body.
 ATTACKER = "attacker"
 TARGET = "target"
@@ -37,6 +56,7 @@ MODIFIER = "modifier"
 FIGHTER = "fighter"
 STANCE = "stance"
 TAKEN = "taken"
+LETTER = "letter"
 #: How a stance's form says a press takes it; anything else lets it go.
 TAKES = "1"
 
@@ -102,3 +122,42 @@ def next_turn(request: HttpRequest, pk: int) -> HttpResponseBase:
     """Begin the next turn of combat."""
     event = combat.next_turn(pk, request.user)
     return panels_answer(request, pk, event, HAPPENED_PANELS)
+
+
+@game_master_endpoint
+def resolve_pairing(request: HttpRequest, pk: int, pairing_id: int) -> HttpResponseBase:
+    """Resolve a pairing's attack, or the option of the engine's menu its
+    body names (``letter``), with the server's dice."""
+    data, error = _parse_json_body(request)
+    if error:
+        return error
+    event = resolve.act(pk, request.user, pairing_id, data.get(LETTER))
+    return panels_answer(request, pk, event, ACTION_PANELS)
+
+
+@game_master_endpoint
+def resolve_all(request: HttpRequest, pk: int) -> HttpResponseBase:
+    """Resolve every monster's and person's paired attack, in order."""
+    events = resolve.resolve_all(pk, request.user)
+    said = words().combat_panel
+    return said_answer(
+        request,
+        pk,
+        said.resolved_all.format(count=len(events)) if events else said.resolved_none,
+        ACTION_PANELS,
+    )
+
+
+@game_master_endpoint
+def end_combat(request: HttpRequest, pk: int) -> HttpResponseBase:
+    """End the fight at the table: each fight's history line, and the table
+    cleared."""
+    event = combat.end_combat(pk, request.user)
+    return panels_answer(request, pk, event, ACTION_PANELS)
+
+
+@game_master_endpoint
+def undo(request: HttpRequest, pk: int) -> HttpResponseBase:
+    """Undo the newest line that can be undone."""
+    event = undoing.undo(pk, request.user)
+    return panels_answer(request, pk, event, UNDO_PANELS)

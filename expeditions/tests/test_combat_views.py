@@ -8,7 +8,12 @@ from characters.models import Character
 from common.test_helpers import create_character, main_of
 from expeditions import combat, services
 from expeditions.combat import figure_ref, member_ref, read_exchange
-from expeditions.combat_views import ARRANGED_PANELS, HAPPENED_PANELS
+from expeditions.combat_views import (
+    ACTION_PANELS,
+    ARRANGED_PANELS,
+    HAPPENED_PANELS,
+    UNDO_PANELS,
+)
 from expeditions.models import (
     ARC_FRONT,
     ARC_REAR,
@@ -496,3 +501,190 @@ class TheTableFollowsTheRecordsTest(CombatPanelTestCase):
                 response = self.post_json(url, body)
                 self.assertEqual(response.status_code, 200)
                 self.assertNotIn(PANEL_COMBAT, response.json().get("panels", {}))
+
+
+class ResolvingEndpointsTest(CombatPanelTestCase):
+    def setUp(self):
+        super().setUp()
+        self.at_kael = combat.pair(
+            self.expedition.pk, self.game_master, self.wolf_ref, self.kael_ref
+        )
+        self.at_wolf = combat.pair(
+            self.expedition.pk, self.game_master, self.kael_ref, self.wolf_ref
+        )
+
+    def test_a_monster_s_row_has_resolve_and_a_member_s_says_who_rolls(self):
+        panel = self.panel()
+        monsters = self.row(self.at_kael, panel)
+        members = self.row(self.at_wolf, panel)
+        said = words().combat_panel
+        self.assertIn(f'action="{self.url("resolve", self.at_kael.pk)}"', monsters)
+        self.assertNotIn(escape(said.member_note.format(name="Kael")), monsters)
+        self.assertNotIn(self.url("resolve", self.at_wolf.pk), members)
+        self.assertIn(escape(said.member_note.format(name="Kael")), members)
+        # Each option the dashboard resolves has its own button, sending the
+        # engine's letter; the paired attack has Resolve instead.
+        exchange = read_exchange(self.at_kael)
+        offered = [option.letter for option in exchange.options if option.can_act]
+        self.assertTrue(offered)
+        for letter in offered:
+            with self.subTest(letter=letter):
+                self.assertIn(f'name="letter" value="{letter}"', monsters)
+        self.assertEqual(monsters.count('name="letter"'), len(offered))
+        self.assertIn(f'action="{self.url("resolve_all")}"', panel)
+        self.assertIn(f'action="{self.url("end_combat")}"', panel)
+        self.assertIn(escape(said.end_combat_confirm), panel)
+
+    def test_resolving_answers_with_every_panel_a_blow_may_touch(self):
+        response = self.post_json(self.url("resolve", self.at_kael.pk), {})
+        self.assertEqual(response.status_code, 200)
+        answer = response.json()
+        line = self.expedition.events.filter(kind="action").get()
+        self.assertEqual(tuple(answer["panels"]), ACTION_PANELS)
+        self.assertEqual(answer["said"], line.message)
+        self.assertTrue(line.lines)
+        for under in line.lines:
+            self.assertIn(escape(under), answer["panels"][PANEL_LOG])
+        # The party panel is the record's: whatever the dice came to.
+        kael = Character.objects.get(pk=self.kael.pk)
+        party = words().party_panel
+        self.assertIn(
+            f"{kael.current_fatigue}/{self.fatigue}", answer["panels"]["party"]
+        )
+        self.assertIn(
+            escape(
+                party.pool_reading.format(
+                    pool=party.fatigue,
+                    current=kael.current_fatigue,
+                    maximum=self.fatigue,
+                )
+            ),
+            answer["panels"][PANEL_COMBAT],
+        )
+
+    def test_an_option_is_resolved_by_its_letter(self):
+        exchange = read_exchange(self.at_kael)
+        (defend,) = [
+            option.letter
+            for option in exchange.options
+            if option.can_act and option.letter == "k"
+        ]
+        response = self.post_json(
+            self.url("resolve", self.at_kael.pk), {"letter": defend}
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            Seat.objects.get(figure=self.wolf).table_state, {DEFENDING: True}
+        )
+        self.assertIn(
+            escape(words().combat_panel.defending),
+            response.json()["panels"][PANEL_COMBAT],
+        )
+
+    def test_a_refusal_is_said_in_the_configured_words(self):
+        refusals = words().refusals
+        names = {"attacker": self.wolf.display_name, "target": "Kael"}
+        for url, body, refusal in (
+            (
+                self.url("resolve", self.at_wolf.pk),
+                {},
+                refusals.member_rolls_at_the_table.format(name="Kael"),
+            ),
+            (
+                self.url("resolve", self.at_kael.pk),
+                {"letter": "f"},
+                refusals.not_on_the_menu.format(**names),
+            ),
+            (
+                self.url("resolve", self.at_kael.pk),
+                {"letter": 7},
+                refusals.unknown_option,
+            ),
+        ):
+            with self.subTest(body=body):
+                response = self.post_json(url, body)
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json()["error"], refusal)
+        self.assertEqual(self.expedition.events.filter(kind="action").count(), 0)
+
+    def test_a_body_that_is_not_json_is_refused_and_nothing_is_rolled(self):
+        response = self.client.post(
+            self.url("resolve", self.at_kael.pk),
+            data="not json",
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(self.expedition.events.filter(kind="action").count(), 0)
+
+    def test_resolve_all_says_how_many_and_none_when_there_are_none(self):
+        said = words().combat_panel
+        response = self.post_json(self.url("resolve_all"), {})
+        self.assertEqual(response.status_code, 200)
+        answer = response.json()
+        self.assertEqual(tuple(answer["panels"]), ACTION_PANELS)
+        self.assertEqual(answer["said"], said.resolved_all.format(count=1))
+        Pairing.objects.filter(pk=self.at_kael.pk).delete()
+        none = self.post_json(self.url("resolve_all"), {}).json()
+        self.assertEqual(none["said"], said.resolved_none)
+
+    def test_ending_combat_answers_with_the_table_cleared(self):
+        response = self.post_json(self.url("end_combat"), {})
+        self.assertEqual(response.status_code, 200)
+        answer = response.json()
+        self.assertEqual(tuple(answer["panels"]), ACTION_PANELS)
+        self.assertEqual(answer["said"], words().log.combat_ended.format(turn=0))
+        self.assertNotIn("data-pairing-id", answer["panels"][PANEL_COMBAT])
+        self.assertEqual(Pairing.objects.count(), 0)
+
+
+class UndoEndpointTest(CombatPanelTestCase):
+    def log(self) -> str:
+        return found(r'<div data-expedition-panel="log">.*?</section>', self.content())
+
+    def test_the_log_says_what_undo_would_take_back_before_it_is_pressed(self):
+        event = services.step_days(self.expedition.pk, self.game_master, 1)
+        log = self.log()
+        self.assertIn(f'action="{self.url("undo")}"', log)
+        self.assertIn(escape(words().log.undo_would.format(line=event.message)), log)
+
+    def test_an_undo_answers_with_every_panel_and_marks_the_line_undone(self):
+        event = services.step_days(self.expedition.pk, self.game_master, 1)
+        response = self.post_json(self.url("undo"), {})
+        self.assertEqual(response.status_code, 200)
+        answer = response.json()
+        self.assertEqual(tuple(answer["panels"]), UNDO_PANELS)
+        self.assertEqual(answer["said"], words().log.undone.format(line=event.message))
+        log = answer["panels"][PANEL_LOG]
+        undone = found(
+            rf'<li class="expedition-log-entry expedition-log-undone"[^>]*data-event-sequence="{event.sequence}".*?</li>',
+            log,
+        )
+        self.assertIn(escape(words().log.undone_mark), undone)
+        self.assertIn('id="expedition-days-count"', answer["panels"]["days"])
+
+    def test_with_nothing_to_undo_there_is_no_button_and_a_post_is_refused(self):
+        self.expedition.events.update(undoable=False)
+        self.assertNotIn(self.url("undo"), self.log())
+        response = self.post_json(self.url("undo"), {})
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["error"], words().refusals.undo_nothing)
+
+    def test_stopped_by_a_seal_the_log_says_why(self):
+        self.expedition.events.update(undoable=False)
+        services.set_member_pools(
+            self.expedition.pk, self.game_master, self.kael.pk, fatigue=3
+        )
+        services.mark_member_dead(
+            self.expedition.pk, self.game_master, self.kael.pk, "a fall"
+        )
+        log = self.log()
+        self.assertNotIn(self.url("undo"), log)
+        said = words()
+        self.assertIn(
+            escape(said.log.undo_cannot.format(reason=said.refusals.undo_sealed)), log
+        )
+
+    def test_an_ended_expedition_offers_no_undo(self):
+        services.step_days(self.expedition.pk, self.game_master, 1)
+        services.end_expedition(self.expedition.pk, self.game_master)
+        self.assertNotIn(self.url("undo"), self.log())

@@ -25,6 +25,13 @@ combat_words, party_words and words.
     <form method="post" action="{% url 'expeditions:next_turn' expedition.pk %}" data-expedition-action>
         <button type="submit" class="button secondary" id="expedition-next-turn" data-focus-key="next-turn">{{ combat_words.next_turn_button }}</button>
     </form>
+    <form method="post" action="{% url 'expeditions:resolve_all' expedition.pk %}" data-expedition-action>
+        <button type="submit" class="button" id="expedition-resolve-all" data-focus-key="resolve-all">{{ combat_words.resolve_all_button }}</button>
+    </form>
+    <form method="post" action="{% url 'expeditions:end_combat' expedition.pk %}" data-expedition-action
+          data-expedition-confirm="{{ combat_words.end_combat_confirm }}" data-expedition-confirm-label="{{ combat_words.end_combat_button }}">
+        <button type="submit" class="button secondary" id="expedition-end-combat" data-focus-key="end-combat">{{ combat_words.end_combat_button }}</button>
+    </form>
     {% endif %}
 </div>
 {% if can_change %}
@@ -68,6 +75,7 @@ combat_words, party_words and words.
         <p class="expedition-exchange-none">{{ exchange.why_not }}</p>
         {% endif %}
         {% if exchange.arc_note %}<p class="expedition-saves-note expedition-exchange-arc-note">{{ exchange.arc_note }}</p>{% endif %}
+        {% if exchange.table_note %}<p class="expedition-saves-note expedition-exchange-table-note">{{ exchange.table_note }}</p>{% endif %}
         {% include "expeditions/_refusal.html" with message="" %}
         {% if can_change %}
         <form method="post" action="{% url 'expeditions:pairing_facts' expedition.pk pairing.pk %}" class="expedition-control-form" data-expedition-action>
@@ -87,6 +95,11 @@ combat_words, party_words and words.
             <button type="submit" class="button" data-focus-key="facts-{{ pairing.pk }}">{{ combat_words.facts_button }}</button>
         </form>
         <div class="expedition-member-controls">
+            {% if exchange.can_resolve %}
+            <form method="post" action="{% url 'expeditions:resolve' expedition.pk pairing.pk %}" data-expedition-action>
+                <button type="submit" class="button" data-focus-key="resolve-{{ pairing.pk }}">{{ combat_words.resolve_button }}</button>
+            </form>
+            {% endif %}
             <form method="post" action="{% url 'expeditions:unpair' expedition.pk pairing.pk %}" data-expedition-action>
                 <button type="submit" class="button secondary" data-focus-key="unpair-{{ pairing.pk }}">{{ combat_words.unpair_button }}</button>
             </form>
@@ -97,7 +110,14 @@ combat_words, party_words and words.
             <summary data-focus-key="options-{{ pairing.pk }}">{{ combat_words.options_summary }}</summary>
             <ul class="expedition-options">
                 {% for option in exchange.options %}
-                <li data-option="{{ option.letter }}" data-option-where="{% if option.on_dashboard %}dashboard{% else %}table{% endif %}">{% filled combat_words.option letter=option.letter line=option.line %}{% if option.cost %} ({% filled combat_words.option_cost cost=option.cost %}){% endif %} <span class="party-member-detail">{% if option.on_dashboard %}{{ combat_words.on_dashboard }}{% else %}{{ combat_words.at_table }}{% endif %}</span></li>
+                <li data-option="{{ option.letter }}" data-option-where="{% if option.on_dashboard %}dashboard{% else %}table{% endif %}">{% filled combat_words.option letter=option.letter line=option.line %}{% if option.cost %} ({% filled combat_words.option_cost cost=option.cost %}){% endif %} <span class="party-member-detail">{% if option.on_dashboard %}{{ combat_words.on_dashboard }}{% else %}{{ combat_words.at_table }}{% endif %}</span>
+                    {% if can_change and option.can_act %}
+                    <form method="post" action="{% url 'expeditions:resolve' expedition.pk pairing.pk %}" class="expedition-option-act" data-expedition-action>
+                        <input type="hidden" name="letter" value="{{ option.letter }}">
+                        <button type="submit" class="button secondary" data-focus-key="act-{{ pairing.pk }}-{{ option.letter }}">{% filled combat_words.act_button letter=option.letter %}</button>
+                    </form>
+                    {% endif %}
+                </li>
                 {% endfor %}
             </ul>
         </details>
