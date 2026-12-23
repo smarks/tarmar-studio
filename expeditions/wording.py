@@ -192,6 +192,11 @@ class PartyPanelWords:
     remove_confirm: str = sentence("name", "party")
     add_heading: str = sentence()
     nothing_to_add: str = sentence()
+    add_named: str = sentence("name")
+    addable_count: str = sentence("count")
+    addable_matching: str = sentence("count", "query")
+    addable_none: str = sentence("query")
+    more_button: str = sentence()
     add_button: str = sentence()
     create_character: str = sentence()
 

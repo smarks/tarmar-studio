@@ -64,6 +64,15 @@ class PickerSource:
         noun: What one row is, for the count ("character").
         noun_plural: The same, for more than one ("characters").
         order_note: How the count line names the order.
+        status_template: Renders the words of the count line, for a picker
+            whose words are its own page's configuration; empty for the
+            line every other picker shows.
+        grows: Whether the list grows in place: under the rows, where the
+            pager would be, one button that brings the next page in after
+            the rows already shown (``picker.js``), and the same when the
+            list is scrolled to its end. For a short list in a scrolling
+            box (the adventure dashboard's Add a character, #427).
+        more_label: What that button says.
     """
 
     rows_template: str
@@ -74,6 +83,9 @@ class PickerSource:
     noun: str
     noun_plural: str
     order_note: str = "newest first"
+    status_template: str = ""
+    grows: bool = False
+    more_label: str = ""
 
 
 @dataclass(frozen=True)

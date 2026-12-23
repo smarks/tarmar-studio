@@ -604,6 +604,16 @@ button.expedition-fighter-name[aria-pressed="true"] {
     font-size: 0.8rem;
 }
 
+/* Add a character: a handful of those who may be added in view, the rest by
+   scrolling the box, which brings more as it reaches its end. */
+.expedition-addable {
+    max-height: 15rem;
+    overflow-y: auto;
+    border: 1px solid var(--colour-hairline);
+    border-radius: 4px;
+    padding: 0 0.4rem;
+}
+
 /* In place of the choice of arc when the target is down. */
 .expedition-arc-moot {
     flex: 1 1 14rem;

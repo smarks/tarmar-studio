@@ -25,8 +25,9 @@
  *   `data-expedition-error-scope` (a member's card, the Add a character part,
  *   the panel), brought into view, and it stays until its own button puts it
  *   away or the panel is next drawn. Nothing here dismisses itself.
- * - Adding a character is a search (picker.js): nobody is listed until a name
- *   is typed.
+ * - Adding a character is a list and a search both (picker.js): those who
+ *   may be added are listed, a few in view, before anything is typed, and
+ *   typing narrows that list.
  * - A box marked `autosave` (the expedition's name, the notes) saves itself
  *   when it is left, through autosave.js, to the address the page names in
  *   `data-update-url`. Each save says what its box started from, so a page

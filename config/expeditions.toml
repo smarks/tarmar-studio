@@ -257,6 +257,16 @@ remove_button = "Remove from party"
 remove_confirm = "Remove {name} from {party}?"
 add_heading = "Add a character"
 nothing_to_add = "Every character you can add is already in this party."
+# What a screen reader hears for a row's Add button. {name}: the character.
+add_named = "Add {name}"
+# The count under the list, said as it changes. {count}: how many may be
+# added. With something typed, {query} is what was typed.
+addable_count = "Characters you can add: {count}, newest first. Type to narrow the list."
+addable_matching = "Characters matching “{query}”: {count}."
+addable_none = "No character you can add matches “{query}”."
+# Under the list while there are more to show; scrolling to the end of the
+# list does the same.
+more_button = "Show more"
 add_button = "Add"
 create_character = "Create a character"
 

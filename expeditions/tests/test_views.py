@@ -58,6 +58,7 @@ from .helpers import (
     survival_save_showing,
     with_fixed_wording,
 )
+from .test_encounter_views import found as found_in
 
 #: The panels the answer to a change of the roster carries, and to a change
 #: of the day count: its own and the log, drawn again from the records.
@@ -684,18 +685,80 @@ class DashboardPageTest(ExpeditionTestCase):
             r'name="character_id" value="(\d+)"', response.content.decode()
         )
 
-    def test_adding_is_a_search_that_shows_nobody_until_something_is_typed(self):
-        create_character(self.player, name="Tarn")
+    def test_those_who_may_be_added_are_listed_before_anything_is_typed(self):
+        """A list and a search both (Spencer, 2026-12-23): the list is there
+        when the page opens, newest first, and nobody already in the party
+        is on it."""
+        tarn = create_character(self.player, name="Tarn")
+        vessa = create_character(self.player, name="Vessa")
         page = self.page()
         picker = page.context["addable_picker"]
-        self.assertEqual(picker.rows, [])
-        self.assertEqual(picker.total, 0)
+        self.assertEqual(picker.rows, [vessa, tarn])
+        self.assertEqual(picker.total, 2)
         content = main_of(page.content.decode())
         self.assertIn('id="expedition-character-filter"', content)
-        self.assertNotIn('name="character_id"', content)
-        self.assertNotIn("Tarn", content)
+        offered = re.findall(r'name="character_id" value="(\d+)"', content)
+        self.assertEqual(offered, [str(vessa.pk), str(tarn.pk)])
+        members = {str(self.kael.pk), str(self.mira.pk)}
+        self.assertFalse(members & set(offered))
         for nothing_typed in ("", "   "):
-            self.assertEqual(self.found(nothing_typed), [])
+            self.assertEqual(self.found(nothing_typed), offered)
+        self.assertEqual(
+            set(map(int, offered)),
+            set(
+                addable_rows(self.game_master, self.party).values_list("pk", flat=True)
+            ),
+        )
+
+    def test_typing_narrows_that_same_list(self):
+        tarn = create_character(self.player, name="Tarn")
+        create_character(self.player, name="Vessa")
+        self.assertEqual(len(self.found("")), 2)
+        self.assertEqual(self.found("tar"), [str(tarn.pk)])
+        self.assertEqual(self.found("nobody of that name"), [])
+
+    def test_each_row_s_button_says_who_it_adds_and_the_keys_can_find_it(self):
+        tarn = create_character(self.player, name="Tarn <the bold>")
+        body = self.client.get(self.url("addable_picker")).content.decode()
+        said = words().party_panel
+        button = found_in(
+            rf'<button type="submit"[^>]*data-focus-key="add-{tarn.pk}"[^>]*>', body
+        )
+        self.assertIn(
+            f'aria-label="{escape(said.add_named.format(name=tarn.name))}"', button
+        )
+        self.assertIn("data-picker-pick", button)
+        # The list the next page is added to, named by the section's heading.
+        self.assertIn(
+            '<ul class="party-addable expedition-addable" id="expedition-addable-list" '
+            'aria-labelledby="expedition-add-heading" data-picker-rows>',
+            body,
+        )
+
+    @override_settings(EXPEDITION_ADD_SEARCH_RESULTS=3)
+    def test_the_count_line_is_a_status_in_the_dashboard_s_own_words(self):
+        said = words().party_panel
+        for number in range(1, 6):
+            create_character(self.player, name=f"Recruit {number}")
+        create_character(self.player, name="Tarn")
+
+        def status(query: str) -> str:
+            body = self.client.get(self.url("addable_picker"), {"q": query})
+            line = found_in(
+                r'<p class="picker-status" data-picker-status role="status">.*?</p>',
+                body.content.decode(),
+            )
+            return " ".join(re.sub(r"<[^>]+>", "", line).split())
+
+        self.assertEqual(status(""), said.addable_count.format(count=6))
+        self.assertEqual(
+            status("Recruit"), said.addable_matching.format(count=5, query="Recruit")
+        )
+        self.assertEqual(
+            status("tarn"), said.addable_matching.format(count=1, query="tarn")
+        )
+        self.assertEqual(status("zzz"), said.addable_none.format(query="zzz"))
+        self.assertEqual(status("<b>"), escape(said.addable_none.format(query="<b>")))
 
     def test_the_search_finds_by_character_name_or_by_player(self):
         tarn = create_character(self.player, name="Tarn")
@@ -732,25 +795,38 @@ class DashboardPageTest(ExpeditionTestCase):
         )
 
     @override_settings(EXPEDITION_ADD_SEARCH_RESULTS=3)
-    def test_a_search_shows_a_short_page_and_the_rest_is_a_page_away(self):
+    def test_the_list_is_a_short_page_and_grows_a_page_at_a_time(self):
         made = [
             create_character(self.player, name=f"Recruit {number}")
             for number in range(1, 6)
         ]
         newest_first = [str(character.pk) for character in reversed(made)]
-        self.assertEqual(self.found("Recruit"), newest_first[:3])
-        second = self.client.get(
-            self.url("addable_picker"), {"q": "Recruit", "page": "2"}
-        )
-        self.assertEqual(
-            re.findall(r'name="character_id" value="(\d+)"', second.content.decode()),
-            newest_first[3:],
-        )
-        # The count says how many match in all, as every picker's does.
-        self.assertContains(
-            self.client.get(self.url("addable_picker"), {"q": "Recruit"}),
-            "5 characters",
-        )
+        said = words().party_panel
+        for query in ("", "Recruit"):
+            with self.subTest(query=query):
+                self.assertEqual(self.found(query), newest_first[:3])
+                first = self.client.get(
+                    self.url("addable_picker"), {"q": query}
+                ).content.decode()
+                # One button for more, naming the next page, and no pager.
+                self.assertIn(
+                    '<button type="button" class="button secondary picker-more" '
+                    f'data-picker-more="2" data-focus-key="picker-more">{escape(said.more_button)}</button>',
+                    first,
+                )
+                self.assertNotIn("picker-pager", first)
+                second = self.client.get(
+                    self.url("addable_picker"), {"q": query, "page": "2"}
+                ).content.decode()
+                self.assertEqual(
+                    re.findall(r'name="character_id" value="(\d+)"', second),
+                    newest_first[3:],
+                )
+                # The last page offers no more, and says how many in all.
+                self.assertNotIn("data-picker-more", second)
+                self.assertIn(
+                    "5", found_in(r"<p class=\"picker-status\".*?</p>", second)
+                )
 
     def test_the_search_is_read_only(self):
         create_character(self.player, name="Tarn")

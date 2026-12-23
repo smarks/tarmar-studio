@@ -16,18 +16,33 @@ from urllib.parse import urlencode
 from django.conf import settings
 from django.urls import reverse
 
-from common.pickers import PickerPage, clean_query, picker_page
+from common.pickers import PickerPage, PickerSource, picker_page
 from parties.models import Party
 from parties.pickers import ADDABLE_SOURCE, addable_rows
 from ruins.pickers import HOOK_PARTY_SOURCE, chosen_party, hook_party_rows
 
 from .models import Expedition
+from .wording import words
 
 #: One row per character, with its Add form posting to the dashboard. The
-#: party page's own source but for its rows: the same search, order and nouns.
+#: party page's own source but for how it is drawn: the same search, order
+#: and nouns, with the count line in the dashboard's own words and a list
+#: that grows in place of paging.
 EXPEDITION_ADDABLE_SOURCE = replace(
-    ADDABLE_SOURCE, rows_template="expeditions/_addable_rows.html"
+    ADDABLE_SOURCE,
+    rows_template="expeditions/_addable_rows.html",
+    status_template="expeditions/_addable_status.html",
+    grows=True,
 )
+
+
+def addable_source() -> PickerSource:
+    """The Add a character list's source, with the words that are loaded
+    configuration (what the button for more says) put in when asked for."""
+    return replace(
+        EXPEDITION_ADDABLE_SOURCE, more_label=words().party_panel.more_button
+    )
+
 
 #: A ``<select name="party">`` after its "a new party" option. The parties it
 #: offers, and the one a form names (``chosen_party``), are the hook
@@ -53,26 +68,26 @@ def addable_picker(
     query: str = "",
     page_number: int | str = 1,
 ) -> PickerPage:
-    """The Add a character search: what matches, a short page at a time.
+    """The Add a character list: who may be added, a short page at a time.
 
-    A search, not a list (Spencer, 2026-12-22): with nothing typed it shows
-    nobody, and a query shows the first
-    ``settings.EXPEDITION_ADD_SEARCH_RESULTS`` of what matches, the rest a
-    page away. What may match is the party page's own rule
-    (:func:`parties.pickers.addable_rows`), so nothing addable is out of
-    reach and nothing else is offered.
+    A list and a search both (Spencer, 2026-12-23, who first asked for a
+    search alone): with nothing typed it shows the first
+    ``settings.EXPEDITION_ADD_SEARCH_RESULTS`` of everybody who may be
+    added, newest first, and a query narrows that same list. The rest come a
+    page at a time as the list is scrolled. Who may be added is the party
+    page's own rule (:func:`parties.pickers.addable_rows`), so nothing
+    addable is out of reach and nobody already in the party is offered.
 
     Args:
         user: The Game Master looking.
         expedition: The expedition whose dashboard shows the picker.
         party: Its party, not disbanded.
-        query: What to match; empty matches nobody.
+        query: What to match; empty matches everybody who may be added.
         page_number: The page asked for.
     """
-    addable = addable_rows(user, party)
     return picker_page(
-        EXPEDITION_ADDABLE_SOURCE,
-        addable if clean_query(query) else addable.none(),
+        addable_source(),
+        addable_rows(user, party),
         element_id="expedition-character-picker",
         search_id="expedition-character-filter",
         url=reverse("expeditions:addable_picker", args=[expedition.pk]),

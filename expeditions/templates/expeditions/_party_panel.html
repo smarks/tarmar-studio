@@ -27,7 +27,7 @@ anything else.
 <div class="expedition-add" data-expedition-error-scope>
     <h3 id="expedition-add-heading">{{ party_words.add_heading }}</h3>
     {% include "expeditions/_refusal.html" with message="" %}
-    {% comment %}A search, not a list (Spencer, 2026-12-22): nobody is shown until he types, then a short page of what matches, by character name or player. The box has its own label and the count under it is a live status, so a search is announced as it lands.{% endcomment %}
+    {% comment %}A list and a search both (Spencer, 2026-12-23): a few of those who may be added show at once, in a box that scrolls and brings more as it does, and typing narrows that same list, by character name or player. The box has its own label and the count under it is a live status, so what a search found is announced as it lands. The arrow keys move from the box down the list.{% endcomment %}
     {% if addable_picker %}
     {% include "_picker.html" with picker=addable_picker %}
     {% else %}

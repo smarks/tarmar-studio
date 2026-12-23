@@ -15,6 +15,7 @@ const {
     untilAnswered, scrollsSideways, searchPicker, POSTS,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
+const { runDjangoShell } = require('./django');
 const {
     PHONE_SCREEN, SMALL_PHONE_SCREEN, inEitherFont, expectTouchTarget,
 } = require('./phone-layout');
@@ -42,6 +43,86 @@ test.describe('The adventure dashboard: the party panel', () => {
         expeditionNames = [];
     });
 
+    test('those who may be added are listed before anything is typed, the list scrolls for more, and typing narrows it', async ({ page }) => {
+        test.setTimeout(150000);
+        // A dozen characters of this run's own, made at once on the server.
+        const stamp = uniqueName('E2E Listed');
+        const names = Array.from({ length: 12 }, (_, index) => `${stamp} ${String(index + 1).padStart(2, '0')}`);
+        runDjangoShell(`
+from django.contrib.auth import get_user_model
+from common.test_helpers import create_character
+
+owner = get_user_model().objects.get(username=${JSON.stringify(TEST_ADMIN.username)})
+for name in ${JSON.stringify(names)}:
+    create_character(owner, name=name)
+`);
+        await loginAs(page, TEST_ADMIN);
+        await startExpedition(page, named('E2E Listed Expedition'));
+        const list = page.locator('#expedition-addable-list');
+        const rows = list.locator('.party-addable-row');
+        const status = page.locator('#expedition-character-picker [data-picker-status]');
+        const search = page.locator(SEARCH);
+
+        // Nothing typed: the newest are listed, a handful of them in view.
+        await expect(search).toHaveValue('');
+        await expect(rows.first()).toContainText(names[11]);
+        const shownAtFirst = await rows.count();
+        expect(shownAtFirst).toBeGreaterThanOrEqual(5);
+        expect(shownAtFirst).toBeLessThan(12);
+        const box = await list.evaluate((element) => ({
+            height: element.clientHeight,
+            all: element.scrollHeight,
+            row: element.querySelector('li').getBoundingClientRect().height,
+        }));
+        expect(box.all).toBeGreaterThan(box.height);
+        const inView = box.height / box.row;
+        expect(inView).toBeGreaterThanOrEqual(3);
+        expect(inView).toBeLessThanOrEqual(7);
+        // How many there are is a status, said as it changes.
+        await expect(status).toHaveAttribute('role', 'status');
+        expect(Number((await status.textContent()).match(/\d+/)[0])).toBeGreaterThanOrEqual(12);
+
+        // Scrolled to its end, the list brings the next page in after it.
+        await list.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+        await expect.poll(() => rows.count()).toBeGreaterThan(shownAtFirst);
+        await expect(rows.first()).toContainText(names[11]);
+
+        // Typing narrows that same list, in place.
+        await searchPicker(page, SEARCH, stamp);
+        await expect(list).toBeVisible();
+        expect(Number((await status.textContent()).match(/\d+(?!.*\d)/)[0])).toBe(12);
+        await searchPicker(page, SEARCH, names[2]);
+        await expect(rows).toHaveCount(1);
+        await expect(rows.first()).toContainText(names[2]);
+        // Nobody of that name: the status says so, and no row is offered.
+        await searchPicker(page, SEARCH, `${stamp} nobody`);
+        await expect(page.locator('.party-addable-row')).toHaveCount(0);
+        await expect(status).not.toBeEmpty();
+
+        // The keyboard: down from the box into the list, down again, Enter.
+        await searchPicker(page, SEARCH, stamp);
+        await search.focus();
+        await page.keyboard.press('ArrowDown');
+        await expect(rows.nth(0).locator('button')).toBeFocused();
+        await page.keyboard.press('ArrowDown');
+        await expect(rows.nth(1).locator('button')).toBeFocused();
+        await expect(rows.nth(1)).toContainText(names[10]);
+        // The button says who it adds to somebody who cannot see the row.
+        await expect(rows.nth(1).locator('button')).toHaveAttribute('aria-label', new RegExp(names[10]));
+        await page.keyboard.press('ArrowUp');
+        await page.keyboard.press('ArrowUp');
+        await expect(search).toBeFocused();
+        await page.keyboard.press('ArrowDown');
+        await page.keyboard.press('ArrowDown');
+        await untilAnswered(page, EXPEDITION_POSTS.add, () => page.keyboard.press('Enter'));
+        await expect(memberRow(page, names[10])).toBeVisible();
+
+        // A member is not offered again, by the list or by a search.
+        await expect(page.locator('.party-addable-row', { hasText: names[10] })).toHaveCount(0);
+        await searchPicker(page, SEARCH, names[10]);
+        await expect(page.locator('.party-addable-row')).toHaveCount(0);
+    });
+
     test('a Game Master runs the party from one page', async ({ page }) => {
         test.setTimeout(120000);
         const first = uniqueName('E2E Pathfinder');
@@ -67,15 +148,16 @@ test.describe('The adventure dashboard: the party panel', () => {
         await expect(page.locator('#expedition-no-members')).toBeVisible();
         await expect(page.locator(LOG_ENTRY)).toHaveCount(1);
 
-        // Adding is a search: nobody is listed until a name is typed, and a
-        // search says how many it found where a screen reader hears it.
+        // Adding is a list and a search both: those who may be added are
+        // listed before anything is typed, and a search says how many it
+        // found where a screen reader hears it.
         const search = page.locator(SEARCH);
         await expect(search).toBeVisible();
         await expect(page.locator(`label[for="expedition-character-filter"]`)).not.toBeEmpty();
-        await expect(page.locator('.party-addable-row')).toHaveCount(0);
+        await expect(page.locator('.party-addable-row').first()).toBeVisible();
         await addMember(page, first);
-        // Added, the result is gone and the box is ready for the next name.
-        await expect(page.locator('.party-addable-row')).toHaveCount(0);
+        // Added, they are off the list and the box is ready for the next name.
+        await expect(page.locator('.party-addable-row', { hasText: first })).toHaveCount(0);
         await expect(search).toBeFocused();
         await expect(search).toHaveValue('');
         await searchPicker(page, SEARCH, 'E2E');

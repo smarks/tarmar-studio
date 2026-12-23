@@ -43,11 +43,110 @@ if (typeof module !== 'undefined' && module.exports) {
     const PICKER_BODY = '[data-picker-body]';
     const PAGER_BUTTON = '[data-picker-page]';
     /**
+     * A picker that grows in place of paging (the adventure dashboard's Add
+     * a character list): the list its rows are in, the button under it that
+     * brings the next page in after them, and each row's own control, which
+     * the arrow keys move between.
+     */
+    const ROWS = '[data-picker-rows]';
+    const MORE_BUTTON = '[data-picker-more]';
+    const ROW_PICK = '[data-picker-pick]';
+    /** How near its end a list is scrolled before the next page is asked for. */
+    const NEAR_THE_END_PX = 24;
+    /**
      * Marks a status line that reports a failed search, so a page that folds
      * the picker away can tell an error is showing in it (issue #206). The
      * next answer replaces the line, and the mark goes with it.
      */
     const FAILED_ATTRIBUTE = 'data-picker-failed';
+
+    /**
+     * Bring the next page of a growing picker in after the rows it shows.
+     *
+     * The answer is the same body any page is: its rows go on the end of
+     * the list, and its count line and its button (if a page is still to
+     * come) take the place of the ones showing. A search typed meanwhile
+     * wins: its answer replaces the list, and this one is dropped.
+     *
+     * @param {HTMLElement} picker - The `[data-picker]` element.
+     * @returns {Promise<void>}
+     */
+    async function loadMore(picker) {
+        const button = picker.querySelector(MORE_BUTTON);
+        if (!button || picker.dataset.pickerGrowing === 'yes') return;
+        const input = picker.querySelector(SEARCH_BOX);
+        const url = new URL(picker.dataset.pickerUrl, root.document.baseURI);
+        url.searchParams.set('q', input ? input.value.trim() : '');
+        url.searchParams.set('page', button.dataset.pickerMore);
+        const ticket = String(Number(picker.dataset.pickerTicket || '0') + 1);
+        picker.dataset.pickerTicket = ticket;
+        picker.dataset.pickerGrowing = 'yes';
+        let html;
+        try {
+            const response = await root.fetch(url.toString(), {
+                headers: { ...root.SCRIPT_CALLER_HEADERS },
+                credentials: 'same-origin',
+            });
+            if (!response.ok) {
+                throw new Error(`the server answered ${response.status}`);
+            }
+            html = await response.text();
+        } catch (error) {
+            if (!picker.isConnected) return;
+            delete picker.dataset.pickerGrowing;
+            if (picker.dataset.pickerTicket !== ticket) return;
+            showFailure(picker, error);
+            return;
+        }
+        if (!picker.isConnected) return;
+        delete picker.dataset.pickerGrowing;
+        if (picker.dataset.pickerTicket !== ticket) return;
+        const body = picker.querySelector(PICKER_BODY);
+        const rows = body.querySelector(ROWS);
+        const answered = root.document.createElement('div');
+        answered.innerHTML = html;
+        const more = answered.querySelector(ROWS);
+        if (!rows || !more) {
+            // Nothing to add to, or nothing to add: the answer is the list.
+            body.innerHTML = html;
+            return;
+        }
+        const hadFocus = root.document.activeElement === button;
+        const first = more.firstElementChild;
+        rows.append(...Array.from(more.children));
+        body.querySelectorAll(`[data-picker-status], ${MORE_BUTTON}`).forEach((old) => old.remove());
+        body.append(...Array.from(answered.children).filter((child) => child !== more));
+        if (typeof root.applyLocalTimes === 'function') root.applyLocalTimes(body);
+        body.dispatchEvent(new root.CustomEvent(PAINTED_EVENT, { bubbles: true }));
+        // Pressed from the keyboard, the button is gone or moved: the focus
+        // goes to the first of the rows it brought.
+        const pick = first ? first.querySelector(ROW_PICK) : null;
+        if (hadFocus && pick) pick.focus();
+    }
+
+    /**
+     * The arrow keys in a picker whose rows have a control of their own:
+     * down from the search box into the list and on through it, to the
+     * button that brings more; up, back again. Enter on a row's control is
+     * the control's own press.
+     *
+     * @param {HTMLElement} picker - The `[data-picker]` element.
+     * @param {KeyboardEvent} event
+     */
+    function moveThroughRows(picker, event) {
+        if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+        const stops = [
+            picker.querySelector(SEARCH_BOX),
+            ...Array.from(picker.querySelectorAll(ROW_PICK)).filter((pick) => !pick.closest('[hidden]')),
+            picker.querySelector(MORE_BUTTON),
+        ].filter(Boolean);
+        const here = stops.indexOf(event.target);
+        if (here === -1) return;
+        const there = here + (event.key === 'ArrowDown' ? 1 : -1);
+        if (there < 0 || there >= stops.length) return;
+        event.preventDefault();
+        stops[there].focus();
+    }
 
     /**
      * Ask a picker's endpoint for one page of results and show it.
@@ -194,6 +293,23 @@ if (typeof module !== 'undefined' && module.exports) {
                 loadPage(picker, 1);
             });
         }
+        picker.addEventListener('keydown', (event) => moveThroughRows(picker, event));
+        picker.addEventListener('click', (event) => {
+            if (event.target.closest(MORE_BUTTON)) {
+                event.preventDefault();
+                loadMore(picker);
+            }
+        });
+        // A list scrolled to its end brings the next page, as the button
+        // under it does. Scrolling does not bubble, so it is heard on the
+        // way down.
+        picker.addEventListener('scroll', (event) => {
+            const list = event.target;
+            if (!(list instanceof root.Element) || !list.matches(ROWS)) return;
+            if (list.scrollTop + list.clientHeight >= list.scrollHeight - NEAR_THE_END_PX) {
+                loadMore(picker);
+            }
+        }, true);
         picker.addEventListener('click', (event) => {
             const button = event.target.closest(PAGER_BUTTON);
             if (!button || button.disabled || !button.dataset.pickerPage) return;
@@ -219,8 +335,8 @@ if (typeof module !== 'undefined' && module.exports) {
     }
 
     const api = {
-        initPickers, initPicker, loadPage, shownPage, SEARCH_DELAY_MS, PAINTED_EVENT,
-        FAILED_ATTRIBUTE,
+        initPickers, initPicker, loadPage, loadMore, shownPage, SEARCH_DELAY_MS,
+        PAINTED_EVENT, FAILED_ATTRIBUTE,
     };
     if (typeof module !== 'undefined' && module.exports) {
         module.exports = api;
