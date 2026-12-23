@@ -20,6 +20,10 @@
  *
  * The admin's paths and the counter key are the server's to name and are read
  * from it (django.urls.reverse, accounts/login_limit.py), not retyped.
+ *
+ * Each Django shell boots Django, a second on a quiet machine and several
+ * under load, inside the test's time budget; so the setup is one shell, and
+ * the last count read shares its shell with the clean-up (issue #462).
  */
 
 const { test, expect, passGateOnCurrentPage } = require('./fixtures');
@@ -35,21 +39,39 @@ const { rateWindowResetScript } = require('./cleanup');
 const WRONG_PASSWORD = 'not-the-password';
 const WRONG_GUESSES = 3;
 
+/** The Python that prints how many failed sign-ins ``counter_key`` holds. */
+const PRINT_LOGIN_FAILURES = `
+from common.rate_limit import current_count
+print('LOGIN_FAILURES', json.dumps(current_count(counter_key)))
+`;
+
 /**
- * The admin's sign-in and index paths, and the login limiter's counter key for
- * `clientAddress`, as the server in hand declares them.
+ * Make ``account`` a staff account of this spec's own, so the admin's form can
+ * sign it in, and read the admin's sign-in and index paths, the login
+ * limiter's counter key for `clientAddress`, as the server in hand declares
+ * them, and how many failed sign-ins that key holds now. Nothing else
+ * charges it before the spec's own guesses: the address is this worker's.
+ * @param {{username: string, password: string}} account
  * @param {string} clientAddress
- * @returns {{loginPath: string, indexPath: string, counterKey: string}}
+ * @returns {{loginPath: string, indexPath: string, counterKey: string,
+ *   chargedBefore: number}}
  */
-function adminLoginSettings(clientAddress) {
+function setUp(account, clientAddress) {
     return readDjangoJson(`
 import json
+from django.contrib.auth import get_user_model
 from django.urls import reverse
 from accounts.login_limit import login_failures_key
+from common.rate_limit import current_count
+User = get_user_model()
+User.objects.filter(username=${JSON.stringify(account.username)}).delete()
+User.objects.create_user(${JSON.stringify(account.username)}, password=${JSON.stringify(account.password)}, is_staff=True, is_superuser=True)
+counter_key = login_failures_key(${JSON.stringify(clientAddress)})
 print('ADMIN_LOGIN_SETTINGS', json.dumps({
     'loginPath': reverse('admin:login'),
     'indexPath': reverse('admin:index'),
-    'counterKey': login_failures_key(${JSON.stringify(clientAddress)}),
+    'counterKey': counter_key,
+    'chargedBefore': current_count(counter_key),
 }))
 `, 'ADMIN_LOGIN_SETTINGS');
 }
@@ -58,27 +80,27 @@ print('ADMIN_LOGIN_SETTINGS', json.dumps({
 function loginFailuresCharged(counterKey) {
     return readDjangoJson(`
 import json
-from common.rate_limit import current_count
-print('LOGIN_FAILURES', json.dumps(current_count(${JSON.stringify(counterKey)})))
-`, 'LOGIN_FAILURES');
+counter_key = ${JSON.stringify(counterKey)}
+${PRINT_LOGIN_FAILURES}`, 'LOGIN_FAILURES');
 }
 
-/** A staff account of this spec's own, so the admin's form can sign it in. */
-function createStaffAccount(account) {
-    runDjangoShell(`
-from django.contrib.auth import get_user_model
-User = get_user_model()
-User.objects.filter(username=${JSON.stringify(account.username)}).delete()
-User.objects.create_user(${JSON.stringify(account.username)}, password=${JSON.stringify(account.password)}, is_staff=True, is_superuser=True)
-`);
-}
-
-/** Release this spec's charges and its account. */
-function cleanUp(account, counterKey) {
-    runDjangoShell(`${rateWindowResetScript(JSON.stringify(counterKey))}
+/** The Python that releases this spec's charges and its account. */
+function cleanUpScript(account, counterKey) {
+    return `${rateWindowResetScript(JSON.stringify(counterKey))}
 from django.contrib.auth import get_user_model
 get_user_model().objects.filter(username=${JSON.stringify(account.username)}).delete()
-`);
+`;
+}
+
+/**
+ * How many failed sign-ins the server holds against `counterKey` now; then
+ * release this spec's charges and its account.
+ */
+function loginFailuresChargedThenCleanUp(account, counterKey) {
+    return readDjangoJson(`
+import json
+counter_key = ${JSON.stringify(counterKey)}
+${PRINT_LOGIN_FAILURES}${cleanUpScript(account, counterKey)}`, 'LOGIN_FAILURES');
 }
 
 /** Fill the admin's own form and submit it, waiting for the server's answer. */
@@ -95,9 +117,9 @@ async function signInAtTheAdminDoor(page, loginPath, username, password) {
 
 test('wrong passwords at the admin door are counted; the right one still signs in', async ({ browser }, testInfo) => {
     const clientAddress = specClientAddress(testInfo);
-    const { loginPath, indexPath, counterKey } = adminLoginSettings(clientAddress);
     const keeper = specAccount('keeper', 'keeper-pass-12345', testInfo);
-    createStaffAccount(keeper);
+    const { loginPath, indexPath, counterKey, chargedBefore } = setUp(keeper, clientAddress);
+    let cleanedUp = false;
     // A context of this spec's own, arriving from this worker's address: the
     // shared `page` fixture arrives from the address every spec shares.
     const context = await browser.newContext({
@@ -112,7 +134,6 @@ test('wrong passwords at the admin door are counted; the right one still signs i
         await page.goto(loginPath);
         await expect(page.locator('#login-form input[name="username"]')).toBeVisible();
 
-        const chargedBefore = loginFailuresCharged(counterKey);
         for (let guess = 0; guess < WRONG_GUESSES; guess += 1) {
             await signInAtTheAdminDoor(page, loginPath, keeper.username, WRONG_PASSWORD);
             await expect(page.locator('.errornote')).toBeVisible();
@@ -126,9 +147,11 @@ test('wrong passwords at the admin door are counted; the right one still signs i
         await signInAtTheAdminDoor(page, loginPath, keeper.username, keeper.password);
         await page.waitForURL(url => url.pathname === indexPath);
         await expect(page.locator('#user-tools')).toContainText(keeper.username);
-        expect(loginFailuresCharged(counterKey)).toBe(chargedBefore + WRONG_GUESSES);
+        const chargedAfter = loginFailuresChargedThenCleanUp(keeper, counterKey);
+        cleanedUp = true;
+        expect(chargedAfter).toBe(chargedBefore + WRONG_GUESSES);
     } finally {
-        cleanUp(keeper, counterKey);
+        if (!cleanedUp) runDjangoShell(cleanUpScript(keeper, counterKey));
         await context.close();
     }
 });

@@ -374,7 +374,54 @@ print("seeded " + json.dumps({"battle": battle.pk, "session": session.pk}))
 `, 'seeded');
 }
 
+/**
+ * Rename figure ``combatantId`` from another of this account's tabs, and hand
+ * it back to the person (``manual``), as a reader elsewhere would: posts sent
+ * from ``page``'s session but not through its roster, so an edit open there
+ * stays open. Then wait for the page's next poll asked after the rename,
+ * which carries it, to be answered; the redraw is the page's own work after
+ * that, and an expectation on it times the page alone, as untilAnswered's do.
+ *
+ * Issue #462: a Django shell did the rename, and its boot spent most of the
+ * test's time budget under load, and the wait for the redraw was a guess at
+ * the poll's interval, which the same load stretched past it.
+ * @param {import('@playwright/test').Page} page - a DM's battle page that
+ *     polls (the turn awaits them)
+ * @param {number} battleId
+ * @param {number|string} combatantId
+ * @param {string} name
+ */
+async function renameElsewhereAndAwaitPoll(page, battleId, combatantId, name) {
+    const statePath = new URL(
+        await page.locator('[data-state-url]').first().getAttribute('data-state-url'),
+        page.url(),
+    ).pathname;
+    const statuses = await page.evaluate(async ({ battle, combatant, newName }) => {
+        // The CSRF cookie is HttpOnly; base.html's meta tag carries it.
+        const token = document.querySelector('meta[name="csrf-token"]').content;
+        const post = async (url, body) => (await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': token },
+            body: JSON.stringify(body),
+        })).status;
+        return [
+            await post(`/tarmar/battles/${battle}/rename/`, {
+                combatant_id: combatant, name: newName,
+            }),
+            await post(`/tarmar/battles/${battle}/combatants/${combatant}/control/`, {
+                control_mode: 'manual',
+            }),
+        ];
+    }, { battle: battleId, combatant: Number(combatantId), newName: name });
+    expect(statuses).toEqual([200, 200]);
+    // Only a poll asked from here on can carry the rename.
+    const poll = await page.waitForRequest((request) => request.method() === 'GET'
+        && new URL(request.url()).pathname === statePath);
+    await poll.response();
+}
+
 module.exports = {
+    renameElsewhereAndAwaitPoll,
     seedLongFight,
     confirmThroughAPush,
     settled,

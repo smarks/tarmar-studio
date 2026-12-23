@@ -26,13 +26,14 @@ const {
     test, expect, loginAs, createNamedCharacter, TEST_USER, TEST_ADMIN,
     TEST_WATCHER, postAsGameMaster, characterIdFromUrl, createBattleViaSetup,
     advanceTurn,
+    linePlayers,
     untilAnswered,
     POSTS,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { readDjangoShell } = require('./django');
 const { violations, describe } = require('./axe');
-const { battleIdFromUrl, seedLongFight } = require('./battle-turn');
+const { battleIdFromUrl, renameElsewhereAndAwaitPoll, seedLongFight } = require('./battle-turn');
 const { sessionIdFrom, sseBody } = require('./gm-session');
 
 //: The three widths the review walked, and the three this must hold at.
@@ -543,6 +544,13 @@ test.describe('Battle roster — a downed figure and the notes on its card (issu
         return results.violations;
     }
 
+    // Who may play a line is the server's to name and fixed for the run: read
+    // here, outside the test's time budget, not by the setup inside it
+    // (issue #462).
+    test.beforeAll(() => {
+        linePlayers();
+    });
+
     test('passes color-contrast with a "renamed meanwhile" note and a refusal on it', async ({ page }, testInfo) => {
         await loginAs(page, TEST_ADMIN);
         // A battle awaiting the DM's move, so his page polls the state.
@@ -590,12 +598,7 @@ print('DOWN')
         await down.locator('.combatant-name').click();
         await page.locator('.combatant-rename-input').fill('Down and out');
         await down.evaluate((node) => { node.dataset.beforePoll = 'yes'; });
-        readDjangoShell(`
-from battle.services import rename_combatant, set_combatant_control_mode
-rename_combatant(${battleId}, ${downedId}, 'Renamed Elsewhere')
-set_combatant_control_mode(${battleId}, ${downedId}, 'manual')
-print('DONE')
-`);
+        await renameElsewhereAndAwaitPoll(page, battleId, downedId, 'Renamed Elsewhere');
         await expect(page.locator('#battle-roster [data-before-poll]')).toHaveCount(0);
         await expect(down.locator('.rename-changed-note')).toBeVisible();
         const withChangedNote = await rosterContrast(page, testInfo, 'renamed-meanwhile');

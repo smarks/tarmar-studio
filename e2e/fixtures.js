@@ -178,25 +178,50 @@ async function logout(page) {
  * @returns {number[]} The new characters' ids.
  */
 function seedCharactersFromExport(account, payloads, { freshAllowances = [] } = {}) {
+    return seedCharactersFromExportAndRead(account, payloads, { freshAllowances })
+        .map(({ characterId }) => characterId);
+}
+
+/**
+ * As ``seedCharactersFromExport``, and read a value from each character as
+ * stored, in the same shell (issue #462): a spec that needs the server's word
+ * on what it seeded pays one shell's boot inside its time budget, not two.
+ * @param {{username: string}} account
+ * @param {object[]} payloads - tarmar-character export documents.
+ * @param {{freshAllowances?: {username: string}[], prelude?: string,
+ *   readFrom?: string}} [options] - ``freshAllowances`` as for
+ *   ``seedCharactersFromExport``; ``prelude`` is Python run once before the
+ *   seeding (imports, definitions), and ``readFrom`` a Python expression of
+ *   ``character``, the stored character, whose JSON is the value read
+ * @returns {{characterId: number, value: *}[]} each new character's id and
+ *   value, in the order given
+ */
+function seedCharactersFromExportAndRead(account, payloads, {
+    freshAllowances = [], prelude = '', readFrom = 'None',
+} = {}) {
     return readDjangoJson(`
 import json
 from django.contrib.auth import get_user_model
 from characters import services
 from characters.import_service import validate_import_payload
+from characters.models import Character
 from common.decorators import signed_in_rate_limit_key
 from common.models import RateLimitCounter
+${prelude}
 User = get_user_model()
 for fresh in User.objects.filter(username__in=json.loads(${JSON.stringify(JSON.stringify(freshAllowances.map((fresh) => fresh.username)))})):
     # The server's own spelling of the account's keys, split around the bucket.
     before, after = signed_in_rate_limit_key("\\0", fresh.pk).split("\\0")
     RateLimitCounter.objects.filter(key__startswith=before, key__endswith=after).delete()
 user = User.objects.get(username=${JSON.stringify(account.username)})
-ids = []
+seeded = []
 for payload in json.loads(${JSON.stringify(JSON.stringify(payloads))}):
     imported = validate_import_payload(payload)
-    ids.append(services.create_character(user, imported.name, imported.fields).pk)
-print("CHARACTERS " + json.dumps(ids))
-`, 'CHARACTERS');
+    created = services.create_character(user, imported.name, imported.fields)
+    character = Character.objects.get(pk=created.pk)
+    seeded.append({"id": character.pk, "value": ${readFrom}})
+print("CHARACTERS " + json.dumps(seeded))
+`, 'CHARACTERS').map(({ id, value }) => ({ characterId: id, value }));
 }
 
 /**
@@ -609,6 +634,7 @@ module.exports = {
     chooseLinePlayer,
     linePlayers,
     seedCharactersFromExport,
+    seedCharactersFromExportAndRead,
     seedCharacterFromExport,
     submitPassphrase,
     postAllAsGameMaster,

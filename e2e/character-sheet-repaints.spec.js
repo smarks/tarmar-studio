@@ -17,35 +17,51 @@ const {
     POSTS,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
-const { readDjangoShell } = require('./django');
+const { readDjangoJson, readDjangoShell } = require('./django');
 const { refusal } = require('./refusals');
 const { pinDice } = require('./dice');
 const {
     loadedEquipment, group, item, movementCostingLoad, sheetValues,
+    SHEET_VALUES_IMPORT, SHEET_VALUES_OF_CHARACTER,
 } = require('./equipment-rules');
 const { markThePage, stillTheSamePage } = require('./page-mark');
 
 /**
- * Seed a character for the test user and return its id.
+ * Seed a character for the test user, and read what the server says its
+ * sheet shows, in one Django shell (issue #462): each shell's boot is spent
+ * inside the test's own time budget, which a loaded machine used to run out
+ * of before the page was checked.
  * @param {string} name
  * @param {string} fields - Python keyword arguments, spliced into the
  *   seeding script as written (it reaches Django as one argument, through no
  *   shell, so any quote is safe).
- * @returns {number}
+ * @returns {{characterId: number, sheet: object}} the new character's id, and
+ *   the server's values for it as seeded (``sheetValues``)
  */
-function seedCharacter(name, fields) {
-    const output = readDjangoShell(`
+function seedCharacterAndSheet(name, fields) {
+    const seeded = readDjangoJson(`
+import json
 from django.contrib.auth import get_user_model
 from characters.models import Character
 from common.test_helpers import CHARACTER_DEFAULTS
+${SHEET_VALUES_IMPORT}
 user = get_user_model().objects.get(username=${JSON.stringify(TEST_USER.username)})
 values = dict(CHARACTER_DEFAULTS, name=${JSON.stringify(name)})
 values.update(dict(${fields}))
-print('CHARACTER', Character.objects.create(user=user, **values).pk)
-`.trim().replace(/\n/g, '; '));
-    const match = output.match(/CHARACTER (\d+)/);
-    expect(match, `no character id in: ${output}`).not.toBeNull();
-    return Number(match[1]);
+character = Character.objects.get(pk=Character.objects.create(user=user, **values).pk)
+print("SEEDED " + json.dumps({"id": character.pk, "sheet": ${SHEET_VALUES_OF_CHARACTER}}))
+`, 'SEEDED');
+    return { characterId: seeded.id, sheet: seeded.sheet };
+}
+
+/**
+ * Seed a character for the test user and return its id.
+ * @param {string} name
+ * @param {string} fields - as for ``seedCharacterAndSheet``
+ * @returns {number}
+ */
+function seedCharacter(name, fields) {
+    return seedCharacterAndSheet(name, fields).characterId;
 }
 
 /**
@@ -56,10 +72,11 @@ print('CHARACTER', Character.objects.create(user=user, **values).pk)
  * loaded rules is the Python tests' business.
  * @param {import('@playwright/test').Page} page
  * @param {number} characterId
+ * @param {object} [sheet] - the server's values for it, when the seeding
+ *   shell has read them already; otherwise read now (``sheetValues``)
  * @returns {Promise<object>} the server's values (``sheetValues``)
  */
-async function expectTheServersLoadAndGaits(page, characterId) {
-    const sheet = sheetValues(characterId);
+async function expectTheServersLoadAndGaits(page, characterId, sheet = sheetValues(characterId)) {
     // The server prints 16.0 where the painter prints 16, so compare numbers.
     await expect.poll(async () => Number(await page.locator('#carried-weight').textContent()))
         .toBe(sheet.carried_weight);
@@ -86,6 +103,14 @@ async function expectTheServersLoadAndGaits(page, characterId) {
 }
 
 test.describe('The sheet repaints without a reload', () => {
+    // The canon's catalog and rules are fixed for the run: read once here,
+    // outside any test's time budget, as 9fa33d84 did for the mechanics
+    // spec (issue #462).
+    test.beforeAll(() => {
+        loadedEquipment();
+        movementCostingLoad();
+    });
+
     test('recording the last score completes the character: exports, attacks, movement (#763, #764)', async ({ page }) => {
         const characterId = seedCharacter(uniqueName('Nearly'),
             "strength=None, equipment=[{'item_id': 'dagger', 'quantity': 1}], history=[]");
@@ -128,11 +153,11 @@ test.describe('The sheet repaints without a reload', () => {
         // A tower shield against STR 14, then against STR 3: the server says
         // which level each is, and the two must differ for the test to mean
         // anything.
-        const characterId = seedCharacter(uniqueName('Laden'),
+        const { characterId, sheet: seeded } = seedCharacterAndSheet(uniqueName('Laden'),
             "equipment=[{'item_id': 'tower_shield', 'quantity': 1}]");
         await loginAs(page, TEST_ADMIN);
         await page.goto(`/tarmar/characters/${characterId}/`);
-        const before = await expectTheServersLoadAndGaits(page, characterId);
+        const before = await expectTheServersLoadAndGaits(page, characterId, seeded);
 
         await saveCell(page, 'strength', 3);
 
@@ -149,11 +174,11 @@ test.describe('The sheet repaints without a reload', () => {
         expect(strength, `no STR puts ${heaviest.id} at a level that forbids a gait`).not.toBeNull();
         const equipment = loadedEquipment();
 
-        const characterId = seedCharacter(uniqueName('Loader'),
+        const { characterId, sheet: seeded } = seedCharacterAndSheet(uniqueName('Loader'),
             `strength=${strength}, equipment=[]`);
         await loginAs(page, TEST_ADMIN);
         await page.goto(`/tarmar/characters/${characterId}/`);
-        await expectTheServersLoadAndGaits(page, characterId);
+        await expectTheServersLoadAndGaits(page, characterId, seeded);
 
         // The groups, in order, with their labels; and each group's items by
         // name, with their loaded weights.
@@ -187,11 +212,11 @@ test.describe('The sheet repaints without a reload', () => {
             .toBeGreaterThan(0);
         const armour = [...restricting].sort((first, second) => first.weight - second.weight)[0];
         const forbidden = codes[armour.movement_restriction];
-        const characterId = seedCharacter(uniqueName('Armoured'),
+        const { characterId, sheet: seeded } = seedCharacterAndSheet(uniqueName('Armoured'),
             `equipment=[{'item_id': ${JSON.stringify(armour.id)}, 'quantity': 1, 'equipped': True}]`);
         await loginAs(page, TEST_USER);
         await page.goto(`/tarmar/characters/${characterId}/`);
-        const sheet = await expectTheServersLoadAndGaits(page, characterId);
+        const sheet = await expectTheServersLoadAndGaits(page, characterId, seeded);
         // Every gait the code forbids is n/a, and the label names the armour.
         expect(sheet.movement_restriction_label).toContain(`(${armour.name})`);
         for (const gait of forbidden) {

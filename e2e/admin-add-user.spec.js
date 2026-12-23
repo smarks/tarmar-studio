@@ -11,7 +11,12 @@
  *
  * The admin's paths are the server's to name and are read from it
  * (django.urls.reverse), not retyped. Both accounts are this spec's own, named
- * for the worker and the repeat, and deleted in `finally`.
+ * for the worker and the repeat, and deleted once the added one is read back,
+ * or in `finally` when the test stops before that.
+ *
+ * Each Django shell boots Django, a second on a quiet machine and several
+ * under load, inside the test's time budget; so the setup is one shell and
+ * the read-back with its clean-up another (issue #462).
  */
 
 const { test, expect, passGateOnCurrentPage, watchForCspViolations } = require('./fixtures');
@@ -22,13 +27,22 @@ const NEW_REAL_NAME = 'Wren Ashdown';
 const NEW_PASSWORD = 'LanternBridge42x';
 
 /**
- * The admin's sign-in, index and add-user paths, as the server declares them.
+ * Make ``keeper`` a superuser of this spec's own, so the admin's door can
+ * sign it in, leave no account named as ``added`` is, and read the admin's
+ * sign-in, index and add-user paths as the server declares them.
+ * @param {{username: string, password: string}} keeper
+ * @param {{username: string}} added
  * @returns {{loginPath: string, indexPath: string, addPath: string}}
  */
-function adminPaths() {
+function setUp(keeper, added) {
     return readDjangoJson(`
 import json
+from django.contrib.auth import get_user_model
 from django.urls import reverse
+User = get_user_model()
+User.objects.filter(username=${JSON.stringify(keeper.username)}).delete()
+User.objects.create_superuser(${JSON.stringify(keeper.username)}, password=${JSON.stringify(keeper.password)})
+${deleteSpecAccountsScript([added])}
 print('ADMIN_PATHS', json.dumps({
     'loginPath': reverse('admin:login'),
     'indexPath': reverse('admin:index'),
@@ -37,18 +51,14 @@ print('ADMIN_PATHS', json.dumps({
 `, 'ADMIN_PATHS');
 }
 
-/** A superuser of this spec's own, so the admin's door can sign it in. */
-function createSuperuser(account) {
-    runDjangoShell(`
-from django.contrib.auth import get_user_model
-User = get_user_model()
-User.objects.filter(username=${JSON.stringify(account.username)}).delete()
-User.objects.create_superuser(${JSON.stringify(account.username)}, password=${JSON.stringify(account.password)})
-`);
-}
-
-/** The added account as the database holds it, or null when there is none. */
-function savedAccount(username) {
+/**
+ * The added account as the database holds it, or null when there is none;
+ * then delete ``accounts``, this spec's own.
+ * @param {string} username
+ * @param {{username: string}[]} accounts
+ * @returns {object|null}
+ */
+function savedAccountThenDelete(username, accounts) {
     return readDjangoJson(`
 import json
 from django.contrib.auth import get_user_model
@@ -63,16 +73,16 @@ print('SAVED_ACCOUNT', json.dumps(user and {
     'isStaff': user.is_staff,
     'passwordWorks': user.check_password(${JSON.stringify(NEW_PASSWORD)}),
 }))
+${deleteSpecAccountsScript(accounts)}
 `, 'SAVED_ACCOUNT');
 }
 
 test('a superuser adds a whole account on the one add page', async ({ browser }, testInfo) => {
-    const { loginPath, indexPath, addPath } = adminPaths();
     const keeper = specAccount('add-keeper', 'keeper-pass-12345', testInfo);
     const added = specAccount('added', NEW_PASSWORD, testInfo);
     const newEmail = `${added.username}@example.test`;
-    createSuperuser(keeper);
-    runDjangoShell(deleteSpecAccountsScript([added]));
+    const { loginPath, indexPath, addPath } = setUp(keeper, added);
+    let deleted = false;
     // A context of this spec's own, as in admin-login-limit.spec.js: the
     // shared `page` fixture's cookies are this worker's and best left alone.
     const context = await browser.newContext();
@@ -107,7 +117,9 @@ test('a superuser adds a whole account on the one add page', async ({ browser },
         await expect(page.locator('.messagelist .success')).toContainText(added.username);
         await expect(page.locator('.errornote')).toHaveCount(0);
 
-        expect(savedAccount(added.username)).toEqual({
+        const saved = savedAccountThenDelete(added.username, [added, keeper]);
+        deleted = true;
+        expect(saved).toEqual({
             realName: NEW_REAL_NAME,
             email: newEmail,
             // Typed but not ticked: unconfirmed (issue #931).
@@ -120,7 +132,7 @@ test('a superuser adds a whole account on the one add page', async ({ browser },
         });
         expect(cspViolations).toEqual([]);
     } finally {
-        runDjangoShell(deleteSpecAccountsScript([added, keeper]));
+        if (!deleted) runDjangoShell(deleteSpecAccountsScript([added, keeper]));
         await context.close();
     }
 });

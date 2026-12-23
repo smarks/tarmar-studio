@@ -15,14 +15,15 @@
  */
 
 const {
-    test, expect, loginAs, seedCharacterFromExport, TEST_USER,
+    test, expect, loginAs, seedCharacterFromExport, seedCharactersFromExportAndRead, TEST_USER,
     untilAnswered,
     POSTS,
     breakdownValue,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const {
-    blowDamage, loadedEquipment, group, targetNumber: serverTargetNumber, weaponChoice,
+    BLOW_DAMAGE_PRELUDE, blowDamageOfCharacter, loadedEquipment, group,
+    targetNumber: serverTargetNumber, weaponChoice,
 } = require('./equipment-rules');
 const { attackLogLine } = require('./dice-log');
 const { PINNED_DICE_HEADER } = require('./dice');
@@ -85,7 +86,37 @@ async function importAttackCharacter(page) {
     return seedCharacterFromExport(page, TEST_USER, ATTACK_CHARACTER);
 }
 
+/**
+ * Give the player the character ``payload`` describes, read in the same
+ * Django shell what a blow with ``weaponId`` deals for it (``blowDamage``),
+ * and land on its edit page. One shell, not two, inside the test's time
+ * budget (issue #462): each boots Django, a second on a quiet machine and
+ * several under load.
+ * @param {import('@playwright/test').Page} page
+ * @param {object} payload - a tarmar-character export document
+ * @param {string} weaponId
+ * @returns {Promise<{characterId: number, blow: object}>}
+ */
+async function seedReadingBlow(page, payload, weaponId) {
+    const [{ characterId, value: blow }] = seedCharactersFromExportAndRead(TEST_USER, [payload], {
+        prelude: BLOW_DAMAGE_PRELUDE, readFrom: blowDamageOfCharacter(weaponId),
+    });
+    await page.goto(`/tarmar/characters/${characterId}/`);
+    return { characterId, blow };
+}
+
 test.describe('Attack Resolution panel', () => {
+    // The canon's catalog, its dodge bounds and the Target Number the first
+    // test expects are fixed for the run: read here, outside any test's time
+    // budget (issue #462, as 9fa33d84 did for the mechanics spec).
+    let defenderDodge;
+    let expectedTarget;
+    test.beforeAll(() => {
+        const bounds = loadedEquipment().defender_dodge;
+        defenderDodge = Math.min(bounds.minimum + 1, bounds.maximum);
+        expectedTarget = serverTargetNumber('saber', 'Medium', 'large_shield', defenderDodge);
+    });
+
     test('resolves an attack, shows the server breakdown, and keeps the log across a reload', async ({ page }) => {
         await loginAs(page, TEST_USER);
         await importAttackCharacter(page);
@@ -112,9 +143,8 @@ test.describe('Attack Resolution panel', () => {
         // shield, dodging a point above the canon's least, and the attacker
         // is flanking for +2.
         // No skill select: the record decides which skill applies (#753).
-        const bounds = loadedEquipment().defender_dodge;
-        const dodge = Math.min(bounds.minimum + 1, bounds.maximum);
-        const expected = serverTargetNumber('saber', 'Medium', 'large_shield', dodge);
+        const dodge = defenderDodge;
+        const expected = expectedTarget;
         const targetNumber = expected.total;
         await expect(page.locator('#attack-skill')).toHaveCount(0);
         await page.locator('#attack-armour-tier').selectOption('Medium');
@@ -219,7 +249,7 @@ test.describe('Attack Resolution panel', () => {
             && /^\d+d\d+([+-]\d+)?$/.test(weapon.damage || ''));
         expect(missile, 'the loaded catalog sells no rollable Missile weapon').toBeDefined();
         await loginAs(page, TEST_USER);
-        const characterId = await seedCharacterFromExport(page, TEST_USER, {
+        const { characterId, blow } = await seedReadingBlow(page, {
             ...ATTACK_CHARACTER,
             data: {
                 ...ATTACK_CHARACTER.data,
@@ -230,14 +260,14 @@ test.describe('Attack Resolution panel', () => {
                     { item_id: 'saber', quantity: 1 },
                 ],
             },
-        });
+        }, missile.id);
 
         const weaponSelect = page.locator('#attack-weapon');
         const missileOption = weaponSelect.locator(`option[data-item-id="${missile.id}"]`);
         // The first weapon carried is the one in hand, which its option says,
         // and a missile weapon has no length to say (#369).
         expect(missile.length).toBeUndefined();
-        await expect(missileOption).toHaveText(weaponChoice(characterId, missile.id, { inHand: true }));
+        await expect(missileOption).toHaveText(weaponChoice(characterId, missile.id, { inHand: true, blow }));
         await weaponSelect.selectOption(await missileOption.getAttribute('value'));
         await untilAnswered(page, POSTS.attack, () => page.locator('#attack-resolve-btn').click());
         await expect(breakdownValue(page, 'Skill')).toContainText('(full: Archery, a Missile weapon)');
@@ -250,7 +280,11 @@ test.describe('Attack Resolution panel', () => {
 
     test('equipment edits refresh the weapon list and show saved or refused states (#339 items 22, 24)', async ({ page }) => {
         await loginAs(page, TEST_USER);
-        const characterId = await importAttackCharacter(page);
+        // The dagger's blow is read as the character is seeded: a blow moves
+        // with effective STR and combat DEX, and of the equipment only worn
+        // armour and shields move those (Character.combat_dexterity), so
+        // adding a dagger leaves it as read.
+        const { characterId, blow: daggerBlow } = await seedReadingBlow(page, ATTACK_CHARACTER, 'dagger');
         const weaponSelect = page.locator('#attack-weapon');
         await expect(weaponSelect.locator('option')).toHaveCount(1);
 
@@ -260,7 +294,7 @@ test.describe('Attack Resolution panel', () => {
         await untilAnswered(page, POSTS.equipmentAdd, () => page.locator('#add-equipment-btn').click());
         await expect(weaponSelect.locator('option')).toHaveCount(2);
         await expect(weaponSelect.locator('option[data-item-id="dagger"]'))
-            .toHaveText(weaponChoice(characterId, 'dagger'));
+            .toHaveText(weaponChoice(characterId, 'dagger', { blow: daggerBlow }));
 
         // Item 22: a row field that saves says so on the field itself.
         const backpackRow = page.locator('.equipment-row', { hasText: 'Backpack' });
@@ -314,7 +348,7 @@ test.describe('Attack Resolution panel', () => {
     for (const blowCase of BLOW_CASES) {
         test(`a STR ${blowCase.strength} / DEX ${blowCase.dexterity} ${blowCase.weapon} adds its ${blowCase.finesse ? 'finesse' : 'STR'} bonus to the damage (#293)`, async ({ page }) => {
             await loginAs(page, TEST_USER);
-            const characterId = await seedCharacterFromExport(page, TEST_USER, {
+            const { characterId, blow } = await seedReadingBlow(page, {
                 ...ATTACK_CHARACTER,
                 data: {
                     ...ATTACK_CHARACTER.data,
@@ -323,8 +357,7 @@ test.describe('Attack Resolution panel', () => {
                     dexterity: blowCase.dexterity,
                     equipment: [{ item_id: blowCase.weapon, quantity: 1 }],
                 },
-            });
-            const blow = blowDamage(characterId, blowCase.weapon);
+            }, blowCase.weapon);
             expect(blow.finesse).toBe(blowCase.finesse);
             expect(blow.term).toBe(blowCase.finesse ? blow.finesse_term : blow.strength_term);
             expect(blow.bonus).toBe(blowCase.bonus);
@@ -333,7 +366,7 @@ test.describe('Attack Resolution panel', () => {
             // The sheet states the bonus, and the select the blow's damage.
             await expect(page.locator('#strength-damage-bonus')).toHaveText(signedBonus);
             await expect(page.locator(`#attack-weapon option[data-item-id="${blowCase.weapon}"]`))
-                .toHaveText(weaponChoice(characterId, blowCase.weapon, { inHand: true }));
+                .toHaveText(weaponChoice(characterId, blowCase.weapon, { inHand: true, blow }));
 
             // Swing until one lands, each swing on the next pinned seed.
             let seed = 0;
