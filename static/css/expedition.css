@@ -179,8 +179,9 @@
     gap: 0.5rem;
 }
 
-/* The name is a button: it opens the sheet in the drawer. Drawn as the
-   page's links are, so it reads as something to press. */
+/* The name is a button: it opens the sheet in the edit panel (#427). Drawn
+   as the page's links are, so it reads as something to press. Sheet, beside
+   it, opens the sheet to read in the drawer. */
 .expedition-member-name {
     padding: 0;
     border: none;
@@ -828,6 +829,75 @@ button.expedition-fighter-name[aria-pressed="true"] {
     border-top: none;
 }
 
+/* The edit panel (#427): a member's sheet, framed, down the right of the
+   screen and the whole height of it. The frame takes what the bar leaves and
+   the sheet scrolls inside it, so the panel itself never scrolls. A modal
+   dialog: the dashboard behind it is out of reach until it is closed, and
+   seen through a light veil, so a card drawn again after a save shows. */
+.expedition-edit-panel {
+    position: fixed;
+    inset: 0 0 0 auto;
+    width: min(56rem, 100%);
+    max-width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    border: none;
+    border-left: 1px solid var(--colour-border-soft);
+    background: var(--colour-surface);
+    color: var(--colour-ink);
+    box-shadow: -4px 0 12px var(--colour-shadow);
+}
+
+.expedition-edit-panel[open] {
+    display: flex;
+    flex-direction: column;
+}
+
+.expedition-edit-panel::backdrop {
+    background: var(--colour-shadow);
+}
+
+.expedition-edit-panel-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.5rem 1rem;
+    border-bottom: 1px solid var(--colour-border-soft);
+}
+
+.expedition-edit-panel-bar h2 {
+    margin: 0;
+    font-size: 1.1rem;
+    overflow-wrap: anywhere;
+}
+
+.expedition-edit-panel-status {
+    margin: 0;
+    padding: 0 1rem;
+}
+
+.expedition-edit-panel-status:not(:empty) {
+    padding: 0.5rem 1rem;
+    border-bottom: 1px solid var(--colour-border-soft);
+}
+
+.expedition-edit-panel-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+}
+
+.expedition-edit-panel-frame {
+    flex: 1 1 auto;
+    width: 100%;
+    height: 100%;
+    border: none;
+}
+
 /* A tablet at the table: the party across the top, the day count beside the
    notes under it, and controls a thumb can hit. */
 @media (max-width: 1099px) {
@@ -904,6 +974,10 @@ button.expedition-fighter-name[aria-pressed="true"] {
 
     .expedition-drawer {
         width: 100%;
+        border-left: none;
+    }
+
+    .expedition-edit-panel {
         border-left: none;
     }
 

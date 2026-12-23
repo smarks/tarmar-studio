@@ -42,6 +42,13 @@
  *   page behind it is inert and Tab stays inside it; beside the page, on a
  *   wide screen, the page is still in reach and Tab is the browser's own.
  *
+ * - When a member's sheet is saved in the edit panel, or leaves it
+ *   (expedition-edit-panel.js fires CHARACTER_SAVED_EVENT, with {characterId}),
+ *   the address the card names (`data-expedition-repaint`) is told so, by a
+ *   post, and the member's card and the combat panel it answers with are drawn
+ *   as a change's answer is. Saves that come while one is being sent are drawn
+ *   by one more post after it.
+ *
  * - The form marked `data-expedition-choose-party` asks first, naming the
  *   party chosen in its list, and is sent as an ordinary form on a yes.
  * - On the combat panel a fighter's name is a button (`data-expedition-pick`).
@@ -97,6 +104,11 @@ if (typeof module !== 'undefined' && module.exports) {
   /** A self-saving box (autosave.js) and what names its field. */
   const SAVED_BOX = '.autosave';
   const SAVED_FIELD = '[data-field]';
+  /** What the edit panel fires on the document when a member's sheet was
+   *  saved (expedition-edit-panel.js reads it from the api below). */
+  const CHARACTER_SAVED_EVENT = 'expedition:character-saved';
+  /** A member's card and the address it is drawn again from. */
+  const REPAINTED_CARD = '[data-expedition-repaint]';
   const DRAWER_ID = 'expedition-sheet-drawer';
   const DRAWER_BODY = '[data-expedition-drawer-body]';
   const DRAWER_CLOSE = '[data-expedition-drawer-close]';
@@ -575,6 +587,52 @@ if (typeof module !== 'undefined' && module.exports) {
     }
   }
 
+  /** Members whose card is being fetched: true when another save came in
+   *  meanwhile, so it is fetched once more after. */
+  const repainting = new Map();
+
+  /**
+   * Draw a member's card and the combat panel again after the member's sheet
+   * was saved in the edit panel, or left it. The address the card names is
+   * told so (a post): a pairing holding dice with the member in it is marked
+   * as changed under them, and the answer is the card and the panel.
+   * @param {number} characterId
+   * @returns {Promise<void>}
+   */
+  async function repaintMember(characterId) {
+    if (repainting.has(characterId)) {
+      repainting.set(characterId, true);
+      return;
+    }
+    const page = dashboard();
+    const cardOf = () => (page
+      ? Array.from(page.querySelectorAll(REPAINTED_CARD))
+        .find((card) => Number(card.dataset.characterId) === characterId) || null
+      : null);
+    repainting.set(characterId, false);
+    try {
+      let card = cardOf();
+      while (card) {
+        repainting.set(characterId, false);
+        let answer;
+        try {
+          answer = await postJson(card.dataset.expeditionRepaint);
+        } catch (error) {
+          showError(card, requestFailedWords());
+          return;
+        }
+        if (!answer.ok || answer.data.success !== true) {
+          showError(card, answer.data.error || requestFailedWords());
+          return;
+        }
+        paint(answer.data);
+        card = repainting.get(characterId) ? cardOf() : null;
+      }
+    } finally {
+      repainting.delete(characterId);
+    }
+  }
+
   /**
    * Write a saved name wherever the page shows it: each marked place, the
    * breadcrumb's last step and the title. Not api.js's paintNameChrome,
@@ -921,12 +979,17 @@ if (typeof module !== 'undefined' && module.exports) {
       if (target.closest(DRAWER_CLOSE)) closeSheet();
     });
     root.document.addEventListener('keydown', onDocumentKeydown);
+    root.document.addEventListener(CHARACTER_SAVED_EVENT, (event) => {
+      const characterId = event.detail ? Number(event.detail.characterId) : NaN;
+      if (Number.isInteger(characterId)) repaintMember(characterId);
+    });
   }
 
   const api = {
     init, submitAction, chooseParty, paint, paintPanels, openSheet, closeSheet, bodyOf, showError,
     dismissError, showOutcomes, dismissOutcome, onDocumentKeydown, onFieldSaved, fieldBody, paintName,
     pick, pair, endDrag, drawArrows, arrowGeometry, arrowHeadPath, edgePoint,
+    CHARACTER_SAVED_EVENT, repaintMember,
   };
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api;

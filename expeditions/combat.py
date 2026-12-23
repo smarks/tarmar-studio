@@ -510,6 +510,29 @@ def start_over(expedition_id: int, actor: Any, pairing_id: int, seen: object) ->
         return True
 
 
+def note_sheet_changed(expedition: Expedition, character_id: int) -> int:
+    """Mark the pairings holding dice with a member in them, whose sheet was
+    just changed in the dashboard's edit panel (#427).
+
+    The dice were thrown against the numbers the sheet gave then, so the
+    combat panel says, until they are resolved or started over, that those
+    numbers may have moved (:meth:`Pairing.save` clears the mark with them).
+    A pairing holding no dice is left alone: its numbers are read afresh.
+
+    Args:
+        expedition: The expedition.
+        character_id: The member whose sheet changed.
+
+    Returns:
+        How many pairings were marked.
+    """
+    return (
+        expedition.pairings.exclude(stated=[])
+        .filter(Q(attacker__member_id=character_id) | Q(target__member_id=character_id))
+        .update(sheet_changed_while_held=True)
+    )
+
+
 def _stance_words(stance: str, taken: bool) -> str:
     """What the log says a figure did, for a stance taken or let go."""
     said = words().combat_panel

@@ -1,0 +1,286 @@
+/**
+ * The adventure dashboard's edit panel (tarmar-studio #427): a member's name
+ * opens the member's sheet in a panel on the dashboard, to be changed there,
+ * with no change of page. The panel closes only once every change made on
+ * the sheet is saved, and the member's card is drawn again from the record.
+ *
+ * No control is found by what it says: the dashboard's words are
+ * configuration (config/expeditions.toml).
+ */
+
+const {
+    test, expect, loginAs, createNamedCharacter, TEST_ADMIN, untilAnswered, POSTS,
+} = require('./fixtures');
+const { uniqueName } = require('./unique-name');
+const { PHONE_SCREEN } = require('./phone-layout');
+const {
+    EXPEDITION_POSTS, startExpedition, memberRow, addMember, addBeastNamed, deleteExpeditionsNamed,
+} = require('./expedition');
+
+const PANEL = '#expedition-edit-panel';
+const CLOSE = `${PANEL} [data-edit-panel-close]`;
+const STATUS = `${PANEL} [data-edit-panel-status]`;
+const FRAME = `${PANEL} iframe`;
+const SHEET_NAME = '#id_name';
+const SAVE = `**${POSTS.fieldSave}`;
+
+test.describe('The adventure dashboard: the edit panel', () => {
+    let expeditionName;
+
+    test.afterEach(() => {
+        if (expeditionName) deleteExpeditionsNamed(expeditionName);
+        expeditionName = null;
+    });
+
+    /** A Game Master's dashboard with one member, and that member's name. */
+    async function dashboardWithAMember(page) {
+        const member = uniqueName('E2E Framed');
+        await loginAs(page, TEST_ADMIN);
+        await createNamedCharacter(page, member);
+        expeditionName = uniqueName('E2E Edit Panel Expedition');
+        const path = await startExpedition(page, expeditionName);
+        await addMember(page, member);
+        // Set on the page now: still set later only if the page never changed.
+        await page.evaluate(() => { window.stillThisPage = true; });
+        return { member, path };
+    }
+
+    async function openPanel(page, member) {
+        await memberRow(page, member).locator('.expedition-member-name').click();
+        await expect(page.locator(PANEL)).toBeVisible();
+        const sheet = page.frameLocator(FRAME);
+        await expect(sheet.locator(SHEET_NAME)).toHaveValue(member);
+        return sheet;
+    }
+
+    async function expectSamePage(page, path) {
+        expect(new URL(page.url()).pathname).toBe(path);
+        expect(await page.evaluate(() => window.stillThisPage)).toBe(true);
+    }
+
+    test('a change made in the panel is saved, and the card shows it, on the same page', async ({ page }) => {
+        test.setTimeout(90000);
+        const { member, path } = await dashboardWithAMember(page);
+        const sheet = await openPanel(page, member);
+
+        // The sheet, framed: the editor itself, without the site's header.
+        await expect(sheet.locator('body > header')).toBeHidden();
+        await expect(page.locator(CLOSE)).toBeFocused();
+
+        // A new name typed and the panel closed straight away: leaving the
+        // box saves it, and the panel waits for that save.
+        const renamed = uniqueName('E2E Renamed');
+        await sheet.locator(SHEET_NAME).fill(renamed);
+        await untilAnswered(page, POSTS.fieldSave, () => page.click(CLOSE));
+
+        await expect(page.locator(PANEL)).toBeHidden();
+        await expect(memberRow(page, renamed).locator('.expedition-member-name')).toHaveText(renamed);
+        await expect(memberRow(page, renamed).locator('.expedition-member-name')).toBeFocused();
+        await expectSamePage(page, path);
+
+        // The record holds it: the dashboard drawn afresh says the same.
+        await page.reload();
+        await expect(memberRow(page, renamed)).toBeVisible();
+    });
+
+    test('Close waits for a save still on its way, and stays open when one is refused', async ({ page }) => {
+        test.setTimeout(90000);
+        const { member, path } = await dashboardWithAMember(page);
+        const sheet = await openPanel(page, member);
+
+        // A save held back a moment: Close says it is waiting, and closes
+        // only once the save is answered.
+        let release;
+        const held = new Promise((resolve) => { release = resolve; });
+        await page.route(SAVE, async (route) => {
+            await held;
+            await route.continue();
+        });
+        const renamed = uniqueName('E2E Waited');
+        await sheet.locator(SHEET_NAME).fill(renamed);
+        await page.click(CLOSE);
+        await expect(page.locator(STATUS)).not.toBeEmpty();
+        await expect(page.locator(PANEL)).toBeVisible();
+        await untilAnswered(page, POSTS.fieldSave, async () => release());
+        await expect(page.locator(PANEL)).toBeHidden();
+        await expect(memberRow(page, renamed)).toBeVisible();
+        await page.unroute(SAVE);
+
+        // A save refused: the panel stays open and says so, and the next
+        // Close closes it without that change.
+        await memberRow(page, renamed).locator('.expedition-member-name').click();
+        await expect(sheet.locator(SHEET_NAME)).toHaveValue(renamed);
+        await page.route(SAVE, (route) => route.fulfill({
+            status: 400,
+            contentType: 'application/json',
+            body: JSON.stringify({ success: false, error: 'refused by the spec' }),
+        }));
+        await sheet.locator(SHEET_NAME).fill(uniqueName('E2E Refused'));
+        await untilAnswered(page, POSTS.fieldSave, () => page.click(CLOSE), { expectStatus: 400 });
+        await expect(page.locator(STATUS)).not.toBeEmpty();
+        await expect(page.locator(PANEL)).toBeVisible();
+        const before = await page.locator(STATUS).textContent();
+        await page.click(CLOSE);
+        await expect(page.locator(PANEL)).toBeHidden();
+        expect(before).not.toBe('');
+        await page.unroute(SAVE);
+        await expect(memberRow(page, renamed)).toBeVisible();
+        await expectSamePage(page, path);
+    });
+
+    test('a Close pressed while the sheet is still loading closes it, and the next opening\'s Close still works', async ({ page }) => {
+        test.setTimeout(90000);
+        const { member, path } = await dashboardWithAMember(page);
+
+        // The sheet held back: Close has nothing to wait for and closes.
+        let release;
+        const held = new Promise((resolve) => { release = resolve; });
+        const sheetAddress = await memberRow(page, member)
+            .locator('.expedition-member-name').getAttribute('data-expedition-edit-panel');
+        const sheetPath = new URL(sheetAddress, page.url()).pathname;
+        await page.route((url) => url.pathname === sheetPath, async (route) => {
+            await held;
+            await route.continue();
+        });
+        await memberRow(page, member).locator('.expedition-member-name').click();
+        await expect(page.locator(PANEL)).toBeVisible();
+        await page.click(CLOSE);
+        await expect(page.locator(PANEL)).toBeHidden();
+        release();
+        await page.unroute((url) => url.pathname === sheetPath);
+
+        // Opened again, a change made and Close pressed: it waits for the
+        // save and closes, as every Close does.
+        const sheet = await openPanel(page, member);
+        const renamed = uniqueName('E2E After Quick Close');
+        await sheet.locator(SHEET_NAME).fill(renamed);
+        await untilAnswered(page, POSTS.fieldSave, () => page.click(CLOSE));
+        await expect(page.locator(PANEL)).toBeHidden();
+        await expect(memberRow(page, renamed)).toBeVisible();
+        await expectSamePage(page, path);
+    });
+
+    test('Escape closes it from the sheet or the panel, and Sheet still shows the sheet to read', async ({ page }) => {
+        test.setTimeout(90000);
+        const { member } = await dashboardWithAMember(page);
+
+        // From inside the sheet: the focus in its name box.
+        const sheet = await openPanel(page, member);
+        await sheet.locator(SHEET_NAME).focus();
+        await page.keyboard.press('Escape');
+        await expect(page.locator(PANEL)).toBeHidden();
+        await expect(memberRow(page, member).locator('.expedition-member-name')).toBeFocused();
+
+        // From the panel's own bar.
+        await openPanel(page, member);
+        await expect(page.locator(CLOSE)).toBeFocused();
+        await page.keyboard.press('Escape');
+        await expect(page.locator(PANEL)).toBeHidden();
+
+        // The drawer is still there to read the sheet in.
+        await memberRow(page, member).locator('.expedition-member-sheet').click();
+        await expect(page.locator('#expedition-sheet-drawer .gm-sheet')).toBeVisible();
+    });
+
+    test('a link off the sheet goes in the whole window, and there is no link back to the list', async ({ page }) => {
+        test.setTimeout(90000);
+        const { member } = await dashboardWithAMember(page);
+        const sheet = await openPanel(page, member);
+
+        // The panel's Close is the way back: the sheet's own link to the
+        // character list is not drawn here.
+        await expect(sheet.locator('.actions a[href$="/characters/"]')).toHaveCount(0);
+
+        // The rules the injury note links to open in the window, never in the
+        // panel (whose frame those pages refuse).
+        const rules = sheet.locator('#injury-counts-against a');
+        const address = new URL(await rules.getAttribute('href'), page.url()).pathname;
+        await rules.click();
+        await page.waitForURL(`**${address}`);
+        await expect(page.locator(PANEL)).toHaveCount(0);
+    });
+
+    test('a member deleted in the panel closes it, and the card says they are gone', async ({ page }) => {
+        test.setTimeout(90000);
+        const { member, path } = await dashboardWithAMember(page);
+        const sheet = await openPanel(page, member);
+
+        await sheet.locator('#delete-character-form button[type="submit"]').click();
+        await sheet.locator('.notice-confirm .confirm-actions .button.danger').click();
+
+        await expect(page.locator(PANEL)).toBeHidden();
+        await expect(page.locator(FRAME)).toHaveCount(0);
+        await expect(memberRow(page, member)).toHaveClass(/expedition-member-gone/);
+        await expectSamePage(page, path);
+        // The dashboard drawn afresh says the same.
+        const drawn = await memberRow(page, member).getAttribute('class');
+        await page.reload();
+        await expect(memberRow(page, member)).toHaveAttribute('class', drawn);
+    });
+
+    test('a die held while the member\'s sheet is changed says so, through a reload, until Start over', async ({ page }) => {
+        test.setTimeout(120000);
+        const { member, path } = await dashboardWithAMember(page);
+        const beast = await page.locator('#expedition-beast-names option').first().getAttribute('value');
+        await addBeastNamed(page, beast, 1);
+        const combat = page.locator('[data-expedition-panel="combat"]');
+        await combat.locator('[data-expedition-pick]', { hasText: member }).click();
+        await untilAnswered(page, EXPEDITION_POSTS.pair, () => (
+            combat.locator('[data-combat-side="others"] [data-expedition-pick]').first().click()
+        ));
+        const row = combat.locator('.expedition-exchange').first();
+        const changed = row.locator('[data-sheet-changed]');
+        // A natural 20, which any attack's die may show: held, the confirm owed.
+        await row.locator('form[action$="/state/"] input[name="total"]').fill('20');
+        await untilAnswered(page, EXPEDITION_POSTS.state, () => (
+            row.locator('form[action$="/state/"] input[name="total"]').press('Enter')
+        ));
+        await expect(row.locator('form[action$="/start-over/"]')).toBeVisible();
+        await expect(changed).toHaveCount(0);
+
+        // The member's sheet changed in the panel while the die is held.
+        const sheet = await openPanel(page, member);
+        const renamed = uniqueName('E2E Held');
+        await sheet.locator(SHEET_NAME).fill(renamed);
+        await untilAnswered(page, POSTS.fieldSave, () => page.click(CLOSE));
+        await expect(page.locator(PANEL)).toBeHidden();
+        await expect(changed).toBeVisible();
+        await expectSamePage(page, path);
+
+        // State, not an event: the dashboard drawn afresh still says it.
+        await page.reload();
+        await expect(changed).toBeVisible();
+
+        // Started over, the dice and the word go together.
+        await untilAnswered(page, EXPEDITION_POSTS.startOver, () => (
+            row.locator('form[action$="/start-over/"] button').click()
+        ));
+        await expect(changed).toHaveCount(0);
+        await page.reload();
+        await expect(row.locator('form[action$="/state/"]')).toBeVisible();
+        await expect(changed).toHaveCount(0);
+    });
+
+    test('on a phone the panel takes the screen and the sheet scrolls inside it', async ({ page }) => {
+        test.setTimeout(90000);
+        const { member } = await dashboardWithAMember(page);
+        await page.setViewportSize(PHONE_SCREEN);
+        const sheet = await openPanel(page, member);
+
+        const panel = await page.locator(PANEL).boundingBox();
+        expect(Math.round(panel.width)).toBe(PHONE_SCREEN.width);
+        expect(Math.round(panel.height)).toBe(PHONE_SCREEN.height);
+        // The frame runs to the panel's foot, and the sheet scrolls inside it.
+        const frame = await page.locator(FRAME).boundingBox();
+        expect(Math.round(frame.y + frame.height)).toBe(Math.round(panel.y + panel.height));
+        expect(await sheet.locator('html').evaluate(
+            (root) => root.scrollHeight > root.clientHeight,
+        )).toBe(true);
+        // The dashboard itself does not scroll sideways under it.
+        expect(await page.evaluate(
+            () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+        )).toBe(true);
+        await page.click(CLOSE);
+        await expect(page.locator(PANEL)).toBeHidden();
+    });
+});

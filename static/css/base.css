@@ -965,6 +965,17 @@ hr {
     color: var(--colour-surface);
 }
 
+/* A page drawn to be framed (body.embedded-page, issue #427): the dashboard's
+   edit panel shows a member's sheet, and the panel has its own heading and
+   Close button, so the site's header and menu, the breadcrumb and the footer
+   are left out. Hidden, not merely covered, so neither the keyboard nor a
+   screen reader meets them. */
+.embedded-page > header,
+.embedded-page .breadcrumb,
+.embedded-page > footer {
+    display: none;
+}
+
 /* Footer styles */
 footer {
     border-top: 1px solid var(--colour-hairline);

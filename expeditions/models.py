@@ -16,6 +16,8 @@ happened. The notes are the one thing saved without a line.
 
 from __future__ import annotations
 
+from typing import Any
+
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
@@ -580,6 +582,11 @@ class Pairing(models.Model):
     # is seen. Nothing else is: the figures' own records can still change
     # under held dice, and the row then says the dice no longer fit.
     stated = models.JSONField(default=list, blank=True, db_default=[])
+    # Whether a sheet of either figure was changed in the dashboard's edit
+    # panel while dice were held here (#427): the numbers they were thrown
+    # against may have moved, and the panel says so until the dice are let
+    # go. Never true while none are held: save() clears it with them.
+    sheet_changed_while_held = models.BooleanField(default=False, db_default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -599,3 +606,23 @@ class Pairing(models.Model):
 
     def __str__(self) -> str:
         return f"pairing {self.pk}"
+
+    def save(self, *args: Any, **kwargs: Any) -> None:
+        """Save the pairing; the dice let go take the sheet-changed mark with
+        them, whichever path resolved them or started over.
+
+        The mark is written whenever no dice are left, whatever this copy of
+        the row held: the edit panel marks rows by an update of its own, which
+        a copy read before it has not seen.
+
+        Args:
+            *args: Passed to :meth:`models.Model.save`.
+            **kwargs: Passed to it; a narrowed ``update_fields`` that saves
+                ``stated`` saves the mark too.
+        """
+        if not self.stated:
+            self.sheet_changed_while_held = False
+            update_fields = kwargs.get("update_fields")
+            if update_fields is not None and "stated" in update_fields:
+                kwargs["update_fields"] = {*update_fields, "sheet_changed_while_held"}
+        super().save(*args, **kwargs)

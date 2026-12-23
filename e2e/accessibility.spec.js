@@ -180,7 +180,7 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
             const shut = await violations(page);
             expect(shut, `${viewport.name}:\n${describe(shut)}`).toEqual([]);
 
-            await memberRow(page, member).locator('.expedition-member-name').click();
+            await memberRow(page, member).locator('.expedition-member-sheet').click();
             await expect(page.locator('#expedition-sheet-drawer .gm-sheet')).toBeVisible();
             const open = await violations(page);
             expect(open, `${viewport.name}, sheet open:\n${describe(open)}`).toEqual([]);

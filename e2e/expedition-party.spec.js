@@ -180,12 +180,13 @@ for name in ${JSON.stringify(names)}:
         await expect(row.locator('.expedition-pool-body .expedition-pool-figure')).toHaveText(/^\d+\/\d+$/);
         await expect(row.locator('.expedition-member-state')).not.toBeEmpty();
 
-        // The whole sheet, one press away; it stays until closed. Beside the
+        // The whole sheet to read, one press away (Sheet, beside the name, which
+        // opens it to edit: expedition-edit-panel.spec.js); it stays until closed. Beside the
         // page, as here, it leaves the page in reach of the keyboard, and
         // Escape closes it from anywhere.
         const drawer = page.locator('#expedition-sheet-drawer');
         await expect(drawer).toBeHidden();
-        await row.locator('.expedition-member-name').click();
+        await row.locator('.expedition-member-sheet').click();
         await expect(drawer).toBeVisible();
         await expect(drawer.locator('.gm-sheet-name')).toHaveText(first);
         await expect(drawer.locator('.gm-sheet-attributes')).toBeVisible();
@@ -196,7 +197,7 @@ for name in ${JSON.stringify(names)}:
         expect(await page.locator('.expedition-grid').evaluate((grid) => grid.inert)).toBe(false);
         await page.keyboard.press('Escape');
         await expect(drawer).toBeHidden();
-        await expect(row.locator('.expedition-member-name')).toBeFocused();
+        await expect(row.locator('.expedition-member-sheet')).toBeFocused();
 
         // Set Fatigue: the card, the log, the live status, a reload and the
         // party agree; the control stays open with the focus still on it.
@@ -483,7 +484,7 @@ Party.objects.filter(name=${JSON.stringify(expeditionName)}).delete()
 
         // The drawer takes the whole screen, the page behind it is out of
         // reach while it does, and its close button is in reach.
-        await row.locator('.expedition-member-name').click();
+        await row.locator('.expedition-member-sheet').click();
         const drawer = page.locator('#expedition-sheet-drawer');
         await expect(drawer).toBeVisible();
         const drawn = await drawer.boundingBox();

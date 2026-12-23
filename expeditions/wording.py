@@ -502,6 +502,21 @@ class ReturnLinkWords:
 
 
 @dataclass(frozen=True)
+class EditPanelWords:
+    """The edit panel: a member's sheet, framed on the dashboard (#427)."""
+
+    open_editor: str = sentence("name", required=("name",))
+    sheet_button: str = sentence()
+    heading: str = sentence("name", required=("name",))
+    frame_title: str = sentence("name", required=("name",))
+    close: str = sentence()
+    waiting: str = sentence()
+    not_kept: str = sentence()
+    no_answer: str = sentence()
+    held_dice_changed: str = sentence()
+
+
+@dataclass(frozen=True)
 class ExpeditionsWording:
     """The whole file: one table per page or panel."""
 
@@ -518,6 +533,7 @@ class ExpeditionsWording:
     log: LogWords
     return_link: ReturnLinkWords
     create_character: CreateCharacterWords
+    edit_panel: EditPanelWords
 
 
 def load_expeditions_wording(path: Path) -> ExpeditionsWording:

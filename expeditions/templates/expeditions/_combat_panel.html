@@ -81,6 +81,8 @@ combat_words, party_words and words.
         {% if exchange.arc_note %}<p class="expedition-saves-note expedition-exchange-arc-note">{{ exchange.arc_note }}</p>{% endif %}
         {% if exchange.table_note %}<p class="expedition-saves-note expedition-exchange-table-note">{{ exchange.table_note }}</p>{% endif %}
         {% if exchange.member_note %}<p class="expedition-saves-note expedition-exchange-member-note">{{ exchange.member_note }}</p>{% endif %}
+        {# A pairing holding dice whose member's sheet was saved in the edit panel since (#427) says its figures may have changed under them, until the dice are resolved or started over (Pairing.sheet_changed_while_held). #}
+        {% if exchange.stated and exchange.pairing.sheet_changed_while_held %}<p class="expedition-saves-note expedition-sheet-changed" data-sheet-changed>{{ edit_panel_words.held_dice_changed }}</p>{% endif %}
         {% include "expeditions/_refusal.html" with message="" %}
         {% if can_change %}
         {# Whoever of the two is deep enough below nothing owes a survival save: said here, and offered. #}

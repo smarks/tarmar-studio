@@ -727,3 +727,27 @@ undo_confirm = "Undo \"{line}\"? {name} is taken out of the party, and the chara
 # Under the undo's line when the character was left: somebody had taken it
 # up. {name}: the character.
 undo_kept = "{name} is out of the party; the character is kept, since somebody has taken it up"
+
+[edit_panel]
+# A member's name on the party card opens the member's sheet in a panel on the
+# dashboard, to be edited there. {name}: the character. The name button's
+# accessible name.
+open_editor = "Edit {name}'s sheet"
+# Beside the name: the button that shows the sheet to read, in the drawer.
+# Its accessible name is the party panel's open_sheet.
+sheet_button = "Sheet"
+# The panel's heading. {name}: the character.
+heading = "Editing {name}"
+# The framed sheet's accessible name. {name}: the character.
+frame_title = "{name}'s sheet"
+close = "Close"
+# Said in the panel while a change made on the sheet is still being saved:
+# the panel closes once it is.
+waiting = "Saving the last change before closing…"
+# Said when a change made on the sheet was not saved: the panel stays open.
+not_kept = "A change was not saved; the sheet says which. Close again to close it without that change."
+# Said when the sheet did not say in time that its saves had finished.
+no_answer = "The sheet did not say its saves had finished. Close again to close it anyway."
+# On a combat pairing whose dice are being stated, when the sheet of a
+# fighter in it was changed in the panel since: its figures may differ.
+held_dice_changed = "A sheet in this pairing was changed while these dice were held. Check the numbers, or Start over."

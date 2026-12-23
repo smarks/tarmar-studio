@@ -32,6 +32,7 @@ from characters.constants import CHARACTER_ATTRIBUTE_FIELDS
 from common.audit import audit_logger
 from common.breadcrumbs import BreadcrumbMixin, step, trail
 from common.decorators import internal_errors_logged, rate_limit
+from common.framing import EMBEDDED_PAGE_CONTEXT, may_be_framed_by_own_pages
 from common.helpers import (
     _can_edit_object,
     _json_error,
@@ -66,6 +67,7 @@ from ..constants import (
     unnamed_character,
 )
 from ..dice import build_point_buy_character_stats, roll_all_character_stats
+from ..embedding import is_embedded, with_embed_flag
 from ..equipment import ITEM_CATEGORIES, barred_on_foot, get_item, get_item_name
 from ..equipment_rules import CATALOG_GROUPS, equipment_catalog, equipment_rules
 from ..import_service import (
@@ -388,6 +390,8 @@ class OwnerFilterPickerView(LoginRequiredMixin, AdminOrDMRequiredMixin, View):
 
 
 CHARACTER_CREATE_TEMPLATE = "characters/character_create.html"
+#: What the dashboard's edit panel frames after the sheet in it was deleted (#427).
+DELETED_IN_PANEL_TEMPLATE = "characters/deleted_in_panel.html"
 
 # Every stat a freshly generated character carries over from its stats dict.
 # Both creation paths (rolled and point-buy) produce all of these.
@@ -1048,6 +1052,18 @@ class CharacterEditView(
     login_url = "login"
     active_page = "character_editor"
 
+    def dispatch(self, request, *args, **kwargs):
+        # The embed flag (issue #427): the dashboard's edit panel frames the
+        # sheet, so with the flag, and only with it, this site's own pages may
+        # frame the answer. Every other page, and the sheet without the flag,
+        # still refuses to be framed. The flag changes nothing about who may
+        # open the sheet: get_queryset below decides that either way.
+        if is_embedded(request):
+            return may_be_framed_by_own_pages(super().dispatch)(
+                request, *args, **kwargs
+            )
+        return super().dispatch(request, *args, **kwargs)
+
     def get_queryset(self):
         # Who may OPEN this sheet is the read rule, characters_visible_to:
         # your own, any public one (issue #273), all of them for a DM/admin
@@ -1069,6 +1085,17 @@ class CharacterEditView(
         # every mutation endpoint, so hiding here is presentation, not the
         # security boundary.
         context["can_edit"] = _can_edit_object(self.request, self.object)
+        # Framed in the dashboard's edit panel (issue #427): base.html leaves
+        # out the site's header, menu, breadcrumb and footer, and the page
+        # loads the script that talks to the panel. The delete keeps the flag,
+        # so its answer is a page the panel may frame (delete_character).
+        context[EMBEDDED_PAGE_CONTEXT] = is_embedded(self.request)
+        delete_address = reverse("characters:delete", args=[self.object.pk])
+        context["delete_address"] = (
+            with_embed_flag(delete_address)
+            if context[EMBEDDED_PAGE_CONTEXT]
+            else delete_address
+        )
         # The Fatigue roll's control (issue #636). A player rolls once and a
         # Game Master may ask again (issue #590), so a player who has rolled
         # is offered nothing rather than a button the server would refuse.
@@ -1400,7 +1427,35 @@ def delete_character(request, pk):
             request, character, "CHARACTER_DELETE", action="soft-deleted"
         )
 
+    if is_embedded(request):
+        # Deleted in the dashboard's edit panel (#427): the list this would go
+        # to refuses to be framed, so the panel is answered with a page it may
+        # frame, which is not the sheet. The panel sees that, closes itself
+        # and draws the member's card again.
+        return may_be_framed_by_own_pages(_deleted_in_panel)(request, character)
     return redirect("characters:list")
+
+
+def _deleted_in_panel(request: HttpRequest, character: Character) -> HttpResponse:
+    """The page the edit panel frames after the sheet in it was deleted.
+
+    Args:
+        request: The delete's request.
+        character: The character, deleted.
+
+    Returns:
+        The page, drawn as a frame's page.
+    """
+    return render(
+        request,
+        DELETED_IN_PANEL_TEMPLATE,
+        {
+            EMBEDDED_PAGE_CONTEXT: True,
+            "deleted_line": refusal_words().sheet.deleted_in_panel.format(
+                name=character.name
+            ),
+        },
+    )
 
 
 def _looks_like_pk(candidate: object) -> bool:

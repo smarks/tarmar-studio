@@ -29,6 +29,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from characters import services as character_services
+from characters.embedding import embedded_sheet_address
 from characters.models import Character, CurrentCondition, characters_visible_to
 from common.roles import with_role_names
 from parties.models import Party, PartyMembership, live_parties, seat_character
@@ -155,6 +156,11 @@ class MemberRow:
         return self.shown and self.condition is not None
 
     @property
+    def editor_address(self) -> str:
+        """The member's sheet as the dashboard's edit panel frames it (#427)."""
+        return embedded_sheet_address(self.character.pk)
+
+    @property
     def save_due(self) -> bool:
         """Whether the injury table has the character making survival saves."""
         return (
@@ -231,6 +237,24 @@ def member_character(expedition: Expedition, character_id: int) -> Character:
     if membership is None:
         raise NotAMember
     return membership.character
+
+
+def require_on_roster(expedition: Expedition, character_id: int) -> None:
+    """Refuse a character who is not on the expedition's party roster.
+
+    Unlike :func:`member_character`, a soft-deleted member still counts: they
+    keep their place on the roster, and their card is still drawn.
+
+    Raises:
+        NotAMember: The party is gone or disbanded, or the character is not
+            on its roster.
+    """
+    party = live_party(expedition)
+    if (
+        party is None
+        or not party.memberships.filter(character_id=character_id).exists()
+    ):
+        raise NotAMember
 
 
 @contextmanager

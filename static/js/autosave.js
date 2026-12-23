@@ -61,6 +61,12 @@ if (typeof module !== 'undefined' && module.exports) {
     require('./api.js');
 }
 
+// How long a post may go unanswered before the queue gives up on it. With one
+// queue a hung request would hold back every later post on the page. The
+// dashboard's edit panel waits longer than this for the sheet's saves
+// (expedition-edit-panel.js's FLUSH_TIMEOUT_MS, held above it by its test).
+const SAVE_TIMEOUT_MS = 30000;
+
 /**
  * The controls whose value is what the server holds: every autosave field,
  * and any other control a page marks with data-holds-saved-value, on itself
@@ -325,9 +331,6 @@ function initAutosave(options) {
     // drop them unsent, so while any wait the browser asks first.
     let waitingToSend = 0;
 
-    // How long a post may go unanswered before the queue gives up on it. With
-    // one queue a hung request would hold back every later post on the page.
-    const SAVE_TIMEOUT_MS = 30000;
     // What a field says when its save got no answer in time. The server may
     // still have kept it, so the field keeps what the player typed.
     const SAVE_UNANSWERED_MESSAGE =
@@ -718,5 +721,5 @@ function initAutosave(options) {
 
 // Export for testing (Node.js environment)
 if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { initAutosave };
+    module.exports = { initAutosave, SAVE_TIMEOUT_MS };
 }

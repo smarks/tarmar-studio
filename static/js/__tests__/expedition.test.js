@@ -22,6 +22,7 @@ const poolsUrl = (id) => `/tarmar/gm/expeditions/4/party/${id}/pools/`;
 const removeUrl = (id) => `/tarmar/gm/expeditions/4/party/${id}/remove/`;
 const markDeadUrl = (id) => `/tarmar/gm/expeditions/4/party/${id}/mark-dead/`;
 const sheetUrl = (id) => `/tarmar/gm/expeditions/4/sheet/${id}/`;
+const repaintUrl = (id) => `/tarmar/gm/expeditions/4/sheet/${id}/changed/`;
 const DAYS_URL = '/tarmar/gm/expeditions/4/days/';
 const UPDATE_URL = '/tarmar/gm/expeditions/4/update-field/';
 
@@ -51,7 +52,7 @@ function refusal() {
 
 function card(id, { fatigue = '44/44', dead = false } = {}) {
     return `
-        <li data-character-id="${id}" data-expedition-card="member-${id}" data-expedition-error-scope>
+        <li data-character-id="${id}" data-expedition-card="member-${id}" data-expedition-repaint="${repaintUrl(id)}" data-expedition-error-scope>
             <button type="button" data-expedition-sheet="${sheetUrl(id)}" data-focus-key="member-${id}">Member ${id}</button>
             <span class="expedition-pool-figure">${fatigue}</span>
             ${refusal()}
@@ -220,8 +221,9 @@ let expedition;
 // one test's page must not answer the next test's keys.
 let documentListeners = [];
 
-function loadPage(panel, page) {
-    setUpDom(panel, page);
+/** Load expedition.js afresh, each listener it adds to the document recorded
+ *  so the test's end removes it. */
+function requireExpedition() {
     jest.resetModules();
     const addListener = document.addEventListener.bind(document);
     const spy = jest.spyOn(document, 'addEventListener').mockImplementation((type, listener, options) => {
@@ -231,6 +233,11 @@ function loadPage(panel, page) {
     expedition = require('../expedition.js');
     spy.mockRestore();
     return expedition;
+}
+
+function loadPage(panel, page) {
+    setUpDom(panel, page);
+    return requireExpedition();
 }
 
 afterEach(() => {
@@ -1562,14 +1569,7 @@ describe('the boxes that save themselves', () => {
         const initAutosave = jest.fn();
         setUpDom(undefined, page);
         window.initAutosave = initAutosave;
-        jest.resetModules();
-        const addListener = document.addEventListener.bind(document);
-        const spy = jest.spyOn(document, 'addEventListener').mockImplementation((type, listener, options) => {
-            documentListeners.push([type, listener, options]);
-            addListener(type, listener, options);
-        });
-        expedition = require('../expedition.js');
-        spy.mockRestore();
+        requireExpedition();
         return initAutosave;
     }
 
@@ -1608,8 +1608,7 @@ describe('the boxes that save themselves', () => {
         setUpDom();
         document.getElementById('expedition-notes').value = 'typed early';
         window.initAutosave = jest.fn();
-        jest.resetModules();
-        expedition = require('../expedition.js');
+        requireExpedition();
 
         expect(expedition.fieldBody('notes', 'typed early').was).toBe('as the page drew them');
     });
@@ -1696,6 +1695,109 @@ describe('the boxes that save themselves', () => {
         expect(document.getElementById('expedition-dashboard').innerHTML).toBe(before);
         expect(document.title).toBe('Into the Hills');
         expect(statusText()).toBe('');
+    });
+});
+
+describe('a member\'s sheet saved in the edit panel (#427)', () => {
+    const saved = (characterId) => document.dispatchEvent(
+        new CustomEvent(expedition.CHARACTER_SAVED_EVENT, { detail: { characterId } }));
+    const repainted = (id, fatigue) => jsonResponse({
+        success: true,
+        cards: { [`member-${id}`]: card(id, { fatigue }) },
+        panels: { combat: combatPanel([['member-7', 'figure-23']]) },
+    });
+
+    test('tells the card\'s address, and draws the card and the combat panel it answers with', async () => {
+        loadPage(undefined, { combat: combatPanel() });
+        global.fetch.mockReturnValue(repainted(7, '30/44'));
+
+        saved(7);
+        await flush();
+
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+        const [url, options] = global.fetch.mock.calls[0];
+        expect(url).toBe(repaintUrl(7));
+        expect(options.method).toBe('POST');
+        expect(options.headers['X-CSRFToken']).toBe('test-token');
+        expect(memberCard(7).querySelector('.expedition-pool-figure').textContent).toBe('30/44');
+        expect(memberCard(8).querySelector('.expedition-pool-figure').textContent).toBe('44/44');
+        expect(document.querySelectorAll('.expedition-exchange')).toHaveLength(1);
+    });
+
+    test('saves that come while one is sent are drawn by one more post', async () => {
+        loadPage();
+        let answer;
+        global.fetch.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+        global.fetch.mockReturnValue(repainted(7, '20/44'));
+
+        saved(7);
+        saved(7);
+        saved(7);
+        await flush();
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+        answer({ ok: true, json: () => Promise.resolve({ success: true, cards: { 'member-7': card(7, { fatigue: '30/44' }) } }) });
+        await flush();
+        await flush();
+
+        expect(global.fetch).toHaveBeenCalledTimes(2);
+        expect(memberCard(7).querySelector('.expedition-pool-figure').textContent).toBe('20/44');
+    });
+
+    test('a save to another member is sent on its own', async () => {
+        loadPage();
+        global.fetch.mockImplementation((url) => repainted(url === repaintUrl(7) ? 7 : 8, '10/44'));
+
+        saved(7);
+        saved(8);
+        await flush();
+
+        expect(global.fetch.mock.calls.map(([url]) => url)).toEqual([repaintUrl(7), repaintUrl(8)]);
+    });
+
+    test('a member with no card on the page, or no id, is not sent', async () => {
+        loadPage();
+
+        saved(99);
+        document.dispatchEvent(new CustomEvent(expedition.CHARACTER_SAVED_EVENT, { detail: {} }));
+        document.dispatchEvent(new CustomEvent(expedition.CHARACTER_SAVED_EVENT));
+        await flush();
+
+        expect(global.fetch).not.toHaveBeenCalled();
+    });
+
+    test('a post that fails says so on the member\'s card, and the next save tries again', async () => {
+        loadPage();
+        global.fetch.mockResolvedValueOnce({ ok: false, statusText: 'Server Error', json: () => Promise.reject(new SyntaxError('not JSON')) });
+
+        saved(7);
+        await flush();
+
+        expect(refusalIn(memberCard(7))).toBe(REQUEST_FAILED);
+        global.fetch.mockReturnValue(repainted(7, '30/44'));
+        saved(7);
+        await flush();
+        expect(global.fetch).toHaveBeenCalledTimes(2);
+        expect(memberCard(7).querySelector('.expedition-pool-figure').textContent).toBe('30/44');
+    });
+
+    test('a refusal is said on the member\'s card in its own words', async () => {
+        loadPage();
+        global.fetch.mockReturnValue(jsonResponse({ success: false, error: 'configured: not a member' }, { ok: false, status: 404 }));
+
+        saved(7);
+        await flush();
+
+        expect(refusalIn(memberCard(7))).toBe('configured: not a member');
+    });
+
+    test('a network failure says so on the member\'s card', async () => {
+        loadPage();
+        global.fetch.mockRejectedValue(new TypeError('Failed to fetch'));
+
+        saved(7);
+        await flush();
+
+        expect(refusalIn(memberCard(7))).toBe(REQUEST_FAILED);
     });
 });
 

@@ -365,11 +365,13 @@ class SkillChecksWords:
 
 @dataclass(frozen=True)
 class SheetWords:
-    """What the character sheet says about its own records (issue #157), and
-    about a roll or a pick it did not send (issue #255)."""
+    """What the character sheet says about its own records (issue #157),
+    about a roll or a pick it did not send (issue #255), and about itself
+    deleted in the adventure dashboard's edit panel (#427)."""
 
     dice_log_dropped: str = sentence("kept", "dropped")
     earlier_save_not_kept: str = sentence()
+    deleted_in_panel: str = sentence("name")
 
 
 @dataclass(frozen=True)

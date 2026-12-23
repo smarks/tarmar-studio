@@ -47,6 +47,7 @@ from characters.services import CharacterChangeError
 from characters.views.characters import pool_value
 from common.breadcrumbs import BreadcrumbMixin, step, trail
 from common.decorators import internal_errors_logged
+from common.framing import may_frame_own_pages
 from common.helpers import _json_error, _parse_json_body, database_integer
 from common.mixins import DMToolsAccessMixin
 from common.pagination import PAGE_SIZE
@@ -60,7 +61,7 @@ from gm.foe_people import FOE_NAME_MAX_LENGTH, PERSON_ARCHETYPES
 from parties.refusal_words import refusal_words as parties_refusal_words
 
 from . import person_tables, services
-from .combat import arc_choices, combat_table
+from .combat import arc_choices, combat_table, note_sheet_changed
 from .encounters import MAX_ADDED_AT_ONCE, encounter_groups
 from .events import newest_events
 from .forms import ExpeditionForm
@@ -321,6 +322,7 @@ def dashboard_context(request: HttpRequest, expedition: Expedition) -> dict[str,
         "combat_words": words().combat_panel,
         "resolved_all_outcome": RESOLVED_ALL_OUTCOME,
         "refusal_words": words().refusals,
+        "edit_panel_words": words().edit_panel,
         # Seats every fighter and reads every pairing: only when drawn.
         "combat": functools.partial(combat_table, expedition),
         # Each arc with its label: its word and what the engine adds for it.
@@ -371,6 +373,11 @@ class ExpeditionDashboardView(BreadcrumbMixin, ExpeditionAccessMixin, DetailView
 
     template_name = DASHBOARD_TEMPLATE
     context_object_name = "expedition"
+
+    def dispatch(self, request, *args, **kwargs):
+        # The edit panel frames a member's sheet (#427), so this page, and
+        # only this one, may frame this site's own pages.
+        return may_frame_own_pages(super().dispatch)(request, *args, **kwargs)
 
     def get_queryset(self):
         return Expedition.objects.filter(is_deleted=False).select_related("party")
@@ -584,16 +591,27 @@ def member_card_answer(
     """
 
     def member_card(context: dict[str, Any]):
-        for row in context["members"]:
-            if row.character.pk == character_id:
-                return (
-                    member_card_name(character_id),
-                    MEMBER_CARD_TEMPLATE,
-                    {"row": row},
-                )
-        return None
+        row = _member_row(context, character_id)
+        if row is None:
+            return None
+        return member_card_name(character_id), MEMBER_CARD_TEMPLATE, {"row": row}
 
     return card_answer(request, pk, event.message, member_card)
+
+
+def _member_row(
+    context: dict[str, Any], character_id: int
+) -> services.MemberRow | None:
+    """The party panel's row for a member, or ``None`` when it has none.
+
+    Args:
+        context: The dashboard's context (:func:`dashboard_context`).
+        character_id: The member's character.
+    """
+    return next(
+        (row for row in context["members"] if row.character.pk == character_id),
+        None,
+    )
 
 
 def _panels(request: HttpRequest, pk: int, names: tuple[str, ...]) -> dict[str, str]:
@@ -858,6 +876,51 @@ def member_sheet(request: HttpRequest, pk: int, character_id: int) -> HttpRespon
             "sheet": CharacterSheet.from_character(character),
             "words": words().dashboard,
         },
+    )
+
+
+@game_master_endpoint
+def member_sheet_changed(
+    request: HttpRequest, pk: int, character_id: int
+) -> HttpResponseBase:
+    """A member's sheet was saved in the dashboard's edit panel (#427): the
+    member's card and the combat panel, drawn again.
+
+    The sheet saves through its own endpoints, which know nothing of the
+    expedition, so the dashboard says so here and is answered with what the
+    save may have changed: the card (pools, the weapon in hand) and every
+    combat row, whose numbers come from the sheet. A pairing holding dice with
+    the member in it is marked (:func:`expeditions.combat.note_sheet_changed`)
+    and says its figures may have changed until its dice are let go. No log
+    line is written, so the log is not sent.
+
+    A member whose character was deleted from the panel is still on the
+    roster, and their card is drawn as the dashboard draws it after a delete.
+    """
+    expedition = get_object_or_404(
+        Expedition.objects.select_related("party"), pk=pk, is_deleted=False
+    )
+    # Asked first, so nothing is marked for a character not on the roster.
+    services.require_on_roster(expedition, character_id)
+    note_sheet_changed(expedition, character_id)
+    context = dashboard_context(request, expedition)
+    row = _member_row(context, character_id)
+    if row is None:
+        raise services.NotAMember
+    return JsonResponse(
+        {
+            "success": True,
+            "cards": {
+                member_card_name(character_id): render_to_string(
+                    MEMBER_CARD_TEMPLATE, {**context, "row": row}, request=request
+                )
+            },
+            "panels": {
+                PANEL_COMBAT: render_to_string(
+                    PANEL_TEMPLATES[PANEL_COMBAT], context, request=request
+                )
+            },
+        }
     )
 
 

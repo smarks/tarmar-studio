@@ -479,6 +479,10 @@ dice_log_dropped = "The dice log keeps the latest {kept} lines, so this is not e
 # the old value it would fix a result they did not mean, which cannot be
 # rolled again.
 earlier_save_not_kept = "Your earlier change was not saved, so nothing was rolled or chosen. Fix that change, then try again."
+# What the adventure dashboard's edit panel shows after the sheet in it was
+# deleted, for the moment before the panel closes itself (#427). {name}: the
+# character's name.
+deleted_in_panel = "{name} was deleted. It can be restored from the character list (Show deleted)."
 
 # characters.attack's words: why the attack panel's endpoint refuses a weapon
 # it cannot resolve. The panel does not offer one, so a hand-built request

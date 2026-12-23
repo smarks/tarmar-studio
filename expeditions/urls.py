@@ -46,6 +46,7 @@ from .views import (
     member_pools,
     member_revive,
     member_sheet,
+    member_sheet_changed,
     member_survival_save,
     party_add,
     party_choose,
@@ -200,5 +201,10 @@ urlpatterns = [
         "<int:pk>/sheet/<int:character_id>/",
         member_sheet,
         name="member_sheet",
+    ),
+    path(
+        "<int:pk>/sheet/<int:character_id>/changed/",
+        member_sheet_changed,
+        name="member_sheet_changed",
     ),
 ]
