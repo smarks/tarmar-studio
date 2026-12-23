@@ -149,6 +149,7 @@ class WordsAndFlagsTest(ExpeditionTestCase):
                 "option",
                 "against",
                 "where",
+                "stated",
                 "reason",
                 "line",
                 "fatigue",

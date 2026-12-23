@@ -117,6 +117,13 @@ stance_taken_unknown = "Say whether the stance is taken or let go"
 member_rolls_at_the_table = "{name}'s dice are thrown at the table, not here"
 # An action asked of a figure that is dead, unconscious or down for good.
 acts_while_down = "{name} is out of the fight and does nothing"
+# A stated total that is no whole number.
+stated_not_a_number = "State what the dice showed as a whole number"
+# Resolve, or an option's button, asked for while dice thrown at the table
+# are held for the row.
+dice_held = "Dice stated at the table are held for this row. State the rest, or start over."
+# Arc, range or modifier changed while dice are held.
+facts_locked = "The dice were thrown against these numbers. Start over to change them."
 # Resolve asked for a shot or a throw.
 shot_at_the_table = "Shots and throws are rolled at the table"
 # Resolve asked for a blow from a range: a charge.
@@ -351,7 +358,7 @@ heading = "Combat"
 turn = "Turn {turn}"
 next_turn_button = "Next turn"
 # Until the dashboard resolves blows itself.
-no_dice_note = "A monster's and a person's dice are rolled here. A party member's are thrown at the table: set Fatigue and Body on the card of whoever they hit."
+no_dice_note = "A monster's and a person's dice are rolled here. A party member's are thrown at the table: type what each roll showed on their row."
 party_heading = "The party"
 others_heading = "Everyone else"
 nobody = "Nobody here."
@@ -462,6 +469,30 @@ resolved_all = "{count} resolved"
 resolved_none = "No monster has an attack to resolve"
 # On a row whose attacker is a party member. {name}: the member.
 member_note = "{name}'s player rolls this at the table."
+# Stating dice thrown at the table. The first on a monster's or a person's
+# row, where it is the Game Master's own dice in place of the server's.
+state_summary = "State dice rolled at the table"
+# The box's label. {dice}: the dice to throw (1d20, 2d6). {purpose}: the
+# rules' word for the roll (attack, confirm, fumble, damage). {minimum},
+# {maximum}: what those dice can show.
+state_label = "{dice} for the {purpose}: what the dice show ({minimum} to {maximum})"
+# After the label when the roll adds to the dice. {modifier}: signed.
+state_adds = "{modifier} is added here."
+# And the rules' own word on the roll, when they give one.
+state_note = "{note}."
+state_button = "State"
+# {totals}: the dice stated so far for the blow being entered.
+stated_so_far = "Stated so far: {totals}"
+start_over_button = "Start over"
+started_over = "The dice are let go"
+nothing_held = "No dice are held for that row"
+# The dice held can go no further. {reason}: a refusal, or the words below.
+stated_stale = "The dice held no longer fit. {reason} Start over."
+stated_stale_changed = "The figures have changed since they were thrown."
+# Beside the facts while dice are held.
+facts_locked_note = "Arc, range and modifier are locked while dice are held."
+# Said when a die is taken and another is owed.
+owed_said = "Taken. Next: {dice} for the {purpose}"
 # On a row with a range stated, whoever shoots.
 shot_note = "Shots and throws are rolled at the table."
 # On a row with a range stated whose attacker has no shot and charges.
@@ -588,8 +619,14 @@ combat_ended = "Combat ended in turn {turn}"
 # An action resolved here. {option}: what the rules call it (ATTACK, CHARGE
 # ATTACK, MISSILE ATTACK, READY WEAPON). {against}: the words below for an
 # action aimed at somebody, else nothing. Under the line, the rules' own.
-action = "{attacker}: {option}{where}{against}"
+action = "{attacker}: {option}{where}{against}{stated}"
 action_against = " at {target}"
+# Ends the line when the dice were thrown at the table and typed in, not
+# rolled here; else nothing.
+action_stated = ", dice stated at the table"
+# In the rules' own line for a roll, where the dice rolled here would be
+# listed. {total}: what the dice thrown at the table showed.
+stated_faces = "{total} stated at the table"
 
 [return_link]
 # On the character creator and on a new character's sheet, for a Game Master

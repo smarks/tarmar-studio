@@ -170,6 +170,10 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
             "act": lambda: resolve.act(self.expedition.pk, self.player, 1),
             "resolve_all": lambda: resolve.resolve_all(self.expedition.pk, self.player),
             "undo": lambda: undo.undo(self.expedition.pk, self.player),
+            "state_die": lambda: resolve.state_die(
+                self.expedition.pk, self.player, 1, 10
+            ),
+            "start_over": lambda: combat.start_over(self.expedition.pk, self.player, 1),
         }
 
     def test_every_changing_service_refuses_a_player(self):

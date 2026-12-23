@@ -27,10 +27,14 @@ whatever letter a figure carries without asking whether it was offered, so
 the question is asked here first.
 
 The Game Master's own modifier to an attack is added where the engine takes a
-situational one, in a runner that differs from the engine's in that alone.
+situational one, in a runner that differs from the engine's in that alone
+(:class:`expeditions.table.TableRunner`).
 
-A party member's own attacks are not resolved here: their player throws the
-dice at the table. They are struck here, and their wounds written.
+Whose dice: a monster's and a person's are thrown here, by the site's roller
+(:func:`act`). A party member's are thrown at the table, by their player,
+and the Game Master types what they showed, one roll at a time as the engine
+asks for them (:func:`state_die`); the roller is never asked, and the action
+is written, marked as stated, only when the engine asks for no more.
 """
 
 from __future__ import annotations
@@ -38,13 +42,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from tarmar_engine.engine import TurnRunner
-from tarmar_engine.state import BattleState, CombatantState, WeaponState
+from tarmar_engine.state import BattleState, CombatantState
 
-from battle.profiles import tarmar_engine_profile
 from characters import services as character_services
 from characters.models import Character
-from common.rolling import Roller, RollRecord, roll_payload
+from common.rolling import Roller, roll_payload
 
 from .combat import (
     ATTACKER_ID,
@@ -59,10 +61,12 @@ from .combat import (
     position_of,
     seat_ref,
 )
+from .dice import DieOwed, KeptRolls, Owed, StatedDice
 from .events import record_event
 from .models import KIND_ACTION, Expedition, ExpeditionEvent, Pairing, Seat
 from .seating import NotSeated, kept_after, seat_name, seated, weapon_kept
 from .services import STARTED_BODY, STARTED_FATIGUE, ExpeditionRefusal, locked
+from .table import play
 from .wording import words
 
 #: What an action's event keeps, beside the dice (``rolls``).
@@ -84,64 +88,12 @@ GROUND_BEFORE = "ground_before"
 GROUND_AFTER = "ground_after"
 OPENED_FIGHT = "opened_fight"
 ROLLS = "rolls"
+#: On each roll kept: whether it was stated at the table, not thrown here.
+ROLL_STATED = "stated"
 #: The engine's own events for the action, each as the engine wrote it: what
 #: kind it is, who acted, its numbers and its line.
 PAYLOAD_ENGINE = "engine"
 ENGINE_EVENT_KEPT: tuple[str, ...] = ("event_type", "actor", "payload", "message")
-
-
-class TableRunner(TurnRunner):
-    """The engine's turn runner, with the Game Master's modifier added to
-    every attack it resolves.
-
-    ``resolve_attack`` is the one place every blow and shot of an action
-    passes, and ``extra_situational`` is where the engine itself adds what a
-    situation is worth, so the modifier is added there and nowhere else.
-    """
-
-    def __init__(self, *args: Any, modifier: int = 0, **kwargs: Any) -> None:
-        super().__init__(*args, **kwargs)
-        self.modifier = modifier
-
-    def resolve_attack(
-        self,
-        attacker: CombatantState,
-        defender: CombatantState,
-        *,
-        ranged: bool,
-        weapon_override: WeaponState | None = None,
-        extra_situational: int = 0,
-        ignore_defender_bonuses: bool = False,
-        verb: str = "attacks",
-    ) -> None:
-        """Resolve one attack as the engine does, the modifier added."""
-        super().resolve_attack(
-            attacker,
-            defender,
-            ranged=ranged,
-            weapon_override=weapon_override,
-            extra_situational=extra_situational + self.modifier,
-            ignore_defender_bonuses=ignore_defender_bonuses,
-            verb=verb,
-        )
-
-
-class _KeptRolls:
-    """A roller that keeps every roll made through it, whoever rolls.
-
-    The engine asks its roller for each die of an action; an action's event
-    keeps them all, whether the dice are the site's or ones a test names.
-    """
-
-    def __init__(self, roller: Roller) -> None:
-        self._roller = roller
-        self.records: list[RollRecord] = []
-
-    def roll(self, specification: str, **asked: Any) -> RollRecord:
-        """Roll as the roller under this one does, and keep the record."""
-        record = self._roller.roll(specification, **asked)
-        self.records.append(record)
-        return record
 
 
 @dataclass
@@ -343,6 +295,119 @@ def _option_for(pairing: Pairing, menu: list[Any], letter: str | None) -> Any:
     raise ExpeditionRefusal(refusals.not_on_the_menu.format(**names))
 
 
+def _pairing(expedition: Expedition, pairing_id: int) -> Pairing:
+    """A pairing of the expedition, with both its fighters."""
+    return expedition.pairings.select_related(
+        "attacker__member",
+        "attacker__figure__character",
+        "attacker__figure__beast",
+        "target__member",
+        "target__figure__character",
+        "target__figure__beast",
+    ).get(pk=pairing_id)
+
+
+def _said(told: list[dict[str, Any]], dice: KeptRolls | StatedDice) -> list[str]:
+    """The engine's lines for an action, as the log shows them.
+
+    A roll thrown here is the engine's line as written. The engine prints a
+    stated roll the same way, as if the server had thrown it, so each stated
+    roll's line has its faces replaced by the configured words for a total
+    stated at the table.
+    """
+    if not dice.stated:
+        return [event["message"] for event in told]
+    waiting = list(dice.records)
+    lines = []
+    for event in told:
+        line = event["message"]
+        rolled = event["payload"] if event["event_type"] == "roll" else None
+        record = next(
+            (
+                record
+                for record in waiting
+                if rolled is not None
+                and (record.purpose, record.specification, record.total)
+                == (rolled["purpose"], rolled["specification"], rolled["total"])
+            ),
+            None,
+        )
+        if record is not None:
+            waiting.remove(record)
+            stated = words().log.stated_faces.format(total=record.faces[0])
+            as_thrown = f"{record.specification}: [{record.faces[0]}]"
+            if as_thrown in line:
+                line = line.replace(as_thrown, f"{record.specification}: {stated}", 1)
+            else:
+                line = f"{line} ({stated})"
+        lines.append(line)
+    return lines
+
+
+def _resolve(
+    expedition: Expedition,
+    actor: Any,
+    pairing: Pairing,
+    letter: str | None,
+    dice: KeptRolls | StatedDice,
+) -> ExpeditionEvent:
+    """Take one option for a pairing's attacker and write what became of it.
+
+    Called with the expedition's row locked. Everything up to the engine's
+    last roll happens on scratch figures; a refusal, or a die still owed,
+    leaves nothing written.
+
+    Raises:
+        ExpeditionRefusal: Either figure cannot be seated or is on a live
+            board; the attacker is out of the fight; the option is not on
+            the menu the engine builds for the pair now; or a stated total
+            is one its dice cannot show.
+        DieOwed: The dice are stated ones, and the engine asked for one not
+            stated yet.
+    """
+    attacker, target = _seat_both(pairing)
+    laid = lay_pairing(pairing, attacker.figure, target.figure)
+    menu = menu_for(laid, attacker.figure)
+    option = _option_for(pairing, menu, letter)
+    # Read before the engine turns the attacker to face its target: an
+    # attack from the side or the rear is logged as one, since the engine's
+    # name for it (CHARGE ATTACK) does not say.
+    where = came_from(position_of(attacker.figure, target.figure))
+    told = play(laid, attacker.figure, option, dice, modifier=pairing.modifier)
+
+    settled = [
+        _settle(expedition, actor, laid.state, side) for side in (attacker, target)
+    ]
+    said = words().log
+    aimed = option.target_id is not None
+    return record_event(
+        expedition,
+        KIND_ACTION,
+        actor=actor,
+        payload={
+            PAYLOAD_PAIRING: pairing.pk,
+            PAYLOAD_LETTER: option.letter,
+            PAYLOAD_OPTION: option.name,
+            PAYLOAD_SEATS: settled,
+            ROLLS: [
+                {**roll, ROLL_STATED: dice.stated}
+                for roll in roll_payload(dice.records)
+            ],
+            PAYLOAD_ENGINE: [
+                {key: event[key] for key in ENGINE_EVENT_KEPT} for event in told
+            ],
+        },
+        lines=_said(told, dice),
+        attacker=attacker.figure.name,
+        option=option.name,
+        where=where if aimed else "",
+        against=(
+            said.action_against.format(target=target.figure.name) if aimed else ""
+        ),
+        stated=said.action_stated if dice.stated and dice.records else "",
+    )
+
+
 def act(
     expedition_id: int,
     actor: Any,
@@ -351,15 +416,19 @@ def act(
     *,
     roller: Roller | None = None,
 ) -> ExpeditionEvent:
-    """Resolve one action of a pairing's attacker.
+    """Resolve one action of a pairing's attacker with the server's dice, or
+    one that needs none.
+
+    A monster's or a person's dice are thrown here. A party member's are
+    thrown at the table (:func:`state_die`), so for a member this takes only
+    an option that rolls nothing: a stance, a weapon picked up.
 
     Args:
         expedition_id: The expedition's primary key.
         actor: The account making the change.
         pairing_id: The pairing.
         letter: The engine's letter for the option to take, or ``None`` for
-            the paired attack: the blow, or the shot where a range is
-            stated.
+            the paired attack.
         roller: What throws the dice; the site's own when not given (a test
             names the dice through this).
 
@@ -368,81 +437,90 @@ def act(
 
     Raises:
         Pairing.DoesNotExist: The expedition has no such pairing.
-        ExpeditionRefusal: The attacker is a party member, whose dice are
-            thrown at the table; either figure cannot be seated or is on a
-            live board; the attacker is out of the fight; or the option is
-            not on the menu the engine builds for the pair now.
+        ExpeditionRefusal: The attacker is a party member and the option
+            rolls dice; dice stated at the table are held for the pairing;
+            or any refusal of :func:`_resolve`.
     """
     refusals = words().refusals
     if letter is not None and not isinstance(letter, str):
         raise ExpeditionRefusal(refusals.unknown_option)
     with locked(expedition_id, actor) as expedition:
         clear_departed(expedition, actor)
-        pairing = expedition.pairings.select_related(
-            "attacker__member",
-            "attacker__figure__character",
-            "attacker__figure__beast",
-            "target__member",
-            "target__figure__character",
-            "target__figure__beast",
-        ).get(pk=pairing_id)
-        if pairing.attacker.member_id is not None:
+        pairing = _pairing(expedition, pairing_id)
+        at_the_table = pairing.attacker.member_id is not None
+        theirs_to_throw = ExpeditionRefusal(
+            refusals.member_rolls_at_the_table.format(name=seat_name(pairing.attacker))
+        )
+        if at_the_table and letter is None:
+            raise theirs_to_throw
+        if pairing.stated:
+            raise ExpeditionRefusal(refusals.dice_held)
+        # For a member no roller is at hand at all: an option that turns
+        # out to ask for a die is refused, not rolled.
+        dice = StatedDice() if at_the_table else KeptRolls(roller or Roller())
+        try:
+            return _resolve(expedition, actor, pairing, letter, dice)
+        except DieOwed:
+            raise theirs_to_throw from None
+
+
+def state_die(
+    expedition_id: int, actor: Any, pairing_id: int, total: object
+) -> ExpeditionEvent | Owed:
+    """Take one total thrown at the table for a pairing's attack.
+
+    The paired blow is resolved with the dice stated so far, this one last,
+    by the engine as any blow is. Where the engine then asks for a die not
+    stated yet (the damage after a hit, the confirm after a natural 20, the
+    fumble's die after a natural 1), nothing of the action is written: the
+    totals are held on the pairing, and the answer says what to throw next.
+    When the engine asks for no more, the action is written as one resolved
+    here is, marked as stated, and the held totals are let go.
+
+    The site's roller is never asked. Anyone's dice may be stated: a
+    player's for their character, or the Game Master's own for a monster.
+
+    Args:
+        expedition_id: The expedition's primary key.
+        actor: The account making the change.
+        pairing_id: The pairing.
+        total: What the dice showed, the dice alone: the engine adds what
+            the roll adds.
+
+    Returns:
+        The log line when the action is resolved, else the die now owed.
+
+    Raises:
+        Pairing.DoesNotExist: The expedition has no such pairing.
+        ExpeditionRefusal: ``total`` is no whole number, or one the dice the
+            engine asked for cannot show; the dice held no longer fit the
+            figures as they now stand; or any refusal of :func:`_resolve`.
+    """
+    if isinstance(total, bool) or not isinstance(total, int):
+        raise ExpeditionRefusal(words().refusals.stated_not_a_number)
+    with locked(expedition_id, actor) as expedition:
+        clear_departed(expedition, actor)
+        pairing = _pairing(expedition, pairing_id)
+        stated = [*pairing.stated, total]
+        dice = StatedDice(stated)
+        try:
+            event = _resolve(expedition, actor, pairing, None, dice)
+        except DieOwed as asked:
+            pairing.stated = stated
+            pairing.save(update_fields=["stated"])
+            return asked.owed
+        if dice.left_over:
+            # The blow ended before the dice held ran out, which it did not
+            # when they were stated: the figures have changed under them.
+            # Raised, so that what the action wrote is rolled back.
+            said = words().combat_panel
             raise ExpeditionRefusal(
-                refusals.member_rolls_at_the_table.format(
-                    name=seat_name(pairing.attacker)
-                )
+                said.stated_stale.format(reason=said.stated_stale_changed)
             )
-        attacker, target = _seat_both(pairing)
-        laid = lay_pairing(pairing, attacker.figure, target.figure)
-        menu = menu_for(laid, attacker.figure)
-        option = _option_for(pairing, menu, letter)
-        attacker.figure.chosen_letter = option.letter
-        attacker.figure.chosen_target = option.target_id
-
-        dice = _KeptRolls(roller or Roller())
-        told: list[dict[str, Any]] = []
-        runner = TableRunner(
-            laid.state,
-            dice,
-            told.append,
-            tarmar_engine_profile(),
-            modifier=pairing.modifier,
-        )
-        # Read before the engine turns the attacker to face its target: an
-        # attack from the side or the rear is logged as one, since the
-        # engine's name for it (CHARGE ATTACK) does not say.
-        where = came_from(position_of(attacker.figure, target.figure))
-        runner.execute_action(attacker.figure)
-
-        settled = [
-            _settle(expedition, actor, laid.state, side) for side in (attacker, target)
-        ]
-        aimed = option.target_id is not None
-        against = (
-            words().log.action_against.format(target=target.figure.name)
-            if aimed
-            else ""
-        )
-        return record_event(
-            expedition,
-            KIND_ACTION,
-            actor=actor,
-            payload={
-                PAYLOAD_PAIRING: pairing.pk,
-                PAYLOAD_LETTER: option.letter,
-                PAYLOAD_OPTION: option.name,
-                PAYLOAD_SEATS: settled,
-                ROLLS: roll_payload(dice.records),
-                PAYLOAD_ENGINE: [
-                    {key: event[key] for key in ENGINE_EVENT_KEPT} for event in told
-                ],
-            },
-            lines=[event["message"] for event in told],
-            attacker=attacker.figure.name,
-            option=option.name,
-            where=where if aimed else "",
-            against=against,
-        )
+        if pairing.stated:
+            pairing.stated = []
+            pairing.save(update_fields=["stated"])
+        return event
 
 
 def resolve_all(expedition_id: int, actor: Any) -> list[ExpeditionEvent]:

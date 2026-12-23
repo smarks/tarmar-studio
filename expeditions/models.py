@@ -543,6 +543,12 @@ class Pairing(models.Model):
     range_hexes = models.PositiveSmallIntegerField(null=True, blank=True)
     # The Game Master's own modifier to the attacker's roll.
     modifier = models.SmallIntegerField(default=0)
+    # Dice thrown at the table for the attack now being entered: the totals
+    # stated so far, in the order the engine asks for its rolls. Empty once
+    # the action is resolved or started over. While any are held the facts
+    # above are locked, so the number a die was thrown against cannot move
+    # after the die is seen.
+    stated = models.JSONField(default=list, blank=True, db_default=[])
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

@@ -19,9 +19,13 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Any
 
 from tarmar_engine import combat_math, hexes
+from tarmar_engine.engine import TurnRunner
 from tarmar_engine.state import BattleState, CombatantState, GroundWeapon, WeaponState
+
+from battle.profiles import tarmar_engine_profile
 
 from .models import ARC_FRONT
 
@@ -132,3 +136,76 @@ def lay_out(
         ],
     )
     return Table(state=state, arc_placed=arc_placed)
+
+
+class TableRunner(TurnRunner):
+    """The engine's turn runner, with the Game Master's modifier added to
+    every attack it resolves.
+
+    ``resolve_attack`` is the one place every blow and shot of an action
+    passes, and ``extra_situational`` is where the engine itself adds what a
+    situation is worth, so the modifier is added there and nowhere else.
+    """
+
+    def __init__(self, *args: Any, modifier: int = 0, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.modifier = modifier
+
+    def resolve_attack(
+        self,
+        attacker: CombatantState,
+        defender: CombatantState,
+        *,
+        ranged: bool,
+        weapon_override: WeaponState | None = None,
+        extra_situational: int = 0,
+        ignore_defender_bonuses: bool = False,
+        verb: str = "attacks",
+    ) -> None:
+        """Resolve one attack as the engine does, the modifier added."""
+        super().resolve_attack(
+            attacker,
+            defender,
+            ranged=ranged,
+            weapon_override=weapon_override,
+            extra_situational=extra_situational + self.modifier,
+            ignore_defender_bonuses=ignore_defender_bonuses,
+            verb=verb,
+        )
+
+
+def play(
+    laid: Table,
+    attacker: CombatantState,
+    option: Any,
+    dice: Any,
+    *,
+    modifier: int,
+) -> list[dict[str, Any]]:
+    """Have a figure take one option of the engine's menu on its table.
+
+    The figures and the table are changed as the engine changes them; they
+    are scratch, seated for this one action, and it is the caller's to
+    write down what became of them, or to throw them away.
+
+    Args:
+        laid: The pairing's table.
+        attacker: The figure acting, one of the table's two.
+        option: The option of the engine's menu to take.
+        dice: What answers the engine's rolls (:mod:`expeditions.dice`).
+        modifier: The Game Master's modifier to any attack in it.
+
+    Returns:
+        The engine's events, in order.
+
+    Raises:
+        expeditions.dice.DieOwed: The dice are stated ones, and the engine
+            asked for one not stated yet.
+    """
+    attacker.chosen_letter = option.letter
+    attacker.chosen_target = option.target_id
+    told: list[dict[str, Any]] = []
+    TableRunner(
+        laid.state, dice, told.append, tarmar_engine_profile(), modifier=modifier
+    ).execute_action(attacker)
+    return told

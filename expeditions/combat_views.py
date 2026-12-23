@@ -11,10 +11,11 @@ from __future__ import annotations
 
 from django.http import HttpRequest, HttpResponseBase
 
-from common.helpers import _parse_json_body
+from common.helpers import _parse_json_body, database_integer
 
 from . import combat, resolve
 from . import undo as undoing
+from .dice import Owed
 from .views import (
     PANEL_COMBAT,
     PANEL_DAYS,
@@ -57,6 +58,7 @@ FIGHTER = "fighter"
 STANCE = "stance"
 TAKEN = "taken"
 LETTER = "letter"
+TOTAL = "total"
 #: How a stance's form says a press takes it; anything else lets it go.
 TAKES = "1"
 LETS_GO = "0"
@@ -143,6 +145,44 @@ def resolve_pairing(request: HttpRequest, pk: int, pairing_id: int) -> HttpRespo
         return error
     event = resolve.act(pk, request.user, pairing_id, data.get(LETTER))
     return panels_answer(request, pk, event, ACTION_PANELS)
+
+
+@game_master_endpoint
+def state_die(request: HttpRequest, pk: int, pairing_id: int) -> HttpResponseBase:
+    """Take one total thrown at the table (``total``) for a pairing's blow.
+
+    Answers with the action resolved, when the engine asks for no more; else
+    with the row drawn again, asking for the next die.
+    """
+    data, error = _parse_json_body(request)
+    if error:
+        return error
+    try:
+        total: object = database_integer(data.get(TOTAL))
+    except ValueError:
+        # Passed on as it came, for the service to refuse in its words.
+        total = None
+    outcome = resolve.state_die(pk, request.user, pairing_id, total)
+    if isinstance(outcome, Owed):
+        return said_answer(
+            request,
+            pk,
+            words().combat_panel.owed_said.format(
+                dice=outcome.dice, purpose=outcome.purpose
+            ),
+            ARRANGED_PANELS,
+        )
+    return panels_answer(request, pk, outcome, ACTION_PANELS)
+
+
+@game_master_endpoint
+def start_over(request: HttpRequest, pk: int, pairing_id: int) -> HttpResponseBase:
+    """Let go of the dice stated for a pairing's blow."""
+    said = words().combat_panel
+    held = combat.start_over(pk, request.user, pairing_id)
+    return said_answer(
+        request, pk, said.started_over if held else said.nothing_held, ARRANGED_PANELS
+    )
 
 
 @game_master_endpoint

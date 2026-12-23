@@ -98,6 +98,18 @@ print("COMBAT_RECORD " + json.dumps({
     ],
     "stances": {seat.pk: seat.table_state for seat in expedition.seats.all()},
     "pairings": expedition.pairings.count(),
+    "held": [pairing.stated for pairing in expedition.pairings.order_by("pk")],
+    "figures": [
+        {"fatigue_damage": figure.fatigue_damage, "body_damage": figure.body_damage}
+        for figure in expedition.figures.order_by("pk")
+    ],
+    "newest_action_rolls": [
+        {"purpose": roll["purpose"], "stated": roll["stated"]}
+        for roll in (
+            expedition.events.filter(kind="action").order_by("-sequence").values_list("payload", flat=True).first()
+            or {"rolls": []}
+        )["rolls"]
+    ],
     "members": [
         {
             "name": membership.character.name,
@@ -477,7 +489,7 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         const beasts = rows.first();
         const members = rows.nth(1);
         await expect(beasts.locator('form[action$="/resolve/"]').first()).toBeVisible();
-        await expect(members.locator('form[action$="/resolve/"]')).toHaveCount(0);
+        await expect(members.locator('form[action$="/resolve/"]:not(.expedition-option-act)')).toHaveCount(0);
         await expect(members.locator('.expedition-exchange-table-note')).toBeVisible();
 
         let record = onTheRecord(dashboard);
@@ -593,7 +605,7 @@ test.describe('The adventure dashboard: combat, set and read', () => {
 
         // The first beast defends, through the engine's own option.
         const row = combat.locator(EXCHANGE).first();
-        await row.locator('details summary').click();
+        await row.locator('[data-expedition-details^="options-"] summary').click();
         await untilAnswered(page, EXPEDITION_POSTS.resolve, () => (
             row.locator('.expedition-option-act input[value="k"] ~ button').click()
         ));
@@ -601,6 +613,118 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         expect(Object.values(record.stances)).toContainEqual({ defending: true });
         await expect(combat.locator('[data-combat-side="others"] .expedition-chip')).toHaveCount(1);
         expect(record.kinds.filter((kind) => kind === 'action')).toHaveLength(3);
+    });
+
+    test('a player\'s dice are stated one roll at a time, a reload keeps what is held, and the blow is resolved and undone', async ({ page }) => {
+        test.setTimeout(180000);
+        const { dashboard, member } = await aTable(page, 'E2E Stated');
+        const combat = page.locator(COMBAT);
+        await memberButton(page, member).click();
+        await untilAnswered(page, EXPEDITION_POSTS.pair, () => beastButtons(page).first().click());
+        const row = combat.locator(EXCHANGE).first();
+        const box = row.locator('form[action$="/state/"]');
+        const total = box.locator('input[name="total"]');
+        const beastCard = combat.locator('[data-combat-side="others"] [data-fighter]').first();
+        const whole = await beastCard.innerText();
+
+        // The row asks for the attack's d20. A member's row has no Resolve.
+        await expect(box).toHaveAttribute('data-owed-purpose', 'attack');
+        await expect(box).toHaveAttribute('data-owed-dice', '1d20');
+        await expect(row.locator('form[action$="/resolve/"]:not(.expedition-option-act)')).toHaveCount(0);
+        const face = onTheRecord(dashboard).exchanges[0].face;
+        expect(face).toBeLessThan(20);
+
+        // A total the die cannot show is refused where it was typed.
+        await total.fill('21');
+        await total.evaluate((input) => input.form.setAttribute('novalidate', ''));
+        await untilAnswered(page, EXPEDITION_POSTS.state, () => total.press('Enter'), { expectStatus: 400 });
+        await expect(row.locator('[data-expedition-error]').first()).toBeVisible();
+        expect(onTheRecord(dashboard).held).toEqual([[]]);
+
+        // The face the row names hits: nothing is written, the die is held,
+        // and the same box now asks for the damage, the keyboard still in it.
+        await total.fill(String(face));
+        await untilAnswered(page, EXPEDITION_POSTS.state, () => total.press('Enter'));
+        await expect(box).toHaveAttribute('data-owed-purpose', 'damage');
+        await expect(total).toBeFocused();
+        await expect(total).toHaveValue('');
+        await expect(row.locator('.expedition-stated-so-far')).toBeVisible();
+        let record = onTheRecord(dashboard);
+        expect(record.held).toEqual([[face]]);
+        expect(record.kinds).not.toContain('action');
+        expect(record.figures[0].fatigue_damage + record.figures[0].body_damage).toBe(0);
+        // The numbers the die was thrown against are locked.
+        await expect(row.locator('select[name="arc"]')).toBeDisabled();
+        await expect(row.locator('input[name="modifier"]')).toBeDisabled();
+
+        // A reload in mid-entry keeps the stated die.
+        await page.reload();
+        await expect(box).toHaveAttribute('data-owed-purpose', 'damage');
+        await expect(row.locator('.expedition-stated-so-far')).toBeVisible();
+
+        // The damage, the most its dice can show: the blow is resolved, the
+        // beast is hurt on its card, and the log's line is marked as stated.
+        const most = await total.getAttribute('max');
+        await total.fill(most);
+        await untilAnswered(page, EXPEDITION_POSTS.state, () => box.locator('button').click());
+        await expect(page.locator(LOG_ENTRY).first()).toHaveAttribute('data-event-kind', 'action');
+        record = onTheRecord(dashboard);
+        expect(record.held).toEqual([[]]);
+        expect(record.newest_action_rolls).toEqual([
+            { purpose: 'attack', stated: true }, { purpose: 'damage', stated: true },
+        ]);
+        expect(record.figures[0].fatigue_damage + record.figures[0].body_damage).toBeGreaterThan(0);
+        await expect(beastCard).not.toHaveText(whole);
+        await expect(box).toHaveAttribute('data-owed-purpose', 'attack');
+        await expect(row.locator('select[name="arc"]')).toBeEnabled();
+
+        // Undo hands it back, as it does a blow rolled here.
+        await untilAnswered(page, EXPEDITION_POSTS.undo, () => page.click('#expedition-undo'));
+        record = onTheRecord(dashboard);
+        expect(record.figures[0].fatigue_damage + record.figures[0].body_damage).toBe(0);
+        await expect(beastCard).toHaveText(whole);
+    });
+
+    test('a natural 20 stated asks for the confirm and each damage roll, and Start over lets the dice go', async ({ page }) => {
+        test.setTimeout(180000);
+        const { dashboard, member } = await aTable(page, 'E2E Natural');
+        const combat = page.locator(COMBAT);
+        await memberButton(page, member).click();
+        await untilAnswered(page, EXPEDITION_POSTS.pair, () => beastButtons(page).first().click());
+        const row = combat.locator(EXCHANGE).first();
+        const box = row.locator('form[action$="/state/"]');
+        const total = box.locator('input[name="total"]');
+        const state = async (value) => {
+            await total.fill(String(value));
+            await untilAnswered(page, EXPEDITION_POSTS.state, () => total.press('Enter'));
+        };
+
+        // Stated, then let go: the row asks for the attack again.
+        await state(20);
+        await expect(box).toHaveAttribute('data-owed-purpose', 'confirm');
+        await untilAnswered(page, EXPEDITION_POSTS.startOver, () => (
+            row.locator('form[action$="/start-over/"] button').click()
+        ));
+        await expect(box).toHaveAttribute('data-owed-purpose', 'attack');
+        await expect(row.locator('form[action$="/start-over/"]')).toHaveCount(0);
+        expect(onTheRecord(dashboard).held).toEqual([[]]);
+
+        // A natural 20, a confirm that fails, and the damage rolled twice.
+        await state(20);
+        await expect(box).toHaveAttribute('data-owed-purpose', 'confirm');
+        await state(2);
+        let damageRolls = 0;
+        while (onTheRecord(dashboard).held[0].length > 0) {
+            await expect(box).toHaveAttribute('data-owed-purpose', 'damage');
+            damageRolls += 1;
+            expect(damageRolls).toBeLessThan(4);
+            await state(await total.getAttribute('min'));
+        }
+        const record = onTheRecord(dashboard);
+        expect(damageRolls).toBe(2);
+        expect(record.newest_action_rolls.map((roll) => roll.purpose)).toEqual(['attack', 'confirm', 'damage', 'damage']);
+        expect(record.newest_action_rolls.every((roll) => roll.stated)).toBe(true);
+        await expect(page.locator(LOG_ENTRY).first()).toHaveAttribute('data-event-kind', 'action');
     });
 
     test('an ended expedition shows the table as it was left and offers no way to change it', async ({ page }) => {
@@ -626,6 +750,11 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         await memberButton(page, member).click();
         await untilAnswered(page, EXPEDITION_POSTS.pair, () => beastButtons(page).first().click());
         await expect(page.locator(ARROW)).toHaveCount(1);
+        // A die held for the pairing (a natural 20 always owes its
+        // confirm), so the row draws the box, what is held and Start over.
+        const stated = page.locator(`${COMBAT} ${EXCHANGE} form[action$="/state/"]`).first();
+        await stated.locator('input[name="total"]').fill('20');
+        await untilAnswered(page, EXPEDITION_POSTS.state, () => stated.locator('button').click());
 
         await page.setViewportSize(PHONE_SCREEN);
         await page.reload();
@@ -637,7 +766,7 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         await inEitherFont(page, async (font) => {
             expect(await scrollsSideways(page), `the page scrolls sideways${font}`).toBe(false);
             const count = await controls.count();
-            expect(count).toBeGreaterThan(14);
+            expect(count).toBeGreaterThan(16);
             for (let index = 0; index < count; index += 1) {
                 await expectTouchTarget(controls.nth(index), `control ${index}${font}`);
                 const box = await controls.nth(index).boundingBox();

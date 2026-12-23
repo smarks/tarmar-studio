@@ -1,11 +1,14 @@
 """The combat panel on the page and its endpoints (tarmar-studio #427)."""
 
 import re
+from unittest import mock
 
 from django.utils.html import escape
 from tarmar_engine import hexes
 
 from characters.models import Character
+from characters.refusal_words import refusal_words
+from common.rolling import Roller
 from common.test_helpers import create_character, main_of
 from expeditions import combat, services
 from expeditions.combat import figure_ref, member_ref, read_exchange
@@ -266,7 +269,9 @@ class ThePanelTest(CombatPanelTestCase):
         self.kael_at_the_wolf()
         panel = self.panel()
         boxes = re.findall(r'<input type="number"[^>]*>|<select[^>]*>', panel)
-        self.assertEqual(len(boxes), 3)
+        # The arc, the range, the modifier, and the box for a die thrown at
+        # the table.
+        self.assertEqual(len(boxes), 4)
         for box in boxes:
             with self.subTest(box=box):
                 self.assertIn('autocomplete="off"', box)
@@ -618,8 +623,17 @@ class ResolvingEndpointsTest(CombatPanelTestCase):
         said = words().combat_panel
         self.assertIn(f'action="{self.url("resolve", self.at_kael.pk)}"', monsters)
         self.assertNotIn(escape(said.member_note.format(name="Kael")), monsters)
-        self.assertNotIn(self.url("resolve", self.at_wolf.pk), members)
         self.assertIn(escape(said.member_note.format(name="Kael")), members)
+        # A member's row has no Resolve: every form of theirs that posts
+        # there names an option of the menu, one that rolls nothing.
+        theirs = re.findall(
+            rf'<form[^>]*action="{self.url("resolve", self.at_wolf.pk)}".*?</form>',
+            members,
+            re.S,
+        )
+        for form in theirs:
+            with self.subTest(form=form[:60]):
+                self.assertIn('name="letter"', form)
         # Each option the dashboard resolves has its own button, sending the
         # engine's letter; the paired attack has Resolve instead.
         exchange = read_exchange(self.at_kael)
@@ -819,3 +833,207 @@ class UndoEndpointTest(CombatPanelTestCase):
         services.step_days(self.expedition.pk, self.game_master, 1)
         services.end_expedition(self.expedition.pk, self.game_master)
         self.assertNotIn(self.url("undo"), self.log())
+
+
+class StatedDiceEndpointsTest(CombatPanelTestCase):
+    """Dice thrown at the table: the row's box, the answers, the lock."""
+
+    def setUp(self):
+        super().setUp()
+        self.mine = combat.pair(
+            self.expedition.pk, self.game_master, self.kael_ref, self.wolf_ref
+        )
+        self.theirs = combat.pair(
+            self.expedition.pk, self.game_master, self.wolf_ref, self.kael_ref
+        )
+        never = mock.patch.object(
+            Roller,
+            "roll",
+            side_effect=AssertionError("the site's roller was asked for a stated die"),
+        )
+        never.start()
+        self.addCleanup(never.stop)
+
+    def state(self, total: object, pairing: Pairing | None = None):
+        return self.post_json(
+            self.url("state_die", (pairing or self.mine).pk), {"total": total}
+        )
+
+    def a_hit(self) -> int:
+        face = read_exchange(self.fresh(self.mine)).face
+        assert face is not None and face < 20
+        return face
+
+    def box(self, row: str) -> str:
+        return found(r'<form[^>]*/state/".*?</form>', row)
+
+    def test_a_member_s_row_has_the_box_and_a_monster_s_keeps_it_folded(self):
+        panel = self.panel()
+        said = words().combat_panel
+        members = self.row(self.mine, panel)
+        box = self.box(members)
+        owed = read_exchange(self.mine).owed
+        assert owed is not None
+        self.assertIn(
+            escape(
+                said.state_label.format(
+                    dice="1d20", purpose="attack", minimum=1, maximum=20
+                )
+            ),
+            box,
+        )
+        self.assertIn('name="total" min="1" max="20" required', box)
+        self.assertIn('data-owed-dice="1d20" data-owed-purpose="attack"', box)
+        self.assertEqual(
+            escape(said.state_adds.format(modifier=f"{owed.modifier:+d}")) in box,
+            bool(owed.modifier),
+        )
+        self.assertNotIn(f'data-expedition-details="state-{self.mine.pk}"', members)
+        self.assertNotIn(self.url("start_over", self.mine.pk), members)
+        # A monster's dice are the server's: stating his own is there, and
+        # folded away under its own summary, beside Resolve.
+        monsters = self.row(self.theirs, panel)
+        folded = found(
+            rf'<details class="expedition-control" data-expedition-details="state-{self.theirs.pk}">.*?</details>',
+            monsters,
+        )
+        self.assertIn(escape(said.state_summary), folded)
+        self.assertIn(self.url("state_die", self.theirs.pk), folded)
+        self.assertIn(f'action="{self.url("resolve", self.theirs.pk)}"', monsters)
+
+    def test_a_die_taken_with_another_owed_answers_with_the_row_asking_for_it(self):
+        face = self.a_hit()
+        lines_before = self.expedition.events.count()
+        response = self.state(str(face))
+        self.assertEqual(response.status_code, 200)
+        answer = response.json()
+        said = words().combat_panel
+        self.assertEqual(tuple(answer["panels"]), ARRANGED_PANELS)
+        self.assertEqual(
+            answer["said"], said.owed_said.format(dice="2d6", purpose="damage")
+        )
+        self.assertEqual(self.expedition.events.count(), lines_before)
+        row = self.row(self.mine, answer["panels"][PANEL_COMBAT])
+        self.assertIn(escape(said.stated_so_far.format(totals=str(face))), row)
+        self.assertIn('data-owed-dice="2d6" data-owed-purpose="damage"', row)
+        self.assertIn('name="total" min="2" max="12" required', row)
+        self.assertIn(f'action="{self.url("start_over", self.mine.pk)}"', row)
+        # The numbers the die was thrown against are locked, and said to be.
+        self.assertIn(escape(said.facts_locked_note), row)
+        facts = found(r'<form[^>]*/facts/".*?</form>', row)
+        self.assertEqual(facts.count(" disabled"), 4)
+        locked = self.post_json(
+            self.url("pairing_facts", self.mine.pk),
+            {"arc": "rear", "range": "", "modifier": "0"},
+        )
+        self.assertEqual(locked.status_code, 400)
+        self.assertEqual(locked.json()["error"], words().refusals.facts_locked)
+
+    def test_the_last_die_answers_as_any_action_resolved_does(self):
+        self.state(self.a_hit())
+        response = self.state(9)
+        self.assertEqual(response.status_code, 200)
+        answer = response.json()
+        self.assertEqual(tuple(answer["panels"]), ACTION_PANELS)
+        line = self.expedition.events.filter(kind="action").get()
+        self.assertEqual(answer["said"], line.message)
+        self.assertTrue(line.message.endswith(words().log.action_stated))
+        log = answer["panels"][PANEL_LOG]
+        self.assertIn(escape(words().log.stated_faces.format(total=9)), log)
+        # The row is as it began: no dice held, the facts free again.
+        row = self.row(self.mine, answer["panels"][PANEL_COMBAT])
+        self.assertNotIn(self.url("start_over", self.mine.pk), row)
+        self.assertNotIn(" disabled", found(r'<form[^>]*/facts/".*?</form>', row))
+
+    def test_a_monster_s_row_with_dice_held_offers_no_resolve(self):
+        hit = read_exchange(self.theirs).face
+        assert hit is not None and hit < 20
+        self.state(hit, self.theirs)
+        row = self.row(self.theirs, self.panel())
+        # No Resolve: every form left that posts there names an option.
+        resolve_forms = re.findall(
+            rf'<form[^>]*action="{self.url("resolve", self.theirs.pk)}".*?</form>',
+            row,
+            re.S,
+        )
+        for form in resolve_forms:
+            self.assertIn('name="letter"', form)
+        # Its disclosure is open on what is held.
+        self.assertIn(f'data-expedition-details="state-{self.theirs.pk}" open', row)
+        refused = self.post_json(self.url("resolve", self.theirs.pk), {})
+        self.assertEqual(refused.status_code, 400)
+        self.assertEqual(refused.json()["error"], words().refusals.dice_held)
+
+    def test_a_total_refused_is_said_in_words_and_holds_nothing(self):
+        refusals = words().refusals
+        range_words = refusal_words().skill_checks.stated_total_range.format(
+            dice="1d20", minimum=1, maximum=20
+        )
+        for total, refusal in (
+            ("", refusals.stated_not_a_number),
+            (None, refusals.stated_not_a_number),
+            ("seventeen", refusals.stated_not_a_number),
+            (1.5, refusals.stated_not_a_number),
+            (True, refusals.stated_not_a_number),
+            ("0", range_words),
+            (21, range_words),
+        ):
+            with self.subTest(total=total):
+                response = self.state(total)
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json()["error"], refusal)
+        missing = self.post_json(self.url("state_die", self.mine.pk), {})
+        self.assertEqual(missing.json()["error"], refusals.stated_not_a_number)
+        self.assertEqual(Pairing.objects.get(pk=self.mine.pk).stated, [])
+
+    def test_a_body_that_is_not_json_states_nothing(self):
+        response = self.client.post(
+            self.url("state_die", self.mine.pk),
+            data="not json",
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(Pairing.objects.get(pk=self.mine.pk).stated, [])
+
+    def test_starting_over_lets_the_dice_go_and_says_so(self):
+        said = words().combat_panel
+        self.state(self.a_hit())
+        response = self.post_json(self.url("start_over", self.mine.pk), {})
+        self.assertEqual(response.status_code, 200)
+        answer = response.json()
+        self.assertEqual(answer["said"], said.started_over)
+        self.assertEqual(tuple(answer["panels"]), ARRANGED_PANELS)
+        self.assertEqual(Pairing.objects.get(pk=self.mine.pk).stated, [])
+        self.assertIn(
+            'data-owed-purpose="attack"',
+            self.row(self.mine, answer["panels"][PANEL_COMBAT]),
+        )
+        again = self.post_json(self.url("start_over", self.mine.pk), {}).json()
+        self.assertEqual(again["said"], said.nothing_held)
+
+    def test_dice_held_that_no_longer_fit_leave_only_start_over(self):
+        self.state(self.a_hit())
+        combat.set_stance(
+            self.expedition.pk, self.game_master, self.wolf_ref, DEFENDING, True
+        )
+        row = self.row(self.mine, self.panel())
+        said = words().combat_panel
+        self.assertIn(
+            escape(said.stated_stale.format(reason=said.stated_stale_changed)), row
+        )
+        self.assertNotIn(self.url("state_die", self.mine.pk), row)
+        self.assertIn(self.url("start_over", self.mine.pk), row)
+
+    def test_an_ended_expedition_takes_no_dice(self):
+        services.end_expedition(self.expedition.pk, self.game_master)
+        self.assertNotIn("/state/", self.panel())
+        response = self.state(15)
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["error"], words().refusals.ended)
+
+    def test_a_player_states_nothing(self):
+        self.switch_to(self.player)
+        self.assertEqual(self.state(15).status_code, 403)
+        self.assertEqual(
+            self.post_json(self.url("start_over", self.mine.pk), {}).status_code, 403
+        )

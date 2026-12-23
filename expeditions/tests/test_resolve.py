@@ -15,7 +15,7 @@ from battle.profiles import tarmar_engine_profile
 from characters import services as character_services
 from characters.models import Character
 from common.rolling import Roller, RollRecord, parse_dice_specification, roll_payload
-from expeditions import combat, encounters, resolve, services
+from expeditions import combat, encounters, resolve, services, table
 from expeditions.combat import (
     ATTACKER_ID,
     TARGET_ID,
@@ -37,6 +37,7 @@ from expeditions.resolve import (
     PAYLOAD_OPTION,
     PAYLOAD_PAIRING,
     PAYLOAD_SEATS,
+    ROLL_STATED,
     ROLLS,
     SEAT_REF,
     STARTED_BODY,
@@ -152,7 +153,7 @@ class ResolveTestCase(TableTestCase):
         )
         if modifier:
             # The one thing the dashboard's runner adds.
-            runner = resolve.TableRunner(
+            runner = table.TableRunner(
                 laid.state,
                 Named(*dice),
                 events.append,
@@ -230,7 +231,10 @@ class ABlowTest(ResolveTestCase):
         with mock.patch.object(Roller, "roll", spied):
             rolled = act(self.expedition.pk, self.game_master, self.wolf_at_kael.pk)
         self.assertTrue(thrown)
-        self.assertEqual(rolled.payload[ROLLS], roll_payload(thrown))
+        self.assertEqual(
+            rolled.payload[ROLLS],
+            [{**roll, ROLL_STATED: False} for roll in roll_payload(thrown)],
+        )
 
     def test_the_numbers_rolled_against_are_the_row_s(self):
         """What the row said the attacker needed is what the engine rolled
@@ -384,6 +388,7 @@ class ABlowTest(ResolveTestCase):
                     where=said.combat_panel.from_rear
                 ),
                 against=said.log.action_against.format(target="Kael"),
+                stated="",
             ),
         )
 
@@ -397,6 +402,7 @@ class ABlowTest(ResolveTestCase):
                 option="ATTACK",
                 where="",
                 against=said.log.action_against.format(target="Kael"),
+                stated="",
             ),
         )
         combat.set_facts(
@@ -418,6 +424,7 @@ class ABlowTest(ResolveTestCase):
                 option=taken.payload[PAYLOAD_OPTION],
                 where="",
                 against="",
+                stated="",
             ),
         )
 
@@ -587,8 +594,13 @@ class RefusedTest(ResolveTestCase):
         )
         row = read_exchange(mine)
         self.assertFalse(row.can_resolve)
-        self.assertFalse(any(option.can_act for option in row.options))
         self.assertTrue(read_exchange(self.wolf_at_kael).can_resolve)
+        # Asked for by its letter, the blow is theirs to throw all the same.
+        self.assert_refused(
+            words().refusals.member_rolls_at_the_table.format(name="Kael"),
+            pairing=mine,
+            letter="j",
+        )
 
     def test_an_option_that_is_not_on_the_menu_now_is_not_run(self):
         """The engine runs whatever letter a figure carries, offered or not:
@@ -1020,7 +1032,7 @@ class TheEngineSaysDeadTest(ResolveTestCase):
             target.fatigue -= 1
             target.alive = False
 
-        with mock.patch.object(resolve.TableRunner, "execute_action", kills):
+        with mock.patch.object(table.TableRunner, "execute_action", kills):
             event = self.act([])
         kael = self.kael_now()
         self.assertFalse(kael.is_alive)

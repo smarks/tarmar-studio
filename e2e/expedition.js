@@ -40,6 +40,8 @@ const EXPEDITION_POSTS = {
     stance: '/combat/stance/',
     nextTurn: '/combat/next-turn/',
     resolve: /\/combat\/pairings\/\d+\/resolve\/$/,
+    state: /\/combat\/pairings\/\d+\/state\/$/,
+    startOver: /\/combat\/pairings\/\d+\/start-over\/$/,
     resolveAll: '/combat/resolve-all/',
     endCombat: '/combat/end/',
     undo: /\/expeditions\/\d+\/undo\/$/,

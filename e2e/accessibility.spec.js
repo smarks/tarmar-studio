@@ -144,6 +144,13 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
         await untilAnswered(page, EXPEDITION_POSTS.stance, () => (
             combat.locator('[data-combat-side="others"] .expedition-stances button').first().click()
         ));
+        // A die thrown at the table is held for the pairing (a natural 20
+        // always owes its confirm), so the row draws what is held, Start
+        // over, and its facts locked.
+        const stated = combat.locator('.expedition-exchange form[action$="/state/"]').first();
+        await stated.locator('input[name="total"]').fill('20');
+        await untilAnswered(page, EXPEDITION_POSTS.state, () => stated.locator('button').click());
+        await expect(combat.locator('.expedition-exchange form[action$="/start-over/"]')).toHaveCount(1);
 
         for (const viewport of VIEWPORTS) {
             await page.setViewportSize({ width: viewport.width, height: viewport.height });

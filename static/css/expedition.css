@@ -611,6 +611,16 @@ button.expedition-fighter-name[aria-pressed="true"] {
     color: var(--colour-ink-secondary);
 }
 
+/* Dice thrown at the table: the box for the next one, and what is held. */
+.expedition-stated {
+    margin: 0.4rem 0;
+}
+
+.expedition-stated-so-far {
+    margin: 0 0 0.3rem;
+    font-weight: 600;
+}
+
 /* Above the log: Undo, and what it would take back. */
 .expedition-undo {
     display: flex;

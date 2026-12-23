@@ -8,6 +8,8 @@ from .combat_views import (
     resolve_all,
     resolve_pairing,
     stance,
+    start_over,
+    state_die,
     undo,
     unpair,
 )
@@ -170,6 +172,16 @@ urlpatterns = [
         "<int:pk>/combat/pairings/<int:pairing_id>/resolve/",
         resolve_pairing,
         name="resolve",
+    ),
+    path(
+        "<int:pk>/combat/pairings/<int:pairing_id>/state/",
+        state_die,
+        name="state_die",
+    ),
+    path(
+        "<int:pk>/combat/pairings/<int:pairing_id>/start-over/",
+        start_over,
+        name="start_over",
     ),
     path("<int:pk>/combat/resolve-all/", resolve_all, name="resolve_all"),
     path("<int:pk>/combat/end/", end_combat, name="end_combat"),

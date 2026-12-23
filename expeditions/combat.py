@@ -48,6 +48,7 @@ from battle.turn_menu import player_menu
 from characters.attack import MAX_SITUATIONAL
 from common.helpers import database_integer
 
+from .dice import DieOwed, Owed, StatedDice
 from .encounters import standing_figure
 from .events import record_event
 from .models import (
@@ -86,7 +87,7 @@ from .services import (
     member_character,
     open_fights,
 )
-from .table import HAND_TO_HAND, Table, lay_out
+from .table import HAND_TO_HAND, Table, lay_out, play
 from .wording import words
 
 #: How the page names a fighter: a party member by their character, anyone
@@ -370,11 +371,16 @@ def set_facts(
 
     Raises:
         Pairing.DoesNotExist: The expedition has no such pairing.
-        ExpeditionRefusal: A fact is not one a pairing may have.
+        ExpeditionRefusal: A fact is not one a pairing may have, or dice
+            stated at the table are held for the pairing.
     """
     with locked(expedition_id, actor) as expedition:
         clear_departed(expedition, actor)
         pairing = expedition.pairings.get(pk=pairing_id)
+        if pairing.stated:
+            # The number a die was thrown against cannot move after the die
+            # is seen.
+            raise ExpeditionRefusal(words().refusals.facts_locked)
         if arc not in ARCS:
             raise ExpeditionRefusal(words().refusals.unknown_arc)
         pairing.arc = str(arc)
@@ -382,6 +388,28 @@ def set_facts(
         pairing.modifier = _modifier(modifier)
         pairing.save(update_fields=["arc", "range_hexes", "modifier"])
         return pairing
+
+
+def start_over(expedition_id: int, actor: Any, pairing_id: int) -> bool:
+    """Let go of the dice stated at the table for a pairing's attack.
+
+    Nothing of a half-entered action was ever written, so there is nothing
+    else to put back; the pairing's facts may be changed again.
+
+    Returns:
+        Whether any dice were held.
+
+    Raises:
+        Pairing.DoesNotExist: The expedition has no such pairing.
+    """
+    with locked(expedition_id, actor) as expedition:
+        clear_departed(expedition, actor)
+        pairing = expedition.pairings.get(pk=pairing_id)
+        if not pairing.stated:
+            return False
+        pairing.stated = []
+        pairing.save(update_fields=["stated"])
+        return True
 
 
 def _stance_words(stance: str, taken: bool) -> str:
@@ -680,6 +708,12 @@ class Exchange:
             member's player rolls theirs; a shot or a throw is rolled at the
             table for now; a charge from a range is moved there first. Else
             ``""``.
+        owed: The next die of the paired blow to be thrown at the table and
+            stated, with the dice already stated taken as thrown; ``None``
+            when the blow cannot be stated from here.
+        stated: The totals stated so far for the blow being entered.
+        stated_note: Why the dice held can go no further, in words, when
+            the figures have changed under them; else ``""``.
     """
 
     pairing: Pairing
@@ -700,6 +734,9 @@ class Exchange:
     options: tuple[OptionReading, ...] = ()
     can_resolve: bool = False
     table_note: str = ""
+    owed: Owed | None = None
+    stated: tuple[int, ...] = ()
+    stated_note: str = ""
 
 
 def lowest_winning_face(target_number: int, bonus: int) -> int:
@@ -718,6 +755,39 @@ def _needs(target_number: int, bonus: int) -> tuple[int, str]:
     sentence = said.needs_natural if face == tarmar_rules.DIE_FACES else said.needs
     return face, sentence.format(
         face=face, target_number=target_number, bonus=f"{bonus:+d}"
+    )
+
+
+def _owed(
+    pairing: Pairing, laid: Table, attacker: CombatantState, attack: Any
+) -> tuple[Owed | None, str]:
+    """The next die of a pairing's blow that is to be stated, found by
+    playing the blow on its scratch table with the dice held so far.
+
+    Nothing is written: the figures are the reading's own, and are spent by
+    this.
+
+    Returns:
+        The die owed and ``""``; or ``None`` and why not, in words, when the
+        dice held no longer fit the figures as they now stand (a weapon
+        changed on the sheet, a stance taken since).
+    """
+    try:
+        play(
+            laid,
+            attacker,
+            attack,
+            StatedDice(pairing.stated),
+            modifier=pairing.modifier,
+        )
+    except DieOwed as asked:
+        return asked.owed, ""
+    except ExpeditionRefusal as refused:
+        return None, words().combat_panel.stated_stale.format(reason=refused)
+    # The dice held would finish the blow as things stand now, and when
+    # they were stated they did not: something has changed under them.
+    return None, words().combat_panel.stated_stale.format(
+        reason=words().combat_panel.stated_stale_changed
     )
 
 
@@ -971,11 +1041,20 @@ def read_exchange(pairing: Pairing) -> Exchange:
             # from a range, where the charge is moved at the table.
             on_dashboard=option.name in ON_THE_DASHBOARD
             or (option is attack and not from_range),
-            can_act=rolled_here and option is not attack and may_act(option),
+            # Anyone's option that rolls nothing is taken with a button; a
+            # member's too, since a weapon a fumble took must be picked up.
+            can_act=option is not attack and may_act(option),
         )
         for option in menu
     )
+    # Last, because it plays the attack on these scratch figures as far as
+    # the first die nobody has stated: what the row asks for next.
+    can_state = bool(line) and not (is_shot or from_range)
+    owed, stale = _owed(pairing, laid, attacker, attack) if can_state else (None, "")
     return read(
+        owed=owed,
+        stated=tuple(pairing.stated),
+        stated_note=stale,
         line=line,
         target_number=target_number,
         bonus=bonus,
