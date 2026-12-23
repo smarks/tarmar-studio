@@ -14,9 +14,11 @@ from expeditions.events import (
 )
 from expeditions.models import (
     EVENT_KINDS,
+    KIND_DAYS,
     KIND_DEATH,
     KIND_MEMBER_ADDED,
     KIND_POOLS,
+    KIND_RENAMED,
     KIND_REVIVE,
     KIND_STARTED,
     KIND_SURVIVAL_SAVE,
@@ -97,18 +99,22 @@ class WordsAndFlagsTest(ExpeditionTestCase):
         self.assertEqual(event.message, "log.member_added Kael")
         self.assertEqual(event.created_by, self.game_master)
 
-    def test_only_a_pool_set_may_be_undone_later(self):
-        self.assertEqual(UNDOABLE_KINDS, {KIND_POOLS})
-        pools = record_event(
-            self.expedition, KIND_POOLS, actor=self.game_master, name="Kael", note="x"
-        )
-        self.assertTrue(pools.undoable)
-        for kind in (KIND_SURVIVAL_SAVE, KIND_DEATH, KIND_REVIVE):
+    def test_only_a_pool_set_and_a_day_change_may_be_undone_later(self):
+        self.assertEqual(UNDOABLE_KINDS, {KIND_POOLS, KIND_DAYS})
+        # Every sentence's blanks, so one call writes a line of any kind.
+        blanks = {"name": "Kael", "note": "x", "before": 1, "after": 2, "party": "y"}
+        for kind in EVENT_KINDS:
             with self.subTest(kind=kind):
                 event = record_event(
-                    self.expedition, kind, actor=self.game_master, name="Kael", note="x"
+                    self.expedition, kind, actor=self.game_master, **blanks
                 )
-                self.assertFalse(event.undoable)
+                self.assertEqual(event.undoable, kind in UNDOABLE_KINDS)
+        # Named, so a kind added to the undoable ones by mistake is seen:
+        # a roll stands, a death is reversed only by a revive, and a name is
+        # put back by typing it.
+        self.assertFalse(
+            UNDOABLE_KINDS & {KIND_SURVIVAL_SAVE, KIND_DEATH, KIND_REVIVE, KIND_RENAMED}
+        )
 
 
 class KindsTest(ExpeditionTestCase):

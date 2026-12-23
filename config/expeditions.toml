@@ -26,6 +26,13 @@ already_member = "{name} is already in the party"
 # member of its party: one answer for both, so neither is confirmed.
 not_found = "No such expedition, or no such member of its party"
 cause_required = "Say what the character died of"
+# A day count that is no whole number, below 0 or past the most the count
+# holds. {maximum}: that most.
+days_out_of_range = "The day count is a whole number from 0 to {maximum}"
+# The count set to what it already is. {days}: the count.
+days_unchanged = "The day count is already {days}"
+# A request for a step the buttons do not take.
+days_step_unknown = "The day count goes up or down one day at a time"
 
 [list_page]
 title = "Adventure dashboard"
@@ -77,10 +84,13 @@ party_disbanded_notice = "{party} was disbanded. Restore it to go on."
 restore_party_button = "Restore the party"
 manage_heading = "This expedition"
 end_button = "End the expedition"
-# {name}: the expedition.
-end_confirm = "End {name}? It is kept as a record, and nothing more can be recorded on it."
+# Neither question names the expedition: its name is the page's heading, and
+# it can be changed in the box beside these buttons while a question is open.
+end_confirm = "End this expedition? It is kept as a record, and nothing more can be recorded on it."
 delete_button = "Delete the expedition"
-delete_confirm = "Delete {name}? You can restore it from the list."
+delete_confirm = "Delete this expedition? You can restore it from the list."
+# Under each box that saves itself: the expedition's name, and the notes.
+saves_note = "Saved when you leave the box."
 # The sheet drawer's accessible name, and its close button.
 sheet_heading = "Character sheet"
 sheet_close = "Close the sheet"
@@ -128,6 +138,18 @@ nothing_to_add = "Every character you can add is already in this party."
 add_button = "Add"
 create_character = "Create a character"
 
+[days_panel]
+heading = "Days in the wilderness"
+fewer_button = "−1 day"
+more_button = "+1 day"
+set_label = "Set the count"
+set_button = "Set"
+
+[notes_panel]
+heading = "Notes"
+# On an expedition that has ended with nothing written.
+none = "No notes."
+
 [log]
 none = "Nothing recorded yet."
 # Above the log when it holds more lines than are shown.
@@ -146,6 +168,10 @@ pools = "{name}: {note}"
 survival_save = "{name}: {note}"
 death = "{name}: {note}"
 revive = "{name}: {note}"
+# {before}, {after}: the day count.
+days = "Days in the wilderness: {after} (was {before})"
+# {before}, {after}: the expedition's name.
+renamed = "Renamed from {before} to {after}"
 
 [return_link]
 # On the character creator and on a new character's sheet, for a Game Master

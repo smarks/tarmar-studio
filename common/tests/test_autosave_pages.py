@@ -82,23 +82,30 @@ class AutosavePagesTest(BaseTestCase):
 
     def setUp(self):
         super().setUp()
-        self.user = self.create_player(username="nostoreuser")
+        # A Game Master, who can open every one of them: the adventure
+        # dashboard is a Game Master's alone.
+        self.user = self.create_dm(username="nostoreuser")
         self.login_as(self.user)
 
     def autosave_page_urls(self) -> dict[str, str]:
         """Every page whose template uses ``{% autosave_script %}``, by name."""
         from battle.models import BattleDraft
+        from expeditions.services import create_expedition
         from parties.models import Party
 
         character = create_character(self.user, name="Nostore Wren")
         party = Party.objects.create(name="The Nostore Band", owner=self.user)
         draft = BattleDraft.objects.create(created_by=self.user, name="Nostore Setup")
+        expedition = create_expedition(self.user, "The Nostore Road", party)
         return {
             "profile": reverse("profile"),
             "character sheet": reverse("characters:edit", args=[character.pk]),
             "party": reverse("parties:edit", kwargs={"pk": party.pk}),
             "battle setup": reverse("battle:setup", args=[draft.pk]),
             "Games Master chat": reverse("gm:chat"),
+            "adventure dashboard": reverse(
+                "expeditions:dashboard", args=[expedition.pk]
+            ),
         }
 
     def test_every_autosave_page_is_not_stored(self):

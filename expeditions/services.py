@@ -9,7 +9,8 @@ character service asks who is asking, it is told the account's own
 A character is changed only through :mod:`characters.services`, the same
 functions the sheet's controls call, so a wound, a save or a death recorded
 here lands in the record the sheet reads. Each change writes one line to the
-expedition's log in the same transaction.
+expedition's log in the same transaction; the notes alone write none, being
+the Game Master's own scratch, saved every time their box is left.
 
 Nothing here runs for a GET: the readers (:func:`member_rows`,
 :func:`live_party`) lock and write nothing.
@@ -30,18 +31,23 @@ from characters import services as character_services
 from characters.models import Character, CurrentCondition, characters_visible_to
 from common.roles import with_role_names
 from parties.models import Party, PartyMembership, addable_characters, live_parties
+from parties.refusal_words import refusal_words as parties_refusal_words
 
 from .events import record_event
+from .forms import ExpeditionFieldsForm
 from .models import (
+    KIND_DAYS,
     KIND_DEATH,
     KIND_ENDED,
     KIND_MEMBER_ADDED,
     KIND_MEMBER_REMOVED,
     KIND_PARTY_CHOSEN,
     KIND_POOLS,
+    KIND_RENAMED,
     KIND_REVIVE,
     KIND_STARTED,
     KIND_SURVIVAL_SAVE,
+    MAX_DAYS_IN_WILDERNESS,
     Expedition,
     ExpeditionEvent,
 )
@@ -528,3 +534,140 @@ def revive_member(expedition_id: int, actor: Any, character_id: int) -> Expediti
             name=character.name,
             note=result.note,
         )
+
+
+#: What one press of the day count's buttons adds: a day more, or a day fewer.
+DAY_STEPS = frozenset({1, -1})
+
+#: The fields the dashboard saves one at a time (the autosave endpoint).
+FIELD_NAME = "name"
+FIELD_NOTES = "notes"
+EDITABLE_FIELDS = (FIELD_NAME, FIELD_NOTES)
+
+
+def days_out_of_range() -> ExpeditionRefusal:
+    """The refusal of a day count that is no whole number the count holds."""
+    return ExpeditionRefusal(
+        words().refusals.days_out_of_range.format(maximum=MAX_DAYS_IN_WILDERNESS)
+    )
+
+
+def _write_days(expedition: Expedition, actor: Any, after: int) -> ExpeditionEvent:
+    """Set a locked expedition's day count and write the change's log line.
+
+    Raises:
+        ExpeditionRefusal: ``after`` is below 0 or above
+            :data:`expeditions.models.MAX_DAYS_IN_WILDERNESS`, or is the
+            count the expedition already holds.
+    """
+    before = expedition.days_in_wilderness
+    if not 0 <= after <= MAX_DAYS_IN_WILDERNESS:
+        raise days_out_of_range()
+    if after == before:
+        raise ExpeditionRefusal(words().refusals.days_unchanged.format(days=before))
+    expedition.days_in_wilderness = after
+    expedition.save(update_fields=["days_in_wilderness", "updated_at"])
+    return record_event(
+        expedition,
+        KIND_DAYS,
+        actor=actor,
+        payload={PAYLOAD_BEFORE: before, PAYLOAD_AFTER: after},
+        before=before,
+        after=after,
+    )
+
+
+def step_days(expedition_id: int, actor: Any, step: int) -> ExpeditionEvent:
+    """Count one day more, or one day fewer.
+
+    The count is the Game Master's own tally: no rule reads it. The step is
+    taken from the count the locked row holds, so two presses at once count
+    two days.
+
+    Args:
+        expedition_id: The expedition's primary key.
+        actor: The account making the change.
+        step: ``1`` or ``-1``.
+
+    Returns:
+        The log line the change wrote, its payload the count before and after.
+
+    Raises:
+        ExpeditionRefusal: ``step`` is neither, or would take the count below
+            0 or past the most it holds.
+    """
+    if step not in DAY_STEPS:
+        raise ExpeditionRefusal(words().refusals.days_step_unknown)
+    with _locked(expedition_id, actor) as expedition:
+        return _write_days(expedition, actor, expedition.days_in_wilderness + step)
+
+
+def set_days(expedition_id: int, actor: Any, days: int) -> ExpeditionEvent:
+    """Set the day count outright.
+
+    Raises:
+        ExpeditionRefusal: ``days`` is below 0, above the most the count
+            holds, or what it already is.
+    """
+    with _locked(expedition_id, actor) as expedition:
+        return _write_days(expedition, actor, days)
+
+
+@dataclass(frozen=True)
+class FieldSaved:
+    """What saving one field left: the value as stored, and its log line.
+
+    ``event`` is ``None`` where the change writes no line: the notes, and a
+    name saved as it already was.
+    """
+
+    value: str
+    event: ExpeditionEvent | None
+
+
+def update_field(expedition_id: int, actor: Any, field: str, value: str) -> FieldSaved:
+    """Save the expedition's name or its notes, as the dashboard's autosave asks.
+
+    A rename writes a log line; the notes do not, being the Game Master's own
+    scratch and saved every time the box is left.
+
+    Args:
+        expedition_id: The expedition's primary key.
+        actor: The account making the change.
+        field: One of :data:`EDITABLE_FIELDS`.
+        value: The new text.
+
+    Returns:
+        The value as stored (trimmed, as the form trims it) and the log line,
+        if the change wrote one.
+
+    Raises:
+        ExpeditionRefusal: ``field`` is not one the dashboard saves, or the
+            form refuses ``value`` (an empty name, a text too long), in the
+            form's own words.
+    """
+    if field not in EDITABLE_FIELDS:
+        raise ExpeditionRefusal(parties_refusal_words().views.field_not_editable)
+    with _locked(expedition_id, actor) as expedition:
+        before = getattr(expedition, field)
+        data = {name: getattr(expedition, name) for name in EDITABLE_FIELDS}
+        data[field] = value
+        form = ExpeditionFieldsForm(data, instance=expedition)
+        if not form.is_valid():
+            refusals = form.errors.get(field) or [
+                refusal for found in form.errors.values() for refusal in found
+            ]
+            raise ExpeditionRefusal(refusals[0])
+        form.save()
+        after = getattr(expedition, field)
+        event = None
+        if field == FIELD_NAME and after != before:
+            event = record_event(
+                expedition,
+                KIND_RENAMED,
+                actor=actor,
+                payload={PAYLOAD_BEFORE: before, PAYLOAD_AFTER: after},
+                before=before,
+                after=after,
+            )
+        return FieldSaved(value=after, event=event)

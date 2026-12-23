@@ -21,6 +21,12 @@
  *   away or the panel is next drawn. Nothing here dismisses itself.
  * - Adding a character is a search (picker.js): nobody is listed until a name
  *   is typed.
+ * - A box marked `autosave` (the expedition's name, the notes) saves itself
+ *   when it is left, through autosave.js, to the address the page names in
+ *   `data-update-url`. A saved name is written into each place marked
+ *   `data-expedition-name`, the breadcrumb and the page's title, and the log
+ *   line the rename wrote is drawn in. The boxes sit outside the panels a
+ *   change draws again, so what is being typed is never drawn over.
  * - A control marked `data-expedition-sheet` opens that member's whole sheet
  *   in the drawer, which stays until it is closed. While it is open Escape
  *   closes it from anywhere. Where it covers the whole screen (a phone) the
@@ -29,6 +35,7 @@
  *
  * postJson, uiConfirm and elementByFocusKey come from api.js, which base.html
  * loads in <head>; under Jest it is required here so the globals exist.
+ * initAutosave is autosave.js's, which the page loads before this file.
  */
 if (typeof module !== 'undefined' && module.exports) {
   require('./api.js');
@@ -49,12 +56,18 @@ if (typeof module !== 'undefined' && module.exports) {
   /** A searchable picker and its search box (picker.js). */
   const PICKER = '[data-picker]';
   const PICKER_SEARCH = '[data-picker-search]';
+  /** The autosave field that holds the expedition's name. */
+  const NAME_FIELD = 'name';
+  /** Each place on the page that shows the name, and the breadcrumb's. */
+  const NAME_PLACES = '[data-expedition-name]';
+  const BREADCRUMB_HERE = '.breadcrumb [aria-current="page"]';
   const DRAWER_ID = 'expedition-sheet-drawer';
   const DRAWER_BODY = '[data-expedition-drawer-body]';
   const DRAWER_CLOSE = '[data-expedition-drawer-close]';
-  /** What Tab moves between. */
+  /** What Tab moves between. A hidden input is a value a form carries,
+   *  not a control. */
   const FOCUSABLE = [
-    'a[href]', 'button:not([disabled])', 'input:not([disabled])',
+    'a[href]', 'button:not([disabled])', 'input:not([disabled]):not([type="hidden"])',
     'select:not([disabled])', 'textarea:not([disabled])', 'summary',
     '[tabindex]:not([tabindex="-1"])',
   ].join(', ');
@@ -155,11 +168,14 @@ if (typeof module !== 'undefined' && module.exports) {
         if (beside && beside.matches(MEMBER)) neighbours.push(beside.dataset.characterId);
       });
     }
+    const panel = within ? within.closest(PANEL) : null;
     return {
+      element: within,
       key: within && within.dataset ? within.dataset.focusKey || '' : '',
       member: card ? card.dataset.characterId : '',
       neighbours,
       inSearch: Boolean(within && within.closest(PICKER)),
+      panel: panel ? panel.dataset.expeditionPanel : '',
     };
   }
 
@@ -167,18 +183,27 @@ if (typeof module !== 'undefined' && module.exports) {
    * Give the focus back after a panel was drawn again: the same control; or
    * the card it was on; or, that card gone, the one that was beside it; or
    * the search box a result was added from; or, with none of those left, the
-   * panel itself. A focus that was nowhere in a panel is left alone.
+   * panel itself. A control that came back switched off (one day fewer, at
+   * no days) cannot hold the focus, so the first control of its panel takes
+   * it. A focus that was nowhere in a panel that was drawn again is still
+   * where it was, and is left alone.
    * @param {HTMLElement} page
    * @param {ReturnType<typeof focusBeforePaint>} before
    */
   function restoreFocus(page, before) {
+    if (before.element && before.element.isConnected) return;
     const card = (id) => page.querySelector(`[data-character-id="${id}"]`);
+    const usable = (element) => (element && !element.disabled ? element : null);
+    const drawn = before.panel
+      ? page.querySelector(`[data-expedition-panel="${before.panel}"]`)
+      : null;
     const candidates = [
-      () => (before.key ? elementByFocusKey(page, before.key) : null),
+      () => usable(before.key ? elementByFocusKey(page, before.key) : null),
       () => (before.member && card(before.member) ? firstFocusable(card(before.member)) : null),
       () => before.neighbours.map(card).filter(Boolean).map(firstFocusable).find(Boolean) || null,
       () => (before.inSearch || before.member ? page.querySelector(PICKER_SEARCH) : null),
       () => (before.member || before.inSearch ? page.querySelector(PANEL) : null),
+      () => (drawn ? firstFocusable(drawn) || drawn : null),
     ];
     for (const find of candidates) {
       const target = find();
@@ -388,9 +413,46 @@ if (typeof module !== 'undefined' && module.exports) {
     }
   }
 
+  /**
+   * Write a saved name wherever the page shows it: each marked place, the
+   * breadcrumb's last step and the title. Not api.js's paintNameChrome,
+   * whose mark (`data-name-chrome`) a character's sheet in the drawer uses
+   * for the character's own name.
+   * @param {string} name - The name as the server stored it.
+   */
+  function paintName(name) {
+    root.document.querySelectorAll(NAME_PLACES).forEach((element) => {
+      element.textContent = name;
+    });
+    const step = root.document.querySelector(BREADCRUMB_HERE);
+    if (step) step.textContent = name;
+    root.document.title = name;
+  }
+
+  /**
+   * What autosave.js calls when a box's value was stored.
+   * @param {string} field - The field's name.
+   * @param {string} value - What was typed.
+   * @param {{value: string, said?: string, panels?: Object<string, string>}} data
+   *     The server's answer: the stored value, and for a rename the log line
+   *     it wrote and the log drawn again.
+   */
+  function onFieldSaved(field, value, data) {
+    if (field === NAME_FIELD) paintName(data.value);
+    if (data.panels) paintPanels(data.panels, data.said);
+  }
+
+  /** Hand the page's self-saving boxes to autosave.js, if it has any. */
+  function initFields(page) {
+    const updateUrl = page.dataset.updateUrl;
+    if (!updateUrl || typeof root.initAutosave !== 'function') return;
+    root.initAutosave({ updateUrl, onSuccess: onFieldSaved });
+  }
+
   function init() {
     const page = dashboard();
     if (!page) return;
+    initFields(page);
     page.addEventListener('submit', (event) => {
       const form = event.target instanceof root.HTMLFormElement
         ? event.target.closest(ACTION_FORM)
@@ -420,7 +482,7 @@ if (typeof module !== 'undefined' && module.exports) {
 
   const api = {
     init, submitAction, paintPanels, openSheet, closeSheet, bodyOf, showError,
-    dismissError, onDocumentKeydown,
+    dismissError, onDocumentKeydown, onFieldSaved, paintName,
   };
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api;

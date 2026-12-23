@@ -15,28 +15,37 @@ from characters.models import Character
 from characters.services import CharacterChangeError
 from characters.views.characters import pool_value
 from common.pagination import PAGE_SIZE
+from common.refusal_words import refusal_words as common_refusal_words
 from common.roles import with_role_names
 from common.test_helpers import create_character, main_of, menu_of
 from expeditions import services, views
 from expeditions import urls as expedition_urls
 from expeditions.events import LOG_LINES_SHOWN
 from expeditions.models import (
+    KIND_DAYS,
     KIND_DEATH,
     KIND_MEMBER_ADDED,
     KIND_MEMBER_REMOVED,
     KIND_POOLS,
+    KIND_RENAMED,
     KIND_REVIVE,
     KIND_STARTED,
     KIND_SURVIVAL_SAVE,
+    MAX_DAYS_IN_WILDERNESS,
+    NOTES_MAX_LENGTH,
     Expedition,
     ExpeditionEvent,
 )
-from expeditions.views import PANEL_LOG, PANEL_PARTY
+from expeditions.views import PANEL_DAYS, PANEL_LOG, PANEL_PARTY
 from expeditions.wording import words
 from parties.models import Party, PartyMembership
 from parties.pickers import addable_rows
+from parties.refusal_words import refusal_words as parties_refusal_words
 
 from .helpers import ExpeditionTestCase, with_fixed_wording
+
+#: The panels a change's answer carries, drawn again from the records.
+EVERY_PANEL = {PANEL_PARTY, PANEL_LOG, PANEL_DAYS}
 
 
 class GatingTest(ExpeditionTestCase):
@@ -66,7 +75,15 @@ class GatingTest(ExpeditionTestCase):
         return {
             "get": self.client.get(url),
             "post": self.post_json(
-                url, {"character_id": self.kael.pk, "fatigue": 1, "cause": "x"}
+                url,
+                {
+                    "character_id": self.kael.pk,
+                    "fatigue": 1,
+                    "cause": "x",
+                    "step": 1,
+                    "field": "notes",
+                    "value": "x",
+                },
             ),
         }
 
@@ -74,7 +91,15 @@ class GatingTest(ExpeditionTestCase):
         found = self.addresses()
         self.assertGreater(len(found), 15)
         self.assertLessEqual(
-            {"list", "dashboard", "member_pools", "party_add_return"}, set(found)
+            {
+                "list",
+                "dashboard",
+                "member_pools",
+                "party_add_return",
+                "days",
+                "update_field",
+            },
+            set(found),
         )
 
     def test_anonymous_is_sent_to_sign_in_everywhere(self):
@@ -113,6 +138,9 @@ class GatingTest(ExpeditionTestCase):
         self.expedition.refresh_from_db()
         self.assertTrue(self.expedition.is_under_way)
         self.assertFalse(self.expedition.is_deleted)
+        self.assertEqual(self.expedition.days_in_wilderness, 0)
+        self.assertEqual(self.expedition.notes, "")
+        self.assertEqual(self.expedition.name, "Into the Hills")
         self.assertEqual(Expedition.objects.count(), 1)
 
     def test_a_game_master_and_an_admin_are_let_in_everywhere(self):
@@ -420,10 +448,11 @@ class DashboardPageTest(ExpeditionTestCase):
 
     def test_every_card_and_the_add_part_have_their_own_place_for_a_refusal(self):
         content = main_of(self.page().content.decode())
-        # One for the panel, one on each of the two cards, one by the search.
-        self.assertEqual(content.count("data-expedition-error "), 4)
-        self.assertEqual(content.count("data-expedition-error-scope"), 4)
-        self.assertEqual(content.count("data-expedition-error hidden"), 4)
+        # One for the party panel, one on each of the two cards, one by the
+        # search, and one for the days panel.
+        self.assertEqual(content.count("data-expedition-error "), 5)
+        self.assertEqual(content.count("data-expedition-error-scope"), 5)
+        self.assertEqual(content.count("data-expedition-error hidden"), 5)
 
     def test_the_log_numbers_each_line_with_its_own_place(self):
         ExpeditionEvent.objects.bulk_create(
@@ -439,7 +468,10 @@ class DashboardPageTest(ExpeditionTestCase):
         newest = LOG_LINES_SHOWN + 19
         self.assertIn(f'value="{newest}"', content)
         self.assertIn(f'value="{newest - LOG_LINES_SHOWN + 1}"', content)
-        self.assertNotIn('value="1"', content)
+        self.assertEqual(
+            re.findall(r'class="expedition-log-entry" value="(\d+)"', content),
+            [str(number) for number in range(newest, newest - LOG_LINES_SHOWN, -1)],
+        )
         self.assertNotIn("reversed", content)
 
     def test_two_expeditions_may_share_one_party(self):
@@ -668,7 +700,7 @@ class EndpointTest(ExpeditionTestCase):
         super().setUp()
         self.login_as(self.game_master)
 
-    def test_a_change_answers_with_both_panels_drawn_from_the_records(self):
+    def test_a_change_answers_with_every_panel_drawn_from_the_records(self):
         target = self.fatigue - 4
         response = self.post_json(
             self.url("member_pools", self.kael.pk), {"fatigue": target}
@@ -676,7 +708,7 @@ class EndpointTest(ExpeditionTestCase):
         self.assertEqual(response.status_code, 200)
         answer = response.json()
         self.assertTrue(answer["success"])
-        self.assertEqual(set(answer["panels"]), {PANEL_PARTY, PANEL_LOG})
+        self.assertEqual(set(answer["panels"]), EVERY_PANEL)
         # What the change did, for the page's live status: the line it wrote.
         self.assertEqual(
             answer["said"], self.expedition.events.get(kind=KIND_POOLS).message
@@ -762,13 +794,13 @@ class EndpointTest(ExpeditionTestCase):
                     self.assertEqual(response.status_code, 400)
         self.assertEqual(self.kinds(), [KIND_STARTED])
 
-    def test_a_dying_member_s_save_is_rolled_and_both_panels_come_back(self):
+    def test_a_dying_member_s_save_is_rolled_and_every_panel_comes_back(self):
         Character.objects.filter(pk=self.kael.pk).update(
             fatigue_damage=self.fatigue * 2
         )
         response = self.post_json(self.url("member_survival_save", self.kael.pk), {})
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(set(response.json()["panels"]), {PANEL_PARTY, PANEL_LOG})
+        self.assertEqual(set(response.json()["panels"]), EVERY_PANEL)
         self.assertEqual(self.kinds(), [KIND_STARTED, KIND_SURVIVAL_SAVE])
 
     def test_a_right_lost_before_the_service_ran_is_still_a_403(self):
@@ -903,3 +935,374 @@ class NothingKeptInThePageTest(ExpeditionTestCase):
         self.assertTrue(panel)
         self.assertTrue(all(line in page_lines for line in panel))
         self.assertIsInstance(json.dumps(answer), str)
+
+
+class DaysAndNotesPageTest(ExpeditionTestCase):
+    """The day count, the notes and the name box as the dashboard draws them."""
+
+    def setUp(self):
+        super().setUp()
+        self.login_as(self.game_master)
+
+    def page(self):
+        return self.client.get(self.url("dashboard"))
+
+    def content(self) -> str:
+        return main_of(self.page().content.decode())
+
+    def set_on_the_record(self, **fields):
+        Expedition.objects.filter(pk=self.expedition.pk).update(**fields)
+
+    def test_the_count_shown_is_the_record_s(self):
+        self.set_on_the_record(days_in_wilderness=17)
+        content = self.content()
+        self.assertInHTML(
+            '<p class="expedition-days-count" id="expedition-days-count">17</p>',
+            content,
+        )
+        # The box that sets it starts from the same figure.
+        self.assertRegex(content, r'name="days"[^>]*\bvalue="17"')
+        self.assertIn(f'max="{MAX_DAYS_IN_WILDERNESS}"', content)
+
+    def test_at_no_days_there_is_no_day_to_take_away(self):
+        fewer = re.search(r"<button[^>]*expedition-days-fewer[^>]*>", self.content())
+        more = re.search(r"<button[^>]*expedition-days-more[^>]*>", self.content())
+        assert fewer is not None and more is not None
+        self.assertIn(" disabled", fewer.group())
+        self.assertNotIn(" disabled", more.group())
+
+    def test_with_days_counted_either_step_may_be_taken(self):
+        self.set_on_the_record(days_in_wilderness=1)
+        content = self.content()
+        for control in ("expedition-days-fewer", "expedition-days-more"):
+            button = re.search(rf"<button[^>]*{control}[^>]*>", content)
+            assert button is not None
+            self.assertNotIn(" disabled", button.group())
+
+    def test_at_the_most_days_there_is_no_day_to_add(self):
+        self.set_on_the_record(days_in_wilderness=MAX_DAYS_IN_WILDERNESS)
+        more = re.search(r"<button[^>]*expedition-days-more[^>]*>", self.content())
+        assert more is not None
+        self.assertIn(" disabled", more.group())
+
+    def test_the_notes_are_shown_in_their_box_as_text(self):
+        notes = "The ford is out </textarea><script>alert(1)</script> & more"
+        self.set_on_the_record(notes=notes)
+        content = self.content()
+        self.assertIn(escape(notes), content)
+        self.assertNotIn("<script>alert(1)</script>", content)
+        self.assertIn(f'maxlength="{NOTES_MAX_LENGTH}"', content)
+
+    def test_a_first_blank_line_of_the_notes_survives_the_page(self):
+        """A browser drops one line break after the box's opening tag, so
+        the page writes one of its own ahead of the notes."""
+        self.set_on_the_record(notes="\nsecond line")
+        self.assertRegex(self.content(), r"<textarea[^>]*>\n\nsecond line</textarea>")
+
+    def test_the_boxes_that_save_themselves_say_where_and_what(self):
+        response = self.page()
+        content = main_of(response.content.decode())
+        self.assertIn(f'data-update-url="{self.url("update_field")}"', content)
+        self.assertEqual(content.count('class="autosave"'), 2)
+        self.assertIn('data-field="notes"', content)
+        self.assertIn('data-field="name"', content)
+        self.assertRegex(content, r'id="expedition-name"[^>]*value="Into the Hills"')
+        longest = Expedition._meta.get_field("name").max_length
+        self.assertRegex(content, rf'id="expedition-name"[^>]*maxlength="{longest}"')
+        # The name is the players' to read; the box says so, as the form
+        # that starts an expedition does.
+        self.assertIn(escape(words().create_page.name_note), content)
+        self.assertIn(words().dashboard.saves_note, content)
+
+    def test_the_page_is_not_kept_by_the_browser(self):
+        """Stepping back to it asks the server, so the pools, the count and
+        the notes shown are the ones the records hold."""
+        self.assertIn("no-store", self.page()["Cache-Control"])
+
+    def test_the_name_is_marked_wherever_a_rename_repaints_it(self):
+        self.assertInHTML(
+            "<h1 data-expedition-name>Into the Hills</h1>", self.content()
+        )
+
+    def test_no_box_of_a_panel_is_refilled_by_the_browser(self):
+        """A figure typed and not sent must not come back after a reload as
+        if the record held it: every box a panel's form sends says so."""
+        Character.objects.filter(pk=self.kael.pk).update(fatigue_damage=1)
+        boxes = re.findall(
+            r'<input type="(?:number|text)"[^>]*>',
+            "".join(
+                re.findall(
+                    r"<form[^>]*data-expedition-action.*?</form>",
+                    self.content(),
+                    re.S,
+                )
+            ),
+        )
+        # Fatigue, Body and the cause of death for each of two members, and
+        # the day count.
+        self.assertEqual(len(boxes), 7)
+        for box in boxes:
+            with self.subTest(box=box):
+                self.assertIn('autocomplete="off"', box)
+
+    def test_the_questions_before_ending_and_deleting_are_the_configured_ones(self):
+        content = self.content()
+        said = words().dashboard
+        self.assertIn(f'data-confirm="{escape(said.end_confirm)}"', content)
+        self.assertIn(f'data-confirm="{escape(said.delete_confirm)}"', content)
+
+    def test_an_ended_expedition_shows_its_count_and_notes_and_changes_neither(self):
+        self.set_on_the_record(
+            days_in_wilderness=5, notes="first line\n\nlast <b>line</b>"
+        )
+        services.end_expedition(self.expedition.pk, self.game_master)
+        response = self.page()
+        content = main_of(response.content.decode())
+        self.assertInHTML(
+            '<p class="expedition-days-count" id="expedition-days-count">5</p>',
+            content,
+        )
+        self.assertIn("first line", content)
+        self.assertIn(escape("last <b>line</b>"), content)
+        self.assertNotIn("<b>line</b>", content)
+        for gone in (
+            "data-update-url",
+            'class="autosave"',
+            "<textarea",
+            'id="expedition-name"',
+            self.url("days"),
+            "expedition-days-more",
+        ):
+            with self.subTest(gone=gone):
+                self.assertNotIn(gone, content)
+
+    def test_an_ended_expedition_with_no_notes_says_so(self):
+        services.end_expedition(self.expedition.pk, self.game_master)
+        self.assertIn(words().notes_panel.none, self.content())
+
+
+class DaysEndpointTest(ExpeditionTestCase):
+    def setUp(self):
+        super().setUp()
+        self.login_as(self.game_master)
+
+    def days(self) -> int:
+        self.expedition.refresh_from_db()
+        return self.expedition.days_in_wilderness
+
+    def out_of_range(self) -> str:
+        return words().refusals.days_out_of_range.format(maximum=MAX_DAYS_IN_WILDERNESS)
+
+    def test_a_step_answers_with_the_count_and_the_line_it_wrote(self):
+        response = self.post_json(self.url("days"), {"step": "1"})
+        self.assertEqual(response.status_code, 200)
+        answer = response.json()
+        self.assertEqual(self.days(), 1)
+        self.assertEqual(set(answer["panels"]), EVERY_PANEL)
+        line = self.expedition.events.get(kind=KIND_DAYS).message
+        self.assertEqual(answer["said"], line)
+        self.assertInHTML(
+            '<p class="expedition-days-count" id="expedition-days-count">1</p>',
+            answer["panels"][PANEL_DAYS],
+        )
+        self.assertIn(escape(line), answer["panels"][PANEL_LOG])
+
+    def test_a_step_is_read_as_the_page_s_form_sends_it_or_as_a_number(self):
+        for sent, expected in (("1", 1), (1, 2), ("-1", 1), (-1, 0)):
+            with self.subTest(sent=sent):
+                response = self.post_json(self.url("days"), {"step": sent})
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(self.days(), expected)
+
+    def test_the_count_is_set_outright(self):
+        for sent, expected in (("12", 12), (3, 3), ("0", 0)):
+            with self.subTest(sent=sent):
+                response = self.post_json(self.url("days"), {"days": sent})
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(self.days(), expected)
+        self.assertEqual(self.kinds(), [KIND_STARTED, KIND_DAYS, KIND_DAYS, KIND_DAYS])
+
+    def test_a_step_that_is_not_one_day_is_refused_in_words(self):
+        for sent in ("2", "0", "+1", " 1", "1.0", 1.0, 2, True, None, "", "x", [1], {}):
+            with self.subTest(sent=sent):
+                response = self.post_json(self.url("days"), {"step": sent})
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(
+                    response.json()["error"], words().refusals.days_step_unknown
+                )
+        self.assertEqual(self.days(), 0)
+        self.assertEqual(self.kinds(), [KIND_STARTED])
+
+    def test_a_count_that_is_no_count_is_refused_in_words(self):
+        Expedition.objects.filter(pk=self.expedition.pk).update(days_in_wilderness=4)
+        for sent in (
+            "",
+            "x",
+            "-1",
+            -1,
+            "1.5",
+            1.5,
+            "²",
+            "٣",
+            True,
+            None,
+            [3],
+            str(MAX_DAYS_IN_WILDERNESS + 1),
+            "9" * 400,
+        ):
+            with self.subTest(sent=str(sent)[:12]):
+                response = self.post_json(self.url("days"), {"days": sent})
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json()["error"], self.out_of_range())
+        nothing = self.post_json(self.url("days"), {})
+        self.assertEqual(nothing.status_code, 400)
+        self.assertEqual(nothing.json()["error"], self.out_of_range())
+        self.assertEqual(self.days(), 4)
+        self.assertEqual(self.kinds(), [KIND_STARTED])
+
+    def test_a_day_fewer_than_none_is_refused_and_says_the_range(self):
+        response = self.post_json(self.url("days"), {"step": "-1"})
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["error"], self.out_of_range())
+
+    def test_the_count_set_to_what_it_is_is_refused_and_says_so(self):
+        response = self.post_json(self.url("days"), {"days": "0"})
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            response.json()["error"], words().refusals.days_unchanged.format(days=0)
+        )
+
+    def test_a_body_that_is_not_json_is_refused(self):
+        response = self.client.post(
+            self.url("days"), "step=1", content_type="application/json"
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(self.days(), 0)
+
+    def test_an_ended_or_deleted_expedition_is_not_counted_on(self):
+        services.end_expedition(self.expedition.pk, self.game_master)
+        ended = self.post_json(self.url("days"), {"step": "1"})
+        self.assertEqual(ended.status_code, 400)
+        self.assertEqual(ended.json()["error"], words().refusals.ended)
+        services.delete_expedition(self.expedition.pk, self.game_master)
+        self.assertEqual(
+            self.post_json(self.url("days"), {"step": "1"}).status_code, 404
+        )
+        self.assertEqual(self.kinds(), [KIND_STARTED, "ended"])
+
+
+class UpdateFieldEndpointTest(ExpeditionTestCase):
+    """The autosave endpoint, in the shape ``autosave.js`` sends and reads."""
+
+    def setUp(self):
+        super().setUp()
+        self.login_as(self.game_master)
+
+    def save(self, field, value):
+        return self.post_json(
+            self.url("update_field"), {"field": field, "value": value}
+        )
+
+    def stored(self) -> Expedition:
+        self.expedition.refresh_from_db()
+        return self.expedition
+
+    def test_the_notes_are_saved_and_answered_as_stored(self):
+        response = self.save("notes", " wolves at dusk ")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"success": True, "value": "wolves at dusk"})
+        self.assertEqual(self.stored().notes, "wolves at dusk")
+        self.assertEqual(self.kinds(), [KIND_STARTED])
+
+    def test_a_rename_answers_with_its_line_and_the_log_alone(self):
+        """Only the log is drawn again: the party panel may hold a figure
+        the Game Master is in the middle of typing."""
+        response = self.save("name", "Over the Pass")
+        self.assertEqual(response.status_code, 200)
+        answer = response.json()
+        self.assertEqual(answer["value"], "Over the Pass")
+        line = self.expedition.events.get(kind=KIND_RENAMED).message
+        self.assertEqual(answer["said"], line)
+        self.assertEqual(set(answer["panels"]), {PANEL_LOG})
+        self.assertIn(escape(line), answer["panels"][PANEL_LOG])
+        self.assertEqual(self.stored().name, "Over the Pass")
+
+    def test_a_name_saved_as_it_was_answers_with_the_value_alone(self):
+        response = self.save("name", "Into the Hills")
+        self.assertEqual(response.json(), {"success": True, "value": "Into the Hills"})
+
+    def test_the_new_name_is_the_page_s_from_then_on(self):
+        self.save("name", "Over <the> Pass")
+        page = self.client.get(self.url("dashboard")).content.decode()
+        self.assertIn(f"<title>{escape('Over <the> Pass')}</title>", page)
+        self.assertInHTML(
+            f"<h1 data-expedition-name>{escape('Over <the> Pass')}</h1>", page
+        )
+        self.assertNotIn("Over <the> Pass", page)
+        listed = self.client.get(self.url_list()).content.decode()
+        self.assertIn(escape("Over <the> Pass"), listed)
+
+    def url_list(self) -> str:
+        return reverse("expeditions:list")
+
+    def test_a_refusal_is_answered_as_the_box_reads_it(self):
+        views_words = parties_refusal_words().views
+        cases = {
+            "an empty name": ({"field": "name", "value": "  "}, None),
+            "notes too long": (
+                {"field": "notes", "value": "n" * (NOTES_MAX_LENGTH + 1)},
+                None,
+            ),
+            "a field that is not saved this way": (
+                {"field": "days_in_wilderness", "value": "9"},
+                views_words.field_not_editable,
+            ),
+            "no field": ({"value": "x"}, views_words.field_not_editable),
+            "a field that is no text": (
+                {"field": ["name"], "value": "x"},
+                views_words.field_not_editable,
+            ),
+            "a value that is no text": (
+                {"field": "notes", "value": 7},
+                views_words.text_value_required,
+            ),
+            "no value": ({"field": "notes"}, views_words.text_value_required),
+            "a value that is a list": (
+                {"field": "notes", "value": ["x"]},
+                views_words.text_value_required,
+            ),
+        }
+        for case, (body, expected) in cases.items():
+            with self.subTest(case=case):
+                response = self.post_json(self.url("update_field"), body)
+                # What autosave.js judges a save by (api.js postForSuccess):
+                # no success flag and a status that is not a 2xx is a save
+                # that was not kept, and the error is shown beside the box.
+                self.assertEqual(response.status_code, 400)
+                answer = response.json()
+                self.assertNotIn("success", answer)
+                self.assertTrue(answer["error"])
+                if expected is not None:
+                    self.assertEqual(answer["error"], expected)
+        stored = self.stored()
+        self.assertEqual((stored.name, stored.notes), ("Into the Hills", ""))
+        self.assertEqual(stored.days_in_wilderness, 0)
+        self.assertEqual(self.kinds(), [KIND_STARTED])
+
+    def test_a_body_that_is_not_json_is_refused(self):
+        response = self.client.post(
+            self.url("update_field"), "{field", content_type="application/json"
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            response.json()["error"], common_refusal_words().requests.invalid_json
+        )
+
+    def test_an_ended_or_deleted_expedition_saves_nothing(self):
+        services.end_expedition(self.expedition.pk, self.game_master)
+        ended = self.save("notes", "later")
+        self.assertEqual(ended.status_code, 400)
+        self.assertEqual(ended.json()["error"], words().refusals.ended)
+        services.delete_expedition(self.expedition.pk, self.game_master)
+        self.assertEqual(self.save("notes", "later").status_code, 404)
+        self.assertEqual(self.stored().notes, "")

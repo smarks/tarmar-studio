@@ -50,11 +50,17 @@ from common.refusal_words import refusal_words as common_refusal_words
 from common.roles import with_role_names
 from common.wording import fill_with_markup, link_markup
 from gm.character_sheet import CharacterSheet
+from parties.refusal_words import refusal_words as parties_refusal_words
 
 from . import services
 from .events import newest_events
 from .forms import ExpeditionForm
-from .models import Expedition, ExpeditionEvent
+from .models import (
+    MAX_DAYS_IN_WILDERNESS,
+    NOTES_MAX_LENGTH,
+    Expedition,
+    ExpeditionEvent,
+)
 from .pickers import (
     OFFERS_NEW_PARAMETER,
     OFFERS_NEW_VALUE,
@@ -79,11 +85,23 @@ LIST_PAGE_PARAM = "page"
 #: finds each one's element by (``data-expedition-panel``).
 PANEL_PARTY = "party"
 PANEL_LOG = "log"
+PANEL_DAYS = "days"
 DASHBOARD_TEMPLATE = "expeditions/dashboard.html"
 PANEL_TEMPLATES = {
     PANEL_PARTY: "expeditions/_party_panel.html",
     PANEL_LOG: "expeditions/_log.html",
+    PANEL_DAYS: "expeditions/_days_panel.html",
 }
+
+#: What the days endpoint reads off its body: one step, or the count outright.
+DAYS_STEP = "step"
+DAYS_COUNT = "days"
+#: A step as the page's form sends it, and as the service takes it.
+DAY_STEPS_SENT = {str(step): step for step in services.DAY_STEPS}
+
+#: What the autosave endpoint reads off its body, as ``autosave.js`` sends it.
+FIELD_KEY = "field"
+VALUE_KEY = "value"
 
 
 class ExpeditionAccessMixin(DMToolsAccessMixin):
@@ -245,7 +263,13 @@ def dashboard_context(
         "can_change": expedition.is_under_way,
         "words": said,
         "party_words": words().party_panel,
+        "days_words": words().days_panel,
+        "notes_words": words().notes_panel,
+        "create_words": words().create_page,
         "log_words": words().log,
+        "max_days": MAX_DAYS_IN_WILDERNESS,
+        "name_max_length": Expedition._meta.get_field("name").max_length,
+        "notes_max_length": NOTES_MAX_LENGTH,
         "death_cause_max_length": MAX_DEATH_CAUSE_LENGTH,
         "active_page": ACTIVE_PAGE,
     }
@@ -350,18 +374,23 @@ def _panels_answer(
     ``said`` is the log line the change wrote, which the page reads out in
     its live status so a screen reader hears what happened.
     """
-    expedition = Expedition.objects.select_related("party").get(pk=pk)
-    context = dashboard_context(request, expedition)
     return JsonResponse(
         {
             "success": True,
             "said": event.message,
-            "panels": {
-                name: render_to_string(template, context, request=request)
-                for name, template in PANEL_TEMPLATES.items()
-            },
+            "panels": _panels(request, pk, tuple(PANEL_TEMPLATES)),
         }
     )
+
+
+def _panels(request: HttpRequest, pk: int, names: tuple[str, ...]) -> dict[str, str]:
+    """The named panels' markup, drawn from the records as they now stand."""
+    expedition = Expedition.objects.select_related("party").get(pk=pk)
+    context = dashboard_context(request, expedition)
+    return {
+        name: render_to_string(PANEL_TEMPLATES[name], context, request=request)
+        for name in names
+    }
 
 
 def _character_id(raw: object) -> int:
@@ -444,6 +473,55 @@ def member_revive(request: HttpRequest, pk: int, character_id: int) -> HttpRespo
     """Bring a dead member back to life."""
     event = services.revive_member(pk, request.user, character_id)
     return _panels_answer(request, pk, event)
+
+
+@game_master_endpoint
+def days(request: HttpRequest, pk: int) -> HttpResponseBase:
+    """Change the day count: one step (``step``), or the count itself (``days``)."""
+    data, error = _parse_json_body(request)
+    if error:
+        return error
+    if DAYS_STEP in data:
+        step = DAY_STEPS_SENT.get(str(data[DAYS_STEP]))
+        if step is None:
+            raise services.ExpeditionRefusal(words().refusals.days_step_unknown)
+        event = services.step_days(pk, request.user, step)
+    else:
+        try:
+            count = database_integer(data.get(DAYS_COUNT))
+        except ValueError:
+            raise services.days_out_of_range() from None
+        event = services.set_days(pk, request.user, count)
+    return _panels_answer(request, pk, event)
+
+
+@game_master_endpoint
+def update_field(request: HttpRequest, pk: int) -> HttpResponseBase:
+    """Save the name or the notes, in the shape ``autosave.js`` reads.
+
+    Takes ``{"field": "name"|"notes", "value": "..."}`` and answers
+    ``success`` with the stored ``value``, or a 400 with the ``error`` shown
+    beside the box. A rename also carries the log line it
+    wrote (``said``) and the log drawn again; no other panel, so nothing a
+    Game Master is in the middle of is drawn over by a save he has left.
+    """
+    data, error = _parse_json_body(request)
+    if error:
+        return error
+    field = data.get(FIELD_KEY)
+    value = data.get(VALUE_KEY)
+    if not isinstance(value, str):
+        raise services.ExpeditionRefusal(
+            parties_refusal_words().views.text_value_required
+        )
+    saved = services.update_field(
+        pk, request.user, field if isinstance(field, str) else "", value
+    )
+    answer: dict[str, Any] = {"success": True, "value": saved.value}
+    if saved.event is not None:
+        answer["said"] = saved.event.message
+        answer["panels"] = _panels(request, pk, (PANEL_LOG,))
+    return JsonResponse(answer)
 
 
 def game_master_page(

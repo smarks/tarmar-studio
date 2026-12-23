@@ -35,7 +35,8 @@ const { violations, describe } = require('./axe');
 const { battleIdFromUrl, seedLongFight } = require('./battle-turn');
 const { sessionIdFrom, sseBody } = require('./gm-session');
 const {
-    EXPEDITIONS_PATH, startExpedition, addMember, memberRow, deleteExpeditionsNamed,
+    EXPEDITIONS_PATH, EXPEDITION_POSTS, CONFIRM_YES, startExpedition, addMember, memberRow,
+    saveBox, deleteExpeditionsNamed,
 } = require('./expedition');
 
 //: The three widths the review walked, and the three this must hold at.
@@ -125,6 +126,33 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
             await expect(page.locator('#expedition-sheet-drawer .gm-sheet')).toBeVisible();
             const open = await violations(page);
             expect(open, `${viewport.name}, sheet open:\n${describe(open)}`).toEqual([]);
+        }
+    });
+
+    test('the dashboard has no axe violations with a refusal on its days panel, or ended with its count and notes kept', async ({ page }) => {
+        test.setTimeout(120000);
+        await loginAs(page, TEST_ADMIN);
+        expeditionName = uniqueName('Axe Ended Expedition');
+        const dashboard = await startExpedition(page, expeditionName);
+        await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click('#expedition-days-more'));
+        await saveBox(page, '#expedition-notes', 'Home by the north road.\n\nNobody lost.');
+        // The count set to what it already is: refused, in words, on the panel.
+        await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click('#expedition-days-set'), { expectStatus: 400 });
+        await expect(page.locator('[data-expedition-panel="days"] [data-expedition-error]')).toBeVisible();
+        for (const viewport of VIEWPORTS) {
+            await page.setViewportSize({ width: viewport.width, height: viewport.height });
+            const refused = await violations(page);
+            expect(refused, `${viewport.name}, refusal showing:\n${describe(refused)}`).toEqual([]);
+        }
+
+        await page.goto(dashboard);
+        await page.click('#expedition-end');
+        await page.click(CONFIRM_YES);
+        await expect(page.locator('#expedition-notes-kept')).toBeVisible();
+        for (const viewport of VIEWPORTS) {
+            await page.setViewportSize({ width: viewport.width, height: viewport.height });
+            const ended = await violations(page);
+            expect(ended, `${viewport.name}, ended:\n${describe(ended)}`).toEqual([]);
         }
     });
 

@@ -36,24 +36,28 @@
 }
 
 /* The panels. Named areas, so a narrower layout only says where each goes:
-   later panels (encounters, monsters, days, notes, combat) take their own
-   names beside these. */
+   later panels (encounters, monsters, combat) take their own names beside
+   these. */
 .expedition-grid {
     display: grid;
     gap: 1rem;
-    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     /* The first row is as tall as the log; the party's length goes to the
-       second, so the panel under the log sits right under it. */
-    grid-template-rows: auto 1fr;
+       second, so the panel under the log sits right under it. The day count
+       is a narrow panel and the notes a wide one, under them all. */
+    grid-template-rows: auto 1fr auto;
     grid-template-areas:
-        "party log"
-        "party manage";
+        "party party log"
+        "party party manage"
+        "days notes notes";
     align-items: start;
 }
 
 .expedition-party { grid-area: party; }
 .expedition-log-panel { grid-area: log; }
 .expedition-manage { grid-area: manage; }
+.expedition-days { grid-area: days; }
+.expedition-notes { grid-area: notes; }
 
 .expedition-panel {
     padding: 0.75rem 1rem;
@@ -276,6 +280,61 @@
     font-size: 0.8rem;
 }
 
+/* The day count: the figure large enough to read across a table. */
+.expedition-days-count {
+    margin: 0 0 0.5rem;
+    font-size: 3rem;
+    font-weight: 700;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+}
+
+.expedition-days-steps {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    margin-bottom: 0.5rem;
+}
+
+.expedition-days-steps form {
+    margin: 0;
+}
+
+.expedition-days-set input {
+    width: 6rem;
+}
+
+/* A box that saves itself when it is left: the name, and the notes. */
+.expedition-field {
+    margin-bottom: 0.25rem;
+}
+
+.expedition-field input,
+.expedition-field textarea {
+    width: 100%;
+    padding: 0.4rem 0.6rem;
+    box-sizing: border-box;
+    font: inherit;
+}
+
+.expedition-field textarea {
+    display: block;
+    resize: vertical;
+}
+
+.expedition-saves-note {
+    margin: 0 0 0.75rem;
+    color: var(--colour-ink-muted);
+    font-size: 0.85rem;
+}
+
+/* The notes of an expedition that has ended, as they were left. */
+.expedition-notes-kept p {
+    margin: 0 0 0.5rem;
+    overflow-wrap: anywhere;
+}
+
 .expedition-manage-actions {
     display: flex;
     flex-wrap: wrap;
@@ -310,15 +369,17 @@
     border-top: none;
 }
 
-/* A tablet at the table: one column of panels, and controls a thumb can hit. */
+/* A tablet at the table: the party across the top, the day count beside the
+   notes under it, and controls a thumb can hit. */
 @media (max-width: 1099px) {
     .expedition-grid {
-        grid-template-columns: minmax(0, 1fr);
+        grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
         grid-template-rows: auto;
         grid-template-areas:
-            "party"
-            "log"
-            "manage";
+            "party party"
+            "days notes"
+            "log log"
+            "manage manage";
     }
 
     .expedition-dashboard .button,
@@ -335,14 +396,25 @@
     }
 
     .expedition-control-form input,
+    .expedition-field input,
     .expedition-party .picker-search {
         min-height: 44px;
         box-sizing: border-box;
     }
 }
 
-/* A phone: the drawer takes the whole screen. */
+/* A phone: one column of panels, and the drawer takes the whole screen. */
 @media (max-width: 699px) {
+    .expedition-grid {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-areas:
+            "party"
+            "days"
+            "notes"
+            "log"
+            "manage";
+    }
+
     .expedition-drawer {
         width: 100%;
         border-left: none;

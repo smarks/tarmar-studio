@@ -6,6 +6,7 @@ from .views import (
     ExpeditionListView,
     ExpeditionPartyPickerView,
     addable_picker_page,
+    days,
     expedition_delete,
     expedition_end,
     expedition_restore,
@@ -18,6 +19,7 @@ from .views import (
     party_add_return,
     party_choose,
     party_remove,
+    update_field,
 )
 
 app_name = "expeditions"
@@ -31,6 +33,10 @@ urlpatterns = [
     path("<int:pk>/end/", expedition_end, name="end"),
     path("<int:pk>/delete/", expedition_delete, name="delete"),
     path("<int:pk>/restore/", expedition_restore, name="restore"),
+    # The name and the notes, each saved when its box is left (autosave.js).
+    path("<int:pk>/update-field/", update_field, name="update_field"),
+    # The day count: one step, or the count outright.
+    path("<int:pk>/days/", days, name="days"),
     # The party panel. A roster change is a real party change.
     path("<int:pk>/party/choose/", party_choose, name="party_choose"),
     path("<int:pk>/party/addable/", addable_picker_page, name="addable_picker"),

@@ -7,8 +7,10 @@
  * makes; that the answer's markup is what ends up on the page, with what was
  * open still open, the focus given back and the change said aloud; that a
  * refusal lands on the card whose control was refused and stays until it is
- * put away; and that the sheet drawer opens, holds the keyboard, closes and
- * hands the focus back.
+ * put away; that the sheet drawer opens, holds the keyboard, closes and
+ * hands the focus back; and that the boxes that save themselves (the name,
+ * the notes) are handed to autosave.js, whose saved name is written wherever
+ * the page shows it.
  */
 
 const { resolvedJsonResponse: jsonResponse, flush } = require('./test-helpers');
@@ -20,6 +22,24 @@ const poolsUrl = (id) => `/tarmar/gm/expeditions/4/party/${id}/pools/`;
 const removeUrl = (id) => `/tarmar/gm/expeditions/4/party/${id}/remove/`;
 const markDeadUrl = (id) => `/tarmar/gm/expeditions/4/party/${id}/mark-dead/`;
 const sheetUrl = (id) => `/tarmar/gm/expeditions/4/sheet/${id}/`;
+const DAYS_URL = '/tarmar/gm/expeditions/4/days/';
+const UPDATE_URL = '/tarmar/gm/expeditions/4/update-field/';
+
+/** The days panel as the server draws it for a count. */
+function daysPanel(count) {
+    const step = (by, key) => `
+        <form action="${DAYS_URL}" data-expedition-action>
+            <input type="hidden" name="step" value="${by}">
+            <button type="submit" data-focus-key="${key}"${by < 0 && count === 0 ? ' disabled' : ''}>${by} day</button>
+        </form>`;
+    return `${refusal()}
+        <p id="expedition-days-count">${count}</p>
+        ${step(-1, 'days-fewer')}${step(1, 'days-more')}
+        <form action="${DAYS_URL}" data-expedition-action id="days-set-form">
+            <input type="number" name="days" value="${count}" data-focus-key="days-count">
+            <button type="submit" data-focus-key="days-set">Set</button>
+        </form>`;
+}
 
 function refusal() {
     return `
@@ -82,16 +102,21 @@ function partyPanel(cards, { found = '', withSearch = true } = {}) {
     return `${refusal()}<ul>${cards.join('')}</ul>${withSearch ? search(found) : ''}`;
 }
 
-function setUpDom(panel = partyPanel([card(7), card(8), card(9)])) {
+function setUpDom(panel = partyPanel([card(7), card(8), card(9)]), { days = 1, ended = false } = {}) {
+    document.title = 'Into the Hills';
     document.body.innerHTML = `
         <header id="site-header"><a href="/">Tarmar Studio</a></header>
         <main>
-            <nav id="trail"><a href="/tarmar/">Tarmar</a></nav>
-            <div id="expedition-dashboard" data-request-failed="${REQUEST_FAILED}">
+            <nav id="trail" class="breadcrumb"><a href="/tarmar/">Tarmar</a><span aria-current="page">Into the Hills</span></nav>
+            <div id="expedition-dashboard" data-request-failed="${REQUEST_FAILED}"${ended ? '' : ` data-update-url="${UPDATE_URL}"`}>
+                <h1 data-expedition-name>Into the Hills</h1>
                 <p role="status" data-expedition-status></p>
                 <div id="grid">
                     <div data-expedition-panel="party" data-expedition-error-scope tabindex="-1">${panel}</div>
                     <div data-expedition-panel="log"><p id="expedition-log-none">Nothing recorded yet.</p></div>
+                    <div data-expedition-panel="days" data-expedition-error-scope tabindex="-1">${daysPanel(days)}</div>
+                    <div data-field="notes"><textarea id="expedition-notes" class="autosave"></textarea></div>
+                    <div data-field="name"><input type="text" id="expedition-name" class="autosave" value="Into the Hills"></div>
                 </div>
                 <aside id="expedition-sheet-drawer" hidden>
                     <button type="button" data-expedition-drawer-close>Close the sheet</button>
@@ -108,8 +133,8 @@ let expedition;
 // one test's page must not answer the next test's keys.
 let documentListeners = [];
 
-function loadPage(panel) {
-    setUpDom(panel);
+function loadPage(panel, page) {
+    setUpDom(panel, page);
     jest.resetModules();
     const addListener = document.addEventListener.bind(document);
     const spy = jest.spyOn(document, 'addEventListener').mockImplementation((type, listener, options) => {
@@ -157,6 +182,7 @@ beforeEach(() => {
     delete window.confirmDialog;
     delete window.picker;
     delete window.applyLocalTimes;
+    delete window.initAutosave;
     Element.prototype.scrollIntoView = jest.fn();
 });
 
@@ -356,6 +382,80 @@ describe('after a change, the keyboard is where the reader left it', () => {
 
         expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toEqual({ character_id: '9' });
         expect(document.activeElement).toBe(document.querySelector('[data-picker-search]'));
+    });
+
+    test('a control that came back switched off: the first control of its panel has the focus', async () => {
+        loadPage(undefined, { days: 1 });
+        const days = () => document.querySelector('[data-expedition-panel="days"]');
+        global.fetch.mockReturnValue(recorded({ days: daysPanel(0) }, 'Days in the wilderness: 0 (was 1)'));
+        byKey('days-fewer').focus();
+
+        byKey('days-fewer').closest('form')
+            .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        await flush();
+
+        expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toEqual({ step: '-1' });
+        expect(global.fetch.mock.calls[0][0]).toContain(DAYS_URL);
+        expect(days().querySelector('#expedition-days-count').textContent).toBe('0');
+        expect(byKey('days-fewer').disabled).toBe(true);
+        // Not lost to the body: on the next control that can be pressed.
+        expect(document.activeElement).toBe(byKey('days-more'));
+    });
+
+    test('a day more: the button pressed still has the focus, and the count is the server\'s', async () => {
+        loadPage(undefined, { days: 1 });
+        global.fetch.mockReturnValue(recorded({ days: daysPanel(2) }, 'Days in the wilderness: 2 (was 1)'));
+        byKey('days-more').focus();
+
+        byKey('days-more').closest('form')
+            .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        await flush();
+        await flush();
+
+        expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toEqual({ step: '1' });
+        expect(document.getElementById('expedition-days-count').textContent).toBe('2');
+        expect(document.activeElement).toBe(byKey('days-more'));
+        expect(statusText()).toBe('Days in the wilderness: 2 (was 1)');
+    });
+
+    test('the count set outright is sent as typed, and a refusal is written in the days panel', async () => {
+        loadPage(undefined, { days: 1 });
+        global.fetch.mockReturnValue(jsonResponse({ error: 'The day count is already 1' }, { ok: false, status: 400 }));
+
+        document.getElementById('days-set-form')
+            .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        await flush();
+
+        expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toEqual({ days: '1' });
+        expect(refusalIn(document.querySelector('[data-expedition-panel="days"]')))
+            .toBe('The day count is already 1');
+        expect(refusalIn(panelElement())).toBeNull();
+    });
+
+    test('a focus in a box no change draws again stays there, whatever is drawn', () => {
+        loadPage();
+        const notes = document.getElementById('expedition-notes');
+        notes.focus();
+
+        expedition.paintPanels({
+            party: partyPanel([card(7)]),
+            log: '<p>one line</p>',
+            days: daysPanel(3),
+        });
+
+        expect(document.activeElement).toBe(notes);
+    });
+
+    test('a focus in a panel that was not drawn again is left where it was', () => {
+        loadPage();
+        byKey('pools-8').focus();
+        const held = document.activeElement;
+
+        // A rename's answer draws the log alone.
+        expedition.paintPanels({ log: '<p>Renamed</p>' });
+
+        expect(document.activeElement).toBe(held);
+        expect(held.isConnected).toBe(true);
     });
 
     test('a focus that was nowhere in a panel is left where it was', () => {
@@ -589,6 +689,27 @@ describe('the sheet drawer', () => {
         expect(between.defaultPrevented).toBe(false);
     });
 
+    test('a value a form carries is not a control: Tab turns at the last thing that can be pressed', async () => {
+        loadPage();
+        Object.defineProperty(document.documentElement, 'clientWidth', { value: 390, configurable: true });
+        drawer().getBoundingClientRect = () => ({ width: 390 });
+        global.fetch.mockReturnValue(sheetResponse(
+            `${SHEET}<form><input type="hidden" name="token" value="x" id="sheet-carried"></form>`,
+        ));
+        await expedition.openSheet(byKey('member-7'));
+        const last = document.getElementById('sheet-last');
+
+        last.focus();
+        const forward = key('Tab');
+        last.dispatchEvent(forward);
+        expect(forward.defaultPrevented).toBe(true);
+        expect(document.activeElement).toBe(closeButton());
+
+        const backward = key('Tab', { shiftKey: true });
+        closeButton().dispatchEvent(backward);
+        expect(document.activeElement).toBe(last);
+    });
+
     test('beside the page, Tab is the browser\'s own: the page is still in reach', async () => {
         loadPage();
         await openedBesideThePage();
@@ -695,6 +816,110 @@ describe('the sheet drawer', () => {
         expedition.closeSheet();
 
         expect(document.activeElement).toBe(byKey('member-7'));
+    });
+});
+
+describe('the boxes that save themselves', () => {
+    function loadWithAutosave(page) {
+        const initAutosave = jest.fn();
+        setUpDom(undefined, page);
+        window.initAutosave = initAutosave;
+        jest.resetModules();
+        const addListener = document.addEventListener.bind(document);
+        const spy = jest.spyOn(document, 'addEventListener').mockImplementation((type, listener, options) => {
+            documentListeners.push([type, listener, options]);
+            addListener(type, listener, options);
+        });
+        expedition = require('../expedition.js');
+        spy.mockRestore();
+        return initAutosave;
+    }
+
+    test('are handed to autosave.js with the address the page names', () => {
+        const initAutosave = loadWithAutosave();
+
+        expect(initAutosave).toHaveBeenCalledTimes(1);
+        const [options] = initAutosave.mock.calls[0];
+        expect(options.updateUrl).toBe(UPDATE_URL);
+        expect(options.onSuccess).toBe(expedition.onFieldSaved);
+    });
+
+    test('an ended expedition names no address, and nothing is handed over', () => {
+        const initAutosave = loadWithAutosave({ ended: true });
+
+        expect(initAutosave).not.toHaveBeenCalled();
+    });
+
+    test('a page without autosave.js loads without a fault', () => {
+        expect(() => loadPage()).not.toThrow();
+    });
+
+    test('a saved name is written wherever the page shows it, as the server stored it', () => {
+        loadPage();
+
+        expedition.onFieldSaved('name', '  Over the Pass ', { success: true, value: 'Over the Pass' });
+
+        expect(document.querySelector('h1').textContent).toBe('Over the Pass');
+        expect(document.querySelector('.breadcrumb [aria-current="page"]').textContent).toBe('Over the Pass');
+        expect(document.title).toBe('Over the Pass');
+        // The other steps of the trail are not the expedition's.
+        expect(document.querySelector('.breadcrumb a').textContent).toBe('Tarmar');
+    });
+
+    test('a name is written as text, never as markup', () => {
+        loadPage();
+
+        expedition.onFieldSaved('name', 'x', { success: true, value: '<img src=x onerror=alert(1)>' });
+
+        expect(document.querySelector('h1').textContent).toBe('<img src=x onerror=alert(1)>');
+        expect(document.querySelector('h1 img')).toBeNull();
+    });
+
+    test('a character\'s name in an open sheet is not the expedition\'s to repaint', async () => {
+        loadPage();
+        global.fetch.mockReturnValue(Promise.resolve({
+            ok: true,
+            status: 200,
+            text: () => Promise.resolve('<h3><span data-name-chrome>Kael</span> died</h3>'),
+        }));
+        await expedition.openSheet(byKey('member-7'));
+        expect(document.querySelector('[data-name-chrome]').textContent).toBe('Kael');
+
+        expedition.onFieldSaved('name', 'Over the Pass', { success: true, value: 'Over the Pass' });
+
+        expect(document.querySelector('[data-name-chrome]').textContent).toBe('Kael');
+    });
+
+    test('a rename draws its log line in and says it; the other panels are not touched', async () => {
+        loadPage();
+        const party = panelElement().innerHTML;
+        const days = document.querySelector('[data-expedition-panel="days"]').innerHTML;
+
+        expedition.onFieldSaved('name', 'Over the Pass', {
+            success: true,
+            value: 'Over the Pass',
+            said: 'Renamed from Into the Hills to Over the Pass',
+            panels: { log: '<ol><li>Renamed from Into the Hills to Over the Pass</li></ol>' },
+        });
+        await flush();
+
+        expect(document.querySelector('[data-expedition-panel="log"] li').textContent)
+            .toBe('Renamed from Into the Hills to Over the Pass');
+        expect(statusText()).toBe('Renamed from Into the Hills to Over the Pass');
+        expect(panelElement().innerHTML).toBe(party);
+        expect(document.querySelector('[data-expedition-panel="days"]').innerHTML).toBe(days);
+    });
+
+    test('saved notes change nothing else on the page', async () => {
+        loadPage();
+        const before = document.getElementById('expedition-dashboard').innerHTML;
+
+        expedition.onFieldSaved('notes', 'wolves at dusk', { success: true, value: 'wolves at dusk' });
+        await flush();
+
+        expect(document.getElementById('expedition-dashboard').innerHTML).toBe(before);
+        expect(document.title).toBe('Into the Hills');
+        expect(statusText()).toBe('');
     });
 });
 

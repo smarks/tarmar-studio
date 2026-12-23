@@ -36,6 +36,9 @@ class RefusalWords:
     already_member: str = sentence("name")
     not_found: str = sentence()
     cause_required: str = sentence()
+    days_out_of_range: str = sentence("maximum")
+    days_unchanged: str = sentence("days")
+    days_step_unknown: str = sentence()
 
 
 @dataclass(frozen=True)
@@ -89,9 +92,10 @@ class DashboardWords:
     restore_party_button: str = sentence()
     manage_heading: str = sentence()
     end_button: str = sentence()
-    end_confirm: str = sentence("name")
+    end_confirm: str = sentence()
     delete_button: str = sentence()
-    delete_confirm: str = sentence("name")
+    delete_confirm: str = sentence()
+    saves_note: str = sentence()
     sheet_heading: str = sentence()
     sheet_close: str = sentence()
     request_failed: str = sentence()
@@ -131,6 +135,25 @@ class PartyPanelWords:
 
 
 @dataclass(frozen=True)
+class DaysPanelWords:
+    """The days panel: the count and the controls that change it."""
+
+    heading: str = sentence()
+    fewer_button: str = sentence()
+    more_button: str = sentence()
+    set_label: str = sentence()
+    set_button: str = sentence()
+
+
+@dataclass(frozen=True)
+class NotesPanelWords:
+    """The notes panel: the Game Master's own free text."""
+
+    heading: str = sentence()
+    none: str = sentence()
+
+
+@dataclass(frozen=True)
 class LogWords:
     """The log: one sentence for each kind of event, by the kind's name."""
 
@@ -146,6 +169,8 @@ class LogWords:
     survival_save: str = sentence("name", "note")
     death: str = sentence("name", "note")
     revive: str = sentence("name", "note")
+    days: str = sentence("before", "after")
+    renamed: str = sentence("before", "after")
 
 
 @dataclass(frozen=True)
@@ -167,6 +192,8 @@ class ExpeditionsWording:
     create_page: CreatePageWords
     dashboard: DashboardWords
     party_panel: PartyPanelWords
+    days_panel: DaysPanelWords
+    notes_panel: NotesPanelWords
     log: LogWords
     return_link: ReturnLinkWords
 

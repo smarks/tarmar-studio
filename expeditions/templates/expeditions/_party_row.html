@@ -75,10 +75,10 @@ was open and gives the keyboard focus back.
             <summary data-focus-key="pools-{{ character.pk }}">{{ party_words.set_pools_summary }}</summary>
             <form method="post" action="{% url 'expeditions:member_pools' expedition.pk character.pk %}" class="expedition-control-form" data-expedition-action>
                 <label>{{ party_words.fatigue }}
-                    <input type="number" name="fatigue" value="{{ condition.fatigue }}" max="{{ condition.fatigue_maximum }}" inputmode="numeric" data-focus-key="fatigue-{{ character.pk }}">
+                    <input type="number" name="fatigue" value="{{ condition.fatigue }}" max="{{ condition.fatigue_maximum }}" inputmode="numeric" autocomplete="off" data-focus-key="fatigue-{{ character.pk }}">
                 </label>
                 <label>{{ party_words.body }}
-                    <input type="number" name="body" value="{{ condition.body }}" max="{{ condition.body_maximum }}" inputmode="numeric" data-focus-key="body-{{ character.pk }}">
+                    <input type="number" name="body" value="{{ condition.body }}" max="{{ condition.body_maximum }}" inputmode="numeric" autocomplete="off" data-focus-key="body-{{ character.pk }}">
                 </label>
                 <button type="submit" class="button" data-focus-key="set-{{ character.pk }}">{{ party_words.set_pools_button }}</button>
             </form>
@@ -93,7 +93,7 @@ was open and gives the keyboard focus back.
             <summary data-focus-key="dead-{{ character.pk }}">{{ party_words.mark_dead_summary }}</summary>
             <form method="post" action="{% url 'expeditions:member_mark_dead' expedition.pk character.pk %}" class="expedition-control-form" data-expedition-action>
                 <label>{{ party_words.cause_label }}
-                    <input type="text" name="cause" maxlength="{{ death_cause_max_length }}" required data-focus-key="cause-{{ character.pk }}">
+                    <input type="text" name="cause" maxlength="{{ death_cause_max_length }}" required autocomplete="off" data-focus-key="cause-{{ character.pk }}">
                 </label>
                 <button type="submit" class="button delete-btn" data-focus-key="mark-dead-{{ character.pk }}">{{ party_words.mark_dead_button }}</button>
             </form>

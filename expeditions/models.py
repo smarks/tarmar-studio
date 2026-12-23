@@ -6,9 +6,12 @@ own. The roster is the party's :class:`parties.models.PartyMembership` rows,
 so a member added or removed on the dashboard is a real party change and the
 party page and the dashboard cannot disagree.
 
-Everything the dashboard does is written to the expedition's log, one
+Beside the party it holds what belongs to the outing alone: a count of the
+days in the wilderness and the Game Master's notes.
+
+What the dashboard does is written to the expedition's log, one
 :class:`ExpeditionEvent` a line, in the words the server chose when it
-happened.
+happened. The notes are the one thing saved without a line.
 """
 
 from __future__ import annotations
@@ -29,6 +32,8 @@ KIND_POOLS = "pools"
 KIND_SURVIVAL_SAVE = "survival_save"
 KIND_DEATH = "death"
 KIND_REVIVE = "revive"
+KIND_DAYS = "days"
+KIND_RENAMED = "renamed"
 
 EVENT_KINDS: tuple[str, ...] = (
     KIND_STARTED,
@@ -40,15 +45,25 @@ EVENT_KINDS: tuple[str, ...] = (
     KIND_SURVIVAL_SAVE,
     KIND_DEATH,
     KIND_REVIVE,
+    KIND_DAYS,
+    KIND_RENAMED,
 )
 
-#: The kinds a later undo may hand back: of these, a pool set alone, whose
-#: payload holds the damage columns before and after. A survival save, a
-#: death and a revive are never among them: a roll stands, and only an
-#: explicit revive reverses a death (Spencer's ruling on #854). A member added
-#: or removed, a party chosen, the start and the end each have a button of
-#: their own for the way back.
-UNDOABLE_KINDS = frozenset({KIND_POOLS})
+#: The kinds a later undo may hand back: a pool set, whose payload holds the
+#: damage columns before and after, and a change to the day count, whose
+#: payload holds the count before and after. A survival save, a death and a
+#: revive are never among them: a roll stands, and only an explicit revive
+#: reverses a death (Spencer's ruling on #854). A member added or removed, a
+#: party chosen, the start and the end each have a button of their own for
+#: the way back, and a name is put back by typing the old one.
+UNDOABLE_KINDS = frozenset({KIND_POOLS, KIND_DAYS})
+
+#: The most days the count holds. No rule reads the count (it is the Game
+#: Master's own tally), so this is only what keeps a mistyped figure off the
+#: page: about twenty-seven years out of doors.
+MAX_DAYS_IN_WILDERNESS = 9999
+#: How much the notes hold.
+NOTES_MAX_LENGTH = 20000
 
 EVENT_SEQUENCE = "sequence"
 
@@ -74,6 +89,12 @@ class Expedition(models.Model):
         null=True,
         blank=True,
     )
+    # A plain count the Game Master keeps: no rule reads it. Held between 0
+    # and MAX_DAYS_IN_WILDERNESS by expeditions.services, and by the
+    # constraint below whoever writes it.
+    days_in_wilderness = models.PositiveIntegerField(default=0)
+    # The Game Master's own notes, free text.
+    notes = models.TextField(blank=True, default="", max_length=NOTES_MAX_LENGTH)
     # Null while the expedition is under way.
     ended_at = models.DateTimeField(null=True, blank=True)
     # The site's soft delete, as for parties, characters and battles.
@@ -84,6 +105,14 @@ class Expedition(models.Model):
 
     class Meta:
         ordering = ["-created_at", "-pk"]
+        constraints = [
+            # The field's own check holds the count at 0 or more; this holds
+            # the other end, so no writer leaves a count the page cannot show.
+            models.CheckConstraint(
+                condition=models.Q(days_in_wilderness__lte=MAX_DAYS_IN_WILDERNESS),
+                name="expedition_days_within_the_most_counted",
+            )
+        ]
 
     def __str__(self) -> str:
         return self.name

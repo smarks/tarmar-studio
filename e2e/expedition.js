@@ -21,6 +21,9 @@ const EXPEDITION_POSTS = {
     survivalSave: '/survival-save/',
     markDead: '/mark-dead/',
     revive: '/revive/',
+    days: '/days/',
+    // The name and the notes, each saved when its box is left (autosave.js).
+    field: /\/expeditions\/\d+\/update-field\/$/,
 };
 /** The button that says yes in the page's confirm panel. */
 const CONFIRM_YES = '.notice-confirm .confirm-actions button:not(.secondary)';
@@ -115,6 +118,29 @@ async function addMember(page, characterName) {
 }
 
 /**
+ * The day count as the dashboard shows it.
+ * @param {import('@playwright/test').Page} page - on the dashboard
+ * @returns {import('@playwright/test').Locator}
+ */
+function daysCount(page) {
+    return page.locator('#expedition-days-count');
+}
+
+/**
+ * Type in one of the dashboard's self-saving boxes and leave it, coming back
+ * once the server has answered the save.
+ * @param {import('@playwright/test').Page} page - on the dashboard
+ * @param {string} box - the box's selector: '#expedition-notes' or '#expedition-name'
+ * @param {string} text
+ * @param {{expectStatus?: number}} [options] - the status a refusal under
+ *     test answers with
+ */
+async function saveBox(page, box, text, options = {}) {
+    await page.locator(box).fill(text);
+    await untilAnswered(page, EXPEDITION_POSTS.field, () => page.locator(box).blur(), options);
+}
+
+/**
  * Delete the expeditions a spec made. An expedition outlives the account
  * that started it (its log is kept), so the teardown's account delete does
  * not reach it.
@@ -138,6 +164,8 @@ module.exports = {
     addMember,
     setFatigue,
     fatigueOf,
+    daysCount,
+    saveBox,
     inTheDatabase,
     deleteExpeditionsNamed,
 };
