@@ -113,6 +113,7 @@ print("COMBAT_RECORD " + json.dumps({
         for membership in (expedition.party.memberships.select_related("character") if expedition.party else [])
     ],
     "side_bonus": hexes.arc_to_hit_bonus("side"),
+    "rear_bonus": hexes.arc_to_hit_bonus("rear"),
     "defend_bonus": hexes.DEFEND_DODGE_TN_BONUS,
 }))
 `, 'COMBAT_RECORD');
@@ -301,6 +302,32 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         expect(record.exchanges[0].arc).toBe('side');
         expect(record.exchanges[0].bonus - before.bonus).toBe(record.side_bonus);
         expect(await shown(mine)).toEqual(read(record.exchanges[0]));
+        // The row shows what the position added, the engine's number: in
+        // the choice's own label and broken out under the line.
+        const signed = (number) => `${number >= 0 ? '+' : ''}${number}`;
+        const breakdown = mine.locator('.expedition-exchange-breakdown');
+        expect(record.side_bonus).toBeGreaterThan(0);
+        expect(record.rear_bonus).toBeGreaterThan(record.side_bonus);
+        await expect(breakdown).toHaveAttribute('data-position-bonus', String(record.side_bonus));
+        await expect(breakdown).toHaveAttribute('data-priced-arc', 'side');
+        await expect(breakdown).toContainText(signed(record.side_bonus));
+        await expect(mine.locator('select[name="arc"] option[value="side"]')).toContainText(`(${signed(record.side_bonus)})`);
+        await expect(mine.locator('select[name="arc"] option[value="rear"]')).toContainText(`(${signed(record.rear_bonus)})`);
+        await expect(mine.locator('select[name="arc"] option[value="front"]')).toContainText(`(${signed(0)})`);
+        // From the rear, the rear's; then back to the side for what follows.
+        await mine.locator('select[name="arc"]').selectOption('rear');
+        await untilAnswered(page, EXPEDITION_POSTS.pairingFacts, () => (
+            mine.locator('form[action$="/facts/"] button').click()
+        ));
+        await expect(breakdown).toHaveAttribute('data-position-bonus', String(record.rear_bonus));
+        await expect(breakdown).toHaveAttribute('data-priced-arc', 'rear');
+        await expect(breakdown).toContainText(signed(record.rear_bonus));
+        expect(onTheRecord(dashboard).exchanges[0].bonus - before.bonus).toBe(record.rear_bonus);
+        await mine.locator('select[name="arc"]').selectOption('side');
+        await untilAnswered(page, EXPEDITION_POSTS.pairingFacts, () => (
+            mine.locator('form[action$="/facts/"] button').click()
+        ));
+        await expect(breakdown).toHaveAttribute('data-position-bonus', String(record.side_bonus));
 
         // His own modifier is added to the roll, and the face needed moves.
         await mine.locator('input[name="modifier"]').fill('-3');
@@ -509,6 +536,36 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         await page.reload();
         await expect(page.locator('[data-expedition-panel="party"] .expedition-member', { hasText: member })
             .locator('.expedition-pool-fatigue .expedition-pool-figure')).toHaveText(`${record.members[0].fatigue}/${whole}`);
+    });
+
+    test('Undo asks first before it takes back figures it stood, and is one press for any other line', async ({ page }) => {
+        test.setTimeout(150000);
+        const { dashboard } = await aTable(page, 'E2E Undo Asks');
+        await expect(beastButtons(page)).toHaveCount(2);
+
+        // A day counted is one press.
+        await untilAnswered(page, EXPEDITION_POSTS.days, () => page.click('#expedition-days-more'));
+        await untilAnswered(page, EXPEDITION_POSTS.undo, () => page.click('#expedition-undo'));
+        await expect(page.locator(LOG_ENTRY).first()).toHaveAttribute('data-event-kind', 'undone');
+
+        // The beasts' arrival is next: the page asks, naming the line, and
+        // sends nothing until it is answered.
+        const arrival = page.locator(`${LOG_ENTRY}[data-event-kind="beasts_added"] .expedition-log-line`);
+        const line = (await arrival.textContent()).trim();
+        let posted = 0;
+        page.on('request', (request) => {
+            if (request.method() === 'POST' && /\/undo\/$/.test(new URL(request.url()).pathname)) posted += 1;
+        });
+        await page.click('#expedition-undo');
+        const question = page.locator('.notice-confirm');
+        await expect(question).toBeVisible();
+        await expect(question).toContainText(line);
+        expect(posted).toBe(0);
+        expect(onTheRecord(dashboard).kinds.filter((kind) => kind === 'undone')).toHaveLength(1);
+
+        await untilAnswered(page, EXPEDITION_POSTS.undo, () => page.click(CONFIRM_YES));
+        await expect(beastButtons(page)).toHaveCount(0);
+        expect(onTheRecord(dashboard).kinds.filter((kind) => kind === 'undone')).toHaveLength(2);
     });
 
     test('every monster\'s attack is resolved by one press, and an option of the engine\'s menu by its own button', async ({ page }) => {

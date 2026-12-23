@@ -39,6 +39,7 @@ from typing import Any
 
 import tarmar_rules
 from django.db.models import Q
+from tarmar_engine import combat_math, hexes
 from tarmar_engine.actions import YIELD_SUFFIX
 from tarmar_engine.state import CombatantState
 
@@ -50,6 +51,9 @@ from common.helpers import database_integer
 from .encounters import standing_figure
 from .events import record_event
 from .models import (
+    ARC_FRONT,
+    ARC_REAR,
+    ARC_SIDE,
     ARCS,
     KIND_COMBAT_ENDED,
     KIND_STANCE,
@@ -658,6 +662,14 @@ class Exchange:
         bonus: The whole bonus to the d20, or ``None``.
         face: The lowest face of the d20 that hits, or ``None``.
         why_not: Why there is no number, in words; ``""`` when there is one.
+        arc_moot: Said in place of the choice of arc when the target is
+            down, which makes the choice change nothing; else ``""``.
+        breakdown: The roll's bonus by where it comes from: the position,
+            the Game Master's modifier, and the rest. ``""`` with no number.
+        position_bonus: What the position adds, the engine's number; ``None``
+            with no number.
+        priced_arc: The arc the number was priced from, as the engine reads
+            the table: front when the arc asked for could not be laid out.
         arc_note: Said when the arc could not be laid out for figures of
             their size; ``""`` otherwise.
         options: The engine's menu for the attacker against this target.
@@ -681,6 +693,10 @@ class Exchange:
     face: int | None = None
     why_not: str = ""
     arc_note: str = ""
+    arc_moot: str = ""
+    breakdown: str = ""
+    position_bonus: int | None = None
+    priced_arc: str = ""
     options: tuple[OptionReading, ...] = ()
     can_resolve: bool = False
     table_note: str = ""
@@ -705,16 +721,89 @@ def _needs(target_number: int, bonus: int) -> tuple[int, str]:
     )
 
 
-def _named(option: str, weapon: str) -> str:
+@dataclass(frozen=True)
+class Position:
+    """Where an attacker stands to its target, as the engine reads the table.
+
+    Attributes:
+        arc: The arc of the target the attacker is in, the engine's own
+            reading of the two figures as they are laid out. Front when the
+            arc asked for could not be laid out.
+        down: Whether the target is down, which the rules count as showing
+            its rear to every hex, whatever the arc.
+        bonus: What the position adds to the attacker's roll, the engine's
+            number (``tarmar_engine.hexes.arc_to_hit_bonus``).
+        words: Where the bonus comes from, in configured words.
+    """
+
+    arc: str
+    down: bool
+    bonus: int
+    words: str
+
+
+def position_of(attacker: CombatantState, target: CombatantState) -> Position:
+    """An attacker's position to its target on the table they are laid on."""
+    arc = combat_math.attack_numbers(attacker, target, ranged=False).arc
+    said = words().combat_panel
+    return Position(
+        arc=arc,
+        down=target.prone,
+        bonus=hexes.arc_to_hit_bonus(arc, defender_prone=target.prone),
+        words=said.from_down if target.prone else _from_words()[arc],
+    )
+
+
+def came_from(position: Position) -> str:
+    """What is added to an attack's name to say it came from the side or
+    the rear, as the engine reads the table: nothing for one from the front.
+    The engine calls such a blow CHARGE ATTACK, which does not say."""
+    if position.arc == ARC_FRONT:
+        return ""
+    return words().combat_panel.attack_where.format(where=_from_words()[position.arc])
+
+
+def _from_words() -> dict[str, str]:
+    """ "From the side" and its like, by arc."""
+    said = words().combat_panel
+    return {
+        ARC_FRONT: said.from_front,
+        ARC_SIDE: said.from_side,
+        ARC_REAR: said.from_rear,
+    }
+
+
+def arc_choices() -> list[tuple[str, str]]:
+    """The arcs a pairing may be set to, each with its label for the row's
+    choice: the arc's word and what the engine adds for it."""
+    said = words().combat_panel
+    arc_words = {
+        ARC_FRONT: said.arc_front,
+        ARC_SIDE: said.arc_side,
+        ARC_REAR: said.arc_rear,
+    }
+    return [
+        (
+            arc,
+            said.arc_option.format(
+                arc=arc_words[arc], bonus=f"{hexes.arc_to_hit_bonus(arc):+d}"
+            ),
+        )
+        for arc in ARCS
+    ]
+
+
+def _named(option: str, weapon: str, where: str) -> str:
     """How a row names the attack it prices: by the weapon alone for the
     plain blow and the plain shot, and by the engine's own name for any
-    other, with the weapon when it is the weapon in hand that strikes."""
+    other, with where it came from when that is not the front, and the
+    weapon when it is the weapon in hand that strikes."""
     if option in NAMED_BY_WEAPON:
         return weapon
     said = words().combat_panel
     if option in IN_CLOSE:
-        return said.attack_named.format(option=option)
-    return said.attack_named_with.format(option=option, weapon=weapon)
+        return said.attack_named.format(option=option, where=where)
+    return said.attack_named_with.format(option=option, where=where, weapon=weapon)
 
 
 def _damage(expression: str, stops: int) -> str:
@@ -833,7 +922,8 @@ def read_exchange(pairing: Pairing) -> Exchange:
     laid = lay_pairing(pairing, attacker, target)
     menu = menu_for(laid, attacker)
     attack = paired_attack(pairing, menu)
-    line = why_not = ""
+    position = position_of(attacker, target)
+    line = why_not = breakdown = ""
     target_number = bonus = face = None
     forecast = getattr(attack, "forecast", None)
     is_shot = getattr(attack, "name", "") in SHOTS
@@ -848,9 +938,18 @@ def read_exchange(pairing: Pairing) -> Exchange:
         bonus = forecast.bonus + pairing.modifier
         face, needs = _needs(target_number, bonus)
         line = said.line.format(
-            weapon=_named(attack.name, attacker.weapon.name),
+            weapon=_named(attack.name, attacker.weapon.name, came_from(position)),
             needs=needs,
             damage=_damage(forecast.damage_expression, forecast.armour_stops),
+        )
+        # The bonus by where it comes from: the attacker's position, the
+        # Game Master's modifier, and the rest as the engine counts it.
+        breakdown = said.breakdown.format(
+            bonus=f"{bonus:+d}",
+            position=f"{position.bonus:+d}",
+            where=position.words,
+            modifier=f"{pairing.modifier:+d}",
+            rest=f"{forecast.bonus - position.bonus:+d}",
         )
     rolled_here = pairing.attacker.member_id is None
     table_note = ""
@@ -883,6 +982,14 @@ def read_exchange(pairing: Pairing) -> Exchange:
         face=face,
         why_not=why_not,
         arc_note="" if laid.arc_placed else said.arc_not_placed,
+        arc_moot=(
+            said.arc_moot.format(name=target_name, bonus=f"{position.bonus:+d}")
+            if position.down
+            else ""
+        ),
+        breakdown=breakdown,
+        position_bonus=position.bonus if line else None,
+        priced_arc=position.arc if line else "",
         options=options,
         can_resolve=rolled_here and bool(line) and not (is_shot or from_range),
         table_note=table_note,

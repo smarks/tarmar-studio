@@ -74,11 +74,17 @@ combat_words, party_words and words.
         {% else %}
         <p class="expedition-exchange-none">{{ exchange.why_not }}</p>
         {% endif %}
+        {% if exchange.breakdown %}<p class="expedition-saves-note expedition-exchange-breakdown" data-position-bonus="{{ exchange.position_bonus }}" data-priced-arc="{{ exchange.priced_arc }}">{{ exchange.breakdown }}</p>{% endif %}
         {% if exchange.arc_note %}<p class="expedition-saves-note expedition-exchange-arc-note">{{ exchange.arc_note }}</p>{% endif %}
         {% if exchange.table_note %}<p class="expedition-saves-note expedition-exchange-table-note">{{ exchange.table_note }}</p>{% endif %}
         {% include "expeditions/_refusal.html" with message="" %}
         {% if can_change %}
         <form method="post" action="{% url 'expeditions:pairing_facts' expedition.pk pairing.pk %}" class="expedition-control-form" data-expedition-action>
+            {% if exchange.arc_moot %}
+            {# Down, the target shows its rear to every hex: no choice of arc would change the number, so none is offered. The arc already set is kept. #}
+            <input type="hidden" name="arc" value="{{ pairing.arc }}">
+            <span class="expedition-arc-moot">{{ exchange.arc_moot }}</span>
+            {% else %}
             <label>{{ combat_words.arc_label }}
                 <select name="arc" autocomplete="off" data-focus-key="arc-{{ pairing.pk }}">
                     {% for arc, word in arcs %}
@@ -86,6 +92,7 @@ combat_words, party_words and words.
                     {% endfor %}
                 </select>
             </label>
+            {% endif %}
             <label>{{ combat_words.range_label }}
                 <input type="number" name="range" value="{{ pairing.range_hexes|default_if_none:'' }}" min="1" max="{{ max_range }}" inputmode="numeric" autocomplete="off" data-focus-key="range-{{ pairing.pk }}">
             </label>

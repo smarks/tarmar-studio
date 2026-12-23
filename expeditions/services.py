@@ -420,8 +420,10 @@ def close_fight(expedition: Expedition, seat: Seat, actor: Any) -> int | None:
     (:mod:`expeditions.resolve`), and the seat keeps the pools it found.
     Closing writes the fight's one line in the character's history, through
     :func:`characters.services.record_fight` exactly as a board fight closes,
-    and forgets those pools. A character dead or deleted by now takes no
-    line: the record's own lines for the death are what it holds.
+    and forgets those pools. A character deleted by now is sent nothing.
+    One dead by now takes no line either, and that is the record's own
+    doing: it takes a fight's report for the dead as nothing, and holds its
+    own lines for the death.
 
     Returns:
         The character whose fight was open, or ``None`` when none was.
@@ -433,7 +435,7 @@ def close_fight(expedition: Expedition, seat: Seat, actor: Any) -> int | None:
     seat.save(update_fields=["started_pools"])
     character = seat.figure.character if seat.figure is not None else seat.member
     assert character is not None, "a fight opens only for a character"
-    if character.is_alive and not character.is_deleted:
+    if not character.is_deleted:
         character_services.record_fight(
             character_services.FightReport(
                 character_id=character.pk,

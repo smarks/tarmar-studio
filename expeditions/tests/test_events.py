@@ -148,6 +148,7 @@ class WordsAndFlagsTest(ExpeditionTestCase):
                 "attacker",
                 "option",
                 "against",
+                "where",
                 "reason",
                 "line",
                 "fatigue",

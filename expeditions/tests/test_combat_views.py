@@ -3,6 +3,7 @@
 import re
 
 from django.utils.html import escape
+from tarmar_engine import hexes
 
 from characters.models import Character
 from common.test_helpers import create_character, main_of
@@ -25,6 +26,7 @@ from expeditions.models import (
     Seat,
 )
 from expeditions.seating import DEFENDING, DODGING, PRONE
+from expeditions.undo import offer
 from expeditions.views import CARD_CHANGE_PANELS, PANEL_COMBAT, PANEL_LOG
 from expeditions.wording import words
 from parties.models import PartyMembership
@@ -188,6 +190,53 @@ class ThePanelTest(CombatPanelTestCase):
             form_fields(found(r'<form[^>]*/facts/".*?</form>', row))["range"],
             "6",
         )
+
+    def test_each_choice_of_arc_says_what_the_rules_add_from_there(self):
+        self.kael_at_the_wolf(arc="side")
+        row = self.panel()
+        for arc, label in combat.arc_choices():
+            chosen = " selected" if arc == "side" else ""
+            with self.subTest(arc=arc):
+                self.assertIn(
+                    f'<option value="{arc}"{chosen}>{escape(label)}</option>', row
+                )
+                self.assertIn(f"{hexes.arc_to_hit_bonus(arc):+d}", label)
+
+    def test_the_row_breaks_the_bonus_out_under_its_line(self):
+        pairing = self.kael_at_the_wolf(arc="side", modifier=2)
+        exchange = read_exchange(pairing)
+        row = self.row(pairing, self.panel())
+        side = hexes.arc_to_hit_bonus("side")
+        self.assertIn(
+            f'data-position-bonus="{side}" data-priced-arc="side">'
+            f"{escape(exchange.breakdown)}</p>",
+            row,
+        )
+        said = words().combat_panel
+        self.assertIn(f"{side:+d} {said.from_side}", exchange.breakdown)
+
+    def test_a_target_that_is_down_is_offered_no_choice_of_arc(self):
+        pairing = self.pairing(
+            self.seat(member=self.kael),
+            self.seat(figure=self.wolf, prone=True),
+            arc="side",
+        )
+        exchange = read_exchange(pairing)
+        self.assertTrue(exchange.arc_moot)
+        row = self.row(pairing, self.panel())
+        self.assertNotIn("<select", row)
+        self.assertIn(escape(exchange.arc_moot), row)
+        # The form as drawn still carries the arc that was set, so the
+        # range and the modifier can be changed without losing it.
+        facts = found(r'<form[^>]*/facts/".*?</form>', row)
+        self.assertEqual(form_fields(facts)["arc"], "side")
+        sent = {**form_fields(facts), "modifier": "3"}
+        self.assertEqual(
+            self.post_json(self.url("pairing_facts", pairing.pk), sent).status_code,
+            200,
+        )
+        pairing = self.fresh(pairing)
+        self.assertEqual((pairing.arc, pairing.modifier), ("side", 3))
 
     def test_an_ended_expedition_shows_the_table_and_no_control(self):
         pairing = self.kael_at_the_wolf()
@@ -705,6 +754,29 @@ class UndoEndpointTest(CombatPanelTestCase):
         log = self.log()
         self.assertIn(f'action="{self.url("undo")}"', log)
         self.assertIn(escape(words().log.undo_would.format(line=event.message)), log)
+
+    def test_undo_is_one_press_for_a_line_that_stood_nothing(self):
+        services.step_days(self.expedition.pk, self.game_master, 1)
+        form = found(r'<form[^>]*class="expedition-undo".*?</form>', self.log())
+        self.assertNotIn("data-expedition-confirm", form)
+
+    def test_undo_asks_first_for_a_line_that_stood_figures(self):
+        """The newest line that can be undone is the wolf's arrival."""
+        offered = offer(self.expedition)
+        assert offered.event is not None
+        self.assertEqual(offered.event.kind, "beasts_added")
+        self.assertTrue(offered.question)
+        form = found(r'<form[^>]*class="expedition-undo".*?</form>', self.log())
+        self.assertIn(f'data-expedition-confirm="{escape(offered.question)}"', form)
+        self.assertIn(
+            f'data-expedition-confirm-label="{escape(words().log.undo_button)}"', form
+        )
+        # The answer to a change draws the log again, the question with it.
+        answer = self.post_json(self.url("next_turn"), {}).json()
+        self.assertIn(
+            f'data-expedition-confirm="{escape(offered.question)}"',
+            answer["panels"][PANEL_LOG],
+        )
 
     def test_an_undo_answers_with_every_panel_and_marks_the_line_undone(self):
         event = services.step_days(self.expedition.pk, self.game_master, 1)

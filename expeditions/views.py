@@ -59,14 +59,11 @@ from gm.foe_people import FOE_NAME_MAX_LENGTH, PERSON_ARCHETYPES
 from parties.refusal_words import refusal_words as parties_refusal_words
 
 from . import person_tables, services
-from .combat import combat_table
+from .combat import arc_choices, combat_table
 from .encounters import MAX_ADDED_AT_ONCE, encounter_groups
 from .events import newest_events
 from .forms import ExpeditionForm
 from .models import (
-    ARC_FRONT,
-    ARC_REAR,
-    ARC_SIDE,
     FIGURE_NAME_MAX_LENGTH,
     MAX_DAYS_IN_WILDERNESS,
     MAX_RANGE_HEXES,
@@ -87,7 +84,7 @@ from .pickers import (
     party_picker,
 )
 from .refine import refine_form
-from .undo import next_undo
+from .undo import offer
 from .wording import words
 
 #: The ``active_page`` every expedition page marks in the site menu.
@@ -303,7 +300,7 @@ def dashboard_context(
         "log": newest_events(expedition),
         # What Undo would take back now, or why it is stopped: read when the
         # log is drawn.
-        "undo": functools.partial(next_undo, expedition),
+        "undo": functools.partial(offer, expedition),
         "can_change": expedition.is_under_way,
         "words": said,
         # The question before Delete says what goes with it when people
@@ -323,11 +320,8 @@ def dashboard_context(
         "refusal_words": words().refusals,
         # Seats every fighter and reads every pairing: only when drawn.
         "combat": functools.partial(combat_table, expedition),
-        "arcs": [
-            (ARC_FRONT, words().combat_panel.arc_front),
-            (ARC_SIDE, words().combat_panel.arc_side),
-            (ARC_REAR, words().combat_panel.arc_rear),
-        ],
+        # Each arc with its label: its word and what the engine adds for it.
+        "arcs": arc_choices,
         "max_range": MAX_RANGE_HEXES,
         "max_modifier": MAX_SITUATIONAL,
         # Read when a template draws them, so an answer that carries the

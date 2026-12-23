@@ -655,7 +655,7 @@ class ExchangeTest(TableTestCase):
         exchange = self.priced_as(unarmed, "HTH ATTACK")
         self.assertEqual(
             exchange.line.split(":")[0],
-            words().combat_panel.attack_named.format(option="HTH ATTACK"),
+            words().combat_panel.attack_named.format(option="HTH ATTACK", where=""),
         )
 
     def kael_holds(self, item_id: str) -> None:
@@ -701,7 +701,7 @@ class ExchangeTest(TableTestCase):
         self.assertEqual(
             exchange.line.split(":")[0],
             words().combat_panel.attack_named_with.format(
-                option="CHARGE ATTACK", weapon=weapon
+                option="CHARGE ATTACK", where="", weapon=weapon
             ),
         )
         # With empty hands, the charge into a strike in close.
@@ -853,6 +853,159 @@ class ExchangeTest(TableTestCase):
                     words().refusals.not_seated.format(name=person.display_name),
                 )
                 self.assertIsNone(exchange.face)
+
+
+class PositionTest(TableTestCase):
+    """Where the attacker stands to its target: what the rules add for it,
+    read from the engine, and shown."""
+
+    def engine_s(self, arc: str) -> int:
+        return hexes.arc_to_hit_bonus(arc)
+
+    def test_every_choice_is_labelled_with_the_engine_s_number_for_that_arc(self):
+        said = words().combat_panel
+        arc_words = {
+            ARC_FRONT: said.arc_front,
+            ARC_SIDE: said.arc_side,
+            ARC_REAR: said.arc_rear,
+        }
+        self.assertEqual(
+            combat.arc_choices(),
+            [
+                (
+                    arc,
+                    said.arc_option.format(
+                        arc=arc_words[arc], bonus=f"{self.engine_s(arc):+d}"
+                    ),
+                )
+                for arc in ARCS
+            ],
+        )
+        # Three arcs, three numbers: a label with another arc's number is
+        # a label that says the wrong thing.
+        self.assertEqual(len({self.engine_s(arc) for arc in ARCS}), len(ARCS))
+        self.assertEqual({arc for arc, _label in combat.arc_choices()}, set(ARCS))
+
+    def test_the_bonus_is_broken_out_and_only_the_position_moves_with_the_arc(self):
+        said = words().combat_panel
+        from_words = {
+            ARC_FRONT: said.from_front,
+            ARC_SIDE: said.from_side,
+            ARC_REAR: said.from_rear,
+        }
+        rests = set()
+        for arc in ARCS:
+            Pairing.objects.all().delete()
+            exchange = read_exchange(self.kael_at_the_wolf(arc=arc, modifier=-1))
+            assert exchange.bonus is not None and exchange.position_bonus is not None
+            rest = exchange.bonus - exchange.position_bonus + 1
+            rests.add(rest)
+            with self.subTest(arc=arc):
+                self.assertEqual(exchange.position_bonus, self.engine_s(arc))
+                self.assertEqual(exchange.priced_arc, arc)
+                self.assertEqual(exchange.arc_moot, "")
+                self.assertEqual(
+                    exchange.breakdown,
+                    said.breakdown.format(
+                        bonus=f"{exchange.bonus:+d}",
+                        position=f"{self.engine_s(arc):+d}",
+                        where=from_words[arc],
+                        modifier="-1",
+                        rest=f"{rest:+d}",
+                    ),
+                )
+        # Whatever else the rules count is the same from every side.
+        self.assertEqual(len(rests), 1)
+
+    def test_the_parts_come_to_the_whole_for_a_strike_in_close_too(self):
+        """The +4 of a strike in close is the engine's, and is in "the
+        rest": the position is still only what the arc adds."""
+        unarmed = self.pairing(
+            self.seat(member=self.mira), self.seat(figure=self.wolf), arc=ARC_REAR
+        )
+        exchange = read_exchange(unarmed)
+        self.assertIn("HTH ATTACK", exchange.line)
+        self.assertEqual(exchange.position_bonus, self.engine_s(ARC_REAR))
+        self.assertIn(words().combat_panel.from_rear, exchange.line)
+
+    def test_a_row_with_no_number_has_no_breakdown(self):
+        down = self.pairing(
+            self.seat(member=self.kael, prone=True), self.seat(figure=self.wolf)
+        )
+        exchange = read_exchange(down)
+        self.assertEqual(
+            (exchange.line, exchange.breakdown, exchange.position_bonus), ("", "", None)
+        )
+        self.assertEqual(exchange.priced_arc, "")
+
+    def test_a_target_that_is_down_shows_its_rear_to_every_hex(self):
+        """The choice of arc then changes nothing, and the row says so in
+        its place."""
+        said = words().combat_panel
+        rear = hexes.arc_to_hit_bonus(ARC_FRONT, defender_prone=True)
+        self.assertEqual(rear, self.engine_s(ARC_REAR))
+        standing = read_exchange(self.kael_at_the_wolf())
+        bonuses = set()
+        for arc in ARCS:
+            Pairing.objects.all().delete()
+            Seat.objects.all().delete()
+            exchange = read_exchange(
+                self.pairing(
+                    self.seat(member=self.kael),
+                    self.seat(figure=self.wolf, prone=True),
+                    arc=arc,
+                )
+            )
+            bonuses.add(exchange.bonus)
+            with self.subTest(arc=arc):
+                self.assertEqual(exchange.position_bonus, rear)
+                self.assertEqual(
+                    exchange.arc_moot,
+                    said.arc_moot.format(
+                        name=self.wolf.display_name, bonus=f"{rear:+d}"
+                    ),
+                )
+                self.assertIn(said.from_down, exchange.breakdown)
+        self.assertEqual(len(bonuses), 1)
+        assert standing.bonus is not None
+        self.assertEqual(bonuses, {standing.bonus + rear})
+
+    def test_an_arc_that_could_not_be_laid_out_is_priced_and_said_as_the_front(self):
+        said = words().combat_panel
+        really = table._stands
+
+        def only_front_on(attacker, target, arc, distance):
+            return arc == ARC_FRONT and really(attacker, target, arc, distance)
+
+        pairing = self.kael_at_the_wolf(arc=ARC_REAR)
+        with mock.patch.object(table, "_stands", side_effect=only_front_on):
+            exchange = read_exchange(pairing)
+        self.assertEqual(exchange.arc_note, said.arc_not_placed)
+        self.assertEqual(exchange.priced_arc, ARC_FRONT)
+        self.assertEqual(exchange.position_bonus, self.engine_s(ARC_FRONT))
+        self.assertIn(said.from_front, exchange.breakdown)
+        self.assertNotIn(said.from_rear, exchange.breakdown)
+        # And the blow is not named as coming from where it was not priced.
+        self.assertNotIn(said.from_rear, exchange.line)
+
+    def test_a_blow_from_the_side_or_the_rear_says_where_it_came_from(self):
+        """The engine's name for it, CHARGE ATTACK, does not."""
+        said = words().combat_panel
+        from_words = {ARC_SIDE: said.from_side, ARC_REAR: said.from_rear}
+        front = read_exchange(self.kael_at_the_wolf())
+        self.assertEqual(front.line.split(":")[0], "Broadsword")
+        for arc, where in from_words.items():
+            Pairing.objects.all().delete()
+            exchange = read_exchange(self.kael_at_the_wolf(arc=arc))
+            with self.subTest(arc=arc):
+                self.assertEqual(
+                    exchange.line.split(":")[0],
+                    said.attack_named_with.format(
+                        option="CHARGE ATTACK",
+                        where=said.attack_where.format(where=where),
+                        weapon="Broadsword",
+                    ),
+                )
 
 
 class CombatTableTest(TableTestCase):

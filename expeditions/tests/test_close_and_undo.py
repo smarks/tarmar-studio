@@ -42,6 +42,7 @@ from .test_resolve import (
     A_FUMBLE_OFF_BALANCE,
     A_HIT,
     A_MISS,
+    A_SEVERE_CRITICAL,
     DAMAGE,
     ResolveTestCase,
 )
@@ -177,6 +178,36 @@ class ClosingTest(FightTestCase):
         started = Seat.objects.get(member=self.kael).started_pools
         self.assertEqual((started["fatigue"], started["body"]), found)
 
+    def test_one_dead_by_their_own_sheet_gets_no_line_at_the_close(self):
+        """The dashboard closes a fight before a death it marks itself. A
+        death on the player's own sheet it never hears of: at the close the
+        record takes the fight's report as nothing, and holds its own lines
+        for the death."""
+        self.act(A_BLOW)
+        Character.objects.filter(pk=self.kael.pk).update(is_alive=False)
+        history = self.history()
+        event = combat.end_combat(self.expedition.pk, self.game_master)
+        assert event is not None
+        self.assertEqual(self.history(), history)
+        self.assertEqual(self.fight_lines(), [])
+        # Their fight was open, and is closed all the same.
+        self.assertEqual(event.payload[PAYLOAD_CLOSED], [self.kael.pk])
+        self.assertFalse(Seat.objects.exists())
+
+    def test_one_whose_character_is_deleted_gets_no_line_and_stops_nothing(self):
+        self.act(A_BLOW)
+        Character.objects.filter(pk=self.kael.pk).update(is_deleted=True)
+        history = self.history()
+        kinds_before = self.kinds()
+        # Deleted, they are no longer at the table: the next change clears
+        # their seat, closing their fight on the way, and ends the fight.
+        event = combat.end_combat(self.expedition.pk, self.game_master)
+        assert event is not None
+        self.assertEqual(self.history(), history)
+        self.assertEqual(
+            self.kinds(), [*kinds_before, KIND_FIGHT_CLOSED, KIND_COMBAT_ENDED]
+        )
+
     def test_a_member_removed_takes_their_line_and_their_seat_with_them(self):
         self.act(A_BLOW)
         event = services.remove_member(
@@ -302,6 +333,35 @@ class UndoABlowTest(FightTestCase):
         self.undo()
         mate.refresh_from_db()
         self.assertEqual((mate.fatigue_damage, mate.body_damage), (0, 0))
+
+    def test_a_monster_already_wounded_is_handed_back_the_blow_and_no_more(self):
+        """From unhurt, the floor at nothing would hide a blow handed back
+        twice over."""
+        (mate,) = self.stand()
+        ExpeditionFigure.objects.filter(pk=mate.pk).update(
+            fatigue_damage=6, body_damage=2
+        )
+        pairing = combat.pair(
+            self.expedition.pk, self.game_master, self.wolf_ref, figure_ref(mate.pk)
+        )
+        self.act([*A_SEVERE_CRITICAL, *DAMAGE], pairing)
+        mate.refresh_from_db()
+        # A severe critical reaches Body: both columns moved.
+        self.assertGreater(mate.fatigue_damage, 6)
+        self.assertGreater(mate.body_damage, 2)
+        self.undo()
+        mate.refresh_from_db()
+        self.assertEqual((mate.fatigue_damage, mate.body_damage), (6, 2))
+
+    def test_a_character_already_wounded_is_handed_back_the_blow_and_no_more(self):
+        Character.objects.filter(pk=self.kael.pk).update(
+            fatigue_damage=6, body_damage=2
+        )
+        self.act([*A_SEVERE_CRITICAL, *DAMAGE])
+        self.assertGreater(self.damage()[0], 6)
+        self.assertGreater(self.damage()[1], 2)
+        self.undo()
+        self.assertEqual(self.damage(), (6, 2))
 
     def test_what_the_table_knew_is_put_back_where_it_still_stands(self):
         self.act(A_FUMBLE_OFF_BALANCE)
@@ -618,6 +678,107 @@ class UndoEveryKindTest(FightTestCase):
     def test_every_kind_marked_as_one_that_can_be_undone_has_its_undo(self):
         self.assertEqual(set(undo._UNDO), set(UNDOABLE_KINDS))
 
+    def test_undo_asks_first_for_a_line_that_stood_figures_and_for_no_other(self):
+        said = words().log
+        ExpeditionEvent.objects.filter(expedition=self.expedition).update(
+            undoable=False
+        )
+        # One press: a day, a pool set, a monster's pools, a blow.
+        one_press = [
+            services.step_days(self.expedition.pk, self.game_master, 1),
+            services.set_member_pools(
+                self.expedition.pk, self.game_master, self.kael.pk, fatigue=3
+            ),
+            encounters.set_figure_pools(
+                self.expedition.pk, self.game_master, self.wolf.pk, fatigue=5
+            ),
+            self.act(A_MISS),
+        ]
+        for event in reversed(one_press):
+            with self.subTest(kind=event.kind):
+                self.assertEqual(undo.offer(self.expedition), undo.Offer(event, "", ""))
+                self.undo()
+
+        # Asked first: each kind that stood figures, naming the line and how
+        # many of its figures still stand.
+        beasts = encounters.add_beasts(
+            self.expedition.pk, self.game_master, name=self.wolf.species, count=3
+        )
+        encounters.remove_figure(
+            self.expedition.pk, self.game_master, beasts.payload[PAYLOAD_FIGURES][0]
+        )
+        self.assertEqual(
+            undo.offer(self.expedition),
+            undo.Offer(
+                beasts,
+                "",
+                said.undo_stood_confirm.format(line=beasts.message, count=2),
+            ),
+        )
+        self.undo()
+        rolled = encounters.roll_encounter(
+            self.expedition.pk, self.game_master, TERRAINS[0]
+        )
+        offered = undo.offer(self.expedition)
+        standing = ExpeditionFigure.objects.filter(
+            encounter_id=rolled.payload[PAYLOAD_ENCOUNTER]
+        )
+        self.assertEqual(offered.event, rolled)
+        self.assertEqual(
+            offered.question,
+            (
+                said.undo_stood_confirm_people
+                if standing.filter(character__isnull=False).exists()
+                else said.undo_stood_confirm
+            ).format(line=rolled.message, count=standing.count()),
+        )
+        self.undo()
+        # With a person among them, the question says what becomes of their
+        # character.
+        people = encounters.add_people(
+            self.expedition.pk, self.game_master, calling="guard", count=2
+        )
+        self.assertEqual(
+            undo.offer(self.expedition).question,
+            said.undo_stood_confirm_people.format(line=people.message, count=2),
+        )
+        self.assertNotEqual(said.undo_stood_confirm_people, said.undo_stood_confirm)
+        self.assertEqual(
+            undo.STOOD_FIGURES,
+            {beasts.kind, rolled.kind, people.kind},
+        )
+
+    def test_the_question_counts_only_figures_still_on_the_dashboard(self):
+        beasts = encounters.add_beasts(
+            self.expedition.pk, self.game_master, name=self.wolf.species, count=2
+        )
+        encounters.clear_encounter(
+            self.expedition.pk, self.game_master, beasts.payload[PAYLOAD_ENCOUNTER]
+        )
+        # Cleared, they are in the record and off the dashboard.
+        self.assertEqual(
+            ExpeditionFigure.objects.filter(
+                encounter_id=beasts.payload[PAYLOAD_ENCOUNTER]
+            ).count(),
+            2,
+        )
+        self.assertEqual(
+            undo.offer(self.expedition).question,
+            words().log.undo_stood_confirm.format(line=beasts.message, count=0),
+        )
+
+    def test_with_nothing_to_undo_or_undo_stopped_nothing_is_asked(self):
+        ExpeditionEvent.objects.filter(expedition=self.expedition).update(
+            undoable=False
+        )
+        self.assertEqual(undo.offer(self.expedition), undo.Offer(None, "", ""))
+        self.act(A_BLOW)
+        combat.end_combat(self.expedition.pk, self.game_master)
+        self.assertEqual(
+            undo.offer(self.expedition),
+            undo.Offer(None, words().refusals.undo_sealed, ""),
+        )
+
     def test_the_day_count_changed_since_is_left(self):
         services.step_days(self.expedition.pk, self.game_master, 1)
         type(self.expedition).objects.filter(pk=self.expedition.pk).update(
@@ -762,6 +923,32 @@ class UndoEveryKindTest(FightTestCase):
             Character.objects.filter(pk__in=characters, is_deleted=True).count(), 2
         )
         self.assertEqual(Pairing.objects.count(), 1)
+
+    def test_an_encounter_taken_back_closes_its_people_s_fights_first(self):
+        """A person hurt here has a fight open. Their encounter taken back,
+        the fight's line is written while their character is there to take
+        it, before the character is retired."""
+        added = encounters.add_people(
+            self.expedition.pk, self.game_master, calling="guard", count=1
+        )
+        guard = ExpeditionFigure.objects.get(pk=added.payload[PAYLOAD_FIGURES][0])
+        character = Character.objects.get(pk=guard.character_id)
+        at_guard = combat.pair(
+            self.expedition.pk, self.game_master, self.wolf_ref, figure_ref(guard.pk)
+        )
+        blow = self.act(A_BLOW, at_guard)
+        self.assertIsNotNone(Seat.objects.get(figure=guard).started_pools)
+        # The blow stands (say its undo was set aside): Undo goes on to the
+        # line that stood the guard.
+        ExpeditionEvent.objects.filter(pk=blow.pk).update(undoable=False)
+
+        line = self.undo()
+
+        self.assertEqual(line.payload[PAYLOAD_UNDONE], added.sequence)
+        character.refresh_from_db()
+        self.assertTrue(character.is_deleted)
+        self.assertEqual(len(self.fight_lines(character)), 1)
+        self.assertFalse(ExpeditionFigure.objects.filter(pk=guard.pk).exists())
 
     def test_a_rolled_encounter_and_a_beast_added_are_taken_back_too(self):
         rolled = encounters.roll_encounter(

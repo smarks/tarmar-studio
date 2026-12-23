@@ -377,10 +377,30 @@ exchanges_heading = "Who is set against whom"
 none = "Nobody is set against anybody yet."
 # {attacker}, {target}: the two paired.
 pair_title = "{attacker} → {target}"
-arc_label = "From the target's"
+# Where the attacker stands to the target. The rules give a blow from the
+# side or the rear a bonus, and the choice says how much.
+arc_label = "Attacking the target's"
 arc_front = "front"
 arc_side = "side"
-arc_rear = "rear"
+# The rules have one arc behind a figure, called back or rear.
+arc_rear = "back or rear"
+# One choice. {arc}: one of the three words above. {bonus}: what the rules
+# add to the attacker's roll from there, signed.
+arc_option = "{arc} ({bonus})"
+# In place of the choice when the target is down. {name}: the target.
+# {bonus}: what the rules add, signed.
+arc_moot = "{name} is down. The rules count every hex of a figure that is down as its rear ({bonus}), so where the attacker stands changes nothing."
+# Where a bonus comes from, in the breakdown under a row's line, and after
+# the name of an attack that is not from the front.
+from_front = "from the front"
+from_side = "from the side"
+from_rear = "from the back or rear"
+from_down = "because the target is down"
+# Under a row's line: the roll's bonus by where it comes from. {bonus}: the
+# whole bonus. {position}: what the attacker's position adds. {where}: one
+# of the four above. {modifier}: your own. {rest}: everything else the rules
+# count (skill, DEX, the weapon, wounds, a strike in close, the range).
+breakdown = "Of the {bonus}: {position} {where}, {modifier} your modifier, {rest} everything else the rules count."
 range_label = "Range in hexes (empty: hand to hand)"
 modifier_label = "Your modifier"
 facts_button = "Set"
@@ -393,8 +413,10 @@ line = "{weapon}: {needs}; {damage}"
 # it ({option}: CHARGE ATTACK, ONE LAST SHOT, HTH ATTACK). The first when the
 # weapon in hand strikes; the second for a strike in close, which is made
 # with bare hands or a dagger whatever is in the hand.
-attack_named_with = "{option}, {weapon}"
-attack_named = "{option}"
+# {where}: nothing, or the words below when it is not from the front.
+attack_named_with = "{option}{where}, {weapon}"
+attack_named = "{option}{where}"
+attack_where = " {where}"
 # {face}: the lowest face that hits. {target_number}, {bonus}: the Target
 # Number and the whole bonus to the roll, your modifier in it.
 needs = "needs {face} or higher on the d20 (TN {target_number}, {bonus})"
@@ -551,6 +573,11 @@ undo_left_table = "{name}'s stance or weapon has changed since, and is left as i
 undo_button = "Undo"
 undo_would = "Undo would take back: {line}"
 undo_cannot = "Undo is stopped here. {reason}"
+# Asked before Undo takes back a line that stood figures. {line}: the line.
+# {count}: how many of its figures are still on the dashboard. The second
+# when any of them is a person.
+undo_stood_confirm = "Undo \"{line}\"? The figures it stood that are still on the dashboard ({count}) are taken off it."
+undo_stood_confirm_people = "Undo \"{line}\"? The figures it stood that are still on the dashboard ({count}) are taken off it. Each of its people whose character nobody has taken up (played, put in a party or seated in a battle) has that character deleted."
 # After a line that has been undone.
 undone_mark = "undone"
 # A character's fight closed by itself. {name}: who. {reason}: why, one of
@@ -561,7 +588,7 @@ combat_ended = "Combat ended in turn {turn}"
 # An action resolved here. {option}: what the rules call it (ATTACK, CHARGE
 # ATTACK, MISSILE ATTACK, READY WEAPON). {against}: the words below for an
 # action aimed at somebody, else nothing. Under the line, the rules' own.
-action = "{attacker}: {option}{against}"
+action = "{attacker}: {option}{where}{against}"
 action_against = " at {target}"
 
 [return_link]

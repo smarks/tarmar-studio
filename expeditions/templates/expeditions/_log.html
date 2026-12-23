@@ -7,21 +7,24 @@ any: the rolls that led to an encounter, a varied figure's new numbers.
 A line that has been undone stays, marked as undone. Above the list, Undo and
 what it would take back now, or why it is stopped (expeditions.undo).
 Rendered for the dashboard and again in the answer to every change. Takes log
-(expeditions.events.LogPage), undo (the line Undo would undo and why not),
-expedition, can_change and log_words.
+(expeditions.events.LogPage), undo (expeditions.undo.Offer: the line Undo
+would take back, why not, and what to ask first), expedition, can_change and
+log_words.
 {% endcomment %}
 {% load wording %}
 {% load local_time %}
 {% if can_change %}
 {% with would=undo %}
-{% if would.0 %}
-<form method="post" action="{% url 'expeditions:undo' expedition.pk %}" class="expedition-undo" data-expedition-action data-expedition-error-scope>
+{% if would.event %}
+{# A line that stood figures is asked about first: its figures go, and a person's character may. #}
+<form method="post" action="{% url 'expeditions:undo' expedition.pk %}" class="expedition-undo" data-expedition-action data-expedition-error-scope
+      {% if would.question %}data-expedition-confirm="{{ would.question }}" data-expedition-confirm-label="{{ log_words.undo_button }}"{% endif %}>
     {% include "expeditions/_refusal.html" with message="" %}
     <button type="submit" class="button secondary" id="expedition-undo" data-focus-key="undo">{{ log_words.undo_button }}</button>
-    <span class="expedition-saves-note" id="expedition-undo-would">{% filled log_words.undo_would line=would.0.message %}</span>
+    <span class="expedition-saves-note" id="expedition-undo-would">{% filled log_words.undo_would line=would.event.message %}</span>
 </form>
-{% elif would.1 %}
-<p class="expedition-saves-note" id="expedition-undo-stopped">{% filled log_words.undo_cannot reason=would.1 %}</p>
+{% elif would.why_not %}
+<p class="expedition-saves-note" id="expedition-undo-stopped">{% filled log_words.undo_cannot reason=would.why_not %}</p>
 {% endif %}
 {% endwith %}
 {% endif %}

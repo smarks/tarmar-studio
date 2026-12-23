@@ -50,11 +50,13 @@ from .combat import (
     ATTACKER_ID,
     SHOTS,
     TARGET_ID,
+    came_from,
     clear_departed,
     lay_pairing,
     may_act,
     menu_for,
     paired_attack,
+    position_of,
     seat_ref,
 )
 from .events import record_event
@@ -406,14 +408,19 @@ def act(
             tarmar_engine_profile(),
             modifier=pairing.modifier,
         )
+        # Read before the engine turns the attacker to face its target: an
+        # attack from the side or the rear is logged as one, since the
+        # engine's name for it (CHARGE ATTACK) does not say.
+        where = came_from(position_of(attacker.figure, target.figure))
         runner.execute_action(attacker.figure)
 
         settled = [
             _settle(expedition, actor, laid.state, side) for side in (attacker, target)
         ]
+        aimed = option.target_id is not None
         against = (
             words().log.action_against.format(target=target.figure.name)
-            if option.target_id is not None
+            if aimed
             else ""
         )
         return record_event(
@@ -433,6 +440,7 @@ def act(
             lines=[event["message"] for event in told],
             attacker=attacker.figure.name,
             option=option.name,
+            where=where if aimed else "",
             against=against,
         )
 

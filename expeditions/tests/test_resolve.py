@@ -372,8 +372,54 @@ class ABlowTest(ResolveTestCase):
         )
         event = self.act([*A_HIT, *DAMAGE])
         self.assertEqual(event.payload[PAYLOAD_OPTION], "CHARGE ATTACK")
-        self.assertIn("CHARGE ATTACK", event.message)
         self.assertGreater(self.kael_now().fatigue_damage, 0)
+        # The engine's name stays, and the log says where it came from.
+        said = words()
+        self.assertEqual(
+            event.message,
+            said.log.action.format(
+                attacker=self.wolf.display_name,
+                option="CHARGE ATTACK",
+                where=said.combat_panel.attack_where.format(
+                    where=said.combat_panel.from_rear
+                ),
+                against=said.log.action_against.format(target="Kael"),
+            ),
+        )
+
+    def test_a_blow_from_the_front_and_an_option_aimed_at_nobody_say_no_where(self):
+        said = words()
+        front = self.act(A_MISS)
+        self.assertEqual(
+            front.message,
+            said.log.action.format(
+                attacker=self.wolf.display_name,
+                option="ATTACK",
+                where="",
+                against=said.log.action_against.format(target="Kael"),
+            ),
+        )
+        combat.set_facts(
+            self.expedition.pk,
+            self.game_master,
+            self.wolf_at_kael.pk,
+            arc="side",
+            range_hexes="",
+            modifier=0,
+        )
+        # From the side, an option of the menu aimed at nobody.
+        row = read_exchange(self.fresh(self.wolf_at_kael))
+        alone = next(option.letter for option in row.options if option.can_act)
+        taken = self.act([], letter=alone)
+        self.assertEqual(
+            taken.message,
+            said.log.action.format(
+                attacker=self.wolf.display_name,
+                option=taken.payload[PAYLOAD_OPTION],
+                where="",
+                against="",
+            ),
+        )
 
 
 class AFumbleTest(ResolveTestCase):
@@ -686,6 +732,38 @@ class ResolveAllTest(ResolveTestCase):
         self.assertEqual(
             [event.sequence for event in events],
             sorted(event.sequence for event in events),
+        )
+
+    def test_a_pairing_refused_is_passed_over_and_the_ones_after_it_resolved(self):
+        """The first in order has no attack to resolve; the two after it are
+        resolved all the same."""
+        (mate,) = self.stand()
+        guard = self.a_person("guard")
+        Seat.objects.filter(figure=self.wolf).update(table_state={PRONE: True})
+        self.assertEqual(read_exchange(self.fresh(self.wolf_at_kael)).line, "")
+        second = combat.pair(
+            self.expedition.pk, self.game_master, figure_ref(mate.pk), self.kael_ref
+        )
+        # In the middle, one that cannot be seated.
+        gone = combat.pair(
+            self.expedition.pk, self.game_master, figure_ref(guard.pk), self.kael_ref
+        )
+        Character.objects.filter(pk=guard.character_id).update(is_deleted=True)
+        (third_wolf,) = self.stand()
+        fourth = combat.pair(
+            self.expedition.pk,
+            self.game_master,
+            figure_ref(third_wolf.pk),
+            self.kael_ref,
+        )
+        self.assertLess(self.wolf_at_kael.pk, second.pk)
+        self.assertLess(gone.pk, fourth.pk)
+
+        events = resolve.resolve_all(self.expedition.pk, self.game_master)
+
+        self.assertEqual(
+            [event.payload[PAYLOAD_PAIRING] for event in events],
+            [second.pk, fourth.pk],
         )
 
     def test_a_figure_felled_by_an_earlier_blow_strikes_no_later_one(self):

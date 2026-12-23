@@ -12,7 +12,9 @@ which has written a line in the character's history that nothing takes back.
 A line that touched a character sealed since is not undone, and is passed
 over too: a blow is not handed back across a death, and one player's fight
 closing does not take Undo from the rest of the table. The page says which
-line Undo would take back before it is pressed.
+line Undo would take back before it is pressed, and for a line that stood
+figures it asks first, since their going may delete a person's character
+(:func:`offer`).
 
 **Only what the line changed, and only where it still stands.** A value is
 put back only while the record still holds what the line left. Where
@@ -32,6 +34,7 @@ by it: only a revive does that (Spencer's ruling on #854).
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
 from django.utils import timezone
@@ -93,6 +96,12 @@ OPENED_FIGHT = "opened_fight"
 #: What an undo's own line keeps: which line it undid.
 PAYLOAD_UNDONE = "undone_sequence"
 
+#: The kinds of line that stood figures on the dashboard. Taking one back
+#: takes its figures off the page, and may delete a person's character, so
+#: Undo asks first for these and for no other (:func:`offer`).
+STOOD_FIGURES: frozenset[str] = frozenset(
+    {KIND_ENCOUNTER_ROLLED, KIND_BEASTS_ADDED, KIND_PEOPLE_ADDED}
+)
 #: The kinds of line that seal the character they are about.
 SEALING_KINDS: frozenset[str] = frozenset({KIND_SURVIVAL_SAVE, KIND_DEATH, KIND_REVIVE})
 
@@ -136,6 +145,45 @@ def next_undo(expedition: Expedition) -> tuple[ExpeditionEvent | None, str]:
             continue
         return event, ""
     return None, words().refusals.undo_sealed if passed_over_sealed else ""
+
+
+@dataclass(frozen=True)
+class Offer:
+    """What the page says of Undo before it is pressed.
+
+    Attributes:
+        event: The line Undo would take back now, or ``None``.
+        why_not: Why Undo is stopped, in words, when it is; else ``""``.
+        question: What the page asks before it sends the undo, when the
+            line stood figures: it names the line and what goes with it.
+            ``""`` for every other line, which stays one press.
+    """
+
+    event: ExpeditionEvent | None
+    why_not: str
+    question: str
+
+
+def offer(expedition: Expedition) -> Offer:
+    """What Undo would do now, for the page to say (:func:`next_undo`).
+
+    Reads only.
+    """
+    event, why_not = next_undo(expedition)
+    if event is None or event.kind not in STOOD_FIGURES:
+        return Offer(event, why_not, "")
+    standing = expedition.figures.filter(
+        encounter_id=event.payload[ENCOUNTER], encounter__cleared_at__isnull=True
+    )
+    said = words().log
+    question = (
+        said.undo_stood_confirm_people
+        if standing.filter(character__isnull=False).exists()
+        else said.undo_stood_confirm
+    )
+    return Offer(
+        event, why_not, question.format(line=event.message, count=standing.count())
+    )
 
 
 class SetAside(ExpeditionRefusal):
@@ -388,9 +436,7 @@ def _nothing_to_say(
 _UNDO: dict[str, Callable[[Expedition, Any, ExpeditionEvent], list[str]]] = {
     KIND_POOLS: _nothing_to_say(_undo_pools),
     KIND_DAYS: _nothing_to_say(_undo_days),
-    KIND_ENCOUNTER_ROLLED: _nothing_to_say(_undo_generated),
-    KIND_BEASTS_ADDED: _nothing_to_say(_undo_generated),
-    KIND_PEOPLE_ADDED: _nothing_to_say(_undo_generated),
+    **dict.fromkeys(STOOD_FIGURES, _nothing_to_say(_undo_generated)),
     KIND_FIGURE_POOLS: _nothing_to_say(_undo_figure_pools),
     KIND_FIGURE_VARIED: _nothing_to_say(_undo_figure_field("stats")),
     KIND_FIGURE_REFINED: _nothing_to_say(_undo_figure_field("stats")),

@@ -604,6 +604,13 @@ button.expedition-fighter-name[aria-pressed="true"] {
     font-size: 0.8rem;
 }
 
+/* In place of the choice of arc when the target is down. */
+.expedition-arc-moot {
+    flex: 1 1 14rem;
+    font-size: 0.9rem;
+    color: var(--colour-ink-secondary);
+}
+
 /* Above the log: Undo, and what it would take back. */
 .expedition-undo {
     display: flex;
