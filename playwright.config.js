@@ -22,7 +22,10 @@ module.exports = defineConfig({
   outputDir: process.env.E2E_OUTPUT_DIR || 'test-results',
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
-  retries: process.env.CI ? 2 : 0,
+  // No retries, in CI or locally (issue #393). A retry let a test that failed
+  // and then passed count as "flaky" and leave the run green; a flaky test is
+  // fixed as soon as it is seen, never retried.
+  retries: 0,
   // Locally at most 4 (issue #432). Every spec logs in from 127.0.0.1, and the
   // login limiter charges an attempt before the password is checked, so more
   // than ten logins hashing at once read as ten failures and a correct login
@@ -34,9 +37,10 @@ module.exports = defineConfig({
   globalTeardown: './e2e/global-teardown.js',
   use: {
     baseURL: origin,
-    // A local run does not retry. It keeps a failing test's trace itself
-    // (e2e/traces.js says why not with 'retain-on-failure').
-    trace: process.env.CI ? 'on-first-retry' : 'off',
+    // Nothing retries, so 'on-first-retry' would record nothing. A failing
+    // test keeps its trace through e2e/traces.js instead, in CI as locally
+    // (it says why not with 'retain-on-failure').
+    trace: 'off',
   },
   projects: [
     {

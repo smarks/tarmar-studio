@@ -10,11 +10,11 @@
  * other spec's guesses, and no other spec's release of its row, reach the
  * counter the hint is drawn from; on the address every spec shares,
  * gate-post-guard.spec.js deleted that row in its `finally` while this spec
- * was guessing. A retry in the same worker may still meet a counter its
- * earlier attempt charged, so this spec asserts only that the hint is
- * present after its own guesses, never that it was absent before, and it
- * deletes its own row when the test ends, so retries and back-to-back runs
- * inside the limiter's window start from zero.
+ * was guessing. A repeat in the same worker (--repeat-each) may still meet
+ * a counter its earlier attempt charged, so this spec asserts only that the
+ * hint is present after its own guesses, never that it was absent before,
+ * and it deletes its own row when the test ends, so repeats and back-to-back
+ * runs inside the limiter's window start from zero.
  *
  * The hints are configuration, not code: config/gate-hints.txt, loaded into
  * settings.GATE_HINTS at startup, and one is drawn at random for every
@@ -265,7 +265,7 @@ for (const screen of PHONE_SCREENS) {
             const fieldFontSize = await passphraseField.evaluate(field => parseFloat(getComputedStyle(field).fontSize));
             expect(fieldFontSize).toBeGreaterThanOrEqual(FIELD_FONT_SIZE);
             // A page that was only fetched never carries the line, whatever the
-            // counter holds, so its absence here is safe to assert on a retry.
+            // counter holds, so its absence here is safe to assert on a repeat.
             await expect(help).toHaveCount(0);
             await expectToFitInEitherFont(page, screen, 'the door before any guess');
 
@@ -306,7 +306,7 @@ for (const screen of PHONE_SCREENS) {
                 page, screen, hints, 'the door with its hint and help line', expectPictureStillDrawn,
             );
 
-            // Spend the rest of the budget, a retry's earlier guesses included:
+            // Spend the rest of the budget, a repeat's earlier guesses included:
             // the door answers until the count is full, then the lockout page
             // does, carrying the same line.
             let answer = null;

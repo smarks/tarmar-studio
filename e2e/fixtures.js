@@ -73,14 +73,14 @@ const test = base.extend({
     // so the Content-Security-Policy is held across the whole suite (issue
     // #178). The method is wrapped for the test's duration and restored.
     // Playwright opens the shared page's context through it too, so every
-    // context a local test uses is recorded here as well (issue #376).
+    // context a test uses is recorded here as well (issues #376, #393).
     contextsWatched: [async ({ browser }, use, testInfo) => {
         const violations = [];
-        const traces = process.env.CI ? null : testTraces(testInfo);
+        const traces = testTraces(testInfo);
         const newContext = browser.newContext.bind(browser);
         browser.newContext = async (...options) => {
             const context = await newContext(...options);
-            if (traces) await traces.record(context);
+            await traces.record(context);
             context.on('page', (page) => {
                 page.on('console', (message) => {
                     if (message.type() === 'error' && CSP_VIOLATION_PATTERN.test(message.text())) {
@@ -94,7 +94,7 @@ const test = base.extend({
             await use(violations);
         } finally {
             browser.newContext = newContext;
-            if (traces) await traces.settle(violations.length > 0);
+            await traces.settle(violations.length > 0);
         }
         expect(violations, 'a page in a context the test opened violated its Content-Security-Policy').toEqual([]);
     }, { auto: true }],

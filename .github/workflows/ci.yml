@@ -159,6 +159,19 @@ jobs:
       - name: Playwright with JS coverage
         run: uv run python scripts/update_js_coverage_threshold.py --check
 
+      # Nothing is retried (issue #393), so a failing browser test's trace is
+      # the evidence for fixing it. e2e/traces.js keeps it in Playwright's
+      # output folder on the runner, which goes when the job does; this keeps
+      # that folder for a week. Its path is playwright.config.js's outputDir.
+      - name: Keep the failing browser tests' traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-traces
+          path: test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+
   notify:
     needs: [test]
     if: always()
