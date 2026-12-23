@@ -38,7 +38,8 @@ def build_env(*, debug: bool = False) -> dict[str, str]:
 
 
 COMMANDS = {
-    "dev": ["python", "manage.py", "runserver"],
+    # runserver with a queue long enough for a loaded machine (issue #479).
+    "dev": ["python", "manage.py", "devserver"],
     "test": ["pytest"],
     "lint": ["ruff", "check", ".", "--fix"],
     "format": ["ruff", "format", "."],

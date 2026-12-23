@@ -61,6 +61,8 @@ module.exports = defineConfig({
       timeout: 10000,
     },
     {
+      // runserver with a queue long enough that a loaded machine's burst of
+      // connections waits instead of being refused (issue #479).
       command: `./run dev 127.0.0.1:${port}`,
       url: origin,
       reuseExistingServer,
