@@ -45,6 +45,17 @@ RUNS: dict[str, dict[str, str]] = {
     "own port": {E2E_PORT_ENV: "8290"},
     "CI": {CI_ENV: "true", E2E_PORT_ENV: "8290"},
 }
+# The package playwright.config.js requires. The gate and CI install it to run
+# the browser suite; the deploy host runs pytest without it (deploy.sh syncs
+# Python dependencies only), so there the config cannot load and these tests
+# have nothing to read. The gate's record is what lets a commit deploy, so a
+# skip here is never the only run.
+PLAYWRIGHT_PACKAGE = REPOSITORY_ROOT / "node_modules" / "@playwright" / "test"
+
+pytestmark = pytest.mark.skipif(
+    not PLAYWRIGHT_PACKAGE.is_dir(),
+    reason="the Playwright package is not installed (the gate and CI install it)",
+)
 
 
 def read_config(expression: str, overrides: Mapping[str, str]) -> object:
