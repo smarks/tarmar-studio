@@ -174,6 +174,9 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
                 self.expedition.pk, self.player, 1, 10, 0
             ),
             "start_over": lambda: combat.start_over(self.expedition.pk, self.player, 1),
+            "set_rolled_here": lambda: combat.set_rolled_here(
+                self.expedition.pk, self.player, "member-1", True
+            ),
         }
 
     def test_every_changing_service_refuses_a_player(self):

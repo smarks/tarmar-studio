@@ -190,6 +190,12 @@ class Expedition(models.Model):
     # The combat turn the table is in: 0 until the first "Next turn". Held
     # by expeditions.combat. db_default for the reason above.
     turn = models.PositiveIntegerField(default=0, db_default=0)
+    # The party members whose dice the site rolls when every attack is
+    # resolved at once, by character id: for a player who is away or would
+    # sooner not roll. Kept here and not on a seat, so it outlasts a fight.
+    # A monster's and a person's dice are always the site's. Held by
+    # expeditions.combat. db_default for the reason above.
+    rolled_here = models.JSONField(default=list, blank=True, db_default=[])
     # Null while the expedition is under way.
     ended_at = models.DateTimeField(null=True, blank=True)
     # The site's soft delete, as for parties, characters and battles.

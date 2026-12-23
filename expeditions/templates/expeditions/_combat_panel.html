@@ -79,6 +79,7 @@ combat_words, party_words and words.
         {% if exchange.breakdown %}<p class="expedition-saves-note expedition-exchange-breakdown" data-position-bonus="{{ exchange.position_bonus }}" data-priced-arc="{{ exchange.priced_arc }}">{{ exchange.breakdown }}</p>{% endif %}
         {% if exchange.arc_note %}<p class="expedition-saves-note expedition-exchange-arc-note">{{ exchange.arc_note }}</p>{% endif %}
         {% if exchange.table_note %}<p class="expedition-saves-note expedition-exchange-table-note">{{ exchange.table_note }}</p>{% endif %}
+        {% if exchange.member_note %}<p class="expedition-saves-note expedition-exchange-member-note">{{ exchange.member_note }}</p>{% endif %}
         {% include "expeditions/_refusal.html" with message="" %}
         {% if can_change %}
         {# While dice thrown at the table are held, the numbers they were thrown against are locked. #}
@@ -106,7 +107,7 @@ combat_words, party_words and words.
             <button type="submit" class="button" data-focus-key="facts-{{ pairing.pk }}"{% if exchange.stated %} disabled{% endif %}>{{ combat_words.facts_button }}</button>
         </form>
         {% if exchange.owed or exchange.stated %}
-        {% if exchange.can_resolve %}
+        {% if not exchange.at_the_table %}
         {# A monster's dice are the server's; the Game Master may state his own in their place. #}
         <details class="expedition-control" data-expedition-details="state-{{ pairing.pk }}"{% if exchange.stated %} open{% endif %}>
             <summary data-focus-key="state-summary-{{ pairing.pk }}">{{ combat_words.state_summary }}</summary>

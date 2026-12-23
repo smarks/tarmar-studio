@@ -65,6 +65,13 @@ class CombatPanelTestCase(TableTestCase):
             },
         )
 
+    def card(self, ref: str, panel: str | None = None) -> str:
+        """One fighter's card on the combat panel, by their reference."""
+        return found(
+            rf'<li class="expedition-fighter[^"]*" data-fighter="{ref}">.*?</li>',
+            panel if panel is not None else self.panel(),
+        )
+
     def row(self, pairing: Pairing, panel: str) -> str:
         return found(
             rf'<li class="expedition-exchange" data-pairing-id="{pairing.pk}".*?</li>\s*(?=<li class="expedition-exchange"|</ul>)',
@@ -625,16 +632,16 @@ class ResolvingEndpointsTest(CombatPanelTestCase):
         self.assertIn(f'action="{self.url("resolve", self.at_kael.pk)}"', monsters)
         self.assertNotIn(escape(said.member_note.format(name="Kael")), monsters)
         self.assertIn(escape(said.member_note.format(name="Kael")), members)
-        # A member's row has no Resolve: every form of theirs that posts
-        # there names an option of the menu, one that rolls nothing.
+        # A member's row has Resolve too, the site's dice, beside the box
+        # for dice thrown at the table: one form that names no option.
         theirs = re.findall(
             rf'<form[^>]*action="{self.url("resolve", self.at_wolf.pk)}".*?</form>',
             members,
             re.S,
         )
-        for form in theirs:
-            with self.subTest(form=form[:60]):
-                self.assertIn('name="letter"', form)
+        self.assertEqual(sum('name="letter"' not in form for form in theirs), 1)
+        self.assertIn(self.url("state_die", self.at_wolf.pk), members)
+        self.assertNotIn(f'data-expedition-details="state-{self.at_wolf.pk}"', members)
         # Each option the dashboard resolves has its own button, sending the
         # engine's letter; the paired attack has Resolve instead.
         exchange = read_exchange(self.at_kael)
@@ -700,8 +707,10 @@ class ResolvingEndpointsTest(CombatPanelTestCase):
         for url, body, refusal in (
             (
                 self.url("resolve", self.at_wolf.pk),
-                {},
-                refusals.member_rolls_at_the_table.format(name="Kael"),
+                {"letter": "f"},
+                refusals.not_on_the_menu.format(
+                    attacker="Kael", target=self.wolf.display_name
+                ),
             ),
             (
                 self.url("resolve", self.at_kael.pk),
@@ -728,6 +737,85 @@ class ResolvingEndpointsTest(CombatPanelTestCase):
         )
         self.assertEqual(response.status_code, 400)
         self.assertEqual(self.expedition.events.filter(kind="action").count(), 0)
+
+    def test_a_member_s_blow_is_resolved_with_the_site_s_dice_when_asked(self):
+        response = self.post_json(self.url("resolve", self.at_wolf.pk), {})
+        self.assertEqual(response.status_code, 200)
+        answer = response.json()
+        self.assertEqual(tuple(answer["panels"]), ACTION_PANELS)
+        line = self.expedition.events.filter(kind="action").get()
+        self.assertEqual(answer["said"], line.message)
+        self.assertIn("Kael", line.message)
+        self.assertTrue(line.payload["rolls"])
+        self.assertFalse(any(roll["stated"] for roll in line.payload["rolls"]))
+
+    def test_a_member_s_card_says_whose_dice_roll_and_a_press_changes_it(self):
+        said = words().combat_panel
+        card = self.card(self.kael_ref)
+        form = found(r'<form[^>]*/combat/rolled-here/".*?</form>', card)
+        self.assertEqual(
+            form_fields(form), {"fighter": self.kael_ref, "rolled_here": "1"}
+        )
+        self.assertIn(escape(said.rolled_here_button), form)
+        self.assertNotIn(escape(said.rolled_here_chip), card)
+        self.assertNotIn("/combat/rolled-here/", self.card(self.wolf_ref))
+
+        response = self.post_json(self.url("rolled_here"), form_fields(form))
+        self.assertEqual(response.status_code, 200)
+        answer = response.json()
+        self.assertEqual(tuple(answer["panels"]), ARRANGED_PANELS)
+        self.assertEqual(answer["said"], said.rolled_here_said.format(name="Kael"))
+        card = self.card(self.kael_ref, answer["panels"][PANEL_COMBAT])
+        self.assertIn(
+            f'<span class="expedition-chip expedition-chip-dice">{escape(said.rolled_here_chip)}</span>',
+            card,
+        )
+        form = found(r'<form[^>]*/combat/rolled-here/".*?</form>', card)
+        self.assertEqual(form_fields(form)["rolled_here"], "0")
+        self.assertIn(escape(said.rolled_at_table_button), form)
+        # Pressed twice from a page that showed it off: nothing to change.
+        again = self.post_json(
+            self.url("rolled_here"), {"fighter": self.kael_ref, "rolled_here": "1"}
+        ).json()
+        self.assertEqual(again["said"], said.rolled_unchanged.format(name="Kael"))
+        back = self.post_json(self.url("rolled_here"), form_fields(form)).json()
+        self.assertEqual(back["said"], said.rolled_at_table_said.format(name="Kael"))
+        self.expedition.refresh_from_db()
+        self.assertEqual(self.expedition.rolled_here, [])
+
+    def test_whose_dice_refused_is_said_in_words(self):
+        refusals = words().refusals
+        for body, refusal in (
+            (
+                {"fighter": self.wolf_ref, "rolled_here": "1"},
+                refusals.rolled_here_members_only,
+            ),
+            ({"fighter": self.kael_ref}, refusals.rolled_here_unknown),
+            (
+                {"fighter": self.kael_ref, "rolled_here": "maybe"},
+                refusals.rolled_here_unknown,
+            ),
+            ({"fighter": "nobody", "rolled_here": "1"}, refusals.unknown_fighter),
+        ):
+            with self.subTest(body=body):
+                response = self.post_json(self.url("rolled_here"), body)
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json()["error"], refusal)
+        bad = self.client.post(
+            self.url("rolled_here"), data="not json", content_type="application/json"
+        )
+        self.assertEqual(bad.status_code, 400)
+        self.expedition.refresh_from_db()
+        self.assertEqual(self.expedition.rolled_here, [])
+
+    def test_resolve_every_attack_takes_in_a_member_set_to_it(self):
+        said = words().combat_panel
+        combat.set_rolled_here(
+            self.expedition.pk, self.game_master, self.kael_ref, True
+        )
+        answer = self.post_json(self.url("resolve_all"), {}).json()
+        self.assertEqual(answer["said"], said.resolved_all.format(count=2))
+        self.assertEqual(self.expedition.events.filter(kind="action").count(), 2)
 
     def test_resolve_all_says_how_many_and_none_when_there_are_none(self):
         said = words().combat_panel

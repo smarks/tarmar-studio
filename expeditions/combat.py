@@ -34,6 +34,7 @@ writes its line.
 from __future__ import annotations
 
 import re
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Any
 
@@ -390,6 +391,48 @@ def set_facts(
         return pairing
 
 
+def set_rolled_here(
+    expedition_id: int, actor: Any, fighter: object, rolled_here: object
+) -> tuple[str, bool]:
+    """Say whether the site rolls a party member's dice when every attack
+    is resolved at once, or their player does.
+
+    Either way their own row offers both: Resolve, with the site's dice,
+    and the box for dice thrown at the table. This decides only whether
+    "resolve every attack" takes their attacks in with the monsters'.
+    Arranging the table writes no line in the log, and this is that.
+
+    Args:
+        expedition_id: The expedition's primary key.
+        actor: The account making the change.
+        fighter: The member's reference (:func:`seat_ref`).
+        rolled_here: True for the site's dice, False for the player's;
+            nothing else.
+
+    Returns:
+        The member's name, and whether anything changed.
+
+    Raises:
+        ExpeditionRefusal: The reference names nobody at this table, or a
+            monster or a person, whose dice are always the site's; or
+            ``rolled_here`` is neither true nor false.
+    """
+    with locked(expedition_id, actor) as expedition:
+        member, _figure = _fighter(expedition, fighter)
+        refusals = words().refusals
+        if member is None:
+            raise ExpeditionRefusal(refusals.rolled_here_members_only)
+        if not isinstance(rolled_here, bool):
+            raise ExpeditionRefusal(refusals.rolled_here_unknown)
+        theirs = set(expedition.rolled_here)
+        if (member.pk in theirs) == rolled_here:
+            return member.name, False
+        theirs = theirs | {member.pk} if rolled_here else theirs - {member.pk}
+        expedition.rolled_here = sorted(theirs)
+        expedition.save(update_fields=["rolled_here", "updated_at"])
+        return member.name, True
+
+
 def start_over(expedition_id: int, actor: Any, pairing_id: int) -> bool:
     """Let go of the dice stated at the table for a pairing's attack.
 
@@ -598,6 +641,23 @@ class StanceControl:
 
 
 @dataclass(frozen=True)
+class DiceControl:
+    """Whose dice a party member's attacks are rolled with when every attack
+    is resolved at once, and the button that changes it.
+
+    Attributes:
+        sets: What a press sets: True for the site's dice.
+        label: What the button says.
+        chip: The word on the card while the site rolls for them, else
+            ``""``.
+    """
+
+    sets: bool
+    label: str
+    chip: str
+
+
+@dataclass(frozen=True)
 class FighterCard:
     """One fighter as the combat panel's card shows them.
 
@@ -613,6 +673,9 @@ class FighterCard:
         chips: The stances they hold, in words.
         controls: The stance buttons they are offered; none for a fighter
             who is not seated, or is dead or unconscious.
+        dice: For a party member, whose dice roll when every attack is
+            resolved at once, and the button that changes it; ``None`` for a
+            monster or a person, whose dice are always the site's.
     """
 
     ref: str
@@ -621,10 +684,17 @@ class FighterCard:
     state: str = ""
     chips: tuple[str, ...] = ()
     controls: tuple[StanceControl, ...] = ()
+    dice: DiceControl | None = None
 
 
-def _card(seat: Seat) -> FighterCard:
-    """A fighter's card, read from a seat that may not be saved."""
+def _card(seat: Seat, rolled_here: Collection[int] = ()) -> FighterCard:
+    """A fighter's card, read from a seat that may not be saved.
+
+    Args:
+        seat: The fighter's seat.
+        rolled_here: The party members whose dice the site rolls when every
+            attack is resolved (``Expedition.rolled_here``).
+    """
     name = seat_name(seat)
     ref = seat_ref(seat)
     try:
@@ -632,6 +702,14 @@ def _card(seat: Seat) -> FighterCard:
     except NotSeated:
         return FighterCard(ref=ref, name=name, figure=None)
     said = words().combat_panel
+    dice = None
+    if seat.member_id is not None:
+        here = seat.member_id in rolled_here
+        dice = DiceControl(
+            sets=not here,
+            label=said.rolled_at_table_button if here else said.rolled_here_button,
+            chip=said.rolled_here_chip if here else "",
+        )
     state = "" if figure.active else (said.unconscious if figure.alive else said.dead)
     chips = tuple(
         word
@@ -663,6 +741,7 @@ def _card(seat: Seat) -> FighterCard:
         state=state,
         chips=chips,
         controls=controls if figure.active else (),
+        dice=dice,
     )
 
 
@@ -716,13 +795,17 @@ class Exchange:
         arc_note: Said when the arc could not be laid out for figures of
             their size; ``""`` otherwise.
         options: The engine's menu for the attacker against this target.
-        can_resolve: Whether the row offers Resolve: there is a blow to
-            price from where the figures stand, and the attacker is a
-            monster or a person, whose dice the server rolls.
-        table_note: Why a priced attack has no Resolve, in words: a party
-            member's player rolls theirs; a shot or a throw is rolled at the
-            table for now; a charge from a range is moved there first. Else
-            ``""``.
+        can_resolve: Whether the row offers Resolve, which rolls the blow
+            with the site's dice: there is a blow to price from where the
+            figures stand. For a party member as for a monster.
+        table_note: Why a priced attack has no Resolve, in words: a shot or
+            a throw is rolled at the table for now; a charge from a range is
+            moved there first. Else ``""``.
+        member_note: On a party member's row that can be resolved: that
+            either the site rolls it or their player's dice are typed in.
+        at_the_table: Whether the attacker is a party member, whose box for
+            dice thrown at the table is in plain view; a monster's is folded
+            away, since its dice are the site's unless the Game Master says.
         owed: The next die of the paired blow to be thrown at the table and
             stated, with the dice already stated taken as thrown; ``None``
             when the blow cannot be stated from here.
@@ -749,6 +832,8 @@ class Exchange:
     options: tuple[OptionReading, ...] = ()
     can_resolve: bool = False
     table_note: str = ""
+    member_note: str = ""
+    at_the_table: bool = False
     owed: Owed | None = None
     stated: tuple[int, ...] = ()
     stated_note: str = ""
@@ -1039,11 +1124,9 @@ def read_exchange(pairing: Pairing) -> Exchange:
             modifier=f"{pairing.modifier:+d}",
             rest=f"{forecast.bonus - position.bonus:+d}",
         )
-    rolled_here = pairing.attacker.member_id is None
+    at_the_table = pairing.attacker.member_id is not None
     table_note = ""
-    if line and not rolled_here:
-        table_note = said.member_note.format(name=attacker_name)
-    elif line and is_shot:
+    if line and is_shot:
         table_note = said.shot_note
     elif line and from_range:
         table_note = said.charge_note
@@ -1087,7 +1170,13 @@ def read_exchange(pairing: Pairing) -> Exchange:
         position_bonus=position.bonus if line else None,
         priced_arc=position.arc if line else "",
         options=options,
-        can_resolve=rolled_here and bool(line) and not (is_shot or from_range),
+        can_resolve=can_state,
+        member_note=(
+            said.member_note.format(name=attacker_name)
+            if can_state and at_the_table
+            else ""
+        ),
+        at_the_table=at_the_table,
         table_note=table_note,
     )
 
@@ -1149,7 +1238,10 @@ def combat_table(expedition: Expedition) -> CombatTable:
     )
     return CombatTable(
         turn=expedition.turn,
-        party=tuple(_card(seat_of(member=character)) for character in members),
+        party=tuple(
+            _card(seat_of(member=character), expedition.rolled_here)
+            for character in members
+        ),
         others=tuple(_card(seat_of(figure=figure)) for figure in figures),
         exchanges=tuple(
             read_exchange(pairing)

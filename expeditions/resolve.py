@@ -30,11 +30,12 @@ The Game Master's own modifier to an attack is added where the engine takes a
 situational one, in a runner that differs from the engine's in that alone
 (:class:`expeditions.table.TableRunner`).
 
-Whose dice: a monster's and a person's are thrown here, by the site's roller
-(:func:`act`). A party member's are thrown at the table, by their player,
-and the Game Master types what they showed, one roll at a time as the engine
-asks for them (:func:`state_die`); the roller is never asked, and the action
-is written, marked as stated, only when the engine asks for no more.
+Whose dice: the site's roller throws them (:func:`act`), for a monster, a
+person or a party member; or they were thrown at the table, by a player or
+by the Game Master, and he types what they showed, one roll at a time as the
+engine asks for them (:func:`state_die`). For a stated blow the roller is
+never asked, and the action is written, marked as stated, only when the
+engine asks for no more. A party member's row offers both.
 """
 
 from __future__ import annotations
@@ -42,6 +43,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from django.db.models import Q
 from tarmar_engine.state import BattleState, CombatantState
 
 from characters import services as character_services
@@ -416,12 +418,11 @@ def act(
     *,
     roller: Roller | None = None,
 ) -> ExpeditionEvent:
-    """Resolve one action of a pairing's attacker with the server's dice, or
-    one that needs none.
+    """Resolve one action of a pairing's attacker with the site's dice.
 
-    A monster's or a person's dice are thrown here. A party member's are
-    thrown at the table (:func:`state_die`), so for a member this takes only
-    an option that rolls nothing: a stance, a weapon picked up.
+    For a monster, a person or a party member alike. A member's blow may be
+    rolled here or thrown at the table and typed in (:func:`state_die`); the
+    Game Master chooses, blow by blow, by which he presses.
 
     Args:
         expedition_id: The expedition's primary key.
@@ -437,9 +438,8 @@ def act(
 
     Raises:
         Pairing.DoesNotExist: The expedition has no such pairing.
-        ExpeditionRefusal: The attacker is a party member and the option
-            rolls dice; dice stated at the table are held for the pairing;
-            or any refusal of :func:`_resolve`.
+        ExpeditionRefusal: Dice stated at the table are held for the
+            pairing; or any refusal of :func:`_resolve`.
     """
     refusals = words().refusals
     if letter is not None and not isinstance(letter, str):
@@ -447,21 +447,11 @@ def act(
     with locked(expedition_id, actor) as expedition:
         clear_departed(expedition, actor)
         pairing = _pairing(expedition, pairing_id)
-        at_the_table = pairing.attacker.member_id is not None
-        theirs_to_throw = ExpeditionRefusal(
-            refusals.member_rolls_at_the_table.format(name=seat_name(pairing.attacker))
-        )
-        if at_the_table and letter is None:
-            raise theirs_to_throw
         if pairing.stated:
             raise ExpeditionRefusal(refusals.dice_held)
-        # For a member no roller is at hand at all: an option that turns
-        # out to ask for a die is refused, not rolled.
-        dice = StatedDice() if at_the_table else KeptRolls(roller or Roller())
-        try:
-            return _resolve(expedition, actor, pairing, letter, dice)
-        except DieOwed:
-            raise theirs_to_throw from None
+        return _resolve(
+            expedition, actor, pairing, letter, KeptRolls(roller or Roller())
+        )
 
 
 def state_die(
@@ -534,8 +524,11 @@ def state_die(
 
 
 def resolve_all(expedition_id: int, actor: Any) -> list[ExpeditionEvent]:
-    """Resolve the paired attack of every monster and person, in the order
-    the pairings stand.
+    """Resolve the paired attack of everyone whose dice the site rolls, in
+    the order the pairings stand: every monster and person, and each party
+    member the Game Master has set to be rolled here
+    (:func:`expeditions.combat.set_rolled_here`). A member whose player
+    rolls is left for their player.
 
     Each is its own action and its own log line, resolved from the records
     as the one before it left them, so a figure felled by an earlier blow
@@ -548,9 +541,10 @@ def resolve_all(expedition_id: int, actor: Any) -> list[ExpeditionEvent]:
     with locked(expedition_id, actor) as expedition:
         clear_departed(expedition, actor)
         waiting = list(
-            expedition.pairings.filter(attacker__member__isnull=True).values_list(
-                "pk", flat=True
-            )
+            expedition.pairings.filter(
+                Q(attacker__member__isnull=True)
+                | Q(attacker__member_id__in=expedition.rolled_here)
+            ).values_list("pk", flat=True)
         )
     events = []
     for pairing_id in waiting:

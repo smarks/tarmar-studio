@@ -113,8 +113,11 @@ not_seated = "{name} cannot be seated: their character is unfinished or gone"
 stance_while_down = "{name} is out of the fight and takes no stance"
 # A stance asked for with neither "take it" nor "let it go".
 stance_taken_unknown = "Say whether the stance is taken or let go"
-# Resolve asked for a party member's own attack. {name}: the member.
-member_rolls_at_the_table = "{name}'s dice are thrown at the table, not here"
+# Whose dice roll for a fighter when every attack is resolved at once: asked
+# of a monster or a person, whose dice are always rolled here; and asked
+# with neither "here" nor "their player".
+rolled_here_members_only = "A monster's and a person's dice are always rolled here"
+rolled_here_unknown = "Say whether their dice are rolled here or by their player"
 # An action asked of a figure that is dead, unconscious or down for good.
 acts_while_down = "{name} is out of the fight and does nothing"
 # A stated total that is no whole number.
@@ -377,7 +380,7 @@ heading = "Combat"
 turn = "Turn {turn}"
 next_turn_button = "Next turn"
 # Until the dashboard resolves blows itself.
-no_dice_note = "A monster's and a person's dice are rolled here. A party member's are thrown at the table: type what each roll showed on their row."
+no_dice_note = "A monster's and a person's dice are rolled here. A party member's are either: Resolve rolls a blow here, or type what their player's dice showed on their row."
 party_heading = "The party"
 others_heading = "Everyone else"
 nobody = "Nobody here."
@@ -480,14 +483,24 @@ stance_unchanged = "Nothing to change: that is how they stand already"
 closed_left = "they are no longer at the table"
 # On a row whose attacker is a monster or a person: the server rolls.
 resolve_button = "Resolve"
-resolve_all_button = "Resolve every monster's attack"
+resolve_all_button = "Resolve every attack rolled here"
 # Beside an option the dashboard resolves. {letter}: the engine's letter.
 act_button = "Do {letter}"
 # Said after Resolve every monster's attack. {count}: how many were.
 resolved_all = "{count} resolved"
-resolved_none = "No monster has an attack to resolve"
+resolved_none = "Nobody whose dice are rolled here has an attack to resolve"
 # On a row whose attacker is a party member. {name}: the member.
-member_note = "{name}'s player rolls this at the table."
+member_note = "Resolve rolls it here. Or type what {name}'s player rolled, one roll at a time."
+# On a party member's card: whose dice roll for them when every attack is
+# resolved at once. The button says what a press changes it to; the chip
+# shows while the site rolls for them.
+rolled_here_button = "Roll their dice here"
+rolled_at_table_button = "Their player rolls"
+rolled_here_chip = "dice rolled here"
+# Said when it is changed, or was that way already. {name}: the member.
+rolled_here_said = "{name}'s attacks are rolled here when every attack is resolved"
+rolled_at_table_said = "{name}'s attacks are left for their player"
+rolled_unchanged = "Nothing to change for {name}"
 # Stating dice thrown at the table. The first on a monster's or a person's
 # row, where it is the Game Master's own dice in place of the server's.
 state_summary = "State dice rolled at the table"

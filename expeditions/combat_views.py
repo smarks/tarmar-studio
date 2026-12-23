@@ -61,6 +61,7 @@ STANCE = "stance"
 TAKEN = "taken"
 LETTER = "letter"
 TOTAL = "total"
+ROLLED_HERE = "rolled_here"
 HELD = "held"
 TURN = "turn"
 SEQUENCE = "sequence"
@@ -136,20 +137,45 @@ def stance(request: HttpRequest, pk: int) -> HttpResponseBase:
     # The form sends one of two words; a caller may send true or false.
     # Anything else is passed on as it came, for the service to refuse: read
     # as "not taken", it would let a stance go.
-    given = data.get(TAKEN)
-    taken = (
-        {TAKES: True, LETS_GO: False}.get(given, given)
-        if isinstance(given, str)
-        else given
-    )
     event = combat.set_stance(
-        pk, request.user, data.get(FIGHTER), data.get(STANCE), taken
+        pk,
+        request.user,
+        data.get(FIGHTER),
+        data.get(STANCE),
+        _yes_or_no(data.get(TAKEN)),
     )
     if event is None:
         return said_answer(
             request, pk, words().combat_panel.stance_unchanged, ARRANGED_PANELS
         )
     return panels_answer(request, pk, event, HAPPENED_PANELS)
+
+
+def _yes_or_no(given: object) -> object:
+    """The form's own yes or no as true or false; a caller may send either
+    plainly. Anything else as it came, for the service to refuse."""
+    if isinstance(given, str):
+        return {TAKES: True, LETS_GO: False}.get(given, given)
+    return given
+
+
+@game_master_endpoint
+def rolled_here(request: HttpRequest, pk: int) -> HttpResponseBase:
+    """Say whether the site rolls a member's (``fighter``) dice when every
+    attack is resolved at once (``rolled_here``), or their player does."""
+    data, error = _parse_json_body(request)
+    if error:
+        return error
+    wanted = _yes_or_no(data.get(ROLLED_HERE))
+    name, changed = combat.set_rolled_here(pk, request.user, data.get(FIGHTER), wanted)
+    said = words().combat_panel
+    if not changed:
+        sentence = said.rolled_unchanged
+    elif wanted:
+        sentence = said.rolled_here_said
+    else:
+        sentence = said.rolled_at_table_said
+    return said_answer(request, pk, sentence.format(name=name), ARRANGED_PANELS)
 
 
 @game_master_endpoint

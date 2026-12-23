@@ -141,22 +141,31 @@ print("COMBAT_RECORD " + json.dumps({
  *   allMiss: every monster's pairing, played in order off one roller as
  *     "Resolve every monster's attack" plays them, misses with no fumble.
  * @param {string} dashboard - the dashboard's path
+ * @param {'monsters'|'members'|'rolled-here'} [whose] - whose pairings are
+ *   played: every monster's and person's (as before a member is set to be
+ *   rolled here), the party members' own, or everyone "resolve every attack"
+ *   takes in
  * @returns {{hit: number, miss: number, allMiss: number}}
  */
-function seedsFor(dashboard) {
+function seedsFor(dashboard, whose = 'monsters') {
     const id = Number(dashboard.match(/(\d+)\/$/)[1]);
+    const played = {
+        monsters: 'Q(attacker__member__isnull=True)',
+        members: 'Q(attacker__member__isnull=False)',
+        'rolled-here': 'Q(attacker__member__isnull=True) | Q(attacker__member_id__in=expedition.rolled_here)',
+    }[whose];
     return readDjangoJson(`
 import json
 from tarmar_engine.engine import TurnRunner
 from battle.profiles import tarmar_engine_profile
+from django.db.models import Q
 from common.rolling import Roller
 from expeditions.combat import ATTACKER_ID, TARGET_ID, lay_pairing, menu_for, paired_attack
 from expeditions.models import Expedition
 from expeditions.seating import seated
 
-pairings = list(
-    Expedition.objects.get(pk=${id}).pairings.filter(attacker__member__isnull=True).order_by("pk")
-)
+expedition = Expedition.objects.get(pk=${id})
+pairings = list(expedition.pairings.filter(${played}).order_by("pk"))
 
 def played(pairing, roller, rolls):
     """The attack's d20, what the blow took and how many rolls it made."""
@@ -489,8 +498,10 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         const beasts = rows.first();
         const members = rows.nth(1);
         await expect(beasts.locator('form[action$="/resolve/"]').first()).toBeVisible();
-        await expect(members.locator('form[action$="/resolve/"]:not(.expedition-option-act)')).toHaveCount(0);
-        await expect(members.locator('.expedition-exchange-table-note')).toBeVisible();
+        // The member's own row, the other way round, has Resolve too, and
+        // says the player's dice may be typed in its place.
+        await expect(members.locator('form[action$="/resolve/"]:not(.expedition-option-act)')).toHaveCount(1);
+        await expect(members.locator('.expedition-exchange-member-note')).toBeVisible();
 
         let record = onTheRecord(dashboard);
         const whole = record.members[0].fatigue_maximum;
@@ -548,6 +559,60 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         await page.reload();
         await expect(page.locator('[data-expedition-panel="party"] .expedition-member', { hasText: member })
             .locator('.expedition-pool-fatigue .expedition-pool-figure')).toHaveText(`${record.members[0].fatigue}/${whole}`);
+    });
+
+    test('a member\'s blow is rolled here when asked, and "resolve every attack" takes in a member set to it', async ({ page }) => {
+        test.setTimeout(180000);
+        const { dashboard, member } = await aTable(page, 'E2E Member Rolls');
+        const combat = page.locator(COMBAT);
+        await memberButton(page, member).click();
+        await untilAnswered(page, EXPEDITION_POSTS.pair, () => beastButtons(page).first().click());
+        await beastButtons(page).nth(1).click();
+        await untilAnswered(page, EXPEDITION_POSTS.pair, () => memberButton(page, member).click());
+        const mine = combat.locator(EXCHANGE).first();
+        const resolveAddress = '**/combat/pairings/*/resolve/';
+
+        // Resolve on the member's own row: the site's dice, a hit, and the
+        // beast is hurt. Nothing was stated.
+        let seeds = seedsFor(dashboard, 'members');
+        expect(seeds.hit).toBeDefined();
+        await pinDice(page, resolveAddress, seeds.hit);
+        await untilAnswered(page, EXPEDITION_POSTS.resolve, () => (
+            mine.locator('form[action$="/resolve/"]:not(.expedition-option-act) button').click()
+        ));
+        let record = onTheRecord(dashboard);
+        expect(record.figures[0].fatigue_damage + record.figures[0].body_damage).toBeGreaterThan(0);
+        expect(record.newest_action_rolls.every((roll) => !roll.stated)).toBe(true);
+        expect(record.kinds.filter((kind) => kind === 'action')).toHaveLength(1);
+
+        // Every attack at once leaves the member for their player: the
+        // second beast's alone is resolved.
+        seeds = seedsFor(dashboard, 'rolled-here');
+        await pinDice(page, '**/combat/resolve-all/', seeds.allMiss);
+        await untilAnswered(page, EXPEDITION_POSTS.resolveAll, () => page.click('#expedition-resolve-all'));
+        expect(onTheRecord(dashboard).kinds.filter((kind) => kind === 'action')).toHaveLength(2);
+
+        // Set to be rolled here on their card: the card says so, and every
+        // attack at once now takes theirs in with the beast's.
+        const card = combat.locator('[data-combat-side="party"] [data-fighter]').first();
+        await untilAnswered(page, EXPEDITION_POSTS.rolledHere, () => (
+            card.locator('form[action$="/rolled-here/"] button').click()
+        ));
+        await expect(card.locator('.expedition-chip-dice')).toBeVisible();
+        await page.unroute('**/combat/resolve-all/');
+        seeds = seedsFor(dashboard, 'rolled-here');
+        expect(seeds.allMiss).toBeDefined();
+        await pinDice(page, '**/combat/resolve-all/', seeds.allMiss);
+        await untilAnswered(page, EXPEDITION_POSTS.resolveAll, () => page.click('#expedition-resolve-all'));
+        record = onTheRecord(dashboard);
+        expect(record.kinds.filter((kind) => kind === 'action')).toHaveLength(4);
+        // It outlasts a reload, and a second press hands them back to their player.
+        await page.reload();
+        await expect(card.locator('.expedition-chip-dice')).toBeVisible();
+        await untilAnswered(page, EXPEDITION_POSTS.rolledHere, () => (
+            card.locator('form[action$="/rolled-here/"] button').click()
+        ));
+        await expect(card.locator('.expedition-chip-dice')).toHaveCount(0);
     });
 
     test('Undo asks first before it takes back figures it stood, and is one press for any other line', async ({ page }) => {
@@ -627,10 +692,10 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         const beastCard = combat.locator('[data-combat-side="others"] [data-fighter]').first();
         const whole = await beastCard.innerText();
 
-        // The row asks for the attack's d20. A member's row has no Resolve.
+        // The row asks for the attack's d20, beside its Resolve.
         await expect(box).toHaveAttribute('data-owed-purpose', 'attack');
         await expect(box).toHaveAttribute('data-owed-dice', '1d20');
-        await expect(row.locator('form[action$="/resolve/"]:not(.expedition-option-act)')).toHaveCount(0);
+        await expect(row.locator('form[action$="/resolve/"]:not(.expedition-option-act)')).toHaveCount(1);
         const face = onTheRecord(dashboard).exchanges[0].face;
         expect(face).toBeLessThan(20);
 

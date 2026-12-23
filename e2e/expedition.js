@@ -43,6 +43,7 @@ const EXPEDITION_POSTS = {
     state: /\/combat\/pairings\/\d+\/state\/$/,
     startOver: /\/combat\/pairings\/\d+\/start-over\/$/,
     resolveAll: '/combat/resolve-all/',
+    rolledHere: '/combat/rolled-here/',
     endCombat: '/combat/end/',
     undo: /\/expeditions\/\d+\/undo\/$/,
     figureRemove: /\/figures\/\d+\/remove\/$/,

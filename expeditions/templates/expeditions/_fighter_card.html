@@ -6,7 +6,9 @@ hand, how they are and the stances they hold. One whose character is
 unfinished or gone is a name and a line saying so, and is not paired.
 
 Its stance buttons are the card's own controls (StanceControl): each says
-which stance it is and whether a press takes it or lets it go.
+which stance it is and whether a press takes it or lets it go. A party
+member's card has one more (DiceControl): whose dice roll for them when every
+attack is resolved at once.
 
 Takes card, expedition, can_change, refusal_words, combat_words, party_words
 and words.
@@ -23,6 +25,7 @@ and words.
     <span class="expedition-fighter-weapon">{% filled party_words.in_hand weapon=card.figure.weapon.name %}</span>
     {% if card.state %}<span class="expedition-fighter-state">{{ card.state }}</span>{% endif %}
     {% for chip in card.chips %}<span class="expedition-chip">{{ chip }}</span>{% endfor %}
+    {% if card.dice.chip %}<span class="expedition-chip expedition-chip-dice">{{ card.dice.chip }}</span>{% endif %}
     {% if can_change and card.controls %}
     <div class="expedition-stances">
         {% for control in card.controls %}
@@ -31,6 +34,15 @@ and words.
             <button type="submit" class="button secondary" data-focus-key="{{ control.stance }}-{{ card.ref }}">{{ control.label }}</button>
         </form>
         {% endfor %}
+    </div>
+    {% endif %}
+    {% if can_change and card.dice %}
+    {# A party member's own: whose dice roll when every attack is resolved at once. Their row offers both ways for one blow whatever this says. #}
+    <div class="expedition-stances">
+        <form method="post" action="{% url 'expeditions:rolled_here' expedition.pk %}" data-expedition-action>
+            <input type="hidden" name="fighter" value="{{ card.ref }}"><input type="hidden" name="rolled_here" value="{{ card.dice.sets|yesno:'1,0' }}">
+            <button type="submit" class="button secondary" data-focus-key="dice-{{ card.ref }}">{{ card.dice.label }}</button>
+        </form>
     </div>
     {% endif %}
     {% else %}

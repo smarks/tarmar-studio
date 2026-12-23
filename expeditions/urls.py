@@ -7,6 +7,7 @@ from .combat_views import (
     pairing_facts,
     resolve_all,
     resolve_pairing,
+    rolled_here,
     stance,
     start_over,
     state_die,
@@ -187,6 +188,7 @@ urlpatterns = [
     path("<int:pk>/combat/end/", end_combat, name="end_combat"),
     path("<int:pk>/undo/", undo, name="undo"),
     path("<int:pk>/combat/stance/", stance, name="stance"),
+    path("<int:pk>/combat/rolled-here/", rolled_here, name="rolled_here"),
     path("<int:pk>/combat/next-turn/", next_turn, name="next_turn"),
     path(
         "<int:pk>/sheet/<int:character_id>/",
