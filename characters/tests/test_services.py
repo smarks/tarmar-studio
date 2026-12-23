@@ -536,6 +536,49 @@ class SoftDeleteTest(BaseTestCase):
             self.post_json(reverse("characters:bulk_delete"), {"ids": ["nobody"]})
         deleted.assert_not_called()
 
+    def test_a_restore_clears_the_flag_and_the_time_and_nothing_else(self):
+        services.soft_delete(self.character)
+        stale = Character.objects.get(pk=self.character.pk)
+        Character.objects.filter(pk=self.character.pk).update(name="Renamed Since")
+        services.restore_deleted(stale)
+        stored = Character.objects.get(pk=self.character.pk)
+        self.assertFalse(stored.is_deleted)
+        self.assertIsNone(stored.deleted_at)
+        self.assertEqual(stored.name, "Renamed Since")
+
+    def test_the_queryset_restore_brings_back_every_row_named_in_one_update(self):
+        other = create_character(self.owner, name="Soft Delete Finch")
+        left = create_character(self.owner, name="Soft Delete Left")
+        services.soft_delete_all(
+            Character.objects.filter(pk__in=[self.character.pk, other.pk, left.pk])
+        )
+        with self.assertNumQueries(1):
+            written = services.restore_deleted_all(
+                Character.objects.filter(pk__in=[self.character.pk, other.pk])
+            )
+        self.assertEqual(written, 2)
+        for pk in (self.character.pk, other.pk):
+            stored = Character.objects.get(pk=pk)
+            self.assertFalse(stored.is_deleted)
+            self.assertIsNone(stored.deleted_at)
+        self.assertTrue(Character.objects.get(pk=left.pk).is_deleted)
+
+    def test_the_sheet_s_restore_goes_through_it(self):
+        services.soft_delete(self.character)
+        self.login_as(self.owner)
+        with patch.object(
+            services, "restore_deleted", wraps=services.restore_deleted
+        ) as restored:
+            response = self.client.post(
+                reverse("characters:restore", args=[self.character.pk])
+            )
+        self.assertEqual(response.status_code, 200)
+        (call,) = restored.call_args_list
+        self.assertEqual(call.args[0].pk, self.character.pk)
+        stored = Character.objects.get(pk=self.character.pk)
+        self.assertFalse(stored.is_deleted)
+        self.assertIsNone(stored.deleted_at)
+
     def test_the_sheet_s_delete_goes_through_it(self):
         self.login_as(self.owner)
         with patch.object(

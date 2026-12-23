@@ -8,6 +8,7 @@ hold each to the shape the reader needs without quoting a row.
 """
 
 import tempfile
+from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
 from unittest import mock
@@ -36,6 +37,7 @@ from expeditions.groups import (
     STRENGTH_COLUMNS,
     STRENGTH_ROLL_PURPOSE,
     GroupComposition,
+    GroupTables,
     StatBlockPointer,
     catalog_pointers,
     compose_group,
@@ -66,7 +68,7 @@ A section with no dice table is not a group either.
 | d4  | Patrol: strength | Led by         | Leader fights as | Each other head rolls on |
 | --- | ---------------- | -------------- | ---------------- | ------------------------ |
 | 1   | Thin             | Tired corporal | soldier          | Patrol: thin             |
-| 2−3 | Usual            | Sergeant       | sergeant         | Patrol: usual            |
+| 2−3 | Usual            | Drillmaster    | sergeant         | Patrol: usual            |
 | 4   | Reinforced       | Officer        | captain          | Patrol: usual            |
 
 | d6  | Patrol: thin | Fights as |
@@ -78,7 +80,7 @@ A section with no dice table is not a group either.
 | --- | ------------- | ---------- |
 | 1−3 | Trooper       | soldier    |
 | 4−5 | Bowman        | archer     |
-| 6   | Chaplain      | priest     |
+| 6   | Almoner       | priest     |
 
 ## Mummers
 
@@ -91,6 +93,23 @@ A section with no dice table is not a group either.
 | 1   | Tumbler         | brawler   |
 | 2   | Fencer          | duelist   |
 """
+
+
+def roles_of(groups: Mapping[str, GroupTables]) -> set[str]:
+    """Every strength, leader and role a page's groups name, in lower case.
+
+    These are the words that are a page's own. Its stand-in cells are not:
+    they are the site's public callings and the bestiary's names.
+    """
+    roles: set[str] = set()
+    for group in groups.values():
+        for face in range(1, group.strength.die_sides + 1):
+            cells = dict(group.strength.cells_for_face(face))
+            roles.add(cells[group.strength.title])
+            roles.add(cells[LED_BY])
+        for mix in group.mixes.values():
+            roles.update(mix.rows)
+    return {role.lower() for role in roles}
 
 
 class ScriptedRoller(Roller):
@@ -236,8 +255,8 @@ class WrongPageTest(GroupsTestCase):
             ("Mummers", "Patrol: usual"),
         ),
         "a role that stands in for nothing": (
-            broken("| Chaplain      | priest     |", "| Chaplain      | chaplain   |"),
-            ("Border patrol", "Patrol: usual", "chaplain", "face 6"),
+            broken("| Almoner       | priest     |", "| Almoner       | almoner    |"),
+            ("Border patrol", "Patrol: usual", "almoner", "face 6"),
         ),
         "a leader that stands in for nothing": (
             broken(
@@ -336,7 +355,8 @@ class ComposeTest(GroupsTestCase):
         usual = self.compose("Border patrol", 3, 3, 1, 4)
         self.assertEqual(usual.strength, "Usual")
         self.assertEqual(
-            [member.role for member in usual.members], ["Sergeant", "Trooper", "Bowman"]
+            [member.role for member in usual.members],
+            ["Drillmaster", "Trooper", "Bowman"],
         )
         # Another strength, the same mix table, another leader.
         reinforced = self.compose("Border patrol", 3, 4, 1, 4)
@@ -596,6 +616,30 @@ class LoadedCanonPageGuardTests(PageGuard, BaseTestCase):
         else:
             expected = list(DEFAULT_CANON_SECTIONS)
         self.assertEqual(sorted(load_groups()), sorted(expected))
+
+    def test_no_test_page_borrows_a_role_of_its(self):
+        """The pages the tests invent are in a public repository, and the
+        loaded canon's page may not be: a role in both would publish a word
+        of it. The failure says how many are shared and never which, since
+        a test run's output is public too. The default canon's own page is
+        public, and is not held."""
+        if GM_TOOLS_DIR.is_relative_to(DEFAULT_CANON_DIR):
+            self.skipTest("the default canon's page is public")
+        from .test_people import PAGE as PEOPLE_PAGE
+
+        canon_roles = roles_of(self.published())
+        # Both test pages name the test factory's wolf among their roles.
+        if not catalog_queryset().filter(slug=make_beast(save=False).slug).exists():
+            make_beast()
+        catalog = catalog_pointers()
+        for where, text in (("test_groups", PAGE), ("test_people", PEOPLE_PAGE)):
+            with self.subTest(page=where):
+                invented = roles_of(parse_groups(text, catalog))
+                self.assertEqual(
+                    len(invented & canon_roles),
+                    0,
+                    "a role of this test page is also a role of the loaded canon's",
+                )
 
     def test_no_word_of_it_is_one_the_canon_seals(self):
         """A role that is one of the canon's forbidden terms would make the

@@ -78,6 +78,8 @@ each disclosure too (data-expedition-details), as on a member's card.
         <details class="expedition-control expedition-refine" data-expedition-details="figure-refine-{{ figure.pk }}">
             <summary data-focus-key="figure-refine-{{ figure.pk }}">{{ monsters_words.refine_summary }}</summary>
             <form method="post" action="{% url 'expeditions:figure_refine' expedition.pk figure.pk %}" class="expedition-control-form expedition-refine-form" data-expedition-action>
+                {# Which block this form was drawn from: a save from a card that no longer shows the record is refused. #}
+                <input type="hidden" name="was" value="{{ card.block_mark }}">
                 <div class="expedition-refine-numbers">
                     {% for box in card.numbers %}
                     <label>{{ box.label }}

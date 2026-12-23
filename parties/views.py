@@ -26,7 +26,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 from django.views.generic import CreateView, DetailView, ListView
 
-from characters.models import characters_visible_to
+from characters.models import Character, characters_visible_to
 from common.breadcrumbs import BreadcrumbMixin, step, trail
 from common.decorators import internal_errors_logged
 from common.helpers import parse_json_text
@@ -39,11 +39,11 @@ from .forms import PartyForm
 from .models import (
     Party,
     PartyMembership,
-    addable_characters,
     can_manage_party,
     can_remove_membership,
     listed_parties,
     manageable_parties,
+    seat_character,
 )
 from .pickers import addable_picker
 from .refusal_words import refusal_words
@@ -239,13 +239,10 @@ def party_add_member(request, pk):
             ),
             status=400,
         )
-    character = get_object_or_404(addable_characters(request.user), pk=character_id)
-    # get_or_create rather than create: it absorbs the duplicate-post race
-    # atomically (its internal savepoint keeps an IntegrityError from
-    # poisoning the surrounding transaction).
-    _, created = PartyMembership.objects.get_or_create(
-        party=party, character=character, defaults={"added_by": request.user}
-    )
+    try:
+        character, created = seat_character(party, character_id, by=request.user)
+    except Character.DoesNotExist:
+        raise Http404 from None
     if not created:
         return render(
             request,

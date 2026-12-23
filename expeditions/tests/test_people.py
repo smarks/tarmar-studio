@@ -10,11 +10,15 @@ from pathlib import Path
 from unittest import mock
 
 from django.db import IntegrityError, transaction
+from django.utils import timezone
 from django.utils.html import escape
 
+from battle.generation import generate_character
+from battle.models import Battle, BattleCombatant
 from characters import services as character_services
 from characters.constants import CHARACTER_ATTRIBUTE_FIELDS
 from characters.models import Character
+from characters.weapon_skill import weapon_skill_name
 from common.rolling import Roller, pinned_dice, roll_payload
 from common.test_helpers import main_of, make_beast
 from encounters.generation import TERRAINS, generate_encounter
@@ -22,6 +26,7 @@ from expeditions import encounters, groups, services
 from expeditions.encounter_views import figure_card_name
 from expeditions.encounters import (
     PAYLOAD_CHARACTER_RETIRED,
+    PAYLOAD_CHARACTERS_RETIRED,
     PAYLOAD_ENCOUNTER,
     PAYLOAD_ROLLS,
     encounter_groups,
@@ -51,7 +56,7 @@ PAGE = f"""# Encounter Groups
 | d4  | Band: strength | Led by    | Leader fights as | Each other head rolls on |
 | --- | -------------- | --------- | ---------------- | ------------------------ |
 | 1−2 | Ragged         | Loudmouth | thug             | Band: ragged             |
-| 3−4 | Drilled        | Sergeant  | sergeant         | Band: drilled            |
+| 3−4 | Drilled        | Drillmaster | sergeant       | Band: drilled            |
 
 | d4  | Band: ragged | Fights as |
 | --- | ------------ | --------- |
@@ -65,6 +70,21 @@ PAGE = f"""# Encounter Groups
 | 3   | Bowman        | archer    |
 | 4   | War dog       | Test Wolf |
 """
+
+
+def weapon_skill_points(character: Character) -> int | None:
+    """The points a generated fighter holds in the skill of the weapon they
+    were dealt; None for one dealt no weapon."""
+    weapons = [item["item_id"] for item in character.equipment or []]
+    if not weapons:
+        return None
+    return (character.skills or {}).get(weapon_skill_name(weapons[0]))
+
+
+def as_the_generator_builds(archetype: str, index: int) -> Character:
+    """The ``index``-th fighter of an archetype as the battle app's generator
+    builds one, unsaved: what the dashboard's people are held to."""
+    return generate_character(None, "x", index, archetypes=(archetype,)).character
 
 
 def the_split_row(rolled):
@@ -144,6 +164,48 @@ class RolledBandTest(PeopleTestCase):
         self.assertGreaterEqual(
             len(after_the_band), len(people) * len(CHARACTER_ATTRIBUTE_FIELDS)
         )
+
+    def test_its_people_are_the_game_master_s_who_rolled_not_who_started_it(self):
+        """Two Game Masters may run one table: a person generated belongs to
+        the one who rolled, whose list of characters they then appear in."""
+        other_game_master = self.create_dm(username="second-gm")
+        with pinned_dice(self.seed):
+            event = encounters.roll_encounter(
+                self.expedition.pk, other_game_master, self.terrain
+            )
+        encounter = Encounter.objects.get(pk=event.payload[PAYLOAD_ENCOUNTER])
+        people = self.people(encounter)
+        self.assertTrue(people)
+        self.assertEqual(self.expedition.created_by, self.game_master)
+        for figure in people:
+            assert figure.character is not None
+            self.assertEqual(figure.character.user, other_game_master)
+
+    def test_heads_of_one_archetype_are_each_trained_as_the_next_of_their_kind(self):
+        """The board's generator varies the weapon skill by which of their
+        archetype a fighter is; the dashboard counts per archetype, so two
+        of a kind in one band are not twins."""
+        _event, encounter, _rolled, expected = self.roll()
+        seen: dict[str, int] = {}
+        compared = 0
+        for figure, member in zip(
+            encounter.figures.all(), expected.members, strict=True
+        ):
+            archetype = member.fights_as.archetype
+            if archetype is None:
+                continue
+            index = seen.get(archetype, 0)
+            seen[archetype] = index + 1
+            character = figure.character
+            assert character is not None
+            with self.subTest(figure=figure.display_name, index=index):
+                self.assertEqual(
+                    weapon_skill_points(character),
+                    weapon_skill_points(as_the_generator_builds(archetype, index)),
+                )
+            compared += 1
+        self.assertGreaterEqual(max(seen.values()), 2)
+        self.assertGreaterEqual(compared, 2)
 
     def test_each_head_has_a_name_of_its_own_by_its_role(self):
         _event, encounter, _rolled, expected = self.roll()
@@ -368,11 +430,195 @@ class PersonFigureTest(PeopleTestCase):
         )
         self.assertNotIn(PAYLOAD_CHARACTER_RETIRED, event.payload)
 
-    def test_clearing_the_encounter_leaves_its_people_s_characters(self):
+    def test_a_character_seated_in_a_battle_is_left_alone(self):
+        battle = Battle.objects.create(name="A fight elsewhere", seed=1)
+        BattleCombatant.objects.create(battle=battle, character=self.character())
+        event = encounters.remove_figure(
+            self.expedition.pk, self.game_master, self.person.pk
+        )
+        self.assertIs(event.payload[PAYLOAD_CHARACTER_RETIRED], False)
+        self.assertFalse(self.character().is_deleted)
+
+    def other_dashboard_s_figure(self) -> ExpeditionFigure:
+        """The same character standing as a figure on another expedition."""
+        other = services.create_expedition(self.game_master, "Elsewhere", self.party)
+        encounter = Encounter.objects.create(
+            expedition=other, entry_name="Met again", stood_figures=True
+        )
+        return ExpeditionFigure.objects.create(
+            expedition=other,
+            encounter=encounter,
+            character=self.character(),
+            species=self.person.species,
+            display_name="Met again",
+        )
+
+    def test_a_character_standing_on_another_dashboard_is_left_alone(self):
+        self.other_dashboard_s_figure()
+        event = encounters.remove_figure(
+            self.expedition.pk, self.game_master, self.person.pk
+        )
+        self.assertIs(event.payload[PAYLOAD_CHARACTER_RETIRED], False)
+        self.assertFalse(self.character().is_deleted)
+
+    def test_a_figure_of_an_encounter_cleared_elsewhere_holds_nobody(self):
+        """Only a figure still standing counts as the character being in
+        use: a cleared encounter keeps its figures' rows as a record."""
+        elsewhere = self.other_dashboard_s_figure()
+        Encounter.objects.filter(pk=elsewhere.encounter_id).update(
+            cleared_at=timezone.now()
+        )
+        event = encounters.remove_figure(
+            self.expedition.pk, self.game_master, self.person.pk
+        )
+        self.assertIs(event.payload[PAYLOAD_CHARACTER_RETIRED], True)
+        self.assertTrue(self.character().is_deleted)
+
+    def test_clearing_the_encounter_retires_its_people_as_removing_them_does(self):
+        people = self.people(self.encounter)
+        self.assertGreaterEqual(len(people), 2)
+        played, *untouched = people
+        Character.objects.filter(pk=played.character_id).update(is_played=True)
+
+        event = encounters.clear_encounter(
+            self.expedition.pk, self.game_master, self.encounter.pk
+        )
+
+        retired = [figure.character_id for figure in untouched]
+        self.assertEqual(
+            sorted(event.payload[PAYLOAD_CHARACTERS_RETIRED]), sorted(retired)
+        )
+        self.assertEqual(
+            set(
+                Character.objects.filter(
+                    pk__in=[figure.character_id for figure in people], is_deleted=True
+                ).values_list("pk", flat=True)
+            ),
+            set(retired),
+        )
+        # The one somebody took up stays, and so does every figure's row.
+        self.assertFalse(Character.objects.get(pk=played.character_id).is_deleted)
+        self.assertEqual(
+            self.encounter.figures.count(),
+            len(people) + sum(f.is_monster for f in self.encounter.figures.all()),
+        )
+
+    def test_clearing_an_encounter_of_monsters_retires_nobody(self):
+        (wolf,) = self.stand()
+        event = encounters.clear_encounter(
+            self.expedition.pk, self.game_master, wolf.encounter_id
+        )
+        self.assertEqual(event.payload[PAYLOAD_CHARACTERS_RETIRED], [])
+        self.assertFalse(self.character().is_deleted)
+
+    def test_the_question_before_clearing_says_what_happens_to_its_people(self):
+        (wolf,) = self.stand()
+        page = self.page()
+        said = words().monsters_panel
+        self.assertIn(
+            escape(said.clear_confirm_people.format(entry=self.encounter.entry_name)),
+            page,
+        )
+        self.assertIn(escape(said.clear_confirm.format(entry=wolf.species)), page)
+        self.assertIn(
+            escape(said.remove_person_confirm.format(name=self.person.display_name)),
+            page,
+        )
+
+    def test_deleting_the_expedition_retires_its_people_and_restoring_brings_them_back(
+        self,
+    ):
+        people = self.people(self.encounter)
+        played, *untouched = people
+        Character.objects.filter(pk=played.character_id).update(is_played=True)
+        retired = sorted(figure.character_id for figure in untouched)
+
+        services.delete_expedition(self.expedition.pk, self.game_master)
+
+        self.expedition.refresh_from_db()
+        self.assertEqual(self.expedition.characters_deleted_with_it, retired)
+        for figure in untouched:
+            character = Character.objects.get(pk=figure.character_id)
+            self.assertTrue(character.is_deleted)
+            self.assertIsNotNone(character.deleted_at)
+        self.assertFalse(Character.objects.get(pk=played.character_id).is_deleted)
+
+        services.restore_expedition(self.expedition.pk, self.game_master)
+
+        self.expedition.refresh_from_db()
+        self.assertIsNone(self.expedition.characters_deleted_with_it)
+        for figure in people:
+            character = Character.objects.get(pk=figure.character_id)
+            self.assertFalse(character.is_deleted)
+            self.assertIsNone(character.deleted_at)
+        # Their cards are whole again.
+        self.assertTrue(
+            all(
+                card.person is not None and card.person.shown
+                for card in self.cards_of_people()
+            )
+        )
+
+    def test_a_restore_brings_back_only_what_its_own_delete_took(self):
+        """A character deleted before the expedition was, on its sheet or by
+        a figure's removal, was not this delete's to take or to give back."""
+        mine, *_others = self.people(self.encounter)
+        Character.objects.filter(pk=mine.character_id).update(
+            is_deleted=True, deleted_at=timezone.now()
+        )
+        services.delete_expedition(self.expedition.pk, self.game_master)
+        self.expedition.refresh_from_db()
+        self.assertNotIn(mine.character_id, self.expedition.characters_deleted_with_it)
+        services.restore_expedition(self.expedition.pk, self.game_master)
+        self.assertTrue(Character.objects.get(pk=mine.character_id).is_deleted)
+
+    def test_people_of_a_cleared_encounter_are_not_the_delete_s_to_take(self):
+        played, *_others = self.people(self.encounter)
+        Character.objects.filter(pk=played.character_id).update(is_played=True)
+        encounters.clear_encounter(
+            self.expedition.pk, self.game_master, self.encounter.pk
+        )
+        Character.objects.filter(pk=played.character_id).update(is_played=False)
+        services.delete_expedition(self.expedition.pk, self.game_master)
+        self.expedition.refresh_from_db()
+        self.assertEqual(self.expedition.characters_deleted_with_it, [])
+        self.assertFalse(Character.objects.get(pk=played.character_id).is_deleted)
+
+    def test_ending_the_expedition_leaves_its_people_s_characters(self):
+        services.end_expedition(self.expedition.pk, self.game_master)
+        self.assertFalse(self.character().is_deleted)
+
+    def cards_of_people(self):
+        (group,) = encounter_groups(self.expedition)
+        return [card for card in group.cards if card.person is not None]
+
+    def test_a_sheet_is_a_404_for_a_figure_that_does_not_stand_here(self):
+        other = services.create_expedition(self.game_master, "Elsewhere", self.party)
+        self.assertEqual(
+            self.client.get(
+                self.url("figure_sheet", self.person.pk, expedition=other)
+            ).status_code,
+            404,
+        )
+        self.assertEqual(
+            self.client.get(self.url("figure_sheet", self.person.pk)).status_code, 200
+        )
+        # Cleared, with the character somebody has taken up still there: the
+        # figure no longer stands, so its address has no sheet.
+        Character.objects.filter(pk=self.person.character_id).update(is_played=True)
         encounters.clear_encounter(
             self.expedition.pk, self.game_master, self.encounter.pk
         )
         self.assertFalse(self.character().is_deleted)
+        self.assertEqual(
+            self.client.get(self.url("figure_sheet", self.person.pk)).status_code, 404
+        )
+
+    def test_a_sheet_is_a_404_for_a_person_whose_character_was_deleted(self):
+        Character.objects.filter(pk=self.person.character_id).update(is_deleted=True)
+        self.assertEqual(
+            self.client.get(self.url("figure_sheet", self.person.pk)).status_code, 404
+        )
 
     def test_a_person_whose_character_was_deleted_is_a_name_and_a_remove(self):
         Character.objects.filter(pk=self.person.character_id).update(is_deleted=True)

@@ -38,6 +38,7 @@ from .figures import (
     FATIGUE_POOL,
     NUMBER_LEASTS,
     SPECIAL_ABILITIES,
+    block_mark,
     validate_stats,
 )
 from .models import KIND_FIGURE_REFINED, ExpeditionEvent
@@ -66,9 +67,17 @@ NUMBER_MAXIMUM: int = BaseDatabaseOperations.integer_field_ranges[
     Beast._meta.get_field(FATIGUE_POOL).get_internal_type()
 ][1]
 
+#: The form's field that says which block it was drawn from
+#: (:func:`expeditions.figures.block_mark`).
+WAS = "was"
+
 #: What the form calls an attack's fields: ``attack_<place>_<key>``, the
-#: places counted from 1 in the order the card lists the attacks.
-_ATTACK_FIELD = re.compile(rf"^attack_(\d+)_({'|'.join(ATTACK_FIELDS)})$")
+#: places counted from 1 in the order the card lists the attacks. A place is
+#: one or two ASCII digits and nothing else: a body's key is whatever its
+#: sender wrote, and a run of digits without end is no number ``int`` will
+#: read, nor is a digit of another script a place the form ever drew. A key
+#: of any other shape is no field of the form, and is passed over.
+_ATTACK_FIELD = re.compile(rf"^attack_([0-9]{{1,2}})_({'|'.join(ATTACK_FIELDS)})$")
 
 
 @dataclass(frozen=True)
@@ -112,10 +121,23 @@ def attack_field(place: int, key: str) -> str:
     return f"attack_{place}_{key}"
 
 
-def _text(value: object) -> str:
-    """A form's value as text, its line breaks one way and its ends trimmed;
-    anything that is not text is none given."""
-    return one_line_breaks(value).strip() if isinstance(value, str) else ""
+def _text(value: str) -> str:
+    """A text as a box of the form gives it back: its line breaks one way
+    and its ends trimmed."""
+    return one_line_breaks(value).strip()
+
+
+def _given_text(value: object) -> str:
+    """A text box's value off the form (:func:`_text`).
+
+    Raises:
+        ExpeditionRefusal: It is not text. Read as nothing typed, it would
+            empty what the box holds: a figure's special abilities, or an
+            attack, which a cleared name and damage take off.
+    """
+    if not isinstance(value, str):
+        raise ExpeditionRefusal(words().refusals.refine_not_text)
+    return _text(value)
 
 
 def _number(given: object, name: str, label: str) -> int:
@@ -148,13 +170,15 @@ def _attacks(given: Mapping[str, object]) -> list[dict[str, str]] | None:
 
     Raises:
         ExpeditionRefusal: An attack with no name, a weapon class the combat
-            matrix has no row for, a text too long, or too many attacks.
+            matrix has no row for, a text too long or no text at all, or too
+            many attacks.
     """
     rows: dict[int, dict[str, str]] = {}
     for field_name, value in given.items():
         found = _ATTACK_FIELD.fullmatch(field_name)
         if found is not None:
-            rows.setdefault(int(found.group(1)), {})[found.group(2)] = _text(value)
+            place, key = int(found.group(1)), found.group(2)
+            rows.setdefault(place, {})[key] = _given_text(value)
     if not rows:
         return None
     refusals = words().refusals
@@ -228,7 +252,7 @@ def refined_stats(before: Mapping[str, Any], given: Mapping[str, object]) -> dic
             raise ExpeditionRefusal(words().refusals.refine_unknown_tier)
         after[ARMOUR_TIER] = given[ARMOUR_TIER]
     if SPECIAL_ABILITIES in given:
-        abilities = _text(given[SPECIAL_ABILITIES])
+        abilities = _given_text(given[SPECIAL_ABILITIES])
         if len(abilities) > SPECIAL_ABILITIES_MAX_LENGTH:
             raise ExpeditionRefusal(
                 words().refusals.refine_abilities_too_long.format(
@@ -271,11 +295,16 @@ def refine_figure(
     What the figure has lost stays as it is, so a pool made smaller leaves it
     hurt by as much as before.
 
+    The form says which block it was drawn from (``was``), and is refused
+    when the figure's block is no longer that one: another tab or another
+    Game Master has changed it since, and a save of every box would write
+    the old values back over theirs. The notes box is held the same way.
+
     Args:
         expedition_id: The expedition's primary key.
         actor: The account making the change.
         figure_id: The figure.
-        given: The form's fields (:func:`refined_stats`).
+        given: The form's fields (:func:`refined_stats`), and ``was``.
 
     Returns:
         The log line, with what changed under it; ``None`` when the form
@@ -284,7 +313,9 @@ def refine_figure(
     Raises:
         ExpeditionFigure.DoesNotExist: No such figure stands here.
         ExpeditionRefusal: The figure is a person, whose numbers are their
-            sheet's, or the form holds something a stat block may not.
+            sheet's; the form was drawn from a block the figure no longer
+            has, or does not say which; or it holds something a stat block
+            may not.
     """
     with locked(expedition_id, actor) as expedition:
         figure = standing_figure(expedition, figure_id)
@@ -293,6 +324,8 @@ def refine_figure(
                 words().refusals.refine_person.format(name=figure.display_name)
             )
         before = copy.deepcopy(figure.stats)
+        if given.get(WAS) != block_mark(before):
+            raise ExpeditionRefusal(words().refusals.changed_elsewhere)
         after = refined_stats(before, given)
         if after == before:
             return None

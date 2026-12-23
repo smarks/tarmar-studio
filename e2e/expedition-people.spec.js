@@ -114,6 +114,12 @@ print("PEOPLE_RECORD " + json.dumps({
         }
         for figure in expedition.figures.filter(encounter__cleared_at__isnull=True)
     ],
+    "cleared_people_deleted": [
+        figure.character.is_deleted
+        for figure in expedition.figures.filter(
+            encounter__cleared_at__isnull=False, character__isnull=False
+        )
+    ],
 }))
 `, 'PEOPLE_RECORD');
 }
@@ -174,6 +180,15 @@ test.describe('The adventure dashboard: people, and refining a monster', () => {
         expect(record.standing.map((figure) => figure.name)).toEqual(names);
         expect(record.standing.every((figure) => figure.person && figure.played === false)).toBe(true);
         expect(record.standing.every((figure) => figure.owner === TEST_ADMIN.username)).toBe(true);
+
+        // Cleared, asked first: the encounter leaves the page, and its
+        // people's characters, which nobody has taken up, are deleted.
+        await page.locator('.expedition-encounter-clear button').click();
+        await untilAnswered(page, EXPEDITION_POSTS.encounterClear, () => page.click(CONFIRM_YES));
+        await expect(figureCards(page)).toHaveCount(0);
+        const cleared = onTheRecord(dashboard);
+        expect(cleared.standing).toHaveLength(0);
+        expect(cleared.cleared_people_deleted).toEqual([true, true]);
     });
 
     test('the canon\'s tables are rolled for a person with the dice pinned, and rolled again when asked twice', async ({ page }) => {
@@ -215,7 +230,7 @@ test.describe('The adventure dashboard: people, and refining a monster', () => {
         expect(onTheRecord(dashboard).standing[0].tables.rolls).toEqual(tables.second.rolls);
     });
 
-    test('a monster\'s stat block is refined by hand, the card shows it, and a refusal changes nothing', async ({ page }) => {
+    test('a monster\'s stat block is refined by hand, the card shows it, and a refusal changes nothing', async ({ page, context }) => {
         test.setTimeout(120000);
         const subject = refineSubject();
         await loginAs(page, TEST_ADMIN);
@@ -270,8 +285,30 @@ test.describe('The adventure dashboard: people, and refining a monster', () => {
 
         await page.reload();
         await expect(figureCards(page).first().locator('dd[data-stat="stops"]')).toHaveText(String(stops));
+
+        // The same figure refined in another tab: this page's form was drawn
+        // from a block the figure no longer has, so its save is refused and
+        // what was typed stays in its box.
+        const elsewhere = await context.newPage();
+        await elsewhere.goto(dashboard);
+        const theirs = figureCards(elsewhere).first();
+        await theirs.locator('details.expedition-refine summary').click();
+        await theirs.locator('form[action$="/refine/"] input[name="movement"]').fill('1');
+        await untilAnswered(elsewhere, EXPEDITION_POSTS.figureRefine, () => (
+            theirs.locator('form[action$="/refine/"] button[type="submit"]').click()
+        ));
+        await elsewhere.close();
+        const stale = figureCards(page).first();
+        await stale.locator('details.expedition-refine summary').click();
+        await stale.locator('form[action$="/refine/"] input[name="stops"]').fill(String(stops + 1));
+        await untilAnswered(page, EXPEDITION_POSTS.figureRefine, () => (
+            stale.locator('form[action$="/refine/"] button[type="submit"]').click()
+        ), { expectStatus: 400 });
+        await expect(stale.locator('[data-expedition-error]').first()).toBeVisible();
+        await expect(stale.locator('form[action$="/refine/"] input[name="stops"]')).toHaveValue(String(stops + 1));
+
         const record = onTheRecord(dashboard);
-        expect(record.kinds).toEqual(['started', 'beasts_added', 'figure_refined']);
+        expect(record.kinds).toEqual(['started', 'beasts_added', 'figure_refined', 'figure_refined']);
         expect(record.standing[0].stops).toBe(stops);
         expect(record.standing[0].tier).toBe(subject.otherTier);
         expect(record.standing[0].attacks).toHaveLength(subject.attacks + 1);

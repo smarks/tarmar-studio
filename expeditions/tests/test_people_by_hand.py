@@ -2,6 +2,7 @@
 a count, each person a character the site's generator rolls."""
 
 import re
+from unittest import mock
 
 from battle.generation import ARCHETYPES
 from characters.constants import CHARACTER_ATTRIBUTE_FIELDS
@@ -14,6 +15,7 @@ from expeditions.encounters import (
     PAYLOAD_ENCOUNTER,
     PAYLOAD_FIGURES,
     PAYLOAD_ROLLS,
+    PERSON_NAME_PURPOSE,
     person_asked_for,
 )
 from expeditions.models import KIND_PEOPLE_ADDED, Encounter, ExpeditionFigure
@@ -24,6 +26,7 @@ from gm.foe_people import FOE_NAME_MAX_LENGTH, PERSON_ARCHETYPES, PersonFoe, per
 
 from .helpers import ExpeditionTestCase
 from .test_encounter_views import PanelTestCase, found
+from .test_people import as_the_generator_builds, weapon_skill_points
 
 #: A calling the site knows, and what it calls one of them.
 CALLING = "bandits"
@@ -150,6 +153,14 @@ class AddPeopleTest(ExpeditionTestCase):
         self.assertEqual(rolls, second.payload[PAYLOAD_ROLLS])
         # At the least, each one's six attributes were rolled.
         self.assertGreaterEqual(len(rolls), 2 * len(CHARACTER_ATTRIBUTE_FIELDS))
+        # And their names, which are drawn with the same dice: a given name's
+        # two parts and an epithet each.
+        named = [roll for roll in rolls if roll["purpose"] == PERSON_NAME_PURPOSE]
+        self.assertGreaterEqual(len(named), 2 * 3)
+        self.assertEqual(
+            [person.species for person in first_people],
+            [person.species for person in second_people],
+        )
         for one, other in zip(first_people, second_people, strict=True):
             for attribute in CHARACTER_ATTRIBUTE_FIELDS:
                 with self.subTest(figure=one.display_name, attribute=attribute):
@@ -157,6 +168,52 @@ class AddPeopleTest(ExpeditionTestCase):
                         getattr(one.character, attribute),
                         getattr(other.character, attribute),
                     )
+
+    def test_other_dice_name_them_otherwise(self):
+        seen = set()
+        for seed in range(6):
+            with pinned_dice(seed):
+                _event, _encounter, (person,) = self.add(count=1)
+            seen.add(person.species)
+        self.assertGreater(len(seen), 1)
+
+    def test_no_die_is_thrown_that_the_event_does_not_keep(self):
+        """Nothing about a person is drawn beside the roller: with a
+        generator of one's own and a bare choice both made to fail, they are
+        still built. (The roller's dice are the module's ``randint``.)"""
+        with (
+            mock.patch("random.Random", side_effect=AssertionError("unrecorded")),
+            mock.patch("random.choice", side_effect=AssertionError("unrecorded")),
+        ):
+            _event, _encounter, people = self.add(count=2)
+        self.assertEqual(len(people), 2)
+
+    def test_they_are_the_game_master_s_who_added_them(self):
+        other_game_master = self.create_dm(username="second-gm")
+        event = encounters.add_people(
+            self.expedition.pk, other_game_master, calling=CALLING, count=1
+        )
+        (figure,) = Encounter.objects.get(
+            pk=event.payload[PAYLOAD_ENCOUNTER]
+        ).figures.all()
+        self.assertEqual(self.expedition.created_by, self.game_master)
+        assert figure.character is not None
+        self.assertEqual(figure.character.user, other_game_master)
+
+    def test_each_is_trained_as_the_next_of_their_kind(self):
+        _event, _encounter, figures = self.add(count=4)
+        archetype = PERSON_ARCHETYPES["bandit"]
+        points = []
+        for index, figure in enumerate(figures):
+            assert figure.character is not None
+            with self.subTest(index=index):
+                self.assertEqual(
+                    weapon_skill_points(figure.character),
+                    weapon_skill_points(as_the_generator_builds(archetype, index)),
+                )
+            points.append(weapon_skill_points(figure.character))
+        # Not all alike, or the count above would prove nothing.
+        self.assertGreater(len(set(points)), 1)
 
     def test_a_name_a_standing_figure_has_is_passed_over(self):
         self.add(count=1)

@@ -40,7 +40,7 @@ monsters_words, party_words and words.
     <p class="expedition-encounter-no-stats">{{ monsters_words.no_stats }}</p>
     {% endif %}
     {% if can_change %}
-    {% filled monsters_words.clear_confirm entry=encounter.entry_name as clear_question %}
+    {% if group.has_people %}{% filled monsters_words.clear_confirm_people entry=encounter.entry_name as clear_question %}{% else %}{% filled monsters_words.clear_confirm entry=encounter.entry_name as clear_question %}{% endif %}
     <form method="post" action="{% url 'expeditions:encounter_clear' expedition.pk encounter.pk %}" class="expedition-encounter-clear" data-expedition-action
           data-expedition-confirm="{{ clear_question }}" data-expedition-confirm-label="{{ monsters_words.clear_button }}">
         <button type="submit" class="button secondary" data-focus-key="clear-{{ encounter.pk }}">{{ monsters_words.clear_button }}</button>

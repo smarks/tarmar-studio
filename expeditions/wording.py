@@ -69,6 +69,7 @@ class RefusalWords:
     refine_damage_too_long: str = sentence("maximum")
     refine_abilities_too_long: str = sentence("maximum")
     refine_too_many_attacks: str = sentence("maximum")
+    refine_not_text: str = sentence()
     tables_monster: str = sentence("name")
     no_person_tables: str = sentence()
 
@@ -206,6 +207,7 @@ class MonstersPanelWords:
     person_gone: str = sentence()
     clear_button: str = sentence()
     clear_confirm: str = sentence("entry")
+    clear_confirm_people: str = sentence("entry")
     armour: str = sentence()
     stops: str = sentence()
     movement: str = sentence()
@@ -222,6 +224,7 @@ class MonstersPanelWords:
     vary_confirm: str = sentence("name")
     remove_button: str = sentence()
     remove_confirm: str = sentence("name")
+    remove_person_confirm: str = sentence("name")
     refine_summary: str = sentence()
     refine_button: str = sentence()
     refine_unchanged: str = sentence()

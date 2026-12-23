@@ -38,6 +38,7 @@ from expeditions.person_tables import (
 from expeditions.services import PAYLOAD_AFTER, PAYLOAD_BEFORE, ExpeditionRefusal
 from expeditions.views import PANEL_LOG
 from expeditions.wording import words
+from reference.paths import PathOutsideRoot
 from ruins import table_rolls
 from ruins.table_rolls import NPC_TABLES_SLUG, load_table_page, roll_table_page
 
@@ -134,6 +135,42 @@ class NoPageTest(PersonTablesTestCase):
         content = self.client.get(self.url("dashboard")).content.decode()
         self.assertIn(f'data-figure-id="{self.person.pk}"', content)
         self.assertNotIn(self.url("figure_tables_roll", self.person.pk), content)
+
+
+class PageLinkedOutOfTheCanonTest(PersonTablesTestCase):
+    """The page's file is a link to one outside the canon's GM-tools folder."""
+
+    page_text = None
+
+    def setUp(self):
+        super().setUp()
+        elsewhere = tempfile.TemporaryDirectory()
+        self.addCleanup(elsewhere.cleanup)
+        outside = Path(elsewhere.name) / "anywhere.md"
+        outside.write_text(PAGE, encoding="utf-8")
+        (table_rolls.GM_TOOLS_DIR / f"{NPC_TABLES_SLUG}.md").symlink_to(outside)
+
+    def test_the_link_is_not_followed_and_there_is_no_roll_to_offer(self):
+        """The table roller refuses such a page, and so does the dashboard:
+        it offers nothing, and raises nothing at whoever opens the page."""
+        with self.assertRaises(PathOutsideRoot):
+            load_table_page(NPC_TABLES_SLUG)
+        self.assertIsNone(person_tables_page())
+        self.assertEqual(page_title(), "")
+
+    def test_their_card_is_drawn_and_offers_no_roll(self):
+        self.login_as(self.game_master)
+        response = self.client.get(self.url("dashboard"))
+        self.assertEqual(response.status_code, 200)
+        content = response.content.decode()
+        self.assertIn(f'data-figure-id="{self.person.pk}"', content)
+        self.assertNotIn(self.url("figure_tables_roll", self.person.pk), content)
+
+    def test_a_roll_asked_for_anyway_is_refused_in_words(self):
+        with self.assertRaises(ExpeditionRefusal) as refused:
+            self.roll()
+        self.assertEqual(str(refused.exception), words().refusals.no_person_tables)
+        self.assertIsNone(self.kept())
 
 
 class NoTableOnThePageTest(PersonTablesTestCase):

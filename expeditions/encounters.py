@@ -19,7 +19,6 @@ holds the expedition's row locked while it works.
 
 from __future__ import annotations
 
-import random
 from dataclasses import dataclass
 from typing import Any
 
@@ -56,6 +55,7 @@ from .figures import (
     STOPS,
     AttributeReading,
     attribute_readings,
+    block_mark,
     stats_of,
     validate_stats,
 )
@@ -81,6 +81,8 @@ from .services import (
     ExpeditionRefusal,
     damage_columns,
     locked,
+    retire_generated,
+    retire_people,
     weapon_in_hand_name,
 )
 from .wording import words
@@ -98,6 +100,8 @@ PAYLOAD_FIGURES = "figure_ids"
 PAYLOAD_ROLLS = "rolls"
 #: Whether removing a person's figure deleted their generated character too.
 PAYLOAD_CHARACTER_RETIRED = "character_deleted"
+#: The generated characters clearing an encounter deleted, by primary key.
+PAYLOAD_CHARACTERS_RETIRED = "characters_deleted"
 #: The damage columns a pool set's payload holds before and after.
 FATIGUE_DAMAGE = "fatigue_damage"
 BODY_DAMAGE = "body_damage"
@@ -223,9 +227,9 @@ def _stand_person(
 
     The character is the battle app's own
     (:func:`battle.generation.generate_character`, as the board's and the
-    AI-Game Master's people are): its attributes rolled with ``roller``, the
-    archetype's gear dealt from the catalog, unplayed, private, and the Game
-    Master's who asked. The figure links to it and has no stat block.
+    AI-Game Master's people are): its attributes and then its name rolled
+    with ``roller``, the archetype's gear dealt from the catalog, unplayed,
+    private, and the Game Master's who asked. The figure links to it and has no stat block.
 
     Args:
         expedition: The expedition, its row locked by the caller.
@@ -245,7 +249,9 @@ def _stand_person(
         expedition.name,
         index,
         archetypes=(archetype,),
-        rng=random.Random(),
+        # Their own name is drawn with the site's dice too (Spencer: every
+        # roll goes through the code and the tables), after their numbers.
+        rng=RollerDraws(roller, purpose=PERSON_NAME_PURPOSE),
         used_names=people_names,
         stats_roller=roller,
     )
@@ -405,6 +411,7 @@ def roll_encounter(expedition_id: int, actor: Any, terrain: str) -> ExpeditionEv
 
 #: What each draw through the site's roller is for, as its record says.
 RANDOM_BEAST_PURPOSE = "random beast"
+PERSON_NAME_PURPOSE = "person's name"
 VARIATION_PURPOSE = "variation"
 
 
@@ -674,7 +681,10 @@ def clear_encounter(
     """Clear an encounter from the dashboard when it is over.
 
     Its figures leave the page with it. The encounter and they stay in the
-    database as a record, and the log keeps every line about them.
+    database as a record, and the log keeps every line about them. Its
+    people's generated characters go as a person removed's does: each that
+    nobody has taken up is soft-deleted (:func:`expeditions.services
+    .retire_generated`), and the event's payload says which.
 
     Raises:
         Encounter.DoesNotExist: The expedition has no such encounter
@@ -688,7 +698,10 @@ def clear_encounter(
             expedition,
             KIND_ENCOUNTER_CLEARED,
             actor=actor,
-            payload={PAYLOAD_ENCOUNTER: encounter.pk},
+            payload={
+                PAYLOAD_ENCOUNTER: encounter.pk,
+                PAYLOAD_CHARACTERS_RETIRED: retire_people(encounter.figures.all()),
+            },
             entry=encounter.entry_name,
         )
 
@@ -970,7 +983,7 @@ def remove_figure(expedition_id: int, actor: Any, figure_id: int) -> ExpeditionE
         figure.delete()
         payload: dict[str, Any] = {PAYLOAD_FIGURE: removed}
         if character_id is not None:
-            payload[PAYLOAD_CHARACTER_RETIRED] = _retire_generated(character_id)
+            payload[PAYLOAD_CHARACTER_RETIRED] = retire_generated(character_id)
         return record_event(
             expedition,
             KIND_FIGURE_REMOVED,
@@ -978,35 +991,6 @@ def remove_figure(expedition_id: int, actor: Any, figure_id: int) -> ExpeditionE
             payload=payload,
             name=name,
         )
-
-
-def _retire_generated(character_id: int) -> bool:
-    """Soft-delete a person's generated character once their figure is gone.
-
-    Only while it is still what the encounter made: never played, in no
-    party, seated in no battle, and standing on no other dashboard.
-    Otherwise somebody has taken it up, and it is left alone. A soft delete,
-    the sheet's own (:func:`characters.services.soft_delete`): it can be
-    restored.
-
-    Returns:
-        Whether the character was deleted.
-    """
-    character = (
-        Character.objects.select_for_update()
-        .filter(pk=character_id, is_deleted=False)
-        .first()
-    )
-    if (
-        character is None
-        or character.is_played
-        or character.party_memberships.exists()
-        or character.battle_combatants.exists()
-        or ExpeditionFigure.objects.filter(character=character).exists()
-    ):
-        return False
-    character_services.soft_delete(character)
-    return True
 
 
 @dataclass(frozen=True)
@@ -1077,6 +1061,9 @@ class FigureCard:
             monster.
         numbers: A monster's whole numbers, as the Refine form's boxes; none
             for a person.
+        block_mark: The mark of a monster's stat block as drawn, which its
+            Refine form sends back (:func:`expeditions.figures.block_mark`);
+            ``""`` for a person.
     """
 
     figure: ExpeditionFigure
@@ -1084,6 +1071,7 @@ class FigureCard:
     can_vary: bool
     person: PersonReading | None = None
     numbers: tuple[NumberBox, ...] = ()
+    block_mark: str = ""
 
 
 def _person_reading(figure: ExpeditionFigure) -> PersonReading:
@@ -1109,6 +1097,7 @@ def _card(figure: ExpeditionFigure) -> FigureCard:
         attributes=attribute_readings(figure.stats),
         can_vary=figure.beast_id is not None,
         numbers=tuple(number_boxes(figure.stats)),
+        block_mark=block_mark(figure.stats),
     )
 
 
@@ -1118,6 +1107,12 @@ class EncounterGroup:
 
     encounter: Encounter
     cards: list[FigureCard]
+
+    @property
+    def has_people(self) -> bool:
+        """Whether a person stands in it, whose character clearing it may
+        delete: the question asked before it is cleared says so."""
+        return any(card.person is not None for card in self.cards)
 
 
 def encounter_groups(expedition: Expedition) -> list[EncounterGroup]:

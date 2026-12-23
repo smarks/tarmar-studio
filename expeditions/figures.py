@@ -14,6 +14,8 @@ block only as a dictionary, and touches no table.
 
 from __future__ import annotations
 
+import hashlib
+import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -55,6 +57,9 @@ STAT_FIELDS: tuple[str, ...] = (
     ATTACKS,
     SPECIAL_ABILITIES,
 )
+#: How long a stat block's mark is (:func:`block_mark`): enough that two
+#: blocks of one figure never share one by chance.
+BLOCK_MARK_LENGTH = 16
 #: One attack's keys, as the catalog writes an attack.
 ATTACK_NAME = "name"
 ATTACK_DAMAGE = "damage"
@@ -136,6 +141,18 @@ def validate_stats(stats: object) -> None:
         raise StatsInvalid("attacks must be a list")
     for place, attack in enumerate(attacks, start=1):
         _validate_attack(attack, place)
+
+
+def block_mark(stats: Mapping[str, Any]) -> str:
+    """A short mark of a stat block as it stands.
+
+    The Refine form carries the mark of the block it was drawn from, and a
+    save is taken only while the figure's block still has that mark: two
+    blocks that differ in anything have different marks. It is no secret
+    and guards nothing but a stale page.
+    """
+    written = json.dumps(stats, sort_keys=True, ensure_ascii=True)
+    return hashlib.sha256(written.encode()).hexdigest()[:BLOCK_MARK_LENGTH]
 
 
 @dataclass(frozen=True)

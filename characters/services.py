@@ -3670,14 +3670,15 @@ def revive(
 SOFT_DELETE_FIELDS = ("is_deleted", "deleted_at")
 
 
-def _soft_delete_values() -> dict[str, Any]:
-    """What a soft delete writes to ``SOFT_DELETE_FIELDS``, as of now.
+def _soft_delete_values(*, deleted: bool = True) -> dict[str, Any]:
+    """What ``SOFT_DELETE_FIELDS`` hold for a character deleted now, or for
+    one that is not deleted.
 
-    The one place the flag's value and the time's source are stated; the two
+    The one place the flag's value and the time's source are stated; the
     functions below write nothing else.
     """
     flag, moment = SOFT_DELETE_FIELDS
-    return {flag: True, moment: timezone.now()}
+    return {flag: deleted, moment: timezone.now() if deleted else None}
 
 
 def soft_delete(character: Character) -> None:
@@ -3722,6 +3723,35 @@ def soft_delete_all(characters: QuerySet[Character]) -> int:
         How many rows the UPDATE wrote.
     """
     return characters.update(**_soft_delete_values())
+
+
+def restore_deleted(character: Character) -> None:
+    """Bring back one soft-deleted character whose row the caller holds.
+
+    :func:`soft_delete` undone: the flag cleared and the time with it, those
+    two columns alone. The sheet's Restore ends here. Who may is the
+    caller's to have decided.
+
+    Args:
+        character: The character, its row locked by the caller.
+    """
+    values = _soft_delete_values(deleted=False)
+    for column, value in values.items():
+        setattr(character, column, value)
+    character.save(update_fields=list(values))
+
+
+def restore_deleted_all(characters: QuerySet[Character]) -> int:
+    """Bring back every soft-deleted character a queryset names, in one
+    UPDATE: :func:`soft_delete_all` undone.
+
+    An adventure restored brings back the people it took with it this way
+    (tarmar-studio #427).
+
+    Returns:
+        How many rows the UPDATE wrote.
+    """
+    return characters.update(**_soft_delete_values(deleted=False))
 
 
 def mark_dead(

@@ -26,6 +26,7 @@ from expeditions.figures import (
     SPECIAL_ABILITIES,
     STAT_FIELDS,
     STOPS,
+    block_mark,
     stats_of,
     validate_stats,
 )
@@ -41,6 +42,7 @@ from expeditions.refine import (
     MAX_ATTACKS,
     NUMBER_MAXIMUM,
     SPECIAL_ABILITIES_MAX_LENGTH,
+    WAS,
     attack_field,
     refined_stats,
 )
@@ -255,9 +257,48 @@ class RefinedStatsTest(ExpeditionTestCase):
         after = refined_stats(block(), {SPECIAL_ABILITIES: "Howls.\r\nBites.\rRuns."})
         self.assertEqual(after[SPECIAL_ABILITIES], "Howls.\nBites.\nRuns.")
 
-    def test_what_is_not_text_is_no_text(self):
-        after = refined_stats(block(), {SPECIAL_ABILITIES: ["Howls."]})
-        self.assertEqual(after[SPECIAL_ABILITIES], "")
+    def test_what_is_not_text_is_refused_and_never_read_as_nothing_typed(self):
+        """Read as an empty box, a value that is no text would clear a
+        beast's special abilities, or take an attack off."""
+        for given in (
+            {SPECIAL_ABILITIES: ["Howls."]},
+            {SPECIAL_ABILITIES: None},
+            {SPECIAL_ABILITIES: 7},
+            {**an_attack(1, "Bite", "1d6+1"), attack_field(1, ATTACK_NAME): ["Bite"]},
+            {**an_attack(1, "Bite", "1d6+1"), attack_field(1, ATTACK_DAMAGE): None},
+            {
+                attack_field(1, ATTACK_NAME): None,
+                attack_field(1, ATTACK_DAMAGE): None,
+                attack_field(1, ATTACK_WEAPON_CLASS): A_CLASS,
+            },
+        ):
+            with self.subTest(given=given):
+                self.assert_refused(given, words().refusals.refine_not_text)
+
+    def test_a_key_that_is_no_field_of_the_form_is_passed_over(self):
+        """A body's keys are whatever its sender wrote. An attack's place is
+        one or two ASCII digits; a run of digits without end, which no
+        ``int`` reads, a digit of another script and a place with a sign are
+        no place at all, and such a key is read as any unknown key is."""
+        strange = (
+            "attack_" + "9" * 5000 + "_name",
+            "attack_123_name",
+            "attack_\u0661_name",
+            "attack_-1_name",
+            "attack__name",
+            "attack_1_colour",
+            " attack_1_name",
+        )
+        for key in strange:
+            with self.subTest(key=key[:24]):
+                self.assertEqual(refined_stats(block(), {key: "Gore"}), block())
+        self.assertEqual(
+            refined_stats(block(), {**dict.fromkeys(strange, "Gore"), STOPS: "4"}),
+            block(**{STOPS: 4}),
+        )
+        # The two-digit place the form does draw is read.
+        after = refined_stats(block(), an_attack(10, "Gore", "1d8"))
+        self.assertEqual([attack[ATTACK_NAME] for attack in after[ATTACKS]], ["Gore"])
 
     def test_every_catalog_beast_s_block_sent_back_untouched_changes_nothing(self):
         """No limit of the form refuses, and no trimming alters, a stat block
@@ -277,8 +318,13 @@ class RefineFigureTest(ExpeditionTestCase):
         self.before = dict(self.wolf.stats)
 
     def refine(self, given: dict, figure: ExpeditionFigure | None = None):
+        """Save a Refine form drawn from the block as it now stands, unless
+        ``given`` says which block it was drawn from."""
+        target = figure or self.wolf
+        target.refresh_from_db()
+        drawn_from = {} if target.stats is None else {WAS: block_mark(target.stats)}
         return refine.refine_figure(
-            self.expedition.pk, self.game_master, (figure or self.wolf).pk, given
+            self.expedition.pk, self.game_master, target.pk, {**drawn_from, **given}
         )
 
     def stored(self) -> dict:
@@ -367,6 +413,56 @@ class RefineFigureTest(ExpeditionTestCase):
         # varied; the attacks, which Vary does not touch, stay as refined.
         self.assertEqual(self.stored(), {**refined, **from_the_catalog})
         self.assertEqual(self.stored()[ATTACKS], refined[ATTACKS])
+
+    def test_a_form_drawn_before_another_change_is_refused_and_writes_nothing(self):
+        """Every box is sent, so a stale form saved would put the old values
+        back over whatever was changed since: it is refused, as a stale
+        notes box is."""
+        stale = as_the_form_sends(self.before)
+        self.refine({STOPS: self.before[STOPS] + 2})
+        theirs = self.stored()
+        kinds_before = self.kinds()
+        for change in ({}, {ARMOUR_TIER: ARMOUR_TIERS[-1]}):
+            with (
+                self.subTest(change=change),
+                self.assertRaises(ExpeditionRefusal) as refused,
+            ):
+                refine.refine_figure(
+                    self.expedition.pk,
+                    self.game_master,
+                    self.wolf.pk,
+                    {**stale, **change},
+                )
+            self.assertEqual(str(refused.exception), words().refusals.changed_elsewhere)
+        self.assertEqual(self.stored(), theirs)
+        self.assertEqual(self.kinds(), kinds_before)
+
+    def test_a_form_drawn_before_a_vary_is_refused_too(self):
+        stale = as_the_form_sends(self.before)
+        for seed in range(1, 50):
+            with pinned_dice(seed):
+                encounters.vary_figure(
+                    self.expedition.pk, self.game_master, self.wolf.pk
+                )
+            if self.stored() != self.before:
+                break
+        self.assertNotEqual(self.stored(), self.before)
+        with self.assertRaises(ExpeditionRefusal):
+            refine.refine_figure(
+                self.expedition.pk, self.game_master, self.wolf.pk, stale
+            )
+
+    def test_a_form_that_does_not_say_which_block_it_was_drawn_from_is_refused(self):
+        for given in ({STOPS: 9}, {STOPS: 9, WAS: ""}, {STOPS: 9, WAS: None}):
+            with (
+                self.subTest(given=given),
+                self.assertRaises(ExpeditionRefusal) as refused,
+            ):
+                refine.refine_figure(
+                    self.expedition.pk, self.game_master, self.wolf.pk, given
+                )
+            self.assertEqual(str(refused.exception), words().refusals.changed_elsewhere)
+        self.assertEqual(self.stored(), self.before)
 
     def test_a_refusal_writes_nothing(self):
         kinds_before = self.kinds()
@@ -523,9 +619,51 @@ class RefineFormTest(PanelTestCase):
         self.assertIn(f'name="{attack_field(MAX_ATTACKS, ATTACK_NAME)}"', form)
         self.assertNotIn(f'name="{attack_field(MAX_ATTACKS + 1, ATTACK_NAME)}"', form)
 
+    def test_a_key_whose_place_no_number_reads_is_answered_and_not_a_fault(self):
+        """It once reached ``int`` and answered 500; it is no field of the
+        form, so the form beside it is read as if it were not there."""
+        given = {
+            **form_fields(self.form()),
+            "attack_" + "9" * 5000 + "_name": "Gore",
+        }
+        response = self.post_json(self.url("figure_refine", self.wolf.pk), given)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.json()["said"], words().monsters_panel.refine_unchanged
+        )
+
+    def test_a_box_sent_something_that_is_not_text_clears_nothing(self):
+        before = self.stored()
+        self.assertTrue(before[ATTACKS])
+        given = {**form_fields(self.form()), SPECIAL_ABILITIES: None}
+        given[attack_field(1, ATTACK_NAME)] = None
+        given[attack_field(1, ATTACK_DAMAGE)] = None
+        response = self.post_json(self.url("figure_refine", self.wolf.pk), given)
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["error"], words().refusals.refine_not_text)
+        self.assertEqual(self.stored(), before)
+
+    def test_a_stale_form_is_refused_and_the_card_is_left_as_it_is(self):
+        drawn = form_fields(self.form())
+        self.assertEqual(drawn[WAS], block_mark(self.wolf.stats))
+        refine.refine_figure(
+            self.expedition.pk,
+            self.game_master,
+            self.wolf.pk,
+            {WAS: drawn[WAS], STOPS: self.wolf.stats[STOPS] + 1},
+        )
+        theirs = self.stored()
+        response = self.post_json(self.url("figure_refine", self.wolf.pk), drawn)
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["error"], words().refusals.changed_elsewhere)
+        self.assertEqual(self.stored(), theirs)
+        # The page drawn now carries the new block's mark.
+        self.assertEqual(form_fields(self.form())[WAS], block_mark(theirs))
+
     def test_a_refusal_is_said_in_the_configured_words(self):
         response = self.post_json(
-            self.url("figure_refine", self.wolf.pk), {ARMOUR_TIER: "Dragonhide"}
+            self.url("figure_refine", self.wolf.pk),
+            {**form_fields(self.form()), ARMOUR_TIER: "Dragonhide"},
         )
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.json()["error"], words().refusals.refine_unknown_tier)

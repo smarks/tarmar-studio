@@ -15,6 +15,7 @@ from expeditions.figures import (
     ATTACK_NAME,
     ATTACK_WEAPON_CLASS,
     ATTACKS,
+    BLOCK_MARK_LENGTH,
     BODY_POOL,
     FATIGUE_POOL,
     MOVEMENT,
@@ -23,6 +24,7 @@ from expeditions.figures import (
     STOPS,
     StatsInvalid,
     attribute_readings,
+    block_mark,
     stats_of,
     validate_stats,
 )
@@ -61,6 +63,35 @@ class StatsOfTest(SimpleTestCase):
             ],
         )
         self.assertEqual(len(readings), 6)
+
+
+class BlockMarkTest(SimpleTestCase):
+    def test_the_same_block_has_the_same_mark_however_it_is_ordered(self):
+        stats = block()
+        reordered = dict(reversed(list(stats.items())))
+        self.assertEqual(block_mark(stats), block_mark(reordered))
+        self.assertEqual(len(block_mark(stats)), BLOCK_MARK_LENGTH)
+
+    def test_a_block_that_differs_in_anything_has_another_mark(self):
+        stats = block()
+        marks = {block_mark(stats)}
+        changes = [
+            {STOPS: stats[STOPS] + 1},
+            {FATIGUE_POOL: stats[FATIGUE_POOL] + 1},
+            {
+                ARMOUR_TIER: next(
+                    tier for tier in ARMOUR_TIERS if tier != stats[ARMOUR_TIER]
+                )
+            },
+            {SPECIAL_ABILITIES: stats[SPECIAL_ABILITIES] + " And more."},
+            {ATTACKS: []},
+            {ATTACKS: [*stats[ATTACKS], dict(stats[ATTACKS][0])]},
+            {ATTACKS: [{**stats[ATTACKS][0], ATTACK_DAMAGE: "by the fall"}]},
+        ]
+        for change in changes:
+            with self.subTest(change=sorted(change)):
+                marks.add(block_mark(block(**change)))
+        self.assertEqual(len(marks), len(changes) + 1)
 
 
 class ValidateStatsTest(SimpleTestCase):

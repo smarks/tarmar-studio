@@ -88,6 +88,9 @@ refine_damage_too_long = "An attack's damage holds up to {maximum} characters"
 refine_abilities_too_long = "The special abilities hold up to {maximum} characters"
 # {maximum}: the most attacks a figure has.
 refine_too_many_attacks = "A figure has up to {maximum} attacks"
+# A name, a damage or the special abilities sent as something that is not
+# text, which only a request made by hand does.
+refine_not_text = "A name, a damage and the special abilities are each text"
 # {name}: the figure, a monster. The tables are for people.
 tables_monster = "{name} is a monster; those tables are rolled for a person"
 # The loaded rules have no such tables.
@@ -224,8 +227,8 @@ person_button = "Add"
 ended = "The expedition has ended: it meets nothing more."
 
 [monsters_panel]
-heading = "Monsters"
-none = "No monsters standing. Roll an encounter, or add a beast."
+heading = "Monsters and people"
+none = "Nobody standing. Roll an encounter, or add a beast or a person."
 # The heading of one encounter. {entry}: the table row's name, or the
 # beast's. {count}: how many appeared.
 encounter_title = "{entry} × {count}"
@@ -242,6 +245,9 @@ no_figures = "No figure of this encounter is left standing."
 clear_button = "Clear this encounter"
 # {entry}: the encounter's name.
 clear_confirm = "Clear {entry} from the dashboard? Its lines stay in the log."
+# The same for an encounter with people in it, whose generated characters
+# go with it.
+clear_confirm_people = "Clear {entry} from the dashboard? Its lines stay in the log. Each of its people whose character nobody has taken up (played, put in a party or seated in a battle) has that character deleted."
 # What a card calls each number of a stat block that is not an attribute.
 armour = "Armour"
 stops = "Stops"
@@ -264,6 +270,8 @@ vary_button = "Vary"
 vary_confirm = "Vary {name}? Its numbers are rolled again from the bestiary's, within the bestiary's bounds."
 remove_button = "Remove"
 remove_confirm = "Remove {name} from the dashboard?"
+# The same for a person. {name}: the person.
+remove_person_confirm = "Remove {name} from the dashboard? Their character is deleted too, unless somebody has taken it up (played it, put it in a party or seated it in a battle)."
 # The Refine form on a monster's card: its own stat block, changed by hand.
 refine_summary = "Refine"
 refine_button = "Save"

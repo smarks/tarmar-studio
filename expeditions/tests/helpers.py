@@ -31,9 +31,10 @@ from expeditions.figures import (
     ATTACKS,
     NUMBER_LEASTS,
     SPECIAL_ABILITIES,
+    block_mark,
 )
 from expeditions.models import Encounter, Expedition, ExpeditionFigure
-from expeditions.refine import MAX_ATTACKS, attack_field
+from expeditions.refine import MAX_ATTACKS, WAS, attack_field
 from expeditions.wording import ExpeditionsWording
 from parties.models import Party, PartyMembership
 
@@ -71,9 +72,11 @@ def first_catalog_beast() -> Beast:
 def as_the_form_sends(stats: dict[str, Any]) -> dict[str, str]:
     """A stat block as its Refine form posts it untouched: every number as
     the text its box holds, the armour tier, the special abilities, each
-    attack's three boxes by its place, and the spare attack's empty ones
-    with the weapon class its list starts on."""
+    attack's three boxes by its place, the spare attack's empty ones with
+    the weapon class its list starts on, and the mark of the block the form
+    was drawn from."""
     given = {name: str(stats[name]) for name in NUMBER_LEASTS}
+    given[WAS] = block_mark(stats)
     given[ARMOUR_TIER] = stats[ARMOUR_TIER]
     given[SPECIAL_ABILITIES] = stats[SPECIAL_ABILITIES].strip()
     for place, attack in enumerate(stats[ATTACKS], start=1):

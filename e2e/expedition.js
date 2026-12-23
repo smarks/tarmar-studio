@@ -238,16 +238,32 @@ async function saveBox(page, box, text, options = {}) {
 }
 
 /**
- * Delete the expeditions a spec made. An expedition outlives the account
- * that started it (its log is kept), so the teardown's account delete does
- * not reach it.
- * @param {string} name - the exact name the spec gave it
+ * Delete the expeditions a spec made, and the people their dashboards
+ * generated. An expedition outlives the account that started it (its log is
+ * kept), so the teardown's account delete does not reach it. A generated
+ * person is a character of the account that rolled, which a spec shares with
+ * every other, so each is deleted here: the ones a figure still names, and
+ * the ones whose figure was removed, which carry the expedition's name before
+ * their own (battle.generation.generate_character). Fails if one is left.
+ * @param {string} name - the exact name the spec gave it, one no other
+ *     record's name starts with (e2e/unique-name.js)
  */
 function deleteExpeditionsNamed(name) {
     runDjangoShell(`
-from expeditions.models import Expedition
+from characters.constants import name_within_rule
+from characters.models import Character
+from expeditions.models import Expedition, ExpeditionFigure
 
-Expedition.objects.filter(name=${JSON.stringify(name)}).delete()
+name = ${JSON.stringify(name)}
+expeditions = Expedition.objects.filter(name=name)
+named = name_within_rule(name, fallback=name) + " "
+linked = ExpeditionFigure.objects.filter(
+    expedition__in=expeditions, character__isnull=False
+).values_list("character_id", flat=True)
+Character.objects.filter(pk__in=list(linked)).delete()
+Character.objects.filter(name__startswith=named, is_played=False).delete()
+expeditions.delete()
+assert not Character.objects.filter(name__startswith=named).exists(), "a generated character was left behind"
 `);
 }
 

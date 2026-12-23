@@ -18,7 +18,7 @@ Nothing here runs for a GET: the readers (:func:`member_rows`,
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Collection, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
@@ -30,7 +30,7 @@ from django.utils import timezone
 from characters import services as character_services
 from characters.models import Character, CurrentCondition, characters_visible_to
 from common.roles import with_role_names
-from parties.models import Party, PartyMembership, addable_characters, live_parties
+from parties.models import Party, PartyMembership, live_parties, seat_character
 from parties.refusal_words import refusal_words as parties_refusal_words
 
 from .events import record_event
@@ -51,6 +51,7 @@ from .models import (
     MAX_DAYS_IN_WILDERNESS,
     Expedition,
     ExpeditionEvent,
+    ExpeditionFigure,
 )
 from .wording import words
 
@@ -317,20 +318,116 @@ def reopen_expedition(expedition_id: int, actor: Any) -> ExpeditionEvent:
         return record_event(expedition, KIND_REOPENED, actor=actor)
 
 
+def retire_generated(character_id: int, *, leaving: Collection[int] = ()) -> bool:
+    """Soft-delete a person's generated character when their figure goes.
+
+    Only while it is still what the dashboard made: never played, in no
+    party, seated in no battle, and standing as a figure nowhere else.
+    Otherwise somebody has taken it up, and it is left alone. A soft delete,
+    the sheet's own (:func:`characters.services.soft_delete`): it can be
+    restored.
+
+    The character's row is locked from the check to the delete. A party add
+    locks it too (:func:`parties.models.seat_character`), so the two cannot
+    cross: one waits and then sees what the other did.
+
+    Args:
+        character_id: The generated character.
+        leaving: The figures going now, which do not count as "standing
+            elsewhere": an encounter cleared and an expedition deleted keep
+            their figures' rows, where a figure removed is already gone.
+
+    Returns:
+        Whether the character was deleted.
+    """
+    character = (
+        Character.objects.select_for_update()
+        .filter(pk=character_id, is_deleted=False)
+        .first()
+    )
+    if (
+        character is None
+        or character.is_played
+        or character.party_memberships.exists()
+        or character.battle_combatants.exists()
+        or ExpeditionFigure.objects.filter(
+            character=character, encounter__cleared_at__isnull=True
+        )
+        .exclude(pk__in=leaving)
+        .exists()
+    ):
+        return False
+    character_services.soft_delete(character)
+    return True
+
+
+def retire_people(figures: Iterable[ExpeditionFigure]) -> list[int]:
+    """Retire the generated character of each person among figures that are
+    leaving the dashboard together (:func:`retire_generated`).
+
+    Args:
+        figures: The figures leaving: an encounter's when it is cleared, an
+            expedition's when it is deleted.
+
+    Returns:
+        The primary keys of the characters deleted, in order.
+    """
+    people = sorted(
+        (figure for figure in figures if figure.character_id is not None),
+        key=lambda figure: figure.character_id,
+    )
+    leaving = [figure.pk for figure in people]
+    return [
+        figure.character_id
+        for figure in people
+        if retire_generated(figure.character_id, leaving=leaving)
+    ]
+
+
 def delete_expedition(expedition_id: int, actor: Any) -> None:
-    """Soft-delete an expedition, under way or ended; restore puts it back."""
+    """Soft-delete an expedition, under way or ended; restore puts it back.
+
+    The people standing on its dashboard go with it, each generated
+    character nobody has taken up soft-deleted
+    (:func:`retire_generated`); which ones is kept on the expedition, for
+    the restore.
+    """
     with locked(expedition_id, actor, under_way=False) as expedition:
         expedition.is_deleted = True
         expedition.deleted_at = timezone.now()
-        expedition.save(update_fields=["is_deleted", "deleted_at", "updated_at"])
+        expedition.characters_deleted_with_it = retire_people(
+            expedition.figures.filter(encounter__cleared_at__isnull=True)
+        )
+        expedition.save(
+            update_fields=[
+                "is_deleted",
+                "deleted_at",
+                "characters_deleted_with_it",
+                "updated_at",
+            ]
+        )
 
 
 def restore_expedition(expedition_id: int, actor: Any) -> None:
-    """Bring a deleted expedition back as it was."""
+    """Bring a deleted expedition back as it was: with the people its
+    delete took with it, each still deleted, restored too."""
     with locked(expedition_id, actor, under_way=False, is_deleted=True) as expedition:
+        character_services.restore_deleted_all(
+            Character.objects.filter(
+                pk__in=expedition.characters_deleted_with_it or [], is_deleted=True
+            )
+        )
         expedition.is_deleted = False
         expedition.deleted_at = None
-        expedition.save(update_fields=["is_deleted", "deleted_at", "updated_at"])
+        expedition.characters_deleted_with_it = None
+        expedition.save(
+            update_fields=[
+                "is_deleted",
+                "deleted_at",
+                "characters_deleted_with_it",
+                "updated_at",
+            ]
+        )
 
 
 def _party_to_change(expedition: Expedition) -> Party:
@@ -348,9 +445,9 @@ def _party_to_change(expedition: Expedition) -> Party:
 def add_member(expedition_id: int, actor: Any, character_id: int) -> ExpeditionEvent:
     """Add a character to the expedition's party: a real party change.
 
-    The character is fetched through
-    :func:`parties.models.addable_characters`, the party page's own rule, so
-    what the dashboard adds is what the party page would.
+    Through :func:`parties.models.seat_character`, the party page's own
+    add, so what the dashboard adds is what the party page would, by the
+    same rule and under the same lock on the character's row.
 
     Raises:
         Character.DoesNotExist: ``actor`` may not add that character, or
@@ -359,10 +456,7 @@ def add_member(expedition_id: int, actor: Any, character_id: int) -> ExpeditionE
     """
     with locked(expedition_id, actor) as expedition:
         party = _party_to_change(expedition)
-        character = addable_characters(actor).get(pk=character_id)
-        _membership, created = PartyMembership.objects.get_or_create(
-            party=party, character=character, defaults={"added_by": actor}
-        )
+        character, created = seat_character(party, character_id, by=actor)
         if not created:
             raise ExpeditionRefusal(
                 words().refusals.already_member.format(name=character.name)

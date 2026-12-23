@@ -1496,9 +1496,7 @@ def restore_character(request, pk):
         character = locked_character_or_404(pk, is_deleted=True)
         if not (request.user.can_manage_users or character.user_id == request.user.pk):
             return _permission_denied()
-        character.is_deleted = False
-        character.deleted_at = None
-        character.save()
+        services.restore_deleted(character)
 
         _log_character_event(
             request,
