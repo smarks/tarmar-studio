@@ -18,6 +18,8 @@ Everything for running sessions: the interactive tools built into the site, and 
 
 - **[NPC Tables](/tarmar/reference/dm-rules/gm-tools/npc-tables/)** — What a person wants, what stands in the way, and what they are hiding.
 
+- **[Encounter Groups](/tarmar/reference/dm-rules/gm-tools/encounter-groups/)** — What a band of people is made of: how strong it is, who leads it, and what each member is.
+
 - **[Job Generator](/tarmar/reference/dm-rules/gm-tools/job-generator/)** — Who is hiring, for what, and what goes wrong.
 
 - **[Dungeons & Ruins](/tarmar/reference/dm-rules/gm-tools/dungeons-ruins/)** — Ruin origins, occupants, room contents and treasure.
