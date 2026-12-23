@@ -13,22 +13,11 @@
  * canon the dev server loaded.
  */
 
-const { readDjangoJson, readDjangoJsonOnce } = require('./django');
+const { readDjangoJson, readDjangoJsonOnce, readDjangoJsonOnceTogether } = require('./django');
 const { refusal } = require('./refusals');
 
-/**
- * The loaded catalog and rules, for choosing what a spec seeds and picks.
- *
- * ``groups`` are the picker's groups in order, each with its label and its
- * items as the file holds them (``id`` added); ``gait_order`` the gaits,
- * fastest first; ``armour_restriction_codes`` each code's forbidden gaits;
- * ``missile_classes`` the Missile classes; ``defender_dodge`` the dodge
- * bounds. Read once per worker (readDjangoJsonOnce): the canon does not
- * change under a running server.
- * @returns {object}
- */
-function loadedEquipment() {
-    return readDjangoJsonOnce(`
+// The read behind ``loadedEquipment``.
+const LOADED_EQUIPMENT = { tag: 'EQUIPMENT', script: `
 import json
 from characters.equipment_rules import CATALOG_GROUPS, equipment_catalog, equipment_rules
 catalog = equipment_catalog()
@@ -53,7 +42,21 @@ print("EQUIPMENT " + json.dumps({
         "maximum": rules.defender_dodge.maximum,
     },
 }))
-`, 'EQUIPMENT');
+` };
+
+/**
+ * The loaded catalog and rules, for choosing what a spec seeds and picks.
+ *
+ * ``groups`` are the picker's groups in order, each with its label and its
+ * items as the file holds them (``id`` added); ``gait_order`` the gaits,
+ * fastest first; ``armour_restriction_codes`` each code's forbidden gaits;
+ * ``missile_classes`` the Missile classes; ``defender_dodge`` the dodge
+ * bounds. Read once per worker (readDjangoJsonOnce): the canon does not
+ * change under a running server.
+ * @returns {object}
+ */
+function loadedEquipment() {
+    return readDjangoJsonOnce(LOADED_EQUIPMENT.script, LOADED_EQUIPMENT.tag);
 }
 
 /**
@@ -78,17 +81,8 @@ function item(id) {
     throw new Error(`the loaded catalog has no item ${id}`);
 }
 
-/**
- * A load that costs movement: the heaviest item the canon sells outside the
- * armour (worn armour adds its own restriction), and the least STR, from the
- * attribute floor to the canon's ceiling, at which carrying it puts a
- * character at a level with a penalty and a forbidden gait that is not the
- * heaviest level. The server's own ``level_for`` chooses; nothing here
- * restates it.
- * @returns {{item: object, strength: number}}
- */
-function movementCostingLoad() {
-    return readDjangoJsonOnce(`
+// The read behind ``movementCostingLoad``.
+const MOVEMENT_COSTING_LOAD = { tag: 'LOAD', script: `
 import json
 from characters.equipment_rules import equipment_catalog, equipment_rules
 from characters.models import MIN_ATTRIBUTE_VALUE
@@ -120,7 +114,28 @@ print("LOAD " + json.dumps({
     "item": dict(heaviest.as_dict(), id=identifier, group=group),
     "strength": strength,
 }))
-`, 'LOAD');
+` };
+
+/**
+ * A load that costs movement: the heaviest item the canon sells outside the
+ * armour (worn armour adds its own restriction), and the least STR, from the
+ * attribute floor to the canon's ceiling, at which carrying it puts a
+ * character at a level with a penalty and a forbidden gait that is not the
+ * heaviest level. The server's own ``level_for`` chooses; nothing here
+ * restates it.
+ * @returns {{item: object, strength: number}}
+ */
+function movementCostingLoad() {
+    return readDjangoJsonOnce(MOVEMENT_COSTING_LOAD.script, MOVEMENT_COSTING_LOAD.tag);
+}
+
+/**
+ * Read ``loadedEquipment`` and ``movementCostingLoad`` in one Django shell,
+ * for a spec's ``beforeAll`` that needs both (issue #462); later calls of
+ * either take the answer read here.
+ */
+function readEquipmentRules() {
+    readDjangoJsonOnceTogether([LOADED_EQUIPMENT, MOVEMENT_COSTING_LOAD]);
 }
 
 // The Python that reads what the sheet shows for ``character``: its import,
@@ -268,7 +283,8 @@ function weaponChoice(characterId, weaponId, {
 }
 
 module.exports = {
-    blowDamage, BLOW_DAMAGE_PRELUDE, blowDamageOfCharacter, loadedEquipment, group, item, movementCostingLoad, sheetValues, targetNumber,
+    blowDamage, BLOW_DAMAGE_PRELUDE, blowDamageOfCharacter, loadedEquipment, group, item, movementCostingLoad,
+    readEquipmentRules, sheetValues, targetNumber,
     SHEET_VALUES_IMPORT, SHEET_VALUES_OF_CHARACTER,
     weaponChoice,
 };

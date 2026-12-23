@@ -73,7 +73,16 @@ function readDjangoShell(script) {
  * @returns {any}
  */
 function readDjangoJson(script, tag) {
-    const output = readDjangoShell(script);
+    return taggedJson(readDjangoShell(script), tag);
+}
+
+/**
+ * The JSON on ``output``'s line that starts with ``tag``.
+ * @param {string} output - what a Django shell printed
+ * @param {string} tag - the line's first word
+ * @returns {any}
+ */
+function taggedJson(output, tag) {
     const prefix = `${tag} `;
     const line = output.split('\n').find((text) => text.startsWith(prefix));
     if (line === undefined) {
@@ -97,11 +106,28 @@ const answersReadOnce = new Map();
  * @returns {any}
  */
 function readDjangoJsonOnce(script, tag) {
-    const readKey = `${tag}\n${script}`;
-    if (!answersReadOnce.has(readKey)) {
-        answersReadOnce.set(readKey, readDjangoJson(script, tag));
+    return readDjangoJsonOnceTogether([{ script, tag }])[0];
+}
+
+/**
+ * As readDjangoJsonOnce for several run-fixed reads, in one shell: those this
+ * worker has not read yet run one after another in a single Django shell, so
+ * a spec that needs them all pays one shell's boot, not one each (issue
+ * #462). Each script must define every name it reads, since they share the
+ * shell's namespace, and each must print its own tag.
+ * @param {{script: string, tag: string}[]} reads
+ * @returns {any[]} each read's answer, in the order given
+ */
+function readDjangoJsonOnceTogether(reads) {
+    const readKey = ({ script, tag }) => `${tag}\n${script}`;
+    const unread = reads.filter((read) => !answersReadOnce.has(readKey(read)));
+    if (unread.length > 0) {
+        const output = readDjangoShell(unread.map((read) => read.script).join('\n'));
+        for (const read of unread) {
+            answersReadOnce.set(readKey(read), taggedJson(output, read.tag));
+        }
     }
-    return answersReadOnce.get(readKey);
+    return reads.map((read) => answersReadOnce.get(readKey(read)));
 }
 
 /**
@@ -185,6 +211,7 @@ module.exports = {
     readDjangoShell,
     readDjangoJson,
     readDjangoJsonOnce,
+    readDjangoJsonOnceTogether,
     TEST_CLIENT_ADDRESS,
     specClientAddress,
     otherSpecClientAddress,
