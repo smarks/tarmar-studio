@@ -24,7 +24,6 @@ subject matter:
 import re
 import sys
 from pathlib import Path
-from unittest import skipUnless
 
 from django.conf import settings
 from django.test import SimpleTestCase
@@ -389,18 +388,13 @@ class WeaponTableDocTest(SimpleTestCase):
                     ("long", "medium", "short") if is_melee else (None,),
                 )
 
-    @skipUnless(
-        any(
-            getattr(weapon, "length", None)
-            for weapon in DEFAULT_EQUIPMENT_CATALOG.weapons.values()
-        ),
-        "the default canon gives no weapon lengths yet (#369)",
-    )
     def test_every_documented_length_matches_the_catalog(self):
+        """The default canon gives lengths since #369, so a catalog that loses
+        them fails here rather than skipping (#437)."""
         self.assertEqual(
             self._documented_lengths(),
             {
-                weapon.name: getattr(weapon, "length")
+                weapon.name: weapon.length
                 for weapon in DEFAULT_EQUIPMENT_CATALOG.weapons.values()
             },
         )

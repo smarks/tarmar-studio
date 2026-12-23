@@ -9,11 +9,14 @@
     "characters",
     "cli",
     "common",
+    "conftest.py",
     "encounters",
     "gm",
+    "manage.py",
     "parties",
     "reference",
     "ruins",
+    "scripts",
     "tarmar_studio"
   ],
   "exclude": [

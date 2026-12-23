@@ -29,14 +29,12 @@ from bestiary.models import Beast
 from characters.models import Character
 from common.refusal_words import refusal_words as common_refusal_words
 from common.roles import AI_GAME_MASTER
-from common.services.ollama_client import (
-    STRUCTURED_OUTPUT_UNAVAILABLE_STATUS,
-    StreamDeadlinePassed,
-)
+from common.services.ollama_client import StreamDeadlinePassed
 from common.test_helpers import (
     BaseTestCase,
     assert_failure_answered_in_json,
     create_character,
+    format_refusal,
 )
 from common.test_helpers import make_beast as shared_make_beast
 
@@ -501,8 +499,7 @@ class FoesFromTheModelTest(BaseTestCase):
         on Ollama 0.33.3 answers every ``format`` with 501, and a blank foes
         box used to reach the player as a 500.
         """
-        response = MagicMock(status_code=STRUCTURED_OUTPUT_UNAVAILABLE_STATUS)
-        refused = httpx.HTTPStatusError("501", request=MagicMock(), response=response)
+        refused = format_refusal(self)
         mock_chat.side_effect = [
             refused,
             '```json\n{"foes": [{"name": "Gray Wolf", "beast_slug": "gray-wolf", '
@@ -540,8 +537,7 @@ class FoesFromTheModelTest(BaseTestCase):
         self, mock_chat
     ):
         """Falling back does not turn a refusal into a 500 either."""
-        response = MagicMock(status_code=STRUCTURED_OUTPUT_UNAVAILABLE_STATUS)
-        refused = httpx.HTTPStatusError("501", request=MagicMock(), response=response)
+        refused = format_refusal(self)
         mock_chat.side_effect = [refused, "I would rather not say who you face."]
         with self.assertRaisesMessage(
             FightError, refusal_words().fight.could_not_say_who
@@ -612,9 +608,8 @@ class FightEndpointTest(BaseTestCase):
     @patch("gm.services.ollama_client.chat")
     def test_a_runner_that_refuses_schemas_still_starts_the_fight(self, mock_chat):
         """Issue #368, end to end: the 501 used to reach the player as a 500."""
-        response = MagicMock(status_code=STRUCTURED_OUTPUT_UNAVAILABLE_STATUS)
         mock_chat.side_effect = [
-            httpx.HTTPStatusError("501", request=MagicMock(), response=response),
+            format_refusal(self),
             '{"foes": [{"name": "Gray Wolf", "beast_slug": "gray-wolf", '
             '"category": "", "difficulty": "", "count": 2}]}',
         ]
@@ -625,9 +620,8 @@ class FightEndpointTest(BaseTestCase):
     @patch("gm.services.ollama_client.chat")
     def test_a_refusal_after_the_fallback_is_still_a_400(self, mock_chat):
         """The fallback does not turn an unreadable answer into a 500 either."""
-        response = MagicMock(status_code=STRUCTURED_OUTPUT_UNAVAILABLE_STATUS)
         mock_chat.side_effect = [
-            httpx.HTTPStatusError("501", request=MagicMock(), response=response),
+            format_refusal(self),
             "I would rather not say who you face.",
         ]
         result = self._post({"session_id": self.session.pk, "foes": ""})
@@ -1670,9 +1664,8 @@ class PlayersFoesAreTheGameMastersTest(BaseTestCase):
         The no-``format`` fallback and the second ask used to add a call's
         worth each; now all of them end at one deadline, the fight's budget on.
         """
-        refused = MagicMock(status_code=STRUCTURED_OUTPUT_UNAVAILABLE_STATUS)
         mock_chat.side_effect = [
-            httpx.HTTPStatusError("501", request=MagicMock(), response=refused),
+            format_refusal(self),
             self.answer(("no-such-beast", 1)),
             self.answer((self.wolf_slug(), 1)),
         ]
@@ -1717,9 +1710,8 @@ class PlayersFoesAreTheGameMastersTest(BaseTestCase):
     def test_a_runner_without_structured_output_gets_the_schema_in_the_ask(
         self, mock_chat
     ):
-        refused = MagicMock(status_code=STRUCTURED_OUTPUT_UNAVAILABLE_STATUS)
         mock_chat.side_effect = [
-            httpx.HTTPStatusError("501", request=MagicMock(), response=refused),
+            format_refusal(self),
             self.answer((self.wolf_slug(), 1)),
         ]
 

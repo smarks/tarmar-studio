@@ -11,10 +11,10 @@
  * the account, so this worker's spec account cannot touch another worker's
  * allowance, and its counter is released in `finally`.
  *
- * Skipped where WeasyPrint's native libraries are not installed (the unit
- * tests skip the render for the same reason): without them every export is
- * the server failing, not a PDF, and a count of failures proves nothing about
- * the limit on renders.
+ * Fails, naming the cause, where WeasyPrint's native libraries cannot load:
+ * without them every export is the server failing, not a PDF, and a count of
+ * failures proves nothing about the limit on renders. It used to skip there,
+ * and a machine without them passed with no PDF rendered (issue #254).
  */
 
 const { test, expect, loginAs } = require('./fixtures');
@@ -38,7 +38,7 @@ test.describe('Character export — the PDF allowance', () => {
 
     test('the allowance is served and the export past it is refused', async ({ page }) => {
         test.setTimeout(120000);
-        // One shell run says whether the server can render at all, makes the
+        // One shell run fails unless the server can render at all, makes the
         // account a complete character to export, and reads the allowance,
         // the export's path and the limiter's key for this account. The dev
         // server is started by ./run, which gives it the library path
@@ -46,31 +46,22 @@ test.describe('Character export — the PDF allowance', () => {
         // to a process started with that same environment.
         const exportSettings = readDjangoJson(`
 import json
-import subprocess
-import sys
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.urls import reverse
 from character_export.views import PDF_EXPORT_RATE_LIMIT_KEY
 from common.decorators import signed_in_rate_limit_key
-from common.test_helpers import create_character
+from common.test_helpers import assert_weasyprint_loads, create_character
 from scripts.gate import build_step_environment
-renders = subprocess.run(
-    [sys.executable, "-c", "import weasyprint"],
-    env=build_step_environment(debug=True),
-    capture_output=True,
-).returncode == 0
+assert_weasyprint_loads(build_step_environment(debug=True))
 user = get_user_model().objects.get(username=${JSON.stringify(exporter.username)})
 character = create_character(user, name="Export Hero")
 print("export " + json.dumps({
-    "renders": renders,
     "allowance": settings.CHARACTER_EXPORT_PDF_MAX_PER_MINUTE,
     "path": reverse("character_export:export_pdf", args=[character.pk]),
     "counterKey": signed_in_rate_limit_key(PDF_EXPORT_RATE_LIMIT_KEY, user.pk),
 }))
 `, 'export');
-        test.skip(!exportSettings.renders, 'WeasyPrint\'s native libraries are not installed on this machine');
-
         try {
             await loginAs(page, exporter);
             for (let exportNumber = 0; exportNumber < exportSettings.allowance; exportNumber += 1) {

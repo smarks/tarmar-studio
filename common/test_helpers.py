@@ -4,9 +4,11 @@ import logging
 import re
 import string
 import subprocess
+import sys
 import threading
 import time
-from collections.abc import Callable, Iterable, Iterator, Sequence
+import unittest
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
@@ -27,6 +29,7 @@ from common.middleware import PublicPathPassphraseMiddleware
 from common.refusal_words import refusal_words as common_refusal_words
 from common.roles import ROLE_PLACEHOLDER_VALUES
 from common.rolling import Roller, RollRecord
+from common.services import ollama_client
 from common.theme import CLASSIC_ARENA_THEME
 from reference.paths import CANON_TESTS_DIR_NAME, DM_RULES_DIR, REPO_ROOT
 
@@ -178,6 +181,51 @@ PER_REQUEST_TOKENS = (
     re.compile(rb'name="csrfmiddlewaretoken" value="[^"]*"'),
     re.compile(rb' nonce="[^"]*"'),
 )
+
+
+#: Imports WeasyPrint as the PDF export does, with the warning it gives for a
+#: library it asks for and cannot find made an error (issues #218, #254).
+WEASYPRINT_IMPORT = [
+    sys.executable,
+    "-W",
+    "error::DeprecationWarning",
+    "-c",
+    "import weasyprint",
+]
+
+
+def assert_weasyprint_loads(environment: Mapping[str, str]) -> None:
+    """Fail unless WeasyPrint loads every native library it asks for (#254).
+
+    The PDF tests used to skip where WeasyPrint would not import, so a machine
+    without its libraries passed with no PDF ever rendered. They now fail
+    there, and this says why. The import runs in a fresh process: macOS reads
+    the library path only when a process starts, and a module already
+    imported in this one would not warn again.
+
+    Args:
+        environment: The environment the PDF export would run in: the
+            suite's own, or the one ``./run`` gives the server.
+
+    Raises:
+        AssertionError: WeasyPrint did not import cleanly; the message holds
+            what it printed.
+    """
+    imported = subprocess.run(
+        WEASYPRINT_IMPORT,
+        env=dict(environment),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if imported.returncode != 0:
+        raise AssertionError(
+            "WeasyPrint cannot load its native libraries, so no PDF can be "
+            "rendered. Run the suite through ./run, which gives macOS the "
+            "Homebrew library path, with Pango installed (brew install pango); "
+            "on Linux install scripts/ci-runner-linux/weasyprint-apt-packages.txt."
+            f"\n{imported.stderr}"
+        )
 
 
 def without_per_request_tokens(page: bytes) -> bytes:
@@ -652,17 +700,18 @@ def create_character(user, **overrides):
 
 
 class FakeWallClock:
-    """Whole seconds since the epoch that move only when a test says so."""
+    """Seconds since the epoch that move only when a test says so."""
 
     def __init__(self) -> None:
         # The start of a minute, so a 60-second window starts here too.
-        self.now = 1_800_000_000
+        self.now: float = 1_800_000_000
 
     def __call__(self) -> float:
         return float(self.now)
 
-    def advance(self, seconds: int) -> None:
-        """Move the clock forward by ``seconds``."""
+    def advance(self, seconds: float) -> None:
+        """Move the clock forward by ``seconds``, a fraction of one included,
+        so a test can land between two whole seconds (issue #322)."""
         self.now += seconds
 
     def aware(self) -> datetime:
@@ -814,6 +863,33 @@ def write_fake_corpus(root: Path) -> None:
         "# Proposal\n\nA dragon emperor with a mana sword. Not canon.\n",
         encoding="utf-8",
     )
+
+
+def format_refusal(test: unittest.TestCase) -> httpx.HTTPStatusError:
+    """What Ollama raises for ``format`` on a runner that cannot constrain
+    output (tarmar-studio #251), for a test to hand a mocked call.
+
+    The client remembers a refusal for the rest of the process, and no test
+    runner resets a module's state between tests: under ``manage.py test``
+    one test's refusal sent every later test's structured call straight to
+    its fallback (#433). So a test makes a refusal here, and the memory of it
+    goes when that test ends. The root conftest fails any test that ends with
+    a refusal still remembered, however it was made.
+
+    Args:
+        test: The test that will see the refusal; its cleanups forget it.
+
+    Returns:
+        The error, on a response whose ``raise_for_status`` raises it, as a
+        streamed call reads it.
+    """
+    test.addCleanup(ollama_client.forget_format_refusals)
+    response = Mock(status_code=ollama_client.STRUCTURED_OUTPUT_UNAVAILABLE_STATUS)
+    refusal = httpx.HTTPStatusError(
+        "structured output is unavailable", request=Mock(), response=response
+    )
+    response.raise_for_status.side_effect = refusal
+    return refusal
 
 
 # How long the stand-in below holds a response open for the client to hang

@@ -444,6 +444,44 @@ def test_the_first_failing_step_stops_the_run_and_records_nothing(
     assert note_on(checkout, gate.head_commit_sha(checkout)) is None
 
 
+def test_the_gate_imports_as_part_of_the_repository() -> None:
+    # A spec imports it as scripts.gate, with only the repository root on the
+    # path (e2e/export-pdf-limit.spec.js); its own imports must not need more.
+    imported = subprocess.run(
+        [sys.executable, "-c", "import scripts.gate"],
+        cwd=gate.REPOSITORY_ROOT,
+        env={name: value for name, value in os.environ.items() if name != "PYTHONPATH"},
+        capture_output=True,
+        text=True,
+    )
+
+    assert imported.returncode == 0, imported.stderr
+
+
+def test_a_step_a_signal_ended_fails_the_gate_with_the_shell_s_status(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    checkout, _ = make_repository_with_remote(tmp_path)
+    monkeypatch.setattr(
+        gate,
+        "gate_steps",
+        steps_stub(gate.GateStep("killed", ["bash", "-c", "kill -KILL $$"])),
+    )
+
+    status = gate.run_gate(
+        repository_root=checkout, e2e_port="8399", push=False, deploy=False
+    )
+
+    # 128 + SIGKILL, as a shell reports it; not the -9 subprocess gives, which
+    # sys.exit would have turned into 247 (issue #287).
+    assert status == 128 + signal.SIGKILL
+    # The report gives the same number the gate exits with.
+    assert "[gate] killed failed (exit 137) after " in capsys.readouterr().out
+    assert note_on(checkout, gate.head_commit_sha(checkout)) is None
+
+
 def test_a_failing_step_s_report_repeats_the_end_of_its_output(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

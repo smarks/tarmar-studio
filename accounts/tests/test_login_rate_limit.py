@@ -14,7 +14,13 @@ from django.utils import timezone
 
 from accounts import login_limit
 from common.models import RateLimitCounter
-from common.test_helpers import TEST_CLIENT_ADDRESS, TEST_PASSWORD, BaseTestCase
+from common.test_helpers import (
+    TEST_CLIENT_ADDRESS,
+    TEST_PASSWORD,
+    BaseTestCase,
+    FakeWallClock,
+    limiter_clock,
+)
 
 LOGIN_URL = "/tarmar/accounts/login/"
 PASSWORD = TEST_PASSWORD
@@ -66,9 +72,11 @@ class LoginRateLimitTest(BaseTestCase):
             self.logout()
 
     def test_failed_logins_still_get_throttled(self):
-        self._exhaust()
-
-        response = self._attempt(WRONG_PASSWORD)
+        # On a still clock the refusal lands the moment the window opened, so
+        # it names the whole window on any machine (issue #322).
+        with limiter_clock(FakeWallClock()):
+            self._exhaust()
+            response = self._attempt(WRONG_PASSWORD)
         self.assertEqual(response.status_code, 429)
         self.assertEqual(response["Retry-After"], "300")
 

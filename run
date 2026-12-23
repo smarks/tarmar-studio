@@ -6,6 +6,16 @@ import platform
 import signal
 import subprocess
 import sys
+from pathlib import Path
+
+# The exit-status rules are shared with scripts/, whose files import each other
+# by their own names. Appended, as gate.py does, so a file there never shadows
+# the standard library.
+SCRIPTS_DIRECTORY = str(Path(__file__).resolve().parent / "scripts")
+if SCRIPTS_DIRECTORY not in sys.path:
+    sys.path.append(SCRIPTS_DIRECTORY)
+
+from exit_status import CTRL_C_STATUS, shell_status  # noqa: E402
 
 # Homebrew prefix on Apple Silicon. weasyprint loads libgobject/libpango via
 # cffi.dlopen(), but macOS dyld does not search /opt/homebrew/lib by default,
@@ -56,9 +66,6 @@ NPM_COMMANDS = {
 }
 
 
-# What a shell reports for a command that Ctrl-C ended (128 plus SIGINT).
-CTRL_C_STATUS = 128 + signal.SIGINT
-
 # The Ctrl-C presses the wrapper has seen, so a sequence of commands can stop
 # after the one a press reached instead of starting the next.
 CTRL_C_PRESSES: list[int] = []
@@ -85,10 +92,14 @@ def run_to_the_end(command: list[str], env: dict[str, str]) -> int:
     The protection is a handler, not SIG_IGN: exec resets a handled signal to
     its default, so the child keeps the default SIGINT action, where an
     ignored signal would stay ignored in it.
+
+    Returns:
+        The child's status as a shell reports it: ``128 + N`` when signal
+        ``N`` ended it, never the ``-N`` that ``subprocess`` gives (#287).
     """
     signal.signal(signal.SIGINT, hold_through_ctrl_c)
     process = subprocess.Popen(command, env=env)
-    return process.wait()
+    return shell_status(process.wait())
 
 
 def run_each_to_the_end(commands: list[list[str]], env: dict[str, str]) -> int:

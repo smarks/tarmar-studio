@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from coverage_ratchet import apply_ratchet, running_in_ci
+from exit_status import shell_status
 from playwright_report import failure_lines
 
 IS_CI = running_in_ci()
@@ -151,7 +152,10 @@ def main(check_only: bool = False) -> int:
     print(run.output)
 
     if run.returncode != 0:
-        print(f"E2E tests failed (npx playwright test exited {run.returncode})")
+        print(
+            "E2E tests failed (npx playwright test exited "
+            f"{shell_status(run.returncode)})"
+        )
         # Last, because the gate's failure report repeats the end of a step's
         # output, and the output above ends with the test servers' log.
         print("\n".join(run.failures))

@@ -550,7 +550,7 @@ sequenceDiagram
         V->>LV: POST username and password
         LV->>RL: current_count rate_limit:login_failures:ip_X
         alt 10 or more failures in 300s
-            RL-->>V: 429 text, Retry-After 300
+            RL-->>V: 429 page, Retry-After the seconds left in the window
         else
             LV->>RL: charge before checking the password
             LV->>DB: authenticate
@@ -2233,12 +2233,13 @@ degraded grounding step rather than a failed turn. It recognises the planning
 call by the phrase "Reply with only the JSON plan" and returns plans for the
 scenarios the specs exercise.
 
-A local run retries nothing, so a test that fails once has to leave its evidence
-(issue #376). `e2e/traces.js` records every browser context a test uses and keeps
-the recordings of one that fails, as `test-results/<test>/trace-<n>.zip`; a
-passing test's are deleted. It does not use Playwright's own
-`retain-on-failure`, because the zip reader Playwright 1.57 bundles hangs under
-Node 26. CI retries, and records the retry with Playwright's `on-first-retry`.
+No run retries a failed test, locally or in CI (issue #393), so a test that
+fails once has to leave its evidence (issue #376). `e2e/traces.js` records every
+browser context a test uses and keeps the recordings of one that fails, as
+`test-results/<test>/trace-<n>.zip`; a passing test's are deleted. It does not
+use Playwright's own `retain-on-failure`, because the zip reader Playwright 1.57
+bundles hangs under Node 26. CI uploads `test-results/` as the
+`playwright-traces` artifact when the job fails, kept for seven days.
 The gate's browser step ends its output with each failed test, its assertion and
 the `npx playwright show-trace` command for its recording
 (`scripts/playwright_report.py`), which is the part a failed gate repeats.

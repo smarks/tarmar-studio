@@ -19,19 +19,24 @@ things:
   finishes their battles is never blocked at all.
 
 Both are asked as one question — :func:`guest_creation_blocker` — which
-returns the sentence to show the visitor, or ``None``. The battle list
-renders the disabled button from that same sentence and the create endpoint
-refuses on it, so what the page says and what the server does cannot drift.
+returns the sentence to show the visitor and how long until the limit lets
+them through, or ``None``. The battle list renders the disabled button from
+that same sentence and the create endpoint refuses on it, so what the page
+says and what the server does cannot drift. The refusal's ``Retry-After`` is
+the wait (issue #322): what is left of the rate's window, or the time until
+the oldest battle counted against the cap leaves the live window.
 """
 
 from __future__ import annotations
 
-from datetime import timedelta
+import math
+from dataclasses import dataclass
+from datetime import datetime, timedelta
 
 from django.utils import timezone
 
 from common.helpers import client_ip
-from common.rate_limit import charge, current_count
+from common.rate_limit import charge, current_count, seconds_to_wait
 
 from .models import Battle, BattleDraft
 
@@ -62,37 +67,113 @@ def _rate_key(request) -> str:
     return f"{GUEST_RATE_KEY_PREFIX}{client_ip(request)}"
 
 
-def live_guest_battles(guest_key: str) -> int:
-    """Unfinished battles this guest session holds inside the live window."""
+@dataclass(frozen=True)
+class CreationBlock:
+    """Why a guest may not open a battle now, and how long until they may."""
+
+    #: The sentence the list page shows and the create endpoint refuses with.
+    sentence: str
+    #: Whole seconds until the limit lets the guest through, at least 1: the
+    #: refusal's ``Retry-After``.
+    wait_seconds: int
+
+
+def _live_window_start(now: datetime) -> datetime:
+    """The live window's open end: a battle counts if opened after it.
+
+    After, not at: a battle opened exactly one window ago has left it, as a
+    rate window closes at its ``expires_at`` (``common.rate_limit``), so the
+    second a refusal names is the one the place is free (issue #322).
+    """
+    return now - timedelta(hours=GUEST_LIVE_WINDOW_HOURS)
+
+
+def _live_battles_opened(guest_key: str, now: datetime) -> list[datetime]:
+    """When each battle counted against this guest's live cap was opened.
+
+    Args:
+        guest_key: The guest session's key; empty for no guest session.
+        now: The moment the count is taken at.
+
+    Returns:
+        The counted battles' and drafts' creation times, oldest first.
+    """
     if not guest_key:
-        return 0
-    since = timezone.now() - timedelta(hours=GUEST_LIVE_WINDOW_HOURS)
+        return []
+    since = _live_window_start(now)
     battles = Battle.objects.filter(
-        guest_key=guest_key, status__in=LIVE_STATUSES, created_at__gte=since
-    ).count()
+        guest_key=guest_key, status__in=LIVE_STATUSES, created_at__gt=since
+    ).values_list("created_at", flat=True)
     drafts = BattleDraft.objects.filter(
-        guest_key=guest_key, created_by__isnull=True, created_at__gte=since
-    ).count()
-    return battles + drafts
+        guest_key=guest_key, created_by__isnull=True, created_at__gt=since
+    ).values_list("created_at", flat=True)
+    return sorted([*battles, *drafts])
 
 
-def guest_creation_blocker(request, guest_key: str) -> str | None:
+def _seconds_until_under_the_cap(opened: list[datetime], now: datetime) -> int:
+    """How long until enough counted battles age out to free one place.
+
+    Finishing a battle frees a place sooner; this is the wait with nothing
+    done, which is what a client told to wait can count on.
+
+    Args:
+        opened: The counted battles' creation times, oldest first, at least
+            :data:`GUEST_LIVE_BATTLE_CAP` of them.
+        now: The moment the count was taken at.
+
+    Returns:
+        Whole seconds, rounded up and at least 1, until the count is one
+        under the cap.
+    """
+    # Once this one leaves the window, GUEST_LIVE_BATTLE_CAP - 1 are left.
+    last_to_leave = opened[len(opened) - GUEST_LIVE_BATTLE_CAP]
+    leaves_at = last_to_leave + timedelta(hours=GUEST_LIVE_WINDOW_HOURS)
+    return max(1, math.ceil((leaves_at - now).total_seconds()))
+
+
+def guest_creation_blocker(request, guest_key: str) -> CreationBlock | None:
     """Why this guest may not open a new battle right now, or ``None``.
 
     Read-only — asking never charges anything. :func:`charge_guest_creation`
-    is the write, and it happens once a battle actually opens.
+    is the write, and it happens once a battle actually opens. When both
+    limits refuse, the one with the longer wait answers: the shorter would
+    send the guest back to be refused by the other (issue #322).
     """
-    if live_guest_battles(guest_key) >= GUEST_LIVE_BATTLE_CAP:
-        return (
-            f"You already have {GUEST_LIVE_BATTLE_CAP} battles going as a "
-            "guest. Finish one — or sign in, and your battles are kept "
-            "under your account instead of counted against this limit."
+    blocks = [
+        block
+        for block in (_cap_block(guest_key), _rate_block(request))
+        if block is not None
+    ]
+    return max(blocks, key=lambda block: block.wait_seconds, default=None)
+
+
+def _cap_block(guest_key: str) -> CreationBlock | None:
+    """The live cap's refusal, or ``None`` while the guest is under it."""
+    now = timezone.now()
+    opened = _live_battles_opened(guest_key, now)
+    if len(opened) >= GUEST_LIVE_BATTLE_CAP:
+        return CreationBlock(
+            sentence=(
+                f"You already have {GUEST_LIVE_BATTLE_CAP} battles going as a "
+                "guest. Finish one — or sign in, and your battles are kept "
+                "under your account instead of counted against this limit."
+            ),
+            wait_seconds=_seconds_until_under_the_cap(opened, now),
         )
-    if current_count(_rate_key(request)) >= GUEST_BATTLES_PER_WINDOW:
-        return (
-            f"That is {GUEST_BATTLES_PER_WINDOW} new battles in an hour from "
-            "this connection, which is as many as guests get. Try again "
-            "later, or sign in."
+    return None
+
+
+def _rate_block(request) -> CreationBlock | None:
+    """The rate's refusal, or ``None`` while this address is under it."""
+    rate_key = _rate_key(request)
+    if current_count(rate_key) >= GUEST_BATTLES_PER_WINDOW:
+        return CreationBlock(
+            sentence=(
+                f"That is {GUEST_BATTLES_PER_WINDOW} new battles in an hour "
+                "from this connection, which is as many as guests get. Try "
+                "again later, or sign in."
+            ),
+            wait_seconds=seconds_to_wait(rate_key),
         )
     return None
 

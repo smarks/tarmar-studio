@@ -18,7 +18,7 @@ const { battleIdFromUrl } = require('./battle-turn');
 
 test.describe('Battle simulator', () => {
     test('create, advance two turns, see rolls and decisions, survive reload', async ({ adminPage }) => {
-        // Unique name per run so CI retries never collide.
+        // Unique name per run so a repeated run never collides.
         const battleName = uniqueName('E2E Skirmish');
 
         await createBattleViaSetup(adminPage, { name: battleName, fighters: 2, seed: 42 });

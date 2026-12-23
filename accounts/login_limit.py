@@ -79,7 +79,7 @@ def limit_failed_logins(
     if current_count(key) >= FAILED_LOGIN_MAX_ATTEMPTS:
         return too_many_attempts(
             refusal_words().login.lockout_message,
-            window_seconds=FAILED_LOGIN_WINDOW_SECONDS,
+            counter_key=key,
             headline=refusal_words().login.lockout_headline,
             request=request,
         )

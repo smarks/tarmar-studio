@@ -450,7 +450,7 @@ class PasswordResetView(AccountTextLimitsMixin, django_auth_views.PasswordResetV
             return too_many_attempts(
                 "Too many password reset requests from this network address. "
                 "The count is per network address, not per account.",
-                window_seconds=self.RESET_WINDOW_SECONDS,
+                counter_key=cache_key,
                 request=request,
                 headline="Too many password reset requests.",
             )
@@ -584,7 +584,7 @@ class EmailChangeView(
             return too_many_attempts(
                 "Too many email change requests from this network address. "
                 "The count is per network address, not per account.",
-                window_seconds=self.CHANGE_WINDOW_SECONDS,
+                counter_key=cache_key,
                 request=request,
                 headline="Too many email change requests.",
             )

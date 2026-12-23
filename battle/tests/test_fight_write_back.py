@@ -688,6 +688,16 @@ class StalePoolsTest(BaseTestCase):
                 return battle
         self.fail("Aldwin was never hurt")
 
+    def assert_still_going(self, battle: Battle) -> None:
+        """The fight goes on after the turn that hurt Aldwin.
+
+        The seed and the pinned engine settle it, so a change that ends the
+        fight on that turn fails here rather than skipping (#437).
+        """
+        self.assertNotIn(
+            battle.status, OVER, "the fight ended on the turn that hurt Aldwin"
+        )
+
     def heal(self) -> None:
         Character.objects.filter(pk=self.character.pk).update(
             fatigue_damage=0, body_damage=0
@@ -696,8 +706,7 @@ class StalePoolsTest(BaseTestCase):
     @with_fixed_refusals
     def test_a_fight_healed_while_it_sat_unfinished_is_refused(self):
         battle = self.hurt(self.make_battle())
-        if battle.status in OVER:
-            self.skipTest("the fight ended on the turn that hurt him")
+        self.assert_still_going(battle)
         self.heal()
         turn = Battle.objects.get(pk=battle.pk).turn_number
 
@@ -710,9 +719,7 @@ class StalePoolsTest(BaseTestCase):
     def test_one_character_in_two_unfinished_fights_fights_in_one(self):
         first = self.make_battle("First")
         second = self.make_battle("Second", seed=5)
-        self.hurt(second)
-        if Battle.objects.get(pk=second.pk).status in OVER:
-            self.skipTest("the second fight ended on its first blow")
+        self.assert_still_going(self.hurt(second))
 
         with self.assertRaises(StalePools):
             advance_turn(first.pk)
@@ -730,8 +737,7 @@ class StalePoolsTest(BaseTestCase):
 
     def test_the_game_master_takes_the_pools_and_the_fight_goes_on(self):
         battle = self.hurt(self.make_battle())
-        if battle.status in OVER:
-            self.skipTest("the fight ended on the turn that hurt him")
+        self.assert_still_going(battle)
         self.heal()
 
         battle = resnapshot_pools(battle.pk, is_game_master=True)
@@ -836,8 +842,7 @@ class StalePoolsTest(BaseTestCase):
     @with_fixed_refusals
     def test_the_page_says_so_and_offers_the_game_master_the_control(self):
         battle = self.hurt(self.make_battle())
-        if battle.status in OVER:
-            self.skipTest("the fight ended on the turn that hurt him")
+        self.assert_still_going(battle)
         self.heal()
         self.login_as(self.game_master)
 

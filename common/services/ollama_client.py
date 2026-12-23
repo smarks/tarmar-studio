@@ -823,10 +823,21 @@ def _constrained(
     yield from ask(build_messages(schema_in_prompt=True), None)
 
 
+def format_refusals() -> tuple[tuple[str, str], ...]:
+    """The runners remembered as refusing ``format``, by origin and model.
+
+    For tests: the root conftest fails a test that ends with any (#433).
+    """
+    with _FORMAT_REFUSED_LOCK:
+        return tuple(_FORMAT_REFUSED)
+
+
 def forget_format_refusals() -> None:
     """Forget every runner that refused ``format``, so each is asked again.
 
-    For tests, which each start from a process that has seen no refusal.
+    For tests: ``common.test_helpers.format_refusal``, the one way a test makes
+    a runner refuse, calls it when that test ends, so no other test starts
+    from a process that has seen the refusal, under any runner (#433).
     """
     with _FORMAT_REFUSED_LOCK:
         _FORMAT_REFUSED.clear()

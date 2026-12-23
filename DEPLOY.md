@@ -419,10 +419,11 @@ xargs sudo apt-get install -y --no-install-recommends < scripts/ci-runner-linux/
 
 `libharfbuzz-subset0` joined the list on 2026-12-03, when it was installed on
 datahorde (issue #218): WeasyPrint 70 warns without it that a later release
-will require it. CI's "WeasyPrint loads every library it asks for" step fails
-when that warning appears. Before upgrading WeasyPrint on the host, check that
-`python -W error::DeprecationWarning -c "import weasyprint"` passes in the
-live venv.
+will require it. CI's "WeasyPrint loads every library it asks for" step runs
+the suite's `WeasyPrintLoadsTest`, which fails when that warning appears.
+Before upgrading WeasyPrint on the host, check that
+`python -W error::DeprecationWarning -c "import weasyprint"`, the import that
+test makes, passes in the live venv.
 
 ### Deploy
 

@@ -2,37 +2,22 @@
 
 import datetime
 import json
-import sys
-import types
-import unittest
+import os
 from unittest import mock
 
 from django.conf import settings
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 from django.utils import timezone
 
 from accounts.models import User
 from characters.models import Character
-from common.test_helpers import BaseTestCase
+from common.test_helpers import BaseTestCase, assert_weasyprint_loads
 
 from .export_utils import (
     generate_character_html,
     generate_character_json,
     generate_character_markdown,
 )
-
-
-def weasyprint_available():
-    """Check if WeasyPrint and its system dependencies are available."""
-    try:
-        from weasyprint import HTML  # noqa: F401
-
-        return True
-    except (ImportError, OSError):
-        return False
-
-
-WEASYPRINT_AVAILABLE = weasyprint_available()
 
 
 class GenerateCharacterMarkdownTest(TestCase):
@@ -826,8 +811,35 @@ class ExportMarkdownViewTest(BaseTestCase):
         self.assertEqual(response["Content-Type"], "text/markdown")
 
 
-class ExportPdfViewTest(BaseTestCase):
-    """E2E tests for the PDF export view."""
+class NeedsWeasyPrint:
+    """For a test class that loads WeasyPrint: fail it with the cause (#254).
+
+    Where WeasyPrint cannot load its libraries, each such test would fail
+    with a bare OSError; the check comes first, so the failure says why and
+    what to do. Before ``super().setUpClass()``, so nothing is set up that
+    would then be left unreleased.
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        assert_weasyprint_loads(os.environ)
+        super().setUpClass()
+
+
+class WeasyPrintLoadsTest(SimpleTestCase):
+    """The PDF tests render for real wherever the suite runs (issue #254).
+
+    They used to skip where WeasyPrint would not import, so a machine without
+    its libraries went green having rendered no PDF. Now they fail there, and
+    this test names the cause.
+    """
+
+    def test_weasyprint_loads_every_library_it_asks_for(self) -> None:
+        assert_weasyprint_loads(os.environ)
+
+
+class PdfExportCase(BaseTestCase):
+    """A character to export, its owner, another user, a DM and an admin."""
 
     def setUp(self):
         super().setUp()
@@ -866,33 +878,19 @@ class ExportPdfViewTest(BaseTestCase):
             ],
         )
 
+
+class ExportPdfAccessTest(PdfExportCase):
+    """Who the PDF export refuses, before anything is rendered.
+
+    No WeasyPrint check here: these hold on a machine without its libraries,
+    so they still report there (#254).
+    """
+
     def test_requires_authentication(self):
         """Verify PDF export requires login."""
         response = self.client.get(f"/tarmar/export/{self.character.id}/pdf/")
         self.assertEqual(response.status_code, 302)
         self.assertIn("/tarmar/accounts/login/", response.url)
-
-    @unittest.skipUnless(WEASYPRINT_AVAILABLE, "WeasyPrint not available")
-    def test_returns_pdf_content_type(self):
-        """Verify authenticated user receives PDF content type."""
-        self.login_as(self.user)
-        response = self.client.get(f"/tarmar/export/{self.character.id}/pdf/")
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response["Content-Type"], "application/pdf")
-
-    @unittest.skipUnless(WEASYPRINT_AVAILABLE, "WeasyPrint not available")
-    def test_filename_contains_character_name(self):
-        """Verify downloaded PDF is named after character."""
-        self.login_as(self.user)
-        response = self.client.get(f"/tarmar/export/{self.character.id}/pdf/")
-        self.assertIn("PDF Hero.pdf", response["Content-Disposition"])
-
-    @unittest.skipUnless(WEASYPRINT_AVAILABLE, "WeasyPrint not available")
-    def test_content_disposition_is_attachment(self):
-        """Verify PDF response triggers file download."""
-        self.login_as(self.user)
-        response = self.client.get(f"/tarmar/export/{self.character.id}/pdf/")
-        self.assertIn("attachment", response["Content-Disposition"])
 
     def test_cannot_export_other_users_character(self):
         """Verify users cannot export PDF of characters they don't own."""
@@ -914,6 +912,29 @@ class ExportPdfViewTest(BaseTestCase):
         response = self.client.get("/tarmar/export/99999/pdf/")
         self.assertEqual(response.status_code, 404)
 
+
+class ExportPdfViewTest(NeedsWeasyPrint, PdfExportCase):
+    """E2E tests for the PDF export view."""
+
+    def test_returns_pdf_content_type(self):
+        """Verify authenticated user receives PDF content type."""
+        self.login_as(self.user)
+        response = self.client.get(f"/tarmar/export/{self.character.id}/pdf/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "application/pdf")
+
+    def test_filename_contains_character_name(self):
+        """Verify downloaded PDF is named after character."""
+        self.login_as(self.user)
+        response = self.client.get(f"/tarmar/export/{self.character.id}/pdf/")
+        self.assertIn("PDF Hero.pdf", response["Content-Disposition"])
+
+    def test_content_disposition_is_attachment(self):
+        """Verify PDF response triggers file download."""
+        self.login_as(self.user)
+        response = self.client.get(f"/tarmar/export/{self.character.id}/pdf/")
+        self.assertIn("attachment", response["Content-Disposition"])
+
     def test_the_export_renders_with_the_limited_fetcher(self):
         """The view hands WeasyPrint the http(s)-only fetcher, not its default.
 
@@ -932,7 +953,6 @@ class ExportPdfViewTest(BaseTestCase):
         with self.assertRaisesRegex(ValueError, "disallowed protocol"):
             fetcher.fetch("file:///etc/hosts")
 
-    @unittest.skipUnless(WEASYPRINT_AVAILABLE, "WeasyPrint not available")
     def test_response_content_is_valid_pdf(self):
         """Verify response body starts with PDF magic bytes."""
         self.login_as(self.user)
@@ -940,7 +960,6 @@ class ExportPdfViewTest(BaseTestCase):
         # PDF files start with %PDF
         self.assertTrue(response.content.startswith(b"%PDF"))
 
-    @unittest.skipUnless(WEASYPRINT_AVAILABLE, "WeasyPrint not available")
     def test_pdf_has_reasonable_size(self):
         """Verify PDF has content (not empty)."""
         self.login_as(self.user)
@@ -966,9 +985,8 @@ class ExportPdfViewTest(BaseTestCase):
 class FakeWeasyPrintHtml:
     """``weasyprint.HTML`` as the view calls it, rendering a fixed byte string.
 
-    WeasyPrint's native libraries are not on every machine this suite runs on
-    (the tests above skip without them), and the limiter under test is in
-    front of the render, not in it.
+    The limiter under test is in front of the render, not in it, so these
+    tests need no real render; the tests above render for real.
     """
 
     RENDERED = b"%PDF-1.4 fake"
@@ -981,7 +999,7 @@ class FakeWeasyPrintHtml:
         return self.RENDERED
 
 
-class ExportPdfRateLimitTest(BaseTestCase):
+class ExportPdfRateLimitTest(NeedsWeasyPrint, BaseTestCase):
     """One account may ask for only so many PDFs a minute (issue #174).
 
     A PDF is rendered on the request thread, so an account could hold one
@@ -1010,9 +1028,10 @@ class ExportPdfRateLimitTest(BaseTestCase):
             is_public=True,
         )
         self.url = f"/tarmar/export/{self.character.id}/pdf/"
-        fake_weasyprint = types.ModuleType("weasyprint")
-        fake_weasyprint.HTML = FakeWeasyPrintHtml  # type: ignore[attr-defined]
-        patcher = mock.patch.dict(sys.modules, {"weasyprint": fake_weasyprint})
+        # Only HTML is replaced. A stand-in for the whole module, as this
+        # once was, left the view's own import of weasyprint.urls working only
+        # where an earlier import of the real package had cached it (#254).
+        patcher = mock.patch("weasyprint.HTML", FakeWeasyPrintHtml)
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -1083,9 +1102,10 @@ class ExportUrlPatternsTest(BaseTestCase):
         response = self.client.get(f"/tarmar/export/{self.character.id}/markdown/")
         self.assertEqual(response.status_code, 200)
 
-    @unittest.skipUnless(WEASYPRINT_AVAILABLE, "WeasyPrint not available")
     def test_pdf_url_uses_character_id(self):
         """Verify PDF URL accepts character ID."""
+        # The class's other tests need no WeasyPrint, so only this one asks.
+        assert_weasyprint_loads(os.environ)
         self.login_as(self.user)
         response = self.client.get(f"/tarmar/export/{self.character.id}/pdf/")
         self.assertEqual(response.status_code, 200)
@@ -1107,7 +1127,7 @@ class ExportUrlPatternsTest(BaseTestCase):
         self.assertEqual(pdf_url, "/tarmar/export/1/pdf/")
 
 
-class SafeUrlFetcherTest(TestCase):
+class SafeUrlFetcherTest(NeedsWeasyPrint, TestCase):
     """The PDF export's fetcher must block local-file / SSRF resource reads.
 
     Exercised through WeasyPrint's real ``URLFetcher.fetch`` (issue #8), so a

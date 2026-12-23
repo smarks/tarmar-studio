@@ -9,11 +9,12 @@ words the sentence tells it in.
 
 Most tests here stand in for what the engine says beside its lines
 (:func:`classic_engine_telling`), so they hold whichever engine is installed.
-The one that reads the engine's own outcomes needs an engine that sends them.
+The ones that read the engine's own outcomes hold the pinned engine to sending
+them: the pin is the contract, so an engine that stops sending them fails here
+rather than skipping (#437).
 """
 
 import importlib.util
-import unittest
 from dataclasses import replace
 from typing import Self
 
@@ -44,12 +45,13 @@ from battle.services import (
 from common.test_helpers import BaseTestCase
 
 from .classic_engine import classic_engine_telling
+from .engine_purposes import PINNED_ENGINE
 from .rulings_words import FIXED_WORDS, SHIPPED_WORDS, with_shipped_words
 from .test_board_at_the_pause import AI_MOVES_FIRST_SEED
 from .test_classic_adaptation import placed_figures
 from .test_roll_outcomes import rendered
 
-#: The engine's module that sends outcomes, missing from one that does not.
+#: The pinned engine's module that sends outcomes.
 ENGINE_OUTCOMES_MODULE = "tarmar_engine.classic.log_line"
 
 #: How the engine's sentences tell of a blow, and the outcome each is of.
@@ -402,13 +404,16 @@ class ClassicBattleTest(BaseTestCase):
             self.assertEqual(event.payload, {OUTCOME_KEY: "success"})
 
 
-@unittest.skipUnless(
-    importlib.util.find_spec(ENGINE_OUTCOMES_MODULE),
-    "the installed classic engine sends no outcomes",
-)
 @with_shipped_words
 class EngineOutcomesTest(BaseTestCase):
     """The engine's own outcomes and sentences, under the shipped words."""
+
+    def test_the_pinned_engine_sends_outcomes(self) -> None:
+        self.assertIsNotNone(
+            importlib.util.find_spec(ENGINE_OUTCOMES_MODULE),
+            f"{PINNED_ENGINE} has no {ENGINE_OUTCOMES_MODULE}, so a Classic "
+            f"battle's lines carry no outcome",
+        )
 
     def test_the_shipped_words_have_every_outcome_the_engine_sends(self) -> None:
         engine = importlib.import_module(ENGINE_OUTCOMES_MODULE)

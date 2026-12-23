@@ -1,5 +1,6 @@
 """Tests for the shared test factories and session helpers."""
 
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -12,6 +13,7 @@ from common.test_helpers import (
     BEAST_DEFAULTS,
     TEST_PASSWORD,
     BaseTestCase,
+    assert_weasyprint_loads,
     inner_markup_of,
     make_beast,
     mark_gate_passed,
@@ -51,6 +53,44 @@ class LoginDmTest(BaseTestCase):
         self.assertTrue(dm.is_dm)
         self.assertTrue(dm.check_password(TEST_PASSWORD))
         self.assertEqual(int(self.client.session["_auth_user_id"]), dm.pk)
+
+
+class AssertWeasyPrintLoadsTest(SimpleTestCase):
+    """A WeasyPrint that cannot load, or warns of a missing library, fails (#254).
+
+    A stand-in ``weasyprint`` on ``PYTHONPATH`` plays each case on any machine.
+    """
+
+    def environment_with_weasyprint(self, source: str) -> dict[str, str]:
+        """The suite's environment with ``source`` importable as weasyprint."""
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (directory / "weasyprint.py").write_text(source, encoding="utf-8")
+        return {**os.environ, "PYTHONPATH": str(directory)}
+
+    def test_a_library_that_will_not_load_fails_with_the_cause_and_the_remedy(
+        self,
+    ) -> None:
+        environment = self.environment_with_weasyprint(
+            "raise OSError(\"cannot load library 'libgobject-2.0-0'\")\n"
+        )
+
+        with self.assertRaises(AssertionError) as raised:
+            assert_weasyprint_loads(environment)
+
+        self.assertIn("libgobject-2.0-0", str(raised.exception))
+        self.assertIn("./run", str(raised.exception))
+
+    def test_a_warning_of_a_missing_library_fails(self) -> None:
+        environment = self.environment_with_weasyprint(
+            "import warnings\n"
+            "warnings.warn('libharfbuzz-subset missing', DeprecationWarning)\n"
+        )
+
+        with self.assertRaisesRegex(AssertionError, "libharfbuzz-subset missing"):
+            assert_weasyprint_loads(environment)
+
+    def test_a_weasyprint_that_loads_passes(self) -> None:
+        assert_weasyprint_loads(self.environment_with_weasyprint(""))
 
 
 class SkipUnlessCanonExpectsTest(SimpleTestCase):

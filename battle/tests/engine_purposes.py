@@ -10,6 +10,10 @@ import inspect
 from collections.abc import Collection
 from types import ModuleType
 
+#: How a test names the engine it holds to a feature: the pin is the contract,
+#: so a feature it lacks is a failure, never a skip (#437).
+PINNED_ENGINE = "the tarmar-engine pinned in pyproject.toml"
+
 #: The keyword a call gives its purpose by.
 PURPOSE_KEYWORD = "purpose"
 

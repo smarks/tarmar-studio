@@ -1,14 +1,15 @@
 /**
- * A failing local test keeps a recording of each browser context it used
- * (issue #376), so a failure seen once can be looked into afterwards.
+ * A failing test keeps a recording of each browser context it used (issue
+ * #376), so a failure seen once can be looked into afterwards. CI records
+ * this way too: nothing is retried there any more, so Playwright's
+ * 'on-first-retry' would record nothing (issue #393).
  *
  * Playwright's own ``trace: 'retain-on-failure'`` does this by writing one
  * recording per context and reading them back to merge them. Under Node 26,
  * which the Mac's gate runs on, the zip reader Playwright 1.57 bundles never
  * finishes an entry of more than about 64 KB: the test then hangs until its
  * timeout and leaves a recording that cannot be opened. Writing one works, so
- * each context's recording is kept as it is, unmerged. CI runs Node 22 and
- * retries, and records the retry with Playwright's own option.
+ * each context's recording is kept as it is, unmerged.
  *
  * The recording holds the page as it stood at each step, the requests and the
  * console. The film strip of screenshots is left out for its cost. A context

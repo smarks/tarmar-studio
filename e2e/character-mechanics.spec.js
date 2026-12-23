@@ -27,7 +27,7 @@
  *   is refused before Counter 1, and a player of another school is refused
  *   Counter 1.
  *
- * Characters are written from an export file for the player, so a retry gets
+ * Characters are written from an export file for the player, so a repeat gets
  * its own: a player's import of a hand-made file keeps only what a player
  * sets on the sheet (#744), so it cannot bring these attributes and skills
  * in. What only a Game Master may give (coin, mana) is given by one, not

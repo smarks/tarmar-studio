@@ -68,10 +68,17 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 # Run from anywhere: the repo root has to go on sys.path before this file can
-# import from it, the same bootstrap scripts/build_guides.py does.
-REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
+# import from it, the same bootstrap scripts/build_guides.py does. A spec that
+# imports this file as scripts.gate has only the repo root there, so scripts/
+# goes on too, last, for the siblings this file imports by their own names.
+SCRIPTS_DIR = Path(__file__).resolve().parent
+REPOSITORY_ROOT = SCRIPTS_DIR.parent
 if str(REPOSITORY_ROOT) not in sys.path:
     sys.path.insert(0, str(REPOSITORY_ROOT))
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.append(str(SCRIPTS_DIR))
+
+from exit_status import shell_status  # noqa: E402
 
 from reference.paths import (  # noqa: E402
     CANON_DIR_ENV,
@@ -187,6 +194,7 @@ class StepResult:
     """How one gate step ended."""
 
     step: GateStep
+    # As a shell reports it: 128 + N for a step that signal N ended (#287).
     returncode: int
     seconds: float
     # The last FAILED_STEP_TAIL_LINES lines the step printed, stdout and
@@ -990,7 +998,7 @@ def run_step(
             raise
     return StepResult(
         step=step,
-        returncode=process.returncode,
+        returncode=shell_status(process.returncode),
         seconds=time.monotonic() - started,
         output_tail=tuple(output.tail),
     )

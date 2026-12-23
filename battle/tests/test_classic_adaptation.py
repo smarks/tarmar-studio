@@ -561,8 +561,8 @@ class ClassicBattleCreationTest(BaseTestCase):
         from bestiary.models import Beast
 
         catalog_beast = Beast.objects.filter(is_generated=False).first()
-        if catalog_beast is None:
-            self.skipTest("no catalog beasts in this database")
+        # The catalog's migration loads them into every database (#437).
+        assert catalog_beast is not None, "the beast catalog loaded no beasts"
         battle = self.make_battle(count=2, beast_slugs=(catalog_beast.slug,))
         state = load_state(battle.state_json, CLASSIC_PROFILE)
         self.assertEqual(len(state.figures), 3)
@@ -571,8 +571,9 @@ class ClassicBattleCreationTest(BaseTestCase):
         """The crossing's cost is state, not a banner that disappears."""
         battle = self.make_battle(count=6, seed=4242)
         messages = [event.message for event in battle.events.all()]
-        if not messages:
-            self.skipTest("this seed's roster crossed without loss")
+        # The seed and the pinned engine settle it: a change that lets this
+        # roster cross without loss fails here rather than skipping (#437).
+        self.assertTrue(messages, "this seed's roster crossed without loss")
         self.assertTrue(all(message for message in messages))
 
     def test_a_classic_lobby_holds_its_crossing_until_the_start(self):

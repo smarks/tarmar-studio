@@ -18,11 +18,8 @@ from unittest.mock import MagicMock, patch
 import httpx
 
 from cli import gm as cli_gm
-from common.services.ollama_client import (
-    STRUCTURED_OUTPUT_UNAVAILABLE_STATUS,
-    StreamReportedError,
-)
-from common.test_helpers import fake_embedder, write_fake_corpus
+from common.services.ollama_client import StreamReportedError
+from common.test_helpers import fake_embedder, format_refusal, write_fake_corpus
 from gm import retrieval
 from gm.engine import (
     DEFAULT_RULES_DIR,
@@ -399,15 +396,6 @@ class CharacterCommandTest(TestCase):
         self._patch_saves.stop()
         self._temp.cleanup()
 
-    @staticmethod
-    def _refusal() -> httpx.HTTPStatusError:
-        """What Ollama's MLX runner answers to any ``format`` (issue #344)."""
-        return httpx.HTTPStatusError(
-            "structured output is unavailable",
-            request=MagicMock(),
-            response=MagicMock(status_code=STRUCTURED_OUTPUT_UNAVAILABLE_STATUS),
-        )
-
     def test_sends_the_schema_and_writes_the_importable_document(self):
         from characters.constants import CHARACTER_EXPORT_FORMAT
         from gm.character_schema import (
@@ -458,7 +446,7 @@ class CharacterCommandTest(TestCase):
         with (
             patch(
                 "cli.gm.ollama_client.chat",
-                side_effect=[self._refusal(), '```json\n{"name": "Wren"}\n```'],
+                side_effect=[format_refusal(self), '```json\n{"name": "Wren"}\n```'],
             ) as mock_chat,
             patch("cli.gm.Spinner"),
             patch.object(cli_gm.console, "print"),
