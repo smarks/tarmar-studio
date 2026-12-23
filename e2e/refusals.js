@@ -11,7 +11,7 @@
  * pattern is e2e/rulings.js's.
  */
 
-const { readDjangoJsonOnce } = require('./django');
+const { readDjangoJson, readDjangoJsonOnce } = require('./django');
 const { filledSentence, fixedParts, sentenceIn } = require('./sentences');
 
 /** The settings each app's refusal words are loaded into, by app. */
