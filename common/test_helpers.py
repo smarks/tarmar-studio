@@ -914,6 +914,12 @@ STAND_IN_HOLD_SECONDS = 10.0
 STAND_IN_TIMEOUT = httpx.Timeout(connect=5.0, read=30.0, write=5.0, pool=5.0)
 
 
+# What the stand-in below says in the body of a request it fails as a dead
+# worker would; the client logs it (tarmar-studio #408). Illustrative only:
+# the test reads it back from the log, never Ollama's own wording.
+RUNNER_FAILED_ERROR = "the stand-in's model worker stopped"
+
+
 class StallingOllama:
     """A local stand-in for Ollama that holds its response open for a hang-up.
 
@@ -931,6 +937,11 @@ class StallingOllama:
       ``{"error": ...}`` line Ollama sends for a failure after its 200
       (tarmar-studio #251) rather than a ``done`` line.
 
+    With ``failures``, the first that many requests are answered
+    ``ollama_client.RUNNER_FAILED_STATUS`` and nothing else, as Ollama answers
+    one its model's worker died under (tarmar-studio #408); later requests go
+    through the stages above.
+
     No stage waits on the clock (issue #955). A held response ends only when
     the client hangs up (or after :data:`STAND_IN_HOLD_SECONDS`, when it gives
     up), so what a test sees never depends on how quickly a loaded machine
@@ -947,6 +958,7 @@ class StallingOllama:
         finished: Set once a response has gone out in full.
         closed: Set once a connection's handler is done, so what it recorded
             is final.
+        statuses: The status each request was answered with, in order.
     """
 
     def __init__(
@@ -956,7 +968,9 @@ class StallingOllama:
         stall: bool = True,
         prefill: bool = False,
         error: str | None = None,
+        failures: int = 0,
     ):
+        self.statuses: list[int] = []
         self.requested = threading.Event()
         self.responding = threading.Event()
         self.hang_ups: list[str] = []
@@ -1003,8 +1017,23 @@ class StallingOllama:
                     return
                 stand_in.hang_ups.append(stage)
 
+            def _fail_as_a_dead_worker(self) -> None:
+                """Answer as Ollama does once the model's worker has died."""
+                body = json.dumps({"error": RUNNER_FAILED_ERROR}).encode()
+                self.send_response(ollama_client.RUNNER_FAILED_STATUS)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                self.wfile.flush()
+
             def do_POST(self) -> None:
                 self.rfile.read(int(self.headers["Content-Length"]))
+                if len(stand_in.statuses) < failures:
+                    stand_in.statuses.append(ollama_client.RUNNER_FAILED_STATUS)
+                    self._fail_as_a_dead_worker()
+                    return
+                stand_in.statuses.append(200)
                 stand_in.requested.set()
                 if prefill:
                     self._hold("prefill")

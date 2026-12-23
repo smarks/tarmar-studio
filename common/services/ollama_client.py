@@ -52,6 +52,13 @@ _FORMAT_REFUSED_LOCK = threading.Lock()
 # The clock a refusal is timed by; a test puts its own in its place.
 _now = time.monotonic
 
+# Ollama's HTTP status when the model's worker process died under a request:
+# it answers 500, reloads the model, and the next request is served
+# (tarmar-studio #408, twice on 2026-12-16). Nothing of the reply has arrived
+# by then, so :func:`stream_chat` and :func:`chat` ask once more, within the
+# same ``stop_at``. Any other status is the caller's to handle.
+RUNNER_FAILED_STATUS = 500
+
 #: The ``done_reason`` Ollama ends a reply with when it stopped at the
 #: request's ``num_predict`` rather than where the model ended it
 #: (tarmar-studio #251); a reply the model ended says ``"stop"``.
@@ -203,7 +210,17 @@ class HangUp:
         already asked for -- during this call, or after it ended and before
         the new one was sent -- is carried to it, so the new call is cut off
         the moment it connects (tarmar-studio #251).
+
+        A call already sent again in this one's place (:func:`stream_chat`
+        retrying a dead runner, #408) holds the latest request, a hang-up
+        asked after it ended included, so a further call is renewed from the
+        end of that chain: :func:`stream_chat_structured`'s fallback after a
+        retried first request is then hung up as the caller asked.
         """
+        with self._lock:
+            latest = self._successor
+        if latest is not None:
+            return latest.renewed()
         successor = HangUp()
         with self._lock:
             self._successor = successor
@@ -441,6 +458,24 @@ def open_stream(
         yield response
 
 
+def _note_runner_failed(url: str, model: str, response: httpx.Response) -> None:
+    """Log a request the model's worker died under, before it is sent again.
+
+    Logged as a warning on every occurrence, so the deaths still show in the
+    log once the second request has hidden them from the player
+    (tarmar-studio #408). Ollama's own words, when its answer carried any.
+    """
+    logger.warning(
+        "Ollama answered %d to %s for model %s before any of the reply, as it "
+        "does when the model's worker dies; asking once more (tarmar-studio "
+        "#408): %s",
+        response.status_code,
+        url,
+        model,
+        response.text,
+    )
+
+
 def stream_chat(
     model: str,
     messages: list[dict[str, str]],
@@ -455,6 +490,15 @@ def stream_chat(
     response_format: dict[str, Any] | None = None,
 ) -> Generator[str]:
     """Stream chat tokens from Ollama. Yields content strings as they arrive.
+
+    A request answered :data:`RUNNER_FAILED_STATUS` is sent once more
+    (tarmar-studio #408). That status comes with the headers, before any
+    token, so nothing of the reply has been yielded when it does; a failure
+    once the reply has begun is Ollama's error line, which is raised as
+    :class:`StreamReportedError` and never sent again. The second request is
+    held to the same ``stop_at``, and takes :meth:`HangUp.renewed`, so the
+    caller's ``hang_up`` reaches whichever request is running. A second
+    failure is raised.
 
     See :func:`chat_payload` for ``think`` and ``response_format``, and
     :func:`_base_url` for ``base_url``. A runner that refuses
@@ -489,6 +533,7 @@ def stream_chat(
         httpx.HTTPStatusError: On a non-2xx answer.
         StreamReportedError: Ollama sent an error line after the stream began.
     """
+    url = f"{_base_url(base_url)}/api/chat"
     payload = chat_payload(
         model,
         messages,
@@ -497,15 +542,53 @@ def stream_chat(
         think=think,
         response_format=response_format,
     )
-    bound = _bound_call(CHAT_TIMEOUT if timeout is None else timeout, stop_at, hang_up)
+    call_timeout = CHAT_TIMEOUT if timeout is None else timeout
+
+    def send(this_hang_up: HangUp | None) -> Generator[str]:
+        return _stream_once(url, payload, call_timeout, stop_at, this_hang_up, on_done)
+
+    answer = send(hang_up)
+    try:
+        first = next(answer, None)
+    except httpx.HTTPStatusError as error:
+        if error.response.status_code != RUNNER_FAILED_STATUS:
+            raise
+        _note_runner_failed(url, model, error.response)
+        yield from send(None if hang_up is None else hang_up.renewed())
+        return
+    try:
+        if first is not None:
+            yield first
+            yield from answer
+    finally:
+        answer.close()
+
+
+def _stream_once(
+    url: str,
+    payload: dict[str, Any],
+    timeout: httpx.Timeout,
+    stop_at: float | None,
+    hang_up: HangUp | None,
+    on_done: Callable[[str], None] | None,
+) -> Generator[str]:
+    """One streamed chat request: :func:`stream_chat` without the second try.
+
+    Raises:
+        What :func:`stream_chat` raises.
+    """
+    bound = _bound_call(timeout, stop_at, hang_up)
     try:
         with open_stream(
             "POST",
-            f"{_base_url(base_url)}/api/chat",
+            url,
             json=payload,
             timeout=bound.timeout,
             extensions={"trace": bound.trace},
         ) as resp:
+            if resp.status_code == RUNNER_FAILED_STATUS:
+                # Read so the failure's own words can be logged (#408).
+                resp.read()
             resp.raise_for_status()
             bound.arm(resp)
             for line in resp.iter_lines():
@@ -547,6 +630,9 @@ def chat(
     token by token. See :func:`chat_payload` for ``think`` and
     ``response_format``, and :func:`_base_url` for ``base_url``.
 
+    An answer of :data:`RUNNER_FAILED_STATUS` is asked for once more, within
+    the same ``stop_at``, as :func:`stream_chat` does (tarmar-studio #408).
+
     The answer is still read over a streamed response, so the connection can
     be hung up at ``stop_at`` while its body is read, as :func:`stream_chat`
     does. Ollama sends a non-streaming answer's headers only once the whole
@@ -569,12 +655,11 @@ def chat(
         think=think,
         response_format=response_format,
     )
-    resp = post_within(
-        f"{_base_url(base_url)}/api/chat",
-        payload,
-        timeout=CHAT_TIMEOUT,
-        stop_at=stop_at,
-    )
+    url = f"{_base_url(base_url)}/api/chat"
+    resp = post_within(url, payload, timeout=CHAT_TIMEOUT, stop_at=stop_at)
+    if resp.status_code == RUNNER_FAILED_STATUS:
+        _note_runner_failed(url, model, resp)
+        resp = post_within(url, payload, timeout=CHAT_TIMEOUT, stop_at=stop_at)
     resp.raise_for_status()
     return str(resp.json().get("message", {}).get("content", ""))
 
