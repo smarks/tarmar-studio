@@ -1140,8 +1140,8 @@ class CanonEquipmentFilesTest(SimpleTestCase):
     def test_the_loaded_canon_s_lengths_are_the_default_canon_s(self) -> None:
         """The two canons give each weapon the length the public page prints.
 
-        A loaded canon that gives no lengths yet plays as before and has none
-        to compare (tarmar-studio #369).
+        Both give lengths since tarmar-studio #369, so a loaded canon that
+        loses them fails here rather than skipping (#437).
         """
         lengths = {
             identifier: weapon.length
@@ -1149,8 +1149,6 @@ class CanonEquipmentFilesTest(SimpleTestCase):
                 EQUIPMENT_CATALOG_FILE
             ).weapons.items()
         }
-        if not any(lengths.values()):
-            self.skipTest("the loaded canon gives no weapon lengths")
         self.assertEqual(
             lengths,
             {

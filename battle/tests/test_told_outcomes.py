@@ -1,12 +1,12 @@
 """The line after a Tarmar roll is marked at its own words (tarmar-studio #363).
 
-From the release that says so, the engine stores what a roll was for and how
-it came out beside the sentence that tells what came of it: "Wulf has no
-retreat hex but keeps their feet". The log marks the configured words that
-tell it, and adds the outcome only to a sentence that does not.
+The pinned engine stores what a roll was for and how it came out beside the
+sentence that tells what came of it: "Wulf has no retreat hex but keeps their
+feet". The log marks the configured words that tell it, and adds the outcome
+only to a sentence that does not. The pin is the contract: an engine that
+stops storing them fails here rather than skipping (#437).
 """
 
-import unittest
 from dataclasses import replace
 
 import tarmar_engine.engine as tarmar_engine_module
@@ -25,11 +25,11 @@ from battle.roll_outcomes import (
 from battle.services import create_battle, rename_combatant
 from common.test_helpers import BaseTestCase
 
+from .engine_purposes import PINNED_ENGINE
 from .rulings_words import FIXED_WORDS, SHIPPED_WORDS, with_shipped_words
 from .test_roll_outcomes import a_cast, rendered
 
-#: The engine's own function for what these lines store, missing from one that
-#: stores nothing beside them.
+#: The pinned engine's own function for what these lines store.
 ENGINE_TELLS = "told_by"
 
 #: The sentences the engine writes after a roll: what the roll was for, how it
@@ -255,12 +255,15 @@ class SavedLineTest(BaseTestCase):
         self.assertEqual(shown.before, "Ulfa has ")
 
 
-@unittest.skipUnless(
-    hasattr(tarmar_engine_module, ENGINE_TELLS),
-    "the installed engine stores no outcome beside the line after a roll",
-)
 @with_shipped_words
 class EngineSentencesTest(SimpleTestCase):
+    def test_the_pinned_engine_stores_the_outcome_beside_the_line(self) -> None:
+        self.assertTrue(
+            hasattr(tarmar_engine_module, ENGINE_TELLS),
+            f"{PINNED_ENGINE} has no {ENGINE_TELLS}, so it stores no outcome "
+            f"beside the line after a roll",
+        )
+
     def test_the_engines_lines_after_a_casts_rolls_need_no_word_added(self) -> None:
         told = set()
         for seed in range(40):
