@@ -68,7 +68,8 @@ async function expectTheServersLoadAndGaits(page, characterId) {
     if (sheet.movement_penalty === 0) {
         await expect(page.locator('#movement-penalty')).toBeHidden();
     } else {
-        await expect(page.locator('#movement-penalty')).toHaveText(`${sheet.movement_penalty} movement`);
+        // A penalty, signed with the typographic minus (#342).
+        await expect(page.locator('#movement-penalty')).toHaveText(`${String(sheet.movement_penalty).replace('-', '\u2212')} movement`);
     }
     if (sheet.movement_restriction_label) {
         await expect(page.locator('#movement-restriction')).toHaveText(sheet.movement_restriction_label);
@@ -419,7 +420,7 @@ test.describe('The sheet repaints without a reload', () => {
         const yearEntries = page.locator('#experience-log .term-entry');
         await expect(yearEntries).toHaveCount(1);
         await expect(yearEntries.first()).toContainText(
-            '(rolled 8) — survival 3d6 [5, 5, 2] - 5 = 7 vs 9: died'
+            '(rolled 8) — survival 3d6 [5, 5, 2] \u2212 5 = 7 vs 9: died'
         );
         await expect(page.locator('#mark-dead-btn')).toBeHidden();
         await expect(page.locator('#revive-btn')).toBeVisible();

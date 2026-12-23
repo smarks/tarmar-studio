@@ -388,12 +388,14 @@ push_label = "Push more mana:"
 push_label_channel = "Push more mana (Channel {channel}):"
 # The push control's first button: the cast with nothing pushed.
 push_none = "None"
-push_amount = "+{mana} mana"
+# {mana} is the mana pushed, signed ("+2", common.signed_numbers, #342).
+push_amount = "{mana} mana"
 # The push control's name to a screen reader.
 push_group = "Push more mana into {spell}"
 borrow_label = "Borrow the mana you lack:"
 borrow_amount = "Borrow {borrowed} mana"
-borrow_pushed = "+{pushed} mana, borrow {borrowed}"
+# {pushed} is signed, as push_amount's {mana} is.
+borrow_pushed = "{pushed} mana, borrow {borrowed}"
 borrow_group = "Borrow mana for {spell}"
 # A counter's caster when the menu names none.
 the_caster = "the caster"

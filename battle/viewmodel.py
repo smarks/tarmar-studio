@@ -205,11 +205,6 @@ def _group(label: str, rows: list[dict]) -> list[dict]:
     return [{"label": label, "rows": rows}] if rows else []
 
 
-def _signed(value: int) -> str:
-    """``+2`` / ``-1`` / ``+0`` — a modifier reads wrong without its sign."""
-    return f"{value:+d}"
-
-
 #: Which way up each profile's hexes sit, by profile name.
 ORIENTATIONS = {TARMAR_PROFILE: POINTY, CLASSIC_PROFILE: FLAT}
 
@@ -315,7 +310,7 @@ def _tarmar_detail(state: BattleState, combatant: CombatantState) -> dict:
         _row("Class", weapon.weapon_class),
         *([_row("STR needed", str(weapon.str_req))] if weapon.str_req else []),
         _row("Skill", f"level {combatant.weapon_skill_level}"),
-        _row("To hit", _signed(combatant.dex_bonus), "on every attack roll"),
+        _row("To hit", signed(combatant.dex_bonus), "on every attack roll"),
         _row("Reach", _tarmar_reach(weapon)),
     ]
     movement = _tarmar_gait_rows(combatant)
@@ -388,12 +383,12 @@ def _tarmar_shield_row(combatant: CombatantState) -> dict:
             if combatant.shield_bonus
             else notes.shield_of_stops_alone.format(stops=combatant.shield_stops)
         )
-        return _row("Shield", _signed(combatant.shield_bonus), note)
+        return _row("Shield", signed(combatant.shield_bonus), note)
     if combatant.shield_counts:
         note = notes.shield_of_a_held_figure
     else:
         note = notes.shield_beside_two_hands.format(weapon=combatant.weapon.name)
-    return _row("Shield", _signed(0), note)
+    return _row("Shield", signed(0), note)
 
 
 def _figure_name(state: BattleState, combatant_id: int | str | None) -> str | None:

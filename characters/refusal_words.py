@@ -324,7 +324,9 @@ class MagicWords:
         "spell_key", "max_points", required=("spell_key",)
     )
     grant_game_master_only: str = sentence()
-    grant_out_of_range: str = sentence("limit", required=("limit",))
+    grant_out_of_range: str = sentence(
+        "lowest", "highest", required=("lowest", "highest")
+    )
     pool_cannot_go: str = sentence("before", "after", required=("after",))
     pool_below_spent: str = sentence("before", "spent", "after", required=("after",))
     grant_line: str = sentence("before", "after", required=("before", "after"))

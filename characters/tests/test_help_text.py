@@ -29,11 +29,11 @@ from characters.refusal_words import (
 from characters.rules import character_rules
 from characters.skill_rules import skill_rules
 from characters.templatetags.character_help import help_for
-from characters.templatetags.dice_display import signed
 from characters.tests.fixed_refusals import FIXED_REFUSALS, with_fixed_refusals
 from common.number_words import number_in_words
 from common.roles import GAME_MASTER
 from common.rolling import parse_dice_specification
+from common.signed_numbers import signed
 from common.test_helpers import BaseTestCase
 
 CREATE_URL = "/tarmar/characters/create/"

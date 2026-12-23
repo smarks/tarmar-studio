@@ -45,6 +45,7 @@ from characters.skills import (
     track_key_for,
 )
 from common.roles import GAME_MASTER
+from common.signed_numbers import signed
 
 from ..models import (
     CampaignState,
@@ -684,7 +685,9 @@ class _ActionReader:
         if default is not None and not self.given(key):
             value = default
         if not _is_whole(value) or not low <= value <= high:
-            self.fail(f"{key} must be a whole number from {low} to {high}")
+            # A range below zero is of a modifier, written signed (#342).
+            lowest, highest = (signed(low), signed(high)) if low < 0 else (low, high)
+            self.fail(f"{key} must be a whole number from {lowest} to {highest}")
             return low
         return value
 

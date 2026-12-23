@@ -15,6 +15,7 @@ from typing import Any
 from django.http import JsonResponse
 
 from common.helpers import _json_error, _require_field, whole_number
+from common.signed_numbers import signed
 
 from .constants import (
     DAMAGE_DICE_PATTERN,
@@ -69,7 +70,7 @@ def read_modifier(
     if abs(val) > MAX_EQUIPMENT_MODIFIER:
         return None, (
             f"{field} must be between "
-            f"-{MAX_EQUIPMENT_MODIFIER} and +{MAX_EQUIPMENT_MODIFIER}"
+            f"{signed(-MAX_EQUIPMENT_MODIFIER)} and {signed(MAX_EQUIPMENT_MODIFIER)}"
         )
     target[field] = val
     return val, ""
@@ -259,7 +260,8 @@ def custom_equipment_item(data: Mapping[str, Any]) -> tuple[dict, str]:
             if dex_penalty > 0 or dex_penalty < -MAX_ARMOR_DEX_PENALTY_MAGNITUDE:
                 return (
                     {},
-                    f"DEX penalty must be 0 to -{MAX_ARMOR_DEX_PENALTY_MAGNITUDE}",
+                    "DEX penalty must be 0 to "
+                    f"{signed(-MAX_ARMOR_DEX_PENALTY_MAGNITUDE)}",
                 )
             equipment_item["dex_penalty"] = dex_penalty
         except ValueError:

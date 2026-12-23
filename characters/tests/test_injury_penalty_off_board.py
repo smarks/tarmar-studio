@@ -71,7 +71,7 @@ class InjuryPenaltyTest(BaseTestCase):
         self.assertEqual(unhurt.injury_penalty, 0)
         self.assertEqual(hurt.injury_penalty, -2)
         self.assertEqual(hurt.total, unhurt.total - 2)
-        self.assertIn(" -2 injured = ", hurt.line)
+        self.assertIn(" −2 injured = ", hurt.line)
         self.assertNotIn("injured", unhurt.line)
 
     def test_a_natural_still_decides_through_the_penalty(self) -> None:
@@ -104,7 +104,7 @@ class AttackPanelInjuryTest(AttackServiceTestBase):
         self.assertEqual(
             hurt["attack_roll"]["total"], unhurt["attack_roll"]["total"] - 1
         )
-        self.assertIn("(includes -1 injured)", hurt["dice_log"][0])
+        self.assertIn("(includes −1 injured)", hurt["dice_log"][0])
         self.assertNotIn("injured", unhurt["dice_log"][0])
 
 

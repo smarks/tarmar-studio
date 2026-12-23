@@ -4692,7 +4692,7 @@ describe('pushing mana into a cast (#960)', () => {
         drawn(1);
         expect(panel.querySelectorAll('.turn-push')).toHaveLength(1);
         expect(amounts(panel)).toEqual([
-            'turn_panel.push_none', 'turn_panel.push_amount 1', 'turn_panel.push_amount 2',
+            'turn_panel.push_none', 'turn_panel.push_amount +1', 'turn_panel.push_amount +2',
         ]);
         expect(panel.querySelector('.turn-push-label').textContent)
             .toBe('turn_panel.push_label_channel 3');
@@ -4898,7 +4898,7 @@ describe('borrowing mana for a cast (tarmar-engine #28)', () => {
         expect(group.querySelector('.turn-push')).toBeNull();
         const choices = Array.from(group.querySelectorAll('.turn-borrow-amount'));
         expect(choices.map((button) => button.textContent))
-            .toEqual(['turn_panel.borrow_amount 2', 'turn_panel.borrow_pushed 3 1']);
+            .toEqual(['turn_panel.borrow_amount 2', 'turn_panel.borrow_pushed 3 +1']);
         expect(group.querySelector('.turn-borrow-label').textContent)
             .toBe('turn_panel.borrow_label');
         expect(choices.map((button) => button.dataset.borrowed)).toEqual(['2', '3']);
@@ -4913,7 +4913,7 @@ describe('borrowing mana for a cast (tarmar-engine #28)', () => {
             .find((node) => node.textContent.includes('Shield'));
         expect(shieldGroup.querySelector('.turn-push')).toBeNull();
         expect(Array.from(shieldGroup.querySelectorAll('.turn-borrow-amount'))
-            .map((button) => button.textContent)).toEqual(['turn_panel.borrow_pushed 1 1']);
+            .map((button) => button.textContent)).toEqual(['turn_panel.borrow_pushed 1 +1']);
     });
 
     test('a borrowing copy selects its cast and shows what it costs', () => {
@@ -5696,7 +5696,7 @@ describe('True Magic on the board (tarmar-engine #77, tarmar-studio #208)', () =
             // The borrowing control: the menu's one borrowing copy.
             expect(Array.from(control.querySelectorAll('.turn-borrow-amount'))
                 .map((button) => [button.dataset.focusKey, button.textContent]))
-                .toEqual([['borrow-12', 'turn_panel.borrow_pushed 1 2']]);
+                .toEqual([['borrow-12', 'turn_panel.borrow_pushed 1 +2']]);
             expect(panel.querySelector('.turn-confirm').disabled).toBe(false);
         });
 

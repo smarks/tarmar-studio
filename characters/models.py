@@ -15,7 +15,7 @@ from tarmar_engine.engine import SURVIVAL_SAVE_DICE
 from battle.magic_rules import magic_schools
 from common.helpers import column_length, whole_number
 from common.roles import GAME_MASTER
-from common.signed_numbers import signed
+from common.signed_numbers import signed, signed_term
 
 from .constants import (
     ATTRIBUTE_BONUS_FIELDS,
@@ -638,7 +638,9 @@ class CurrentCondition:
             return "dead"
         if self.survival_save_penalty is not None:
             penalty = (
-                f" {self.survival_save_penalty}" if self.survival_save_penalty else ""
+                f" {signed_term(self.survival_save_penalty)}"
+                if self.survival_save_penalty
+                else ""
             )
             return (
                 "unconscious; survival save each turn "
@@ -1968,8 +1970,11 @@ class Character(models.Model):
         modifier = self.location_literacy_modifier
         if self.is_literate is None or modifier is None:
             return f"Rolled {self.literacy_roll}"
+        # The modifier is a penalty, taken off INT (rules.LiteracyRules).
         against = (
-            f"{self.intelligence} − {modifier}" if modifier else f"{self.intelligence}"
+            f"{self.intelligence} {signed_term(-modifier)}"
+            if modifier
+            else f"{self.intelligence}"
         )
         if self.is_literate:
             return f"Literate (rolled {self.literacy_roll} ≤ {against})"

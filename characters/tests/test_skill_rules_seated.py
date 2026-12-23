@@ -277,7 +277,7 @@ class GamesMasterTest(SeatedSkillRulesTestCase):
     def test_the_prompt_is_built_from_the_canons_rules(self) -> None:
         prompt = engine.system_prompt()
         self.assertIn(
-            "Modifiers: 2=−2, 3=−1, 4=0, 5=+1, 6=+2. Below 2 the modifier stays "
+            "Modifiers: 2=−2, 3=−1, 4=+0, 5=+1, 6=+2. Below 2 the modifier stays "
             "−2 and above 6 it stays +2.",
             prompt,
         )
@@ -439,7 +439,7 @@ class SkillAndAttributeChecksTest(SeatedSkillRulesTestCase):
         )
         self.assertIn("2d8 stated by a Game Master = 16 ≤ 16", stated.line)
         with self.assertRaisesMessage(
-            CharacterChangeError, "modifier must be a whole number from -4 to 4"
+            CharacterChangeError, "modifier must be a whole number from −4 to +4"
         ):
             attribute_check(self.character, "wisdom", modifier=5, is_game_master=True)
         # Players are held to the rules: no modifier at all, within the limit
@@ -469,7 +469,7 @@ class SkillAndAttributeChecksTest(SeatedSkillRulesTestCase):
             errors({**attribute, "total": 17}),
         )
         self.assertIn(
-            "modifier must be a whole number from -4 to 4",
+            "modifier must be a whole number from −4 to +4",
             errors({**attribute, "modifier": 5}),
         )
         self.assertEqual(errors({**attribute, "total": 16, "modifier": -4}), "")

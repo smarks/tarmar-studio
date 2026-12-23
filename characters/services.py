@@ -40,6 +40,7 @@ from accounts.models import User
 from battle.magic_rules import magic_schools
 from battle.wording import words as battle_words
 from common.roles import AI_GAME_MASTER, GAME_MASTER
+from common.signed_numbers import signed, signed_term
 
 from .constants import (
     CHARACTER_ATTRIBUTE_FIELDS,
@@ -1886,9 +1887,9 @@ def apply_experience_years(
     outcome = "" if run_result["alive"] else f", and died: {character.death_cause}"
     note = (
         f"played {played} of {years} year(s) on the {chosen.replace('_', ' ')} "
-        f"track (+{run_result['xp_awarded']} XP, "
-        f"+{run_result['money_earned']} coin, "
-        f"+{run_result['free_points_awarded']} free skill point(s)){outcome}"
+        f"track ({signed(run_result['xp_awarded'])} XP, "
+        f"{signed(run_result['money_earned'])} coin, "
+        f"{signed(run_result['free_points_awarded'])} free skill point(s)){outcome}"
     )
     if in_play:
         note += (
@@ -1942,7 +1943,7 @@ def apply_xp_change(character: Character, new_xp: int) -> str:
         granted = pay_owed_skill_points(character, earned)
         character.free_skill_points += granted
         note = (
-            f"+{granted} free skill point(s) earned by the XP "
+            f"{signed(granted)} free skill point(s) earned by the XP "
             f"({character.free_skill_points} free)"
         )
         if owed_before != character.skill_points_owed:
@@ -1960,7 +1961,7 @@ def apply_xp_change(character: Character, new_xp: int) -> str:
     character.free_skill_points -= taken
     character.skill_points_owed += lost - taken
     note = (
-        f"-{taken} free skill point(s) the lower XP no longer earns "
+        f"{signed(-taken)} free skill point(s) the lower XP no longer earns "
         f"({character.free_skill_points} free)"
     )
     if taken < lost:
@@ -2248,9 +2249,7 @@ def _custom_combat_numbers(item: dict[str, Any] | None) -> str:
     if item.get("category") == "weapons":
         return f" (damage {item.get('damage')})"
     if item.get("category") in ("armor", "shield"):
-        return (
-            f" ({item.get('stops')} Stops, DEX {int(item.get('dex_penalty') or 0):+d})"
-        )
+        return f" ({item.get('stops')} Stops, DEX {signed(int(item.get('dex_penalty') or 0))})"
     return ""
 
 
@@ -3527,7 +3526,7 @@ def apply_survival_save(
     target = condition.survival_save_target + penalty
     total, log = roll_dice_logged(SURVIVAL_SAVE_DICE, roller)
     against = f"CON {condition.survival_save_target}" + (
-        f" {penalty}" if penalty else ""
+        f" {signed_term(penalty)}" if penalty else ""
     )
     survived = total <= target
     line = f"survival save, {log} {'≤' if survived else '>'} {target} ({against}): " + (

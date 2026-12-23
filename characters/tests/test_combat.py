@@ -492,7 +492,7 @@ class FumbleTableTests(SimpleTestCase):
 
     def test_table_covers_one_through_six_without_gaps(self):
         thresholds = [
-            threshold for threshold, _key, _label, _effect in combat.FUMBLE_TABLE
+            threshold for threshold, _key, _label, _effect in combat.fumble_table()
         ]
         self.assertEqual(thresholds, sorted(thresholds))
         self.assertEqual(thresholds[-1], combat.FUMBLE_DIE_SIDES)

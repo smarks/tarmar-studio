@@ -350,23 +350,29 @@
         }
     }
 
+    /** The minus a negative modifier is written with: U+2212, as the rules pages write it. */
+    const MINUS_SIGN = '\u2212';
+
     /**
      * A modifier with its sign, the way the character sheet's tiles show one:
-     * `+2`, `+0`, `-3`.
+     * `+2`, `+0`, `−3`.
      *
      * character-edit.js's formatMod wrote zero as a bare `0`, while the page
      * the server rendered and attack-panel.js wrote `+0`, so a tile changed
      * from `+0` to `0` the first time equipment repainted it (#338 item 22).
-     * This is the one browser-side definition; the template uses the matching
-     * |signed filter. A missing value reads as zero.
+     * This is the one browser-side definition, the twin of
+     * common.signed_numbers.signed and its |signed template filter (#342):
+     * the rules pages' plus before zero, and their typographic minus
+     * (MINUS_SIGN) before a negative number. A missing value reads as zero.
      *
      * @param {number|null|undefined} value
      * @returns {string}
      */
     function formatSigned(value) {
         const number = value === undefined || value === null ? 0 : value;
-        return number >= 0 ? `+${number}` : String(number);
+        return number < 0 ? `${MINUS_SIGN}${-number}` : `+${number}`;
     }
+
 
     /**
      * In-page notice, falling back to native alert() in the Node test

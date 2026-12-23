@@ -1110,7 +1110,7 @@ class PlayerImportArrivesUnrolledTest(BaseTestCase):
 
         notice = player_import_notice(stated, fresh)
 
-        self.assertIn("the aging penalty on STR (-2)", notice)
+        self.assertIn("the aging penalty on STR (−2)", notice)
         self.assertIn("the Game Master's literacy ruling (literate)", notice)
         self.assertEqual(fresh["skills"], {}, "Consult DM grants no skill")
 

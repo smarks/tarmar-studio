@@ -72,6 +72,7 @@ from tarmar_engine.spells import SPELLS, Spell
 from tarmar_engine.state import BattleState, CombatantState
 
 from common.prose_list import listed_in_words
+from common.rolling import dice_expression
 from common.signed_numbers import signed
 
 from . import magic_bounds, mounted_only, profiles, workings
@@ -1754,13 +1755,12 @@ def _classic_rehearsed_blow(
 
 def _classic_roll(dice_count: int) -> str:
     """ "3d6": a classic roll of ``dice_count`` plain dice."""
-    return f"{dice_count}d{CLASSIC_DIE_FACES}"
+    return dice_expression(dice_count, CLASSIC_DIE_FACES)
 
 
 def _classic_dice(damage: DamageDice) -> str:
     """ "2d6", "1d6+2", "1d6-1": a classic damage expression in the page's words."""
-    modifier = f"{damage.modifier:+d}" if damage.modifier else ""
-    return f"{_classic_roll(damage.count)}{modifier}"
+    return dice_expression(damage.count, CLASSIC_DIE_FACES, damage.modifier)
 
 
 def _classic_forecast(

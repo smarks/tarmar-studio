@@ -23,6 +23,7 @@ from django.urls import reverse
 from characters.skills import format_skill_level, skill_rows
 from characters.views.characters import can_grant_skill_points
 from characters.weapon_skill import needs_weapon_tie, weapon_choices
+from common.signed_numbers import MINUS_SIGN
 from common.test_helpers import BaseTestCase, create_character
 
 
@@ -192,7 +193,7 @@ class TermEntryPartialTest(SimpleTestCase):
             "Year 5: haggling (rolled 4) &mdash; survival 3d6 [2, 3, 1] + 1 = 7 vs 4: survived",
             text,
         )
-        self.assertIn("3d6 [3, 4, 6] - 2 = 11 vs 4: survived", text)
+        self.assertIn(f"3d6 [3, 4, 6] {MINUS_SIGN} 2 = 11 vs 4: survived", text)
 
     def test_a_triple_ones_year_is_always_fatal(self):
         year = {
@@ -229,7 +230,7 @@ class TermEntryPartialTest(SimpleTestCase):
         self.assertNotIn("survival", text)
 
     def test_the_aging_line_lists_only_nonzero_penalties(self):
-        self.assertIn("Aging penalties applied: STR -1", render_entry(RUN))
+        self.assertIn(f"Aging penalties applied: STR {MINUS_SIGN}1", render_entry(RUN))
 
     def test_no_aging_line_without_aging_or_with_only_zeroes(self):
         without = {key: value for key, value in RUN.items() if key != "aging"}

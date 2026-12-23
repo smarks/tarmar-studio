@@ -196,7 +196,7 @@ describe('rendering', () => {
         await resolve();
         const rows = breakdown();
         expect(rows['Target Number']).toBe('16 base + 2 shield + 1 dodge = 19');
-        expect(rows['To hit']).toBe('+2 DEX +3 skill -1 strength +1 weapon +0 situational = +5');
+        expect(rows['To hit']).toBe('+2 DEX +3 skill −1 strength +1 weapon +0 situational = +5');
         expect(rows['Attack roll']).toBe('d20 17 +5 = 22 vs 19');
         expect(document.getElementById('attack-outcome').textContent).toBe('hit');
     });
@@ -208,7 +208,7 @@ describe('rendering', () => {
         await loadPanel({ response: jsonResponse({ success: true, attack: payload }) });
         await resolve();
         expect(breakdown()['To hit']).toBe(
-            '+2 DEX +3 skill -1 strength +1 weapon +0 situational -2 injured = +3'
+            '+2 DEX +3 skill −1 strength +1 weapon +0 situational −2 injured = +3'
         );
     });
 
@@ -271,7 +271,7 @@ describe('rendering', () => {
         payload.damage.raw_total = 6;
         await loadPanel({ response: jsonResponse({ success: true, attack: payload }) });
         await resolve();
-        expect(breakdown()['Damage dice']).toBe('[4, 3] × 1 roll(s) +0 weapon -1 STR = 6');
+        expect(breakdown()['Damage dice']).toBe('[4, 3] × 1 roll(s) +0 weapon −1 STR = 6');
     });
 
     test('names the hybrid bypass when the server flags it', async () => {

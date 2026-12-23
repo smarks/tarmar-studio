@@ -114,8 +114,8 @@ test.describe('The sheet states the loaded canon\'s numbers (#68)', () => {
         );
         await page.reload();
 
-        const note = `Continues to escalate past age ${aging.horizon_age} (roughly -1 to `
-            + `${aging.physical.join('/')} every ${aging.stage_years_words} years, plus -1 to `
+        const note = `Continues to escalate past age ${aging.horizon_age} (roughly \u22121 to `
+            + `${aging.physical.join('/')} every ${aging.stage_years_words} years, plus \u22121 to `
             + `${aging.mental.join('/')} every ${aging.mental_years_words}).`;
         const preview = page.locator('#workbench-aging-preview');
         await expect(preview).toHaveText(note);

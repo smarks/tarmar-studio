@@ -460,7 +460,7 @@ class OriginRollLogTest(BaseTestCase):
         self.assertEqual(
             character.dice_log.splitlines()[-1],
             "Location effects: survival 1 point kept from before, Literacy check "
-            "INT - 2",
+            "INT − 2",
         )
 
     def test_a_first_roll_logs_the_creation_pages_effects_line(self):

@@ -56,7 +56,7 @@ class AGameMasterSetsTheModifierTest(ExecutorTestCase):
         result = self.run_check(8, modifier=-5)
         line = (
             "constitution check, 3d6: [8] = 8 > 7 "
-            "(CON 12 -5 modifier set by a Game Master): fails"
+            "(CON 12 −5 modifier set by a Game Master): fails"
         )
         self.assertIn(line, result.result)
         self.dain.refresh_from_db()
@@ -76,7 +76,7 @@ class AGameMasterSetsTheModifierTest(ExecutorTestCase):
         hurt_to(self.dain, fatigue_left=fatigue // 2)
         result = self.run_check(7, modifier=-4)
         self.assertIn(
-            "= 7 ≤ 7 (CON 12 -1 injured -4 modifier set by a Game Master): passes",
+            "= 7 ≤ 7 (CON 12 −1 injured −4 modifier set by a Game Master): passes",
             result.result,
         )
 
@@ -89,7 +89,7 @@ class AGameMasterSetsTheModifierTest(ExecutorTestCase):
             )
         (rejected,) = [event for event in yielded if event.kind == events.PLAN_REJECTED]
         self.assertIn(
-            f"modifier must be a whole number from -{limit} to {limit}",
+            f"modifier must be a whole number from {signed(-limit)} to {signed(limit)}",
             " ".join(rejected.payload["errors"]),
         )
         self.assertNotIn("modifier", outcome.results[0].result)

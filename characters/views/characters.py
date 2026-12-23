@@ -47,6 +47,7 @@ from common.number_words import number_in_words
 from common.pagination import PAGE_SIZE, query_without
 from common.pickers import asked_for, picker_body_response
 from common.rolling import parse_dice_specification
+from common.signed_numbers import signed
 from gm.templatetags.gm_play import play_with_game_master
 
 from .. import attack, services
@@ -118,7 +119,7 @@ from ..skills import (
     survival_targets,
     track_labels,
 )
-from ..templatetags.dice_display import natural_total_name, signed
+from ..templatetags.dice_display import natural_total_name
 from ..weapon_skill import UNRECORDED_WEAPON_SKILL, weapon_choices
 from .access import (
     answer_change,

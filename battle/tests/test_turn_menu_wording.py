@@ -88,6 +88,10 @@ Parry counted in, and a held figure's Defend counts for nothing: its forced
 row reads "Defend: 0" where it read "+4". The engine offers a held figure no
 DEFEND, so nobody at the board was shown either.
 
+Recaptured for #342, the same two lines: the site's one rule for a signed
+number signs zero too, so the held figure's forced row reads "Defend: +0".
+Read with "+0" as "0", every captured line is as it was.
+
 Recaptured for #369, with the frozen words' new ``{bonus}`` in
 ``close_strike`` and ``charge_close``, ``dropped_too_long`` and
 ``lost_if_closed``: every strike in close (t) and charge into hand-to-hand

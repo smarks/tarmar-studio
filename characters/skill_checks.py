@@ -24,6 +24,7 @@ aged scores everywhere except the creation-time checks.
 from dataclasses import dataclass
 
 from common.roles import GAME_MASTER
+from common.signed_numbers import signed
 
 from .constants import CHARACTER_ATTRIBUTE_FIELDS
 from .dice import (
@@ -244,12 +245,12 @@ class SkillCheck:
         )
         attribute = self.attribute[:3].upper()
         text = (
-            f"{self.skill} check: {dice} {self.attribute_modifier:+d} {attribute} "
-            f"{self.level:+d} level"
-            + (f" {self.focus_bonus:+d} focus" if self.focus_bonus else "")
+            f"{self.skill} check: {dice} {signed(self.attribute_modifier)} {attribute} "
+            f"{signed(self.level)} level"
+            + (f" {signed(self.focus_bonus)} focus" if self.focus_bonus else "")
         )
         if self.injury_penalty:
-            text += f" {self.injury_penalty:+d} injured"
+            text += f" {signed(self.injury_penalty)} injured"
         text += f" = {self.total}"
         if self.substituted:
             named_by = refusal_words().skill_checks.named_by.format(attribute=attribute)
@@ -514,11 +515,11 @@ class AttributeCheck:
         """The history line: the dice, the target, what it is read against."""
         against = (
             f"{self.attribute[:3].upper()} {self.attribute_score}"
-            + (f" {self.injury_penalty:+d} injured" if self.injury_penalty else "")
+            + (f" {signed(self.injury_penalty)} injured" if self.injury_penalty else "")
             + (
                 " "
                 + refusal_words().skill_checks.modifier_set_by.format(
-                    modifier=f"{self.modifier:+d}"
+                    modifier=signed(self.modifier)
                 )
                 if self.modifier
                 else ""
@@ -595,7 +596,7 @@ def attribute_check(
     limit = rules.game_master_modifier_limit
     if not -limit <= modifier <= limit:
         raise CharacterChangeError(
-            f"modifier must be a whole number from -{limit} to {limit}"
+            f"modifier must be a whole number from {signed(-limit)} to {signed(limit)}"
         )
     score = effective_score(character, attribute)
     if score is None:

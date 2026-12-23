@@ -1,3 +1,4 @@
+import ast
 import functools
 import json
 import logging
@@ -94,6 +95,23 @@ def written_wording(path: Path) -> dict[str, Any]:
         Its tables, parsed and nothing else.
     """
     return tomllib.loads(path.read_text(encoding="utf-8"))
+
+
+def studio_modules() -> Iterator[tuple[str, ast.Module]]:
+    """Each tracked Python module the studio runs, with its parsed tree.
+
+    Tests, test helpers and migrations are left out; a module is named by its
+    path from the repository root (``"characters/combat.py"``).
+    """
+    for path, text in tracked_text_files("*.py"):
+        relative = path.relative_to(REPO_ROOT)
+        if (
+            "tests" in relative.parts
+            or "migrations" in relative.parts
+            or relative.name.startswith("test")
+        ):
+            continue
+        yield relative.as_posix(), ast.parse(text, filename=str(relative))
 
 
 def load_canon_expectations(path: Path = CANON_EXPECTATIONS_FILE) -> dict[str, Any]:

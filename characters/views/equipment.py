@@ -21,6 +21,7 @@ from common.helpers import (
     _require_field,
     whole_number,
 )
+from common.signed_numbers import signed
 
 from .. import services
 from ..constants import (
@@ -186,7 +187,7 @@ def _stamp_item_modifiers(request, item: dict, named: list[str]) -> str | None:
     if not named:
         return None
     item["modifiers_set_by"] = request.user.username
-    values = ", ".join(f"{field} {int(item.get(field, 0)):+d}" for field in named)
+    values = ", ".join(f"{field} {signed(int(item.get(field, 0)))}" for field in named)
     name = get_item(item.get("item_id", "")) or {}
     called = name.get("name") or item.get("name") or item.get("item_id", "item")
     return f"MODIFIERS {called}: {values}"

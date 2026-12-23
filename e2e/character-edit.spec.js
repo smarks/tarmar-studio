@@ -314,7 +314,7 @@ test.describe('Prior-experience workbench', () => {
             '3d6 + best attribute modifier ≥ 2'
         );
         await expect(page.locator('#workbench-aging-preview')).toHaveText(
-            'STR -1, DEX -1 at age 36'
+            'STR \u22121, DEX \u22121 at age 36'
         );
         await expect(page.locator('.workbench-note')).toHaveText(
             'Triple ones always kill; triple sixes always survive.'

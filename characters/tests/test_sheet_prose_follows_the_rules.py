@@ -273,8 +273,8 @@ class DefaultCanonTextTest(SimpleTestCase):
     def test_the_aging_note_schema_and_ledger_are_the_pinned_text(self) -> None:
         self.assertEqual(
             aging_escalation_note(aging_preview_horizon_age()),
-            "Continues to escalate past age 96 (roughly -1 to STR/DEX/CON every "
-            "four years, plus -1 to INT/WIS every eight).",
+            "Continues to escalate past age 96 (roughly −1 to STR/DEX/CON every "
+            "four years, plus −1 to INT/WIS every eight).",
         )
         self.assertEqual(
             starting_coin_description(),
@@ -500,8 +500,8 @@ class InventedRulesTest(SimpleTestCase):
     def test_the_aging_note_follows_the_rules(self) -> None:
         self.assertEqual(
             aging_escalation_note(aging_preview_horizon_age()),
-            "Continues to escalate past age 114 (roughly -1 to STR/DEX/CON every "
-            "five years, plus -1 to INT/WIS every 15).",
+            "Continues to escalate past age 114 (roughly −1 to STR/DEX/CON every "
+            "five years, plus −1 to INT/WIS every 15).",
         )
 
     def test_the_schema_names_the_canons_default_wealth_row(self) -> None:
@@ -598,7 +598,7 @@ class SheetPagesTest(BaseTestCase):
         # The dice in plain words, and what makes a good score, from the
         # invented attribute roll and modifier table (#201).
         self.assertIn("create_page.roll_dice_explained four 4d4 16 4 4", content)
-        self.assertIn("create_page.score_guide 4 4 +2 6 -2 2", content)
+        self.assertIn("create_page.score_guide 4 4 +2 6 −2 2", content)
 
     def test_the_sheet_states_the_canons_numbers(self) -> None:
         character = create_character(

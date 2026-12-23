@@ -45,9 +45,10 @@ test.describe('Combat DEX tiles (#634)', () => {
         await addEquipment(page, 'armor', 'chainmail');
         // Only equipped armour drags DEX down, so wear it.
         await untilAnswered(page, POSTS.equipmentUpdate, () => page.locator('.equipment-row [data-field="equipped"]').check());
-        await expect(page.locator('#armor-dex-penalty')).not.toHaveText('0');
+        await expect(page.locator('#armor-dex-penalty')).not.toHaveText('+0');
 
-        const penalty = Number(await page.locator('#armor-dex-penalty').textContent());
+        // Signed as every modifier is, with the typographic minus (#342).
+        const penalty = Number((await page.locator('#armor-dex-penalty').textContent()).replace('\u2212', '-'));
         expect(penalty).toBeLessThan(0);
         // No reload: these are the live numbers, and they agree with the
         // penalty tile beside them.

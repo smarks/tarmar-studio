@@ -33,6 +33,7 @@ from accounts.models import User
 from common.decorators import internal_errors_logged, rate_limit
 from common.helpers import _parse_json_body, whole_number
 from common.roles import GAME_MASTER
+from common.signed_numbers import signed
 
 from .. import services
 from ..magic import cast_in_story, choose_school, grant_mana, learn_spell
@@ -194,7 +195,8 @@ def character_move_coin(request: HttpRequest, pk: int) -> HttpResponse:
             raise services.CharacterChangeError("Invalid amount") from None
         if not amount.is_finite() or amount == 0 or abs(amount) > MAX_COIN_MOVEMENT:
             raise services.CharacterChangeError(
-                f"Move between -{MAX_COIN_MOVEMENT} and {MAX_COIN_MOVEMENT} gp, not 0"
+                f"Move between {signed(-int(MAX_COIN_MOVEMENT))} and "
+                f"{signed(int(MAX_COIN_MOVEMENT))} gp, not 0"
             )
         reason = str(data.get("reason") or "").strip() or GAME_MASTER
         return move_coin_for_reason(character, amount, reason=reason)

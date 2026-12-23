@@ -1,23 +1,26 @@
-"""|signed: a modifier as the character sheet's tiles show it (#338 item 22)."""
+"""|signed: a modifier as the character sheet's tiles show it (#338 item 22).
+
+The sheet's filter is the site's one rule for a signed number (#342): the
+template tag library ``signed_numbers`` hands ``common.signed_numbers.signed``
+to the templates, so a tile and every other page sign a number alike.
+"""
 
 from django.template import Context, Template
 from django.test import SimpleTestCase
 
-from characters.templatetags.dice_display import signed
+from common.signed_numbers import MINUS_SIGN, PLUS_SIGN, signed
 
 
 class SignedFilterTest(SimpleTestCase):
     def test_it_signs_positive_zero_and_negative_values(self):
-        self.assertEqual(signed(3), "+3")
-        self.assertEqual(signed(0), "+0")
-        self.assertEqual(signed(-2), "-2")
+        self.assertEqual(signed(3), f"{PLUS_SIGN}3")
+        self.assertEqual(signed(0), f"{PLUS_SIGN}0")
+        self.assertEqual(signed(-2), f"{MINUS_SIGN}2")
 
-    def test_it_renders_what_the_hand_written_template_expression_did(self):
-        by_hand = Template("{% if value >= 0 %}+{% endif %}{{ value }}")
-        through_filter = Template("{% load dice_display %}{{ value|signed }}")
+    def test_the_template_filter_is_the_shared_helper(self):
+        through_filter = Template("{% load signed_numbers %}{{ value|signed }}")
         for value in (-12, -6, -1, 0, 1, 2, 12):
             with self.subTest(value=value):
-                context = Context({"value": value})
                 self.assertEqual(
-                    through_filter.render(context), by_hand.render(context)
+                    through_filter.render(Context({"value": value})), signed(value)
                 )

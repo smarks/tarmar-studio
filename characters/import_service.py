@@ -47,6 +47,7 @@ from character_export.export_utils import (
     EXPORTABLE_FIELDS,
 )
 from common.roles import GAME_MASTER
+from common.signed_numbers import signed
 
 from . import services
 from .constants import (
@@ -585,7 +586,9 @@ def fresh_player_fields(fields: dict) -> dict:
 
 
 def _signed(number: object) -> str:
-    return f"{number:+d}" if isinstance(number, int) else str(number)
+    """A dropped value as the notice names it: a modifier with its sign
+    (:func:`common.signed_numbers.signed`), anything else as it is."""
+    return signed(number) if isinstance(number, int) else str(number)
 
 
 def _describe(name: str, value: object) -> str:

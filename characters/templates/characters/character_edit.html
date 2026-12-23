@@ -2,7 +2,7 @@
 {% load static autosave_page %}
 {% load character_fields %}
 {% load character_help %}
-{% load dice_display %}
+{% load dice_display signed_numbers %}
 {% load gm_play %}
 {% load local_time %}
 {% load wording %}
@@ -469,7 +469,7 @@ runs.
                         </div>
                         <div class="workbench-preview-row">
                             <dt>Aging</dt>
-                            <dd id="workbench-aging-preview">{% if next_aging_change_age %}{% for attr, penalty in next_aging_change_penalties.items %}{{ attr|upper|slice:":3" }} {{ penalty }}{% if not forloop.last %}, {% endif %}{% endfor %} at age {{ next_aging_change_age }}{% elif past_aging_horizon %}{{ aging_escalation_note }}{% else %}No further aging before age {{ aging_preview_horizon_age }}{% endif %}</dd>
+                            <dd id="workbench-aging-preview">{% if next_aging_change_age %}{% for attr, penalty in next_aging_change_penalties.items %}{{ attr|upper|slice:":3" }} {{ penalty|signed }}{% if not forloop.last %}, {% endif %}{% endfor %} at age {{ next_aging_change_age }}{% elif past_aging_horizon %}{{ aging_escalation_note }}{% else %}No further aging before age {{ aging_preview_horizon_age }}{% endif %}</dd>
                         </div>
                     </dl>
                     <p class="workbench-note">{{ survival_naturals_note }}</p>
@@ -682,7 +682,7 @@ runs.
             </div>
             <div class="combat-stat-card">
                 {% include "characters/_help_heading.html" with level=4 label=combat_tile_words.armor_dex_penalty_title key="armor_dex_penalty" %}
-                <div class="value {% if character.armor_dex_penalty < 0 %}negative{% endif %}" id="armor-dex-penalty">{{ character.armor_dex_penalty }}</div>
+                <div class="value {% if character.armor_dex_penalty < 0 %}negative{% endif %}" id="armor-dex-penalty">{{ character.armor_dex_penalty|signed }}</div>
                 <div class="detail">{{ combat_tile_words.armor_dex_penalty_detail }}</div>
             </div>
             <div class="combat-stat-card">
@@ -693,7 +693,7 @@ runs.
             </div>
             <div class="combat-stat-card">
                 {% include "characters/_help_heading.html" with level=4 label=combat_tile_words.dodge_title key="dodge_modifier" %}
-                <div class="value {% if character.dodge_modifier > 0 %}positive{% endif %}" id="dodge-modifier">{% if character.dodge_modifier is None %}—{% else %}+{{ character.dodge_modifier }}{% endif %}</div>
+                <div class="value {% if character.dodge_modifier > 0 %}positive{% endif %}" id="dodge-modifier">{% if character.dodge_modifier is None %}—{% else %}{{ character.dodge_modifier|signed }}{% endif %}</div>
                 <div class="detail">{{ combat_tile_words.dodge_detail }}</div>
             </div>
             <div class="combat-stat-card">
@@ -733,7 +733,7 @@ runs.
             {# What a load weighs on a character is priced against their STR, so an unrecorded STR leaves the level unknown (issue #630). #}
             <span class="level-badge {{ character.encumbrance_badge_classes }}" id="encumbrance-level">{{ character.encumbrance_label|default_if_none:"—" }}</span>
             {% if character.movement_penalty != 0 %}
-            <span class="penalty" id="movement-penalty">{{ character.movement_penalty }} movement</span>
+            <span class="penalty" id="movement-penalty">{{ character.movement_penalty|signed }} movement</span>
             {% else %}
             <span class="penalty" id="movement-penalty" style="display: none;"></span>
             {% endif %}

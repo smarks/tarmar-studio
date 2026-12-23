@@ -18,7 +18,7 @@ Takes:
 The class names gm-draft-background and gm-draft-wealth are older than this
 partial and kept as they were, since the specs find those lines by them.
 {% endcomment %}
-{% load gm_play character_fields %}
+{% load gm_play character_fields signed_numbers %}
 <article class="gm-sheet{% if ledger %} gm-draft{% endif %}{% if not sheet.is_alive %} gm-sheet-dead{% endif %}"{% if ledger and first %} id="gm-draft-ledger"{% endif %} data-character-id="{{ sheet.pk }}"{% if not ledger %}
          data-popout-item data-popout-url="{% url 'characters:edit' sheet.pk %}" data-popout-label="{{ sheet.name }}"{% endif %}>
     <header class="gm-sheet-header">
@@ -35,7 +35,7 @@ partial and kept as they were, since the specs find those lines by them.
     <table class="gm-sheet-attributes">
         <tr>{% for line in sheet.attributes %}<th>{{ line.label }}</th>{% endfor %}</tr>
         {% comment %}Three states (issue #374): decided, rolled but not yet aged or modified, and not rolled at all. A rolled attribute shows its score even while the rest are open.{% endcomment %}
-        <tr>{% for line in sheet.attributes %}<td>{% if line.modifier is not None %}<span class="gm-sheet-value">{{ line.effective }}</span>{% if line.effective != line.base %}<span class="gm-sheet-base" title="Before aging">({{ line.base }})</span>{% endif %}<span class="gm-sheet-modifier">{% if line.modifier >= 0 %}+{% endif %}{{ line.modifier }}</span>{% elif line.is_set %}<span class="gm-sheet-value">{{ line.base }}</span><span class="gm-sheet-modifier gm-draft-unset" title="Aging and the modifier are computed once all six attributes are rolled">&mdash;</span>{% else %}<span class="gm-sheet-value gm-draft-unset" title="Not rolled yet">&mdash;</span>{% endif %}</td>{% endfor %}</tr>
+        <tr>{% for line in sheet.attributes %}<td>{% if line.modifier is not None %}<span class="gm-sheet-value">{{ line.effective }}</span>{% if line.effective != line.base %}<span class="gm-sheet-base" title="Before aging">({{ line.base }})</span>{% endif %}<span class="gm-sheet-modifier">{{ line.modifier|signed }}</span>{% elif line.is_set %}<span class="gm-sheet-value">{{ line.base }}</span><span class="gm-sheet-modifier gm-draft-unset" title="Aging and the modifier are computed once all six attributes are rolled">&mdash;</span>{% else %}<span class="gm-sheet-value gm-draft-unset" title="Not rolled yet">&mdash;</span>{% endif %}</td>{% endfor %}</tr>
     </table>
 
     {% if sheet.condition %}<p class="gm-sheet-condition">{{ sheet.condition|capfirst }}</p>{% endif %}

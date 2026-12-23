@@ -60,6 +60,7 @@ from characters.skill_checks import (
 )
 from characters.skills import MAX_SKILL_POINTS, format_skill_level
 from characters.tests.fixed_refusals import with_fixed_refusals
+from common.signed_numbers import signed
 from common.test_helpers import BaseTestCase, create_character
 from common.tests.refusal_scan import (
     imported_words,
@@ -203,7 +204,7 @@ MODELS_WRITE = {
         " decides",
         "Not rolled",
         "Rolled ",
-        " − ",
+        " ",
         "Literate (rolled ",
         " ≤ ",
         ")",
@@ -331,7 +332,7 @@ SKILL_CHECKS_WRITE = {
         "Unknown attribute: ",
         "Only a ",
         " can set a modifier or state the dice",
-        "modifier must be a whole number from -",
+        "modifier must be a whole number from ",
         " to ",
     ),
     "literacy_unsettled_reason": (
@@ -823,7 +824,9 @@ class GrantManaWordsTest(BaseTestCase):
         )
 
     def test_nothing_and_too_much_at_once(self):
-        expected = self.words.grant_out_of_range.format(limit=MAX_MANA_GRANT)
+        expected = self.words.grant_out_of_range.format(
+            lowest=signed(-MAX_MANA_GRANT), highest=signed(MAX_MANA_GRANT)
+        )
         self.assertEqual(self.refused(0), expected)
         self.assertEqual(self.refused(MAX_MANA_GRANT + 1), expected)
 
@@ -889,7 +892,7 @@ class SharedRefusalWordsTest(BaseTestCase):
             self.character, "constitution", modifier=-2, is_game_master=True
         )
         self.assertIn(
-            f" {self.words.modifier_set_by.format(modifier='-2')}", modified.line
+            f" {self.words.modifier_set_by.format(modifier='−2')}", modified.line
         )
         named = skill_check(
             self.character,

@@ -2877,7 +2877,7 @@ class GameMasterGivesCustomItemsInChatTest(_CustomItemCase):
     def test_combat_numbers_are_given_and_recorded(self):
         armour = {"stops": 10, "dex_penalty": -1}
         for fields, numbers, line in (
-            (_COMBAT_ITEMS[0], armour, "(10 Stops, DEX -1)"),
+            (_COMBAT_ITEMS[0], armour, "(10 Stops, DEX −1)"),
             (_COMBAT_ITEMS[1], {"stops": 3}, "(3 Stops, DEX +0)"),
             (_COMBAT_ITEMS[2], {"damage": "3d6"}, "(damage 3d6)"),
         ):

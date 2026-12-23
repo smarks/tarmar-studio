@@ -210,7 +210,7 @@ function pageHtml(config) {
                 <dl class="workbench-preview">
                     <div class="workbench-preview-row"><dt>Age</dt><dd id="workbench-age-preview">20 → 21</dd></div>
                     <div class="workbench-preview-row"><dt>Survival</dt><dd id="workbench-survival-preview">3d6 + best attribute modifier ≥ 4</dd></div>
-                    <div class="workbench-preview-row"><dt>Aging</dt><dd id="workbench-aging-preview">STR -1, DEX -1 at age 36</dd></div>
+                    <div class="workbench-preview-row"><dt>Aging</dt><dd id="workbench-aging-preview">STR \u22121, DEX \u22121 at age 36</dd></div>
                 </dl>
                 <button id="roll-years-btn" class="button workbench-roll-btn">Roll 1 year</button>
             </div>
@@ -643,12 +643,13 @@ describe('findItemInCatalog and formatSigned', () => {
         expect(characterEdit.findItemInCatalog({}, 'dagger')).toBeNull();
     });
 
-    test('signs a modifier, and leaves zero unsigned', () => {
+    test('signs a modifier, zero with a plus', () => {
         // character-edit.js's own formatMod wrote zero as "0" while the
         // server-rendered tiles said "+0"; api.js's formatSigned is the one
-        // formatter now, matching the page (#338 item 22).
+        // formatter now, matching the page (#338 item 22) and its typographic
+        // minus (#342).
         expect(formatSigned(2)).toBe('+2');
-        expect(formatSigned(-2)).toBe('-2');
+        expect(formatSigned(-2)).toBe('\u22122');
         expect(formatSigned(0)).toBe('+0');
         expect(formatSigned(undefined)).toBe('+0');
     });
@@ -700,7 +701,7 @@ describe('updateEquipmentDisplay', () => {
         expect(badge.textContent).toBe('Half Laden');
         // The classes are the server's, by the level's place (issue #75).
         expect(badge.className).toBe('level-badge load-3');
-        expect(document.getElementById('movement-penalty').textContent).toBe('-2 movement');
+        expect(document.getElementById('movement-penalty').textContent).toBe('\u22122 movement');
         expect(document.getElementById('movement-penalty').style.display).toBe('');
         expect(document.getElementById('movement-restriction').textContent).toBe('No running');
     });
@@ -720,7 +721,7 @@ describe('updateEquipmentDisplay', () => {
         characterEdit.updateEquipmentDisplay(RESPONSE);
         await flush();
 
-        expect(document.getElementById('movement-modifier').textContent).toBe('-1');
+        expect(document.getElementById('movement-modifier').textContent).toBe('−1');
         const walk = document.getElementById('gait-walk');
         expect(walk.querySelector('.gait-value').textContent).toBe('8');
         expect(walk.classList.contains('gait-na')).toBe(false);
@@ -734,13 +735,14 @@ describe('updateEquipmentDisplay', () => {
         await flush();
 
         expect(document.getElementById('armor-stops').textContent).toBe('2');
+        expect(document.getElementById('armor-dex-penalty').textContent).toBe('\u22121');
         expect(document.getElementById('armor-dex-penalty').className).toBe('value negative');
         expect(document.getElementById('weapon-to-hit').textContent).toBe('+1');
         expect(document.getElementById('weapon-to-hit').className).toBe('value positive');
         // A zero modifier keeps the "+0" the page loaded with (#338 item 22).
         expect(document.getElementById('weapon-damage').textContent).toBe('+0');
         expect(document.getElementById('weapon-damage').className).toBe('value');
-        expect(document.getElementById('weapon-critical').textContent).toBe('-1');
+        expect(document.getElementById('weapon-critical').textContent).toBe('−1');
         expect(document.getElementById('weapon-critical').className).toBe('value negative');
     });
 
@@ -775,7 +777,7 @@ describe('updateEquipmentDisplay', () => {
 
         characterEdit.updateEquipmentDisplay({ ...RESPONSE, weapon_strength_damage_bonus: -1 });
         await flush();
-        expect(document.getElementById('strength-damage-bonus').textContent).toBe('-1');
+        expect(document.getElementById('strength-damage-bonus').textContent).toBe('−1');
         expect(document.getElementById('strength-damage-bonus').className).toBe('value negative');
     });
 
@@ -1801,7 +1803,7 @@ describe('the experience workbench', () => {
             document.getElementById('track-select').dispatchEvent(new Event('change'));
             // agingByAge from CONFIG_DEFAULTS: the first change past age 20.
             expect(document.getElementById('workbench-aging-preview').textContent).toBe(
-                'STR -1, DEX -1 at age 36'
+                'STR \u22121, DEX \u22121 at age 36'
             );
         });
 
@@ -1810,7 +1812,7 @@ describe('the experience workbench', () => {
             document.getElementById('track-select').dispatchEvent(new Event('change'));
 
             expect(document.getElementById('workbench-aging-preview').textContent).toBe(
-                'STR -1, DEX -1, CON -1 at age 40'
+                'STR \u22121, DEX \u22121, CON \u22121 at age 40'
             );
         });
 
@@ -2059,7 +2061,7 @@ describe('the experience workbench', () => {
         expect(document.getElementById('carried-weight').textContent).toBe('22');
         const badge = document.getElementById('encumbrance-level');
         expect(badge.textContent).toBe('Medium');
-        expect(document.getElementById('movement-penalty').textContent).toBe('-2 movement');
+        expect(document.getElementById('movement-penalty').textContent).toBe('\u22122 movement');
     });
 
     test('the movement payload, which carries no repaint, leaves the sheet as the response painted it', async () => {
@@ -3420,7 +3422,7 @@ describe("a player's sheet: rolled and awarded values (issues #748, #749, #752)"
             expect(document.querySelector(`[data-field="${field}"]`)).toBeNull();
         }
         expect(sword.querySelector('.item-mods-granted').textContent)
-            .toBe(`Hit +2, Dmg -1 (set by gm-one, a ${TEST_ROLE_NAMES.human.formal})`);
+            .toBe(`Hit +2, Dmg −1 (set by gm-one, a ${TEST_ROLE_NAMES.human.formal})`);
         expect(leather.querySelector('.item-mods-granted').textContent)
             .toBe('Stops +1 (not recorded who set them)');
         // The player still equips their own armour.
@@ -3620,7 +3622,7 @@ describe('the sheet repaints what a change moves (issues #763-#766, #792, #797, 
 
         expect(document.getElementById('max-unencumbered').textContent).toBe('14');
         expect(document.getElementById('encumbrance-level').textContent).toBe('Medium');
-        expect(document.getElementById('movement-penalty').textContent).toBe('-2 movement');
+        expect(document.getElementById('movement-penalty').textContent).toBe('\u22122 movement');
         expect(document.getElementById('movement-restriction').textContent).toBe('Cannot Sprint');
         expect(document.getElementById('movement-modifier').textContent).toBe('+2');
         expect(document.querySelector('#gait-walk .gait-value').textContent).toBe('7');

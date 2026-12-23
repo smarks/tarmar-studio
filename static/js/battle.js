@@ -1977,7 +1977,8 @@ if (typeof module !== 'undefined' && module.exports) {
             ? filledWords(words.push_label)
             : filledWords(words.push_label_channel, { channel: spell.channel });
         const choices = [{ entry, text: filledWords(words.push_none) }].concat(copies.map((copy) => ({
-            entry: copy, text: filledWords(words.push_amount, { mana: copy.candidate.push_mana }),
+            entry: copy,
+            text: filledWords(words.push_amount, { mana: formatSigned(copy.candidate.push_mana) }),
         })));
         return buildCopyControl(
             words, 'push', label, filledWords(words.push_group, { spell: spell.name }),
@@ -2005,7 +2006,8 @@ if (typeof module !== 'undefined' && module.exports) {
             entry: copy,
             text: copy.candidate.push_mana
                 ? filledWords(words.borrow_pushed, {
-                    pushed: copy.candidate.push_mana, borrowed: copy.candidate.borrowed,
+                    pushed: formatSigned(copy.candidate.push_mana),
+                    borrowed: copy.candidate.borrowed,
                 })
                 : filledWords(words.borrow_amount, { borrowed: copy.candidate.borrowed }),
         }));

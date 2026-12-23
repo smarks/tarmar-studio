@@ -29,6 +29,7 @@ from characters.skills import get_skill_level
 from common.decorators import internal_errors_logged, rate_limit
 from common.helpers import _json_error, _parse_json_body, database_integer
 from common.roles import GAME_MASTER
+from common.signed_numbers import signed
 
 from .models import GMSession, SessionCharacter
 from .refusal_words import refusal_words
@@ -163,7 +164,7 @@ def spend_luck(
             else ""
         )
         line = (
-            f"spent Luck in {session.name}: +{level} to "
+            f"spent Luck in {session.name}: {signed(level)} to "
             f"{roll or 'the roll just made'}; {link.luck_spent} of {level} this "
             f"session{past}"
         )

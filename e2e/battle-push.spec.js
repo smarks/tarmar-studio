@@ -105,6 +105,8 @@ const {
 const { readDjangoJson, readDjangoShell, runDjangoShell } = require('./django');
 const { menuWords, menuLine, sentencePattern } = require('./turn-menu');
 const { battleIdFromUrl, optionRow } = require('./battle-turn');
+// The page's own sign writer: a pushed amount is shown signed (#342).
+const { formatSigned } = require('../static/js/api.js');
 
 /**
  * The turns' seed for the Runaway branch (tarmar-engine #30), set after the
@@ -483,7 +485,7 @@ test.describe('Pushing mana into a cast', () => {
         const offered = Array.from({ length: mostPush }, (_, index) => index + 1);
         await expect(amounts).toHaveText([
             menuLine(panel.push_none),
-            ...offered.map((mana) => menuLine(panel.push_amount, { mana: String(mana) })),
+            ...offered.map((mana) => menuLine(panel.push_amount, { mana: escaped(formatSigned(mana)) })),
         ]);
         await expect(amounts.first()).toHaveAttribute('aria-pressed', 'true');
         // Both canons bound the cast by Channel, so the control's label
@@ -570,7 +572,7 @@ test.describe('Pushing mana into a cast', () => {
             // The default canon: a debt cap of four and a push cap of three,
             // within a Channel that leaves room past both.
             await expect(copies).toHaveText([borrowOne, ...[1, 2, 3].map((pushed) => menuLine(
-                panel.borrow_pushed, { pushed: String(pushed), borrowed: String(pushed + 1) }
+                panel.borrow_pushed, { pushed: escaped(formatSigned(pushed)), borrowed: String(pushed + 1) }
             ))]);
         } else {
             // The pool is empty, so each copy borrows its pushed mana and the
@@ -580,7 +582,7 @@ test.describe('Pushing mana into a cast', () => {
                     pushed === 0
                         ? borrowOne
                         : menuLine(panel.borrow_pushed, {
-                            pushed: String(pushed), borrowed: String(pushed + 1),
+                            pushed: escaped(formatSigned(pushed)), borrowed: String(pushed + 1),
                         })
                 ))
             );

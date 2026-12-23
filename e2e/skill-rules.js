@@ -10,6 +10,7 @@
  */
 
 const { readDjangoJsonOnce } = require('./django');
+const { formatSigned } = require('../static/js/api.js');
 
 /**
  * Every number the specs check, from ``characters.skill_rules.skill_rules()``.
@@ -132,7 +133,8 @@ function agingPenaltiesAt(aging, stage) {
 /**
  * The next aging change for a character of ``age``, as the workbench says it:
  * the first later stage whose totals differ, its non-zero penalties in the
- * table's order, e.g. "STR -1, DEX -1 at age 36".
+ * table's order, each signed as the page signs it (#342), e.g.
+ * "STR −1, DEX −1 at age 36".
  * @param {object} aging - ``loadedSkillRules().aging``.
  * @param {number} age
  * @returns {{stage: number, text: string} | null} the stage it lands at, and
@@ -146,7 +148,7 @@ function nextAgingChange(aging, age) {
         if (!totals || JSON.stringify(totals) === current) continue;
         const said = aging.order
             .filter((attribute) => totals[attribute] !== 0)
-            .map((attribute) => `${attribute.slice(0, 3).toUpperCase()} ${totals[attribute]}`);
+            .map((attribute) => `${attribute.slice(0, 3).toUpperCase()} ${formatSigned(totals[attribute])}`);
         if (said.length) {
             const landsAt = aging.starting_age + aging.years_per_stage * stage;
             return { stage, text: `${said.join(', ')} at age ${landsAt}` };

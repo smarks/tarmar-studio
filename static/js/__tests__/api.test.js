@@ -198,7 +198,9 @@ describe('formatSigned', () => {
     test('signs a modifier the way the sheet renders it', () => {
         expect(formatSigned(3)).toBe('+3');
         expect(formatSigned(0)).toBe('+0');
-        expect(formatSigned(-2)).toBe('-2');
+        // The typographic minus (U+2212), as common.signed_numbers writes it (#342).
+        expect(formatSigned(-2)).toBe('\u22122');
+        expect(formatSigned(-2)).not.toContain('-');
     });
 
     test('a missing value reads as zero', () => {

@@ -730,7 +730,7 @@ function renderWorkbenchPreview(track) {
             .sort((a, b) => a - b)[0];
         if (nextChangeAge !== undefined) {
             const penalties = Object.entries(AGING_BY_AGE[nextChangeAge])
-                .map(([attr, val]) => `${attr.toUpperCase()} ${val}`)
+                .map(([attr, val]) => `${attr.toUpperCase()} ${formatSigned(val)}`)
                 .join(', ');
             agingPreview.textContent = `${penalties} at age ${nextChangeAge}`;
         } else if (SKILLS_CONFIG.currentAge >= AGING_HORIZON_AGE) {
@@ -1151,14 +1151,14 @@ function paintModifierTile(tileId, value, format) {
  * equipped, when DEX is edited, and when a run of experience years applies an
  * aging DEX penalty. The template rendered them once and nothing wrote them
  * again, so they contradicted the Armor DEX Penalty tile beside them and the
- * Attack Resolution panel below them (issue #634). Dodge never goes below 0,
- * so it prints with an explicit "+" the way the template does.
+ * Attack Resolution panel below them (issue #634). Both print through
+ * formatSigned, the template's |signed filter's twin (#342).
  *
  * @param {object} data - A response carrying dex_modifier / dodge_modifier.
  */
 function paintCombatDexTiles(data) {
     paintModifierTile('dex-combat-mod', data.dex_modifier, formatSigned);
-    paintModifierTile('dodge-modifier', data.dodge_modifier, (value) => '+' + value);
+    paintModifierTile('dodge-modifier', data.dodge_modifier, formatSigned);
 }
 
 /**
@@ -1268,7 +1268,7 @@ function paintMovement(data) {
     const penaltyEl = document.getElementById('movement-penalty');
     if (penaltyEl && data.movement_penalty !== undefined) {
         if (data.movement_penalty !== 0) {
-            penaltyEl.textContent = `${data.movement_penalty} movement`;
+            penaltyEl.textContent = `${formatSigned(data.movement_penalty)} movement`;
             penaltyEl.style.display = '';
         } else {
             penaltyEl.style.display = 'none';
@@ -1307,7 +1307,7 @@ function paintMovement(data) {
     paintText('armor-stops', data.armor_stops);
     const dexPenalty = document.getElementById('armor-dex-penalty');
     if (dexPenalty && data.armor_dex_penalty !== undefined) {
-        dexPenalty.textContent = data.armor_dex_penalty;
+        dexPenalty.textContent = formatSigned(data.armor_dex_penalty);
         dexPenalty.className = 'value' + (data.armor_dex_penalty < 0 ? ' negative' : '');
     }
 

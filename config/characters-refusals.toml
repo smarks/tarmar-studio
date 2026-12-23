@@ -218,8 +218,8 @@ any_attribute = "an attribute"
 # them (#168): {survival_save_dice} in injury_thresholds_help and
 # survival_save_help, {casting_dice} in free_spell_points_help.
 body_help = "Hit-point pool that absorbs physical damage. 2/3 of Fatigue, rounded up. At zero Body you are unconscious; dying starts once you pass minus half your starting Body (see Injury Thresholds)."
-injury_thresholds_help = "Breakpoints for either pool as it drops: -1 to most rolls at or below half its starting value, -2 from 5 down to 1 (the note under the table says which rolls), unconscious at 0, a survival save ({survival_save_dice} ≤ CON) every turn past minus half, and penalized saves past minus the full starting value. Whichever pool is worse governs. The line above the table shows where your pools stand now."
-survival_save_help = "Roll {survival_save_dice} each turn against CON. Past minus your full starting pool the roll is penalized by how far past that mark you are, so at -35 with a starting 30 you need {survival_save_dice} ≤ CON - 5. Saves continue every turn until you are healed above the threshold or you fail one and die."
+injury_thresholds_help = "Breakpoints for either pool as it drops: −1 to most rolls at or below half its starting value, −2 from 5 down to 1 (the note under the table says which rolls), unconscious at 0, a survival save ({survival_save_dice} ≤ CON) every turn past minus half, and penalized saves past minus the full starting value. Whichever pool is worse governs. The line above the table shows where your pools stand now."
+survival_save_help = "Roll {survival_save_dice} each turn against CON. Past minus your full starting pool the roll is penalized by how far past that mark you are, so at −35 with a starting 30 you need {survival_save_dice} ≤ CON − 5. Saves continue every turn until you are healed above the threshold or you fail one and die."
 physical_help = "Composite of bodily prowess. Half the sum of effective STR, DEX, and CON, rounded up."
 mental_help = "Composite of mental acuity. Half the sum of effective WIS, INT, and CHA, rounded up."
 appearance_help = "Roll 1d6: 1 is pretty, 6 is ugly, 2-5 unremarkable. A 1 or 6 stands as rolled — ask the {game_master} to further qualify what it means."
@@ -418,13 +418,14 @@ spells_not_a_table = "Spells must be an object mapping spell to points"
 spell_points_not_whole = "Points for {spell_key} must be a whole number"
 spell_points_out_of_range = "Points for {spell_key} must be between 0 and {max_points}"
 
-# Granting mana (issue #774). {limit}: the most one grant moves; {before}: the
+# Granting mana (issue #774). {lowest} and {highest}: the most one grant
+# moves down and up, each signed (common.signed_numbers, #342); {before}: the
 # Mana Pool before; {after}: what the grant would make it; {spent}: the mana
 # already spent from it.
 # What a player asking for a grant is told.
 grant_game_master_only = "Only a {game_master} can grant mana"
 # What a Game Master granting nothing, or too much at once, is told.
-grant_out_of_range = "Grant between -{limit} and {limit} mana, not 0"
+grant_out_of_range = "Grant between {lowest} and {highest} mana, not 0"
 # What a Game Master making the Pool negative or past the most it holds is told.
 pool_cannot_go = "The Mana Pool holds {before}; it cannot go to {after}"
 # What a Game Master lowering the Pool below the mana spent from it is told.
@@ -453,7 +454,7 @@ cast_call_past_the_pool = "{short} mana past the Pool, not spent"
 # The cast's history line is these pieces in order: the line, the tier, the mana,
 # the Runaway and the roll to hit, each only when it applies. {attribute}: the
 # attribute rolled under; {score}: its effective score; {penalty}: the injury
-# table's -1 or -2, signed (with the injured form only); {against}: one of the
+# table's −1 or −2, signed (with the injured form only); {against}: one of the
 # first two sentences; {dice}: the dice as printed; {ceiling}: the highest total
 # that succeeds; {tier}: the success tier's label; {spent}: the mana spent;
 # {refund}: the mana a tier gave back; {left}: the mana left in the Pool; {hit}:
@@ -505,7 +506,7 @@ stated_dice = "{dice} stated by a {game_master} = {total}"
 # short name.
 named_by = "{attribute} named by a {game_master}"
 # What an attribute check's line says of the modifier a Game Master set on the
-# target: {modifier} is the modifier, signed (+2, -1). A player sets none.
+# target: {modifier} is the modifier, signed (+2, −1). A player sets none.
 modifier_set_by = "{modifier} modifier set by a {game_master}"
 # Why an illiterate character rolls no Literacy check (#863).
 illiterate = "This character failed the literacy check, the check to be literate at all, and cannot read; only a {game_master} can call for a Literacy check"
@@ -559,7 +560,7 @@ situational_modifier = "Situational modifier"
 
 # The dice lines under a resolved attack in the panel, which the server
 # writes (issue #297). {dice} is the die thrown (1d20, 1d6) and {face} what it
-# showed; a {modifier} or {bonus} is signed (+2, -1).
+# showed; a {modifier} or {bonus} is signed (+2, −1).
 [attack_dice_log]
 # {target}: the Target Number; {outcome}: the attack's result. {injured} is
 # injured after a space, or nothing when injuries cost the roll nothing.
@@ -623,7 +624,7 @@ log_damage = "{damage} damage"
 
 # The breakdown the Attack Resolution panel prints for a resolved attack
 # (issue #297), each row a label and a line. Every number in a line is the
-# server's; a signed one is written +2 or -1.
+# server's; a signed one is written +2 or −1.
 [attack_breakdown]
 skill_label = "Skill"
 # The skill the server applied: {skill} its name, {level} its level, {rule}
@@ -697,7 +698,7 @@ weapon_critical_detail = "Critical modifier"
 
 # What being hurt costs a character's rolls (Spencer's ruling of 2026-12-15,
 # #372): the sheet's Injury Thresholds readout, its history lines and its
-# export. {penalty} is the injury table's -1 or -2.
+# export. {penalty} is the injury table's −1 or −2.
 [injury_table]
 # Where the pools stand now, while a penalty applies.
 roll_penalty = "{penalty} to most rolls"

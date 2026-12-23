@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from common.number_words import number_in_words
+from common.signed_numbers import signed
 
 from .constants import ATTRIBUTE_BONUS_FIELDS, CORE_ATTRIBUTE_FIELDS
 
@@ -427,8 +428,8 @@ def next_aging_change_after_age(
 def aging_escalation_note(horizon_age: int) -> str:
     """What the workbench says of aging past its preview's horizon (issue #68).
 
-    "Continues to escalate past age 96 (roughly -1 to STR/DEX/CON every four
-    years, plus -1 to INT/WIS every eight)." The years are the canon's: a
+    "Continues to escalate past age 96 (roughly −1 to STR/DEX/CON every four
+    years, plus −1 to INT/WIS every eight)." The years are the canon's: a
     stage's length (``age.years_per_stage``) for the physical attributes and
     ``aging.stages_per_mental_step`` stages for the mental ones; the point a
     step is :meth:`characters.skill_rules.AgingRules.penalties_for`'s.
@@ -445,9 +446,11 @@ def aging_escalation_note(horizon_age: int) -> str:
     physical = "/".join(short_names[name] for name in PHYSICAL_AGING_ATTRIBUTES)
     mental = "/".join(short_names[name] for name in MENTAL_AGING_ATTRIBUTES)
     years = "year" if stage_years == 1 else "years"
+    # Past the table each step costs one point (AgingRules.penalties_for).
+    step = signed(-1)
     return (
-        f"Continues to escalate past age {horizon_age} (roughly -1 to {physical} "
-        f"every {number_in_words(stage_years)} {years}, plus -1 to {mental} "
+        f"Continues to escalate past age {horizon_age} (roughly {step} to {physical} "
+        f"every {number_in_words(stage_years)} {years}, plus {step} to {mental} "
         f"every {number_in_words(mental_years)})."
     )
 

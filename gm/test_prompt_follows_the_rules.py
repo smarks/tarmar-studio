@@ -137,16 +137,20 @@ from .turn_engine.policy import TurnPolicy
 #: inside (#369); Weapon Parry, a held figure's defences and no forced retreat
 #: after a grapple, and what "Mounted only" means (#372). ``section_combat``
 #: changed for which spells armour is no help against (#403; before:
-#: ba26ddce...).
+#: ba26ddce...). ``section_core`` and ``section_combat`` changed when the
+#: site took one rule for a signed number (#342), which signs zero: the
+#: ladder's "8-13=0" and "8-11=0" and the missiles' "0-2 megahexes 0" now
+#: read "+0"; with each "+0" read as "0" they are the text pinned before
+#: (a6344dc3... and 883c434c...).
 DEFAULT_SECTION_HASHES: dict[Callable[[], str], str] = {
     engine.section_core: (
-        "a6344dc31865552dbe4b18d89605d5e3bd3f21c3902ccbaa810f5b086106bcd1"
+        "81407486227b9e7279cd8f114fd30d11a52ba16c596946d10b9de213f89105ca"
     ),
     engine.section_character_creation: (
         "3597341f310fc1eac85daef42bc90064556040b5f41f5fe406155699cb91c5c8"
     ),
     engine.section_combat: (
-        "883c434c6757e88f6be83e9ed58760718aeb79ef6a60d6f74f47a9a4980c0d31"
+        "72afc068e0fd42880ce51fac3a329623fa9de9a6e901acc4ce97eb492600abc9"
     ),
     engine.section_equipment: (
         "8ec95105c199985af85f89eaa6c2c79d11a21ee2cf48664c11cddadfb6eda412"
@@ -759,7 +763,7 @@ class InventedRulesTest(SimpleTestCase):
             "Glaive 2d4+1 (9, Flexible / Snare, both hands; Reach.). In a "
             "missile weapon's notes, a number with no attribute named is adjDEX.\n",
             "### Armor and Shields (stops; DEX penalty)\n"
-            "None: Quilt stops 7 (−6 DEX, cannot Dash); Silk stops 8 (0 DEX). "
+            "None: Quilt stops 7 (−6 DEX, cannot Dash); Silk stops 8 (+0 DEX). "
             "Buckler stops 4 (−3 DEX, +5 TN). Beside a weapon that takes both "
             "hands a shield gives no TN and no stops, and costs no DEX.\n",
         ):
@@ -1618,7 +1622,7 @@ class EngineNumbersTest(SimpleTestCase):
             "### Attack Rolls",
             "Side hex +3; rear hex +5; pole weapon",
             "Thrown weapons −3 per hex of range.",
-            "Missiles: 0-2 megahexes 0, 3-5 −1, 6-8 −2, 9-11 −3, then −1 per "
+            "Missiles: 0-2 megahexes +0, 3-5 −1, 6-8 −2, 9-11 −3, then −1 per "
             "further 3 megahexes.\n",
             "Sprint 18+mod hexes (8 Fatigue/turn, no action); Run 12+mod (2 "
             "Fatigue/turn, no action);",
@@ -1902,7 +1906,7 @@ class AttributeLadderFollowsTheRulesTest(SimpleTestCase):
 
     def test_the_ladder_reads_the_shared_bands(self) -> None:
         self.assertIn(
-            "0-1=−4, 2-3=−3, 4-5=−2, 6-7=−1, 8-11=0, 12-13=+1, 14-15=+2, "
+            "0-1=−4, 2-3=−3, 4-5=−2, 6-7=−1, 8-11=+0, 12-13=+1, 14-15=+2, "
             "16-17=+3, 18-19=+4, 20-21=+5,",
             engine._render_attribute_ladder_fragment(),
         )
@@ -1910,4 +1914,4 @@ class AttributeLadderFollowsTheRulesTest(SimpleTestCase):
     def test_the_ladder_is_built_from_attribute_bonus(self) -> None:
         with patch.object(engine, "attribute_bonus", lambda score: score // 10):
             fragment = engine._render_attribute_ladder_fragment()
-        self.assertIn("0-9=0, 10-19=+1, 20-21=+2,", fragment)
+        self.assertIn("0-9=+0, 10-19=+1, 20-21=+2,", fragment)

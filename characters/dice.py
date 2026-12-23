@@ -29,6 +29,7 @@ from collections.abc import Iterable
 from tarmar_rules import DIE_FACES, FUMBLE_DIE_SIDES
 
 from common.rolling import Roller, RollRecord, parse_dice_specification
+from common.signed_numbers import signed_term
 
 from .constants import (
     CORE_ATTRIBUTE_FIELDS,
@@ -590,7 +591,7 @@ def literacy_check_text(location: str) -> str:
     literacy_modifier = location_literacy_modifier(location)
     literacy = "Literacy check INT"
     if literacy_modifier:
-        literacy = f"{literacy} - {literacy_modifier}"
+        literacy = f"{literacy} {signed_term(-literacy_modifier)}"
     return literacy
 
 

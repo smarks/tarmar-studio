@@ -17,6 +17,7 @@ from characters.rules import social_class_display
 from characters.skills import track_label
 from characters.templatetags.dice_display import survival_roll
 from common.instants import labelled_instant
+from common.signed_numbers import signed
 
 # Formatting tags allowed in the exported HTML/PDF. No <img> or <a>, so a
 # malicious skill/equipment name can't inject an external/file resource that
@@ -404,7 +405,7 @@ def generate_character_markdown(character) -> str:
     lines.append(f"- **Carried Weight:** {character.carried_weight} lbs")
     lines.append(f"- **Pack Weight:** {character.pack_weight} lbs")
     lines.append(f"- **Pack Dropped:** {'Yes' if character.pack_dropped else 'No'}")
-    lines.append(f"- **Movement Modifier:** {character.movement_modifier:+d}")
+    lines.append(f"- **Movement Modifier:** {signed(character.movement_modifier)}")
     lines.append(f"- **Movement Penalty:** {character.movement_penalty}")
     gaits = character.gait_readout
     gait_text = " | ".join(
@@ -434,18 +435,20 @@ def generate_character_markdown(character) -> str:
     # Combat Modifiers
     lines.append("### Combat Modifiers")
     lines.append("")
-    lines.append(f"- **DEX Combat Mod (to-hit aim):** {character.dex_modifier:+d}")
-    lines.append(f"- **Dodge (added to attacker TN):** {character.dodge_modifier:+d}")
+    lines.append(f"- **DEX Combat Mod (to-hit aim):** {signed(character.dex_modifier)}")
+    lines.append(
+        f"- **Dodge (added to attacker TN):** {signed(character.dodge_modifier)}"
+    )
     lines.append(f"- **Armor Stops:** {character.armor_stops}")
-    lines.append(f"- **Armor DEX Penalty:** {character.armor_dex_penalty}")
-    lines.append(f"- **Weapon To-Hit Mod:** {character.weapon_to_hit_mod}")
-    lines.append(f"- **Weapon Damage Mod:** {character.weapon_damage_mod}")
+    lines.append(f"- **Armor DEX Penalty:** {signed(character.armor_dex_penalty)}")
+    lines.append(f"- **Weapon To-Hit Mod:** {signed(character.weapon_to_hit_mod)}")
+    lines.append(f"- **Weapon Damage Mod:** {signed(character.weapon_damage_mod)}")
     # What a blow with the weapon in hand adds from STR, or finesse (#293).
     lines.append(
         f"- **STR Damage Bonus (weapon in hand):** "
-        f"{character.weapon_strength_damage_bonus:+d}"
+        f"{signed(character.weapon_strength_damage_bonus)}"
     )
-    lines.append(f"- **Weapon Critical Mod:** {character.weapon_critical_mod}")
+    lines.append(f"- **Weapon Critical Mod:** {signed(character.weapon_critical_mod)}")
     lines.append("")
 
     # Equipment List

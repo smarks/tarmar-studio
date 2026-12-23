@@ -304,8 +304,9 @@ test.describe('Attack Resolution panel', () => {
         { weapon: 'broadsword', strength: 14, dexterity: 12, finesse: false, bonus: 2 },
         { weapon: 'rapier', strength: 8, dexterity: 18, finesse: true, bonus: 4 },
     ];
-    // The breakdown's damage line, as attack-panel.js writes it.
-    const DAMAGE_DICE_LINE = /^\[([\d, ]*)\] × (\d+) roll\(s\) ([+-]\d+) weapon ([+-]\d+) (\S+) = (-?\d+)$/;
+    // The breakdown's damage line, as attack-panel.js writes it: a modifier
+    // signs with "+" or the typographic minus (#342).
+    const DAMAGE_DICE_LINE = /^\[([\d, ]*)\] × (\d+) roll\(s\) ([+\u2212]\d+) weapon ([+\u2212]\d+) (\S+) = (-?\d+)$/;
     // Enough seeds that some swing lands under any canon's Target Number;
     // each request gets the next one, so the run is the same every time.
     const MOST_SWINGS = 40;
@@ -360,7 +361,7 @@ test.describe('Attack Resolution panel', () => {
             expect(bonus).toBe(signedBonus);
             expect(term).toBe(blow.term);
             const diceSum = faces.split(',').map(Number).reduce((sum, face) => sum + face, 0);
-            expect(Number(total)).toBe(diceSum + blow.modifier + Number(weaponMod) + blow.bonus);
+            expect(Number(total)).toBe(diceSum + blow.modifier + Number(weaponMod.replace('\u2212', '-')) + blow.bonus);
         });
     }
 });

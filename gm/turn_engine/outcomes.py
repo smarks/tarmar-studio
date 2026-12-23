@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from characters.skills import survival_dice_expression, survival_rule_description
+from common.signed_numbers import signed
 
 
 @dataclass(frozen=True)
@@ -86,7 +87,7 @@ class ExperienceYearOutcome:
         return (
             f"⚙️ {self.track_label} year {self.year} survival: "
             f"{self.dice_expression} [{faces}] = "
-            f"{self.roll}, modifier {self.modifier:+d}, total {self.total} vs "
+            f"{self.roll}, modifier {signed(self.modifier)}, total {self.total} vs "
             f"target {self.target} (survive on {self.target} or more)"
             f"{natural} — {self.verdict}"
         )
@@ -100,7 +101,7 @@ class ExperienceYearOutcome:
             f"Year {self.year} (age {self.age}) on the {self.track_label} track. "
             f"Survival check: {self.dice_expression} rolled {faces} = "
             f"{self.roll}; best attribute "
-            f"modifier {self.modifier:+d}; total {self.total}; the "
+            f"modifier {signed(self.modifier)}; total {self.total}; the "
             f"{self.track_label} track's survivability target is {self.target}. "
             f"The rule is: {survival_rule_description()}{natural} "
             f"VERDICT: the character {self.verdict}. "
