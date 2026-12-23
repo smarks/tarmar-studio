@@ -33,8 +33,6 @@ TARGET_SIDE = "target"
 TABLE_MARGIN = 4
 #: The distance of a blow hand to hand.
 HAND_TO_HAND = 1
-#: How many ways a figure on a hex may face.
-FACINGS = 6
 
 
 @dataclass(frozen=True)
@@ -55,18 +53,10 @@ def _stands(
     attacker: CombatantState, target: CombatantState, arc: str, distance: int
 ) -> bool:
     """Whether the engine reads the asked arc and distance off the two as
-    they are placed now, with the target before the attacker: in one of the
-    hexes it strikes into for a blow hand to hand, and in its front arc for
-    a shot."""
-    if (
-        combat_math.figure_distance(attacker, target) != distance
-        or hexes.arc_of(target.position, target.facing, attacker.position) != arc
-    ):
-        return False
-    if distance == HAND_TO_HAND:
-        return not attacker.front_hexes.isdisjoint(target.footprint)
+    they are placed now."""
     return (
-        hexes.arc_of(attacker.position, attacker.facing, target.position) == ARC_FRONT
+        combat_math.figure_distance(attacker, target) == distance
+        and hexes.arc_of(target.position, target.facing, attacker.position) == arc
     )
 
 
@@ -74,20 +64,18 @@ def _place(
     attacker: CombatantState, target: CombatantState, arc: str, distance: int
 ) -> bool:
     """Put the attacker on the nearest hex that gives the arc and distance,
-    turned to face the target; say whether there was one.
+    facing the target; say whether there was one.
 
-    Every facing is tried, the one straight at the target first: a large
-    figure's footprint turns with it, and which hexes it strikes into does
-    too.
+    Facing the target is enough for the target to be before it: in a hex it
+    strikes into when they are hand to hand, whatever the size of either
+    (the tests hold this for each footprint the engine has).
     """
     for radius in range(1, distance + TABLE_MARGIN + 1):
         for cell in hexes.ring(radius):
             attacker.position = cell
-            towards = hexes.direction_towards(cell, target.position)
-            for turn in range(FACINGS):
-                attacker.facing = (towards + turn) % FACINGS
-                if _stands(attacker, target, arc, distance):
-                    return True
+            attacker.facing = hexes.direction_towards(cell, target.position)
+            if _stands(attacker, target, arc, distance):
+                return True
     return False
 
 

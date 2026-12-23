@@ -265,6 +265,42 @@ class LayOutTest(TableTestCase):
                             if distance == table.HAND_TO_HAND:
                                 self.assertFalse(a.front_hexes.isdisjoint(d.footprint))
 
+    def test_facing_its_target_a_figure_of_any_size_has_it_where_it_strikes(self):
+        """Hand to hand the attacker is turned to face the target and no
+        more, so that has to be enough: for each footprint the engine has
+        (one hex, three, seven), on either side of the pairing and in every
+        arc, the target is in a hex the attacker strikes into, and the
+        engine has a blow to offer."""
+        kael = self.seat(member=self.kael)
+        (three,) = self.stand(
+            slug="test-three-hex", name="Test Three Hex", size_hexes=3
+        )
+        (seven,) = self.stand(
+            slug="test-seven-hex", name="Test Seven Hex", size_hexes=7
+        )
+        sizes = set()
+        for figure in (self.wolf, three, seven):
+            other = self.seat(figure=figure)
+            for attacker_seat, target_seat in ((other, kael), (kael, other)):
+                for arc in ARCS:
+                    a = seated(attacker_seat, ATTACKER_ID)
+                    d = seated(target_seat, TARGET_ID)
+                    laid = table.lay_out(a, d, arc=arc, distance=table.HAND_TO_HAND)
+                    sizes.add(len(a.footprint))
+                    with self.subTest(attacker=a.name, target=d.name, arc=arc):
+                        self.assertTrue(laid.arc_placed)
+                        self.assertFalse(a.front_hexes.isdisjoint(d.footprint))
+                        offered = player_menu(TARMAR_PROFILE, laid.state, a)
+                        self.assertTrue(
+                            [
+                                option
+                                for option in offered
+                                if option.name in combat.BLOWS
+                                and option.target_id == TARGET_ID
+                            ]
+                        )
+        self.assertEqual(sizes, {1, 3, 7})
+
     def test_an_arc_that_cannot_be_laid_out_is_placed_front_on_and_said_so(self):
         really = table._stands
 
