@@ -681,6 +681,34 @@ describe('the tab drawn again in place (#89)', () => {
         expect(sentTo(FIGHT_URL)).toBe(1);
     });
 
+    test.each([
+        ['declined, nothing is posted', 0, 0],
+        ['confirmed, it is posted once', 1, 1],
+    ])('a form that asks first asks before the tab posts it: %s (#406)', async (_, answer, posts) => {
+        setUpSession({ withBoard: true });
+        global.fetch.mockImplementation((url) => (url === RULING_URL
+            ? jsonResponse({ status: 'paused', turn: 1 })
+            : htmlResponse(renderedTab())));
+        const form = section.querySelector('.agreement-battle-form');
+        form.dataset.confirm = 'Overwrite the pools?';
+        form.dataset.confirmLabel = 'Take them';
+        form.submit = jest.fn();
+
+        form.requestSubmit(document.getElementById('agree'));
+        await flushPromises();
+        const question = document.querySelector('.notice-confirm');
+        expect(question.querySelector('.notice-text').textContent).toBe('Overwrite the pools?');
+        expect(sentTo(RULING_URL)).toBe(0);
+
+        question.querySelectorAll('.confirm-actions button')[answer].click();
+        await flushPromises();
+        await flushPromises();
+        expect(sentTo(RULING_URL)).toBe(posts);
+        // Asked once, by the tab: the page's own hook never posts it natively.
+        expect(document.querySelectorAll('.notice-confirm')).toHaveLength(0);
+        expect(form.submit).not.toHaveBeenCalled();
+    });
+
     test('a ruling on its way keeps its button held through a redraw (#142)', async () => {
         setUpSession({ withBoard: true });
         const ruling = pending();

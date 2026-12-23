@@ -32,10 +32,12 @@
  * fightTimeoutMessage and fightErrorPageMessage) and the fight endpoint from
  * the form's data-fight-url; the CSRF token comes from the page, through
  * api.js's csrfToken().
- * postWithCsrf/csrfToken come from api.js; gmPanel from gm-panel.js.
+ * postWithCsrf/csrfToken come from api.js; formConfirmed from notify.js;
+ * gmPanel from gm-panel.js.
  */
 if (typeof module !== 'undefined' && module.exports) {
   require('./api.js');
+  require('./notify.js');
   require('./gm-panel-drafts.js');
   require('./help-disclosure.js');
 }
@@ -545,7 +547,12 @@ if (typeof module !== 'undefined' && module.exports) {
         }
         if (!form.matches(RULING_FORMS)) return;
         event.preventDefault();
-        postRuling(form, event.submitter || null);
+        // A form that asks first (the stale pools' take, #406) asks here, as
+        // notify.js asks on a page, since this post is the tab's own.
+        const submitter = event.submitter || null;
+        root.formConfirmed(form).then((confirmed) => {
+          if (confirmed) postRuling(form, submitter);
+        });
       });
       // A restart made elsewhere: the board is drawn again here, not the page.
       if (root.battlePage) {

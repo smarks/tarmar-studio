@@ -1156,6 +1156,12 @@ advance_turn = "Advance turn"
 battle_over = "Battle over"
 stalemate = "Stalemate"
 pools_changed = "Pools changed on the records"
+# A Game Master's control that takes the pools from the records, and what it
+# asks first (tarmar-studio #406): the board's own pools are lost, and every
+# choice made this turn is cleared.
+resnapshot_button = "Take the pools from the records"
+resnapshot_confirm = "Take the pools from the records? Each figure's pools on the board become its record's, what the board held is lost, and every choice made this turn is cleared."
+resnapshot_confirm_button = "Take them from the records"
 waiting_on_move = "Waiting on {name}'s move"
 a_player = "a player"
 # The battle page's panel of who plays each figure (#337): its heading, the
@@ -1234,6 +1240,10 @@ roster_empty = "Nobody is on the roster yet. Add fighters, saved characters, bea
 # "Strike", which is an attack): the button, and the question it asks first.
 remove_button = "Remove"
 remove_entry = "Remove {name} from the roster?"
+# Disbanding a team (tarmar-studio #406): the button, which also answers the
+# question it asks first, {team} the team's name.
+disband_button = "Disband"
+disband_team = "Disband {team}? Its entries stay on the roster, back in the free-for-all pool."
 # Why Begin is disabled: {fewest} is the smallest battle, {total} the roster's size.
 roster_too_small_one = "Add at least {fewest} to the roster — it holds {total} entry so far"
 roster_too_small = "Add at least {fewest} to the roster — it holds {total} entries so far"
@@ -1391,6 +1401,10 @@ start_open_many_button = "Start without them"
 take_place = "Take this place"
 joins_as_it_stands = "Joins as it stands right now — give up the place and take it again to bring later edits."
 give_up_place = "Give up this place"
+# What giving it up asks first (tarmar-studio #406), {name} the figure, as a
+# Game Master freeing the place is asked; and the question's button.
+give_up_confirm = "Give up {name}'s place? The figure you brought leaves the battle and the place opens again."
+give_up_confirm_button = "Give up the place"
 # A Game Master freeing a player's place: the button, the question it asks
 # ({name} the figure, {player} who brought it) and the question's button.
 release_place = "Release this place"

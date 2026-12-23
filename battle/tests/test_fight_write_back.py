@@ -865,6 +865,17 @@ class StalePoolsTest(BaseTestCase):
         # was open when the records moved (review of #842).
         self.assertIn('id="resnapshot-pools"', refused.json()["stale_html"])
         self.assertIn('id="battle-stale-pools"', refused.json()["stale_html"])
+        # It overwrites the board's pools, so both copies ask first (#406).
+        control_words = words().control
+        for drawn in (page.content.decode(), refused.json()["stale_html"]):
+            self.assertIn(
+                f'data-confirm="{escape(control_words.resnapshot_confirm)}"', drawn
+            )
+            self.assertIn(
+                f'data-confirm-label="{escape(control_words.resnapshot_confirm_button)}"',
+                drawn,
+            )
+            self.assertIn(escape(control_words.resnapshot_button), drawn)
         self.assertFalse(refused.json()["advance"]["enabled"])
         self.assertRedirects(
             taken,

@@ -1978,6 +1978,11 @@ def advance_control(battle, actor: Actor) -> dict | None:
             "waiting_on": "",
             "stale": stale_pools_refusal(moved),
             "resnapshot_url": resnapshot_url,
+            # The control's words, and the question it asks before the board's
+            # pools are overwritten (#406): it cannot be undone.
+            "resnapshot_button": control_words.resnapshot_button,
+            "resnapshot_confirm": control_words.resnapshot_confirm,
+            "resnapshot_confirm_button": control_words.resnapshot_confirm_button,
             # The notice's key (#134): it changes only when what the notice
             # says or offers does, unlike its HTML, whose CSRF token Django
             # masks afresh on every render. battle.js compares this, as it

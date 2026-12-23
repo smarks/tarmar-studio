@@ -364,13 +364,16 @@ whole flow works before any JavaScript runs.
             <section class="muster-team" data-team="{{ group.team }}">
                 <header class="muster-team-head">
                     <h4 class="muster-team-name">{{ group.team }}</h4>
+                    {# Asks first: the grouping is lost (#406). #}
                     <form method="post"
-                          action="{% url 'battle:setup-team-remove' draft.pk %}">
+                          action="{% url 'battle:setup-team-remove' draft.pk %}"
+                          data-confirm="{% filled setup_words.disband_team team=group.team %}"
+                          data-confirm-label="{{ setup_words.disband_button }}">
                         {% csrf_token %}
                         <input type="hidden" name="team_name" value="{{ group.team }}">
                         <button type="submit"
                                 class="battle-button battle-button-quiet muster-team-disband">
-                            Disband
+                            {{ setup_words.disband_button }}
                         </button>
                     </form>
                 </header>

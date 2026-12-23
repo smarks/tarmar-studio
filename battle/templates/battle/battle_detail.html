@@ -339,8 +339,8 @@ battle.js finds no room for it (it takes may-pin off), it is not pinned, and
             both, and a lobby the DM cannot unstick — a player claims a seat,
             leaves, and nobody can start the battle — was the cost of the
             template asking only ``seat.is_you``. The verb changes with who
-            is being asked, and a DM freeing somebody else's seat is asked
-            first, because the player loses the figure they brought. Both
+            is being asked, and either way the form asks first, because the
+            player loses the figure they brought (#406 for giving it up). Both
             are a lobby seat's: a maker sitting in their own character from
             the setup (#252) has no seat to ready or give up.
             {% endcomment %}
@@ -362,7 +362,9 @@ battle.js finds no room for it (it takes may-pin off), it is not pinned, and
                     {% endif %}
                 </form>
                 <form method="post"
-                      action="{% url 'battle:seat-release' battle.pk seat.combatant_id %}">
+                      action="{% url 'battle:seat-release' battle.pk seat.combatant_id %}"
+                      data-confirm="{% filled lobby_words.give_up_confirm name=seat.display_name %}"
+                      data-confirm-label="{{ lobby_words.give_up_confirm_button }}">
                     {% csrf_token %}
                     <button type="submit" class="battle-button battle-button-quiet">
                         {{ lobby_words.give_up_place }}
