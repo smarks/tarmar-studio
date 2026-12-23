@@ -49,6 +49,10 @@ KIND_FIGURE_REFINED = "figure_refined"
 KIND_PERSON_TABLES_ROLLED = "person_tables_rolled"
 KIND_STANCE = "stance"
 KIND_TURN = "turn"
+KIND_ACTION = "action"
+KIND_FIGHT_CLOSED = "fight_closed"
+KIND_COMBAT_ENDED = "combat_ended"
+KIND_UNDONE = "undone"
 
 EVENT_KINDS: tuple[str, ...] = (
     KIND_STARTED,
@@ -75,6 +79,10 @@ EVENT_KINDS: tuple[str, ...] = (
     KIND_PERSON_TABLES_ROLLED,
     KIND_STANCE,
     KIND_TURN,
+    KIND_ACTION,
+    KIND_FIGHT_CLOSED,
+    KIND_COMBAT_ENDED,
+    KIND_UNDONE,
 )
 
 #: The kinds a later undo may hand back, each with a payload that says what
@@ -92,6 +100,14 @@ EVENT_KINDS: tuple[str, ...] = (
 #: encounter cleared have no way back at all: each asks before it is done.
 #: A stance taken is let go with the same button, and a turn begun stands:
 #: the count is a tally of what the table has played.
+#:
+#: An action resolved on the dashboard (a blow, a shot, a weapon picked up)
+#: holds, for each of its two figures, what it took from each pool and what
+#: the table knew of the figure before and after.
+#:
+#: A fight closed has written its one line in a character's history, which
+#: cannot be taken back: it is never undone, and nothing before it that
+#: touched that character is (expeditions.undo).
 UNDOABLE_KINDS = frozenset(
     {
         KIND_POOLS,
@@ -103,6 +119,7 @@ UNDOABLE_KINDS = frozenset(
         KIND_PEOPLE_ADDED,
         KIND_FIGURE_REFINED,
         KIND_PERSON_TABLES_ROLLED,
+        KIND_ACTION,
     }
 )
 
@@ -472,9 +489,17 @@ class Seat(models.Model):
         blank=True,
     )
     # What the engine carries for a figure between actions and no record
-    # holds, by the engine's own field names: a stance, being down.
-    # expeditions.seating.TABLE_STATE_FIELDS says which may be kept.
+    # holds, by the engine's own field names: a stance, being down, a weapon
+    # a fumble took out of the hand. expeditions.seating says which fields
+    # may be kept, and keeps only what differs from the figure seated fresh.
     table_state = models.JSONField(default=dict, blank=True)
+    # The weapons lying at this figure's feet, each as the engine holds a
+    # weapon: dropped by a fumble, there to be picked up again.
+    ground_weapons = models.JSONField(default=list, blank=True, db_default=[])
+    # A character's Fatigue and Body when this fight first hurt them, for
+    # the one line the fight writes in their history when it closes; null
+    # while no fight of this table's has touched them.
+    started_pools = models.JSONField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

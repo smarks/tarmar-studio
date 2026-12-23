@@ -12,7 +12,15 @@ from characters.models import Character
 from characters.services import CharacterChangeError
 from common.test_helpers import create_character
 from encounters.generation import TERRAINS
-from expeditions import combat, encounters, person_tables, refine, services
+from expeditions import (
+    combat,
+    encounters,
+    person_tables,
+    refine,
+    resolve,
+    services,
+    undo,
+)
 from expeditions.models import (
     KIND_DAYS,
     KIND_DEATH,
@@ -158,6 +166,10 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
                 True,
             ),
             "next_turn": lambda: combat.next_turn(self.expedition.pk, self.player),
+            "end_combat": lambda: combat.end_combat(self.expedition.pk, self.player),
+            "act": lambda: resolve.act(self.expedition.pk, self.player, 1),
+            "resolve_all": lambda: resolve.resolve_all(self.expedition.pk, self.player),
+            "undo": lambda: undo.undo(self.expedition.pk, self.player),
         }
 
     def test_every_changing_service_refuses_a_player(self):
@@ -184,7 +196,15 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
         services are found by their signatures, not listed from memory."""
         taking_an_actor = {
             name
-            for module in (services, encounters, refine, person_tables, combat)
+            for module in (
+                services,
+                encounters,
+                refine,
+                person_tables,
+                combat,
+                resolve,
+                undo,
+            )
             for name, function in inspect.getmembers(module, inspect.isfunction)
             if function.__module__ == module.__name__
             and not name.startswith("_")
@@ -193,8 +213,19 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
         # require_game_master is the gate itself and locked is what every
         # service holds the row with, asking the gate first; revive_member
         # has the test below to itself; member_rows only reads, for whoever
-        # is looking.
-        elsewhere = {"require_game_master", "locked", "revive_member", "member_rows"}
+        # is looking. close_fight, close_fights and clear_departed are parts
+        # of a change, each called by a service that has the row locked and
+        # the gate behind it, and take the actor only to name whose change
+        # it was.
+        elsewhere = {
+            "require_game_master",
+            "locked",
+            "revive_member",
+            "member_rows",
+            "close_fight",
+            "close_fights",
+            "clear_departed",
+        }
         self.assertEqual(taking_an_actor - elsewhere, set(self.calls_as_the_player()))
 
     def test_a_player_calling_revive_member_is_refused(self):

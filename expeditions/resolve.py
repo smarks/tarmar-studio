@@ -1,0 +1,458 @@
+"""Resolving an action on the dashboard's combat table (issue #427).
+
+A pairing's row says what its attacker needs; here the action is taken. The
+dice are the site's roller's and the arithmetic is the engine's: the two
+figures are seated fresh from their records and laid on the pairing's table
+(:mod:`expeditions.seating`, :mod:`expeditions.table`), the engine's own menu
+is built for them, and the option asked for is run by the engine's turn
+runner exactly as the hex board runs it (``TurnRunner.execute_action``).
+Nothing is decided here that the engine does not decide: whether the blow
+lands, what it does, what the armour takes off it, what a fumble costs.
+
+What the engine did is then written where it belongs, in one transaction:
+
+* a wound to a character (a party member, or a person the dashboard
+  generated) goes to their own record through
+  :func:`characters.services.record_fight`, as a board fight's does, so the
+  sheet and the dashboard cannot disagree;
+* a wound to a monster goes to its figure's own damage;
+* what only the table knows of either figure afterwards (off-balance, a
+  stance, a weapon out of the hand) is kept on its seat, and a weapon
+  dropped lies at its feet;
+* one line is written in the log, with the engine's own lines under it, every
+  die, and what a later undo needs to hand it all back.
+
+Only an option on the menu just built for the pair is run. The engine runs
+whatever letter a figure carries without asking whether it was offered, so
+the question is asked here first.
+
+The Game Master's own modifier to an attack is added where the engine takes a
+situational one, in a runner that differs from the engine's in that alone.
+
+A party member's own attacks are not resolved here: their player throws the
+dice at the table. They are struck here, and their wounds written.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+from tarmar_engine.engine import TurnRunner
+from tarmar_engine.state import BattleState, CombatantState, WeaponState
+
+from battle.profiles import tarmar_engine_profile
+from characters import services as character_services
+from characters.models import Character
+from common.rolling import Roller, RollRecord, roll_payload
+
+from .combat import (
+    ATTACKER_ID,
+    SHOTS,
+    TARGET_ID,
+    clear_departed,
+    lay_pairing,
+    may_act,
+    menu_for,
+    paired_attack,
+    seat_ref,
+)
+from .events import record_event
+from .models import KIND_ACTION, Expedition, ExpeditionEvent, Pairing, Seat
+from .seating import NotSeated, kept_after, seat_name, seated, weapon_kept
+from .services import STARTED_BODY, STARTED_FATIGUE, ExpeditionRefusal, locked
+from .wording import words
+
+#: What an action's event keeps, beside the dice (``rolls``).
+PAYLOAD_PAIRING = "pairing_id"
+PAYLOAD_LETTER = "letter"
+PAYLOAD_OPTION = "option"
+PAYLOAD_SEATS = "seats"
+#: And of each of its two figures.
+SEAT = "seat"
+SEAT_REF = "ref"
+SEAT_CHARACTER = "character_id"
+SEAT_FIGURE = "figure_id"
+FATIGUE_LOST = "fatigue_lost"
+BODY_LOST = "body_lost"
+DIED = "died"
+TABLE_STATE_BEFORE = "table_state_before"
+TABLE_STATE_AFTER = "table_state_after"
+GROUND_BEFORE = "ground_before"
+GROUND_AFTER = "ground_after"
+OPENED_FIGHT = "opened_fight"
+ROLLS = "rolls"
+#: The engine's own events for the action, each as the engine wrote it: what
+#: kind it is, who acted, its numbers and its line.
+PAYLOAD_ENGINE = "engine"
+ENGINE_EVENT_KEPT: tuple[str, ...] = ("event_type", "actor", "payload", "message")
+
+
+class TableRunner(TurnRunner):
+    """The engine's turn runner, with the Game Master's modifier added to
+    every attack it resolves.
+
+    ``resolve_attack`` is the one place every blow and shot of an action
+    passes, and ``extra_situational`` is where the engine itself adds what a
+    situation is worth, so the modifier is added there and nowhere else.
+    """
+
+    def __init__(self, *args: Any, modifier: int = 0, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.modifier = modifier
+
+    def resolve_attack(
+        self,
+        attacker: CombatantState,
+        defender: CombatantState,
+        *,
+        ranged: bool,
+        weapon_override: WeaponState | None = None,
+        extra_situational: int = 0,
+        ignore_defender_bonuses: bool = False,
+        verb: str = "attacks",
+    ) -> None:
+        """Resolve one attack as the engine does, the modifier added."""
+        super().resolve_attack(
+            attacker,
+            defender,
+            ranged=ranged,
+            weapon_override=weapon_override,
+            extra_situational=extra_situational + self.modifier,
+            ignore_defender_bonuses=ignore_defender_bonuses,
+            verb=verb,
+        )
+
+
+class _KeptRolls:
+    """A roller that keeps every roll made through it, whoever rolls.
+
+    The engine asks its roller for each die of an action; an action's event
+    keeps them all, whether the dice are the site's or ones a test names.
+    """
+
+    def __init__(self, roller: Roller) -> None:
+        self._roller = roller
+        self.records: list[RollRecord] = []
+
+    def roll(self, specification: str, **asked: Any) -> RollRecord:
+        """Roll as the roller under this one does, and keep the record."""
+        record = self._roller.roll(specification, **asked)
+        self.records.append(record)
+        return record
+
+
+@dataclass
+class _Side:
+    """One of an action's two figures, before the engine touches it."""
+
+    seat: Seat
+    figure: CombatantState
+    fatigue: int
+    body: int
+    alive: bool
+
+    @property
+    def character(self) -> Character | None:
+        """The character whose record holds this figure's wounds, if any."""
+        if self.seat.figure is not None:
+            return self.seat.figure.character
+        return self.seat.member
+
+
+def _character_of(seat: Seat) -> Character | None:
+    """The character a seat's fighter is, or ``None`` for a monster."""
+    return seat.figure.character if seat.figure is not None else seat.member
+
+
+def _seat_both(pairing: Pairing) -> tuple[_Side, _Side]:
+    """Seat a pairing's attacker and target for an action.
+
+    Raises:
+        ExpeditionRefusal: Either cannot be seated, either is on a live
+            board whose own turns write the same wounds, or the attacker is
+            out of the fight.
+    """
+    refusals = words().refusals
+    sides = []
+    for seat, combatant_id in (
+        (pairing.attacker, ATTACKER_ID),
+        (pairing.target, TARGET_ID),
+    ):
+        name = seat_name(seat)
+        character = _character_of(seat)
+        if character is not None and character_services.seated_in_a_live_fight(
+            character
+        ):
+            raise ExpeditionRefusal(refusals.in_a_live_fight.format(name=name))
+        try:
+            figure = seated(seat, combatant_id)
+        except NotSeated:
+            raise ExpeditionRefusal(refusals.not_seated.format(name=name)) from None
+        sides.append(
+            _Side(
+                seat=seat,
+                figure=figure,
+                fatigue=figure.fatigue,
+                body=figure.body,
+                alive=figure.alive,
+            )
+        )
+    attacker, target = sides
+    if not attacker.figure.active:
+        raise ExpeditionRefusal(
+            refusals.acts_while_down.format(name=attacker.figure.name)
+        )
+    return attacker, target
+
+
+def _write_wounds(
+    expedition: Expedition, actor: Any, side: _Side
+) -> tuple[int, int, bool, bool]:
+    """Write what the action took from one figure where its wounds live.
+
+    Returns:
+        The Fatigue and the Body it lost, whether it died of it, and whether
+        this is the first hurt of a fight for a character (the pools the
+        fight found are then kept on the seat, for the fight's one history
+        line when it closes).
+    """
+    fatigue_lost = side.fatigue - side.figure.fatigue
+    body_lost = side.body - side.figure.body
+    died = side.alive and not side.figure.alive
+    if not (fatigue_lost or body_lost or died):
+        return 0, 0, False, False
+    character = side.character
+    if character is None:
+        monster = side.seat.figure
+        assert monster is not None
+        monster.fatigue_damage = max(0, monster.fatigue_damage + fatigue_lost)
+        monster.body_damage = max(0, monster.body_damage + body_lost)
+        monster.save(update_fields=["fatigue_damage", "body_damage"])
+        return fatigue_lost, body_lost, died, False
+    opened = side.seat.started_pools is None
+    if opened:
+        side.seat.started_pools = {
+            STARTED_FATIGUE: side.fatigue,
+            STARTED_BODY: side.body,
+        }
+    character_services.record_fight(
+        character_services.FightReport(
+            character_id=character.pk,
+            fight=expedition.name,
+            turn=expedition.turn,
+            fatigue_lost=fatigue_lost,
+            body_lost=body_lost,
+            died=died,
+            author=actor.username,
+        )
+    )
+    return fatigue_lost, body_lost, died, opened
+
+
+def _lying_at(state: BattleState, figure: CombatantState) -> list[dict[str, Any]]:
+    """The weapons lying in a figure's hexes on the table, as a seat keeps
+    them."""
+    return [
+        weapon_kept(lying.weapon)
+        for lying in state.ground_weapons
+        if lying.position in figure.footprint
+    ]
+
+
+def _settle(
+    expedition: Expedition,
+    actor: Any,
+    state: BattleState,
+    side: _Side,
+) -> dict[str, Any]:
+    """Write one figure's part of an action, and say what was written.
+
+    The wounds first; then, with the records as they now stand, the seat is
+    read fresh and keeps only what the engine's figure has that a fresh one
+    does not (:func:`expeditions.seating.kept_after`).
+    """
+    seat = side.seat
+    table_state_before = dict(seat.table_state)
+    ground_before = list(seat.ground_weapons)
+    fatigue_lost, body_lost, died, opened = _write_wounds(expedition, actor, side)
+    if seat.figure is not None:
+        seat.figure.refresh_from_db()
+    if seat.member is not None:
+        seat.member.refresh_from_db()
+    fresh = seated(seat, side.figure.combatant_id, with_table_state=False)
+    seat.table_state = kept_after(side.figure, fresh)
+    seat.ground_weapons = _lying_at(state, side.figure)
+    seat.save(update_fields=["table_state", "ground_weapons", "started_pools"])
+    return {
+        SEAT: seat.pk,
+        SEAT_REF: seat_ref(seat),
+        SEAT_CHARACTER: character.pk if (character := side.character) else None,
+        SEAT_FIGURE: seat.figure_id,
+        FATIGUE_LOST: fatigue_lost,
+        BODY_LOST: body_lost,
+        DIED: died,
+        TABLE_STATE_BEFORE: table_state_before,
+        TABLE_STATE_AFTER: seat.table_state,
+        GROUND_BEFORE: ground_before,
+        GROUND_AFTER: seat.ground_weapons,
+        OPENED_FIGHT: opened,
+    }
+
+
+def _option_for(pairing: Pairing, menu: list[Any], letter: str | None) -> Any:
+    """The option of the menu just built that an action asks for.
+
+    Args:
+        pairing: The pairing.
+        menu: The engine's menu for its attacker, built now.
+        letter: The engine's letter for the option, or ``None`` for the
+            paired attack.
+
+    Raises:
+        ExpeditionRefusal: The menu holds no blow at the target (a shot is
+            rolled at the table for now), or no option of that letter that
+            the dashboard resolves.
+    """
+    refusals = words().refusals
+    names = {
+        "attacker": seat_name(pairing.attacker),
+        "target": seat_name(pairing.target),
+    }
+    attack = paired_attack(pairing, menu)
+    if attack is not None and attack.name in SHOTS:
+        if letter is None:
+            raise ExpeditionRefusal(refusals.shot_at_the_table)
+        attack = None
+    if letter is None:
+        if attack is None:
+            raise ExpeditionRefusal(refusals.no_attack_to_resolve.format(**names))
+        return attack
+    for option in menu:
+        if option.letter == letter and (option is attack or may_act(option)):
+            return option
+    raise ExpeditionRefusal(refusals.not_on_the_menu.format(**names))
+
+
+def act(
+    expedition_id: int,
+    actor: Any,
+    pairing_id: int,
+    letter: object = None,
+    *,
+    roller: Roller | None = None,
+) -> ExpeditionEvent:
+    """Resolve one action of a pairing's attacker.
+
+    Args:
+        expedition_id: The expedition's primary key.
+        actor: The account making the change.
+        pairing_id: The pairing.
+        letter: The engine's letter for the option to take, or ``None`` for
+            the paired attack: the blow, or the shot where a range is
+            stated.
+        roller: What throws the dice; the site's own when not given (a test
+            names the dice through this).
+
+    Returns:
+        The log line, the engine's own lines under it.
+
+    Raises:
+        Pairing.DoesNotExist: The expedition has no such pairing.
+        ExpeditionRefusal: The attacker is a party member, whose dice are
+            thrown at the table; either figure cannot be seated or is on a
+            live board; the attacker is out of the fight; or the option is
+            not on the menu the engine builds for the pair now.
+    """
+    refusals = words().refusals
+    if letter is not None and not isinstance(letter, str):
+        raise ExpeditionRefusal(refusals.unknown_option)
+    with locked(expedition_id, actor) as expedition:
+        clear_departed(expedition, actor)
+        pairing = expedition.pairings.select_related(
+            "attacker__member",
+            "attacker__figure__character",
+            "attacker__figure__beast",
+            "target__member",
+            "target__figure__character",
+            "target__figure__beast",
+        ).get(pk=pairing_id)
+        if pairing.attacker.member_id is not None:
+            raise ExpeditionRefusal(
+                refusals.member_rolls_at_the_table.format(
+                    name=seat_name(pairing.attacker)
+                )
+            )
+        attacker, target = _seat_both(pairing)
+        laid = lay_pairing(pairing, attacker.figure, target.figure)
+        menu = menu_for(laid, attacker.figure)
+        option = _option_for(pairing, menu, letter)
+        attacker.figure.chosen_letter = option.letter
+        attacker.figure.chosen_target = option.target_id
+
+        dice = _KeptRolls(roller or Roller())
+        told: list[dict[str, Any]] = []
+        runner = TableRunner(
+            laid.state,
+            dice,
+            told.append,
+            tarmar_engine_profile(),
+            modifier=pairing.modifier,
+        )
+        runner.execute_action(attacker.figure)
+
+        settled = [
+            _settle(expedition, actor, laid.state, side) for side in (attacker, target)
+        ]
+        against = (
+            words().log.action_against.format(target=target.figure.name)
+            if option.target_id is not None
+            else ""
+        )
+        return record_event(
+            expedition,
+            KIND_ACTION,
+            actor=actor,
+            payload={
+                PAYLOAD_PAIRING: pairing.pk,
+                PAYLOAD_LETTER: option.letter,
+                PAYLOAD_OPTION: option.name,
+                PAYLOAD_SEATS: settled,
+                ROLLS: roll_payload(dice.records),
+                PAYLOAD_ENGINE: [
+                    {key: event[key] for key in ENGINE_EVENT_KEPT} for event in told
+                ],
+            },
+            lines=[event["message"] for event in told],
+            attacker=attacker.figure.name,
+            option=option.name,
+            against=against,
+        )
+
+
+def resolve_all(expedition_id: int, actor: Any) -> list[ExpeditionEvent]:
+    """Resolve the paired attack of every monster and person, in the order
+    the pairings stand.
+
+    Each is its own action and its own log line, resolved from the records
+    as the one before it left them, so a figure felled by an earlier blow
+    strikes no later one. A pairing with no attack to resolve now is passed
+    over.
+
+    Returns:
+        The log lines written, in order.
+    """
+    with locked(expedition_id, actor) as expedition:
+        clear_departed(expedition, actor)
+        waiting = list(
+            expedition.pairings.filter(attacker__member__isnull=True).values_list(
+                "pk", flat=True
+            )
+        )
+    events = []
+    for pairing_id in waiting:
+        try:
+            events.append(act(expedition_id, actor, pairing_id))
+        except (ExpeditionRefusal, Pairing.DoesNotExist):
+            continue
+    return events

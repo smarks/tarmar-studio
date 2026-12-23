@@ -40,6 +40,7 @@ from .models import (
     KIND_DAYS,
     KIND_DEATH,
     KIND_ENDED,
+    KIND_FIGHT_CLOSED,
     KIND_MEMBER_ADDED,
     KIND_MEMBER_REMOVED,
     KIND_PARTY_CHOSEN,
@@ -53,6 +54,7 @@ from .models import (
     Expedition,
     ExpeditionEvent,
     ExpeditionFigure,
+    Seat,
 )
 from .wording import words
 
@@ -74,6 +76,13 @@ class ExpeditionRefusal(Exception):
 #: character's record says it was deleted.
 TAKEN_CHARACTER = "character"
 TAKEN_AT = "deleted_at"
+
+
+#: What a seat keeps of the pools a fight found (``Seat.started_pools``).
+STARTED_FATIGUE = "fatigue"
+STARTED_BODY = "body"
+#: In an event's payload: the characters whose fight the change closed.
+PAYLOAD_CLOSED = "fights_closed"
 
 
 class NotAMember(LookupError):
@@ -302,11 +311,18 @@ def choose_party(expedition_id: int, actor: Any, party_id: int) -> ExpeditionEve
 
 
 def end_expedition(expedition_id: int, actor: Any) -> ExpeditionEvent:
-    """End an expedition: it stays as a record and takes no more changes."""
+    """End an expedition: it stays as a record and takes no more changes.
+
+    Every fight still open on its table is closed first, each writing its
+    one line in its character's history.
+    """
     with locked(expedition_id, actor) as expedition:
+        closed = close_fights(expedition, actor, open_fights(expedition))
         expedition.ended_at = timezone.now()
         expedition.save(update_fields=["ended_at", "updated_at"])
-        return record_event(expedition, KIND_ENDED, actor=actor)
+        return record_event(
+            expedition, KIND_ENDED, actor=actor, payload={PAYLOAD_CLOSED: closed}
+        )
 
 
 def reopen_expedition(expedition_id: int, actor: Any) -> ExpeditionEvent:
@@ -397,6 +413,88 @@ def retire_people(figures: Iterable[ExpeditionFigure]) -> dict[int, datetime]:
     return retired
 
 
+def close_fight(expedition: Expedition, seat: Seat, actor: Any) -> int | None:
+    """Close the fight this table opened for a seat's character.
+
+    A fight opens for a character the first time an action here hurts them
+    (:mod:`expeditions.resolve`), and the seat keeps the pools it found.
+    Closing writes the fight's one line in the character's history, through
+    :func:`characters.services.record_fight` exactly as a board fight closes,
+    and forgets those pools. A character dead or deleted by now takes no
+    line: the record's own lines for the death are what it holds.
+
+    Returns:
+        The character whose fight was open, or ``None`` when none was.
+    """
+    started = seat.started_pools
+    if started is None:
+        return None
+    seat.started_pools = None
+    seat.save(update_fields=["started_pools"])
+    character = seat.figure.character if seat.figure is not None else seat.member
+    assert character is not None, "a fight opens only for a character"
+    if character.is_alive and not character.is_deleted:
+        character_services.record_fight(
+            character_services.FightReport(
+                character_id=character.pk,
+                fight=expedition.name,
+                turn=expedition.turn,
+                closes=character_services.FIGHT_ENDED,
+                started_fatigue=started[STARTED_FATIGUE],
+                started_body=started[STARTED_BODY],
+                author=actor.username,
+            )
+        )
+    return character.pk
+
+
+def close_fights(
+    expedition: Expedition,
+    actor: Any,
+    seats: Iterable[Seat],
+    *,
+    reason: str = "",
+) -> list[int]:
+    """Close every open fight among some seats (:func:`close_fight`).
+
+    Args:
+        expedition: The expedition, its row locked by the caller.
+        actor: The account whose change closes them.
+        seats: The seats to close.
+        reason: Why, in the log's words; each fight closed then writes a
+            line of its own. Left empty by a caller whose own line says it.
+
+    Returns:
+        The characters whose fights were closed, in the seats' order.
+    """
+    closed = []
+    for seat in seats:
+        name = seat.figure.display_name if seat.figure is not None else None
+        if name is None and seat.member is not None:
+            name = seat.member.name
+        character_id = close_fight(expedition, seat, actor)
+        if character_id is None:
+            continue
+        closed.append(character_id)
+        if reason:
+            record_event(
+                expedition,
+                KIND_FIGHT_CLOSED,
+                actor=actor,
+                payload={PAYLOAD_CLOSED: [character_id]},
+                name=name,
+                reason=reason,
+            )
+    return closed
+
+
+def open_fights(expedition: Expedition) -> Any:
+    """The seats of an expedition whose character has a fight open."""
+    return expedition.seats.filter(started_pools__isnull=False).select_related(
+        "member", "figure__character"
+    )
+
+
 def delete_expedition(expedition_id: int, actor: Any) -> None:
     """Soft-delete an expedition, under way or ended; restore puts it back.
 
@@ -406,6 +504,9 @@ def delete_expedition(expedition_id: int, actor: Any) -> None:
     it was deleted, is kept on the expedition for the restore.
     """
     with locked(expedition_id, actor, under_way=False) as expedition:
+        # Each fight still open writes its line while its character is there
+        # to take it.
+        close_fights(expedition, actor, open_fights(expedition))
         expedition.is_deleted = True
         expedition.deleted_at = timezone.now()
         retired = retire_people(
@@ -524,12 +625,17 @@ def remove_member(expedition_id: int, actor: Any, character_id: int) -> Expediti
         if membership is None:
             raise NotAMember
         name = membership.character.name
+        # Their fight closes as they leave, and their place at the table
+        # goes with them.
+        seats = expedition.seats.filter(member_id=character_id).select_related("member")
+        closed = close_fights(expedition, actor, seats)
+        seats.delete()
         membership.delete()
         return record_event(
             expedition,
             KIND_MEMBER_REMOVED,
             actor=actor,
-            payload={PAYLOAD_CHARACTER: character_id},
+            payload={PAYLOAD_CHARACTER: character_id, PAYLOAD_CLOSED: closed},
             name=name,
         )
 
@@ -595,6 +701,17 @@ def set_member_pools(
         )
 
 
+def _close_member_s_fight(
+    expedition: Expedition, actor: Any, character_id: int
+) -> list[int]:
+    """Close a member's open fight, if this table opened one for them."""
+    return close_fights(
+        expedition,
+        actor,
+        expedition.seats.filter(member_id=character_id).select_related("member"),
+    )
+
+
 def roll_member_survival_save(
     expedition_id: int, actor: Any, character_id: int
 ) -> ExpeditionEvent:
@@ -611,6 +728,9 @@ def roll_member_survival_save(
     """
     with locked(expedition_id, actor) as expedition:
         character = member_character(expedition, character_id)
+        # A save failed is a death, and the dead take no fight line: the
+        # fight closes first, while they live.
+        closed = _close_member_s_fight(expedition, actor, character.pk)
         result = character_services.roll_survival_save(
             character.pk, actor=actor, is_game_master=actor.can_manage_users
         )
@@ -618,7 +738,7 @@ def roll_member_survival_save(
             expedition,
             KIND_SURVIVAL_SAVE,
             actor=actor,
-            payload={PAYLOAD_CHARACTER: character.pk},
+            payload={PAYLOAD_CHARACTER: character.pk, PAYLOAD_CLOSED: closed},
             name=character.name,
             note=result.note,
         )
@@ -640,6 +760,8 @@ def mark_member_dead(
         raise ExpeditionRefusal(words().refusals.cause_required)
     with locked(expedition_id, actor) as expedition:
         character = member_character(expedition, character_id)
+        # The dead take no fight line, so the fight closes while they live.
+        closed = _close_member_s_fight(expedition, actor, character.pk)
         result = character_services.mark_dead(
             character.pk,
             cause,
@@ -650,7 +772,7 @@ def mark_member_dead(
             expedition,
             KIND_DEATH,
             actor=actor,
-            payload={PAYLOAD_CHARACTER: character.pk},
+            payload={PAYLOAD_CHARACTER: character.pk, PAYLOAD_CLOSED: closed},
             name=character.name,
             note=result.note,
         )

@@ -67,7 +67,12 @@ from expeditions.models import (
     Expedition,
     ExpeditionFigure,
 )
-from expeditions.services import PAYLOAD_AFTER, PAYLOAD_BEFORE, ExpeditionRefusal
+from expeditions.services import (
+    PAYLOAD_AFTER,
+    PAYLOAD_BEFORE,
+    PAYLOAD_CLOSED,
+    ExpeditionRefusal,
+)
 from expeditions.wording import words
 
 from .helpers import (
@@ -1110,7 +1115,9 @@ class RemoveTest(FigureTestCase):
         self.assertFalse(ExpeditionFigure.objects.filter(pk=self.wolf.pk).exists())
         self.assertTrue(ExpeditionFigure.objects.filter(pk=self.mate.pk).exists())
         self.assertEqual(event.kind, KIND_FIGURE_REMOVED)
-        self.assertEqual(event.payload, {PAYLOAD_FIGURE: self.wolf.pk})
+        self.assertEqual(
+            event.payload, {PAYLOAD_FIGURE: self.wolf.pk, PAYLOAD_CLOSED: []}
+        )
         self.assertEqual(event.message, words().log.figure_removed.format(name=name))
         # The beast it was copied from is the bestiary's, and stays.
         self.assertTrue(Beast.objects.filter(pk=self.wolf.beast_id).exists())

@@ -14,10 +14,13 @@ from expeditions.events import (
 )
 from expeditions.models import (
     EVENT_KINDS,
+    KIND_ACTION,
     KIND_BEASTS_ADDED,
+    KIND_COMBAT_ENDED,
     KIND_DAYS,
     KIND_DEATH,
     KIND_ENCOUNTER_ROLLED,
+    KIND_FIGHT_CLOSED,
     KIND_FIGURE_POOLS,
     KIND_FIGURE_REFINED,
     KIND_FIGURE_VARIED,
@@ -122,6 +125,9 @@ class WordsAndFlagsTest(ExpeditionTestCase):
                 KIND_PEOPLE_ADDED,
                 KIND_FIGURE_REFINED,
                 KIND_PERSON_TABLES_ROLLED,
+                # Slice 7: an action resolved at the combat table, which
+                # holds what it took and what the table knew before.
+                KIND_ACTION,
             },
         )
         # Every sentence's blanks, so one call writes a line of any kind.
@@ -139,6 +145,13 @@ class WordsAndFlagsTest(ExpeditionTestCase):
                 "page",
                 "stance",
                 "turn",
+                "attacker",
+                "option",
+                "against",
+                "reason",
+                "line",
+                "fatigue",
+                "body",
                 "fatigue",
                 "fatigue_maximum",
                 "body",
@@ -156,7 +169,16 @@ class WordsAndFlagsTest(ExpeditionTestCase):
         # a roll stands, a death is reversed only by a revive, and a name is
         # put back by typing it.
         self.assertFalse(
-            UNDOABLE_KINDS & {KIND_SURVIVAL_SAVE, KIND_DEATH, KIND_REVIVE, KIND_RENAMED}
+            UNDOABLE_KINDS
+            & {
+                KIND_SURVIVAL_SAVE,
+                KIND_DEATH,
+                KIND_REVIVE,
+                KIND_RENAMED,
+                # A fight closed has written a history line nothing takes back.
+                KIND_FIGHT_CLOSED,
+                KIND_COMBAT_ENDED,
+            }
         )
 
 

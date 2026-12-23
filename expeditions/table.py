@@ -17,10 +17,11 @@ modifier is the way to price what the table could not lay out.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from tarmar_engine import combat_math, hexes
-from tarmar_engine.state import BattleState, CombatantState
+from tarmar_engine.state import BattleState, CombatantState, GroundWeapon, WeaponState
 
 from .models import ARC_FRONT
 
@@ -80,7 +81,13 @@ def _place(
 
 
 def lay_out(
-    attacker: CombatantState, target: CombatantState, *, arc: str, distance: int
+    attacker: CombatantState,
+    target: CombatantState,
+    *,
+    arc: str,
+    distance: int,
+    at_attacker_s_feet: Sequence[WeaponState] = (),
+    at_target_s_feet: Sequence[WeaponState] = (),
 ) -> Table:
     """Place a pairing's two figures and make the engine's state of them.
 
@@ -92,6 +99,9 @@ def lay_out(
         arc: The arc of the target the attacker is in.
         distance: How many hexes lie between their footprints: 1 hand to
             hand, more for a shot or a throw.
+        at_attacker_s_feet: The weapons lying where the attacker stands,
+            which the engine's PICK UP WEAPON finds there.
+        at_target_s_feet: And where the target does.
 
     Returns:
         The table, and whether the arc could be placed.
@@ -112,5 +122,13 @@ def lay_out(
     state = BattleState(
         arena_radius=distance + TABLE_MARGIN + target.size_hexes,
         combatants=[attacker, target],
+        ground_weapons=[
+            GroundWeapon(q=figure.q, r=figure.r, weapon=weapon)
+            for figure, lying in (
+                (attacker, at_attacker_s_feet),
+                (target, at_target_s_feet),
+            )
+            for weapon in lying
+        ],
     )
     return Table(state=state, arc_placed=arc_placed)

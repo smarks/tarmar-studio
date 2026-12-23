@@ -1,0 +1,441 @@
+"""Undoing what the dashboard did (issue #427).
+
+Every change worth undoing wrote, in its log line, what it changed: the
+value before and the value after, or what it made, or what it took. Undo
+reads that and puts back exactly it, and nothing else.
+
+**Which line.** The newest line that can be undone and has not been. Pressing
+again walks further back. Lines that cannot be undone are passed over (a
+stance, a turn, a rename: each has its own way back), but four kinds of line
+seal a character: a survival save, a death, a revive, and a fight closed,
+which has written a line in the character's history that nothing takes back.
+A line that touched a character sealed since is not undone, and is passed
+over too: a blow is not handed back across a death, and one player's fight
+closing does not take Undo from the rest of the table. The page says which
+line Undo would take back before it is pressed.
+
+**Only what the line changed, and only where it still stands.** A value is
+put back only while the record still holds what the line left. Where
+something else has changed it since, on a sheet or another page, the undo is
+refused and says so: the dashboard does not guess which of two changes
+should win. A line refused that way, or because its character has died, is
+set aside (:class:`SetAside`), so the next press goes on to the line before
+it and Undo is not stopped for good by one line.
+
+A blow is handed back as the engine's own fights hand one back: the pools it
+took are returned to the character's record through
+:func:`characters.services.record_fight`, which never lifts anyone above
+unhurt, and to a monster's own figure. Nobody is brought back from the dead
+by it: only a revive does that (Spencer's ruling on #854).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+
+from django.utils import timezone
+
+from characters import services as character_services
+from characters.models import Character
+
+from .events import record_event
+from .models import (
+    EVENT_SEQUENCE,
+    KIND_ACTION,
+    KIND_BEASTS_ADDED,
+    KIND_DAYS,
+    KIND_DEATH,
+    KIND_ENCOUNTER_ROLLED,
+    KIND_FIGURE_POOLS,
+    KIND_FIGURE_REFINED,
+    KIND_FIGURE_VARIED,
+    KIND_PEOPLE_ADDED,
+    KIND_PERSON_TABLES_ROLLED,
+    KIND_POOLS,
+    KIND_REVIVE,
+    KIND_SURVIVAL_SAVE,
+    KIND_UNDONE,
+    Expedition,
+    ExpeditionEvent,
+    ExpeditionFigure,
+    Seat,
+)
+from .seating import seat_name
+from .services import (
+    PAYLOAD_AFTER,
+    PAYLOAD_BEFORE,
+    PAYLOAD_CHARACTER,
+    PAYLOAD_CLOSED,
+    ExpeditionRefusal,
+    close_fights,
+    damage_columns,
+    locked,
+    retire_generated,
+)
+from .wording import words
+
+#: The payload keys the lines being undone were written with. Read here by
+#: name so this module needs nothing of the modules that wrote them.
+ENCOUNTER = "encounter_id"
+FIGURE = "figure_id"
+SEATS = "seats"
+SEAT = "seat"
+SEAT_CHARACTER = "character_id"
+SEAT_FIGURE = "figure_id"
+FATIGUE_LOST = "fatigue_lost"
+BODY_LOST = "body_lost"
+TABLE_STATE_BEFORE = "table_state_before"
+TABLE_STATE_AFTER = "table_state_after"
+GROUND_BEFORE = "ground_before"
+GROUND_AFTER = "ground_after"
+OPENED_FIGHT = "opened_fight"
+#: What an undo's own line keeps: which line it undid.
+PAYLOAD_UNDONE = "undone_sequence"
+
+#: The kinds of line that seal the character they are about.
+SEALING_KINDS: frozenset[str] = frozenset({KIND_SURVIVAL_SAVE, KIND_DEATH, KIND_REVIVE})
+
+
+def _touched(event: ExpeditionEvent) -> set[int]:
+    """The characters whose records a line that can be undone changed."""
+    if event.kind == KIND_POOLS:
+        return {event.payload[PAYLOAD_CHARACTER]}
+    if event.kind == KIND_ACTION:
+        return {
+            side[SEAT_CHARACTER]
+            for side in event.payload[SEATS]
+            if side[SEAT_CHARACTER] is not None
+        }
+    return set()
+
+
+def next_undo(expedition: Expedition) -> tuple[ExpeditionEvent | None, str]:
+    """The line Undo would undo now.
+
+    Reads only.
+
+    Returns:
+        The line and ``""``; or ``None`` and why not, in words, when every
+        line left that could be undone touches a character sealed since; or
+        ``None`` and ``""`` when there is nothing to undo.
+    """
+    sealed: set[int] = set()
+    passed_over_sealed = False
+    newest_first = expedition.events.filter(undone_at__isnull=True).order_by(
+        f"-{EVENT_SEQUENCE}"
+    )
+    for event in newest_first.iterator():
+        sealed.update(event.payload.get(PAYLOAD_CLOSED, []))
+        if event.kind in SEALING_KINDS:
+            sealed.add(event.payload.get(PAYLOAD_CHARACTER))
+        if not event.undoable:
+            continue
+        if _touched(event) & sealed:
+            passed_over_sealed = True
+            continue
+        return event, ""
+    return None, words().refusals.undo_sealed if passed_over_sealed else ""
+
+
+class SetAside(ExpeditionRefusal):
+    """An undo refused for good: what its line changed has been changed
+    again since by something else, or its character has died.
+
+    Left where it is, such a line would stop Undo for everything older than
+    it. So it is set aside: marked as one that cannot be undone, and the
+    next press goes on to the line before it. The refusal says so.
+    """
+
+
+def _changed_since() -> SetAside:
+    return SetAside(words().refusals.undo_changed_since)
+
+
+def _living(character_id: int) -> Character:
+    """A character an undo is about to write to.
+
+    Raises:
+        ExpeditionRefusal: The character is gone, has died since, or is on a
+            live board whose own turns write the same wounds.
+    """
+    refusals = words().refusals
+    character = Character.objects.filter(pk=character_id, is_deleted=False).first()
+    if character is None:
+        raise _changed_since()
+    if not character.is_alive:
+        raise SetAside(refusals.undo_dead.format(name=character.name))
+    if character_services.seated_in_a_live_fight(character):
+        raise ExpeditionRefusal(refusals.in_a_live_fight.format(name=character.name))
+    return character
+
+
+def _undo_pools(expedition: Expedition, actor: Any, event: ExpeditionEvent) -> None:
+    """Set a member's pools back to what they were before a Game Master set
+    them, while the record still holds what that set left."""
+    character = _living(event.payload[PAYLOAD_CHARACTER])
+    before, after = event.payload[PAYLOAD_BEFORE], event.payload[PAYLOAD_AFTER]
+    fatigue, body = character.pools()
+
+    def still_as_left(held: Character) -> None:
+        """Asked of the row the change has locked, as the set itself read
+        its own "before" there."""
+        if damage_columns(held) != after:
+            raise _changed_since()
+
+    character_services.set_current_pools(
+        character.pk,
+        fatigue=fatigue - before["fatigue_damage"],
+        body=body - before["body_damage"],
+        actor=actor,
+        authorize=still_as_left,
+        is_game_master=True,
+    )
+
+
+def _undo_days(expedition: Expedition, actor: Any, event: ExpeditionEvent) -> None:
+    if expedition.days_in_wilderness != event.payload[PAYLOAD_AFTER]:
+        raise _changed_since()
+    expedition.days_in_wilderness = event.payload[PAYLOAD_BEFORE]
+    expedition.save(update_fields=["days_in_wilderness", "updated_at"])
+
+
+def _undo_generated(expedition: Expedition, actor: Any, event: ExpeditionEvent) -> None:
+    """Take back an encounter the line stood: its figures leave the page as
+    figures removed do, each person's generated character retired by the
+    same rule, and the encounter goes with them."""
+    encounter = expedition.encounters.filter(
+        pk=event.payload[ENCOUNTER], cleared_at__isnull=True
+    ).first()
+    if encounter is None:
+        raise _changed_since()
+    figures = list(encounter.figures.select_related("character"))
+    close_fights(
+        expedition,
+        actor,
+        list(
+            expedition.seats.filter(figure__in=figures).select_related(
+                "figure__character"
+            )
+        ),
+    )
+    encounter.delete()
+    for figure in figures:
+        if figure.character_id is not None:
+            retire_generated(figure.character_id)
+
+
+def _standing(expedition: Expedition, figure_id: int) -> ExpeditionFigure:
+    figure = expedition.figures.filter(
+        pk=figure_id, encounter__cleared_at__isnull=True
+    ).first()
+    if figure is None:
+        raise _changed_since()
+    return figure
+
+
+def _undo_figure_pools(
+    expedition: Expedition, actor: Any, event: ExpeditionEvent
+) -> None:
+    figure = _standing(expedition, event.payload[FIGURE])
+    before, after = event.payload[PAYLOAD_BEFORE], event.payload[PAYLOAD_AFTER]
+    if {name: getattr(figure, name) for name in after} != after:
+        raise _changed_since()
+    for name, value in before.items():
+        setattr(figure, name, value)
+    figure.save(update_fields=list(before))
+
+
+def _undo_figure_field(field: str) -> Callable[..., None]:
+    """An undo for a line that replaced one whole field of a figure: its
+    stat block, or what the canon's tables rolled for a person."""
+
+    def undo(expedition: Expedition, actor: Any, event: ExpeditionEvent) -> None:
+        figure = _standing(expedition, event.payload[FIGURE])
+        if getattr(figure, field) != event.payload[PAYLOAD_AFTER]:
+            raise _changed_since()
+        setattr(figure, field, event.payload[PAYLOAD_BEFORE])
+        figure.save(update_fields=[field])
+
+    return undo
+
+
+def _put_back(
+    now: dict[str, Any], before: dict[str, Any], after: dict[str, Any]
+) -> tuple[dict[str, Any], bool]:
+    """A seat's table state with an action's changes put back, field by
+    field.
+
+    Only the fields the action changed, and each only while it still holds
+    what the action left: a stance taken or let go since is the table's
+    newer word, and is left as it is.
+
+    Returns:
+        The state to keep, and whether any field was left as it is.
+    """
+    kept = dict(now)
+    left = False
+    for name in {*before, *after}:
+        if before.get(name) == after.get(name):
+            continue
+        if kept.get(name) != after.get(name):
+            left = True
+        elif name in before:
+            kept[name] = before[name]
+        else:
+            del kept[name]
+    return kept, left
+
+
+def _undo_action(
+    expedition: Expedition, actor: Any, event: ExpeditionEvent
+) -> list[str]:
+    """Hand back what an action took from each of its two figures, and put
+    back what the table knew of each, where it still stands.
+
+    Returns:
+        A line for each figure handed anything back, giving its pools as
+        they now stand (the record never lifts anyone above unhurt, so they
+        need not be what they were before the blow), and one for each whose
+        table state was left as it is.
+    """
+    said = words().log
+    sides = event.payload[SEATS]
+    # Everybody an undo would write to is asked first, so a refusal for one
+    # leaves the other untouched.
+    characters = {
+        side[SEAT_CHARACTER]: _living(side[SEAT_CHARACTER])
+        for side in sides
+        if side[SEAT_CHARACTER] is not None and (side[FATIGUE_LOST] or side[BODY_LOST])
+    }
+    lines = []
+    for side in sides:
+        fatigue, body = side[FATIGUE_LOST], side[BODY_LOST]
+        character = characters.get(side[SEAT_CHARACTER])
+        monster = (
+            expedition.figures.filter(pk=side[SEAT_FIGURE]).first()
+            if side[SEAT_CHARACTER] is None and (fatigue or body)
+            else None
+        )
+        if character is not None:
+            result = character_services.record_fight(
+                character_services.FightReport(
+                    character_id=character.pk,
+                    fight=expedition.name,
+                    turn=expedition.turn,
+                    fatigue_lost=-fatigue,
+                    body_lost=-body,
+                    author=actor.username,
+                )
+            )
+            now = result.character if result is not None else character
+            lines.append(
+                said.undo_pools_now.format(
+                    name=now.name, fatigue=now.current_fatigue, body=now.current_body
+                )
+            )
+        if monster is not None:
+            monster.fatigue_damage = max(0, monster.fatigue_damage - fatigue)
+            monster.body_damage = max(0, monster.body_damage - body)
+            monster.save(update_fields=["fatigue_damage", "body_damage"])
+            lines.append(
+                said.undo_pools_now.format(
+                    name=monster.display_name,
+                    fatigue=monster.current_fatigue,
+                    body=monster.current_body,
+                )
+            )
+        seat = (
+            Seat.objects.filter(pk=side[SEAT], expedition=expedition)
+            .select_related("member", "figure")
+            .first()
+        )
+        if seat is None:
+            continue
+        seat.table_state, left = _put_back(
+            seat.table_state, side[TABLE_STATE_BEFORE], side[TABLE_STATE_AFTER]
+        )
+        if seat.ground_weapons == side[GROUND_AFTER]:
+            seat.ground_weapons = side[GROUND_BEFORE]
+        elif side[GROUND_BEFORE] != side[GROUND_AFTER]:
+            left = True
+        if side[OPENED_FIGHT]:
+            # The fight this blow opened never was.
+            seat.started_pools = None
+        seat.save(update_fields=["table_state", "ground_weapons", "started_pools"])
+        if left:
+            lines.append(said.undo_left_table.format(name=seat_name(seat)))
+    return lines
+
+
+def _nothing_to_say(
+    undo_it: Callable[[Expedition, Any, ExpeditionEvent], None],
+) -> Callable[[Expedition, Any, ExpeditionEvent], list[str]]:
+    """An undo that puts back exactly what its line names, and so has no
+    line of its own to add."""
+
+    def undo_and_say_nothing(
+        expedition: Expedition, actor: Any, event: ExpeditionEvent
+    ) -> list[str]:
+        undo_it(expedition, actor, event)
+        return []
+
+    return undo_and_say_nothing
+
+
+#: How each kind of line that can be undone is undone. Every kind in
+#: ``expeditions.models.UNDOABLE_KINDS`` has one.
+_UNDO: dict[str, Callable[[Expedition, Any, ExpeditionEvent], list[str]]] = {
+    KIND_POOLS: _nothing_to_say(_undo_pools),
+    KIND_DAYS: _nothing_to_say(_undo_days),
+    KIND_ENCOUNTER_ROLLED: _nothing_to_say(_undo_generated),
+    KIND_BEASTS_ADDED: _nothing_to_say(_undo_generated),
+    KIND_PEOPLE_ADDED: _nothing_to_say(_undo_generated),
+    KIND_FIGURE_POOLS: _nothing_to_say(_undo_figure_pools),
+    KIND_FIGURE_VARIED: _nothing_to_say(_undo_figure_field("stats")),
+    KIND_FIGURE_REFINED: _nothing_to_say(_undo_figure_field("stats")),
+    KIND_PERSON_TABLES_ROLLED: _nothing_to_say(_undo_figure_field("person_tables")),
+    KIND_ACTION: _undo_action,
+}
+
+
+def undo(expedition_id: int, actor: Any) -> ExpeditionEvent:
+    """Undo the newest line that can be undone.
+
+    Returns:
+        The undo's own line, naming the line it undid.
+
+    Raises:
+        ExpeditionRefusal: There is nothing to undo; every line left touches
+            a character sealed since (a save, a death, a revive, a fight
+            closed); or a character it would write to is on a live board.
+        SetAside: A character it would write to has died or is gone, or
+            what the line left has been changed since by something else.
+            Nothing is undone, and the line is set aside so that the next
+            press goes on to the one before it.
+    """
+    trying: int | None = None
+    try:
+        with locked(expedition_id, actor) as expedition:
+            event, why_not = next_undo(expedition)
+            if event is None:
+                raise ExpeditionRefusal(why_not or words().refusals.undo_nothing)
+            trying = event.pk
+            lines = _UNDO[event.kind](expedition, actor, event)
+            event.undone_at = timezone.now()
+            event.save(update_fields=["undone_at"])
+            return record_event(
+                expedition,
+                KIND_UNDONE,
+                actor=actor,
+                payload={PAYLOAD_UNDONE: event.sequence},
+                lines=lines,
+                line=event.message,
+            )
+    except SetAside:
+        # The refusal has rolled back whatever the undo began; this one
+        # mark is written after it, on the line alone.
+        ExpeditionEvent.objects.filter(pk=trying, expedition_id=expedition_id).update(
+            undoable=False
+        )
+        raise

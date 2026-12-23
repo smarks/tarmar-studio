@@ -78,9 +78,12 @@ from .models import (
 from .services import (
     PAYLOAD_AFTER,
     PAYLOAD_BEFORE,
+    PAYLOAD_CLOSED,
     ExpeditionRefusal,
+    close_fights,
     damage_columns,
     locked,
+    open_fights,
     retire_generated,
     retire_people,
     weapon_in_hand_name,
@@ -692,14 +695,26 @@ def clear_encounter(
     """
     with locked(expedition_id, actor) as expedition:
         encounter = expedition.encounters.get(pk=encounter_id, cleared_at__isnull=True)
+        # Its people's fights close while their characters are there to
+        # take the line, and its figures' places at the table go with it.
+        seats = expedition.seats.filter(figure__encounter=encounter).select_related(
+            "figure__character"
+        )
+        closed = close_fights(expedition, actor, list(seats))
+        seats.delete()
         encounter.cleared_at = timezone.now()
         encounter.save(update_fields=["cleared_at"])
+        if not expedition.pairings.exists():
+            # Nobody is set against anybody any more: the fight is over for
+            # whoever is still in one.
+            closed += close_fights(expedition, actor, open_fights(expedition))
         return record_event(
             expedition,
             KIND_ENCOUNTER_CLEARED,
             actor=actor,
             payload={
                 PAYLOAD_ENCOUNTER: encounter.pk,
+                PAYLOAD_CLOSED: closed,
                 PAYLOAD_CHARACTERS_RETIRED: list(
                     retire_people(encounter.figures.all())
                 ),
@@ -982,8 +997,14 @@ def remove_figure(expedition_id: int, actor: Any, figure_id: int) -> ExpeditionE
         figure = standing_figure(expedition, figure_id)
         removed, name = figure.pk, figure.display_name
         character_id = figure.character_id
+        # A person's fight closes before their character can be retired.
+        closed = close_fights(
+            expedition,
+            actor,
+            expedition.seats.filter(figure=figure).select_related("figure__character"),
+        )
         figure.delete()
-        payload: dict[str, Any] = {PAYLOAD_FIGURE: removed}
+        payload: dict[str, Any] = {PAYLOAD_FIGURE: removed, PAYLOAD_CLOSED: closed}
         if character_id is not None:
             payload[PAYLOAD_CHARACTER_RETIRED] = (
                 retire_generated(character_id) is not None

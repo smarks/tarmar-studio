@@ -111,6 +111,31 @@ unknown_stance = "A figure defends, dodges or goes down"
 not_seated = "{name} cannot be seated: their character is unfinished or gone"
 # {name}: a figure that is dead or unconscious, and takes no stance.
 stance_while_down = "{name} is out of the fight and takes no stance"
+# Resolve asked for a party member's own attack. {name}: the member.
+member_rolls_at_the_table = "{name}'s dice are thrown at the table, not here"
+# An action asked of a figure that is dead, unconscious or down for good.
+acts_while_down = "{name} is out of the fight and does nothing"
+# Resolve asked for a shot or a throw.
+shot_at_the_table = "Shots and throws are rolled at the table"
+# {name}: a character seated in a battle on the hex board that writes to
+# their record, whose own turns write the same wounds.
+in_a_live_fight = "{name} is in a fight on the hex board; finish it there first"
+# {attacker}, {target}: a pairing with no attack the rules offer now.
+no_attack_to_resolve = "{attacker} has no attack at {target} to resolve from there"
+# An option asked for that the rules do not offer {attacker} against
+# {target} now, or that is played at the table.
+not_on_the_menu = "{attacker} has no such option against {target} now"
+unknown_option = "Choose an option from the list"
+# Undo with nothing left to undo.
+undo_nothing = "There is nothing to undo"
+# The newest line that could be undone touches a character sealed since: a
+# survival save, a death, a revive, or a fight closed with its line in their
+# history.
+undo_sealed = "This cannot be undone: since then one of its characters has made a survival save, died or been revived, or their fight has closed with its line in their history. Set their Fatigue and Body by hand."
+# {name}: a character an undo would write to, dead now.
+undo_dead = "{name} has died since; only a revive brings them back. Undo will pass over this line now."
+# What the line left is no longer what the record holds.
+undo_changed_since = "This cannot be undone: what it changed has been changed again since, somewhere else. Set it by hand. Undo will pass over this line now."
 
 [list_page]
 title = "Adventure dashboard"
@@ -322,7 +347,7 @@ heading = "Combat"
 turn = "Turn {turn}"
 next_turn_button = "Next turn"
 # Until the dashboard resolves blows itself.
-no_dice_note = "Nothing is rolled here yet. Roll at the table, then set Fatigue and Body on the card of whoever was hit."
+no_dice_note = "A monster's and a person's dice are rolled here. A party member's are thrown at the table: set Fatigue and Body on the card of whoever they hit."
 party_heading = "The party"
 others_heading = "Everyone else"
 nobody = "Nobody here."
@@ -383,6 +408,22 @@ option_cost = "costs {cost}"
 # The two kinds of option.
 on_dashboard = "on the dashboard"
 at_table = "at the table"
+end_combat_button = "End combat"
+end_combat_confirm = "End combat? Everyone hurt here gets the fight's line in their history, the table is cleared, and what was done before can no longer be undone for them."
+# Why a fight closed by itself, after "is closed:".
+closed_left = "they are no longer at the table"
+# On a row whose attacker is a monster or a person: the server rolls.
+resolve_button = "Resolve"
+resolve_all_button = "Resolve every monster's attack"
+# Beside an option the dashboard resolves. {letter}: the engine's letter.
+act_button = "Do {letter}"
+# Said after Resolve every monster's attack. {count}: how many were.
+resolved_all = "{count} resolved"
+resolved_none = "No monster has an attack to resolve"
+# On a row whose attacker is a party member. {name}: the member.
+member_note = "{name}'s player rolls this at the table."
+# On a row with a range stated, whoever shoots.
+shot_note = "Shots and throws are rolled at the table."
 # What the log says a figure did, after its name.
 log_defending = "defends"
 log_not_defending = "stops defending"
@@ -479,6 +520,29 @@ table_also = "{column}: {entry}"
 stance = "{name} {stance}"
 # {turn}: the turn begun.
 turn = "Turn {turn} began"
+# An undo's own line. {line}: the line it undid.
+undone = "Undone: {line}"
+# Under an undo's line, for each figure a blow was handed back to: the pools
+# as they now stand.
+undo_pools_now = "{name} now has Fatigue {fatigue} and Body {body}"
+# And for one whose stance or weapon has changed since the line being undone.
+undo_left_table = "{name}'s stance or weapon has changed since, and is left as it is"
+# Above the log. The button, what it would undo, and why it cannot.
+undo_button = "Undo"
+undo_would = "Undo would take back: {line}"
+undo_cannot = "Undo is stopped here. {reason}"
+# After a line that has been undone.
+undone_mark = "undone"
+# A character's fight closed by itself. {name}: who. {reason}: why, one of
+# the combat panel's closed_ words.
+fight_closed = "{name}'s fight is closed: {reason}"
+# {turn}: the turn the fight ended in.
+combat_ended = "Combat ended in turn {turn}"
+# An action resolved here. {option}: what the rules call it (ATTACK, CHARGE
+# ATTACK, MISSILE ATTACK, READY WEAPON). {against}: the words below for an
+# action aimed at somebody, else nothing. Under the line, the rules' own.
+action = "{attacker}: {option}{against}"
+action_against = " at {target}"
 
 [return_link]
 # On the character creator and on a new character's sheet, for a Game Master

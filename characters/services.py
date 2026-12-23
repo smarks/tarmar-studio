@@ -1226,6 +1226,12 @@ class FightReport:
     these (``Battle.writes_to_records``); a player's own battle writes
     nothing to any record.
 
+    The Game Master's adventure dashboard sends them too (tarmar-studio
+    #427, ``expeditions.resolve``): one for each blow it resolves at a real
+    table, where an action stands for a turn; the negative of one when that
+    blow is undone; and the closing one when the fight there ends
+    (``expeditions.services.close_fight``).
+
     Changes rather than totals, because a character can leave one fight
     unfinished, be hurt in another and come back: a total from the first
     board would write its stale pools over the second fight's wounds.

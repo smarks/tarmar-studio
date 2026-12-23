@@ -38,6 +38,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import tarmar_rules
+from django.db.models import Q
 from tarmar_engine import combat_math, policy
 from tarmar_engine.actions import YIELD_SUFFIX
 from tarmar_engine.state import CombatantState
@@ -51,6 +52,7 @@ from .encounters import standing_figure
 from .events import record_event
 from .models import (
     ARCS,
+    KIND_COMBAT_ENDED,
     KIND_STANCE,
     KIND_TURN,
     MAX_RANGE_HEXES,
@@ -64,20 +66,24 @@ from .seating import (
     DEFENDING,
     DODGING,
     PRONE,
+    TABLE_STATE_FLAGS,
     NotSeated,
-    apply_table_state,
     kept_after,
     seat_name,
     seated,
+    weapon_held,
 )
 from .services import (
+    PAYLOAD_CLOSED,
     ExpeditionRefusal,
     NotAMember,
+    close_fights,
     live_party,
     locked,
     member_character,
+    open_fights,
 )
-from .table import HAND_TO_HAND, lay_out
+from .table import HAND_TO_HAND, Table, lay_out
 from .wording import words
 
 #: How the page names a fighter: a party member by their character, anyone
@@ -204,18 +210,25 @@ def figures_at_the_table(expedition: Expedition) -> list[ExpeditionFigure]:
     )
 
 
-def clear_departed(expedition: Expedition) -> None:
+def clear_departed(expedition: Expedition, actor: Any) -> None:
     """Take from the table the seats of whoever has left it: a member no
     longer in the party, and a figure whose encounter was cleared.
 
-    Their pairings go with them. Called by every change to the table, with
-    the expedition's row locked; drawing the page never calls it, and shows
-    only those still here.
+    A member may leave on another page (the party's own, or by withdrawing
+    their character), and the dashboard hears nothing. So every change to
+    the table calls this first, with the expedition's row locked: the fight
+    of each who has left is closed, with its line in their history and in
+    the log, and their seat and pairings go. Drawing the page never calls
+    it, and shows only those still here.
     """
     members = [character.pk for character in members_at_the_table(expedition)]
     standing = [figure.pk for figure in figures_at_the_table(expedition)]
-    expedition.seats.filter(member__isnull=False).exclude(member__in=members).delete()
-    expedition.seats.filter(figure__isnull=False).exclude(figure__in=standing).delete()
+    gone = expedition.seats.filter(
+        Q(member__isnull=False) & ~Q(member__in=members)
+        | Q(figure__isnull=False) & ~Q(figure__in=standing)
+    ).select_related("member", "figure__character")
+    close_fights(expedition, actor, list(gone), reason=words().combat_panel.closed_left)
+    gone.delete()
 
 
 def pair(expedition_id: int, actor: Any, attacker: object, target: object) -> Pairing:
@@ -235,7 +248,7 @@ def pair(expedition_id: int, actor: Any, attacker: object, target: object) -> Pa
             are one figure, or the pair is set already.
     """
     with locked(expedition_id, actor) as expedition:
-        clear_departed(expedition)
+        clear_departed(expedition, actor)
         attacking, attacked = (
             _seat_for(expedition, attacker),
             _seat_for(expedition, target),
@@ -262,7 +275,7 @@ def unpair(expedition_id: int, actor: Any, pairing_id: int) -> None:
         Pairing.DoesNotExist: The expedition has no such pairing.
     """
     with locked(expedition_id, actor) as expedition:
-        clear_departed(expedition)
+        clear_departed(expedition, actor)
         expedition.pairings.get(pk=pairing_id).delete()
 
 
@@ -336,7 +349,7 @@ def set_facts(
         ExpeditionRefusal: A fact is not one a pairing may have.
     """
     with locked(expedition_id, actor) as expedition:
-        clear_departed(expedition)
+        clear_departed(expedition, actor)
         pairing = expedition.pairings.get(pk=pairing_id)
         if arc not in ARCS:
             raise ExpeditionRefusal(words().refusals.unknown_arc)
@@ -385,7 +398,7 @@ def set_stance(
             takes none.
     """
     with locked(expedition_id, actor) as expedition:
-        clear_departed(expedition)
+        clear_departed(expedition, actor)
         seat = _seat_for(expedition, fighter)
         refusals = words().refusals
         if stance not in STANCES:
@@ -402,7 +415,9 @@ def set_stance(
             figure.dodging = False
         if taken and stance == DODGING:
             figure.defending = False
-        seat.table_state = kept_after(figure)
+        seat.table_state = kept_after(
+            figure, seated(seat, ATTACKER_ID, with_table_state=False)
+        )
         seat.save(update_fields=["table_state"])
         return record_event(
             expedition,
@@ -425,12 +440,19 @@ def next_turn(expedition_id: int, actor: Any) -> ExpeditionEvent:
         The log line, naming the turn begun.
     """
     with locked(expedition_id, actor) as expedition:
-        clear_departed(expedition)
+        clear_departed(expedition, actor)
         for seat in expedition.seats.exclude(table_state={}):
+            # Only the flags are the turn's to change; a weapon out of the
+            # hand stays out of it.
             figure = CombatantState(combatant_id=ATTACKER_ID, name="")
-            apply_table_state(figure, seat.table_state)
+            for flag in TABLE_STATE_FLAGS:
+                setattr(figure, flag, bool(seat.table_state.get(flag)))
             figure.reset_for_turn()
-            kept = kept_after(figure)
+            kept = {
+                name: value
+                for name, value in seat.table_state.items()
+                if name not in TABLE_STATE_FLAGS or getattr(figure, name)
+            }
             if kept != seat.table_state:
                 seat.table_state = kept
                 seat.save(update_fields=["table_state"])
@@ -442,6 +464,37 @@ def next_turn(expedition_id: int, actor: Any) -> ExpeditionEvent:
             actor=actor,
             payload={"turn": expedition.turn},
             turn=expedition.turn,
+        )
+
+
+def end_combat(expedition_id: int, actor: Any) -> ExpeditionEvent:
+    """End the fight at the table.
+
+    Every character this table's blows have hurt gets the fight's one line
+    in their history, as a board fight writes one when it ends. The table is
+    then cleared: every pairing, every stance, every weapon out of a hand,
+    and the turn count goes back to nothing. The figures, the party and
+    their wounds stay as they are.
+
+    A history line cannot be taken back, so this is not undone, and no
+    action before it that touched one of those characters is.
+
+    Returns:
+        The log line, naming the turn the fight ended in.
+    """
+    with locked(expedition_id, actor) as expedition:
+        clear_departed(expedition, actor)
+        closed = close_fights(expedition, actor, open_fights(expedition))
+        turn = expedition.turn
+        expedition.seats.all().delete()
+        expedition.turn = 0
+        expedition.save(update_fields=["turn", "updated_at"])
+        return record_event(
+            expedition,
+            KIND_COMBAT_ENDED,
+            actor=actor,
+            payload={PAYLOAD_CLOSED: closed, "turn": turn},
+            turn=turn,
         )
 
 
@@ -538,14 +591,18 @@ class OptionReading:
         line: The engine's plain sentence, or for the paired attack the
             row's own line, which knows the Game Master's modifier.
         cost: What it costs in words, or ``""``.
-        on_dashboard: Whether a later slice resolves it here; otherwise it
-            is played at the table.
+        on_dashboard: Whether the dashboard resolves it; otherwise it is
+            played at the table.
+        can_act: Whether the row offers a button for it: one the dashboard
+            resolves, other than the paired attack (which has Resolve), for
+            an attacker whose dice the server rolls.
     """
 
     letter: str
     line: str
     cost: str
     on_dashboard: bool
+    can_act: bool = False
 
 
 @dataclass(frozen=True)
@@ -567,6 +624,12 @@ class Exchange:
         arc_note: Said when the arc could not be laid out for figures of
             their size; ``""`` otherwise.
         options: The engine's menu for the attacker against this target.
+        can_resolve: Whether the row offers Resolve: there is a blow to
+            price, and the attacker is a monster or a person, whose dice
+            the server rolls.
+        table_note: Who rolls a priced attack that has no Resolve, in
+            words: a party member's player, at the table; and a shot or a
+            throw, at the table too for now. Else ``""``.
     """
 
     pairing: Pairing
@@ -581,6 +644,8 @@ class Exchange:
     why_not: str = ""
     arc_note: str = ""
     options: tuple[OptionReading, ...] = ()
+    can_resolve: bool = False
+    table_note: str = ""
 
 
 def lowest_winning_face(target_number: int, bonus: int) -> int:
@@ -608,6 +673,61 @@ def _damage(expression: str, stops: int) -> str:
     if not stops:
         return said.damage.format(dice=expression)
     return said.damage_less_armour.format(dice=expression, stops=stops)
+
+
+def lay_pairing(
+    pairing: Pairing, attacker: CombatantState, target: CombatantState
+) -> Table:
+    """Lay a pairing's two seated figures on its table, as its facts say,
+    with the weapons lying at each one's feet."""
+    return lay_out(
+        attacker,
+        target,
+        arc=pairing.arc,
+        distance=pairing.range_hexes or HAND_TO_HAND,
+        at_attacker_s_feet=[
+            weapon_held(kept) for kept in pairing.attacker.ground_weapons
+        ],
+        at_target_s_feet=[weapon_held(kept) for kept in pairing.target.ground_weapons],
+    )
+
+
+def menu_for(laid: Table, attacker: CombatantState) -> list[Any]:
+    """The engine's menu for the attacker on a pairing's table, without the
+    doubles it lists for a figure yielding its move."""
+    return [
+        option
+        for option in player_menu(TARMAR_PROFILE, laid.state, attacker)
+        if not option.letter.endswith(YIELD_SUFFIX)
+    ]
+
+
+def paired_attack(pairing: Pairing, menu: list[Any]) -> Any | None:
+    """The menu's attack at the paired target: a shot where a range is
+    stated, else a blow; ``None`` when the engine offers none."""
+    wanted = SHOTS if pairing.range_hexes is not None else BLOWS
+    return next(
+        (
+            option
+            for option in menu
+            if option.name in wanted and option.target_id == TARGET_ID
+        ),
+        None,
+    )
+
+
+def may_act(option: Any) -> bool:
+    """Whether an option of the menu is one the dashboard resolves now,
+    aimed at nobody or at the paired target.
+
+    A shot or a throw is not, until the slice that keeps what a shot leaves
+    behind (a bow to reload, a weapon thrown and lying where it fell).
+    """
+    return (
+        option.name in ON_THE_DASHBOARD
+        and option.name not in SHOTS
+        and option.target_id in (None, TARGET_ID)
+    )
 
 
 def read_exchange(pairing: Pairing) -> Exchange:
@@ -656,23 +776,9 @@ def read_exchange(pairing: Pairing) -> Exchange:
         return unread(said.target_is_down.format(name=target_name))
 
     shot = pairing.range_hexes is not None
-    laid = lay_out(
-        attacker, target, arc=pairing.arc, distance=pairing.range_hexes or HAND_TO_HAND
-    )
-    menu = [
-        option
-        for option in player_menu(TARMAR_PROFILE, laid.state, attacker)
-        if not option.letter.endswith(YIELD_SUFFIX)
-    ]
-    wanted = SHOTS if shot else BLOWS
-    attack = next(
-        (
-            option
-            for option in menu
-            if option.name in wanted and option.target_id == TARGET_ID
-        ),
-        None,
-    )
+    laid = lay_pairing(pairing, attacker, target)
+    menu = menu_for(laid, attacker)
+    attack = paired_attack(pairing, menu)
     line = why_not = ""
     target_number = bonus = face = None
     forecast = getattr(attack, "forecast", None)
@@ -691,6 +797,12 @@ def read_exchange(pairing: Pairing) -> Exchange:
             needs=needs,
             damage=_damage(forecast.damage_expression, forecast.armour_stops),
         )
+    rolled_here = pairing.attacker.member_id is None
+    table_note = ""
+    if line and not rolled_here:
+        table_note = said.member_note.format(name=attacker_name)
+    elif line and shot:
+        table_note = said.shot_note
     options = tuple(
         OptionReading(
             letter=option.letter,
@@ -699,6 +811,7 @@ def read_exchange(pairing: Pairing) -> Exchange:
             line=line if option is attack else option.plain,
             cost=option.cost,
             on_dashboard=option.name in ON_THE_DASHBOARD,
+            can_act=rolled_here and option is not attack and may_act(option),
         )
         for option in menu
     )
@@ -710,6 +823,8 @@ def read_exchange(pairing: Pairing) -> Exchange:
         why_not=why_not,
         arc_note="" if laid.arc_placed else said.arc_not_placed,
         options=options,
+        can_resolve=rolled_here and bool(line) and not shot,
+        table_note=table_note,
     )
 
 
