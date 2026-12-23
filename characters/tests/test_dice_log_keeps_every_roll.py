@@ -228,7 +228,7 @@ class SheetAttackDiceLogTest(BaseTestCase):
     def test_a_natural_one_keeps_its_fumble_roll(self):
         self.login_as(self.owner)
 
-        with patch("characters.dice.roll_d6", return_value=4):
+        with patch("characters.dice.roll_fumble", return_value=4):
             response = self.attack([1])
 
         self.assertEqual(response.status_code, 200, response.content)

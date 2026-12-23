@@ -16,11 +16,11 @@ structure that keeps first-token time flat.
 from common.test_helpers import BaseTestCase
 
 from .engine import (
-    SECTION_DM_AIDE,
     SECTION_GM_ONLY_BACKGROUND,
     SECTION_GUIDELINES,
     SECTION_ROLE,
     dm_system_prompt,
+    section_dm_aide,
     section_dm_authority,
     system_prompt,
     system_prompt_for,
@@ -44,7 +44,7 @@ class AidePromptShapeTest(BaseTestCase):
                     *system_prompt_sections(),
                     SECTION_GM_ONLY_BACKGROUND,
                     section_dm_authority(),
-                    SECTION_DM_AIDE,
+                    section_dm_aide(),
                 )
             ),
         )
@@ -65,7 +65,7 @@ class AidePromptShapeTest(BaseTestCase):
 
     def test_the_player_prompt_is_untouched(self):
         """Deliverable 3: a player still gets the GM who runs the game."""
-        self.assertNotIn(SECTION_DM_AIDE, system_prompt())
+        self.assertNotIn(section_dm_aide(), system_prompt())
         self.assertNotIn("Be The Aide", system_prompt())
         # The player-facing manner the aide overrides is still there for them.
         self.assertIn("Give vivid but concise descriptions", SECTION_ROLE)
@@ -83,7 +83,7 @@ class AidePromptShapeTest(BaseTestCase):
         it is held to its share of GM_NUM_CTX by
         ``test_prompt_size_stays_within_the_context_budget`` (issue #907).
         """
-        self.assertLess(len(SECTION_DM_AIDE), 6_000)
+        self.assertLess(len(section_dm_aide()), 6_000)
 
 
 class AideWordingTest(BaseTestCase):
@@ -100,7 +100,7 @@ class AideWordingTest(BaseTestCase):
             "consult a book on the shelf",
         ):
             with self.subTest(phrase=phrase):
-                self.assertIn(phrase, SECTION_DM_AIDE)
+                self.assertIn(phrase, section_dm_aide())
 
     def test_it_says_answer_and_stop(self):
         for phrase in (
@@ -115,7 +115,7 @@ class AideWordingTest(BaseTestCase):
             "Do not steer",
         ):
             with self.subTest(phrase=phrase):
-                self.assertIn(phrase, SECTION_DM_AIDE)
+                self.assertIn(phrase, section_dm_aide())
 
     def test_it_hands_the_rulings_to_the_game_master(self):
         for phrase in (
@@ -126,7 +126,7 @@ class AideWordingTest(BaseTestCase):
             "quietly answer by the book anyway",
         ):
             with self.subTest(phrase=phrase):
-                self.assertIn(phrase, SECTION_DM_AIDE)
+                self.assertIn(phrase, section_dm_aide())
 
     def test_it_forbids_inventing_the_table(self):
         for phrase in (
@@ -135,7 +135,7 @@ class AideWordingTest(BaseTestCase):
             "Track only the state you were handed",
         ):
             with self.subTest(phrase=phrase):
-                self.assertIn(phrase, SECTION_DM_AIDE)
+                self.assertIn(phrase, section_dm_aide())
 
     def test_it_says_what_the_aide_is_for(self):
         """Deliverable 2: quiet in manner, not stingy with substance."""
@@ -149,7 +149,7 @@ class AideWordingTest(BaseTestCase):
             "Continuity against the canon",
         ):
             with self.subTest(phrase=phrase):
-                self.assertIn(phrase, SECTION_DM_AIDE)
+                self.assertIn(phrase, section_dm_aide())
 
     def test_it_bans_the_offer_itself_not_a_list_of_phrasings(self):
         """#377: #353's named examples were not the wordings it reached for.
@@ -175,7 +175,7 @@ class AideWordingTest(BaseTestCase):
             "The last sentence of a reply never ends in a question mark",
         ):
             with self.subTest(phrase=phrase):
-                self.assertIn(phrase, SECTION_DM_AIDE)
+                self.assertIn(phrase, section_dm_aide())
 
     def test_it_says_what_to_do_with_an_undecided_thing_instead(self):
         """The offer is banned, so the section has to say what replaces it."""
@@ -184,7 +184,7 @@ class AideWordingTest(BaseTestCase):
             "is a finished reply",
         ):
             with self.subTest(phrase=phrase):
-                self.assertIn(phrase, SECTION_DM_AIDE)
+                self.assertIn(phrase, section_dm_aide())
 
     def test_it_names_the_announced_list_openers_it_forbids(self):
         for phrase in (
@@ -194,17 +194,17 @@ class AideWordingTest(BaseTestCase):
             '"Here is a quick rundown"',
         ):
             with self.subTest(phrase=phrase):
-                self.assertIn(phrase, SECTION_DM_AIDE)
+                self.assertIn(phrase, section_dm_aide())
 
     def test_the_ban_is_also_the_last_thing_the_section_says(self):
         """#377: the ban held at 7/10 while it sat mid-section. It is repeated
         as the section's closing line -- the last words before the
         conversation -- because that is the position the failure is about."""
         self.assertTrue(
-            SECTION_DM_AIDE.rstrip().endswith("He will ask."),
+            section_dm_aide().rstrip().endswith("He will ask."),
             "the closing line must stay last; recency is the point of it",
         )
-        self.assertIn("no question in the final line", SECTION_DM_AIDE)
+        self.assertIn("no question in the final line", section_dm_aide())
 
     def test_it_forbids_announcing_what_it_is_doing(self):
         """#392, #590: replies opened "I am recording the names" and "I am now
@@ -219,18 +219,18 @@ class AideWordingTest(BaseTestCase):
         ):
             with self.subTest(phrase=phrase):
                 self.assertIn(
-                    " ".join(phrase.split()), " ".join(SECTION_DM_AIDE.split())
+                    " ".join(phrase.split()), " ".join(section_dm_aide().split())
                 )
         self.assertLess(
-            SECTION_DM_AIDE.index("Never announce what you are doing"),
-            SECTION_DM_AIDE.index("### Stop When The Answer Is Finished"),
+            section_dm_aide().index("Never announce what you are doing"),
+            section_dm_aide().index("### Stop When The Answer Is Finished"),
         )
-        self.assertIn(SECTION_DM_AIDE, system_prompt_for(True, "aide"))
+        self.assertIn(section_dm_aide(), system_prompt_for(True, "aide"))
 
     def test_the_board_still_resolves_a_fight(self):
         """Deliverable 4: ``/fight`` stays useful; narration is on request."""
-        self.assertIn("/fight", SECTION_DM_AIDE)
-        self.assertIn("narrate it only when narration is asked for", SECTION_DM_AIDE)
+        self.assertIn("/fight", section_dm_aide())
+        self.assertIn("narrate it only when narration is asked for", section_dm_aide())
 
 
 class ModeIndicatorTest(BaseTestCase):

@@ -73,14 +73,22 @@ from tarmar_rules import (
 from tarmar_rules import fumble_table_lookup as fumble_result
 from tarmar_rules import weapon_skill_bonus as _package_weapon_skill_bonus
 
+from .dice import FUMBLE_DIE
 from .equipment import get_weapon_class, is_unusual_weapon
 from .equipment_rules import EquipmentCatalog, EquipmentCatalogError
 
+#: The attack die in dice notation, as the Games Master's prompt and the
+#: rules lookup name it (issue #265). The fumble's is ``characters.dice``'s,
+#: the die the attack rolls it with.
+ATTACK_DIE = f"d{DIE_FACES}"
+
 __all__ = [
     "ARMOUR_TIERS",
+    "ATTACK_DIE",
     "CRIT_DAMAGE_ROLLS",
     "DIE_FACES",
     "FINESSE_CLASSES",
+    "FUMBLE_DIE",
     "FUMBLE_DIE_SIDES",
     "FUMBLE_TABLE",
     "HEAVY_CLASSES",

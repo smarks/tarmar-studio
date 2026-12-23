@@ -1556,7 +1556,7 @@ graph TD
         s5["MAGIC, EQUIPMENT, WORLD, GUIDELINES"]
         s6["OUTCOMES - dice come to you as results"]
         s7["PLAN_SCHEMA - last, so it stays in the prefix cache"]
-        addenda["plus section_dm_authority() and/or SECTION_DM_AIDE<br/>four cached strings, 2 by 2 selector"]
+        addenda["plus section_dm_authority() and/or section_dm_aide()<br/>four cached strings, 2 by 2 selector"]
     end
     sys --> sections
 

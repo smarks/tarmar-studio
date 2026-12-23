@@ -1207,9 +1207,9 @@ class GMSystemPromptContentTest(SimpleTestCase):
         the ledger) does not read as the DM addendum having changed.
         """
         from gm.engine import (
-            SECTION_DM_AIDE,
             SECTION_GM_ONLY_BACKGROUND,
             dm_system_prompt,
+            section_dm_aide,
             section_dm_authority,
             system_prompt,
         )
@@ -1221,7 +1221,7 @@ class GMSystemPromptContentTest(SimpleTestCase):
                     system_prompt(),
                     SECTION_GM_ONLY_BACKGROUND,
                     section_dm_authority(),
-                    SECTION_DM_AIDE,
+                    section_dm_aide(),
                 )
             ),
         )

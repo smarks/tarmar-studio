@@ -64,7 +64,7 @@ class ScriptedRoller:
         value = self._next(self.d20s, "d20s")
         return value, f"d20: {value}"
 
-    def roll_d6_logged(self):
+    def roll_fumble_logged(self):
         value = self._next(self.d6s, "d6s")
         return value, f"1d6: {value}"
 

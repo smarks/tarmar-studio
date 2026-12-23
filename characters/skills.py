@@ -22,7 +22,7 @@ from .constants import ATTRIBUTE_BONUS_FIELDS, CORE_ATTRIBUTE_FIELDS
 # The survival roll's dice are the canon's (issue #70; 3d6 on the public
 # pages since issue #223). This is the local name, and the patch target the
 # tests use, for the roller that returns the faces the survival log stores.
-from .dice import roll_d20, roll_survival_dice
+from .dice import roll_survival_dice, roll_track_position
 from .rules import character_rules
 
 # Re-exported: callers import it from here, as they did before it moved
@@ -877,7 +877,7 @@ def simulate_experience_years(
             effective["charisma"],
         )
 
-        roll = roll_d20()
+        roll = roll_track_position()
 
         # Get skill from track table (use roll to pick from table, capped at table length)
         skill_index = min(roll, max_skill_index)

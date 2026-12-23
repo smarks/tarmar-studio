@@ -19,7 +19,7 @@ from gm import roster
 from gm.models import GMSession
 from gm.testing import run_actions
 user = get_user_model().objects.get(username=${JSON.stringify(TEST_ADMIN.username)})
-skill = patch('characters.skills.roll_d20', return_value=1)
+skill = patch('characters.skills.roll_track_position', return_value=1)
 live = patch('characters.skills.roll_survival_dice', return_value=(6, 6, 6, 18))
 die = patch('characters.skills.roll_survival_dice', return_value=(1, 1, 1, 3))
 session = GMSession.objects.create(user=user, name='Revive E2E')

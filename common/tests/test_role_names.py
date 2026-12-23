@@ -88,7 +88,7 @@ MODEL_FACING: dict[str, frozenset[str]] = {
             "FALLBACK_WORLD_SECTION",
             "GM_ONLY_HEADING",
             "_DM_AIDE_OPENING",
-            "_DM_AIDE_REST",
+            "_dm_aide_rest",
             "_render_checks_fragment",
             "_render_game_master_origin_sentence",
             "_render_rule_literacy_example",

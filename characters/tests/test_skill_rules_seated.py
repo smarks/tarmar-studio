@@ -74,7 +74,7 @@ def play_one_year(track: str, faces: tuple[int, ...]) -> dict:
     """One year on ``track`` with the survival dice and the d20 pinned to 1."""
     with (
         patch("characters.skills.roll_survival_dice", return_value=faces),
-        patch("characters.skills.roll_d20", return_value=1),
+        patch("characters.skills.roll_track_position", return_value=1),
     ):
         return simulate_experience_years(
             years_requested=1,
@@ -114,7 +114,7 @@ class TracksTest(SeatedSkillRulesTestCase):
         self.assertEqual(smith["money_earned"], 30)
         self.assertEqual(smith["skills_gained"], {"tongs": 1})
         # The sailor's pay rides on the highest skill held.
-        with patch("characters.skills.roll_d20", return_value=1):
+        with patch("characters.skills.roll_track_position", return_value=1):
             sailor = simulate_experience_years(
                 years_requested=1,
                 years_completed=0,
@@ -130,7 +130,7 @@ class TracksTest(SeatedSkillRulesTestCase):
         # Tongs held at level 2 pay the smith 60, though Bellows is level 6.
         with (
             patch("characters.skills.roll_survival_dice", return_value=(10, 10, 20)),
-            patch("characters.skills.roll_d20", return_value=11),  # Bellows
+            patch("characters.skills.roll_track_position", return_value=11),  # Bellows
         ):
             smith = simulate_experience_years(
                 years_requested=1,

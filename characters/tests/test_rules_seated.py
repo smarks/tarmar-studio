@@ -630,7 +630,7 @@ class AttributeCeilingTest(SeatedRulesTestCase):
         with (
             patch("characters.skills._effective_attributes_at_age", side_effect=record),
             patch("characters.skills.roll_survival_dice", return_value=(6, 6, 5, 17)),
-            patch("characters.skills.roll_d20", return_value=10),
+            patch("characters.skills.roll_track_position", return_value=10),
         ):
             result = simulate_experience_years(
                 years_requested=3,

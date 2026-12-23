@@ -548,7 +548,7 @@ class SkillsFunctionsTest(TestCase):
         # to any skill's points, so highest_skill_level stays 0 all term.
         with (
             patch("characters.skills.roll_survival_dice", return_value=(6, 6, 6, 18)),
-            patch("characters.skills.roll_d20", return_value=10),
+            patch("characters.skills.roll_track_position", return_value=10),
         ):
             result = simulate_experience_years(
                 years_requested=4,
@@ -580,7 +580,7 @@ class SkillsFunctionsTest(TestCase):
         # points). Money should rise once the level does, within the term.
         with (
             patch("characters.skills.roll_survival_dice", return_value=(6, 6, 6, 18)),
-            patch("characters.skills.roll_d20", return_value=1),
+            patch("characters.skills.roll_track_position", return_value=1),
         ):
             result = simulate_experience_years(
                 years_requested=4,
@@ -610,7 +610,7 @@ class SkillsFunctionsTest(TestCase):
         # term-start snapshot is in play.
         with (
             patch("characters.skills.roll_survival_dice", return_value=(6, 6, 6, 18)),
-            patch("characters.skills.roll_d20", return_value=10),
+            patch("characters.skills.roll_track_position", return_value=10),
         ):
             result = simulate_experience_years(
                 years_requested=4,
@@ -641,7 +641,7 @@ class SkillsFunctionsTest(TestCase):
         # skill points move and the starting snapshot drives every year's pay.
         with (
             patch("characters.skills.roll_survival_dice", return_value=(6, 6, 6, 18)),
-            patch("characters.skills.roll_d20", return_value=10),
+            patch("characters.skills.roll_track_position", return_value=10),
         ):
             result = simulate_experience_years(
                 years_requested=4,
@@ -670,7 +670,7 @@ class SkillsFunctionsTest(TestCase):
         # maker skill point every year: 1, 2, 3, 4 -> levels 1, 1, 2, 2.
         with (
             patch("characters.skills.roll_survival_dice", return_value=(6, 6, 6, 18)),
-            patch("characters.skills.roll_d20", return_value=13),
+            patch("characters.skills.roll_track_position", return_value=13),
         ):
             result = simulate_experience_years(
                 years_requested=4,
@@ -711,7 +711,7 @@ class SurvivalModifierTest(BaseTestCase):
 
         with (
             patch("characters.skills.roll_survival_dice", return_value=(4, 4, 4, 12)),
-            patch("characters.skills.roll_d20", return_value=d20),
+            patch("characters.skills.roll_track_position", return_value=d20),
         ):
             return simulate_experience_years(
                 years_requested=years,
@@ -843,7 +843,7 @@ class SurvivalModifierTest(BaseTestCase):
 
         with (
             patch("characters.skills.roll_survival_dice", return_value=(4, 4, 4, 12)),
-            patch("characters.skills.roll_d20", return_value=10),
+            patch("characters.skills.roll_track_position", return_value=10),
         ):
             _, long_run = services.apply_experience_years(
                 long_run_character, "laborer", 4
@@ -1123,7 +1123,7 @@ class SkillsViewsTest(BaseTestCase):
         # and the two seeded skills keep their totals through the term.
         with (
             patch("characters.skills.roll_survival_dice", return_value=(6, 6, 6, 18)),
-            patch("characters.skills.roll_d20", return_value=10),
+            patch("characters.skills.roll_track_position", return_value=10),
         ):
             response = self.post_json(
                 f"/tarmar/characters/{self.character.pk}/add-years/",
