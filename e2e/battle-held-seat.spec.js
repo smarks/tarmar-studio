@@ -107,8 +107,13 @@ test('the holder renames their lobby seat; the maker may not, a Game Master may'
             combatant_id: held.combatant_id, name: holderName,
         });
         expect(renamed.status).toBe(200);
-        await holderPage.reload();
-        await expect(holderPage.locator('.lobby-seat.is-you')).toContainText(holderName);
+        // Each lobby polls and reloads itself when a seat changes, the
+        // rename too; a reload or a post of the test's own raced that one
+        // (#452), so wait for each page's own reload to show the name.
+        await expect(holderPage.locator('.lobby-seat.is-you'))
+            .toContainText(holderName, { timeout: 15000 });
+        await expect(makerPage.locator('.lobby-seat', { hasText: holderName }))
+            .toBeVisible({ timeout: 15000 });
 
         // #180: the maker is offered no rename on the held seat and is
         // refused when they post one anyway; their own fighter stays theirs.
@@ -123,8 +128,13 @@ test('the holder renames their lobby seat; the maker may not, a Game Master may'
             control_mode: 'automatic',
         });
         expect(controlled.status).toBe(403);
-        await makerPage.reload();
-        await expect(makerPage.locator('.lobby-seat', { hasText: holderName })).toBeVisible();
+        // Refused, so the seat is as it was: asked of the server, since the
+        // maker's page was drawn before the refused posts and no reload
+        // follows a refusal.
+        const afterRefusals = (await seatsFor(makerPage, battleId))
+            .find((seat) => seat.combatant_id === held.combatant_id);
+        expect(afterRefusals.display_name).toBe(holderName);
+        expect(afterRefusals.control_mode).toBe(held.control_mode);
 
         // A Game Master overrides.
         const gameMasterPage = await gameMasterContext.newPage();

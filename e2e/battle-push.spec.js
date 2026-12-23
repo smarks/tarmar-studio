@@ -805,11 +805,19 @@ test.describe('Pushing mana into a cast', () => {
         const listRow = await battleRowOnList(playerPage, battleName);
         await listRow.locator('a', { hasText: battleName }).first().click();
         const defender = await claimAWizard(playerPage, WIZARD_SEED);
-        // The caster: the Game Master's own wizard.
-        await adminPage.reload();
+        // The caster: the Game Master's own wizard. The Game Master's lobby
+        // polls and reloads itself once the defender's claim and ready land
+        // (battle.js initLobbyPage); a reload of the test's own raced that
+        // one and was aborted with net::ERR_ABORTED (#452), so wait for the
+        // page's own reload to show the defender ready.
+        await expect(adminPage.locator('.lobby-seat', { hasText: defender })
+            .locator('.lobby-ready-chip.is-ready')).toBeVisible({ timeout: 15000 });
         await claimAWizard(adminPage, CASTER_SEED);
         await adminPage.click('.battle-start-form button[type="submit"]');
         await expect(playerPage.locator('#battle-arena')).toBeVisible({ timeout: 15000 });
+        // And the Game Master's own start has landed on the battle, which
+        // reloads itself only on a rewind, before the test reloads it.
+        await expect(adminPage.locator('#battle-arena')).toBeVisible({ timeout: 15000 });
         if (defaultCanon) {
             pinTheTurns(battleId, COUNTER_TURNS_SEED);
         }

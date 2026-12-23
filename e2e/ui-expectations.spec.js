@@ -164,7 +164,10 @@ test.describe('Battles are reachable and manageable (#339)', () => {
 
         // Item 4: the DM is offered the release the services layer has
         // always allowed, and it asks first — the player loses their figure.
-        await adminPage.goto(battleUrl);
+        // The DM's lobby reloads itself on the claim; going to it again raced
+        // that reload (#452), so wait for the page's own.
+        await expect(adminPage.locator(`button:has-text(${JSON.stringify(battleWord('lobby', 'release_place'))})`))
+            .toBeVisible({ timeout: 15000 });
         await adminPage.click(`button:has-text(${JSON.stringify(battleWord('lobby', 'release_place'))})`);
         const question = adminPage.locator('.notice-confirm');
         await expect(question).toContainText('loses the figure they brought');
