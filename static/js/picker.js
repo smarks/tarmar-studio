@@ -60,13 +60,38 @@ if (typeof module !== 'undefined' && module.exports) {
      */
     const FAILED_ATTRIBUTE = 'data-picker-failed';
 
+    /** What a picker's search box holds, as the endpoint is asked for it. */
+    function typedQuery(input) {
+        return input ? input.value.trim() : '';
+    }
+
+    /**
+     * The search the rows on screen answer: the last one whose answer was
+     * painted, else the one the server drew the page for, which the search
+     * box was rendered holding.
+     *
+     * @param {HTMLElement} picker - The `[data-picker]` element.
+     * @returns {string}
+     */
+    function shownQuery(picker) {
+        if ('pickerShownQuery' in picker.dataset) return picker.dataset.pickerShownQuery;
+        const input = picker.querySelector(SEARCH_BOX);
+        return input ? (input.getAttribute('value') || '').trim() : '';
+    }
+
     /**
      * Bring the next page of a growing picker in after the rows it shows.
      *
      * The answer is the same body any page is: its rows go on the end of
      * the list, and its count line and its button (if a page is still to
-     * come) take the place of the ones showing. A search typed meanwhile
-     * wins: its answer replaces the list, and this one is dropped.
+     * come) take the place of the ones showing.
+     *
+     * More is more of the list on screen, so a search always wins over it,
+     * whichever started first. While a search is out, or typed and not yet
+     * sent, nothing more is asked for: the rows on screen are the old
+     * search's, and the next page of the new one does not belong under
+     * them. And a page that comes back after the box has changed is
+     * dropped, for the same reason the other way round.
      *
      * @param {HTMLElement} picker - The `[data-picker]` element.
      * @returns {Promise<void>}
@@ -74,9 +99,14 @@ if (typeof module !== 'undefined' && module.exports) {
     async function loadMore(picker) {
         const button = picker.querySelector(MORE_BUTTON);
         if (!button || picker.dataset.pickerGrowing === 'yes') return;
+        // A search is out: its answer is the list, and brings its own button.
+        if ('pickerAskedPage' in picker.dataset) return;
         const input = picker.querySelector(SEARCH_BOX);
+        const asked = typedQuery(input);
+        // Typed and not yet sent: the list on screen is not this query's.
+        if (asked !== shownQuery(picker)) return;
         const url = new URL(picker.dataset.pickerUrl, root.document.baseURI);
-        url.searchParams.set('q', input ? input.value.trim() : '');
+        url.searchParams.set('q', asked);
         url.searchParams.set('page', button.dataset.pickerMore);
         const ticket = String(Number(picker.dataset.pickerTicket || '0') + 1);
         picker.dataset.pickerTicket = ticket;
@@ -101,6 +131,9 @@ if (typeof module !== 'undefined' && module.exports) {
         if (!picker.isConnected) return;
         delete picker.dataset.pickerGrowing;
         if (picker.dataset.pickerTicket !== ticket) return;
+        // The box has changed since this page was asked for: it is a page
+        // of a search nobody is looking at any more.
+        if (typedQuery(input) !== asked) return;
         const body = picker.querySelector(PICKER_BODY);
         const rows = body.querySelector(ROWS);
         const answered = root.document.createElement('div');

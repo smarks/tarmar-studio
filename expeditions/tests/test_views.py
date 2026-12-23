@@ -758,6 +758,13 @@ class DashboardPageTest(ExpeditionTestCase):
             status("tarn"), said.addable_matching.format(count=1, query="tarn")
         )
         self.assertEqual(status("zzz"), said.addable_none.format(query="zzz"))
+        # Nothing typed and nobody left (the last was added in another tab):
+        # there is no search to say nothing matched.
+        Character.objects.filter(name__startswith="Recruit").update(is_deleted=True)
+        Character.objects.filter(name="Tarn").update(is_deleted=True)
+        self.assertEqual(status(""), said.nothing_to_add)
+        self.assertEqual(status("   "), said.nothing_to_add)
+        self.assertEqual(status("zzz"), said.addable_none.format(query="zzz"))
         self.assertEqual(status("<b>"), escape(said.addable_none.format(query="<b>")))
 
     def test_the_search_finds_by_character_name_or_by_player(self):

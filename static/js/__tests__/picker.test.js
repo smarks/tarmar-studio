@@ -447,19 +447,6 @@ describe('a picker that grows in place of paging (the dashboard\'s Add a charact
         expect(picker.querySelector('[data-picker-status]').textContent).toBe('5 to add');
     });
 
-    test('more of a search is more of that search', async () => {
-        const picker = buildGrowing();
-        const calls = answering(page([row(3, 'Brennan')], '3 matching', null));
-        loadPicker();
-        picker.querySelector('[data-picker-search]').value = ' bre ';
-
-        picker.querySelector('[data-picker-more]').click();
-        await settle();
-
-        expect(calls[0].searchParams.get('q')).toBe('bre');
-        expect(calls[0].searchParams.get('page')).toBe('2');
-    });
-
     test('the list scrolled to its end brings the next page, and scrolled short of it does not', async () => {
         const picker = buildGrowing();
         answering(page([row(3, 'Cade')], '5 to add', null));
@@ -520,6 +507,123 @@ describe('a picker that grows in place of paging (the dashboard\'s Add a charact
         await settle();
         expect(names(picker)).toEqual(['Wren']);
         expect(picker.querySelector('[data-picker-status]').textContent).toBe('1 matching');
+    });
+
+    test('a search out when more is asked for wins: more is not asked for, and the search lands', async () => {
+        const picker = buildGrowing();
+        let answerSearch;
+        global.fetch = jest.fn(() => new Promise((resolve) => { answerSearch = resolve; }));
+        const { SEARCH_DELAY_MS } = loadPicker();
+        const input = picker.querySelector('[data-picker-search]');
+        input.value = 'wren';
+        input.dispatchEvent(new Event('input'));
+        jest.advanceTimersByTime(SEARCH_DELAY_MS);
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+
+        // The search is out. The button is pressed, and the list is scrolled
+        // to its end: neither asks for a page.
+        picker.querySelector('[data-picker-more]').click();
+        const list = picker.querySelector('[data-picker-rows]');
+        Object.defineProperty(list, 'scrollHeight', { configurable: true, value: 400 });
+        Object.defineProperty(list, 'clientHeight', { configurable: true, value: 200 });
+        list.scrollTop = 200;
+        list.dispatchEvent(new Event('scroll'));
+        await settle();
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+
+        answerSearch({ ok: true, status: 200, text: () => Promise.resolve(page([row(9, 'Wren')], '1 matching', null)) });
+        await settle();
+        expect(names(picker)).toEqual(['Wren']);
+        expect(picker.querySelector('[data-picker-status]').textContent).toBe('1 matching');
+    });
+
+    test('the same search sent again by Enter is a search out all the same: more waits for it', async () => {
+        const picker = buildGrowing();
+        let answerSearch;
+        global.fetch = jest.fn(() => new Promise((resolve) => { answerSearch = resolve; }));
+        loadPicker();
+        const input = picker.querySelector('[data-picker-search]');
+        // Enter with the box unchanged: the list is asked for afresh.
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+
+        picker.querySelector('[data-picker-more]').click();
+        await settle();
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+
+        // Its answer is not dropped for a page nobody was given.
+        answerSearch({ ok: true, status: 200, text: () => Promise.resolve(page([row(7, 'Gwen')], '1 to add', null)) });
+        await settle();
+        expect(names(picker)).toEqual(['Gwen']);
+    });
+
+    test('more out when a letter is typed loses: its page is dropped before the search is even sent', async () => {
+        const picker = buildGrowing();
+        let answerMore;
+        const calls = [];
+        global.fetch = jest.fn((url) => {
+            calls.push(new URL(url));
+            if (calls.length === 1) return new Promise((resolve) => { answerMore = resolve; });
+            return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(page([row(9, 'Wren')], '1 matching', null)) });
+        });
+        const { SEARCH_DELAY_MS } = loadPicker();
+
+        picker.querySelector('[data-picker-more]').click();
+        expect(calls[0].searchParams.get('q')).toBe('');
+        // A letter, typed while the page is out; the search waits out its pause.
+        const input = picker.querySelector('[data-picker-search]');
+        input.value = 'w';
+        input.dispatchEvent(new Event('input'));
+        answerMore({ ok: true, status: 200, text: () => Promise.resolve(page([row(3, 'Cade')], '5 to add', 3)) });
+        await settle();
+        // The page of the old search is not put under what was typed.
+        expect(names(picker)).toEqual(['Aldwin', 'Brea']);
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+
+        jest.advanceTimersByTime(SEARCH_DELAY_MS);
+        await settle();
+        expect(calls[1].searchParams.get('q')).toBe('w');
+        expect(calls[1].searchParams.get('page')).toBe('1');
+        expect(names(picker)).toEqual(['Wren']);
+    });
+
+    test('typed and not yet sent, more is not asked for: the rows on screen are the old search\'s', async () => {
+        const picker = buildGrowing();
+        answering(page([row(9, 'Wren')], '1 matching', 2), page([row(10, 'Wrenna')], '2 matching', null));
+        const { SEARCH_DELAY_MS } = loadPicker();
+        const input = picker.querySelector('[data-picker-search]');
+        input.value = 'wren';
+        input.dispatchEvent(new Event('input'));
+
+        picker.querySelector('[data-picker-more]').click();
+        await settle();
+        expect(global.fetch).not.toHaveBeenCalled();
+
+        // Sent and answered, the list is the search's, and more is more of it.
+        jest.advanceTimersByTime(SEARCH_DELAY_MS);
+        await settle();
+        expect(names(picker)).toEqual(['Wren']);
+        picker.querySelector('[data-picker-more]').click();
+        await settle();
+        expect(global.fetch).toHaveBeenCalledTimes(2);
+        expect(names(picker)).toEqual(['Wren', 'Wrenna']);
+    });
+
+    test('a page drawn for a search already typed offers more of that search', async () => {
+        const picker = buildGrowing();
+        const input = picker.querySelector('[data-picker-search]');
+        // As the server renders a page for ?q=bre: the box holds it.
+        input.setAttribute('value', 'bre');
+        input.value = 'bre';
+        const calls = answering(page([row(3, 'Brennan')], '3 matching', null));
+        loadPicker();
+
+        picker.querySelector('[data-picker-more]').click();
+        await settle();
+
+        expect(calls[0].searchParams.get('q')).toBe('bre');
+        expect(calls[0].searchParams.get('page')).toBe('2');
+        expect(names(picker)).toEqual(['Aldwin', 'Brea', 'Brennan']);
     });
 
     test('more that does not reach the server says so, and can be asked for again', async () => {
