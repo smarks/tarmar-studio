@@ -391,3 +391,14 @@ def test_the_wall_is_reapplied_every_minute_and_a_tight_loop_stops():
     (burst,) = unit_lines("StartLimitBurst")
     (interval,) = unit_lines("StartLimitIntervalSec")
     assert int(burst) >= 10 and int(interval) >= 60
+
+
+def test_ci_installs_the_npm_packages_before_any_pytest_step():
+    """scripts/test_playwright_config.py loads playwright.config.js, which needs
+    the Playwright package, and skips where it is missing, as on the deploy
+    host. CI installing it first is what keeps that skip from ever happening
+    there."""
+    install_index, _install = ci_test_job_step("Install npm dependencies")
+    for pytest_step in ("Pytest", "Pytest on Postgres"):
+        pytest_index, _step = ci_test_job_step(pytest_step)
+        assert install_index < pytest_index, pytest_step
