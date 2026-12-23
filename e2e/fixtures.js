@@ -216,10 +216,14 @@ for fresh in User.objects.filter(username__in=json.loads(${JSON.stringify(JSON.s
 user = User.objects.get(username=${JSON.stringify(account.username)})
 seeded = []
 for payload in json.loads(${JSON.stringify(JSON.stringify(payloads))}):
-    imported = validate_import_payload(payload)
-    created = services.create_character(user, imported.name, imported.fields)
-    character = Character.objects.get(pk=created.pk)
-    seeded.append({"id": character.pk, "value": ${readFrom}})
+    # The shell's traceback names only "<string>"; say whose seed failed.
+    try:
+        imported = validate_import_payload(payload)
+        created = services.create_character(user, imported.name, imported.fields)
+        character = Character.objects.get(pk=created.pk)
+        seeded.append({"id": character.pk, "value": ${readFrom}})
+    except Exception as error:
+        raise RuntimeError(f"seeding {payload['data'].get('name')!r} failed") from error
 print("CHARACTERS " + json.dumps(seeded))
 `, 'CHARACTERS').map(({ id, value }) => ({ characterId: id, value }));
 }

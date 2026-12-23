@@ -12,7 +12,7 @@
  */
 
 const {
-    test, expect, loginAs, logout, createNamedCharacter, seedCharacterFromExport, TEST_USER, TEST_ADMIN,
+    test, expect, loginAs, logout, createNamedCharacter, seedCharacterFromExport, seedCharactersFromExport, TEST_USER, TEST_ADMIN,
     untilAnswered,
     POSTS,
 } = require('./fixtures');
@@ -251,14 +251,51 @@ test.describe('Prior-experience workbench', () => {
         },
     };
 
+    /** The aging table's last tabulated stage. */
+    function lastTabulatedStage(aging) {
+        return aging.stages[aging.stages.length - 1].stage;
+    }
+
+    /** The age at which ``stage`` of the aging table begins. */
+    function ageAtStage(aging, stage) {
+        return aging.starting_age + aging.years_per_stage * stage;
+    }
+
+    // Each test's own WORKBENCH_CHARACTER, by the test's key, seeded here in
+    // one shell with the loaded rules read in another, outside any test's
+    // time budget: a shell's boot is a second on a quiet machine and five to
+    // nine under load, and a test that seeded its own (two, in the canon's
+    // aging test) spent its 30 s on them (issue #462). Seeded rather than
+    // imported: a player's import keeps no attributes, years or skills
+    // (#744), and the workbench needs them.
+    let workbench;
+    test.beforeAll(() => {
+        const { aging } = loadedSkillRules();
+        const seeds = {
+            preview: WORKBENCH_CHARACTER,
+            noConfirmation: WORKBENCH_CHARACTER,
+            topOfHistory: WORKBENCH_CHARACTER,
+            recentChanges: WORKBENCH_CHARACTER,
+            reload: WORKBENCH_CHARACTER,
+            canonTracks: WORKBENCH_CHARACTER,
+            // At the aging table's last stage, for the canon's aging test.
+            canonPastTheTable: {
+                ...WORKBENCH_CHARACTER,
+                data: { ...WORKBENCH_CHARACTER.data, age: ageAtStage(aging, lastTabulatedStage(aging)) },
+            },
+            canonYear: WORKBENCH_CHARACTER,
+        };
+        const ids = seedCharactersFromExport(TEST_USER, Object.values(seeds));
+        workbench = Object.fromEntries(Object.keys(seeds).map((key, index) => [key, ids[index]]));
+    });
+
     /**
-     * Give the player WORKBENCH_CHARACTER and land on its edit page. Seeded
-     * rather than imported: a player's import keeps no attributes, years or
-     * skills (#744), and the workbench needs them.
+     * Land on the edit page of the test's own workbench character.
      * @param {import('@playwright/test').Page} page
+     * @param {string} key - the test's key in ``workbench``
      */
-    async function importWorkbenchCharacter(page) {
-        await seedCharacterFromExport(page, TEST_USER, WORKBENCH_CHARACTER);
+    async function openWorkbench(page, key) {
+        await page.goto(`/tarmar/characters/${workbench[key]}/`);
     }
 
     // The dice a surviving Laborer year rolls under SURVIVING_YEAR_SEED (issue
@@ -292,7 +329,7 @@ test.describe('Prior-experience workbench', () => {
 
     test('the preview and the button follow the year count, before any roll', async ({ page }) => {
         await loginAs(page, TEST_USER);
-        await importWorkbenchCharacter(page);
+        await openWorkbench(page, 'preview');
 
         // One year is the default and the first-class case (issue #221).
         await expect(page.locator('#workbench-eyebrow')).toHaveText('NEXT — YEAR 1');
@@ -324,7 +361,7 @@ test.describe('Prior-experience workbench', () => {
 
     test('rolling a year posts straight from the workbench, with no confirmation step', async ({ page }) => {
         await loginAs(page, TEST_USER);
-        await importWorkbenchCharacter(page);
+        await openWorkbench(page, 'noConfirmation');
 
         const rollButton = page.locator('#roll-years-btn');
         // No confirm dialog appears; the click alone advances the workbench.
@@ -337,7 +374,7 @@ test.describe('Prior-experience workbench', () => {
 
     test('the rolled year appears at the top of the history, open and expanded', async ({ page }) => {
         await loginAs(page, TEST_USER);
-        await importWorkbenchCharacter(page);
+        await openWorkbench(page, 'topOfHistory');
 
         await rollOneYearSurviving(page);
 
@@ -351,7 +388,7 @@ test.describe('Prior-experience workbench', () => {
 
     test('a rolled year is written to Recent Changes by the one mutation path (#571)', async ({ page }) => {
         await loginAs(page, TEST_USER);
-        await importWorkbenchCharacter(page);
+        await openWorkbench(page, 'recentChanges');
 
         await rollOneYearSurviving(page);
         await page.reload();
@@ -365,7 +402,7 @@ test.describe('Prior-experience workbench', () => {
 
     test('a reload shows the identical workbench and history state', async ({ page }) => {
         await loginAs(page, TEST_USER);
-        await importWorkbenchCharacter(page);
+        await openWorkbench(page, 'reload');
 
         await rollOneYearSurviving(page);
 
@@ -393,7 +430,7 @@ test.describe('Prior-experience workbench', () => {
         test('the tracks, the survival line and the aging preview are the canon\'s', async ({ page }) => {
             const rules = loadedSkillRules();
             await loginAs(page, TEST_USER);
-            await importWorkbenchCharacter(page);
+            await openWorkbench(page, 'canonTracks');
 
             // The random choice first, then every loaded track in its label.
             const offered = await page.locator('#track-select option').evaluateAll(
@@ -414,7 +451,7 @@ test.describe('Prior-experience workbench', () => {
             // The next hit at a tabulated stage, its penalties in the table's order.
             const { aging } = rules;
             const tabulated = aging.stages.map((row) => row.stage);
-            const lastStage = tabulated[tabulated.length - 1];
+            const lastStage = lastTabulatedStage(aging);
             expect(
                 lastStage + 1 <= aging.preview_horizon_stage,
                 'the preview horizon must lie past the aging table'
@@ -425,14 +462,10 @@ test.describe('Prior-experience workbench', () => {
             await expect(page.locator('#workbench-aging-preview')).toHaveText(firstChange.text);
 
             // At the table's last stage, the next hit is escalated past it.
-            const lastAge = aging.starting_age + aging.years_per_stage * lastStage;
-            const escalated = nextAgingChange(aging, lastAge);
+            const escalated = nextAgingChange(aging, ageAtStage(aging, lastStage));
             expect(escalated, 'no aging change past the table').not.toBeNull();
             expect(escalated.stage, 'the change must be past the table').toBeGreaterThan(lastStage);
-            await seedCharacterFromExport(page, TEST_USER, {
-                ...WORKBENCH_CHARACTER,
-                data: { ...WORKBENCH_CHARACTER.data, age: lastAge },
-            });
+            await openWorkbench(page, 'canonPastTheTable');
             await expect(page.locator('#workbench-aging-preview')).toHaveText(escalated.text);
         });
 
@@ -440,7 +473,7 @@ test.describe('Prior-experience workbench', () => {
             const rules = loadedSkillRules();
             const track = safestTrack(rules);
             await loginAs(page, TEST_USER);
-            await importWorkbenchCharacter(page);
+            await openWorkbench(page, 'canonYear');
 
             await pinDice(page, '**/add-years/', SURVIVING_YEAR_SEED);
             await page.locator('#track-select').selectOption(track.key);

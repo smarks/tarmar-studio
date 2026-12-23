@@ -36,7 +36,7 @@
 
 const {
     test, expect, loginAs, TEST_USER, TEST_ADMIN, createBattleViaSetup, postAsGameMaster,
-    postAllAsGameMaster, characterIdFromUrl, seedCharacterFromExport, seedCharactersFromExport,
+    postAllAsGameMaster, characterIdFromUrl, seedCharactersFromExport, seedCharactersFromExportAndRead,
     submitPassphrase,
     untilAnswered, untilLoadedAfter,
     POSTS,
@@ -149,8 +149,46 @@ function mechanicsCharacter(name) {
     };
 }
 
-async function importCharacter(page, name) {
-    await seedCharacterFromExport(page, TEST_USER, mechanicsCharacter(name));
+/**
+ * Seed a mechanicsCharacter for ``account`` for each of ``seeds``, in one
+ * Django shell, and return each one's id and name by its key. A spec's
+ * ``beforeAll`` calls it, so no test boots Django to seed its own character
+ * inside its time budget: a shell's boot is a second on a quiet machine and
+ * five to nine under load, and a test that seeded its own spent its 30 s on
+ * it (issue #462). Each test has a character of its own, which no other test
+ * reads or changes.
+ * @param {{username: string}} account
+ * @param {Object<string, {prefix: string, prepare?: string}>} seeds - by key:
+ *     the name's prefix (``uniqueName``), and Python statements run on the
+ *     stored ``character`` in the same shell, for a state no export carries
+ * @returns {Object<string, {characterId: number, name: string}>}
+ */
+function seedMechanicsCharacters(account, seeds) {
+    const entries = Object.entries(seeds).map(([key, seed]) => [key, { ...seed, name: uniqueName(seed.prefix) }]);
+    const prepared = entries.filter(([, seed]) => seed.prepare);
+    const prelude = prepared.map(([, seed], index) => `
+def prepare_${index}(character):
+${seed.prepare.trim().split('\n').map((line) => `    ${line}`).join('\n')}
+`).join('') + `
+PREPARE = {${prepared.map(([, seed], index) => `${JSON.stringify(seed.name)}: prepare_${index}`).join(', ')}}
+`;
+    const seeded = seedCharactersFromExportAndRead(
+        account,
+        entries.map(([, seed]) => mechanicsCharacter(seed.name)),
+        { prelude, readFrom: 'PREPARE[character.name](character) if character.name in PREPARE else None' },
+    );
+    return Object.fromEntries(entries.map(([key, seed], index) => [
+        key, { characterId: seeded[index].characterId, name: seed.name },
+    ]));
+}
+
+/**
+ * Land on the edit page of character ``characterId``.
+ * @param {import('@playwright/test').Page} page
+ * @param {number} characterId
+ */
+async function openCharacter(page, characterId) {
+    await page.goto(`/tarmar/characters/${characterId}/`);
 }
 
 /**
@@ -242,9 +280,45 @@ async function setPurse(page, browser, target) {
 }
 
 test.describe('Sheet mechanics', () => {
+    // Each test's own character, by the test's key: the player's in one
+    // shell, the Game Master's in another, outside any test's time budget
+    // (issue #462). #208 seeds its two in its own test, since the same shell
+    // closes the accounts' rate windows just before it posts.
+    let own;
+    test.beforeAll(() => {
+        own = {
+            ...seedMechanicsCharacters(TEST_USER, {
+                tier: { prefix: 'Tier' },
+                sneak: { prefix: 'Sneak' },
+                // A log already at the server's cap
+                // (characters.models.MAX_DICE_LOG_LINES).
+                longlog: {
+                    prefix: 'Longlog',
+                    prepare: `
+from characters.models import MAX_DICE_LOG_LINES
+character.dice_log = chr(10).join(["earlier roll"] * MAX_DICE_LOG_LINES)
+character.save(update_fields=["dice_log"])`,
+                },
+                buyer: { prefix: 'Buyer' },
+                ownCaster: { prefix: 'Own Caster' },
+                storyCaster: { prefix: 'Story Caster' },
+                ladderClimber: { prefix: 'Ladder Climber' },
+            }),
+            ...seedMechanicsCharacters(TEST_ADMIN, {
+                natural: { prefix: 'Natural' },
+                // Not known to read: a literacy roll over INT, with the skill.
+                unread: {
+                    prefix: 'Unread',
+                    prepare: `
+Character.objects.filter(pk=character.pk).update(intelligence=10, skills={'literacy': 3}, literacy_roll=18, literacy_rolled=True)`,
+                },
+            }),
+        };
+    });
+
     test('#753: the Weapon skill is tied once and priced by the record', async ({ page }) => {
         await loginAs(page, TEST_USER);
-        await importCharacter(page, uniqueName('Tier'));
+        await openCharacter(page, own.tier.characterId);
 
         await expect(page.locator('#attack-skill')).toHaveCount(0);
         await untilAnswered(page, POSTS.attack, () => page.locator('#attack-resolve-btn').click());
@@ -266,7 +340,7 @@ test.describe('Sheet mechanics', () => {
 
     test('#756: a skill check rolls on the server and is kept in the history', async ({ page }) => {
         await loginAs(page, TEST_USER);
-        await importCharacter(page, uniqueName('Sneak'));
+        await openCharacter(page, own.sneak.characterId);
 
         await page.locator('#skill-check-skill').selectOption('stealth');
         // The difficulty is the Game Master's to set; a player is not offered
@@ -295,16 +369,9 @@ test.describe('Sheet mechanics', () => {
 
     test('#157: a check that trims a full dice log says earlier rolls were dropped', async ({ page }) => {
         await loginAs(page, TEST_USER);
-        await importCharacter(page, uniqueName('Longlog'));
-        const characterId = characterIdFromUrl(page);
-        // A log already at the server's cap (characters.models.MAX_DICE_LOG_LINES).
-        runDjangoShell(
-            'from characters.models import Character, MAX_DICE_LOG_LINES; '
-            + `character = Character.objects.get(pk=${characterId}); `
-            + 'character.dice_log = chr(10).join(["earlier roll"] * MAX_DICE_LOG_LINES); '
-            + 'character.save(update_fields=["dice_log"])'
-        );
-        await page.reload();
+        // Seeded with a log already at the server's cap.
+        const { characterId } = own.longlog;
+        await openCharacter(page, characterId);
         const dropped = page.locator('#dice-log-dropped');
         await expect(page.locator('#dice-log')).toBeVisible();
         await expect(dropped).toBeHidden();
@@ -344,7 +411,7 @@ test.describe('Sheet mechanics', () => {
             // whose pinned dice make the natural.
             const [skill] = check.governed_skills;
             await loginAs(page, TEST_ADMIN);
-            await seedCharacterFromExport(page, TEST_ADMIN, mechanicsCharacter(uniqueName('Natural')));
+            await openCharacter(page, own.natural.characterId);
 
             await pinDice(page, '**/skill-check/', check.natural_success_seed);
             await page.locator('#skill-check-skill').selectOption(skill);
@@ -381,15 +448,8 @@ test.describe('Sheet mechanics', () => {
             // The note is the server's configured words, sent with the check's
             // answer; the sheet's script holds no copy of them.
             await loginAs(page, TEST_ADMIN);
-            const characterId = await seedCharacterFromExport(
-                page, TEST_ADMIN, mechanicsCharacter(uniqueName('Unread'))
-            );
-            runDjangoShell(
-                'from characters.models import Character; '
-                + `Character.objects.filter(pk=${characterId}).update(intelligence=10, `
-                + "skills={'literacy': 3}, literacy_roll=18, literacy_rolled=True)"
-            );
-            await page.reload();
+            // Seeded not known to read (INT 10, a literacy roll of 18).
+            await openCharacter(page, own.unread.characterId);
             await page.locator('#skill-check-skill').selectOption('literacy');
             await untilAnswered(page, POSTS.skillCheck, () => page.locator('#skill-check-btn').click());
             const result = page.locator('#skill-check-result');
@@ -423,7 +483,7 @@ test.describe('Sheet mechanics', () => {
             const leftOver = Math.round(mail * 10) / 100;
             const purse = sword + mail + leftOver;
             await loginAs(page, TEST_USER);
-            await importCharacter(page, uniqueName('Buyer'));
+            await openCharacter(page, own.buyer.characterId);
             await setPurse(page, browser, purse);
 
             await page.locator('#equipment-category').selectOption('weapons');
@@ -464,9 +524,9 @@ test.describe('Sheet mechanics', () => {
         });
 
         test('#774/#755/#18: a spell of the rolled school is learned, on the sheet and seated in battle', async ({ page, browser }) => {
-            const name = uniqueName('Own Caster');
+            const { name, characterId } = own.ownCaster;
             await loginAs(page, TEST_USER);
-            await importCharacter(page, name);
+            await openCharacter(page, characterId);
 
             // The player cannot grant mana; a Game Master can.
             await expect(page.locator('#mana-pool')).toHaveText('0');
@@ -524,10 +584,9 @@ test.describe('Sheet mechanics', () => {
         });
 
         test('#18: a spell is cast in the story from the sheet, by a player and a Game Master', async ({ page, browser }) => {
-            const name = uniqueName('Story Caster');
+            const { characterId } = own.storyCaster;
             await loginAs(page, TEST_USER);
-            await importCharacter(page, name);
-            const characterId = characterIdFromUrl(page);
+            await openCharacter(page, characterId);
             const spells = catalog.filter((spell) => !spell.neverCast);
             expect(spells.length).toBeLessThan(catalog.length);
             // A spell that need not hit for the player, one off the record for the
@@ -624,10 +683,9 @@ test.describe('Sheet mechanics', () => {
                 !climbs,
                 "the loaded canon's school table names no Elemental school, so no player learns its spells"
             );
-            const name = uniqueName('Ladder Climber');
+            const { characterId } = own.ladderClimber;
             await loginAs(page, TEST_USER);
-            await importCharacter(page, name);
-            const characterId = characterIdFromUrl(page);
+            await openCharacter(page, characterId);
             if (ladder.schoolTable) {
                 // A Game Master sets the school, as the roll-and-choose test walks
                 // a player through it; the ladder is what this test is about.

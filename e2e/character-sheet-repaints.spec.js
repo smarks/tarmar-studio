@@ -17,7 +17,7 @@ const {
     POSTS,
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
-const { readDjangoJson } = require('./django');
+const { readDjangoShellParts, taggedJson } = require('./django');
 const { refusal } = require('./refusals');
 const { pinDice } = require('./dice');
 const {
@@ -43,7 +43,9 @@ const { markThePage, stillTheSamePage } = require('./page-mark');
  * @returns {Object<string, {characterId: number, sheet: object|null}>} by key
  */
 function seedCharacters(seeds) {
-    const script = Object.entries(seeds).map(([key, seed]) => `
+    const parts = Object.entries(seeds).map(([key, seed]) => ({
+        label: `the ${key} seed`,
+        script: `
 values = dict(CHARACTER_DEFAULTS, name=${JSON.stringify(seed.name)})
 values.update(dict(${seed.fields}))
 character = Character.objects.create(user=user, **values)
@@ -52,9 +54,12 @@ character = Character.objects.get(pk=character.pk)
 seeded[${JSON.stringify(key)}] = {
     "characterId": character.pk,
     "sheet": ${seed.sheet ? SHEET_VALUES_OF_CHARACTER : 'None'},
-}
-`).join('');
-    return readDjangoJson(`
+}`,
+    }));
+    const output = readDjangoShellParts([
+        {
+            label: 'the seeding\'s setup',
+            script: `
 import json
 from django.contrib.auth import get_user_model
 from characters.models import Character
@@ -63,10 +68,12 @@ from gm.models import GMSession
 ${SHEET_VALUES_IMPORT}
 users = get_user_model().objects
 user = users.get(username=${JSON.stringify(TEST_USER.username)})
-seeded = {}
-${script}
-print("SEEDED " + json.dumps(seeded))
-`, 'SEEDED');
+seeded = {}`,
+        },
+        ...parts,
+        { label: 'the seeding\'s report', script: 'print("SEEDED " + json.dumps(seeded))' },
+    ]);
+    return taggedJson(output, 'SEEDED');
 }
 
 /**
