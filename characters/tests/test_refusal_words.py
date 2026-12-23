@@ -33,6 +33,7 @@ from characters.views.characters import skill_check_options_context
 from characters.views.mechanics import GAME_MASTER_CALL_NOTE
 from common.test_helpers import BaseTestCase, create_character
 from common.tests.refusal_scan import (
+    docstrings,
     fixed_words,
     literal_refusals,
     literal_returns,
@@ -57,23 +58,6 @@ PHRASE_PAGES = (
     "characters/templates/characters/_skill_check_options.html",
     "static/js/mechanics.js",
 )
-
-
-def _docstrings(tree: ast.Module) -> set[ast.AST]:
-    """The docstring constants of a module and its classes and functions."""
-    found: set[ast.AST] = set()
-    for node in ast.walk(tree):
-        if isinstance(
-            node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
-        ):
-            body = node.body
-            if (
-                body
-                and isinstance(body[0], ast.Expr)
-                and isinstance(body[0].value, ast.Constant)
-            ):
-                found.add(body[0].value)
-    return found
 
 
 class ShippedRefusalWordsTest(SimpleTestCase):
@@ -179,14 +163,14 @@ class NothingWrittenInCodeTest(SimpleTestCase):
     def test_the_phrase_is_written_nowhere_but_the_configuration(self):
         for name in PHRASE_SOURCES:
             tree = ast.parse((ROOT / name).read_text(encoding="utf-8"))
-            docstrings = _docstrings(tree)
+            skipped = docstrings(tree)
             written = [
                 node.lineno
                 for node in ast.walk(tree)
                 if isinstance(node, ast.Constant)
                 and isinstance(node.value, str)
                 and PHRASE in node.value
-                and node not in docstrings
+                and node not in skipped
             ]
             with self.subTest(source=name):
                 self.assertEqual(written, [])

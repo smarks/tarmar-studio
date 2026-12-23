@@ -13,13 +13,13 @@ it. The cast's own lines are tested beside the cast, in ``test_story_cast.py``.
 """
 
 import ast
-import importlib
-import importlib.util
 import json
 import re
 import tempfile
+from collections.abc import Iterable
 from dataclasses import fields
 from pathlib import Path
+from typing import get_type_hints
 
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured, ValidationError
@@ -43,6 +43,7 @@ from characters.models import (
     validate_spells,
 )
 from characters.refusal_words import (
+    CharactersRefusalWords,
     MagicWords,
     SkillChecksWords,
     load_refusal_words,
@@ -60,7 +61,12 @@ from characters.skill_checks import (
 from characters.skills import MAX_SKILL_POINTS, format_skill_level
 from characters.tests.fixed_refusals import with_fixed_refusals
 from common.test_helpers import BaseTestCase, create_character
-from common.tests.refusal_scan import literal_words
+from common.tests.refusal_scan import (
+    imported_words,
+    literal_words,
+    misplaced_joiners,
+    writers,
+)
 
 ROOT = Path(settings.BASE_DIR)
 
@@ -72,113 +78,305 @@ USUAL_ROLL = 23
 RARER_ROLL = 90
 RARER_SCHOOLS = "Passage, Control, Sky"
 
-#: What ``characters/magic.py`` may import as a string from another project
-#: module: the casting roll's dice, a rule of the canon in dice notation, not a
-#: sentence. Any other imported string is wording kept outside the configuration.
-IMPORTED_STRUCTURE = frozenset({"CASTING_DICE"})
+#: What ``characters/magic.py`` may import as words from another project
+#: module: the casting roll's dice, a rule of the canon in dice notation, and
+#: the record's attribute fields with their short names, which the sheet and
+#: the rules key on. None is a sentence. Any other imported string, or
+#: container of strings, is wording kept outside the configuration.
+IMPORTED_STRUCTURE = frozenset({"CASTING_DICE", "CORE_ATTRIBUTE_FIELDS"})
+
+#: The joiners ``characters/help_text.py`` writes between its configured
+#: sentences, by function: a space, or a semicolon between the items of a list.
+#: A joiner added, in a listed function or another, fails the scan, and so
+#: does one taken away until this is lowered (tarmar-studio #261).
+HELP_TEXT_WRITE = {
+    "_attribute_help": (" ", " "),
+    "_checks_help": (" ",),
+    "_fatigue_part": (" ", " "),
+    "_free_skill_points_help": (" ",),
+    "_location_help": (" ",),
+    "_movement_help": ("; ",),
+    "_origin_grants": (" ", " ", "; "),
+    "_wealth_level_help": (" ",),
+}
 
 #: The strings with a letter that ``characters/magic.py`` may still write: the
 #: aim's dice, a rule of the engine in dice notation, and the name of the
 #: attribute whose absence ``attribute_not_recorded`` words.
 MAGIC_STRUCTURE = frozenset({"3d6", "dexterity"})
 
-#: The functions of ``characters/models.py`` and ``characters/skill_checks.py``
-#: that still write words of their own, none of them about a school, a spell or
-#: mana: the other record validators and properties, the sheet's lines and the
-#: skill check's refusals, left for the wider sweeps (tarmar-studio #162,
-#: #246). Code outside any function (the model's fields and their choices, the
-#: constants of the file) is not read. A function not listed here that writes a
-#: word fails the scan, and a listed one that no longer writes any fails it too,
-#: so the list can only shrink.
-MODELS_STILL_WRITING = frozenset(
+#: The record's own methods that take field names or keys as their positional
+#: arguments, so a name handed to one is a key, not words (#261).
+MODELS_KEY_READERS = frozenset(
     {
+        "_any_missing",
         "_carried_indices",
-        "_catalog_entry",
-        "_get_item_weight",
-        "_board_dexterity_with",
         "_held_index",
-        "_is_two_handed",
-        "_shield_carried_index",
+        "_sum_armor_field",
         "_sum_armor_field_with",
-        "apply_experience_run",
-        "armor_dex_penalty",
-        "armor_stops",
-        "background_summary",
-        "board_can_seat_weapon",
-        "board_protection",
-        "character_field_options",
-        "character_int_field_maximum",
-        "character_int_field_minimum",
-        "characters_visible_to",
-        "clean_field_value",
-        "encumbrance_badge_classes",
-        "equipment_rows",
-        "experience_years",
-        "fatal_survival_check",
-        "fatigue",
-        "from_stored",
-        "literacy_result",
-        "maker_skill_level",
-        "mana_owed_text",
-        "mana_pool_text",
-        "mental",
-        "pack_weight",
-        "physical",
-        "playable",
-        "pools",
-        "pools_text",
-        "save",
-        "shield_idle_reason",
-        "state",
-        "status",
-        "status_css_class",
-        "total_equipment_weight",
-        "validate_attribute_maximum",
-        "validate_combat_log_size",
-        "validate_equipment_size",
-        "validate_experience_log_size",
-        "validate_fatigue_roll",
-        "validate_history_size",
-        "validate_literacy_roll",
-        "validate_skills_size",
-        "validate_starting_age",
-        "weapon_critical_mod",
-        "weapon_damage_mod",
-        "weapon_in_hand_index",
-        "weapon_to_hit_mod",
-    }
-)
-SKILL_CHECKS_STILL_WRITING = frozenset(
-    {
-        "attribute_check",
-        "effective_score",
-        "line",
-        "literacy_unsettled_reason",
-        "skill_check",
+        "_sum_weapon_mod",
     }
 )
 
+#: The identifier-shaped strings ``characters/models.py`` writes where no key
+#: stands that are still structure: the table's name in the database, an
+#: index's name, and the encumbrance badge's class while the level is unknown.
+MODELS_STRUCTURE = frozenset(
+    {"accounts_character", "char_deleted_created_idx", "unknown"}
+)
 
-def _docstrings(tree: ast.AST) -> set[ast.AST]:
-    """The docstring constants of a module and its classes and functions."""
-    found: set[ast.AST] = set()
-    for node in ast.walk(tree):
-        if isinstance(
-            node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
-        ):
-            first = node.body[0] if node.body else None
-            if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant):
-                found.add(first.value)
-    return found
+#: The skill a literacy check is recorded under, a key of the record.
+SKILL_CHECKS_STRUCTURE = frozenset({"literacy"})
+
+#: The suffixes of the help keys ``characters/help_text.py`` reads entries by.
+HELP_TEXT_STRUCTURE = frozenset({"_governs", "_help"})
+
+#: The words, and joiners where ``_joins_where_it_may`` allows none, each
+#: place of ``characters/models.py`` and ``characters/skill_checks.py`` still
+#: writes, by its qualified name (#261): the other record validators and
+#: properties, the model's fields and choices, the sheet's lines and the skill
+#: check's refusals and outcomes, left for the wider sweeps (tarmar-studio
+#: #162, #246, #441), none of them about a school, a spell or mana. A string
+#: shaped like a name counts as words unless it stands where a key stands
+#: (``common.tests.refusal_scan``), so a state the sheet prints ("unhurt") is
+#: counted; a few counted here are structure of other shapes (``Meta``'s
+#: ordering and index, ``user``'s model path, ``_DEMON_DIE_CHAIN``'s pattern).
+#: Any word added, in a listed place or a new one, fails the scan, and so does
+#: any taken away until the record is lowered.
+MODELS_WRITE = {
+    "CHARACTER_CHOICE_FIELDS": ("No", "Yes"),
+    "Character.Meta.indexes": ("-created_at",),
+    "Character.Meta.ordering": ("-created_at",),
+    "Character.PEOPLES": ("Human", "Human", "Kanu", "Kanu"),
+    "Character.SHIELD_BESIDE_TWO_HANDED": (
+        "Not in use: the weapon in hand takes both hands, so no shield counts",
+    ),
+    "Character.__str__": (" (", ")"),
+    "Character.apply_experience_run": (
+        "+1 ",
+        "skill point",
+        "spell point",
+        "Failed survival check as a ",
+        "_",
+        " ",
+        " at age ",
+    ),
+    "Character.background_summary": (
+        "Consult ",
+        " for starting coin",
+        " starting coin",
+        " (",
+        "'s figure)",
+        "origin ",
+        " (",
+        ", the ",
+        "'s ruling)",
+        "provenance ",
+        " (",
+        ")",
+        "wealth ",
+        ", ",
+        "; ",
+        " (not rolled)",
+    ),
+    "Character.clean_field_value": (
+        "Name cannot be empty",
+        "Name",
+        "Name may contain letters, numbers, spaces, hyphens, underscores, periods, and apostrophes only",
+        "1",
+        "0",
+        " must be yes or no",
+        " must be one of: ",
+        " must be die faces 1 to 6, joined by dots for a chain of 1s and 6s: 4, or 6.6.2",
+        "Value is required",
+        "Invalid number",
+        "Value must be positive",
+        "Value must be ",
+        " or more",
+        "Value must be ",
+        " or fewer",
+    ),
+    "Character.encumbrance_badge_classes": ("load-", " load-heaviest"),
+    "Character.is_dragonborn": ("No", "Yes"),
+    "Character.literacy_result": (
+        "Literate",
+        "Illiterate",
+        " (",
+        "'s ruling)",
+        "Roll cleared; the ",
+        " decides",
+        "Not rolled",
+        "Rolled ",
+        " − ",
+        "Literate (rolled ",
+        " ≤ ",
+        ")",
+        "Illiterate (rolled ",
+        " > ",
+        ")",
+    ),
+    "Character.literacy_summary": (", ",),
+    "Character.maker_skill_level": ("maker skill",),
+    "Character.movement_restriction_label": (" (", ")"),
+    "Character.people": ("Human", "Human"),
+    "Character.pools": (" is not complete: ",),
+    "Character.status": (
+        "Deleted & Deceased",
+        "Deleted",
+        "Deceased",
+        "Incomplete",
+        "Played",
+        "Ready",
+    ),
+    "Character.status_css_class": (
+        "status-deleted",
+        "status-dead",
+        "incomplete-mark",
+        "status-played",
+        "status-ready",
+    ),
+    "Character.user": ("accounts.User",),
+    "CurrentCondition.pools_text": ("Fatigue ", "/", ", Body ", "/"),
+    "CurrentCondition.state": (
+        "dead",
+        " ",
+        "unconscious; survival save each turn (",
+        " ≤ CON ",
+        ")",
+        "unconscious",
+        "unhurt",
+        "hurt, no penalty yet",
+    ),
+    "CurrentCondition.summary": (" (", ")"),
+    "DIE_ROLL_FIELDS": ("Height", "Weight"),
+    "NEEDS_ATTRIBUTES": ("needs attributes",),
+    "NEEDS_FATIGUE_ROLL": ("needs Fatigue roll",),
+    "_DEMON_DIE_CHAIN": ("^(?:[16]\\.)*[1-6]$",),
+    "mana_owed_text": (", owes ",),
+    "mana_pool_text": ("Mana ", "/"),
+    "validate_attribute_maximum": ("Attribute max is ",),
+    "validate_combat_log_size": (
+        "Combat log must be a list of resolved-attack entries.",
+        "Too many combat log entries (",
+        "); max is ",
+        ".",
+    ),
+    "validate_equipment_size": (
+        "Equipment must be a list of item objects.",
+        "Too many equipment items (",
+        "); max is ",
+        ".",
+    ),
+    "validate_experience_log_size": (
+        "Experience log must be a list of term entries.",
+        "Too many experience entries (",
+        "); max is ",
+        ".",
+    ),
+    "validate_fatigue_roll": ("The Fatigue roll",),
+    "validate_history_size": (
+        "History must be a list of change entries.",
+        "Too many history entries (",
+        "); max is ",
+        ".",
+    ),
+    "validate_literacy_roll": ("The literacy roll",),
+    "validate_skills_size": (
+        "Skills must be an object mapping skill name to points.",
+        "Too many skills (",
+        "); max is ",
+        ".",
+    ),
+    "validate_starting_age": (
+        "Every character starts at ",
+        ", so the age must be at least ",
+        "; ",
+        " was given",
+    ),
+}
+SKILL_CHECKS_WRITE = {
+    "AttributeCheck.line": (
+        " ",
+        " ",
+        " injured",
+        " ",
+        "≤",
+        ">",
+        " check, ",
+        " ",
+        " ",
+        " (",
+        "): ",
+        "passes",
+        "fails",
+    ),
+    "ILLITERATE_REASON": (
+        "This character failed the literacy check, the check to be literate at all, and cannot read; only a ",
+        " can call for a Literacy check",
+    ),
+    "SkillCheck.line": (
+        " ",
+        " = ",
+        " check: ",
+        " ",
+        " ",
+        " ",
+        " level",
+        " ",
+        " focus",
+        " ",
+        " injured",
+        " = ",
+        " (",
+        ")",
+        " vs ",
+        ": ",
+        " (",
+        ")",
+    ),
+    "attribute_check": (
+        "unconscious",
+        "Unknown attribute: ",
+        "Only a ",
+        " can set a modifier or state the dice",
+        "modifier must be a whole number from -",
+        " to ",
+    ),
+    "literacy_unsettled_reason": (
+        " (or, at ",
+        ", ruled)",
+        "This character's literacy check has not been rolled",
+        ", so nothing says they can read; only a ",
+        " can call for a Literacy check until it is",
+    ),
+    "skill_check": (
+        "not known to read",
+        "unconscious",
+        "Unknown skill: ",
+        "Luck is not rolled as a check: once per session per level, after seeing a roll, add its level to that roll",
+        "Only a ",
+        " can set the difficulty, name the attribute or state the dice",
+        "Unknown attribute: ",
+        "No rule names the attribute ",
+        " rides on; a ",
+        " names one for the check",
+        "Difficulty must be between 0 and ",
+        "natural ",
+        "success",
+        "failure",
+        "success",
+        "failure",
+    ),
+}
 
 
 def _joins_where_it_may(
     node: ast.Constant, parents: dict[ast.AST, ast.AST], function: str
 ) -> bool:
     """Whether a string with no letter in it sits where structure may sit: the
-    comma that lists (the receiver of ``.join``), the brackets of
-    ``_parenthesised`` (the one place a configured note is put in parentheses),
-    and a signed number's format spec."""
+    comma that lists (the receiver of ``.join``) and the brackets of
+    ``_parenthesised`` (the one place a configured note is put in
+    parentheses). A format spec such as ``+d`` is never read."""
     parent = parents.get(node)
     if (
         node.value == ", "
@@ -186,95 +384,72 @@ def _joins_where_it_may(
         and parent.attr == "join"
     ):
         return True
-    if function == "_parenthesised" and node.value in {" (", ")"}:
-        return True
-    if node.value == "+d" and isinstance(parent, ast.JoinedStr):
-        return isinstance(parents.get(parent), ast.FormattedValue)
-    return False
+    return function == "_parenthesised" and node.value in {" (", ")"}
 
 
-def misplaced_joiners(module: Path) -> list[str]:
-    """Each string with no letter in it (a joiner, a bracket, a sign) that sits
-    where :func:`_joins_where_it_may` does not allow.
+def _table_of(words_type: type) -> str:
+    """The attribute of ``CharactersRefusalWords`` that holds ``words_type``."""
+    (table,) = [
+        name
+        for name, hint in get_type_hints(CharactersRefusalWords).items()
+        if hint is words_type
+    ]
+    return table
 
-    ``common.tests.refusal_scan.literal_words`` reads only strings with a
-    letter, so a ``" = "`` or a ``", "`` joining two configured sentences would
-    pass it; this reads those and asks where each stands.
 
-    Args:
-        module: The source file.
+def keys_read(paths: Iterable[Path], words_type: type) -> set[str]:
+    """The keys of ``words_type`` the code at ``paths`` reads from its table.
 
-    Returns:
-        ``"<line> (<function>): <text>"`` for each, empty when none is misplaced.
+    A key counts only read off the table itself: ``refusal_words().magic.key``,
+    or ``words.key`` where ``words`` was bound to the table, or is a parameter
+    annotated with its type, in the same function (#261). An attribute of the
+    same name read off anything else is not the key.
     """
-    tree = ast.parse(module.read_text(encoding="utf-8"))
-    docstrings = _docstrings(tree)
-    parents = {
-        child: parent
-        for parent in ast.walk(tree)
-        for child in ast.iter_child_nodes(parent)
-    }
-    found: list[str] = []
-
-    def visit(node: ast.AST, function: str) -> None:
-        for child in ast.iter_child_nodes(node):
-            if (
-                isinstance(child, ast.Constant)
-                and isinstance(child.value, str)
-                and child.value
-                and not any(character.isalpha() for character in child.value)
-                and child not in docstrings
-                and not _joins_where_it_may(child, parents, function)
-            ):
-                found.append(f"{child.lineno} ({function}): {child.value!r}")
-            visit(
-                child,
-                child.name
-                if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
-                else function,
+    table = _table_of(words_type)
+    read: set[str] = set()
+    for path in paths:
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        scopes: list[ast.AST] = [
+            tree,
+            *(
+                node
+                for node in ast.walk(tree)
+                if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+            ),
+        ]
+        for scope in scopes:
+            holders = {
+                name.id
+                for node in ast.walk(scope)
+                if isinstance(node, ast.Assign)
+                and isinstance(node.value, ast.Attribute)
+                and node.value.attr == table
+                for target in node.targets
+                for name in ast.walk(target)
+                if isinstance(name, ast.Name)
+            }
+            if isinstance(scope, ast.FunctionDef | ast.AsyncFunctionDef):
+                holders.update(
+                    argument.arg
+                    for argument in (*scope.args.args, *scope.args.kwonlyargs)
+                    if argument.annotation is not None
+                    and words_type.__name__ in ast.unparse(argument.annotation)
+                )
+            read.update(
+                node.attr
+                for node in ast.walk(scope)
+                if isinstance(node, ast.Attribute)
+                and (
+                    (isinstance(node.value, ast.Attribute) and node.value.attr == table)
+                    or (isinstance(node.value, ast.Name) and node.value.id in holders)
+                )
             )
-
-    visit(tree, "<module>")
-    return found
-
-
-def function_names(module: Path) -> frozenset[str]:
-    """The names of every function and method in ``module``."""
-    return frozenset(
-        node.name
-        for node in ast.walk(ast.parse(module.read_text(encoding="utf-8")))
-        if isinstance(node, ast.FunctionDef)
-    )
-
-
-def imported_strings(module: Path) -> list[str]:
-    """The names ``module`` imports from other project modules whose value is a
-    string: wording (or a name for it) kept outside the module and the
-    configuration, which :func:`literal_words` cannot see.
-
-    Args:
-        module: The source file, ``characters/magic.py``.
-    """
-    package = ".".join(module.relative_to(ROOT).with_suffix("").parts[:-1])
-    names = []
-    for node in ast.walk(ast.parse(module.read_text(encoding="utf-8"))):
-        if not isinstance(node, ast.ImportFrom):
-            continue
-        source = importlib.util.resolve_name(
-            "." * node.level + (node.module or ""), package
-        )
-        if not (ROOT / source.split(".")[0]).exists():
-            continue  # the standard library or a dependency
-        loaded = importlib.import_module(source)
-        names.extend(
-            alias.name
-            for alias in node.names
-            if isinstance(getattr(loaded, alias.name, None), str)
-        )
-    return names
+    return read
 
 
 class NothingWrittenInCodeTest(SimpleTestCase):
+    maxDiff = None
+
     def test_magic_writes_no_words_of_its_own(self):
         """Every string with a letter left in ``characters/magic.py`` is
         structure."""
@@ -287,13 +462,15 @@ class NothingWrittenInCodeTest(SimpleTestCase):
         written in code as one written in ``magic.py``."""
         self.assertEqual(
             sorted(
-                set(imported_strings(ROOT / "characters/magic.py")) - IMPORTED_STRUCTURE
+                set(imported_words(ROOT / "characters/magic.py")) - IMPORTED_STRUCTURE
             ),
             [],
         )
 
     def test_magic_joins_only_where_a_joiner_may_sit(self):
-        self.assertEqual(misplaced_joiners(ROOT / "characters/magic.py"), [])
+        self.assertEqual(
+            misplaced_joiners(ROOT / "characters/magic.py", _joins_where_it_may), []
+        )
 
     def test_a_joiner_is_structure_only_where_it_joins(self):
         """The commas and brackets that join configured sentences are allowed
@@ -307,53 +484,84 @@ class NothingWrittenInCodeTest(SimpleTestCase):
         with tempfile.TemporaryDirectory() as scratch:
             module = Path(scratch) / "joiners.py"
             module.write_text(source, encoding="utf-8")
-            found = misplaced_joiners(module)
+            found = misplaced_joiners(module, _joins_where_it_may)
         self.assertEqual(
             found,
             [f"4 (elsewhere): {text!r}" for text in (", ", " (", ")", " = ")],
         )
 
-    def assert_only_these_functions_write(self, name: str, still_writing: frozenset):
-        module = ROOT / name
-        for function in sorted(function_names(module) - still_writing):
-            with self.subTest(function=function):
-                self.assertEqual(
-                    literal_words(module, functions=frozenset({function})), []
-                )
-        for function in sorted(still_writing):
-            # An exemption outlives its reason otherwise.
-            with self.subTest(still_writing=function):
-                self.assertTrue(literal_words(module, functions=frozenset({function})))
-
     def test_the_record_writes_words_only_where_this_sweep_left_them(self):
         """``characters.models``' check of a school, of a school roll and of its
-        spells read their refusals from the configuration; every function that
-        still writes words is listed, and none of them is about magic."""
-        self.assert_only_these_functions_write(
-            "characters/models.py", MODELS_STILL_WRITING
+        spells read their refusals from the configuration; every place that
+        still writes words is counted, and none of them is about magic."""
+        self.assertEqual(
+            writers(
+                ROOT / "characters/models.py",
+                _joins_where_it_may,
+                MODELS_STRUCTURE,
+                MODELS_KEY_READERS,
+            ),
+            MODELS_WRITE,
         )
 
     def test_the_skill_check_writes_words_only_where_this_sweep_left_them(self):
-        self.assert_only_these_functions_write(
-            "characters/skill_checks.py", SKILL_CHECKS_STILL_WRITING
+        self.assertEqual(
+            writers(
+                ROOT / "characters/skill_checks.py",
+                _joins_where_it_may,
+                SKILL_CHECKS_STRUCTURE,
+            ),
+            SKILL_CHECKS_WRITE,
         )
 
     def test_every_key_of_the_tables_is_read_somewhere(self):
-        """A key nothing reads is a sentence nobody can see reworded. Read as
-        an attribute of the code, not as text, so a comment cannot count."""
-        read = {
-            node.attr
+        """A key nothing reads is a sentence nobody can see reworded. Read off
+        its own table in the code, not as text, so neither a comment nor an
+        attribute of the same name on something else can count."""
+        paths = [
+            path
             for path in (ROOT / "characters").rglob("*.py")
             if "tests" not in path.parts
             and "migrations" not in path.parts
             and path.name != "refusal_words.py"
-            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
-            if isinstance(node, ast.Attribute)
-        }
+        ]
         for words_type in (MagicWords, SkillChecksWords):
+            read = keys_read(paths, words_type)
             for word_field in fields(words_type):
                 with self.subTest(table=words_type.__name__, key=word_field.name):
                     self.assertIn(word_field.name, read)
+
+    def test_a_key_counts_only_read_off_its_table(self):
+        """An attribute named like a key on anything else is not the key
+        (#261)."""
+        key, other_key, third_key = (field.name for field in fields(MagicWords)[:3])
+        table = _table_of(MagicWords)
+        source = (
+            f"def unrelated(thing):\n    return thing.{key}\n"
+            f"def held(words):\n    words = refusal_words().{table}\n"
+            f"    return words.{other_key}\n"
+            f"def given(words: MagicWords):\n    return words.{third_key}\n"
+        )
+        with tempfile.TemporaryDirectory() as scratch:
+            module = Path(scratch) / "keys.py"
+            module.write_text(source, encoding="utf-8")
+            self.assertEqual(
+                keys_read([module], MagicWords) & {key, other_key, third_key},
+                {other_key, third_key},
+            )
+
+    def test_the_sheets_help_joins_only_where_it_did(self):
+        """``characters/help_text.py`` writes no sentence (``test_refusal_words``
+        holds it to that); the spaces and semicolons that join its configured
+        sentences are the joiners it writes, by function, and no other (#261)."""
+        self.assertEqual(
+            writers(
+                ROOT / "characters/help_text.py",
+                _joins_where_it_may,
+                HELP_TEXT_STRUCTURE,
+            ),
+            HELP_TEXT_WRITE,
+        )
 
 
 class LoaderRequiresTheNamesTest(SimpleTestCase):
