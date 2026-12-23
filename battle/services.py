@@ -4222,26 +4222,52 @@ def set_combatant_control_mode(
     return battle, combatant, event
 
 
+#: Where :func:`_session_of` keeps its answer on the battle it was asked
+#: about, so a page that asks once per seat reads the session once (the #316
+#: review).
+_SESSION_KEPT = "_gm_session_kept"
+#: What :data:`_SESSION_KEPT` reads before the session was asked for: no
+#: session is ``None``, which is an answer.
+_SESSION_UNREAD = object()
+
+
 def _session_of(battle: Battle):
     """The Games Master session whose fight this is now, or None.
 
     A session holds one fight, so once it has started another, or is deleted,
     this one has no session. Read through the reverse relation, so the battle
-    app needs no import of the Games Master app.
+    app needs no import of the Games Master app. Its owner comes with it,
+    for :func:`battle_runner`.
+
+    Read once for each battle instance and kept on it: an instance lives for
+    one request or one transaction, and every seat a page summarises asks
+    who runs the fight.
     """
-    return battle.gm_sessions.order_by("pk").first()
+    session = getattr(battle, _SESSION_KEPT, _SESSION_UNREAD)
+    if session is _SESSION_UNREAD:
+        session = battle.gm_sessions.select_related("user").order_by("pk").first()
+        setattr(battle, _SESSION_KEPT, session)
+    return session
 
 
-def battle_runner_id(battle: Battle) -> int | None:
+def battle_runner(battle: Battle) -> User | None:
     """Whose fight this is, for standing in at a seat (issue #853 review).
 
     A Games Master session's fight is its session owner's; any other battle
-    is its maker's (``created_by``).
+    is its maker's (``created_by``). The one place that says so, for
+    :func:`battle_runner_id` and :func:`take_up_refusal` alike (the #316
+    review).
     """
     session = _session_of(battle)
     if session is not None:
-        return session.user_id
-    return battle.created_by_id
+        return session.user
+    return battle.created_by
+
+
+def battle_runner_id(battle: Battle) -> int | None:
+    """The pk of :func:`battle_runner`'s account, or None without one."""
+    runner = battle_runner(battle)
+    return runner.pk if runner is not None else None
 
 
 def runs_the_seats(battle: Battle, user) -> bool:
@@ -4436,6 +4462,118 @@ def return_seat(
             ),
             {
                 "seat": "returned",
+                "combatant_id": seat.pk,
+                "owner": owner.username,
+                "by": user.username,
+            },
+        )
+        battle.save()
+    return seat, event
+
+
+def take_up_refusal(
+    battle: Battle, seat: BattleCombatant, user, *, on_the_board: bool
+) -> str | None:
+    """Why ``user`` may not hand ``seat`` to its owner now, or None (#316).
+
+    Spencer's #252 ruling 3 keeps another player's character in a player's
+    battle unplayed by anyone "until their owner joins": the owner takes it
+    up when they come. Players are held to the rules and a Game Master may
+    override: in a Game Master's battle he chose who plays each of his
+    players' characters (2026-12-15), so the owner waits for him, and the
+    battle's runner, if a Game Master, may hand any such figure to its owner.
+    Nobody else may, and there is nothing to take up in the runner's own
+    figures, which he plays unseated. The battle keeps its control mode
+    either way (ruling 2).
+
+    The one rule for :func:`take_up_seat` and the page's button
+    (:func:`battle.views.seat_hand_offs`), which reads nothing else. What the
+    seat needs before it is asked -- a live battle, a saved character with an
+    owner -- is :func:`_owned_seat`'s.
+
+    Args:
+        battle: The battle.
+        seat: A saved character's seat (``seat.character`` is set).
+        user: Who asks; None for a guest.
+        on_the_board: Whether the figure stands on the board: nobody takes
+            up one that has left it (tarmar-studio #412). The caller reads
+            the board once, for every seat it asks about.
+
+    Returns:
+        The refusal, in its configured words, or None when ``user`` may.
+    """
+    said = refusal_words().services
+    if battle.status == Battle.STATUS_LOBBY:
+        return said.still_in_lobby
+    if not on_the_board:
+        return said.left_the_board.format(name=seat.display_name)
+    owner_id = seat.character.user_id
+    runner = runs_the_seats(battle, user)
+    if user is None or not (runner or user.pk == owner_id):
+        return said.take_up_owner_only.format(name=seat.display_name)
+    account = battle_runner(battle)
+    # The runner's own figures -- a fighter generated for the fight, a Game
+    # Master's foes -- are his to play unseated already (#308).
+    if account is not None and owner_id == account.pk:
+        return said.own_fight_figure.format(name=seat.display_name)
+    # In a Game Master's battle he chose who plays each of his players'
+    # characters (Spencer's ruling of 2026-12-15, #252).
+    if not runner and account is not None and is_dm(account):
+        return said.game_master_chose_player.format(name=seat.display_name)
+    if seat.player_id == owner_id:
+        if user.pk == owner_id:
+            return said.already_play_seat.format(name=seat.display_name)
+        return said.owner_already_plays.format(
+            owner=seat.character.user.username, name=seat.display_name
+        )
+    if seat_is_held(seat):
+        return said.taken_over_give_back.format(name=seat.display_name)
+    return None
+
+
+def take_up_seat(
+    battle_id: int, combatant_id: int, *, user
+) -> tuple[BattleCombatant, BattleEvent | None]:
+    """A character nobody plays goes to its owner (tarmar-studio #316).
+
+    The owner takes it up when they open the battle, or the Game Master
+    running it hands it to them (:func:`take_up_refusal`). Only the seat
+    moves: the figure keeps its control mode, its team and a choice already
+    recorded this turn, and the battle log says who plays it now. The seat's
+    row is locked with the battle's, so two presses at once seat the owner
+    once and the second is told they already play it.
+
+    Raises:
+        BattleRefusal: The battle is over or in its lobby, not a saved
+            character, off the board (tarmar-studio #412), someone else
+            asked, a Game Master chose who plays it, or someone plays it.
+    """
+    with transaction.atomic():
+        battle = Battle.objects.select_for_update().get(pk=battle_id)
+        # The row itself, before it is read: nothing else writes its seat
+        # meanwhile.
+        battle.combatants.select_for_update().filter(pk=combatant_id).first()
+        seat = _owned_seat(battle, combatant_id)
+        on_the_board = profiles.figures_on_the_board(battle)
+        refusal = take_up_refusal(
+            battle,
+            seat,
+            user,
+            on_the_board=on_the_board is None or seat.pk in on_the_board,
+        )
+        if refusal is not None:
+            raise BattleRefusal(refusal)
+        owner = seat.character.user
+        seat.player = owner
+        seat.guest_key = ""
+        seat.save(update_fields=["player", "guest_key"])
+        event = _control_event(
+            battle,
+            words().services.seat_taken_up.format(
+                name=seat.display_name, owner=owner.username
+            ),
+            {
+                "seat": "taken_up",
                 "combatant_id": seat.pk,
                 "owner": owner.username,
                 "by": user.username,

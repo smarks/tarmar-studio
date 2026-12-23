@@ -6693,6 +6693,8 @@ describe('seat hand-offs on the roster (issue #853)', () => {
             sampleCombatant({ combatant_id: 1, name: 'Aldwin' }),
             sampleCombatant({ combatant_id: 2, name: 'Mira' }),
             sampleCombatant({ combatant_id: 3, name: 'Wolf' }),
+            sampleCombatant({ combatant_id: 4, name: 'Wren' }),
+            sampleCombatant({ combatant_id: 5, name: 'Sable' }),
         ]);
         // The buttons' words are the turn panel's, carried once by the page
         // (tarmar-studio #334), not by each seat.
@@ -6708,6 +6710,16 @@ describe('seat hand-offs on the roster (issue #853)', () => {
                 return_seat_url: '/tarmar/battles/1/seats/2/return/',
             },
             3: { control_line: 'Automatic — played by the AI' },
+            // The viewer's own character, which nobody plays (#316).
+            4: {
+                control_line: 'Automatic — played by the AI',
+                take_up_url: '/tarmar/battles/1/seats/4/take-up/',
+            },
+            // The fight's Game Master hands one to its owner (#316).
+            5: {
+                control_line: 'Manual — played by tablemaster',
+                hand_over_url: '/tarmar/battles/1/seats/5/take-up/',
+            },
         }, undefined, PANEL_WORDS);
         const button = (id) => roster.querySelector(
             `[data-combatant="${id}"] .seat-hand-off`
@@ -6720,6 +6732,15 @@ describe('seat hand-offs on the roster (issue #853)', () => {
         expect(button(2).dataset.seatHandOff).toBe('return');
         expect(button(2).dataset.seatAction).toBe(PANEL_WORDS.giving_back);
         expect(button(3)).toBeNull();
+        expect(button(4).textContent).toBe(PANEL_WORDS.take_up);
+        expect(button(4).dataset.seatUrl).toBe('/tarmar/battles/1/seats/4/take-up/');
+        expect(button(4).dataset.seatHandOff).toBe('take-up');
+        expect(button(4).dataset.seatAction).toBe(PANEL_WORDS.taking_up);
+        expect(roster.querySelectorAll('[data-combatant="4"] .seat-hand-off')).toHaveLength(1);
+        expect(button(5).textContent).toBe(PANEL_WORDS.hand_over);
+        expect(button(5).dataset.seatUrl).toBe('/tarmar/battles/1/seats/5/take-up/');
+        expect(button(5).dataset.seatHandOff).toBe('hand-over');
+        expect(button(5).dataset.seatAction).toBe(PANEL_WORDS.handing_over);
     });
 
     test('a hand-off offered without the panel words fails loudly', () => {
@@ -7558,8 +7579,13 @@ describe('the turn panel writes only the server\'s words (#94)', () => {
         battle.renderRoster(roster, sampleState([
             sampleCombatant({ combatant_id: 1, team: 'Red' }),
             sampleCombatant({ combatant_id: 2 }),
+            sampleCombatant({ combatant_id: 3 }),
+            sampleCombatant({ combatant_id: 4 }),
         ]), undefined, {
             1: { take_seat_url: '/take/' }, 2: { return_seat_url: '/return/' },
+            // The owner's own character nobody plays (tarmar-studio #316).
+            3: { take_up_url: '/take-up/' },
+            4: { hand_over_url: '/take-up/' },
         }, undefined, PANEL_WORDS);
         const pressing = Array.from(roster.querySelectorAll('[data-seat-action]'))
             .map((button) => button.dataset.seatAction);

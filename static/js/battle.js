@@ -1497,13 +1497,18 @@ if (typeof module !== 'undefined' && module.exports) {
             card.appendChild(controller);
         }
         // Who plays a saved character (#853): its owner, unless a Game
-        // Master plays it while the owner is absent. The server says which of
-        // the two hand-offs this viewer may make; the buttons' words are the
-        // turn panel's (tarmar-studio #334). initBattlePage posts them.
+        // Master plays it while the owner is absent, and its owner takes up
+        // one nobody plays (#316). The server says which of the hand-offs
+        // this viewer may make; the buttons' words are the turn panel's
+        // (tarmar-studio #334). initBattlePage posts them.
         if (seat) {
             [
                 ['take_seat_url', 'take_for_owner', 'taking_over', 'take'],
                 ['return_seat_url', 'give_back', 'giving_back', 'return'],
+                // A character nobody plays, taken up by its owner or handed
+                // to them by the fight's Game Master (#316).
+                ['take_up_url', 'take_up', 'taking_up', 'take-up'],
+                ['hand_over_url', 'hand_over', 'handing_over', 'hand-over'],
             ].forEach(([key, labelKey, actionKey, kind]) => {
                 if (!seat[key]) { return; }
                 if (!panelWords) {

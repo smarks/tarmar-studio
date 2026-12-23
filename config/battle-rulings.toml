@@ -477,6 +477,13 @@ take_for_owner = "Play this figure (owner absent)"
 give_back = "Give the figure back to its owner"
 taking_over = "Taking the figure over"
 giving_back = "Giving the figure back"
+# The owner's own character, which nobody plays, in a battle under way
+# (tarmar-studio #316), and what a failed press was doing.
+take_up = "Play your character"
+taking_up = "Taking up your character"
+# The same figure, handed to its owner by the Game Master running the fight.
+hand_over = "Hand the figure to its owner"
+handing_over = "Handing the figure to its owner"
 # The Advance button and Restart's confirm while their request is on its way
 # (tarmar-studio #405), as the hand-offs above say theirs; and what a failed
 # press was doing.
@@ -1143,6 +1150,8 @@ stay_off = "{names} stay off the board: withdrawn from the session by the player
 # figure and {owner} its owner's username.
 seat_taken = "{taker}, the {game_master}, plays {name}: {owner}, who owns the character, is absent"
 seat_returned = "{name} goes back to {owner}, who owns the character"
+# A character nobody played, taken up by its owner (tarmar-studio #316).
+seat_taken_up = "{owner}, who owns the character, plays {name} from now on"
 leaves_fight = "{name} leaves the fight: {owner}, who owns the character, withdrew them from the session"
 # The same, for one who had surrendered and so was off the board already.
 withdrawn_after_surrender = "{owner}, who owns the character, withdrew {name} from the session; {name} had already surrendered"

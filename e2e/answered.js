@@ -41,6 +41,7 @@ const POSTS = {
     restart: '/restart/',
     seatTake: '/take/',
     seatReturn: '/return/',
+    seatTakeUp: '/take-up/',
     hthAgreement: '/hth-agreement/',
     setupUpdate: /\/setup\/\d+\/update\/$/,
     // A character's sheet.

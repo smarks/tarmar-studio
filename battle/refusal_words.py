@@ -93,6 +93,10 @@ class ServicesWords:
     ai_never_surrenders: str = sentence("name", required=("name",))
     push_comes_first: str = sentence("pusher", "name", required=("pusher",))
     no_owner_to_stand_in_for: str = sentence()
+    take_up_owner_only: str = sentence("name", required=("name",))
+    game_master_chose_player: str = sentence("name", required=("name",))
+    taken_over_give_back: str = sentence("name", required=("name",))
+    own_fight_figure: str = sentence("name", required=("name",))
     no_input_pending: str = sentence()
     stale_choice: str = sentence(
         "chosen_name", "chosen_turn", "awaited_name", "awaited_turn"

@@ -333,6 +333,10 @@ class TurnPanelWords:
     give_back: str = sentence()
     taking_over: str = sentence()
     giving_back: str = sentence()
+    take_up: str = sentence()
+    taking_up: str = sentence()
+    hand_over: str = sentence()
+    handing_over: str = sentence()
     #: The Advance button and Restart's confirm while their request is out
     #: (tarmar-studio #405), and what a failed press was doing.
     advancing: str = sentence()
@@ -870,6 +874,7 @@ class ServicesWords:
     stay_off: str = sentence("names", required=("names",))
     seat_taken: str = sentence("taker", "name", "owner")
     seat_returned: str = sentence("name", "owner")
+    seat_taken_up: str = sentence("name", "owner")
     leaves_fight: str = sentence("name", "owner")
     withdrawn_after_surrender: str = sentence("name", "owner")
     team_victorious: str = sentence("team", "names")

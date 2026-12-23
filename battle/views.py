@@ -174,6 +174,8 @@ from .services import (
     surrender,
     surrender_ends_battle,
     take_seat,
+    take_up_refusal,
+    take_up_seat,
     with_stored_shift_readings,
     withdrawn_from_session,
 )
@@ -1884,12 +1886,14 @@ def rendered_surrender(
 def seat_hand_offs(
     battle, combatant, actor: Actor, *, on_the_board: bool
 ) -> dict[str, str]:
-    """The take-seat and return-seat endpoints this viewer may use (#853).
+    """The take-seat, return-seat and take-up endpoints this viewer may use.
 
     Worked out here, beside the seat summary, so ``battle.js`` renders a
-    button only where :func:`battle.services.take_seat` and
-    :func:`battle.services.return_seat` would accept the post; the services
-    hold the same rule, so a hidden button is never the only guard.
+    button only where :func:`battle.services.take_seat`,
+    :func:`battle.services.return_seat` (#853) and
+    :func:`battle.services.take_up_seat` (tarmar-studio #316) would accept
+    the post; the services hold the same rule, so a hidden button is never
+    the only guard.
 
     Args:
         battle: The battle.
@@ -1899,11 +1903,18 @@ def seat_hand_offs(
             in for one that has left it (tarmar-studio #412).
 
     Returns:
-        ``take_seat_url`` and ``return_seat_url``, each ``""`` when not
-        offered. The buttons' words are the turn panel's, sent once per page
-        (``[turn_panel] take_for_owner`` and ``give_back``).
+        ``take_seat_url``, ``return_seat_url``, ``take_up_url`` (the owner's)
+        and ``hand_over_url`` (the Game Master's, to the same endpoint), each
+        ``""`` when not offered. The buttons' words are the turn panel's, sent
+        once per page (``[turn_panel] take_for_owner``, ``give_back``,
+        ``take_up`` and ``hand_over``).
     """
-    offered = {"take_seat_url": "", "return_seat_url": ""}
+    offered = {
+        "take_seat_url": "",
+        "return_seat_url": "",
+        "take_up_url": "",
+        "hand_over_url": "",
+    }
     character = combatant.character if combatant.character_id else None
     if character is None or actor.user is None or battle.is_over:
         return offered
@@ -1924,6 +1935,17 @@ def seat_hand_offs(
     if held_by_another(combatant) and (runner or actor.user.pk == owner_id):
         offered["return_seat_url"] = reverse(
             "battle:seat-return", args=[battle.pk, combatant.pk]
+        )
+    # A character nobody plays goes to its owner (#316): the owner takes it
+    # up, or the fight's Game Master hands it over, each with a button of
+    # their own words on the one endpoint. The service's rule is the only
+    # one asked, so the button and the post never disagree.
+    if (
+        take_up_refusal(battle, combatant, actor.user, on_the_board=on_the_board)
+        is None
+    ):
+        offered["take_up_url" if actor.user.pk == owner_id else "hand_over_url"] = (
+            reverse("battle:seat-take-up", args=[battle.pk, combatant.pk])
         )
     return offered
 
@@ -3487,6 +3509,18 @@ def seat_return(request, pk, combatant_id):
         pk,
         combatant_id,
         lambda battle_id, seat_id, user: return_seat(battle_id, seat_id, user=user),
+    )
+
+
+@require_POST
+@internal_errors_logged(json_only=True)
+def seat_take_up(request, pk, combatant_id):
+    """A character nobody plays goes to its owner (tarmar-studio #316)."""
+    return _seat_hand_off(
+        request,
+        pk,
+        combatant_id,
+        lambda battle_id, seat_id, user: take_up_seat(battle_id, seat_id, user=user),
     )
 
 

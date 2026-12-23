@@ -1048,7 +1048,11 @@ since the lobby has no state yet (#181). Two override surfaces, deliberately
 different: `decides_for` lets *any* Game Master account act for a held seat
 (Spencer's 2026-11-10 decision on #180), while the seat hand-offs `take_seat`
 and `return_seat` are the battle's runner's alone, and only while that account
-is a Game Master (`runs_the_seats`, #853).
+is a Game Master (`runs_the_seats`, #853). A character nobody plays in a started
+battle goes to its owner with `take_up_seat` (#316): the owner presses for it in
+a player's battle, and in a Game Master's battle, where he chose who plays it,
+only that runner hands it over (`take_up_refusal`, which the page's button reads
+too). The seat row is locked with the battle's, so it moves once.
 
 ### A Game Master's rulings on a battle
 
