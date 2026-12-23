@@ -399,13 +399,44 @@ class EncounterEndpointsTest(PanelTestCase):
     def test_with_no_name_a_beast_is_picked_at_random_among_what_was_asked(self):
         key, _label = CATEGORY_CHOICES[0]
         response = self.post_json(
-            self.url("beasts_add"),
+            self.url("beasts_add_random"),
             {"category": key, "difficulty": "", "count": 1},
         )
         self.assertEqual(response.status_code, 200)
+        self.assertEqual(tuple(response.json()["panels"]), ENCOUNTER_CHANGE_PANELS)
         figure = self.expedition.figures.get()
         assert figure.beast is not None
         self.assertEqual(figure.beast.category, key)
+
+    def test_the_by_name_address_never_picks_a_beast_itself(self):
+        """Blank, spaces, a number, or no field at all: refused in the
+        configured words, whatever else the body carries. Only the random
+        form's own address picks at random."""
+        key, _label = CATEGORY_CHOICES[0]
+        for body in (
+            {"count": 1},
+            {"beast": "", "count": 1},
+            {"beast": "   ", "count": 1},
+            {"beast": 5, "count": 1},
+            {"beast": None, "count": 1},
+            {"beast": ["Wolf"], "count": 1},
+            {"category": key, "difficulty": "", "count": 1},
+        ):
+            with self.subTest(body=body):
+                response = self.post_json(self.url("beasts_add"), body)
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(
+                    response.json()["error"], words().refusals.beast_name_required
+                )
+        self.assertEqual(self.expedition.figures.count(), 0)
+        self.assertEqual(self.kinds(), [KIND_STARTED])
+
+    def test_each_way_of_adding_posts_to_its_own_address(self):
+        content = self.content()
+        by_name = found(r'<form[^>]*id="expedition-beast-by-name"[^>]*>', content)
+        at_random = found(r'<form[^>]*id="expedition-beast-at-random"[^>]*>', content)
+        self.assertIn(f'action="{self.url("beasts_add")}"', by_name)
+        self.assertIn(f'action="{self.url("beasts_add_random")}"', at_random)
 
     def test_an_add_that_cannot_be_made_is_refused_in_words(self):
         beast = first_catalog_beast()
@@ -431,6 +462,19 @@ class EncounterEndpointsTest(PanelTestCase):
                 {"beast": "No Such Beast", "count": 1},
                 said.unknown_beast.format(name="No Such Beast"),
             ),
+        }
+        for case, (body, refusal) in cases.items():
+            with self.subTest(case=case):
+                response = self.post_json(self.url("beasts_add"), body)
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json()["error"], refusal)
+        self.assertEqual(self.expedition.figures.count(), 0)
+        self.assertEqual(self.kinds(), [KIND_STARTED])
+
+    def test_a_random_pick_that_cannot_be_made_is_refused_in_words(self):
+        said = words().refusals
+        out_of_range = said.count_out_of_range.format(maximum=MAX_ADDED_AT_ONCE)
+        cases = {
             "a kind the bestiary lacks": (
                 {"category": "robots", "count": 1},
                 said.unknown_kind,
@@ -439,10 +483,12 @@ class EncounterEndpointsTest(PanelTestCase):
                 {"difficulty": "impossible", "count": 1},
                 said.unknown_kind,
             ),
+            "no count": ({}, out_of_range),
+            "a count past the most": ({"count": MAX_ADDED_AT_ONCE + 1}, out_of_range),
         }
         for case, (body, refusal) in cases.items():
             with self.subTest(case=case):
-                response = self.post_json(self.url("beasts_add"), body)
+                response = self.post_json(self.url("beasts_add_random"), body)
                 self.assertEqual(response.status_code, 400)
                 self.assertEqual(response.json()["error"], refusal)
         self.assertEqual(self.expedition.figures.count(), 0)
@@ -460,7 +506,7 @@ class EncounterEndpointsTest(PanelTestCase):
         self.assertEqual(again.status_code, 404)
 
     def test_a_body_that_is_not_json_is_refused(self):
-        for name in ("encounter_roll", "beasts_add"):
+        for name in ("encounter_roll", "beasts_add", "beasts_add_random"):
             with self.subTest(address=name):
                 response = self.client.post(
                     self.url(name), "terrain=forest", content_type="application/json"
@@ -567,6 +613,22 @@ class FigureEndpointsTest(PanelTestCase):
         )
         self.assertEqual(taken.status_code, 400)
         self.assertEqual(self.fresh().display_name, self.wolf.species)
+
+    def test_rename_with_the_name_unchanged_is_said_plainly_and_is_no_refusal(self):
+        response = self.post_json(
+            self.url("figure_rename", self.wolf.pk), {"name": self.wolf.display_name}
+        )
+        self.assertEqual(response.status_code, 200)
+        answer = response.json()
+        self.assertIs(answer["success"], True)
+        self.assertEqual(
+            answer["said"],
+            words().monsters_panel.name_unchanged.format(name=self.wolf.display_name),
+        )
+        # The card is drawn again and the log is not: nothing was written.
+        self.assertEqual(set(answer["cards"]), {figure_card_name(self.wolf.pk)})
+        self.assertEqual(answer["panels"], {})
+        self.assertEqual(self.kinds(), [KIND_STARTED, KIND_BEASTS_ADDED])
 
     def test_a_figure_is_varied(self):
         response = self.post_json(self.url("figure_vary", self.wolf.pk), {})

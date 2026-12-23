@@ -2,6 +2,7 @@ from django.urls import path
 
 from .encounter_views import (
     beasts_add,
+    beasts_add_random,
     encounter_clear,
     encounter_roll,
     figure_pools,
@@ -90,6 +91,11 @@ urlpatterns = [
     # does not stand on this expedition's dashboard.
     path("<int:pk>/encounters/roll/", encounter_roll, name="encounter_roll"),
     path("<int:pk>/encounters/add/", beasts_add, name="beasts_add"),
+    path(
+        "<int:pk>/encounters/add-random/",
+        beasts_add_random,
+        name="beasts_add_random",
+    ),
     path(
         "<int:pk>/encounters/<int:encounter_id>/clear/",
         encounter_clear,

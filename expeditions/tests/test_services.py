@@ -104,6 +104,9 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
             "add_beasts": lambda: encounters.add_beasts(
                 self.expedition.pk, self.player, count=1, name=self.wolf.species
             ),
+            "add_random_beasts": lambda: encounters.add_random_beasts(
+                self.expedition.pk, self.player, count=1
+            ),
             "clear_encounter": lambda: encounters.clear_encounter(
                 self.expedition.pk, self.player, self.wolf.encounter_id
             ),
@@ -858,6 +861,27 @@ class FieldsTest(ExpeditionTestCase):
             services.FIELD_NOTES, "five", was="one\r\ntwo\r\nthree\r\nfour"
         )
         self.assertEqual(again.value, "five")
+
+    def test_notes_saved_with_a_form_s_own_line_breaks_can_still_be_saved_over(self):
+        """The admin stores a text area's line breaks as \\r\\n. The page's
+        box holds them as \\n, so that is what its save says it started
+        from; the record's side is read the same way, or the dashboard could
+        never save those notes again."""
+        Expedition.objects.filter(pk=self.expedition.pk).update(
+            notes="saved in the admin\r\nwith its line breaks\r\n"
+        )
+        as_the_box_holds_it = "saved in the admin\nwith its line breaks\n"
+
+        saved = self.saved(
+            services.FIELD_NOTES, "and added to here", was=as_the_box_holds_it
+        )
+
+        self.assertEqual(saved.value, "and added to here")
+        self.assertEqual(self.stored().notes, "and added to here")
+        # A box that started from something else is still refused.
+        Expedition.objects.filter(pk=self.expedition.pk).update(notes="one\r\ntwo")
+        with self.assertRaises(ExpeditionRefusal):
+            self.saved(services.FIELD_NOTES, "x", was="one two")
 
     def test_a_page_gone_stale_cannot_write_over_newer_notes(self):
         """Two tabs: the second saves first, and the first, still showing

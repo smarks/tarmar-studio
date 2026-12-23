@@ -48,6 +48,8 @@ changed_elsewhere = "This was changed somewhere else since this page was opened,
 unknown_terrain = "Choose a terrain from the list"
 # {name}: what was typed for a beast.
 unknown_beast = "The bestiary has no beast named {name}; choose one from the list"
+# "Add a beast by name" sent with no name. It never picks one itself.
+beast_name_required = "Name the beast to add"
 # A random beast asked for a kind or a difficulty the bestiary does not have.
 unknown_kind = "Choose a kind and a difficulty from the lists"
 no_beast_matches = "The bestiary has no beast of that kind and difficulty"
@@ -57,7 +59,6 @@ figure_name_required = "A figure needs a name"
 # {maximum}: the most characters a figure's name holds.
 figure_name_too_long = "A figure's name holds up to {maximum} characters"
 # {name}: the name asked for.
-figure_name_unchanged = "{name} is its name already"
 figure_name_taken = "Another figure here is named {name}"
 pools_nothing_given = "Give a current Fatigue or Body to set"
 # {pool}: Fatigue or Body. {maximum}: the pool unhurt. {given}: what was asked.
@@ -111,6 +112,8 @@ no_party_notice = "This expedition's party no longer exists. Choose another to g
 no_party_ended_notice = "This expedition's party no longer exists."
 choose_party_label = "Party"
 choose_party_button = "Use this party"
+# Asked before the party is taken. {party}: the party chosen in the list.
+choose_party_confirm = "Use {party} for this expedition? Members added or removed here are added to or removed from {party} itself, and the choice is not undone here."
 # {party}: the disbanded party's name.
 party_disbanded_notice = "{party} was disbanded. Restore it to go on."
 restore_party_button = "Restore the party"
@@ -222,6 +225,9 @@ abilities_heading = "Special abilities"
 rename_summary = "Rename"
 name_label = "Name"
 rename_button = "Rename"
+# Said, not refused, when Rename is pressed with the name unchanged.
+# {name}: the figure's name.
+name_unchanged = "{name} is its name already"
 vary_button = "Vary"
 # {name}: the figure.
 vary_confirm = "Vary {name}? Its numbers are rolled again from the bestiary's, within the bestiary's bounds."

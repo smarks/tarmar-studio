@@ -17,12 +17,19 @@ from bestiary.generation import (
     catalog_queryset,
     generate_variant,
     in_band,
+    pick_base,
+    varied_fields,
 )
 from bestiary.models import CATEGORY_CHOICES, Beast
 from characters.services import MAX_POOL_DAMAGE
-from common.rolling import pinned_dice
+from common.rolling import Roller, RollerDraws, pinned_dice, roll_payload
 from common.test_helpers import make_beast
-from encounters.generation import TERRAINS, generate_encounter
+from encounters.generation import (
+    MAIN_TABLES,
+    SUBTABLES,
+    TERRAINS,
+    generate_encounter,
+)
 from expeditions import encounters, services
 from expeditions.encounters import (
     BODY_DAMAGE,
@@ -33,6 +40,8 @@ from expeditions.encounters import (
     PAYLOAD_FIGURE,
     PAYLOAD_FIGURES,
     PAYLOAD_ROLLS,
+    RANDOM_BEAST_PURPOSE,
+    VARIATION_PURPOSE,
     encounter_groups,
 )
 from expeditions.figures import (
@@ -220,6 +229,24 @@ class RollTest(ExpeditionTestCase):
         self.assertEqual(encounter.note, expected.entry.note or "")
         self.assertEqual(self.kinds(), [KIND_STARTED, KIND_ENCOUNTER_ROLLED])
 
+    def test_every_row_s_beast_is_in_the_catalog_this_database_holds(self):
+        """Every row of every table, not only the ones forty throws reach:
+        a row naming a beast this database's catalog lacks would fail the
+        roll that lands on it. (``encounters``' own guard holds the rows to
+        the fixture file; this holds them to the rows the migration loaded.)"""
+        named = {
+            (entry.name, entry.beast_slug)
+            for per_terrain in (MAIN_TABLES, *SUBTABLES.values())
+            for entries in per_terrain.values()
+            for entry in entries
+            if entry.beast_slug is not None
+        }
+        self.assertGreater(len(named), 20)
+        for name, slug in sorted(named):
+            with self.subTest(row=name):
+                beast = encounters._catalog_beast(name, slug)
+                self.assertFalse(beast.is_generated)
+
     def test_every_terrain_rolls_whatever_the_dice(self):
         """Forty throws on each terrain: every one is recorded, and stands
         exactly what the generator says those dice name."""
@@ -358,8 +385,10 @@ class NamesTest(ExpeditionTestCase):
 
 class AddByHandTest(ExpeditionTestCase):
     def add(self, **asked):
+        """Add by name when a name is given, and at random when none is."""
         asked.setdefault("count", 1)
-        event = encounters.add_beasts(self.expedition.pk, self.game_master, **asked)
+        add = encounters.add_beasts if "name" in asked else encounters.add_random_beasts
+        event = add(self.expedition.pk, self.game_master, **asked)
         encounter = Encounter.objects.get(pk=event.payload[PAYLOAD_ENCOUNTER])
         return event, encounter
 
@@ -398,6 +427,50 @@ class AddByHandTest(ExpeditionTestCase):
                 _event, encounter = self.add(name=name)
                 figure = encounter.figures.get()
                 self.assertEqual(figure.beast, self.beast)
+
+    def test_adding_by_name_never_picks_a_beast_itself(self):
+        """A blank name is refused in words. Only the random form picks at
+        random, so a slip on this one cannot stand a stranger's monster."""
+        for name in ("", "   ", "\t"):
+            with self.subTest(name=name), self.assertRaises(ExpeditionRefusal) as no:
+                self.add(name=name)
+            self.assertEqual(str(no.exception), words().refusals.beast_name_required)
+        self.assertEqual(ExpeditionFigure.objects.count(), 0)
+        self.assertEqual(self.kinds(), [KIND_STARTED])
+
+    def test_a_block_that_is_not_one_is_never_stood(self):
+        """The figures of an add are written many at once, which passes the
+        model's own check by; the path that stands them checks the block."""
+        broken = {**stats_of(self.beast), "stops": -1}
+        with (
+            patch.object(encounters, "stats_of", return_value=broken),
+            self.assertRaises(StatsInvalid),
+        ):
+            self.add(name=self.beast.name, count=3)
+        self.assertEqual(ExpeditionFigure.objects.count(), 0)
+        self.assertEqual(Encounter.objects.count(), 0)
+        self.assertEqual(self.kinds(), [KIND_STARTED])
+
+    def test_the_random_pick_is_one_die_of_the_site_s_roller(self):
+        """Pinned as a browser test pins a roll: the beast is the one the
+        bestiary's own pick names for that die, and the die is kept."""
+        expected_draws = RollerDraws(Roller(seed=77), purpose=RANDOM_BEAST_PURPOSE)
+        expected = pick_base(rng=expected_draws)
+        with pinned_dice(77):
+            event, encounter = self.add(count=2)
+        self.assertEqual(
+            {figure.beast for figure in encounter.figures.all()}, {expected}
+        )
+        self.assertEqual(
+            event.payload[PAYLOAD_ROLLS], roll_payload(expected_draws.records)
+        )
+        (die,) = event.payload[PAYLOAD_ROLLS]
+        self.assertEqual(die["specification"], f"1d{catalog_queryset().count()}")
+        self.assertEqual(die["purpose"], RANDOM_BEAST_PURPOSE)
+
+    def test_a_beast_named_rolls_no_die(self):
+        event, _encounter = self.add(name=self.beast.name)
+        self.assertNotIn(PAYLOAD_ROLLS, event.payload)
 
     def test_a_name_the_bestiary_lacks_is_refused(self):
         with self.assertRaises(ExpeditionRefusal) as refused:
@@ -607,6 +680,7 @@ class RenameTest(FigureTestCase):
     def test_a_figure_takes_another_name_and_the_log_says_so(self):
         before = self.wolf.display_name
         event = self.rename("  Old One-Eye ")
+        assert event is not None
         self.assertEqual(self.fresh().display_name, "Old One-Eye")
         self.assertEqual(event.kind, KIND_FIGURE_RENAMED)
         self.assertEqual(
@@ -631,9 +705,6 @@ class RenameTest(FigureTestCase):
             "": said.figure_name_required,
             "   ": said.figure_name_required,
             long_name: said.figure_name_too_long.format(maximum=FIGURE_NAME_MAX_LENGTH),
-            self.wolf.display_name: said.figure_name_unchanged.format(
-                name=self.wolf.display_name
-            ),
             self.mate.display_name: said.figure_name_taken.format(
                 name=self.mate.display_name
             ),
@@ -651,6 +722,30 @@ class RenameTest(FigureTestCase):
             self.assertEqual(str(refused.exception), refusal)
         self.assertEqual(self.fresh().display_name, self.wolf.species)
         self.assertEqual(self.kinds(), [KIND_STARTED, KIND_BEASTS_ADDED])
+
+    def test_its_own_name_unchanged_is_no_fault_and_no_change(self):
+        for name in (self.wolf.display_name, f"  {self.wolf.display_name} "):
+            with self.subTest(name=name):
+                self.assertIsNone(self.rename(name))
+        self.assertEqual(self.fresh().display_name, self.wolf.species)
+        self.assertEqual(self.kinds(), [KIND_STARTED, KIND_BEASTS_ADDED])
+
+    def test_a_bestiary_name_the_board_s_rule_would_refuse_stands_unchanged(self):
+        """The catalog has names with a typographic apostrophe, which the
+        rule for a typed name refuses. A figure keeps such a name, and
+        Rename pressed without typing is not refused for it."""
+        (figure,) = self.stand(slug="test-man-o-war", name="Man o’ War")
+        self.assertFalse(COMBATANT_NAME_PATTERN.match(figure.display_name))
+        self.assertIsNone(self.rename(figure.display_name, figure))
+        self.assertEqual(self.fresh(figure).display_name, "Man o’ War")
+        # Typed anew, the rule holds: the same character is refused.
+        with self.assertRaises(ExpeditionRefusal) as refused:
+            self.rename("Man o’ War the Elder", figure)
+        self.assertEqual(
+            str(refused.exception), battle_refusal_words().views.name_characters
+        )
+        self.rename("Man o' War the Elder", figure)
+        self.assertEqual(self.fresh(figure).display_name, "Man o' War the Elder")
 
     def test_the_longest_name_is_taken(self):
         self.rename("n" * FIGURE_NAME_MAX_LENGTH)
@@ -818,7 +913,7 @@ class VaryTest(FigureTestCase):
         wolf = self.fresh()
         self.assert_within_the_bounds_of(base, wolf.stats)
         self.assertEqual(event.kind, KIND_FIGURE_VARIED)
-        self.assertFalse(event.undoable)
+        self.assertTrue(event.undoable)
         self.assertEqual(event.payload[PAYLOAD_BEFORE], stats_of(base))
         self.assertEqual(event.payload[PAYLOAD_AFTER], wolf.stats)
         # Nothing was saved to the bestiary, and its beast is untouched.
@@ -826,6 +921,56 @@ class VaryTest(FigureTestCase):
         self.assertEqual(stats_of(Beast.objects.get(pk=base.pk)), stats_of(base))
         # Its packmate keeps the catalog's numbers.
         self.assertEqual(self.fresh(self.mate).stats, stats_of(base))
+
+    def test_the_variation_is_drawn_with_the_site_s_roller_and_every_die_kept(self):
+        """Pinned as a browser test pins a roll: the figure's numbers are
+        the bestiary generator's for those dice, and the dice are in the
+        event. A Vary that changed nothing, or drew from anywhere else,
+        fails this."""
+        base = base_of(self.wolf)
+        expected_draws = RollerDraws(Roller(seed=31), purpose=VARIATION_PURPOSE)
+        expected = varied_fields(base, expected_draws)
+        self.assertNotEqual({**stats_of(base), **expected}, stats_of(base))
+
+        with pinned_dice(31):
+            event = self.vary()
+
+        self.assertEqual(self.fresh().stats, {**stats_of(base), **expected})
+        self.assertEqual(
+            event.payload[PAYLOAD_ROLLS], roll_payload(expected_draws.records)
+        )
+        self.assertTrue(event.payload[PAYLOAD_ROLLS])
+        for die in event.payload[PAYLOAD_ROLLS]:
+            self.assertEqual(die["purpose"], VARIATION_PURPOSE)
+        # The same dice again give the same figure: nothing else was drawn on.
+        with pinned_dice(31):
+            self.vary()
+        self.assertEqual(self.fresh().stats, {**stats_of(base), **expected})
+
+    def test_a_number_with_one_value_it_could_come_to_rolls_no_die(self):
+        """A stat too small to vary (its band is a single number) is not
+        rolled for, so no die is shown that decided nothing."""
+        (small,) = self.stand(
+            slug="test-mite",
+            name="Test Mite",
+            strength=2,
+            dexterity=2,
+            intelligence=1,
+            wisdom=1,
+            constitution=2,
+            charisma=1,
+            movement=2,
+        )
+        base = base_of(small)
+        self.assertEqual(base.stops, 0)
+        with pinned_dice(5):
+            event = self.vary(small)
+        # Every one of its numbers has a band of one value; nothing to roll.
+        self.assertEqual(event.payload[PAYLOAD_ROLLS], [])
+        self.assertEqual(
+            {name: self.fresh(small).stats[name] for name in ("strength", "movement")},
+            {"strength": 2, "movement": 2},
+        )
 
     def test_what_is_varied_is_the_bestiary_generator_s_own_arithmetic(self):
         base = base_of(self.wolf)

@@ -42,7 +42,9 @@
     <div class="expedition-notice" id="expedition-no-party">
         <p>{{ no_party_notice }}</p>
         {% if party_picker %}
-        <form method="post" action="{% url 'expeditions:party_choose' expedition.pk %}" class="expedition-choose-party">
+        {# Asked first, naming the party chosen in the list (static/js/expedition.js fills {party}): one press ties the expedition to a real party, and there is no way back. #}
+        <form method="post" action="{% url 'expeditions:party_choose' expedition.pk %}" class="expedition-choose-party"
+              data-expedition-choose-party data-expedition-confirm-sentence="{{ words.choose_party_confirm }}" data-expedition-confirm-label="{{ words.choose_party_button }}">
             {% csrf_token %}
             <span class="party-field-label" id="expedition-party-label">{{ words.choose_party_label }}</span>
             {% include "_picker.html" with picker=party_picker %}

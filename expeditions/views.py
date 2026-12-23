@@ -441,8 +441,10 @@ def member_card_name(character_id: int) -> str:
 def card_answer(
     request: HttpRequest,
     pk: int,
-    event: ExpeditionEvent,
+    said: str,
     card_context: Callable[[dict[str, Any]], tuple[str, str, dict[str, Any]] | None],
+    *,
+    logged: bool = True,
 ) -> JsonResponse:
     """The answer to a change to one card: that card drawn again, and the log.
 
@@ -453,11 +455,13 @@ def card_answer(
     Args:
         request: The request, for who is looking.
         pk: The expedition's primary key.
-        event: The log line the change wrote.
+        said: What the page says of the change: the log line it wrote.
         card_context: Given the dashboard's context as it now stands, the
             card's name on the page, its template and what the template
             needs beside that context; or ``None`` when the card is no
             longer there to draw.
+        logged: False when nothing was written to the log, which is then
+            not sent and so not drawn again.
     """
     expedition = Expedition.objects.select_related("party").get(pk=pk)
     context = dashboard_context(request, expedition)
@@ -468,17 +472,13 @@ def card_answer(
         cards[name] = render_to_string(
             template, {**context, **its_own}, request=request
         )
+    panels = {}
+    if logged:
+        panels[PANEL_LOG] = render_to_string(
+            PANEL_TEMPLATES[PANEL_LOG], context, request=request
+        )
     return JsonResponse(
-        {
-            "success": True,
-            "said": event.message,
-            "cards": cards,
-            "panels": {
-                PANEL_LOG: render_to_string(
-                    PANEL_TEMPLATES[PANEL_LOG], context, request=request
-                )
-            },
-        }
+        {"success": True, "said": said, "cards": cards, "panels": panels}
     )
 
 
@@ -504,7 +504,7 @@ def member_card_answer(
                 )
         return None
 
-    return card_answer(request, pk, event, member_card)
+    return card_answer(request, pk, event.message, member_card)
 
 
 def _panels(request: HttpRequest, pk: int, names: tuple[str, ...]) -> dict[str, str]:

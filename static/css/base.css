@@ -625,7 +625,10 @@ th {
     cursor: pointer;
     font-size: 0.875rem;
 }
-.button:hover, a.button:hover {
+/* :where() keeps the rule's weight what it was, so the variants below that
+   keep their own fill on hover still do. A switched-off button has no hover
+   look: it is not there to be pressed (.button:disabled, below). */
+.button:hover:where(:not(:disabled)), a.button:hover {
     background: var(--colour-ink-secondary);
 }
 /* The buttons under a sentence that offers a way on (issue #312): the home
@@ -666,7 +669,7 @@ th {
 .button.danger {
     background: var(--colour-danger);
 }
-.button.danger:hover {
+.button.danger:hover:where(:not(:disabled)) {
     background: var(--colour-danger-strong);
 }
 /* A .button that is switched off reads as off, on every page: dimmed, with

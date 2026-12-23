@@ -42,7 +42,7 @@ names the "by name" box suggests are the page's own list
 <div class="expedition-by-hand" data-expedition-error-scope>
     <h3 id="expedition-at-random-heading">{{ encounters_words.random_heading }}</h3>
     {% include "expeditions/_refusal.html" with message="" %}
-    <form method="post" action="{% url 'expeditions:beasts_add' expedition.pk %}" class="expedition-control-form" id="expedition-beast-at-random" data-expedition-action>
+    <form method="post" action="{% url 'expeditions:beasts_add_random' expedition.pk %}" class="expedition-control-form" id="expedition-beast-at-random" data-expedition-action>
         <label>{{ encounters_words.kind_label }}
             <select name="category" data-focus-key="random-kind" autocomplete="off">
                 <option value="">{{ encounters_words.any_kind }}</option>

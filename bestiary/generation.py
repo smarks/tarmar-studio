@@ -12,6 +12,7 @@ import random
 from django.db.models import Q
 
 from characters.constants import CHARACTER_ATTRIBUTE_FIELDS
+from common.rolling import Draws
 
 from .models import Beast
 from .translation import derive_pools, tier_for_stops
@@ -36,7 +37,7 @@ _VARIED_STATS = (
 )
 
 
-def _varied(value: int, rng: random.Random) -> int:
+def _varied(value: int, rng: Draws) -> int:
     """``value`` shifted by a uniform ±VARIATION factor, floored at its band.
 
     Never drops a positive stat to zero, and never moves a zero (a rooted
@@ -98,7 +99,7 @@ def pick_base(
     name: str | None = None,
     category: str | None = None,
     difficulty: str | None = None,
-    rng: random.Random | None = None,
+    rng: Draws | None = None,
 ) -> Beast:
     """Choose the catalog beast to vary: exact name, or random within filters.
 
@@ -129,7 +130,7 @@ def _unique_slug(base_slug: str) -> str:
         suffix += 1
 
 
-def varied_fields(base: Beast, rng: random.Random) -> dict[str, int | str]:
+def varied_fields(base: Beast, rng: Draws) -> dict[str, int | str]:
     """The numbers of one ±15% variation of ``base``, saving nothing.
 
     The arithmetic of a variant in one place: each varied stat drawn
@@ -142,7 +143,9 @@ def varied_fields(base: Beast, rng: random.Random) -> dict[str, int | str]:
     Args:
         base: The beast to vary; the catalog's own, so a variation never
             compounds another.
-        rng: What the variation is drawn from.
+        rng: What the variation is drawn from: a ``random.Random``, whose
+            sequence this keeps draw for draw, or the site's dice
+            (:class:`common.rolling.RollerDraws`).
 
     Returns:
         The varied stats by ``Beast`` field name, with ``fatigue_pool``,
@@ -160,7 +163,7 @@ def varied_fields(base: Beast, rng: random.Random) -> dict[str, int | str]:
     }
 
 
-def generate_variant(base: Beast, rng: random.Random | None = None) -> Beast:
+def generate_variant(base: Beast, rng: Draws | None = None) -> Beast:
     """Save and return a ±15% variant of ``base``, flagged as generated."""
     rng = rng or random.Random()
     variant_number = base.variants.count() + 1

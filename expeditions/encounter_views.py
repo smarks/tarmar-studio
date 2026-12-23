@@ -15,7 +15,6 @@ from characters.views.characters import pool_value
 from common.helpers import _parse_json_body, database_integer
 
 from . import encounters
-from .models import ExpeditionEvent
 from .services import ExpeditionRefusal
 from .views import (
     PANEL_ENCOUNTERS,
@@ -56,9 +55,18 @@ def figure_card_name(figure_id: int) -> str:
 
 
 def _figure_card_answer(
-    request: HttpRequest, pk: int, event: ExpeditionEvent, figure_id: int
+    request: HttpRequest, pk: int, said: str, figure_id: int, *, logged: bool = True
 ) -> HttpResponseBase:
-    """The answer to a change to one figure: its card, and the log."""
+    """The answer to a change to one figure: its card, and the log.
+
+    Args:
+        request: The request, for who is looking.
+        pk: The expedition's primary key.
+        said: What the page says of it: the log line the change wrote.
+        figure_id: The figure.
+        logged: False when nothing was written to the log, which is then
+            not drawn again.
+    """
 
     def figure_card(context: dict):
         for group in context["encounter_groups"]():
@@ -71,7 +79,7 @@ def _figure_card_answer(
                     )
         return None
 
-    return card_answer(request, pk, event, figure_card)
+    return card_answer(request, pk, said, figure_card, logged=logged)
 
 
 def _text(data: dict, key: str) -> str:
@@ -108,16 +116,30 @@ def encounter_roll(request: HttpRequest, pk: int) -> HttpResponseBase:
 
 @game_master_endpoint
 def beasts_add(request: HttpRequest, pk: int) -> HttpResponseBase:
-    """Add beasts by hand: one named (``beast``), or one picked at random
-    among a kind and a difficulty when no name is given."""
+    """Add beasts by hand, by the beast's name (``beast``).
+
+    A name that is missing, blank or no text is refused: this address never
+    picks a beast itself. :func:`beasts_add_random` does.
+    """
     data, error = _parse_json_body(request)
     if error:
         return error
     event = encounters.add_beasts(
+        pk, request.user, name=_text(data, BEAST), count=_count(data.get(COUNT))
+    )
+    return panels_answer(request, pk, event, ENCOUNTER_CHANGE_PANELS)
+
+
+@game_master_endpoint
+def beasts_add_random(request: HttpRequest, pk: int) -> HttpResponseBase:
+    """Add a beast picked at random among a kind and a difficulty."""
+    data, error = _parse_json_body(request)
+    if error:
+        return error
+    event = encounters.add_random_beasts(
         pk,
         request.user,
         count=_count(data.get(COUNT)),
-        name=_text(data, BEAST),
         category=_text(data, CATEGORY),
         difficulty=_text(data, DIFFICULTY),
     )
@@ -139,8 +161,14 @@ def figure_rename(request: HttpRequest, pk: int, figure_id: int) -> HttpResponse
     data, error = _parse_json_body(request)
     if error:
         return error
-    event = encounters.rename_figure(pk, request.user, figure_id, _text(data, NAME))
-    return _figure_card_answer(request, pk, event, figure_id)
+    name = _text(data, NAME)
+    event = encounters.rename_figure(pk, request.user, figure_id, name)
+    if event is None:
+        # Its own name, unchanged: said plainly, with the card drawn again,
+        # and no log line, since nothing changed.
+        said = words().monsters_panel.name_unchanged.format(name=name.strip())
+        return _figure_card_answer(request, pk, said, figure_id, logged=False)
+    return _figure_card_answer(request, pk, event.message, figure_id)
 
 
 @game_master_endpoint
@@ -158,14 +186,14 @@ def figure_pools(request: HttpRequest, pk: int, figure_id: int) -> HttpResponseB
         fatigue=pool_value(data, FATIGUE),
         body=pool_value(data, BODY),
     )
-    return _figure_card_answer(request, pk, event, figure_id)
+    return _figure_card_answer(request, pk, event.message, figure_id)
 
 
 @game_master_endpoint
 def figure_vary(request: HttpRequest, pk: int, figure_id: int) -> HttpResponseBase:
     """Vary a figure's numbers from the catalog's, within the bestiary's bounds."""
     event = encounters.vary_figure(pk, request.user, figure_id)
-    return _figure_card_answer(request, pk, event, figure_id)
+    return _figure_card_answer(request, pk, event.message, figure_id)
 
 
 @game_master_endpoint

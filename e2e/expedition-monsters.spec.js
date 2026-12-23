@@ -48,14 +48,32 @@ const ROLL_ADDRESS = '**/encounters/roll/';
 function pinnedEncounters() {
     return readDjangoJsonOnce(`
 import json
-from bestiary.generation import catalog_queryset
+from bestiary.generation import catalog_queryset, varied_fields
+from common.rolling import Roller, RollerDraws
 from encounters.generation import generate_encounter
+
+SHOWN = {"STR": "strength", "DEX": "dexterity", "CON": "constitution", "stops": "stops", "movement": "movement", "armour_tier": "armour_tier"}
+
+def a_variation_that_changes(row):
+    """Dice for Vary, as the server rolls them, that leave the beast changed."""
+    for seed in range(1, 200):
+        numbers = varied_fields(row, RollerDraws(Roller(seed=seed), purpose="x"))
+        changed = [name for name, value in numbers.items() if value != getattr(row, name)]
+        if len(changed) >= 3 and numbers["fatigue_pool"] != row.fatigue_pool:
+            return {
+                "seed": seed,
+                "changed": changed,
+                "shown": {label: numbers[name] for label, name in SHOWN.items()},
+                "fatigue": numbers["fatigue_pool"],
+            }
+    raise SystemExit("no dice vary " + row.name)
 
 def found(terrain, wanted):
     for seed in range(1, 400):
         rolled = generate_encounter(terrain, seed=seed)
         if wanted(rolled):
             beast = None
+            varied = None
             if rolled.entry.beast_slug:
                 row = catalog_queryset().get(slug=rolled.entry.beast_slug)
                 beast = {
@@ -65,6 +83,7 @@ def found(terrain, wanted):
                     "attacks": row.attacks,
                     "special_abilities": row.special_abilities,
                 }
+                varied = a_variation_that_changes(row)
             return {
                 "terrain": terrain,
                 "seed": seed,
@@ -72,12 +91,13 @@ def found(terrain, wanted):
                 "count": rolled.count,
                 "rolls": len(rolled.rolls),
                 "beast": beast,
+                "varied": varied,
             }
     raise SystemExit("no such dice for " + terrain)
 
 first = catalog_queryset().order_by("name").first()
 print("PINNED_ENCOUNTERS " + json.dumps({
-    "pack": found("forest", lambda rolled: rolled.entry.beast_slug and (rolled.count or 0) >= 3),
+    "pack": found("forest", lambda rolled: rolled.entry.beast_slug and (rolled.count or 0) >= 4),
     "noStatBlock": found("plains", lambda rolled: not rolled.entry.beast_slug and rolled.count),
     "catalog": {"name": first.name, "fatigue": first.fatigue_pool, "category": first.category},
 }))
@@ -239,11 +259,29 @@ test.describe('The adventure dashboard: encounters and monsters', () => {
         await expect(first.locator('.expedition-figure-name')).toHaveText(newName);
         await expect(first.locator('.expedition-figure-species')).toHaveText(pack.beast.name);
 
-        // Vary the third: asked first, then its numbers are the server's.
+        // Vary the third: asked first, then its numbers are the bestiary
+        // generator's for the dice the server rolled. The dice are pinned
+        // (the pin rides on the POST the confirm panel sends), and a seed
+        // was found that changes the figure, so a Vary that did nothing, or
+        // drew its numbers from anywhere else, fails here.
         const third = cards.nth(2);
+        const varied = pack.varied;
+        expect(varied.changed.length).toBeGreaterThan(0);
+        await pinDice(page, '**/figures/*/vary/', varied.seed);
         await third.locator('form[action$="/vary/"] button').click();
         await untilAnswered(page, EXPEDITION_POSTS.figureVary, () => page.click(CONFIRM_YES));
         await expect(page.locator(LOG_ENTRY).first()).toHaveAttribute('data-event-kind', 'figure_varied');
+        for (const [stat, value] of Object.entries(varied.shown)) {
+            await expect(third.locator(`dd[data-stat="${stat}"]`), stat).toHaveText(String(value));
+        }
+        await expect(third.locator('.expedition-pool-fatigue .expedition-pool-figure'))
+            .toHaveText(`${varied.fatigue}/${varied.fatigue}`);
+        // One line under the log entry for each number that changed.
+        await expect(page.locator(LOG_ENTRY).first().locator('.expedition-log-under li'))
+            .toHaveCount(varied.changed.length);
+        // Its packmates keep the bestiary's numbers.
+        await expect(cards.nth(3).locator('.expedition-pool-fatigue .expedition-pool-figure'))
+            .toHaveText(`${pack.beast.fatigue}/${pack.beast.fatigue}`);
         await expect(third.locator('.expedition-figure-attacks li')).toHaveCount(pack.beast.attacks.length);
 
         // All of it is there after a reload.
@@ -340,7 +378,7 @@ test.describe('The adventure dashboard: encounters and monsters', () => {
         // One picked at random among a kind is of that kind.
         const random = page.locator('#expedition-beast-at-random');
         await random.locator('select[name="category"]').selectOption(catalog.category);
-        await untilAnswered(page, EXPEDITION_POSTS.beastsAdd, () => (
+        await untilAnswered(page, EXPEDITION_POSTS.beastsAddRandom, () => (
             random.locator('button[type="submit"]').click()
         ));
         await expect(figureCards(page)).toHaveCount(3);

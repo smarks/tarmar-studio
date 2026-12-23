@@ -25,6 +25,7 @@ const EXPEDITION_POSTS = {
     // Encounters and monsters.
     encounterRoll: '/encounters/roll/',
     beastsAdd: '/encounters/add/',
+    beastsAddRandom: '/encounters/add-random/',
     encounterClear: /\/encounters\/\d+\/clear\/$/,
     figurePools: /\/figures\/\d+\/pools\/$/,
     figureRename: /\/figures\/\d+\/rename\/$/,

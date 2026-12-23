@@ -12,11 +12,11 @@ depends on it transitively.
 """
 
 import random
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Protocol, TypeVar
 
 # The dice-notation grammar lives in the shared tarmar-engine package (it
 # was vendored there from this module in #240 milestone 1 and folded back
@@ -122,10 +122,28 @@ class RollRecord:
     outcome: str | None
 
 
+_Choice = TypeVar("_Choice")
+
+
 class _RandintSource(Protocol):
     """Anything with ``randint`` — a ``random.Random`` or the module itself."""
 
     def randint(self, a: int, b: int, /) -> int: ...
+
+
+class Draws(Protocol):
+    """What a generator draws from: a whole number in a range, one of a list.
+
+    A ``random.Random`` is one, and so is :class:`RollerDraws`. A generator
+    written against this (the bestiary's variation and its random pick) keeps
+    the draws, and so the sequence, of every caller that hands it a
+    ``random.Random``, and rolls the site's dice for a caller that hands it
+    the other.
+    """
+
+    def randint(self, a: int, b: int, /) -> int: ...
+
+    def choice(self, seq: Sequence[_Choice], /) -> _Choice: ...
 
 
 #: The source an unseeded :class:`Roller` draws from inside
@@ -249,3 +267,74 @@ class Roller:
         if pinned_source is not None:
             return pinned_source
         return random
+
+
+class RollerDraws:
+    """A generator's draws, each made as a roll of a :class:`Roller`.
+
+    For code that draws from a :class:`Draws` and should use the site's
+    dice: the adventure dashboard's Vary and its random beast (tarmar-studio
+    #427, Spencer: every roll goes through the code and the tables). Each
+    draw is one die of as many sides as there are outcomes, so it is
+    recorded, shown and pinned in a browser test like any other roll.
+
+    A draw with one possible outcome is no roll: nothing is rolled or
+    recorded for it. (A ``random.Random`` spends randomness on such a draw,
+    which is why the generators do not skip it themselves: a seeded caller's
+    sequence must not move.)
+
+    Args:
+        roller: What rolls.
+        purpose: What each roll is for, as its record says.
+
+    Attributes:
+        records: Every roll made, in order.
+    """
+
+    def __init__(self, roller: Roller, *, purpose: str) -> None:
+        self._roller = roller
+        self._purpose = purpose
+        self.records: list[RollRecord] = []
+
+    def _one_of(self, outcomes: int) -> int:
+        """Which of ``outcomes`` equally likely outcomes, counted from 0."""
+        if outcomes == 1:
+            return 0
+        record = self._roller.roll(f"1d{outcomes}", purpose=self._purpose)
+        self.records.append(record)
+        return record.total - 1
+
+    def randint(self, a: int, b: int, /) -> int:
+        """A whole number from ``a`` to ``b`` inclusive, as ``random.randint``.
+
+        Raises:
+            ValueError: ``b`` is below ``a``, or the range is wider than a
+                die may have sides.
+        """
+        if b < a:
+            raise ValueError(f"empty range for randint: {a} to {b}")
+        return a + self._one_of(b - a + 1)
+
+    def choice(self, seq: Sequence[_Choice], /) -> _Choice:
+        """One of ``seq``, as ``random.choice``.
+
+        Raises:
+            IndexError: ``seq`` is empty.
+            ValueError: ``seq`` is longer than a die may have sides.
+        """
+        if not seq:
+            raise IndexError("Cannot choose from an empty sequence")
+        return seq[self._one_of(len(seq))]
+
+
+def roll_payload(records: Iterable[RollRecord]) -> list[dict[str, object]]:
+    """Rolls as an event's payload keeps them: what was rolled and what came up."""
+    return [
+        {
+            "purpose": record.purpose,
+            "specification": record.specification,
+            "faces": list(record.faces),
+            "total": record.total,
+        }
+        for record in records
+    ]

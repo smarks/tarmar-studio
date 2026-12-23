@@ -700,7 +700,10 @@ def update_field(
         raise ExpeditionRefusal(parties_refusal_words().views.field_not_editable)
     with locked(expedition_id, actor) as expedition:
         before = getattr(expedition, field)
-        if _one_line_breaks(was) != before:
+        # Both sides written the one way: the record may hold a text saved
+        # somewhere that keeps a form's own line breaks (the admin stores
+        # \r\n), and the page's box never does.
+        if _one_line_breaks(was) != _one_line_breaks(before):
             raise ExpeditionRefusal(words().refusals.changed_elsewhere)
         data = {name: getattr(expedition, name) for name in EDITABLE_FIELDS}
         data[field] = _one_line_breaks(value)

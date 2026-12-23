@@ -41,7 +41,10 @@
  *   page behind it is inert and Tab stays inside it; beside the page, on a
  *   wide screen, the page is still in reach and Tab is the browser's own.
  *
- * postJson, uiConfirm and elementByFocusKey come from api.js, which base.html
+ * - The form marked `data-expedition-choose-party` asks first, naming the
+ *   party chosen in its list, and is sent as an ordinary form on a yes.
+ *
+ * postJson, uiConfirm, filledWords and elementByFocusKey come from api.js, which base.html
  * loads in <head>; under Jest it is required here so the globals exist.
  * initAutosave is autosave.js's, which the page loads before this file.
  */
@@ -52,6 +55,8 @@ if (typeof module !== 'undefined' && module.exports) {
 (function (root) {
   const DASHBOARD_ID = 'expedition-dashboard';
   const ACTION_FORM = 'form[data-expedition-action]';
+  /** The form that takes a party for an expedition that has none. */
+  const CHOOSE_PARTY = 'form[data-expedition-choose-party]';
   const PANEL = '[data-expedition-panel]';
   const ERROR_SCOPE = '[data-expedition-error-scope]';
   const ERROR = '[data-expedition-error]';
@@ -558,14 +563,40 @@ if (typeof module !== 'undefined' && module.exports) {
     root.initAutosave({ updateUrl, onSuccess: onFieldSaved, buildBody: fieldBody });
   }
 
+  /**
+   * Ask before a party is taken for an expedition that has none, naming the
+   * party chosen in the list, and send the form only on a yes. One press
+   * would tie the expedition to a real party, another group's perhaps, and
+   * the dashboard has no way back from it.
+   * @param {HTMLFormElement} form - The choose-a-party form.
+   * @returns {Promise<boolean>} Whether the form was sent.
+   */
+  async function chooseParty(form) {
+    const list = form.querySelector('select');
+    const chosen = list && list.selectedOptions ? list.selectedOptions[0] : null;
+    const party = chosen ? chosen.textContent.trim() : '';
+    const confirmed = await uiConfirm(
+      filledWords(form.dataset.expeditionConfirmSentence, { party }),
+      { confirmLabel: form.dataset.expeditionConfirmLabel || undefined, anchor: form },
+    );
+    if (!confirmed) return false;
+    // The form's own submit(), which sends it without asking again.
+    root.HTMLFormElement.prototype.submit.call(form);
+    return true;
+  }
+
   function init() {
     const page = dashboard();
     if (!page) return;
     initFields(page);
     page.addEventListener('submit', (event) => {
-      const form = event.target instanceof root.HTMLFormElement
-        ? event.target.closest(ACTION_FORM)
-        : null;
+      const submitted = event.target instanceof root.HTMLFormElement ? event.target : null;
+      if (submitted && submitted.matches(CHOOSE_PARTY)) {
+        event.preventDefault();
+        chooseParty(submitted);
+        return;
+      }
+      const form = submitted ? submitted.closest(ACTION_FORM) : null;
       if (!form) return;
       event.preventDefault();
       submitAction(form);
@@ -590,7 +621,7 @@ if (typeof module !== 'undefined' && module.exports) {
   }
 
   const api = {
-    init, submitAction, paint, paintPanels, openSheet, closeSheet, bodyOf, showError,
+    init, submitAction, chooseParty, paint, paintPanels, openSheet, closeSheet, bodyOf, showError,
     dismissError, onDocumentKeydown, onFieldSaved, fieldBody, paintName,
   };
   if (typeof module !== 'undefined' && module.exports) {

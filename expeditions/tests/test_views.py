@@ -1006,6 +1006,30 @@ class EndpointTest(ExpeditionTestCase):
         )
 
 
+class ChoosePartyAsksFirstTest(ExpeditionTestCase):
+    """One press would tie the expedition to a real party, another group's
+    perhaps, and nothing here undoes it: the form asks first."""
+
+    def test_the_form_carries_the_question_for_the_party_chosen(self):
+        self.login_as(self.game_master)
+        Expedition.objects.filter(pk=self.expedition.pk).update(party=None)
+        content = main_of(self.client.get(self.url("dashboard")).content.decode())
+        form = re.search(r"<form[^>]*expedition-choose-party[^>]*>", content)
+        assert form is not None
+        said = words().dashboard
+        self.assertIn("data-expedition-choose-party", form.group())
+        self.assertIn(
+            f'data-expedition-confirm-sentence="{escape(said.choose_party_confirm)}"',
+            form.group(),
+        )
+        self.assertIn(
+            f'data-expedition-confirm-label="{escape(said.choose_party_button)}"',
+            form.group(),
+        )
+        # The party's name is filled in by the page from the list's choice.
+        self.assertIn("{party}", said.choose_party_confirm)
+
+
 class LifecyclePostsTest(ExpeditionTestCase):
     def setUp(self):
         super().setUp()

@@ -67,19 +67,18 @@ EVENT_KINDS: tuple[str, ...] = (
     KIND_FIGURE_REMOVED,
 )
 
-#: The kinds a later undo may hand back: a pool set (a member's or a
-#: monster's), whose payload holds the damage columns before and after; a
-#: change to the day count, whose payload holds the count before and after;
-#: and figures generated, by an encounter's roll or by hand, whose payload
-#: names the encounter they stand in. A survival save, a death and a revive
-#: are never among them: a roll stands, and only an explicit revive reverses
-#: a death (Spencer's ruling on #854). The rest have a way back of their own:
-#: a member added is removed and one removed is added again, an expedition
-#: ended is reopened, one started is deleted, a name is put back by typing
-#: the old one, and a figure varied is varied again: the catalog's own
-#: numbers are one more press away. A party chosen has none and needs none:
-#: one is chosen only for an expedition whose own party no longer exists,
-#: and from then on the party is changed as any party is, a member at a time.
+#: The kinds a later undo may hand back, each with a payload that says what
+#: to put back: a pool set (a member's or a monster's) and a figure varied
+#: hold what was there before and after; a change to the day count holds the
+#: count before and after; figures generated, by an encounter's roll or by
+#: hand, name the encounter they stand in.
+#:
+#: The rest are not undone here. A survival save, a death and a revive: a
+#: roll stands, and only an explicit revive reverses a death (Spencer's
+#: ruling on #854). A member added is removed and one removed is added again;
+#: an expedition ended is reopened and one started is deleted; a name is put
+#: back by typing the old one. A party chosen, a figure removed and an
+#: encounter cleared have no way back at all: each asks before it is done.
 UNDOABLE_KINDS = frozenset(
     {
         KIND_POOLS,
@@ -87,6 +86,7 @@ UNDOABLE_KINDS = frozenset(
         KIND_ENCOUNTER_ROLLED,
         KIND_BEASTS_ADDED,
         KIND_FIGURE_POOLS,
+        KIND_FIGURE_VARIED,
     }
 )
 

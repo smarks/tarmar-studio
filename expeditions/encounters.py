@@ -3,9 +3,11 @@
 Nothing here is made up. An encounter is rolled on the site's own wilderness
 tables (:func:`encounters.generation.generate_encounter`) with the site's
 roller, a monster is a copy of a bestiary beast's numbers
-(:func:`expeditions.figures.stats_of`), and a variation is the bestiary
-generator's own arithmetic (:func:`bestiary.generation.varied_fields`). Every
-roll and every change is written to the expedition's log as it happens.
+(:func:`expeditions.figures.stats_of`), and a variation and a random pick are
+the bestiary generator's own (:func:`bestiary.generation.varied_fields`,
+:func:`~bestiary.generation.pick_base`), drawn with the same roller
+(:class:`common.rolling.RollerDraws`). Every roll and every change is written
+to the expedition's log as it happens, and every die is kept in its event.
 
 As in :mod:`expeditions.services`, every function that changes anything takes
 the acting account and refuses one that is not a Game Master or an admin, and
@@ -14,7 +16,6 @@ holds the expedition's row locked while it works.
 
 from __future__ import annotations
 
-import random
 from dataclasses import dataclass
 from typing import Any
 
@@ -32,7 +33,7 @@ from bestiary.generation import (
 from bestiary.models import CATEGORY_CHOICES, Beast
 from characters.constants import CORE_ATTRIBUTE_FIELDS
 from characters.services import MAX_POOL_DAMAGE
-from common.rolling import Roller
+from common.rolling import Roller, RollerDraws, roll_payload
 from encounters.generation import TERRAINS, GeneratedEncounter, generate_encounter
 
 from .events import record_event
@@ -229,21 +230,18 @@ def roll_encounter(expedition_id: int, actor: Any, terrain: str) -> ExpeditionEv
             payload={
                 PAYLOAD_ENCOUNTER: encounter.pk,
                 PAYLOAD_FIGURES: [figure.pk for figure in figures],
-                PAYLOAD_ROLLS: [
-                    {
-                        "purpose": record.purpose,
-                        "specification": record.specification,
-                        "faces": list(record.faces),
-                        "total": record.total,
-                    }
-                    for record in rolled.rolls
-                ],
+                PAYLOAD_ROLLS: roll_payload(rolled.rolls),
             },
             lines=chain,
             terrain=terrain,
             entry=entry.name,
             count=rolled.count_label,
         )
+
+
+#: What each draw through the site's roller is for, as its record says.
+RANDOM_BEAST_PURPOSE = "random beast"
+VARIATION_PURPOSE = "variation"
 
 
 def _beast_by_name(name: str) -> Beast:
@@ -260,25 +258,132 @@ def _beast_by_name(name: str) -> Beast:
         ) from None
 
 
-def _beast_at_random(category: str, difficulty: str) -> Beast:
-    """A catalog beast picked at random among a kind and a difficulty.
+def _check_count(count: int) -> None:
+    """Hold how many are added at once to its range.
 
     Raises:
-        ExpeditionRefusal: The kind or the difficulty is not one the
-            bestiary has, or no beast is both.
+        ExpeditionRefusal: Below 1 or above :data:`MAX_ADDED_AT_ONCE`.
     """
+    if not 1 <= count <= MAX_ADDED_AT_ONCE:
+        raise ExpeditionRefusal(
+            words().refusals.count_out_of_range.format(maximum=MAX_ADDED_AT_ONCE)
+        )
+
+
+def _stand_by_hand(
+    expedition: Expedition,
+    actor: Any,
+    beast: Beast,
+    count: int,
+    *,
+    chain: list[str],
+    draws: RollerDraws | None = None,
+) -> ExpeditionEvent:
+    """Stand ``count`` of ``beast`` as an encounter added by hand, and log it."""
+    encounter = Encounter.objects.create(
+        expedition=expedition,
+        entry_name=beast.name,
+        count=count,
+        chain=chain,
+        stood_figures=True,
+        day=expedition.days_in_wilderness,
+        created_by=actor,
+    )
+    figures = _stand(expedition, encounter, beast, count)
+    payload: dict[str, Any] = {
+        PAYLOAD_ENCOUNTER: encounter.pk,
+        PAYLOAD_FIGURES: [figure.pk for figure in figures],
+    }
+    if draws is not None:
+        payload[PAYLOAD_ROLLS] = roll_payload(draws.records)
+    return record_event(
+        expedition,
+        KIND_BEASTS_ADDED,
+        actor=actor,
+        payload=payload,
+        lines=chain,
+        name=beast.name,
+        count=count,
+    )
+
+
+def add_beasts(
+    expedition_id: int, actor: Any, *, name: str, count: int
+) -> ExpeditionEvent:
+    """Stand beasts on the dashboard by hand, by the beast's name.
+
+    A name is required: a blank one is refused, never read as "any beast".
+    Only :func:`add_random_beasts` picks at random.
+
+    Args:
+        expedition_id: The expedition's primary key.
+        actor: The account making the change.
+        name: A catalog beast's name or slug.
+        count: How many, from 1 to :data:`MAX_ADDED_AT_ONCE`.
+
+    Raises:
+        ExpeditionRefusal: The count is out of range, the name is blank, or
+            no beast has it.
+    """
+    _check_count(count)
+    name = name.strip()
+    if not name:
+        raise ExpeditionRefusal(words().refusals.beast_name_required)
+    with locked(expedition_id, actor) as expedition:
+        return _stand_by_hand(expedition, actor, _beast_by_name(name), count, chain=[])
+
+
+def add_random_beasts(
+    expedition_id: int,
+    actor: Any,
+    *,
+    count: int,
+    category: str = "",
+    difficulty: str = "",
+) -> ExpeditionEvent:
+    """Stand beasts picked at random among a kind and a difficulty.
+
+    One beast is picked, and ``count`` of it stand: a pack is one kind of
+    beast. The pick is the bestiary generator's own
+    (:func:`bestiary.generation.pick_base`), drawn with the site's roller,
+    and the die is kept in the event's payload.
+
+    Args:
+        expedition_id: The expedition's primary key.
+        actor: The account making the change.
+        count: How many, from 1 to :data:`MAX_ADDED_AT_ONCE`.
+        category: A key of the bestiary's kinds, or blank for any.
+        difficulty: A key of the bestiary's difficulty bands, or blank for
+            any.
+
+    Returns:
+        The log line; under it, what the beast was picked among.
+
+    Raises:
+        ExpeditionRefusal: The count is out of range, the kind or the
+            difficulty is not one the bestiary has, or no beast is both.
+    """
+    _check_count(count)
     if (category and category not in CATEGORIES) or (
         difficulty and difficulty not in DIFFICULTY_BANDS
     ):
         raise ExpeditionRefusal(words().refusals.unknown_kind)
-    try:
-        return pick_base(
-            category=category or None,
-            difficulty=difficulty or None,
-            rng=random.Random(),
+    with locked(expedition_id, actor) as expedition:
+        draws = RollerDraws(Roller(), purpose=RANDOM_BEAST_PURPOSE)
+        try:
+            beast = pick_base(
+                category=category or None, difficulty=difficulty or None, rng=draws
+            )
+        except Beast.DoesNotExist:
+            raise ExpeditionRefusal(words().refusals.no_beast_matches) from None
+        return _stand_by_hand(
+            expedition,
+            actor,
+            beast,
+            count,
+            chain=[_random_pick_line(category, difficulty)],
+            draws=draws,
         )
-    except Beast.DoesNotExist:
-        raise ExpeditionRefusal(words().refusals.no_beast_matches) from None
 
 
 def _random_pick_line(category: str, difficulty: str) -> str:
@@ -289,70 +394,6 @@ def _random_pick_line(category: str, difficulty: str) -> str:
         kind=labels[category] if category else said.any_kind,
         difficulty=difficulty or said.any_difficulty,
     )
-
-
-def add_beasts(
-    expedition_id: int,
-    actor: Any,
-    *,
-    count: int,
-    name: str = "",
-    category: str = "",
-    difficulty: str = "",
-) -> ExpeditionEvent:
-    """Stand beasts on the dashboard by hand: one named, or one picked at random.
-
-    Args:
-        expedition_id: The expedition's primary key.
-        actor: The account making the change.
-        count: How many, from 1 to :data:`MAX_ADDED_AT_ONCE`.
-        name: A catalog beast's name or slug. Blank picks one at random.
-        category: For a random pick, a key of the bestiary's kinds, or blank
-            for any.
-        difficulty: For a random pick, a key of the bestiary's difficulty
-            bands, or blank for any.
-
-    Returns:
-        The log line; under it, for a random pick, what it was picked among.
-
-    Raises:
-        ExpeditionRefusal: The count is out of range, no beast has the name,
-            or nothing matches the kind and difficulty.
-    """
-    if not 1 <= count <= MAX_ADDED_AT_ONCE:
-        raise ExpeditionRefusal(
-            words().refusals.count_out_of_range.format(maximum=MAX_ADDED_AT_ONCE)
-        )
-    name = name.strip()
-    with locked(expedition_id, actor) as expedition:
-        if name:
-            beast = _beast_by_name(name)
-            chain: list[str] = []
-        else:
-            beast = _beast_at_random(category, difficulty)
-            chain = [_random_pick_line(category, difficulty)]
-        encounter = Encounter.objects.create(
-            expedition=expedition,
-            entry_name=beast.name,
-            count=count,
-            chain=chain,
-            stood_figures=True,
-            day=expedition.days_in_wilderness,
-            created_by=actor,
-        )
-        figures = _stand(expedition, encounter, beast, count)
-        return record_event(
-            expedition,
-            KIND_BEASTS_ADDED,
-            actor=actor,
-            payload={
-                PAYLOAD_ENCOUNTER: encounter.pk,
-                PAYLOAD_FIGURES: [figure.pk for figure in figures],
-            },
-            lines=chain,
-            name=beast.name,
-            count=count,
-        )
 
 
 def clear_encounter(
@@ -394,8 +435,13 @@ def _standing_figure(expedition: Expedition, figure_id: int) -> ExpeditionFigure
 
 def rename_figure(
     expedition_id: int, actor: Any, figure_id: int, name: str
-) -> ExpeditionEvent:
+) -> ExpeditionEvent | None:
     """Give a figure another name.
+
+    The name it has already is taken as it stands, whatever it is: nothing
+    changes and nothing is written (the answer is ``None``). A bestiary name
+    may hold a character the rule below refuses (a typographic apostrophe),
+    and pressing Rename without typing must not be refused for it.
 
     A name typed here is held to the rule the board holds a combatant's
     name to (``battle.views.COMBATANT_NAME_PATTERN``), in the board's own
@@ -404,24 +450,23 @@ def rename_figure(
     Raises:
         ExpeditionFigure.DoesNotExist: No such figure stands here.
         ExpeditionRefusal: The name is empty, too long, uses a character a
-            combatant's name may not, is the figure's own already, or is
-            another standing figure's.
+            combatant's name may not, or is another standing figure's.
     """
     name = name.strip()
     refusals = words().refusals
     if not name:
         raise ExpeditionRefusal(refusals.figure_name_required)
-    if len(name) > FIGURE_NAME_MAX_LENGTH:
-        raise ExpeditionRefusal(
-            refusals.figure_name_too_long.format(maximum=FIGURE_NAME_MAX_LENGTH)
-        )
-    if not COMBATANT_NAME_PATTERN.match(name):
-        raise ExpeditionRefusal(battle_refusal_words().views.name_characters)
     with locked(expedition_id, actor) as expedition:
         figure = _standing_figure(expedition, figure_id)
         before = figure.display_name
         if name == before:
-            raise ExpeditionRefusal(refusals.figure_name_unchanged.format(name=name))
+            return None
+        if len(name) > FIGURE_NAME_MAX_LENGTH:
+            raise ExpeditionRefusal(
+                refusals.figure_name_too_long.format(maximum=FIGURE_NAME_MAX_LENGTH)
+            )
+        if not COMBATANT_NAME_PATTERN.match(name):
+            raise ExpeditionRefusal(battle_refusal_words().views.name_characters)
         if name in _taken_names(expedition):
             raise ExpeditionRefusal(refusals.figure_name_taken.format(name=name))
         figure.display_name = name
@@ -538,7 +583,9 @@ def vary_figure(expedition_id: int, actor: Any, figure_id: int) -> ExpeditionEve
     Always from the catalog beast the figure was generated from, never from
     the numbers it has now, so varying twice does not walk away from the
     catalog. Its attacks, its special abilities and what it has lost stay as
-    they are.
+    they are. The arithmetic is the bestiary generator's own, drawn with the
+    site's roller: one die for each number that has more than one value it
+    could come to, each kept in the event's payload.
 
     Returns:
         The log line; under it, each number that changed.
@@ -554,7 +601,8 @@ def vary_figure(expedition_id: int, actor: Any, figure_id: int) -> ExpeditionEve
                 words().refusals.vary_no_base.format(name=figure.display_name)
             )
         before = dict(figure.stats)
-        after = {**before, **varied_fields(figure.beast, random.Random())}
+        draws = RollerDraws(Roller(), purpose=VARIATION_PURPOSE)
+        after = {**before, **varied_fields(figure.beast, draws)}
         figure.stats = after
         figure.save(update_fields=["stats"])
         change = words().log.stat_change
@@ -571,6 +619,7 @@ def vary_figure(expedition_id: int, actor: Any, figure_id: int) -> ExpeditionEve
                 PAYLOAD_FIGURE: figure.pk,
                 PAYLOAD_BEFORE: before,
                 PAYLOAD_AFTER: after,
+                PAYLOAD_ROLLS: roll_payload(draws.records),
             },
             lines=lines,
             name=figure.display_name,

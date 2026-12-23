@@ -19,6 +19,7 @@ from expeditions.models import (
     KIND_DEATH,
     KIND_ENCOUNTER_ROLLED,
     KIND_FIGURE_POOLS,
+    KIND_FIGURE_VARIED,
     KIND_MEMBER_ADDED,
     KIND_POOLS,
     KIND_RENAMED,
@@ -111,6 +112,7 @@ class WordsAndFlagsTest(ExpeditionTestCase):
                 KIND_ENCOUNTER_ROLLED,
                 KIND_BEASTS_ADDED,
                 KIND_FIGURE_POOLS,
+                KIND_FIGURE_VARIED,
             },
         )
         # Every sentence's blanks, so one call writes a line of any kind.

@@ -1135,6 +1135,69 @@ describe('encounters and monsters', () => {
     });
 });
 
+describe('taking a party for an expedition that has none', () => {
+    const SENTENCE = 'configured: use {party}? Changes here change {party} itself.';
+
+    function loadWithChooser() {
+        loadPage();
+        document.getElementById('expedition-dashboard').insertAdjacentHTML('afterbegin', `
+            <form method="post" action="/tarmar/gm/expeditions/4/party/choose/" id="chooser"
+                  data-expedition-choose-party data-expedition-confirm-sentence="${SENTENCE}"
+                  data-expedition-confirm-label="Use this party">
+                <select name="party">
+                    <option value="3">The Grey Company</option>
+                    <option value="9" selected>  Another Group's Party </option>
+                </select>
+                <button type="submit">Use this party</button>
+            </form>`);
+        const chooser = document.getElementById('chooser');
+        const sent = jest.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(() => {});
+        return { chooser, sent };
+    }
+
+    afterEach(() => jest.restoreAllMocks());
+
+    test('asks first, naming the party chosen in the list', async () => {
+        const { chooser, sent } = loadWithChooser();
+        global.confirm.mockReturnValue(false);
+
+        const event = new Event('submit', { bubbles: true, cancelable: true });
+        chooser.dispatchEvent(event);
+        await flush();
+
+        expect(event.defaultPrevented).toBe(true);
+        expect(global.confirm).toHaveBeenCalledTimes(1);
+        expect(global.confirm).toHaveBeenCalledWith(
+            "configured: use Another Group's Party? Changes here change Another Group's Party itself.",
+        );
+        // A no sends nothing.
+        expect(sent).not.toHaveBeenCalled();
+        expect(global.fetch).not.toHaveBeenCalled();
+    });
+
+    test('a yes sends the form as an ordinary form, once', async () => {
+        const { chooser, sent } = loadWithChooser();
+        global.confirm.mockReturnValue(true);
+
+        const went = await expedition.chooseParty(chooser);
+
+        expect(went).toBe(true);
+        expect(sent).toHaveBeenCalledTimes(1);
+        expect(sent.mock.instances[0]).toBe(chooser);
+        expect(global.fetch).not.toHaveBeenCalled();
+    });
+
+    test('another choice in the list is the one named', async () => {
+        const { chooser } = loadWithChooser();
+        chooser.querySelector('select').value = '3';
+        global.confirm.mockReturnValue(false);
+
+        await expedition.chooseParty(chooser);
+
+        expect(global.confirm.mock.calls[0][0]).toContain('use The Grey Company?');
+    });
+});
+
 describe('the boxes that save themselves', () => {
     function loadWithAutosave(page) {
         const initAutosave = jest.fn();

@@ -319,7 +319,13 @@ Party.objects.filter(name=${JSON.stringify(expeditionName)}).delete()
         await expect(page.locator('#expedition-no-party')).toBeVisible();
         await expect(page.locator(LOG_ENTRY)).toHaveCount(2);
         await choosePartyNamed(page, otherParty);
+        // Asked first, by the party's name; a no changes nothing.
         await page.click('.expedition-choose-party button[type="submit"]');
+        await expect(page.locator('.notice-confirm')).toContainText(otherParty);
+        await page.click('.notice-confirm .confirm-actions button.secondary');
+        await expect(page.locator('.expedition-choose-party')).toBeVisible();
+        await page.click('.expedition-choose-party button[type="submit"]');
+        await page.click(CONFIRM_YES);
         await page.waitForURL(`**${dashboard}`);
         await expect(page.locator('#expedition-party-line a')).toHaveText(otherParty);
         await expect(page.locator('#expedition-no-party')).toHaveCount(0);
