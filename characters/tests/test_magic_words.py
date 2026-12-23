@@ -162,7 +162,6 @@ MODELS_WRITE = {
         " at age ",
     ),
     "Character.background_summary": (
-        "Consult ",
         " for starting coin",
         " starting coin",
         " (",
