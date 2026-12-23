@@ -1,0 +1,10 @@
+gate: pass
+commit: 9449f938dfbf071d74a29588bb82692e5a8d1215
+recorded: 2026-12-23T05:21:17Z
+host: wintermute.local
+canon: tarmar
+canon-dir: /Users/sam/dev/claude/tarmar-canon/314-gm-guide-links-inside-the-guide
+canon-commit: ea1b440d50e238ebc56da20a7b39417d870fd1ab
+e2e-port: 8418
+default-canon-e2e-port: 8419
+steps: ruff, ruff format, pyright, makemigrations, build_guides, pytest (postgres), pytest (Tarmar canon), jest (Tarmar canon), playwright (Tarmar canon), pytest (default canon), jest (default canon), playwright (default canon)
