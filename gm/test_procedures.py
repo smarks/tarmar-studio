@@ -67,7 +67,7 @@ def natural(total: int):
     faces = (total // 3, total // 3, total - 2 * (total // 3), total)
     return (
         patch("characters.skills.roll_survival_dice", return_value=faces),
-        patch("characters.skills.roll_d20", return_value=1),
+        patch("characters.skills.roll_track_position", return_value=1),
     )
 
 
@@ -139,7 +139,7 @@ class PlayYearsTest(BaseTestCase):
             "characters.skills.roll_survival_dice",
             side_effect=[(6, 6, 6, 18), (1, 1, 1, 3)],
         )
-        with dice, patch("characters.skills.roll_d20", return_value=1):
+        with dice, patch("characters.skills.roll_track_position", return_value=1):
             (result,) = run_actions(
                 self.session,
                 {

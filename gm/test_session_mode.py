@@ -33,13 +33,13 @@ from .engine import (
     GM_MODES,
     MODE_AIDE,
     MODE_PLAY,
-    SECTION_DM_AIDE,
     SECTION_GM_ONLY_BACKGROUND,
     aide_system_prompt,
     default_mode_for,
     dm_play_system_prompt,
     dm_system_prompt,
     normalise_mode,
+    section_dm_aide,
     section_dm_authority,
     system_prompt,
     system_prompt_for,
@@ -107,7 +107,7 @@ class PromptMatrixTest(BaseTestCase):
                     system_prompt(),
                     SECTION_GM_ONLY_BACKGROUND,
                     section_dm_authority(),
-                    SECTION_DM_AIDE,
+                    section_dm_aide(),
                 )
             ),
         )
@@ -118,13 +118,13 @@ class PromptMatrixTest(BaseTestCase):
             ),
         )
         self.assertEqual(
-            aide_system_prompt(), "\n\n".join((system_prompt(), SECTION_DM_AIDE))
+            aide_system_prompt(), "\n\n".join((system_prompt(), section_dm_aide()))
         )
 
     def test_playing_adds_nothing(self):
         """Play mode is the prompt's own voice; only the aide is an override."""
-        self.assertNotIn(SECTION_DM_AIDE, system_prompt())
-        self.assertNotIn(SECTION_DM_AIDE, dm_play_system_prompt())
+        self.assertNotIn(section_dm_aide(), system_prompt())
+        self.assertNotIn(section_dm_aide(), dm_play_system_prompt())
 
     def test_an_omitted_mode_takes_the_roles_default(self):
         self.assertIs(system_prompt_for(True), dm_system_prompt())
@@ -218,7 +218,7 @@ class AuthorityAndMannerAreOrthogonalTest(BaseTestCase):
         sent = self._system_message_sent(dm, session)
         self.assertEqual(sent, dm_play_system_prompt())
         self.assertIn(section_dm_authority(), sent)
-        self.assertNotIn(SECTION_DM_AIDE, sent)
+        self.assertNotIn(section_dm_aide(), sent)
 
     def _system_message_sent(self, user, session: GMSession) -> str:
         """The system message the stream endpoint actually sent to Ollama."""

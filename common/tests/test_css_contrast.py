@@ -13,12 +13,16 @@ indistinguishable from a check that cannot fail.
 
 import re
 from pathlib import Path
+from unittest import mock
 
 from django.test import SimpleTestCase
 
+from common import css_contrast
 from common.css_contrast import (
     DECORATIVE_COMPONENTS,
     _blend,
+    _is_layer_rule,
+    _negated_states,
     audit_conditionals,
     audit_faded,
     audit_modified_descendants,
@@ -30,9 +34,17 @@ from common.css_contrast import (
     custom_properties,
     failures,
     relative_luminance,
+    unaudited_rules,
+    undefined_custom_properties,
+)
+from common.stylesheets import (
+    TOP_LEVEL,
+    rule_blocks,
+    rule_bodies,
+    rules_in_context,
     stylesheet,
     stylesheet_names,
-    undefined_custom_properties,
+    without_comments,
 )
 from common.theme import THEMES
 
@@ -183,6 +195,73 @@ class EverySheetTheSiteLoadsIsReadableTest(SimpleTestCase):
         )
 
 
+class NoSheetHoldsRulesTheAuditCannotReadTest(SimpleTestCase):
+    """The audit reads rules outside any at-rule and inside ``@media`` and
+    ``@supports``, however nested; a rule anywhere else would paint the page
+    unmeasured (280-292 review). No sheet holds one, and this keeps it so."""
+
+    def test_every_sheet_the_site_loads_is_read_whole(self):
+        for name in stylesheet_names():
+            with self.subTest(sheet=name):
+                self.assertEqual(unaudited_rules(stylesheet(name)), [])
+
+    def test_a_rule_in_an_at_rule_the_audit_does_not_read_is_listed(self):
+        for prelude in (
+            "@layer base",
+            "@container (min-width: 30em)",
+            "@scope (.card)",
+        ):
+            with self.subTest(prelude=prelude):
+                sheet = (
+                    f"body{{color:#000}}\n{prelude} {{ .x, .y {{ color: #fff }} }}\n"
+                )
+                self.assertEqual(
+                    unaudited_rules(sheet), [(prelude, ".x"), (prelude, ".y")]
+                )
+
+    def test_an_unread_at_rule_inside_a_conditional_block_is_listed(self):
+        sheet = "@media print { .a { color: #000 } @layer x { .b { color: #fff } } }\n"
+        self.assertEqual(unaudited_rules(sheet), [("@media print @layer x", ".b")])
+
+    def test_a_style_rule_nested_in_another_is_listed(self):
+        """Native CSS nesting is read by no audit (280-292 review)."""
+        sheet = (
+            ".card { color: #000; .x { color: #fff } }\n"
+            "@media print { .row { .y { color: #fff } } }\n"
+        )
+        self.assertEqual(
+            unaudited_rules(sheet), [("", ".card"), ("@media print", ".row")]
+        )
+
+    def test_a_walk_that_stops_short_leaves_its_rules_listed(self):
+        """The guard and the layers come from one walk, so a reader that
+        stopped descending into nested blocks would fail the guard rather
+        than pass it with the rules unread (280-292 review)."""
+        sheet = "@media print { .a { color: #000 } @media (pointer: coarse) { .b {} } }"
+        stopped_short = mock.patch(
+            "common.css_contrast._CONDITIONAL_AT_RULE", re.compile(r"@media print")
+        )
+        css_contrast.read_sheet.cache_clear()
+        self.addCleanup(css_contrast.read_sheet.cache_clear)
+        with stopped_short:
+            self.assertEqual(
+                unaudited_rules(sheet),
+                [("@media print @media (pointer: coarse)", ".b")],
+            )
+
+    def test_what_the_audit_reads_or_holds_no_element_is_not_listed(self):
+        sheet = (
+            ".a { color: #000 }\n"
+            "@media (max-width: 600px) { .b { color: #111 } }\n"
+            "@supports (color: oklch(0 0 0)) { .c { color: #222 } }\n"
+            "@media print { @supports (display: grid) { .d { color: #333 } } }\n"
+            "@keyframes pulse { 0% { opacity: 1 } 50% { opacity: 0.5 } }\n"
+            "@font-face { font-family: x; src: url(x.woff2) }\n"
+            "@import url(other.css);\n"
+        )
+        self.assertEqual(unaudited_rules(sheet), [])
+
+
 class TheDarkenedTextColoursClearTheirGroundsTest(SimpleTestCase):
     """What #730 decided, stated as ratios rather than as three hex literals.
 
@@ -280,11 +359,20 @@ class TheLogsOutcomeWordsReadOnEveryGroundTest(SimpleTestCase):
     """
 
     def declared(self, selector: str, property_name: str) -> str:
-        """The custom property battle.css gives ``selector``'s property."""
-        (block,) = re.findall(
-            rf"^{re.escape(selector)} \{{([^}}]*)\}}", stylesheet("battle.css"), re.M
-        )
-        (token,) = re.findall(rf"\b{property_name}: var\((--[\w-]+)\);", block)
+        """The custom property battle.css gives ``selector``'s property.
+
+        Read from the rule that applies at every width; from one inside a
+        conditional block only where no such rule declares it. Exactly one
+        rule of whichever is read declares it.
+        """
+        declared = [
+            (context, token)
+            for context, found, body in rules_in_context(stylesheet("battle.css"))
+            if found == selector
+            for token in re.findall(rf"\b{property_name}: var\((--[\w-]+)\);", body)
+        ]
+        always = [token for context, token in declared if context == TOP_LEVEL]
+        (token,) = always or [token for _context, token in declared]
         return token
 
     def test_won_and_lost_read_on_the_panel_and_on_an_anchored_line(self):
@@ -350,9 +438,12 @@ class ThePaintedComponentsClearTheirOwnFillsTest(SimpleTestCase):
         palette = custom_properties(stylesheet("base.css"))
         self.assertEqual(palette["--colour-ink-disabled"].strip(), "#999")
 
-        placeholder_rules = re.findall(
-            r"::placeholder[^{]*\{([^}]*)\}", stylesheet("chat.css")
-        )
+        # One rule, whatever its list names: counted once per block.
+        placeholder_rules = [
+            body
+            for _context, selectors, body in rule_blocks(stylesheet("chat.css"))
+            if "::placeholder" in selectors
+        ]
         self.assertEqual(len(placeholder_rules), 1)
         self.assertIn("--colour-ink-placeholder", placeholder_rules[0])
 
@@ -440,12 +531,10 @@ class AStateRuleDoesNotHideTheRestingPairingTest(SimpleTestCase):
     def test_the_session_delete_button_reads_on_the_sidebar_it_sits_in(self):
         """And the colour itself: live text may not borrow the disabled grey."""
         palette = custom_properties(stylesheet("base.css"))
-        resting = re.search(
-            r"\.session-delete-btn\s*\{([^}]*)\}", stylesheet("chat.css")
-        )
-        if resting is None:
+        resting = rule_bodies(stylesheet("chat.css"), ".session-delete-btn")
+        if not resting:
             self.fail("chat.css no longer has a resting rule for .session-delete-btn")
-        token = re.search(r"color:\s*var\(\s*(--[\w-]+)", resting.group(1))
+        token = re.search(r"color:\s*var\(\s*(--[\w-]+)", resting[0])
         if token is None:
             self.fail("the delete button's resting colour is not a base.css token")
         self.assertNotEqual(
@@ -738,7 +827,7 @@ class ColoursComeFromBaseTokensTest(SimpleTestCase):
         """
         for name in stylesheet_names():
             with self.subTest(sheet=name):
-                outside = re.sub(r"/\*.*?\*/", "", stylesheet(name), flags=re.DOTALL)
+                outside = without_comments(stylesheet(name))
                 self.assertNotIn("*/", outside)
                 self.assertNotIn("/*", outside)
 
@@ -874,6 +963,50 @@ class ConditionalBlocksAreAuditedTest(SimpleTestCase):
 
         self.assertEqual([pairing.selector for pairing in unreadable], [".card"])
         self.assertIn("prefers-color-scheme: dark", unreadable[0].theme)
+
+    def test_a_block_nested_in_another_is_audited_under_both_conditions(self):
+        """battle.css's touch-screen block inside its pinned-layout block was
+        read by no audit (280-292 review). It applies while both hold, so it
+        stands on the outer block's grounds."""
+        sheet = """
+            body { background: #ffffff; color: #111111; }
+            @media (prefers-color-scheme: dark) {
+                body { background: #101010; color: #f5f5f5; }
+                .panel { background: #151515; }
+                @media (pointer: coarse) {
+                    .panel .hint { color: #202020; }
+                }
+            }
+        """
+
+        unreadable = failures(sheet, "", "tarmar")
+
+        self.assertEqual(
+            [(pairing.selector, pairing.background) for pairing in unreadable],
+            [(".panel .hint", "#151515")],
+        )
+        self.assertIn(
+            "prefers-color-scheme: dark) @media (pointer: coarse", unreadable[0].theme
+        )
+
+    def test_a_nested_block_is_unwrapped_where_it_stands(self):
+        """The outer block's rules after the nested one still come after it:
+        built as the outer block followed by the nested one, the white
+        ``.panel`` the outer block overrides stood under the hint and raised
+        a false alarm (280-292 review)."""
+        sheet = """
+            body { background: #ffffff; color: #111111; }
+            @media (prefers-color-scheme: dark) {
+                .panel { background: #151515; color: #eeeeee; }
+                @media (pointer: coarse) {
+                    .panel { background: #ffffff; color: #111111; }
+                }
+                .panel { background: #151515; color: #eeeeee; }
+                .panel .hint { color: #eeeeee; }
+            }
+        """
+
+        self.assertEqual(failures(sheet, "", "tarmar"), [])
 
     def test_the_first_rule_in_a_block_is_not_swallowed(self):
         """It was taken as the @media selector's declarations and dropped."""
@@ -1695,10 +1828,12 @@ class TheInkFollowsTheComponentsDescendantRuleTest(SimpleTestCase):
         self.assertEqual(grounds, [("#222", "#eee")])
 
 
-class AStateInsideANegationIsALayerTest(SimpleTestCase):
+class ANegatedStateIsTheRestingLayerOfThatStateTest(SimpleTestCase):
     """``.btn:not(:hover)`` paints the button only while it is not hovered
-    (#163 review): read as the resting ground, it stood the hover's text on a
-    fill the hovered button never shows."""
+    (#163 review): it is the resting layer of the hover, and the hover's own
+    rule is the other layer. Read as a hover rule, it stood the hovered row's
+    text on a fill the hovered row never shows, and measured the resting row
+    on none (#430)."""
 
     SHEET = (
         "body{background:#fff;color:#000}\n"
@@ -1723,3 +1858,181 @@ class AStateInsideANegationIsALayerTest(SimpleTestCase):
             if pairing.selector == ".btn"
         }
         self.assertEqual(grounds, {("#222", "#111")})
+
+    def test_a_hover_without_a_ground_stands_on_the_plain_one_not_the_negated(self):
+        sheet = (
+            "body{background:#fff;color:#000}\n"
+            ".btn{background:#fafafa}\n"
+            ".btn:not(:hover){background:#111;color:#eee}\n"
+            ".btn:hover{color:#333}\n"
+        )
+        grounds = {
+            (pairing.selector, pairing.foreground, pairing.background)
+            for audit in (audit_theme, audit_text_on_ground)
+            for pairing in audit(sheet, "", "tarmar")
+            if pairing.selector.startswith(".btn")
+        }
+        self.assertEqual(
+            grounds, {(".btn", "#eee", "#111"), (".btn:hover", "#333", "#fafafa")}
+        )
+
+    def test_a_hover_without_an_ink_shows_the_plain_ink_not_the_negated(self):
+        sheet = (
+            "body{background:#fff;color:#000}\n"
+            ".btn{color:#222}\n"
+            ".btn:not(:hover){color:#eee;background:#111}\n"
+            ".btn:hover{background:#fafafa}\n"
+        )
+        inks = {
+            pairing.foreground
+            for pairing in audit_theme(sheet, "", "tarmar")
+            if pairing.selector == ".btn:hover"
+        }
+        self.assertEqual(inks, {"#222"})
+
+    def test_a_hover_is_not_faded_by_a_negated_fade(self):
+        sheet = (
+            "body{background:#fff;color:#000}\n"
+            ".btn{background:#fafafa;color:#222}\n"
+            ".btn:not(:hover){opacity:0.5}\n"
+            ".btn:hover{background:#eee}\n"
+        )
+        opacities = {
+            pairing.selector: pairing.opacity
+            for pairing in audit_theme(sheet, "", "tarmar")
+            if pairing.selector.startswith(".btn")
+        }
+        self.assertEqual(opacities, {".btn": 0.5, ".btn:hover": 1.0})
+
+
+class ADescendantOfANegatedStateTest(SimpleTestCase):
+    """``.row:not(:hover) .y`` is the text of a row at rest: measured on its
+    own ground, and kept off the hovered row's (#430)."""
+
+    SHEET = (
+        "body{background:#fff;color:#000}\n"
+        ".row:not(:hover) .y{background:#111;color:#eee}\n"
+        ".row:hover .y{color:#222}\n"
+    )
+
+    def pairings(self) -> set[tuple[str, str, str]]:
+        return {
+            (pairing.selector, pairing.foreground, pairing.background)
+            for audit in (audit_theme, audit_text_on_ground)
+            for pairing in audit(self.SHEET, "", "tarmar")
+            if pairing.selector != "body"
+        }
+
+    def test_the_row_at_rest_is_measured_on_its_ground(self):
+        self.assertIn((".row .y", "#eee", "#111"), self.pairings())
+
+    def test_the_hovered_row_stands_on_the_page_not_on_the_resting_fill(self):
+        self.assertIn((".row:hover .y", "#222", "#fff"), self.pairings())
+        self.assertEqual(len(self.pairings()), 2)
+
+
+class ANegatedStateHoldsForTheModifiersTextTest(SimpleTestCase):
+    """Text inside a modifier that is a state is read as an element in that
+    state: a hovered row's text takes neither the ink nor the fade of
+    ``.row:not(:hover) .y`` (#430 review)."""
+
+    def test_the_hovered_row_s_text_takes_no_resting_ink(self):
+        sheet = (
+            "body{background:#fff;color:#000}\n"
+            ".y{color:#222}\n"
+            ".row{background:#fafafa}\n"
+            ".row:hover{background:#111}\n"
+            ".row:not(:hover) .y{color:#eee}\n"
+        )
+        hovered = [
+            pairing
+            for pairing in failures(sheet, "", "tarmar")
+            if pairing.selector == ".row:hover .y"
+        ]
+        # Read with the resting row's #eee, it passed on the hovered #111.
+        self.assertEqual(
+            [(pairing.background, pairing.foreground != "#eee") for pairing in hovered],
+            [("#111", True)],
+        )
+
+    def test_the_hovered_row_s_text_is_not_faded_by_the_resting_fade(self):
+        sheet = (
+            "body{background:#fff;color:#000}\n"
+            ".y{color:#222}\n"
+            ".row{background:#fafafa}\n"
+            ".row:hover{background:#eee}\n"
+            ".row:not(:hover) .y{opacity:0.5}\n"
+        )
+        opacities = {
+            pairing.opacity
+            for pairing in audit_modified_descendants(sheet, "", "tarmar")
+            if pairing.selector == ".row:hover .y"
+        }
+        self.assertEqual(opacities, {1.0})
+
+
+class AFocusRingHasTheFocusTest(SimpleTestCase):
+    """``:focus-visible`` implies ``:focus``, so ``.btn:not(:focus)`` does not
+    paint the button showing its ring (#430 review)."""
+
+    def test_the_ring_stands_on_the_plain_ground_not_the_unfocused_fill(self):
+        sheet = (
+            "body{background:#fff;color:#000}\n"
+            ".btn{background:#fafafa;color:#222}\n"
+            ".btn:not(:focus){background:#111;color:#eee}\n"
+            ".btn:focus-visible{color:#333}\n"
+        )
+        grounds = {
+            (pairing.foreground, pairing.background)
+            for audit in (audit_theme, audit_text_on_ground)
+            for pairing in audit(sheet, "", "tarmar")
+            if pairing.selector == ".btn:focus-visible"
+        }
+        self.assertEqual(grounds, {("#333", "#fafafa")})
+
+
+class ANegationInsideIsOrWhereIsRestingTooTest(SimpleTestCase):
+    """``:is(:not(:hover))`` is no more a hover than ``:not(:hover)`` is
+    (#430 review)."""
+
+    def test_it_is_read_as_resting_and_as_negating_the_hover(self):
+        for selector in (".btn:is(:not(:hover))", ".row:where(.a, :not(:hover)) .y"):
+            with self.subTest(selector=selector):
+                self.assertFalse(_is_layer_rule(selector))
+                self.assertEqual(_negated_states(selector), {":hover"})
+        self.assertTrue(_is_layer_rule(".btn:is(:hover)"))
+
+    def test_the_hover_stands_on_the_plain_ground(self):
+        for wrapper in (":is", ":where"):
+            with self.subTest(wrapper=wrapper):
+                sheet = (
+                    "body{background:#fff;color:#000}\n"
+                    ".btn{background:#fafafa;color:#222}\n"
+                    f".btn{wrapper}(:not(:hover)){{background:#111;color:#eee}}\n"
+                    ".btn:hover{color:#333}\n"
+                )
+                pairings = {
+                    (pairing.selector, pairing.foreground, pairing.background)
+                    for audit in (audit_theme, audit_text_on_ground)
+                    for pairing in audit(sheet, "", "tarmar")
+                    if pairing.selector.startswith(".btn")
+                }
+                self.assertIn((".btn:hover", "#333", "#fafafa"), pairings)
+                self.assertIn(
+                    (f".btn{wrapper}(:not(:hover))", "#eee", "#111"), pairings
+                )
+
+
+class AStateInAnyOtherBracketIsStillALayerTest(SimpleTestCase):
+    def test_is_hover_paints_the_hover(self):
+        sheet = (
+            "body{background:#fff;color:#000}\n"
+            ".btn{background:#fafafa;color:#222}\n"
+            ".btn:is(:hover){background:#111;color:#eee}\n"
+        )
+        grounds = {
+            (pairing.selector, pairing.background)
+            for pairing in audit_theme(sheet, "", "tarmar")
+            if pairing.selector.startswith(".btn")
+        }
+        self.assertEqual(grounds, {(".btn", "#fafafa"), (".btn:is(:hover)", "#111")})

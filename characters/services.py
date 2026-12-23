@@ -59,6 +59,7 @@ from .dice import (
     location_effects,
     location_skill_choices,
     point_buy_log_line,
+    roll_appearance_logged,
     roll_attribute_logged,
     roll_d6_logged,
     roll_d100,
@@ -93,7 +94,7 @@ from .purse import (
     hold_purchase_to_wealth,
 )
 from .refusal_words import ServicesWords, refusal_words, unknown_starting_coin
-from .rules import character_rules, game_master_origins_in_words
+from .rules import D6_FACES, character_rules, game_master_origins_in_words
 from .skill_rules import skill_rules
 from .skills import (
     MAX_EXPERIENCE_YEARS_PER_RUN,
@@ -544,7 +545,9 @@ def check_point_buy(character: Character, name: str, value: int) -> str:
 #: choice between 8 and 13 stones (or roll 1d6)". A player chooses one face;
 #: the chain an exploding height roll can make comes only from the dice or a
 #: Game Master (issue #748).
-PLAYER_D6_FACES: frozenset[str] = frozenset({"", "1", "2", "3", "4", "5", "6"})
+PLAYER_D6_FACES: frozenset[str] = frozenset(
+    {"", *(str(face) for face in range(1, D6_FACES + 1))}
+)
 
 
 def player_chosen_face_reasons() -> Mapping[str, str]:
@@ -2954,7 +2957,7 @@ def apply_appearance_roll(character: Character, *, is_game_master: bool = False)
         CharacterChangeError: A player asking for an appearance already rolled.
     """
     check_first_roll(bool(character.appearance_roll), "Appearance is", is_game_master)
-    value, log = roll_d6_logged()
+    value, log = roll_appearance_logged()
     character.appearance_roll = str(value)
     append_dice_log(character, f"Appearance: {log}")
     note = f"rolled appearance, {log}"

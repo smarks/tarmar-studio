@@ -654,7 +654,7 @@ class SheetRollTest(BaseTestCase):
     def test_appearance_is_rolled_when_it_is_missing(self):
         character = create_character(self.player, appearance_roll="")
 
-        with patch("characters.dice.roll_d6", return_value=6):
+        with patch("characters.dice.roll_appearance", return_value=6):
             response = self.roll(character, "appearance")
 
         self.assertEqual(response.status_code, 200, response.content)
@@ -679,7 +679,7 @@ class SheetRollTest(BaseTestCase):
                     rf'id="{button}"[^>]* data-confirm="Roll [^"]+ again\?',
                 )
 
-        with patch("characters.dice.roll_d6", return_value=5):
+        with patch("characters.dice.roll_appearance", return_value=5):
             self.roll(character, "appearance")
         with patch(
             "characters.services.roll_attribute_logged",

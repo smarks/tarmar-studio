@@ -209,6 +209,9 @@ class DecisionPlayLineTest(BaseTestCase):
             {"name": "MOVE", "target_id": None},
             {"name": "MOVE", "target_id": 404},
             {"name": "MOVE", "target_id": "not-a-pk"},
+            # isdigit() let these through to int(), which refused them (#442).
+            {"name": "MOVE", "target_id": "²"},
+            {"name": "MOVE", "target_id": "9" * 5000},
             # JSON's true is no figure, though Python counts it as 1.
             {"name": "MOVE", "target_id": True},
         ):

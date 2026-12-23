@@ -40,6 +40,8 @@ from .messages import (
 from .model_config import GMModelConfig
 from .models import GMSession
 from .retrieval import ChatMessage, canon_entry_for_turn, model_messages
+from .turn_engine import events as turn_events
+from .turn_engine.events import EventSink, TurnEvent
 from .turn_engine.state import state_block_tokens
 
 __all__ = [
@@ -259,7 +261,12 @@ def _ground_or_degrade(what: str, ground: Callable[[], None]) -> str | None:
 
 
 def ground_turn_in_canon(
-    history: list[ChatMessage], query: str, *, for_game_master: bool
+    history: list[ChatMessage],
+    query: str,
+    *,
+    for_game_master: bool,
+    embed_budget_seconds: float,
+    sink: EventSink,
 ) -> str | None:
     """File this turn's canon excerpts into ``history`` ahead of the player's message.
 
@@ -276,6 +283,11 @@ def ground_turn_in_canon(
         for_game_master: Whether the session is a Game Master's; a player's
             turn is never grounded in a page holding a deep-secret term
             (issue #223).
+        embed_budget_seconds: The longest embedding the message may take:
+            the turn's to give, since this runs inside its budget and before
+            it sends the page anything (issue #315).
+        sink: Where the turn's events go; the retrieval is filed there, so
+            ``gm_transcript`` shows how long it took and whether it ran.
 
     Returns:
         A notice for the player when the excerpts could not be attached, or
@@ -285,7 +297,7 @@ def ground_turn_in_canon(
         return None
 
     def attach() -> None:
-        entry = canon_entry_for_turn(
+        entry, retrieval = canon_entry_for_turn(
             history,
             query,
             index_path=Path(settings.GM_INDEX_PATH),
@@ -294,6 +306,18 @@ def ground_turn_in_canon(
             max_tokens=settings.GM_RETRIEVAL_MAX_TOKENS,
             num_ctx=settings.GM_NUM_CTX,
             for_game_master=for_game_master,
+            embed_budget_seconds=embed_budget_seconds,
+        )
+        sink.record(
+            TurnEvent(
+                turn_events.RETRIEVAL,
+                {
+                    "outcome": retrieval.outcome,
+                    "seconds": round(retrieval.embed_seconds, 1),
+                    "budget_seconds": round(embed_budget_seconds, 1),
+                    "retrieved": len(retrieval.chunks),
+                },
+            )
         )
         if entry is not None:
             history.insert(len(history) - 1, entry)

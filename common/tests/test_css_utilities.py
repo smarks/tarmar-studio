@@ -11,27 +11,26 @@ import re
 
 from django.test import SimpleTestCase
 
-from common.tests.css_source import (
-    CSS_DIRECTORY,
-    ROOT,
-    TEMPLATE_ROOTS,
+from common.stylesheets import (
+    rule_blocks,
+    rule_bodies,
+    rules,
+    stylesheet,
+    stylesheet_names,
     without_comments,
 )
+from common.tests.css_source import ROOT, TEMPLATE_ROOTS
 
 
 def _sheets() -> dict[str, str]:
-    return {
-        sheet.name: without_comments(sheet.read_text())
-        for sheet in sorted(CSS_DIRECTORY.glob("*.css"))
-    }
+    return {name: without_comments(stylesheet(name)) for name in stylesheet_names()}
 
 
 def _selectors(css: str) -> list[str]:
     return [
-        " ".join(selector.split())
-        for match in re.finditer(r"([^{}]+)\{", css)
-        for selector in match.group(1).split(",")
-        if not selector.strip().startswith("@")
+        selector
+        for selector, _body in rules(css)
+        if selector and not selector.startswith("@")
     ]
 
 
@@ -147,11 +146,10 @@ class NoSheetSuppressesTheFocusRingTest(SimpleTestCase):
         """
         found = []
         for name, css in _sheets().items():
-            for match in re.finditer(r"([^{}]+)\{([^{}]*)\}", css):
-                block = match.group(2)
+            for _context, selectors, block in rule_blocks(css):
                 if not re.search(r"outline\s*:\s*(?:none|0)\b", block):
                     continue
-                found.append((name, " ".join(match.group(1).split()), block))
+                found.append((name, " ".join(selectors.split()), block))
         return found
 
     def test_every_suppression_draws_a_focus_indicator_of_its_own(self):
@@ -166,23 +164,18 @@ class NoSheetSuppressesTheFocusRingTest(SimpleTestCase):
 
     def test_base_still_carries_the_sitewide_replacement(self):
         """The ring the suppressions above are measured against (#701)."""
-        base = _sheets()["base.css"]
-        rule = re.search(
-            r"input:focus-visible[^{]*\{([^}]*)\}",
-            base,
-        )
-        if rule is None:
+        rule = rule_bodies(_sheets()["base.css"], "input:focus-visible")
+        if not rule:
             self.fail("base.css no longer carries the sitewide :focus-visible rule")
 
-        self.assertRegex(rule.group(1), r"outline:\s*2px solid")
+        self.assertRegex(rule[0], r"outline:\s*2px solid")
 
     def test_the_games_master_pages_choice_button_gets_its_own_ring(self):
         """A <button>, which base.css's input/select/textarea rule does not reach."""
         painted = [
-            match.group(2)
-            for match in re.finditer(r"([^{}]+)\{([^{}]*)\}", _sheets()["chat.css"])
-            if ".choice-btn:focus-visible" in _selectors(match.group(1) + "{")
-            and "outline" in match.group(2)
+            body
+            for selector, body in rules(_sheets()["chat.css"])
+            if selector == ".choice-btn:focus-visible" and "outline" in body
         ]
 
         self.assertEqual(len(painted), 1, "one rule should settle the button's ring")

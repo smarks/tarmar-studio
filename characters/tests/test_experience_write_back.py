@@ -157,7 +157,7 @@ class ExperienceRunWriteBackTest(BaseTestCase):
         character = self._character()
         with (
             patch("characters.skills.roll_survival_dice", return_value=(6, 6, 5, 17)),
-            patch("characters.skills.roll_d20", return_value=10),
+            patch("characters.skills.roll_track_position", return_value=10),
         ):
             _, run = services.apply_experience_years(character, "laborer", 3)
         character.save()
@@ -178,7 +178,7 @@ class ExperienceRunWriteBackTest(BaseTestCase):
         character = self._character()
         with (
             patch("characters.skills.roll_survival_dice", return_value=(6, 6, 5, 17)),
-            patch("characters.skills.roll_d20", return_value=10),
+            patch("characters.skills.roll_track_position", return_value=10),
         ):
             services.apply_experience_years(character, "laborer", 3)
         character.save()
@@ -203,7 +203,7 @@ class ExperienceRunWriteBackTest(BaseTestCase):
         character = self._character(strength=character_rules().attributes.maximum - 1)
         with (
             patch("characters.skills.roll_survival_dice", return_value=(6, 6, 5, 17)),
-            patch("characters.skills.roll_d20", return_value=10),
+            patch("characters.skills.roll_track_position", return_value=10),
         ):
             services.apply_experience_years(character, "laborer", 3)
         character.save()
@@ -216,7 +216,7 @@ class ExperienceRunWriteBackTest(BaseTestCase):
         character = self._character(age=34, strength=16, dexterity=16)
         with (
             patch("characters.skills.roll_survival_dice", return_value=(6, 6, 5, 17)),
-            patch("characters.skills.roll_d20", return_value=1),
+            patch("characters.skills.roll_track_position", return_value=1),
         ):
             services.apply_experience_years(character, "laborer", 4)
         character.save()
@@ -240,7 +240,7 @@ class ExperienceRunWriteBackTest(BaseTestCase):
                 "characters.skills.roll_survival_dice",
                 side_effect=[(6, 6, 5, 17), (1, 1, 1, 3)],
             ),
-            patch("characters.skills.roll_d20", return_value=1),
+            patch("characters.skills.roll_track_position", return_value=1),
         ):
             _, run = services.apply_experience_years(character, "merchant", 4)
         character.save()
@@ -340,7 +340,7 @@ class CollectionGrowthCapTest(BaseTestCase):
 
         with (
             patch("characters.skills.roll_survival_dice", return_value=(6, 6, 5, 17)),
-            patch("characters.skills.roll_d20", return_value=1),
+            patch("characters.skills.roll_track_position", return_value=1),
         ):
             services.apply_experience_years(self.character, "laborer", 1)
         self.character.save()

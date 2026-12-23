@@ -39,7 +39,7 @@ from .turn_engine.model import FakeModel
 from .turn_engine.policy import TurnPolicy
 
 DIE = patch("characters.skills.roll_survival_dice", return_value=(1, 1, 1, 3))
-FIRST_SKILL = patch("characters.skills.roll_d20", return_value=1)
+FIRST_SKILL = patch("characters.skills.roll_track_position", return_value=1)
 
 
 def _with_points(free: int):

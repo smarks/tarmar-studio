@@ -288,6 +288,62 @@ class PositiveCountFromEnvironmentTest(TestCase):
                 self.assertGreaterEqual(getattr(settings, name), 1)
 
 
+class BudgetSecondsFromEnvironmentTest(DotenvStagingMixin, TestCase):
+    """The GM's time budgets are finite numbers of seconds above 0 (#315).
+
+    A budget of 0 or less ends every call it bounds before it begins, so the
+    work is skipped on every turn, and ``nan`` passes through ``min()`` into
+    the timeouts and the turn's recorded events, which Postgres's jsonb
+    refuses. Each stops settings from loading, with the variable's name.
+    """
+
+    BUDGETS = {
+        "GM_STREAM_BUDGET_SECONDS": 300.0,
+        "GM_RECAP_BUDGET_SECONDS": 300.0,
+        "GM_FIGHT_BUDGET_SECONDS": 50.0,
+        "GM_EMBED_BUDGET_SECONDS": 10.0,
+    }
+    REFUSED = ("0", "-5", "nan", "inf", "-inf", "soon")
+
+    def test_the_reader_takes_a_number_above_zero_and_refuses_the_rest(self):
+        from gm.model_config import positive_seconds_from_environ
+
+        name = "A_BUDGET_SECONDS"
+        self.assertEqual(positive_seconds_from_environ({}, name, 7.0), 7.0)
+        self.assertEqual(positive_seconds_from_environ({name: " "}, name, 7.0), 7.0)
+        self.assertEqual(positive_seconds_from_environ({name: "2.5"}, name, 7.0), 2.5)
+        for configured in self.REFUSED:
+            with self.subTest(configured=configured):
+                with self.assertRaisesRegex(ValueError, name):
+                    positive_seconds_from_environ({name: configured}, name, 7.0)
+
+    def test_settings_hold_each_budget_to_it(self):
+        """Run in a subprocess: settings are read once, at import."""
+        from django.conf import settings
+
+        for name, default in self.BUDGETS.items():
+            with self.subTest(setting=name):
+                self.assertEqual(getattr(settings, name), default)
+            for configured in ("0", "nan"):
+                with self.subTest(setting=name, configured=configured):
+                    env = self.subprocess_environment()
+                    env.update({"DEBUG": "true", name: configured})
+                    result = subprocess.run(
+                        [
+                            sys.executable,
+                            str(BASE_DIR / "tarmar_studio" / "settings.py"),
+                        ],
+                        env=env,
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(
+                        f"{name} must be a number of seconds above 0", result.stderr
+                    )
+
+
 class EnvExampleTest(TestCase):
     """Guards against .env.example lines that silently defeat a fallback.
 

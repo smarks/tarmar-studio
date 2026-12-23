@@ -74,7 +74,11 @@ from common.role_names import (  # noqa: E402
 )
 from common.services import ollama_client  # noqa: E402
 from gm.address_words import load_address_words  # noqa: E402
-from gm.model_config import GMModelConfig, GMRetrievalConfig  # noqa: E402
+from gm.model_config import (  # noqa: E402
+    GMModelConfig,
+    GMRetrievalConfig,
+    positive_seconds_from_environ,
+)
 from gm.open_choices import load_open_choices  # noqa: E402
 from gm.refusal_words import load_refusal_words as load_gm_refusal_words  # noqa: E402
 from parties.refusal_words import (  # noqa: E402
@@ -115,6 +119,10 @@ DOTENV_PATH = Path(os.environ.get("TARMAR_DOTENV_PATH") or BASE_DIR / ".env")
 _is_test_run = "pytest" in sys.modules or "test" in sys.argv
 if not _is_test_run and os.environ.get("DEBUG", "").lower() != "false":
     load_dotenv(DOTENV_PATH)
+
+# The suite runs under pytest only. manage.py test would skip conftest.py's
+# guards, so its runner refuses and points to pytest (issue #438).
+TEST_RUNNER = "common.pytest_only_runner.PytestOnlyRunner"
 
 
 # Quick-start development settings - unsuitable for production
@@ -749,7 +757,12 @@ GM_FORMAT_REFUSAL_SECONDS = _gm_model_config.format_refusal_seconds
 # raising it is only that a wedged turn takes longer to tell the player
 # something. Lower it again if #554's folding brings those turns back under
 # about 120 s.
-GM_STREAM_BUDGET_SECONDS = float(os.environ.get("GM_STREAM_BUDGET_SECONDS", "300"))
+# Each budget below must be a finite number of seconds above 0, or settings
+# stop loading: 0 or less would end every call before it began, and ``nan``
+# would reach the recorded turn events, which Postgres refuses (issue #315).
+GM_STREAM_BUDGET_SECONDS = positive_seconds_from_environ(
+    os.environ, "GM_STREAM_BUDGET_SECONDS", 300.0
+)
 
 # Wall-clock budget for the recap a continued session's first turn writes
 # before the turn starts (issue #936). It runs before the turn's own clock by
@@ -761,14 +774,18 @@ GM_STREAM_BUDGET_SECONDS = float(os.environ.get("GM_STREAM_BUDGET_SECONDS", "300
 # budget. The recap is one call over at most the context window, the size of
 # prompt a turn's own fold reads inside its 300 s, so it takes the same
 # figure; it has not been measured on its own.
-GM_RECAP_BUDGET_SECONDS = float(os.environ.get("GM_RECAP_BUDGET_SECONDS", "300"))
+GM_RECAP_BUDGET_SECONDS = positive_seconds_from_environ(
+    os.environ, "GM_RECAP_BUDGET_SECONDS", 300.0
+)
 
 # Wall-clock budget for /fight's foe calls together -- the call, its
 # no-format fallback and the second ask share one deadline (issue #936).
 # Below nginx's 60 s proxy_read_timeout; raise the two together. /fight is a
 # plain JSON POST that sends nothing until it answers, so past 60 s nginx
 # cuts it with an HTML 504 while the server would go on holding the model.
-GM_FIGHT_BUDGET_SECONDS = float(os.environ.get("GM_FIGHT_BUDGET_SECONDS", "50"))
+GM_FIGHT_BUDGET_SECONDS = positive_seconds_from_environ(
+    os.environ, "GM_FIGHT_BUDGET_SECONDS", 50.0
+)
 
 # --- Caps on turns running at once (issue #174) ---
 # A turn holds a request thread for as long as it runs -- up to
@@ -921,6 +938,9 @@ GM_RETRIEVAL_TOP_K = _gm_retrieval_config.top_k
 GM_RETRIEVAL_MAX_TOKENS = _gm_retrieval_config.max_excerpt_tokens
 GM_INDEX_PATH = _gm_retrieval_config.index_path
 GM_CORPUS_ROOT = _gm_retrieval_config.corpus_root
+# The longest a turn waits to embed the player's message, never past what the
+# turn's own budget has left (issue #315; gm.retrieval says why).
+GM_EMBED_BUDGET_SECONDS = _gm_retrieval_config.embed_budget_seconds
 # --- end GM retrieval ---
 
 AUTH_USER_MODEL = "accounts.User"

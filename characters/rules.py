@@ -151,6 +151,9 @@ def scores_by_short_name[Score](
 
 #: Faces on the d6 the height and weight tables are rolled on.
 D6_FACES = 6
+#: Faces on the Appearance die (attributes.md: 1 is pretty, the top face ugly),
+#: its own rather than the height and weight tables' (issue #265).
+APPEARANCE_DIE_FACES = 6
 #: The highest percentile roll, which every table's last row must reach.
 PERCENTILE_TOP = 100
 #: The tables a ``social_class`` result is rolled on next, by its label.

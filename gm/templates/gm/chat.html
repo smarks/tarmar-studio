@@ -125,7 +125,10 @@ session picker takes (issues #431, #864).{% endcomment %}
             {% endif %}
         </div>
         {% endif %}
-        <div class="chat-messages" id="messages">
+        {% comment %}The conversation scrolls in its own box, and a reply of plain
+           text holds nothing a keyboard can stop on, so the box takes the
+           focus itself, with the sitewide ring (tarmar-studio #380).{% endcomment %}
+        <div class="chat-messages scroll-region" id="messages" role="region" aria-label="Conversation" tabindex="0">
             {% if not history %}
             <div class="empty-state">
                 {% comment %}The page addresses the reader the way the mode

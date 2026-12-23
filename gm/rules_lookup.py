@@ -20,7 +20,7 @@ so an answer cannot drift from the code the way the model's memory did.
 
 from collections.abc import Callable
 
-from characters.combat import MATRIX
+from characters.combat import ATTACK_DIE, MATRIX
 from characters.constants import (
     CORE_ATTRIBUTE_FIELDS,
     MINOR_INJURY_ROLL_PENALTY,
@@ -100,7 +100,8 @@ def _combat(weapon_class: str = "") -> str:
     asking again.
     """
     opening = (
-        "Attack: roll d20, add the to-hit bonus, and compare with the target "
+        f"Attack: roll {ATTACK_DIE}, add the to-hit bonus, and compare with the "
+        "target "
         "number for the weapon class against the defender's armour; the "
         "attack hits on the target number or more."
     )

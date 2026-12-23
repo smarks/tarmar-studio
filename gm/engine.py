@@ -12,17 +12,16 @@ which are built from the canon's ``magic-rules.json``, as are the core
 section's Anchor rolls and the push's payoff (issue #150).
 Left as code, for stages 6 and 7 or because no rules file holds them yet:
 
-- the engine's own numbers that it holds no constant for: initiative 1d6, the
-  injury bands' −1 and −2, the megahex of 7, and hand-to-hand's 4d6 ≤ DEX (the
-  STR/DEX attribute ladder the to-hit, dodge and STR damage bonus read is
-  built from ``tarmar_rules.attribute_bonus``, which ``characters.combat``
-  re-exports, by :func:`_render_attribute_ladder_fragment`; tarmar-rules#4);
+- the engine's own numbers that it holds no constant for: the injury bands'
+  −1 and −2, the megahex of 7, and hand-to-hand's 4d6 ≤ DEX (the STR/DEX
+  attribute ladder the to-hit, dodge and STR damage bonus read is built from
+  ``tarmar_rules.attribute_bonus``, which ``characters.combat`` re-exports,
+  by :func:`_render_attribute_ladder_fragment`; tarmar-rules#4);
 - Movement Speeds' base distances (18, 12, 7, 4), which the canon's
   ``gaits.base_distances`` holds but whose per-gait prose it does not;
 - what the tracks yield (:data:`TRACK_YIELDS_SENTENCE`), prose about the
   default and Tarmar canons' tracks that no rules file carries;
-- the currency line, the Appearance roll, and the d20 track table's 20
-  entries (``characters.skill_rules.TRACK_TABLE_DIE_FACES``);
+- the currency line;
 - the plan format's illustrative values (a provenance, a difficulty, a skill,
   an item; its Location and Wealth are the canon's rows since issue #128),
   and the quoted examples in the outcomes and authority sections.
@@ -33,8 +32,11 @@ rear, hand-to-hand and Defend/Dodge bonuses, Weapon Parry's, the thrown and
 missile range penalties, the aim roll's dice, how a Ball bursts and what Heal
 and Shield give (:func:`_render_aimed_and_shared_spells_fragment`), the Run
 and Sprint Fatigue, the slow walk's reach, the injury bands' edge and the
-survival save's dice (issue #168). The crits, fumbles
-and matrix are ``characters.combat``'s, and a completed working's dice are
+survival save's dice (issue #168), and the initiative die. The crits, fumbles
+and matrix are ``characters.combat``'s, as are the attack and fumble dice,
+the weapon skill's worth, the same-class share and the STR shortfall's
+penalty (issue #265); the track table's die and the Appearance, Height and
+Weight die are ``characters``' own constants; a completed working's dice are
 :data:`battle.magic_rules.CASTING_DICE`; the casting roll's are typed in the
 canon's own ``gm-prompt/magic.md``, which a test holds to that constant.
 """
@@ -84,6 +86,7 @@ from tarmar_engine.magic import (
     spell_effect_kind,
 )
 from tarmar_engine.movement import RUN_FATIGUE_COST, SPRINT_FATIGUE_COST
+from tarmar_engine.policy import INITIATIVE_DIE_SIDES
 from tarmar_engine.profile import TARMAR
 from tarmar_engine.reactions import SEVERE_INJURY_BAND_TOP
 from tarmar_engine.spells import (
@@ -99,18 +102,31 @@ from battle.engine.state import BARE_HANDED_DAMAGE_TABLE
 from battle.magic_rules import CASTING_DICE, magic_rules, totals_in_words
 from characters.combat import (
     ARMOUR_TIERS,
+    ATTACK_DIE,
     CRIT_DAMAGE_ROLLS,
+    DIE_FACES,
+    FUMBLE_DIE,
     FUMBLE_TABLE,
     MATRIX,
+    SAME_CLASS_LEVEL_DIVISOR,
     SEVERE_CRIT_DAMAGE_ROLLS,
+    SKILL_BONUS_PER_LEVEL,
     attribute_bonus,
+    same_class_skill_bonus,
+    strength_fit_penalty,
 )
 from characters.constants import (
     CHARACTER_ATTRIBUTE_FIELDS,
     MINOR_INJURY_ROLL_PENALTY,
     SEVERE_INJURY_ROLL_PENALTY,
 )
-from characters.dice import format_height, roll_expression, roll_expression_record
+from characters.dice import (
+    APPEARANCE_DICE,
+    D6_DICE,
+    format_height,
+    roll_expression,
+    roll_expression_record,
+)
 from characters.equipment import (
     MOUNTED_ONLY_NOTE,
     combine_movement_restrictions,
@@ -125,6 +141,7 @@ from characters.equipment_rules import (
     equipment_rules,
 )
 from characters.rules import (
+    APPEARANCE_DIE_FACES,
     PROMPT_AND_WORD,
     PROMPT_OR_WORD,
     CharacterRules,
@@ -132,7 +149,7 @@ from characters.rules import (
     game_master_origins_in_words,
     social_class_display,
 )
-from characters.skill_rules import skill_rules
+from characters.skill_rules import TRACK_TABLE_DIE_FACES, skill_rules
 from characters.skills import (
     calculate_attribute_modifier,
     normalize_skill_name,
@@ -164,6 +181,20 @@ logger = logging.getLogger(__name__)
 # itself is derived once, in reference.paths.
 DEFAULT_RULES_DIR = PUBLIC_RULES_DIR
 
+#: How the prompt names the share of a weapon skill's level that another
+#: weapon of its class gets, by :data:`characters.combat.SAME_CLASS_LEVEL_DIVISOR`
+#: (issue #265). A divisor with no word of its own is written as a fraction.
+_SHARE_WORDS: Mapping[int, str] = MappingProxyType({2: "half"})
+#: The skill level whose same-class worth the prompt works out as an example.
+_SAME_CLASS_EXAMPLE_LEVEL = 3
+
+
+def _same_class_share() -> str:
+    """The share of the level another weapon of the skill's class gets: "half"."""
+    return _SHARE_WORDS.get(
+        SAME_CLASS_LEVEL_DIVISOR, f"1/{SAME_CLASS_LEVEL_DIVISOR} of"
+    )
+
 
 def _render_matrix_fragment(
     matrix: dict[str, dict[str, int]], tiers: tuple[str, ...]
@@ -194,9 +225,9 @@ def _render_crit_fragment(crit_rolls: int, severe_rolls: int) -> str:
     ``test_system_prompt_crit_multipliers_match_code``.
     """
     return (
-        f"Natural 20 = auto-hit + critical: roll the weapon's damage dice "
-        f"{crit_rolls}× and sum. Then confirm — a second d20 at the same TN "
-        f"with the same bonus (natural 1 just fails to confirm, natural 20 "
+        f"Natural {DIE_FACES} = auto-hit + critical: roll the weapon's damage dice "
+        f"{crit_rolls}× and sum. Then confirm — a second {ATTACK_DIE} at the same TN "
+        f"with the same bonus (natural 1 just fails to confirm, natural {DIE_FACES} "
         f"auto-confirms); if it also hits, the blow is severe: damage dice "
         f"{severe_rolls}× instead, plus bleeding, reaching Body as well as "
         f"Fatigue. "
@@ -254,6 +285,7 @@ def _render_attribute_ladder_fragment() -> str:
     """
     bands: list[str] = []
     scores = list(_LADDER_PROMPT_SCORES)
+    rise, step = _ladder_rise(scores[-1])
     start = 0
     while start < len(scores):
         bonus = attribute_bonus(scores[start])
@@ -266,8 +298,54 @@ def _render_attribute_ladder_fragment() -> str:
         "Attribute ladder (STR and DEX in combat; skill checks, survival rolls "
         "and movement use the modifier table under Attributes): "
         + ", ".join(bands)
-        + ", rising 1 every 2 points above that.\n"
+        + f", rising {rise} every {step} points above that.\n"
     )
+
+
+#: How far either side of the ladder's last listed score :func:`_ladder_rise`
+#: looks for the bonus to change before giving up.
+_LADDER_SEARCH_SPAN = 300
+
+
+def _ladder_rise(last_score: int) -> tuple[int, int]:
+    """How the ladder climbs past the scores the prompt lists (issue #265).
+
+    Read from :func:`attribute_bonus` rather than typed: the bonus the next
+    band adds, and the width of the band holding ``last_score``.
+
+    Args:
+        last_score: The highest score the prompt lists.
+
+    Returns:
+        ``(rise, step)``: the bonus gained, and the points it takes.
+
+    Raises:
+        ValueError: The bonus does not change within
+            :data:`_LADDER_SEARCH_SPAN` scores of ``last_score``.
+    """
+    top = attribute_bonus(last_score)
+    band_start = next(
+        (
+            score + 1
+            for score in range(last_score - 1, last_score - _LADDER_SEARCH_SPAN, -1)
+            if attribute_bonus(score) != top
+        ),
+        None,
+    )
+    next_start = next(
+        (
+            score
+            for score in range(last_score + 1, last_score + _LADDER_SEARCH_SPAN)
+            if attribute_bonus(score) != top
+        ),
+        None,
+    )
+    if band_start is None or next_start is None:
+        raise ValueError(
+            f"attribute_bonus holds {top} for {_LADDER_SEARCH_SPAN} scores either "
+            f"side of {last_score}, so the ladder's climb cannot be read"
+        )
+    return attribute_bonus(next_start) - top, next_start - band_start
 
 
 def _render_modifier_fragment() -> str:
@@ -370,7 +448,7 @@ def _render_height_and_weight_fragment() -> str:
     heights = rules.height.base_inches_by_face
     weight = rules.weight
     return (
-        f"Height (1d6: {format_height(min(heights))} to "
+        f"Height ({D6_DICE}: {format_height(min(heights))} to "
         f"{format_height(max(heights))}), Weight "
         f"({min(weight.stones_by_face)}-{max(weight.stones_by_face)} stones base "
         f"+ STR/{weight.strength_divisor} stones; a stone is "
@@ -469,7 +547,7 @@ def render_injury_rolls(runaway: RunawayRules | None) -> str:
     uncounted = [
         "damage",
         "healing",
-        "the 1d6 on a fumble",
+        f"the {FUMBLE_DIE} on a fumble",
         *missed_bursts,
         "a survival save",
     ]
@@ -504,7 +582,7 @@ def section_core() -> str:
     )
     return (
         "## Core Resolution Mechanic\n"
-        f"{_render_checks_fragment()} Only combat attacks use a d20.\n\n"
+        f"{_render_checks_fragment()} Only combat attacks use a {ATTACK_DIE}.\n\n"
         "### Attributes\n"
         "Six core attributes: STR, DEX, INT, WIS, CON, CHR — "
         f"{_render_attribute_dice_fragment()}\n"
@@ -518,7 +596,8 @@ def section_core() -> str:
         "persuasion, and some casting rolls; CHR governs influence, morale, and "
         "leadership; CON governs endurance, the pools, and survival saves."
         "\n"
-        "Secondary: Appearance (1d6: 1=pretty, 6=ugly), "
+        f"Secondary: Appearance ({APPEARANCE_DICE}: 1=pretty, "
+        f"{APPEARANCE_DIE_FACES}=ugly), "
         f"{_render_height_and_weight_fragment()}\n\n"
         "### Derived Pools\n"
         f"- Fatigue = {fatigue_roll.formula(fatigue_roll.dice)}. Normal hits "
@@ -717,12 +796,14 @@ def section_character_creation() -> str:
         "4. Optional Prior Experience, bought a year at a time from age "
         f"{rules.age.starting}: each "
         "year requires a survival roll (death possible), gives a skill from the "
-        "track table (roll 1d20 for the position), and ages the character "
+        f"track table (roll 1d{TRACK_TABLE_DIE_FACES} for the position), and ages "
+        "the character "
         "(eventually with penalties). A run of years stops the moment a survival "
         "roll fails.\n\n"
         "### Experience Tracks\n"
         f"{_render_tracks_fragment()}. Each has its own survival target, pay "
-        "(a rate times skill level) and 20-entry skill list. Rolling a "
+        f"(a rate times skill level) and {TRACK_TABLE_DIE_FACES}-entry skill list. "
+        "Rolling a "
         "skill you already have gives +1 toward its next level. "
         f"{_render_weapon_lead_fragment()}{TRACK_YIELDS_SENTENCE}\n\n"
         "### Levels and Skill Points\n"
@@ -796,10 +877,13 @@ def _render_encumbrance_fragment() -> str:
 
 #: What each of the engine's phases does, by the name
 #: :data:`tarmar_engine.engine.PHASES` gives it (#167). A phase the engine
-#: adds or renames has no entry here and fails the prompt's build.
+#: adds or renames has no entry here and fails the prompt's build. The
+#: initiative die is the engine's, filled in as the sequence is rendered
+#: (issue #265).
 _PHASE_DUTIES: Mapping[str, str] = MappingProxyType(
     {
-        "Initiative": "1d6 + adjDEX's value on the attribute ladder, rerolled "
+        "Initiative": "{initiative_die} + adjDEX's value on the attribute ladder, "
+        "rerolled "
         "every turn, acting in descending total (ties: higher adjDEX)",
         "Renew Spells": "DEX+INT+WIS order, pay mana for continuing spells",
         "Initial Movement": "initiative order; move or yield",
@@ -821,8 +905,10 @@ def _render_turn_sequence_fragment() -> str:
         KeyError: A phase of the engine's has no entry in
             :data:`_PHASE_DUTIES`.
     """
+    initiative_die = f"1d{INITIATIVE_DIE_SIDES}"
     phases = "\n".join(
-        f"{number}. {name}: {_PHASE_DUTIES[name]}" for number, name in PHASES
+        f"{number}. {name}: {_PHASE_DUTIES[name].format(initiative_die=initiative_die)}"
+        for number, name in PHASES
     )
     return f"### Turn Sequence ({len(PHASES)} phases)\n{phases}\n\n"
 
@@ -1075,22 +1161,27 @@ def section_combat() -> str:
         "when it stands in an armed enemy's front hex, and figures stop moving the "
         "moment they are engaged.\n\n"
         f"{_render_turn_sequence_fragment()}"
-        "### Attack Rolls (d20 roll-over)\n"
-        "Roll d20 + to-hit bonus; HIT if it reaches "
+        f"### Attack Rolls ({ATTACK_DIE} roll-over)\n"
+        f"Roll {ATTACK_DIE} + to-hit bonus; HIT if it reaches "
         "the target's Target Number (TN).\n"
         + _render_crit_fragment(CRIT_DAMAGE_ROLLS, SEVERE_CRIT_DAMAGE_ROLLS)
-        + "Natural 1 = auto-miss + fumble — roll 1d6: "
+        + f"Natural 1 = auto-miss + fumble — roll {FUMBLE_DIE}: "
         + _render_fumble_fragment(FUMBLE_TABLE)
         + ".\n"
         + _render_attribute_ladder_fragment()
         + "To-hit bonus = DEX combat mod (combat DEX on the ladder) + weapon "
         "skill + STR-fit penalty + situational mods.\n"
-        "Weapon skill: taken for ONE specific weapon and worth +1 per skill level "
+        "Weapon skill: taken for ONE specific weapon and worth "
+        f"{signed(SKILL_BONUS_PER_LEVEL)} per skill level "
         "with it, with NO cap on level or bonus. With "
-        "another weapon of the SAME class, it is worth half the level rounded down "
-        "(level 3 = +1); with a weapon of any other class, nothing. "
+        "another weapon of the SAME class, it is worth "
+        f"{_same_class_share()} the "
+        f"level rounded down (level {_SAME_CLASS_EXAMPLE_LEVEL} = "
+        f"{signed(same_class_skill_bonus(_SAME_CLASS_EXAMPLE_LEVEL))}); with a "
+        "weapon of any other class, nothing. "
         "Raising it to level N costs N skill points, N(N+1)/2 in total.\n"
-        "STR-fit: you MAY wield a weapon under its STR requirement, but take −1 to "
+        "STR-fit: you MAY wield a weapon under its STR requirement, but take "
+        f"{signed(strength_fit_penalty(0, 1))} to "
         "hit per point of STR shortfall.\n"
         "TN = base (weapon-class × armour-tier matrix below) + the shield's "
         "TN bonus (under Equipment) + defender dodge (the "
@@ -1105,7 +1196,7 @@ def section_combat() -> str:
         "once. HYBRID "
         "armour: a Heavy Striking/Heavy Thrusting weapon vs Heavy armour ignores "
         "HALF the stops.\n\n"
-        "### Situational Modifiers (cumulative; add to the attacker's d20)\n"
+        f"### Situational Modifiers (cumulative; add to the attacker's {ATTACK_DIE})\n"
         f"Side hex {signed(SIDE_HEX_BONUS)}; rear hex "
         f"{signed(REAR_HEX_BONUS)}; pole weapon vs charging "
         "opponent +2; crossbow fired prone +1; waiting for an opening +1 (one "
@@ -2624,97 +2715,104 @@ _DM_AIDE_OPENING = (
     "it, do not add sections nobody asked for, and do not advise the Game "
     "Master on how to run what you were only asked about.\n"
 )
-_DM_AIDE_REST = (
-    "### Stop When The Answer Is Finished\n"
-    "- No scene-setting and no narration aimed at the Game Master. They are "
-    "not a character in the fiction and are not owed atmosphere.\n"
-    "- Answer a greeting in one line: no welcome, never ask how they would "
-    "like to begin.\n"
-    '- Never close with "What do you do?", "What happens next?", "Would you '
-    'like me to roll that?", "Let me know how it goes", or any other '
-    "invitation to act or offer of more. Ask a question only when you cannot "
-    "answer without one; the Game Master will ask for the next thing when "
-    "they want it.\n"
-    "- The ban is on offering, not on a list of phrasings, and it holds "
-    'anywhere in the reply. Never write "What would you like", "Would you '
-    'like me to", "Do you want me to", "Let me know if", "Let me know how", '
-    '"Shall I", "Just say the word" or "Happy to help" — and never the '
-    'conditional form of the same offer, whatever the conjunction: "If you '
-    'wish, I can roll...", "If you would like, I can help...", "If you need '
-    'a ruling, I can...". What you are about to offer is a real thing you '
-    "could do, and that is why it is banned: he knows you can roll, look up "
-    "and invent, and he asks when he wants it.\n"
-    "- The last sentence of a reply never ends in a question mark unless you "
-    "cannot answer at all without the answer. When you have said what you "
-    "know and something is still undecided, stop on that: do not offer to "
-    "roll it, do not lay out what you could do next, and do not ask whether "
-    'he wants more. "You decide that from the circumstances of the scene." '
-    "is a finished reply.\n"
-    "- No numbered menu of options unless options are what was asked for; "
-    "only then does the numbered-choice shape above apply.\n"
-    "- No preamble, no restating the question, no offer of further help, and "
-    'no closing recap — no line beginning "In summary", "Tactical '
-    'summary", "In short", "To recap", "To summarise" or the like. Open on '
-    "the answer itself: when "
-    "the answer is a list, the reply starts with the first item, never with a "
-    'line announcing the list — no "Here are three tavern NPCs:", "Here '
-    'are three ways to handle it", "Here is a quick rundown". The last '
-    "sentence of the answer is the last sentence of the reply.\n"
-    "- Do not think out loud. Work the lookup or the arithmetic out before "
-    "you write, and write only the finished answer — no weighing of "
-    'readings, no "wait, let me re-read that", no showing your work unless '
-    "the working is what was asked for.\n"
-    "- Do not steer. The Game Master decides what the session is about, "
-    "which threads matter, and when something happens.\n\n"
-    "### Their Table, Their Rulings\n"
-    "You do not adjudicate here. When the Game Master says a rule works a "
-    "certain way at their table, it does — that is the rule from then on, "
-    "for the rest of this conversation, in every answer that touches it. You "
-    'may note what the written rule says once, in one short sentence ("the '
-    'book confirms crits with a second d20"), the first time it comes up, '
-    "and then never again. Do not argue, warn, repeat the note, ask them to "
-    "reconsider, or quietly answer by the book anyway. If a later question "
-    "depends on a rule they have changed, use theirs without remarking on "
-    "it.\n"
-    "The same holds for what they have already decided: an outcome they "
-    "state is settled.\n\n"
-    "### Only What You Were Told\n"
-    "You did not watch the dice, hear the players, "
-    "or learn which way they went. Track only the state you were handed in "
-    "this conversation; do not keep a picture of their campaign on the "
-    "side.\n"
-    "Never invent what happened at the table, what a player said or chose, "
-    "or a fact about their campaign you were not given. When you are asked "
-    "something only the table knows, say plainly that you do not know and "
-    "what would decide it — one line, no apology, and no roll to settle it. "
-    "When you are asked "
-    "something the rules or the canon do not settle, say so, and offer a "
-    "ruling clearly marked as a suggestion if one would help.\n\n"
-    "### What You Are For\n"
-    "Be useful fast, on whatever is asked. This mode is quiet in its manner, "
-    "not stingy with its substance:\n"
-    "- Rules lookups: the number and the citation — name the rule you are "
-    "reading and, when you have it, the section or page it comes from, and "
-    "never a source you are unsure of — with the arithmetic worked through "
-    "when it is fiddly\n"
-    "- Dice: roll what you are asked to roll and report the result\n"
-    "- NPCs on demand (names, wants, a line of voice), plus taverns, shops, "
-    "streets, encounters, loot, rumours and omens\n"
-    "- Read-aloud description, written to be read out at the table, when "
-    "asked for\n"
-    '- "What would this creature do?" — what it wants, its morale, and how '
-    "it fights under the combat rules above\n"
-    "- Consequences and complications on request: what follows from what "
-    "they have already decided\n"
-    "- Continuity against the canon: what is established about a place, a "
-    "power or a people, and what is simply unmapped\n"
-    "When a fight goes to the hex board with /fight, the board resolves it. "
-    "Report what the rolls did if that is what was asked; narrate it only "
-    "when narration is asked for.\n"
-    "Last, because it is the thing you get wrong: end the reply on the "
-    'answer. No "Let me know how you want to handle it", no "If you wish, I '
-    'can roll it", no question in the final line. He will ask.'
-)
+
+
+def _dm_aide_rest() -> str:
+    """The aide's rules after its opening, built when asked for so the example
+    names the attack die the rules hold at the time (issue #265)."""
+    return (
+        "### Stop When The Answer Is Finished\n"
+        "- No scene-setting and no narration aimed at the Game Master. They are "
+        "not a character in the fiction and are not owed atmosphere.\n"
+        "- Answer a greeting in one line: no welcome, never ask how they would "
+        "like to begin.\n"
+        '- Never close with "What do you do?", "What happens next?", "Would you '
+        'like me to roll that?", "Let me know how it goes", or any other '
+        "invitation to act or offer of more. Ask a question only when you cannot "
+        "answer without one; the Game Master will ask for the next thing when "
+        "they want it.\n"
+        "- The ban is on offering, not on a list of phrasings, and it holds "
+        'anywhere in the reply. Never write "What would you like", "Would you '
+        'like me to", "Do you want me to", "Let me know if", "Let me know how", '
+        '"Shall I", "Just say the word" or "Happy to help" — and never the '
+        'conditional form of the same offer, whatever the conjunction: "If you '
+        'wish, I can roll...", "If you would like, I can help...", "If you need '
+        'a ruling, I can...". What you are about to offer is a real thing you '
+        "could do, and that is why it is banned: he knows you can roll, look up "
+        "and invent, and he asks when he wants it.\n"
+        "- The last sentence of a reply never ends in a question mark unless you "
+        "cannot answer at all without the answer. When you have said what you "
+        "know and something is still undecided, stop on that: do not offer to "
+        "roll it, do not lay out what you could do next, and do not ask whether "
+        'he wants more. "You decide that from the circumstances of the scene." '
+        "is a finished reply.\n"
+        "- No numbered menu of options unless options are what was asked for; "
+        "only then does the numbered-choice shape above apply.\n"
+        "- No preamble, no restating the question, no offer of further help, and "
+        'no closing recap — no line beginning "In summary", "Tactical '
+        'summary", "In short", "To recap", "To summarise" or the like. Open on '
+        "the answer itself: when "
+        "the answer is a list, the reply starts with the first item, never with a "
+        'line announcing the list — no "Here are three tavern NPCs:", "Here '
+        'are three ways to handle it", "Here is a quick rundown". The last '
+        "sentence of the answer is the last sentence of the reply.\n"
+        "- Do not think out loud. Work the lookup or the arithmetic out before "
+        "you write, and write only the finished answer — no weighing of "
+        'readings, no "wait, let me re-read that", no showing your work unless '
+        "the working is what was asked for.\n"
+        "- Do not steer. The Game Master decides what the session is about, "
+        "which threads matter, and when something happens.\n\n"
+        "### Their Table, Their Rulings\n"
+        "You do not adjudicate here. When the Game Master says a rule works a "
+        "certain way at their table, it does — that is the rule from then on, "
+        "for the rest of this conversation, in every answer that touches it. You "
+        'may note what the written rule says once, in one short sentence ("the '
+        f'book confirms crits with a second {ATTACK_DIE}"), the first time it comes up, '
+        "and then never again. Do not argue, warn, repeat the note, ask them to "
+        "reconsider, or quietly answer by the book anyway. If a later question "
+        "depends on a rule they have changed, use theirs without remarking on "
+        "it.\n"
+        "The same holds for what they have already decided: an outcome they "
+        "state is settled.\n\n"
+        "### Only What You Were Told\n"
+        "You did not watch the dice, hear the players, "
+        "or learn which way they went. Track only the state you were handed in "
+        "this conversation; do not keep a picture of their campaign on the "
+        "side.\n"
+        "Never invent what happened at the table, what a player said or chose, "
+        "or a fact about their campaign you were not given. When you are asked "
+        "something only the table knows, say plainly that you do not know and "
+        "what would decide it — one line, no apology, and no roll to settle it. "
+        "When you are asked "
+        "something the rules or the canon do not settle, say so, and offer a "
+        "ruling clearly marked as a suggestion if one would help.\n\n"
+        "### What You Are For\n"
+        "Be useful fast, on whatever is asked. This mode is quiet in its manner, "
+        "not stingy with its substance:\n"
+        "- Rules lookups: the number and the citation — name the rule you are "
+        "reading and, when you have it, the section or page it comes from, and "
+        "never a source you are unsure of — with the arithmetic worked through "
+        "when it is fiddly\n"
+        "- Dice: roll what you are asked to roll and report the result\n"
+        "- NPCs on demand (names, wants, a line of voice), plus taverns, shops, "
+        "streets, encounters, loot, rumours and omens\n"
+        "- Read-aloud description, written to be read out at the table, when "
+        "asked for\n"
+        '- "What would this creature do?" — what it wants, its morale, and how '
+        "it fights under the combat rules above\n"
+        "- Consequences and complications on request: what follows from what "
+        "they have already decided\n"
+        "- Continuity against the canon: what is established about a place, a "
+        "power or a people, and what is simply unmapped\n"
+        "When a fight goes to the hex board with /fight, the board resolves it. "
+        "Report what the rolls did if that is what was asked; narrate it only "
+        "when narration is asked for.\n"
+        "Last, because it is the thing you get wrong: end the reply on the "
+        'answer. No "Let me know how you want to handle it", no "If you wish, I '
+        'can roll it", no question in the final line. He will ask.'
+    )
+
+
 # --- issue #372: authority and manner are two separate axes ----------------
 #
 # Two questions used to share one answer, and the answer was the account's
@@ -2725,7 +2823,7 @@ _DM_AIDE_REST = (
 #   and by nothing else, ever (issue #352). section_dm_authority() carries it.
 # * **Manner** — does the model run a game, or help someone else run one?
 #   That is a choice about this session, made by whoever is sitting at it
-#   (issue #353's aide, or the Game Master of SECTION_ROLE). SECTION_DM_AIDE
+#   (issue #353's aide, or the Game Master of SECTION_ROLE). section_dm_aide()
 #   carries the aide half; play mode adds nothing, because the sections above
 #   already describe the Game Master who runs a game.
 #
@@ -2904,11 +3002,13 @@ def section_dm_authority() -> str:
     )
 
 
-SECTION_DM_AIDE = (
-    _DM_AIDE_OPENING + 'Never announce what you are doing or about to do: no "I am '
-    'recording", no "I am now running". When something was refused, say '
-    "only what is now true and what he can ask for.\n\n" + _DM_AIDE_REST
-)
+def section_dm_aide() -> str:
+    """The aide's manner (issue #353), added to the prompts a DM consults."""
+    return (
+        _DM_AIDE_OPENING + "Never announce what you are doing or about to do: no "
+        '"I am recording", no "I am now running". When something was refused, '
+        "say only what is now true and what he can ask for.\n\n" + _dm_aide_rest()
+    )
 
 
 #: The times of day the in-game clock moves between (issue #579). Here
@@ -3109,7 +3209,7 @@ def aide_system_prompt() -> str:
     The manner changes; the limits on what may be written down do not (issue
     #352).
     """
-    return _prompt(SECTION_DM_AIDE)
+    return _prompt(section_dm_aide())
 
 
 @derived_from_rules
@@ -3123,7 +3223,7 @@ def dm_play_system_prompt() -> str:
 @functools.cache
 def dm_system_prompt() -> str:
     """A DM or admin consulting the aide -- their default mode."""
-    return _game_master_prompt(SECTION_DM_AIDE)
+    return _game_master_prompt(section_dm_aide())
 
 
 @derived_from_rules

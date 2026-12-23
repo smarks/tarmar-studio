@@ -68,7 +68,7 @@ class SkillsRollConsolidationTest(SimpleTestCase):
 
         with (
             patch("characters.skills.roll_survival_dice", return_value=(6, 5, 4, 15)),
-            patch("characters.skills.roll_d20", return_value=10),
+            patch("characters.skills.roll_track_position", return_value=10),
         ):
             run = simulate_experience_years(
                 1, 4, 20, "merchant", 10, 10, 10, 10, 10, 10

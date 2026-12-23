@@ -127,6 +127,24 @@ jobs:
       - name: Pytest
         run: ./run test -q --cov-fail-under=98
 
+      # The tests only Postgres can run, which the step above leaves out
+      # (pyproject.toml's addopts), as the gate runs them on the Mac's own
+      # (issue #436). GitHub's Ubuntu image holds PostgreSQL with its service
+      # off; this starts it and gives the runner's account a role that may
+      # make the test database, reached over the socket with peer
+      # authentication. Serial and without coverage: the few marked tests, not
+      # a second run of the suite. The datahorde runner has no root and runs on
+      # production's host, so in that mode only the gate runs them.
+      - name: Pytest on Postgres
+        if: runner.environment == 'github-hosted'
+        env:
+          DATABASE_URL: postgres://%2Fvar%2Frun%2Fpostgresql/postgres
+        run: |
+          sudo systemctl start postgresql.service
+          pg_isready --host=/var/run/postgresql --timeout=30
+          sudo -u postgres createuser --createdb "$(whoami)"
+          uv run --locked --group prod pytest -q -n0 --no-cov -m postgres
+
       - name: Jest
         run: npm test -- --coverage
 

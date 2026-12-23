@@ -86,8 +86,12 @@ const MARKDOWN_SANITIZE_CONFIG = {
 
 // The class base.css gives a sideways scroller to draw its edge cue (issue
 // #63). A reply's tables and code blocks scroll sideways when they are wider
-// than the bubble, and nothing but this hook writes their markup.
+// than the bubble, and nothing but this hook writes their markup. Nothing in
+// them can take the focus, so each takes it itself, as a region that scrolls,
+// or the arrow keys never reach it (tarmar-studio #380); base.css draws the
+// ring.
 const SCROLL_CUE_CLASS = 'scroll-cue';
+const SCROLL_REGION_CLASS = 'scroll-region';
 const SCROLLING_TAGS = ['TABLE', 'PRE'];
 
 /**
@@ -108,7 +112,8 @@ function linksToThisSite(href) {
 if (typeof DOMPurify !== 'undefined') {
   DOMPurify.addHook('afterSanitizeAttributes', (node) => {
     if (SCROLLING_TAGS.includes(node.nodeName)) {
-      node.classList.add(SCROLL_CUE_CLASS);
+      node.classList.add(SCROLL_CUE_CLASS, SCROLL_REGION_CLASS);
+      node.setAttribute('tabindex', '0');
     }
 
     // If a link DOMPurify lets through opens in a new tab, don't hand that

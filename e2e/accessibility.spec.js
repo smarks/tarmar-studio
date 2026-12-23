@@ -32,7 +32,7 @@ const {
 const { uniqueName } = require('./unique-name');
 const { readDjangoShell } = require('./django');
 const { violations, describe } = require('./axe');
-const { battleIdFromUrl } = require('./battle-turn');
+const { battleIdFromUrl, seedLongFight } = require('./battle-turn');
 const { sessionIdFrom, sseBody } = require('./gm-session');
 
 //: The three widths the review walked, and the three this must hold at.
@@ -292,6 +292,159 @@ test.describe('a keyboard user can see where the focus is', () => {
         await expect(page.locator('.equipment-row')).toHaveCount(1);
 
         await expectFocusVisible(page, '.equipment-row .item-notes input');
+    });
+});
+
+/** What a keyboard can stop on, as a browser's Tab order reads it. */
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), '
+    + 'select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
+/** Turns behind the long fight: more than the log's box holds at any width. */
+const LONG_FIGHT_TURNS = 12;
+/** Columns in the seeded reply's table, too many for a phone's width. */
+const WIDE_TABLE_COLUMNS = 14;
+/** Terms in the seeded reply's one line of code, far wider than the bubble. */
+const LONG_CODE_TERMS = 120;
+
+/**
+ * A session of plain replies, a screen and more of them, ending in a reply
+ * with a wide table and a long line of code; its id.
+ * @param {string} name
+ * @returns {number}
+ */
+function seedLongConversation(name) {
+    return sessionIdFrom(readDjangoShell(`
+from django.contrib.auth import get_user_model
+from gm.models import GMSession
+user = get_user_model().objects.get(username=${JSON.stringify(TEST_USER.username)})
+heading = '| ' + ' | '.join(f'Heading {number}' for number in range(${WIDE_TABLE_COLUMNS})) + ' |'
+rule = '|' + '---|' * ${WIDE_TABLE_COLUMNS}
+cells = '| ' + ' | '.join(f'cell {number}' for number in range(${WIDE_TABLE_COLUMNS})) + ' |'
+code = 'total = ' + ' + '.join(str(number) for number in range(${LONG_CODE_TERMS}))
+fence = chr(96) * 3
+history = []
+for number in range(1, 30):
+    history.append({'role': 'user', 'content': f'Player move {number}.'})
+    history.append({'role': 'assistant', 'content': f'GM reply {number}, in plain words with nothing to click.'})
+wide = chr(10).join([heading, rule, cells, '', fence, code, fence])
+history.append({'role': 'assistant', 'content': wide})
+session = GMSession.objects.create(user=user, name=${JSON.stringify(name)}, history=history)
+print('SESSION', session.pk)
+`));
+}
+
+/**
+ * The box scrolls on ``axis``, and nothing in it is a place the Tab key can
+ * stop: the state #380 was found in.
+ * @param {import('@playwright/test').Locator} box
+ * @param {'x'|'y'} axis
+ * @param {string} [besides] - boxes inside it that are stops for the same
+ *     reason, and are checked on their own.
+ */
+async function expectAScrollerWithNothingToStopOn(box, axis, besides) {
+    const measured = await box.evaluate((element, [focusable, direction, own]) => ({
+        overflows: direction === 'x'
+            ? element.scrollWidth > element.clientWidth
+            : element.scrollHeight > element.clientHeight,
+        stops: [...element.querySelectorAll(focusable)]
+            .filter((each) => !(own && each.matches(own)))
+            .filter((each) => each.getClientRects().length > 0).length,
+    }), [FOCUSABLE, axis, besides]);
+    expect(measured).toEqual({ overflows: true, stops: 0 });
+}
+
+/**
+ * With the focus on ``box``, a key scrolls it, and not the page around it.
+ * @param {import('@playwright/test').Page} page
+ * @param {import('@playwright/test').Locator} box
+ * @param {{axis: 'x'|'y', key: string, from: 'start'|'end'}} how - the key
+ *     pressed, and the end of the box it starts at.
+ */
+async function expectAKeyScrolls(page, box, { axis, key, from }) {
+    const offset = axis === 'x' ? 'scrollLeft' : 'scrollTop';
+    const start = await box.evaluate((element, [property, end]) => {
+        const span = property === 'scrollLeft'
+            ? element.scrollWidth - element.clientWidth
+            : element.scrollHeight - element.clientHeight;
+        element[property] = end === 'start' ? 0 : span;
+        return element[property];
+    }, [offset, from]);
+    await expect(box).toBeFocused();
+    await page.keyboard.press(key);
+    const moved = () => box.evaluate((element, property) => element[property], offset);
+    if (from === 'start') {
+        await expect.poll(moved).toBeGreaterThan(start);
+    } else {
+        await expect.poll(moved).toBeLessThan(start);
+    }
+}
+
+/*
+ * tarmar-studio #380: axe found the battle log a box that scrolls and that no
+ * keyboard could reach, once the AI's scoring was hidden and nothing in it
+ * could take the focus. Every check above ran on a page whose boxes did not
+ * overflow, so none saw it. These build each box that scrolls with nothing
+ * in it to stop on, at a width where it overflows, and press the keys.
+ */
+test.describe('a box that scrolls can be scrolled from the keyboard (tarmar-studio #380)', () => {
+    test('the battle log, long and with the scoring hidden', async ({ page }) => {
+        test.setTimeout(180000);
+        const { battle } = seedLongFight(LONG_FIGHT_TURNS, uniqueName('Axe Log'));
+        await loginAs(page, TEST_ADMIN);
+        const desktop = VIEWPORTS.find((viewport) => viewport.name === 'desktop');
+        await page.setViewportSize({ width: desktop.width, height: desktop.height });
+        await page.goto(`/tarmar/battles/${battle}/`);
+
+        const log = page.locator('#battle-log');
+        const scoring = page.locator('#battle-log-scoring');
+        await expect(scoring).not.toBeChecked();
+        await expect(log).toHaveClass(/(^|\s)scoring-hidden(\s|$)/);
+        await expectAScrollerWithNothingToStopOn(log, 'y');
+        const found = await violations(page);
+        expect(found, describe(found)).toEqual([]);
+
+        // The next stop after the switch above it, named by its heading.
+        await scoring.focus();
+        await page.keyboard.press('Tab');
+        await expect(log).toBeFocused();
+        await expect(log).toHaveRole('region');
+        await expect(log).toHaveAccessibleName(
+            (await page.locator('#battle-log-heading').textContent()).trim()
+        );
+        await expectAKeyScrolls(page, log, { axis: 'y', key: 'PageDown', from: 'start' });
+        await expectAKeyScrolls(page, log, { axis: 'y', key: 'Home', from: 'end' });
+        await expectFocusVisible(page, '#battle-log');
+    });
+
+    test('the Games Master conversation and a reply\'s table and code on a phone', async ({ page }) => {
+        test.setTimeout(120000);
+        const sessionId = seedLongConversation(uniqueName('Axe Conversation'));
+        await loginAs(page, TEST_USER);
+        const phone = VIEWPORTS.find((viewport) => viewport.name === 'phone');
+        await page.setViewportSize({ width: phone.width, height: phone.height });
+        await page.goto(`/tarmar/gm/?session=${sessionId}`);
+
+        const tableSelector = '#messages .message-content table';
+        const codeSelector = '#messages .message-content pre';
+        const conversation = page.locator('#messages');
+        const table = page.locator(tableSelector);
+        const code = page.locator(codeSelector);
+        await expect(code).toBeVisible();
+        await expectAScrollerWithNothingToStopOn(conversation, 'y', `${tableSelector}, ${codeSelector}`);
+        for (const box of [table, code]) {
+            await expect(box).toHaveAttribute('tabindex', '0');
+            await expectAScrollerWithNothingToStopOn(box, 'x');
+        }
+        const found = await violations(page, { include: '#messages' });
+        expect(found, describe(found)).toEqual([]);
+
+        await expect(conversation).toHaveRole('region');
+        await expect(conversation).toHaveAccessibleName(/\S/);
+        await expectFocusVisible(page, '#messages');
+        await expectAKeyScrolls(page, conversation, { axis: 'y', key: 'Home', from: 'end' });
+        for (const [box, selector] of [[table, tableSelector], [code, codeSelector]]) {
+            await expectFocusVisible(page, selector);
+            await expectAKeyScrolls(page, box, { axis: 'x', key: 'ArrowRight', from: 'start' });
+        }
     });
 });
 

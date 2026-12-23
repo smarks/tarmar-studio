@@ -484,3 +484,79 @@ class DiceInTextPatternTest(SimpleTestCase):
                 started = time.perf_counter()
                 self.read_dice(text)
                 self.assertLess(time.perf_counter() - started, 1.0)
+
+
+class EachRollThrowsItsOwnTablesDieTest(SimpleTestCase):
+    """#265: no roll borrows the die of a table it is not rolled for.
+
+    The track roll once threw the attack's d20 and the fumble the height
+    table's d6: equal faces today, but a change to one table's die would have
+    moved the other.
+    """
+
+    def thrown(self, roll) -> str:
+        """The dice ``roll`` asks the module's roller for."""
+        from characters import dice
+
+        with patch.object(
+            dice._DEFAULT_ROLLER, "roll", wraps=dice._DEFAULT_ROLLER.roll
+        ) as rolled:
+            roll()
+        return rolled.call_args.args[0]
+
+    def test_each_roll_throws_the_die_built_from_its_own_faces(self):
+        from tarmar_rules import DIE_FACES, FUMBLE_DIE_SIDES
+
+        from characters import dice
+        from characters.rules import APPEARANCE_DIE_FACES, D6_FACES, PERCENTILE_TOP
+        from characters.skill_rules import TRACK_TABLE_DIE_FACES
+
+        for roll, faces in (
+            (dice.roll_d20, DIE_FACES),
+            (dice.roll_fumble, FUMBLE_DIE_SIDES),
+            (dice.roll_track_position, TRACK_TABLE_DIE_FACES),
+            (dice.roll_appearance, APPEARANCE_DIE_FACES),
+            (dice.roll_d6, D6_FACES),
+            (dice.roll_d100, PERCENTILE_TOP),
+        ):
+            with self.subTest(roll=roll.__name__):
+                self.assertEqual(self.thrown(roll), f"1d{faces}")
+
+    def test_another_attack_die_leaves_the_track_and_fumble_rolls_alone(self):
+        from characters import dice
+
+        with (
+            patch.object(dice, "D20_DICE", "1d30"),
+            patch.object(dice, "D6_DICE", "1d4"),
+        ):
+            self.assertEqual(self.thrown(dice.roll_d20), "1d30")
+            self.assertEqual(
+                self.thrown(dice.roll_track_position), dice.TRACK_TABLE_DICE
+            )
+            self.assertEqual(self.thrown(dice.roll_fumble), dice.FUMBLE_DIE)
+            self.assertEqual(self.thrown(dice.roll_appearance), dice.APPEARANCE_DICE)
+
+    def test_the_percentile_dice_are_every_percentile_table_s(self):
+        from characters import dice
+
+        with patch.object(dice, "PERCENTILE_TOP", 50):
+            self.assertEqual(self.thrown(dice.roll_d100), "1d50")
+
+    def test_character_creation_rolls_appearance_on_its_own_die(self):
+        """The height and weight tables' d6 swapped for a d4: the Appearance
+        roll a new record gets still throws the Appearance die."""
+        from characters import dice
+
+        with (
+            patch.object(dice, "D6_DICE", "1d4"),
+            patch.object(
+                dice._DEFAULT_ROLLER, "roll", wraps=dice._DEFAULT_ROLLER.roll
+            ) as rolled,
+        ):
+            _stats, log_entries = dice.roll_physical_features()
+        self.assertEqual(rolled.call_args_list[0].args[0], dice.APPEARANCE_DICE)
+        self.assertTrue(
+            log_entries[0].startswith(f"Appearance: {dice.APPEARANCE_DICE}: "),
+            log_entries[0],
+        )
+        self.assertTrue(log_entries[2].startswith("Weight: 1d4: "), log_entries[2])

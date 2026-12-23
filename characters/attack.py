@@ -326,7 +326,7 @@ class AttackRoller(Protocol):
 
     def roll_d20_logged(self) -> tuple[int, str]: ...
 
-    def roll_d6_logged(self) -> tuple[int, str]: ...
+    def roll_fumble_logged(self) -> tuple[int, str]: ...
 
     def roll_expression_logged(self, expression: str) -> tuple[list[int], int, str]: ...
 
@@ -343,7 +343,7 @@ def resolve(character, params, roller: AttackRoller | ModuleType = dice) -> dict
             in hand is the character record's to say, through
             :func:`characters.weapon_skill.resolve_weapon_skill` — the same
             function the battle board seats a fighter with (issue #753).
-        roller: Anything exposing ``roll_d20_logged``, ``roll_d6_logged`` and
+        roller: Anything exposing ``roll_d20_logged``, ``roll_fumble_logged`` and
             ``roll_expression_logged``. Defaults to :mod:`characters.dice`.
 
     Every die thrown is added to ``character.dice_log`` (issue #147), which
@@ -424,7 +424,7 @@ def resolve(character, params, roller: AttackRoller | ModuleType = dice) -> dict
     if attack_die == combat.DIE_FACES:
         confirm_die, confirm_log = roller.roll_d20_logged()
     elif attack_die == 1:
-        fumble_die, fumble_log = roller.roll_d6_logged()
+        fumble_die, fumble_log = roller.roll_fumble_logged()
 
     outcome = combat.resolve_attack(
         attack_die,

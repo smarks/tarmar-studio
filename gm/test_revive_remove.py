@@ -24,7 +24,7 @@ from .testing import run_actions
 SURVIVE = patch("characters.skills.roll_survival_dice", return_value=(6, 6, 6, 18))
 # Three years survived, then a natural 3 in the fourth: session 29's sister.
 DIE_IN_YEAR_FOUR = [(6, 6, 6, 18)] * 3 + [(1, 1, 1, 3)]
-FIRST_SKILL = patch("characters.skills.roll_d20", return_value=1)
+FIRST_SKILL = patch("characters.skills.roll_track_position", return_value=1)
 
 
 def _everyone(session: GMSession) -> dict[str, dict]:

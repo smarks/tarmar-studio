@@ -30,8 +30,11 @@ from tarmar_engine.magic import (
     RunawayRules,
     SpellEffectKind,
 )
+from tarmar_engine.policy import INITIATIVE_DIE_SIDES
 from tarmar_engine.spells import SPELLS, BurstRules, MissBand
+from tarmar_rules.combat import SHORTFALL_PENALTY_PER_POINT
 
+from battle.engine import engine as battle_engine
 from battle.magic_rules import SchoolTable, load_magic_schools, magic_schools
 from battle.tests.magic_fixtures import (
     COUNTER_RULES,
@@ -42,6 +45,15 @@ from battle.tests.magic_fixtures import (
     seated_rules,
 )
 from battle.tests.magic_fixtures import TRUE_MAGIC as INVENTED_TRUE_MAGIC
+from battle.tests.test_engine import ScriptedRoller, duel_state, events_of_type
+from characters.combat import (
+    ATTACK_DIE,
+    DIE_FACES,
+    FUMBLE_DIE,
+    FUMBLE_DIE_SIDES,
+    SKILL_BONUS_PER_LEVEL,
+    same_class_skill_bonus,
+)
 from characters.equipment_rules import (
     WEAPON_LENGTHS,
     EncumbranceLevel,
@@ -68,6 +80,7 @@ from characters.tests.test_skill_rules import (
     SAILOR_SKILLS,
     SMITH_SKILLS,
 )
+from common.signed_numbers import signed
 from reference.paths import (
     CANON_MAGIC_RULES_FILE_NAME,
     DEFAULT_CANON_DIR,
@@ -76,7 +89,7 @@ from reference.paths import (
 )
 from reference.rules_file import forget_values_derived_from_rules
 
-from . import engine
+from . import engine, rules_lookup
 from .engine import MODE_PLAY
 from .test_magic_prompt import SCHOOLS_OF_MAGIC_HEADING
 from .turn_engine.messages import plan_message, planning_rules
@@ -1734,6 +1747,154 @@ class PhaseDutiesTest(SimpleTestCase):
     def test_every_engine_phase_and_no_other_has_a_duty(self) -> None:
         """A phase the engine drops must not leave its duty behind here."""
         self.assertEqual(set(engine._PHASE_DUTIES), {name for _number, name in PHASES})
+
+
+#: The rules' numbers the prompt states (#265), each unlike the rules' own,
+#: by its name in :mod:`gm.engine`.
+INVENTED_RULES_NUMBERS: dict[str, int | str] = {
+    "ATTACK_DIE": "d30",
+    "FUMBLE_DIE": "1d8",
+    "SKILL_BONUS_PER_LEVEL": 2,
+    "SAME_CLASS_LEVEL_DIVISOR": 3,
+    "INITIATIVE_DIE_SIDES": 10,
+    "TRACK_TABLE_DIE_FACES": 12,
+    "D6_DICE": "1d4",
+    "APPEARANCE_DICE": "1d8",
+    "APPEARANCE_DIE_FACES": 8,
+    "DIE_FACES": 30,
+}
+
+
+class RulesNumbersTest(SimpleTestCase):
+    """#265: the numbers the rules package holds are its own, not typed copies.
+
+    Each is swapped for an invented value; a sentence that typed the rules'
+    number would still state the old one.
+    """
+
+    def setUp(self) -> None:
+        self.addCleanup(forget_values_derived_from_rules)
+        self.enterContext(seated_character_rules())
+        self.enterContext(seated_skill_rules())
+        self.enterContext(seated_equipment_catalog())
+        self.enterContext(seated_equipment_rules())
+        self.enterContext(seated_rules(DEFAULT_MAGIC_RULES))
+        for name, value in INVENTED_RULES_NUMBERS.items():
+            self.enterContext(patch.object(engine, name, value))
+        self.enterContext(patch.object(rules_lookup, "ATTACK_DIE", "d30"))
+        # Five times the level, unlike any share of it, and three points of
+        # penalty a point short.
+        self.enterContext(
+            patch.object(engine, "same_class_skill_bonus", lambda level: level * 5)
+        )
+        self.enterContext(
+            patch.object(
+                engine,
+                "strength_fit_penalty",
+                lambda strength, required: 3 * (strength - required),
+            )
+        )
+        forget_values_derived_from_rules()
+
+    def test_the_combat_section_states_the_rules_numbers(self) -> None:
+        combat = engine.section_combat()
+        for sentence in (
+            "1. Initiative: 1d10 + adjDEX's value",
+            "### Attack Rolls (d30 roll-over)\nRoll d30 + to-hit bonus;",
+            "Natural 30 = auto-hit + critical:",
+            "Then confirm — a second d30 at the same TN",
+            "natural 30 auto-confirms",
+            "Natural 1 = auto-miss + fumble — roll 1d8: ",
+            "worth +2 per skill level with it",
+            "it is worth 1/3 of the level rounded down (level 3 = +15);",
+            "but take −3 to hit per point of STR shortfall.",
+            "(cumulative; add to the attacker's d30)",
+        ):
+            with self.subTest(sentence=sentence):
+                self.assertIn(sentence, combat)
+
+    def test_the_core_section_states_the_rules_numbers(self) -> None:
+        core = engine.section_core()
+        for sentence in (
+            "Only combat attacks use a d30.",
+            "the 1d8 on a fumble",
+            "Secondary: Appearance (1d8: 1=pretty, 8=ugly), Height (1d4: ",
+        ):
+            with self.subTest(sentence=sentence):
+                self.assertIn(sentence, core)
+
+    def test_the_creation_section_states_the_track_table_s_die(self) -> None:
+        creation = engine.section_character_creation()
+        self.assertIn("track table (roll 1d12 for the position)", creation)
+        self.assertIn("and 12-entry skill list.", creation)
+
+    def test_the_rules_lookup_names_the_attack_die(self) -> None:
+        self.assertIn("Attack: roll d30, add the to-hit bonus", rules_lookup._combat())
+
+    def test_the_aide_s_example_names_the_attack_die(self) -> None:
+        example = "the book confirms crits with a second d30"
+        self.assertIn(example, engine.section_dm_aide())
+        self.assertIn(
+            example,
+            engine.system_prompt_for(is_game_master=True, mode=engine.MODE_AIDE),
+        )
+
+    def test_the_ladder_climbs_as_attribute_bonus_does(self) -> None:
+        with patch.object(engine, "attribute_bonus", lambda score: score // 10 * 3):
+            fragment = engine._render_attribute_ladder_fragment()
+        self.assertIn("rising 3 every 10 points above that.", fragment)
+
+
+class TheRulesDiceAreThePackagesTest(SimpleTestCase):
+    """#265: the dice the prompt names are the rules package's."""
+
+    def test_the_attack_and_fumble_dice_are_the_package_s(self) -> None:
+        self.assertEqual(ATTACK_DIE, f"d{DIE_FACES}")
+        self.assertEqual(FUMBLE_DIE, f"1d{FUMBLE_DIE_SIDES}")
+
+    def test_the_stated_penalty_and_example_are_the_package_s(self) -> None:
+        combat = engine.section_combat()
+        self.assertIn(
+            f"take {signed(-SHORTFALL_PENALTY_PER_POINT)} to hit per point", combat
+        )
+        self.assertIn(f"worth {signed(SKILL_BONUS_PER_LEVEL)} per skill level", combat)
+        level = engine._SAME_CLASS_EXAMPLE_LEVEL
+        self.assertIn(
+            f"(level {level} = {signed(same_class_skill_bonus(level))})", combat
+        )
+
+    def test_the_ladder_refuses_a_bonus_that_never_changes(self) -> None:
+        with (
+            patch.object(engine, "attribute_bonus", lambda score: 1),
+            self.assertRaises(ValueError),
+        ):
+            engine._ladder_rise(20)
+
+
+class InitiativeDieIsTheEnginesTest(SimpleTestCase):
+    """#265: the initiative die the prompt names is the one the engine throws.
+
+    The prompt reads it from the AI policy's constant, and the engine types its
+    own roll (tarmar-engine#145), so one initiative phase is run and its roll
+    held to that constant.
+    """
+
+    def test_the_initiative_roll_throws_the_prompt_s_die(self) -> None:
+        state = duel_state()
+        events: list[dict] = []
+        runner = battle_engine.TurnRunner(state, ScriptedRoller(), events.append)
+        runner.phase_initiative()
+        rolls = events_of_type(events, "roll")
+        self.assertEqual(len(rolls), len(state.combatants))
+        for roll in rolls:
+            with self.subTest(sequence=roll["sequence"]):
+                self.assertEqual(
+                    roll["payload"]["specification"], f"1d{INITIATIVE_DIE_SIDES}"
+                )
+        self.assertIn(
+            f"1. Initiative: 1d{INITIATIVE_DIE_SIDES} + adjDEX's value",
+            engine.section_combat(),
+        )
 
 
 class AttributeLadderFollowsTheRulesTest(SimpleTestCase):

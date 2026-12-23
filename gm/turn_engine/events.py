@@ -34,6 +34,10 @@ NARRATION = "narration"
 #: was planned (issue #783): whether it was kept, how far it reaches, and how
 #: long it took.
 FOLD = "fold"
+#: The player's message was embedded to find the canon excerpts, before the
+#: turn was planned (issue #315): what became of it, how long it took, and
+#: the most it was allowed.
+RETRIEVAL = "retrieval"
 #: The turn stopped part-way; ``payload["error"]`` says why.
 FAILED = "failed"
 

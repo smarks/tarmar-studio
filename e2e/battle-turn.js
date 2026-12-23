@@ -14,7 +14,10 @@
  */
 
 const { expect } = require('@playwright/test');
-const { createBattleViaSetup, escaped, advanceTurn, confirmTurn } = require('./fixtures');
+const {
+    createBattleViaSetup, escaped, advanceTurn, confirmTurn, TEST_ADMIN,
+} = require('./fixtures');
+const { readDjangoJson } = require('./django');
 const { uniqueName } = require('./unique-name');
 const { battleWord, rulingWords } = require('./rulings');
 const { sentencePattern } = require('./turn-menu');
@@ -282,7 +285,48 @@ async function whollyOnScreen(locator) {
     });
 }
 
+/**
+ * A fight the AI plays throughout, with ``turns`` turns behind it and more to
+ * come: the first seed that lasts that long under the loaded canon. It stands
+ * in the Battle tab of a new Game Master session, owned by the worker's Game
+ * Master account.
+ * @param {number} turns
+ * @param {string} name the battle's name
+ * @returns {{battle: number, session: number}}
+ */
+function seedLongFight(turns, name) {
+    return readDjangoJson(`
+import json
+from django.contrib.auth import get_user_model
+from battle.models import Battle
+from battle.services import advance_turn, create_battle
+from gm.models import GMSession
+owner = get_user_model().objects.get(username=${JSON.stringify(TEST_ADMIN.username)})
+over = (Battle.STATUS_FINISHED, Battle.STATUS_STALEMATE)
+for seed in range(1, 60):
+    battle = create_battle(owner, name=${JSON.stringify(name)}, count=2, seed=seed)
+    # Two turns further than asked, on a copy of the fight, so that the page
+    # under test can be brought two more.
+    trial = create_battle(owner, name="trial", count=2, seed=seed)
+    for _turn in range(${turns} + 2):
+        trial, _events = advance_turn(trial.pk)
+        if trial.status in over:
+            break
+    lasts = trial.status not in over
+    trial.delete()
+    if lasts:
+        break
+    battle.delete()
+assert lasts, "no seed's fight lasts long enough"
+for _turn in range(${turns}):
+    battle, _events = advance_turn(battle.pk)
+session = GMSession.objects.create(user=owner, name="Log order", battle=battle)
+print("seeded " + json.dumps({"battle": battle.pk, "session": session.pk}))
+`, 'seeded');
+}
+
 module.exports = {
+    seedLongFight,
     confirmThroughAPush,
     settled,
     whollyOnScreen,

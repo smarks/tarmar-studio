@@ -25,12 +25,13 @@ import time
 
 from django.test import SimpleTestCase
 
-from common.tests.css_source import (
-    CSS_DIRECTORY,
-    TEMPLATE_ROOTS,
+from common.stylesheets import (
     TOP_LEVEL,
     rules_in_context,
+    stylesheet,
+    stylesheet_names,
 )
+from common.tests.css_source import TEMPLATE_ROOTS
 
 # A <form ...> tag, whose template tags may contain a ">" of their own.
 FORM_OPENING = re.compile(r"<form\b", re.IGNORECASE)
@@ -208,11 +209,11 @@ class FormDirectionTest(SimpleTestCase):
         self.assertIn("working-grant-withdraw-form", classes)
 
         undirected = []
-        for sheet in sorted(CSS_DIRECTORY.glob("*.css")):
+        for name in stylesheet_names():
             for selector in undirected_flex_forms(
-                sheet.read_text(), classes, identifiers
+                stylesheet(name), classes, identifiers
             ):
-                undirected.append(f"{selector} ({sheet.name})")
+                undirected.append(f"{selector} ({name})")
 
         self.assertEqual(
             undirected,

@@ -718,6 +718,9 @@ In Tarmar all characters and other living things have common attributes.
 
 **Appearance (AP)** — **Height (HT)** — **Weight (WT)**
 
+
+<a id="page-public-rules-characters-attributes--determining-core-attributes"></a>
+
 ### Determining Core Attributes
 
 Players can roll 3d6 to determine each attribute **OR** divide **65 points** between the six core attributes, with each attribute ending between 3 and 18 — the range 3d6 can produce.
@@ -738,7 +741,7 @@ Players can roll 3d6 to determine each attribute **OR** divide **65 points** bet
 
 This table serves skill checks, survival rolls and the movement modifier.
 Combat reads STR and DEX on its own
-[attribute ladder](../../combat/action-options/attack-rolls#the-attribute-ladder),
+[attribute ladder](#page-public-rules-combat-action-options-attack-rolls--the-attribute-ladder),
 where 8–11 is +0.
 
 **House ruling (provisional)** — coordinator's ruling under the standing
@@ -749,7 +752,7 @@ takes +5**, the modifier of the nearest row.
 
 ### Attribute Descriptions
 
-**Strength (STR)** governs how heavy a weapon you can wield. Strength has bearing on physical tasks, adds its bonus on the combat [attribute ladder](../../combat/action-options/attack-rolls#the-attribute-ladder) to the damage of armed blows (not crossbows) and sets bare-handed damage, and governs what weapons you can use successfully.
+**Strength (STR)** governs how heavy a weapon you can wield. Strength has bearing on physical tasks, adds its bonus on the combat [attribute ladder](#page-public-rules-combat-action-options-attack-rolls--the-attribute-ladder) to the damage of armed blows (not crossbows) and sets bare-handed damage, and governs what weapons you can use successfully.
 
 **Dexterity (DEX)** governs how agile a character is:
 
@@ -825,29 +828,29 @@ Fatigue tracks the depletion of physical or mental energy due to exertion, stres
 
 - Fatigue = CON + WIS + INT + (DEX or STR, whichever is higher) + 2d6
 - Normal hits reduce Fatigue only.
-- At 0 Fatigue your character is unconscious, until healed above 0: see [Coming Round](../injury-thresholds-death#coming-round). Below 0, survival saving throws begin — see [Injury Thresholds & Death](../injury-thresholds-death) for the exact thresholds (negative ½ to start, negative full to add a penalty).
+- At 0 Fatigue your character is unconscious, until healed above 0: see [Coming Round](#page-public-rules-characters-injury-thresholds-death--coming-round). Below 0, survival saving throws begin — see [Injury Thresholds & Death](#page-public-rules-characters-injury-thresholds-death) for the exact thresholds (negative ½ to start, negative full to add a penalty).
 
 ### Body Points
 
 Body points represent how many wounds a character can sustain before dying.
 
 - Body = 2/3 x Fatigue (round up)
-- Severe critical hits — a confirmed natural 20 (see [Attack Rolls](../../combat/action-options/attack-rolls)) — reduce both Fatigue AND Body.
-- At 0 Body your character is unconscious, until healed above 0 in the same way. Below 0, survival saving throws begin — see [Injury Thresholds & Death](../injury-thresholds-death) for the exact thresholds (negative ½ to start, negative full to add a penalty).
+- Severe critical hits — a confirmed natural 20 (see [Attack Rolls](#page-public-rules-combat-action-options-attack-rolls)) — reduce both Fatigue AND Body.
+- At 0 Body your character is unconscious, until healed above 0 in the same way. Below 0, survival saving throws begin — see [Injury Thresholds & Death](#page-public-rules-characters-injury-thresholds-death) for the exact thresholds (negative ½ to start, negative full to add a penalty).
 
 ### Physical
 
 Physical is a composite readout of bodily prowess, printed on the character sheet.
 
 - Physical = ceil((Effective STR + Effective DEX + Effective CON) / 2)
-- "Effective" means after aging penalties are applied — see [Aging](../prior-experience/aging). Effective DEX here does *not* include armor's DEX penalty (unlike the DEX used for aim/dodge).
+- "Effective" means after aging penalties are applied — see [Aging](#page-public-rules-characters-prior-experience-aging). Effective DEX here does *not* include armor's DEX penalty (unlike the DEX used for aim/dodge).
 
 ### Mental
 
 Mental is a composite readout of mental acuity, printed on the character sheet.
 
 - Mental = ceil((Effective WIS + Effective INT + CHA) / 2)
-- "Effective" means after aging penalties are applied — see [Aging](../prior-experience/aging). Charisma has no aging penalty, so its base value is used.
+- "Effective" means after aging penalties are applied — see [Aging](#page-public-rules-characters-prior-experience-aging). Charisma has no aging penalty, so its base value is used.
 
 ---
 
@@ -901,6 +904,9 @@ These apply to both Fatigue and Body (whichever is worse):
 
 *Example: A character with Body 30 goes unconscious at 0. At −15, they begin making survival saves (3d6 ≤ CON). At −30, saves continue but are now penalized. At −35, the penalty is −5 (3d6 ≤ CON − 5). Each turn they must save again until healed above −15 or they fail and die.*
 
+
+<a id="page-public-rules-characters-injury-thresholds-death--coming-round"></a>
+
 ### Coming Round
 
 An unconscious character wakes when healing leaves nothing that keeps them
@@ -908,10 +914,10 @@ down. That takes all of these:
 
 - Fatigue above 0.
 - Body above 0.
-- Mana that no [Runaway](../../magic/runaway) has emptied.
+- Mana that no [Runaway](#page-public-rules-magic-runaway) has emptied.
 
 So a friend down to 0 Fatigue, with Body left, wakes at the first
-[Heal](../../magic/spell-descriptions#heal-and-shield-on-a-friend) that brings
+[Heal](#page-public-rules-magic-spell-descriptions--heal-and-shield-on-a-friend) that brings
 Fatigue above 0. One who is still at −3 after it, or has no Body left, is healed
 and stays down. The Game Master may keep a figure down whatever its numbers. The
 dead don't wake.
@@ -993,7 +999,7 @@ Master's ruling and says it is one.
 
 The literacy modifier is a penalty — letters are harder to come by the further you live from a city. Add it to the 3d6 literacy roll, or equivalently subtract it from INT. City literacy is 3d6 ≤ INT; Village literacy is 3d6 ≤ INT − 2; Rural literacy is 3d6 ≤ INT − 4.
 
-This is the check to be literate at all, and is separate from the [Literacy skill](../prior-experience/skills-glossary).
+This is the check to be literate at all, and is separate from the [Literacy skill](#page-public-rules-characters-prior-experience-skills-glossary).
 
 ---
 
@@ -1071,7 +1077,7 @@ As characters age through prior experience, they may suffer attribute penalties.
 **Where the penalty applies.** Everywhere the attribute is used in play: the
 Fatigue and Body pools, Physical and Mental, carrying capacity and
 encumbrance, movement, survival saves, skill checks and attack rolls all read
-the aged score. The exception is the [literacy check](../../location), a
+the aged score. The exception is the [literacy check](#page-public-rules-characters-location), a
 check made when the character is made, which reads the base score, so a
 character never forgets how to read.
 
@@ -1156,7 +1162,7 @@ year:
 
 - A **+1 STR / +1 DEX / +1 CON** result raises the attribute at once, so it
   counts from the following year's roll onward.
-- **Aging** penalties (see [Aging](../aging)) come off as soon as you reach the
+- **Aging** penalties (see [Aging](#page-public-rules-characters-prior-experience-aging)) come off as soon as you reach the
   age that carries them, so the year after your birthday is rolled at the
   weaker score.
 
@@ -1206,7 +1212,7 @@ track list below — that is the skill you gain that year.
 
 If you already have a skill and roll it again, you get +1 toward the next skill level.
 
-See the [Skills Glossary](../skills-glossary) for what each skill does.
+See the [Skills Glossary](#page-public-rules-characters-prior-experience-skills-glossary) for what each skill does.
 
 ---
 
@@ -1215,7 +1221,7 @@ See the [Skills Glossary](../skills-glossary) for what each skill does.
 ## Skills Glossary
 
 Every skill the prior-experience generator can grant, the dice roll that grants
-it, and **what it does at the table**. Use this with [Skill Tracks](../skill-tracks)
+it, and **what it does at the table**. Use this with [Skill Tracks](#page-public-rules-characters-prior-experience-skill-tracks)
 to roll up a character's past by hand — exactly the way the app does it.
 
 ### What a skill does
@@ -1248,9 +1254,9 @@ on. Reaching level N therefore costs **N(N+1)/2** points in total:
 costs 2 points, level N costs 2×N more, so reaching level N costs **N(N+1)**
 points in total.
 The Arcane skill is learned only by invitation (see
-[True Magic](../../../magic/true-magic)).
+[True Magic](#page-public-rules-magic-true-magic)).
 
-(See [Prior Experience](../../prior-experience) for where the points come
+(See [Prior Experience](#page-public-rules-characters-prior-experience) for where the points come
 from.) A level V skill (+5) is worth as much as a peak attribute, and climbing
 past it costs steeply but is never barred — so specializing matters. The
 **Governs** column below names the attribute whose modifier the skill rides on;
@@ -1262,7 +1268,7 @@ A skill's name says which rule it falls under, and renaming one never moves its
 points to another skill. You make two choices by name: the craft of a **Maker
 Skill** (once), and a **Village** origin's Street Smarts or Survival. Focusing
 a **Knowledge** on a field is the Game Master's to allow. A **Weapon** skill is tied to its weapon the same
-way — *Weapon (Broadsword)* — see [Weapon Classes](#weapon-classes). Moving
+way — *Weapon (Broadsword)* — see [Weapon Classes](#page-public-rules-characters-prior-experience-skills-glossary--weapon-classes). Moving
 points from one skill to another is the Game Master's call alone.
 
 ### How a skill is granted
@@ -1270,19 +1276,22 @@ points from one skill to another is the Game Master's call alone.
 Each **year** in a track, **roll 1d20**; the result (1–20) is the position in
 your track's list — that's the skill you gain. Roll a skill you already have and
 the point goes toward its next level. Buy as many years as you like, one at a
-time or in a run. See [Skill Tracks](../skill-tracks).
+time or in a run. See [Skill Tracks](#page-public-rules-characters-prior-experience-skill-tracks).
 
 The **Rolled on** column lists every track and the d20 value(s) that grant the
 skill. Read *Merchant 3* as "on the Merchant track, a roll of 3 grants it";
 *Magic 14, 15* means a 14 or 15 on the Magic track. Track names are spelled out
 in full.
 
+
+<a id="page-public-rules-characters-prior-experience-skills-glossary--combat-skills"></a>
+
 ### Combat skills
 
 | Skill | Governs | Rolled on | What it does |
 | ----- | ------- | --------- | ------------ |
-| Weapon | DEX | Merchant 1 · Campaigner 2, 4, 6 · Laborer 1 · Underworld 1, 3 · Civil Service 1 · Craft 1 · Hunter/Gatherer 1, 3 | Taken for one **specific weapon**. Adds your full skill level to attacks with that weapon, and **half (rounded down)** with any other weapon of the same class (Unusual weapons excepted). See [Weapon Classes](#weapon-classes). |
-| Weapon Parry | DEX | Merchant 2 · Campaigner 1, 3, 5, 7 · Laborer 2 · Underworld 2, 4 · Craft 2 · Hunter/Gatherer 2, 4 | When you Defend with a melee weapon in hand, each level adds +1 to your Target Number, up to +3. See [Weapon Parry](../../../combat/action-options/special-combat-situations#weapon-parry). |
+| Weapon | DEX | Merchant 1 · Campaigner 2, 4, 6 · Laborer 1 · Underworld 1, 3 · Civil Service 1 · Craft 1 · Hunter/Gatherer 1, 3 | Taken for one **specific weapon**. Adds your full skill level to attacks with that weapon, and **half (rounded down)** with any other weapon of the same class (Unusual weapons excepted). See [Weapon Classes](#page-public-rules-characters-prior-experience-skills-glossary--weapon-classes). |
+| Weapon Parry | DEX | Merchant 2 · Campaigner 1, 3, 5, 7 · Laborer 2 · Underworld 2, 4 · Craft 2 · Hunter/Gatherer 2, 4 | When you Defend with a melee weapon in hand, each level adds +1 to your Target Number, up to +3. See [Weapon Parry](#page-public-rules-combat-action-options-special-combat-situations--weapon-parry). |
 | Archery | DEX | Hunter/Gatherer 5, 6, 7 | Adds to ranged attack rolls with bows, crossbows, and slings (the two Missile classes). |
 | Poison | INT | Underworld 15 · Hunter/Gatherer 16 | Adds to rolls to brew, coat, and safely apply poisons (and to recognize them). |
 
@@ -1320,7 +1329,7 @@ in full.
 
 **House ruling (provisional) on Literacy** — coordinator's ruling under the
 standing rule; Spencer may overrule. The Literacy row above and the
-[literacy check](../../location) ("the check to be literate at all, and is
+[literacy check](#page-public-rules-characters-location) ("the check to be literate at all, and is
 separate from the Literacy skill") disagree. Until Spencer rules: *whether*
 you can read at all is the literacy check your origin sets; a literate
 character without the Literacy skill reads and writes untrained, and one who
@@ -1357,7 +1366,10 @@ These are not skill checks — they change the character sheet directly.
 | +1 DEX | Laborer 11, 14 | Permanently raises Dexterity by 1 (capped). |
 | +1 CON | Laborer 12, 15 | Permanently raises Constitution by 1 (capped). |
 | Skill Point | Magic 7 | Adds 1 free skill point to spend anywhere. |
-| Spell Point | Magic 8, 9, 10 | Magic fuel toward your **Mana Pool** — the resource spells are cast from (see the [Magic](../../../magic/casting-spells) rules) — tracked separately from skill points. |
+| Spell Point | Magic 8, 9, 10 | Magic fuel toward your **Mana Pool** — the resource spells are cast from (see the [Magic](#page-public-rules-magic-casting-spells) rules) — tracked separately from skill points. |
+
+
+<a id="page-public-rules-characters-prior-experience-skills-glossary--weapon-classes"></a>
 
 ### Weapon Classes
 
@@ -1377,7 +1389,7 @@ in either direction, even with a weapon that shares its class below.
 
 Weapons are grouped by **how their attack defeats armour**, not by shape, and
 the classes are exactly the ones the [attack-roll Target Number
-matrix](../../../combat/action-options/attack-rolls) uses — one source of
+matrix](#page-public-rules-combat-action-options-attack-rolls) uses — one source of
 truth. Every catalog weapon carries its class in the `weapon_class` field:
 
 | Class | Includes |
@@ -1408,14 +1420,14 @@ a d20 could never reach it).
 
 ### Manual roll-up in brief
 
-1. Pick a [track](../skill-tracks). Start at age 16, level 1.
+1. Pick a [track](#page-public-rules-characters-prior-experience-skill-tracks). Start at age 16, level 1.
 2. For each year: roll **1d20** → take that position's skill; make the
-   **3d6 + best modifier** [survival roll](../survivability) (natural 18
+   **3d6 + best modifier** [survival roll](#page-public-rules-characters-prior-experience-survivability) (natural 18
    lives, natural 3 dies); add the track's XP and money; age 1 year.
 3. Repeat for as many years as you want. From age 36 on, apply
-   [aging](../aging) penalties as each four-year step is reached.
+   [aging](#page-public-rules-characters-prior-experience-aging) penalties as each four-year step is reached.
 4. Convert total XP to skill points using the table in
-   [Prior Experience](../../prior-experience), then spend them.
+   [Prior Experience](#page-public-rules-characters-prior-experience), then spend them.
 
 ---
 
@@ -1427,9 +1439,9 @@ a d20 could never reach it).
 
 Every character has a Mana Pool, built from the **Spell Points** earned through training in the Magic skill track. It starts at 0 and grows only with the Spell Points the Magic track grants (a roll of 8, 9 or 10 on its d20) — ordinary skill points do not convert into mana — and a Game Master may grant mana. There is no roll at character creation, and the total is **visible**: you always know your exact Pool.
 
-Spells themselves are learned with skill points: see [Spell Mastery](spell-mastery). Level I in a spell lets you cast it, paying mana equal to the spell's level.
+Spells themselves are learned with skill points: see [Spell Mastery](#page-public-rules-magic-spell-mastery). Level I in a spell lets you cast it, paying mana equal to the spell's level.
 
-A few mages are invited past recipes into [True Magic](true-magic).
+A few mages are invited past recipes into [True Magic](#page-public-rules-magic-true-magic).
 
 Mana is completely separate from other attributes. A clever weakling may have vast magical reserves; a brilliant scholar may have almost none.
 
@@ -1446,6 +1458,9 @@ Mana is completely separate from other attributes. A clever weakling may have va
 Very low and very high rolls have special effects—some fortunate, some catastrophic. Your Game Master will tell you what happens.
 
 **Some spells must hit:** Magic requiring hitting a target needs an additional DEX roll.
+
+
+<a id="page-public-rules-magic-casting-spells--aiming-a-spell"></a>
 
 ### Aiming a Spell
 
@@ -1466,7 +1481,7 @@ a Missile or a Bolt strikes when the aim roll succeeds:
 | An enemy   | That enemy |
 | A hex      | Whoever is in it when the spell lands: friend, enemy or you, standing or unconscious. If nobody is there, nobody |
 
-The aim roll is not an [attack roll](../../combat/action-options/attack-rolls). These change an attack and make no difference here:
+The aim roll is not an [attack roll](#page-public-rules-combat-action-options-attack-rolls). These change an attack and make no difference here:
 
 - how far away the target is
 - striking from the side or the rear
@@ -1481,13 +1496,16 @@ grapple.
 off the DEX you roll against, whether you aim at the target or at its hex. This
 and a Dodge both count.
 
-A spell that forms and then misses has still cost its mana. A Missile or a Bolt that misses strikes nobody else. A Ball bursts wherever it lands, hit or miss: [The Ball](../spell-descriptions#the-ball) says whom it strikes.
+A spell that forms and then misses has still cost its mana. A Missile or a Bolt that misses strikes nobody else. A Ball bursts wherever it lands, hit or miss: [The Ball](#page-public-rules-magic-spell-descriptions--the-ball) says whom it strikes.
 
-What each spell does when it lands is under [Spells in a Fight](../spell-descriptions#spells-in-a-fight).
+What each spell does when it lands is under [Spells in a Fight](#page-public-rules-magic-spell-descriptions--spells-in-a-fight).
+
+
+<a id="page-public-rules-magic-casting-spells--renewing-spells"></a>
 
 ### Renewing Spells
 
-Continuing spells require mana payment each turn during Phase 2 of combat. Unrenewed spells end immediately. An unconscious caster cannot renew, so their spells end in the next Phase 2, unless they have [come round](../../characters/injury-thresholds-death#coming-round) by then. A Shield (Protection) on a friend ends at once when its caster falls.
+Continuing spells require mana payment each turn during Phase 2 of combat. Unrenewed spells end immediately. An unconscious caster cannot renew, so their spells end in the next Phase 2, unless they have [come round](#page-public-rules-characters-injury-thresholds-death--coming-round) by then. A Shield (Protection) on a friend ends at once when its caster falls.
 
 ---
 
@@ -1541,9 +1559,9 @@ Those who survive Runaway often bear permanent marks: white streaks in their hai
 
 | Your state | Off your WIS |
 | ---------- | ------------ |
-| [Hurt](../../characters/injury-thresholds-death), with Fatigue or Body down to half | 1 |
-| [Hurt](../../characters/injury-thresholds-death), with Fatigue or Body between 1 and 5 | 2 |
-| [Off-balance](../../combat/action-options/attack-rolls#natural-rolls) | 2 |
+| [Hurt](#page-public-rules-characters-injury-thresholds-death), with Fatigue or Body down to half | 1 |
+| [Hurt](#page-public-rules-characters-injury-thresholds-death), with Fatigue or Body between 1 and 5 | 2 |
+| [Off-balance](#page-public-rules-combat-action-options-attack-rolls--natural-rolls) | 2 |
 
 Only the worse of the two for being hurt counts, and being off-balance adds to it. With WIS 12, Fatigue at half and off-balance, you need 9 or less.
 
@@ -1567,7 +1585,7 @@ If the caster wins, the spell goes through. If the defender wins, the spell is c
 
 These duels can drain both parties quickly, and a failed Control Roll during escalation can trigger Runaway.
 
-You counter best what you know: the better you know the spell being cast, the stronger your counter. Against a spell you have not studied, the general answer is the [Counter](../spell-descriptions) spell.
+You counter best what you know: the better you know the spell being cast, the stronger your counter. Against a spell you have not studied, the general answer is the [Counter](#page-public-rules-magic-spell-descriptions) spell.
 
 ---
 
@@ -1587,7 +1605,7 @@ You counter best what you know: the better you know the spell being cast, the st
 - Weather
 - Control
 
-True Magic is not on this table: it is learned by invitation. See [True Magic](../true-magic).
+True Magic is not on this table: it is learned by invitation. See [True Magic](#page-public-rules-magic-true-magic).
 
 ### Spell Lists
 
@@ -1659,13 +1677,13 @@ True Magic is not on the school roll. The school takes an invitation.
 
 ## Spell Descriptions
 
-Every spell in the [Schools of Magic](../schools-of-magic) list, described, with
+Every spell in the [Schools of Magic](#page-public-rules-magic-schools-of-magic) list, described, with
 the attribute that matters most when you cast it.
 
 **Reading the tables:** *Lvl* is the spell's tier within its school, and per
-[Casting Spells](../casting-spells) it's also the **mana cost** — a level 4
+[Casting Spells](#page-public-rules-magic-casting-spells) it's also the **mana cost** — a level 4
 spell costs 4 mana to cast. *Affinity* is whichever of INT or WIS the
-[Casting Roll](../casting-spells) uses for that spell (3d6 ≤ your attribute);
+[Casting Roll](#page-public-rules-magic-casting-spells) uses for that spell (3d6 ≤ your attribute);
 *Why* is a one-line reason, not a house rule — your Game Master has final say on any
 spell not listed here.
 
@@ -1676,15 +1694,18 @@ insight, or endurance — reading a mind, reading the weather, sensing what a
 wound or a threat needs. Most schools lean one way; a few split spell by
 spell.
 
+
+<a id="page-public-rules-magic-spell-descriptions--spells-in-a-fight"></a>
+
 ### Spells in a Fight
 
 The numbers for the spells a fight most often turns on. Which of them must be
-aimed is under [Aiming a Spell](../casting-spells#aiming-a-spell).
+aimed is under [Aiming a Spell](#page-public-rules-magic-casting-spells--aiming-a-spell).
 
 | Spell | Effect | The target's armour |
 | ----- | ------ | ------------------- |
 | Missile | 1d6 damage to Fatigue | Its stops come off |
-| Ball | 2d6 damage to Fatigue in the hex it lands in, half that around it: see [The Ball](#the-ball) | No help |
+| Ball | 2d6 damage to Fatigue in the hex it lands in, half that around it: see [The Ball](#page-public-rules-magic-spell-descriptions--the-ball) | No help |
 | Bolt | 3d6 damage to Fatigue | Its stops come off |
 | Fatigue | 1d6+1 damage to Fatigue | No help |
 | Wound | 1d6 damage to Body | No help |
@@ -1700,7 +1721,10 @@ Whether armour helps depends on how the spell reaches you:
 - **On your body or mind directly** (Fatigue, Wound): no help either.
 
 Shield and Blur are continuing spells: they last until the caster stops
-[renewing](../casting-spells#renewing-spells) them.
+[renewing](#page-public-rules-magic-casting-spells--renewing-spells) them.
+
+
+<a id="page-public-rules-magic-spell-descriptions--heal-and-shield-on-a-friend"></a>
 
 #### Heal and Shield on a Friend
 
@@ -1709,7 +1733,7 @@ you, conscious or not.
 
 - **Heal:** the Game Master settles which casting rolls are strong.
 - **Heal wakes a friend** who is unconscious, if it leaves nothing that keeps
-  them down: see [Coming Round](../../characters/injury-thresholds-death#coming-round).
+  them down: see [Coming Round](#page-public-rules-characters-injury-thresholds-death--coming-round).
 - **Shield** stays on a friend who walks away: you need to be next to each
   other only when you cast it. You pay to renew it. It ends at once when
   the friend dies, when you fall, or when the two of you are no longer on the
@@ -1717,6 +1741,9 @@ you, conscious or not.
 - Two Shields on one figure count as one.
 - A Shield makes its wearer harder to aim at. It takes nothing off a Ball's
   burst, or off a spell that needs no aim roll.
+
+
+<a id="page-public-rules-magic-spell-descriptions--the-ball"></a>
 
 #### The Ball
 
@@ -1774,8 +1801,8 @@ wall of stone into an exact form is technique, not insight.
 
 | Spell | Lvl | Affinity | Why | Description |
 | ----- | --- | -------- | --- | ------------ |
-| Missile | 1 | INT | Precise single-target force needs technical control. | A small, fast dart of your chosen element, flung at one target. The bread-and-butter attack spell — cheap, quick to cast, and (per [Casting Spells](../casting-spells)) needs a hit roll on top of the casting roll, since it has to land as well as form. |
-| Ball | 2 | INT | Same technique, shaped to spread instead of pierce. | A globe of your element that expands to strike everyone in a small area, not just one target ([The Ball](#the-ball) says who, and where a miss lands). Costs more to hold its shape as it grows — friendly fire is a real risk in a tight formation. |
+| Missile | 1 | INT | Precise single-target force needs technical control. | A small, fast dart of your chosen element, flung at one target. The bread-and-butter attack spell — cheap, quick to cast, and (per [Casting Spells](#page-public-rules-magic-casting-spells)) needs a hit roll on top of the casting roll, since it has to land as well as form. |
+| Ball | 2 | INT | Same technique, shaped to spread instead of pierce. | A globe of your element that expands to strike everyone in a small area, not just one target ([The Ball](#page-public-rules-magic-spell-descriptions--the-ball) says who, and where a miss lands). Costs more to hold its shape as it grows — friendly fire is a real risk in a tight formation. |
 | Bolt | 3 | INT | A stronger, single-line application of the same control. | A punishing line of your element, faster and harder-hitting than a Missile, still aimed at one target. The step up in level buys raw power, not new tricks. |
 | Shield (Elemental) | 4 | INT | Holding a precise, constantly-adjusting ward around yourself. | A personal ward that dampens or deflects incoming attacks of the caster's chosen element. It has to track and cancel force in real time, which is why it costs more than the offensive spells beneath it. Distinct from Protection's **Shield**, below — this one only stops its own element. |
 | Barrier | 5 | INT | Shaping a standing, lasting structure out of raw element. | A wall or dome of the chosen element, large enough to block movement and line of sight, or to box enemies in. Holds its shape without the caster's continued attention once it's up, though it still needs renewal to persist past the turn it's cast. |
@@ -1809,7 +1836,7 @@ what's coming, which puts most of it on the **WIS** side of the split.
 
 | Spell | Lvl | Affinity | Why | Description |
 | ----- | --- | -------- | --- | ------------ |
-| Counter | 1–5 | WIS | Reading an opposing caster's intent and will, not shaping force. | Learned, never cast: the general answer, in a [Counterspell](../counterspell) duel, to a spell the caster has not studied. Each higher Counter answers stronger spells. |
+| Counter | 1–5 | WIS | Reading an opposing caster's intent and will, not shaping force. | Learned, never cast: the general answer, in a [Counterspell](#page-public-rules-magic-counterspell) duel, to a spell the caster has not studied. Each higher Counter answers stronger spells. |
 | Shield (Protection) | 1 | WIS | A defensive instinct, not a shaped effect. | A general ward that improves the target's chances against an incoming attack (mundane or magical) rather than blocking one element specifically. Where Elemental's **Shield** is a precise dampening field, this one is closer to a heightened sense of danger made physical. |
 | Detect Magic | 1 | INT | Reading a trace of worked power is perception, not judgment. | See Passage, above — the same spell, taught on this track as well. |
 | Shield Wall | 2 | WIS | Extending protective instinct to a group. | Extends a Shield-like ward across a line of allies rather than a single target — a formation spell, cast by whoever is standing where the enemy will hit hardest. |
@@ -1905,7 +1932,7 @@ A turn represents approximately **five seconds** of action. Nothing happens simu
 | 6     | **Forced Retreat**   | —                          | Those who dealt physical hits (damage past the armour) and took none may push enemies back |
 
 Each combatant rolls their own initiative: 1d6 plus their adjDEX on the
-[attribute ladder](../action-options/attack-rolls#the-attribute-ladder),
+[attribute ladder](#page-public-rules-combat-action-options-attack-rolls--the-attribute-ladder),
 rerolled every turn. Phases 3 and 4 run in descending order of that total;
 a tie goes to the higher adjDEX, and any tie still standing keeps a stable
 order. This supersedes the older side-based roll in which the winner chose
@@ -1918,8 +1945,8 @@ a list before the fight and keep it to the end; of two that tie, the one
 higher on the list goes first. That list is the stable order for initiative
 too, and the order for Forced Retreat and survival saves.
 
-**adjDEX** is your DEX after [aging](../../characters/prior-experience/aging),
-less the DEX penalty of your [armour and shield](../../equipment/armor-and-shields),
+**adjDEX** is your DEX after [aging](#page-public-rules-characters-prior-experience-aging),
+less the DEX penalty of your [armour and shield](#page-public-rules-equipment-armor-and-shields),
 and never below 0. Being hurt does not change it.
 
 **Stalemate:** the battle board ends a fight after 50 turns in a row in which
@@ -1969,6 +1996,9 @@ there. With ATTACK, ATTEMPT HTH or STEP INSIDE the hex must also be beside the
 enemy you chose, and with a spell for a friend, beside that friend. If there is
 no such hex, you act from where you stand.
 
+
+<a id="page-public-rules-combat-action-options--hand-to-hand-combat"></a>
+
 ### Hand-to-Hand Combat
 
 | Option | Name        | Action                                   |
@@ -1988,9 +2018,12 @@ weapon in hand drops the weapon, free, and casts, unless the spell needs no
 gestures. If you keep a medium weapon, your attack on an enemy in hand-to-hand
 with you is a melee attack with it at −4 to hit, without the HTH +4 (which is
 for bare hands and short weapons). If you keep a long one, you can't strike.
-[Weapon Length](special-combat-situations#weapon-length) has the table. A cestus
+[Weapon Length](#page-public-rules-combat-action-options-special-combat-situations--weapon-length) has the table. A cestus
 is a short weapon, and counts here as a dagger does. Held in a grapple, you have no such attack. See
-[Hand-to-Hand & Grappling](hand-to-hand-and-grappling).
+[Hand-to-Hand & Grappling](#page-public-rules-combat-action-options-hand-to-hand-and-grappling).
+
+
+<a id="page-public-rules-combat-action-options--when-your-action-comes"></a>
 
 ### When Your Action Comes
 
@@ -2004,15 +2037,15 @@ the time you take it:
 | The friend you chose for a Heal or a Shield has died, or is no longer beside you | The action is lost. The spell costs no mana and goes to nobody else |
 | Someone has come into the hex you aimed a spell at, or left it | The spell goes at that hex all the same |
 | The enemy you chose to strike is dead or unconscious | You strike the nearest enemy still conscious if one is next to you; if not, the blow is lost |
-| The enemy you chose to strike is no longer next to you | The blow is lost, even with another enemy beside you, unless the enemy took DISENGAGE (`n`): then you still strike at it, with the minus in [Disengaging](special-combat-situations#disengaging) |
+| The enemy you chose to strike is no longer next to you | The blow is lost, even with another enemy beside you, unless the enemy took DISENGAGE (`n`): then you still strike at it, with the minus in [Disengaging](#page-public-rules-combat-action-options-special-combat-situations--disengaging) |
 | The enemy you chose for a hand-to-hand strike is dead or unconscious | The strike is lost |
 | An enemy came into hand-to-hand with you before you could shoot or throw | Your turn is lost |
 | An enemy came into hand-to-hand with you before you could strike with a long weapon | The blow is lost |
-| You made a free attack at an enemy [stepping inside](special-combat-situations#stepping-inside), fumbled it and lost your weapon | A blow you chose is lost |
+| You made a free attack at an enemy [stepping inside](#page-public-rules-combat-action-options-special-combat-situations--stepping-inside), fumbled it and lost your weapon | A blow you chose is lost |
 | An enemy engaged you before you could shoot a loaded bow, sling or crossbow | You take ONE LAST SHOT if you still have it; if not, you DEFEND |
 | An enemy engaged you before you could throw, or before you could shoot a crossbow that is not loaded | You DEFEND |
 
-Of two enemies as near, take the one higher on the [list for ties](../turn-sequence).
+Of two enemies as near, take the one higher on the [list for ties](#page-public-rules-combat-turn-sequence).
 
 **ONE LAST SHOT** is one shot for each time you are engaged, even with a bow
 that shoots twice a turn. You have it again once you start a turn with no
@@ -2034,9 +2067,9 @@ UP and nothing else.
 *(image: Megahex diagram)*
 
 **Movement Modifier:** CON modifier + STR modifier + DEX modifier, each read
-from the modifier table on [Attributes](../../../characters/attributes#determining-core-attributes)
+from the modifier table on [Attributes](#page-public-rules-characters-attributes--determining-core-attributes)
 (8–13 is +0), not from the combat
-[attribute ladder](../attack-rolls#the-attribute-ladder).
+[attribute ladder](#page-public-rules-combat-action-options-attack-rolls--the-attribute-ladder).
 
 | Speed       | Distance (hexes) | Fatigue Cost                 | Available Actions               |
 | ----------- | ---------------- | ---------------------------- | ------------------------------- |
@@ -2048,6 +2081,9 @@ from the modifier table on [Attributes](../../../characters/attributes#determini
 | Stand Still | 0                | None                         | Stand Up, Pick Up Weapon        |
 
 *Example: A character with CON 14 (+1), STR 10 (0), DEX 12 (0 on the Attributes table, though +1 on the combat ladder) has a movement modifier of +1. They walk 5, jog 8, run 13, sprint 19.*
+
+
+<a id="page-public-rules-combat-action-options-movement--encumbrance"></a>
 
 ### Encumbrance
 
@@ -2074,8 +2110,11 @@ Each figure faces one hex side, determining front, side, and rear hexes.
   facing your target
 - Spells: Your hex, adjacent hexes, or any hex "in front", with the same free
   turn to face your target. A spell you aim may go at any hex on the board:
-  see [Aiming a Spell](../../../magic/casting-spells#aiming-a-spell)
+  see [Aiming a Spell](#page-public-rules-magic-casting-spells--aiming-a-spell)
 - Prone/crawling: All hexes count as rear
+
+
+<a id="page-public-rules-combat-action-options-movement--engagement"></a>
 
 ### Engagement
 
@@ -2104,9 +2143,12 @@ d20 + to-hit bonus ≥ Target Number  →  HIT
 
 (Only combat attacks use the d20. A **skill check** rolls **2d6 + the
 governing attribute's modifier + your skill level** against a difficulty the
-Game Master sets, as the [Skills Glossary](../../../characters/prior-experience/skills-glossary)
+Game Master sets, as the [Skills Glossary](#page-public-rules-characters-prior-experience-skills-glossary)
 defines it — that page is the source. An attribute check with no skill,
 survival saves, and spellcasting still roll **3d6 ≤ attribute**.)
+
+
+<a id="page-public-rules-combat-action-options-attack-rolls--to-hit-bonus"></a>
 
 ### To-Hit Bonus
 
@@ -2114,19 +2156,22 @@ Add these together:
 
 | Source | Value |
 | ------ | ----- |
-| DEX combat modifier | your effective DEX on the [attribute ladder](#the-attribute-ladder) — DEX 6 → −1, 8–11 → +0, 14 → +2, 18 → +4 |
+| DEX combat modifier | your effective DEX on the [attribute ladder](#page-public-rules-combat-action-options-attack-rolls--the-attribute-ladder) — DEX 6 → −1, 8–11 → +0, 14 → +2, 18 → +4 |
 | Weapon skill | **+1 per skill level** with the weapon the skill was taken for, and **half your level (rounded down)** with another weapon of the same class (see below; Unusual weapons transfer nothing) |
 | Under-strength penalty | −1 per point your effective STR is below the weapon's `str_req` (see below) |
-| Situational modifiers | flanking, position, range, footing (see [DEX Adjustments](../dex-adjustments)) |
+| Situational modifiers | flanking, position, range, footing (see [DEX Adjustments](#page-public-rules-combat-action-options-dex-adjustments)) |
 
 Effective DEX already has your armour's DEX penalty baked in, so heavy armour
 drags down your aim as well as protecting you.
+
+
+<a id="page-public-rules-combat-action-options-attack-rolls--the-attribute-ladder"></a>
 
 #### The Attribute Ladder
 
 In combat, STR and DEX share one ladder. DEX reads it for your aim (above),
 your dodge and your initiative; STR reads it for the damage of your blows
-(see [STR and Damage](#str-and-damage)).
+(see [STR and Damage](#page-public-rules-combat-action-options-attack-rolls--str-and-damage)).
 
 | Score | Bonus |
 | ----- | ----- |
@@ -2146,7 +2191,7 @@ Above 21 it keeps climbing, +1 for every 2 points. As a formula: from 10 up,
 division rounded down, toward the lower number, so 7 gives −1 and 5 gives −2.
 
 The ladder is for combat alone. Skill checks and the movement modifier still
-use the modifier table on [Attributes](../../../characters/attributes#determining-core-attributes),
+use the modifier table on [Attributes](#page-public-rules-characters-attributes--determining-core-attributes),
 where 8–13 is +0.
 
 #### Weapon Skill
@@ -2173,7 +2218,7 @@ Levels are bought with skill points and cost the same for every skill (one
 exception: **Arcane** costs double — see the glossary): **level 1
 costs 1 point, level 2 costs 2 more, level 3 costs 3 more**, and so on — so
 reaching level N costs **N(N+1)/2** points in total (1, 3, 6, 10, 15, 21, …).
-See [Skills Glossary](../../../characters/prior-experience/skills-glossary).
+See [Skills Glossary](#page-public-rules-characters-prior-experience-skills-glossary).
 
 #### Wielding a Weapon You're Too Weak For
 
@@ -2187,7 +2232,7 @@ Examples: STR 12 with a weapon needing 12 → no penalty. STR 12 with one needin
 14 → **−2 to hit**. STR 10 with one needing 15 → **−5 to hit**. Strength buys
 *access*, not accuracy — exceeding the requirement gives no to-hit bonus.
 What STR adds is damage, on the attribute ladder: see
-[STR and Damage](#str-and-damage).
+[STR and Damage](#page-public-rules-combat-action-options-attack-rolls--str-and-damage).
 
 ### Target Number
 
@@ -2202,7 +2247,7 @@ against the defender's armour** — not from DEX. DEX only feeds your aim (above
 and the defender's dodge.
 
 - **Defender's DEX-dodge** = the defender's effective DEX on the
-  [attribute ladder](#the-attribute-ladder), minimum 0.
+  [attribute ladder](#page-public-rules-combat-action-options-attack-rolls--the-attribute-ladder), minimum 0.
 - **Shield bonus** (added to TN): small/spike shield +1, large shield +2,
   tower shield +3, main-gauche +1 (parry).
 
@@ -2231,6 +2276,9 @@ thrown hatchet Striking, a thrown javelin Thrusting.
 | Medium | chainmail |
 | Heavy | half-plate, plate, fine plate |
 
+
+<a id="page-public-rules-combat-action-options-attack-rolls--base-target-number-matrix"></a>
+
 #### Base Target Number Matrix
 
 | Class | None | Light | Medium | Heavy |
@@ -2246,6 +2294,9 @@ thrown hatchet Striking, a thrown javelin Thrusting.
 
 A TN of 21–22 cannot be met on a raw die — a dagger against full plate (22) is
 impossible without skill, a found gap (situational bonus), or a natural 20.
+
+
+<a id="page-public-rules-combat-action-options-attack-rolls--natural-rolls"></a>
 
 ### Natural Rolls
 
@@ -2269,6 +2320,9 @@ stops, is for the Game Master to say.
 A shot or a throw that misses its target strikes nobody else. A thrown weapon
 lands in the target's hex, hit or miss.
 
+
+<a id="page-public-rules-combat-action-options-attack-rolls--damage-and-armour"></a>
+
 ### Damage and Armour
 
 Armour does **two jobs**: it raises the TN (above), *and* on a hit its `stops`
@@ -2279,13 +2333,16 @@ damage = weapon dice + damage_mod + STR bonus − stops   (floored at 0)
 ```
 
 **A shield in use does both jobs too.** It raises the TN, and its
-[`stops`](../../../equipment/armor-and-shields) are added to the armour's and
+[`stops`](#page-public-rules-equipment-armor-and-shields) are added to the armour's and
 subtracted with them.
+
+
+<a id="page-public-rules-combat-action-options-attack-rolls--str-and-damage"></a>
 
 #### STR and Damage
 
 An armed blow adds your **STR bonus**: your effective STR on the
-[attribute ladder](#the-attribute-ladder). Melee weapons, thrown weapons,
+[attribute ladder](#page-public-rules-combat-action-options-attack-rolls--the-attribute-ladder). Melee weapons, thrown weapons,
 bows and slings all take it, and a weak arm takes it as a penalty: STR 6
 gives −1, STR 16 gives +3.
 
@@ -2294,7 +2351,7 @@ gives −1, STR 16 gives +3.
   armour's DEX penalty in it.
 - **Crossbows** add nothing: the mechanism, not the arm, drives the bolt.
 - **No STR bonus** for bare hands, which have their own
-  [Bare-Handed Damage table](../special-combat-situations#bare-handed-damage-by-str);
+  [Bare-Handed Damage table](#page-public-rules-combat-action-options-special-combat-situations--bare-handed-damage-by-str);
   for a weapon whose damage is not a roll, such as the Cestus ("by STR") or
   the Club ("varies"); or for a beast's natural attacks.
 - **On a critical** the STR bonus, like `damage_mod`, is added once: the
@@ -2316,7 +2373,10 @@ Damage applies to **Fatigue** first; a severe crit reaches **Body** as well.
 
 These are the old DEX adjustments, re-signed for the **d20 roll-over** system.
 Each one now changes either the **attacker's to-hit total** (positive = easier)
-or the **defender's Target Number** (see [Attack Rolls](../attack-rolls)). All are cumulative.
+or the **defender's Target Number** (see [Attack Rolls](#page-public-rules-combat-action-options-attack-rolls)). All are cumulative.
+
+
+<a id="page-public-rules-combat-action-options-dex-adjustments--positional-advantage-add-to-attackers-to-hit-roll"></a>
 
 ### Positional Advantage (add to attacker's to-hit roll)
 
@@ -2342,7 +2402,10 @@ position is marked by.
 figure striking it with bare hands or a short weapon has the +4.
 
 **A long weapon in hand-to-hand** can't strike at all: see
-[Weapon Length](../special-combat-situations#weapon-length).
+[Weapon Length](#page-public-rules-combat-action-options-special-combat-situations--weapon-length).
+
+
+<a id="page-public-rules-combat-action-options-dex-adjustments--target-conditions-subtract-from-attackers-to-hit-roll"></a>
 
 ### Target Conditions (subtract from attacker's to-hit roll)
 
@@ -2353,6 +2416,9 @@ figure striking it with bare hands or a short weapon has the +4.
 | Target is a one-hex figure in flight | −4 |
 | Target is a giant snake | −3 |
 | Target is a multi-hex figure in flight | −1 |
+
+
+<a id="page-public-rules-combat-action-options-dex-adjustments--your-conditions-subtract-from-attackers-to-hit-roll"></a>
 
 ### Your Conditions (subtract from attacker's to-hit roll)
 
@@ -2366,9 +2432,15 @@ figure striking it with bare hands or a short weapon has the +4.
 | Standing on a body | −2 |
 | Moving over broken ground | −2 |
 
+
+<a id="page-public-rules-combat-action-options-dex-adjustments--range-thrown-weapons"></a>
+
 ### Range (Thrown Weapons)
 
 −1 to hit per hex to target.
+
+
+<a id="page-public-rules-combat-action-options-dex-adjustments--range-missile-weapons"></a>
 
 ### Range (Missile Weapons)
 
@@ -2383,12 +2455,15 @@ figure striking it with bare hands or a short weapon has the +4.
 A megahex of range is 3 hexes, and part of one counts as a whole one. Count
 the hexes from the shooter to the target, the target's own hex included.
 
+
+<a id="page-public-rules-combat-action-options-dex-adjustments--armour-and-shields"></a>
+
 ### Armour and Shields
 
 Armour is no longer a flat to-hit adjustment — it is handled by the **weapon-class
-× armour-tier matrix** that sets the base Target Number (see [Attack Rolls](../attack-rolls)).
+× armour-tier matrix** that sets the base Target Number (see [Attack Rolls](#page-public-rules-combat-action-options-attack-rolls)).
 **Shields** add to the defender's Target Number, and on a hit their
-[stops](../../../equipment/armor-and-shields) come off the damage with the
+[stops](#page-public-rules-equipment-armor-and-shields) come off the damage with the
 armour's:
 
 | Shield | TN |
@@ -2403,6 +2478,9 @@ armour's:
 <a id="page-public-rules-combat-action-options-special-combat-situations"></a>
 
 ## Special Combat Situations
+
+
+<a id="page-public-rules-combat-action-options-special-combat-situations--disengaging"></a>
 
 ### Disengaging
 
@@ -2428,11 +2506,14 @@ armour's:
 - Success leaves every enemy you were in HTH with, even if there is no empty
   hex to move to, and none of them gets a strike at you as you go
 
+
+<a id="page-public-rules-combat-action-options-special-combat-situations--weapon-length"></a>
+
 ### Weapon Length
 
 Two fighters next to each other are either at weapon's length or inside it.
-Inside is [hand-to-hand](#hand-to-hand-combat), and anything else is weapon's
-length. The [weapon tables](../../../equipment/weapons) say whether yours is
+Inside is [hand-to-hand](#page-public-rules-combat-action-options-special-combat-situations--hand-to-hand-combat), and anything else is weapon's
+length. The [weapon tables](#page-public-rules-equipment-weapons) say whether yours is
 long, medium or short.
 
 | Your weapon | At weapon's length | Inside, in hand-to-hand |
@@ -2449,11 +2530,14 @@ action to draw a dagger, sheathe the weapon or disengage.
 Whatever moves the two of you apart puts you back at weapon's length: one of
 you disengages, or is driven back in Forced Retreat.
 
+
+<a id="page-public-rules-combat-action-options-special-combat-situations--stepping-inside"></a>
+
 #### Stepping Inside
 
 If an enemy next to you has a longer weapon than yours, you can try to step
 inside it. Choose **STEP INSIDE** as your action. It needs none of the
-conditions for [hand-to-hand](#hand-to-hand-combat), and you make no attack
+conditions for [hand-to-hand](#page-public-rules-combat-action-options-special-combat-situations--hand-to-hand-combat), and you make no attack
 with it.
 
 1. The enemy gets a free melee attack at you as you come: an ordinary attack
@@ -2468,7 +2552,7 @@ unconscious, held in a grapple or already in hand-to-hand with someone else, if
 you aren't in one of the hexes in front of it, or if it has already made one
 this turn.
 
-The free attack counts for [Forced Retreat](#forced-retreat) like any other
+The free attack counts for [Forced Retreat](#page-public-rules-combat-action-options-special-combat-situations--forced-retreat) like any other
 blow. Going into hand-to-hand in one of the other ways draws none. If the enemy
 fumbles it and drops or breaks its weapon, a blow it chose for this turn is lost
 too.
@@ -2479,9 +2563,12 @@ can step inside a beast. Use the other ways in.
 Nobody steps inside a figure holding a weapon with no length, such as a bow: its
 weapon isn't longer than yours. Use the other ways in.
 
+
+<a id="page-public-rules-combat-action-options-special-combat-situations--hand-to-hand-combat"></a>
+
 ### Hand-to-Hand Combat
 
-Other than by [stepping inside](#stepping-inside), a figure may go into hand-to-hand with an enemy beside it if:
+Other than by [stepping inside](#page-public-rules-combat-action-options-special-combat-situations--stepping-inside), a figure may go into hand-to-hand with an enemy beside it if:
 
 - Enemy has back to wall
 - Enemy is down, prone, or kneeling
@@ -2506,7 +2593,10 @@ other weapon drops it (free, in the same turn) or sheathes it with SHEATHE
 WEAPON (`w`, or `x` in hand-to-hand), which keeps the weapon but takes its
 action for the turn, to fight hand-to-hand. One that keeps a medium weapon
 makes a melee attack with it at −4 to hit, with no +4. One that keeps a long
-weapon can't strike. See [Hand-to-Hand & Grappling](../hand-to-hand-and-grappling#hands-free-or-a-dagger).
+weapon can't strike. See [Hand-to-Hand & Grappling](#page-public-rules-combat-action-options-hand-to-hand-and-grappling--hands-free-or-a-dagger).
+
+
+<a id="page-public-rules-combat-action-options-special-combat-situations--bare-handed-damage-by-str"></a>
 
 #### Bare-Handed Damage by STR
 
@@ -2520,12 +2610,15 @@ weapon can't strike. See [Hand-to-Hand & Grappling](../hand-to-hand-and-grapplin
 
 STR above 50 uses the last row.
 
+
+<a id="page-public-rules-combat-action-options-special-combat-situations--defending-and-dodging"></a>
+
 ### Defending and Dodging
 
 Spending your action to defend or dodge makes you harder to hit: it adds **+4
 to your Target Number** against the relevant attacks for the rest of the turn.
 A dodge also takes 4 off the DEX a caster rolls against to
-[aim a spell](../../../magic/casting-spells#aiming-a-spell) at you.
+[aim a spell](#page-public-rules-magic-casting-spells--aiming-a-spell) at you.
 
 | Action | Usable By  | Defends Against            | Effect                 |
 | ------ | ---------- | -------------------------- | ---------------------- |
@@ -2533,9 +2626,12 @@ A dodge also takes 4 off the DEX a caster rolls against to
 | Dodge  | Disengaged | Aimed spells               | −4 to the caster's DEX for the aim roll |
 | Defend | Engaged    | Melee and non-missile only | +4 to your Target Number |
 
+
+<a id="page-public-rules-combat-action-options-special-combat-situations--weapon-parry"></a>
+
 #### Weapon Parry
 
-The [Weapon Parry](../../../characters/prior-experience/skills-glossary#combat-skills)
+The [Weapon Parry](#page-public-rules-characters-prior-experience-skills-glossary--combat-skills)
 skill adds to a Defend made with a melee weapon in hand:
 
 | Your level in Weapon Parry | Defend adds |
@@ -2551,6 +2647,9 @@ when the blow comes. One you could throw, such as a dagger or a spear, will do.
 Bare hands won't, nor will a bow or any other missile weapon, nor a long weapon
 once you are in hand-to-hand. It adds nothing to a Dodge, or while you are held in a grapple.
 
+
+<a id="page-public-rules-combat-action-options-special-combat-situations--forced-retreat"></a>
+
 ### Forced Retreat
 
 If you dealt physical hits and took none, you may force the enemy back, or let
@@ -2562,7 +2661,7 @@ them be. To force them back:
 
 You push the enemy you chose this turn, if they are next to you, whether or
 not it was they who took the hit, and even if they are unconscious. Figures
-push in the order of the [list for ties](../../turn-sequence).
+push in the order of the [list for ties](#page-public-rules-combat-turn-sequence).
 
 **In hand-to-hand:** a push puts the two of you back at weapon's length, even if
 you advance. If you would rather stay in hand-to-hand, don't push. An enemy with
@@ -2571,6 +2670,9 @@ no retreat hex isn't moved, so you stay in hand-to-hand with them.
 **After a grapple:** a figure that was held this turn, or was holding someone,
 forces no retreat and is forced into none, however the hold ended. Next turn it
 may again.
+
+
+<a id="page-public-rules-combat-action-options-special-combat-situations--beasts"></a>
 
 ### Beasts
 
@@ -2581,7 +2683,7 @@ the battle board reads it this way:
 | Question | Answer |
 | -------- | ------ |
 | Which attack does it make? | The first one listed that is made in melee and whose damage starts with dice |
-| What if none does? | The dice inside its first melee attack's damage, if it names one set of them. If not, [Bare-Handed Damage](#bare-handed-damage-by-str) for its STR, on the Target Number row of its own attack, or the Striking row if it has no melee attack |
+| What if none does? | The dice inside its first melee attack's damage, if it names one set of them. If not, [Bare-Handed Damage](#page-public-rules-combat-action-options-special-combat-situations--bare-handed-damage-by-str) for its STR, on the Target Number row of its own attack, or the Striking row if it has no melee attack |
 | Is it slower, for entering hand-to-hand? | Compare movement modifiers. A beast's is its full move less 12, the Run of a figure with no modifier |
 
 ---
@@ -2595,19 +2697,19 @@ they only happen once you and an enemy are side by side at the close range HTH
 requires. This page covers unarmed strikes, initiating and resisting a
 grapple, and how armour changes both. For the conditions that put you in
 HTH range in the first place, and the base bare-handed damage table, see
-[Special Combat Situations](../special-combat-situations).
+[Special Combat Situations](#page-public-rules-combat-action-options-special-combat-situations).
 
 ### Entering Hand-to-Hand
 
 You may go into hand-to-hand with an enemy beside you — the HTH option `o`
-**ATTEMPT HTH** from [Action Options](../../action-options) — only if one of
+**ATTEMPT HTH** from [Action Options](#page-public-rules-combat-action-options) — only if one of
 these holds: the enemy has their back to a wall, is down/prone/kneeling, has
 a lower movement modifier than you, you're attacking from their rear, or they
 simply agree. If their weapon is longer than yours you may also
-[step inside it](../special-combat-situations#stepping-inside), whatever they are
+[step inside it](#page-public-rules-combat-action-options-special-combat-situations--stepping-inside), whatever they are
 doing. You stay side by side, each in your own hex. Once you are in
 hand-to-hand, **both combatants get +4** to their to-hit rolls with bare hands
-or a dagger (see [DEX Adjustments](../dex-adjustments)) — grappling range cuts
+or a dagger (see [DEX Adjustments](#page-public-rules-combat-action-options-dex-adjustments)) — grappling range cuts
 both ways.
 
 **A cestus** is a short weapon like a dagger. What this page says of a dagger in
@@ -2617,6 +2719,9 @@ A **CHARGE ATTACK** (option `b`) can end the same way, as **CHARGE ATTACK
 (HTH)**: the charge jogs in and its attack is a hand-to-hand **strike** with
 bare hands or a dagger, under the same conditions. It is a strike, not a
 grapple.
+
+
+<a id="page-public-rules-combat-action-options-hand-to-hand-and-grappling--hands-free-or-a-dagger"></a>
 
 ### Hands Free or a Dagger
 
@@ -2631,16 +2736,16 @@ any other weapon, you have three choices:
   Sheathing keeps the weapon but takes your action for the turn. A figure held in a grapple is not
   offered it.
 - **Keep it.** What it can do depends on its
-  [length](../special-combat-situations#weapon-length). With a **long** weapon
+  [length](#page-public-rules-combat-action-options-special-combat-situations--weapon-length). With a **long** weapon
   you can't strike anyone. With a **medium** one, your attack on an enemy in
   hand-to-hand with you is **a melee attack with the weapon you hold, −4 to
-  hit** (see [DEX Adjustments](../dex-adjustments)). The HTH +4 is for bare
+  hit** (see [DEX Adjustments](#page-public-rules-combat-action-options-dex-adjustments)). The HTH +4 is for bare
   hands and daggers, so it does not offset the −4. With a medium weapon, an
   attack at an enemy no longer beside you, as when you strike at one stepping
   away with DISENGAGE, is an ordinary melee attack: no −4 and no +4.
 
 The choice is yours each time. Held in a grapple, you have no such attack:
-your choices are the three under [Being Grappled](#being-grappled).
+your choices are the three under [Being Grappled](#page-public-rules-combat-action-options-hand-to-hand-and-grappling--being-grappled).
 
 Casting a spell in hand-to-hand with a weapon in hand drops the weapon,
 free, and casts, unless the spell needs no gestures. The drop is part of the
@@ -2667,38 +2772,44 @@ You are in hand-to-hand with an enemy only while the two of you stand side
 by side: whatever moves you apart ends it.
 
 A grapple that takes hold is different: once held, you have only the
-choices under [Being Grappled](#being-grappled).
+choices under [Being Grappled](#page-public-rules-combat-action-options-hand-to-hand-and-grappling--being-grappled).
+
+
+<a id="page-public-rules-combat-action-options-hand-to-hand-and-grappling--unarmed-strikes"></a>
 
 ### Unarmed Strikes
 
 An unarmed strike (HTH option `t`, bare hands) uses the normal
-[Attack Roll](../attack-rolls): `d20 + to-hit bonus ≥ Target Number`.
+[Attack Roll](#page-public-rules-combat-action-options-attack-rolls): `d20 + to-hit bonus ≥ Target Number`.
 
 - **To-hit bonus:** your DEX combat modifier (the
-  [attribute ladder](../attack-rolls#the-attribute-ladder)), the HTH +4, and any
+  [attribute ladder](#page-public-rules-combat-action-options-attack-rolls--the-attribute-ladder)), the HTH +4, and any
   situational modifiers — same formula as any other attack. No Weapon
   skill applies; there is no bare-hands entry in the skill catalog; if you
   drew a dagger first (option `u`), use its own Weapon skill instead.
   Bare hands means hands free: you drop any other weapon first (see
-  [Hands Free or a Dagger](#hands-free-or-a-dagger)).
+  [Hands Free or a Dagger](#page-public-rules-combat-action-options-hand-to-hand-and-grappling--hands-free-or-a-dagger)).
 - **Target Number:** bare hands resolve on the **Striking** row of the
-  [Target Number matrix](../attack-rolls#base-target-number-matrix) — the
+  [Target Number matrix](#page-public-rules-combat-action-options-attack-rolls--base-target-number-matrix) — the
   closest published class to a punch or a grab-and-strike. A shield still
   adds its usual TN bonus against an incoming punch; it's a physical
   object in the way regardless of what's swinging.
 - **Damage:** use the [Bare-Handed Damage by
-  STR](../special-combat-situations#bare-handed-damage-by-str) table, then
+  STR](#page-public-rules-combat-action-options-special-combat-situations--bare-handed-damage-by-str) table, then
   subtract the target's armour `stops` exactly as in the normal damage
   formula. Against a Striking TN of 13–18, most unarmed strikes land; against
   Heavy armour's stops, most of them do nothing. The table already reads
   your STR, so a bare-handed strike adds no
-  [STR bonus](../attack-rolls#str-and-damage); a drawn dagger rolls its own
+  [STR bonus](#page-public-rules-combat-action-options-attack-rolls--str-and-damage); a drawn dagger rolls its own
   damage and adds its finesse bonus like any Piercing weapon.
-- **Naturals:** the usual [Natural Rolls](../attack-rolls#natural-rolls)
+- **Naturals:** the usual [Natural Rolls](#page-public-rules-combat-action-options-attack-rolls--natural-rolls)
   apply — a natural 20 still confirms for a severe crit, a natural 1 still
   fumbles. With no weapon to drop or break, every number on the fumble table
   means the same to bare hands: **1–6**, you are off-balance (−2 to your next
   action).
+
+
+<a id="page-public-rules-combat-action-options-hand-to-hand-and-grappling--initiating-a-grapple"></a>
 
 ### Initiating a Grapple
 
@@ -2721,16 +2832,19 @@ between you.
 **Naturals:** a natural 20 grapples automatically and the target is
 briefly stunned — off-balance (−2 to their next action), no separate
 confirm roll (there's no damage to double). A natural 1 fumbles: roll 1d6
-on the usual [fumble table](../attack-rolls#natural-rolls), reading "drop
+on the usual [fumble table](#page-public-rules-combat-action-options-attack-rolls--natural-rolls), reading "drop
 weapon" as "you overextend and end up prone" and "weapon takes stress" as
 "off-balance instead" — there's no weapon to lose or break.
+
+
+<a id="page-public-rules-combat-action-options-hand-to-hand-and-grappling--being-grappled"></a>
 
 ### Being Grappled
 
 While grappled, you are held where you are, beside your attacker, and your
 options shrink to three, chosen in the Actions phase like anything else:
 
-- **Struggle Free** — see [Escaping](#escaping), below.
+- **Struggle Free** — see [Escaping](#page-public-rules-combat-action-options-hand-to-hand-and-grappling--escaping), below.
 - **Strike Back** — a normal unarmed strike (or dagger, if already drawn)
   against your captor, at the same HTH +4 both of you already have. A
   grappled hand can still throw an elbow or a headbutt. If you hold any
@@ -2739,10 +2853,10 @@ options shrink to three, chosen in the Actions phase like anything else:
 
 What you **cannot** do: move independently (Phases 3–4 below), ready a new
 weapon or swap to one that needs a free hand, make a melee attack with a
-weapon you kept in hand (see [Hands Free or a Dagger](#hands-free-or-a-dagger)),
+weapon you kept in hand (see [Hands Free or a Dagger](#page-public-rules-combat-action-options-hand-to-hand-and-grappling--hands-free-or-a-dagger)),
 fire a missile weapon, gain any benefit from a shield, or Dodge/Defend. Spellcasting is limited to a
 spell you can cast with no hand gestures and no verbal component — Spell
-Mastery level 2 and 3 respectively (see [Spell Mastery](../../../magic/spell-mastery)) — since one or both hands are occupied holding on or being held.
+Mastery level 2 and 3 respectively (see [Spell Mastery](#page-public-rules-magic-spell-mastery)) — since one or both hands are occupied holding on or being held.
 
 The grappler, meanwhile, chooses each turn between:
 
@@ -2767,9 +2881,12 @@ easier to hurt, and how much easier depends on who strikes it:
 A main-gauche counts as a shield here. If the blow is a Heavy Striking weapon's
 against Heavy armour, take the shield's stops away first and halve what is left.
 
+
+<a id="page-public-rules-combat-action-options-hand-to-hand-and-grappling--escaping"></a>
+
 ### Escaping
 
-Struggling free uses the same roll as a plain HTH [Disengage](../special-combat-situations#disengaging)
+Struggling free uses the same roll as a plain HTH [Disengage](#page-public-rules-combat-action-options-special-combat-situations--disengaging)
 (option `v`) — **roll 4d6 ≤ effective DEX** — success stands you up and
 moves you to an adjacent empty hex; failure leaves you held. Heavy armour's
 DEX penalty is already baked into effective DEX, so the same armour that
@@ -2779,7 +2896,7 @@ free of one — there's no separate penalty to track.
 ### The Six-Phase Turn
 
 Grappling doesn't add phases; it changes what happens inside the existing
-[six phases](../../turn-sequence):
+[six phases](#page-public-rules-combat-turn-sequence):
 
 | Phase | What changes for a grapple |
 | ----- | --------------------------- |
@@ -2798,43 +2915,43 @@ Grappling doesn't add phases; it changes what happens inside the existing
 
 Everything a Game Master needs to run a fight with dice and these pages, in
 the order a turn uses it. Each line links to the rule or the table; the
-numbers are there and nowhere else. [A Worked Fight](../worked-fight) plays
+numbers are there and nowhere else. [A Worked Fight](#page-public-rules-combat-worked-fight) plays
 three turns this way.
 
 ### Before the Fight
 
 | What you need | Where it is |
 | ------------- | ----------- |
-| Fatigue and Body for each figure | [Derived Pools](../../characters/derived-pools) |
-| The combat bonus for DEX and STR | [The Attribute Ladder](../action-options/attack-rolls#the-attribute-ladder) |
-| Each weapon's damage and the STR it needs | [Weapons](../../equipment/weapons) |
-| Each armour's stops and DEX penalty | [Armor and Shields](../../equipment/armor-and-shields) |
-| How far each figure moves | [Movement](../action-options/movement) |
-| What its load takes off that | [Encumbrance](../action-options/movement#encumbrance) |
-| What a beast fights with | [Beasts](../action-options/special-combat-situations#beasts) |
-| A list of the figures, to settle ties | [Turn Sequence](../turn-sequence) |
+| Fatigue and Body for each figure | [Derived Pools](#page-public-rules-characters-derived-pools) |
+| The combat bonus for DEX and STR | [The Attribute Ladder](#page-public-rules-combat-action-options-attack-rolls--the-attribute-ladder) |
+| Each weapon's damage and the STR it needs | [Weapons](#page-public-rules-equipment-weapons) |
+| Each armour's stops and DEX penalty | [Armor and Shields](#page-public-rules-equipment-armor-and-shields) |
+| How far each figure moves | [Movement](#page-public-rules-combat-action-options-movement) |
+| What its load takes off that | [Encumbrance](#page-public-rules-combat-action-options-movement--encumbrance) |
+| What a beast fights with | [Beasts](#page-public-rules-combat-action-options-special-combat-situations--beasts) |
+| A list of the figures, to settle ties | [Turn Sequence](#page-public-rules-combat-turn-sequence) |
 
 ### Phase 1: Initiative
 
 | What you need | Where it is |
 | ------------- | ----------- |
-| The initiative roll | [Turn Sequence](../turn-sequence) |
-| The minus for being hurt | [Injury Thresholds & Death](../../characters/injury-thresholds-death) |
+| The initiative roll | [Turn Sequence](#page-public-rules-combat-turn-sequence) |
+| The minus for being hurt | [Injury Thresholds & Death](#page-public-rules-characters-injury-thresholds-death) |
 
 ### Phase 2: Renew Spells
 
 | What you need | Where it is |
 | ------------- | ----------- |
-| What it costs to keep a spell going | [Renewing Spells](../../magic/casting-spells#renewing-spells) |
-| A spell that has slipped its caster's control | [Runaway](../../magic/runaway) |
+| What it costs to keep a spell going | [Renewing Spells](#page-public-rules-magic-casting-spells--renewing-spells) |
+| A spell that has slipped its caster's control | [Runaway](#page-public-rules-magic-runaway) |
 
 ### Phases 3 and 4: Movement
 
 | What you need | Where it is |
 | ------------- | ----------- |
-| The options to choose from | [Action Options](../action-options) |
-| Distances, and the Fatigue they cost | [Movement](../action-options/movement) |
-| When a figure must stop | [Engagement](../action-options/movement#engagement) |
+| The options to choose from | [Action Options](#page-public-rules-combat-action-options) |
+| Distances, and the Fatigue they cost | [Movement](#page-public-rules-combat-action-options-movement) |
+| When a figure must stop | [Engagement](#page-public-rules-combat-action-options-movement--engagement) |
 
 ### Phase 5: Actions
 
@@ -2842,52 +2959,52 @@ three turns this way.
 
 | What you need | Where it is |
 | ------------- | ----------- |
-| What to do if your target has fallen or moved, or an enemy reached you first | [When Your Action Comes](../action-options#when-your-action-comes) |
-| The bonus to hit | [To-Hit Bonus](../action-options/attack-rolls#to-hit-bonus) |
-| Side, rear and other positions | [Positional Advantage](../action-options/dex-adjustments#positional-advantage-add-to-attackers-to-hit-roll) |
-| What the target's state takes off | [Target Conditions](../action-options/dex-adjustments#target-conditions-subtract-from-attackers-to-hit-roll) |
-| What your own state takes off | [Your Conditions](../action-options/dex-adjustments#your-conditions-subtract-from-attackers-to-hit-roll) |
-| Range for a throw | [Range (Thrown Weapons)](../action-options/dex-adjustments#range-thrown-weapons) |
-| Range for a shot | [Range (Missile Weapons)](../action-options/dex-adjustments#range-missile-weapons) |
-| How often a bow or crossbow shoots | [Missile Weapons](../../equipment/weapons#missile-weapons) |
-| The number to reach | [Base Target Number Matrix](../action-options/attack-rolls#base-target-number-matrix) |
-| What a shield adds to it | [Armour and Shields](../action-options/dex-adjustments#armour-and-shields) |
-| What Defend and Dodge add to it | [Defending and Dodging](../action-options/special-combat-situations#defending-and-dodging) |
-| What skill with a weapon adds to a Defend | [Weapon Parry](../action-options/special-combat-situations#weapon-parry) |
-| Criticals, fumbles and the fumble roll | [Natural Rolls](../action-options/attack-rolls#natural-rolls) |
-| Damage, and what armour stops | [Damage and Armour](../action-options/attack-rolls#damage-and-armour) |
-| Striking a figure that disengages | [Disengaging](../action-options/special-combat-situations#disengaging) |
+| What to do if your target has fallen or moved, or an enemy reached you first | [When Your Action Comes](#page-public-rules-combat-action-options--when-your-action-comes) |
+| The bonus to hit | [To-Hit Bonus](#page-public-rules-combat-action-options-attack-rolls--to-hit-bonus) |
+| Side, rear and other positions | [Positional Advantage](#page-public-rules-combat-action-options-dex-adjustments--positional-advantage-add-to-attackers-to-hit-roll) |
+| What the target's state takes off | [Target Conditions](#page-public-rules-combat-action-options-dex-adjustments--target-conditions-subtract-from-attackers-to-hit-roll) |
+| What your own state takes off | [Your Conditions](#page-public-rules-combat-action-options-dex-adjustments--your-conditions-subtract-from-attackers-to-hit-roll) |
+| Range for a throw | [Range (Thrown Weapons)](#page-public-rules-combat-action-options-dex-adjustments--range-thrown-weapons) |
+| Range for a shot | [Range (Missile Weapons)](#page-public-rules-combat-action-options-dex-adjustments--range-missile-weapons) |
+| How often a bow or crossbow shoots | [Missile Weapons](#page-public-rules-equipment-weapons--missile-weapons) |
+| The number to reach | [Base Target Number Matrix](#page-public-rules-combat-action-options-attack-rolls--base-target-number-matrix) |
+| What a shield adds to it | [Armour and Shields](#page-public-rules-combat-action-options-dex-adjustments--armour-and-shields) |
+| What Defend and Dodge add to it | [Defending and Dodging](#page-public-rules-combat-action-options-special-combat-situations--defending-and-dodging) |
+| What skill with a weapon adds to a Defend | [Weapon Parry](#page-public-rules-combat-action-options-special-combat-situations--weapon-parry) |
+| Criticals, fumbles and the fumble roll | [Natural Rolls](#page-public-rules-combat-action-options-attack-rolls--natural-rolls) |
+| Damage, and what armour stops | [Damage and Armour](#page-public-rules-combat-action-options-attack-rolls--damage-and-armour) |
+| Striking a figure that disengages | [Disengaging](#page-public-rules-combat-action-options-special-combat-situations--disengaging) |
 
 #### Hand-to-hand
 
 | What you need | Where it is |
 | ------------- | ----------- |
-| What a long, medium or short weapon can do | [Weapon Length](../action-options/special-combat-situations#weapon-length) |
-| Getting inside a longer weapon, and the blow it costs | [Stepping Inside](../action-options/special-combat-situations#stepping-inside) |
-| Who may close with whom | [Hand-to-Hand Combat](../action-options/special-combat-situations#hand-to-hand-combat) |
-| Bare-handed damage | [Bare-Handed Damage by STR](../action-options/special-combat-situations#bare-handed-damage-by-str) |
-| Punches and kicks | [Unarmed Strikes](../action-options/hand-to-hand-and-grappling#unarmed-strikes) |
-| Seizing an enemy | [Initiating a Grapple](../action-options/hand-to-hand-and-grappling#initiating-a-grapple) |
-| What a held figure and its holder can do, and what still guards the one held | [Being Grappled](../action-options/hand-to-hand-and-grappling#being-grappled) |
-| Breaking free | [Escaping](../action-options/hand-to-hand-and-grappling#escaping) |
-| Drawing a dagger | [Hand-to-Hand Combat options](../action-options#hand-to-hand-combat) |
+| What a long, medium or short weapon can do | [Weapon Length](#page-public-rules-combat-action-options-special-combat-situations--weapon-length) |
+| Getting inside a longer weapon, and the blow it costs | [Stepping Inside](#page-public-rules-combat-action-options-special-combat-situations--stepping-inside) |
+| Who may close with whom | [Hand-to-Hand Combat](#page-public-rules-combat-action-options-special-combat-situations--hand-to-hand-combat) |
+| Bare-handed damage | [Bare-Handed Damage by STR](#page-public-rules-combat-action-options-special-combat-situations--bare-handed-damage-by-str) |
+| Punches and kicks | [Unarmed Strikes](#page-public-rules-combat-action-options-hand-to-hand-and-grappling--unarmed-strikes) |
+| Seizing an enemy | [Initiating a Grapple](#page-public-rules-combat-action-options-hand-to-hand-and-grappling--initiating-a-grapple) |
+| What a held figure and its holder can do, and what still guards the one held | [Being Grappled](#page-public-rules-combat-action-options-hand-to-hand-and-grappling--being-grappled) |
+| Breaking free | [Escaping](#page-public-rules-combat-action-options-hand-to-hand-and-grappling--escaping) |
+| Drawing a dagger | [Hand-to-Hand Combat options](#page-public-rules-combat-action-options--hand-to-hand-combat) |
 
 #### A spell
 
 | What you need | Where it is |
 | ------------- | ----------- |
-| The cost and the casting roll | [Casting Spells](../../magic/casting-spells) |
-| INT or WIS, for each spell | [Spell Descriptions](../../magic/spell-descriptions) |
-| Which spells are aimed, and the roll | [Aiming a Spell](../../magic/casting-spells#aiming-a-spell) |
-| What to do if your target has fallen | [When Your Action Comes](../action-options#when-your-action-comes) |
-| Damage, healing and protection | [Spells in a Fight](../../magic/spell-descriptions#spells-in-a-fight) |
-| Healing or shielding a friend | [Heal and Shield on a Friend](../../magic/spell-descriptions#heal-and-shield-on-a-friend) |
-| Waking an unconscious friend | [Coming Round](../../characters/injury-thresholds-death#coming-round) |
-| Whom a Ball strikes, and where a miss lands | [The Ball](../../magic/spell-descriptions#the-ball) |
-| Casting without hands or words | [Spell Mastery](../../magic/spell-mastery) |
-| Putting more mana into a spell, or mana you do not have | [Push (Boosting)](../../magic/push-boosting) |
-| Stopping an enemy's spell | [Counterspell](../../magic/counterspell) |
-| Workings crafted over several turns | [True Magic](../../magic/true-magic) |
+| The cost and the casting roll | [Casting Spells](#page-public-rules-magic-casting-spells) |
+| INT or WIS, for each spell | [Spell Descriptions](#page-public-rules-magic-spell-descriptions) |
+| Which spells are aimed, and the roll | [Aiming a Spell](#page-public-rules-magic-casting-spells--aiming-a-spell) |
+| What to do if your target has fallen | [When Your Action Comes](#page-public-rules-combat-action-options--when-your-action-comes) |
+| Damage, healing and protection | [Spells in a Fight](#page-public-rules-magic-spell-descriptions--spells-in-a-fight) |
+| Healing or shielding a friend | [Heal and Shield on a Friend](#page-public-rules-magic-spell-descriptions--heal-and-shield-on-a-friend) |
+| Waking an unconscious friend | [Coming Round](#page-public-rules-characters-injury-thresholds-death--coming-round) |
+| Whom a Ball strikes, and where a miss lands | [The Ball](#page-public-rules-magic-spell-descriptions--the-ball) |
+| Casting without hands or words | [Spell Mastery](#page-public-rules-magic-spell-mastery) |
+| Putting more mana into a spell, or mana you do not have | [Push (Boosting)](#page-public-rules-magic-push-boosting) |
+| Stopping an enemy's spell | [Counterspell](#page-public-rules-magic-counterspell) |
+| Workings crafted over several turns | [True Magic](#page-public-rules-magic-true-magic) |
 
 The Game Master settles the last three, Runaway above, and a casting roll that
 fails or has a special effect.
@@ -2896,8 +3013,8 @@ fails or has a special effect.
 
 | What you need | Where it is |
 | ------------- | ----------- |
-| Who may push, and the roll when there is nowhere to go | [Forced Retreat](../action-options/special-combat-situations#forced-retreat) |
-| Survival saves, last of all | [Injury Thresholds & Death](../../characters/injury-thresholds-death) |
+| Who may push, and the roll when there is nowhere to go | [Forced Retreat](#page-public-rules-combat-action-options-special-combat-situations--forced-retreat) |
+| Survival saves, last of all | [Injury Thresholds & Death](#page-public-rules-characters-injury-thresholds-death) |
 
 ---
 
@@ -2906,7 +3023,7 @@ fails or has a special effect.
 ## A Worked Fight
 
 Three turns of a fight, every roll worked out from these pages. Follow it
-with [Running a Fight by Hand](../fight-by-hand) beside you, which says where
+with [Running a Fight by Hand](#page-public-rules-combat-fight-by-hand) beside you, which says where
 each number is found.
 
 ### The Figures
@@ -2931,7 +3048,7 @@ Overloaded, so neither can do more than walk 1 hex a turn.
 
 Mara's Great Sword is a long weapon and Garrick's Broadsword a medium one. They
 fight at weapon's length from start to finish, so
-[length](../action-options/special-combat-situations#weapon-length) changes none
+[length](#page-public-rules-combat-action-options-special-combat-situations--weapon-length) changes none
 of the numbers below. Garrick could have tried to step inside.
 
 Worked out once, before anyone rolls:
@@ -3078,7 +3195,7 @@ MU (Monetary Unit) is the standard measure of value. In most regions, 1 MU = 1 g
 **Legend:** †† = May be thrown | † = Two-handed weapon
 
 **Length** is how far a weapon reaches in a melee: what each length can do is in
-[Weapon Length](../../combat/action-options/special-combat-situations#weapon-length).
+[Weapon Length](#page-public-rules-combat-action-options-special-combat-situations--weapon-length).
 Bare hands are Short. Missile weapons have no length.
 
 ### Knives and Swords
@@ -3108,6 +3225,9 @@ Bare hands are Short. Missile weapons have no length.
 | Morningstar   | 2d6+1  | 13  | 100  | 12.0     | Medium |
 | Great Hammer† | 2d6+2  | 14  | 110  | 16.0     | Long   |
 | Battle Axe†   | 3d6    | 15  | 130  | 22.0     | Long   |
+
+
+<a id="page-public-rules-equipment-weapons--missile-weapons"></a>
 
 ### Missile Weapons
 
@@ -3175,7 +3295,7 @@ so only a Game Master can put one in a fighter's hand there.
 | Main-Gauche   | 1     | −1  | 20    | 0.5      | —                    |
 
 **One shield counts at a time**, and it must be out of your pack. Beside a
-weapon that takes both hands (marked † on [Weapons](../weapons)), and that
+weapon that takes both hands (marked † on [Weapons](#page-public-rules-equipment-weapons)), and that
 includes every bow, sling and crossbow, a shield gives you nothing.
 
 What goes is all of it together: the shield's bonus to your Target Number, its

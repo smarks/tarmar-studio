@@ -35,7 +35,7 @@ draft.update(name='Wren', strength=13, dexterity=12, intelligence=11, wisdom=10,
 session = session_with_character(user, draft, name='Ledger E2E')
 wren = session.attached_characters().get().pk
 survival = patch('characters.skills.roll_survival_dice', return_value=(6, 6, 6, 18))
-skill_roll = patch('characters.skills.roll_d20', return_value=1)
+skill_roll = patch('characters.skills.roll_track_position', return_value=1)
 survival.start()
 skill_roll.start()
 run_actions(session, {'action': 'play_years', 'character_id': wren, 'track': 'campaigner', 'years': 7})

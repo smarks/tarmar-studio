@@ -26,6 +26,8 @@ import random  # noqa: F401
 import re
 from collections.abc import Iterable
 
+from tarmar_rules import DIE_FACES, FUMBLE_DIE_SIDES
+
 from common.rolling import Roller, RollRecord, parse_dice_specification
 
 from .constants import (
@@ -33,22 +35,39 @@ from .constants import (
     point_buy_budget_note,
     rolled_once_fields_in,
 )
-from .rules import CoinRoll, character_rules, social_class_display
+from .rules import (
+    APPEARANCE_DIE_FACES,
+    D6_FACES,
+    PERCENTILE_TOP,
+    CoinRoll,
+    character_rules,
+    social_class_display,
+)
 from .skill_names import normalize_skill_name
-from .skill_rules import skill_rules
+from .skill_rules import TRACK_TABLE_DIE_FACES, skill_rules
 
 # The module-default roller every helper below rolls through. Unseeded, so it
 # draws from the module-global ``random`` (see ``common.rolling.Roller``).
 _DEFAULT_ROLLER = Roller()
 
-#: The plain dice the logged helpers below throw, named once so the log says
-#: what was thrown (issue #147).
-D6_DICE = "1d6"
-D20_DICE = "1d20"
+#: The plain dice the helpers below throw, named once so the log says what was
+#: thrown (issue #147). Each is built from the faces of the one table it is
+#: rolled for, so no roll borrows another table's die and a change to one
+#: table's die leaves the others alone (issue #265).
+#: The height and weight tables' d6.
+D6_DICE = f"1d{D6_FACES}"
+#: The attack die and its confirmation, the rules package's.
+D20_DICE = f"1d{DIE_FACES}"
+#: The fumble table's die, the rules package's.
+FUMBLE_DIE = f"1d{FUMBLE_DIE_SIDES}"
+#: The prior-experience roll for a position on a track's skill table.
+TRACK_TABLE_DICE = f"1d{TRACK_TABLE_DIE_FACES}"
+#: The Appearance die.
+APPEARANCE_DICE = f"1d{APPEARANCE_DIE_FACES}"
 
 
 def roll_d6(roller: Roller | None = None) -> int:
-    """Roll a single d6.
+    """Roll the height and weight tables' d6.
 
     Args:
         roller: Roll through this roller instead of the module default. A
@@ -58,8 +77,27 @@ def roll_d6(roller: Roller | None = None) -> int:
 
 
 def roll_d20():
-    """Roll a single d20."""
+    """Roll the attack die."""
     return _DEFAULT_ROLLER.roll(D20_DICE, purpose="d20").total
+
+
+def roll_fumble() -> int:
+    """Roll the fumble table's die."""
+    return _DEFAULT_ROLLER.roll(FUMBLE_DIE, purpose="fumble").total
+
+
+def roll_track_position() -> int:
+    """Roll for a position on a track's skill table (prior experience)."""
+    return _DEFAULT_ROLLER.roll(TRACK_TABLE_DICE, purpose="track table").total
+
+
+def roll_appearance(roller: Roller | None = None) -> int:
+    """Roll the Appearance die.
+
+    Args:
+        roller: Roll through this roller instead of the module default.
+    """
+    return (roller or _DEFAULT_ROLLER).roll(APPEARANCE_DICE, purpose="appearance").total
 
 
 def roll_d100(roller: Roller | None = None) -> int:
@@ -68,7 +106,8 @@ def roll_d100(roller: Roller | None = None) -> int:
     Args:
         roller: Roll through this roller instead of the module default.
     """
-    return (roller or _DEFAULT_ROLLER).roll("1d100", purpose="d100").total
+    # Every percentile table's top row, the one source of the dice's faces.
+    return (roller or _DEFAULT_ROLLER).roll(f"1d{PERCENTILE_TOP}", purpose="d100").total
 
 
 def roll_dice_faces(
@@ -114,6 +153,22 @@ def roll_d20_logged():
     :func:`dice_log_text`'s shape (``"1d20: [17] = 17"``, issue #147)."""
     result = roll_d20()
     return result, dice_log_text(D20_DICE, [result], result)
+
+
+def roll_fumble_logged() -> tuple[int, str]:
+    """Roll the fumble table's die and return (result, log_entry)."""
+    result = roll_fumble()
+    return result, dice_log_text(FUMBLE_DIE, [result], result)
+
+
+def roll_appearance_logged(roller: Roller | None = None) -> tuple[int, str]:
+    """Roll the Appearance die and return (result, log_entry).
+
+    Args:
+        roller: Roll through this roller instead of the module default.
+    """
+    result = roll_appearance(roller)
+    return result, dice_log_text(APPEARANCE_DICE, [result], result)
 
 
 # The project's single dice-notation parser (issues #105 and #175) now lives
@@ -655,7 +710,7 @@ def roll_physical_features(
         and ``rolled_fields``, the record that the height and weight were
         rolled (``Character.rolled_fields``, issue #157).
     """
-    appearance_value, appearance_log = roll_d6_logged(roller)
+    appearance_value, appearance_log = roll_appearance_logged(roller)
     height_value, height_log = roll_demon_die_logged(roller)
     weight_value, weight_log = roll_d6_logged(roller)
     stats: dict[str, object] = {

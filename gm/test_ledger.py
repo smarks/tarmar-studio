@@ -49,7 +49,7 @@ def survives_every_year():
     """
     return (
         patch("characters.skills.roll_survival_dice", return_value=(6, 6, 6, 18)),
-        patch("characters.skills.roll_d20", return_value=1),
+        patch("characters.skills.roll_track_position", return_value=1),
     )
 
 

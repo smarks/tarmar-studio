@@ -1556,7 +1556,7 @@ graph TD
         s5["MAGIC, EQUIPMENT, WORLD, GUIDELINES"]
         s6["OUTCOMES - dice come to you as results"]
         s7["PLAN_SCHEMA - last, so it stays in the prefix cache"]
-        addenda["plus section_dm_authority() and/or SECTION_DM_AIDE<br/>four cached strings, 2 by 2 selector"]
+        addenda["plus section_dm_authority() and/or section_dm_aide()<br/>four cached strings, 2 by 2 selector"]
     end
     sys --> sections
 
@@ -1627,6 +1627,14 @@ Two distinct things share the name "rules":
   the result as a hidden `kind: "canon"` history entry with a `user` role — so
   it persists and the prompt prefix keeps its cache across turns. A missing
   index or a failed embedding logs and returns nothing; the turn continues.
+  The query's embedding waits no longer than `GM_EMBED_BUDGET_SECONDS`, nor
+  than the turn's budget has left, since it runs before the turn's first
+  frame. The bound is the whole call's: it goes through the Ollama client's
+  `post_within`, which hangs the connection up at the deadline wherever the
+  call is, where httpx's timeouts would bound each phase on its own. Past it,
+  or with no time left to give it, the turn answers without excerpts, and a
+  `retrieval` turn event records the outcome, the seconds taken and the bound
+  (issue #315).
   The index covers the whole tree, DM-only pages included. A page any chunk
   of which names a term from the canon's forbidden-terms list
   (`reference/leak_rules.py`, the list the guides are leak-checked against)
@@ -2202,7 +2210,8 @@ graph TD
         g0["refuse a dirty tree"]
         g1["ruff"] --> g2["ruff format --check"] --> g3["pyright"]
         g3 --> g4["makemigrations --check"] --> g5["build_guides --check"]
-        g5 --> g6["pytest -q"] --> g7["npx jest"] --> g8["playwright with E2E_PORT"]
+        g5 --> g5p["pytest -m postgres<br/>on the local Postgres"]
+        g5p --> g6["pytest -q"] --> g7["npx jest"] --> g8["playwright with E2E_PORT"]
         g0 --> g1
     end
     gate -->|"green, and HEAD did not move"| note["git notes --ref=refs/notes/gate<br/>gate: pass, commit, recorded, host,<br/>e2e-port, steps"]
@@ -2217,7 +2226,9 @@ graph TD
 `--cov` over all twelve local packages and `--cov-fail-under=98`. The threshold
 is fixed, not ratcheted by the hook: `scripts/update_coverage_threshold.py` is a
 hand-run tool (`./run update-cov`), and since issue #576 no hook rewrites or
-stages a threshold.
+stages a threshold. `-m 'not postgres'` leaves out the tests only Postgres can
+run; CI and the gate each run them in a step of their own, on Postgres, with
+`-m postgres` (issue #436).
 
 **Jest.** `jest.config.js` — jsdom, `static/js/**/__tests__/**/*.test.js`,
 `coverageThreshold.global` at statements 65 / branches 50 / functions 60 /

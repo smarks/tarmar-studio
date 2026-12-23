@@ -5,7 +5,10 @@ to keep a second client of its own (the ``ollama`` package), which meant the
 same conversation could go out in two different shapes -- and did: the CLI
 had hand-rolled its own copy of the structured-output fallback below. Every
 call here takes an explicit ``base_url`` so a caller without Django settings
-can use it (issue #337).
+can use it (issue #337), and the module imports nothing of Django's until a
+caller asks it for the configured origin, so :mod:`gm.retrieval`, which the
+CLI runs without Django, can hold its embedding to a deadline here (issue
+#315).
 """
 
 import json
@@ -20,7 +23,6 @@ from dataclasses import dataclass
 from typing import Any
 
 import httpx
-from django.conf import settings
 
 # One timeout for both calls: a structured extraction prefill over a long
 # session is as slow as a streamed reply's first token.
@@ -83,10 +85,13 @@ def _base_url(base_url: str | None) -> str:
     Django callers pass nothing and get the configured setting. The offline
     CLI has no settings to read, so it passes its own -- which is why every
     call here takes an explicit ``base_url`` rather than reaching for Django
-    unconditionally.
+    unconditionally, and Django is imported only on this path.
     """
-    origin = settings.OLLAMA_BASE_URL if base_url is None else base_url
-    return origin.rstrip("/")
+    if base_url is None:
+        from django.conf import settings
+
+        return settings.OLLAMA_BASE_URL.rstrip("/")
+    return base_url.rstrip("/")
 
 
 def chat_payload(
@@ -564,11 +569,51 @@ def chat(
         think=think,
         response_format=response_format,
     )
-    bound = _bound_call(CHAT_TIMEOUT, stop_at, None)
+    resp = post_within(
+        f"{_base_url(base_url)}/api/chat",
+        payload,
+        timeout=CHAT_TIMEOUT,
+        stop_at=stop_at,
+    )
+    resp.raise_for_status()
+    return str(resp.json().get("message", {}).get("content", ""))
+
+
+def post_within(
+    url: str,
+    payload: dict[str, Any],
+    *,
+    timeout: httpx.Timeout,
+    stop_at: float | None,
+) -> httpx.Response:
+    """POST ``payload`` to Ollama and read the whole answer by ``stop_at``.
+
+    What :func:`chat` sends its one answer through, and what
+    :mod:`gm.retrieval` embeds a turn's query through (issue #315): the
+    connection is hung up at ``stop_at`` however the time went, connecting,
+    waiting for the answer or reading it, where httpx's timeouts bound each
+    phase on its own. The bound is as exact as :class:`_CallBound` says,
+    which for a ``timeout`` no longer than the time left is the whole call.
+
+    Args:
+        url: The endpoint, such as ``.../api/chat``.
+        payload: The JSON request body.
+        timeout: The call's timeouts; the read is held to the time left.
+        stop_at: A ``time.monotonic()`` past which the call is cut off, or
+            ``None`` for one bounded by ``timeout`` alone.
+
+    Returns:
+        The response, read in full; its status is not checked.
+
+    Raises:
+        StreamDeadlinePassed: ``stop_at`` passed before or during the call.
+        httpx.TransportError: The call failed some other way.
+    """
+    bound = _bound_call(timeout, stop_at, None)
     try:
         with open_stream(
             "POST",
-            f"{_base_url(base_url)}/api/chat",
+            url,
             json=payload,
             timeout=bound.timeout,
             extensions={"trace": bound.trace},
@@ -582,8 +627,7 @@ def chat(
         raise explained from cut
     finally:
         bound.finish()
-    resp.raise_for_status()
-    return str(resp.json().get("message", {}).get("content", ""))
+    return resp
 
 
 def list_models(*, base_url: str | None = None) -> list[str]:

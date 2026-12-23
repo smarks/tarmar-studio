@@ -33,7 +33,13 @@ from gm.engine import (
     system_prompt,
 )
 from gm.model_config import GMModelConfig
-from gm.retrieval import CANON_CONTEXT_PREAMBLE, CANON_KIND, build_index
+from gm.retrieval import (
+    CANON_CONTEXT_PREAMBLE,
+    CANON_KIND,
+    RETRIEVAL_DONE,
+    QueryRetrieval,
+    build_index,
+)
 
 
 class RulesDirTest(TestCase):
@@ -221,7 +227,7 @@ class RetrievalTest(TestCase):
         return iter(["A dragon stirs."])
 
     @staticmethod
-    def _fake_embed_texts(texts, *, model, base_url):
+    def _fake_embed_texts(texts, *, model, base_url, timeout, stop_at):
         return fake_embedder(texts)
 
     def _retrieval_on(self, **overrides):
@@ -331,13 +337,20 @@ class RetrievalTest(TestCase):
                 self.subTest(running_as_game_master=running_as_game_master),
                 self._retrieval_on(RUNNING_AS_GAME_MASTER=running_as_game_master),
                 patch.object(
-                    cli_gm, "canon_entry_for_turn", return_value=None
+                    cli_gm,
+                    "canon_entry_for_turn",
+                    return_value=(None, QueryRetrieval([], RETRIEVAL_DONE, 0.0)),
                 ) as mock_entry,
                 patch("cli.gm.ollama_client.stream_chat", side_effect=self._fake_chat),
             ):
                 cli_gm.stream_response([{"role": "user", "content": "x"}], query="x")
             self.assertIs(
                 mock_entry.call_args.kwargs["for_game_master"], running_as_game_master
+            )
+            # The terminal waits no longer than a web turn would (issue #315).
+            self.assertEqual(
+                mock_entry.call_args.kwargs["embed_budget_seconds"],
+                cli_gm.GM_RETRIEVAL_CONFIG.embed_budget_seconds,
             )
 
     def test_saved_sessions_keep_canon_entries_but_counts_skip_them(self):

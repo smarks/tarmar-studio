@@ -9,11 +9,13 @@ const port = process.env.E2E_PORT || '8000';
 const origin = `http://127.0.0.1:${port}`;
 // Never 11434: the suite must not reach a real Ollama (issue #515).
 const fakeOllamaPort = String(Number(port) + 1000);
-// With E2E_PORT set, never reuse a server this run did not start (issue
-// #966): a port another worktree's gate or suite holds would otherwise be
-// tested in its place. Playwright then refuses to start on a taken port. A
-// run on the default port may still reuse the developer's own dev server.
-const reuseExistingServer = !process.env.CI && !process.env.E2E_PORT;
+// Never reuse a server this run did not start. A port another worktree's
+// gate or suite holds would be tested in its place (issue #966). And a dev
+// server started by hand calls whatever Ollama its environment or .env names,
+// localhost:11434 by default: on the Mac Studio, production's shared host,
+// which a GM spec would then reach (issue #438). Playwright refuses to start
+// on a taken port instead, and its error names the port to free.
+const reuseExistingServer = false;
 
 module.exports = defineConfig({
   testDir: './e2e',
@@ -79,8 +81,6 @@ module.exports = defineConfig({
         // request sends no such header and stays 127.0.0.1. The peer list
         // and the shared secret are pinned to their defaults (loopback,
         // none) so a developer's .env cannot change what the suite tests.
-        // A reused dev server (E2E_PORT unset) was not started with these,
-        // so the address-keyed specs fail there; set E2E_PORT to avoid it.
         TRUST_PROXY_IP_HEADER: 'true',
         TRUSTED_PROXY_IPS: '',
         PROXY_SHARED_SECRET: '',

@@ -200,7 +200,7 @@ class AttackResolutionEndpointTest(AttackEndpointTestBase):
         self.assertTrue(payload["attack_roll"]["hit"])
 
     @patch("characters.dice.roll_d20", return_value=1)
-    @patch("characters.dice.roll_d6", return_value=4)
+    @patch("characters.dice.roll_fumble", return_value=4)
     def test_a_natural_one_returns_the_fumble_subtable(self, _d6, _d20):
         payload = self.attack().json()["attack"]
         self.assertTrue(payload["attack_roll"]["fumble"])

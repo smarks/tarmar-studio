@@ -98,8 +98,9 @@ describe('renderMarkdown', () => {
 
     test('still renders fenced code blocks', () => {
         const html = renderMarkdown('```\nconst x = 1;\n```');
-        // The block now carries the sideways-scroll cue class (issue #63).
-        expect(html).toContain('<pre class="scroll-cue">');
+        // The block now carries the sideways-scroll cue class (issue #63),
+        // and takes the focus as a region that scrolls (tarmar-studio #380).
+        expect(html).toContain('<pre class="scroll-cue scroll-region" tabindex="0">');
         expect(html).toContain('const x = 1;');
     });
 
@@ -172,6 +173,29 @@ describe('renderMarkdown', () => {
         expect(container.querySelector('table').classList.contains('scroll-cue')).toBe(true);
         expect(container.querySelector('pre').classList.contains('scroll-cue')).toBe(true);
         expect(container.querySelector('p').classList.contains('scroll-cue')).toBe(false);
+    });
+
+    // tarmar-studio #380: nothing in a table or a code block can take the
+    // focus, so the arrow keys could not scroll one that overflows. Each takes
+    // the focus itself, with the ring base.css gives a scroll region.
+    test('lets the keyboard reach a reply\'s tables and code blocks', () => {
+        const container = document.createElement('div');
+        container.innerHTML = renderMarkdown(
+            '| a | b |\n|--|--|\n| 1 | 2 |\n\n```\nlong code\n```\n\nplain words'
+        );
+        for (const scroller of container.querySelectorAll('table, pre')) {
+            expect(scroller.tabIndex).toBe(0);
+            expect(scroller.classList.contains('scroll-region')).toBe(true);
+        }
+        expect(container.querySelectorAll('table, pre')).toHaveLength(2);
+        expect(container.querySelector('p').hasAttribute('tabindex')).toBe(false);
+    });
+
+    test('gives a table the reply marks up itself its place in turn, not the one it names', () => {
+        const html = renderMarkdown('<table tabindex="5"><tr><td>x</td></tr></table>');
+        const container = document.createElement('div');
+        container.innerHTML = html;
+        expect(container.querySelector('table').getAttribute('tabindex')).toBe('0');
     });
 
     // The task-list allowlist entry is only safe because of the

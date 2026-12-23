@@ -62,9 +62,11 @@ the pinned block: it is read once, and the board and the log have the window.
             while the battle waits on a player, then the latest turn down to
             what was filed before the first. battle.js keeps it so. It
             scrolls, and often holds nothing to tab to, so it takes the focus
-            itself: Safari gives a keyboard no other way to scroll it.
+            itself: Safari gives a keyboard no other way to scroll it, and
+            no other browser does once nothing in it can take the focus
+            (tarmar-studio #380). base.css draws its ring.
             {% endcomment %}
-            <div id="battle-log" class="scoring-hidden"
+            <div id="battle-log" class="scoring-hidden scroll-region"
                  role="region" aria-labelledby="battle-log-heading" tabindex="0">
                 {% if turn_so_far %}{% include "battle/_turn_so_far.html" %}{% endif %}
                 {% for group in event_turns %}

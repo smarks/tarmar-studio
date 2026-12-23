@@ -1351,7 +1351,7 @@ class PlanPromptTest(SimpleTestCase):
                     prompts.section_dm_authority() in prompt, is_game_master
                 )
                 self.assertEqual(
-                    prompts.SECTION_DM_AIDE in prompt, mode == prompts.MODE_AIDE
+                    prompts.section_dm_aide() in prompt, mode == prompts.MODE_AIDE
                 )
 
 

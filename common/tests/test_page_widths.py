@@ -10,18 +10,19 @@ import re
 
 from django.test import SimpleTestCase
 
-from common.tests.css_source import CSS_DIRECTORY, ROOT, TEMPLATE_ROOTS, rules
+from common.stylesheets import rules, stylesheet, stylesheet_names
+from common.tests.css_source import ROOT, TEMPLATE_ROOTS
 
 
 class PageWidthUtilitiesTest(SimpleTestCase):
     def test_no_sheet_but_base_sets_a_main_width(self):
-        for sheet in sorted(CSS_DIRECTORY.glob("*.css")):
-            if sheet.name == "base.css":
+        for name in stylesheet_names():
+            if name == "base.css":
                 continue
-            with self.subTest(sheet=sheet.name):
+            with self.subTest(sheet=name):
                 offenders = [
                     selector
-                    for selector, body in rules(sheet.read_text())
+                    for selector, body in rules(stylesheet(name))
                     if "max-width" in body
                     and re.search(r"(^|\s)(main|\.[\w-]+-main)$", selector)
                 ]
@@ -38,8 +39,11 @@ class PageWidthUtilitiesTest(SimpleTestCase):
         self.assertEqual(offenders, [])
 
     def test_every_page_width_a_template_names_is_defined(self):
-        base = (CSS_DIRECTORY / "base.css").read_text()
-        defined = set(re.findall(r"main\.(page-width-[\w]+)\s*\{", base))
+        defined = {
+            width.group(1)
+            for selector, _body in rules(stylesheet("base.css"))
+            if (width := re.fullmatch(r"main\.(page-width-[\w]+)", selector))
+        }
         used = {
             name
             for root in TEMPLATE_ROOTS

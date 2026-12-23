@@ -17,9 +17,7 @@ account is a fact about the site, so one test asks the pages themselves.
 
 import re
 from dataclasses import fields
-from pathlib import Path
 
-from django.conf import settings
 from django.test import SimpleTestCase, override_settings
 from django.urls import reverse
 from django.utils.html import escape
@@ -44,6 +42,7 @@ from accounts.wording import (
     pages_words,
 )
 from battle.wording import battle_list_lede
+from common.stylesheets import stylesheet
 from common.test_helpers import (
     ARENA_HOST,
     BaseTestCase,
@@ -69,7 +68,8 @@ REFERENCE_TITLES = process_nav_items(REFERENCE_NAV, is_dm=False)[1]
 NOT_A_PAGE = "Content not found"
 #: The answers the guide's sheet has to colour.
 ACCOUNT_ANSWERS = {NO_ACCOUNT, ACCOUNT_NEEDED, ACCOUNT_ADDS_TO_IT, ACCOUNT_ELSEWHERE}
-HOME_SHEET = Path(settings.BASE_DIR) / "static" / "css" / "home.css"
+#: The home page's own sheet, by its name in ``static/css``.
+HOME_SHEET = "home.css"
 #: The links of the studio menu the home page has no need to name: the page
 #: itself, and the journal, which the second path leads a signed-in visitor to.
 MENU_LINKS_THE_PAGE_NEED_NOT_NAME = ("home", "journal")
@@ -345,7 +345,7 @@ class HomeGuideTest(HomePageTestCase):
         """The sheet colours a label by its row's ``data-account``, so it has
         to know each answer the guide can give, and no other."""
         coloured = set(
-            re.findall(r'\[data-account="([^"]+)"\]', HOME_SHEET.read_text())
+            re.findall(r'\[data-account="([^"]+)"\]', stylesheet(HOME_SHEET))
         )
 
         self.assertEqual(coloured, ACCOUNT_ANSWERS)

@@ -98,9 +98,18 @@ from __future__ import annotations
 import functools
 import itertools
 import re
-from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
-from pathlib import Path
+
+from common.stylesheets import (
+    TOP_LEVEL,
+    blocks,
+    compounds,
+    rule_blocks,
+    rules_in_context,
+    selector_list,
+    top_level_characters,
+    without_comments,
+)
 
 # WCAG 2.x AA. Body text needs 4.5:1; text at or above 18.66px bold / 24px
 # regular needs 3:1. The sheets do not record which is which, so everything is
@@ -115,7 +124,6 @@ AA_LARGE_TEXT = 3.0
 LARGE_TEXT_COMPONENTS: dict[str, str] = {}
 
 _HEX = r"#[0-9a-fA-F]{3,8}\b"
-_RULE = re.compile(r"([^{}]+)\{([^}]*)\}", re.MULTILINE)
 _VAR_DEF = re.compile(r"(--[\w-]+)\s*:\s*([^;]+)")
 _VAR_USE = re.compile(r"var\(\s*(--[\w-]+)\s*(?:,\s*([^)]+))?\)")
 # An opacity value: a number, or a percentage, with or without !important.
@@ -131,8 +139,11 @@ _CLEARED_GROUND = {
     "background": re.compile(r"(?:none|transparent)(?:\s*!\s*important)?", re.I),
     "background-color": re.compile(r"transparent(?:\s*!\s*important)?", re.I),
 }
-# An at-rule whose body holds rules, up to and including its opening brace.
-_CONDITIONAL_AT_RULE = re.compile(r"@(?:media|supports)[^{}]*\{")
+# The prelude of an at-rule whose body holds rules audited as a layer.
+_CONDITIONAL_AT_RULE = re.compile(r"@(?:media|supports)\b")
+# The prelude of an at-rule whose blocks are an animation's stops (``40%``),
+# which name no element and so hold nothing to audit.
+_KEYFRAMES_AT_RULE = re.compile(r"@(?:-webkit-)?keyframes\b")
 
 # The colour keywords these sheets actually use. Deliberately not the full CSS
 # list: a name that appears here is one somebody wrote, and an unknown name is
@@ -168,6 +179,15 @@ _PSEUDO = re.compile(
 _STATE_PSEUDO = re.compile(
     r":(?:hover|focus-visible|focus-within|focus|active|visited|checked)\b"
 )
+
+# The functional pseudo-class whose argument an element must not match: a
+# state named in it is the resting layer of that state, not the state (#430).
+_NEGATION = ":not("
+
+# A state that puts an element in another too: a control showing its focus
+# ring has the focus, so ``.btn:not(:focus)`` does not apply to
+# ``.btn:focus-visible`` (#430 review).
+_IMPLIED_STATES = {":focus-visible": ":focus"}
 
 # Pseudo-elements. One of these is a box of its own rather than the component,
 # so a ground it paints belongs to it: filing `.tab.is-live::after`'s fill
@@ -311,90 +331,10 @@ class Pairing:
 # Selector tokens that join two compounds rather than being one.
 _COMBINATORS = frozenset({">", "+", "~"})
 
-#: The brackets a selector nests text in, opening to closing: a functional
-#: pseudo-class's argument (``:where(.a .b)``) and an attribute
-#: (``[title="a b"]``). Inside one, a space, a comma, a dot or a colon belongs
-#: to that one simple selector rather than parting two (#163).
-_SELECTOR_BRACKETS = {"(": ")", "[": "]"}
-
 #: The characters that start a simple selector within a compound, after its
 #: first: a class, an id, an attribute, and a pseudo-class or pseudo-element
 #: (whose second colon, in ``::after``, continues the first).
 _SIMPLE_SELECTOR_START = frozenset(".#[:")
-
-
-def _top_level(selector: str) -> Iterator[tuple[int, str]]:
-    """Each character of a selector outside brackets and quotes, with its index.
-
-    An opening bracket is itself outside, so a simple selector can start at
-    ``[``; everything up to its closing bracket is inside, and so is a
-    backslash-escaped character (``.w-1\\:2``). Brackets nest, so
-    ``:is(:not(.a))`` is one stretch.
-
-    Args:
-        selector: A selector, a compound or a comma-separated list of them.
-
-    Yields:
-        ``(index, character)`` for each character at the top level.
-    """
-    closers: list[str] = []
-    quote = ""
-    escaped = False
-    for index, character in enumerate(selector):
-        if escaped:
-            escaped = False
-        elif character == "\\":
-            escaped = True
-        elif quote:
-            if character == quote:
-                quote = ""
-        elif character in "\"'":
-            quote = character
-        elif closers and character == closers[-1]:
-            closers.pop()
-        elif character in _SELECTOR_BRACKETS:
-            if not closers:
-                yield index, character
-            closers.append(_SELECTOR_BRACKETS[character])
-        elif not closers:
-            yield index, character
-
-
-def _split_top_level(selector: str, is_boundary: Callable[[str], bool]) -> list[str]:
-    """A selector cut at each top-level character ``is_boundary`` accepts.
-
-    Args:
-        selector: The text to cut.
-        is_boundary: Whether a character outside brackets and quotes parts
-            two pieces; the character itself is dropped.
-
-    Returns:
-        The pieces, stripped, the empty ones left out.
-    """
-    pieces = []
-    start = 0
-    for index, character in _top_level(selector):
-        if is_boundary(character):
-            pieces.append(selector[start:index])
-            start = index + 1
-    pieces.append(selector[start:])
-    return [piece.strip() for piece in pieces if piece.strip()]
-
-
-def _compounds(selector: str) -> list[str]:
-    """A selector's compounds and combinators, outermost first.
-
-    ``selector.split()`` cut ``.p :where(.a .b).y`` into ``.p``,
-    ``:where(.a`` and ``.b).y``; this keeps a bracket's inside whole, so the
-    parts are ``.p`` and ``:where(.a .b).y`` (#163).
-    """
-    return _split_top_level(selector, str.isspace)
-
-
-def _selector_list(selectors: str) -> list[str]:
-    """The selectors of a comma-separated list, keeping the comma in
-    ``:is(.a, .b)`` (#163)."""
-    return _split_top_level(selectors, lambda character: character == ",")
 
 
 _THEME_PREFIX = re.compile(r"^(?::root|\[data-theme=[^\]]*\])\s*")
@@ -450,7 +390,7 @@ def _pseudos(selector: str) -> list[tuple[int, int, bool]]:
     Returns:
         ``(start, end, is_layer)`` for each, in order.
     """
-    top_level = list(_top_level(selector))
+    top_level = list(top_level_characters(selector))
     found_pseudos = []
     # Each is tried at a top-level colon only: one searched for over the raw
     # text started at an escaped colon (``.a\::hover``) and swallowed the
@@ -508,16 +448,91 @@ def _stated_form(selector: str) -> str:
 def _is_layer_rule(selector: str) -> bool:
     """Whether a selector paints a state or a pseudo-element rather than the box.
 
-    A state inside a bracket counts too, on purpose: ``.btn:not(:hover)``
-    paints the button only while it is not hovered, so filed as the resting
-    ground it would stand ``.btn:hover``'s text on a fill the hovered button
-    never shows. Read as a layer, the hover keeps the ground it really has
-    (#163 review). A state named only in a negation is still read as that
-    state's ground for the component's descendants, which is #430.
+    A state named only in a negation is not one: ``.btn:not(:hover)`` paints
+    the button at rest, so it is read with the resting rules, and the rules
+    an element in that state follows leave it out (:func:`_negated_states`,
+    :meth:`PaintedColours.seen_in`). Read as a hover layer, it stood the
+    resting text on no ground of its own and the hovered row's on a fill the
+    hovered row never shows (#430). That holds for a negation inside
+    ``:is()`` or ``:where()`` too (#430 review); a state inside one of those
+    and no negation (``:is(:hover)``) still makes a layer.
+    """
+    stated = _outside_negations(_stated_form(selector))
+    return bool(_STATE_PSEUDO.search(stated) or _PSEUDO_ELEMENT.search(stated))
+
+
+def _negations(text: str) -> list[tuple[int, int]]:
+    """Where each outermost ``:not(...)`` sits in a selector, at any depth.
+
+    One inside ``:is()`` or ``:where()`` counts (#430 review); one inside
+    another negation is part of that one.
+
+    Returns:
+        ``(start, end)`` of each, its closing bracket included.
+    """
+    spans = []
+    search_from = 0
+    while (begin := text.find(_NEGATION, search_from)) != -1:
+        if begin and text[begin - 1] == "\\":
+            search_from = begin + 1
+            continue
+        depth = 0
+        end = len(text)
+        for index in range(begin + len(_NEGATION) - 1, len(text)):
+            if text[index] == "(":
+                depth += 1
+            elif text[index] == ")":
+                depth -= 1
+                if depth == 0:
+                    end = index + 1
+                    break
+        spans.append((begin, end))
+        search_from = end
+    return spans
+
+
+def _outside_negations(text: str) -> str:
+    """A selector with every negation taken out (:func:`_negations`)."""
+    kept = []
+    start = 0
+    for begin, end in _negations(text):
+        kept.append(text[start:begin])
+        start = end
+    kept.append(text[start:])
+    return "".join(kept)
+
+
+def _named_states(selector: str) -> frozenset[str]:
+    """The states a selector's element is in, as ``:hover`` and the like.
+
+    A state in a negation is left out: ``.row:not(:hover) .y`` names none. A
+    state that implies another names both (:data:`_IMPLIED_STATES`).
+
+    The set is the whole selector's, not one compound's: ``.row:hover .y``
+    names ``:hover`` for ``.y`` as well, so a rule negating the hover on
+    ``.y`` alone is left out for it too. An approximation, kept because a
+    sheet that negates a state on one element and names it on another is
+    not one these sheets write.
+    """
+    states = set(_STATE_PSEUDO.findall(_outside_negations(_stated_form(selector))))
+    states.update(
+        _IMPLIED_STATES[state] for state in list(states) if state in _IMPLIED_STATES
+    )
+    return frozenset(states)
+
+
+def _negated_states(selector: str) -> frozenset[str]:
+    """The states a selector's negations name: ``:hover`` in ``.btn:not(:hover)``.
+
+    A rule that names one does not apply to an element in that state (#430),
+    wherever the negation sits, ``:is()`` and ``:where()`` included. Like
+    :func:`_named_states`, the set is the whole selector's.
     """
     without_theme = _THEME_PREFIX.sub("", selector)
-    return bool(
-        _STATE_PSEUDO.search(without_theme) or _PSEUDO_ELEMENT.search(without_theme)
+    return frozenset(
+        state
+        for begin, end in _negations(without_theme)
+        for state in _STATE_PSEUDO.findall(without_theme, begin, end)
     )
 
 
@@ -537,7 +552,7 @@ def _ancestors(selector: str, modified_by: tuple[int, str] | None = None) -> lis
         Each ancestor's prefix of the selector, as :func:`_stated_form`
         spells it.
     """
-    parts = _compounds(_stated_form(selector))
+    parts = compounds(_stated_form(selector))
     ancestors = []
     for depth in range(1, len(parts)):
         if parts[depth - 1] in _COMBINATORS:
@@ -570,6 +585,12 @@ class PaintedColours:
             ``background: none`` or ``transparent``: they paint nothing, and
             a modifier of theirs does not borrow its component's ground.
         state_cleared: ``".x:hover"`` selectors that clear their ground.
+        sheets: The base and theme sheets these were read from, so the rules
+            an element in a state follows can be read from them too.
+        negated: Every state a rule's negation names (``:hover`` in
+            ``.btn:not(:hover)``), and so every state in which some resting
+            rule does not apply (#430).
+        left_out: The states whose negating rules these maps leave out.
     """
 
     resting_backgrounds: dict[str, str]
@@ -580,6 +601,27 @@ class PaintedColours:
     state_opacities: dict[str, float] = field(default_factory=dict)
     resting_cleared: set[str] = field(default_factory=set)
     state_cleared: set[str] = field(default_factory=set)
+    sheets: tuple[str, str] = ("", "")
+    negated: frozenset[str] = frozenset()
+    left_out: frozenset[str] = frozenset()
+
+    def seen_in(self, selector: str) -> PaintedColours:
+        """The rules as an element in the selector's states follows them.
+
+        The resting rules less those whose negation names one of its states:
+        a hovered ``.btn`` stands on neither the ground nor the ink of
+        ``.btn:not(:hover)`` (#430). Itself when no rule negates them.
+
+        Args:
+            selector: A selector, resting or stated.
+
+        Returns:
+            The colours painted for an element in those states.
+        """
+        states = _named_states(selector) & self.negated
+        if states <= self.left_out:
+            return self
+        return _painted(*self.sheets, left_out=states)
 
     @property
     def page_ground(self) -> str:
@@ -629,7 +671,7 @@ class PaintedColours:
         for candidate in _wider_forms(stated, keep_last=True):
             if candidate in self.state_foregrounds:
                 return self.state_foregrounds[candidate]
-        return self.ink_for(_base_form(stated))
+        return self.seen_in(stated).ink_for(_base_form(stated))
 
     def opacity_for(self, component: str) -> float:
         """The opacity a component at rest renders at, following its base rules.
@@ -662,7 +704,7 @@ class PaintedColours:
         for candidate in _wider_forms(stated, keep_last=True):
             if candidate in self.state_opacities:
                 return self.state_opacities[candidate]
-        return self.opacity_for(_base_form(stated))
+        return self.seen_in(stated).opacity_for(_base_form(stated))
 
     def own_ground(self, selector: str) -> str | None:
         """The ground a selector's element paints itself, or None.
@@ -693,12 +735,14 @@ class PaintedColours:
 
     def _ground_rules(self, selector: str):
         """Where a selector's ground may be set, most specific first."""
+        resting = self
         if _is_layer_rule(selector):
             for candidate in _wider_forms(selector, keep_last=True):
                 yield self.state_backgrounds, self.state_cleared, candidate
+            resting = self.seen_in(selector)
             selector = _base_form(selector)
         for candidate in _wider_forms(selector):
-            yield self.resting_backgrounds, self.resting_cleared, candidate
+            yield resting.resting_backgrounds, resting.resting_cleared, candidate
 
     def fade(
         self,
@@ -825,7 +869,9 @@ class PaintedColours:
 
 
 @functools.lru_cache(maxsize=64)
-def _painted(base_css: str, theme_css: str) -> PaintedColours:
+def _painted(
+    base_css: str, theme_css: str, left_out: frozenset[str] = frozenset()
+) -> PaintedColours:
     """Read every colour the sheets paint, resting rules apart from state rules.
 
     Remembered per pair of sheets: every audit reads the same sheets, and
@@ -836,13 +882,28 @@ def _painted(base_css: str, theme_css: str) -> PaintedColours:
     Args:
         base_css: The site-wide sheet.
         theme_css: The theme's override sheet, or "" for the default theme.
+        left_out: States whose negating rules are left out, for the rules an
+            element in those states follows (:meth:`PaintedColours.seen_in`).
 
     Returns:
         The four maps, later rules winning over earlier ones.
     """
     variables = {**_variables(base_css), **_variables(theme_css)}
-    painted = PaintedColours({}, {}, {}, {})
-    for selector, declarations in list(_rules(base_css)) + list(_rules(theme_css)):
+    rules = list(_rules(base_css)) + list(_rules(theme_css))
+    painted = PaintedColours(
+        {},
+        {},
+        {},
+        {},
+        sheets=(base_css, theme_css),
+        negated=frozenset().union(
+            *(_negated_states(selector) for selector, _ in rules)
+        ),
+        left_out=left_out,
+    )
+    for selector, declarations in rules:
+        if _negated_states(selector) & left_out:
+            continue
         stated = _is_layer_rule(selector)
         key = _stated_form(selector) if stated else _base_form(selector)
         backgrounds = (
@@ -911,7 +972,7 @@ def _generalisations(selector: str):
     component -- which is where these sheets put it.
     """
     yield selector
-    parts = _compounds(selector)
+    parts = compounds(selector)
     if not parts:
         return
     pieces = _compound_pieces(parts[-1])
@@ -933,7 +994,7 @@ def _compound_pieces(compound: str) -> list[str]:
     # (``.a\::hover``) never reads as the first of two (#163 review).
     starts = []
     previous = ""
-    for index, character in _top_level(compound):
+    for index, character in top_level_characters(compound):
         if index and character in _SIMPLE_SELECTOR_START and previous != ":":
             starts.append(index)
         previous = character
@@ -968,7 +1029,7 @@ def _wider_forms(selector: str, *, keep_last: bool = False) -> list[str]:
     Returns:
         The selector and each wider form of it, without repeats.
     """
-    parts = _compounds(selector)
+    parts = compounds(selector)
     if not parts:
         return [selector]
     choices: list[list[tuple[int, str]]] = []
@@ -1031,79 +1092,29 @@ def _resolve(value: str, variables: dict[str, str]) -> str:
     return value
 
 
-def _without_comments(css: str) -> str:
-    """The sheet with its comments removed.
-
-    They cite issue numbers like ``#312``, which read as colours, and an
-    ``@media`` inside one would otherwise open a block that never closes.
-    """
-    return re.sub(r"/\*.*?\*/", "", css, flags=re.DOTALL)
-
-
 @dataclass(frozen=True)
 class ConditionalBlock:
     """One ``@media`` or ``@supports`` block: its condition and its CSS."""
 
     condition: str
     css: str
-
-
-def _split_conditionals(css: str) -> tuple[str, list[ConditionalBlock]]:
-    """Separate a sheet's unconditional CSS from its conditional blocks.
-
-    The rule regex is flat and has no notion of nesting, so everything that
-    reads rules reads this function's first return value, and each block is
-    audited on its own (issue #681).
-
-    Args:
-        css: A stylesheet's text, comments already removed.
-
-    Returns:
-        The CSS outside any ``@media``/``@supports`` block, and one
-        :class:`ConditionalBlock` per block, in source order.
-    """
-    unconditional: list[str] = []
-    blocks: list[ConditionalBlock] = []
-    position = 0
-    while True:
-        opening = _CONDITIONAL_AT_RULE.search(css, position)
-        if opening is None:
-            unconditional.append(css[position:])
-            return "".join(unconditional), blocks
-        unconditional.append(css[position : opening.start()])
-        depth = 1
-        index = opening.end()
-        while index < len(css) and depth:
-            if css[index] == "{":
-                depth += 1
-            elif css[index] == "}":
-                depth -= 1
-            index += 1
-        body_ends = index - 1 if depth == 0 else index
-        blocks.append(
-            ConditionalBlock(
-                condition=" ".join(opening.group()[:-1].split()),
-                css=css[opening.end() : body_ends],
-            )
-        )
-        position = index
+    #: Its at-rule preludes as :func:`common.stylesheets.rules_in_context`
+    #: joins them, for the rules read in it.
+    context: str = TOP_LEVEL
 
 
 def _rules(css: str):
     """Selector and declarations for each rule, one entry per comma-separated part.
 
-    Conditional blocks are left out; :func:`audit_conditionals` reads those.
+    Read by :func:`common.stylesheets.rules_in_context`, the reader the CSS
+    tests use too (#280). Only the rules outside any at-rule: a conditional
+    block is a layer :func:`audit_conditionals` reads on its own (issue #681),
+    and a keyframe's stops (``40%``) are no selectors. An at-rule that holds
+    declarations rather than rules (``@font-face``) paints no element.
     """
-    stripped, _ = _split_conditionals(_without_comments(css))
-    for match in _RULE.finditer(stripped):
-        selector_list = match.group(1).strip()
-        if not selector_list or selector_list.startswith("@"):
-            continue
-        declarations = _declarations(match.group(2))
-        for selector in _selector_list(selector_list):
-            selector = " ".join(selector.split()).strip()
-            if selector:
-                yield selector, declarations
+    for context, selector, body in rules_in_context(css):
+        if context == TOP_LEVEL and selector and not selector.startswith("@"):
+            yield selector, _declarations(body)
 
 
 def _variables(css: str) -> dict[str, str]:
@@ -1113,18 +1124,134 @@ def _variables(css: str) -> dict[str, str]:
     unconditional one for the whole audit, because this scanned the sheet
     flat (issue #681). Those definitions belong to their own layer now.
     """
-    stripped, _ = _split_conditionals(_without_comments(css))
     return {
-        match.group(1): match.group(2).strip() for match in _VAR_DEF.finditer(stripped)
+        match.group(1): match.group(2).strip()
+        for context, _selectors, body in rule_blocks(css)
+        if context == TOP_LEVEL
+        for match in _VAR_DEF.finditer(body)
     }
 
 
+@dataclass(frozen=True)
+class SheetReading:
+    """What the audits read of one sheet, from one walk of it.
+
+    Attributes:
+        layers: Every ``@media``/``@supports`` block, each the CSS that holds
+            while its conditions do (:func:`conditional_layers`).
+        read: ``(context, selector)`` of every rule the audits measure: those
+            outside any at-rule and those in a layer, as
+            :func:`common.stylesheets.rules_in_context` names them.
+    """
+
+    layers: tuple[ConditionalBlock, ...]
+    read: frozenset[tuple[str, str]]
+
+
+@functools.lru_cache(maxsize=64)
+def read_sheet(css: str) -> SheetReading:
+    """Walk a sheet once for the layers the audits read and the rules in them.
+
+    :func:`conditional_layers` and :func:`unaudited_rules` both come from
+    here, so a rule this walk stops reaching is one the guard lists
+    (280-292 review).
+    """
+    text = without_comments(css)
+    layers: list[ConditionalBlock] = []
+    read: set[tuple[str, str]] = set()
+    _walk_layer(text, 0, len(text), None, layers, read)
+    return SheetReading(layers=tuple(layers), read=frozenset(read))
+
+
+def _walk_layer(
+    text: str,
+    start: int,
+    end: int,
+    enclosing: ConditionalBlock | None,
+    layers: list[ConditionalBlock],
+    read: set[tuple[str, str]],
+) -> None:
+    """Read the rules of ``text[start:end]``, the body of ``enclosing``.
+
+    ``text`` is the whole CSS of the enclosing layer (the sheet itself at
+    the top), so a nested block is unwrapped in place: the rules its
+    enclosing block holds after it still come after it, as the cascade
+    reads them.
+    """
+    context = TOP_LEVEL if enclosing is None else enclosing.context
+    for block in blocks(text, start, end):
+        if "{" in block.inner:
+            if _CONDITIONAL_AT_RULE.match(block.prelude):
+                inside = f"{context} {block.prelude}".strip()
+                layer_text = (
+                    block.inner
+                    if enclosing is None
+                    else text[: block.start]
+                    + "\n"
+                    + block.inner
+                    + "\n"
+                    + text[block.end :]
+                )
+                inner_start = 0 if enclosing is None else block.start + 1
+                layer = ConditionalBlock(
+                    condition=" ".join(inside.split()), css=layer_text, context=inside
+                )
+                layers.append(layer)
+                _walk_layer(
+                    layer_text,
+                    inner_start,
+                    inner_start + len(block.inner),
+                    layer,
+                    layers,
+                    read,
+                )
+            # Any other block holding blocks -- @layer, @container, @scope,
+            # a keyframe's stops, a style rule nesting another -- is read by
+            # no audit, and its rules stay out of ``read``.
+            continue
+        read.update(
+            (context, " ".join(selector.split()))
+            for selector in selector_list(block.prelude)
+        )
+
+
 def conditional_layers(*sheets: str) -> list[ConditionalBlock]:
-    """Every ``@media``/``@supports`` block across ``sheets``, in order."""
-    blocks: list[ConditionalBlock] = []
-    for sheet in sheets:
-        blocks.extend(_split_conditionals(_without_comments(sheet))[1])
-    return blocks
+    """Every ``@media``/``@supports`` block across ``sheets``, in order.
+
+    A block nested in another is a layer of its own, named with both
+    conditions: the enclosing block's CSS with the nested one unwrapped in
+    place, since it applies only while both hold. battle.css's touch-screen
+    block inside its pinned-layout one was read by no audit (280-292 review).
+    """
+    return [layer for sheet in sheets for layer in read_sheet(sheet).layers]
+
+
+def unaudited_rules(css: str) -> list[tuple[str, str]]:
+    """Every rule of a sheet that no audit here reads, as ``(context, selector)``.
+
+    The audits read the rules outside any at-rule and those inside ``@media``
+    and ``@supports`` blocks, however nested (:func:`read_sheet`). A rule
+    anywhere else -- inside ``@layer``, ``@container`` or ``@scope``, or a
+    style rule nested in another (``.card { .x { } }``) -- would paint the
+    page unmeasured, so a guard over every sheet asks for this list to be
+    empty. A keyframe's stops name no element, and an at-rule holding only
+    declarations (``@font-face``) paints none, so neither is listed.
+
+    Args:
+        css: A stylesheet.
+
+    Returns:
+        The context :func:`common.stylesheets.rules_in_context` gives each
+        such rule, and its selector, in sheet order.
+    """
+    read = read_sheet(css).read
+    return [
+        (context, selector)
+        for context, selector, _body in rules_in_context(css)
+        if (context, selector) not in read
+        and not selector.startswith("@")
+        and not _KEYFRAMES_AT_RULE.search(context)
+    ]
 
 
 def audit_theme(
@@ -1408,16 +1535,16 @@ def audit_modified_descendants(
     )
     descendants_of: dict[str, list[str]] = {}
     for descendant in sorted(named):
-        parts = _compounds(descendant)
+        parts = compounds(descendant)
         for depth in range(1, len(parts)):
             descendants_of.setdefault(" ".join(parts[:depth]), []).append(descendant)
 
     pairings: dict[str, Pairing] = {}
     for modifier, components in _modifiers(painted):
         for component in components:
-            depth = len(_compounds(component))
+            depth = len(compounds(component))
             for descendant in descendants_of.get(component, []):
-                parts = _compounds(descendant)
+                parts = compounds(descendant)
                 reported_as = " ".join([modifier, *parts[depth:]])
                 if reported_as in measured_elsewhere or _exempt(descendant):
                     continue
@@ -1470,13 +1597,17 @@ def _descendant_pairing(
     ``.row.dropped .weight``); else it stands on what the modifier paints.
     """
     stated = _is_layer_rule(descendant)
-    own_ground = painted.own_ground(reported_as)
+    # Read as an element in the modifier's states is: a hovered row's text
+    # takes neither the ink nor the fade of ``.row:not(:hover) .y`` (#430
+    # review).
+    seen = painted.seen_in(reported_as)
+    own_ground = seen.own_ground(reported_as)
     return _pairing(
-        painted,
+        seen,
         theme_name,
         descendant,
-        painted.ink_in_state(descendant) if stated else painted.ink_for(descendant),
-        own_ground or painted.ground_under(descendant, modified_by),
+        seen.ink_in_state(descendant) if stated else seen.ink_for(descendant),
+        own_ground or seen.ground_under(descendant, modified_by),
         paints_ground=own_ground is not None,
         modified_by=modified_by,
         reported_as=reported_as,
@@ -1573,9 +1704,7 @@ def colour_literals(css: str, *, allow_custom_properties: bool) -> list[str]:
         Each offending literal, in source order.
     """
     found = []
-    for block in re.findall(
-        r"\{([^{}]*)\}", re.sub(r"/\*.*?\*/", "", css, flags=re.DOTALL)
-    ):
+    for _context, _selectors, block in rule_blocks(css):
         for match in _CUSTOM_PROPERTY_OR_HEX.finditer(block):
             if match.group(1):
                 if not allow_custom_properties:
@@ -1605,10 +1734,7 @@ def undefined_custom_properties(sheets: dict[str, str]) -> list[str]:
     Returns:
         ``"<sheet>: --name"`` for each undefined use, in sheet then source order.
     """
-    stripped = {
-        name: re.sub(r"/\*.*?\*/", "", css, flags=re.DOTALL)
-        for name, css in sheets.items()
-    }
+    stripped = {name: without_comments(css) for name, css in sheets.items()}
     defined = {
         match.group(1)
         for css in stripped.values()
@@ -1620,24 +1746,6 @@ def undefined_custom_properties(sheets: dict[str, str]) -> list[str]:
         for match in _CUSTOM_PROPERTY_USE.finditer(css)
         if match.group(1) not in defined and not match.group(2)
     ]
-
-
-def stylesheet(name: str) -> str:
-    """Read a sheet from ``static/css`` by file name."""
-    root = Path(__file__).resolve().parent.parent
-    return (root / "static" / "css" / name).read_text()
-
-
-def stylesheet_names() -> list[str]:
-    """Every sheet in ``static/css``, in name order.
-
-    The audit's callers have been naming sheets one at a time, which is how
-    sixteen component sheets went unmeasured while the guard was green
-    (issue #730). A caller that asks for the list gets every sheet the day it
-    is added rather than the day somebody remembers to add it.
-    """
-    root = Path(__file__).resolve().parent.parent
-    return sorted(path.name for path in (root / "static" / "css").glob("*.css"))
 
 
 def custom_properties(css: str) -> dict[str, str]:

@@ -43,6 +43,8 @@ from tarmar_engine.classic.options import CATALOG as CLASSIC_CATALOG
 from tarmar_engine.classic.options import Option as ClassicOption
 from tarmar_engine.spells import Spell
 
+from common.helpers import database_integer
+
 from .magic_rules import loaded_spell
 from .models import Battle, BattleCombatant, BattleEvent
 from .profiles import EVENTS_SO_FAR_KEY
@@ -165,8 +167,11 @@ def _combatant_id(target_id: object) -> int | None:
         return None
     if isinstance(target_id, int):
         return target_id
-    if isinstance(target_id, str) and target_id.isdigit():
-        return int(target_id)
+    if isinstance(target_id, str):
+        try:
+            return database_integer(target_id)
+        except ValueError:
+            return None
     return None
 
 
