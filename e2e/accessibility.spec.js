@@ -134,9 +134,22 @@ test.describe('the adventure dashboard passes axe for the Game Master who can op
             await expect(page.locator('.expedition-person-tables').first()).toBeVisible();
         }
 
+        // The combat panel with a pairing on it, an attacker chosen for
+        // another, and a figure holding a stance.
+        const combat = page.locator('[data-expedition-panel="combat"]');
+        await combat.locator('[data-combat-side="party"] [data-expedition-pick]').first().click();
+        await untilAnswered(page, EXPEDITION_POSTS.pair, () => (
+            combat.locator('[data-combat-side="others"] [data-expedition-pick]').first().click()
+        ));
+        await untilAnswered(page, EXPEDITION_POSTS.stance, () => (
+            combat.locator('[data-combat-side="others"] .expedition-stances button').first().click()
+        ));
+
         for (const viewport of VIEWPORTS) {
             await page.setViewportSize({ width: viewport.width, height: viewport.height });
             await page.goto(dashboard);
+            await page.locator('[data-expedition-panel="combat"] .expedition-exchange details summary').first().click();
+            await page.locator('[data-expedition-panel="combat"] [data-expedition-pick]').last().click();
             // Every control drawn: the row's two disclosures opened, and a
             // monster's.
             for (const summary of await memberRow(page, member).locator('summary').all()) {

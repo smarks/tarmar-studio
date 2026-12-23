@@ -116,6 +116,13 @@
             {% endif %}
         </section>
 
+        <section class="expedition-panel expedition-combat" aria-labelledby="expedition-combat-heading">
+            <h2 id="expedition-combat-heading">{{ combat_words.heading }}</h2>
+            <div data-expedition-panel="combat" data-expedition-error-scope tabindex="-1">
+                {% include "expeditions/_combat_panel.html" %}
+            </div>
+        </section>
+
         {# In the page in the order the panels are laid out, so the keyboard and a screen reader meet them as the eye does. #}
         <section class="expedition-panel expedition-log-panel" aria-labelledby="expedition-log-heading">
             <h2 id="expedition-log-heading">{{ words.log_heading }}</h2>

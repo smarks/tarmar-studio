@@ -1,0 +1,498 @@
+"""The combat panel on the page and its endpoints (tarmar-studio #427)."""
+
+import re
+
+from django.utils.html import escape
+
+from characters.models import Character
+from common.test_helpers import create_character, main_of
+from expeditions import combat, services
+from expeditions.combat import figure_ref, member_ref, read_exchange
+from expeditions.combat_views import ARRANGED_PANELS, HAPPENED_PANELS
+from expeditions.models import (
+    ARC_FRONT,
+    ARC_REAR,
+    ARCS,
+    KIND_STANCE,
+    KIND_TURN,
+    MAX_RANGE_HEXES,
+    Pairing,
+    Seat,
+)
+from expeditions.seating import DEFENDING, DODGING, PRONE
+from expeditions.views import CARD_CHANGE_PANELS, PANEL_COMBAT, PANEL_LOG
+from expeditions.wording import words
+from parties.models import PartyMembership
+
+from .test_combat import TableTestCase
+from .test_encounter_views import found
+from .test_refine import form_fields
+
+
+class CombatPanelTestCase(TableTestCase):
+    def setUp(self):
+        super().setUp()
+        self.login_as(self.game_master)
+        self.kael_ref = member_ref(self.kael.pk)
+        self.wolf_ref = figure_ref(self.wolf.pk)
+
+    def content(self) -> str:
+        return main_of(self.client.get(self.url("dashboard")).content.decode())
+
+    def panel(self, content: str | None = None) -> str:
+        return found(
+            r'<div data-expedition-panel="combat".*?(?=<section class="expedition-panel expedition-log-panel")',
+            content if content is not None else self.content(),
+        )
+
+    def pair(self, attacker: str | None = None, target: str | None = None):
+        return self.post_json(
+            self.url("pair"),
+            {
+                "attacker": attacker or self.kael_ref,
+                "target": target or self.wolf_ref,
+            },
+        )
+
+    def row(self, pairing: Pairing, panel: str) -> str:
+        return found(
+            rf'<li class="expedition-exchange" data-pairing-id="{pairing.pk}".*?</li>\s*(?=<li class="expedition-exchange"|</ul>)',
+            panel,
+        )
+
+
+class ThePanelTest(CombatPanelTestCase):
+    def test_every_fighter_has_a_card_whose_name_is_a_button(self):
+        panel = self.panel()
+        for ref, name in (
+            (self.kael_ref, "Kael"),
+            (member_ref(self.mira.pk), "Mira"),
+            (self.wolf_ref, self.wolf.display_name),
+        ):
+            with self.subTest(fighter=name):
+                button = found(
+                    rf'<button[^>]*data-expedition-pick="{ref}"[^>]*>', panel
+                )
+                self.assertIn(f'data-fighter-name="{escape(name)}"', button)
+                self.assertIn('aria-pressed="false"', button)
+                self.assertIn(
+                    f'<li class="expedition-fighter" data-fighter="{ref}">', panel
+                )
+        said = words().combat_panel
+        self.assertIn(escape(said.none), panel)
+        self.assertIn(escape(said.turn.format(turn=0)), panel)
+        self.assertIn(escape(said.no_dice_note), panel)
+        self.assertIn(f'action="{self.url("pair")}"', panel)
+        self.assertIn(f'action="{self.url("next_turn")}"', panel)
+
+    def test_a_card_shows_the_fighter_as_the_engine_would_seat_them(self):
+        Character.objects.filter(pk=self.kael.pk).update(fatigue_damage=3)
+        card = found(
+            rf'<li class="expedition-fighter" data-fighter="{self.kael_ref}">.*?</li>',
+            self.panel(),
+        )
+        party = words().party_panel
+        self.assertIn(
+            escape(
+                party.pool_reading.format(
+                    pool=party.fatigue, current=self.fatigue - 3, maximum=self.fatigue
+                )
+            ),
+            card,
+        )
+        self.assertIn(escape(party.in_hand.format(weapon="Broadsword")), card)
+        # A button for each stance, each saying which and that a press takes it.
+        for stance in (DEFENDING, DODGING, PRONE):
+            with self.subTest(stance=stance):
+                self.assertIn(f'name="stance" value="{stance}"', card)
+        self.assertEqual(card.count('name="taken" value="1"'), 3)
+        self.assertEqual(card.count(f'action="{self.url("stance")}"'), 3)
+
+    def test_a_fighter_who_cannot_be_seated_is_a_name_and_no_button(self):
+        unfinished = create_character(self.player, name="Half Made", fatigue_roll=None)
+        PartyMembership.objects.create(party=self.party, character=unfinished)
+        ref = member_ref(unfinished.pk)
+        panel = self.panel()
+        card = found(
+            rf'<li class="expedition-fighter[^"]*" data-fighter="{ref}">.*?</li>', panel
+        )
+        self.assertNotIn("data-expedition-pick", card)
+        self.assertNotIn("<form", card)
+        self.assertIn(
+            escape(words().refusals.not_seated.format(name="Half Made")), card
+        )
+
+    def test_one_out_of_the_fight_is_said_to_be_and_takes_no_stance(self):
+        Character.objects.filter(pk=self.kael.pk).update(fatigue_damage=self.fatigue)
+        card = found(
+            rf'<li class="expedition-fighter" data-fighter="{self.kael_ref}">.*?</li>',
+            self.panel(),
+        )
+        self.assertIn(escape(words().combat_panel.unconscious), card)
+        self.assertNotIn(self.url("stance"), card)
+        # They may still be set against, or pointed at: the row says how it is.
+        self.assertIn("data-expedition-pick", card)
+
+    def test_a_pairing_s_row_is_what_the_server_reads_for_it(self):
+        pairing = self.kael_at_the_wolf(arc=ARC_REAR, modifier=2)
+        exchange = read_exchange(pairing)
+        row = self.row(pairing, self.panel())
+        self.assertIn(f'data-attacker="{self.kael_ref}"', row)
+        self.assertIn(f'data-target="{self.wolf_ref}"', row)
+        line = found(r'<p class="expedition-exchange-line"[^>]*>.*?</p>', row)
+        self.assertIn(f'data-face="{exchange.face}"', line)
+        self.assertIn(f'data-target-number="{exchange.target_number}"', line)
+        self.assertIn(f'data-bonus="{exchange.bonus}"', line)
+        self.assertIn(escape(exchange.line), line)
+        self.assertIn(
+            escape(
+                words().combat_panel.pair_title.format(
+                    attacker="Kael", target=self.wolf.display_name
+                )
+            ),
+            row,
+        )
+        # Its facts as stated, each box held to what a pairing may have.
+        facts = found(
+            rf'<form[^>]*action="{re.escape(self.url("pairing_facts", pairing.pk))}".*?</form>',
+            row,
+        )
+        self.assertEqual(
+            form_fields(facts), {"arc": ARC_REAR, "range": "", "modifier": "2"}
+        )
+        self.assertEqual(re.findall(r'<option value="([^"]*)"', facts), list(ARCS))
+        self.assertIn(f'max="{MAX_RANGE_HEXES}"', facts)
+        self.assertIn(f'max="{combat.MAX_SITUATIONAL}"', facts)
+        self.assertIn(f'min="-{combat.MAX_SITUATIONAL}"', facts)
+        self.assertIn(f'action="{self.url("unpair", pairing.pk)}"', row)
+        # Every option of the engine's menu, each marked one way or the other.
+        self.assertEqual(row.count("data-option="), len(exchange.options))
+        self.assertIn('data-option-where="dashboard"', row)
+        self.assertIn('data-option-where="table"', row)
+
+    def test_a_row_with_no_number_says_why_and_carries_none(self):
+        pairing = self.kael_at_the_wolf(range_hexes=6)
+        row = self.row(pairing, self.panel())
+        self.assertNotIn("expedition-exchange-line", row)
+        self.assertIn(escape(read_exchange(pairing).why_not), row)
+        self.assertEqual(
+            form_fields(found(r'<form[^>]*/facts/".*?</form>', row))["range"],
+            "6",
+        )
+
+    def test_an_ended_expedition_shows_the_table_and_no_control(self):
+        pairing = self.kael_at_the_wolf()
+        services.end_expedition(self.expedition.pk, self.game_master)
+        panel = self.panel()
+        self.assertIn(escape(read_exchange(pairing).line), panel)
+        self.assertIn(escape(words().combat_panel.ended), panel)
+        # (The one button left is the panel's own "put this refusal away".)
+        for gone in ("<form", "data-expedition-pick", 'type="submit"'):
+            with self.subTest(gone=gone):
+                self.assertNotIn(gone, panel)
+
+    def test_no_box_of_the_panel_is_refilled_by_the_browser(self):
+        self.kael_at_the_wolf()
+        panel = self.panel()
+        boxes = re.findall(r'<input type="number"[^>]*>|<select[^>]*>', panel)
+        self.assertEqual(len(boxes), 3)
+        for box in boxes:
+            with self.subTest(box=box):
+                self.assertIn('autocomplete="off"', box)
+
+
+class ArrangingEndpointsTest(CombatPanelTestCase):
+    def test_a_pairing_answers_with_the_panel_alone_and_says_who_against_whom(self):
+        kinds_before = self.kinds()
+        response = self.pair()
+        self.assertEqual(response.status_code, 200)
+        answer = response.json()
+        pairing = Pairing.objects.get()
+        self.assertEqual(tuple(answer["panels"]), ARRANGED_PANELS)
+        self.assertEqual(
+            answer["said"],
+            words().combat_panel.pair_title.format(
+                attacker="Kael", target=self.wolf.display_name
+            ),
+        )
+        self.assertIn(f'data-pairing-id="{pairing.pk}"', answer["panels"][PANEL_COMBAT])
+        self.assertEqual(self.kinds(), kinds_before)
+
+    def test_the_panel_in_an_answer_is_the_panel_the_page_draws(self):
+        answer = self.pair().json()
+
+        def lines(markup):
+            return [line.strip() for line in markup.splitlines() if line.strip()]
+
+        page = lines(self.client.get(self.url("dashboard")).content.decode())
+        drawn = lines(answer["panels"][PANEL_COMBAT])
+        self.assertTrue(drawn)
+        self.assertTrue(all(line in page for line in drawn))
+
+    def test_a_refusal_is_400_in_the_configured_words_and_pairs_no_one(self):
+        self.pair()
+        refusals = words().refusals
+        for attacker, target, refusal in (
+            (
+                self.kael_ref,
+                self.wolf_ref,
+                refusals.paired_already.format(
+                    attacker="Kael", target=self.wolf.display_name
+                ),
+            ),
+            (self.kael_ref, self.kael_ref, refusals.paired_with_themself),
+            (self.kael_ref, "figure-999999", refusals.unknown_fighter),
+            ("nobody", self.wolf_ref, refusals.unknown_fighter),
+        ):
+            with self.subTest(target=target):
+                response = self.pair(attacker, target)
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json()["error"], refusal)
+        missing = self.post_json(self.url("pair"), {})
+        self.assertEqual(missing.status_code, 400)
+        self.assertEqual(missing.json()["error"], refusals.unknown_fighter)
+        self.assertEqual(Pairing.objects.count(), 1)
+
+    def test_the_facts_as_drawn_sent_back_change_nothing_and_new_ones_move_the_line(
+        self,
+    ):
+        pairing = self.kael_at_the_wolf()
+        before = read_exchange(pairing)
+        facts = found(
+            rf'<form[^>]*action="{re.escape(self.url("pairing_facts", pairing.pk))}".*?</form>',
+            self.panel(),
+        )
+        same = self.post_json(self.url("pairing_facts", pairing.pk), form_fields(facts))
+        self.assertEqual(same.status_code, 200)
+        self.assertEqual(same.json()["said"], before.line)
+        self.assertEqual(read_exchange(self.fresh(pairing)).bonus, before.bonus)
+
+        response = self.post_json(
+            self.url("pairing_facts", pairing.pk),
+            {"arc": ARC_REAR, "range": "", "modifier": "1"},
+        )
+        self.assertEqual(response.status_code, 200)
+        answer = response.json()
+        after = read_exchange(self.fresh(pairing))
+        self.assertNotEqual(after.bonus, before.bonus)
+        self.assertEqual(tuple(answer["panels"]), ARRANGED_PANELS)
+        self.assertEqual(answer["said"], after.line)
+        self.assertIn(f'data-bonus="{after.bonus}"', answer["panels"][PANEL_COMBAT])
+
+    def test_a_fact_a_pairing_may_not_have_is_refused_in_words(self):
+        pairing = self.kael_at_the_wolf()
+        refusals = words().refusals
+        for body, refusal in (
+            ({"arc": "above", "range": "", "modifier": "0"}, refusals.unknown_arc),
+            ({"range": "", "modifier": "0"}, refusals.unknown_arc),
+            (
+                {"arc": ARC_FRONT, "range": "0", "modifier": "0"},
+                refusals.range_out_of_range.format(maximum=MAX_RANGE_HEXES),
+            ),
+            (
+                {"arc": ARC_FRONT, "range": "", "modifier": "99"},
+                refusals.modifier_out_of_range.format(maximum=combat.MAX_SITUATIONAL),
+            ),
+        ):
+            with self.subTest(body=body):
+                response = self.post_json(self.url("pairing_facts", pairing.pk), body)
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json()["error"], refusal)
+        self.assertEqual(self.fresh(pairing).arc, ARC_FRONT)
+
+    def test_a_pairing_is_parted_and_one_that_is_not_here_is_a_404(self):
+        pairing = self.kael_at_the_wolf()
+        other = services.create_expedition(self.game_master, "Elsewhere", self.party)
+        (theirs,) = self.stand(expedition=other)
+        elsewhere = combat.pair(
+            other.pk, self.game_master, self.kael_ref, figure_ref(theirs.pk)
+        )
+        for name in ("unpair", "pairing_facts"):
+            for pairing_id in (elsewhere.pk, 999_999, 10**30):
+                with self.subTest(address=name, pairing=pairing_id):
+                    response = self.post_json(
+                        self.url(name, pairing_id),
+                        {"arc": ARC_REAR, "range": "", "modifier": "0"},
+                    )
+                    self.assertEqual(response.status_code, 404)
+                    self.assertEqual(
+                        response.json()["error"], words().refusals.not_found
+                    )
+        self.assertEqual(Pairing.objects.get(pk=elsewhere.pk).arc, ARC_FRONT)
+
+        response = self.post_json(self.url("unpair", pairing.pk), {})
+        self.assertEqual(response.status_code, 200)
+        answer = response.json()
+        self.assertEqual(tuple(answer["panels"]), ARRANGED_PANELS)
+        self.assertEqual(answer["said"], "")
+        self.assertFalse(Pairing.objects.filter(pk=pairing.pk).exists())
+        self.assertNotIn("expedition-exchange-line", answer["panels"][PANEL_COMBAT])
+
+    def test_a_body_that_is_not_json_is_refused(self):
+        pairing = self.kael_at_the_wolf()
+        for url in (
+            self.url("pair"),
+            self.url("pairing_facts", pairing.pk),
+            self.url("stance"),
+        ):
+            with self.subTest(url=url):
+                response = self.client.post(
+                    url, "attacker=x", content_type="application/json"
+                )
+                self.assertEqual(response.status_code, 400)
+        self.assertEqual(Pairing.objects.count(), 1)
+
+    def test_an_ended_expedition_s_table_is_changed_no_more(self):
+        pairing = self.kael_at_the_wolf()
+        services.end_expedition(self.expedition.pk, self.game_master)
+        for url, body in (
+            (self.url("pair"), {"attacker": self.wolf_ref, "target": self.kael_ref}),
+            (
+                self.url("pairing_facts", pairing.pk),
+                {"arc": ARC_REAR, "range": "", "modifier": "0"},
+            ),
+            (self.url("unpair", pairing.pk), {}),
+            (
+                self.url("stance"),
+                {"fighter": self.kael_ref, "stance": DEFENDING, "taken": "1"},
+            ),
+            (self.url("next_turn"), {}),
+        ):
+            with self.subTest(url=url):
+                response = self.post_json(url, body)
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json()["error"], words().refusals.ended)
+        self.assertEqual(Pairing.objects.count(), 1)
+        self.assertEqual(Seat.objects.exclude(table_state={}).count(), 0)
+
+
+class StanceAndTurnEndpointsTest(CombatPanelTestCase):
+    def stance(self, stance: str, taken: object = "1", fighter: str | None = None):
+        return self.post_json(
+            self.url("stance"),
+            {"fighter": fighter or self.wolf_ref, "stance": stance, "taken": taken},
+        )
+
+    def test_a_stance_answers_with_the_panel_and_the_line_it_wrote(self):
+        response = self.stance(DEFENDING)
+        self.assertEqual(response.status_code, 200)
+        answer = response.json()
+        line = self.expedition.events.get(kind=KIND_STANCE)
+        self.assertEqual(tuple(answer["panels"]), HAPPENED_PANELS)
+        self.assertEqual(answer["said"], line.message)
+        self.assertIn(escape(line.message), answer["panels"][PANEL_LOG])
+        card = found(
+            rf'<li class="expedition-fighter" data-fighter="{self.wolf_ref}">.*?</li>',
+            answer["panels"][PANEL_COMBAT],
+        )
+        said = words().combat_panel
+        self.assertIn(
+            f'<span class="expedition-chip">{escape(said.defending)}</span>', card
+        )
+        # The form as now drawn lets the stance go: the same button, pressed
+        # again, sends that.
+        self.assertIn(escape(said.stop_defending_button), card)
+        form = found(
+            rf'<form[^>]*>\s*<input type="hidden" name="fighter"[^>]*><input type="hidden" name="stance" value="{DEFENDING}">.*?</form>',
+            card,
+        )
+        self.assertEqual(form_fields(form)["taken"], "0")
+        self.post_json(self.url("stance"), form_fields(form))
+        self.assertEqual(Seat.objects.get(figure=self.wolf).table_state, {})
+
+    def test_anything_but_the_form_s_own_yes_lets_a_stance_go(self):
+        for taken in ("0", "", None, 1, True, "yes"):
+            self.stance(PRONE)
+            with self.subTest(taken=taken):
+                self.assertEqual(self.stance(PRONE, taken).status_code, 200)
+                self.assertEqual(Seat.objects.get(figure=self.wolf).table_state, {})
+
+    def test_a_stance_refused_is_said_in_words(self):
+        refusals = words().refusals
+        for body, refusal in (
+            (
+                {"fighter": self.wolf_ref, "stance": "flying", "taken": "1"},
+                refusals.unknown_stance,
+            ),
+            (
+                {"fighter": "nobody", "stance": DEFENDING, "taken": "1"},
+                refusals.unknown_fighter,
+            ),
+            ({}, refusals.unknown_fighter),
+        ):
+            with self.subTest(body=body):
+                response = self.post_json(self.url("stance"), body)
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json()["error"], refusal)
+
+    def test_the_next_turn_answers_with_the_panel_and_the_line(self):
+        self.stance(DEFENDING)
+        response = self.post_json(self.url("next_turn"), {})
+        self.assertEqual(response.status_code, 200)
+        answer = response.json()
+        line = self.expedition.events.get(kind=KIND_TURN)
+        self.assertEqual(tuple(answer["panels"]), HAPPENED_PANELS)
+        self.assertEqual(answer["said"], line.message)
+        panel = answer["panels"][PANEL_COMBAT]
+        self.assertIn('data-turn="1"', panel)
+        self.assertNotIn("expedition-chip", panel)
+
+
+class TheTableFollowsTheRecordsTest(CombatPanelTestCase):
+    def test_a_wound_set_on_a_member_s_card_is_on_the_combat_panel_in_the_same_answer(
+        self,
+    ):
+        """The panel's cards and lines are read from the records, so every
+        change to a fighter draws it again: left alone it would say what was
+        true a moment ago."""
+        pairing = self.kael_at_the_wolf()
+        before = read_exchange(pairing)
+        response = self.post_json(
+            self.url("member_pools", self.kael.pk), {"fatigue": "1"}
+        )
+        self.assertEqual(response.status_code, 200)
+        answer = response.json()
+        self.assertEqual(tuple(answer["panels"]), CARD_CHANGE_PANELS)
+        after = read_exchange(self.fresh(pairing))
+        self.assertNotEqual(after.bonus, before.bonus)
+        row = self.row(pairing, answer["panels"][PANEL_COMBAT])
+        self.assertIn(f'data-bonus="{after.bonus}"', row)
+        party = words().party_panel
+        self.assertIn(
+            escape(
+                party.pool_reading.format(
+                    pool=party.fatigue, current=1, maximum=self.fatigue
+                )
+            ),
+            answer["panels"][PANEL_COMBAT],
+        )
+
+    def test_a_monster_s_card_and_the_roster_and_the_encounters_take_it_with_them(self):
+        self.kael_at_the_wolf()
+        cases = (
+            (self.url("figure_pools", self.wolf.pk), {"fatigue": "2"}),
+            (self.url("figure_vary", self.wolf.pk), {}),
+            (self.url("beasts_add"), {"beast": self.wolf.species, "count": 1}),
+            (self.url("party_remove", self.mira.pk), {}),
+            (self.url("figure_remove", self.wolf.pk), {}),
+        )
+        for url, body in cases:
+            with self.subTest(url=url):
+                response = self.post_json(url, body)
+                self.assertEqual(response.status_code, 200)
+                self.assertIn(PANEL_COMBAT, response.json()["panels"])
+        # The wolf removed, its pairing is gone from the panel drawn with it.
+        self.assertNotIn("data-pairing-id", response.json()["panels"][PANEL_COMBAT])
+
+    def test_a_change_that_touches_no_fighter_leaves_the_panel_alone(self):
+        for url, body in (
+            (self.url("days"), {"step": 1}),
+            (
+                self.url("update_field"),
+                {"field": "notes", "value": "a note", "was": ""},
+            ),
+        ):
+            with self.subTest(url=url):
+                response = self.post_json(url, body)
+                self.assertEqual(response.status_code, 200)
+                self.assertNotIn(PANEL_COMBAT, response.json().get("panels", {}))

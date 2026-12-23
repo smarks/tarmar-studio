@@ -43,6 +43,15 @@
  *
  * - The form marked `data-expedition-choose-party` asks first, naming the
  *   party chosen in its list, and is sent as an ordinary form on a yes.
+ * - On the combat panel a fighter's name is a button (`data-expedition-pick`).
+ *   One press chooses an attacker; a second, on another fighter, sets the
+ *   first against them, and on the same one lets go, as Escape does. With a
+ *   mouse or a pen the same pairing is made by dragging from one fighter to
+ *   another. Either way the hidden form `#expedition-pair-form` is what is
+ *   sent, like any other action. An arrow is drawn from each attacker's card
+ *   to its target's, from the list of pairings the server drew under the
+ *   cards (`.expedition-exchange`): the arrows show nothing that list does
+ *   not say, and are not drawn where the stylesheet hides them (a phone).
  *
  * postJson, uiConfirm, filledWords and elementByFocusKey come from api.js, which base.html
  * loads in <head>; under Jest it is required here so the globals exist.
@@ -328,6 +337,8 @@ if (typeof module !== 'undefined' && module.exports) {
       if (control && !control.disabled && !(sent && sent.contains(control))) control.value = value;
     });
     restoreFocus(page, before);
+    markPicked(page);
+    drawArrows(page);
     say(page, answer.said);
   }
 
@@ -498,7 +509,13 @@ if (typeof module !== 'undefined' && module.exports) {
   /** The open drawer's keys, heard wherever the focus is. */
   function onDocumentKeydown(event) {
     const panel = drawer();
-    if (!panel || panel.hidden) return;
+    if (!panel || panel.hidden) {
+      // With no drawer open, Escape lets go of an attacker chosen and not
+      // yet set against anyone.
+      const page = dashboard();
+      if (event.key === 'Escape' && picked !== null && page) release(page);
+      return;
+    }
     if (event.key === 'Escape') {
       closeSheet();
     } else if (event.key === 'Tab' && drawerCovers) {
@@ -585,10 +602,221 @@ if (typeof module !== 'undefined' && module.exports) {
     return true;
   }
 
+  // --- The combat panel: who is set against whom ---------------------------
+
+  const PICK = '[data-expedition-pick]';
+  const COMBAT = '[data-expedition-combat]';
+  const FIGHTER = '[data-fighter]';
+  const PAIR_FORM_ID = 'expedition-pair-form';
+  const EXCHANGE = '.expedition-exchange[data-attacker][data-target]';
+  const ARROWS = '[data-expedition-arrows]';
+  const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+  /** How far a press must travel before it is a drag and not a press. */
+  const DRAG_THRESHOLD = 8;
+  /** How far an arrow sits to the right of the straight line between two
+   *  cards, so the arrow back the other way does not lie on top of it. */
+  const ARROW_OFFSET = 6;
+  /** How long and how wide an arrow's head is. */
+  const ARROW_HEAD = { length: 10, width: 8 };
+
+  /** The attacker chosen and not yet set against anyone, by reference. */
+  let picked = null;
+  /** Where a press on a fighter's name began, while it is held. */
+  let dragFrom = null;
+
+  /**
+   * Show which fighter is the attacker chosen: its button pressed, every
+   * other not.
+   * @param {HTMLElement} page - The dashboard.
+   */
+  function markPicked(page) {
+    page.querySelectorAll(PICK).forEach((button) => {
+      button.setAttribute('aria-pressed', String(button.dataset.expeditionPick === picked));
+    });
+  }
+
+  /** Let go of the attacker chosen. */
+  function release(page) {
+    picked = null;
+    markPicked(page);
+  }
+
+  /**
+   * Set one fighter against another: fill the panel's hidden form and send
+   * it as any action is sent.
+   * @param {string} attacker - The attacker's reference.
+   * @param {string} target - The target's.
+   * @returns {Promise<boolean>} Whether the pairing was made.
+   */
+  function pair(attacker, target) {
+    const form = root.document.getElementById(PAIR_FORM_ID);
+    if (!form) return Promise.resolve(false);
+    form.elements.attacker.value = attacker;
+    form.elements.target.value = target;
+    return submitAction(form);
+  }
+
+  /**
+   * A press on a fighter's name: the first chooses an attacker, a second on
+   * another fighter sets the first against them, and a second on the same
+   * one lets go.
+   * @param {HTMLElement} page - The dashboard.
+   * @param {HTMLElement} button - The fighter's button.
+   * @returns {Promise<boolean>} Whether a pairing was made.
+   */
+  function pick(page, button) {
+    const ref = button.dataset.expeditionPick;
+    if (picked === null) {
+      picked = ref;
+      markPicked(page);
+      const combat = button.closest(COMBAT);
+      say(page, filledWords(combat ? combat.dataset.pickedWords : '', { name: button.dataset.fighterName }));
+      return Promise.resolve(false);
+    }
+    if (picked === ref) {
+      release(page);
+      return Promise.resolve(false);
+    }
+    const attacker = picked;
+    release(page);
+    return pair(attacker, ref);
+  }
+
+  /**
+   * The end of a drag begun on a fighter's name: dropped on another
+   * fighter's card, it sets the first against them. A press that hardly
+   * moved is left to be the click it is.
+   * @param {HTMLElement} page - The dashboard.
+   * @param {{clientX: number, clientY: number}} event - Where it ended.
+   * @returns {Promise<boolean>} Whether a pairing was made.
+   */
+  function endDrag(page, event) {
+    const from = dragFrom;
+    dragFrom = null;
+    if (!from) return Promise.resolve(false);
+    if (Math.hypot(event.clientX - from.x, event.clientY - from.y) < DRAG_THRESHOLD) {
+      return Promise.resolve(false);
+    }
+    const under = root.document.elementFromPoint(event.clientX, event.clientY);
+    const card = under ? under.closest(FIGHTER) : null;
+    const target = card ? card.querySelector(PICK) : null;
+    if (!target || target.dataset.expeditionPick === from.ref) return Promise.resolve(false);
+    release(page);
+    return pair(from.ref, target.dataset.expeditionPick);
+  }
+
+  /**
+   * Where a line from a box's centre towards a point leaves the box.
+   * @param {{left: number, top: number, width: number, height: number}} box
+   * @param {{x: number, y: number}} towards
+   * @returns {{x: number, y: number}}
+   */
+  function edgePoint(box, towards) {
+    const centre = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    const across = towards.x - centre.x;
+    const down = towards.y - centre.y;
+    if (across === 0 && down === 0) return centre;
+    const scale = Math.min(
+      across === 0 ? Infinity : (box.width / 2) / Math.abs(across),
+      down === 0 ? Infinity : (box.height / 2) / Math.abs(down),
+    );
+    return { x: centre.x + across * scale, y: centre.y + down * scale };
+  }
+
+  /**
+   * The arrow from one card to another: from the edge of the first to the
+   * edge of the second along the line between their centres, moved `offset`
+   * to the right of that line as the arrow flies.
+   * @param {{left: number, top: number, width: number, height: number}} from
+   * @param {{left: number, top: number, width: number, height: number}} to
+   * @param {number} [offset]
+   * @returns {{x1: number, y1: number, x2: number, y2: number}}
+   */
+  function arrowGeometry(from, to, offset = 0) {
+    const start = edgePoint(from, { x: to.left + to.width / 2, y: to.top + to.height / 2 });
+    const end = edgePoint(to, { x: from.left + from.width / 2, y: from.top + from.height / 2 });
+    const length = Math.hypot(end.x - start.x, end.y - start.y) || 1;
+    // A quarter turn clockwise from the arrow's own direction, on a screen
+    // whose y grows downwards.
+    const right = { x: -(end.y - start.y) / length, y: (end.x - start.x) / length };
+    return {
+      x1: start.x + right.x * offset,
+      y1: start.y + right.y * offset,
+      x2: end.x + right.x * offset,
+      y2: end.y + right.y * offset,
+    };
+  }
+
+  /**
+   * The three corners of an arrow's head, its point at the arrow's end.
+   * @param {{x1: number, y1: number, x2: number, y2: number}} arrow
+   * @returns {string} An SVG path.
+   */
+  function arrowHeadPath(arrow) {
+    const length = Math.hypot(arrow.x2 - arrow.x1, arrow.y2 - arrow.y1) || 1;
+    const along = { x: (arrow.x2 - arrow.x1) / length, y: (arrow.y2 - arrow.y1) / length };
+    const back = { x: arrow.x2 - along.x * ARROW_HEAD.length, y: arrow.y2 - along.y * ARROW_HEAD.length };
+    const half = ARROW_HEAD.width / 2;
+    const one = { x: back.x - along.y * half, y: back.y + along.x * half };
+    const other = { x: back.x + along.y * half, y: back.y - along.x * half };
+    return `M ${arrow.x2} ${arrow.y2} L ${one.x} ${one.y} L ${other.x} ${other.y} Z`;
+  }
+
+  /**
+   * Draw an arrow for each pairing the server listed, from the attacker's
+   * card to the target's. Nothing is drawn where the stylesheet hides the
+   * arrows, or for a pairing one of whose cards is not on the panel.
+   * @param {HTMLElement} page - The dashboard.
+   */
+  function drawArrows(page) {
+    const combat = page.querySelector(COMBAT);
+    const drawing = combat ? combat.querySelector(ARROWS) : null;
+    if (!drawing) return;
+    while (drawing.firstChild) drawing.removeChild(drawing.firstChild);
+    if (root.getComputedStyle(drawing).display === 'none') return;
+    const frame = combat.getBoundingClientRect();
+    const within = (element) => {
+      const box = element.getBoundingClientRect();
+      return { left: box.left - frame.left, top: box.top - frame.top, width: box.width, height: box.height };
+    };
+    page.querySelectorAll(EXCHANGE).forEach((exchange) => {
+      const from = combat.querySelector(`[data-fighter="${exchange.dataset.attacker}"]`);
+      const to = combat.querySelector(`[data-fighter="${exchange.dataset.target}"]`);
+      if (!from || !to) return;
+      const arrow = arrowGeometry(within(from), within(to), ARROW_OFFSET);
+      const line = root.document.createElementNS(SVG_NAMESPACE, 'line');
+      ['x1', 'y1', 'x2', 'y2'].forEach((name) => line.setAttribute(name, String(arrow[name])));
+      line.setAttribute('data-arrow', exchange.dataset.pairingId || '');
+      const head = root.document.createElementNS(SVG_NAMESPACE, 'path');
+      head.setAttribute('d', arrowHeadPath(arrow));
+      drawing.appendChild(line);
+      drawing.appendChild(head);
+    });
+  }
+
+  /** The combat panel's own listeners: the drag, and what moves the cards. */
+  function initCombat(page) {
+    page.addEventListener('pointerdown', (event) => {
+      const target = event.target instanceof root.Element ? event.target : null;
+      const button = target ? target.closest(PICK) : null;
+      // A touch drag scrolls the page; a mouse's or a pen's sets a pairing.
+      dragFrom = button && event.pointerType !== 'touch'
+        ? { ref: button.dataset.expeditionPick, x: event.clientX, y: event.clientY }
+        : null;
+    });
+    page.addEventListener('pointerup', (event) => { endDrag(page, event); });
+    page.addEventListener('pointercancel', () => { dragFrom = null; });
+    // A disclosure opened or shut moves the cards under it.
+    page.addEventListener('toggle', () => drawArrows(page), true);
+    root.addEventListener('resize', () => drawArrows(page));
+    drawArrows(page);
+  }
+
   function init() {
     const page = dashboard();
     if (!page) return;
     initFields(page);
+    initCombat(page);
     page.addEventListener('submit', (event) => {
       const submitted = event.target instanceof root.HTMLFormElement ? event.target : null;
       if (submitted && submitted.matches(CHOOSE_PARTY)) {
@@ -615,6 +843,11 @@ if (typeof module !== 'undefined' && module.exports) {
         dismissError(dismiss);
         return;
       }
+      const fighter = target.closest(PICK);
+      if (fighter) {
+        pick(page, fighter);
+        return;
+      }
       if (target.closest(DRAWER_CLOSE)) closeSheet();
     });
     root.document.addEventListener('keydown', onDocumentKeydown);
@@ -623,6 +856,7 @@ if (typeof module !== 'undefined' && module.exports) {
   const api = {
     init, submitAction, chooseParty, paint, paintPanels, openSheet, closeSheet, bodyOf, showError,
     dismissError, onDocumentKeydown, onFieldSaved, fieldBody, paintName,
+    pick, pair, endDrag, drawArrows, arrowGeometry, arrowHeadPath, edgePoint,
   };
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api;

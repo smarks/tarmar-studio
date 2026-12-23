@@ -641,7 +641,18 @@ class CombatTableTest(TableTestCase):
         kael = read.party[0]
         assert kael.figure is not None
         self.assertEqual(kael.figure.weapon.name, "Broadsword")
-        self.assertTrue(kael.can_fight)
+        said = words().combat_panel
+        self.assertEqual(
+            [
+                (control.stance, control.takes, control.label)
+                for control in kael.controls
+            ],
+            [
+                (DEFENDING, True, said.defend_button),
+                (DODGING, True, said.dodge_button),
+                (PRONE, True, said.down_button),
+            ],
+        )
 
 
 class ArrangingTheTableTest(TableTestCase):
@@ -913,8 +924,13 @@ class StanceAndTurnTest(TableTestCase):
             said.log.stance.format(name="Kael", stance=said.combat_panel.log_defending),
         )
         card = combat_table(self.expedition).party[0]
-        self.assertTrue(card.defending)
         self.assertEqual(card.chips, (said.combat_panel.defending,))
+        # The button that took the stance now lets it go.
+        defend = card.controls[0]
+        self.assertEqual(
+            (defend.stance, defend.takes, defend.label),
+            (DEFENDING, False, said.combat_panel.stop_defending_button),
+        )
         let_go = self.stance(kael, DEFENDING, False)
         self.assertEqual(self.state_of(member=self.kael), {})
         self.assertIn(said.combat_panel.log_not_defending, let_go.message)

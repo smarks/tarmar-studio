@@ -1,0 +1,362 @@
+/**
+ * The adventure dashboard's combat panel (tarmar-studio #427), as a Game
+ * Master uses it at the table: set one fighter against another with two
+ * presses, the keyboard or a drag; read what the attacker needs on the d20;
+ * state the arc, the range and his own modifier; have a figure defend; and
+ * begin the next turn.
+ *
+ * Nothing is rolled here and no number is this file's. What the page shows
+ * for a pairing is held to what the server reads from the records for it
+ * (expeditions.combat.read_exchange, asked through a Django shell), which is
+ * the engine's own arithmetic; and a change of the facts is held to the
+ * engine's own difference for it. No row of any canon is written here.
+ *
+ * No control is found by what it says: the dashboard's words are
+ * configuration (config/expeditions.toml).
+ */
+
+const {
+    test, expect, loginAs, TEST_ADMIN, untilAnswered, scrollsSideways, createNamedCharacter,
+} = require('./fixtures');
+const { uniqueName } = require('./unique-name');
+const { readDjangoJson, runDjangoShell } = require('./django');
+const { PHONE_SCREEN, inEitherFont, expectTouchTarget } = require('./phone-layout');
+const {
+    EXPEDITION_POSTS, CONFIRM_YES, startExpedition, addMember, addBeastNamed,
+    deleteExpeditionsNamed,
+} = require('./expedition');
+
+const LOG_ENTRY = '#expedition-log .expedition-log-entry';
+const COMBAT = '[data-expedition-panel="combat"]';
+const EXCHANGE = '.expedition-exchange';
+const LINE = '.expedition-exchange-line';
+const ARROW = '[data-expedition-arrows] line';
+const PICK = '[data-expedition-pick]';
+
+/**
+ * Put a broadsword in a character's hand, so the engine has a blow to offer.
+ * @param {string} characterName - the exact name the spec gave them
+ */
+function armWithASword(characterName) {
+    runDjangoShell(`
+from characters.models import Character
+
+Character.objects.filter(name=${JSON.stringify(characterName)}).update(
+    equipment=[{"item_id": "broadsword", "quantity": 1}]
+)
+`);
+}
+
+/**
+ * What the server reads for each pairing of the expedition a dashboard path
+ * names, and what the engine says each fact is worth.
+ * @param {string} dashboard - the dashboard's path
+ */
+function onTheRecord(dashboard) {
+    const id = Number(dashboard.match(/(\d+)\/$/)[1]);
+    return readDjangoJson(`
+import json
+from tarmar_engine import hexes
+from expeditions.combat import combat_table
+from expeditions.models import Expedition
+
+expedition = Expedition.objects.get(pk=${id})
+table = combat_table(expedition)
+print("COMBAT_RECORD " + json.dumps({
+    "turn": table.turn,
+    "kinds": list(expedition.events.values_list("kind", flat=True)),
+    "exchanges": [
+        {
+            "attacker": exchange.attacker,
+            "target": exchange.target,
+            "arc": exchange.pairing.arc,
+            "range": exchange.pairing.range_hexes,
+            "modifier": exchange.pairing.modifier,
+            "line": exchange.line,
+            "why_not": exchange.why_not,
+            "face": exchange.face,
+            "target_number": exchange.target_number,
+            "bonus": exchange.bonus,
+            "options": [option.letter for option in exchange.options],
+        }
+        for exchange in table.exchanges
+    ],
+    "stances": {seat.pk: seat.table_state for seat in expedition.seats.all()},
+    "side_bonus": hexes.arc_to_hit_bonus("side"),
+    "defend_bonus": hexes.DEFEND_DODGE_TN_BONUS,
+}))
+`, 'COMBAT_RECORD');
+}
+
+/** The numbers a pairing's line carries on the page. */
+async function shown(row) {
+    const line = row.locator(LINE);
+    return {
+        face: Number(await line.getAttribute('data-face')),
+        target_number: Number(await line.getAttribute('data-target-number')),
+        bonus: Number(await line.getAttribute('data-bonus')),
+        line: (await line.textContent()).trim(),
+    };
+}
+
+/** The numbers the server reads for the same pairing. */
+function read(exchange) {
+    return {
+        face: exchange.face, target_number: exchange.target_number, bonus: exchange.bonus, line: exchange.line,
+    };
+}
+
+test.describe('The adventure dashboard: combat, set and read', () => {
+    /** The expeditions each test starts, deleted when the test is over. */
+    let expeditionNames = [];
+
+    function named(prefix) {
+        const name = uniqueName(prefix);
+        expeditionNames.push(name);
+        return name;
+    }
+
+    test.afterEach(() => {
+        expeditionNames.forEach(deleteExpeditionsNamed);
+        expeditionNames = [];
+    });
+
+    /**
+     * An expedition with one armed member and two of a catalog beast.
+     * @returns {Promise<{dashboard: string, member: string}>}
+     */
+    async function aTable(page, prefix) {
+        const member = uniqueName('Swordhand');
+        await loginAs(page, TEST_ADMIN);
+        await createNamedCharacter(page, member);
+        armWithASword(member);
+        const dashboard = await startExpedition(page, named(prefix));
+        await addMember(page, member);
+        const beast = await page.locator('#expedition-beast-names option').first().getAttribute('value');
+        await addBeastNamed(page, beast, 2);
+        return { dashboard, member };
+    }
+
+    const memberButton = (page, member) => page.locator(`${COMBAT} ${PICK}`, { hasText: member });
+    const beastButtons = (page) => page.locator(`${COMBAT} [data-combat-side="others"] ${PICK}`);
+
+    test('fighters are set against each other by two presses and by the keyboard, and each row says what the attacker needs', async ({ page }) => {
+        test.setTimeout(150000);
+        const { dashboard, member } = await aTable(page, 'E2E Combat');
+        const combat = page.locator(COMBAT);
+        await expect(combat.locator(`[data-combat-side="party"] ${PICK}`)).toHaveCount(1);
+        await expect(beastButtons(page)).toHaveCount(2);
+        await expect(combat.locator('#expedition-no-exchanges')).toBeVisible();
+
+        // Two presses: the member, then a beast. The first is shown as chosen.
+        await memberButton(page, member).click();
+        await expect(memberButton(page, member)).toHaveAttribute('aria-pressed', 'true');
+        await untilAnswered(page, EXPEDITION_POSTS.pair, () => beastButtons(page).first().click());
+        const rows = combat.locator(EXCHANGE);
+        await expect(rows).toHaveCount(1);
+        await expect(memberButton(page, member)).toHaveAttribute('aria-pressed', 'false');
+        await expect(page.locator(ARROW)).toHaveCount(1);
+
+        // The line is what the server reads from the records: the engine's.
+        let record = onTheRecord(dashboard);
+        expect(record.exchanges).toHaveLength(1);
+        expect(record.exchanges[0].attacker).toBe(member);
+        expect(record.exchanges[0].face).toBeGreaterThanOrEqual(2);
+        expect(await shown(rows.first())).toEqual(read(record.exchanges[0]));
+        // Arranging the table writes no line in the log.
+        expect(record.kinds).toEqual(['started', 'member_added', 'beasts_added']);
+
+        // The keyboard: the beast, Enter; the member, Enter. Escape lets go.
+        await beastButtons(page).first().focus();
+        await page.keyboard.press('Enter');
+        await expect(beastButtons(page).first()).toHaveAttribute('aria-pressed', 'true');
+        await page.keyboard.press('Escape');
+        await expect(beastButtons(page).first()).toHaveAttribute('aria-pressed', 'false');
+        await page.keyboard.press('Enter');
+        await memberButton(page, member).focus();
+        await untilAnswered(page, EXPEDITION_POSTS.pair, () => page.keyboard.press('Enter'));
+        await expect(rows).toHaveCount(2);
+        await expect(page.locator(ARROW)).toHaveCount(2);
+        await expect(memberButton(page, member)).toBeFocused();
+
+        // The same pair again is refused on the panel, and nothing is added.
+        await memberButton(page, member).click();
+        await untilAnswered(page, EXPEDITION_POSTS.pair, () => beastButtons(page).first().click(), { expectStatus: 400 });
+        await expect(combat.locator('[data-expedition-error]').first()).toBeVisible();
+        await expect(rows).toHaveCount(2);
+        await combat.locator('[data-expedition-error-dismiss]').first().click();
+
+        // Everything the attacker may do is listed, the engine's own menu.
+        const mine = rows.first();
+        await mine.locator('details summary').click();
+        record = onTheRecord(dashboard);
+        await expect(mine.locator('.expedition-options li')).toHaveCount(record.exchanges[0].options.length);
+        expect(record.exchanges[0].options.length).toBeGreaterThan(1);
+
+        // From the side: the bonus is the engine's side bonus better.
+        const before = record.exchanges[0];
+        await mine.locator('select[name="arc"]').selectOption('side');
+        await untilAnswered(page, EXPEDITION_POSTS.pairingFacts, () => (
+            mine.locator('form[action$="/facts/"] button').click()
+        ));
+        record = onTheRecord(dashboard);
+        expect(record.exchanges[0].arc).toBe('side');
+        expect(record.exchanges[0].bonus - before.bonus).toBe(record.side_bonus);
+        expect(await shown(mine)).toEqual(read(record.exchanges[0]));
+
+        // His own modifier is added to the roll, and the face needed moves.
+        await mine.locator('input[name="modifier"]').fill('-3');
+        await untilAnswered(page, EXPEDITION_POSTS.pairingFacts, () => (
+            mine.locator('form[action$="/facts/"] button').click()
+        ));
+        const modified = onTheRecord(dashboard).exchanges[0];
+        expect(modified.bonus - record.exchanges[0].bonus).toBe(-3);
+        expect(modified.face - record.exchanges[0].face).toBe(3);
+        expect(await shown(mine)).toEqual(read(modified));
+
+        // A sword set at a range is no shot: no number, and the row says why.
+        await mine.locator('input[name="range"]').fill('6');
+        await untilAnswered(page, EXPEDITION_POSTS.pairingFacts, () => (
+            mine.locator('form[action$="/facts/"] button').click()
+        ));
+        await expect(mine.locator(LINE)).toHaveCount(0);
+        await expect(mine.locator('.expedition-exchange-none')).toHaveText(onTheRecord(dashboard).exchanges[0].why_not);
+        await mine.locator('input[name="range"]').fill('');
+        await untilAnswered(page, EXPEDITION_POSTS.pairingFacts, () => (
+            mine.locator('form[action$="/facts/"] button').click()
+        ));
+        await expect(mine.locator(LINE)).toHaveCount(1);
+
+        // After a reload the table is as it was left.
+        await page.reload();
+        await expect(page.locator(`${COMBAT} ${EXCHANGE}`)).toHaveCount(2);
+        await expect(page.locator(ARROW)).toHaveCount(2);
+        expect(await shown(page.locator(`${COMBAT} ${EXCHANGE}`).first())).toEqual(read(modified));
+
+        // Parted: one row and one arrow fewer.
+        await untilAnswered(page, EXPEDITION_POSTS.unpair, () => (
+            page.locator(`${COMBAT} ${EXCHANGE}`).first().locator('form[action$="/unpair/"] button').click()
+        ));
+        await expect(page.locator(`${COMBAT} ${EXCHANGE}`)).toHaveCount(1);
+        await expect(page.locator(ARROW)).toHaveCount(1);
+    });
+
+    test('a target that defends is harder to hit until the next turn begins', async ({ page }) => {
+        test.setTimeout(150000);
+        const { dashboard, member } = await aTable(page, 'E2E Stance');
+        const combat = page.locator(COMBAT);
+        await memberButton(page, member).click();
+        await untilAnswered(page, EXPEDITION_POSTS.pair, () => beastButtons(page).first().click());
+        const row = combat.locator(EXCHANGE).first();
+        const plain = onTheRecord(dashboard).exchanges[0];
+        const beast = combat.locator('[data-combat-side="others"] .expedition-fighter').first();
+
+        await untilAnswered(page, EXPEDITION_POSTS.stance, () => (
+            beast.locator('[data-focus-key^="defending-"]').click()
+        ));
+        await expect(beast.locator('.expedition-chip')).toHaveCount(1);
+        let record = onTheRecord(dashboard);
+        expect(record.exchanges[0].target_number - plain.target_number).toBe(record.defend_bonus);
+        expect(await shown(row)).toEqual(read(record.exchanges[0]));
+        await expect(page.locator(LOG_ENTRY).first()).toHaveAttribute('data-event-kind', 'stance');
+        // The button pressed still has the focus, and now lets the stance go.
+        await expect(beast.locator('[data-focus-key^="defending-"]')).toBeFocused();
+
+        // The next turn lets go of it, the engine's way, and counts the turn.
+        await expect(page.locator('#expedition-turn')).toHaveAttribute('data-turn', '0');
+        await untilAnswered(page, EXPEDITION_POSTS.nextTurn, () => page.click('#expedition-next-turn'));
+        await expect(page.locator('#expedition-turn')).toHaveAttribute('data-turn', '1');
+        await expect(beast.locator('.expedition-chip')).toHaveCount(0);
+        record = onTheRecord(dashboard);
+        expect(record.turn).toBe(1);
+        expect(record.exchanges[0].target_number).toBe(plain.target_number);
+        expect(await shown(row)).toEqual(read(record.exchanges[0]));
+        await expect(page.locator(LOG_ENTRY).first()).toHaveAttribute('data-event-kind', 'turn');
+
+        // Down stays down across a turn.
+        await untilAnswered(page, EXPEDITION_POSTS.stance, () => (
+            beast.locator('[data-focus-key^="prone-"]').click()
+        ));
+        await untilAnswered(page, EXPEDITION_POSTS.nextTurn, () => page.click('#expedition-next-turn'));
+        await expect(beast.locator('.expedition-chip')).toHaveCount(1);
+        expect(Object.values(onTheRecord(dashboard).stances)).toContainEqual({ prone: true });
+    });
+
+    test('a wound set on a card moves the combat panel with it, and a drag sets a pairing', async ({ page }) => {
+        test.setTimeout(150000);
+        const { dashboard, member } = await aTable(page, 'E2E Combat Drag');
+        const combat = page.locator(COMBAT);
+
+        // A drag with the mouse, from the member's name to a beast's card.
+        // The mouse works in the window's own co-ordinates, so the two are
+        // brought into it first.
+        await combat.locator('.expedition-combat-sides').scrollIntoViewIfNeeded();
+        const from = await memberButton(page, member).boundingBox();
+        const onto = await combat.locator('[data-combat-side="others"] .expedition-fighter').first().boundingBox();
+        await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(onto.x + onto.width / 2, onto.y + onto.height / 2, { steps: 6 });
+        await untilAnswered(page, EXPEDITION_POSTS.pair, () => page.mouse.up());
+        await expect(combat.locator(EXCHANGE)).toHaveCount(1);
+        expect(onTheRecord(dashboard).exchanges[0].attacker).toBe(member);
+
+        // The beast is brought to nothing on its own card in the monsters
+        // panel: the combat panel is drawn again with it, and says the
+        // target is out of the fight where the number was.
+        const card = page.locator('[data-expedition-panel="monsters"] .expedition-figure').first();
+        await card.locator('details.expedition-control').first().locator('summary').click();
+        await card.locator('input[name="body"]').fill('0');
+        await untilAnswered(page, EXPEDITION_POSTS.figurePools, () => (
+            card.locator('form[action$="/pools/"] button[type="submit"]').click()
+        ));
+        const record = onTheRecord(dashboard).exchanges[0];
+        expect(record.face).toBeNull();
+        await expect(combat.locator(EXCHANGE).first().locator(LINE)).toHaveCount(0);
+        await expect(combat.locator(EXCHANGE).first().locator('.expedition-exchange-none')).toHaveText(record.why_not);
+        await expect(combat.locator('[data-combat-side="others"] .expedition-fighter-state').first()).toBeVisible();
+    });
+
+    test('an ended expedition shows the table as it was left and offers no way to change it', async ({ page }) => {
+        test.setTimeout(120000);
+        const { member } = await aTable(page, 'E2E Combat Ended');
+        await memberButton(page, member).click();
+        await untilAnswered(page, EXPEDITION_POSTS.pair, () => beastButtons(page).first().click());
+        await page.click('#expedition-end');
+        await page.click(CONFIRM_YES);
+        await expect(page.locator('#expedition-ended-notice')).toBeVisible();
+
+        const combat = page.locator(COMBAT);
+        await expect(combat.locator(EXCHANGE)).toHaveCount(1);
+        await expect(combat.locator(LINE)).toHaveCount(1);
+        for (const gone of [PICK, 'form', '#expedition-next-turn']) {
+            await expect(combat.locator(gone), gone).toHaveCount(0);
+        }
+    });
+
+    test('on a phone the pairings are a list, no arrows are drawn, and a thumb can hit the controls', async ({ page }) => {
+        test.setTimeout(150000);
+        const { member } = await aTable(page, 'E2E Combat Phone');
+        await memberButton(page, member).click();
+        await untilAnswered(page, EXPEDITION_POSTS.pair, () => beastButtons(page).first().click());
+        await expect(page.locator(ARROW)).toHaveCount(1);
+
+        await page.setViewportSize(PHONE_SCREEN);
+        await page.reload();
+        const combat = page.locator(COMBAT);
+        await expect(combat.locator(EXCHANGE)).toHaveCount(1);
+        await expect(page.locator(ARROW)).toHaveCount(0);
+        await combat.locator(`${EXCHANGE} details summary`).first().click();
+        const controls = combat.locator('button:visible, select:visible, input:visible, summary:visible');
+        await inEitherFont(page, async (font) => {
+            expect(await scrollsSideways(page), `the page scrolls sideways${font}`).toBe(false);
+            const count = await controls.count();
+            expect(count).toBeGreaterThan(14);
+            for (let index = 0; index < count; index += 1) {
+                await expectTouchTarget(controls.nth(index), `control ${index}${font}`);
+                const box = await controls.nth(index).boundingBox();
+                expect(box.x + box.width, `control ${index} ends on the screen${font}`)
+                    .toBeLessThanOrEqual(PHONE_SCREEN.width);
+            }
+        });
+    });
+});

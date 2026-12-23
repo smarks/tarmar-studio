@@ -446,6 +446,21 @@ def next_turn(expedition_id: int, actor: Any) -> ExpeditionEvent:
 
 
 @dataclass(frozen=True)
+class StanceControl:
+    """One of a card's stance buttons.
+
+    Attributes:
+        stance: Which stance, by the engine's field name.
+        takes: Whether a press takes it (True) or lets it go.
+        label: What the button says.
+    """
+
+    stance: str
+    takes: bool
+    label: str
+
+
+@dataclass(frozen=True)
 class FighterCard:
     """One fighter as the combat panel's card shows them.
 
@@ -459,9 +474,8 @@ class FighterCard:
             member or a person whose character is unfinished or gone.
         state: The words for how they are: dead, unconscious, or ``""``.
         chips: The stances they hold, in words.
-        defending: Whether they are defending.
-        dodging: Whether they are dodging.
-        down: Whether they are down.
+        controls: The stance buttons they are offered; none for a fighter
+            who is not seated, or is dead or unconscious.
     """
 
     ref: str
@@ -469,14 +483,7 @@ class FighterCard:
     figure: CombatantState | None
     state: str = ""
     chips: tuple[str, ...] = ()
-    defending: bool = False
-    dodging: bool = False
-    down: bool = False
-
-    @property
-    def can_fight(self) -> bool:
-        """Whether a stance may be set on them: seated, alive and awake."""
-        return self.figure is not None and self.figure.active
+    controls: tuple[StanceControl, ...] = ()
 
 
 def _card(seat: Seat) -> FighterCard:
@@ -499,15 +506,26 @@ def _card(seat: Seat) -> FighterCard:
         )
         if held
     )
+    controls = tuple(
+        StanceControl(stance=stance, takes=not held, label=let_go if held else take)
+        for stance, held, take, let_go in (
+            (
+                DEFENDING,
+                figure.defending,
+                said.defend_button,
+                said.stop_defending_button,
+            ),
+            (DODGING, figure.dodging, said.dodge_button, said.stop_dodging_button),
+            (PRONE, figure.prone, said.down_button, said.stand_button),
+        )
+    )
     return FighterCard(
         ref=ref,
         name=name,
         figure=figure,
         state=state,
         chips=chips,
-        defending=figure.defending,
-        dodging=figure.dodging,
-        down=figure.prone,
+        controls=controls if figure.active else (),
     )
 
 

@@ -40,7 +40,7 @@ from expeditions.models import (
     ExpeditionFigure,
 )
 from expeditions.services import ExpeditionRefusal
-from expeditions.views import PANEL_LOG
+from expeditions.views import CARD_CHANGE_PANELS
 from expeditions.wording import words
 from parties.models import PartyMembership
 
@@ -343,7 +343,7 @@ class PersonFigureTest(PeopleTestCase):
         assert event is not None
         self.assertTrue(event.undoable)
         self.assertEqual(answer["said"], event.message)
-        self.assertEqual(set(answer["panels"]), {PANEL_LOG})
+        self.assertEqual(set(answer["panels"]), set(CARD_CHANGE_PANELS))
         card = answer["cards"][figure_card_name(self.person.pk)]
         self.assertIn(f"{target}/{condition.fatigue_maximum}", card)
         self.assertIn("expedition-person", card)

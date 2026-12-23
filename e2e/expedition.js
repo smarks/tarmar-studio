@@ -33,6 +33,12 @@ const EXPEDITION_POSTS = {
     figureVary: /\/figures\/\d+\/vary\/$/,
     figureRefine: /\/figures\/\d+\/refine\/$/,
     figureTables: /\/figures\/\d+\/tables\/$/,
+    // The combat panel.
+    pair: '/combat/pair/',
+    pairingFacts: /\/combat\/pairings\/\d+\/facts\/$/,
+    unpair: /\/combat\/pairings\/\d+\/unpair\/$/,
+    stance: '/combat/stance/',
+    nextTurn: '/combat/next-turn/',
     figureRemove: /\/figures\/\d+\/remove\/$/,
     // The name and the notes, each saved when its box is left (autosave.js).
     field: /\/expeditions\/\d+\/update-field\/$/,

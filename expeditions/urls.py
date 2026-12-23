@@ -1,5 +1,6 @@
 from django.urls import path
 
+from .combat_views import next_turn, pair, pairing_facts, stance, unpair
 from .encounter_views import (
     beasts_add,
     beasts_add_random,
@@ -141,6 +142,22 @@ urlpatterns = [
         figure_remove,
         name="figure_remove",
     ),
+    # The combat panel: who is set against whom, the facts stated of each
+    # pairing, a stance, and the turn. A 404 for a pairing that is not this
+    # expedition's.
+    path("<int:pk>/combat/pair/", pair, name="pair"),
+    path(
+        "<int:pk>/combat/pairings/<int:pairing_id>/facts/",
+        pairing_facts,
+        name="pairing_facts",
+    ),
+    path(
+        "<int:pk>/combat/pairings/<int:pairing_id>/unpair/",
+        unpair,
+        name="unpair",
+    ),
+    path("<int:pk>/combat/stance/", stance, name="stance"),
+    path("<int:pk>/combat/next-turn/", next_turn, name="next_turn"),
     path(
         "<int:pk>/sheet/<int:character_id>/",
         member_sheet,

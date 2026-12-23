@@ -39,6 +39,7 @@ from django.views.generic import DetailView, FormView, ListView
 from battle.generation import ARCHETYPES
 from bestiary.generation import DIFFICULTY_BANDS, catalog_queryset
 from bestiary.models import CATEGORY_CHOICES
+from characters.attack import MAX_SITUATIONAL
 from characters.constants import MAX_DEATH_CAUSE_LENGTH
 from characters.models import Character
 from characters.services import CharacterChangeError
@@ -58,17 +59,23 @@ from gm.foe_people import FOE_NAME_MAX_LENGTH, PERSON_ARCHETYPES
 from parties.refusal_words import refusal_words as parties_refusal_words
 
 from . import person_tables, services
+from .combat import combat_table
 from .encounters import MAX_ADDED_AT_ONCE, encounter_groups
 from .events import newest_events
 from .forms import ExpeditionForm
 from .models import (
+    ARC_FRONT,
+    ARC_REAR,
+    ARC_SIDE,
     FIGURE_NAME_MAX_LENGTH,
     MAX_DAYS_IN_WILDERNESS,
+    MAX_RANGE_HEXES,
     NOTES_MAX_LENGTH,
     Encounter,
     Expedition,
     ExpeditionEvent,
     ExpeditionFigure,
+    Pairing,
 )
 from .pickers import (
     OFFERS_NEW_PARAMETER,
@@ -98,6 +105,7 @@ PANEL_LOG = "log"
 PANEL_DAYS = "days"
 PANEL_ENCOUNTERS = "encounters"
 PANEL_MONSTERS = "monsters"
+PANEL_COMBAT = "combat"
 DASHBOARD_TEMPLATE = "expeditions/dashboard.html"
 PANEL_TEMPLATES = {
     PANEL_PARTY: "expeditions/_party_panel.html",
@@ -105,10 +113,18 @@ PANEL_TEMPLATES = {
     PANEL_DAYS: "expeditions/_days_panel.html",
     PANEL_ENCOUNTERS: "expeditions/_encounters_panel.html",
     PANEL_MONSTERS: "expeditions/_monsters_panel.html",
+    PANEL_COMBAT: "expeditions/_combat_panel.html",
 }
 #: The panels each kind of change draws again: its own and the log, and no
 #: other, so a figure being typed in another panel is never drawn over.
-PARTY_CHANGE_PANELS = (PANEL_PARTY, PANEL_LOG)
+#:
+#: The combat panel goes with every change to a fighter (who is in the party,
+#: who stands, what anyone has left): each of its cards and each of its lines
+#: is read from those records, and would otherwise say what was true a moment
+#: ago. What is typed in it and not sent is kept, as in any panel.
+PARTY_CHANGE_PANELS = (PANEL_PARTY, PANEL_COMBAT, PANEL_LOG)
+#: What goes with one card drawn again after a change that was logged.
+CARD_CHANGE_PANELS = (PANEL_COMBAT, PANEL_LOG)
 DAYS_CHANGE_PANELS = (PANEL_DAYS, PANEL_LOG)
 #: A change to one member draws that member's card again and no other part
 #: of the party panel: what is being typed on another card, or in the search,
@@ -290,6 +306,17 @@ def dashboard_context(
         "days_words": words().days_panel,
         "encounters_words": words().encounters_panel,
         "monsters_words": words().monsters_panel,
+        "combat_words": words().combat_panel,
+        "refusal_words": words().refusals,
+        # Seats every fighter and reads every pairing: only when drawn.
+        "combat": functools.partial(combat_table, expedition),
+        "arcs": [
+            (ARC_FRONT, words().combat_panel.arc_front),
+            (ARC_SIDE, words().combat_panel.arc_side),
+            (ARC_REAR, words().combat_panel.arc_rear),
+        ],
+        "max_range": MAX_RANGE_HEXES,
+        "max_modifier": MAX_SITUATIONAL,
         # Read when a template draws them, so an answer that carries the
         # party's panel alone does not read the monsters.
         "encounter_groups": functools.partial(encounter_groups, expedition),
@@ -415,11 +442,29 @@ def game_master_endpoint(
             Character.DoesNotExist,
             Encounter.DoesNotExist,
             ExpeditionFigure.DoesNotExist,
+            Pairing.DoesNotExist,
             services.NotAMember,
         ):
             return _not_found()
 
     return guarded
+
+
+def said_answer(
+    request: HttpRequest, pk: int, said: str, names: tuple[str, ...]
+) -> JsonResponse:
+    """The answer to a change that may have written no log line: what the
+    page says of it, and the panels it touched drawn again from the records.
+
+    Args:
+        request: The request, for who is looking.
+        pk: The expedition's primary key.
+        said: What the page's live status says; ``""`` to say nothing.
+        names: The panels to draw, each a key of :data:`PANEL_TEMPLATES`.
+    """
+    return JsonResponse(
+        {"success": True, "said": said, "panels": _panels(request, pk, names)}
+    )
 
 
 def panels_answer(
@@ -436,13 +481,7 @@ def panels_answer(
         event: The log line the change wrote.
         names: The panels to draw, each a key of :data:`PANEL_TEMPLATES`.
     """
-    return JsonResponse(
-        {
-            "success": True,
-            "said": event.message,
-            "panels": _panels(request, pk, names),
-        }
-    )
+    return said_answer(request, pk, event.message, names)
 
 
 def member_card_name(character_id: int) -> str:
@@ -458,7 +497,8 @@ def card_answer(
     *,
     logged: bool = True,
 ) -> JsonResponse:
-    """The answer to a change to one card: that card drawn again, and the log.
+    """The answer to a change to one card: that card drawn again, with the
+    log and the combat panel (:data:`CARD_CHANGE_PANELS`).
 
     The rest of the card's panel is not sent and so is not drawn again: a
     figure being typed on another card, or a name in a search, is left
@@ -472,8 +512,8 @@ def card_answer(
             card's name on the page, its template and what the template
             needs beside that context; or ``None`` when the card is no
             longer there to draw.
-        logged: False when nothing was written to the log, which is then
-            not sent and so not drawn again.
+        logged: False when nothing changed and nothing was written to the
+            log: no panel is then sent, and so none is drawn again.
     """
     expedition = Expedition.objects.select_related("party").get(pk=pk)
     context = dashboard_context(request, expedition)
@@ -484,11 +524,10 @@ def card_answer(
         cards[name] = render_to_string(
             template, {**context, **its_own}, request=request
         )
-    panels = {}
-    if logged:
-        panels[PANEL_LOG] = render_to_string(
-            PANEL_TEMPLATES[PANEL_LOG], context, request=request
-        )
+    panels = {
+        name: render_to_string(PANEL_TEMPLATES[name], context, request=request)
+        for name in (CARD_CHANGE_PANELS if logged else ())
+    }
     return JsonResponse(
         {"success": True, "said": said, "cards": cards, "panels": panels}
     )

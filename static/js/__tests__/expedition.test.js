@@ -156,7 +156,37 @@ function partyPanel(cards, { found = '', withSearch = true } = {}) {
     return `${refusal()}<ul>${cards.join('')}</ul>${withSearch ? search(found) : ''}`;
 }
 
-function setUpDom(panel = partyPanel([card(7), card(8), card(9)]), { days = 1, ended = false, monsters = [] } = {}) {
+const PAIR_URL = '/tarmar/gm/expeditions/4/combat/pair/';
+
+/** A fighter's card on the combat panel as the server draws it. */
+function fighterCard(ref, name) {
+    return `
+        <li data-fighter="${ref}">
+            <button type="button" data-expedition-pick="${ref}" data-fighter-name="${name}" aria-pressed="false" data-focus-key="pick-${ref}">${name}</button>
+        </li>`;
+}
+
+/**
+ * The combat panel as the server draws it: Kael and Mira on one side, two
+ * wolves on the other, and a row for each pairing given.
+ * @param {Array<[string, string]>} pairings - attacker and target references
+ */
+function combatPanel(pairings = []) {
+    return `${refusal()}
+        <div data-expedition-combat data-picked-words="{name} attacks: choose a target">
+            <svg data-expedition-arrows aria-hidden="true"></svg>
+            <ul>${fighterCard('member-7', 'Kael')}${fighterCard('member-8', 'Mira')}</ul>
+            <ul>${fighterCard('figure-21', 'Wolf')}${fighterCard('figure-22', 'Wolf (2)')}
+                <li data-fighter="figure-23"><strong>Nobody's</strong></li></ul>
+        </div>
+        <form action="${PAIR_URL}" id="expedition-pair-form" data-expedition-action hidden>
+            <input type="hidden" name="attacker" value=""><input type="hidden" name="target" value="">
+        </form>
+        <ul>${pairings.map(([attacker, target], index) => `
+            <li class="expedition-exchange" data-pairing-id="${index + 1}" data-attacker="${attacker}" data-target="${target}">${attacker} against ${target}</li>`).join('')}</ul>`;
+}
+
+function setUpDom(panel = partyPanel([card(7), card(8), card(9)]), { days = 1, ended = false, monsters = [], combat = null } = {}) {
     document.title = 'Into the Hills';
     document.body.innerHTML = `
         <header id="site-header"><a href="/">Tarmar Studio</a></header>
@@ -169,6 +199,7 @@ function setUpDom(panel = partyPanel([card(7), card(8), card(9)]), { days = 1, e
                     <div data-expedition-panel="party" data-expedition-error-scope tabindex="-1">${panel}</div>
                     <div data-expedition-panel="encounters" data-expedition-error-scope tabindex="-1">${encountersPanel()}</div>
                     <div data-expedition-panel="monsters" data-expedition-error-scope tabindex="-1">${monstersPanel(monsters)}</div>
+                    ${combat === null ? '' : `<div data-expedition-panel="combat" data-expedition-error-scope tabindex="-1">${combat}</div>`}
                     <div data-expedition-panel="log"><p id="expedition-log-none">Nothing recorded yet.</p></div>
                     <div data-expedition-panel="days" data-expedition-error-scope tabindex="-1">${daysPanel(days)}</div>
                     <div data-field="notes"><textarea id="expedition-notes" class="autosave" data-keeps-refused-text>as the page drew them</textarea></div>
@@ -1132,6 +1163,216 @@ describe('encounters and monsters', () => {
 
         expect(refusalIn(encounter(3))).toBe('No such expedition');
         expect(refusalIn(figure(21))).toBeNull();
+    });
+});
+
+describe('the combat panel', () => {
+    const pickButton = (ref) => document.querySelector(`[data-expedition-pick="${ref}"]`);
+    const pressed = () => Array.from(document.querySelectorAll('[data-expedition-pick][aria-pressed="true"]'))
+        .map((button) => button.dataset.expeditionPick);
+    const arrows = () => document.querySelectorAll('[data-expedition-arrows] line');
+    const paired = (pairings) => recorded({ combat: combatPanel(pairings) }, '');
+
+    function click(ref) {
+        pickButton(ref).focus();
+        pickButton(ref).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+        return flush();
+    }
+
+    /** Give each fighter's card a place on the screen, which jsdom does not. */
+    function placeCards(places) {
+        document.querySelector('[data-expedition-combat]').getBoundingClientRect = () => (
+            { left: 100, top: 50, width: 600, height: 300 }
+        );
+        Object.entries(places).forEach(([ref, [left, top]]) => {
+            document.querySelector(`[data-fighter="${ref}"]`).getBoundingClientRect = () => (
+                { left, top, width: 200, height: 40 }
+            );
+        });
+    }
+
+    test('one press chooses an attacker and says so, and a second on another fighter sets them against each other', async () => {
+        loadPage(undefined, { combat: combatPanel() });
+        global.fetch.mockReturnValue(paired([['member-7', 'figure-21']]));
+
+        await click('member-7');
+        expect(pressed()).toEqual(['member-7']);
+        expect(statusText()).toBe('Kael attacks: choose a target');
+        expect(global.fetch).not.toHaveBeenCalled();
+
+        await click('figure-21');
+        await flush();
+        const [url, options] = global.fetch.mock.calls[0];
+        expect(url).toContain(PAIR_URL);
+        expect(JSON.parse(options.body)).toEqual({ attacker: 'member-7', target: 'figure-21' });
+        // The panel is the server's again: nobody is chosen, the pairing is
+        // listed, and the keyboard is on the fighter last pressed.
+        expect(pressed()).toEqual([]);
+        expect(document.querySelectorAll('.expedition-exchange')).toHaveLength(1);
+        expect(document.activeElement).toBe(pickButton('figure-21'));
+    });
+
+    test('a second press on the same fighter lets go, and so does Escape', async () => {
+        loadPage(undefined, { combat: combatPanel() });
+
+        await click('member-7');
+        await click('member-7');
+        expect(pressed()).toEqual([]);
+
+        await click('figure-22');
+        expect(pressed()).toEqual(['figure-22']);
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        expect(pressed()).toEqual([]);
+        expect(global.fetch).not.toHaveBeenCalled();
+    });
+
+    test('anyone may be set against anyone: a monster against a member', async () => {
+        loadPage(undefined, { combat: combatPanel() });
+        global.fetch.mockReturnValue(paired([['figure-21', 'member-8']]));
+
+        await click('figure-21');
+        await click('member-8');
+        await flush();
+
+        expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toEqual({ attacker: 'figure-21', target: 'member-8' });
+    });
+
+    test('a refusal is said on the panel and nobody stays chosen', async () => {
+        loadPage(undefined, { combat: combatPanel([['member-7', 'figure-21']]) });
+        global.fetch.mockReturnValue(jsonResponse({ error: 'Kael is set against Wolf already' }, 400));
+
+        await click('member-7');
+        await click('figure-21');
+        await flush();
+
+        expect(refusalIn(document.querySelector('[data-expedition-panel="combat"]')))
+            .toBe('Kael is set against Wolf already');
+        expect(pressed()).toEqual([]);
+    });
+
+    test('a drag from one fighter dropped on another\'s card sets the first against the second', async () => {
+        loadPage(undefined, { combat: combatPanel() });
+        global.fetch.mockReturnValue(paired([['member-8', 'figure-22']]));
+        const page = document.getElementById('expedition-dashboard');
+        const target = document.querySelector('[data-fighter="figure-22"]');
+        document.elementFromPoint = jest.fn(() => target);
+
+        pickButton('member-8').dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 10, clientY: 10 }));
+        await expedition.endDrag(page, { clientX: 310, clientY: 60 });
+        await flush();
+
+        expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toEqual({ attacker: 'member-8', target: 'figure-22' });
+    });
+
+    test('a press that hardly moved, a drop on nobody and a drop on oneself pair no one', async () => {
+        loadPage(undefined, { combat: combatPanel() });
+        const page = document.getElementById('expedition-dashboard');
+        const down = (ref) => pickButton(ref).dispatchEvent(
+            new MouseEvent('pointerdown', { bubbles: true, clientX: 10, clientY: 10 }),
+        );
+
+        document.elementFromPoint = jest.fn(() => document.querySelector('[data-fighter="figure-22"]'));
+        down('member-8');
+        expect(await expedition.endDrag(page, { clientX: 12, clientY: 13 })).toBe(false);
+
+        // A card with nobody to pair: its fighter cannot be seated.
+        document.elementFromPoint = jest.fn(() => document.querySelector('[data-fighter="figure-23"]'));
+        down('member-8');
+        expect(await expedition.endDrag(page, { clientX: 310, clientY: 60 })).toBe(false);
+
+        document.elementFromPoint = jest.fn(() => document.querySelector('[data-fighter="member-8"]'));
+        down('member-8');
+        expect(await expedition.endDrag(page, { clientX: 310, clientY: 60 })).toBe(false);
+
+        document.elementFromPoint = jest.fn(() => null);
+        down('member-8');
+        expect(await expedition.endDrag(page, { clientX: 310, clientY: 60 })).toBe(false);
+        // With no press held, the end of a drag is nothing.
+        expect(await expedition.endDrag(page, { clientX: 310, clientY: 60 })).toBe(false);
+        expect(global.fetch).not.toHaveBeenCalled();
+    });
+
+    test('an arrow runs from the edge of one card to the edge of the other', () => {
+        loadPage(undefined, { combat: combatPanel() });
+        const left = { left: 0, top: 0, width: 200, height: 40 };
+        const right = { left: 400, top: 0, width: 200, height: 40 };
+
+        expect(expedition.arrowGeometry(left, right)).toEqual({ x1: 200, y1: 20, x2: 400, y2: 20 });
+        expect(expedition.arrowGeometry(right, left)).toEqual({ x1: 400, y1: 20, x2: 200, y2: 20 });
+        // One above the other: from the bottom edge to the top edge.
+        const below = { left: 0, top: 100, width: 200, height: 40 };
+        expect(expedition.arrowGeometry(left, below)).toEqual({ x1: 100, y1: 40, x2: 100, y2: 100 });
+        // Moved to the right of its own direction, so the arrow back does not
+        // lie on it: going right that is down the screen, going left, up.
+        expect(expedition.arrowGeometry(left, right, 6)).toEqual({ x1: 200, y1: 26, x2: 400, y2: 26 });
+        expect(expedition.arrowGeometry(right, left, 6)).toEqual({ x1: 400, y1: 14, x2: 200, y2: 14 });
+        // A card on top of itself has no direction, and still an arrow of no length.
+        expect(expedition.arrowGeometry(left, left)).toEqual({ x1: 100, y1: 20, x2: 100, y2: 20 });
+    });
+
+    test('an arrow leaves a card by its nearer edge towards a card aslant', () => {
+        loadPage(undefined, { combat: combatPanel() });
+        const box = { left: 0, top: 0, width: 200, height: 40 };
+
+        // Steeply down: out through the bottom, short of the corner.
+        expect(expedition.edgePoint(box, { x: 120, y: 220 })).toEqual({ x: 102, y: 40 });
+        // Nearly level: out through the side.
+        expect(expedition.edgePoint(box, { x: 500, y: 30 })).toEqual({ x: 200, y: 22.5 });
+    });
+
+    test('an arrow\'s head points where the arrow ends', () => {
+        loadPage(undefined, { combat: combatPanel() });
+
+        expect(expedition.arrowHeadPath({ x1: 0, y1: 0, x2: 100, y2: 0 })).toBe('M 100 0 L 90 4 L 90 -4 Z');
+    });
+
+    test('an arrow is drawn for each pairing listed, between the cards as they lie', () => {
+        loadPage(undefined, { combat: combatPanel([['member-7', 'figure-21'], ['figure-21', 'member-7']]) });
+        placeCards({ 'member-7': [100, 50], 'figure-21': [500, 50] });
+
+        expedition.drawArrows(document.getElementById('expedition-dashboard'));
+
+        // Measured from the panel's own corner, each to the right of its way.
+        const [there, back] = Array.from(arrows()).map((line) => (
+            ['x1', 'y1', 'x2', 'y2'].map((name) => Number(line.getAttribute(name)))
+        ));
+        expect(there).toEqual([200, 26, 400, 26]);
+        expect(back).toEqual([400, 14, 200, 14]);
+        expect(document.querySelectorAll('[data-expedition-arrows] path')).toHaveLength(2);
+    });
+
+    test('the arrows are drawn again when the panel is, and none for a fighter who is not on it', async () => {
+        loadPage(undefined, { combat: combatPanel() });
+        expect(arrows()).toHaveLength(0);
+        global.fetch.mockReturnValue(paired([['member-7', 'figure-21'], ['member-8', 'figure-99']]));
+
+        await click('member-7');
+        await click('figure-21');
+        await flush();
+
+        expect(arrows()).toHaveLength(1);
+        expect(arrows()[0].getAttribute('data-arrow')).toBe('1');
+    });
+
+    test('where the stylesheet hides the arrows, none is drawn', () => {
+        loadPage(undefined, { combat: combatPanel([['member-7', 'figure-21']]) });
+        const page = document.getElementById('expedition-dashboard');
+        expedition.drawArrows(page);
+        expect(arrows()).toHaveLength(1);
+
+        document.querySelector('[data-expedition-arrows]').style.display = 'none';
+        expedition.drawArrows(page);
+
+        expect(arrows()).toHaveLength(0);
+    });
+
+    test('a page with no combat panel draws nothing and pairs no one', async () => {
+        loadPage();
+        const page = document.getElementById('expedition-dashboard');
+
+        expedition.drawArrows(page);
+        expect(await expedition.pair('member-7', 'figure-21')).toBe(false);
+        expect(global.fetch).not.toHaveBeenCalled();
     });
 });
 

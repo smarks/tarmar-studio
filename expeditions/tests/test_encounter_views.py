@@ -31,7 +31,13 @@ from expeditions.models import (
     KIND_STARTED,
     ExpeditionFigure,
 )
-from expeditions.views import PANEL_ENCOUNTERS, PANEL_LOG, PANEL_MONSTERS
+from expeditions.views import (
+    CARD_CHANGE_PANELS,
+    PANEL_COMBAT,
+    PANEL_ENCOUNTERS,
+    PANEL_LOG,
+    PANEL_MONSTERS,
+)
 from expeditions.wording import words
 
 from .helpers import ExpeditionTestCase, base_of, first_catalog_beast
@@ -369,7 +375,8 @@ class EncounterEndpointsTest(PanelTestCase):
         answer = response.json()
         self.assertEqual(tuple(answer["panels"]), ENCOUNTER_CHANGE_PANELS)
         self.assertEqual(
-            set(answer["panels"]), {PANEL_ENCOUNTERS, PANEL_MONSTERS, PANEL_LOG}
+            set(answer["panels"]),
+            {PANEL_ENCOUNTERS, PANEL_MONSTERS, PANEL_COMBAT, PANEL_LOG},
         )
         self.assertEqual(answer["panels"][PANEL_MONSTERS].count(CARD), expected.count)
         line = self.expedition.events.get(kind=KIND_ENCOUNTER_ROLLED)
@@ -559,7 +566,7 @@ class FigureEndpointsTest(PanelTestCase):
         what is being typed on its packmate's card is not drawn over."""
         answer = self.assert_said_and_logged(response, kind)
         name = figure_card_name(self.wolf.pk)
-        self.assertEqual(set(answer["panels"]), {PANEL_LOG})
+        self.assertEqual(set(answer["panels"]), set(CARD_CHANGE_PANELS))
         self.assertEqual(set(answer["cards"]), {name})
         card = answer["cards"][name]
         self.assertTrue(card.strip().startswith("<li "))
@@ -669,7 +676,7 @@ class FigureEndpointsTest(PanelTestCase):
         self.assertEqual(response.status_code, 200)
         answer = response.json()
         self.assertEqual(answer["cards"], {})
-        self.assertEqual(set(answer["panels"]), {PANEL_LOG})
+        self.assertEqual(set(answer["panels"]), set(CARD_CHANGE_PANELS))
         self.assertTrue(answer["said"])
 
     def test_the_card_in_an_answer_is_the_card_the_page_draws(self):

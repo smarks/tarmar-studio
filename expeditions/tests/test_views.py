@@ -20,7 +20,7 @@ from common.refusal_words import refusal_words as common_refusal_words
 from common.roles import with_role_names
 from common.test_helpers import create_character, main_of, menu_of
 from encounters.generation import TERRAINS
-from expeditions import services, views
+from expeditions import combat, services, views
 from expeditions import urls as expedition_urls
 from expeditions.events import LOG_LINES_SHOWN
 from expeditions.figures import ATTACKS, NUMBER_LEASTS, stats_of
@@ -41,7 +41,13 @@ from expeditions.models import (
     Expedition,
     ExpeditionEvent,
 )
-from expeditions.views import PANEL_DAYS, PANEL_LOG, PANEL_PARTY, member_card_name
+from expeditions.views import (
+    CARD_CHANGE_PANELS,
+    PANEL_DAYS,
+    PANEL_LOG,
+    PANEL_PARTY,
+    member_card_name,
+)
 from expeditions.wording import words
 from parties.models import Party, PartyMembership
 from parties.pickers import addable_rows
@@ -55,7 +61,7 @@ from .helpers import (
 
 #: The panels the answer to a change of the roster carries, and to a change
 #: of the day count: its own and the log, drawn again from the records.
-PARTY_CHANGE = {PANEL_PARTY, PANEL_LOG}
+PARTY_CHANGE = set(views.PARTY_CHANGE_PANELS)
 DAYS_CHANGE = {PANEL_DAYS, PANEL_LOG}
 
 
@@ -74,6 +80,13 @@ class GatingTest(ExpeditionTestCase):
         # A monster standing, for the addresses that name an encounter or a
         # figure, and the log as it stood before anybody knocked.
         (self.wolf,) = self.stand()
+        # And a pairing, for the addresses that name one.
+        self.pairing = combat.pair(
+            self.expedition.pk,
+            self.game_master,
+            combat.member_ref(self.kael.pk),
+            combat.figure_ref(self.wolf.pk),
+        )
         self.kinds_before = self.kinds()
 
     def addresses(self):
@@ -83,6 +96,7 @@ class GatingTest(ExpeditionTestCase):
             "character_id": self.kael.pk,
             "encounter_id": self.wolf.encounter_id,
             "figure_id": self.wolf.pk,
+            "pairing_id": self.pairing.pk,
         }
         found = {}
         for pattern in expedition_urls.urlpatterns:
@@ -527,11 +541,12 @@ class DashboardPageTest(ExpeditionTestCase):
         # One for the party panel, one on each of the two cards, one by the
         # search; one for the days panel; four in the encounters panel (its
         # own, and one for each way of adding by hand: a beast by name, a
-        # beast at random, a person); one for the monsters panel. Every
-        # place has its own scope, and none shows anything yet.
-        self.assertEqual(content.count("data-expedition-error "), 10)
-        self.assertEqual(content.count("data-expedition-error-scope"), 10)
-        self.assertEqual(content.count("data-expedition-error hidden"), 10)
+        # beast at random, a person); one for the monsters panel; one for
+        # the combat panel. Every place has its own scope, and none shows
+        # anything yet.
+        self.assertEqual(content.count("data-expedition-error "), 11)
+        self.assertEqual(content.count("data-expedition-error-scope"), 11)
+        self.assertEqual(content.count("data-expedition-error hidden"), 11)
 
     def test_the_log_can_be_scrolled_from_the_keyboard(self):
         """Long, it scrolls inside its panel: a region that scrolls must take
@@ -800,7 +815,7 @@ class EndpointTest(ExpeditionTestCase):
         self.assertEqual(response.status_code, 200)
         answer = response.json()
         self.assertTrue(answer["success"])
-        self.assertEqual(set(answer["panels"]), {PANEL_LOG})
+        self.assertEqual(set(answer["panels"]), set(CARD_CHANGE_PANELS))
         self.assertEqual(set(answer["cards"]), {member_card_name(self.kael.pk)})
         # What the change did, for the page's live status: the line it wrote.
         self.assertEqual(
@@ -836,7 +851,7 @@ class EndpointTest(ExpeditionTestCase):
         self.assertEqual(response.status_code, 200)
         answer = response.json()
         self.assertEqual(answer["cards"], {})
-        self.assertEqual(set(answer["panels"]), {PANEL_LOG})
+        self.assertEqual(set(answer["panels"]), set(CARD_CHANGE_PANELS))
         self.assertTrue(answer["said"])
 
     def test_every_change_to_one_member_answers_with_that_card_alone(self):
@@ -858,7 +873,7 @@ class EndpointTest(ExpeditionTestCase):
                 self.assertEqual(response.status_code, 200)
                 answer = response.json()
                 self.assertEqual(set(answer["cards"]), {mira})
-                self.assertEqual(set(answer["panels"]), {PANEL_LOG})
+                self.assertEqual(set(answer["panels"]), set(CARD_CHANGE_PANELS))
                 self.assertIn(escape(answer["said"]), answer["panels"][PANEL_LOG])
 
     def test_a_change_to_the_roster_answers_with_the_party_panel_and_the_log(self):

@@ -47,7 +47,7 @@ from expeditions.refine import (
     refined_stats,
 )
 from expeditions.services import PAYLOAD_AFTER, PAYLOAD_BEFORE, ExpeditionRefusal
-from expeditions.views import PANEL_LOG
+from expeditions.views import CARD_CHANGE_PANELS
 from expeditions.wording import words
 
 from .helpers import ExpeditionTestCase, as_the_form_sends, base_of
@@ -594,7 +594,7 @@ class RefineFormTest(PanelTestCase):
         answer = response.json()
         line = self.expedition.events.filter(kind=KIND_FIGURE_REFINED).get()
         self.assertEqual(answer["said"], line.message)
-        self.assertEqual(set(answer["panels"]), {PANEL_LOG})
+        self.assertEqual(set(answer["panels"]), set(CARD_CHANGE_PANELS))
         card = answer["cards"][figure_card_name(self.wolf.pk)]
         self.assertInHTML(f'<dd data-stat="stops">{stops}</dd>', card)
         self.assertEqual(self.stored()[STOPS], stops)

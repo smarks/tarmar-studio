@@ -36,7 +36,7 @@ from expeditions.person_tables import (
     rolled_page,
 )
 from expeditions.services import PAYLOAD_AFTER, PAYLOAD_BEFORE, ExpeditionRefusal
-from expeditions.views import PANEL_LOG
+from expeditions.views import CARD_CHANGE_PANELS
 from expeditions.wording import words
 from reference.paths import PathOutsideRoot
 from ruins import table_rolls
@@ -297,7 +297,7 @@ class CardTest(PersonTablesTestCase):
         answer = response.json()
         line = self.expedition.events.filter(kind=KIND_PERSON_TABLES_ROLLED).get()
         self.assertEqual(answer["said"], line.message)
-        self.assertEqual(set(answer["panels"]), {PANEL_LOG})
+        self.assertEqual(set(answer["panels"]), set(CARD_CHANGE_PANELS))
         self.assertEqual(set(answer["cards"]), {figure_card_name(self.person.pk)})
         card = answer["cards"][figure_card_name(self.person.pk)]
         kept = self.kept()

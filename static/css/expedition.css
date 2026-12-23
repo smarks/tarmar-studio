@@ -49,11 +49,13 @@
         "party party encounters"
         "monsters monsters monsters"
         "days notes notes"
+        "combat combat combat"
         "log log manage";
     align-items: start;
 }
 
 .expedition-party { grid-area: party; }
+.expedition-combat { grid-area: combat; }
 .expedition-log-panel { grid-area: log; }
 .expedition-manage { grid-area: manage; }
 .expedition-days { grid-area: days; }
@@ -445,6 +447,153 @@
     align-self: flex-start;
 }
 
+/* The combat panel: the fighters on two sides, arrows between those set
+   against each other, and the pairings listed under them. */
+.expedition-combat-turn {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+    font-size: 1.1rem;
+}
+
+.expedition-combat-sides {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 0.5rem 4rem;
+    margin-top: 0.5rem;
+}
+
+/* Over the cards and under the pointer: an arrow is never in the way of a
+   press. */
+.expedition-arrows {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+}
+
+.expedition-arrows line {
+    stroke: var(--colour-ink-secondary);
+    stroke-width: 2;
+}
+
+.expedition-arrows path {
+    fill: var(--colour-ink-secondary);
+}
+
+.expedition-combat-side h3,
+.expedition-exchanges-heading {
+    margin: 0 0 0.35rem;
+    font-size: 0.95rem;
+}
+
+.expedition-fighters,
+.expedition-exchanges,
+.expedition-options {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.expedition-fighter {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.15rem 0.6rem;
+    padding: 0.45rem 0.6rem;
+    margin-bottom: 0.4rem;
+    border: 1px solid var(--colour-hairline);
+    border-radius: 6px;
+    background: var(--colour-surface);
+    font-size: 0.9rem;
+}
+
+.expedition-fighter-name {
+    font-weight: 700;
+    overflow-wrap: anywhere;
+}
+
+button.expedition-fighter-name {
+    padding: 0.2rem 0.45rem;
+    border: 1px solid var(--colour-ink-secondary);
+    border-radius: 4px;
+    background: none;
+    color: var(--colour-ink);
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+/* The attacker chosen, waiting for a target. */
+button.expedition-fighter-name[aria-pressed="true"] {
+    background: var(--colour-ink);
+    color: var(--colour-surface);
+}
+
+.expedition-fighter-pools {
+    font-variant-numeric: tabular-nums;
+}
+
+.expedition-fighter-weapon,
+.expedition-fighter-state {
+    color: var(--colour-ink-secondary);
+}
+
+.expedition-chip {
+    padding: 0 0.4rem;
+    border: 1px solid var(--colour-ink-secondary);
+    border-radius: 999px;
+    font-size: 0.8rem;
+}
+
+.expedition-stances {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    flex-basis: 100%;
+}
+
+.expedition-stances .button {
+    padding: 0.2rem 0.55rem;
+    font-size: 0.8rem;
+}
+
+.expedition-exchange {
+    padding: 0.5rem 0;
+    border-top: 1px solid var(--colour-hairline);
+}
+
+.expedition-exchange-title {
+    margin: 0;
+    font-size: 1rem;
+    overflow-wrap: anywhere;
+}
+
+.expedition-exchange-line,
+.expedition-exchange-none {
+    margin: 0.2rem 0;
+}
+
+.expedition-exchange-line {
+    font-weight: 700;
+}
+
+.expedition-exchange-none {
+    color: var(--colour-ink-secondary);
+}
+
+.expedition-options li {
+    padding: 0.2rem 0;
+    overflow-wrap: anywhere;
+}
+
 /* What the canon's tables rolled for a person: each column's heading and
    the row the die came to. */
 .expedition-person-tables {
@@ -591,6 +740,7 @@
             "encounters encounters"
             "monsters monsters"
             "days notes"
+            "combat combat"
             "log log"
             "manage manage";
     }
@@ -611,6 +761,12 @@
     .expedition-person-tables summary {
         min-height: 44px;
         padding: 0.7rem 0;
+        box-sizing: border-box;
+    }
+
+    button.expedition-fighter-name,
+    .expedition-stances .button {
+        min-height: 44px;
         box-sizing: border-box;
     }
 
@@ -641,6 +797,7 @@
             "monsters"
             "days"
             "notes"
+            "combat"
             "log"
             "manage";
     }
@@ -652,5 +809,15 @@
 
     .expedition-pool meter {
         width: 5rem;
+    }
+
+    /* The two sides one under the other, and no arrows: the list of
+       pairings under them says who is set against whom. */
+    .expedition-combat-sides {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .expedition-arrows {
+        display: none;
     }
 }
