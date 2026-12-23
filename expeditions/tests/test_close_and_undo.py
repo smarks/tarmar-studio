@@ -39,6 +39,7 @@ from expeditions.services import PAYLOAD_CLOSED, ExpeditionRefusal
 from expeditions.undo import PAYLOAD_UNDONE, SetAside, next_undo
 from expeditions.wording import words
 
+from .helpers import survival_save_showing
 from .test_resolve import (
     A_FUMBLE_DROPPING,
     A_FUMBLE_OFF_BALANCE,
@@ -786,6 +787,16 @@ class UndoEveryKindTest(FightTestCase):
             made.append(
                 person_tables.roll_person_tables(
                     self.expedition.pk, self.game_master, guard.pk
+                )
+            )
+        # A survival save that was made, by Mira, dying.
+        Character.objects.filter(pk=self.mira.pk).update(
+            fatigue_damage=self.mira.pools()[0] * 2
+        )
+        with survival_save_showing(1, 1, 1):
+            made.append(
+                services.roll_member_survival_save(
+                    self.expedition.pk, self.game_master, self.mira.pk
                 )
             )
         return {event.kind: event for event in made if event is not None}

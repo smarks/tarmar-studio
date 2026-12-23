@@ -74,7 +74,9 @@ from .models import (
     Expedition,
     ExpeditionEvent,
     ExpeditionFigure,
+    Seat,
 )
+from .seating import Fall, NotSeated, fall_of, figure_ref, seated
 from .services import (
     PAYLOAD_AFTER,
     PAYLOAD_BEFORE,
@@ -1089,6 +1091,11 @@ class FigureCard:
         block_mark: The mark of a monster's stat block as drawn, which its
             Refine form sends back (:func:`expeditions.figures.block_mark`);
             ``""`` for a person.
+        ref: How the page names the figure as a fighter
+            (:func:`expeditions.seating.figure_ref`).
+        fall: How it has fallen, if it has: unconscious or dead, and
+            whether it owes a survival save (:func:`expeditions.seating.fall_of`);
+            ``None`` for a person who cannot be seated.
     """
 
     figure: ExpeditionFigure
@@ -1097,6 +1104,8 @@ class FigureCard:
     person: PersonReading | None = None
     numbers: tuple[NumberBox, ...] = ()
     block_mark: str = ""
+    ref: str = ""
+    fall: Fall | None = None
 
 
 def _person_reading(figure: ExpeditionFigure) -> PersonReading:
@@ -1112,13 +1121,30 @@ def _person_reading(figure: ExpeditionFigure) -> PersonReading:
     )
 
 
+def _fall(figure: ExpeditionFigure) -> Fall | None:
+    """How a figure has fallen, as the engine would seat it now; ``None``
+    for a person whose character is unfinished or gone."""
+    try:
+        return fall_of(seated(Seat(figure=figure), 1))
+    except NotSeated:
+        return None
+
+
 def _card(figure: ExpeditionFigure) -> FigureCard:
+    ref, fall = figure_ref(figure.pk), _fall(figure)
     if not figure.is_monster:
         return FigureCard(
-            figure=figure, attributes=[], can_vary=False, person=_person_reading(figure)
+            figure=figure,
+            attributes=[],
+            can_vary=False,
+            person=_person_reading(figure),
+            ref=ref,
+            fall=fall,
         )
     return FigureCard(
         figure=figure,
+        ref=ref,
+        fall=fall,
         attributes=attribute_readings(figure.stats),
         can_vary=figure.beast_id is not None,
         numbers=tuple(number_boxes(figure.stats)),

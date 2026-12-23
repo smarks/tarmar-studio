@@ -7,8 +7,11 @@ reads that and puts back exactly it, and nothing else.
 **Which line.** The newest line that can be undone and has not been. Pressing
 again walks further back. Lines that cannot be undone are passed over (a
 stance, a turn, a rename: each has its own way back), but four kinds of line
-seal a character: a survival save, a death, a revive, and a fight closed,
-which has written a line in the character's history that nothing takes back.
+seal a character: a survival save that cannot itself be undone (one that was
+failed, or set aside), a death, a revive, and a fight closed, which has
+written a line in the character's history that nothing takes back. A save
+that was made is a line Undo takes back in its turn, so it is reached before
+anything older.
 A line that touched a character sealed since is not undone, and is passed
 over too: a blow is not handed back across a death, and one player's fight
 closing does not take Undo from the rest of the table. The page says which
@@ -116,6 +119,8 @@ def _touched(event: ExpeditionEvent) -> set[int]:
             for side in event.payload[SEATS]
             if side[SEAT_CHARACTER] is not None
         }
+    # A survival save taken back hands no pool to anyone: it changes only
+    # what the record holds of the save itself, so no seal stands in its way.
     return set()
 
 
@@ -131,19 +136,20 @@ def next_undo(expedition: Expedition) -> tuple[ExpeditionEvent | None, str]:
     """
     sealed: set[int] = set()
     passed_over_sealed = False
-    newest_first = expedition.events.filter(undone_at__isnull=True).order_by(
-        f"-{EVENT_SEQUENCE}"
-    )
+    newest_first = expedition.events.order_by(f"-{EVENT_SEQUENCE}")
     for event in newest_first.iterator():
+        # A fight closed wrote a history line that stands whatever becomes
+        # of the line that closed it: a save taken back still closed it.
         sealed.update(event.payload.get(PAYLOAD_CLOSED, []))
+        if event.undone_at is not None:
+            continue
+        if event.undoable:
+            if _touched(event) & sealed:
+                passed_over_sealed = True
+                continue
+            return event, ""
         if event.kind in SEALING_KINDS:
             sealed.add(event.payload.get(PAYLOAD_CHARACTER))
-        if not event.undoable:
-            continue
-        if _touched(event) & sealed:
-            passed_over_sealed = True
-            continue
-        return event, ""
     return None, words().refusals.undo_sealed if passed_over_sealed else ""
 
 
@@ -238,6 +244,40 @@ def _undo_pools(expedition: Expedition, actor: Any, event: ExpeditionEvent) -> N
         actor=actor,
         authorize=still_as_left,
         is_game_master=True,
+    )
+
+
+def _undo_save(expedition: Expedition, actor: Any, event: ExpeditionEvent) -> None:
+    """Take back a survival save that was made.
+
+    A save that was made leaves one thing on a character's record: the
+    pools it was rolled against, which hold a player to one save for each
+    state of them. That is put back as it was, while the record still holds
+    what the save left. A monster's save that was made left nothing, so
+    there is nothing to put back; it is only marked as undone.
+
+    Nobody is brought back from the dead by this: a save that was failed is
+    never undoable, and a fighter dead since by any other way is refused.
+    """
+    character_id = event.payload.get(PAYLOAD_CHARACTER)
+    if character_id is None:
+        figure = _standing(expedition, event.payload[FIGURE])
+        if figure.is_dead:
+            raise SetAside(words().refusals.undo_dead.format(name=figure.display_name))
+        return
+    character = _living(character_id)
+    left = event.payload[PAYLOAD_AFTER]
+
+    def still_as_left(held: Character) -> None:
+        if held.last_survival_save_pools != left:
+            raise _changed_since()
+
+    character_services.take_back_survival_save(
+        character.pk,
+        pools_before=event.payload[PAYLOAD_BEFORE],
+        note=words().log.save_taken_back,
+        actor=actor,
+        authorize=still_as_left,
     )
 
 
@@ -383,6 +423,11 @@ def _undo_action(
                 )
             )
         if monster is not None:
+            if monster.is_dead:
+                # Nothing is handed back to the dead, a monster or anyone.
+                raise SetAside(
+                    words().refusals.undo_dead.format(name=monster.display_name)
+                )
             monster.fatigue_damage = max(0, monster.fatigue_damage - fatigue)
             monster.body_damage = max(0, monster.body_damage - body)
             monster.save(update_fields=["fatigue_damage", "body_damage"])
@@ -442,6 +487,7 @@ _UNDO: dict[str, Callable[[Expedition, Any, ExpeditionEvent], list[str]]] = {
     KIND_FIGURE_REFINED: _nothing_to_say(_undo_figure_field("stats")),
     KIND_PERSON_TABLES_ROLLED: _nothing_to_say(_undo_figure_field("person_tables")),
     KIND_ACTION: _undo_action,
+    KIND_SURVIVAL_SAVE: _nothing_to_say(_undo_save),
 }
 
 

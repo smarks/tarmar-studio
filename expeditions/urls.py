@@ -2,6 +2,9 @@ from django.urls import path
 
 from .combat_views import (
     end_combat,
+    fighter_mark_dead,
+    fighter_revive,
+    fighter_save,
     next_turn,
     pair,
     pairing_facts,
@@ -189,6 +192,9 @@ urlpatterns = [
     path("<int:pk>/undo/", undo, name="undo"),
     path("<int:pk>/combat/stance/", stance, name="stance"),
     path("<int:pk>/combat/rolled-here/", rolled_here, name="rolled_here"),
+    path("<int:pk>/combat/save/", fighter_save, name="fighter_save"),
+    path("<int:pk>/combat/mark-dead/", fighter_mark_dead, name="fighter_mark_dead"),
+    path("<int:pk>/combat/revive/", fighter_revive, name="fighter_revive"),
     path("<int:pk>/combat/next-turn/", next_turn, name="next_turn"),
     path(
         "<int:pk>/sheet/<int:character_id>/",

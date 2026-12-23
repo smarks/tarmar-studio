@@ -128,6 +128,9 @@ class WordsAndFlagsTest(ExpeditionTestCase):
                 # Slice 7: an action resolved at the combat table, which
                 # holds what it took and what the table knew before.
                 KIND_ACTION,
+                # Slice 9: a survival save that was made, which holds what
+                # it left on the record and what was there before.
+                KIND_SURVIVAL_SAVE,
             },
         )
         # Every sentence's blanks, so one call writes a line of any kind.
@@ -167,13 +170,21 @@ class WordsAndFlagsTest(ExpeditionTestCase):
                     self.expedition, kind, actor=self.game_master, **blanks
                 )
                 self.assertEqual(event.undoable, kind in UNDOABLE_KINDS)
-        # Named, so a kind added to the undoable ones by mistake is seen:
-        # a roll stands, a death is reversed only by a revive, and a name is
-        # put back by typing it.
+                # Any line may be written as one that cannot be undone this
+                # once (a survival save that was failed is a death), and
+                # nothing can be made undoable that is not.
+                final = record_event(
+                    self.expedition, kind, actor=self.game_master, final=True, **blanks
+                )
+                self.assertFalse(final.undoable)
+        # Named, so a kind added to the undoable ones by mistake is seen: a
+        # death is reversed only by a revive, and a name is put back by
+        # typing it. (A survival save that was made may be taken back since
+        # slice 9; one that was failed is written as final.)
+        self.assertIn(KIND_SURVIVAL_SAVE, UNDOABLE_KINDS)
         self.assertFalse(
             UNDOABLE_KINDS
             & {
-                KIND_SURVIVAL_SAVE,
                 KIND_DEATH,
                 KIND_REVIVE,
                 KIND_RENAMED,

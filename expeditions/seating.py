@@ -24,7 +24,7 @@ A character that has been soft-deleted is not seated at all.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from typing import Any
 
 from tarmar_engine.state import CombatantState, WeaponState
@@ -38,6 +38,7 @@ from characters.models import Character
 
 from .figures import STAT_FIELDS
 from .models import ExpeditionFigure, Seat
+from .wording import words
 
 #: What a seat may keep of the table's own state, by the engine's field
 #: names (``tarmar_engine.state.CombatantState``). The flags: the two
@@ -114,7 +115,63 @@ def _seat_monster(figure: ExpeditionFigure, combatant_id: int) -> CombatantState
     )
     seated.fatigue = figure.current_fatigue
     seated.body = figure.current_body
+    if figure.is_dead:
+        seated.alive = False
+        seated.conscious = False
     return seated
+
+
+#: How the page names a fighter: a kind and a primary key.
+MEMBER_REF = "member"
+FIGURE_REF = "figure"
+
+
+def member_ref(character_id: int) -> str:
+    """How the page names a party member at the table."""
+    return f"{MEMBER_REF}-{character_id}"
+
+
+def figure_ref(figure_id: int) -> str:
+    """How the page names a monster or a person at the table."""
+    return f"{FIGURE_REF}-{figure_id}"
+
+
+@dataclass(frozen=True)
+class Fall:
+    """How a fighter has fallen, if they have, as their cards say it.
+
+    Attributes:
+        state: The words for it: unconscious, dead, or ``""`` for neither.
+        is_dead: Whether they are dead.
+        save_due: Whether they owe a survival save now (:func:`save_due`).
+    """
+
+    state: str
+    is_dead: bool
+    save_due: bool
+
+
+def fall_of(figure: CombatantState) -> Fall:
+    """How a seated figure has fallen, read off the figure the engine holds."""
+    said = words().combat_panel
+    if figure.active:
+        return Fall(state="", is_dead=False, save_due=False)
+    return Fall(
+        state=said.unconscious if figure.alive else said.dead,
+        is_dead=not figure.alive,
+        save_due=save_due(figure),
+    )
+
+
+def save_due(figure: CombatantState) -> bool:
+    """Whether a seated figure owes a survival save now, by the engine's own
+    rule (``TurnRunner.survival_saves``): alive, unconscious, and deep
+    enough below nothing that its reactions name a penalty for the save."""
+    return (
+        figure.alive
+        and not figure.conscious
+        and tarmar_engine_profile().reactions.survival_save_penalty(figure) is not None
+    )
 
 
 def weapon_kept(weapon: WeaponState) -> dict[str, Any]:

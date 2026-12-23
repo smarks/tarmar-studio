@@ -1353,11 +1353,12 @@ class DaysAndNotesPageTest(ExpeditionTestCase):
         attacks = len(wolf.stats[ATTACKS])
         # Fatigue, Body and the cause of death for each of two members; the
         # day count; the beast's name, who to add and the three counts of
-        # the encounters panel; a monster's Fatigue, Body and name; and its
-        # Refine form: a box for each whole number of its stat block, and a
-        # name and a damage for each attack and for the spare one.
+        # the encounters panel; a monster's Fatigue, Body, name and the
+        # cause of its death; and its Refine form: a box for each whole
+        # number of its stat block, and a name and a damage for each attack
+        # and for the spare one.
         self.assertEqual(
-            len(boxes), 6 + 1 + 5 + 3 + len(NUMBER_LEASTS) + 2 * (attacks + 1)
+            len(boxes), 6 + 1 + 5 + 4 + len(NUMBER_LEASTS) + 2 * (attacks + 1)
         )
         for box in boxes:
             with self.subTest(box=box):

@@ -108,6 +108,11 @@ EVENT_KINDS: tuple[str, ...] = (
 #: A fight closed has written its one line in a character's history, which
 #: cannot be taken back: it is never undone, and nothing before it that
 #: touched that character is (expeditions.undo).
+#:
+#: A survival save that was made can be taken back: what it left on the
+#: record is put back as it was. One that was failed is a death, and is
+#: written as a line that cannot be undone: nothing brings back the dead but
+#: a revive.
 UNDOABLE_KINDS = frozenset(
     {
         KIND_POOLS,
@@ -120,6 +125,7 @@ UNDOABLE_KINDS = frozenset(
         KIND_FIGURE_REFINED,
         KIND_PERSON_TABLES_ROLLED,
         KIND_ACTION,
+        KIND_SURVIVAL_SAVE,
     }
 )
 
@@ -404,6 +410,11 @@ class ExpeditionFigure(models.Model):
     person_tables = models.JSONField(null=True, blank=True)
     fatigue_damage = models.PositiveIntegerField(default=0)
     body_damage = models.PositiveIntegerField(default=0)
+    # A monster that has died: of a survival save failed, or marked so by
+    # the Game Master. A person's death is their character's own record
+    # (Character.is_alive), never this. db_default for the reason given at
+    # Expedition.days_in_wilderness.
+    is_dead = models.BooleanField(default=False, db_default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

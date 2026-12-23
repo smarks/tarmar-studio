@@ -1,0 +1,14 @@
+{% comment %}
+A survival save a fighter owes now (issue #427): the sentence that says so,
+and the button that rolls it. The save is the rules' own, rolled by the
+server: a character's by their record, a monster's by the engine. Takes ref
+(who owes it), line (the sentence), key (what keeps this button's name apart
+from the same fighter's on another card or row), expedition and party_words.
+{% endcomment %}
+<div class="expedition-save-due" data-save-due="{{ ref }}">
+    <p class="expedition-saves-note">{{ line }}</p>
+    <form method="post" action="{% url 'expeditions:fighter_save' expedition.pk %}" data-expedition-action>
+        <input type="hidden" name="fighter" value="{{ ref }}">
+        <button type="submit" class="button" data-focus-key="save-{{ key }}-{{ ref }}">{{ party_words.survival_save_button }}</button>
+    </form>
+</div>

@@ -15,6 +15,7 @@ from encounters.generation import TERRAINS
 from expeditions import (
     combat,
     encounters,
+    falls,
     person_tables,
     refine,
     resolve,
@@ -42,6 +43,7 @@ from expeditions.services import (
     PAYLOAD_AFTER,
     PAYLOAD_BEFORE,
     PAYLOAD_CHARACTER,
+    PAYLOAD_SAVED,
     ExpeditionRefusal,
     NotAMember,
 )
@@ -177,6 +179,13 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
             "set_rolled_here": lambda: combat.set_rolled_here(
                 self.expedition.pk, self.player, "member-1", True
             ),
+            "roll_save": lambda: falls.roll_save(
+                self.expedition.pk, self.player, "member-1"
+            ),
+            "mark_dead": lambda: falls.mark_dead(
+                self.expedition.pk, self.player, "member-1", "a fall"
+            ),
+            "revive": lambda: falls.revive(self.expedition.pk, self.player, "member-1"),
         }
 
     def test_every_changing_service_refuses_a_player(self):
@@ -211,6 +220,7 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
                 combat,
                 resolve,
                 undo,
+                falls,
             )
             for name, function in inspect.getmembers(module, inspect.isfunction)
             if function.__module__ == module.__name__
@@ -220,7 +230,8 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
         # require_game_master is the gate itself and locked is what every
         # service holds the row with, asking the gate first; revive_member
         # has the test below to itself; member_rows only reads, for whoever
-        # is looking. close_fight, close_fights and clear_departed are parts
+        # is looking. save_for_character, close_fight, close_fights and
+        # clear_departed are parts
         # of a change, each called by a service that has the row locked and
         # the gate behind it, and take the actor only to name whose change
         # it was.
@@ -232,6 +243,7 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
             "close_fight",
             "close_fights",
             "clear_departed",
+            "save_for_character",
         }
         self.assertEqual(taking_an_actor - elsewhere, set(self.calls_as_the_player()))
 
@@ -578,7 +590,14 @@ class SaveDeathAndReviveTest(ExpeditionTestCase):
         self.assertTrue(self.kael.is_alive)
         self.assertTrue(self.kael.last_survival_save_pools)
         self.assertEqual(self.kinds(), [KIND_STARTED, KIND_SURVIVAL_SAVE])
-        self.assertFalse(event.undoable)
+        # Made, it can be taken back; and the line keeps what it left on the
+        # record and what was there before.
+        self.assertTrue(event.undoable)
+        self.assertTrue(event.payload[PAYLOAD_SAVED])
+        self.assertEqual(event.payload[PAYLOAD_BEFORE], "")
+        self.assertEqual(
+            event.payload[PAYLOAD_AFTER], self.kael.last_survival_save_pools
+        )
         self.assertEqual(
             event.message,
             words().log.survival_save.format(name="Kael", note=self.save_line()),
@@ -592,6 +611,9 @@ class SaveDeathAndReviveTest(ExpeditionTestCase):
             event.message,
             words().log.survival_save.format(name="Kael", note=self.save_line()),
         )
+        # Failed, it is a death: the line is one that cannot be undone.
+        self.assertFalse(event.undoable)
+        self.assertFalse(event.payload[PAYLOAD_SAVED])
 
     def test_no_save_is_rolled_for_someone_who_is_not_dying(self):
         with self.assertRaises(CharacterChangeError):

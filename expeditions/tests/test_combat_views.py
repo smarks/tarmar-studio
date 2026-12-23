@@ -38,6 +38,7 @@ from parties.models import PartyMembership
 from .test_combat import TableTestCase
 from .test_encounter_views import found
 from .test_refine import form_fields
+from .test_resolve import Named
 
 
 class CombatPanelTestCase(TableTestCase):
@@ -1206,3 +1207,233 @@ class StatedDiceEndpointsTest(CombatPanelTestCase):
         self.assertEqual(
             self.post_json(self.url("start_over", self.mine.pk), {}).status_code, 403
         )
+
+
+class TheFallenOnThePageTest(CombatPanelTestCase):
+    """Who has fallen, the save they owe and the Game Master's word on a
+    death, on the cards and the rows."""
+
+    def setUp(self):
+        super().setUp()
+        self.at_kael = combat.pair(
+            self.expedition.pk, self.game_master, self.wolf_ref, self.kael_ref
+        )
+
+    def the_wolf_dying(self) -> None:
+        ExpeditionFigure.objects.filter(pk=self.wolf.pk).update(
+            body_damage=self.wolf.body_maximum * 2
+        )
+
+    def figure_card(self, figure_id: int, content: str | None = None) -> str:
+        """A figure's card in the monsters panel: from where it opens to the
+        next figure's, the combat panel, or the end of what was drawn."""
+        markup = content if content is not None else self.content()
+        start = markup.index(f'data-figure-id="{figure_id}"')
+        ends = [
+            found_at
+            for mark in ("data-figure-id=", 'data-expedition-panel="combat"')
+            if (found_at := markup.find(mark, start + 1)) != -1
+        ]
+        return markup[start : min(ends, default=len(markup))]
+
+    def monsters_card(self, content: str | None = None) -> str:
+        """The wolf's card in the monsters panel."""
+        return self.figure_card(self.wolf.pk, content)
+
+    def save_forms(self, markup: str) -> list[dict]:
+        return [
+            form_fields(form)
+            for form in re.findall(r'<form[^>]*/combat/save/".*?</form>', markup, re.S)
+        ]
+
+    def test_standing_nobody_is_said_to_owe_a_save_and_the_card_offers_mark_dead(self):
+        content = self.content()
+        self.assertNotIn("/combat/save/", content)
+        card = self.monsters_card(content)
+        self.assertNotIn("expedition-figure-fallen", card)
+        dead = found(r'<form[^>]*/combat/mark-dead/".*?</form>', card)
+        self.assertEqual(form_fields(dead), {"fighter": self.wolf_ref, "cause": ""})
+        self.assertIn("required", dead)
+        self.assertNotIn("/combat/revive/", card)
+
+    def test_one_deep_below_nothing_is_offered_its_save_on_each_card_and_its_row(self):
+        said = words()
+        self.the_wolf_dying()
+        content = self.content()
+        owed = escape(said.combat_panel.save_due.format(name=self.wolf.display_name))
+        # In the monsters panel, on its combat card and on its row: said,
+        # and offered, each button with a name of its own.
+        places = {
+            "monsters panel": self.monsters_card(content),
+            "combat card": self.card(self.wolf_ref, self.panel(content)),
+            "row": self.row(self.at_kael, self.panel(content)),
+        }
+        keys = []
+        for where, markup in places.items():
+            with self.subTest(where=where):
+                self.assertIn(owed, markup)
+                self.assertEqual(self.save_forms(markup), [{"fighter": self.wolf_ref}])
+                self.assertIn(escape(said.party_panel.survival_save_button), markup)
+                keys += re.findall(r'data-focus-key="(save-[^"]+)"', markup)
+        self.assertEqual(len(keys), 3)
+        self.assertEqual(len(set(keys)), 3)
+        self.assertIn(
+            f'<span class="expedition-member-state expedition-figure-fallen">{escape(said.combat_panel.unconscious)}</span>',
+            places["monsters panel"],
+        )
+
+    def test_the_save_answers_with_every_panel_it_may_touch_and_its_line(self):
+        self.the_wolf_dying()
+        with mock.patch.object(Roller, "roll", autospec=True) as rolled:
+            rolled.side_effect = lambda roller, specification, **asked: Named(
+                (1,)
+            ).roll(specification, **asked)
+            response = self.post_json(
+                self.url("fighter_save"), {"fighter": self.wolf_ref}
+            )
+        self.assertEqual(response.status_code, 200)
+        answer = response.json()
+        self.assertEqual(tuple(answer["panels"]), ACTION_PANELS)
+        line = self.expedition.events.get(kind="survival_save")
+        self.assertEqual(answer["said"], line.message)
+        for under in line.lines:
+            self.assertIn(escape(under), answer["panels"][PANEL_LOG])
+        self.assertFalse(ExpeditionFigure.objects.get(pk=self.wolf.pk).is_dead)
+
+    def test_a_save_failed_draws_the_dead_with_revive_and_no_way_to_pair_them(self):
+        said = words()
+        self.the_wolf_dying()
+        with mock.patch.object(Roller, "roll", autospec=True) as rolled:
+            rolled.side_effect = lambda roller, specification, **asked: Named(
+                (6,)
+            ).roll(specification, **asked)
+            answer = self.post_json(
+                self.url("fighter_save"), {"fighter": self.wolf_ref}
+            ).json()
+        self.assertTrue(ExpeditionFigure.objects.get(pk=self.wolf.pk).is_dead)
+        card = self.card(self.wolf_ref, answer["panels"][PANEL_COMBAT])
+        # Dead: a name, not a button to choose, and no save owed.
+        self.assertNotIn("data-expedition-pick", card)
+        self.assertIn(escape(said.combat_panel.dead), card)
+        self.assertNotIn("/combat/save/", answer["panels"][PANEL_COMBAT])
+        monsters = self.monsters_card(answer["panels"]["monsters"])
+        self.assertIn(escape(said.combat_panel.dead), monsters)
+        revive = found(r'<form[^>]*/combat/revive/".*?</form>', monsters)
+        self.assertEqual(form_fields(revive), {"fighter": self.wolf_ref})
+        self.assertIn(
+            escape(said.party_panel.revive_confirm.format(name=self.wolf.display_name)),
+            revive,
+        )
+        self.assertNotIn("/combat/mark-dead/", monsters)
+        # The living wolf's neighbour, Kael, can still be chosen.
+        self.assertIn(
+            "data-expedition-pick",
+            self.card(self.kael_ref, answer["panels"][PANEL_COMBAT]),
+        )
+
+    def test_mark_dead_and_revive_answer_with_their_lines(self):
+        dead = self.post_json(
+            self.url("fighter_mark_dead"),
+            {"fighter": self.wolf_ref, "cause": "the rockfall"},
+        )
+        self.assertEqual(dead.status_code, 200)
+        self.assertEqual(tuple(dead.json()["panels"]), ACTION_PANELS)
+        self.assertIn("the rockfall", dead.json()["said"])
+        self.assertTrue(ExpeditionFigure.objects.get(pk=self.wolf.pk).is_dead)
+        back = self.post_json(self.url("fighter_revive"), {"fighter": self.wolf_ref})
+        self.assertEqual(back.status_code, 200)
+        self.assertEqual(tuple(back.json()["panels"]), ACTION_PANELS)
+        self.assertFalse(ExpeditionFigure.objects.get(pk=self.wolf.pk).is_dead)
+
+    def test_a_person_s_card_offers_the_same_and_their_record_takes_it(self):
+        guard = self.a_person("guard")
+        ref = figure_ref(guard.pk)
+        card = self.figure_card(guard.pk)
+        dead = found(r'<form[^>]*/combat/mark-dead/".*?</form>', card)
+        self.assertEqual(form_fields(dead)["fighter"], ref)
+        response = self.post_json(
+            self.url("fighter_mark_dead"), {"fighter": ref, "cause": "an arrow"}
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(Character.objects.get(pk=guard.character_id).is_alive)
+
+    def test_each_refusal_is_said_in_words(self):
+        refusals = words().refusals
+        name = self.wolf.display_name
+        for url, body, refusal in (
+            (
+                "fighter_save",
+                {"fighter": self.wolf_ref},
+                refusals.no_save_due.format(name=name),
+            ),
+            ("fighter_save", {}, refusals.unknown_fighter),
+            ("fighter_mark_dead", {"fighter": self.wolf_ref}, refusals.cause_required),
+            (
+                "fighter_mark_dead",
+                {"fighter": self.wolf_ref, "cause": "  "},
+                refusals.cause_required,
+            ),
+            (
+                "fighter_mark_dead",
+                {"fighter": "nobody", "cause": "x"},
+                refusals.unknown_fighter,
+            ),
+            (
+                "fighter_revive",
+                {"fighter": self.wolf_ref},
+                refusals.not_dead.format(name=name),
+            ),
+            ("fighter_revive", {}, refusals.unknown_fighter),
+        ):
+            with self.subTest(url=url, body=body):
+                response = self.post_json(self.url(url), body)
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json()["error"], refusal)
+        # A member who owes none: the record's own refusal, said as it is.
+        response = self.post_json(self.url("fighter_save"), {"fighter": self.kael_ref})
+        self.assertEqual(response.status_code, 400)
+        self.assertTrue(response.json()["error"])
+        for url in (
+            "fighter_save",
+            "fighter_mark_dead",
+            "fighter_revive",
+            "next_turn",
+            "undo",
+        ):
+            bad = self.client.post(
+                self.url(url), data="not json", content_type="application/json"
+            )
+            self.assertEqual(bad.status_code, 400)
+        self.expedition.refresh_from_db()
+        self.assertEqual(self.expedition.turn, 0)
+        self.assertEqual(self.expedition.events.filter(kind="survival_save").count(), 0)
+
+    def test_a_dead_fighter_chosen_all_the_same_is_refused_in_words(self):
+        ExpeditionFigure.objects.filter(pk=self.wolf.pk).update(is_dead=True)
+        Pairing.objects.all().delete()
+        response = self.pair(self.kael_ref, self.wolf_ref)
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            response.json()["error"],
+            words().refusals.paired_dead.format(name=self.wolf.display_name),
+        )
+
+    def test_an_ended_expedition_offers_none_of_it_and_a_player_is_refused(self):
+        self.the_wolf_dying()
+        services.end_expedition(self.expedition.pk, self.game_master)
+        content = self.content()
+        for gone in ("/combat/save/", "/combat/mark-dead/", "/combat/revive/"):
+            with self.subTest(gone=gone):
+                self.assertNotIn(gone, content)
+        self.assertEqual(
+            self.post_json(self.url("fighter_save"), {"fighter": self.wolf_ref}).json()[
+                "error"
+            ],
+            words().refusals.ended,
+        )
+        self.switch_to(self.player)
+        for url in ("fighter_save", "fighter_mark_dead", "fighter_revive"):
+            self.assertEqual(
+                self.post_json(self.url(url), {"fighter": self.wolf_ref}).status_code,
+                403,
+            )

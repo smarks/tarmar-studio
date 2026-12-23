@@ -155,6 +155,13 @@ undo_nothing = "There is nothing to undo"
 # survival save, a death, a revive, or a fight closed with its line in their
 # history.
 undo_sealed = "This cannot be undone: since then one of its characters has made a survival save, died or been revived, or their fight has closed with its line in their history. Set their Fatigue and Body by hand."
+# A survival save asked for a monster that owes none now. {name}: the monster.
+no_save_due = "{name} owes no survival save now"
+# A dead fighter chosen as an attacker or a target. {name}: who.
+paired_dead = "{name} is dead, and is set against nobody"
+# Mark dead for a monster dead already, and Revive for one that is not.
+already_dead = "{name} is dead already"
+not_dead = "{name} is not dead"
 # {name}: a character an undo would write to, dead now.
 undo_dead = "{name} has died since; only a revive brings them back. Undo will pass over this line now."
 # What the line left is no longer what the record holds.
@@ -527,6 +534,10 @@ facts_locked_note = "Arc, range and modifier are locked while dice are held."
 owed_said = "Taken. Next: {dice} for the {purpose}"
 # On a row with a range stated, whoever shoots.
 shot_note = "Shots and throws are rolled at the table."
+# On a card and on a row when a fighter is deep enough below nothing to owe
+# a survival save. {name}: who. The button beside it is the party panel's
+# survival_save_button.
+save_due = "{name} owes a survival save."
 # On a row with a range stated whose attacker has no shot and charges.
 charge_note = "The charge is moved at the table. Take the range off once the figure has closed, then resolve the blow."
 # What the log says a figure did, after its name.
@@ -659,6 +670,15 @@ action_stated = ", dice stated at the table"
 # In the rules' own line for a roll, where the dice rolled here would be
 # listed. {total}: what the dice thrown at the table showed.
 stated_faces = "{total} stated at the table"
+# After a monster's name on its survival save's line; the rules' own lines
+# for the roll are under it. A character's line is their sheet's own.
+save_made = "survival save made"
+save_failed = "survival save failed, and dies"
+# The line a character's history gains when Undo takes back a save.
+save_taken_back = "taken back by the Game Master on the adventure dashboard"
+# After a monster's name when the Game Master marks it dead. {cause}: his words.
+marked_dead = "marked dead: {cause}"
+monster_revived = "brought back to life, as hurt as it was"
 # A stated roll's line when the rules' own line lists no faces to replace.
 # {line}: the rules' line. {stated}: the words above.
 stated_marked = "{line} ({stated})"

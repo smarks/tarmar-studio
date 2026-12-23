@@ -631,6 +631,20 @@ button.expedition-fighter-name[aria-pressed="true"] {
     font-weight: 600;
 }
 
+/* A survival save owed: the sentence and its button, on a card or a row. */
+.expedition-save-due {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0.3rem 0;
+}
+
+.expedition-save-due .expedition-saves-note {
+    margin: 0;
+    font-weight: 600;
+}
+
 /* Above the log: Undo, and what it would take back. */
 .expedition-undo {
     display: flex;

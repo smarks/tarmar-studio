@@ -37,6 +37,7 @@ def record_event(
     actor: Any,
     payload: dict[str, Any] | None = None,
     lines: Sequence[str] = (),
+    final: bool = False,
     **fields: object,
 ) -> ExpeditionEvent:
     """Write one line to the expedition's log.
@@ -57,6 +58,8 @@ def record_event(
         payload: What changed, field by field, for a later undo.
         lines: What the log shows under the line, each as the server wrote
             it: the rolls that led to an encounter, a figure's new numbers.
+        final: True for a line of a kind that can be undone which this once
+            cannot: a survival save that was failed, which is a death.
         **fields: What fills the kind's sentence.
 
     Returns:
@@ -83,7 +86,7 @@ def record_event(
                     message=message,
                     lines=list(lines),
                     payload=payload or {},
-                    undoable=kind in UNDOABLE_KINDS,
+                    undoable=kind in UNDOABLE_KINDS and not final,
                     created_by=actor,
                 )
         except IntegrityError as taken:

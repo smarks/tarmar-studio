@@ -439,6 +439,72 @@ class RecordAndRollAttributesTest(BaseTestCase):
         )
 
 
+class TakeBackSurvivalSaveTest(BaseTestCase):
+    """What a survival save that was made left on the record is put back
+    (tarmar-studio #427): the pools it was rolled against, and no more."""
+
+    def setUp(self):
+        super().setUp()
+        self.owner = self.create_player(username="save-taken-back-owner")
+        self.character = create_character(self.owner, name="Taken Back Wren")
+        Character.objects.filter(pk=self.character.pk).update(
+            last_survival_save_pools="the pools the save was rolled at"
+        )
+
+    def stored(self) -> Character:
+        return Character.objects.get(pk=self.character.pk)
+
+    def test_the_pools_of_the_save_go_back_and_the_history_says_so(self):
+        hurt = (self.stored().fatigue_damage, self.stored().body_damage)
+        result = services.take_back_survival_save(
+            self.character.pk, pools_before="", note="taken back at the table"
+        )
+        stored = self.stored()
+        self.assertEqual(stored.last_survival_save_pools, "")
+        self.assertEqual((stored.fatigue_damage, stored.body_damage), hurt)
+        self.assertTrue(stored.is_alive)
+        self.assertEqual(result.note, "taken back at the table")
+        entry = stored.history[-1]
+        self.assertEqual(
+            (entry["field"], entry["old"], entry["new"]),
+            (
+                services.SURVIVAL_SAVE_FIELD,
+                "the pools the save was rolled at",
+                "taken back at the table",
+            ),
+        )
+        # Taking a save back is not playing the character.
+        self.assertFalse(stored.is_played)
+
+    def test_the_caller_is_asked_first_with_the_locked_row_and_may_refuse(self):
+        seen = []
+
+        def refuse(held: Character) -> None:
+            seen.append(held.last_survival_save_pools)
+            raise CharacterChangeError("it has moved on")
+
+        with self.assertRaises(CharacterChangeError):
+            services.take_back_survival_save(
+                self.character.pk, pools_before="", note="x", authorize=refuse
+            )
+        self.assertEqual(seen, ["the pools the save was rolled at"])
+        self.assertEqual(
+            self.stored().last_survival_save_pools, "the pools the save was rolled at"
+        )
+
+    def test_it_is_no_way_back_from_a_death(self):
+        Character.objects.filter(pk=self.character.pk).update(is_alive=False)
+        with self.assertRaises(CharacterChangeError):
+            services.take_back_survival_save(
+                self.character.pk, pools_before="", note="x"
+            )
+        stored = self.stored()
+        self.assertFalse(stored.is_alive)
+        self.assertEqual(
+            stored.last_survival_save_pools, "the pools the save was rolled at"
+        )
+
+
 class SoftDeleteTest(BaseTestCase):
     """One function sets a character's soft-delete columns, and every path
     that deletes one character goes through it (tarmar-studio #427)."""

@@ -75,6 +75,10 @@ REFUSED_SERVICES: dict[str, Call] = {
     "roll_survival_save": lambda pk, gm: services.roll_survival_save(
         pk, is_game_master=gm
     ),
+    # Taking back a save that was made is no way back from a death.
+    "take_back_survival_save": lambda pk, gm: services.take_back_survival_save(
+        pk, pools_before="", note="taken back"
+    ),
     "record_attributes": lambda pk, gm: services.record_attributes(
         pk, {"strength": 12}, is_game_master=gm
     ),

@@ -100,6 +100,10 @@ class RefusalWords:
     undo_nothing: str = sentence()
     undo_sealed: str = sentence()
     undo_dead: str = sentence("name")
+    no_save_due: str = sentence("name")
+    paired_dead: str = sentence("name")
+    already_dead: str = sentence("name")
+    not_dead: str = sentence("name")
     undo_changed_since: str = sentence()
 
 
@@ -349,6 +353,7 @@ class CombatPanelWords:
     rolled_at_table_said: str = sentence("name")
     rolled_unchanged: str = sentence("name")
     shot_note: str = sentence()
+    save_due: str = sentence("name")
     state_summary: str = sentence()
     state_label: str = sentence("dice", "purpose", "minimum", "maximum")
     state_adds: str = sentence("modifier")
@@ -459,6 +464,11 @@ class LogWords:
     action: str = sentence("attacker", "option", "where", "against", "stated")
     action_stated: str = sentence()
     stated_faces: str = sentence("total")
+    save_made: str = sentence()
+    save_failed: str = sentence()
+    save_taken_back: str = sentence()
+    marked_dead: str = sentence("cause")
+    monster_revived: str = sentence()
     stated_marked: str = sentence("line", "stated")
     action_against: str = sentence("target")
 

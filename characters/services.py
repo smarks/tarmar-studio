@@ -3588,6 +3588,48 @@ def roll_survival_save(
     return ChangeResult(change.character, line)
 
 
+def take_back_survival_save(
+    character_id: int,
+    *,
+    pools_before: str,
+    note: str,
+    actor: User | None = None,
+    authorize: Callable[[Character], None] | None = None,
+) -> ChangeResult:
+    """Take back what a survival save that was made left on the record.
+
+    For the Game Master's adventure dashboard, whose Undo takes back a save
+    it rolled (tarmar-studio #427). A save that was made leaves one thing:
+    the pools it was rolled against, which hold a player to one save for
+    each state of them (``Character.last_survival_save_pools``, #228). That
+    is put back as it was before the save. The dice log and the history keep
+    the save, and the history gains a line saying it was taken back.
+
+    A save that was failed is a death, and this is not the way back from
+    one: :func:`changing` refuses the dead, and only :func:`revive` brings a
+    character back.
+
+    Args:
+        character_id: The character's primary key.
+        pools_before: What the record held before the save.
+        note: The history line's words, the caller's.
+        actor: Who is taking it back.
+        authorize: Called with the locked row first; raises to refuse, as
+            the caller does when the record no longer holds what the save
+            left.
+
+    Raises:
+        CharacterChangeError: The character is dead.
+    """
+    with changing(
+        character_id, actor=actor, authorize=authorize, mark_played=False
+    ) as change:
+        left = change.character.last_survival_save_pools
+        change.character.last_survival_save_pools = pools_before
+        change.note(SURVIVAL_SAVE_FIELD, left, note)
+    return ChangeResult(change.character, note)
+
+
 def dismiss_import_notice(
     character_id: int,
     *,

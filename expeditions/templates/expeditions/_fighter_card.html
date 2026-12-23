@@ -15,7 +15,8 @@ and words.
 {% endcomment %}
 {% load wording %}
 <li class="expedition-fighter{% if not card.figure %} expedition-member-gone{% endif %}" data-fighter="{{ card.ref }}">
-    {% if card.figure and can_change %}
+    {# The dead are set against nobody: their name is no button. #}
+    {% if card.figure and can_change and not card.is_dead %}
     <button type="button" class="expedition-fighter-name" data-expedition-pick="{{ card.ref }}" data-fighter-name="{{ card.name }}" aria-pressed="false" aria-describedby="expedition-pick-help" data-focus-key="pick-{{ card.ref }}">{{ card.name }}</button>
     {% else %}
     <strong class="expedition-fighter-name">{{ card.name }}</strong>
@@ -35,6 +36,9 @@ and words.
         </form>
         {% endfor %}
     </div>
+    {% endif %}
+    {% if can_change and card.save_due %}
+    {% include "expeditions/_save_due.html" with ref=card.ref line=card.save_due key="card" %}
     {% endif %}
     {% if can_change and card.dice %}
     {# A party member's own: whose dice roll when every attack is resolved at once. Their row offers both ways for one blow whatever this says. #}

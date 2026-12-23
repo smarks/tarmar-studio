@@ -70,10 +70,16 @@ from .models import (
 from .seating import (
     DEFENDING,
     DODGING,
+    FIGURE_REF,
+    MEMBER_REF,
     PRONE,
     TABLE_STATE_FLAGS,
     NotSeated,
+    fall_of,
+    figure_ref,
     kept_after,
+    member_ref,
+    save_due,
     seat_name,
     seated,
     weapon_held,
@@ -93,8 +99,6 @@ from .wording import words
 
 #: How the page names a fighter: a party member by their character, anyone
 #: else by their figure on the dashboard.
-MEMBER_REF = "member"
-FIGURE_REF = "figure"
 #: The ids the two figures of a pairing have on its table.
 ATTACKER_ID = 1
 TARGET_ID = 2
@@ -146,16 +150,6 @@ STANCES: tuple[str, ...] = (DEFENDING, DODGING, PRONE)
 _SIGNED_NUMBER = re.compile(r"[+-]?[0-9]{1,3}")
 
 
-def member_ref(character_id: int) -> str:
-    """How the page names a party member at the table."""
-    return f"{MEMBER_REF}-{character_id}"
-
-
-def figure_ref(figure_id: int) -> str:
-    """How the page names a monster or a person at the table."""
-    return f"{FIGURE_REF}-{figure_id}"
-
-
 def seat_ref(seat: Seat) -> str:
     """How the page names a seat's fighter."""
     if seat.figure_id is not None:
@@ -164,7 +158,7 @@ def seat_ref(seat: Seat) -> str:
     return member_ref(seat.member_id)
 
 
-def _fighter(
+def fighter_named(
     expedition: Expedition, ref: object
 ) -> tuple[Any, ExpeditionFigure | None]:
     """The party member or the standing figure a reference names.
@@ -201,7 +195,7 @@ def _seat_made_for(expedition: Expedition, ref: object) -> tuple[Seat, bool]:
     Raises:
         ExpeditionRefusal: The reference names nobody at this table.
     """
-    member, figure = _fighter(expedition, ref)
+    member, figure = fighter_named(expedition, ref)
     if figure is not None:
         return Seat.objects.get_or_create(
             figure=figure, defaults={"expedition": expedition}
@@ -212,6 +206,15 @@ def _seat_made_for(expedition: Expedition, ref: object) -> tuple[Seat, bool]:
 def _seat_for(expedition: Expedition, ref: object) -> Seat:
     """The seat of the fighter a reference names (:func:`_seat_made_for`)."""
     return _seat_made_for(expedition, ref)[0]
+
+
+def _is_dead(seat: Seat) -> bool:
+    """Whether a seat's fighter is dead: by their character's record, or for
+    a monster by its figure."""
+    if seat.figure is not None and seat.figure.character_id is None:
+        return seat.figure.is_dead
+    character = seat.figure.character if seat.figure is not None else seat.member
+    return character is not None and not character.is_alive
 
 
 def members_at_the_table(expedition: Expedition) -> list[Any]:
@@ -271,7 +274,7 @@ def pair(expedition_id: int, actor: Any, attacker: object, target: object) -> Pa
 
     Raises:
         ExpeditionRefusal: A reference names nobody at this table, the two
-            are one figure, or the pair is set already.
+            are one figure, either is dead, or the pair is set already.
     """
     with locked(expedition_id, actor) as expedition:
         clear_departed(expedition, actor)
@@ -282,6 +285,12 @@ def pair(expedition_id: int, actor: Any, attacker: object, target: object) -> Pa
         refusals = words().refusals
         if attacking == attacked:
             raise ExpeditionRefusal(refusals.paired_with_themself)
+        for seat in (attacking, attacked):
+            if _is_dead(seat):
+                # The dead neither strike nor are struck.
+                raise ExpeditionRefusal(
+                    refusals.paired_dead.format(name=seat_name(seat))
+                )
         pairing, made = Pairing.objects.get_or_create(
             attacker=attacking, target=attacked, defaults={"expedition": expedition}
         )
@@ -418,7 +427,7 @@ def set_rolled_here(
             ``rolled_here`` is neither true nor false.
     """
     with locked(expedition_id, actor) as expedition:
-        member, _figure = _fighter(expedition, fighter)
+        member, _figure = fighter_named(expedition, fighter)
         refusals = words().refusals
         if member is None:
             raise ExpeditionRefusal(refusals.rolled_here_members_only)
@@ -676,6 +685,9 @@ class FighterCard:
         dice: For a party member, whose dice roll when every attack is
             resolved at once, and the button that changes it; ``None`` for a
             monster or a person, whose dice are always the site's.
+        is_dead: Whether they are dead, and so are set against nobody.
+        save_due: Said when they owe a survival save now, by the engine's
+            rule (:func:`expeditions.seating.save_due`); else ``""``.
     """
 
     ref: str
@@ -685,6 +697,8 @@ class FighterCard:
     chips: tuple[str, ...] = ()
     controls: tuple[StanceControl, ...] = ()
     dice: DiceControl | None = None
+    is_dead: bool = False
+    save_due: str = ""
 
 
 def _card(seat: Seat, rolled_here: Collection[int] = ()) -> FighterCard:
@@ -710,7 +724,7 @@ def _card(seat: Seat, rolled_here: Collection[int] = ()) -> FighterCard:
             label=said.rolled_at_table_button if here else said.rolled_here_button,
             chip=said.rolled_here_chip if here else "",
         )
-    state = "" if figure.active else (said.unconscious if figure.alive else said.dead)
+    fall = fall_of(figure)
     chips = tuple(
         word
         for held, word in (
@@ -738,10 +752,12 @@ def _card(seat: Seat, rolled_here: Collection[int] = ()) -> FighterCard:
         ref=ref,
         name=name,
         figure=figure,
-        state=state,
+        state=fall.state,
         chips=chips,
         controls=controls if figure.active else (),
         dice=dice,
+        is_dead=fall.is_dead,
+        save_due=said.save_due.format(name=name) if fall.save_due else "",
     )
 
 
@@ -766,6 +782,19 @@ class OptionReading:
     cost: str
     on_dashboard: bool
     can_act: bool = False
+
+
+@dataclass(frozen=True)
+class SaveOwed:
+    """A survival save one of a pairing's two fighters owes now.
+
+    Attributes:
+        ref: Who owes it (:func:`seat_ref`), which the button sends.
+        words: The sentence that says so.
+    """
+
+    ref: str
+    words: str
 
 
 @dataclass(frozen=True)
@@ -812,6 +841,8 @@ class Exchange:
         stated: The totals stated so far for the blow being entered.
         stated_note: Why the dice held can go no further, in words, when
             the figures have changed under them; else ``""``.
+        saves: Whoever of the two owes a survival save now, each with the
+            words that say so and the reference its button sends.
     """
 
     pairing: Pairing
@@ -837,6 +868,7 @@ class Exchange:
     owed: Owed | None = None
     stated: tuple[int, ...] = ()
     stated_note: str = ""
+    saves: tuple[SaveOwed, ...] = ()
 
 
 def lowest_winning_face(target_number: int, bonus: int) -> int:
@@ -1054,6 +1086,20 @@ def read_exchange(pairing: Pairing) -> Exchange:
     attacker_name = seat_name(pairing.attacker)
     target_name = seat_name(pairing.target)
     names = {"attacker": attacker_name, "target": target_name}
+    seats = ((pairing.attacker, ATTACKER_ID), (pairing.target, TARGET_ID))
+    figures: list[CombatantState | None] = []
+    for seat, combatant_id in seats:
+        try:
+            figures.append(seated(seat, combatant_id))
+        except NotSeated:
+            figures.append(None)
+    # Whoever of the two owes a survival save now, the target first: the
+    # row says so and offers it, whatever else it can or cannot price.
+    owing = tuple(
+        SaveOwed(ref=seat_ref(seat), words=said.save_due.format(name=seat_name(seat)))
+        for (seat, _id), figure in reversed(list(zip(seats, figures, strict=True)))
+        if figure is not None and save_due(figure)
+    )
 
     def read(**found: Any) -> Exchange:
         return Exchange(
@@ -1062,6 +1108,7 @@ def read_exchange(pairing: Pairing) -> Exchange:
             target=target_name,
             attacker_ref=seat_ref(pairing.attacker),
             target_ref=seat_ref(pairing.target),
+            saves=owing,
             # Whatever else the row can or cannot say, dice held for it are
             # shown, with the way to let them go.
             stated=tuple(pairing.stated),
@@ -1072,13 +1119,10 @@ def read_exchange(pairing: Pairing) -> Exchange:
         return read(why_not=why_not)
 
     not_seated = words().refusals.not_seated
-    try:
-        attacker = seated(pairing.attacker, ATTACKER_ID)
-    except NotSeated:
+    attacker, target = figures
+    if attacker is None:
         return unread(not_seated.format(name=attacker_name))
-    try:
-        target = seated(pairing.target, TARGET_ID)
-    except NotSeated:
+    if target is None:
         return unread(not_seated.format(name=target_name))
     if not attacker.alive:
         return unread(said.is_dead.format(name=attacker_name))

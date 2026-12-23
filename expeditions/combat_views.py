@@ -15,7 +15,7 @@ from django.http import HttpRequest, HttpResponseBase
 
 from common.helpers import _parse_json_body
 
-from . import combat, resolve
+from . import combat, falls, resolve
 from . import undo as undoing
 from .dice import Owed
 from .views import (
@@ -62,6 +62,7 @@ TAKEN = "taken"
 LETTER = "letter"
 TOTAL = "total"
 ROLLED_HERE = "rolled_here"
+CAUSE = "cause"
 HELD = "held"
 TURN = "turn"
 SEQUENCE = "sequence"
@@ -267,3 +268,33 @@ def undo(request: HttpRequest, pk: int) -> HttpResponseBase:
         return error
     event = undoing.undo(pk, request.user, _whole(data.get(SEQUENCE)))
     return panels_answer(request, pk, event, UNDO_PANELS)
+
+
+@game_master_endpoint
+def fighter_save(request: HttpRequest, pk: int) -> HttpResponseBase:
+    """Roll the survival save a fighter (``fighter``) owes."""
+    data, error = _parse_json_body(request)
+    if error:
+        return error
+    event = falls.roll_save(pk, request.user, data.get(FIGHTER))
+    return panels_answer(request, pk, event, ACTION_PANELS)
+
+
+@game_master_endpoint
+def fighter_mark_dead(request: HttpRequest, pk: int) -> HttpResponseBase:
+    """Record a fighter's (``fighter``) death, with its cause (``cause``)."""
+    data, error = _parse_json_body(request)
+    if error:
+        return error
+    event = falls.mark_dead(pk, request.user, data.get(FIGHTER), data.get(CAUSE))
+    return panels_answer(request, pk, event, ACTION_PANELS)
+
+
+@game_master_endpoint
+def fighter_revive(request: HttpRequest, pk: int) -> HttpResponseBase:
+    """Bring a dead fighter (``fighter``) back to life."""
+    data, error = _parse_json_body(request)
+    if error:
+        return error
+    event = falls.revive(pk, request.user, data.get(FIGHTER))
+    return panels_answer(request, pk, event, ACTION_PANELS)

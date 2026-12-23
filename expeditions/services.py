@@ -83,6 +83,9 @@ STARTED_FATIGUE = "fatigue"
 STARTED_BODY = "body"
 #: In an event's payload: the characters whose fight the change closed.
 PAYLOAD_CLOSED = "fights_closed"
+#: On a survival save's line: whether the save was made. One that was not is
+#: a death, and its line cannot be undone.
+PAYLOAD_SAVED = "saved"
 
 
 class NotAMember(LookupError):
@@ -730,20 +733,81 @@ def roll_member_survival_save(
     """
     with locked(expedition_id, actor) as expedition:
         character = member_character(expedition, character_id)
-        # A save failed is a death, and the dead take no fight line: the
-        # fight closes first, while they live.
-        closed = _close_member_s_fight(expedition, actor, character.pk)
-        result = character_services.roll_survival_save(
-            character.pk, actor=actor, is_game_master=actor.can_manage_users
-        )
-        return record_event(
+        return save_for_character(
             expedition,
-            KIND_SURVIVAL_SAVE,
-            actor=actor,
-            payload={PAYLOAD_CHARACTER: character.pk, PAYLOAD_CLOSED: closed},
+            actor,
+            character,
             name=character.name,
-            note=result.note,
+            seats=expedition.seats.filter(member_id=character.pk).select_related(
+                "member"
+            ),
         )
+
+
+def save_for_character(
+    expedition: Expedition,
+    actor: Any,
+    character: Character,
+    *,
+    name: str,
+    seats: Iterable[Seat],
+    payload: dict[str, Any] | None = None,
+) -> ExpeditionEvent:
+    """Roll a character's survival save and write its line: a party
+    member's, or a person's whose numbers are a character's.
+
+    Called with the expedition's row locked. The save is the record's own
+    (:func:`characters.services.roll_survival_save`): the server's one roll,
+    by the rule the sheet rolls it by. A save failed is a death, and the
+    dead take no fight line, so the character's open fight is closed first,
+    while they live.
+
+    The line keeps what the save left on the record and what was there
+    before, so a save that was made can be taken back. One that was failed
+    is written as a line that cannot be undone.
+
+    Args:
+        expedition: The expedition, its row locked.
+        actor: The account making the change.
+        character: The character who owes the save.
+        name: What the table calls them.
+        seats: Their seat at the table, if they have one.
+        payload: What else the line keeps: the figure, for a person.
+
+    Raises:
+        CharacterChangeError: No save is due, or the character is on a live
+            board whose own turn rolls it.
+    """
+    closed = close_fights(expedition, actor, seats)
+    before: list[str] = []
+
+    def read_before(held: Character) -> None:
+        """What the record holds of its last save, off the locked row."""
+        before.append(held.last_survival_save_pools)
+
+    result = character_services.roll_survival_save(
+        character.pk,
+        actor=actor,
+        authorize=read_before,
+        is_game_master=actor.can_manage_users,
+    )
+    survived = result.character.is_alive
+    return record_event(
+        expedition,
+        KIND_SURVIVAL_SAVE,
+        actor=actor,
+        final=not survived,
+        payload={
+            **(payload or {}),
+            PAYLOAD_CHARACTER: character.pk,
+            PAYLOAD_CLOSED: closed,
+            PAYLOAD_SAVED: survived,
+            PAYLOAD_BEFORE: before[0],
+            PAYLOAD_AFTER: result.character.last_survival_save_pools,
+        },
+        name=name,
+        note=result.note,
+    )
 
 
 def mark_member_dead(

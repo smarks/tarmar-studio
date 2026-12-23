@@ -22,6 +22,8 @@ each disclosure too (data-expedition-details), as on a member's card.
     <div class="expedition-member-head">
         <strong class="expedition-figure-name">{{ figure.display_name }}</strong>
         {% if figure.display_name != figure.species %}<span class="party-member-detail expedition-figure-species">{{ figure.species }}</span>{% endif %}
+        {# Fallen as the rules say a figure at nothing falls: unconscious, or dead. #}
+        {% if card.fall.state %}<span class="expedition-member-state expedition-figure-fallen">{{ card.fall.state }}</span>{% endif %}
     </div>
     <div class="expedition-pools">
         {% include "expeditions/_pools.html" with fatigue=figure.current_fatigue fatigue_maximum=figure.fatigue_maximum body=figure.current_body body_maximum=figure.body_maximum %}
@@ -113,6 +115,7 @@ each disclosure too (data-expedition-details), as on a member's card.
                 <button type="submit" class="button" data-focus-key="refine-go-{{ figure.pk }}">{{ monsters_words.refine_button }}</button>
             </form>
         </details>
+        {% include "expeditions/_fall_controls.html" %}
         {% if card.can_vary %}
         {% filled monsters_words.vary_confirm name=figure.display_name as vary_question %}
         <form method="post" action="{% url 'expeditions:figure_vary' expedition.pk figure.pk %}" data-expedition-action

@@ -68,6 +68,7 @@ this card (data-expedition-error-scope); each control names itself
             </form>
         </details>
         {% endif %}
+        {% include "expeditions/_fall_controls.html" %}
         <details class="expedition-control" data-expedition-details="figure-rename-{{ figure.pk }}">
             <summary data-focus-key="figure-rename-{{ figure.pk }}">{{ monsters_words.rename_summary }}</summary>
             <form method="post" action="{% url 'expeditions:figure_rename' expedition.pk figure.pk %}" class="expedition-control-form" data-expedition-action>
