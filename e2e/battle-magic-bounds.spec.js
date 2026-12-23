@@ -17,19 +17,25 @@ const { uniqueName } = require('./unique-name');
 const { stopCoverage } = require('./coverage');
 const { runDjangoShell } = require('./django');
 const {
-    rulingWords, magicBoundsLogLine, offeredBounds, boundKeys, pastByRuling,
+    rulingWords, magicBoundsFacts, magicBoundsLogLine, offeredBounds, boundKeys, pastByRuling,
 } = require('./rulings');
-const { PUSH_TURNS_SEED, pinTheTurns, openTheWizardsStage, stageSpell } = require('./wizard-stage');
+const {
+    PUSH_TURNS_SEED, pinTheTurnsScript, openTheWizardsStage, stageSpell,
+} = require('./wizard-stage');
 
 /** Mana enough for the wizard to push past any cap the canon sets. */
 const FULL_POOL = 12;
 
 /**
- * Give the battle's wizard a full pool of FULL_POOL mana, before its turn.
+ * Give the battle's wizard a full pool of FULL_POOL mana, before its turn,
+ * and set the turns' seed when one is given, in one shell (#447): each
+ * shell blocks the worker for seconds on a loaded machine.
  *
  * @param {number} battleId
+ * @param {{turnsSeed?: number}} [options]
  */
-function fillTheWizardsPool(battleId) {
+function fillTheWizardsPool(battleId, { turnsSeed } = {}) {
+    const pin = turnsSeed === undefined ? '' : pinTheTurnsScript(battleId, turnsSeed);
     runDjangoShell(`
 from battle.models import Battle
 from battle.persistence import dump_state, load_state
@@ -40,10 +46,22 @@ for figure in state.combatants:
         figure.mana = figure.max_mana = ${FULL_POOL}
 battle.state_json = dump_state(state)
 battle.save(update_fields=["state_json"])
-`);
+${pin}`);
 }
 
 test.describe('Magic bounds lifted', () => {
+    /**
+     * The canon's bounds and the configured words are fixed for the run, so
+     * they are read here, once a worker, outside any test's timeout (#447,
+     * as #449): a test started on a fresh worker would otherwise pay those
+     * two shells, seconds apiece on a loaded machine, out of the budget its
+     * own account and the wizard's pool need.
+     */
+    test.beforeAll(() => {
+        magicBoundsFacts();
+        rulingWords();
+    });
+
     test('a Game Master lifts two bounds for a figure, then holds one again', async ({ adminPage }) => {
         const words = rulingWords().magic_bounds;
         const username = TEST_ADMIN.username;
@@ -111,8 +129,9 @@ test.describe('Magic bounds lifted', () => {
             adminPage, browser, uniqueName('E2E LiftedBound'),
             {
                 beforeTurn: async (battleId, wizardName) => {
-                    fillTheWizardsPool(battleId);
-                    if (defaultCanon) { pinTheTurns(battleId, PUSH_TURNS_SEED); }
+                    fillTheWizardsPool(
+                        battleId, defaultCanon ? { turnsSeed: PUSH_TURNS_SEED } : {}
+                    );
                     await adminPage.reload();
                     const panel = adminPage.locator('#battle-magic-bounds');
                     await panel.locator('select').selectOption({ label: wizardName });

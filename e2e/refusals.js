@@ -11,7 +11,7 @@
  * pattern is e2e/rulings.js's.
  */
 
-const { readDjangoJson } = require('./django');
+const { readDjangoJsonOnce } = require('./django');
 const { filledSentence, fixedParts, sentenceIn } = require('./sentences');
 
 /** The settings each app's refusal words are loaded into, by app. */
@@ -23,30 +23,25 @@ const REFUSAL_WORDS_MODULES = {
     parties: 'parties.refusal_words',
 };
 
-/** Each app's refusal words once read, for every later call in this process. */
-const readRefusalWords = new Map();
-
 /**
  * Every table of an app's refusal words. Read through the Django shell on
- * the app's first call only: the settings load the words once at startup, so
- * they cannot change under a running suite, and a shell per sentence cost
- * seconds apiece on a loaded machine (#156). A role a sentence names was
- * filled as the words loaded (common.wording.load_wording, #321).
+ * the app's first call in a worker only (readDjangoJsonOnce): the settings
+ * load the words once at startup, so they cannot change under a running
+ * suite, and a shell per sentence cost seconds apiece on a loaded machine
+ * (#156). A role a sentence names was filled as the words loaded
+ * (common.wording.load_wording, #321).
  * @param {'battle'|'gm'|'characters'|'parties'|'common'} app
  * @returns {Object<string, Object<string, string>>}
  */
 function refusalWords(app) {
-    if (!readRefusalWords.has(app)) {
-        if (!Object.hasOwn(REFUSAL_WORDS_MODULES, app)) {
-            throw new Error(`no refusal words for the app ${JSON.stringify(app)}`);
-        }
-        readRefusalWords.set(app, readDjangoJson(`
+    if (!Object.hasOwn(REFUSAL_WORDS_MODULES, app)) {
+        throw new Error(`no refusal words for the app ${JSON.stringify(app)}`);
+    }
+    return readDjangoJsonOnce(`
 import dataclasses, json
 from ${REFUSAL_WORDS_MODULES[app]} import refusal_words
 print('REFUSAL_WORDS', json.dumps(dataclasses.asdict(refusal_words())))
-`, 'REFUSAL_WORDS'));
-    }
-    return readRefusalWords.get(app);
+`, 'REFUSAL_WORDS');
 }
 
 /**
