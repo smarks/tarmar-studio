@@ -229,6 +229,9 @@
 }
 .summary-item {
     display: flex;
+    /* The label and its value part where a phone with large text has no
+       room for both on one line (issue #377). */
+    flex-wrap: wrap;
     gap: 0.5rem;
     align-items: center;
 }
@@ -273,6 +276,9 @@
 }
 .skill-row {
     display: flex;
+    /* The name keeps the row; the points and the + move under it where
+       a phone with large text leaves no room beside it (issue #377). */
+    flex-wrap: wrap;
     align-items: center;
     gap: 1rem;
     padding: 0.5rem;
@@ -420,6 +426,9 @@
 }
 .workbench-preview-row {
     display: flex;
+    /* The value goes under its name where both do not fit a line, as on a
+       phone with large text (issue #377). */
+    flex-wrap: wrap;
     justify-content: space-between;
     gap: 1rem;
     padding: 0.4rem 0;
@@ -471,15 +480,18 @@
     color: var(--colour-ink-muted);
     font-style: italic;
 }
-@media (max-width: 900px) {
+@media (max-width: 56.25em) {
     .experience-workbench {
-        grid-template-columns: 1fr;
+        /* minmax(0, ...): a bare 1fr is never narrower than the widest
+           line in the card, which with large text is wider than a phone
+           (issue #377). */
+        grid-template-columns: minmax(0, 1fr);
     }
 }
 /* Equipment section */
 .combat-stats {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(12.5rem, 100%), 1fr));
     gap: 1rem;
     margin-bottom: 1.5rem;
 }
@@ -508,6 +520,9 @@
 }
 .encumbrance-bar {
     display: flex;
+    /* The weight and the level badge part where they do not fit a line
+       (issue #377). */
+    flex-wrap: wrap;
     align-items: center;
     gap: 1rem;
     margin-bottom: 1rem;
@@ -520,6 +535,9 @@
     font-weight: 500;
 }
 .encumbrance-bar .level-badge {
+    /* Never wider than the bar: a level's name longer than the line breaks
+       (base.css) rather than pushing the badge past the page. */
+    max-width: 100%;
     padding: 0.25rem 0.75rem;
     border-radius: 12px;
     font-size: 0.85rem;
@@ -794,7 +812,7 @@
 .panel-content .warning {
     color: var(--colour-sheet-negative);
 }
-@media (max-width: 480px) {
+@media (max-width: 30em) {
     .stats-table {
         font-size: 0.875rem;
     }
@@ -820,7 +838,15 @@
         padding-left: 0;
         margin-top: 0.25rem;
     }
-    /* Any residual stat-table width scrolls within the table, not the page. */
+}
+/* Any residual stat-table width scrolls within the table, not the page.
+   Every table on the sheet carries the cue: the derived attributes, the
+   known spells and the recent changes lacked it, and with large text the
+   derived table alone ran past a phone (issue #377). It starts wider than
+   the phone rule above: just past that rule the tables get their full-size
+   inputs back and want about 32.5em, so a window between 30em and that ran
+   past the page at any text size (481px to 521px at the default). */
+@media (max-width: 37.5em) {
     table.scroll-cue {
         display: block;
         overflow-x: auto;
@@ -833,7 +859,7 @@
    a bolted-on tool. */
 .attack-form {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(12.5rem, 100%), 1fr));
     gap: 0.75rem 1rem;
     align-items: end;
     margin-bottom: 1rem;

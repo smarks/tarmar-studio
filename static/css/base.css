@@ -149,6 +149,17 @@ body {
     font-family: var(--font-body);
     background: var(--colour-surface);
     color: var(--colour-ink);
+    /* A word longer than its line breaks rather than running past the page,
+       as a long rules word does on a phone with large text (issue #377).
+       break-word, not anywhere: it breaks only a word that cannot fit, and
+       leaves every box's least width, and so every table, as it was. */
+    overflow-wrap: break-word;
+}
+/* A form control is never wider than the box it sits in. Without this a
+   text box or a list kept its own width (twenty characters, or its longest
+   option) and, with large text, held its form wider than a phone (#377). */
+input, select, textarea {
+    max-width: 100%;
 }
 header {
     display: flex;
@@ -220,6 +231,11 @@ header {
        over the logo, because the column parent aligns it flex-end
        (issue #206). The username ellipsis absorbs the squeeze. */
     max-width: 100%;
+    /* A badge never shrinks, so a row of them held on one line ran past
+       the window with large browser text (issue #377). They wrap instead,
+       under the name, against the right edge. */
+    flex-wrap: wrap;
+    justify-content: flex-end;
 }
 .identity-username {
     font-weight: 600;
@@ -569,7 +585,7 @@ th {
    an address and its "(not confirmed)") is one span, which wraps its pieces
    as text does, and a word too long for the card breaks rather than runs
    past it. The label never shrinks: it is the one piece always read whole. */
-@media (max-width: 600px) {
+@media (max-width: 37.5em) {
     table.table-stack thead {
         display: none;
     }
@@ -647,7 +663,7 @@ th {
     padding: 0.6rem 1.2rem;
     font-size: 1.05rem;
 }
-@media (max-width: 600px) {
+@media (max-width: 37.5em) {
     .path-actions .button {
         padding: 0.5rem 1rem;
         font-size: 1rem;
@@ -703,6 +719,9 @@ hr {
 /* Bulk actions bar */
 .bulk-actions {
     display: flex;
+    /* The count and the two buttons share a row where they fit and wrap
+       where they do not, as they do on a phone with large text (#377). */
+    flex-wrap: wrap;
     gap: 1rem;
     align-items: center;
     padding: 0.75rem;
@@ -976,14 +995,32 @@ footer .footer-content {
     gap: 1.5rem;
     flex-wrap: wrap;
 }
-/* Mobile responsive styles */
-@media (max-width: 480px) {
+/* Mobile responsive styles. The breakpoints here, and in every sheet,
+   template and script, are in em, which a media query reads from the
+   browser's own text size: with that set large, the window is narrow (or
+   short) for the text sooner, and the phone layout takes over before the
+   header and the tables run past it (issue #377). At the default 16px text
+   each falls where its pixel value did. common/tests/test_media_queries.py
+   fails on a query in px anywhere. */
+@media (max-width: 30em) {
     header {
         padding: 0.75rem 1rem;
         /* Two rows: logo and hamburger keep the first, the identity takes
            a full second row of its own — there is no phone width where
            logo, username, and badges all fit one row (issue #206). */
         flex-wrap: wrap;
+    }
+    /* With the identity on a row of its own, the name takes what the
+       hamburger leaves of the first row, and wraps there when that is too
+       little, as on a small phone with large text (issue #377); at the
+       default text size it still fits one line. A basis of 0 keeps the
+       hamburger on the first row rather than wrapping it under the name. */
+    .logo {
+        flex: 1 1 0%;
+        min-width: 0;
+    }
+    .logo a {
+        white-space: normal;
     }
     /* Phones: keep the identity to one truncated line — the session-start
        time lives on in the profile and the admin users list. */
@@ -1127,7 +1164,7 @@ footer .footer-content {
 .confirm-actions .button {
     margin: 0;
 }
-@media (max-width: 480px) {
+@media (max-width: 30em) {
     .notice-confirm .confirm-actions {
         width: 100%;
     }

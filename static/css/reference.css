@@ -96,7 +96,7 @@
 .content tr:nth-child(even) {
     background: var(--colour-surface-section);
 }
-@media (max-width: 1000px) {
+@media (max-width: 62.5em) {
     /* Below the sidebar breakpoint the widest grids are still wider than the
        screen, because a table never shrinks past the sum of its columns'
        longest words and `overflow-wrap: break-word` (above) deliberately does
@@ -113,7 +113,7 @@
    bordered block and every cell shows its own column name — taken from the
    data-label the view writes out of the header row. The whole table is still
    there; it just reads top to bottom instead of left to right. */
-@media (max-width: 700px) {
+@media (max-width: 43.75em) {
     .content table {
         display: block;
         border: none;
@@ -171,5 +171,20 @@
         margin-left: calc(-1 * (var(--label-width) + var(--label-gap)));
         font-weight: 500;
         color: var(--colour-ink-secondary);
+    }
+}
+/* Where the label beside the value would leave the value too little room
+   (a phone with large text: the label's column alone was wider than the
+   cell, issue #377), the label stands above it. At the default text size
+   that is only a window 320px wide or less. */
+@media (max-width: 20em) {
+    .content td[data-label] {
+        padding-left: 0.7rem;
+    }
+    .content td[data-label]::before {
+        float: none;
+        display: block;
+        width: auto;
+        margin-left: 0;
     }
 }

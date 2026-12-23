@@ -57,6 +57,10 @@ main.reference-search-page > .breadcrumb {
 }
 .search-form input[type="search"] {
     flex: 1;
+    /* A text box's own width (about twenty characters) is its least as a
+       flex item, so with large text it held the form wider than a phone
+       (issue #377); it shrinks with the form instead. */
+    min-width: 0;
     padding: 0.4rem 0.6rem;
     border: 1px solid var(--colour-border-input);
     border-radius: 3px;
@@ -82,17 +86,23 @@ main.reference-search-page > .breadcrumb {
     margin-bottom: 1rem;
 }
 
-/* Collapsible table of contents — shown as a toggle on small screens only.
-   It collapses at 1000px rather than at a phone width so the widest rules
-   tables get the full viewport instead of sharing it with the sidebar. */
+/* Collapsible table of contents — shown as a toggle on narrow windows only.
+   It collapses at 62.5em (1000px at the default text size) rather than at a
+   phone width so the widest rules tables get the full viewport instead of
+   sharing it with the sidebar. */
 .toc-toggle {
     display: none;
 }
-@media (max-width: 1000px) {
+@media (max-width: 62.5em) {
     main.reference-page,
     main.reference-search-page {
         flex-direction: column;
         gap: 1rem;
+        /* One line, not wrapping lines: a wrapping column sizes each line,
+           and so every item stretched across it, to its widest item rather
+           than to the page, and the trail and the article ran past a phone
+           as wide as the search box (issue #377). */
+        flex-wrap: nowrap;
     }
     .sidebar {
         min-width: 0;

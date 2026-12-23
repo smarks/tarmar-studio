@@ -12,23 +12,20 @@
  * stand in for: media queries in em follow it and nothing else.
  */
 
-const { chromium } = require('@playwright/test');
 const { test, expect, TEST_ADMIN } = require('./fixtures');
 const { readDjangoJson } = require('./django');
 const { optionRow } = require('./battle-turn');
 const { LONG_NAME, WINDOWS } = require('./battle-windows');
 const { FONTS, expectFont, inFont, wearFont } = require('./fonts');
+const { DOUBLE_TEXT, TEXT_SIZES, launchWithTextSize } = require('./large-text');
 const { uniqueName, uniqueStamp } = require('./unique-name');
 
-/** The browser's text sizes a reader can choose: its default and up. */
-const TEXT_SIZES = [16, 20, 24, 32];
-const LARGEST_TEXT = Math.max(...TEXT_SIZES);
 /**
  * Every size in the machine's own font, and the largest, which runs out of
  * width first, in the fonts of other machines too.
  */
 const LETTERING = TEXT_SIZES.flatMap((textSize) => FONTS
-    .filter((font) => !font || textSize === LARGEST_TEXT)
+    .filter((font) => !font || textSize === DOUBLE_TEXT)
     .map((font) => ({ textSize, font })));
 /** How far down the page to look, as shares of its length. */
 const DEPTHS = [0, 0.3, 0.6, 1];
@@ -182,9 +179,7 @@ for (const { textSize, font } of LETTERING) {
                 test.setTimeout(180000);
                 const battle = seedWaitingFight(crowded);
                 const storageState = await adminPage.context().storageState();
-                const browser = await chromium.launch({
-                    args: [`--blink-settings=defaultFontSize=${textSize}`],
-                });
+                const browser = await launchWithTextSize(textSize);
                 try {
                     const context = await browser.newContext({ storageState, baseURL });
                     await wearFont(context, font);

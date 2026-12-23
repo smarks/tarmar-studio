@@ -1150,7 +1150,7 @@
 
 /* Phones: one card per row. Two columns at this width turns every card into
    four wrapped lines. */
-@media (max-width: 480px) {
+@media (max-width: 30em) {
     .battle-roster {
         grid-template-columns: minmax(0, 1fr);
     }
@@ -2510,7 +2510,7 @@
 
 /* One column on narrow screens; the ledger stops being sticky so the
    sources and the roll read in sequence. */
-@media (max-width: 900px) {
+@media (max-width: 56.25em) {
     .setup-muster {
         grid-template-columns: minmax(0, 1fr);
         gap: 1.8rem;
@@ -2520,7 +2520,7 @@
     }
 }
 
-@media (max-width: 640px) {
+@media (max-width: 40em) {
     .setup-masthead {
         flex-direction: column;
     }

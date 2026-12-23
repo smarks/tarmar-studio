@@ -203,7 +203,7 @@ runs.
 
     <div id="derived-attributes" class="stats-section">
         <h2>Derived Attributes</h2>
-        <table>
+        <table class="scroll-cue">
             <tr>
                 {% include "characters/_help_th.html" with label="Fatigue" key="fatigue" %}
                 <td><span class="derived-value" id="fatigue">{{ character.fatigue|default_if_none:"—" }}</span></td>
@@ -576,7 +576,7 @@ runs.
         </p>
         {% endif %}
         {% if known_spells %}
-        <table class="known-spells" id="known-spells">
+        <table class="known-spells scroll-cue" id="known-spells">
             <tr><th>Spell</th><th>School</th><th>Level (mana)</th><th>Roll</th><th>Mastery</th></tr>
             {% for spell in known_spells %}
             <tr class="known-spell" data-spell="{{ spell.key }}">
@@ -995,7 +995,7 @@ runs.
     #792).{% endcomment %}
     <div id="recent-changes" class="stats-section history-section"{% if not recent_history %} hidden{% endif %}>
         <h2>Recent Changes</h2>
-        <table class="history-table">
+        <table class="history-table scroll-cue">
             <thead>
                 <tr>
                     <th>When</th>

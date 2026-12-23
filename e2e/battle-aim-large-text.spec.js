@@ -10,16 +10,15 @@
  * Text size is the browser's own setting, as in e2e/battle-menu-fits.spec.js.
  */
 
-const { chromium } = require('@playwright/test');
 const { test, expect } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { openTheWizardsStage, stageSpell } = require('./wizard-stage');
 const { PAST_THE_SHIFT, placeToAim } = require('./place-to-aim');
 const { whollyOnScreen } = require('./battle-turn');
 const { FONTS, expectFont, inFont, wearFont } = require('./fonts');
+const { DOUBLE_TEXT, launchWithTextSize } = require('./large-text');
 
 const SMALL_PHONE = { width: 320, height: 640 };
-const LARGEST_TEXT = 32;
 const LONG_NAMES = {
     friend: 'Bartholomew of the Three Bridges, Sworn to Wend',
     foe: 'Marguerite Undershaw, Warden of the Lower Gates',
@@ -44,9 +43,7 @@ test.describe('Aiming a spell on a small phone with the largest text', () => {
                 beforeTurn: (id) => { placeToAim(id, { names: LONG_NAMES, engaged: true }); },
             });
             const storageState = await seated.context().storageState();
-            const large = await chromium.launch({
-                args: [`--blink-settings=defaultFontSize=${LARGEST_TEXT}`],
-            });
+            const large = await launchWithTextSize(DOUBLE_TEXT);
             try {
                 const context = await large.newContext({
                     storageState, baseURL, viewport: SMALL_PHONE,
@@ -56,7 +53,7 @@ test.describe('Aiming a spell on a small phone with the largest text', () => {
                 const page = await context.newPage();
                 await page.goto(seated.url());
                 await expectFont(page, font);
-                await expect(page.locator('html')).toHaveCSS('font-size', `${LARGEST_TEXT}px`);
+                await expect(page.locator('html')).toHaveCSS('font-size', `${DOUBLE_TEXT}px`);
 
                 const panel = page.locator('#turn-panel');
                 const confirm = panel.locator('.turn-confirm');

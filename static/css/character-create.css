@@ -88,7 +88,7 @@
     opacity: 0.5;
     cursor: not-allowed;
 }
-@media (max-width: 480px) {
+@media (max-width: 30em) {
     .point-buy-grid {
         grid-template-columns: repeat(2, 1fr);
     }
