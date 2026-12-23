@@ -365,6 +365,13 @@ main.page-width-none { max-width: none; }
     padding: 0;
     list-style: none;
 }
+/* A step's name is a record's (a character, a party), which may run long with
+   no space in it: it breaks anywhere rather than widen the page past a narrow
+   window. min-width: 0 lets the flex item shrink to the line. */
+.breadcrumb li {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
 .breadcrumb li + li::before {
     content: "\203A";
     margin-right: 0.4rem;
@@ -907,6 +914,11 @@ hr {
    bare links: no chip, no fill, no padding. */
 .pagination {
     display: flex;
+    /* At twice the text size the three chips are wider than a phone: they
+       go onto a second line rather than run past the window. A pager is
+       drawn only for a list longer than a page, so whether one shows depends
+       on what the database holds (e2e/narrow-windows.spec.js seeds one). */
+    flex-wrap: wrap;
     gap: 0.5rem;
     align-items: center;
     margin-top: 1rem;
@@ -1244,6 +1256,13 @@ footer .footer-content {
 }
 .play-with-gm .button {
     margin: 0;
+}
+/* "Take <name> to": the name is the character's, which may run long with no
+   space in it, so it breaks anywhere rather than widen the form. */
+.play-with-gm label {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
 }
 .play-with-gm-compact {
     margin: 0;
