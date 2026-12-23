@@ -120,8 +120,9 @@ def trace_line(traces: tuple[str, ...]) -> str:
     """Where a failed test's recordings are, and how to open one."""
     if not traces:
         return "  trace: none kept"
-    others = f" (and {len(traces) - 1} more beside it)" if len(traces) > 1 else ""
-    return f"  trace: npx playwright show-trace {shlex.quote(traces[0])}{others}"
+    first, *others = traces
+    beside = f" (and {len(others)} more beside it)" if others else ""
+    return f"  trace: npx playwright show-trace {shlex.quote(first)}{beside}"
 
 
 def failure_lines(report_path: Path) -> list[str]:

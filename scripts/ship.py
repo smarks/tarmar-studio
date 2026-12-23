@@ -550,7 +550,8 @@ def processes_from_ps(
     listed_process_ids: set[int] = set()
     for line in listing.splitlines():
         row = PS_ROW_PATTERN.fullmatch(line)
-        process_id = int(row.group("pid")) if row is not None else None
+        # 0 for a line that is not a row: ps lists no process 0 either.
+        process_id = int(row.group("pid")) if row is not None else 0
         if row is None or process_id == 0 or process_id in listed_process_ids:
             # Not a row: the rest of the previous command line, whose
             # argument holds a newline (ps prints it as is). Joined to that
