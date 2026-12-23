@@ -13,9 +13,11 @@ indistinguishable from a check that cannot fail.
 
 import re
 from pathlib import Path
+from unittest import mock
 
 from django.test import SimpleTestCase
 
+from common import css_contrast
 from common.css_contrast import (
     DECORATIVE_COMPONENTS,
     _blend,
@@ -30,9 +32,17 @@ from common.css_contrast import (
     custom_properties,
     failures,
     relative_luminance,
+    unaudited_rules,
+    undefined_custom_properties,
+)
+from common.stylesheets import (
+    TOP_LEVEL,
+    rule_blocks,
+    rule_bodies,
+    rules_in_context,
     stylesheet,
     stylesheet_names,
-    undefined_custom_properties,
+    without_comments,
 )
 from common.theme import THEMES
 
@@ -183,6 +193,73 @@ class EverySheetTheSiteLoadsIsReadableTest(SimpleTestCase):
         )
 
 
+class NoSheetHoldsRulesTheAuditCannotReadTest(SimpleTestCase):
+    """The audit reads rules outside any at-rule and inside ``@media`` and
+    ``@supports``, however nested; a rule anywhere else would paint the page
+    unmeasured (280-292 review). No sheet holds one, and this keeps it so."""
+
+    def test_every_sheet_the_site_loads_is_read_whole(self):
+        for name in stylesheet_names():
+            with self.subTest(sheet=name):
+                self.assertEqual(unaudited_rules(stylesheet(name)), [])
+
+    def test_a_rule_in_an_at_rule_the_audit_does_not_read_is_listed(self):
+        for prelude in (
+            "@layer base",
+            "@container (min-width: 30em)",
+            "@scope (.card)",
+        ):
+            with self.subTest(prelude=prelude):
+                sheet = (
+                    f"body{{color:#000}}\n{prelude} {{ .x, .y {{ color: #fff }} }}\n"
+                )
+                self.assertEqual(
+                    unaudited_rules(sheet), [(prelude, ".x"), (prelude, ".y")]
+                )
+
+    def test_an_unread_at_rule_inside_a_conditional_block_is_listed(self):
+        sheet = "@media print { .a { color: #000 } @layer x { .b { color: #fff } } }\n"
+        self.assertEqual(unaudited_rules(sheet), [("@media print @layer x", ".b")])
+
+    def test_a_style_rule_nested_in_another_is_listed(self):
+        """Native CSS nesting is read by no audit (280-292 review)."""
+        sheet = (
+            ".card { color: #000; .x { color: #fff } }\n"
+            "@media print { .row { .y { color: #fff } } }\n"
+        )
+        self.assertEqual(
+            unaudited_rules(sheet), [("", ".card"), ("@media print", ".row")]
+        )
+
+    def test_a_walk_that_stops_short_leaves_its_rules_listed(self):
+        """The guard and the layers come from one walk, so a reader that
+        stopped descending into nested blocks would fail the guard rather
+        than pass it with the rules unread (280-292 review)."""
+        sheet = "@media print { .a { color: #000 } @media (pointer: coarse) { .b {} } }"
+        stopped_short = mock.patch(
+            "common.css_contrast._CONDITIONAL_AT_RULE", re.compile(r"@media print")
+        )
+        css_contrast.read_sheet.cache_clear()
+        self.addCleanup(css_contrast.read_sheet.cache_clear)
+        with stopped_short:
+            self.assertEqual(
+                unaudited_rules(sheet),
+                [("@media print @media (pointer: coarse)", ".b")],
+            )
+
+    def test_what_the_audit_reads_or_holds_no_element_is_not_listed(self):
+        sheet = (
+            ".a { color: #000 }\n"
+            "@media (max-width: 600px) { .b { color: #111 } }\n"
+            "@supports (color: oklch(0 0 0)) { .c { color: #222 } }\n"
+            "@media print { @supports (display: grid) { .d { color: #333 } } }\n"
+            "@keyframes pulse { 0% { opacity: 1 } 50% { opacity: 0.5 } }\n"
+            "@font-face { font-family: x; src: url(x.woff2) }\n"
+            "@import url(other.css);\n"
+        )
+        self.assertEqual(unaudited_rules(sheet), [])
+
+
 class TheDarkenedTextColoursClearTheirGroundsTest(SimpleTestCase):
     """What #730 decided, stated as ratios rather than as three hex literals.
 
@@ -280,11 +357,20 @@ class TheLogsOutcomeWordsReadOnEveryGroundTest(SimpleTestCase):
     """
 
     def declared(self, selector: str, property_name: str) -> str:
-        """The custom property battle.css gives ``selector``'s property."""
-        (block,) = re.findall(
-            rf"^{re.escape(selector)} \{{([^}}]*)\}}", stylesheet("battle.css"), re.M
-        )
-        (token,) = re.findall(rf"\b{property_name}: var\((--[\w-]+)\);", block)
+        """The custom property battle.css gives ``selector``'s property.
+
+        Read from the rule that applies at every width; from one inside a
+        conditional block only where no such rule declares it. Exactly one
+        rule of whichever is read declares it.
+        """
+        declared = [
+            (context, token)
+            for context, found, body in rules_in_context(stylesheet("battle.css"))
+            if found == selector
+            for token in re.findall(rf"\b{property_name}: var\((--[\w-]+)\);", body)
+        ]
+        always = [token for context, token in declared if context == TOP_LEVEL]
+        (token,) = always or [token for _context, token in declared]
         return token
 
     def test_won_and_lost_read_on_the_panel_and_on_an_anchored_line(self):
@@ -350,9 +436,12 @@ class ThePaintedComponentsClearTheirOwnFillsTest(SimpleTestCase):
         palette = custom_properties(stylesheet("base.css"))
         self.assertEqual(palette["--colour-ink-disabled"].strip(), "#999")
 
-        placeholder_rules = re.findall(
-            r"::placeholder[^{]*\{([^}]*)\}", stylesheet("chat.css")
-        )
+        # One rule, whatever its list names: counted once per block.
+        placeholder_rules = [
+            body
+            for _context, selectors, body in rule_blocks(stylesheet("chat.css"))
+            if "::placeholder" in selectors
+        ]
         self.assertEqual(len(placeholder_rules), 1)
         self.assertIn("--colour-ink-placeholder", placeholder_rules[0])
 
@@ -440,12 +529,10 @@ class AStateRuleDoesNotHideTheRestingPairingTest(SimpleTestCase):
     def test_the_session_delete_button_reads_on_the_sidebar_it_sits_in(self):
         """And the colour itself: live text may not borrow the disabled grey."""
         palette = custom_properties(stylesheet("base.css"))
-        resting = re.search(
-            r"\.session-delete-btn\s*\{([^}]*)\}", stylesheet("chat.css")
-        )
-        if resting is None:
+        resting = rule_bodies(stylesheet("chat.css"), ".session-delete-btn")
+        if not resting:
             self.fail("chat.css no longer has a resting rule for .session-delete-btn")
-        token = re.search(r"color:\s*var\(\s*(--[\w-]+)", resting.group(1))
+        token = re.search(r"color:\s*var\(\s*(--[\w-]+)", resting[0])
         if token is None:
             self.fail("the delete button's resting colour is not a base.css token")
         self.assertNotEqual(
@@ -738,7 +825,7 @@ class ColoursComeFromBaseTokensTest(SimpleTestCase):
         """
         for name in stylesheet_names():
             with self.subTest(sheet=name):
-                outside = re.sub(r"/\*.*?\*/", "", stylesheet(name), flags=re.DOTALL)
+                outside = without_comments(stylesheet(name))
                 self.assertNotIn("*/", outside)
                 self.assertNotIn("/*", outside)
 
@@ -874,6 +961,50 @@ class ConditionalBlocksAreAuditedTest(SimpleTestCase):
 
         self.assertEqual([pairing.selector for pairing in unreadable], [".card"])
         self.assertIn("prefers-color-scheme: dark", unreadable[0].theme)
+
+    def test_a_block_nested_in_another_is_audited_under_both_conditions(self):
+        """battle.css's touch-screen block inside its pinned-layout block was
+        read by no audit (280-292 review). It applies while both hold, so it
+        stands on the outer block's grounds."""
+        sheet = """
+            body { background: #ffffff; color: #111111; }
+            @media (prefers-color-scheme: dark) {
+                body { background: #101010; color: #f5f5f5; }
+                .panel { background: #151515; }
+                @media (pointer: coarse) {
+                    .panel .hint { color: #202020; }
+                }
+            }
+        """
+
+        unreadable = failures(sheet, "", "tarmar")
+
+        self.assertEqual(
+            [(pairing.selector, pairing.background) for pairing in unreadable],
+            [(".panel .hint", "#151515")],
+        )
+        self.assertIn(
+            "prefers-color-scheme: dark) @media (pointer: coarse", unreadable[0].theme
+        )
+
+    def test_a_nested_block_is_unwrapped_where_it_stands(self):
+        """The outer block's rules after the nested one still come after it:
+        built as the outer block followed by the nested one, the white
+        ``.panel`` the outer block overrides stood under the hint and raised
+        a false alarm (280-292 review)."""
+        sheet = """
+            body { background: #ffffff; color: #111111; }
+            @media (prefers-color-scheme: dark) {
+                .panel { background: #151515; color: #eeeeee; }
+                @media (pointer: coarse) {
+                    .panel { background: #ffffff; color: #111111; }
+                }
+                .panel { background: #151515; color: #eeeeee; }
+                .panel .hint { color: #eeeeee; }
+            }
+        """
+
+        self.assertEqual(failures(sheet, "", "tarmar"), [])
 
     def test_the_first_rule_in_a_block_is_not_swallowed(self):
         """It was taken as the @media selector's declarations and dropped."""

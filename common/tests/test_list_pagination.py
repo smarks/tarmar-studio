@@ -5,14 +5,13 @@ paginate_by = 50 but rendered no page links, so anything past the fiftieth
 entry could not be reached. They share the character list's pager now.
 """
 
-import re
 from pathlib import Path
 
 from django.test import SimpleTestCase
 from django.urls import reverse
 
 from characters.models import Character
-from common.css_contrast import stylesheet, stylesheet_names
+from common.stylesheets import rule_bodies, stylesheet, stylesheet_names
 from common.test_helpers import BaseTestCase, create_character
 from parties.models import Party
 
@@ -101,9 +100,7 @@ class ThePagerIsStyledOnEveryListThatIncludesItTest(SimpleTestCase):
         self.assertGreater(len(apps), 1, sorted(apps))
 
     def test_base_css_makes_the_current_page_a_filled_chip(self):
-        rules = re.findall(
-            r"\.pagination\s+\.page-current\s*\{([^}]*)\}", stylesheet("base.css")
-        )
+        rules = rule_bodies(stylesheet("base.css"), ".pagination .page-current")
 
         self.assertEqual(len(rules), 2, "the chip's padding rule and its fill rule")
         self.assertIn("--colour-accent-teal", "".join(rules))

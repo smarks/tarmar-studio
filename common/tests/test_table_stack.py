@@ -5,11 +5,15 @@ block that turns a table into labelled cards. It lives in base.css as
 ``table.table-stack`` now; these tests keep a page sheet from growing a copy.
 """
 
-import re
-
 from django.test import SimpleTestCase
 
-from common.tests.css_source import CSS_DIRECTORY, ROOT, without_comments
+from common.stylesheets import (
+    rule_bodies,
+    stylesheet,
+    stylesheet_names,
+    without_comments,
+)
+from common.tests.css_source import ROOT
 
 # reference.css stacks rendered markdown tables at its own breakpoint with a
 # different card (a fixed label column, zebra rows), so it is not a copy.
@@ -18,21 +22,19 @@ OWN_STACKED_LAYOUT = {"reference.css"}
 
 class TableStackTest(SimpleTestCase):
     def test_base_defines_the_stacked_card_layout(self):
-        base = without_comments((CSS_DIRECTORY / "base.css").read_text())
+        base = without_comments(stylesheet("base.css"))
 
         self.assertIn("table.table-stack td[data-label]::before", base)
         self.assertIn("table.table-stack thead", base)
 
     def test_no_other_page_sheet_labels_cells_from_data_label(self):
-        sheets = sorted(CSS_DIRECTORY.glob("*.css"))
-        self.assertGreater(len(sheets), 10)
-        for sheet in sheets:
-            if sheet.name == "base.css" or sheet.name in OWN_STACKED_LAYOUT:
+        names = stylesheet_names()
+        self.assertGreater(len(names), 10)
+        for name in names:
+            if name == "base.css" or name in OWN_STACKED_LAYOUT:
                 continue
-            with self.subTest(sheet=sheet.name):
-                self.assertNotIn(
-                    "attr(data-label)", without_comments(sheet.read_text())
-                )
+            with self.subTest(sheet=name):
+                self.assertNotIn("attr(data-label)", without_comments(stylesheet(name)))
 
     def test_the_stacked_tables_ask_for_it(self):
         for template, table_class in (
@@ -50,8 +52,7 @@ class TableStackTest(SimpleTestCase):
         # An unpositioned scroller is not the containing block of a .sr-only
         # span (absolute) in its last column, which then hangs off the page's
         # right edge and widens the document (#62, #233).
-        base = without_comments((CSS_DIRECTORY / "base.css").read_text())
-        rule = re.search(r"\.table-wrap\s*\{([^}]*)\}", base)
+        bodies = rule_bodies(stylesheet("base.css"), ".table-wrap")
 
-        assert rule is not None, "base.css defines no .table-wrap rule"
-        self.assertIn("position: relative", rule.group(1))
+        self.assertTrue(bodies, "base.css defines no .table-wrap rule")
+        self.assertIn("position: relative", bodies[0])
