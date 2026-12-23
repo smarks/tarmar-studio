@@ -21,13 +21,13 @@
 optional_intro = "Only a username and a password are needed. Everything below is optional, and you can add or change it later on your profile."
 # Above the optional fields, on the sign-up page and on your own profile: who
 # sees them, said once for all five.
-who_sees = "Only you and the site's Admins and Game Masters see these details, never other players."
+who_sees = "Only you and the site's Admins and {game_masters} see these details, never other players."
 # Under each field, on the sign-up page and on your own profile: what it is for.
-real_name = "So an Admin or Game Master knows who is behind your username."
+real_name = "So an Admin or {game_master} knows who is behind your username."
 email = "The only way to reset a forgotten password yourself: once you open the confirmation link sent to it, a reset link can be mailed there. The site mails it only about your account."
-phone = "So an Admin or Game Master can reach you outside the site; the site itself never calls or texts it."
-discord = "Your Discord username, so an Admin or Game Master can reach you there; the site itself never posts to Discord."
-preferred_contact = "Which of the above you would rather an Admin or Game Master use."
+phone = "So an Admin or {game_master} can reach you outside the site; the site itself never calls or texts it."
+discord = "Your Discord username, so an Admin or {game_master} can reach you there; the site itself never posts to Discord."
+preferred_contact = "Which of the above you would rather an Admin or {game_master} use."
 
 [login]
 # On the login page when a members-only page sent the visitor here (#204).
@@ -104,9 +104,7 @@ all_characters = "All {count} characters"
 # button under it, which opens the creation page.
 no_characters = "You have no characters yet. Everything starts with one."
 first_character = "Create your first character"
-# The player's latest sessions. These three lines may name a role as
-# {game_master}, {dm} or {ai_game_master}. every_session is the link under the
-# list.
+# The player's latest sessions. every_session is the link under the list.
 sessions_heading = "{ai_game_master} sessions"
 every_session = "Every session"
 # In place of the list for a player with no session yet. {sit_down} is
@@ -145,8 +143,7 @@ comment = "Leave a comment"
 
 [guide_lines]
 # What the guide says each part is. Battles has no line here: the guide says
-# what the battle list says, [battle_list] lede in battle-rulings.toml. A line
-# may name a role as {game_master}, {dm} or {ai_game_master}.
+# what the battle list says, [battle_list] lede in battle-rulings.toml.
 introduction = "A welcome to the world: its tone, its mysteries, and what kind of stories it's built for."
 world = "The God King Emperor, the Dragons, the Wayfarers, the ancient ruins, magic and the peoples of Tarmar."
 reference = "The compendium. The two above, Get Started, and the public rules for characters, magic, combat and equipment, with a search."

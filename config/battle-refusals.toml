@@ -29,7 +29,7 @@ roster_changed_reload = "The roster changed since this page was drawn, so this w
 # player's battle seating another account in one of its characters (#252
 # ruling 3: a player's battle fights another player's character as a copy).
 not_a_player_choice = "That is not one of the choices for who plays this figure"
-not_yours_to_seat = "Your battle fights another player's character as a copy, with nobody seated in it; only a Game Master seats a character's owner"
+not_yours_to_seat = "Your battle fights another player's character as a copy, with nobody seated in it; only a {game_master} seats a character's owner"
 no_such_party = "No such party"
 party_has_no_members = "{party} has no members to import"
 nobody_in_party_can_join = "Nobody in {party} can join: {hidden} hidden from you, {fallen} dead or gone, {already} already on the roster"
@@ -62,7 +62,7 @@ already_hold_a_seat = "You have already taken a place in this battle"
 seat_already_taken = "That place is already taken"
 not_your_living_character = "That is not one of your living characters"
 not_an_occupied_seat = "Nobody has taken that place"
-release_seat_player_or_dm = "Only the player who took the place or a Game Master can release it"
+release_seat_player_or_dm = "Only the player who took the place or a {game_master} can release it"
 not_your_seat = "That is not your place"
 died_since_claiming = "{name} has died since taking a place; the place must be released before the battle can start"
 already_started = "This battle has already started"
@@ -73,10 +73,10 @@ place_opened = "A place has opened since this page was loaded, and starting woul
 too_few_combatants = "A battle needs at least {fewest} combatants; wait for more places to fill"
 
 # A fight that writes to the character records, and restarting one.
-results_recorded = "This fight has already hurt or killed a character on their record; only a Game Master can restart it"
+results_recorded = "This fight has already hurt or killed a character on their record; only a {game_master} can restart it"
 # {names}: the figures whose records' pools moved.
-stale_pools = "{names}: the record's pools have changed since this fight last wrote them -- healed, hurt in another fight, or handed back by a restart -- so the board no longer holds what the character has. A Game Master takes the pools from the records before the fight goes on"
-resnapshot_game_master_only = "Only a Game Master can take a fight's pools from the character records"
+stale_pools = "{names}: the record's pools have changed since this fight last wrote them -- healed, hurt in another fight, or handed back by a restart -- so the board no longer holds what the character has. A {game_master} takes the pools from the records before the fight goes on"
+resnapshot_game_master_only = "Only a {game_master} can take a fight's pools from the character records"
 not_started = "This battle has not started"
 pools_already_held = "Every figure already holds its record's pools"
 # Also the disabled Restart button's tooltip.
@@ -85,9 +85,9 @@ no_such_combatant = "No such combatant in this battle"
 
 # A Game Master playing a saved character for its absent owner, and handing it
 # back (tarmar-studio #334: no "seat" where a player reads it).
-take_seat_game_master_only = "Only the Game Master running this fight plays another's figure, and only for a player who is absent"
+take_seat_game_master_only = "Only the {game_master} running this fight plays another's figure, and only for a player who is absent"
 withdrawn_seat = "{name} was withdrawn from this session by the player who owns the character; only they play it"
-return_seat_owner_or_game_master = "Only the character's owner or the Game Master running this fight gives a figure back"
+return_seat_owner_or_game_master = "Only the character's owner or the {game_master} running this fight gives a figure back"
 no_seat_to_return = "Nobody has taken {name} over, so there is nothing to give back"
 no_seat_to_take = "Nobody plays {name}, so there is no absent player to stand in for"
 already_play_seat = "You already play {name}"
@@ -114,7 +114,7 @@ stale_menu = "That choice was made on {name}'s menu before it changed. Choose ag
 # comes only from a page loaded before the update that added the menu's name,
 # which cannot send one however often it chooses (#215 review).
 page_from_before_update = "This page is from before an update. Reload it, then choose."
-hand_choice_to_ai_denied = "Only the player who plays this figure, or a Game Master, can hand its choice to the AI; whoever runs the battle decides for a figure no player has taken"
+hand_choice_to_ai_denied = "Only the player who plays this figure, or a {game_master}, can hand its choice to the AI; whoever runs the battle decides for a figure no player has taken"
 no_pending_menu = "No pending menu to choose from"
 not_your_combatant = "That is not your combatant"
 option_not_on_menu = "That option is not on the pending menu"
@@ -136,14 +136,14 @@ still_in_lobby = "This battle is still in its lobby"
 
 [views]
 # Who may run a battle.
-control_denied = "Only this battle's Game Master or the person who made it can do that"
-foes_belong_to_game_master = "This fight came from an AI-Game Master session: its foes belong to the AI-Game Master, so only a Game Master can restart it or change who decides"
-combatant_control_denied = "Only this battle's Game Master, the person who made it, or the combatant's own player can do that"
+control_denied = "Only this battle's {game_master} or the person who made it can do that"
+foes_belong_to_game_master = "This fight came from an {ai_game_master} session: its foes belong to the {ai_game_master}, so only a {game_master} can restart it or change who decides"
+combatant_control_denied = "Only this battle's {game_master}, the person who made it, or the combatant's own player can do that"
 # A figure another player is seated in (issue #180, Spencer's decision of
 # 2026-11-10): its holder acts for it, a Game Master may override, and the
 # battle's maker may not.
-seat_belongs_to_holder = "That figure is another player's: only the player who plays it, or a Game Master, can act for it"
-start_denied = "Only this battle's Game Master or the person who made it can start it"
+seat_belongs_to_holder = "That figure is another player's: only the player who plays it, or a {game_master}, can act for it"
+start_denied = "Only this battle's {game_master} or the person who made it can start it"
 
 # The setup page's terms and muster.
 seed_out_of_range = "Seed must be between 0 and {highest}"

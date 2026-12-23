@@ -30,15 +30,14 @@ from django.urls import reverse
 
 from characters.rules import FORMER_LABELS_FIELD
 from common.role_names import (
+    DEFAULT_ROLE_NAMES_FILE,
     ROLE_PLACEHOLDERS,
     RoleName,
     RoleNames,
     RoleNamesError,
     load_role_names,
-    role_names,
     role_placeholders,
 )
-from common.roles import with_role_names
 from common.test_helpers import BaseTestCase, tracked_text_files
 from gm.retrieval import EXCLUDED_CORPUS_DIRS
 from reference.paths import (
@@ -61,6 +60,19 @@ ROOT = Path(settings.BASE_DIR)
 ROLE_WORDS = re.compile(
     r"\b(?:[Gg]ames?[ -]?[Mm]asters?|[Dd]ungeon[ -]?[Mm]asters?|GMs?|DMs?)\b"
 )
+
+#: A role placeholder written out (``{dm}``): only a wording file's loader
+#: fills one (#321), so anywhere else it reaches the reader as written.
+ROLE_PLACEHOLDER_WORDS = re.compile(
+    "|".join(re.escape(f"{{{name}}}") for name in ROLE_PLACEHOLDERS)
+)
+
+
+def names_a_role(text: str) -> bool:
+    """Whether ``text`` spells a role name or writes a role placeholder
+    outside a wording file, where nothing fills it."""
+    return bool(ROLE_WORDS.search(text) or ROLE_PLACEHOLDER_WORDS.search(text))
+
 
 #: Strings that carry a role's letters without naming the role to anyone.
 NOT_A_ROLE_NAME = frozenset(
@@ -213,20 +225,52 @@ def configured_names() -> frozenset[str]:
     )
 
 
+#: The suffix of the configuration files ``common.wording.load_wording``
+#: reads, and fills the role placeholders of (#321).
+WORDING_FILE_SUFFIX = ".toml"
+
+#: What starts a comment line in a configuration text file.
+TEXT_COMMENT = "#"
+
+
+def config_files() -> list[Path]:
+    """Every file in config/ but the shipped one that declares the role
+    names: the wording files and the text files alike."""
+    return [
+        path
+        for path in sorted((ROOT / "config").iterdir())
+        if path.is_file()
+        and path.resolve() != (ROOT / DEFAULT_ROLE_NAMES_FILE).resolve()
+    ]
+
+
+def config_strings(path: Path) -> list[str]:
+    """What a configuration file says to a reader: a wording file's strings,
+    or a text file's lines but its blank ones and its comments."""
+    text = path.read_text(encoding="utf-8")
+    if path.suffix == WORDING_FILE_SUFFIX:
+        return list(_string_values(tomllib.loads(text)))
+    return [
+        line
+        for line in text.splitlines()
+        if line.strip() and not line.lstrip().startswith(TEXT_COMMENT)
+    ]
+
+
 def _relative(path: Path) -> str:
     return path.relative_to(ROOT).as_posix()
 
 
 def template_role_words(text: str) -> list[tuple[int, str]]:
-    """(line, text) of each line of a template that spells a role name
-    outside its comments."""
+    """(line, text) of each line of a template that spells a role name or
+    writes a role placeholder, outside its comments."""
     blanked = TEMPLATE_COMMENT.sub(
         lambda match: re.sub(r"[^\n]", " ", match.group()), text
     )
     return [
         (number, line.strip())
         for number, line in enumerate(blanked.splitlines(), start=1)
-        if ROLE_WORDS.search(line)
+        if names_a_role(line)
     ]
 
 
@@ -305,13 +349,14 @@ def script_strings(text: str) -> list[tuple[int, str]]:
 
 
 def script_role_words(text: str) -> list[tuple[int, str]]:
-    """(line, string) of each string a script shows that spells a role name.
-    A console message is the developer's, not the page's."""
+    """(line, string) of each string a script shows that spells a role name
+    or writes a role placeholder. A console message is the developer's, not
+    the page's."""
     lines = text.splitlines()
     return [
         (number, string)
         for number, string in script_strings(text)
-        if ROLE_WORDS.search(string)
+        if names_a_role(string)
         and string not in NOT_A_ROLE_NAME
         and "console." not in lines[number - 1]
     ]
@@ -332,7 +377,7 @@ def python_role_words(
     source: str, model_facing: frozenset[str] = frozenset()
 ) -> list[tuple[int, str]]:
     """(line, string) of each string in Python source that spells a role name
-    and could reach a reader: not a docstring, not a logging call's, and not
+    or writes a role placeholder and could reach a reader: not a docstring, not a logging call's, and not
     under a top-level name in ``model_facing``."""
     tree = ast.parse(source)
     quiet: set[int] = set()
@@ -356,7 +401,7 @@ def python_role_words(
         and isinstance(node.value, str)
         and id(node) not in quiet
         and node.value not in NOT_A_ROLE_NAME
-        and ROLE_WORDS.search(node.value)
+        and names_a_role(node.value)
     ]
 
 
@@ -425,52 +470,22 @@ class RolePlaceholdersTest(SimpleTestCase):
                 "ai_game_master": "ai formal",
                 "dm": "human informal",
                 "game_master": "human formal",
+                "game_masters": "human formal plural",
             },
         )
         self.assertEqual(set(role_placeholders(names)), set(ROLE_PLACEHOLDERS))
 
 
-#: Every role placeholder a configured sentence may use, written out so a
-#: placeholder dropped from ROLE_PLACEHOLDERS shows here.
-EACH_ROLE_PLACEHOLDER = ("game_master", "dm", "ai_game_master")
+class FilledTagTest(SimpleTestCase):
+    """A template's {% filled %} fills a sentence's names as code does; its
+    roles were filled as the file loaded (#321)."""
 
-
-class WithRoleNamesTest(SimpleTestCase):
-    """A configured sentence's roles are filled from the configuration, and
-    only from it (#247 review)."""
-
-    def test_each_role_is_filled_with_its_configured_name(self):
-        names = role_names()
-        self.assertEqual(
-            with_role_names("{game_master}|{dm}|{ai_game_master}"),
-            f"{names.human.formal}|{names.human.informal}|{names.ai.formal}",
-        )
-
-    def test_the_other_names_are_filled_from_the_fields_unchanged(self):
-        self.assertEqual(
-            with_role_names("{name} owes {coin} to the {dm}", name="Wren", coin=12),
-            f"Wren owes 12 to the {role_names().human.informal}",
-        )
-
-    def test_a_field_named_like_a_role_is_refused(self):
-        for placeholder in EACH_ROLE_PLACEHOLDER:
-            with self.subTest(placeholder=placeholder):
-                with self.assertRaises(TypeError):
-                    with_role_names(f"{{{placeholder}}}", **{placeholder: "alice"})
-
-    def test_the_filled_tag_fills_a_sentence_as_code_does(self):
-        """A template's {% filled %} goes through with_role_names too."""
+    def test_the_filled_tag_fills_the_names_given(self):
         template = Template("{% load wording %}{% filled sentence name=name %}")
         self.assertEqual(
-            template.render(
-                Context({"sentence": "{name} and the {dm}", "name": "Wren"})
-            ),
-            with_role_names("{name} and the {dm}", name="Wren"),
+            template.render(Context({"sentence": "{name} waits", "name": "Wren"})),
+            "Wren waits",
         )
-        with self.assertRaises(TypeError):
-            Template("{% load wording %}{% filled sentence dm=name %}").render(
-                Context({"sentence": "{dm}", "name": "alice"})
-            )
 
 
 class RoleNamesLoaderTest(SimpleTestCase):
@@ -582,6 +597,142 @@ class RoleNamesLoaderTest(SimpleTestCase):
             load_role_names(self.directory / "missing.toml")
 
 
+#: Run in a process of its own under renamed roles (#321): loads every wording
+#: file in config/ through the setting that names it and prints, as JSON,
+#: what a rename failed to reach. Its one argument is :data:`ROLE_WORDS`. The
+#: text files are not filled, so it does not read them; the spelling guard
+#: holds them to naming no role.
+RENAMED_WORDING_PROBE = """
+import dataclasses, json, re, sys, tomllib
+from pathlib import Path
+
+import django
+
+django.setup()
+from django.conf import settings
+from django.template import Context, Template
+from django.utils.html import escape
+
+from characters.refusal_words import unknown_starting_coin
+from common.role_names import DEFAULT_ROLE_NAMES_FILE, role_names, role_placeholders
+
+roles = role_placeholders(role_names())
+old_spelling = re.compile(sys.argv[1])
+
+
+def plain(value):
+    if dataclasses.is_dataclass(value):
+        return plain(dataclasses.asdict(value))
+    if isinstance(value, dict):
+        return {key: plain(each) for key, each in value.items()}
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return [plain(each) for each in value]
+    return value
+
+
+def strings(value, where=()):
+    if isinstance(value, dict):
+        for key, each in value.items():
+            yield from strings(each, (*where, key))
+    elif isinstance(value, list):
+        for index, each in enumerate(value):
+            yield from strings(each, (*where, index))
+    elif isinstance(value, str):
+        yield where, value
+
+
+def renamed(text):
+    for name, filled in roles.items():
+        text = text.replace("{" + name + "}", filled)
+    return text
+
+
+def at(value, where):
+    for key in where:
+        value = value[key]
+    return value
+
+
+settings_by_file = {
+    getattr(settings, name).resolve(): name.removesuffix("_FILE")
+    for name in dir(settings)
+    if name.endswith("_FILE") and isinstance(getattr(settings, name), Path)
+}
+report = {"unloaded": [], "old": [], "unfilled": [], "filled": 0}
+shipped_names = (Path(settings.BASE_DIR) / DEFAULT_ROLE_NAMES_FILE).resolve()
+for path in sorted((Path(settings.BASE_DIR) / "config").glob("*.toml")):
+    if path.resolve() == shipped_names:
+        continue
+    setting = settings_by_file.get(path.resolve())
+    if setting is None:
+        report["unloaded"].append(path.name)
+        continue
+    loaded = plain(getattr(settings, setting))
+    for where, text in strings(loaded):
+        if old_spelling.search(text):
+            report["old"].append(f"{setting} {where}: {text!r}")
+    written = tomllib.loads(path.read_text(encoding="utf-8"))
+    for where, text in strings(written):
+        if renamed(text) == text:
+            continue
+        report["filled"] += 1
+        if at(loaded, where) != renamed(text):
+            report["unfilled"].append(f"{setting} {where}: {at(loaded, where)!r}")
+
+written = tomllib.loads(settings.CHARACTERS_REFUSAL_WORDS_FILE.read_text("utf-8"))
+door = tomllib.loads(settings.COMMON_REFUSAL_WORDS_FILE.read_text("utf-8"))
+report["samples"] = [
+    [unknown_starting_coin(), renamed(written["purse"]["consult_gm"])],
+    [
+        Template("{% load wording %}{% filled words.about %}").render(
+            Context({"words": settings.COMMON_REFUSAL_WORDS.gate})
+        ),
+        str(escape(renamed(door["gate"]["about"]))),
+    ],
+]
+print(json.dumps(report))
+"""
+
+
+class EveryWordingFileFollowsARenameTest(SimpleTestCase):
+    """A rename in role-names.toml reaches every sentence of every wording
+    file, with nothing else edited (tarmar-studio #321). Out of process, under
+    :data:`MADE_UP`, since this process has the shipped names loaded."""
+
+    def test_every_sentence_says_the_new_names(self):
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        human = MADE_UP.human
+        human_table = "\n".join(
+            f"{key} = {json.dumps(getattr(human, key))}"
+            for key in ("formal", "formal_plural", "informal", "informal_plural")
+        )
+        prefix = MADE_UP.ai.formal.removesuffix(human.formal)
+        path = _role_file(
+            directory / "renamed.toml", human_table, f"prefix = {json.dumps(prefix)}"
+        )
+        completed = subprocess.run(
+            [sys.executable, "-c", RENAMED_WORDING_PROBE, ROLE_WORDS.pattern],
+            cwd=ROOT,
+            env={**os.environ, "ROLE_NAMES_FILE": str(path), "DEBUG": "True"},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        report = json.loads(completed.stdout.strip().splitlines()[-1])
+        # Every file in config/ is read by a setting, so none escapes the walk.
+        self.assertEqual(report["unloaded"], [])
+        self.assertEqual(report["old"], [], "\n".join(report["old"]))
+        self.assertEqual(report["unfilled"], [], "\n".join(report["unfilled"]))
+        # The shipped files name roles in many sentences; none counted means
+        # the walk read nothing.
+        self.assertGreater(report["filled"], 0)
+        for shown, expected in report["samples"]:
+            with self.subTest(shown=shown):
+                self.assertEqual(shown, expected)
+                self.assertIsNone(ROLE_WORDS.search(shown))
+
+
 class NoPageSpellsARoleNameTest(SimpleTestCase):
     """The guard (#198): a role name appears in configuration only."""
 
@@ -615,17 +766,34 @@ class NoPageSpellsARoleNameTest(SimpleTestCase):
         ]
         self.assertEqual(spelled, [], "\n".join(spelled))
 
-    def test_the_configured_wording_uses_only_the_configured_names(self):
-        """The wording files are configuration and may spell a name, but only
-        one role-names.toml declares: a retired spelling (GM, Games Master) or
-        a name left behind by a rename fails here."""
-        allowed = configured_names()
+    def test_no_configuration_file_spells_a_role_name(self):
+        """A wording file names a role only by its placeholder (#321), so a
+        rename in role-names.toml reaches every sentence: neither a retired
+        spelling (GM, Games Master) nor a declared name may stand in a string
+        of any file in config/ but role-names.toml, a file added later
+        included. Comments are not strings, so they may say a name.
+
+        The text files (gate-hints.txt, unknown-canon-block.txt) are not
+        wording files: nothing fills a role placeholder in them, so they may
+        name no role at all, by name or by placeholder."""
+        declared = re.compile(
+            r"\b(?:"
+            + "|".join(re.escape(name) for name in sorted(configured_names()))
+            + r")\b"
+        )
         stray = [
             f"{path.name}: {word!r} in {value!r}"
-            for path in sorted((ROOT / "config").glob("*.toml"))
-            for value in _string_values(tomllib.loads(path.read_text(encoding="utf-8")))
-            for word in ROLE_WORDS.findall(value)
-            if word not in allowed
+            for path in config_files()
+            for value in config_strings(path)
+            for word in [
+                *ROLE_WORDS.findall(value),
+                *declared.findall(value),
+                *(
+                    ROLE_PLACEHOLDER_WORDS.findall(value)
+                    if path.suffix != WORDING_FILE_SUFFIX
+                    else []
+                ),
+            ]
         ]
         self.assertEqual(stray, [], "\n".join(stray))
 
@@ -903,17 +1071,5 @@ class PagesReadTheConfiguredNamesTest(BaseTestCase):
             '"informal": "TK", "informal_plural": "TKs"}, '
             '"ai": {"formal": "Bot-Table Keeper", "formal_plural": "Bot-Table Keepers", '
             '"informal": "Bot-TK", "informal_plural": "Bot-TKs"}}</script>',
-            page,
-        )
-
-    def test_every_page_hands_scripts_each_placeholders_name(self):
-        """The block api.js's filledWithRoleNames fills a sentence's roles
-        from: the server's own placeholder mapping (#247 review)."""
-        self.login_dm()
-        page = self.client.get(reverse("gm:chat")).content.decode()
-        self.assertIn(
-            '<script id="role-placeholders" type="application/json">'
-            '{"ai_game_master": "Bot-Table Keeper", "dm": "TK", '
-            '"game_master": "Table Keeper"}</script>',
             page,
         )

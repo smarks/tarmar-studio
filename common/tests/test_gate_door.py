@@ -33,7 +33,6 @@ from common.gate import DEV_GATE_PASSPHRASE, GATE_PATH, gate_help_line
 from common.middleware import GateRateLimitMiddleware, door_help
 from common.public_paths import LOGIN_PATH
 from common.refusal_words import CommonRefusalWords, load_refusal_words, refusal_words
-from common.roles import with_role_names
 from common.test_helpers import (
     ARENA_HOST,
     filled_as_printed,
@@ -195,9 +194,7 @@ class PlainDoorTest(DoorTestCase):
         ):
             with self.subTest(pictured_only=pictured_only):
                 self.assertNotContains(response, pictured_only)
-        self.assertNotContains(
-            response, escape(with_role_names(refusal_words().gate.about))
-        )
+        self.assertNotContains(response, escape(refusal_words().gate.about))
 
     def test_the_plain_door_still_acknowledges_a_signed_in_visitor(self) -> None:
         """The arena's menu links a signed-in visitor to Tarmar Studio, which

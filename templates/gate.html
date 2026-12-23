@@ -208,7 +208,7 @@
     <h1>{{ theme.site_name }}</h1>
     {% comment %} What the site is: [gate] about in config/common-refusals.toml, with
        any role it names filled from the configured role names. {% endcomment %}
-    {% if theme.door_picture %}<p class="about">{% filled gate_words.about %}</p>{% endif %}
+    {% if theme.door_picture %}<p class="about">{{ gate_words.about }}</p>{% endif %}
     <p class="prompt">{% if theme.tagline %}{{ theme.tagline }} &mdash; s{% else %}S{% endif %}peak, friend, and enter.</p>
     <form method="post" action="{{ gate_path }}">
         {% csrf_token %}

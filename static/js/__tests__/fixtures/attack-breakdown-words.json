@@ -25,7 +25,7 @@
     "severe_label": "Severe",
     "severe_line": "Confirmed severe critical",
     "bleeding_label": "Bleeding",
-    "bleeding_line": "Reported for the {dm} to adjudicate",
+    "bleeding_line": "Reported for the DM to adjudicate",
     "reaches_body_label": "Reaches Body",
     "reaches_body_yes": "yes",
     "reaches_body_no": "no",

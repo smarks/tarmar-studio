@@ -142,14 +142,15 @@ def role_names() -> RoleNames:
 
 
 #: The role each placeholder a configured sentence may use stands for:
-#: ``{game_master}`` is the person running the table, ``{dm}`` the same person
-#: informally, ``{ai_game_master}`` the AI. These are role names, not
-#: usernames. Declared once, so a sentence's allowed names and the names code
-#: fills in cannot drift apart.
+#: ``{game_master}`` is the person running the table, ``{game_masters}`` more
+#: than one, ``{dm}`` the same person informally, ``{ai_game_master}`` the AI.
+#: These are role names, not usernames. Declared once, so a sentence's allowed
+#: names and the names code fills in cannot drift apart.
 _PLACEHOLDER_ROLES: dict[str, Callable[[RoleNames], str]] = {
     "ai_game_master": lambda names: names.ai.formal,
     "dm": lambda names: names.human.informal,
     "game_master": lambda names: names.human.formal,
+    "game_masters": lambda names: names.human.formal_plural,
 }
 
 #: The placeholder names a configured sentence may use to name a role.

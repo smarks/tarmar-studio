@@ -15,7 +15,6 @@ from typing import Any
 from django.http import JsonResponse
 
 from common.helpers import _json_error, _require_field, whole_number
-from common.roles import with_role_names
 
 from .constants import (
     DAMAGE_DICE_PATTERN,
@@ -155,9 +154,7 @@ def mounted_only_refusal(item_id: str) -> str:
     The one sentence the sheet, its Attack panel and the battle board's PICK
     UP WEAPON refuse with.
     """
-    return with_role_names(
-        refusal_words().common.mounted_only, weapon=get_item_name(item_id)
-    )
+    return refusal_words().common.mounted_only.format(weapon=get_item_name(item_id))
 
 
 def build_custom_equipment_item(data) -> tuple[dict, dict, JsonResponse | None]:

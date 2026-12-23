@@ -9,9 +9,9 @@
 
 [hand_records]
 # What anyone without a Game Master's account is told.
-game_master_only = "Only a Game Master sets the records at this table by hand; a player's records follow the story."
+game_master_only = "Only a {game_master} sets the records at this table by hand; a player's records follow the story."
 # Why a recap correction is refused while a turn runs.
-recap_while_turn_running = "The AI-Game Master is still answering a message in this session, and that turn may rewrite the recap. Correct it once the reply has appeared."
+recap_while_turn_running = "The {ai_game_master} is still answering a message in this session, and that turn may rewrite the recap. Correct it once the reply has appeared."
 # {label}: how the refusal names the field ("The thread", "The recap").
 not_text = "{label} must be text"
 needed = "{label} is needed"
@@ -54,27 +54,27 @@ recap_corrected = "Recap corrected"
 # What a player is told when a plan asks for a Game Master's action. Each of
 # these follows "Not done: <the action>, because" in the chat, so it starts in
 # lower case.
-game_master_only = "only a Game Master can bring a character back or remove one"
+game_master_only = "only a {game_master} can bring a character back or remove one"
 # When a plan records or retires a house rule.
-house_rule = "only the Game Master sets the rulings at this table; a player's house rule is a suggestion for him, not a ruling"
+house_rule = "only the {game_master} sets the rulings at this table; a player's house rule is a suggestion for him, not a ruling"
 # When a plan rules on literacy (issue #743).
-literacy_ruling = "only the Game Master rules on whether a character can read; a player's literacy is rolled"
+literacy_ruling = "only the {game_master} rules on whether a character can read; a player's literacy is rolled"
 # Added to literacy_ruling when the canon leaves an Origin to the Game Master
 # (issue #128). {origin}: that Origin's name as the canon's location table
 # gives it ("Consult DM").
-literacy_ruling_origin = ", and at an Origin of {origin} the Game Master decides"
+literacy_ruling_origin = ", and at an Origin of {origin} the {game_master} decides"
 # When a plan states a player's attribute scores (issue #404).
-player_stated_scores = "a player's attribute scores are rolled, not stated; only a Game Master can set them to chosen values"
+player_stated_scores = "a player's attribute scores are rolled, not stated; only a {game_master} can set them to chosen values"
 # When a plan states a player's Fatigue roll (issue #802).
-player_stated_fatigue = "a player's Fatigue roll is rolled, not stated; only a Game Master can record a roll made at his table"
+player_stated_fatigue = "a player's Fatigue roll is rolled, not stated; only a {game_master} can record a roll made at his table"
 # An action the AI-Game Master's plan wrote wrongly twice, once asked again
 # (#222): it alone is not done, and the rest of the plan runs. Never listed
 # to the next turns as refused: one slip says nothing about the next plan.
-action_unreadable = "the AI-Game Master's plan for it could not be read"
+action_unreadable = "the {ai_game_master}'s plan for it could not be read"
 # When a plan marks a death, awards XP or moves coin (issue #802).
-game_master_records = "only the Game Master marks a death, awards XP, or gives or takes coin; a player's coin moves when they buy something"
+game_master_records = "only the {game_master} marks a death, awards XP, or gives or takes coin; a player's coin moves when they buy something"
 # What an aide is told when a plan rolls dice nobody asked for (issue #598).
-aide_unasked_roll = "the Game Master did not ask for a roll, and dice do not decide what happened at his table; that is his to say"
+aide_unasked_roll = "the {game_master} did not ask for a roll, and dice do not decide what happened at his table; that is his to say"
 # When a Game Master's plan acts on another player's character that his
 # message never named (issue #177): a player's record is read by the model,
 # and only the Game Master's own words may spend his authority on it. {name}
@@ -84,48 +84,48 @@ unaddressed_player_character = "the message did not name {name} (or the party) a
 [views]
 # What the player reads when a turn or a fight fails on an exception nobody
 # wrote for them (issue #13); the exception itself goes to the log.
-server_error = "The AI-Game Master ran into an error on the server and could not finish. It has been logged; send your message again in a moment."
+server_error = "The {ai_game_master} ran into an error on the server and could not finish. It has been logged; send your message again in a moment."
 # A second message to a session whose turn is still running (issue #515).
-turn_already_running = "The AI-Game Master is still answering your last message in this session. Its reply will appear here when it is ready; send this one after that."
+turn_already_running = "The {ai_game_master} is still answering your last message in this session. Its reply will appear here when it is ready; send this one after that."
 # A message or a fight sent while the account already has as many turns
 # running as it may at once, across all its sessions (issue #174).
-too_many_turns_running = "The AI-Game Master is already answering as many of your messages as one account may have running at once. Wait for a reply to appear, then send this one."
+too_many_turns_running = "The {ai_game_master} is already answering as many of your messages as one account may have running at once. Wait for a reply to appear, then send this one."
 # A message or a fight sent while the site already has as many turns running
 # as it serves at once (issue #174).
-site_turns_full = "The AI-Game Master is busy with as many tables as the site can serve at once. Wait a moment, then send this one again."
+site_turns_full = "The {ai_game_master} is busy with as many tables as the site can serve at once. Wait a moment, then send this one again."
 # /fight while a message is still being answered (issue #836).
-fight_while_turn_running = "The AI-Game Master is still answering your last message in this session. Start the fight once the reply has appeared."
+fight_while_turn_running = "The {ai_game_master} is still answering your last message in this session. Start the fight once the reply has appeared."
 # /fight when the model cannot be asked who the party faces.
-fight_model_unreachable = "The AI-Game Master could not be reached to choose who you face. Nothing was started; try the fight again in a moment."
+fight_model_unreachable = "The {ai_game_master} could not be reached to choose who you face. Nothing was started; try the fight again in a moment."
 # A Retry of a turn that finished after its page lost the stream (issue #515).
 turn_already_answered = "That message was already answered while the page was away. Reload the page to see the reply."
 # When the model's plan could not be read twice over (issue #590).
-plan_unreadable = "The AI-Game Master could not work out what to record or roll for that message, so nothing was changed. Try asking again in other words."
+plan_unreadable = "The {ai_game_master} could not work out what to record or roll for that message, so nothing was changed. Try asking again in other words."
 # When the reply ran past GM_NARRATE_NUM_PREDICT and was cut off there
 # (tarmar-studio #251). It is filed under the reply and stays there.
-narration_cut = "The AI-Game Master's reply ran past its length limit and was cut off there. Ask it to go on, or ask again for a shorter answer."
+narration_cut = "The {ai_game_master}'s reply ran past its length limit and was cut off there. Ask it to go on, or ask again for a shorter answer."
 invalid_session_id = "Invalid session_id"
-session_not_found = "AI-Game Master session not found"
+session_not_found = "{ai_game_master} session not found"
 invalid_character_id = "Invalid character_id"
 character_not_found = "Character not found"
 message_not_text = "message must be a string"
 no_message = "No message provided"
 # /rules when the canon's rules directory is missing.
 rules_not_found = "Rules directory not found"
-turn_not_found = "AI-Game Master turn not found"
+turn_not_found = "{ai_game_master} turn not found"
 name_not_text = "name must be a string"
 no_session_id = "No session_id"
 session_needs_name = "A session needs a name"
 resolved_from_not_thread = "resolved_from must be the id of a thread"
 attach_or_send = "Attach a character or send a message first"
 foes_not_text = "foes must be a string"
-send_to_claude_game_master_only = "Only a Game Master can send a session to Claude."
+send_to_claude_game_master_only = "Only a {game_master} can send a session to Claude."
 # The Game Master page's "Session tools" control on a phone, in place of its
 # own label while a field in the tools shows an error: the tools stay open
 # then, so a press does not fold the error out of sight (issue #206).
 session_tools_held_open = "Session tools (fix the error to close)"
 note_not_text = "note must be a string"
-reviews_game_master_only = "Only a Game Master can see Claude's reviews."
+reviews_game_master_only = "Only a {game_master} can see Claude's reviews."
 
 [views_records]
 # {changes}: the changes the endpoint takes, listed.
@@ -137,15 +137,15 @@ since_not_turn = "since must be the number of a turn"
 before_not_thread = "before must be the id of a thread"
 
 [fight]
-name_a_foe = "Name at least one foe, or leave it blank to ask the AI-Game Master"
-could_not_say_who = "The AI-Game Master could not say who you face — try naming the foes"
-found_nobody = "The AI-Game Master found nobody to fight — try naming the foes"
-no_foes_in_bestiary = "The AI-Game Master could not find foes for that in the bestiary — try asking again"
+name_a_foe = "Name at least one foe, or leave it blank to ask the {ai_game_master}"
+could_not_say_who = "The {ai_game_master} could not say who you face — try naming the foes"
+found_nobody = "The {ai_game_master} found nobody to fight — try naming the foes"
+no_foes_in_bestiary = "The {ai_game_master} could not find foes for that in the bestiary — try asking again"
 bestiary_empty = "The bestiary is empty — load the catalog before fighting"
 # {calling}: what was asked for, quoted.
 not_a_calling = "{calling} is not a calling"
 fight_under_way = "A fight is already under way — finish it on the board first"
-other_players_characters = "The characters in this session belong to other players; only a Game Master fights with another player's character"
+other_players_characters = "The characters in this session belong to other players; only a {game_master} fights with another player's character"
 attach_living_character = "Attach a living character before starting a fight"
 field_full = "The field holds {most} figures and the party fills it"
 no_foes = "No foes to fight"
@@ -154,7 +154,7 @@ no_foes = "No foes to fight"
 # Each of these follows "Not done: <the action>, because" in the chat, so it
 # starts in lower case.
 # Why a session may no longer change a character another player owns (#837).
-not_yours = "that character belongs to another player, and only a Game Master may change another player's character"
+not_yours = "that character belongs to another player, and only a {game_master} may change another player's character"
 no_such_character = "there is no character with id {id} in this session"
 duplicate_character_name = "this session already has a character called {name} (id {id}), and a second one needs a name of its own"
 # {ref}: the name a plan gave a character it meant to create first.
@@ -174,7 +174,7 @@ session_id_not_id = "session_id must be a session's id"
 [luck]
 not_in_session = "That character is not in this session"
 no_luck = "{name} has no Luck to spend"
-luck_spent = "{name} has spent all {level} of this session's Luck (once per session per level); only a Game Master grants more"
+luck_spent = "{name} has spent all {level} of this session's Luck (once per session per level); only a {game_master} grants more"
 character_id_not_id = "character_id must be a character's id"
 
 [attach]
@@ -198,7 +198,7 @@ instead_rule_literacy = "plan roll_literacy where the Origin has a check"
 instead_roll_fatigue = "plan roll_fatigue with no \"value\": a player's is rolled"
 # Added to instead_rule_literacy when the canon leaves an Origin to the Game
 # Master; {origins} names them.
-instead_origins = ", or say that at {origins} the Game Master decides"
+instead_origins = ", or say that at {origins} the {game_master} decides"
 
 # The player's notice of how a session fight ended (issues #785, #136): how it
 # opens, and the verdict for each side, which agrees with the side as the
@@ -217,7 +217,7 @@ party_victorious = "The party stands victorious — {names} left on the field"
 # In place of a canon excerpt block. {count}: how many excerpts it held.
 canon_withheld = "(Canon excerpts are withheld from a player's transcript. This block held {count}.)"
 # In place of a system prompt a turn ran with Game Master authority.
-game_master_prompt_withheld = "(A Game Master's system prompt is withheld from a player's transcript.)"
+game_master_prompt_withheld = "(A {game_master}'s system prompt is withheld from a player's transcript.)"
 
 # What the working line says while a turn plans and writes (tarmar-studio
 # #251). The page shows each after "is working:", so each starts in lower

@@ -34,7 +34,7 @@ from characters.views.characters import (
     aging_preview_horizon_age,
     survival_naturals_note,
 )
-from common.roles import AI_GAME_MASTER, DM, GAME_MASTER
+from common.roles import DM
 from common.test_helpers import BaseTestCase, create_character, main_of
 from gm.character_schema import character_fields
 from gm.ledger import DraftLedger, draft_defaults
@@ -44,18 +44,14 @@ FIXED_HELP_WORDS = FIXED_REFUSALS.help_text
 
 def fixed_help(key: str, **values: str) -> str:
     """``[help_text]``'s ``key`` under the fixed words, filled as the help
-    fills it: with the role names and ``values``.
+    fills it: with ``values``. Its roles were filled as the file loaded, and
+    the fixed words name none (#321).
 
     Args:
         key: The sentence's key.
         **values: What fills the sentence's other names.
     """
-    # An independent oracle: the role names are filled here by hand, not
-    # through common.roles.with_role_names, which the help itself uses, so a
-    # mistake in that filling shows as a difference rather than cancelling out.
-    return getattr(FIXED_HELP_WORDS, key).format(
-        ai_game_master=AI_GAME_MASTER, dm=DM, game_master=GAME_MASTER, **values
-    )
+    return getattr(FIXED_HELP_WORDS, key).format(**values)
 
 
 def fixed_level(level: str, bound: str) -> str:
@@ -206,7 +202,7 @@ DEFAULT_HELP = {
 #: dice the origin's penalty is added to.
 DEFAULT_LOCATION_CLAUSES = (
     "help_text.grant_moves_one",
-    "help_text.location_rules AI-Game Master 3d6",
+    "help_text.location_rules 3d6",
 )
 
 #: Each refusal and reason built from the rules, under the default canon.
@@ -419,9 +415,7 @@ class InventedRulesTest(SimpleTestCase):
         for key in ("strength", "dexterity", "intelligence", "wisdom", "charisma"):
             with self.subTest(key=key):
                 self.assertNotIn("help_text.fatigue_counts", help_text()[key])
-        self.assertIn(
-            "help_text.location_rules AI-Game Master 2d10", help_text()["location"]
-        )
+        self.assertIn("help_text.location_rules 2d10", help_text()["location"])
         # The invented skill rules charge Sorcery, not Arcane, a multiple.
         self.assertNotIn("help_text.arcane_cost", help_text()["free_skill_points"])
         self.assertNotIn("Arcane", help_text()["free_skill_points"])

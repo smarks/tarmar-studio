@@ -7,6 +7,7 @@ import subprocess
 import sys
 import threading
 import time
+import tomllib
 import unittest
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -27,7 +28,6 @@ from django.utils.html import escape
 from accounts.models import User
 from common.middleware import PublicPathPassphraseMiddleware
 from common.refusal_words import refusal_words as common_refusal_words
-from common.roles import ROLE_PLACEHOLDER_VALUES
 from common.rolling import Roller, RollRecord
 from common.services import ollama_client
 from common.theme import CLASSIC_ARENA_THEME
@@ -78,6 +78,22 @@ def tracked_text_files(*pathspecs: str) -> tuple[tuple[Path, str], ...]:
             continue
         files.append((path, content.decode("utf-8")))
     return tuple(files)
+
+
+def written_wording(path: Path) -> dict[str, Any]:
+    """A wording file as it is written, its role placeholders unfilled.
+
+    ``common.wording.load_wording`` fills each sentence's roles as it reads
+    the file (tarmar-studio #321); a test that needs a sentence as the file
+    writes it (a Jest fixture, a search for code that builds it) reads it here.
+
+    Args:
+        path: The TOML file, as the setting that names it gives it.
+
+    Returns:
+        Its tables, parsed and nothing else.
+    """
+    return tomllib.loads(path.read_text(encoding="utf-8"))
 
 
 def load_canon_expectations(path: Path = CANON_EXPECTATIONS_FILE) -> dict[str, Any]:
@@ -408,26 +424,20 @@ def filled_as_printed(sentence: str, **markup: str) -> str:
     """A configured sentence as a page prints it once it is filled.
 
     The expected side of a test, built apart from the code that fills a
-    sentence (:func:`common.roles.with_role_names`,
-    :func:`common.wording.fill_with_markup`): the sentence escaped, each role
-    it names (``{game_master}``, ``{dm}``, ``{ai_game_master}``) replaced by
-    its configured name, escaped, and each other name by the markup given.
-    Under :func:`common.wording.fixed_wording` a sentence carries every name
+    sentence (:func:`common.wording.fill_with_markup`): the sentence escaped,
+    and each name replaced by the markup given. Its roles were filled as the
+    file loaded (#321). Under :func:`common.wording.fixed_wording` a sentence carries every name
     it may use, so this also shows what filled each one.
 
     Args:
         sentence: The configured sentence.
-        **markup: The markup standing for each of its other names, such as a
-            link the sentence ends on.
+        **markup: The markup standing for each of its names, such as a link
+            the sentence ends on.
 
     Returns:
         The sentence as the page's markup has it.
     """
-    roles = {
-        placeholder: str(escape(name))
-        for placeholder, name in ROLE_PLACEHOLDER_VALUES.items()
-    }
-    return str(escape(sentence)).format(**roles, **markup)
+    return str(escape(sentence)).format(**markup)
 
 
 def menu_of(html: str) -> str:

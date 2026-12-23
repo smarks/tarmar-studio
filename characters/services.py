@@ -39,7 +39,7 @@ from tarmar_engine.engine import SURVIVAL_SAVE_DICE
 from accounts.models import User
 from battle.magic_rules import magic_schools
 from battle.wording import words as battle_words
-from common.roles import AI_GAME_MASTER, GAME_MASTER, with_role_names
+from common.roles import AI_GAME_MASTER, GAME_MASTER
 
 from .constants import (
     CHARACTER_ATTRIBUTE_FIELDS,
@@ -1755,7 +1755,7 @@ def apply_skill_points(
 def in_play_reason() -> str:
     """Why a player may not add prior experience to a character in play
     (#803), in the configured words (``[services] in_play``)."""
-    return with_role_names(refusal_words().services.in_play)
+    return refusal_words().services.in_play
 
 
 def character_in_play(character: Character) -> bool:
@@ -3398,19 +3398,17 @@ def rule_literacy(
 
 def no_survival_save_due() -> str:
     """Why there is no survival save to roll (issue #839)."""
-    return with_role_names(refusal_words().services.no_survival_save_due)
+    return refusal_words().services.no_survival_save_due
 
 
 def survival_save_already_rolled() -> str:
     """Why a player rolls no second save against the same wounds (#839 review)."""
-    return with_role_names(refusal_words().services.survival_save_already_rolled)
+    return refusal_words().services.survival_save_already_rolled
 
 
 def survival_save_on_the_board(name: str) -> str:
     """Why the sheet rolls no save for ``name``, on a live board's turn."""
-    return with_role_names(
-        refusal_words().services.survival_save_on_the_board, name=name
-    )
+    return refusal_words().services.survival_save_on_the_board.format(name=name)
 
 
 #: The history field a survival save is kept under.

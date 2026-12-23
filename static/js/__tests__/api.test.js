@@ -10,7 +10,7 @@
 
 const {
     csrfToken, SCRIPT_CALLER_HEADERS, postWithCsrf, postJson, postForSuccess, bindCommitKeys, formatSigned,
-    readCaret, putCaret, elementByFocusKey, filledWords, filledWithRoleNames, appendFilledWords,
+    readCaret, putCaret, elementByFocusKey, filledWords, appendFilledWords,
     uiNotify, uiConfirm, uiPrompt,
     showFieldError, clearFieldError, FIELD_NETWORK_ERROR, roleName,
     EarlierSaveNotKept, whyNotSent, registerPageSaveQueue, answerSaysKept,
@@ -520,7 +520,7 @@ describe('global publication', () => {
         // Every export, so one added later is pinned too.
         const exported = Object.keys(loaded);
         expect(exported).toEqual(expect.arrayContaining([
-            'sendChangeAfterPageSaves', 'sendPickAfterKeptSaves', 'answerSaysKept', 'filledWithRoleNames',
+            'sendChangeAfterPageSaves', 'sendPickAfterKeptSaves', 'answerSaysKept',
             'FIELD_NETWORK_ERROR', 'SCRIPT_CALLER_HEADERS', 'pageNavigation',
         ]));
         for (const name of exported) {
@@ -658,31 +658,6 @@ describe('roleName', () => {
     test('a page without the block throws', () => {
         document.getElementById('role-names').remove();
         expect(() => roleName('ai', 'formal')).toThrow('The page has no role-names block');
-    });
-});
-
-// A configured sentence's role placeholders are filled from the
-// role-placeholders block, as the server's with_role_names fills them (#247
-// review); jest.setup.js installs it with TEST_ROLE_PLACEHOLDERS.
-describe('filledWithRoleNames', () => {
-    test('fills each role placeholder with the name the block gives it', () => {
-        expect(filledWithRoleNames('{game_master}|{dm}|{ai_game_master}')).toBe(
-            `${TEST_ROLE_NAMES.human.formal}|${TEST_ROLE_NAMES.human.informal}|${TEST_ROLE_NAMES.ai.formal}`,
-        );
-    });
-
-    test("fills the sentence's other names from the values given", () => {
-        expect(filledWithRoleNames('{name} waits for the {dm}.', { name: 'Wren' }))
-            .toBe(`Wren waits for the ${TEST_ROLE_NAMES.human.informal}.`);
-    });
-
-    test.each(['game_master', 'dm', 'ai_game_master'])('refuses a value given as {%s}, as the server does', (role) => {
-        expect(() => filledWithRoleNames(`{${role}}`, { [role]: 'someone' })).toThrow(TypeError);
-    });
-
-    test('a page without the block throws', () => {
-        document.getElementById('role-placeholders').remove();
-        expect(() => filledWithRoleNames('{dm}')).toThrow('The page has no role-placeholders block');
     });
 });
 

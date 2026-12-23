@@ -22,7 +22,6 @@ from pathlib import Path
 
 from django.conf import settings
 
-from common.role_names import ROLE_PLACEHOLDERS
 from common.wording import load_wording, sentence
 
 
@@ -153,8 +152,7 @@ class JournalWords:
     characters, the sessions, the parties and the battles. A line that counts
     has one sentence for one and another for any other number; a line that
     stands in for an empty list names the link it ends on, whose words are a
-    sentence of their own. The sessions' lines may name a role, as
-    ``{game_master}``, ``{dm}`` or ``{ai_game_master}``.
+    sentence of their own.
     """
 
     #: The page's title, its heading and its step in the trail.
@@ -170,11 +168,11 @@ class JournalWords:
     no_characters: str = sentence()
     first_character: str = sentence()
 
-    sessions_heading: str = sentence(*ROLE_PLACEHOLDERS)
+    sessions_heading: str = sentence()
     every_session: str = sentence()
     #: {sit_down} is ``sit_down``, drawn as a link to the sessions' page.
-    no_sessions: str = sentence("sit_down", *ROLE_PLACEHOLDERS, required=("sit_down",))
-    sit_down: str = sentence(*ROLE_PLACEHOLDERS)
+    no_sessions: str = sentence("sit_down", required=("sit_down",))
+    sit_down: str = sentence()
 
     parties_heading: str = sentence()
     #: A party's roster, counted: {count} members.
@@ -214,16 +212,15 @@ class GuideLineWords:
     """What the guide says each part is, one field per row.
 
     Battles has no line here: the guide says of it what the battle list says
-    (``battle.wording.battle_list_lede``). Each line may name a role, as
-    ``{game_master}``, ``{dm}`` or ``{ai_game_master}``.
+    (``battle.wording.battle_list_lede``).
     """
 
-    introduction: str = sentence(*ROLE_PLACEHOLDERS)
-    world: str = sentence(*ROLE_PLACEHOLDERS)
-    reference: str = sentence(*ROLE_PLACEHOLDERS)
-    characters: str = sentence(*ROLE_PLACEHOLDERS)
-    play: str = sentence(*ROLE_PLACEHOLDERS)
-    comment: str = sentence(*ROLE_PLACEHOLDERS)
+    introduction: str = sentence()
+    world: str = sentence()
+    reference: str = sentence()
+    characters: str = sentence()
+    play: str = sentence()
+    comment: str = sentence()
 
 
 @dataclass(frozen=True)

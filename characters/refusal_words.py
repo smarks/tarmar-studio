@@ -26,7 +26,6 @@ from pathlib import Path
 
 from django.conf import settings
 
-from common.role_names import ROLE_PLACEHOLDERS
 from common.wording import load_wording, sentence
 
 
@@ -36,7 +35,7 @@ class CommonWords:
 
     the_game_masters_call: str = sentence()
     a_game_masters_call: str = sentence()
-    mounted_only: str = sentence("weapon", *ROLE_PLACEHOLDERS, required=("weapon",))
+    mounted_only: str = sentence("weapon", required=("weapon",))
 
 
 @dataclass(frozen=True)
@@ -46,7 +45,7 @@ class ServicesWords:
     Game Master starts (tarmar-studio #208), and why the sheet rolls no
     survival save (issue #839)."""
 
-    in_play: str = sentence(*ROLE_PLACEHOLDERS)
+    in_play: str = sentence()
     field_attribute: str = sentence("dice", "points")
     field_appearance_roll: str = sentence()
     field_fatigue_roll: str = sentence("dice")
@@ -73,11 +72,9 @@ class ServicesWords:
     roll_fixed_origin: str = sentence()
     nobody_sets: str = sentence("field")
     game_master_started_skill: str = sentence("skill", required=("skill",))
-    no_survival_save_due: str = sentence(*ROLE_PLACEHOLDERS)
-    survival_save_already_rolled: str = sentence(*ROLE_PLACEHOLDERS)
-    survival_save_on_the_board: str = sentence(
-        "name", *ROLE_PLACEHOLDERS, required=("name",)
-    )
+    no_survival_save_due: str = sentence()
+    survival_save_already_rolled: str = sentence()
+    survival_save_on_the_board: str = sentence("name", required=("name",))
 
 
 @dataclass(frozen=True)
@@ -86,12 +83,10 @@ class PurseWords:
     history lines a coin movement writes, and its refusals."""
 
     held: str = sentence("coin", required=("coin",))
-    consult_gm: str = sentence(*ROLE_PLACEHOLDERS)
+    consult_gm: str = sentence()
     held_and_unknown: str = sentence("held", "unknown", required=("held", "unknown"))
     not_enough: str = sentence("reason", "cost", "held", "unknown", required=("cost",))
-    starting_coin_unknown: str = sentence(
-        "consult_gm", *ROLE_PLACEHOLDERS, required=("consult_gm",)
-    )
+    starting_coin_unknown: str = sentence("consult_gm", required=("consult_gm",))
     paid: str = sentence("coin", "reason", "purse", required=("coin",))
     received: str = sentence("coin", "reason", "purse", required=("coin",))
     label_reason: str = sentence()
@@ -167,26 +162,26 @@ class HelpTextWords:
     skill_modifier: str = sentence("attribute", "dice", required=("attribute",))
     attribute_check: str = sentence("attribute", "dice", required=("attribute",))
     any_attribute: str = sentence()
-    body_help: str = sentence(*ROLE_PLACEHOLDERS)
-    injury_thresholds_help: str = sentence(*ROLE_PLACEHOLDERS, SURVIVAL_SAVE_DICE_NAME)
-    survival_save_help: str = sentence(*ROLE_PLACEHOLDERS, SURVIVAL_SAVE_DICE_NAME)
-    physical_help: str = sentence(*ROLE_PLACEHOLDERS)
-    mental_help: str = sentence(*ROLE_PLACEHOLDERS)
-    appearance_help: str = sentence(*ROLE_PLACEHOLDERS)
-    provenance_class_help: str = sentence(*ROLE_PLACEHOLDERS)
-    free_spell_points_help: str = sentence(*ROLE_PLACEHOLDERS, CASTING_DICE_NAME)
-    experience_term_help: str = sentence(*ROLE_PLACEHOLDERS)
-    total_xp_help: str = sentence(*ROLE_PLACEHOLDERS)
-    armor_stops_help: str = sentence(*ROLE_PLACEHOLDERS)
-    armor_dex_penalty_help: str = sentence(*ROLE_PLACEHOLDERS)
-    weapon_to_hit_help: str = sentence(*ROLE_PLACEHOLDERS)
-    strength_damage_help: str = sentence(*ROLE_PLACEHOLDERS)
-    dex_combat_mod_help: str = sentence(*ROLE_PLACEHOLDERS)
-    dodge_modifier_help: str = sentence(*ROLE_PLACEHOLDERS)
-    attack_resolution_help: str = sentence(*ROLE_PLACEHOLDERS)
+    body_help: str = sentence()
+    injury_thresholds_help: str = sentence(SURVIVAL_SAVE_DICE_NAME)
+    survival_save_help: str = sentence(SURVIVAL_SAVE_DICE_NAME)
+    physical_help: str = sentence()
+    mental_help: str = sentence()
+    appearance_help: str = sentence()
+    provenance_class_help: str = sentence()
+    free_spell_points_help: str = sentence(CASTING_DICE_NAME)
+    experience_term_help: str = sentence()
+    total_xp_help: str = sentence()
+    armor_stops_help: str = sentence()
+    armor_dex_penalty_help: str = sentence()
+    weapon_to_hit_help: str = sentence()
+    strength_damage_help: str = sentence()
+    dex_combat_mod_help: str = sentence()
+    dodge_modifier_help: str = sentence()
+    attack_resolution_help: str = sentence()
     fatigue: str = sentence("formula", required=("formula",))
     fatigue_roll_term: str = sentence()
-    fatigue_roll: str = sentence("dice", *ROLE_PLACEHOLDERS, required=("dice",))
+    fatigue_roll: str = sentence("dice", required=("dice",))
     wealth_level: str = sentence("coins", required=("coins",))
     location_intro: str = sentence()
     origin_grants: str = sentence("grants", required=("grants",))
@@ -198,13 +193,10 @@ class HelpTextWords:
         "moves",
         "dice",
         "hardest_origin",
-        *ROLE_PLACEHOLDERS,
         required=("moves", "dice"),
     )
     hardest_origin: str = sentence("origin", required=("origin",))
-    game_master_origin: str = sentence(
-        "origins", *ROLE_PLACEHOLDERS, required=("origins",)
-    )
+    game_master_origin: str = sentence("origins", required=("origins",))
     free_skill_points: str = sentence("arcane_cost")
     arcane_cost: str = sentence("skill", "multiple", required=("multiple",))
     cost_double: str = sentence()
@@ -215,7 +207,6 @@ class HelpTextWords:
         "success",
         "failure",
         "checks",
-        *ROLE_PLACEHOLDERS,
         required=("dice", "checks"),
     )
     encumbrance: str = sentence("levels", required=("levels",))
@@ -450,14 +441,14 @@ class AttackPanelWords:
     stops_label: str = sentence()
     shield_label: str = sentence()
     dodge_label: str = sentence()
-    supplied_by: str = sentence(*ROLE_PLACEHOLDERS)
+    supplied_by: str = sentence()
     no_shield: str = sentence()
     situational_label: str = sentence()
     resolve_button: str = sentence()
     no_weapons: str = sentence()
     not_listed: str = sentence()
-    not_listed_reason: str = sentence(*ROLE_PLACEHOLDERS)
-    mounted_only_reason: str = sentence(*ROLE_PLACEHOLDERS)
+    not_listed_reason: str = sentence()
+    mounted_only_reason: str = sentence()
     recent_attacks: str = sentence()
     no_attacks: str = sentence()
     log_roll: str = sentence(
@@ -524,7 +515,7 @@ class AttackBreakdownWords:
     severe_label: str = sentence()
     severe_line: str = sentence()
     bleeding_label: str = sentence()
-    bleeding_line: str = sentence(*ROLE_PLACEHOLDERS)
+    bleeding_line: str = sentence()
     reaches_body_label: str = sentence()
     reaches_body_yes: str = sentence()
     reaches_body_no: str = sentence()
@@ -625,13 +616,10 @@ def refusal_words() -> CharactersRefusalWords:
 def unknown_starting_coin() -> str:
     """What a Rich character's starting coin reads as until a Game Master
     records it (wealth.md; issues #749, #160): the purse's configured phrase,
-    its role filled. The sheet, the purse, the export, the dice log and the
-    Games Master's panel all print this, and none types it."""
-    # Imported here: settings.py imports this module before it has checked
-    # the role-names file, and common.roles reads that file on import.
-    from common.roles import with_role_names
-
-    return with_role_names(refusal_words().purse.consult_gm)
+    its role filled as it loaded (#321). The sheet, the purse, the export,
+    the dice log and the Games Master's panel all print this, and none types
+    it."""
+    return refusal_words().purse.consult_gm
 
 
 def game_master_call_note(call: str) -> str:
