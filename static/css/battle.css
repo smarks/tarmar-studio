@@ -1353,6 +1353,13 @@
     margin-top: 0.7rem;
 }
 
+/* A sentence, not a word: on a narrow window with large text it wraps
+   inside the panel rather than running past it (#392). */
+.turn-ai-choose {
+    white-space: normal;
+    max-width: 100%;
+}
+
 .turn-options {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr));
@@ -2795,11 +2802,15 @@
     opacity: 0.85;
 }
 
+/* The rows are as wide as the panel, never as wide as their longest name:
+   a grid column sized to its content ran the menus 40px past a 320px window
+   at twice the text (#392). */
 .control-combatants {
     list-style: none;
     margin: 0;
     padding: 0;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 0.4rem;
 }
 
@@ -2815,20 +2826,29 @@
 
 .control-combatant-name {
     font-weight: 600;
-    min-width: 9rem;
+    min-width: min(9rem, 100%);
+    overflow-wrap: anywhere;
 }
 
 .control-combatant-line {
     flex: 1 1 12rem;
+    min-width: 0;
     font-size: 0.9rem;
     opacity: 0.85;
+    overflow-wrap: anywhere;
 }
 
 .control-combatant-form {
     display: flex;
     flex-direction: row;
+    flex-wrap: wrap;
     gap: 0.4rem;
     align-items: center;
+    max-width: 100%;
+}
+
+.control-combatant-form select {
+    max-width: 100%;
 }
 
 /* Who decides for a seat, on its lobby card (issue #339, item 8). Set

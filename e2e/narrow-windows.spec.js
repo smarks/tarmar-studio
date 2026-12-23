@@ -13,12 +13,16 @@
  *
  * Each page is opened in a browser whose own text size is set
  * (e2e/large-text.js) and measured at every width the sweep measured.
- * The battle page is not here: its own specs hold it (#378, #392), and the
- * expeditions are not here while their dashboard is reworked.
+ * The battle page is measured at the narrowest of them, for a seated player
+ * and for the Game Master who runs it: its player menus ran 40px past a
+ * 320px window at twice the text (#392). The expeditions are not here while
+ * their dashboard is reworked.
  */
 
 const { test, expect, createCharacter, scrollsSideways } = require('./fixtures');
 const { DEFAULT_TEXT, DOUBLE_TEXT, launchWithTextSize } = require('./large-text');
+const { uniqueName } = require('./unique-name');
+const { openTheWizardsStage } = require('./wizard-stage');
 
 /**
  * The widths each text size is measured at: the phone widths, the edges of
@@ -50,6 +54,21 @@ const PAGES = [
 ];
 /** And the pages a visitor sees, whose header has no name or badges. */
 const VISITOR_PAGES = ['/tarmar/', '/tarmar/accounts/login/', '/tarmar/reference/'];
+
+/** The narrowest window measured, a small phone's. */
+const NARROWEST = Math.min(...SIZES.flatMap(({ widths }) => widths));
+
+/**
+ * What runs past the window's right edge, deepest first, for the report.
+ * @param {import('@playwright/test').Page} page
+ * @returns {Promise<string[]>} one line per element, its class and its right edge.
+ */
+const pastTheEdge = (page) => page.evaluate(() => Array
+    .from(document.body.querySelectorAll('*'))
+    .filter((node) => node.getBoundingClientRect().right > document.documentElement.clientWidth)
+    .filter((node) => !Array.from(node.children)
+        .some((child) => child.getBoundingClientRect().right > document.documentElement.clientWidth))
+    .map((node) => `${node.tagName.toLowerCase()}.${node.className}: ${Math.round(node.getBoundingClientRect().right)}px`));
 
 /**
  * Open each of ``paths`` and say at which widths it scrolls sideways.
@@ -101,4 +120,49 @@ test.describe('Narrow windows', () => {
             }
         });
     }
+});
+
+test.describe('A narrow window on the battle page', () => {
+    test(`it does not scroll sideways at ${NARROWEST}px with ${DOUBLE_TEXT}px text`, async ({ adminPage, browser, baseURL }) => {
+        test.setTimeout(120000);
+        const seated = await openTheWizardsStage(adminPage, browser, uniqueName('E2E Narrow battle'), {
+            fighters: 2,
+        });
+        const battlePath = new URL(seated.url()).pathname;
+        const large = await launchWithTextSize(DOUBLE_TEXT);
+        try {
+            const found = [];
+            const viewport = { width: NARROWEST, height: WINDOW_HEIGHT };
+            const measure = async (page, when) => {
+                if (await scrollsSideways(page)) {
+                    found.push(`${when}: ${(await pastTheEdge(page)).join('; ')}`);
+                }
+            };
+
+            const player = await large.newContext({
+                storageState: await seated.context().storageState(), baseURL, viewport,
+            });
+            const playerPage = await player.newPage();
+            await playerPage.goto(battlePath);
+            await expect(playerPage.locator('html')).toHaveCSS('font-size', `${DOUBLE_TEXT}px`);
+            await expect(playerPage.locator('#battle-my-control')).toBeVisible();
+            await measure(playerPage, 'the player, the menu closed');
+            await playerPage.locator('#turn-panel .turn-option-cast').click();
+            await measure(playerPage, 'the player, casting');
+
+            const runner = await large.newContext({
+                storageState: await adminPage.context().storageState(), baseURL, viewport,
+            });
+            const runnerPage = await runner.newPage();
+            await runnerPage.goto(battlePath);
+            await runnerPage.locator('.control-combatants-disclosure > summary').click();
+            await expect(runnerPage.locator('.control-combatant').first()).toBeVisible();
+            await measure(runnerPage, 'the Game Master, the players open');
+
+            expect(found).toEqual([]);
+        } finally {
+            await large.close();
+            await seated.context().close();
+        }
+    });
 });
