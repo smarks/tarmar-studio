@@ -208,6 +208,7 @@ arithmetic.
 | H5 | Wilderness encounters (d20 terrain + d10 subtables) | n/a for this audit — the tables transcribe the vault's Pillars campaign notes, not `reference/content` (`encounters/generation.py` docstring); shape-guarded by `encounters/tests/test_generation.py` | VERIFIED — RollRecords kept | encounter page shows rolls |
 | H6 | Scenario seeds: a d6 table or two under each seed (`scenario-seeds.md`, dm) | n/a — no code rolls them; the Game Master rolls them by hand. The page is not one of the roller's pages (`ruins/table_rolls.py:25`, `TABLE_PAGE_SLUGS`), and the hook generator only links to it for a party past the published bands (`ruins/templates/ruins/hook_generator.html:59`) | n/a | n/a |
 | H7 | The Game Master's adventure dashboard: a monster's or a person's action resolved at a real table (issue #427). No mechanic of its own: the attack roll, the confirm, the fumble d6 and the damage are rows A1 to A12, rolled by the engine | VERIFIED **by construction** — `expeditions/resolve.py` (`act`) seats the two figures from their records, takes the option off the engine's own menu and runs `tarmar_engine.engine.TurnRunner.execute_action`, as the hex board does; the one thing added is the Game Master's modifier, as the engine's own `extra_situational`. `expeditions/tests/test_resolve.py` runs the engine alone beside it on the same dice and holds the wounds and every line to it (`ABlowTest`, `EveryOptionTest`), and holds the number the row shows to the number the engine rolled against (`test_the_numbers_rolled_against_are_the_row_s`) | VERIFIED — every `RollRecord` of the action is kept in the log line's payload, with the engine's own events as it wrote them (`test_every_die_thrown_is_kept_and_none_is_thrown_that_was_not_asked`) | VERIFIED — the log prints the engine's lines as stored (`expeditions/_log.html`; `test_combat_views.py::ResolvingEndpointsTest::test_resolving_answers_with_every_panel_a_blow_may_touch`); `expedition.js` computes no roll |
+| H8 | The adventure dashboard: dice thrown at a real table and typed in, a player's for their character or the Game Master's own for a monster (issue #427). The same mechanics as H7; the dice alone are stated and the engine adds what the roll adds | VERIFIED **by construction** — `expeditions/resolve.py` (`state_die`) runs the same engine path as H7 with `expeditions.dice.StatedDice` in the roller's place: the site's roller is never asked (every test of `expeditions/tests/test_stated.py` fails if it is), each total is held to what the dice the engine asked for can show (`TheRollerOfStatedDiceTest`), and nothing is written until the engine asks for no more (`test_a_hit_asks_for_the_damage_and_writes_nothing_until_it_is_stated`). Stated and rolled with the same faces, the engine's events are the same (`test_stated_and_rolled_with_the_same_faces_the_engine_says_the_same`) | VERIFIED — each roll is kept in the log line's payload marked as stated; several dice stated as one total are kept as that total, since the dice were not seen one by one | VERIFIED — the log's line for a stated roll says it was stated, in configured words, where the engine's line would list faces (`TheLinesOfAStatedRollTest`; `test_combat_views.py::StatedDiceEndpointsTest::test_the_last_die_answers_as_any_action_resolved_does`) |
 
 ## I. Classic (Melee) profile
 
@@ -223,8 +224,8 @@ own test suite, and this repo's `battle/tests/test_classic_adaptation.py` and
 
 ## Summary
 
-- **Mechanics inventoried:** 73 rows (A1–A14, B1–B3, C1–C8, D1–D11, E1–E12,
-  F1–F9, G1–G8, H1–H7 including H3b), plus the classic-profile note. The
+- **Mechanics inventoried:** 74 rows (A1–A14, B1–B3, C1–C8, D1–D11, E1–E12,
+  F1–F9, G1–G8, H1–H8 including H3b), plus the classic-profile note. The
   audit's own summary said 59; the rows were recounted on 2026-09-25 (#657),
   and A13 (rate of fire) and A14 (One Last Shot) were added with the
   tarmar-engine 0.9.5 pin, which also moved C6 from n/a to VERIFIED. G4–G8
@@ -233,9 +234,9 @@ own test suite, and this repo's `battle/tests/test_classic_adaptation.py` and
   from the table on 2026-10-20 (#93). On 2026-10-21 (#132) D8–D11 and H4
   were audited afresh against the pinned engine and moved from n/a to
   VERIFIED, and H6 split the scenario seeds out of H4, since they are still
-  rolled by hand. H7 was added on 2026-12-23 with the adventure dashboard's
-  resolved actions (#427).
-- **doc→engine:** 69 VERIFIED, 0 MISMATCH, 4 n/a (A11, D6, H5, H6). A11 is
+  rolled by hand. H7 and H8 were added on 2026-12-23 with the adventure
+  dashboard's resolved actions and its dice stated at the table (#427).
+- **doc→engine:** 70 VERIFIED, 0 MISMATCH, 4 n/a (A11, D6, H5, H6). A11 is
   modelled by no engine surface, D6's magnitudes are engine adaptations the
   rules publish no numbers for, H5's tables come from campaign notes rather
   than `reference/content`, and H6's scenario seeds are rolled by the Game
