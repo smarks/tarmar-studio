@@ -8,9 +8,10 @@ from gm.open_choices import open_choices
 from gm.turn_engine.narration import (
     _FIGURE_WORDS,
     _ITEM_NUMBER,
-    _NUMBERED_ITEM,
+    NUMBERED_ITEM,
     PlanLeakFilter,
     _states_figure,
+    closing_list_items,
     figures_raised,
     with_open_choices,
     with_record_figure,
@@ -119,6 +120,12 @@ class OpenChoicesTest(SimpleTestCase):
 
         self.assertEqual(with_open_choices(already), already)
 
+    def test_a_list_in_the_middle_is_not_a_menu(self):
+        """Issue #357: an inventory above more prose offers nothing to choose."""
+        said = "Your pack holds:\n1. Rope\n2. Lantern\n\nThe corridor runs on."
+
+        self.assertEqual(with_open_choices(said), said)
+
     def test_one_numbered_line_is_not_a_menu(self):
         said = "There is one way down:\n1. The rope."
 
@@ -154,13 +161,16 @@ class OpenChoicesTest(SimpleTestCase):
                 self.assertEqual(with_open_choices(already), already)
 
     def test_a_sentence_that_only_sounds_open_does_not_count(self):
+        # Above the list, where it leaves the list closing the reply: below
+        # it, any sentence that does not say the list is open ends the menu
+        # (issue #357).
         for said in (
             "Is there anything else you want to know?",
             "This is not limited to fighters.",
             "Do you have any other questions?",
         ):
             with self.subTest(said):
-                reply = f"{self.MENU}\n\n{said}"
+                reply = f"{said}\n\n{self.MENU}"
                 self.assertEqual(
                     with_open_choices(reply), f"{reply}\n\n{open_choices().line}"
                 )
@@ -618,13 +628,29 @@ class MenuNumberPatternsTest(SimpleTestCase):
             message=self.ASKED,
         )
 
-    def test_menus_count_whatever_the_spacing(self):
+    def test_items_are_read_whatever_the_spacing(self):
+        """Each item is read on its own line, however the lines are spaced.
+
+        Whether the items make a menu is the closing list's question, which
+        blank lines between them or mixed markers answer no, as the chat
+        page does (issue #357): ``gm/test_closing_list.py`` holds the cases.
+        """
         menus = {
             "blank lines between items": "Choose.\n\n\n1. Left\n\n\n\n2. Right",
             "indented items": "Choose.\n  1. Left\n\t2) Right",
             "CRLF": "Choose:\r\n\r\n1. Go left\r\n2. Go right",
             "bold numbers after blank lines": "Choose.\n\n \n**1.** Left\n\n**2**. Right",
             "menu at the very start": "\n\n1. Left\n2. Right",
+        }
+        for label, menu in menus.items():
+            with self.subTest(label):
+                self.assertEqual(len(NUMBERED_ITEM.findall(menu)), 2)
+
+    def test_menus_close_the_reply_whatever_the_spacing_above_them(self):
+        menus = {
+            "CRLF": "Choose:\r\n\r\n1. Go left\r\n2. Go right",
+            "menu at the very start": "\n\n1. Left\n2. Right",
+            "blank lines above an indented menu": "Choose.\n\n \n  1. Left\n\t2. Right",
         }
         for label, menu in menus.items():
             with self.subTest(label):
@@ -665,8 +691,14 @@ class MenuNumberPatternsTest(SimpleTestCase):
 
     def test_long_runs_of_blank_lines_are_read(self):
         blank_lines = "\n" * 5000
-        menu = f"Choose.{blank_lines}1. Left{blank_lines}2. Right"
+        spaced = f"Choose.{blank_lines}1. Left{blank_lines}2. Right"
+        self.assertEqual(len(NUMBERED_ITEM.findall(spaced)), 2)
+        menu = f"Choose.{blank_lines}1. Left\n2. Right{blank_lines}"
         self.assertIn(open_choices().line, with_open_choices(menu))
+        # A run the closing list's reading walks: between the list and a line
+        # that says it is open, where the reply's end trims nothing.
+        walked = f"Choose.\n1. Left\n2. Right{blank_lines}{open_choices().line}"
+        self.assertEqual(closing_list_items(walked), ["Left", "Right"])
 
     def test_the_menu_patterns_stay_fast_on_crafted_input(self):
         # The tests above check what the patterns read; this one checks how
@@ -682,7 +714,7 @@ class MenuNumberPatternsTest(SimpleTestCase):
             "a number then blank lines": f"1.{blank_lines}",
         }
         patterns = {
-            "numbered item": _NUMBERED_ITEM.findall,
+            "numbered item": NUMBERED_ITEM.findall,
             "item number": lambda text: _ITEM_NUMBER.sub("", text),
         }
         for input_label, text in crafted.items():
@@ -691,6 +723,43 @@ class MenuNumberPatternsTest(SimpleTestCase):
                     started = time.perf_counter()
                     apply_pattern(text)
                     self.assertLess(time.perf_counter() - started, 1.0)
+
+    def test_the_closing_list_stays_fast_on_long_runs_of_space(self):
+        # A trim anchored at the reply's end re-tried its pattern from every
+        # character of a run that stopped short of the end: on the first
+        # input below it spent 62 s of CPU reading the closing list and 39 s
+        # writing the choices line (measured on one machine, 2026-12-23, a
+        # loaded one), where the current reading takes about 10 ms. The
+        # other three were fast for that trim too; they hold the reading's
+        # other runs of space to the same bound. The page takes a few
+        # milliseconds; so must the server. Timed in this process's CPU
+        # seconds, as the figure check is (tarmar-studio #466), so a loaded
+        # machine does not fail it.
+        long_run = 60_000
+        crafted = {
+            "a long run inside the last item": (
+                "Choose.\n1. Left\n2. Right" + " " * long_run + "turn"
+            ),
+            "a long run of no-break spaces before the first marker": (
+                "Choose." + "\u00a0" * long_run + "\n1. Left\n2. Right"
+            ),
+            "a long run inside a line of the reply": (
+                "Choose" + "\u3000" * long_run + "well.\n1. Left\n2. Right"
+            ),
+            "a long run of mixed space inside the reply": (
+                "Choose." + " \t\u00a0" * (long_run // 3) + "x\n1. A\n2. B"
+            ),
+        }
+        readings = {
+            "closing list items": closing_list_items,
+            "open choices line": with_open_choices,
+        }
+        for input_label, reply in crafted.items():
+            for reading_label, read in readings.items():
+                with self.subTest(input=input_label, reading=reading_label):
+                    started = time.process_time()
+                    read(reply)
+                    self.assertLess(time.process_time() - started, 1.0)
 
 
 class FigureCheckOnALongReplyTest(SimpleTestCase):

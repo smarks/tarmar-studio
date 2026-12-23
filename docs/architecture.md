@@ -1880,8 +1880,17 @@ together.
 - **Issue #342, the open-choices line.**
   `narration.with_open_choices(text)` appends the configured line saying the
   choices are not the only ones when three checks pass: the text is non-empty,
-  `offers_a_menu` finds at least two numbered items, and the text does not
-  already say so. It is skipped in aide mode. The line and the phrases that
+  `offers_a_menu` finds a numbered list closing it, and the text does not
+  already say so. A closing list is read once on the server
+  (`narration._closing_list`, which `offers_a_menu`, `closing_list_items`,
+  the record-figure line's placement and the behaviour check's
+  `closing_choices` all use) and once on the page (`parseChoicePrompt`), and
+  both are held to one table of cases,
+  `static/js/__tests__/fixtures/closing-list-cases.json`, read by pytest and
+  Jest: a list in the middle of a reply is no menu to either, nor is one
+  whose last item only offers something else and leaves fewer than two
+  choices, and both spell out JavaScript's whitespace set, since Python's
+  `\s` is another (issue #357). It is skipped in aide mode. The line and the phrases that
   already say it are `config/gm-open-choices.toml` (`GM_OPEN_CHOICES_FILE`,
   `gm.open_choices`). The client half turns the closing run of numbered lines
   into buttons with "Something else…" last (`parseChoicePrompt`,

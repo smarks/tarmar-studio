@@ -99,6 +99,33 @@ class PlanLeakFilter:
         return held
 
 
+#: Whitespace in a closing list, without the line feed, spelled out because
+#: Python's ``\s`` and JavaScript's differ (issue #357): Python's takes
+#: U+001C to U+001F and U+0085, JavaScript's U+FEFF. This is JavaScript's
+#: set, the one its ``trim`` strips, and the chat page's
+#: ``CHOICE_LINE_SPACE`` spells it out character for character.
+_LINE_SPACE = r"\t\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
+_SPACE = rf"\n{_LINE_SPACE}"
+#: The same characters as a plain string, for ``str.strip`` and
+#: ``str.rstrip``, which take a run off an end in one pass. A pattern anchored
+#: at the end (``[...]+\Z``) re-tries from every character of a run that stops
+#: short of it, so a long run inside a reply took minutes (#357 review).
+#: Expanded from ``_SPACE`` so the class stays the one spelling.
+SPACE_CHARACTERS = "".join(re.findall(f"[{_SPACE}]", "".join(map(chr, range(0x10000)))))
+
+#: A letter or a number, JavaScript's ``[\p{L}\p{N}]``: Python's ``re`` has
+#: no ``\p``, and its word characters less the underscore are the same set
+#: but for letters newer than its Unicode tables.
+_LETTER_OR_NUMBER = r"[^\W_]"
+
+#: ``*text*`` in italics, as the chat page's ``ITALIC_TEXT`` reads it: the
+#: pair hugs its text and stands clear of letters and numbers outside it.
+_ITALIC_TEXT = re.compile(
+    rf"(\A|(?!{_LETTER_OR_NUMBER})[^*])\*([^{_SPACE}*](?:[^*]*[^{_SPACE}*])?)\*"
+    rf"(?!{_LETTER_OR_NUMBER}|\*)"
+)
+_BOLD_AND_CODE = re.compile(r"\*\*|__|`")
+
 #: A numbered choice. The model writes "1.", "1)", "**1.**" and "**1**."
 #: on different turns, and the live transcript that prompted this used
 #: the third.
@@ -109,27 +136,176 @@ class PlanLeakFilter:
 #: scanned the rest of the run: quadratic, 3.9 s on 20,000 blank lines. A
 #: match now starts on the item's own line rather than at the blank lines
 #: above it, which leaves the count the same.
-_NUMBERED_ITEM = re.compile(
-    r"^[^\S\n]*(?:\*\*)?([0-9]+)(?:\*\*)?([.)])(?:\*\*)?\s+\S", re.MULTILINE
+NUMBERED_ITEM = re.compile(
+    f"^[{_LINE_SPACE}]*(?:\\*\\*)?([0-9]+)(?:\\*\\*)?([.)])(?:\\*\\*)?"
+    f"[{_SPACE}]+[^{_SPACE}]",
+    re.MULTILINE,
+)
+
+#: A last numbered item that only offers "something else", which the chat
+#: page's own "Something else…" button already is (issue #384). The page
+#: drops it before it counts the choices, and so does the server before it
+#: adds its line (issue #357). Spelled out character for character as the
+#: chat page's ``CHOICE_ESCAPE_ITEM``: a word boundary and a non-word
+#: character are JavaScript's ASCII ones, and case is ignored in ASCII only,
+#: as JavaScript ignores it without the ``u`` flag.
+_ESCAPE_ITEM = re.compile(
+    f"^(?:or[{_SPACE}]+)?(?:do[{_SPACE}]+)?(?:something|anything)[{_SPACE}]+else"
+    "(?![A-Za-z0-9_])"
+    rf"|^other(?:[{_SPACE}]+action)?[^A-Za-z0-9_]*\Z"
+    f"|^describe[{_SPACE}]+(?:your[{_SPACE}]+own|another|any[{_SPACE}]+other)"
+    "(?![A-Za-z0-9_])",
+    re.IGNORECASE | re.ASCII,
 )
 
 #: Below this, a list is prose ("1. " in a sentence), not a menu.
 _MENU_LENGTH = 2
 
+#: What breaks a line for the chat page besides ``\n``: a carriage return,
+#: and the line and paragraph separators. JavaScript's ``.`` stops at each,
+#: so ``parseChoicePrompt`` reads no item whose text one splits.
+_LINE_BREAK_INSIDE = re.compile("[\r\u2028\u2029]")
+
+
+def _trimmed(text: str) -> str:
+    """``text`` without the whitespace at its ends, as JavaScript trims it."""
+    return text.strip(SPACE_CHARACTERS)
+
+
+def _is_blank(line: str) -> bool:
+    """Whether ``line`` holds nothing but whitespace, as the chat page reads it."""
+    return not _trimmed(line)
+
+
+def _plain_choice_text(item: str) -> str:
+    """A numbered item's text as plain words, as the chat page's
+    ``plainChoiceText`` gives it: bold and code markers and italic pairs
+    dropped, a ``*`` that is not emphasis kept."""
+    return _trimmed(_ITALIC_TEXT.sub(r"\1\2", _BOLD_AND_CODE.sub("", item)))
+
+
+def _only_offers_something_else(item: str) -> bool:
+    """Whether a numbered item's text only offers "something else"."""
+    return _ESCAPE_ITEM.search(_plain_choice_text(item)) is not None
+
+
+def _numbered_item(line: str) -> re.Match[str] | None:
+    """``line`` read as one numbered item, or ``None`` when it is not one.
+
+    Args:
+        line: One line of a reply, split at ``\n``.
+
+    Returns:
+        The match of :data:`NUMBERED_ITEM`, whose end is the first character
+        of the item's text.
+    """
+    item = NUMBERED_ITEM.match(line)
+    if item is None or _LINE_BREAK_INSIDE.search(_item_text(line, item)):
+        return None
+    return item
+
+
+def _item_text(line: str, item: re.Match[str]) -> str:
+    """A numbered item's text: from the character the pattern ends on, the
+    first after the number, to its last non-space character."""
+    return _trimmed(line[item.end() - 1 :])
+
+
+def _closing_list(lines: Sequence[str]) -> tuple[int, int] | None:
+    """Where the numbered list that closes a reply runs, if one does.
+
+    The one reading of a closing list on the server (issue #357), and the
+    chat page's ``parseChoicePrompt`` in chat.js reads the same: an unbroken
+    run of lines numbered from 1 in order with one marker, followed only by
+    blank lines and lines that say its choices are open, and holding at least
+    :data:`_MENU_LENGTH` choices once a last item that only offers something
+    else is left out (issue #384). The two are held to one table of cases,
+    ``static/js/__tests__/fixtures/closing-list-cases.json``, which pytest and
+    Jest both read.
+
+    Args:
+        lines: The reply's lines, its trailing whitespace already gone.
+
+    Returns:
+        The list's first line and the line after its last, or ``None``.
+    """
+    words = open_choices()
+    end = len(lines)
+    while end and not _numbered_item(lines[end - 1]):
+        if not _is_blank(lines[end - 1]) and not words.says_choices_are_open(
+            lines[end - 1]
+        ):
+            return None
+        end -= 1
+    start = end
+    items: list[tuple[str, str]] = []
+    while start and (item := _numbered_item(lines[start - 1])):
+        items.append((item[1].lstrip("0"), item[2]))
+        start -= 1
+    in_order = [(str(place), items[0][1]) for place in range(len(items), 0, -1)]
+    if len(items) < _MENU_LENGTH or items != in_order:
+        return None
+    if len(_choices(lines[start:end])) < _MENU_LENGTH:
+        return None
+    return start, end
+
+
+def _choices(run: Sequence[str]) -> list[str]:
+    """The choices a run of numbered lines offers: each item's text, without
+    a last one that only offers something else (issue #384)."""
+    texts = [
+        _item_text(line, item)
+        for line in run
+        if (item := _numbered_item(line)) is not None
+    ]
+    if texts and _only_offers_something_else(texts[-1]):
+        texts.pop()
+    return texts
+
+
+def _reply_lines(text: str) -> list[str]:
+    """The reply's lines as a closing list is read in them, as the chat page
+    splits them once it has trimmed the reply's end."""
+    return text.rstrip(SPACE_CHARACTERS).split("\n")
+
 
 def offers_a_menu(text: str) -> bool:
-    """Whether the reply ends by offering the player a numbered list."""
-    return len(_NUMBERED_ITEM.findall(text)) >= _MENU_LENGTH
+    """Whether the reply ends by offering the player a numbered list.
+
+    A numbered list elsewhere in the reply, an inventory or a set of steps,
+    is not one: the player is offered nothing to choose from there, and the
+    chat page shows no choice buttons for it (issue #357).
+    """
+    return _closing_list(_reply_lines(text)) is not None
+
+
+def closing_list_items(text: str) -> list[str]:
+    """The choices the reply closes on, or none.
+
+    Each is the item as written after its number, inline markdown kept,
+    without a last item that only offers something else: what the chat
+    page's ``parseChoicePrompt`` offers as buttons.
+
+    Args:
+        text: The reply.
+
+    Returns:
+        The choices' texts in order; empty when no list closes the reply.
+    """
+    lines = _reply_lines(text)
+    found = _closing_list(lines)
+    if found is None:
+        return []
+    start, end = found
+    return _choices(lines[start:end])
 
 
 def _above_closing_menu(text: str) -> tuple[str, str]:
     """``text`` split above the numbered list it closes on.
 
-    The list closes the reply as the chat page reads it (``parseChoicePrompt``
-    in chat.js): an unbroken run of lines numbered from 1 in order with one
-    marker, followed only by blank lines and lines that say its choices are
-    open. What the server adds above it then leaves its choice buttons in
-    place (issue #341).
+    The list is :func:`_closing_list`'s, the one the chat page reads as a
+    choice prompt, so what the server adds above it leaves its choice
+    buttons in place (issue #341).
 
     A paragraph directly above the list that ends in a colon leads into it
     ("You could spend them on:") and stays with it.
@@ -142,27 +318,17 @@ def _above_closing_menu(text: str) -> tuple[str, str]:
         follows them; the whole text and an empty string when no list closes
         it.
     """
-    words = open_choices()
-    lines = text.rstrip().split("\n")
-    end = len(lines)
-    while end and not _NUMBERED_ITEM.match(lines[end - 1]):
-        if lines[end - 1].strip() and not words.says_choices_are_open(lines[end - 1]):
-            return text, ""
-        end -= 1
-    start = end
-    items: list[tuple[str, str]] = []
-    while start and (item := _NUMBERED_ITEM.match(lines[start - 1])):
-        items.append((item[1].lstrip("0"), item[2]))
-        start -= 1
-    in_order = [(str(place), items[0][1]) for place in range(len(items), 0, -1)]
-    if len(items) < _MENU_LENGTH or items != in_order:
+    lines = _reply_lines(text)
+    found = _closing_list(lines)
+    if found is None:
         return text, ""
+    start, _end = found
     lead_in_end = start
-    while lead_in_end and not lines[lead_in_end - 1].strip():
+    while lead_in_end and _is_blank(lines[lead_in_end - 1]):
         lead_in_end -= 1
     if lead_in_end and plain_words(lines[lead_in_end - 1]).endswith(":"):
         start = lead_in_end
-        while start and lines[start - 1].strip():
+        while start and not _is_blank(lines[start - 1]):
             start -= 1
     return "\n".join(lines[:start]), "\n".join(lines[start:])
 
@@ -185,9 +351,9 @@ def with_open_choices(text: str) -> str:
     keep the choice buttons under a list this line follows (issue #341).
     """
     words = open_choices()
-    if not text.strip() or not offers_a_menu(text) or words.says_choices_are_open(text):
+    if not offers_a_menu(text) or words.says_choices_are_open(text):
         return text
-    return f"{text.rstrip()}\n\n{words.line}"
+    return f"{text.rstrip(SPACE_CHARACTERS)}\n\n{words.line}"
 
 
 #: How a message names each ledger figure. Only wordings that can be about a
@@ -362,7 +528,7 @@ def _about(
 #: the record held one free skill point, and the "1." of "1. Rest for the
 #: night" was read as the reply having stated it.
 #:
-#: Linear for the same reason as :data:`_NUMBERED_ITEM` (issue #11). Removing
+#: Linear for the same reason as :data:`NUMBERED_ITEM` (issue #11). Removing
 #: the number now leaves the blank lines above the item, which the old
 #: pattern removed with it; a line break stays between the item and the text
 #: before it either way, so the sentences and words read around each number

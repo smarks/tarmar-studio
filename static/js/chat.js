@@ -479,24 +479,36 @@ function removeThinking() {
 // player one typed digit, a false positive dresses a recap or a rules list
 // up as a menu.
 
+// Whitespace in a choice line, spelled out character for character as the
+// server's _LINE_SPACE (gm/turn_engine/narration.py), because Python's `\s`
+// and JavaScript's are not the same set (issue #357). These are
+// JavaScript's own, the ones `trim` strips; CHOICE_SPACE adds the line feed.
+const CHOICE_LINE_SPACE = String.raw`\t\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff`;
+const CHOICE_SPACE = `\\n${CHOICE_LINE_SPACE}`;
+
 // `N. text` or `N) text`, any indentation, trailing whitespace ignored, and
 // the number in bold or not (`**N.**`, `**N**.`), as the server's
-// _NUMBERED_ITEM (gm/turn_engine/narration.py) reads one. The
+// NUMBERED_ITEM (gm/turn_engine/narration.py) reads one. The
 // text runs from its first to its last non-space character, so the whitespace
-// after it is read once, by the last `\s*`: with a lazy `.*?` in front of it,
+// after it is read once, by the last class: with a lazy `.*?` in front of it,
 // a line of many spaces inside the text was read again from each of them, and
 // a model reply of 20,000 spaces froze the tab for 3 s (issue #44).
-const CHOICE_LINE = /^\s*(?:\*\*)?(\d+)(?:\*\*)?([.)])(?:\*\*)?\s+(\S(?:.*\S)?)\s*$/;
+const CHOICE_LINE = new RegExp(
+  `^[${CHOICE_SPACE}]*(?:\\*\\*)?(\\d+)(?:\\*\\*)?([.)])(?:\\*\\*)?[${CHOICE_SPACE}]+`
+  + `([^${CHOICE_SPACE}](?:.*[^${CHOICE_SPACE}])?)[${CHOICE_SPACE}]*$`,
+);
 const CHOICE_LABEL_MAX_LENGTH = 80;
 const CHOICE_OTHER_LABEL = 'Something else…';
 // A last numbered item that only offers "something else" (issue #384). The
 // model writes one about one reply in five instead of saying choices are not
 // exhaustive; the bar's own "Something else…" button already is that item,
-// so it is not also offered as a numbered option.
+// so it is not also offered as a numbered option. The server drops it too
+// before it counts the choices (_ESCAPE_ITEM in gm/turn_engine/narration.py,
+// issue #357).
 const CHOICE_ESCAPE_ITEM = new RegExp(
-  '^(?:or\\s+)?(?:do\\s+)?(?:something|anything)\\s+else\\b'
-  + '|^other(?:\\s+action)?\\W*$'
-  + '|^describe\\s+(?:your\\s+own|another|any\\s+other)\\b',
+  `^(?:or[${CHOICE_SPACE}]+)?(?:do[${CHOICE_SPACE}]+)?(?:something|anything)[${CHOICE_SPACE}]+else\\b`
+  + `|^other(?:[${CHOICE_SPACE}]+action)?\\W*$`
+  + `|^describe[${CHOICE_SPACE}]+(?:your[${CHOICE_SPACE}]+own|another|any[${CHOICE_SPACE}]+other)\\b`,
   'i',
 );
 
@@ -530,6 +542,11 @@ function saysChoicesAreOpen(line) {
  * play turn's choices, and the model often writes its own). A list followed
  * by other prose, a list starting anywhere but 1, a lone `1.` line, or blank
  * lines between items all return [] and the reply stays plain text.
+ *
+ * The server reads a closing list the same way (gm.turn_engine.narration,
+ * which adds its open-choices line only after one, issue #357). The two
+ * cannot share code, so both are held to one table of cases,
+ * __tests__/fixtures/closing-list-cases.json, read by Jest and by pytest.
  * @param {string} markdown - the reply's final markdown (model output)
  * @returns {string[]} option texts in order; [] when this is not a choice prompt
  */
@@ -569,7 +586,10 @@ function parseChoicePrompt(markdown) {
 
 // `*text*` in italics: the pair hugs its text and stands clear of letters and
 // digits outside it, so the stars of "2*3 and 4*5" or "5 * 2" are no pair.
-const ITALIC_TEXT = /(^|[^\p{L}\p{N}*])\*([^\s*](?:[^*]*[^\s*])?)\*(?![\p{L}\p{N}*])/gu;
+const ITALIC_TEXT = new RegExp(
+  `(^|[^\\p{L}\\p{N}*])\\*([^${CHOICE_SPACE}*](?:[^*]*[^${CHOICE_SPACE}*])?)\\*(?![\\p{L}\\p{N}*])`,
+  'gu',
+);
 
 /**
  * The option text as plain words: bold, italic and code markers the model

@@ -1,0 +1,397 @@
+{
+  "about": [
+    "What a GM reply closes on (issues #342, #341, #357): the one table the",
+    "server's reading (gm.turn_engine.narration._closing_list, through",
+    "offers_a_menu, closing_list_items and _above_closing_menu) and the chat",
+    "page's (parseChoicePrompt in static/js/chat.js) are both held to, by",
+    "gm/test_closing_list.py and static/js/__tests__/chat.test.js.",
+    "'items' is what the reply closes on: each choice's text after its",
+    "number, without a last item that only offers something else, which the",
+    "page's own button already is (issue #384); empty when no list of two or",
+    "more choices closes the reply.",
+    "The open phrases are the test's, not the product's: the product's are",
+    "config/gm-open-choices.toml, the first is the added line lowercased."
+  ],
+  "open_line": "Any deed at all is yours.",
+  "open_phrases": [
+    "any deed at all is yours.",
+    "or else"
+  ],
+  "cases": [
+    {
+      "name": "a list of choices closes the reply",
+      "reply": "The guard blocks the gate.\n\n1. Bribe the guard\n2. Sneak past\n3. Draw steel",
+      "items": [
+        "Bribe the guard",
+        "Sneak past",
+        "Draw steel"
+      ]
+    },
+    {
+      "name": "the \"1)\" marker",
+      "reply": "Choose:\n1) Left\n2) Right",
+      "items": [
+        "Left",
+        "Right"
+      ]
+    },
+    {
+      "name": "trailing whitespace, trailing blank lines and indented items",
+      "reply": "Pick.\n  1. Left   \n  2. Right\t\n\n   \n",
+      "items": [
+        "Left",
+        "Right"
+      ]
+    },
+    {
+      "name": "the item text keeps its inline markdown",
+      "reply": "1. **Bribe** the guard\n2. Run",
+      "items": [
+        "**Bribe** the guard",
+        "Run"
+      ]
+    },
+    {
+      "name": "a number in bold",
+      "reply": "**1.** Left\n**2.** Right",
+      "items": [
+        "Left",
+        "Right"
+      ]
+    },
+    {
+      "name": "a number in bold before its marker",
+      "reply": "**1**. Left\n**2**. Right",
+      "items": [
+        "Left",
+        "Right"
+      ]
+    },
+    {
+      "name": "a number with a leading zero",
+      "reply": "01. Left\n02. Right",
+      "items": [
+        "Left",
+        "Right"
+      ]
+    },
+    {
+      "name": "the text runs from its first to its last non-space character",
+      "reply": "1.   Left  door \t \n2. \u00a0Right\u3000\n",
+      "items": [
+        "Left  door",
+        "Right"
+      ]
+    },
+    {
+      "name": "Windows line ends",
+      "reply": "1. A\r\n2. B\r\n",
+      "items": [
+        "A",
+        "B"
+      ]
+    },
+    {
+      "name": "a list followed by more prose",
+      "reply": "1. Bribe the guard\n2. Sneak past\n\nWhat do you do?",
+      "items": []
+    },
+    {
+      "name": "a list in the middle of the reply (issue #357)",
+      "reply": "Your inventory:\n1. Rope\n2. Lantern\n\nThe corridor stretches on into darkness.",
+      "items": []
+    },
+    {
+      "name": "a list in the middle and another that closes the reply",
+      "reply": "You carry:\n1. Rope\n2. Lantern\n\nThe door creaks open.\n\n1. Go in\n2. Wait",
+      "items": [
+        "Go in",
+        "Wait"
+      ]
+    },
+    {
+      "name": "a list followed by a question that only sounds open",
+      "reply": "1. Left\n2. Right\n\nDo you have any other questions?",
+      "items": []
+    },
+    {
+      "name": "one numbered line",
+      "reply": "There is one way down:\n1. The rope.",
+      "items": []
+    },
+    {
+      "name": "a list that does not start at 1",
+      "reply": "Then:\n2. Left\n3. Right",
+      "items": []
+    },
+    {
+      "name": "a list out of order",
+      "reply": "1. Left\n3. Right",
+      "items": []
+    },
+    {
+      "name": "a list of mixed markers",
+      "reply": "1. Left\n2) Right",
+      "items": []
+    },
+    {
+      "name": "blank lines between the items",
+      "reply": "1. Left\n\n2. Right",
+      "items": []
+    },
+    {
+      "name": "digits that are not the page's",
+      "reply": "Choose.\n\n\u0661. Left\n\u0662. Right",
+      "items": []
+    },
+    {
+      "name": "no list at all",
+      "reply": "She pushes the door open and steps out of the rain.",
+      "items": []
+    },
+    {
+      "name": "an empty reply",
+      "reply": "",
+      "items": []
+    },
+    {
+      "name": "the configured line after the list",
+      "reply": "1. Left\n2. Right\n\nAny deed at all is yours.",
+      "items": [
+        "Left",
+        "Right"
+      ]
+    },
+    {
+      "name": "a phrase of the model's own, in any case",
+      "reply": "1. Left\n2. Right\nOR ELSE try the cellar.",
+      "items": [
+        "Left",
+        "Right"
+      ]
+    },
+    {
+      "name": "a phrase broken by bold markers",
+      "reply": "1. Left\n2. Right\n\n**Or** else, *your own way*.",
+      "items": [
+        "Left",
+        "Right"
+      ]
+    },
+    {
+      "name": "a phrase broken by italics",
+      "reply": "1. Left\n2. Right\n\nAny deed *at all* is yours.",
+      "items": [
+        "Left",
+        "Right"
+      ]
+    },
+    {
+      "name": "a phrase broken by a stray star",
+      "reply": "1. Left\n2. Right\n\nAny deed* at all is yours.",
+      "items": [
+        "Left",
+        "Right"
+      ]
+    },
+    {
+      "name": "several lines that say the list is open",
+      "reply": "1. Left\n2. Right\n\nOr else wait.\n\nAny deed at all is yours.\n",
+      "items": [
+        "Left",
+        "Right"
+      ]
+    },
+    {
+      "name": "other prose between the list and a line that says it is open",
+      "reply": "1. Left\n2. Right\n\nA bell rings.\n\nAny deed at all is yours.",
+      "items": []
+    },
+    {
+      "name": "an option that holds the open words is an option",
+      "reply": "1. Left\n2. Right\n3. Pay up, or else fight",
+      "items": [
+        "Left",
+        "Right",
+        "Pay up, or else fight"
+      ]
+    },
+    {
+      "name": "a line that says choices are open, and no list",
+      "reply": "The hall is dark.\n\nAny deed at all is yours.",
+      "items": []
+    },
+    {
+      "name": "only a line that says choices are open",
+      "reply": "Any deed at all is yours.",
+      "items": []
+    },
+    {
+      "name": "the last item's inner spaces are kept, its trailing ones are not",
+      "reply": "1. A\n2. B C   D   ",
+      "items": [
+        "A",
+        "B C   D"
+      ]
+    },
+    {
+      "name": "an option that mentions something else is an option",
+      "reply": "1. Left\n2. Ask about something else entirely... later\n3. Wait",
+      "items": [
+        "Left",
+        "Ask about something else entirely... later",
+        "Wait"
+      ]
+    },
+    {
+      "name": "an option that starts like \"other\" is an option",
+      "reply": "1. Left\n2. Otherworldly gate",
+      "items": [
+        "Left",
+        "Otherworldly gate"
+      ]
+    },
+    {
+      "name": "a last line with nothing after its marker",
+      "reply": "1. A\n2.   \n",
+      "items": []
+    },
+    {
+      "name": "a last line that is only a marker",
+      "reply": "1. A\n2.",
+      "items": []
+    },
+    {
+      "name": "an empty first item",
+      "reply": "Choose.\n1.\n2. Right",
+      "items": []
+    },
+    {
+      "name": "a carriage return inside the last item's text",
+      "reply": "1. A\n2. B\rC",
+      "items": []
+    },
+    {
+      "name": "a line separator inside the last item's text",
+      "reply": "1. A\n2. B\u2028C",
+      "items": []
+    },
+    {
+      "name": "a repeated number",
+      "reply": "1. A\n1. B",
+      "items": []
+    },
+    {
+      "name": "numbers out of order after the first",
+      "reply": "1. A\n3. B\n2. C",
+      "items": []
+    },
+    {
+      "name": "a decimal that only looks like a marker",
+      "reply": "It costs\n1.5 gold\n2. Nothing",
+      "items": []
+    },
+    {
+      "name": "a year that only looks like a marker",
+      "reply": "In the year\n1. \n2. of the Splinters",
+      "items": []
+    },
+    {
+      "name": "a bulleted list",
+      "reply": "- Left\n- Right",
+      "items": []
+    },
+    {
+      "name": "a last item that only offers something else",
+      "reply": "The inn is warm.\n\n1. Head for the bar\n2. Find a corner\n3. Ask the innkeeper\n4. Something else?",
+      "items": [
+        "Head for the bar",
+        "Find a corner",
+        "Ask the innkeeper"
+      ]
+    },
+    {
+      "name": "one option and something else",
+      "reply": "1. Wait\n2. Something else?",
+      "items": []
+    },
+    {
+      "name": "a file separator after the marker is not a space",
+      "reply": "1. A\n2.\u001cB",
+      "items": []
+    },
+    {
+      "name": "a next-line character after the marker is not a space",
+      "reply": "1. A\n2.\u0085B",
+      "items": []
+    },
+    {
+      "name": "a byte-order mark before the text is a space",
+      "reply": "1. A\n2. \ufeffB",
+      "items": [
+        "A",
+        "B"
+      ]
+    },
+    {
+      "name": "a next-line character that ends the text is kept",
+      "reply": "1. A\n2. B\u0085",
+      "items": [
+        "A",
+        "B\u0085"
+      ]
+    },
+    {
+      "name": "something else in italics is still only something else",
+      "reply": "1. A\n2. B\n3. *Something else?*",
+      "items": [
+        "A",
+        "B"
+      ]
+    },
+    {
+      "name": "a stray star before something else makes it an option",
+      "reply": "1. A\n2. B\n3. * something else",
+      "items": [
+        "A",
+        "B",
+        "* something else"
+      ]
+    },
+    {
+      "name": "a non-ASCII letter after the closing star keeps the stars as text",
+      "reply": "1. A\n2. B\n3. *something else*\u00e9",
+      "items": [
+        "A",
+        "B",
+        "*something else*\u00e9"
+      ]
+    },
+    {
+      "name": "a non-ASCII letter before the opening star keeps the stars as text",
+      "reply": "1. A\n2. B\n3. \u00e9*something else*",
+      "items": [
+        "A",
+        "B",
+        "\u00e9*something else*"
+      ]
+    },
+    {
+      "name": "something else after a byte-order mark",
+      "reply": "1. A\n2. B\n3. \ufeffSomething else",
+      "items": [
+        "A",
+        "B"
+      ]
+    },
+    {
+      "name": "something else in a case only Unicode folds",
+      "reply": "1. A\n2. B\n3. \u017fomething el\u017fe",
+      "items": [
+        "A",
+        "B",
+        "\u017fomething el\u017fe"
+      ]
+    }
+  ]
+}

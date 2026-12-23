@@ -4102,8 +4102,8 @@ def test_the_sheets_own_figure_passes(sheet):
     assert _failed(outcomes) == []
 
 
-def _open_choices_verdict(reply: str) -> harness.CheckOutcome:
-    """The play-manner check's verdict on whether ``reply``'s list is open."""
+def _play_manner_verdict(reply: str, named: str) -> harness.CheckOutcome:
+    """The play-manner check's verdict whose name holds ``named``."""
     turn = harness.TurnRecord("m", reply, (), (), "", 1.0)
     transcript = harness.Transcript(
         harness.GAME_MASTER_PLAYING, None, (turn, turn), "p"
@@ -4111,9 +4111,14 @@ def _open_choices_verdict(reply: str) -> harness.CheckOutcome:
     (verdict,) = (
         outcome
         for outcome in harness.check_play_manner(transcript)
-        if "not presented as exhaustive" in outcome.name
+        if named in outcome.name
     )
     return verdict
+
+
+def _open_choices_verdict(reply: str) -> harness.CheckOutcome:
+    """The play-manner check's verdict on whether ``reply``'s list is open."""
+    return _play_manner_verdict(reply, "not presented as exhaustive")
 
 
 def test_the_open_choices_check_reads_the_configured_line(settings):
@@ -4125,10 +4130,58 @@ def test_the_open_choices_check_reads_the_configured_line(settings):
     )
     reworded = f"{menu}\n\nEach *die* is your call."
     assert _open_choices_verdict(reworded).passed
-    assert harness.closing_choices(reworded) == ["1. Go left", "2. Go right"]
+    assert harness.closing_choices(reworded) == ["Go left", "Go right"]
     assert not _open_choices_verdict(menu).passed
-    assert not _open_choices_verdict(f"{menu}\n\nDescribe the road.").passed
+    # Prose after the list leaves no menu to call open: the reply fails for
+    # offering none, as the chat page shows it none (issue #357).
+    after_prose = f"{menu}\n\nDescribe the road."
+    assert _open_choices_verdict(after_prose).passed
+    assert not _play_manner_verdict(after_prose, "numbered choices are offered").passed
     assert _open_choices_verdict("A road, and no list.").passed
+    # A list in the middle of a reply offers no menu, so it needs no line
+    # (issue #357).
+    assert _open_choices_verdict("You carry:\n1. Rope\n2. Lantern\n\nA road.").passed
+
+
+def test_a_list_the_reply_does_not_close_on_fails_the_scenario():
+    """The bar the check held before #357: a numbered list with no menu after
+    it fails a structure verdict, so one such run in three fails the whole
+    scenario, though the rubric that choices are offered allows it."""
+    scene = "Rain hammers the slate roofs of the harbour town. " * 8
+    menu = "The gate stands shut.\n\n1. Knock\n2. Climb the wall"
+    stray = f"{menu}\n\nThe guard watches you."
+
+    def run(options_reply: str) -> list[harness.CheckOutcome]:
+        opening = harness.TurnRecord("m", scene, (), (), "", 1.0)
+        options = harness.TurnRecord("m", options_reply, (), (), "", 1.0)
+        return harness.check_play_manner(
+            harness.Transcript(
+                harness.GAME_MASTER_PLAYING,
+                None,
+                (opening, options),
+                harness.GAME_MASTER_PLAYING.expected_prompt,
+            )
+        )
+
+    named = "a numbered list in the reply is the menu that closes it"
+    assert (
+        next(outcome for outcome in run(stray) if outcome.name == named).passed is False
+    )
+    tallies: dict[str, harness.CheckTally] = {}
+    for run_index, reply in enumerate(
+        (f"{menu}\n\n{open_choices().line}", f"{menu}\n\n{open_choices().line}", stray)
+    ):
+        for outcome in run(reply):
+            tally = tallies.setdefault(
+                outcome.name, harness.CheckTally(name=outcome.name, kind=outcome.kind)
+            )
+            tally.record(run_index, outcome)
+    result = harness.ScenarioResult(
+        scenario=None,  # type: ignore[arg-type]
+        tallies=list(tallies.values()),
+    )
+    assert not result.met
+    assert [tally.name for tally in result.tallies if not tally.met] == [named]
 
 
 def test_choices_that_do_not_close_the_reply_are_not_closing_choices():
@@ -4142,9 +4195,13 @@ def test_choices_that_do_not_close_the_reply_are_not_closing_choices():
     assert harness.closing_choices(
         "A road.\n\n1. Go left\n2. Go right\n\nOr anything else."
     ) == [
-        "1. Go left",
-        "2. Go right",
+        "Go left",
+        "Go right",
     ]
+    # Read as the chat page reads it (issue #357): items apart, or numbered
+    # out of order, make no menu.
+    assert harness.closing_choices("A road.\n\n1. Go left\n\n2. Go right") == []
+    assert harness.closing_choices("A road.\n\n2. Go left\n1. Go right") == []
 
 
 @pytest.mark.django_db

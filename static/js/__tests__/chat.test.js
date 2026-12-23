@@ -1143,29 +1143,28 @@ describe('parseChoicePrompt', () => {
         ({ parseChoicePrompt } = require('../chat.js'));
     });
 
-    test('returns the options of a reply that ends in a dotted numbered list', () => {
-        const reply = 'The guard blocks the gate.\n\n1. Bribe the guard\n2. Sneak past\n3. Draw steel';
-        expect(parseChoicePrompt(reply)).toEqual(['Bribe the guard', 'Sneak past', 'Draw steel']);
-    });
+    // The cases the server's reading of a closing list is held to as well
+    // (gm/test_closing_list.py, issue #357), with the table's own words for
+    // an open list: what the reply closes on, and the buttons the page makes
+    // of it, which leave out a last "something else" item (issue #384).
+    describe('the closing-list table', () => {
+        const TABLE = require('./fixtures/closing-list-cases.json');
+        let parseWithTableWords;
 
-    test('accepts the "1)" marker style too', () => {
-        expect(parseChoicePrompt('Choose:\n1) Left\n2) Right')).toEqual(['Left', 'Right']);
-    });
+        beforeAll(() => {
+            jest.resetModules();
+            setUpDom({ openChoices: TABLE.open_phrases });
+            parseWithTableWords = require('../chat.js').parseChoicePrompt;
+        });
 
-    test('tolerates trailing whitespace, trailing blank lines and indented items', () => {
-        const reply = 'Pick.\n  1. Left   \n  2. Right\t\n\n   \n';
-        expect(parseChoicePrompt(reply)).toEqual(['Left', 'Right']);
-    });
+        test('has cases of each kind', () => {
+            expect(TABLE.cases.some((entry) => entry.items.length > 0)).toBe(true);
+            expect(TABLE.cases.some((entry) => entry.items.length === 0)).toBe(true);
+        });
 
-    test('keeps the option text verbatim, including inline markdown', () => {
-        expect(parseChoicePrompt('1. **Bribe** the guard\n2. Run')).toEqual(['**Bribe** the guard', 'Run']);
-    });
-
-    // A final "Something else?" is the bar's own escape button, not an option
-    // (issue #384).
-    test('drops a final item that only offers something else', () => {
-        const reply = 'The inn is warm.\n\n1. Head for the bar\n2. Find a corner\n3. Ask the innkeeper\n4. Something else?';
-        expect(parseChoicePrompt(reply)).toEqual(['Head for the bar', 'Find a corner', 'Ask the innkeeper']);
+        test.each(TABLE.cases.map((entry) => [entry.name, entry]))('%s', (_name, entry) => {
+            expect(parseWithTableWords(entry.reply)).toEqual(entry.items);
+        });
     });
 
     test('recognises the escape item however it is worded or wrapped', () => {
@@ -1174,95 +1173,14 @@ describe('parseChoicePrompt', () => {
         }
     });
 
-    test('keeps an option that merely mentions something else', () => {
-        expect(parseChoicePrompt('1. Left\n2. Ask about something else entirely... later\n3. Wait'))
-            .toEqual(['Left', 'Ask about something else entirely... later', 'Wait']);
-        expect(parseChoicePrompt('1. Left\n2. Otherworldly gate')).toEqual(['Left', 'Otherworldly gate']);
-    });
-
-    test('one real option and an escape item is not a choice prompt', () => {
-        expect(parseChoicePrompt('1. Wait\n2. Something else?')).toEqual([]);
-    });
-
-    test('rejects a numbered list that is followed by more prose', () => {
-        const reply = '1. Bribe the guard\n2. Sneak past\n\nWhat do you do?';
-        expect(parseChoicePrompt(reply)).toEqual([]);
-    });
-
-    test('rejects a numbered list in the middle of the reply', () => {
-        const reply = 'Your inventory:\n1. Rope\n2. Lantern\n\nThe corridor stretches on into darkness.';
-        expect(parseChoicePrompt(reply)).toEqual([]);
-    });
-
-    // A line that says the list is open does not hide it (issue #341). The
-    // words are the page's config, so these are not the product's.
-    describe('lines that say the choices are open', () => {
-        const LINE = 'Any deed at all is yours.';
-        const LIST = '1. Left\n2. Right';
-        let parseWithWords;
-
-        beforeAll(() => {
-            jest.resetModules();
-            setUpDom({ openChoices: [LINE.toLowerCase(), 'or else'] });
-            parseWithWords = require('../chat.js').parseChoicePrompt;
-        });
-
-        test.each([
-            ['the configured line', `${LIST}\n\n${LINE}`],
-            ['a phrase of the model\'s own, in any case', `${LIST}\nOR ELSE try the cellar.`],
-            ['a phrase broken by bold markers', `${LIST}\n\n**Or** else, *your own way*.`],
-            ['a phrase broken by italics', `${LIST}\n\nAny deed *at all* is yours.`],
-            ['a phrase broken by a stray star', `${LIST}\n\nAny deed* at all is yours.`],
-            ['several such lines', `${LIST}\n\nOr else wait.\n\n${LINE}\n`],
-        ])('are read past: %s', (_label, reply) => {
-            expect(parseWithWords(reply)).toEqual(['Left', 'Right']);
-        });
-
-        test('do not excuse other prose after the list', () => {
-            expect(parseWithWords(`${LIST}\n\nWhat do you do?`)).toEqual([]);
-            expect(parseWithWords(`${LIST}\n\nA bell rings.\n\n${LINE}`)).toEqual([]);
-        });
-
-        test('are never an option that holds the same words', () => {
-            expect(parseWithWords(`${LIST}\n3. Pay up, or else fight`))
-                .toEqual(['Left', 'Right', 'Pay up, or else fight']);
-        });
-
-        test('make no prompt of a reply without a list', () => {
-            expect(parseWithWords(`The hall is dark.\n\n${LINE}`)).toEqual([]);
-            expect(parseWithWords(LINE)).toEqual([]);
-        });
-
-        test('hide the list on a page that was sent no words', () => {
-            expect(parseChoicePrompt(`${LIST}\n\n${LINE}`)).toEqual([]);
-        });
-    });
-
-    // The server counts these as a menu's items too (_NUMBERED_ITEM).
-    test('accepts a number in bold', () => {
-        expect(parseChoicePrompt('**1.** Left\n**2.** Right')).toEqual(['Left', 'Right']);
-        expect(parseChoicePrompt('**1**. Left\n**2**. Right')).toEqual(['Left', 'Right']);
+    test('hides the list on a page that was sent no words for an open list', () => {
+        expect(parseChoicePrompt('1. Left\n2. Right\n\nAny deed at all is yours.')).toEqual([]);
     });
 
     // The reply is the model's, and a player can steer it. These pin what the
     // parser reads at the edges of the pattern, then hold it to a second on
     // replies of 100,000 spaces, which took the old code 6 to 25 s on each
     // case that is not marked "guard" (issue #44).
-    test('reads the text from its first to its last non-space character', () => {
-        expect(parseChoicePrompt('1.   Left  door \t \n2. \u00a0Right\u3000\n')).toEqual(['Left  door', 'Right']);
-        expect(parseChoicePrompt('1. A\n2. B C   D   ')).toEqual(['A', 'B C   D']);
-        expect(parseChoicePrompt('1. A\r\n2. B\r\n')).toEqual(['A', 'B']);
-    });
-
-    test('does not read a line with nothing after its marker', () => {
-        expect(parseChoicePrompt('1. A\n2.   \n')).toEqual([]);
-        expect(parseChoicePrompt('1. A\n2.')).toEqual([]);
-    });
-
-    test('does not read a line that breaks inside its text', () => {
-        expect(parseChoicePrompt('1. A\n2. B\rC')).toEqual([]);
-    });
-
     test('stays fast on replies with long runs of whitespace', () => {
         const spaces = ' '.repeat(100000);
         const crafted = {
@@ -1282,41 +1200,7 @@ describe('parseChoicePrompt', () => {
         }
     });
 
-    test('rejects a single numbered line', () => {
-        expect(parseChoicePrompt('You may only:\n1. Wait')).toEqual([]);
-    });
-
-    test('rejects a list that does not start at 1', () => {
-        expect(parseChoicePrompt('2. Sneak past\n3. Draw steel')).toEqual([]);
-    });
-
-    test('rejects a list whose numbers are out of order or repeated', () => {
-        expect(parseChoicePrompt('1. A\n3. B\n2. C')).toEqual([]);
-        expect(parseChoicePrompt('1. A\n1. B')).toEqual([]);
-    });
-
-    test('rejects a list with mixed "." and ")" markers', () => {
-        expect(parseChoicePrompt('1. A\n2) B')).toEqual([]);
-    });
-
-    test('rejects items separated by blank lines (a loose list)', () => {
-        expect(parseChoicePrompt('1. A\n\n2. B')).toEqual([]);
-    });
-
-    test('rejects a numbered line with no text after the marker', () => {
-        expect(parseChoicePrompt('1. A\n2. ')).toEqual([]);
-        expect(parseChoicePrompt('1. A\n2.')).toEqual([]);
-    });
-
-    test('rejects a decimal number or a year that only looks like a marker', () => {
-        expect(parseChoicePrompt('It costs\n1.5 gold\n2. Nothing')).toEqual([]);
-        expect(parseChoicePrompt('In the year\n1. \n2. of the Splinters')).toEqual([]);
-    });
-
-    test('rejects plain prose, bullet lists, empty and non-string input', () => {
-        expect(parseChoicePrompt('The gate is shut.')).toEqual([]);
-        expect(parseChoicePrompt('- Left\n- Right')).toEqual([]);
-        expect(parseChoicePrompt('')).toEqual([]);
+    test('rejects input that is not a string', () => {
         expect(parseChoicePrompt(undefined)).toEqual([]);
     });
 });
