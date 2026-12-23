@@ -95,6 +95,22 @@ refine_not_text = "A name, a damage and the special abilities are each text"
 tables_monster = "{name} is a monster; those tables are rolled for a person"
 # The loaded rules have no such tables.
 no_person_tables = "The rules loaded here have no tables to roll for a person"
+# The combat panel. A pairing or a stance asked for somebody who is not at
+# this table: not in the party, not standing in an encounter.
+unknown_fighter = "Nobody of that name is at this table"
+paired_with_themself = "Nobody is set against themself"
+# {attacker}, {target}: the two already paired that way round.
+paired_already = "{attacker} is set against {target} already"
+unknown_arc = "Choose front, side or rear"
+# {maximum}: the farthest a shot may be set.
+range_out_of_range = "A range is a whole number of hexes from 1 to {maximum}; leave it empty for a blow hand to hand"
+# {maximum}: the most the Game Master's modifier may be, either way.
+modifier_out_of_range = "Your modifier is a whole number from -{maximum} to +{maximum}"
+unknown_stance = "A figure defends, dodges or goes down"
+# {name}: a member or a person whose character is unfinished or deleted.
+not_seated = "{name} cannot be seated: their character is unfinished or gone"
+# {name}: a figure that is dead or unconscious, and takes no stance.
+stance_while_down = "{name} is out of the fight and takes no stance"
 
 [list_page]
 title = "Adventure dashboard"
@@ -297,6 +313,83 @@ tables_roll_again_confirm = "Roll {page} again for {name}? What was rolled befor
 # Beside each table's result. {die}: the die. {face}: what came up.
 tables_die = "{die}: {face}"
 
+[combat_panel]
+heading = "Combat"
+# {turn}: the turn the table is in; 0 before the first.
+turn = "Turn {turn}"
+next_turn_button = "Next turn"
+# Until the dashboard resolves blows itself.
+no_dice_note = "Nothing is rolled here yet. Roll at the table, then set Fatigue and Body on the card of whoever was hit."
+party_heading = "The party"
+others_heading = "Everyone else"
+nobody = "Nobody here."
+pick_help = "Choose an attacker, then a target. Escape lets go."
+# Said once an attacker is chosen. {name}: the attacker.
+picked = "{name} attacks: choose a target"
+unconscious = "Unconscious"
+dead = "Dead"
+# The chips on a card.
+defending = "Defending"
+dodging = "Dodging"
+down = "Down"
+off_balance = "Off balance"
+defend_button = "Defend"
+stop_defending_button = "Stop defending"
+dodge_button = "Dodge"
+stop_dodging_button = "Stop dodging"
+down_button = "Goes down"
+stand_button = "Stands up"
+exchanges_heading = "Who is set against whom"
+none = "Nobody is set against anybody yet."
+# {attacker}, {target}: the two paired.
+pair_title = "{attacker} → {target}"
+arc_label = "From the target's"
+arc_front = "front"
+arc_side = "side"
+arc_rear = "rear"
+range_label = "Range in hexes (empty: hand to hand)"
+modifier_label = "Your modifier"
+facts_button = "Set"
+unpair_button = "Part them"
+# The line of one pairing. {weapon}: the weapon in hand. {needs}: one of the
+# two sentences below. {damage}: one of the two after them.
+line = "{weapon}: {needs}; {damage}"
+# {face}: the lowest face that hits. {target_number}, {bonus}: the Target
+# Number and the whole bonus to the roll, your modifier in it.
+needs = "needs {face} or higher on the d20 (TN {target_number}, {bonus})"
+needs_natural = "only a natural {face} hits (TN {target_number}, {bonus})"
+# {dice}: what a hit rolls. {stops}: what the target's armour takes off.
+damage = "a hit does {dice}"
+damage_less_armour = "a hit does {dice}, less {stops} for armour"
+# No number, and why. {attacker}, {target}: the two.
+no_blow = "{attacker} has no blow at {target} from there"
+no_shot = "{attacker} has no shot at {target} from there"
+# {name}: the figure.
+is_dead = "{name} is dead"
+is_down = "{name} is unconscious and does nothing"
+# The target of a pairing. The rules' own menu has no blow at the fallen.
+target_is_down = "{name} is unconscious: nothing is rolled against the fallen here"
+# Said when no hex gives the arc asked for at that distance, for figures of
+# their size.
+arc_not_placed = "That arc could not be laid out for figures of their size, so this is priced front-on. Your modifier is the way to add the difference."
+options_summary = "Everything the attacker may do"
+# One option. {letter}: the engine's letter. {line}: its sentence.
+option = "{letter}: {line}"
+# After it, what it costs. {cost}: in the engine's words.
+option_cost = "costs {cost}"
+# The two kinds of option.
+on_dashboard = "on the dashboard"
+at_table = "at the table"
+# What the log says a figure did, after its name.
+log_defending = "defends"
+log_not_defending = "stops defending"
+log_dodging = "dodges"
+log_not_dodging = "stops dodging"
+log_down = "goes down"
+log_standing = "stands up"
+# In the panel once the expedition has ended.
+ended = "The expedition has ended: the table is as it was left."
+
 [days_panel]
 heading = "Days in the wilderness"
 fewer_button = "−1 day"
@@ -379,6 +472,10 @@ person_tables_rolled = "{name}: {page} rolled"
 # And one for each further column the same roll reads. {column}: its
 # heading. {entry}: the row's text there.
 table_also = "{column}: {entry}"
+# {name}: the figure. {stance}: one of the combat panel's log_ words.
+stance = "{name} {stance}"
+# {turn}: the turn begun.
+turn = "Turn {turn} began"
 
 [return_link]
 # On the character creator and on a new character's sheet, for a Game Master

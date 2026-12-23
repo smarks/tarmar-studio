@@ -137,6 +137,8 @@ class WordsAndFlagsTest(ExpeditionTestCase):
                 "count",
                 "species",
                 "page",
+                "stance",
+                "turn",
                 "fatigue",
                 "fatigue_maximum",
                 "body",

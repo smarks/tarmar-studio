@@ -12,7 +12,7 @@ from characters.models import Character
 from characters.services import CharacterChangeError
 from common.test_helpers import create_character
 from encounters.generation import TERRAINS
-from expeditions import encounters, person_tables, refine, services
+from expeditions import combat, encounters, person_tables, refine, services
 from expeditions.models import (
     KIND_DAYS,
     KIND_DEATH,
@@ -135,6 +135,29 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
             "roll_person_tables": lambda: person_tables.roll_person_tables(
                 self.expedition.pk, self.player, self.wolf.pk
             ),
+            "pair": lambda: combat.pair(
+                self.expedition.pk,
+                self.player,
+                combat.member_ref(self.kael.pk),
+                combat.figure_ref(self.wolf.pk),
+            ),
+            "unpair": lambda: combat.unpair(self.expedition.pk, self.player, 1),
+            "set_facts": lambda: combat.set_facts(
+                self.expedition.pk,
+                self.player,
+                1,
+                arc="rear",
+                range_hexes="",
+                modifier=0,
+            ),
+            "set_stance": lambda: combat.set_stance(
+                self.expedition.pk,
+                self.player,
+                combat.member_ref(self.kael.pk),
+                "defending",
+                True,
+            ),
+            "next_turn": lambda: combat.next_turn(self.expedition.pk, self.player),
         }
 
     def test_every_changing_service_refuses_a_player(self):
@@ -161,7 +184,7 @@ class OnlyAGameMasterTest(ExpeditionTestCase):
         services are found by their signatures, not listed from memory."""
         taking_an_actor = {
             name
-            for module in (services, encounters, refine, person_tables)
+            for module in (services, encounters, refine, person_tables, combat)
             for name, function in inspect.getmembers(module, inspect.isfunction)
             if function.__module__ == module.__name__
             and not name.startswith("_")

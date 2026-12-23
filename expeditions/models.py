@@ -47,6 +47,8 @@ KIND_FIGURE_REMOVED = "figure_removed"
 KIND_PEOPLE_ADDED = "people_added"
 KIND_FIGURE_REFINED = "figure_refined"
 KIND_PERSON_TABLES_ROLLED = "person_tables_rolled"
+KIND_STANCE = "stance"
+KIND_TURN = "turn"
 
 EVENT_KINDS: tuple[str, ...] = (
     KIND_STARTED,
@@ -71,6 +73,8 @@ EVENT_KINDS: tuple[str, ...] = (
     KIND_PEOPLE_ADDED,
     KIND_FIGURE_REFINED,
     KIND_PERSON_TABLES_ROLLED,
+    KIND_STANCE,
+    KIND_TURN,
 )
 
 #: The kinds a later undo may hand back, each with a payload that says what
@@ -86,6 +90,8 @@ EVENT_KINDS: tuple[str, ...] = (
 #: an expedition ended is reopened and one started is deleted; a name is put
 #: back by typing the old one. A party chosen, a figure removed and an
 #: encounter cleared have no way back at all: each asks before it is done.
+#: A stance taken is let go with the same button, and a turn begun stands:
+#: the count is a tally of what the table has played.
 UNDOABLE_KINDS = frozenset(
     {
         KIND_POOLS,
@@ -110,6 +116,16 @@ NOTES_MAX_LENGTH = 20000
 TERRAIN_MAX_LENGTH = 20
 #: Room for a figure's name on the page: a beast's name and its number.
 FIGURE_NAME_MAX_LENGTH = 120
+
+#: The arcs of a figure an attacker may come at, by the engine's own names
+#: (``tarmar_engine.hexes.arc_of``), front first.
+ARC_FRONT = "front"
+ARC_SIDE = "side"
+ARC_REAR = "rear"
+ARCS: tuple[str, ...] = (ARC_FRONT, ARC_SIDE, ARC_REAR)
+#: The farthest a shot or a throw may be set: past the missile table's last
+#: band nothing changes but the time the engine takes to lay the table out.
+MAX_RANGE_HEXES = 30
 
 EVENT_SEQUENCE = "sequence"
 
@@ -154,6 +170,9 @@ class Expedition(models.Model):
     terrain = models.CharField(
         max_length=TERRAIN_MAX_LENGTH, blank=True, default="", db_default=""
     )
+    # The combat turn the table is in: 0 until the first "Next turn". Held
+    # by expeditions.combat. db_default for the reason above.
+    turn = models.PositiveIntegerField(default=0, db_default=0)
     # Null while the expedition is under way.
     ended_at = models.DateTimeField(null=True, blank=True)
     # The site's soft delete, as for parties, characters and battles.
@@ -414,3 +433,106 @@ class ExpeditionFigure(models.Model):
     def current_body(self) -> int:
         """Its Body now; below 0 for a figure hurt past its pool."""
         return self.body_maximum - self.body_damage
+
+
+class Seat(models.Model):
+    """One figure's place at the dashboard's combat table.
+
+    Whoever can be paired has a seat: a party member (``member``) or a
+    figure standing in an encounter (``figure``, a monster or a person),
+    never both and never neither. A seat is made the first time its figure
+    is paired or takes a stance, and holds what belongs to the table alone
+    and to no record: ``table_state``.
+
+    A party member has no :class:`ExpeditionFigure` row (every row of that
+    table stands in an encounter, and the monsters panel, the retire rule
+    and the figure endpoints all read it that way), so the seat is what the
+    two kinds of fighter have in common.
+
+    A seat outlives nothing it stands for: it goes with its figure, with its
+    character, and with the expedition.
+    """
+
+    expedition = models.ForeignKey(
+        Expedition, on_delete=models.CASCADE, related_name="seats"
+    )
+    member = models.ForeignKey(
+        "characters.Character",
+        on_delete=models.CASCADE,
+        related_name="+",
+        null=True,
+        blank=True,
+    )
+    figure = models.OneToOneField(
+        ExpeditionFigure,
+        on_delete=models.CASCADE,
+        related_name="seat",
+        null=True,
+        blank=True,
+    )
+    # What the engine carries for a figure between actions and no record
+    # holds, by the engine's own field names: a stance, being down.
+    # expeditions.seating.TABLE_STATE_FIELDS says which may be kept.
+    table_state = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["pk"]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(member__isnull=False, figure__isnull=True)
+                | models.Q(member__isnull=True, figure__isnull=False),
+                name="seat_is_a_member_s_or_a_figure_s",
+            ),
+            models.UniqueConstraint(
+                fields=["expedition", "member"],
+                condition=models.Q(member__isnull=False),
+                name="one_seat_for_a_member_on_an_expedition",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"seat {self.pk}"
+
+
+class Pairing(models.Model):
+    """An attacker set against a target: one arrow of the combat panel.
+
+    The facts the Game Master states of it are what the table has that no
+    record holds: which arc of the target the attacker is in, how far a shot
+    or a throw is, and his own modifier. The numbers the panel shows are
+    never stored: they are read from the two figures' records and these
+    facts each time (:mod:`expeditions.combat`).
+    """
+
+    expedition = models.ForeignKey(
+        Expedition, on_delete=models.CASCADE, related_name="pairings"
+    )
+    attacker = models.ForeignKey(Seat, on_delete=models.CASCADE, related_name="attacks")
+    target = models.ForeignKey(
+        Seat, on_delete=models.CASCADE, related_name="attacked_by"
+    )
+    arc = models.CharField(max_length=5, default=ARC_FRONT)
+    # Null for a blow hand to hand; else how many hexes a shot or throw flies.
+    range_hexes = models.PositiveSmallIntegerField(null=True, blank=True)
+    # The Game Master's own modifier to the attacker's roll.
+    modifier = models.SmallIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["attacker", "target"], name="one_pairing_for_a_pair"
+            ),
+            models.CheckConstraint(
+                condition=~models.Q(attacker=models.F("target")),
+                name="nobody_is_paired_with_themself",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(arc__in=ARCS), name="pairing_arc_is_an_arc"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"pairing {self.pk}"

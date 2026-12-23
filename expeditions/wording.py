@@ -72,6 +72,15 @@ class RefusalWords:
     refine_not_text: str = sentence()
     tables_monster: str = sentence("name")
     no_person_tables: str = sentence()
+    unknown_fighter: str = sentence()
+    paired_with_themself: str = sentence()
+    paired_already: str = sentence("attacker", "target")
+    unknown_arc: str = sentence()
+    range_out_of_range: str = sentence("maximum")
+    modifier_out_of_range: str = sentence("maximum")
+    unknown_stance: str = sentence()
+    not_seated: str = sentence("name")
+    stance_while_down: str = sentence("name")
 
 
 @dataclass(frozen=True)
@@ -244,6 +253,67 @@ class MonstersPanelWords:
 
 
 @dataclass(frozen=True)
+class CombatPanelWords:
+    """The combat panel: who is set against whom, and what each needs."""
+
+    heading: str = sentence()
+    turn: str = sentence("turn")
+    next_turn_button: str = sentence()
+    no_dice_note: str = sentence()
+    party_heading: str = sentence()
+    others_heading: str = sentence()
+    nobody: str = sentence()
+    pick_help: str = sentence()
+    picked: str = sentence("name")
+    unconscious: str = sentence()
+    dead: str = sentence()
+    defending: str = sentence()
+    dodging: str = sentence()
+    down: str = sentence()
+    off_balance: str = sentence()
+    defend_button: str = sentence()
+    stop_defending_button: str = sentence()
+    dodge_button: str = sentence()
+    stop_dodging_button: str = sentence()
+    down_button: str = sentence()
+    stand_button: str = sentence()
+    exchanges_heading: str = sentence()
+    none: str = sentence()
+    pair_title: str = sentence("attacker", "target")
+    arc_label: str = sentence()
+    arc_front: str = sentence()
+    arc_side: str = sentence()
+    arc_rear: str = sentence()
+    range_label: str = sentence()
+    modifier_label: str = sentence()
+    facts_button: str = sentence()
+    unpair_button: str = sentence()
+    line: str = sentence("weapon", "needs", "damage")
+    needs: str = sentence("face", "target_number", "bonus")
+    needs_natural: str = sentence("face", "target_number", "bonus")
+    damage: str = sentence("dice")
+    damage_less_armour: str = sentence("dice", "stops")
+    no_blow: str = sentence("attacker", "target")
+    no_shot: str = sentence("attacker", "target")
+    is_dead: str = sentence("name")
+    is_down: str = sentence("name")
+    target_is_down: str = sentence("name")
+    arc_not_placed: str = sentence()
+    options_summary: str = sentence()
+    option: str = sentence("letter", "line")
+    option_cost: str = sentence("cost")
+    on_dashboard: str = sentence()
+    at_table: str = sentence()
+    log_defending: str = sentence()
+    log_not_defending: str = sentence()
+    log_dodging: str = sentence()
+    log_not_dodging: str = sentence()
+    log_down: str = sentence()
+    log_standing: str = sentence()
+    ended: str = sentence()
+
+
+@dataclass(frozen=True)
 class DaysPanelWords:
     """The days panel: the count and the controls that change it."""
 
@@ -304,6 +374,8 @@ class LogWords:
     refined_abilities: str = sentence()
     person_tables_rolled: str = sentence("name", "page")
     table_also: str = sentence("column", "entry")
+    stance: str = sentence("name", "stance")
+    turn: str = sentence("turn")
 
 
 @dataclass(frozen=True)
@@ -327,6 +399,7 @@ class ExpeditionsWording:
     party_panel: PartyPanelWords
     encounters_panel: EncountersPanelWords
     monsters_panel: MonstersPanelWords
+    combat_panel: CombatPanelWords
     days_panel: DaysPanelWords
     notes_panel: NotesPanelWords
     log: LogWords
