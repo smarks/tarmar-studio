@@ -2891,6 +2891,50 @@ def test_a_tally_keeps_each_verdict_with_its_run(monkeypatch):
     )
 
 
+# -- a check's runs are runs, not verdicts (#429) -----------------------------
+
+
+def _tally_by_run(kind, verdicts_by_run):
+    """A tally given each run's verdicts, an empty tuple for a run it skipped."""
+    tally = harness.CheckTally(name="x", kind=kind)
+    for run_index, verdicts in enumerate(verdicts_by_run):
+        for passed in verdicts:
+            tally.record(run_index, harness.verdict("x", kind, passed, "want", "got"))
+    return tally
+
+
+def test_a_check_recorded_twice_a_run_counts_each_run_once():
+    """It printed "held in 6/6 runs" after three runs."""
+    tally = _tally_by_run(harness.CheckKind.STRUCTURE, ((True, True),) * 3)
+    assert (tally.passes, tally.runs) == (3, 3)
+    assert tally.met
+
+
+def test_a_run_holds_only_when_every_verdict_in_it_passed():
+    tally = _tally_by_run(
+        harness.CheckKind.RUBRIC, ((True, False), (True, True), (False, False))
+    )
+    assert tally.held_by_run == {0: False, 1: True, 2: False}
+    assert (tally.passes, tally.runs) == (1, 3)
+    assert tally.pass_rate == pytest.approx(1 / 3)
+    assert tally.flaky
+    assert not tally.met  # a rubric check needs two runs in three
+
+
+def test_a_check_is_measured_over_the_runs_that_reach_it():
+    tally = _tally_by_run(harness.CheckKind.STRUCTURE, ((True, True), (), (True,)))
+    assert (tally.passes, tally.runs) == (2, 2)
+
+
+def test_the_report_counts_runs_for_an_unevenly_recorded_check(monkeypatch, capsys):
+    result = _uneven_result(monkeypatch, ((True, True), (False,), ()))
+    capsys.readouterr()
+    assert harness.report([result], runs=3) is False
+    printed = capsys.readouterr().out
+    assert f"[{harness.CheckKind.STRUCTURE:<13}] 1/2 — {UNEVEN}" in printed
+    assert "held in 1/2 runs" in printed
+
+
 # ---- The Games Master batch of 2026-09-29 (#794, #843) ----
 
 

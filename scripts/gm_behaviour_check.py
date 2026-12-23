@@ -8308,14 +8308,30 @@ class CheckTally:
         return tuple(tallied.outcome for tallied in self.recorded)
 
     @property
+    def held_by_run(self) -> dict[int, bool]:
+        """Whether it held in each run that recorded it, by run index.
+
+        A run holds when every verdict it recorded passed. Counting verdicts
+        instead printed "held in 6/6 runs" after three runs for a check
+        recorded twice a run, and fewer runs than were made for one recorded
+        only on the runs that reach it (#429).
+        """
+        held: dict[int, bool] = {}
+        for tallied in self.recorded:
+            held[tallied.run_index] = (
+                held.get(tallied.run_index, True) and tallied.outcome.passed
+            )
+        return held
+
+    @property
     def passes(self) -> int:
         """How many runs it held in."""
-        return sum(1 for outcome in self.outcomes if outcome.passed)
+        return sum(self.held_by_run.values())
 
     @property
     def runs(self) -> int:
-        """How many runs it was measured over."""
-        return len(self.outcomes)
+        """How many runs it was measured over: those that recorded it."""
+        return len(self.held_by_run)
 
     @property
     def pass_rate(self) -> float:
