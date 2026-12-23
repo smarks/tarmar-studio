@@ -49,6 +49,17 @@ const CONFIG_DEFAULTS = {
     // What an unset starting coin reads as (#160): the server's configured
     // phrase, here a test's own.
     unknownStartingCoin: 'Coin not yet set (test words)',
+    // The survival preview, the equipment list's empty state and item picker,
+    // and the missing cause of death (#246): the server's configured words,
+    // here a test's own.
+    survivalTarget: 'Survival (test words): {dice} against {target}',
+    survivalTargetVaries: 'Survival (test words): {dice}, target by track',
+    noEquipment: 'Nothing carried (test words).',
+    selectItem: 'Pick an item (test words)',
+    causeOfDeathRequired: 'Say how they died (test words)',
+    // The visibility badge's two words (#246), here a test's own.
+    visibilityPublic: 'Seen by all (test words)',
+    visibilityPrivate: 'Kept close (test words)',
     updateFieldUrl: '/tarmar/characters/7/update-field/',
     addYearsUrl: '/tarmar/characters/7/add-years/',
     trackLabels: { civil_service: 'Civil Service', merchant: 'Merchant', hunter_gatherer: 'Hunter/Gatherer' },
@@ -137,7 +148,7 @@ function pageHtml(config) {
         </p>
 
         <p class="visibility-control">
-            <span id="visibility-badge" class="status-badge visibility-private">Private</span>
+            <span id="visibility-badge" class="status-badge visibility-private">${config.visibilityPrivate}</span>
             <label class="visibility-toggle">
                 <input type="checkbox" id="visibility-toggle">
                 Public — any registered user can view this character
@@ -286,7 +297,7 @@ function pageHtml(config) {
                 <option value="weapons">Weapons</option>
                 <option value="gear">Gear</option>
             </select>
-            <select id="equipment-item" disabled><option value="">Select item...</option></select>
+            <select id="equipment-item" disabled><option value="">${config.selectItem}</option></select>
             <input type="checkbox" id="add-in-pack">
             <button id="add-equipment-btn" disabled>Add Item</button>
             <button id="add-custom-btn">Add Custom...</button>
@@ -464,7 +475,9 @@ describe('page load', () => {
 
     test('shows the empty-state message when there is no equipment', async () => {
         await loadPage({ initialEquipment: [] });
-        expect(document.querySelector('#equipment-list .no-equipment')).not.toBeNull();
+        // In the configured words the page hands the script (#246).
+        expect(document.querySelector('#equipment-list .no-equipment').textContent)
+            .toBe(CONFIG_DEFAULTS.noEquipment);
     });
 
     test('escapes a hostile catalog name everywhere it lands in the row', async () => {
@@ -896,7 +909,7 @@ describe('equipment mutations', () => {
         const itemSelect = document.getElementById('equipment-item');
         expect(itemSelect.disabled).toBe(false);
         expect([...itemSelect.options].map((o) => o.textContent)).toEqual([
-            'Select item...', 'Dagger (1 lbs)', 'Sword (5 lbs)',
+            CONFIG_DEFAULTS.selectItem, 'Dagger (1 lbs)', 'Sword (5 lbs)',
         ]);
     });
 
@@ -1783,7 +1796,7 @@ describe('the experience workbench', () => {
             expect(document.getElementById('workbench-age-preview').textContent).toBe('20 → 21');
             // Campaigner's survival target from the config's rules table.
             expect(document.getElementById('workbench-survival-preview').textContent).toBe(
-                '3d6 + best attribute modifier ≥ 6'
+                'Survival (test words): 3d6 against 6'
             );
         });
 
@@ -1794,7 +1807,7 @@ describe('the experience workbench', () => {
             select.dispatchEvent(new Event('change'));
 
             expect(document.getElementById('workbench-survival-preview').textContent).toBe(
-                '3d6 + best attribute modifier (target varies by track)'
+                'Survival (test words): 3d6, target by track'
             );
         });
 
@@ -2309,7 +2322,7 @@ describe('the visibility toggle (issue #273)', () => {
             body: JSON.stringify({ is_public: true }),
         });
         const badge = document.getElementById('visibility-badge');
-        expect(badge.textContent).toBe('Public');
+        expect(badge.textContent).toBe(CONFIG_DEFAULTS.visibilityPublic);
         expect(badge.classList.contains('visibility-public')).toBe(true);
         expect(badge.classList.contains('visibility-private')).toBe(false);
         // State-driven update, not a reload.
@@ -2320,14 +2333,14 @@ describe('the visibility toggle (issue #273)', () => {
     test('unchecking it posts is_public false and flips the badge back', async () => {
         await loadPage({}, [jsonResponse({ success: true, is_public: false })]);
         const badge = document.getElementById('visibility-badge');
-        badge.textContent = 'Public';
+        badge.textContent = CONFIG_DEFAULTS.visibilityPublic;
         badge.className = 'status-badge visibility-public';
         const toggle = document.getElementById('visibility-toggle');
         toggle.checked = false;
         toggle.dispatchEvent(new Event('change'));
         await flush();
 
-        expect(badge.textContent).toBe('Private');
+        expect(badge.textContent).toBe(CONFIG_DEFAULTS.visibilityPrivate);
         expect(badge.classList.contains('visibility-private')).toBe(true);
     });
 
@@ -2345,7 +2358,7 @@ describe('the visibility toggle (issue #273)', () => {
         expect(toggle.checked).toBe(false);
         expect(toggle.disabled).toBe(false);
         expect(alert).toHaveBeenCalledWith('Network error — try again');
-        expect(document.getElementById('visibility-badge').textContent).toBe('Private');
+        expect(document.getElementById('visibility-badge').textContent).toBe(CONFIG_DEFAULTS.visibilityPrivate);
     });
 
     test('a refused flip reverts the checkbox and says why', async () => {
@@ -2357,7 +2370,7 @@ describe('the visibility toggle (issue #273)', () => {
 
         expect(toggle.checked).toBe(false);
         expect(alert).toHaveBeenCalledWith('Permission denied');
-        expect(document.getElementById('visibility-badge').textContent).toBe('Private');
+        expect(document.getElementById('visibility-badge').textContent).toBe(CONFIG_DEFAULTS.visibilityPrivate);
     });
 });
 
@@ -2506,7 +2519,7 @@ describe('DM mark dead and revive', () => {
         document.getElementById('mark-dead-btn').click();
         await flush();
 
-        expect(alert).toHaveBeenCalledWith('Cause of death is required');
+        expect(alert).toHaveBeenCalledWith(CONFIG_DEFAULTS.causeOfDeathRequired);
         expect(fetch).not.toHaveBeenCalled();
     });
 

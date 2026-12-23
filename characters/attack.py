@@ -177,7 +177,7 @@ def _bounded_int(params, key, minimum, maximum, label, default=0):
             value = whole_number(raw)
         except ValueError:
             raise AttackValidationError(
-                refusal_words().attack.invalid_number.format(field=label)
+                refusal_words().common.invalid_number.format(field=label)
             ) from None
     if not minimum <= value <= maximum:
         raise AttackValidationError(

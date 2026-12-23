@@ -19,6 +19,7 @@ from django.test import SimpleTestCase
 from django.urls import reverse
 
 from characters.models import Character
+from characters.refusal_words import starting_coin_summary
 from characters.services import background_already_rolled
 from common.test_helpers import BaseTestCase
 
@@ -361,4 +362,5 @@ class BackgroundPanelTest(BaseTestCase):
 
         self.assertContains(response, 'class="gm-draft-background"')
         self.assertContains(response, "Village (not rolled)")
-        self.assertContains(response, "100 coin (not rolled)")
+        # The pane prints the starting coin as the background does (#258).
+        self.assertContains(response, f"{starting_coin_summary(100)} (not rolled)")

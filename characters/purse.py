@@ -111,7 +111,9 @@ def move_coin(character: Character, amount: Decimal, *, reason: str) -> str:
         unknown = (
             ""
             if character.starting_coin_known
-            else words.starting_coin_unknown.format(consult_gm=unknown_starting_coin())
+            else words.starting_coin_unknown.format(
+                undecided_coin=unknown_starting_coin()
+            )
         )
         raise PurseError(
             words.not_enough.format(

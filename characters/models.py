@@ -58,7 +58,7 @@ from .equipment import (
 from .equipment_rules import equipment_rules
 from .movement import compute_gaits
 from .movement import movement_modifier as _movement_modifier
-from .refusal_words import refusal_words, unknown_starting_coin
+from .refusal_words import refusal_words, starting_coin_summary
 from .rules import (
     PERCENTILE_TOP,
     character_rules,
@@ -163,7 +163,9 @@ def validate_fatigue_roll(value: int) -> None:
     Raises:
         ValidationError: The dice cannot produce ``value``.
     """
-    refusal = character_rules().fatigue_roll.refusal("The Fatigue roll", value)
+    refusal = character_rules().fatigue_roll.refusal(
+        refusal_words().services.fatigue_roll_name, value
+    )
     if refusal is not None:
         raise ValidationError(refusal)
 
@@ -1213,6 +1215,15 @@ class Character(models.Model):
             missing.append(NEEDS_FATIGUE_ROLL)
         return missing
 
+    @property
+    def not_complete_refusal(self) -> str:
+        """Why the rules cannot use this character yet, naming
+        :attr:`missing_parts`: what fighting with it is refused with
+        (tarmar-studio #246)."""
+        return refusal_words().common.not_complete.format(
+            name=self.name, missing=", ".join(self.missing_parts)
+        )
+
     def core_attribute_scores(self) -> list[tuple[str, int | None]]:
         """The six core attributes as a card lists them (issue #312).
 
@@ -1235,9 +1246,7 @@ class Character(models.Model):
         """
         fatigue, body = self.fatigue, self.body
         if fatigue is None or body is None:
-            raise ValueError(
-                f"{self.name} is not complete: {', '.join(self.missing_parts)}"
-            )
+            raise ValueError(self.not_complete_refusal)
         return fatigue, body
 
     def _any_missing(self, *names: str) -> bool:
@@ -1996,11 +2005,7 @@ class Character(models.Model):
         rolled)". The Games Master's Characters pane, its state block and the
         note a new session character is introduced with all read this.
         """
-        coin = (
-            f"{unknown_starting_coin()} for starting coin"
-            if self.starting_coin is None
-            else f"{self.starting_coin} starting coin"
-        )
+        coin = starting_coin_summary(self.starting_coin)
         # A level the table gives no coin (wealth.md's Rich row is "Consult
         # DM") has only a Game Master to set it (FIELD_RULES), so its figure
         # is his (#801).

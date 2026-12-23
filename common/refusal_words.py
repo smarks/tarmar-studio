@@ -54,6 +54,7 @@ class RequestsWords:
 
     numeric_character_id: str = sentence()
     invalid_json: str = sentence()
+    invalid_field: str = sentence()
 
 
 @dataclass(frozen=True)

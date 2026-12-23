@@ -17,6 +17,7 @@ from django.core.management.base import BaseCommand, CommandError, CommandParser
 from origami_common.audit import audit_logger
 
 from accounts.models import EMAIL_VERIFIED_FIELD, User
+from accounts.wording import pages_words
 
 #: What the command accepts for each state.
 STATE_WORDS = {"true": True, "false": False}
@@ -42,7 +43,9 @@ class Command(BaseCommand):
         try:
             user = User.objects.get_by_natural_key(username)
         except User.DoesNotExist as error:
-            raise CommandError(f"No account with username {username!r}.") from error
+            raise CommandError(
+                pages_words().commands.no_such_account.format(username=repr(username))
+            ) from error
         if verified and not user.email:
             raise CommandError(
                 f"The account {username!r} has no email address to confirm."

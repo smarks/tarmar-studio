@@ -36,6 +36,8 @@ class CommonWords:
     the_game_masters_call: str = sentence()
     a_game_masters_call: str = sentence()
     mounted_only: str = sentence("weapon", required=("weapon",))
+    not_complete: str = sentence("name", "missing", required=("missing",))
+    invalid_number: str = sentence("field", required=("field",))
 
 
 @dataclass(frozen=True)
@@ -87,6 +89,12 @@ class ServicesWords:
     school_set_by_game_master: str = sentence()
     background_already_rolled: str = sentence()
     secret_history_note: str = sentence()
+    starting_coin_rolled_once: str = sentence()
+    starting_coin_not_in_table: str = sentence(
+        "wealth", "undecided_coin", required=("wealth",)
+    )
+    set_to: str = sentence("field", "value", "beyond", required=("field", "value"))
+    fatigue_roll_name: str = sentence()
 
 
 @dataclass(frozen=True)
@@ -95,10 +103,16 @@ class PurseWords:
     history lines a coin movement writes, and its refusals."""
 
     held: str = sentence("coin", required=("coin",))
-    consult_gm: str = sentence()
+    undecided_coin: str = sentence()
+    starting_coin_summary: str = sentence("coin", required=("coin",))
+    undecided_starting_coin_summary: str = sentence(
+        "undecided_coin", required=("undecided_coin",)
+    )
     held_and_unknown: str = sentence("held", "unknown", required=("held", "unknown"))
     not_enough: str = sentence("reason", "cost", "held", "unknown", required=("cost",))
-    starting_coin_unknown: str = sentence("consult_gm", required=("consult_gm",))
+    starting_coin_unknown: str = sentence(
+        "undecided_coin", required=("undecided_coin",)
+    )
     paid: str = sentence("coin", "reason", "purse", required=("coin",))
     received: str = sentence("coin", "reason", "purse", required=("coin",))
     label_reason: str = sentence()
@@ -143,6 +157,28 @@ class ImportServiceWords:
     player_import_dropped: str = sentence("dropped", required=("dropped",))
     own_export_kept: str = sentence("kept", required=("kept",))
     unrolled_wealth_buys_nothing: str = sentence()
+    not_an_object: str = sentence()
+    not_an_export: str = sentence()
+    missing_data: str = sentence()
+    equipment_not_a_list: str = sentence()
+    dead_without_cause: str = sentence()
+    equipment_item_not_an_object: str = sentence("index")
+    equipment_item_invalid: str = sentence("index", "field", required=("field",))
+    equipment_item_control_characters: str = sentence(
+        "index", "field", required=("field",)
+    )
+    equipment_item_refused: str = sentence("index", "refusal", required=("refusal",))
+    log_entry_not_an_object: str = sentence("index")
+    log_entry_not_text: str = sentence("index", "field", required=("field",))
+    log_entry_not_a_number: str = sentence("index", "field", required=("field",))
+    log_entry_invalid: str = sentence("index", "field", required=("field",))
+    log_entry_invalid_skill_gained: str = sentence("index")
+    skills_not_a_mapping: str = sentence()
+    log_not_a_list: str = sentence()
+    skill_control_characters: str = sentence()
+    skill_points_invalid: str = sentence("skill", "maximum", required=("skill",))
+    failed: str = sentence("reason", required=("reason",))
+    failed_on_field: str = sentence("field", "reason", required=("field", "reason"))
 
 
 @dataclass(frozen=True)
@@ -154,6 +190,92 @@ class HistoryWords:
     fatigue_roll_rolled: str = sentence(
         "dice", "faces", "total", required=("faces", "total")
     )
+
+
+@dataclass(frozen=True)
+class EquipmentWords:
+    """The equipment endpoints' refusals, the add path's and the update
+    path's alike (tarmar-studio #246)."""
+
+    index_required: str = sentence()
+    item_id_required: str = sentence()
+    custom_name_required: str = sentence()
+    invalid_index: str = sentence()
+    invalid_item_index: str = sentence()
+    indices_not_a_list: str = sentence()
+    unknown_item: str = sentence("item")
+    quantity_at_least_one: str = sentence()
+    quantity_too_large: str = sentence()
+    invalid_quantity: str = sentence()
+    invalid_category: str = sentence()
+    invalid_weight: str = sentence()
+    weight_out_of_range: str = sentence("maximum")
+    damage_dice: str = sentence()
+    stops_out_of_range: str = sentence("maximum")
+    dex_penalty_out_of_range: str = sentence("lowest", required=("lowest",))
+    invalid_cost: str = sentence()
+    negative_cost: str = sentence()
+    in_dropped_pack: str = sentence()
+    both_hands_full: str = sentence()
+
+
+@dataclass(frozen=True)
+class ExperienceWords:
+    """Prior experience's refusals, on the endpoint and in the service alike
+    (tarmar-studio #246)."""
+
+    years_not_whole: str = sentence()
+    years_out_of_range: str = sentence("maximum")
+    unknown_track: str = sentence("track")
+
+
+@dataclass(frozen=True)
+class ViewsCharactersWords:
+    """``characters.views.characters``' refusals (tarmar-studio #246); the
+    sheet's script says the missing cause of death too."""
+
+    no_file: str = sentence()
+    file_too_large: str = sentence()
+    file_not_json: str = sentence()
+    no_character_ids: str = sentence()
+    public_not_boolean: str = sentence()
+    literate_not_boolean: str = sentence()
+    cause_of_death_required: str = sentence()
+    already_alive: str = sentence()
+    not_whole_number: str = sentence("field", required=("field",))
+
+
+@dataclass(frozen=True)
+class MechanicsWords:
+    """``characters.views.mechanics``' refusals (tarmar-studio #246)."""
+
+    value_required: str = sentence("field", required=("field",))
+    coin_game_master_only: str = sentence()
+    coin_out_of_range: str = sentence(
+        "lowest", "highest", required=("lowest", "highest")
+    )
+
+
+@dataclass(frozen=True)
+class PagesWords:
+    """What the character pages print and their scripts repaint
+    (tarmar-studio #246): the way back to a battle setup and its note, who can
+    see a character (badge and choice), the note for a viewer who cannot edit,
+    and the sheet's equipment and experience text."""
+
+    back_to_battle_setup: str = sentence()
+    setup_saved: str = sentence()
+    setup_saved_after_link: str = sentence()
+    visibility_public: str = sentence()
+    visibility_private: str = sentence()
+    visibility_question: str = sentence()
+    public_choice: str = sentence()
+    private_choice: str = sentence("dms", required=("dms",))
+    viewing_someone_elses: str = sentence("owner", "dms", required=("owner", "dms"))
+    no_equipment: str = sentence()
+    select_item: str = sentence()
+    survival_target: str = sentence("dice", "target", required=("target",))
+    survival_target_varies: str = sentence("dice")
 
 
 #: The names the help entries fill the engine's dice under (issue #168):
@@ -382,7 +504,19 @@ class SkillChecksWords:
     stated_dice: str = sentence("dice", "total", required=("dice", "total"))
     named_by: str = sentence("attribute", required=("attribute",))
     modifier_set_by: str = sentence("modifier", required=("modifier",))
+    unknown_skill: str = sentence("skill")
+    luck_is_not_a_check: str = sentence()
+    game_master_sets_the_check: str = sentence()
+    unknown_attribute: str = sentence("attribute")
+    no_governing_attribute: str = sentence("skill")
+    difficulty_out_of_range: str = sentence("maximum")
+    game_master_sets_the_modifier: str = sentence()
+    modifier_out_of_range: str = sentence(
+        "lowest", "highest", required=("lowest", "highest")
+    )
     illiterate: str = sentence()
+    literacy_unsettled: str = sentence("ruled")
+    literacy_ruled_at: str = sentence("origins", required=("origins",))
 
 
 @dataclass(frozen=True)
@@ -412,7 +546,6 @@ class AttackWords:
     unknown_armour_tier: str = sentence("tier")
     unknown_shield: str = sentence()
     unknown_named_shield: str = sentence("shield")
-    invalid_number: str = sentence("field", required=("field",))
     out_of_range: str = sentence(
         "field", "minimum", "maximum", required=("field", "minimum", "maximum")
     )
@@ -611,6 +744,11 @@ class CharactersRefusalWords:
     views_access: ViewsAccessWords
     import_service: ImportServiceWords
     history: HistoryWords
+    equipment: EquipmentWords
+    experience: ExperienceWords
+    views_characters: ViewsCharactersWords
+    mechanics: MechanicsWords
+    pages: PagesWords
     help_text: HelpTextWords
     create_page: CreatePageWords
     magic: MagicWords
@@ -652,7 +790,33 @@ def unknown_starting_coin() -> str:
     its role filled as it loaded (#321). The sheet, the purse, the export,
     the dice log and the Games Master's panel all print this, and none types
     it."""
-    return refusal_words().purse.consult_gm
+    return refusal_words().purse.undecided_coin
+
+
+def starting_coin_summary(coin: int | None) -> str:
+    """The starting coin on one line, the figure or :func:`unknown_starting_coin`
+    (tarmar-studio #258): a character's background and the Games Master's
+    Characters pane both print it.
+
+    Args:
+        coin: The starting coin, or None while a Game Master is to decide it.
+    """
+    words = refusal_words().purse
+    if coin is None:
+        return words.undecided_starting_coin_summary.format(
+            undecided_coin=unknown_starting_coin()
+        )
+    return words.starting_coin_summary.format(coin=coin)
+
+
+def visibility_label(is_public: bool) -> str:
+    """Who can see a character, as its badge says it (tarmar-studio #246).
+
+    Args:
+        is_public: Whether any registered user may read the sheet.
+    """
+    words = refusal_words().pages
+    return words.visibility_public if is_public else words.visibility_private
 
 
 def game_master_call_note(call: str) -> str:

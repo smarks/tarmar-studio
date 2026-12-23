@@ -98,9 +98,9 @@ def validate_equipment_index(index, equipment):
     try:
         index = whole_number(index)
     except ValueError:
-        return 0, _json_error("Invalid index")
+        return 0, _json_error(refusal_words().equipment.invalid_index)
     if index < 0 or index >= len(equipment):
-        return 0, _json_error("Invalid item index")
+        return 0, _json_error(refusal_words().equipment.invalid_item_index)
     return index, None
 
 
@@ -187,9 +187,10 @@ def custom_equipment_item(data: Mapping[str, Any]) -> tuple[dict, str]:
     # Control characters are dropped rather than rejected: they are never typed
     # on purpose, and the field otherwise stays wide open (quotes, apostrophes
     # and parentheses are all legitimate in an item name). See issue #120.
+    said = refusal_words().equipment
     name = strip_control_characters(str(data.get("name", "")))
     if not name:
-        return {}, "Custom item name required"
+        return {}, said.custom_name_required
     # Refused, never cut short, on every path that builds one (issue #928):
     # the chat's add_equipment reads its name at the plan's ceiling and is
     # held to this one here.
@@ -204,25 +205,25 @@ def custom_equipment_item(data: Mapping[str, Any]) -> tuple[dict, str]:
     category = data.get("category", "gear")
     # A list is unhashable, so ``in`` the dict raised TypeError (#767).
     if not isinstance(category, str) or category not in dict(ITEM_CATEGORIES):
-        return {}, "Invalid category"
+        return {}, said.invalid_category
 
     try:
         weight = float(data.get("weight", 0))
         # NaN compares false with everything, so it would pass the range
         # check below; infinity is not a weight either.
         if not math.isfinite(weight) or weight < 0 or weight > MAX_EQUIPMENT_WEIGHT_LBS:
-            return {}, f"Weight must be 0-{MAX_EQUIPMENT_WEIGHT_LBS} lbs"
+            return {}, said.weight_out_of_range.format(maximum=MAX_EQUIPMENT_WEIGHT_LBS)
     except (ValueError, TypeError):
-        return {}, "Invalid weight"
+        return {}, said.invalid_weight
 
     try:
         cost = float(data.get("cost", 0))
         if not math.isfinite(cost):
-            return {}, "Invalid cost"
+            return {}, said.invalid_cost
         if cost < 0:
-            return {}, "Cost cannot be negative"
+            return {}, said.negative_cost
     except (ValueError, TypeError):
-        return {}, "Invalid cost"
+        return {}, said.invalid_cost
 
     equipment_item = {
         "item_id": "custom",
@@ -240,7 +241,7 @@ def custom_equipment_item(data: Mapping[str, Any]) -> tuple[dict, str]:
         if len(raw_damage) > MAX_EQUIPMENT_DAMAGE_LENGTH or not (
             DAMAGE_DICE_PATTERN.match(raw_damage)
         ):
-            return {}, "Damage must look like '1d6', '2d8+1', or '1d10-2'"
+            return {}, said.damage_dice
         equipment_item["damage"] = raw_damage
         for field in ("to_hit_mod", "damage_mod", "critical_mod"):
             _, refusal = read_modifier(data, field, equipment_item, default=0)
@@ -250,7 +251,7 @@ def custom_equipment_item(data: Mapping[str, Any]) -> tuple[dict, str]:
         try:
             stops = whole_number(data.get("stops", 0))
             if stops < 0 or stops > MAX_ARMOR_STOPS:
-                return {}, f"Stops must be 0-{MAX_ARMOR_STOPS}"
+                return {}, said.stops_out_of_range.format(maximum=MAX_ARMOR_STOPS)
             equipment_item["stops"] = stops
         except ValueError:
             equipment_item["stops"] = 0
@@ -260,8 +261,9 @@ def custom_equipment_item(data: Mapping[str, Any]) -> tuple[dict, str]:
             if dex_penalty > 0 or dex_penalty < -MAX_ARMOR_DEX_PENALTY_MAGNITUDE:
                 return (
                     {},
-                    "DEX penalty must be 0 to "
-                    f"{signed(-MAX_ARMOR_DEX_PENALTY_MAGNITUDE)}",
+                    said.dex_penalty_out_of_range.format(
+                        lowest=signed(-MAX_ARMOR_DEX_PENALTY_MAGNITUDE)
+                    ),
                 )
             equipment_item["dex_penalty"] = dex_penalty
         except ValueError:
@@ -281,13 +283,14 @@ def build_catalog_equipment_item(data) -> tuple[dict, dict, JsonResponse | None]
     Returns ``(equipment_item, item_data, None)`` on success or
     ``(None, None, error_response)`` on validation failure.
     """
-    item_id, err = _require_field(data, "item_id", "Item ID required")
+    said = refusal_words().equipment
+    item_id, err = _require_field(data, "item_id", said.item_id_required)
     if err:
         return {}, {}, err
 
     item_data = get_item(str(item_id))
     if not item_data:
-        return {}, {}, _json_error(f"Unknown item: {item_id}")
+        return {}, {}, _json_error(said.unknown_item.format(item=item_id))
 
     quantity = data.get("quantity", 1)
     notes = strip_control_characters(str(data.get("notes", "")))
@@ -295,11 +298,11 @@ def build_catalog_equipment_item(data) -> tuple[dict, dict, JsonResponse | None]
     try:
         quantity = whole_number(quantity)
         if quantity < 1:
-            return {}, {}, _json_error("Quantity must be at least 1")
+            return {}, {}, _json_error(said.quantity_at_least_one)
         if quantity > MAX_EQUIPMENT_QUANTITY:
-            return {}, {}, _json_error("Quantity too large")
+            return {}, {}, _json_error(said.quantity_too_large)
     except ValueError:
-        return {}, {}, _json_error("Invalid quantity")
+        return {}, {}, _json_error(said.invalid_quantity)
 
     refusal = too_long("Notes", notes, MAX_EQUIPMENT_NOTES_LENGTH)
     if refusal:

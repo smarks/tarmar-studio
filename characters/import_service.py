@@ -90,8 +90,14 @@ _WHOLE_NUMBER_ITEM_FIELDS: tuple[str, ...] = (
     "dex_penalty",
 )
 
+#: The fields of an imported item or log entry a refusal names on its own.
+QUANTITY_FIELD = "quantity"
+WEIGHT_FIELD = "weight"
+TRACK_FIELD = "track"
+SKILLS_GAINED_FIELD = "skills_gained"
+
 #: The numbers an item stores as a weight or a price, either int or float.
-_AMOUNT_ITEM_FIELDS: tuple[str, ...] = ("weight", "cost")
+_AMOUNT_ITEM_FIELDS: tuple[str, ...] = (WEIGHT_FIELD, "cost")
 
 #: The flags an item stores as booleans.
 _FLAG_ITEM_FIELDS: tuple[str, ...] = ("equipped", "in_pack")
@@ -241,9 +247,12 @@ def _validate_equipment(equipment) -> None:
     """
     if not isinstance(equipment, list):
         return
+    said = refusal_words().import_service
     for index, item in enumerate(equipment):
         if not isinstance(item, dict):
-            raise CharacterImportError(f"Equipment item {index} is not an object")
+            raise CharacterImportError(
+                said.equipment_item_not_an_object.format(index=index)
+            )
         # The add/update endpoints cap these and drop control characters
         # from them; an import file must not be a way around that (issues
         # #120, #928). Skill names are held by the model's own validator.
@@ -257,49 +266,59 @@ def _validate_equipment(equipment) -> None:
                 continue
             if not isinstance(text_value, str) or len(text_value) > max_length:
                 raise CharacterImportError(
-                    f"Equipment item {index} has an invalid {text_field}"
+                    said.equipment_item_invalid.format(index=index, field=text_field)
                 )
             if CONTROL_CHARACTERS_PATTERN.search(text_value):
                 raise CharacterImportError(
-                    f"Equipment item {index} has control characters in its {text_field}"
+                    said.equipment_item_control_characters.format(
+                        index=index, field=text_field
+                    )
                 )
-        quantity = item.get("quantity")
+        quantity = item.get(QUANTITY_FIELD)
         if quantity is not None and (
             not isinstance(quantity, int)
             or isinstance(quantity, bool)
             or not (1 <= quantity <= MAX_EQUIPMENT_QUANTITY)
         ):
             raise CharacterImportError(
-                f"Equipment item {index} has an invalid quantity"
+                said.equipment_item_invalid.format(index=index, field=QUANTITY_FIELD)
             )
         # Present means stated: a null reaches the readers' arithmetic as
         # None, so it is refused like any other wrong type.
         for amount_field in _AMOUNT_ITEM_FIELDS:
             if amount_field in item and not _is_amount(item[amount_field]):
                 raise CharacterImportError(
-                    f"Equipment item {index} has an invalid {amount_field}"
+                    said.equipment_item_invalid.format(index=index, field=amount_field)
                 )
-        if "weight" in item and not (0 <= item["weight"] <= MAX_EQUIPMENT_WEIGHT_LBS):
-            raise CharacterImportError(f"Equipment item {index} has an invalid weight")
+        if WEIGHT_FIELD in item and not (
+            0 <= item[WEIGHT_FIELD] <= MAX_EQUIPMENT_WEIGHT_LBS
+        ):
+            raise CharacterImportError(
+                said.equipment_item_invalid.format(index=index, field=WEIGHT_FIELD)
+            )
         for number_field in _WHOLE_NUMBER_ITEM_FIELDS:
             if number_field in item and not _is_whole_number(item[number_field]):
                 raise CharacterImportError(
-                    f"Equipment item {index} has an invalid {number_field}"
+                    said.equipment_item_invalid.format(index=index, field=number_field)
                 )
         for modifier_field in ITEM_MODIFIER_FIELDS:
             if abs(item.get(modifier_field, 0)) > MAX_EQUIPMENT_MODIFIER:
                 raise CharacterImportError(
-                    f"Equipment item {index} has an invalid {modifier_field}"
+                    said.equipment_item_invalid.format(
+                        index=index, field=modifier_field
+                    )
                 )
         for flag_field in _FLAG_ITEM_FIELDS:
             if flag_field in item and not isinstance(item[flag_field], bool):
                 raise CharacterImportError(
-                    f"Equipment item {index} has an invalid {flag_field}"
+                    said.equipment_item_invalid.format(index=index, field=flag_field)
                 )
         if get_item(str(item.get("item_id", ""))) is None:
             _built, refusal = custom_equipment_item(item)
             if refusal:
-                raise CharacterImportError(f"Equipment item {index}: {refusal}")
+                raise CharacterImportError(
+                    said.equipment_item_refused.format(index=index, refusal=refusal)
+                )
 
 
 def _validate_experience_log(experience_log: list) -> None:
@@ -310,13 +329,14 @@ def _validate_experience_log(experience_log: list) -> None:
     ``skills_gained``) are validated so a bad import can't crash
     markdown/PDF export later (issue #122).
     """
+    said = refusal_words().import_service
     for index, entry in enumerate(experience_log):
         if not isinstance(entry, dict):
-            raise CharacterImportError(f"Experience log entry {index} is not an object")
-        track = entry.get("track")
+            raise CharacterImportError(said.log_entry_not_an_object.format(index=index))
+        track = entry.get(TRACK_FIELD)
         if track is not None and not isinstance(track, str):
             raise CharacterImportError(
-                f"Experience log entry {index} has a non-string track"
+                said.log_entry_not_text.format(index=index, field=TRACK_FIELD)
             )
         for numeric_field in ("xp_awarded", "money_earned"):
             numeric_value = entry.get(numeric_field)
@@ -325,21 +345,22 @@ def _validate_experience_log(experience_log: list) -> None:
                 or isinstance(numeric_value, bool)
             ):
                 raise CharacterImportError(
-                    f"Experience log entry {index} has a non-numeric {numeric_field}"
+                    said.log_entry_not_a_number.format(index=index, field=numeric_field)
                 )
-        skills_gained = entry.get("skills_gained")
+        skills_gained = entry.get(SKILLS_GAINED_FIELD)
         if skills_gained is not None:
             if not isinstance(skills_gained, dict):
                 raise CharacterImportError(
-                    f"Experience log entry {index} has an invalid skills_gained"
+                    said.log_entry_invalid.format(
+                        index=index, field=SKILLS_GAINED_FIELD
+                    )
                 )
             for skill_name, points in skills_gained.items():
                 if not isinstance(skill_name, str) or (
                     not isinstance(points, int | float) or isinstance(points, bool)
                 ):
                     raise CharacterImportError(
-                        f"Experience log entry {index} has an invalid "
-                        f"skills_gained entry"
+                        said.log_entry_invalid_skill_gained.format(index=index)
                     )
 
 
@@ -358,7 +379,7 @@ def _validate_skills(skills: dict) -> None:
             skill_name
         ):
             raise CharacterImportError(
-                "Imported skill name contains disallowed control characters"
+                refusal_words().import_service.skill_control_characters
             )
         # Refused as the file spells it, before any name is normalized.
         refusal = skill_name_refusal(str(skill_name))
@@ -370,8 +391,9 @@ def _validate_skills(skills: dict) -> None:
             or not (0 <= points <= MAX_SKILL_POINTS)
         ):
             raise CharacterImportError(
-                f"Imported skill '{skill_name}' has invalid points "
-                f"(must be 0-{MAX_SKILL_POINTS})"
+                refusal_words().import_service.skill_points_invalid.format(
+                    skill=skill_name, maximum=MAX_SKILL_POINTS
+                )
             )
 
 
@@ -424,14 +446,15 @@ def validate_import_payload(payload: object) -> ImportedCharacter:
     Raises:
         CharacterImportError: On any shape, name, bound or type problem.
     """
+    said = refusal_words().import_service
     if not isinstance(payload, dict):
-        raise CharacterImportError("Import file must be a JSON object")
+        raise CharacterImportError(said.not_an_object)
     if payload.get("_format") != CHARACTER_EXPORT_FORMAT:
-        raise CharacterImportError("File is not a Tarmar character export")
+        raise CharacterImportError(said.not_an_export)
 
     data = payload.get("data")
     if not isinstance(data, dict):
-        raise CharacterImportError("Import file is missing the 'data' object")
+        raise CharacterImportError(said.missing_data)
 
     # The name rule the sheet's rename and the creation page apply, in their
     # words: this used to keep its own copy of the three checks (#786 review).
@@ -502,7 +525,9 @@ def validate_import_payload(payload: object) -> ImportedCharacter:
                 ruled_field in CHARACTER_INT_FIELDS
                 or ruled_field in CHARACTER_TABLE_FIELDS
             ):
-                refusal = f"Import failed: {ruled_field}: {refusal}"
+                refusal = refusal_words().import_service.failed_on_field.format(
+                    field=ruled_field, reason=refusal
+                )
             raise CharacterImportError(refusal) from None
 
     # Reject wrong-typed containers outright rather than silently skipping their
@@ -511,15 +536,11 @@ def validate_import_payload(payload: object) -> ImportedCharacter:
     # correct container type with no fallback. A wrong type here used to save
     # successfully and then permanently 500 the character page (issue #122).
     if "skills" in fields and not isinstance(fields["skills"], dict):
-        raise CharacterImportError(
-            "Imported skills must be an object mapping skill to points"
-        )
+        raise CharacterImportError(refusal_words().import_service.skills_not_a_mapping)
     if "equipment" in fields and not isinstance(fields["equipment"], list):
-        raise CharacterImportError("Imported equipment must be a list of item objects")
+        raise CharacterImportError(refusal_words().import_service.equipment_not_a_list)
     if "experience_log" in fields and not isinstance(fields["experience_log"], list):
-        raise CharacterImportError(
-            "Imported experience log must be a list of term entries"
-        )
+        raise CharacterImportError(refusal_words().import_service.log_not_a_list)
 
     if "skills" in fields:
         _validate_skills(fields["skills"])
@@ -756,22 +777,25 @@ def _clean(character: Character, *, owned: bool = True) -> None:
     # Death invariant (mark-dead enforces this; import must too). Checked on
     # the cleaned instance so a string "false" is coerced first.
     if not character.is_alive and not character.death_cause.strip():
-        raise CharacterImportError("Imported dead character is missing a death cause")
+        raise CharacterImportError(refusal_words().import_service.dead_without_cause)
 
 
 def _saving[Result](save: Callable[[], Result]) -> Result:
     """Run ``save`` and turn the model's rejections into import errors."""
+    said = refusal_words().import_service
     try:
         return save()
     except (TypeError, ValueError) as error:
-        raise CharacterImportError(f"Import failed: {error}") from error
+        raise CharacterImportError(said.failed.format(reason=error)) from error
     except ValidationError as error:
         if hasattr(error, "message_dict") and error.message_dict:
             field_name, messages = next(iter(error.message_dict.items()))
             raise CharacterImportError(
-                f"Import failed: {field_name}: {messages[0]}"
+                said.failed_on_field.format(field=field_name, reason=messages[0])
             ) from error
-        raise CharacterImportError(f"Import failed: {error.messages[0]}") from error
+        raise CharacterImportError(
+            said.failed.format(reason=error.messages[0])
+        ) from error
 
 
 def _gear_left_out(equipment: Sequence[dict]) -> list[str]:
@@ -1073,7 +1097,9 @@ def _held_to_sheet_bounds(character: Character) -> None:
             )
         except services.CharacterChangeError as refusal:
             raise CharacterImportError(
-                f"Import failed: {loss_field}: {refusal}"
+                refusal_words().import_service.failed_on_field.format(
+                    field=loss_field, reason=refusal
+                )
             ) from None
 
 

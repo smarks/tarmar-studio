@@ -682,7 +682,7 @@ for path in sorted((Path(settings.BASE_DIR) / "config").glob("*.toml")):
 written = tomllib.loads(settings.CHARACTERS_REFUSAL_WORDS_FILE.read_text("utf-8"))
 door = tomllib.loads(settings.COMMON_REFUSAL_WORDS_FILE.read_text("utf-8"))
 report["samples"] = [
-    [unknown_starting_coin(), renamed(written["purse"]["consult_gm"])],
+    [unknown_starting_coin(), renamed(written["purse"]["undecided_coin"])],
     [
         Template("{% load wording %}{% filled words.about %}").render(
             Context({"words": settings.COMMON_REFUSAL_WORDS.gate})

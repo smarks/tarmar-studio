@@ -44,6 +44,63 @@ preference_not_filled_in = "Fill that in above and save it before choosing it as
 # Master looking at an Admin, an Admin at a superuser): the page shows them
 # read-only, because the site refuses every change from it.
 outranked = "This account ranks above yours, so you can see its details here but not change them."
+# Why an Admin may not take the Admin role from the last account that holds it
+# (#651).
+only_admin = "This is the only Admin account. Give another account the Admin role before taking it away here."
+
+# Changing an email address (#931, tarmar-studio #246): the page's name, which
+# the profile's link to it uses too, and its refusals. The address-limited
+# and failed-send sentences are what both the page and an Admin's setting of
+# another account's address answer.
+[email_change]
+title = "Change email address"
+# Why the profile's own update path does not change the address.
+field_refusal = "The email address changes on its own page, with your password and a link sent to the new address."
+address_limited = "That address has been sent as many messages from this site as it may be in an hour. Nothing has changed; try again later."
+send_failed = "The confirmation message could not be sent, so nothing has changed. Try again later."
+# The page's version, for the account holder, who can ask the operator.
+send_failed_ask_operator = "The confirmation message could not be sent, so nothing has changed. Try again later, or ask the site's operator."
+too_many_headline = "Too many email change requests."
+too_many = "Too many email change requests from this network address. The count is per network address, not per account."
+
+# Asking for a password-reset link too often from one address (#246).
+[password_reset]
+too_many_headline = "Too many password reset requests."
+too_many = "Too many password reset requests from this network address. The count is per network address, not per account."
+# The ways on from the reset pages. The request page's line, with
+# {back_to_log_in}: the link back to Login, in [links] back_to_log_in's words
+# with a capital.
+remembered_it = "Remembered it? {back_to_log_in}"
+# The "sent" page's line, with its two links: {try_another_address}, in
+# try_another_address's words, and {back_to_log_in}, in [links]
+# back_to_log_in's.
+another_address_or_log_in = "{try_another_address} or go {back_to_log_in}"
+try_another_address = "Try another address"
+
+# Links more than one account page shows (tarmar-studio #246).
+[links]
+back_to_profile = "Back to your profile"
+ask_for_new_link = "Ask for a new link"
+# The Login link's own words.
+log_in = "Login"
+# A visitor who is not logged in is sent to log in first. {log_in}: the Login
+# link, in log_in's words.
+log_in_to_ask_for_new_link = "{log_in} to ask for a new link"
+# The words of the link back to Login from the reset pages; {log_in}: log_in
+# above. The request page starts it with a capital.
+back_to_log_in = "back to {log_in}"
+# The sign-up page's line; {log_in}: the Login link, in log_in's words.
+already_have_an_account = "Already have an account? {log_in}"
+
+# The users list (tarmar-studio #246): what a Delete that did not go through
+# says, when the server sent no reason of its own.
+[users_list]
+delete_failed = "Failed to delete user"
+
+# What the account management commands answer (tarmar-studio #246).
+# {username}: the name given, quoted.
+[commands]
+no_such_account = "No account with username {username}."
 
 [invitation]
 # The invitation to play, in Spencer's words, and the two buttons under it

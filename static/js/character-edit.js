@@ -284,8 +284,20 @@ const MAX_RUN_YEARS = CHARACTER_EDIT_CONFIG.maxRunYears;
 
 
 // The equipment list's empty state, held to character_edit.html's
-// .no-equipment paragraph the same way (issue #338 item 20).
-const NO_EQUIPMENT_TEXT = 'No equipment. Add items from the catalog below.';
+// .no-equipment paragraph the same way (issue #338 item 20): both read the
+// configured words (tarmar-studio #246).
+const NO_EQUIPMENT_TEXT = CHARACTER_EDIT_CONFIG.noEquipment;
+
+/**
+ * The item picker's empty first option, in the configured words (#246).
+ * @returns {string} the option's markup, its text escaped
+ */
+function emptyItemOption() {
+    const option = document.createElement('option');
+    option.value = '';
+    option.textContent = CHARACTER_EDIT_CONFIG.selectItem;
+    return option.outerHTML;
+}
 
 /** Title Case, the way the template's |title filter renders a skill name. */
 function titleCaseSkill(name) {
@@ -716,8 +728,10 @@ function renderWorkbenchPreview(track) {
     if (survivalPreview) {
         const survivalTarget = SURVIVAL_TARGETS[track];
         survivalPreview.textContent = survivalTarget
-            ? `${SURVIVAL_DICE} + best attribute modifier ≥ ${survivalTarget}`
-            : `${SURVIVAL_DICE} + best attribute modifier (target varies by track)`;
+            ? filledWords(CHARACTER_EDIT_CONFIG.survivalTarget, {
+                dice: SURVIVAL_DICE, target: survivalTarget,
+            })
+            : filledWords(CHARACTER_EDIT_CONFIG.survivalTargetVaries, { dice: SURVIVAL_DICE });
     }
 
     const agingPreview = document.getElementById('workbench-aging-preview');
@@ -1701,7 +1715,7 @@ document.getElementById('equipment-category')?.addEventListener('change', async 
     const addBtn = document.getElementById('add-equipment-btn');
 
     if (!category) {
-        itemSelect.innerHTML = '<option value="">Select item...</option>';
+        itemSelect.innerHTML = emptyItemOption();
         itemSelect.disabled = true;
         addBtn.disabled = true;
         return;
@@ -1710,14 +1724,14 @@ document.getElementById('equipment-category')?.addEventListener('change', async 
     // A failed load says so and leaves the picker empty (issue #797).
     const { catalog, loaded } = await catalogOrNotice();
     if (!loaded) {
-        itemSelect.innerHTML = '<option value="">Select item...</option>';
+        itemSelect.innerHTML = emptyItemOption();
         itemSelect.disabled = true;
         addBtn.disabled = true;
         return;
     }
     const items = catalog[category] || {};
 
-    itemSelect.innerHTML = '<option value="">Select item...</option>' +
+    itemSelect.innerHTML = emptyItemOption() +
         Object.entries(items)
             .sort((a, b) => a[1].name.localeCompare(b[1].name))
             .map(([id, item]) => `<option value="${id}">${escapeHtml(item.name)} (${item.weight} lbs)</option>`)
@@ -1753,7 +1767,7 @@ document.getElementById('add-equipment-btn')?.addEventListener('click', async fu
             updateEquipmentDisplay(data);
             // Reset form
             document.getElementById('equipment-category').value = '';
-            document.getElementById('equipment-item').innerHTML = '<option value="">Select item...</option>';
+            document.getElementById('equipment-item').innerHTML = emptyItemOption();
             document.getElementById('equipment-item').disabled = true;
             document.getElementById('add-in-pack').checked = false;
         } else {
@@ -2041,7 +2055,7 @@ document.getElementById('mark-dead-btn')?.addEventListener('click', async functi
     if (cause === null) return;
     const trimmed = cause.trim();
     if (!trimmed) {
-        uiNotify('Cause of death is required');
+        uiNotify(CHARACTER_EDIT_CONFIG.causeOfDeathRequired);
         return;
     }
     this.disabled = true;
@@ -2269,7 +2283,9 @@ document.getElementById('visibility-toggle')?.addEventListener('change', async f
         ));
         if (ok && data.success) {
             const badge = document.getElementById('visibility-badge');
-            badge.textContent = data.is_public ? 'Public' : 'Private';
+            badge.textContent = data.is_public
+                ? CHARACTER_EDIT_CONFIG.visibilityPublic
+                : CHARACTER_EDIT_CONFIG.visibilityPrivate;
             badge.classList.toggle('visibility-public', data.is_public);
             badge.classList.toggle('visibility-private', !data.is_public);
         } else {

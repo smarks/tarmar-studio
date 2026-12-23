@@ -27,7 +27,7 @@ from origami_auth.forms import RegistrationForm as SharedRegistrationForm
 from accounts.forms import EmailChangeForm
 from accounts.models import User
 from accounts.text_limits import ACCOUNT_TEXT_LIMITS, password_minimum
-from accounts.views import EMAIL_FIELD_REFUSAL
+from accounts.wording import pages_words
 from common.test_helpers import (
     TEST_PASSWORD,
     BaseTestCase,
@@ -376,7 +376,9 @@ class ProfileRefusalsTest(BaseTestCase):
             {"field": "email", "value": email_of_length(30)},
         )
         self.assertEqual(response.status_code, 400)
-        self.assertEqual(response.json()["error"], EMAIL_FIELD_REFUSAL)
+        self.assertEqual(
+            response.json()["error"], pages_words().email_change.field_refusal
+        )
         user.refresh_from_db()
         self.assertEqual(user.email, "")
 

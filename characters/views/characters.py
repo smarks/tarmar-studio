@@ -46,6 +46,7 @@ from common.mixins import ActivePageMixin, AdminOrDMRequiredMixin
 from common.number_words import number_in_words
 from common.pagination import PAGE_SIZE, query_without
 from common.pickers import asked_for, picker_body_response
+from common.refusal_words import refusal_words as common_refusal_words
 from common.rolling import parse_dice_specification
 from common.signed_numbers import signed
 from gm.templatetags.gm_play import play_with_game_master
@@ -584,6 +585,8 @@ def _character_create_context(
         # attributes are, how the two methods differ, and what each form's
         # visibility question covers, in configured words.
         "create_words": refusal_words().create_page,
+        # Words the creation page shares with the sheet (tarmar-studio #246).
+        "character_pages_words": refusal_words().pages,
         "roll_dice_explained": creation_roll_dice_explained(),
         "score_guide": creation_score_guide(),
         "core_attributes": [
@@ -761,14 +764,14 @@ def character_import(request):
     """
     upload = request.FILES.get("file")
     if not upload:
-        return _json_error("No file uploaded")
+        return _json_error(refusal_words().views_characters.no_file)
     if upload.size > CHARACTER_IMPORT_MAX_BYTES:
-        return _json_error("File is too large to import")
+        return _json_error(refusal_words().views_characters.file_too_large)
 
     try:
         payload = parse_json_text(upload.read().decode("utf-8"))
     except ValueError:
-        return _json_error("File is not valid JSON")
+        return _json_error(refusal_words().views_characters.file_not_json)
 
     try:
         imported = held_to_player(
@@ -1171,6 +1174,9 @@ class CharacterEditView(
         survival_dice = skill_rules().survival_roll.dice
         labels = track_labels()
         context["survival_dice"] = survival_dice
+        # Words the sheet shares with the creation page and repaints from its
+        # script (tarmar-studio #246).
+        context["character_pages_words"] = refusal_words().pages
         context["survival_naturals_note"] = survival_naturals_note()
         context["next_year_number"] = self.object.experience_years + 1
         context["next_run_age"] = self.object.age + DEFAULT_RUN_YEARS
@@ -1241,6 +1247,19 @@ class CharacterEditView(
             "defaultRunYears": DEFAULT_RUN_YEARS,
             "maxRunYears": MAX_EXPERIENCE_YEARS_PER_RUN,
             "survivalDice": survival_dice,
+            # The survival preview's two lines, and the equipment list's empty
+            # state and item picker, in the template's words (#246).
+            "survivalTarget": refusal_words().pages.survival_target,
+            "survivalTargetVaries": refusal_words().pages.survival_target_varies,
+            "noEquipment": refusal_words().pages.no_equipment,
+            "selectItem": refusal_words().pages.select_item,
+            # The visibility badge's two words, as the toggle repaints it.
+            "visibilityPublic": refusal_words().pages.visibility_public,
+            "visibilityPrivate": refusal_words().pages.visibility_private,
+            # What marking a character dead with no cause is told (#246).
+            "causeOfDeathRequired": (
+                refusal_words().views_characters.cause_of_death_required
+            ),
             "survivalTargets": survival_targets(),
             "trackLabels": labels,
             "agingByAge": aging_by_age,
@@ -1425,7 +1444,7 @@ def bulk_delete_characters(request):
     ids = data.get("ids", [])
 
     if not ids or not isinstance(ids, list):
-        return _json_error("No character IDs provided")
+        return _json_error(refusal_words().views_characters.no_character_ids)
 
     # The members were never checked, only the list itself, so a hand-built
     # body of {"ids": ["not-a-number"]} reached the queryset and raised
@@ -1435,7 +1454,7 @@ def bulk_delete_characters(request):
     # same refusal an empty list gets.
     ids = [int(candidate) for candidate in ids if _looks_like_pk(candidate)]
     if not ids:
-        return _json_error("No character IDs provided")
+        return _json_error(refusal_words().views_characters.no_character_ids)
 
     # DM/admin can bulk-delete any user's characters, matching the ownership
     # check single delete_character uses (_can_edit_object); regular users
@@ -1521,7 +1540,7 @@ def character_set_visibility(request, pk):
 
     is_public = data.get("is_public")
     if not isinstance(is_public, bool):
-        return _json_error("is_public must be true or false")
+        return _json_error(refusal_words().views_characters.public_not_boolean)
 
     # Lock the row for the read-modify-write, matching mark_dead/revive.
     with transaction.atomic():
@@ -1638,7 +1657,7 @@ def character_rule_literacy(request, pk):
         return err
     literate = data.get("literate")
     if literate is not None and not isinstance(literate, bool):
-        return _json_error("literate must be true, false or null")
+        return _json_error(refusal_words().views_characters.literate_not_boolean)
     is_game_master = request.user.can_manage_users
 
     def run() -> HttpResponse:
@@ -1760,10 +1779,10 @@ def character_mark_dead(request, pk):
     cause = data.get("cause") or ""
     # A list has no strip(); it raised AttributeError, a 500 (#767).
     if not isinstance(cause, str):
-        return _json_error("Cause of death is required")
+        return _json_error(refusal_words().views_characters.cause_of_death_required)
     cause = cause.strip()
     if not cause:
-        return _json_error("Cause of death is required")
+        return _json_error(refusal_words().views_characters.cause_of_death_required)
     refusal = too_long("Cause", cause, MAX_DEATH_CAUSE_LENGTH)
     if refusal:
         return _json_error(refusal)
@@ -1812,7 +1831,9 @@ def character_revive(request, pk):
             dead=services.DeadCharacterWrite.DEATH_AND_REVIVAL,
         ) as change:
             if change.character.is_alive:
-                raise CharacterChangeError("Character is already alive")
+                raise CharacterChangeError(
+                    refusal_words().views_characters.already_alive
+                )
             services.apply_revive(change.character)
             change.note("is_alive", False, True)
         _log_character_event(request, change.character, "CHARACTER_REVIVE")
@@ -1834,7 +1855,9 @@ def _pool_value(data: Mapping, key: str) -> int | None:
         return int(str(raw).strip())
     except ValueError:
         raise CharacterChangeError(
-            f"{key.capitalize()} must be a whole number"
+            refusal_words().views_characters.not_whole_number.format(
+                field=key.capitalize()
+            )
         ) from None
 
 
@@ -2250,7 +2273,7 @@ def character_update_field(request, pk):
 
     # A list is unhashable, so ``in`` a set raised TypeError (#767).
     if not isinstance(field, str) or field not in CHARACTER_FIELDS:
-        return _json_error("Invalid field")
+        return _json_error(common_refusal_words().requests.invalid_field)
 
     try:
         # A player's height and weight are one face (#748): that rule is the

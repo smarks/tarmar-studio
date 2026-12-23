@@ -734,7 +734,14 @@ class AttackWordsAreConfiguredTest(AttackServiceTestBase):
             with self.subTest(params=params):
                 with self.assertRaises(attack.AttackValidationError) as caught:
                     self.resolve(FacesRoller(d20s=[17]), **params)
-                self.assertTrue(str(caught.exception).startswith("attack."))
+                # The attack's own table, or [common]'s sentence for a number
+                # that is not a whole one, which the sheet's mechanics share
+                # (tarmar-studio #246 review).
+                self.assertTrue(
+                    str(caught.exception).startswith(
+                        ("attack.", "common.invalid_number ")
+                    )
+                )
         with self.assertRaises(attack.AttackValidationError) as caught:
             self.resolve(FacesRoller(d20s=[17]), defender_stops=999)
         # The defender's fields go by the panel's labels.

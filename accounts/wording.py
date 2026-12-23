@@ -96,6 +96,66 @@ class ProfileWords:
     #: Above the fields of an account that outranks the viewer, shown
     #: read-only because every save from it would be refused.
     outranked: str = sentence()
+    #: Taking the Admin role from the last account that holds it (#651).
+    only_admin: str = sentence()
+
+
+@dataclass(frozen=True)
+class EmailChangeWords:
+    """Changing an email address (#931, tarmar-studio #246): the page's name
+    and its refusals, the page's and an Admin's setting of another account's
+    address alike."""
+
+    title: str = sentence()
+    field_refusal: str = sentence()
+    address_limited: str = sentence()
+    send_failed: str = sentence()
+    send_failed_ask_operator: str = sentence()
+    too_many_headline: str = sentence()
+    too_many: str = sentence()
+
+
+@dataclass(frozen=True)
+class PasswordResetWords:
+    """Asking for a password-reset link too often, and the reset pages' ways
+    on (tarmar-studio #246)."""
+
+    too_many_headline: str = sentence()
+    too_many: str = sentence()
+    remembered_it: str = sentence("back_to_log_in", required=("back_to_log_in",))
+    another_address_or_log_in: str = sentence(
+        "try_another_address",
+        "back_to_log_in",
+        required=("try_another_address", "back_to_log_in"),
+    )
+    try_another_address: str = sentence()
+
+
+@dataclass(frozen=True)
+class LinksWords:
+    """Links more than one account page shows (tarmar-studio #246)."""
+
+    back_to_profile: str = sentence()
+    ask_for_new_link: str = sentence()
+    log_in: str = sentence()
+    log_in_to_ask_for_new_link: str = sentence("log_in", required=("log_in",))
+    back_to_log_in: str = sentence("log_in", required=("log_in",))
+    already_have_an_account: str = sentence("log_in", required=("log_in",))
+
+
+@dataclass(frozen=True)
+class UsersListWords:
+    """The users list's words (tarmar-studio #246)."""
+
+    #: A Delete that did not go through, when the server gave no reason.
+    delete_failed: str = sentence()
+
+
+@dataclass(frozen=True)
+class CommandsWords:
+    """What the account management commands answer (tarmar-studio #246)."""
+
+    no_such_account: str = sentence("username", required=("username",))
 
 
 @dataclass(frozen=True)
@@ -252,6 +312,11 @@ class AccountsPagesWording:
     register: RegisterWords
     login: LoginWords
     profile: ProfileWords
+    email_change: EmailChangeWords
+    password_reset: PasswordResetWords
+    links: LinksWords
+    users_list: UsersListWords
+    commands: CommandsWords
     invitation: InvitationWords
     home: HomeWords
     journal: JournalWords

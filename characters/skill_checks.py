@@ -23,7 +23,6 @@ aged scores everywhere except the creation-time checks.
 
 from dataclasses import dataclass
 
-from common.roles import GAME_MASTER
 from common.signed_numbers import signed
 
 from .constants import CHARACTER_ATTRIBUTE_FIELDS
@@ -67,13 +66,10 @@ def literacy_unsettled_reason() -> str:
     """Why a character whose literacy nobody has settled rolls none either (the
     #863 review): nothing yet says they can read. Names the canon's origins
     left to the Game Master's ruling, when it has any (#128)."""
+    said = refusal_words().skill_checks
     origins = game_master_origins_in_words(character_rules())
-    ruled = f" (or, at {origins}, ruled)" if origins else ""
-    return (
-        f"This character's literacy check has not been rolled{ruled}, so nothing "
-        f"says they can read; only a {GAME_MASTER} can call for a Literacy check "
-        "until it is"
-    )
+    ruled = said.literacy_ruled_at.format(origins=origins) if origins else ""
+    return said.literacy_unsettled.format(ruled=ruled)
 
 
 def literacy_refusal(character: Character) -> str | None:
@@ -360,30 +356,24 @@ def skill_check(
     rules = skill_rules().skill_check
     in_glossary = skill_name in rules.governing_attributes
     governing = governing_attribute(skill_name)
+    said = refusal_words().skill_checks
     if skill_name not in skills and not in_glossary:
-        raise CharacterChangeError(f"Unknown skill: {skill_name}")
+        raise CharacterChangeError(said.unknown_skill.format(skill=skill_name))
     if in_glossary and governing is None:
-        raise CharacterChangeError(
-            "Luck is not rolled as a check: once per session per level, after "
-            "seeing a roll, add its level to that roll"
-        )
+        raise CharacterChangeError(said.luck_is_not_a_check)
     if not is_game_master and (
         attribute is not None or stated_total is not None or difficulty is not None
     ):
-        raise CharacterChangeError(
-            f"Only a {GAME_MASTER} can set the difficulty, name the attribute or "
-            "state the dice"
-        )
+        raise CharacterChangeError(said.game_master_sets_the_check)
     if attribute is not None and attribute not in CHARACTER_ATTRIBUTE_FIELDS:
-        raise CharacterChangeError(f"Unknown attribute: {attribute}")
+        raise CharacterChangeError(said.unknown_attribute.format(attribute=attribute))
     used = attribute or governing
     if used is None:
-        raise CharacterChangeError(
-            f"No rule names the attribute {skill_name} rides on; a {GAME_MASTER} "
-            "names one for the check"
-        )
+        raise CharacterChangeError(said.no_governing_attribute.format(skill=skill_name))
     if difficulty is not None and not 0 <= difficulty <= MAX_DIFFICULTY:
-        raise CharacterChangeError(f"Difficulty must be between 0 and {MAX_DIFFICULTY}")
+        raise CharacterChangeError(
+            said.difficulty_out_of_range.format(maximum=MAX_DIFFICULTY)
+        )
     score = effective_score(character, used)
     if score is None:
         raise CharacterChangeError(attribute_not_recorded(used))
@@ -586,17 +576,18 @@ def attribute_check(
         if not is_game_master or not character.is_alive:
             raise CharacterChangeError(unconscious)
         overridden.append("unconscious")
+    said = refusal_words().skill_checks
     if attribute not in CHARACTER_ATTRIBUTE_FIELDS:
-        raise CharacterChangeError(f"Unknown attribute: {attribute}")
+        raise CharacterChangeError(said.unknown_attribute.format(attribute=attribute))
     if not is_game_master and (stated_total is not None or modifier):
-        raise CharacterChangeError(
-            f"Only a {GAME_MASTER} can set a modifier or state the dice"
-        )
+        raise CharacterChangeError(said.game_master_sets_the_modifier)
     rules = skill_rules().attribute_check
     limit = rules.game_master_modifier_limit
     if not -limit <= modifier <= limit:
         raise CharacterChangeError(
-            f"modifier must be a whole number from {signed(-limit)} to {signed(limit)}"
+            said.modifier_out_of_range.format(
+                lowest=signed(-limit), highest=signed(limit)
+            )
         )
     score = effective_score(character, attribute)
     if score is None:

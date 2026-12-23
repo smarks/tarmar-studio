@@ -57,8 +57,10 @@ get_user_model().objects.create_user(
         await loginAs(page, { username, password: PASSWORD });
         await page.goto('/tarmar/accounts/profile/');
         await expect(page.locator('#email-status')).toHaveText('Confirmed.');
+        // The link and the page it opens carry the one configured name (#246).
+        const pageName = (await page.locator('#email-change-link').textContent()).trim();
         await page.click('#email-change-link');
-        await expect(page.locator('h1')).toHaveText('Change email address');
+        await expect(page.locator('h1')).toHaveText(pageName);
 
         // A wrong password changes nothing.
         await page.fill('#id_new_email', newEmail);

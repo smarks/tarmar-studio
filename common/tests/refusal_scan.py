@@ -60,6 +60,12 @@ KEY_READERS: dict[str, int | None] = {
 #: Not ``name``: ``Spell(name="fireball")`` names a thing a player reads.
 KEY_KEYWORDS = frozenset({"update_fields", "related_name"})
 
+#: A form's refusal, ``form.add_error("new_email", words)``: its first
+#: positional argument, or its ``field`` keyword, names the field the words go
+#: beside, so only the words are read (#246).
+FORM_ERROR_CALL = "add_error"
+FORM_ERROR_FIELD_KEYWORD = "field"
+
 #: The containers whose members stand where their container stands: a
 #: member of a tuple compared against is compared against.
 MEMBER_NODES = (ast.Tuple, ast.List, ast.Set)
@@ -394,7 +400,8 @@ def literal_refusals(
     Args:
         module: The source file.
         calls: The names (a function's, or a method's attribute) of the calls
-            whose arguments are words for the player.
+            whose arguments are words for the player. For
+            :data:`FORM_ERROR_CALL` the field it names is skipped.
         structure_keywords: Keyword arguments of those calls that carry
             program structure, not words (``field="name"``), and are skipped.
 
@@ -411,12 +418,15 @@ def literal_refusals(
         name = getattr(node.func, "id", getattr(node.func, "attr", None))
         if name not in calls:
             return
+        # The field add_error names is structure, not words for the player.
+        names_a_field = name == FORM_ERROR_CALL
         arguments = [
-            *node.args,
+            *node.args[1 if names_a_field else 0 :],
             *(
                 keyword.value
                 for keyword in node.keywords
                 if keyword.arg not in structure_keywords
+                and not (names_a_field and keyword.arg == FORM_ERROR_FIELD_KEYWORD)
             ),
         ]
         found.extend(

@@ -6,15 +6,18 @@
 const { initUsersList, deleteUser } = require('../users-list.js');
 const { flush } = require('./test-helpers');
 
+/** The page's configured words for a failed delete (#246), a test's own. */
+const DELETE_FAILED = 'The delete did not go through (test words)';
+
 function mountUsers() {
     document.body.innerHTML = `
-        <table class="users-table"><tbody>
+        <div data-delete-failed="${DELETE_FAILED}"><table class="users-table"><tbody>
             <tr data-user-id="9"><td>ada</td><td>
                 <button class="delete-btn-outline" data-user-id="9" data-username="ada"
                         data-delete-url="/tarmar/accounts/users/9/delete/">Delete</button>
             </td></tr>
             <tr data-user-id="10"><td>bo</td><td></td></tr>
-        </tbody></table>
+        </tbody></table></div>
     `;
     return document.querySelector('.delete-btn-outline');
 }
@@ -67,7 +70,7 @@ describe('deleting a user', () => {
 
         await deleteUser(button, document);
 
-        expect(alert).toHaveBeenCalledWith('Failed to delete user');
+        expect(alert).toHaveBeenCalledWith(DELETE_FAILED);
     });
 
     test('initUsersList wires the table so a click on Delete deletes', async () => {

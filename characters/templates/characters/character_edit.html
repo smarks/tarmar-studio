@@ -24,8 +24,8 @@ muster, persistent at the top of the sheet. The setup's state lives on its
 server-side draft, so nothing done here can lose it.
 {% endcomment %}
 <p class="setup-return">
-    <a href="{{ next_url }}" class="button" id="setup-return-link">&larr; Back to the battle setup</a>
-    <span class="setup-return-note">The setup you left is saved and waiting.</span>
+    <a href="{{ next_url }}" class="button" id="setup-return-link">{{ character_pages_words.back_to_battle_setup }}</a>
+    <span class="setup-return-note">{{ character_pages_words.setup_saved }}</span>
 </p>
 {% endif %}
 {# The character's name is this page's heading — an h1 like every other page's title, editable in place. #}
@@ -69,14 +69,14 @@ and autosaves on change like every other control on this sheet
 badge in place).
 {% endcomment %}
 <p class="visibility-control">
-    <span id="visibility-badge" class="status-badge {% if character.is_public %}visibility-public{% else %}visibility-private{% endif %}">{% if character.is_public %}Public{% else %}Private{% endif %}</span>
+    {% include "characters/_visibility_badge.html" with badge_id="visibility-badge" %}
     {% if can_edit %}
     <label class="visibility-toggle">
         <input type="checkbox" id="visibility-toggle" data-holds-saved-value{% if character.is_public %} checked{% endif %}>
-        Public &mdash; any registered user can view this character
+        {{ character_pages_words.public_choice }}
     </label>
     {% else %}
-    <span class="visibility-note">You are viewing {{ character.user.username }}&rsquo;s character. Only the owner and {% role_name "human" "informal_plural" %} can edit it.</span>
+    {% role_name "human" "informal_plural" as dms %}<span class="visibility-note">{% filled character_pages_words.viewing_someone_elses owner=character.user.username dms=dms %}</span>
     {% endif %}
 </p>
 
@@ -465,7 +465,7 @@ runs.
                         </div>
                         <div class="workbench-preview-row">
                             <dt>Survival</dt>
-                            <dd id="workbench-survival-preview">{{ survival_dice }} + best attribute modifier (target varies by track)</dd>
+                            <dd id="workbench-survival-preview">{% filled character_pages_words.survival_target_varies dice=survival_dice %}</dd>
                         </div>
                         <div class="workbench-preview-row">
                             <dt>Aging</dt>
@@ -797,7 +797,7 @@ runs.
             <!-- Items rendered by JavaScript -->
             {% endfor %}
             {% else %}
-            <p class="no-equipment">No equipment. Add items from the catalog below.</p>
+            <p class="no-equipment">{{ character_pages_words.no_equipment }}</p>
             {% endif %}
         </div>
 
@@ -811,7 +811,7 @@ runs.
                 {% endfor %}
             </select>
             <select id="equipment-item" aria-label="Equipment item" disabled>
-                <option value="">Select item...</option>
+                <option value="">{{ character_pages_words.select_item }}</option>
             </select>
             <label class="in-pack-checkbox">
                 <input type="checkbox" id="add-in-pack">

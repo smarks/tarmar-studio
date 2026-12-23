@@ -886,7 +886,9 @@ def apply_attribute(
     """Set one attribute, held to the rules for its author."""
     beyond = check_attribute(name, value, is_game_master)
     setattr(character, name, value)
-    return f"{name} set to {value}{beyond}"
+    return refusal_words().services.set_to.format(
+        field=name, value=value, beyond=beyond
+    )
 
 
 def apply_recorded_attributes(
@@ -960,7 +962,9 @@ def apply_fatigue_roll(character: Character, value: int | None = None) -> str:
     """
     fatigue_roll = character_rules().fatigue_roll
     if value is not None:
-        refusal = fatigue_roll.refusal("The Fatigue roll", value)
+        refusal = fatigue_roll.refusal(
+            refusal_words().services.fatigue_roll_name, value
+        )
         if refusal is not None:
             raise CharacterChangeError(refusal)
         character.fatigue_roll = value
@@ -1852,11 +1856,15 @@ def apply_experience_years(
         )
     if years < 1 or years > MAX_EXPERIENCE_YEARS_PER_RUN:
         raise CharacterChangeError(
-            f"Years must be between 1 and {MAX_EXPERIENCE_YEARS_PER_RUN}"
+            refusal_words().experience.years_out_of_range.format(
+                maximum=MAX_EXPERIENCE_YEARS_PER_RUN
+            )
         )
     chosen = get_random_track() if track in ("", RANDOM_TRACK_KEY) else track
     if chosen not in track_keys():
-        raise CharacterChangeError(f"Unknown track: {track}")
+        raise CharacterChangeError(
+            refusal_words().experience.unknown_track.format(track=track)
+        )
     in_play = character_in_play(character)
     if in_play and not is_game_master:
         raise CharacterChangeError(in_play_reason())
@@ -2629,7 +2637,11 @@ def change_field(
         change.note(SECRET_HISTORY_FIELD, "", secret_note)
         return [secret_note]
     change.note(field_name, old, value)
-    notes = [f"{field_name} set to {value}{beyond}"]
+    notes = [
+        refusal_words().services.set_to.format(
+            field=field_name, value=value, beyond=beyond
+        )
+    ]
     if field_name == "location":
         # Chosen is on the record as much as rolled (location.md: "Roll
         # percentile dice or choose").
@@ -2920,14 +2932,12 @@ def apply_starting_coin_roll(
             not give (Rich, "Consult DM"), which a Game Master types instead.
     """
     if not is_game_master:
-        raise CharacterChangeError(
-            "The starting coin is rolled once with the wealth; only a "
-            f"{GAME_MASTER} can have it rolled again"
-        )
+        raise CharacterChangeError(refusal_words().services.starting_coin_rolled_once)
     if not wealth_gives_coin(character.wealth_level):
         raise CharacterChangeError(
-            f"The wealth table gives {character.wealth_level} no coin to roll "
-            f"({unknown_starting_coin()}); type the {GAME_MASTER}'s figure instead"
+            refusal_words().services.starting_coin_not_in_table.format(
+                wealth=character.wealth_level, undecided_coin=unknown_starting_coin()
+            )
         )
     coin, detail = starting_coin_for_wealth(character.wealth_level)
     character.starting_coin = coin

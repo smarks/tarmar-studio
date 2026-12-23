@@ -453,7 +453,7 @@ class UnknownStartingCoinIsConfiguredTest(SimpleTestCase):
     def test_no_code_builds_the_phrase_itself(self):
         copies = role_built_copies(
             written_wording(settings.CHARACTERS_REFUSAL_WORDS_FILE)["purse"][
-                "consult_gm"
+                "undecided_coin"
             ],
             tracked_text_files("*.py", "*.html", "*.js"),
         )

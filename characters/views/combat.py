@@ -68,8 +68,7 @@ def character_resolve_attack(request, pk):
         # the Games Master all refuse such a row (issues #571, #630).
         if not character.is_complete:
             return _json_error(
-                f"{character.name} is not complete: "
-                f"{', '.join(character.missing_parts)}.",
+                character.not_complete_refusal,
                 status=409,
             )
 

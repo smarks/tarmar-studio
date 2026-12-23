@@ -18,6 +18,7 @@ const {
 } = require('./fixtures');
 const { uniqueName } = require('./unique-name');
 const { pinDice } = require('./dice');
+const { refusal } = require('./refusals');
 const { loadedSkillRules, nextAgingChange } = require('./skill-rules');
 
 /**
@@ -311,7 +312,7 @@ test.describe('Prior-experience workbench', () => {
         // and the aging line names the age the next hit lands at.
         await page.locator('#track-select').selectOption('laborer');
         await expect(page.locator('#workbench-survival-preview')).toHaveText(
-            '3d6 + best attribute modifier ≥ 2'
+            refusal('characters', 'pages', 'survival_target', { dice: '3d6', target: 2 })
         );
         await expect(page.locator('#workbench-aging-preview')).toHaveText(
             'STR \u22121, DEX \u22121 at age 36'
@@ -406,7 +407,9 @@ test.describe('Prior-experience workbench', () => {
             const track = safestTrack(rules);
             await page.locator('#track-select').selectOption(track.key);
             await expect(page.locator('#workbench-survival-preview')).toHaveText(
-                `${rules.survival_roll.dice} + best attribute modifier ≥ ${track.survival_target}`
+                refusal('characters', 'pages', 'survival_target', {
+                    dice: rules.survival_roll.dice, target: track.survival_target,
+                })
             );
             // The next hit at a tabulated stage, its penalties in the table's order.
             const { aging } = rules;

@@ -362,13 +362,15 @@ _LINK_ADDRESS = re.compile(r"/(?![/\\])|https?://|mailto:", re.IGNORECASE)
 _CONTROL_CHARACTER = re.compile(r"[\x00-\x1f\x7f]")
 
 
-def link_markup(address: str, text: str) -> SafeString:
+def link_markup(address: str, text: str, element_id: str = "") -> SafeString:
     """A link, for a place :func:`fill_with_markup` fills.
 
     Args:
         address: What the link opens, written into ``href`` escaped: a path
             of this site, an ``http(s)`` address or a ``mailto:``.
         text: What the link says, escaped.
+        element_id: The link's ``id``, escaped, when a page's script or
+            test finds it by one; none when empty.
 
     Returns:
         The ``<a>`` element, safe to print as it is.
@@ -383,6 +385,8 @@ def link_markup(address: str, text: str) -> SafeString:
             f"link_markup links to a path of this site, an http(s) address "
             f"or a mailto:, not {address!r}"
         )
+    if element_id:
+        return format_html('<a href="{}" id="{}">{}</a>', address, element_id, text)
     return format_html('<a href="{}">{}</a>', address, text)
 
 

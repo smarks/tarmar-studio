@@ -27,7 +27,7 @@ from django.urls import reverse
 from character_export.export_utils import generate_character_json
 from characters import services
 from characters.models import Character
-from characters.refusal_words import unknown_starting_coin
+from characters.refusal_words import starting_coin_summary
 from characters.rules import character_rules
 from characters.services import (
     CharacterChangeError,
@@ -697,8 +697,8 @@ class BackgroundSummaryTest(BaseTestCase):
 
         self.assertEqual(
             character.background_summary,
-            f"origin Rural; provenance Merchant (Trader); wealth Rich, {unknown_starting_coin()} "
-            "for starting coin",
+            "origin Rural; provenance Merchant (Trader); wealth Rich, "
+            f"{starting_coin_summary(None)}",
         )
 
     def test_an_unrolled_background_says_so(self):

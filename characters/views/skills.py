@@ -22,6 +22,7 @@ from common.helpers import (
 
 from .. import services
 from ..models import Character
+from ..refusal_words import refusal_words
 from ..skills import (
     DEFAULT_RUN_YEARS,
     MAX_EXPERIENCE_YEARS_PER_RUN,
@@ -51,16 +52,17 @@ def _parse_requested_years(data):
     An absent field means the default run of one year, so the endpoint keeps
     working for a caller that only names a track.
     """
+    said = refusal_words().experience
     raw_years = data.get("years", DEFAULT_RUN_YEARS)
     if isinstance(raw_years, bool) or not isinstance(raw_years, int | str):
-        return None, _json_error("Years must be a whole number")
+        return None, _json_error(said.years_not_whole)
     try:
         years = int(raw_years)
     except (TypeError, ValueError):
-        return None, _json_error("Years must be a whole number")
+        return None, _json_error(said.years_not_whole)
     if years < 1 or years > MAX_EXPERIENCE_YEARS_PER_RUN:
         return None, _json_error(
-            f"Years must be between 1 and {MAX_EXPERIENCE_YEARS_PER_RUN}"
+            said.years_out_of_range.format(maximum=MAX_EXPERIENCE_YEARS_PER_RUN)
         )
     return years, None
 
@@ -195,7 +197,7 @@ def character_add_experience_years(request, pk):
     track = data.get("track", RANDOM_TRACK_KEY)
 
     if track not in selectable_tracks():
-        return _json_error(f"Unknown track: {track}")
+        return _json_error(refusal_words().experience.unknown_track.format(track=track))
 
     years_requested, err = _parse_requested_years(data)
     if err is not None:

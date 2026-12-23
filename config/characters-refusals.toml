@@ -19,6 +19,14 @@ a_game_masters_call = "a {game_master}'s call"
 # the sheet, in its Attack panel and on the battle board (Spencer's ruling of
 # 2026-12-15, #372). {weapon}: its name.
 mounted_only = "The {weapon} is for use mounted: on foot, only a {game_master} can put it in hand"
+# Why a character missing part of its record cannot be fought with, as the
+# model raises it and the Attack panel answers it (tarmar-studio #246).
+# {name}: the character; {missing}: the parts still missing, listed.
+not_complete = "{name} is not complete: {missing}."
+# A number asked for that is not a whole number: a defender's stops or dodge,
+# or the situational modifier, in the Attack panel; a value or the coin moved
+# on the sheet's mechanics. {field}: its name.
+invalid_number = "Invalid {field}"
 
 [services]
 # Why a player may not add prior experience to a character in play (#803):
@@ -104,6 +112,17 @@ background_already_rolled = "The background (origin, provenance and wealth) is a
 # What the history records in place of a change to a field no player may
 # read, even there (#810).
 secret_history_note = "a {game_master}'s note"
+# The starting coin, rolled with the wealth (issue #749): why a player may not
+# roll it again, and why nobody rolls it for a level whose coin the wealth
+# table leaves to the Game Master (tarmar-studio #258). {wealth}: the level;
+# {undecided_coin}: purse.undecided_coin, filled.
+starting_coin_rolled_once = "The starting coin is rolled once with the wealth; only a {game_master} can have it rolled again"
+starting_coin_not_in_table = "The wealth table gives {wealth} no coin to roll ({undecided_coin}); type the {game_master}'s figure instead"
+# A history line for a value set; {field}: its name, {value}: what it was set
+# to, {beyond}: the note a Game Master's call past the rules adds, or nothing.
+set_to = "{field} set to {value}{beyond}"
+# What the Fatigue roll is called when its value is refused.
+fatigue_roll_name = "The Fatigue roll"
 
 # The purse (issue #136): how it prints, the history lines a coin movement
 # writes, and why a purchase is refused. {coin} is an amount already printed
@@ -112,15 +131,21 @@ secret_history_note = "a {game_master}'s note"
 held = "{coin} gp"
 # A Rich character's starting coin until a Game Master records it (wealth.md):
 # the sheet, the purse, the export, the dice log and the Games Master's panel
-# all print this one phrase (issue #160). {dm} is the role's informal name
-# (config/role-names.toml).
-consult_gm = "Consult {dm}"
-# Coin held while the starting coin is still consult_gm.
+# all print this one phrase (issue #160), and the sentences below that name
+# it take it as {undecided_coin} (tarmar-studio #258). {dm} is the role's
+# informal name (config/role-names.toml).
+undecided_coin = "Consult {dm}"
+# The starting coin on one line, as a character's background and the Games
+# Master's Characters pane print it: the first with {coin}, the recorded
+# figure; the second while the coin is still undecided_coin, filled.
+starting_coin_summary = "{coin} starting coin"
+undecided_starting_coin_summary = "{undecided_coin} for starting coin"
+# Coin held while the starting coin is still undecided_coin.
 held_and_unknown = "{held} + {unknown}"
 # {held} is what the purse holds; {unknown} is starting_coin_unknown, or nothing.
 not_enough = "Not enough coin: {reason} costs {cost} gp and the purse holds {held} gp{unknown}"
-# {consult_gm} is the phrase above, filled.
-starting_coin_unknown = " (the starting coin is {consult_gm} until a {game_master} records it)"
+# {undecided_coin} is the phrase above, filled.
+starting_coin_unknown = " (the starting coin is {undecided_coin} until a {game_master} records it)"
 paid = "paid {coin} gp ({reason}); purse {purse}"
 received = "received {coin} gp ({reason}); purse {purse}"
 # How the length refusal names a coin movement's reason.
@@ -168,6 +193,31 @@ own_export_kept = "Kept, since this file is an export of your own character, who
 # Why a player's import brings in no catalog gear, in parentheses after each
 # item left out: the background arrives unrolled (the #744 review).
 unrolled_wealth_buys_nothing = "bought on the sheet once wealth is rolled"
+# Why an import file is refused (tarmar-studio #246). {index} counts an
+# equipment item or a log entry from 0; {field} is the field as the file
+# names it; {refusal} is what the add path answers the item.
+not_an_object = "Import file must be a JSON object"
+not_an_export = "File is not a Tarmar character export"
+missing_data = "Import file is missing the 'data' object"
+equipment_not_a_list = "Imported equipment must be a list of item objects"
+dead_without_cause = "Imported dead character is missing a death cause"
+equipment_item_not_an_object = "Equipment item {index} is not an object"
+equipment_item_invalid = "Equipment item {index} has an invalid {field}"
+equipment_item_control_characters = "Equipment item {index} has control characters in its {field}"
+equipment_item_refused = "Equipment item {index}: {refusal}"
+log_entry_not_an_object = "Experience log entry {index} is not an object"
+log_entry_not_text = "Experience log entry {index} has a non-string {field}"
+log_entry_not_a_number = "Experience log entry {index} has a non-numeric {field}"
+log_entry_invalid = "Experience log entry {index} has an invalid {field}"
+log_entry_invalid_skill_gained = "Experience log entry {index} has an invalid skills_gained entry"
+skills_not_a_mapping = "Imported skills must be an object mapping skill to points"
+log_not_a_list = "Imported experience log must be a list of term entries"
+skill_control_characters = "Imported skill name contains disallowed control characters"
+# {maximum}: the most points a skill holds.
+skill_points_invalid = "Imported skill '{skill}' has invalid points (must be 0-{maximum})"
+# {reason}: why the record could not be saved; {field}: the field at fault.
+failed = "Import failed: {reason}"
+failed_on_field = "Import failed: {field}: {reason}"
 
 # The lines characters.services writes to a character's history (tarmar-studio
 # #249). The Fatigue roll: {dice} is the canon's dice for it; {value} a roll
@@ -176,6 +226,87 @@ unrolled_wealth_buys_nothing = "bought on the sheet once wealth is rolled"
 [history]
 fatigue_roll_set = "Fatigue roll ({dice}) set to {value}"
 fatigue_roll_rolled = "Fatigue roll ({dice}) rolled {faces} = {total}"
+
+# The equipment endpoints' refusals (tarmar-studio #246): the add path's and
+# the update path's, which share the quantity sentences. {item}: the catalog
+# id asked for; {maximum}: the heaviest weight the list takes.
+[equipment]
+index_required = "Item index required"
+item_id_required = "Item ID required"
+custom_name_required = "Custom item name required"
+invalid_index = "Invalid index"
+invalid_item_index = "Invalid item index"
+indices_not_a_list = "indices must be a non-empty list"
+unknown_item = "Unknown item: {item}"
+quantity_at_least_one = "Quantity must be at least 1"
+quantity_too_large = "Quantity too large"
+invalid_quantity = "Invalid quantity"
+invalid_category = "Invalid category"
+invalid_weight = "Invalid weight"
+weight_out_of_range = "Weight must be 0-{maximum} lbs"
+damage_dice = "Damage must look like '1d6', '2d8+1', or '1d10-2'"
+# {maximum}: the most Stops an armour or shield may have.
+stops_out_of_range = "Stops must be 0-{maximum}"
+# {lowest}: the largest DEX penalty, with its minus sign.
+dex_penalty_out_of_range = "DEX penalty must be 0 to {lowest}"
+invalid_cost = "Invalid cost"
+negative_cost = "Cost cannot be negative"
+in_dropped_pack = "It is in the dropped pack: pick the pack up first"
+both_hands_full = "The weapon in hand takes both hands: ready a one-handed weapon first"
+
+# Prior experience's refusals, on the endpoint and in the service alike
+# (tarmar-studio #246). {maximum}: the most years one run takes; {track}: the
+# track asked for.
+[experience]
+years_not_whole = "Years must be a whole number"
+years_out_of_range = "Years must be between 1 and {maximum}"
+unknown_track = "Unknown track: {track}"
+
+# characters.views.characters' refusals (tarmar-studio #246). {field}: the
+# value asked for, by name.
+[views_characters]
+no_file = "No file uploaded"
+file_too_large = "File is too large to import"
+file_not_json = "File is not valid JSON"
+no_character_ids = "No character IDs provided"
+public_not_boolean = "is_public must be true or false"
+literate_not_boolean = "literate must be true, false or null"
+# Also what the sheet says before it sends a death with no cause.
+cause_of_death_required = "Cause of death is required"
+already_alive = "Character is already alive"
+not_whole_number = "{field} must be a whole number"
+
+# characters.views.mechanics' refusals (tarmar-studio #246). {field}: the value
+# asked for, by name; {lowest} and {highest}: the most coin one movement
+# takes and gives, each with its sign.
+[mechanics]
+value_required = "{field} is required"
+coin_game_master_only = "Only a {game_master} can give or take coin; buy gear from the catalog"
+coin_out_of_range = "Move between {lowest} and {highest} gp, not 0"
+
+# Words the character pages print and their scripts repaint (tarmar-studio
+# #246): the way back to a battle setup on the sheet and the creation page,
+# and the note beside it on each; who can see a character, as a badge (the
+# sheet, the character list, a party's roster, the journal) and as the choice
+# on both pages; the note a viewer who cannot edit the sheet reads; and the
+# sheet's equipment and experience text. {dice}: the survival save's dice;
+# {target}: the track's survival target; {owner}: the character's owner;
+# {dms}: the human role's informal plural.
+[pages]
+back_to_battle_setup = "← Back to the battle setup"
+setup_saved = "The setup you left is saved and waiting."
+setup_saved_after_link = "— it is saved and waiting."
+visibility_public = "Public"
+visibility_private = "Private"
+# The creation page's question above the Public and Private choices.
+visibility_question = "Who can see this character?"
+public_choice = "Public — any registered user can view this character"
+private_choice = "Private — only you and the {dms} can see it"
+viewing_someone_elses = "You are viewing {owner}’s character. Only the owner and {dms} can edit it."
+no_equipment = "No equipment. Add items from the catalog below."
+select_item = "Select item..."
+survival_target = "{dice} + best attribute modifier ≥ {target}"
+survival_target_varies = "{dice} + best attribute modifier (target varies by track)"
 
 # characters.help_text's configured words: every sentence of the character
 # sheet's help (tarmar-studio #230, #208, #201). The help fills the canon's
@@ -508,8 +639,25 @@ named_by = "{attribute} named by a {game_master}"
 # What an attribute check's line says of the modifier a Game Master set on the
 # target: {modifier} is the modifier, signed (+2, −1). A player sets none.
 modifier_set_by = "{modifier} modifier set by a {game_master}"
-# Why an illiterate character rolls no Literacy check (#863).
+# A check's refusals (tarmar-studio #246). {skill}: the skill asked for;
+# {attribute}: the attribute asked for; {maximum}: the hardest difficulty;
+# {lowest} and {highest}: the modifier a Game Master may set at either end,
+# each with its sign.
+unknown_skill = "Unknown skill: {skill}"
+luck_is_not_a_check = "Luck is not rolled as a check: once per session per level, after seeing a roll, add its level to that roll"
+game_master_sets_the_check = "Only a {game_master} can set the difficulty, name the attribute or state the dice"
+unknown_attribute = "Unknown attribute: {attribute}"
+no_governing_attribute = "No rule names the attribute {skill} rides on; a {game_master} names one for the check"
+difficulty_out_of_range = "Difficulty must be between 0 and {maximum}"
+game_master_sets_the_modifier = "Only a {game_master} can set a modifier or state the dice"
+modifier_out_of_range = "modifier must be a whole number from {lowest} to {highest}"
+# Why a player rolls no Literacy check for a character who cannot read, or
+# whose literacy nobody settled (issue #863). {ruled}: literacy_ruled_at, or
+# nothing when the canon leaves no origin to the Game Master; {origins}: those
+# origins, listed.
 illiterate = "This character failed the literacy check, the check to be literate at all, and cannot read; only a {game_master} can call for a Literacy check"
+literacy_unsettled = "This character's literacy check has not been rolled{ruled}, so nothing says they can read; only a {game_master} can call for a Literacy check until it is"
+literacy_ruled_at = " (or, at {origins}, ruled)"
 
 # What the character sheet says about its own records (issue #157).
 [sheet]
@@ -550,10 +698,10 @@ unknown_armour_tier = "Unknown armour tier: {tier}"
 unknown_shield = "Unknown shield"
 # {shield}: the shield the request named.
 unknown_named_shield = "Unknown shield: {shield}"
-# A defender's stops or dodge, or the situational modifier, that is not a
-# whole number, or is outside its band: {field} is the field's name (the
-# defender's go by [attack_panel]'s labels), {minimum} and {maximum} the band.
-invalid_number = "Invalid {field}"
+# A defender's stops or dodge, or the situational modifier, that is outside
+# its band ([common] invalid_number says one is not a whole number): {field}
+# is the field's name (the defender's go by [attack_panel]'s labels),
+# {minimum} and {maximum} the band.
 out_of_range = "{field} must be between {minimum} and {maximum}"
 # The situational modifier's name in those two.
 situational_modifier = "Situational modifier"

@@ -136,12 +136,13 @@ HELP_TEXT_STRUCTURE = frozenset({"_governs", "_help"})
 #: place of ``characters/models.py`` and ``characters/skill_checks.py`` still
 #: writes, by its qualified name (#261): the other record validators and
 #: properties, the model's fields and choices, the sheet's lines and the skill
-#: check's refusals and outcomes, left for the wider sweeps (tarmar-studio
-#: #162, #246, #441), none of them about a school, a spell or mana. A string
-#: shaped like a name counts as words unless it stands where a key stands
-#: (``common.tests.refusal_scan``), so a state the sheet prints ("unhurt") is
-#: counted; a few counted here are structure of other shapes (``Meta``'s
-#: ordering and index, ``user``'s model path, ``_DEMON_DIE_CHAIN``'s pattern).
+#: check's outcomes, left for the wider sweeps (tarmar-studio #162, #441; the
+#: refusals moved to configuration in #246), none of them about a school, a
+#: spell or mana. A string shaped like a name counts as words unless it stands
+#: where a key stands (``common.tests.refusal_scan``), so a state the sheet
+#: prints ("unhurt") is counted; a few counted here are structure of other
+#: shapes (``Meta``'s ordering and index, ``user``'s model path,
+#: ``_DEMON_DIE_CHAIN``'s pattern).
 #: Any word added, in a listed place or a new one, fails the scan, and so does
 #: any taken away until the record is lowered.
 MODELS_WRITE = {
@@ -160,8 +161,6 @@ MODELS_WRITE = {
         " at age ",
     ),
     "Character.background_summary": (
-        " for starting coin",
-        " starting coin",
         " (",
         "'s figure)",
         "origin ",
@@ -216,7 +215,6 @@ MODELS_WRITE = {
     "Character.maker_skill_level": ("maker skill",),
     "Character.movement_restriction_label": (" (", ")"),
     "Character.people": ("Human", "Human"),
-    "Character.pools": (" is not complete: ",),
     "Character.status": (
         "Deleted & Deceased",
         "Deleted",
@@ -270,7 +268,6 @@ MODELS_WRITE = {
         "); max is ",
         ".",
     ),
-    "validate_fatigue_roll": ("The Fatigue roll",),
     "validate_history_size": (
         "History must be a list of change entries.",
         "Too many history entries (",
@@ -327,33 +324,10 @@ SKILL_CHECKS_WRITE = {
         " (",
         ")",
     ),
-    "attribute_check": (
-        "unconscious",
-        "Unknown attribute: ",
-        "Only a ",
-        " can set a modifier or state the dice",
-        "modifier must be a whole number from ",
-        " to ",
-    ),
-    "literacy_unsettled_reason": (
-        " (or, at ",
-        ", ruled)",
-        "This character's literacy check has not been rolled",
-        ", so nothing says they can read; only a ",
-        " can call for a Literacy check until it is",
-    ),
+    "attribute_check": ("unconscious",),
     "skill_check": (
         "not known to read",
         "unconscious",
-        "Unknown skill: ",
-        "Luck is not rolled as a check: once per session per level, after seeing a roll, add its level to that roll",
-        "Only a ",
-        " can set the difficulty, name the attribute or state the dice",
-        "Unknown attribute: ",
-        "No rule names the attribute ",
-        " rides on; a ",
-        " names one for the check",
-        "Difficulty must be between 0 and ",
         "natural ",
         "success",
         "failure",

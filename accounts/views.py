@@ -96,6 +96,7 @@ from common.rate_limit import (
     current_count,
     too_many_attempts,
 )
+from common.refusal_words import refusal_words as common_refusal_words
 from common.templatetags.sign_in import SIGN_IN_CHOSEN_PARAMETER, SIGN_IN_CHOSEN_VALUE
 from common.wording import counted, fill_with_markup, link_markup
 from gm.models import GMSession
@@ -170,6 +171,26 @@ class AccountTextLimitsMixin(ContextMixin):
         return context
 
 
+class AccountWordsMixin(ContextMixin):
+    """Put ``account_words``, the account pages' configured words, in the
+    page's context (tarmar-studio #246): the words more than one page shows,
+    such as a link back to the profile, are read from it rather than typed
+    into each template."""
+
+    def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
+        """Add the account pages' words.
+
+        Args:
+            **kwargs: Passed through to the view's own context.
+
+        Returns:
+            The template context with ``account_words`` set.
+        """
+        context = super().get_context_data(**kwargs)
+        context["account_words"] = pages_words()
+        return context
+
+
 def url_carrying_destination(
     url_name: str, destination: str, *, chosen: bool = False
 ) -> str:
@@ -222,6 +243,7 @@ class ContactFieldHelpMixin(ContextMixin):
 
 class RegisterView(
     AccountTextLimitsMixin,
+    AccountWordsMixin,
     ContactFieldHelpMixin,
     django_auth_views.RedirectURLMixin,
     auth_views.RegisterView,
@@ -392,7 +414,9 @@ class LogoutView(auth_views.LogoutView):
     next_page = "/"
 
 
-class PasswordResetView(AccountTextLimitsMixin, django_auth_views.PasswordResetView):
+class PasswordResetView(
+    AccountTextLimitsMixin, AccountWordsMixin, django_auth_views.PasswordResetView
+):
     """Ask for a reset link by email address (issue #929).
 
     Django's view, with this site's templates. Whatever address is typed, the
@@ -446,12 +470,12 @@ class PasswordResetView(AccountTextLimitsMixin, django_auth_views.PasswordResetV
         """
         cache_key = f"rate_limit:password_reset:ip_{client_ip(request)}"
         if current_count(cache_key) >= self.RESET_MAX_REQUESTS:
+            said = pages_words().password_reset
             return too_many_attempts(
-                "Too many password reset requests from this network address. "
-                "The count is per network address, not per account.",
+                said.too_many,
                 counter_key=cache_key,
                 request=request,
-                headline="Too many password reset requests.",
+                headline=said.too_many_headline,
             )
         charge(cache_key, self.RESET_WINDOW_SECONDS)
         return super().post(request, *args, **kwargs)
@@ -485,14 +509,16 @@ class PasswordResetView(AccountTextLimitsMixin, django_auth_views.PasswordResetV
         return super().form_valid(form)
 
 
-class PasswordResetDoneView(django_auth_views.PasswordResetDoneView):
+class PasswordResetDoneView(AccountWordsMixin, django_auth_views.PasswordResetDoneView):
     """The page after the request, the same whatever address was typed."""
 
     template_name = "accounts/password_reset_done.html"
 
 
 class PasswordResetConfirmView(
-    AccountTextLimitsMixin, django_auth_views.PasswordResetConfirmView
+    AccountTextLimitsMixin,
+    AccountWordsMixin,
+    django_auth_views.PasswordResetConfirmView,
 ):
     """Choose the new password, from the link the email carried.
 
@@ -507,14 +533,20 @@ class PasswordResetConfirmView(
     success_url = reverse_lazy("password_reset_complete")
 
 
-class PasswordResetCompleteView(django_auth_views.PasswordResetCompleteView):
+class PasswordResetCompleteView(
+    AccountWordsMixin, django_auth_views.PasswordResetCompleteView
+):
     """The new password is set; the way on is the sign-in page."""
 
     template_name = "accounts/password_reset_complete.html"
 
 
 class EmailChangeView(
-    LoginRequiredMixin, AccountTextLimitsMixin, BreadcrumbMixin, FormView
+    LoginRequiredMixin,
+    AccountTextLimitsMixin,
+    AccountWordsMixin,
+    BreadcrumbMixin,
+    FormView,
 ):
     """Change your own email address: password first, then a link (#931).
 
@@ -580,12 +612,12 @@ class EmailChangeView(
         """
         cache_key = f"rate_limit:email_change:ip_{client_ip(request)}"
         if current_count(cache_key) >= self.CHANGE_MAX_REQUESTS:
+            said = pages_words().email_change
             return too_many_attempts(
-                "Too many email change requests from this network address. "
-                "The count is per network address, not per account.",
+                said.too_many,
                 counter_key=cache_key,
                 request=request,
-                headline="Too many email change requests.",
+                headline=said.too_many_headline,
             )
         charge(cache_key, self.CHANGE_WINDOW_SECONDS)
         return super().post(request, *args, **kwargs)
@@ -627,23 +659,18 @@ class EmailChangeView(
             notify_previous=True,
         )
         if outcome is ConfirmationOutcome.ADDRESS_LIMITED:
-            form.add_error(
-                "new_email",
-                "That address has been sent as many messages from this site "
-                "as it may be in an hour. Nothing has changed; try again later.",
-            )
+            form.add_error("new_email", pages_words().email_change.address_limited)
             return super().form_invalid(form)
         if outcome is ConfirmationOutcome.SEND_FAILED:
             form.add_error(
                 None,
-                "The confirmation message could not be sent, so nothing has "
-                "changed. Try again later, or ask the site's operator.",
+                pages_words().email_change.send_failed_ask_operator,
             )
             return super().form_invalid(form)
         return super().form_valid(form)
 
 
-class EmailConfirmView(TemplateView):
+class EmailConfirmView(AccountWordsMixin, TemplateView):
     """The page a confirmation link opens: one button makes the change (#931).
 
     Opening the link only shows what it will do; the change is a POST. Mail
@@ -742,6 +769,7 @@ def may_edit_account(viewer: User, account: User) -> bool:
 
 class ProfileView(
     AccountTextLimitsMixin,
+    AccountWordsMixin,
     ContactFieldHelpMixin,
     BreadcrumbMixin,
     auth_views.ProfileView,
@@ -783,7 +811,7 @@ class ProfileView(
         return context
 
 
-class UsersListView(BreadcrumbMixin, auth_views.UsersListView):
+class UsersListView(AccountWordsMixin, BreadcrumbMixin, auth_views.UsersListView):
     template_name = "accounts/users_list.html"
     login_url = "login"
     breadcrumb_label = "Users"
@@ -1027,20 +1055,6 @@ class AboutView(BreadcrumbMixin, ActivePageMixin, TemplateView):
 # permission ladder, so the two cannot drift apart into different answers for
 # the same request.
 
-#: Why the library may not write the address directly (``User.EMAIL_FIELD``).
-EMAIL_FIELD_REFUSAL = (
-    "The email address changes on its own page, with your password and a link "
-    "sent to the new address."
-)
-#: What the Admin's set-address path answers when the link could not go.
-EMAIL_SET_LIMITED = (
-    "That address has been sent as many messages from this site as it may be "
-    "in an hour. Nothing has changed; try again later."
-)
-EMAIL_SET_SEND_FAILED = (
-    "The confirmation message could not be sent, so nothing has changed. Try "
-    "again later."
-)
 
 # How origami_auth.views.profile_update_field reads a posted role value. It
 # exports no helper for this, so the one place that has to know what a write
@@ -1158,9 +1172,9 @@ def _admin_sets_email(
             request, target_user, address, notify_previous=False, set_by=actor
         )
     if outcome is ConfirmationOutcome.ADDRESS_LIMITED:
-        return _json_error(EMAIL_SET_LIMITED)
+        return _json_error(pages_words().email_change.address_limited)
     if outcome is ConfirmationOutcome.SEND_FAILED:
-        return _json_error(EMAIL_SET_SEND_FAILED)
+        return _json_error(pages_words().email_change.send_failed)
     # The notice is not, so the row is not held locked through a slow mail
     # server for a message nothing waits on.
     notify_previous_address(
@@ -1291,7 +1305,7 @@ def profile_update_field(
     # A list is unhashable, so ``in`` the library's set raised TypeError here
     # and again inside the library (#767); it names no field either way.
     if not isinstance(field, str):
-        return _json_error("Invalid field")
+        return _json_error(common_refusal_words().requests.invalid_field)
     if field == User.EMAIL_FIELD:
         # The library writes the address on a plain POST, which would make a
         # signed-in browser enough to take the account through password reset
@@ -1301,7 +1315,7 @@ def profile_update_field(
         # same answer for every target they may edit.
         if user_id is not None and actor.is_role_admin and user_id != actor.pk:
             return _admin_sets_email(request, user_id, data.get("value"))
-        return _json_error(EMAIL_FIELD_REFUSAL)
+        return _json_error(pages_words().email_change.field_refusal)
     if field == PREFERRED_CONTACT_FIELD:
         return _set_preferred_contact(request, user_id, target_user, data.get("value"))
     if field not in ROLE_FIELDS or not actor.is_role_admin:
@@ -1323,10 +1337,7 @@ def profile_update_field(
             target_user.username,
             target_user.pk,
         )
-        return _json_error(
-            "This is the only Admin account. Give another account the Admin "
-            "role before taking it away here."
-        )
+        return _json_error(pages_words().profile.only_admin)
 
     response = auth_views.profile_update_field(request, user_id)
     if user_id is None and old_value != new_value and response.status_code == 200:

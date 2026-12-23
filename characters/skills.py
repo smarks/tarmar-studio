@@ -725,7 +725,11 @@ def _track(track: str) -> SkillTrack:
     """
     tracks = skill_rules().tracks.tracks
     if track not in tracks:
-        raise ValueError(f"Unknown track: {track}")
+        # Imported here: the words are Django settings, and this module is
+        # imported where there are none (the command-line Games Master).
+        from .refusal_words import refusal_words
+
+        raise ValueError(refusal_words().experience.unknown_track.format(track=track))
     return tracks[track]
 
 

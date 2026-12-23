@@ -29,6 +29,7 @@ from accounts.models import PENDING_EMAIL_FIELDS, User
 from accounts.wording import AccountsPagesWording, RegisterWords, load_pages_wording
 from common.templatetags.sign_in import SIGN_IN_CHOSEN_PARAMETER, SIGN_IN_CHOSEN_VALUE
 from common.test_helpers import BaseTestCase
+from common.tests.refusal_scan import FORM_ERROR_CALL, literal_refusals
 from common.wording import fixed_wording
 
 ROOT = Path(settings.BASE_DIR)
@@ -483,3 +484,122 @@ class RegisteringCarriesNextTest(BaseTestCase):
 
         self.assertRedirects(response, MEMBERS_ONLY_PAGE)
         self.assertTrue(User.objects.filter(username="newcomer").exists())
+
+
+#: The account modules whose refusals tarmar-studio #246 moved into the
+#: configuration, and the calls in each that hand a visitor words.
+ACCOUNT_REFUSING_CALLS: dict[str, set[str]] = {
+    "accounts/views.py": {"_json_error", "too_many_attempts", FORM_ERROR_CALL},
+    "accounts/forms.py": {FORM_ERROR_CALL},
+}
+
+#: ``too_many_attempts``'s cache key names the counter it reads, not words.
+ACCOUNT_STRUCTURE_KEYWORDS = frozenset({"counter_key"})
+
+#: The management commands that refused a missing account in the one sentence,
+#: each typing it for itself before #246.
+NO_SUCH_ACCOUNT_COMMANDS = (
+    "accounts/management/commands/password_reset_link.py",
+    "accounts/management/commands/set_email_verified.py",
+)
+
+
+class AccountWordsAreConfigurationTest(SimpleTestCase):
+    """tarmar-studio #246: the account pages' refusals and the words several
+    pages share are read from the configuration, not typed into the code."""
+
+    def test_the_account_views_refuse_in_configured_words(self) -> None:
+        for module, calls in ACCOUNT_REFUSING_CALLS.items():
+            with self.subTest(module=module):
+                self.assertEqual(
+                    literal_refusals(
+                        ROOT / module,
+                        calls,
+                        structure_keywords=ACCOUNT_STRUCTURE_KEYWORDS,
+                    ),
+                    [],
+                )
+
+    def test_the_commands_read_the_missing_account_sentence(self) -> None:
+        shipped = settings.ACCOUNTS_PAGES_WORDING.commands.no_such_account
+        typed = shipped.split("{", 1)[0]
+        for module in NO_SUCH_ACCOUNT_COMMANDS:
+            with self.subTest(module=module):
+                source = (ROOT / module).read_text(encoding="utf-8")
+                self.assertIn("pages_words().commands.no_such_account", source)
+                self.assertNotIn(typed, source)
+
+
+@with_fixed_words
+class SharedAccountWordsFollowTheConfigurationTest(BaseTestCase):
+    """The email change and confirmation pages, and the profile's link to the
+    first, show the configured words (tarmar-studio #246)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.account = self.create_user("words-holder")
+        self.login_as(self.account)
+
+    def test_the_email_change_page_and_its_link_read_the_configuration(
+        self,
+    ) -> None:
+        change = self.client.get(reverse("email_change"))
+        self.assertContains(change, "<h1>email_change.title</h1>", html=True)
+        self.assertContains(change, "links.back_to_profile")
+        profile = self.client.get(reverse("profile"))
+        self.assertContains(profile, "email_change.title")
+
+    def test_a_spent_confirmation_link_offers_a_new_one_in_configured_words(
+        self,
+    ) -> None:
+        response = self.client.get(
+            reverse("email_confirm", kwargs={"uidb64": "spent", "token": "spent"})
+        )
+        self.assertContains(response, "links.ask_for_new_link")
+
+    def test_a_visitor_is_sent_to_log_in_for_a_new_link_in_configured_words(
+        self,
+    ) -> None:
+        self.client.logout()
+        response = self.client.get(
+            reverse("email_confirm", kwargs={"uidb64": "spent", "token": "spent"})
+        )
+        # One configured sentence, the link in its place (#246 review).
+        self.assertContains(
+            response,
+            "links.log_in_to_ask_for_new_link "
+            f'<a href="{reverse("login")}">links.log_in</a>',
+        )
+
+    def test_the_sign_up_and_reset_pages_link_to_login_in_configured_words(
+        self,
+    ) -> None:
+        """Every account page that links to Login names it as the
+        configuration does, each line one configured sentence with its links
+        in their places, so the words around a link can be reworded (#246
+        and its review). A fixed sentence lists its names in order: the
+        links come after its key, the first name first."""
+        self.client.logout()
+        login = reverse("login")
+        register = self.client.get(reverse("register"))
+        self.assertContains(
+            register,
+            "links.already_have_an_account "
+            f'<a href="{login}" id="login-link">links.log_in</a>',
+        )
+        complete = self.client.get(reverse("password_reset_complete"))
+        self.assertContains(complete, f'<a href="{login}">links.log_in</a>', html=True)
+        sent = self.client.get(reverse("password_reset_done"))
+        self.assertContains(
+            sent,
+            "password_reset.another_address_or_log_in "
+            f'<a href="{login}">links.back_to_log_in links.log_in</a> '
+            f'<a href="{reverse("password_reset")}">'
+            "password_reset.try_another_address</a>",
+        )
+        asking = self.client.get(reverse("password_reset"))
+        self.assertContains(
+            asking,
+            "password_reset.remembered_it "
+            f'<a href="{login}">Links.back_to_log_in links.log_in</a>',
+        )

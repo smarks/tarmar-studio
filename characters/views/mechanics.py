@@ -44,12 +44,15 @@ from ..purse import (
     format_purse,
     move_coin_for_reason,
 )
-from ..refusal_words import game_master_call_note
+from ..refusal_words import game_master_call_note, refusal_words
 from ..skill_checks import skill_check
 from ..skills import normalize_skill_name, skill_name_refusal
 from ..weapon_skill import record_weapon_skill
 from .access import answer_change, edit_right_first, may_edit
 from .characters import render_injury_thresholds, sheet_repaint
+
+#: The field a coin movement and a mana grant name their amount by.
+AMOUNT_FIELD = "amount"
 
 
 def _optional_int(data: dict, key: str) -> int | None:
@@ -60,13 +63,17 @@ def _optional_int(data: dict, key: str) -> int | None:
     try:
         return whole_number(raw)
     except ValueError:
-        raise services.CharacterChangeError(f"Invalid {key}") from None
+        raise services.CharacterChangeError(
+            refusal_words().common.invalid_number.format(field=key)
+        ) from None
 
 
 def _required_text(data: dict, key: str) -> str:
     value = str(data.get(key) or "").strip()
     if not value:
-        raise services.CharacterChangeError(f"{key} is required")
+        raise services.CharacterChangeError(
+            refusal_words().mechanics.value_required.format(field=key)
+        )
     return value
 
 
@@ -187,16 +194,20 @@ def character_move_coin(request: HttpRequest, pk: int) -> HttpResponse:
     def apply(character: Character, data: dict) -> str:
         if not is_game_master:
             raise services.CharacterChangeError(
-                f"Only a {GAME_MASTER} can give or take coin; buy gear from the catalog"
+                refusal_words().mechanics.coin_game_master_only
             )
         try:
-            amount = Decimal(str(data.get("amount", "")))
+            amount = Decimal(str(data.get(AMOUNT_FIELD, "")))
         except InvalidOperation:
-            raise services.CharacterChangeError("Invalid amount") from None
+            raise services.CharacterChangeError(
+                refusal_words().common.invalid_number.format(field=AMOUNT_FIELD)
+            ) from None
         if not amount.is_finite() or amount == 0 or abs(amount) > MAX_COIN_MOVEMENT:
             raise services.CharacterChangeError(
-                f"Move between {signed(-int(MAX_COIN_MOVEMENT))} and "
-                f"{signed(int(MAX_COIN_MOVEMENT))} gp, not 0"
+                refusal_words().mechanics.coin_out_of_range.format(
+                    lowest=signed(-int(MAX_COIN_MOVEMENT)),
+                    highest=signed(int(MAX_COIN_MOVEMENT)),
+                )
             )
         reason = str(data.get("reason") or "").strip() or GAME_MASTER
         return move_coin_for_reason(character, amount, reason=reason)
@@ -304,9 +315,11 @@ def character_grant_mana(request: HttpRequest, pk: int) -> HttpResponse:
     is_game_master = request.user.can_manage_users
 
     def apply(character: Character, data: dict) -> str:
-        amount = _optional_int(data, "amount")
+        amount = _optional_int(data, AMOUNT_FIELD)
         if amount is None:
-            raise services.CharacterChangeError("amount is required")
+            raise services.CharacterChangeError(
+                refusal_words().mechanics.value_required.format(field=AMOUNT_FIELD)
+            )
         return grant_mana(character, amount, is_game_master=is_game_master)
 
     return _change(

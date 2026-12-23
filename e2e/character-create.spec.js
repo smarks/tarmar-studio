@@ -505,7 +505,7 @@ test.describe('Creation follows the loaded canon\'s rules (#59)', () => {
         if (coin === null) {
             expect(character.starting_coin).toBeNull();
             // The configured phrase for an unset coin (#160).
-            await expect(shownCoin).toHaveText(refusal('characters', 'purse', 'consult_gm'));
+            await expect(shownCoin).toHaveText(refusal('characters', 'purse', 'undecided_coin'));
         } else if (typeof coin === 'number') {
             expect(character.starting_coin).toBe(coin);
             await expect(shownCoin).toHaveText(String(coin));
