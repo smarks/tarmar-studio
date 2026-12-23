@@ -33,7 +33,7 @@ from types import MappingProxyType
 from typing import Any
 
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Q, QuerySet
 from django.utils import timezone
 from tarmar_engine.engine import SURVIVAL_SAVE_DICE
 
@@ -3670,12 +3670,24 @@ def revive(
 SOFT_DELETE_FIELDS = ("is_deleted", "deleted_at")
 
 
+def _soft_delete_values() -> dict[str, Any]:
+    """What a soft delete writes to ``SOFT_DELETE_FIELDS``, as of now.
+
+    The one place the flag's value and the time's source are stated; the two
+    functions below write nothing else.
+    """
+    flag, moment = SOFT_DELETE_FIELDS
+    return {flag: True, moment: timezone.now()}
+
+
 def soft_delete(character: Character) -> None:
-    """Soft-delete a character: the one place its soft-delete columns are set.
+    """Soft-delete one character whose row the caller holds.
 
     The sheet's Delete and the adventure dashboard's removal of a person it
     generated (tarmar-studio #427) both end here, so "deleted" is one thing:
-    the flag and the time, together. A soft delete can be restored.
+    the flag and the time, together. A soft delete can be restored. Several
+    rows at once go through :func:`soft_delete_all`, which writes the same
+    values.
 
     The caller decides who may, and holds the character's row locked inside
     its own transaction: a deletion is a decision about the row as it now
@@ -3685,9 +3697,31 @@ def soft_delete(character: Character) -> None:
     Args:
         character: The character, its row locked by the caller.
     """
-    character.is_deleted = True
-    character.deleted_at = timezone.now()
-    character.save(update_fields=list(SOFT_DELETE_FIELDS))
+    values = _soft_delete_values()
+    for column, value in values.items():
+        setattr(character, column, value)
+    character.save(update_fields=list(values))
+
+
+def soft_delete_all(characters: QuerySet[Character]) -> int:
+    """Soft-delete every character a queryset names, in one UPDATE.
+
+    The same columns and values as :func:`soft_delete`, for the paths that
+    delete by query: the list's bulk delete, and the AI-Game Master roster
+    sending an unfinished character home. The queryset's own conditions are
+    the UPDATE's, so a condition written into it is checked as the row is
+    written; one the caller checked beforehand in Python is not.
+
+    No row is loaded, so ``Character.save`` does not run.
+
+    Args:
+        characters: The characters to delete. Whose they are, and who may,
+            is the caller's to have decided.
+
+    Returns:
+        How many rows the UPDATE wrote.
+    """
+    return characters.update(**_soft_delete_values())
 
 
 def mark_dead(

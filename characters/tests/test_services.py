@@ -1,5 +1,6 @@
 """``characters.services``: the one place a character changes (issue #571)."""
 
+from datetime import timedelta
 from unittest.mock import patch
 
 from django.core.exceptions import PermissionDenied
@@ -465,6 +466,75 @@ class SoftDeleteTest(BaseTestCase):
         self.assertEqual(stored.name, "Renamed Since")
         self.assertTrue(stored.is_deleted)
         self.assertEqual(set(services.SOFT_DELETE_FIELDS), {"is_deleted", "deleted_at"})
+
+    def test_the_queryset_form_deletes_every_row_named_in_one_update(self):
+        other = create_character(self.owner, name="Soft Delete Finch")
+        kept = create_character(self.owner, name="Soft Delete Kept")
+        before = timezone.now()
+        with self.assertNumQueries(1):
+            written = services.soft_delete_all(
+                Character.objects.filter(pk__in=[self.character.pk, other.pk])
+            )
+        self.assertEqual(written, 2)
+        for pk in (self.character.pk, other.pk):
+            stored = Character.objects.get(pk=pk)
+            self.assertTrue(stored.is_deleted)
+            assert stored.deleted_at is not None
+            self.assertGreaterEqual(stored.deleted_at, before)
+        stored_kept = Character.objects.get(pk=kept.pk)
+        self.assertFalse(stored_kept.is_deleted)
+        self.assertIsNone(stored_kept.deleted_at)
+
+    def test_both_forms_write_the_same_columns_from_the_same_clock(self):
+        """Neither form states the values itself: one function does, and a
+        row deleted by either is indistinguishable from the other's."""
+        other = create_character(self.owner, name="Soft Delete Finch")
+        moment = timezone.now() - timedelta(days=3)
+        with patch.object(services.timezone, "now", return_value=moment):
+            services.soft_delete(self.character)
+            services.soft_delete_all(Character.objects.filter(pk=other.pk))
+        one, many = (
+            Character.objects.values(*services.SOFT_DELETE_FIELDS).get(pk=pk)
+            for pk in (self.character.pk, other.pk)
+        )
+        self.assertEqual(one, many)
+        self.assertEqual(set(one), set(services.SOFT_DELETE_FIELDS))
+        self.assertEqual(one["deleted_at"], moment)
+
+    def test_the_list_s_bulk_delete_goes_through_the_queryset_form(self):
+        other = create_character(self.owner, name="Soft Delete Finch")
+        self.login_as(self.owner)
+        named: list[set[int]] = []
+        real = services.soft_delete_all
+
+        def recorded(characters):
+            named.append(set(characters.values_list("pk", flat=True)))
+            return real(characters)
+
+        with (
+            patch.object(services, "soft_delete_all", side_effect=recorded),
+            patch.object(services, "soft_delete", wraps=services.soft_delete) as one,
+        ):
+            response = self.post_json(
+                reverse("characters:bulk_delete"),
+                {"ids": [self.character.pk, other.pk]},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(named, [{self.character.pk, other.pk}])
+        one.assert_not_called()
+        self.assertEqual(response.json()["deleted"], 2)
+        for pk in (self.character.pk, other.pk):
+            stored = Character.objects.get(pk=pk)
+            self.assertTrue(stored.is_deleted)
+            self.assertIsNotNone(stored.deleted_at)
+
+    def test_a_bulk_delete_naming_no_row_does_not_reach_it(self):
+        self.login_as(self.owner)
+        with patch.object(
+            services, "soft_delete_all", wraps=services.soft_delete_all
+        ) as deleted:
+            self.post_json(reverse("characters:bulk_delete"), {"ids": ["nobody"]})
+        deleted.assert_not_called()
 
     def test_the_sheet_s_delete_goes_through_it(self):
         self.login_as(self.owner)

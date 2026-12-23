@@ -15,7 +15,6 @@ from typing import Any
 
 from django.db import transaction
 from django.db.models import F
-from django.utils import timezone
 
 from characters.constants import name_within_rule, unnamed_character
 from characters.dice import (
@@ -30,6 +29,7 @@ from characters.services import (
     apply_provenance_roll,
     apply_wealth_roll,
     follow_origin,
+    soft_delete_all,
 )
 
 from .ledger import (
@@ -234,9 +234,7 @@ def remove(session: GMSession, character: Character) -> str:
         session.characters.remove(character)
         SessionCharacter.objects.filter(session=session, character=character).delete()
         if not character.is_complete:
-            Character.objects.filter(pk=character.pk).update(
-                is_deleted=True, deleted_at=timezone.now()
-            )
+            soft_delete_all(Character.objects.filter(pk=character.pk))
     return f"removed {entry_name} from this session"
 
 

@@ -22,7 +22,6 @@ from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse
-from django.utils import timezone
 from django.views import View
 from django.views.decorators.http import require_POST
 from django.views.generic import DetailView, ListView
@@ -1463,7 +1462,7 @@ def bulk_delete_characters(request):
     )
 
     deleted_count = characters.count()
-    characters.update(is_deleted=True, deleted_at=timezone.now())
+    services.soft_delete_all(characters)
 
     for row in cross_user_characters:
         # The rows were read before update() flipped is_deleted, so this logs
