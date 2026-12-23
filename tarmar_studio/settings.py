@@ -116,6 +116,10 @@ _is_test_run = "pytest" in sys.modules or "test" in sys.argv
 if not _is_test_run and os.environ.get("DEBUG", "").lower() != "false":
     load_dotenv(DOTENV_PATH)
 
+# The suite runs under pytest only. manage.py test would skip conftest.py's
+# guards, so its runner refuses and points to pytest (issue #438).
+TEST_RUNNER = "common.pytest_only_runner.PytestOnlyRunner"
+
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/

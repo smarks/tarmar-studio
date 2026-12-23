@@ -7,13 +7,18 @@ prevent (#725).
 
 import os
 import subprocess
+import urllib.request
 from pathlib import Path
 
 import pytest
+from httpx._utils import get_environment_proxies
 
 from conftest import (
     INHERITED_VARIABLE_PREFIXES,
+    NO_PROXY_EVERYWHERE,
+    NO_PROXY_VARIABLE,
     PRESERVED_VARIABLE_NAMES,
+    PROXY_VARIABLE_NAMES,
     remove_inherited_environment_variables,
 )
 
@@ -163,3 +168,49 @@ def test_scrubbing_keeps_the_canon_directory_a_run_was_pointed_at(
 def test_only_the_canon_directory_is_exempt_from_the_scrub() -> None:
     """The exemption is one named input; widening it has to be a visible change."""
     assert PRESERVED_VARIABLE_NAMES == frozenset({"TARMAR_CANON_DIR"})
+
+
+def test_scrubbing_removes_the_proxy_variables_in_any_case(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Through a proxy a call would go around the Ollama guard's port check (#438)."""
+    proxy_names = ["HTTPS_PROXY", "http_proxy", "All_Proxy"]
+    assert {name.upper() for name in proxy_names} == PROXY_VARIABLE_NAMES
+    for name in proxy_names:
+        monkeypatch.setenv(name, "http://proxy.invalid:3128")
+    monkeypatch.setenv(NO_PROXY_VARIABLE, "localhost")
+    monkeypatch.setenv(NO_PROXY_VARIABLE.lower(), "localhost")
+
+    removed_variable_names = remove_inherited_environment_variables()
+
+    assert set(proxy_names) <= set(removed_variable_names)
+    assert not any(name in os.environ for name in proxy_names)
+    assert NO_PROXY_VARIABLE.lower() not in os.environ
+    assert os.environ[NO_PROXY_VARIABLE] == NO_PROXY_EVERYWHERE
+
+
+def test_no_proxy_variable_reaches_a_test() -> None:
+    """The session's scrub leaves no proxy for httpx or urllib to read."""
+    assert [name for name in os.environ if name.upper() in PROXY_VARIABLE_NAMES] == []
+    assert os.environ[NO_PROXY_VARIABLE] == NO_PROXY_EVERYWHERE
+
+
+def test_httpx_takes_no_proxy_even_from_a_variable_set_later(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With every host exempt, a proxy named afterwards is not used (#438).
+    httpx reads proxies with ``get_environment_proxies``."""
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.invalid:3128")
+
+    assert get_environment_proxies() == {}
+
+
+def test_the_scrubbed_environment_alone_names_a_proxy_setting() -> None:
+    """``urllib.request.getproxies``, which httpx calls, asks macOS's System
+    Settings for proxies only when the environment names none at all (#438).
+    The scrub leaves no proxy variable but sets NO_PROXY, so with nothing set
+    by the test the environment still answers, and the fallback is never
+    reached; on Linux there is no fallback, and the answer is the same."""
+    assert [name for name in os.environ if name.upper() in PROXY_VARIABLE_NAMES] == []
+
+    assert urllib.request.getproxies_environment() == {"no": NO_PROXY_EVERYWHERE}

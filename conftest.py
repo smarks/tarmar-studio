@@ -1,18 +1,16 @@
 """Project-wide pytest configuration.
 
 Two things here: the unit suite must not talk to Ollama, and it must not
-inherit the git or deploy variables of whatever process started it.
+inherit the git, deploy or proxy variables of whatever process started it.
 """
 
 import os
 from collections.abc import Iterator
 
-import httpx
 import pytest
 
+from common import ollama_guard
 from common.services import ollama_client
-
-UNREACHABLE = "Ollama is not reachable from the unit suite"
 
 REFUSAL_OUTLIVED = (
     "This test ended with a format refusal still remembered for {remembered}. "
@@ -27,11 +25,28 @@ INHERITED_VARIABLE_PREFIXES: tuple[str, ...] = ("GIT_", "TARMAR_")
 # deploy variable.
 PRESERVED_VARIABLE_NAMES: frozenset[str] = frozenset({"TARMAR_CANON_DIR"})
 
+# Proxies httpx and urllib read from the environment, in any case. Through one,
+# a call connects to the proxy, not to Ollama's port, so the suite's Ollama
+# guard (common.ollama_guard) would not see it (#438).
+PROXY_VARIABLE_NAMES: frozenset[str] = frozenset(
+    {"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"}
+)
+
+# Set to "*" for the run, so httpx uses no proxy at all, and an environment
+# that names a proxy setting stops urllib's getproxies(), which httpx asks,
+# from falling back on macOS's System Settings proxies (httpx 0.28.1,
+# httpx/_utils.py lines 33-56). Any other spelling of the name is removed.
+NO_PROXY_VARIABLE = "NO_PROXY"
+NO_PROXY_EVERYWHERE = "*"
+
 
 def remove_inherited_environment_variables() -> list[str]:
-    """Delete every inherited ``GIT_*`` and ``TARMAR_*`` name from ``os.environ``.
+    """Delete every inherited ``GIT_*``, ``TARMAR_*`` and proxy name, then
+    set :data:`NO_PROXY_VARIABLE` to :data:`NO_PROXY_EVERYWHERE`.
 
-    Names in :data:`PRESERVED_VARIABLE_NAMES` are kept.
+    Names in :data:`PRESERVED_VARIABLE_NAMES` are kept. A proxy name is one of
+    :data:`PROXY_VARIABLE_NAMES` in any case, or :data:`NO_PROXY_VARIABLE` in
+    any other case.
 
     Returns:
         The names removed, in the order ``os.environ`` listed them.
@@ -39,11 +54,16 @@ def remove_inherited_environment_variables() -> list[str]:
     removed_variable_names = [
         name
         for name in list(os.environ)
-        if name.startswith(INHERITED_VARIABLE_PREFIXES)
-        and name not in PRESERVED_VARIABLE_NAMES
+        if (
+            name.startswith(INHERITED_VARIABLE_PREFIXES)
+            and name not in PRESERVED_VARIABLE_NAMES
+        )
+        or name.upper() in PROXY_VARIABLE_NAMES
+        or (name.upper() == NO_PROXY_VARIABLE and name != NO_PROXY_VARIABLE)
     ]
     for variable_name in removed_variable_names:
         del os.environ[variable_name]
+    os.environ[NO_PROXY_VARIABLE] = NO_PROXY_EVERYWHERE
     return removed_variable_names
 
 
@@ -75,6 +95,9 @@ def without_inherited_environment_variables() -> None:
     app directory, dotenv path -- are inputs the tests set for themselves, so
     clearing an ambient one only makes a run more repeatable.
 
+    The proxy variables go, and every host is exempt from any proxy, so that no
+    call can route around the Ollama guard below by way of one (#438).
+
     Three modules used to carry a copy of this fixture each, added one at a
     time as each was bitten. Nothing is restored afterwards: the variables were
     never meant for this process, and a session fixture's teardown runs after
@@ -83,14 +106,9 @@ def without_inherited_environment_variables() -> None:
     remove_inherited_environment_variables()
 
 
-def _refuse(*args, **kwargs):
-    """Stand in for an outbound Ollama call the way an absent server would."""
-    raise httpx.ConnectError(UNREACHABLE)
-
-
 @pytest.fixture(autouse=True)
-def ollama_is_unreachable(monkeypatch):
-    """Fail every un-mocked Ollama call immediately instead of over 10 seconds.
+def ollama_is_unreachable() -> Iterator[None]:
+    """Refuse every un-mocked Ollama call, and fail the test that made one.
 
     A GM turn used to make a second, structured call through
     `ollama_client.chat` on every `/tarmar/gm/stream/` request. The GM view
@@ -103,17 +121,14 @@ def ollama_is_unreachable(monkeypatch):
     Worse than slow, it made the result depend on the machine: a developer
     with Ollama running got a live model deciding what the ledger recorded,
     where CI got a refused connection. Same test, two different code paths.
+    On the Mac Studio that live model is production's.
 
-    Patching the client's own connection opener (rather than
-    `chat`/`stream_chat` themselves) keeps every existing mock working: the
-    client's own tests patch `common.services.ollama_client.open_stream`, the
-    one place both calls open a connection (issue #935), and any test that
-    mocks a level above this never reaches it. `httpx.post` is refused too,
-    for any call that goes around it. A test that wants a live call back
-    patches `open_stream` with the real one, captured at import.
+    `common.ollama_guard` holds the guard and says what it covers.
+    `manage.py test` refuses to run, because it would skip this fixture
+    (#438).
     """
-    monkeypatch.setattr(ollama_client.httpx, "post", _refuse)
-    monkeypatch.setattr(ollama_client, "open_stream", _refuse)
+    with ollama_guard.ollama_refused():
+        yield
 
 
 @pytest.fixture(autouse=True)

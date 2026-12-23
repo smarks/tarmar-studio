@@ -115,16 +115,14 @@ function removeMailDirectory(directory = E2E_MAIL_DIRECTORY) {
 }
 
 /**
- * What a spec says when the message never arrives, naming the usual cause.
+ * What a spec says when the message never arrives.
  * @param {string} address
  * @returns {string}
  */
 function missingMailMessage(address) {
-    return `no message to ${address} in ${E2E_MAIL_DIRECTORY}. The likeliest `
-        + 'cause is a dev server Playwright reused (reuseExistingServer) that was '
-        + `started without EMAIL_BACKEND=${FILE_EMAIL_BACKEND} and EMAIL_FILE_PATH `
-        + 'set to that directory, so its mail went to its console. Stop that '
-        + 'server, or set E2E_PORT to a free port, and run again.';
+    return `no message to ${address} in ${E2E_MAIL_DIRECTORY}, where the dev `
+        + `server Playwright started (EMAIL_BACKEND=${FILE_EMAIL_BACKEND}) writes `
+        + 'its mail, so the app sent none.';
 }
 
 module.exports = {

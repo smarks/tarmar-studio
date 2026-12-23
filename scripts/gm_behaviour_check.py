@@ -51,7 +51,7 @@ Why a script and not a pytest suite: pytest never collects this file
 (``python_files = ["test_*.py", "tests.py"]``), ``scripts/`` is not in
 ``[tool.coverage.run] source``, and nothing here ever runs under pytest -- so
 it cannot join the gate by accident, cannot move the coverage threshold, and
-needs no change to ``conftest.py``'s httpx block. A marked pytest suite would
+needs no change to ``conftest.py``'s Ollama guard. A marked pytest suite would
 have to defeat that fixture, would inherit ``-n auto`` and the coverage
 addopts, and would be one ``-m`` typo away from CI.
 

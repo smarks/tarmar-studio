@@ -220,13 +220,11 @@ tarmar play      # GM session — needs the GM model pulled in Ollama (default q
 | `RULES_DIR` | `<BASE_DIR>/reference/content/public-rules` | Rules markdown the GM loads into its prompt |
 | `E2E_DICE_SEEDING` | off | Browser tests only: honour an `X-E2E-Dice-Seed` request header that pins that request's dice (issue #959); refused unless `DEBUG` is on |
 
-Playwright reuses a dev server already listening on the default port, 8000,
-and only there: with `E2E_PORT` set it starts its own servers and refuses a
-port something already holds, so one worktree's run never tests another's
-code (issue #966). A server started by hand with `./run dev` lacks
-`E2E_DICE_SEEDING` (and the fake Ollama's `OLLAMA_BASE_URL`), so it ignores
-the dice-seed header and the specs that assert an exact pinned roll fail
-loudly against it; stop it and let Playwright start its own.
+Playwright always starts its own servers and refuses a port something
+already holds, the default 8000 included, so one worktree's run never tests
+another's code (issue #966). A server started by hand with `./run dev` would
+lack `E2E_DICE_SEEDING` and the fake Ollama's `OLLAMA_BASE_URL`, and could
+reach a real Ollama (issue #438); stop it, or set `E2E_PORT` to a free port.
 
 A browser test that fails locally keeps a recording of what the browser did,
 under `test-results/`; the end of the run's output names it. Open it with
