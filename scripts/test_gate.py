@@ -25,8 +25,13 @@ import pytest
 import yaml
 
 PORTS = {"e2e_port": "8399", "default_canon_e2e_port": "8398"}
-# What gate_steps takes: the ports and the canon the first mode serves.
-STEP_CHOICES = {**PORTS, "canon_name": gate.TARMAR_CANON_NAME}
+# What gate_steps takes: the ports, the canon the first mode serves and the
+# Postgres its Postgres step runs on.
+STEP_CHOICES = {
+    **PORTS,
+    "canon_name": gate.TARMAR_CANON_NAME,
+    "postgres_url": gate.DEFAULT_GATE_POSTGRES_URL,
+}
 
 
 @pytest.fixture(autouse=True)
@@ -107,6 +112,7 @@ def test_the_steps_run_cheapest_first_then_the_suites_twice() -> None:
         "pyright",
         "makemigrations",
         "build_guides",
+        "pytest (postgres)",
         "pytest (Tarmar canon)",
         "jest (Tarmar canon)",
         "playwright (Tarmar canon)",
@@ -145,7 +151,7 @@ def test_each_pass_names_the_canon_it_serves_in_its_steps_and_its_port() -> None
 def test_a_first_mode_on_the_default_canon_is_named_for_it_too() -> None:
     # Without TARMAR_CANON_DIR both modes serve the default canon (#921), and
     # the gate says so rather than calling the first one anything else.
-    steps = gate.gate_steps(**PORTS, canon_name=gate.DEFAULT_CANON_NAME)
+    steps = gate.gate_steps(**{**STEP_CHOICES, "canon_name": gate.DEFAULT_CANON_NAME})
     assert gate.e2e_ports_header(steps) == (
         "e2e ports 8399 for the default canon, 8398 for the default canon"
     )
@@ -217,6 +223,7 @@ def test_ports_that_collide_with_each_other_or_a_fake_ollama_are_refused(
             e2e_port=first_port,
             default_canon_e2e_port=second_port,
             canon_name=gate.TARMAR_CANON_NAME,
+            postgres_url=gate.DEFAULT_GATE_POSTGRES_URL,
         )
 
 
@@ -1052,6 +1059,7 @@ def test_free_ports_are_picked_past_any_port_or_fake_ollama_port_in_use(
         e2e_port=first,
         default_canon_e2e_port=second,
         canon_name=gate.TARMAR_CANON_NAME,
+        postgres_url=gate.DEFAULT_GATE_POSTGRES_URL,
     )
 
 
@@ -1169,28 +1177,227 @@ def test_the_note_records_the_ports_the_gate_picked(
     expected = gate.choose_e2e_ports(
         checkout, e2e_port=None, default_canon_e2e_port=None
     )
-    choices_given: list[tuple[str, str, str]] = []
+    choices_given: list[tuple[str, str, str, str]] = []
 
     def steps_for(
-        *, e2e_port: str, default_canon_e2e_port: str, canon_name: str
+        *,
+        e2e_port: str,
+        default_canon_e2e_port: str,
+        canon_name: str,
+        postgres_url: str,
     ) -> list[gate.GateStep]:
-        """Stand in for gate_steps, noting the ports and canon the gate chose."""
-        choices_given.append((e2e_port, default_canon_e2e_port, canon_name))
+        """Stand in for gate_steps, noting the ports, canon and Postgres the
+        gate chose."""
+        choices_given.append(
+            (e2e_port, default_canon_e2e_port, canon_name, postgres_url)
+        )
         return [passing_step()]
 
     monkeypatch.setattr(gate, "gate_steps", steps_for)
+    monkeypatch.delenv(gate.GATE_POSTGRES_URL_ENV, raising=False)
 
     status = gate.run_gate(repository_root=checkout, push=False, deploy=False)
 
     assert status == 0
-    [(first_port, second_port, canon_name)] = choices_given
+    [(first_port, second_port, canon_name, postgres_url)] = choices_given
     assert (first_port, second_port) == expected
+    assert postgres_url == gate.DEFAULT_GATE_POSTGRES_URL
     record = note_on(checkout, gate.head_commit_sha(checkout))
     assert record is not None
     assert f"e2e-port: {expected[0]}" in record.splitlines()
     assert f"default-canon-e2e-port: {expected[1]}" in record.splitlines()
     # The first mode's steps are named for the canon the note records (#10).
     assert f"canon: {canon_name}" in record.splitlines()
+
+
+def test_the_postgres_step_runs_the_marked_tests_alone_on_the_postgres_named(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Issue #436: the tests only Postgres can run, which every other pytest
+    # run leaves out, on this machine's Postgres; serial and without coverage,
+    # so the step is those few tests and not a second run of the suite (#404).
+    socket_url = "postgres://%2Fopt%2Fhomebrew%2Fvar/postgres"
+    step = postgres_step(socket_url)
+    # --isolated: the prod group never lands in the .venv the suites run
+    # from (#436 review); --locked, as CI syncs.
+    assert step.command[:6] == [
+        "uv",
+        "run",
+        "--isolated",
+        "--locked",
+        "--group",
+        "prod",
+    ]
+    marker_at = step.command.index("-m") + 1
+    assert step.command[marker_at] == gate.POSTGRES_MARKER
+    assert {"-n0", "--no-cov"} <= set(step.command)
+    assert step.environment == {
+        "DATABASE_URL": "postgres://%2Fopt%2Fhomebrew%2Fvar/gate_8399"
+    }
+    assert step.canon_dir is None
+
+
+def postgres_step(postgres_url: str, **choices: str) -> gate.GateStep:
+    """The gate's Postgres step for a Postgres URL and any other choices."""
+    (step,) = [
+        step
+        for step in gate.gate_steps(
+            **{**STEP_CHOICES, **choices, "postgres_url": postgres_url}
+        )
+        if step.name == gate.POSTGRES_STEP_NAME
+    ]
+    return step
+
+
+def test_two_gates_at_once_name_two_databases() -> None:
+    # Gates may run at once; their browser ports differ, and so do these
+    # (#436 review: both made and dropped test_postgres).
+    first = postgres_step(gate.DEFAULT_GATE_POSTGRES_URL)
+    second = postgres_step(
+        gate.DEFAULT_GATE_POSTGRES_URL, e2e_port="8402", default_canon_e2e_port="8403"
+    )
+    assert first.environment["DATABASE_URL"] != second.environment["DATABASE_URL"]
+    assert second.environment["DATABASE_URL"].endswith(
+        f"/{gate.GATE_DATABASE_PREFIX}8402"
+    )
+
+
+def test_the_postgres_step_runs_without_libpq_s_own_choice_of_server() -> None:
+    # PGHOSTADDR sent a /tmp socket URL to TCP (#436 review).
+    step = postgres_step(gate.DEFAULT_GATE_POSTGRES_URL)
+    assert set(step.unset) == {"PGHOST", "PGHOSTADDR", "PGSERVICE", "PGSERVICEFILE"}
+    inherited = {name: "elsewhere" for name in step.unset} | {"KEPT": "yes"}
+    environment = gate.step_environment(step, inherited)
+    assert not set(step.unset) & set(environment)
+    assert environment["KEPT"] == "yes"
+    assert environment["DATABASE_URL"] == step.environment["DATABASE_URL"]
+
+
+def stand_in_pg_isready(tmp_path: Path, body: str) -> str:
+    """A pg_isready that runs ``body`` and nothing else."""
+    script = tmp_path / "pg_isready"
+    script.write_text(f"#!/bin/bash\n{body}\n", encoding="utf-8")
+    script.chmod(0o755)
+    return str(script)
+
+
+def test_a_postgres_that_answers_lets_the_gate_run(tmp_path: Path) -> None:
+    answers = stand_in_pg_isready(tmp_path, "exit 0")
+    step = postgres_step(gate.DEFAULT_GATE_POSTGRES_URL)
+    assert gate.postgres_refusal(step, pg_isready=answers) == ""
+
+
+def test_no_postgres_stops_the_gate_and_says_how_to_start_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Asked without the variables that would send it elsewhere.
+    monkeypatch.setenv("PGHOSTADDR", "203.0.113.9")
+    silent = stand_in_pg_isready(
+        tmp_path,
+        '[ -z "${PGHOSTADDR:-}" ] || exit 9\necho "$1:5432 - no response"; exit 2',
+    )
+    refusal = gate.postgres_refusal(
+        postgres_step(gate.DEFAULT_GATE_POSTGRES_URL), pg_isready=silent
+    )
+    assert "--host=/tmp:5432 - no response" in refusal
+    assert gate.START_POSTGRES_HINT in refusal
+
+
+def test_no_pg_isready_is_a_refusal_too(tmp_path: Path) -> None:
+    refusal = gate.postgres_refusal(
+        postgres_step(gate.DEFAULT_GATE_POSTGRES_URL),
+        pg_isready=str(tmp_path / "missing"),
+    )
+    assert "is not installed" in refusal
+
+
+def test_the_gate_asks_for_postgres_before_its_first_step(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    checkout, _ = make_repository_with_remote(tmp_path)
+    stand_ins = tmp_path / "bin"
+    stand_ins.mkdir()
+    stand_in_pg_isready(stand_ins, "exit 2")
+    monkeypatch.setenv("PATH", f"{stand_ins}:{os.environ['PATH']}")
+    ran: list[str] = []
+    first = gate.GateStep("first", ["bash", "-c", "true"])
+    monkeypatch.setattr(gate, "run_step", lambda step, **_: ran.append(step.name))
+    monkeypatch.setattr(
+        gate,
+        "gate_steps",
+        steps_stub(first, postgres_step(gate.DEFAULT_GATE_POSTGRES_URL)),
+    )
+
+    assert gate.run_gate(repository_root=checkout, push=False, deploy=False) == 1
+    assert ran == []
+    assert gate.START_POSTGRES_HINT in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "local_url",
+    [
+        gate.DEFAULT_GATE_POSTGRES_URL,
+        "postgres://me@localhost:5432/postgres",
+        "postgres://me@127.0.0.1/postgres",
+        "postgres://me@[::1]/postgres",
+        "postgres://me@localhost/postgres?sslmode=disable",
+    ],
+)
+def test_a_postgres_on_this_machine_is_accepted(local_url: str) -> None:
+    gate.gate_steps(**{**STEP_CHOICES, "postgres_url": local_url})
+
+
+@pytest.mark.parametrize(
+    "remote_url",
+    [
+        "postgres://app:secret@db.example.com:5432/tarmar",
+        "postgres://app@192.168.4.163/tarmar",
+        # No host leaves libpq to choose one (#436 review).
+        "postgres:///postgres",
+        # A query parameter that names a server wins over the host
+        # dj-database-url read (#436 review).
+        "postgres://%2Ftmp/postgres?host=db.example.com",
+        "postgres://%2Ftmp/postgres?hostaddr=203.0.113.9",
+        "postgres://localhost/postgres?service=production",
+        "postgres://localhost/postgres?sslmode=disable&host=db.example.com",
+        # A comma makes the host a list libpq tries in turn (#436 review).
+        "postgres://%2Ftmp%2C192.168.4.163/postgres",
+        "postgres://%2Fno%2Fsuch%2C127.0.0.1/postgres",
+        "postgres://localhost,db.example.com/postgres",
+        "postgres://%2Ftmp%20x/postgres",
+        # Not a Postgres URL at all.
+        "mysql://localhost/postgres",
+        "sqlite:///postgres",
+        # A URL urlsplit cannot read: a bracketed host list, a quoted comma
+        # after a bracketed host, and a list of ports. Each is refused, not a
+        # traceback.
+        "postgres://[::1,127.0.0.1]/postgres",
+        "postgres://[::1]%2C127.0.0.1/postgres",
+        "postgres://%2Ftmp:5432,5433/postgres",
+    ],
+)
+def test_a_postgres_on_another_machine_is_refused(remote_url: str) -> None:
+    # The step makes and drops a test database and runs every migration in it.
+    with pytest.raises(gate.GateError, match=gate.GATE_POSTGRES_URL_ENV):
+        gate.gate_steps(**{**STEP_CHOICES, "postgres_url": remote_url})
+
+
+def test_the_gate_runs_the_postgres_step_on_the_postgres_its_variable_names(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    checkout, _ = make_repository_with_remote(tmp_path)
+    named = "postgres://me@localhost:5433/postgres"
+    urls_given: list[str] = []
+
+    def steps_for(**choices: str) -> list[gate.GateStep]:
+        urls_given.append(choices["postgres_url"])
+        return [passing_step()]
+
+    monkeypatch.setattr(gate, "gate_steps", steps_for)
+    monkeypatch.setenv(gate.GATE_POSTGRES_URL_ENV, named)
+
+    assert gate.run_gate(repository_root=checkout, push=False, deploy=False) == 0
+    assert urls_given == [named]
 
 
 # Spencer, 2026-10-10: Deploy started on every push to main and refused each

@@ -8,12 +8,12 @@ may put it in hand, by the standing rule. The board's half is
 
 import threading
 import time
-import unittest
 from contextlib import redirect_stdout
 from importlib import import_module
 from io import StringIO
 from types import SimpleNamespace
 
+import pytest
 from django.conf import settings
 from django.db import connection, transaction
 from django.db.migrations.executor import MigrationExecutor
@@ -218,19 +218,19 @@ class LancesPutDownMigrationTest(TransactionTestCase):
             rows.get(pk=lancer.pk).equipment, [lance(equipped=False), rope]
         )
 
-    @unittest.skipUnless(
-        connection.vendor == "postgresql", "SQLite has no row locks to wait on"
-    )
+    @pytest.mark.postgres
     def test_it_waits_for_an_edit_not_yet_saved(self) -> None:
         """The sheet's edit holds the row's lock: the migration waits for it,
         then reads what it saved.
 
-        Neither CI nor the gate runs on Postgres, so both skip this. Run it by
-        hand against a throwaway server, with the ``prod`` extra installed::
+        SQLite has no row locks to wait on, so the everyday run leaves this
+        out, and CI and the gate run it on Postgres (#436). By hand, against a
+        throwaway server, with the ``prod`` group::
 
             DATABASE_URL=postgres://user@127.0.0.1:5499/postgres \\
-                pytest characters/tests/test_mounted_only_weapon.py -n 0 --create-db
+                uv run --group prod pytest -m postgres -n0 --no-cov
         """
+        self.assertEqual(connection.vendor, "postgresql", "run it on Postgres")
         before, lancer = self.lancer_then()
         rows = before.apps.get_model("characters", "Character").objects
         rope = {"item_id": "rope", "quantity": 1}

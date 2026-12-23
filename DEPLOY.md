@@ -321,8 +321,8 @@ gate exits 1 with the record kept, and Deploy can be started from the
 Actions tab.
 
 It runs, in order: `ruff check`, `ruff format --check`, `pyright`,
-`makemigrations --check --dry-run`, `build_guides.py --check`, `pytest -q`,
-`npx jest`, and Playwright through `scripts/update_js_coverage_threshold.py
+`makemigrations --check --dry-run`, `build_guides.py --check`, the tests
+only Postgres can run (below), `pytest -q`, `npx jest`, and Playwright through `scripts/update_js_coverage_threshold.py
 --check` on its own `E2E_PORT` (so a dev server on 8000 neither answers
 the suite's requests nor loses its own). It then runs pytest, Jest and
 Playwright a second time, with `TARMAR_CANON_DIR` set to the absolute path of
@@ -340,8 +340,8 @@ something is already listening on is refused, as is a picked one taken
 before its browser step starts, since Playwright would test that server's
 code (issue #966). That second pass
 proves the configuration of a checkout without the private canon (issue
-#920). Ruff, pyright and the migration check do not read the canon and run
-once. So does `build_guides.py --check`, in the first pass: `build/` holds only
+#920). Ruff, pyright, the migration check and the Postgres step do not read
+the canon and run once. So does `build_guides.py --check`, in the first pass: `build/` holds only
 the player-facing guides, the same under any canon, and when the first pass's
 canon is the Tarmar canon the check covers that canon's `guides/` too. The first
 pass uses the canon your own `TARMAR_CANON_DIR` names, passed through unchanged
@@ -355,6 +355,26 @@ records `canon-commit:`, the commit of the canon checkout the first pass ran
 to start, or to record, while that checkout has uncommitted changes.
 There is no flag to skip it. The first failure stops the run, and the gate
 refuses to start if `reference/default_canon` does not exist.
+
+The step `pytest (postgres)` runs the tests marked `postgres`, the ones only
+Postgres can run, which every other pytest run leaves out (`-m 'not postgres'`
+in `pyproject.toml`'s addopts; issue #436). It runs them serially and without
+coverage, with `uv run --isolated --locked --group prod`, so the prod group's
+packages go into an environment of their own and never into the checkout's
+`.venv`, which the suites run from. It runs against the Postgres on the
+machine running the gate: by default Homebrew's `postgresql@16` on the `/tmp`
+socket (`postgres://%2Ftmp/postgres`), where peer authentication needs no
+password. The database is named for the run's browser port, `gate_<port>`,
+so two gates at once never share one; pytest makes and drops
+`test_gate_<port>`, and the named database need not exist. Name another
+server in `TARMAR_GATE_POSTGRES_URL`, but only a local one: a `postgres://`
+URL naming one socket directory (no comma, which libpq reads as a list of
+hosts) or `localhost`, `127.0.0.1` or `::1` written out, with no query
+parameter but `sslmode`. The step runs without `PGHOST`, `PGHOSTADDR`, `PGSERVICE` and
+`PGSERVICEFILE`, so only that URL picks the server. Before the first step the
+gate asks `pg_isready`, and with no Postgres answering it refuses to start and
+says to run `brew services start postgresql@16`. CI runs the same tests on the
+Postgres in GitHub's Ubuntu image.
 
 `jsCoverageThreshold` in `package.json` must clear both passes. The ratchet
 prints in `--check` mode and never rewrites it, so the first pass cannot raise
@@ -374,7 +394,7 @@ canon-dir: <absolute path of the canon the first pass ran against>
 canon-commit: <the canon checkout's commit, or none>
 e2e-port: 8390
 default-canon-e2e-port: 8391
-steps: ruff, ruff format, pyright, makemigrations, build_guides, pytest (Tarmar canon), jest (Tarmar canon), playwright (Tarmar canon), pytest (default canon), jest (default canon), playwright (default canon)
+steps: ruff, ruff format, pyright, makemigrations, build_guides, pytest (postgres), pytest (Tarmar canon), jest (Tarmar canon), playwright (Tarmar canon), pytest (default canon), jest (default canon), playwright (default canon)
 ```
 
 A note means every step passed **on that exact tree**, so the gate refuses to

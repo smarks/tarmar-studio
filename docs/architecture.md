@@ -2202,7 +2202,8 @@ graph TD
         g0["refuse a dirty tree"]
         g1["ruff"] --> g2["ruff format --check"] --> g3["pyright"]
         g3 --> g4["makemigrations --check"] --> g5["build_guides --check"]
-        g5 --> g6["pytest -q"] --> g7["npx jest"] --> g8["playwright with E2E_PORT"]
+        g5 --> g5p["pytest -m postgres<br/>on the local Postgres"]
+        g5p --> g6["pytest -q"] --> g7["npx jest"] --> g8["playwright with E2E_PORT"]
         g0 --> g1
     end
     gate -->|"green, and HEAD did not move"| note["git notes --ref=refs/notes/gate<br/>gate: pass, commit, recorded, host,<br/>e2e-port, steps"]
@@ -2217,7 +2218,9 @@ graph TD
 `--cov` over all twelve local packages and `--cov-fail-under=98`. The threshold
 is fixed, not ratcheted by the hook: `scripts/update_coverage_threshold.py` is a
 hand-run tool (`./run update-cov`), and since issue #576 no hook rewrites or
-stages a threshold.
+stages a threshold. `-m 'not postgres'` leaves out the tests only Postgres can
+run; CI and the gate each run them in a step of their own, on Postgres, with
+`-m postgres` (issue #436).
 
 **Jest.** `jest.config.js` — jsdom, `static/js/**/__tests__/**/*.test.js`,
 `coverageThreshold.global` at statements 65 / branches 50 / functions 60 /

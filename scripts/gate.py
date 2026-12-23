@@ -56,6 +56,7 @@ import hashlib
 import importlib.machinery
 import importlib.util
 import os
+import re
 import select
 import socket
 import subprocess
@@ -66,6 +67,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from urllib.parse import parse_qsl, unquote, urlsplit
 
 # Run from anywhere: the repo root has to go on sys.path before this file can
 # import from it, the same bootstrap scripts/build_guides.py does. A spec that
@@ -126,6 +128,45 @@ E2E_PORT_SPAN = 200
 # The variable that tells the browser suite which port to serve the app on.
 E2E_PORT_ENV = "E2E_PORT"
 
+# The pytest marker of the tests only Postgres can run. Every other pytest run
+# leaves them out (pyproject.toml's addopts); the gate runs them in a step of
+# their own, on this machine's Postgres (issue #436).
+POSTGRES_MARKER = "postgres"
+POSTGRES_STEP_NAME = f"pytest ({POSTGRES_MARKER})"
+
+# Where that step finds Postgres. Homebrew's postgresql@16 listens on the /tmp
+# socket, where peer authentication needs no password. Another server is
+# named in this variable, but only a local one is accepted: pytest makes and
+# drops its test database there, and runs every migration in it. Local means
+# a socket directory or one of LOCAL_POSTGRES_HOSTS, written out: an empty
+# host leaves libpq to choose, and so does a query parameter (``host=``,
+# ``hostaddr=``, ``service=``), which dj-database-url hands on as an option
+# that wins over the host. Only POSTGRES_URL_QUERY_ALLOWED may be given.
+GATE_POSTGRES_URL_ENV = "TARMAR_GATE_POSTGRES_URL"
+DEFAULT_GATE_POSTGRES_URL = "postgres://%2Ftmp/postgres"
+LOCAL_POSTGRES_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+POSTGRES_URL_QUERY_ALLOWED = frozenset({"sslmode"})
+# One socket directory, nothing after it: libpq reads a comma in the host as
+# a list and tries each, so ``/tmp,192.168.4.163`` reached the second over TCP
+# (#436 review).
+POSTGRES_SOCKET_DIRECTORY = re.compile(r"/[^,\s]*")
+# The schemes dj-database-url reads as Postgres.
+POSTGRES_URL_SCHEMES = frozenset({"postgres", "postgresql", "pgsql"})
+
+# The variables by which libpq picks a server other than the URL's; the
+# Postgres step runs without them, so only the URL the gate checked decides
+# (#436 review: PGHOSTADDR sent a /tmp socket URL to TCP).
+POSTGRES_SERVER_VARIABLES = ("PGHOST", "PGHOSTADDR", "PGSERVICE", "PGSERVICEFILE")
+
+# The database the step's URL names, one per run: two gates at once take two
+# browser ports, so a name made from the first keeps their test databases
+# apart. pytest makes ``test_<name>`` and drops it; the named one need not
+# exist.
+GATE_DATABASE_PREFIX = "gate_"
+
+# How to start the Postgres the gate expects, for a run that finds none.
+START_POSTGRES_HINT = "brew services start postgresql@16"
+
 # ``canon-commit:`` for a canon that is not a git checkout of its own.
 CANON_COMMIT_NONE = "none"
 
@@ -179,6 +220,8 @@ class GateStep:
     # words it, or None for a step that does not read the canon. The step's
     # name and the opening line's port header are both made from it (#10).
     canon_label: str | None = None
+    # Variables the step runs without, whatever the base environment holds.
+    unset: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if E2E_PORT_ENV in self.environment and self.canon_label is None:
@@ -309,7 +352,11 @@ def choose_e2e_ports(
 
 
 def gate_steps(
-    *, e2e_port: str, default_canon_e2e_port: str, canon_name: str
+    *,
+    e2e_port: str,
+    default_canon_e2e_port: str,
+    canon_name: str,
+    postgres_url: str,
 ) -> list[GateStep]:
     """Every check a deploy depends on, in the order the gate runs them.
 
@@ -323,13 +370,20 @@ def gate_steps(
         default_canon_e2e_port: Port for the default-canon Playwright run.
         canon_name: The canon the first mode serves, as
             ``reference.paths.resolve_canon`` names it.
+        postgres_url: The Postgres the tests only it can run are run on; the
+            database it names is replaced by this run's own.
 
     Returns:
         The steps, in running order.
 
     Raises:
-        GateError: The two ports, or their fake Ollama ports, would collide.
+        GateError: The two ports, or their fake Ollama ports, would collide,
+            or ``postgres_url`` names a server on another machine.
     """
+    refuse_a_remote_postgres(postgres_url)
+    run_postgres_url = urlsplit(postgres_url)._replace(
+        path=f"/{GATE_DATABASE_PREFIX}{e2e_port}"
+    )
     claimed_ports = [
         int(port) + offset
         for port in (e2e_port, default_canon_e2e_port)
@@ -365,6 +419,30 @@ def gate_steps(
             "build_guides",
             ["uv", "run", "python", "scripts/build_guides.py", "--check"],
         ),
+        # Once: the tests only Postgres can run read no canon. Serial and
+        # without coverage, so the step is the few tests it selects and not a
+        # second run of the suite (#404). --isolated runs them in an
+        # environment of their own, so the prod group's packages never land
+        # in the checkout's .venv, which the suites run from (#436 review).
+        GateStep(
+            POSTGRES_STEP_NAME,
+            [
+                "uv",
+                "run",
+                "--isolated",
+                "--locked",
+                "--group",
+                "prod",
+                "pytest",
+                "-q",
+                "-n0",
+                "--no-cov",
+                "-m",
+                POSTGRES_MARKER,
+            ],
+            {"DATABASE_URL": run_postgres_url.geturl()},
+            unset=POSTGRES_SERVER_VARIABLES,
+        ),
     ]
     return [
         *steps_that_run_once,
@@ -379,6 +457,92 @@ def gate_steps(
             canon_label=CANON_LABELS[DEFAULT_CANON_NAME],
         ),
     ]
+
+
+def refuse_a_remote_postgres(postgres_url: str) -> None:
+    """Refuse a Postgres on another machine for the gate's Postgres step.
+
+    Args:
+        postgres_url: The ``DATABASE_URL`` the step would run with.
+
+    Raises:
+        GateError: It names no Postgres, its host is neither one socket
+            directory nor this machine written out, or a query parameter could
+            choose another server, or it cannot be read as one host and one
+            port (a bracketed host list, or a list of ports).
+    """
+    try:
+        parts = urlsplit(postgres_url)
+        # Read only to refuse what urlsplit cannot parse, a port list among it.
+        _port = parts.port
+    except ValueError as unreadable:
+        raise GateError(
+            f"{GATE_POSTGRES_URL_ENV} cannot be read as one Postgres on one port "
+            f"({unreadable}); the gate makes and drops a test database, so it "
+            "must name exactly one"
+        ) from unreadable
+    if parts.scheme not in POSTGRES_URL_SCHEMES:
+        raise GateError(
+            f"{GATE_POSTGRES_URL_ENV} is a {parts.scheme or 'schemeless'} URL; "
+            f"only {', '.join(sorted(POSTGRES_URL_SCHEMES))} name a Postgres"
+        )
+    host = unquote(parts.hostname or "")
+    if (
+        not POSTGRES_SOCKET_DIRECTORY.fullmatch(host)
+        and host not in LOCAL_POSTGRES_HOSTS
+    ):
+        raise GateError(
+            f"{GATE_POSTGRES_URL_ENV} names a Postgres on {host or 'no host'}; "
+            "the gate makes and drops a test database, so only a socket "
+            "directory or this machine by name will do"
+        )
+    unexpected = sorted(
+        {name for name, _value in parse_qsl(parts.query, keep_blank_values=True)}
+        - POSTGRES_URL_QUERY_ALLOWED
+    )
+    if unexpected:
+        raise GateError(
+            f"{GATE_POSTGRES_URL_ENV} gives {', '.join(unexpected)}, which could "
+            f"choose another server; only {', '.join(sorted(POSTGRES_URL_QUERY_ALLOWED))} "
+            "may be given"
+        )
+
+
+def postgres_refusal(step: GateStep, pg_isready: str = "pg_isready") -> str:
+    """Why the Postgres step cannot run, or ``""`` when Postgres answers.
+
+    Asked before the first step, so a run with no Postgres stops at once and
+    says how to start it, rather than after the suites with psycopg's error.
+
+    Args:
+        step: The Postgres step, whose ``DATABASE_URL`` names the server.
+        pg_isready: The command that asks.
+
+    Returns:
+        The reason, or ``""``.
+    """
+    parts = urlsplit(step.environment["DATABASE_URL"])
+    host = unquote(parts.hostname or "")
+    question = [pg_isready, f"--host={host}", "--timeout=5"]
+    if parts.port is not None:
+        question.append(f"--port={parts.port}")
+    environment = {
+        name: value
+        for name, value in os.environ.items()
+        if name not in POSTGRES_SERVER_VARIABLES
+    }
+    try:
+        answered = subprocess.run(
+            question, env=environment, capture_output=True, text=True, check=False
+        )
+    except FileNotFoundError:
+        return f"{pg_isready} is not installed, so no Postgres can be asked"
+    if answered.returncode == 0:
+        return ""
+    return (
+        f"no Postgres answers at {host} ({answered.stdout.strip()}); start it "
+        f"with `{START_POSTGRES_HINT}`"
+    )
 
 
 def suite_steps(
@@ -982,7 +1146,7 @@ def run_step(
     with subprocess.Popen(
         step.command,
         cwd=repository_root,
-        env={**environment, **UNBUFFERED_PYTHON, **step.environment},
+        env=step_environment(step, environment),
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
     ) as process:
@@ -1002,6 +1166,23 @@ def run_step(
         seconds=time.monotonic() - started,
         output_tail=tuple(output.tail),
     )
+
+
+def step_environment(step: GateStep, environment: dict[str, str]) -> dict[str, str]:
+    """The environment a step runs in.
+
+    Args:
+        step: The step.
+        environment: The base environment.
+
+    Returns:
+        The base with the step's own entries winning and its ``unset`` names
+        removed.
+    """
+    merged = {**environment, **UNBUFFERED_PYTHON, **step.environment}
+    for name in step.unset:
+        merged.pop(name, None)
+    return merged
 
 
 def failure_report(result: StepResult, commit_sha: str) -> list[str]:
@@ -1095,6 +1276,8 @@ def run_gate(
             e2e_port=e2e_port,
             default_canon_e2e_port=default_canon_e2e_port,
             canon_name=canon_name,
+            postgres_url=first_mode_environment.get(GATE_POSTGRES_URL_ENV)
+            or DEFAULT_GATE_POSTGRES_URL,
         )
     except GateError as failure:
         announce(f"refusing to run: {failure}")
@@ -1103,6 +1286,12 @@ def run_gate(
     if busy_refusal:
         announce(f"refusing to run: {busy_refusal}")
         return 1
+    for step in steps:
+        if step.name == POSTGRES_STEP_NAME:
+            refusal = postgres_refusal(step)
+            if refusal:
+                announce(f"refusing to run: {refusal}")
+                return 1
     missing_canons = sorted(
         {
             step.canon_dir

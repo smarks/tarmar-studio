@@ -95,6 +95,9 @@ ignore = ["E501"]
 [tool.pytest.ini_options]
 DJANGO_SETTINGS_MODULE = "tarmar_studio.settings"
 python_files = ["test_*.py", "tests.py"]
+markers = [
+    "postgres: only Postgres can run it; CI and the gate run these on Postgres (issue #436)",
+]
 # -n auto spreads the tests over the machine's cores.
 # --dist loadgroup keeps the default load balancing but honours
 # @pytest.mark.xdist_group for any tests that must share one worker. (The
@@ -102,7 +105,14 @@ python_files = ["test_*.py", "tests.py"]
 # rather than the CI workflow means a local `./run test` and the pre-commit
 # hook get the same behaviour and the same number — one source of truth.
 # Override with `-n0` for a serial run when debugging.
-addopts = "-n auto --dist loadgroup --cov=accounts --cov=characters --cov=reference --cov=common --cov=tarmar_studio --cov=character_export --cov=gm --cov=battle --cov=bestiary --cov=encounters --cov=ruins --cov=parties --cov-report=term-missing --cov-fail-under=98"
+# -m "not postgres" leaves out the tests only Postgres can run: the everyday
+# run is on SQLite, and a test that skips there would never run anywhere that
+# blocks a merge (issue #436). CI and the gate run them in a step of their own,
+# on Postgres, with `-m postgres`, which overrides this one.
+# A `-m` typed on the command line replaces this default rather than adding to
+# it, so a run that selects by some other marker selects the postgres tests
+# that carry it too.
+addopts = "-m 'not postgres' -n auto --dist loadgroup --cov=accounts --cov=characters --cov=reference --cov=common --cov=tarmar_studio --cov=character_export --cov=gm --cov=battle --cov=bestiary --cov=encounters --cov=ruins --cov=parties --cov-report=term-missing --cov-fail-under=98"
 
 [tool.coverage.run]
 # Same apps as addopts' --cov flags, and a test holds the two together
