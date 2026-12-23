@@ -87,6 +87,38 @@ def heading_id(heading_text: str) -> str:
     return slugify(heading_text, HEADING_ID_SEPARATOR)
 
 
+def _heading_id_renderer() -> markdown.Markdown:
+    """A markdown renderer with tables and the reference pages' heading ids."""
+    return markdown.Markdown(
+        extensions=[TABLES_EXTENSION, HEADING_ID_EXTENSION],
+        extension_configs=HEADING_ID_EXTENSION_CONFIG,
+    )
+
+
+def heading_ids_in_order(markdown_text: str) -> list[str]:
+    """The id :func:`render_reference_markdown` gives each heading, in order.
+
+    Numbered ids for repeated headings included, which :func:`heading_id`
+    cannot know. For placing an anchor at a heading a link names, outside the
+    page (the generated guides, issue #314).
+
+    Args:
+        markdown_text: A page's markdown.
+
+    Returns:
+        One id per heading, top to bottom.
+    """
+    renderer = _heading_id_renderer()
+    renderer.convert(markdown_text)
+    ids: list[str] = []
+    pending = list(getattr(renderer, "toc_tokens"))
+    while pending:
+        token = pending.pop(0)
+        ids.append(token["id"])
+        pending[:0] = token["children"]
+    return ids
+
+
 def markdown_with_heading_ids(markdown_text: str) -> str:
     """Render markdown to HTML with heading ids, before any sanitizing.
 
@@ -94,11 +126,7 @@ def markdown_with_heading_ids(markdown_text: str) -> str:
     anchors of a canon document no page serves (tarmar-canon#9); its output
     keeps whatever raw HTML the markdown holds, so it is never served.
     """
-    return markdown.markdown(
-        markdown_text,
-        extensions=[TABLES_EXTENSION, HEADING_ID_EXTENSION],
-        extension_configs=HEADING_ID_EXTENSION_CONFIG,
-    )
+    return _heading_id_renderer().convert(markdown_text)
 
 
 def render_reference_markdown(markdown_text: str) -> str:

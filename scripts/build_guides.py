@@ -33,8 +33,10 @@ from __future__ import annotations
 
 import re
 import sys
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urljoin, urlsplit
 
 # Run from anywhere: the repo root has to go on sys.path before this file can
 # import from it, so REPO_ROOT is derived here rather than read from
@@ -58,6 +60,7 @@ from reference.paths import (  # noqa: E402
     TARMAR_CANON_NAME,
     page_markdown_file,
 )
+from reference.rendering import heading_ids_in_order  # noqa: E402
 
 # The player-facing guides, committed in this repository.
 BUILD_DIR = REPO_ROOT / "build"
@@ -80,6 +83,12 @@ GENERATED_HEADER_COSMOLOGY = (
 
 IMAGE_PATTERN = re.compile(r"!\[([^\]]*)\]\([^)]*\)")
 SITE_LINK_PATTERN = re.compile(r"\[([^\]]+)\]\(/[^)]*\)")
+# A link written relative to the page it is on (`[text](../turn-sequence)`,
+# `[text](attack-rolls#the-attribute-ladder)`, `[text](#a-section)`): not an
+# image, and not a link to another site or to the site's root.
+PAGE_RELATIVE_LINK_PATTERN = re.compile(
+    r"(?<!!)\[([^\]]+)\]\((?![a-zA-Z][a-zA-Z0-9+.-]*:|/)([^)\s]+)\)"
+)
 DRAFT_NOTE_PATTERN = re.compile(r"^\*Draft\b.*\*\s*$")
 HEADING_PATTERN = re.compile(r"^(#{1,6})(\s)")
 
@@ -234,10 +243,201 @@ def anchor_for(path: str) -> str:
     return "page-" + path.replace("/", "-")
 
 
-def render_page_section(page: Page, body: str) -> str:
-    """Demote, clean, and anchor a single page for inclusion in a guide."""
-    rendered = clean_links(demote_headings(body)).strip()
-    return f'<a id="{anchor_for(page.path)}"></a>\n\n{rendered}\n'
+def section_anchor_for(path: str, section: str) -> str:
+    """The anchor a guide writes at one section of a page, by its heading id."""
+    return f"{anchor_for(path)}--{section}"
+
+
+def anchor_line(anchor: str) -> str:
+    """The line a guide writes to make ``anchor`` a place a link can open."""
+    return f'<a id="{anchor}"></a>'
+
+
+@dataclass(frozen=True)
+class PageLink:
+    """Where a page-relative link goes: a page path and a heading id, if any."""
+
+    path: str
+    section: str
+
+
+def page_relative_target(page_path: str, href: str) -> PageLink:
+    """Resolve ``href`` as a browser does on the page's served URL.
+
+    A rules page is served as a directory (``<reference>/<path>/``), so from
+    ``combat/action-options``, ``../turn-sequence`` is ``combat/turn-sequence``
+    and ``attack-rolls`` is ``combat/action-options/attack-rolls``.
+
+    Args:
+        page_path: The slug path of the page the link is on.
+        href: The link as written.
+
+    Returns:
+        The page it opens and the section it names, empty for none.
+    """
+    resolved = urlsplit(urljoin(f"/{page_path}/", href))
+    return PageLink(path=resolved.path.strip("/"), section=resolved.fragment)
+
+
+def page_relative_links(page_path: str, markdown: str) -> list[PageLink]:
+    """Every page-relative link on a page, resolved."""
+    return [
+        page_relative_target(page_path, match.group(2))
+        for match in PAGE_RELATIVE_LINK_PATTERN.finditer(markdown)
+    ]
+
+
+def sections_linked(
+    bodies: Mapping[str, str], members: Iterable[str]
+) -> dict[str, set[str]]:
+    """The sections of a guide's pages that its links name, by page.
+
+    Args:
+        bodies: Each page's markdown, by slug path.
+        members: The slug paths of the pages in the guide.
+
+    Returns:
+        The heading ids each page needs an anchor at.
+    """
+    in_guide = set(members)
+    linked: dict[str, set[str]] = {}
+    for page_path, body in bodies.items():
+        for link in page_relative_links(page_path, body):
+            if link.section and link.path in in_guide:
+                linked.setdefault(link.path, set()).add(link.section)
+    return linked
+
+
+def rewrite_page_links(markdown: str, page_path: str, members: Iterable[str]) -> str:
+    """Point a page's page-relative links into the guide (issue #314).
+
+    Copied as written, they led nowhere: a guide is one file, not a page
+    served at a path. A link to a page in the guide opens that page's
+    section of it, at the heading it names (:func:`mark_sections` writes the
+    anchor); one to a page the guide leaves out keeps its text alone, as a
+    site link does in :func:`clean_links`.
+
+    Args:
+        markdown: The page's markdown.
+        page_path: The page's slug path.
+        members: The slug paths of the pages in the guide.
+
+    Returns:
+        The markdown with each page-relative link rewritten.
+    """
+    in_guide = set(members)
+
+    def rewrite(match: re.Match[str]) -> str:
+        text = match.group(1)
+        link = page_relative_target(page_path, match.group(2))
+        if link.path not in in_guide:
+            return text
+        anchor = (
+            section_anchor_for(link.path, link.section)
+            if link.section
+            else anchor_for(link.path)
+        )
+        return f"[{text}](#{anchor})"
+
+    return PAGE_RELATIVE_LINK_PATTERN.sub(rewrite, markdown)
+
+
+def mark_sections(markdown: str, page_path: str, sections: Iterable[str]) -> str:
+    """Write an anchor above each heading of a page that a link names.
+
+    The heading is found by the id the reference page gives it, so a link
+    that opens a section on the site opens the same one in the guide.
+
+    Args:
+        markdown: The page's markdown.
+        page_path: The page's slug path.
+        sections: Heading ids some link in the guide names.
+
+    Returns:
+        The markdown with the anchors written.
+
+    Raises:
+        ValueError: A section names no heading of the page, or the page's
+            headings are not its ``# `` lines one for one (a setext heading,
+            or ``#text`` with no space, which the renderer reads and
+            :data:`HEADING_PATTERN` does not). The messages give counts and
+            line numbers only: a page may be the canon's.
+    """
+    wanted = set(sections)
+    if not wanted:
+        return markdown
+    heading_ids = heading_ids_in_order(markdown)
+    missing = wanted - set(heading_ids)
+    if missing:
+        raise ValueError(
+            f"{len(missing)} linked section(s) name no heading of the page"
+        )
+    lines = markdown.splitlines()
+    # Every # line, fenced or not: the reference pages' renderer has no
+    # fenced-code extension, so a # line between fences is a heading there
+    # and takes an id like any other.
+    heading_lines = [
+        number for number, line in enumerate(lines) if HEADING_PATTERN.match(line)
+    ]
+    # The # lines alone, read by the same renderer, give the page's ids in
+    # the page's order only if they are its headings one for one: a heading
+    # the pattern misses, or a # line the renderer does not read as one,
+    # shifts the ids after it, and the two lists part there.
+    read_alone = heading_ids_in_order(
+        "\n\n".join(lines[number] for number in heading_lines)
+    )
+    if read_alone != heading_ids:
+        parted = next(
+            index
+            for index, (alone, whole) in enumerate(
+                zip([*read_alone, None], [*heading_ids, None], strict=False)
+            )
+            if alone != whole
+        )
+        where = (
+            f"line {heading_lines[parted] + 1}"
+            if parted < len(heading_lines)
+            else "after the last # line"
+        )
+        raise ValueError(
+            f"{len(heading_ids)} headings, {len(heading_lines)} # lines, parting "
+            f"at heading {parted + 1} ({where}): cannot place the section anchors"
+        )
+    anchors_at = {
+        number: section_anchor_for(page_path, heading)
+        for number, heading in zip(heading_lines, heading_ids, strict=True)
+        if heading in wanted
+    }
+    marked: list[str] = []
+    for number, line in enumerate(lines):
+        if number in anchors_at:
+            marked.extend(["", anchor_line(anchors_at[number]), ""])
+        marked.append(line)
+    return "\n".join(marked)
+
+
+def render_page_section(
+    page: Page,
+    body: str,
+    members: Iterable[str],
+    linked_sections: Iterable[str],
+) -> str:
+    """Demote, clean, and anchor a single page for inclusion in a guide.
+
+    Args:
+        page: The page.
+        body: Its markdown.
+        members: The slug paths of the pages in the guide, which its
+            page-relative links may open.
+        linked_sections: The page's heading ids that links in the guide name.
+
+    Returns:
+        The page's section of the guide.
+    """
+    pointed = rewrite_page_links(body, page.path, members)
+    marked = mark_sections(pointed, page.path, linked_sections)
+    rendered = clean_links(demote_headings(marked)).strip()
+    return f"{anchor_line(anchor_for(page.path))}\n\n{rendered}\n"
 
 
 def build_nav_guide(
@@ -257,16 +457,30 @@ def build_nav_guide(
                 f"repository, but the nav puts canon pages in it: {canon_pages}"
             )
     result = BuildResult(spec=spec)
-    sections: list[str] = []
-    toc: list[str] = []
+    bodies: dict[str, str] = {}
     for page in selected:
         source, _content_root = page_markdown_file(page.path)
         if not source.exists():
             raise FileNotFoundError(
                 f"nav references {page.path!r} but {source} is missing"
             )
-        body = source.read_text(encoding="utf-8")
-        sections.append(render_page_section(page, body))
+        bodies[page.path] = source.read_text(encoding="utf-8")
+    linked = sections_linked(bodies, bodies)
+    sections: list[str] = []
+    toc: list[str] = []
+    for position, page in enumerate(selected, start=1):
+        try:
+            sections.append(
+                render_page_section(
+                    page, bodies[page.path], bodies, linked.get(page.path, ())
+                )
+            )
+        except ValueError as refusal:
+            # Where the build stopped, without the page's path or text: the
+            # guide may be the canon's.
+            raise ValueError(
+                f"{spec.output_name}, page {position} of {len(selected)}: {refusal}"
+            ) from refusal
         toc.append(f"- [{page.title}](#{anchor_for(page.path)})")
         result.page_titles.append(page.title)
 
