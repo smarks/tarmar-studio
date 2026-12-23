@@ -173,7 +173,7 @@ function fighterCard(ref, name) {
  */
 function combatPanel(pairings = []) {
     return `${refusal()}
-        <div data-expedition-combat data-picked-words="{name} attacks: choose a target">
+        <div data-expedition-combat data-picked-words="{name} attacks: choose a target" data-let-go-words="{name} is let go">
             <svg data-expedition-arrows aria-hidden="true"></svg>
             <ul>${fighterCard('member-7', 'Kael')}${fighterCard('member-8', 'Mira')}</ul>
             <ul>${fighterCard('figure-21', 'Wolf')}${fighterCard('figure-22', 'Wolf (2)')}
@@ -1224,6 +1224,40 @@ describe('the combat panel', () => {
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
         expect(pressed()).toEqual([]);
         expect(global.fetch).not.toHaveBeenCalled();
+    });
+
+    test('letting go is said in the live status, in the page\'s own words, by Escape and by a second press', async () => {
+        loadPage(undefined, { combat: combatPanel() });
+
+        await click('figure-22');
+        await flush();
+        expect(statusText()).toBe('Wolf (2) attacks: choose a target');
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        await flush();
+        expect(statusText()).toBe('Wolf (2) is let go');
+
+        await click('member-7');
+        await flush();
+        expect(statusText()).toBe('Kael attacks: choose a target');
+        await click('member-7');
+        await flush();
+        expect(statusText()).toBe('Kael is let go');
+
+        // With nobody chosen, Escape says nothing new.
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        await flush();
+        expect(statusText()).toBe('Kael is let go');
+    });
+
+    test('a target chosen is not said to be let go: the server\'s answer is what is said', async () => {
+        loadPage(undefined, { combat: combatPanel() });
+        global.fetch.mockReturnValue(paired([['member-7', 'figure-21']]));
+
+        await click('member-7');
+        await click('figure-21');
+        await flush();
+
+        expect(statusText()).not.toContain('let go');
     });
 
     test('anyone may be set against anyone: a monster against a member', async () => {

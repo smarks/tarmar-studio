@@ -59,6 +59,7 @@ TAKEN = "taken"
 LETTER = "letter"
 #: How a stance's form says a press takes it; anything else lets it go.
 TAKES = "1"
+LETS_GO = "0"
 
 
 @game_master_endpoint
@@ -107,13 +108,22 @@ def stance(request: HttpRequest, pk: int) -> HttpResponseBase:
     data, error = _parse_json_body(request)
     if error:
         return error
-    event = combat.set_stance(
-        pk,
-        request.user,
-        data.get(FIGHTER),
-        data.get(STANCE),
-        data.get(TAKEN) == TAKES,
+    # The form sends one of two words; a caller may send true or false.
+    # Anything else is passed on as it came, for the service to refuse: read
+    # as "not taken", it would let a stance go.
+    given = data.get(TAKEN)
+    taken = (
+        {TAKES: True, LETS_GO: False}.get(given, given)
+        if isinstance(given, str)
+        else given
     )
+    event = combat.set_stance(
+        pk, request.user, data.get(FIGHTER), data.get(STANCE), taken
+    )
+    if event is None:
+        return said_answer(
+            request, pk, words().combat_panel.stance_unchanged, ARRANGED_PANELS
+        )
     return panels_answer(request, pk, event, HAPPENED_PANELS)
 
 
@@ -153,6 +163,10 @@ def end_combat(request: HttpRequest, pk: int) -> HttpResponseBase:
     """End the fight at the table: each fight's history line, and the table
     cleared."""
     event = combat.end_combat(pk, request.user)
+    if event is None:
+        return said_answer(
+            request, pk, words().combat_panel.no_combat_to_end, ARRANGED_PANELS
+        )
     return panels_answer(request, pk, event, ACTION_PANELS)
 
 

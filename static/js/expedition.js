@@ -513,7 +513,7 @@ if (typeof module !== 'undefined' && module.exports) {
       // With no drawer open, Escape lets go of an attacker chosen and not
       // yet set against anyone.
       const page = dashboard();
-      if (event.key === 'Escape' && picked !== null && page) release(page);
+      if (event.key === 'Escape' && picked !== null && page) letGo(page);
       return;
     }
     if (event.key === 'Escape') {
@@ -642,6 +642,21 @@ if (typeof module !== 'undefined' && module.exports) {
   }
 
   /**
+   * Let go of the attacker chosen because the Game Master said to (Escape,
+   * or a second press on the same fighter), and say so in the live status:
+   * the button's pressed state alone tells nobody who cannot see it.
+   * @param {HTMLElement} page - The dashboard.
+   */
+  function letGo(page) {
+    const button = Array.from(page.querySelectorAll(PICK))
+      .find((candidate) => candidate.dataset.expeditionPick === picked);
+    release(page);
+    const combat = button ? button.closest(COMBAT) : null;
+    if (!button || !combat) return;
+    say(page, filledWords(combat.dataset.letGoWords || '', { name: button.dataset.fighterName }));
+  }
+
+  /**
    * Set one fighter against another: fill the panel's hidden form and send
    * it as any action is sent.
    * @param {string} attacker - The attacker's reference.
@@ -674,7 +689,7 @@ if (typeof module !== 'undefined' && module.exports) {
       return Promise.resolve(false);
     }
     if (picked === ref) {
-      release(page);
+      letGo(page);
       return Promise.resolve(false);
     }
     const attacker = picked;

@@ -83,6 +83,7 @@ class ClosingTest(FightTestCase):
         self.assertEqual(self.fight_lines(), [])
 
         event = combat.end_combat(self.expedition.pk, self.game_master)
+        assert event is not None
 
         (line,) = self.fight_lines()
         # From the pools the fight found to the pools it left, in the
@@ -105,13 +106,32 @@ class ClosingTest(FightTestCase):
     def test_nobody_unhurt_gets_a_line_and_ending_twice_writes_no_second(self):
         self.act(A_MISS)
         event = combat.end_combat(self.expedition.pk, self.game_master)
+        assert event is not None
         self.assertEqual(event.payload[PAYLOAD_CLOSED], [])
         self.assertEqual(self.fight_lines(), [])
         combat.pair(self.expedition.pk, self.game_master, self.wolf_ref, self.kael_ref)
         self.act(A_BLOW, Pairing.objects.get())
         combat.end_combat(self.expedition.pk, self.game_master)
-        combat.end_combat(self.expedition.pk, self.game_master)
+        ended_once = self.kinds()
+        # With nobody at the table and no turn counted there is no fight to
+        # end: nothing is changed and nothing is logged.
+        self.assertIsNone(combat.end_combat(self.expedition.pk, self.game_master))
+        self.assertEqual(self.kinds(), ended_once)
         self.assertEqual(len(self.fight_lines()), 1)
+
+    def test_a_turn_counted_with_nobody_seated_is_still_a_fight_to_end(self):
+        combat.next_turn(self.expedition.pk, self.game_master)
+        Seat.objects.all().delete()
+        event = combat.end_combat(self.expedition.pk, self.game_master)
+        assert event is not None
+        self.assertEqual(event.message, words().log.combat_ended.format(turn=1))
+        self.expedition.refresh_from_db()
+        self.assertEqual(self.expedition.turn, 0)
+
+    def test_someone_seated_with_no_turn_counted_is_a_fight_to_end(self):
+        self.assertTrue(Seat.objects.exists())
+        self.assertIsNotNone(combat.end_combat(self.expedition.pk, self.game_master))
+        self.assertFalse(Seat.objects.exists())
 
     def test_a_fight_after_a_close_is_a_new_one_from_the_pools_it_finds(self):
         self.act(A_BLOW)
@@ -138,6 +158,24 @@ class ClosingTest(FightTestCase):
         self.act(A_BLOW)
         services.delete_expedition(self.expedition.pk, self.game_master)
         self.assertEqual(len(self.fight_lines()), 2)
+
+    def test_a_fight_closed_with_its_seat_kept_is_closed_once(self):
+        """Ending the expedition keeps the table as it was left, seats and
+        all: the pools the fight found are forgotten at the close, so a
+        second close writes no second line and the next hurt opens a new
+        fight from the pools it finds."""
+        self.act(A_BLOW)
+        services.end_expedition(self.expedition.pk, self.game_master)
+        self.assertIsNone(Seat.objects.get(member=self.kael).started_pools)
+        services.reopen_expedition(self.expedition.pk, self.game_master)
+        ended_again = services.end_expedition(self.expedition.pk, self.game_master)
+        self.assertEqual(ended_again.payload[PAYLOAD_CLOSED], [])
+        self.assertEqual(len(self.fight_lines()), 1)
+        services.reopen_expedition(self.expedition.pk, self.game_master)
+        found = self.kael_s_pools()
+        self.act(A_BLOW)
+        started = Seat.objects.get(member=self.kael).started_pools
+        self.assertEqual((started["fatigue"], started["body"]), found)
 
     def test_a_member_removed_takes_their_line_and_their_seat_with_them(self):
         self.act(A_BLOW)

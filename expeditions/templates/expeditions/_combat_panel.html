@@ -40,7 +40,7 @@ combat_words, party_words and words.
 {% else %}
 <p class="party-none" id="expedition-combat-ended">{{ combat_words.ended }}</p>
 {% endif %}
-<div class="expedition-combat-sides" data-expedition-combat data-picked-words="{{ combat_words.picked }}">
+<div class="expedition-combat-sides" data-expedition-combat data-picked-words="{{ combat_words.picked }}" data-let-go-words="{{ combat_words.let_go }}">
     {# Drawn by expedition.js from the pairings listed below; nothing a reader needs is only here. #}
     <svg class="expedition-arrows" data-expedition-arrows aria-hidden="true" focusable="false"></svg>
     <div class="expedition-combat-side" data-combat-side="party">

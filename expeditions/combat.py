@@ -39,7 +39,6 @@ from typing import Any
 
 import tarmar_rules
 from django.db.models import Q
-from tarmar_engine import combat_math, policy
 from tarmar_engine.actions import YIELD_SUFFIX
 from tarmar_engine.state import CombatantState
 
@@ -94,20 +93,37 @@ FIGURE_REF = "figure"
 ATTACKER_ID = 1
 TARGET_ID = 2
 
-#: The engine's names for the ways a figure attacks with the weapon in hand
-#: (``tarmar_engine.actions``): a blow from where it stands, engaged or not,
-#: and a shot.
-BLOWS: frozenset[str] = frozenset({"ATTACK", "CHARGE ATTACK"})
-SHOTS: frozenset[str] = frozenset({"MISSILE ATTACK", "ONE LAST SHOT"})
+#: The engine's names for the options that strike the paired target
+#: (``tarmar_engine.actions``), each list in the order the row prefers them.
+#: A blow: the weapon in hand from where the figure stands; the same after a
+#: charge, which is also what the engine calls a blow from the side or the
+#: rear; then a strike in close, bare-handed or with a dagger, which is all
+#: the engine offers a figure with empty hands or a bow; then that strike
+#: after a charge. The row prices whichever the engine offers, under the
+#: engine's own name for it.
+ATTACK = "ATTACK"
+MISSILE_ATTACK = "MISSILE ATTACK"
+BLOWS: tuple[str, ...] = (
+    ATTACK,
+    "CHARGE ATTACK",
+    "HTH ATTACK",
+    "CHARGE ATTACK (HTH)",
+)
+SHOTS: tuple[str, ...] = (MISSILE_ATTACK, "ONE LAST SHOT")
+#: The attacks a row names by the weapon alone: the plain blow and the plain
+#: shot. Any other is named as the engine names it.
+NAMED_BY_WEAPON: frozenset[str] = frozenset({ATTACK, MISSILE_ATTACK})
+#: The strikes made in close, with bare hands or a dagger whatever is in the
+#: hand, so the row names no weapon for them.
+IN_CLOSE: frozenset[str] = frozenset({"HTH ATTACK", "CHARGE ATTACK (HTH)"})
 #: The options a later slice resolves on the dashboard: the attacks above,
 #: the two stances, standing up, and the weapon handling a figure needs once
 #: a fumble has taken its weapon. Everything else the engine lists is played
 #: at the table: moves, charges into hand to hand, grapples, casts.
 ON_THE_DASHBOARD: frozenset[str] = frozenset(
     {
-        "ATTACK",
-        "MISSILE ATTACK",
-        "ONE LAST SHOT",
+        ATTACK,
+        *SHOTS,
         "DEFEND",
         "DODGE",
         "STAND UP",
@@ -172,20 +188,24 @@ def _fighter(
     raise nobody
 
 
-def _seat_for(expedition: Expedition, ref: object) -> Seat:
-    """The seat of the fighter a reference names, made if they have none.
+def _seat_made_for(expedition: Expedition, ref: object) -> tuple[Seat, bool]:
+    """The seat of the fighter a reference names, made if they have none,
+    and whether it was made now.
 
     Raises:
         ExpeditionRefusal: The reference names nobody at this table.
     """
     member, figure = _fighter(expedition, ref)
     if figure is not None:
-        seat, _made = Seat.objects.get_or_create(
+        return Seat.objects.get_or_create(
             figure=figure, defaults={"expedition": expedition}
         )
-    else:
-        seat, _made = Seat.objects.get_or_create(expedition=expedition, member=member)
-    return seat
+    return Seat.objects.get_or_create(expedition=expedition, member=member)
+
+
+def _seat_for(expedition: Expedition, ref: object) -> Seat:
+    """The seat of the fighter a reference names (:func:`_seat_made_for`)."""
+    return _seat_made_for(expedition, ref)[0]
 
 
 def members_at_the_table(expedition: Expedition) -> list[Any]:
@@ -374,35 +394,42 @@ def _stance_words(stance: str, taken: bool) -> str:
 
 
 def set_stance(
-    expedition_id: int, actor: Any, fighter: object, stance: object, taken: bool
-) -> ExpeditionEvent:
+    expedition_id: int, actor: Any, fighter: object, stance: object, taken: object
+) -> ExpeditionEvent | None:
     """Have a figure take a stance or let it go: Defend, Dodge, or down.
 
     Defend and Dodge are each a figure's action for its turn, so taking one
     lets go of the other; the engine clears both when the next turn begins.
     Down stays until the figure stands.
 
+    Asked for what already is (letting go of a stance not held, taking one
+    held), nothing is changed and nothing is logged, as the day count and a
+    rename do: the log never says a figure stood up who was never down.
+
     Args:
         expedition_id: The expedition's primary key.
         actor: The account making the change.
         fighter: The figure's reference (:func:`seat_ref`).
         stance: One of :data:`STANCES`.
-        taken: True to take it, False to let it go.
+        taken: True to take it, False to let it go; nothing else.
 
     Returns:
-        The log line.
+        The log line, or ``None`` when nothing changed.
 
     Raises:
         ExpeditionRefusal: The reference names nobody at this table, the
-            stance is not one, or the figure is dead or unconscious and
-            takes none.
+            stance is not one, ``taken`` is neither true nor false, or the
+            figure is dead or unconscious and takes none.
     """
     with locked(expedition_id, actor) as expedition:
         clear_departed(expedition, actor)
-        seat = _seat_for(expedition, fighter)
+        seat, seat_made = _seat_made_for(expedition, fighter)
         refusals = words().refusals
         if stance not in STANCES:
             raise ExpeditionRefusal(refusals.unknown_stance)
+        if not isinstance(taken, bool):
+            # Read loosely, anything that is not "taken" would let a stance go.
+            raise ExpeditionRefusal(refusals.stance_taken_unknown)
         name = seat_name(seat)
         try:
             figure = seated(seat, ATTACKER_ID)
@@ -415,9 +442,13 @@ def set_stance(
             figure.dodging = False
         if taken and stance == DODGING:
             figure.defending = False
-        seat.table_state = kept_after(
-            figure, seated(seat, ATTACKER_ID, with_table_state=False)
-        )
+        kept = kept_after(figure, seated(seat, ATTACKER_ID, with_table_state=False))
+        if kept == seat.table_state:
+            if seat_made:
+                # Nothing changed, so not even a seat is left behind.
+                seat.delete()
+            return None
+        seat.table_state = kept
         seat.save(update_fields=["table_state"])
         return record_event(
             expedition,
@@ -467,7 +498,7 @@ def next_turn(expedition_id: int, actor: Any) -> ExpeditionEvent:
         )
 
 
-def end_combat(expedition_id: int, actor: Any) -> ExpeditionEvent:
+def end_combat(expedition_id: int, actor: Any) -> ExpeditionEvent | None:
     """End the fight at the table.
 
     Every character this table's blows have hurt gets the fight's one line
@@ -479,13 +510,19 @@ def end_combat(expedition_id: int, actor: Any) -> ExpeditionEvent:
     A history line cannot be taken back, so this is not undone, and no
     action before it that touched one of those characters is.
 
+    With nothing at the table to end (nobody seated, no turn counted),
+    nothing is changed and nothing is logged.
+
     Returns:
-        The log line, naming the turn the fight ended in.
+        The log line, naming the turn the fight ended in, or ``None`` when
+        there was no fight to end.
     """
     with locked(expedition_id, actor) as expedition:
         clear_departed(expedition, actor)
-        closed = close_fights(expedition, actor, open_fights(expedition))
         turn = expedition.turn
+        if not turn and not expedition.seats.exists():
+            return None
+        closed = close_fights(expedition, actor, open_fights(expedition))
         expedition.seats.all().delete()
         expedition.turn = 0
         expedition.save(update_fields=["turn", "updated_at"])
@@ -625,11 +662,12 @@ class Exchange:
             their size; ``""`` otherwise.
         options: The engine's menu for the attacker against this target.
         can_resolve: Whether the row offers Resolve: there is a blow to
-            price, and the attacker is a monster or a person, whose dice
-            the server rolls.
-        table_note: Who rolls a priced attack that has no Resolve, in
-            words: a party member's player, at the table; and a shot or a
-            throw, at the table too for now. Else ``""``.
+            price from where the figures stand, and the attacker is a
+            monster or a person, whose dice the server rolls.
+        table_note: Why a priced attack has no Resolve, in words: a party
+            member's player rolls theirs; a shot or a throw is rolled at the
+            table for now; a charge from a range is moved there first. Else
+            ``""``.
     """
 
     pairing: Pairing
@@ -665,6 +703,18 @@ def _needs(target_number: int, bonus: int) -> tuple[int, str]:
     return face, sentence.format(
         face=face, target_number=target_number, bonus=f"{bonus:+d}"
     )
+
+
+def _named(option: str, weapon: str) -> str:
+    """How a row names the attack it prices: by the weapon alone for the
+    plain blow and the plain shot, and by the engine's own name for any
+    other, with the weapon when it is the weapon in hand that strikes."""
+    if option in NAMED_BY_WEAPON:
+        return weapon
+    said = words().combat_panel
+    if option in IN_CLOSE:
+        return said.attack_named.format(option=option)
+    return said.attack_named_with.format(option=option, weapon=weapon)
 
 
 def _damage(expression: str, stops: int) -> str:
@@ -703,17 +753,21 @@ def menu_for(laid: Table, attacker: CombatantState) -> list[Any]:
 
 
 def paired_attack(pairing: Pairing, menu: list[Any]) -> Any | None:
-    """The menu's attack at the paired target: a shot where a range is
-    stated, else a blow; ``None`` when the engine offers none."""
-    wanted = SHOTS if pairing.range_hexes is not None else BLOWS
-    return next(
-        (
-            option
-            for option in menu
-            if option.name in wanted and option.target_id == TARGET_ID
-        ),
-        None,
-    )
+    """The menu's attack at the paired target.
+
+    With a range stated, a shot if the engine offers one, else whatever blow
+    it offers from there (a charge). With none, a blow, else the last shot
+    the engine gives an archer caught hand to hand. Each in the order
+    :data:`SHOTS` and :data:`BLOWS` give. ``None`` only when the engine
+    offers no attack at the target at all.
+    """
+    wanted = (*BLOWS, *SHOTS) if pairing.range_hexes is None else (*SHOTS, *BLOWS)
+    at_the_target = {
+        option.name: option
+        for option in reversed(menu)
+        if option.target_id == TARGET_ID
+    }
+    return next((at_the_target[name] for name in wanted if name in at_the_target), None)
 
 
 def may_act(option: Any) -> bool:
@@ -775,25 +829,26 @@ def read_exchange(pairing: Pairing) -> Exchange:
         # none to price; what becomes of the fallen is the Game Master's.
         return unread(said.target_is_down.format(name=target_name))
 
-    shot = pairing.range_hexes is not None
+    from_range = pairing.range_hexes is not None
     laid = lay_pairing(pairing, attacker, target)
     menu = menu_for(laid, attacker)
     attack = paired_attack(pairing, menu)
     line = why_not = ""
     target_number = bonus = face = None
     forecast = getattr(attack, "forecast", None)
+    is_shot = getattr(attack, "name", "") in SHOTS
     if attack is None or forecast is None:
-        why_not = (said.no_shot if shot else said.no_blow).format(**names)
+        why_not = (said.no_shot if from_range else said.no_blow).format(**names)
     else:
-        numbers = combat_math.attack_numbers(
-            attacker, target, ranged=shot, extra_situational=pairing.modifier
-        )
-        injury, off_balance = policy.action_roll_penalties(attacker)
-        target_number = numbers.target_number
-        bonus = numbers.bonus - injury - off_balance
+        # The engine's own numbers for the option it offers, whatever the
+        # option is: its Target Number, and its whole bonus (wounds, a
+        # fumble's penalty, a strike in close, the arc, the range) with the
+        # Game Master's modifier added, as the resolving adds it.
+        target_number = forecast.target_number
+        bonus = forecast.bonus + pairing.modifier
         face, needs = _needs(target_number, bonus)
         line = said.line.format(
-            weapon=attacker.weapon.name,
+            weapon=_named(attack.name, attacker.weapon.name),
             needs=needs,
             damage=_damage(forecast.damage_expression, forecast.armour_stops),
         )
@@ -801,8 +856,10 @@ def read_exchange(pairing: Pairing) -> Exchange:
     table_note = ""
     if line and not rolled_here:
         table_note = said.member_note.format(name=attacker_name)
-    elif line and shot:
+    elif line and is_shot:
         table_note = said.shot_note
+    elif line and from_range:
+        table_note = said.charge_note
     options = tuple(
         OptionReading(
             letter=option.letter,
@@ -810,7 +867,11 @@ def read_exchange(pairing: Pairing) -> Exchange:
             # not know the Game Master's modifier; the row's own line does.
             line=line if option is attack else option.plain,
             cost=option.cost,
-            on_dashboard=option.name in ON_THE_DASHBOARD,
+            # The paired blow is resolved here whatever the engine calls it
+            # (a blow from the rear is its CHARGE ATTACK), unless it starts
+            # from a range, where the charge is moved at the table.
+            on_dashboard=option.name in ON_THE_DASHBOARD
+            or (option is attack and not from_range),
             can_act=rolled_here and option is not attack and may_act(option),
         )
         for option in menu
@@ -823,7 +884,7 @@ def read_exchange(pairing: Pairing) -> Exchange:
         why_not=why_not,
         arc_note="" if laid.arc_placed else said.arc_not_placed,
         options=options,
-        can_resolve=rolled_here and bool(line) and not shot,
+        can_resolve=rolled_here and bool(line) and not (is_shot or from_range),
         table_note=table_note,
     )
 

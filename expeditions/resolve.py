@@ -310,9 +310,10 @@ def _option_for(pairing: Pairing, menu: list[Any], letter: str | None) -> Any:
             paired attack.
 
     Raises:
-        ExpeditionRefusal: The menu holds no blow at the target (a shot is
-            rolled at the table for now), or no option of that letter that
-            the dashboard resolves.
+        ExpeditionRefusal: The menu holds no attack at the target; the
+            attack is a shot, rolled at the table for now, or a charge from
+            a range, moved there first; or the menu holds no option of that
+            letter that the dashboard resolves.
     """
     refusals = words().refusals
     names = {
@@ -320,9 +321,15 @@ def _option_for(pairing: Pairing, menu: list[Any], letter: str | None) -> Any:
         "target": seat_name(pairing.target),
     }
     attack = paired_attack(pairing, menu)
+    not_from_here = ""
     if attack is not None and attack.name in SHOTS:
+        not_from_here = refusals.shot_at_the_table
+    elif attack is not None and pairing.range_hexes is not None:
+        # A blow from a range is a charge, whose move is made at the table.
+        not_from_here = refusals.charge_at_the_table
+    if not_from_here:
         if letter is None:
-            raise ExpeditionRefusal(refusals.shot_at_the_table)
+            raise ExpeditionRefusal(not_from_here)
         attack = None
     if letter is None:
         if attack is None:

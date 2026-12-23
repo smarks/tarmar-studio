@@ -177,6 +177,10 @@ class ThePanelTest(CombatPanelTestCase):
 
     def test_a_row_with_no_number_says_why_and_carries_none(self):
         pairing = self.kael_at_the_wolf(range_hexes=6)
+        # Down, Kael has no attack by any name.
+        Seat.objects.filter(member=self.kael).update(table_state={PRONE: True})
+        pairing = self.fresh(pairing)
+        self.assertTrue(read_exchange(pairing).why_not)
         row = self.row(pairing, self.panel())
         self.assertNotIn("expedition-exchange-line", row)
         self.assertIn(escape(read_exchange(pairing).why_not), row)
@@ -195,6 +199,19 @@ class ThePanelTest(CombatPanelTestCase):
         for gone in ("<form", "data-expedition-pick", 'type="submit"'):
             with self.subTest(gone=gone):
                 self.assertNotIn(gone, panel)
+
+    def test_an_ended_expedition_offers_no_resolve_on_a_monster_s_row(self):
+        pairing = self.pairing(self.seat(figure=self.wolf), self.seat(member=self.kael))
+        live = self.panel()
+        self.assertIn(self.url("resolve", pairing.pk), live)
+        self.assertIn(self.url("resolve_all"), live)
+        self.assertIn(self.url("end_combat"), live)
+        services.end_expedition(self.expedition.pk, self.game_master)
+        ended = self.panel()
+        self.assertIn(escape(read_exchange(pairing).line), ended)
+        for gone in ("<form", "/resolve/", "/resolve-all/", "/combat/end/"):
+            with self.subTest(gone=gone):
+                self.assertNotIn(gone, ended)
 
     def test_no_box_of_the_panel_is_refilled_by_the_browser(self):
         self.kael_at_the_wolf()
@@ -405,12 +422,44 @@ class StanceAndTurnEndpointsTest(CombatPanelTestCase):
         self.post_json(self.url("stance"), form_fields(form))
         self.assertEqual(Seat.objects.get(figure=self.wolf).table_state, {})
 
-    def test_anything_but_the_form_s_own_yes_lets_a_stance_go(self):
-        for taken in ("0", "", None, 1, True, "yes"):
-            self.stance(PRONE)
-            with self.subTest(taken=taken):
-                self.assertEqual(self.stance(PRONE, taken).status_code, 200)
+    def test_taken_is_the_form_s_yes_or_no_or_a_plain_true_or_false(self):
+        for takes, lets_go in (("1", "0"), (True, False)):
+            with self.subTest(takes=takes):
+                self.assertEqual(self.stance(PRONE, takes).status_code, 200)
+                self.assertEqual(
+                    Seat.objects.get(figure=self.wolf).table_state, {PRONE: True}
+                )
+                self.assertEqual(self.stance(PRONE, lets_go).status_code, 200)
                 self.assertEqual(Seat.objects.get(figure=self.wolf).table_state, {})
+
+    def test_anything_else_is_refused_and_lets_no_stance_go(self):
+        """Once read as "not taken": a missing field stood a figure up."""
+        self.stance(PRONE)
+        lines_before = self.expedition.events.count()
+        for body in (
+            {"fighter": self.wolf_ref, "stance": PRONE},
+            *(
+                {"fighter": self.wolf_ref, "stance": PRONE, "taken": taken}
+                for taken in ("", None, 1, 0, "yes", "true", ["1"], {"1": 1})
+            ),
+        ):
+            with self.subTest(body=body):
+                response = self.post_json(self.url("stance"), body)
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(
+                    response.json()["error"], words().refusals.stance_taken_unknown
+                )
+        self.assertEqual(Seat.objects.get(figure=self.wolf).table_state, {PRONE: True})
+        self.assertEqual(self.expedition.events.count(), lines_before)
+
+    def test_a_stance_asked_for_that_already_holds_is_said_so_and_logs_nothing(self):
+        lines_before = self.expedition.events.count()
+        response = self.stance(PRONE, "0")
+        self.assertEqual(response.status_code, 200)
+        answer = response.json()
+        self.assertEqual(answer["said"], words().combat_panel.stance_unchanged)
+        self.assertEqual(tuple(answer["panels"]), ARRANGED_PANELS)
+        self.assertEqual(self.expedition.events.count(), lines_before)
 
     def test_a_stance_refused_is_said_in_words(self):
         refusals = words().refusals
@@ -626,6 +675,16 @@ class ResolvingEndpointsTest(CombatPanelTestCase):
         Pairing.objects.filter(pk=self.at_kael.pk).delete()
         none = self.post_json(self.url("resolve_all"), {}).json()
         self.assertEqual(none["said"], said.resolved_none)
+
+    def test_ending_combat_with_no_fight_at_the_table_changes_and_logs_nothing(self):
+        Seat.objects.all().delete()
+        lines_before = self.expedition.events.count()
+        response = self.post_json(self.url("end_combat"), {})
+        self.assertEqual(response.status_code, 200)
+        answer = response.json()
+        self.assertEqual(answer["said"], words().combat_panel.no_combat_to_end)
+        self.assertEqual(tuple(answer["panels"]), ARRANGED_PANELS)
+        self.assertEqual(self.expedition.events.count(), lines_before)
 
     def test_ending_combat_answers_with_the_table_cleared(self):
         response = self.post_json(self.url("end_combat"), {})

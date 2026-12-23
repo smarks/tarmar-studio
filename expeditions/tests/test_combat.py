@@ -6,10 +6,12 @@ board's own seat functions and menu, and the dashboard's is held to it.
 """
 
 import time
+from collections.abc import Collection
 from unittest import mock
 
 import tarmar_rules
 from tarmar_engine import combat_math, hexes, policy
+from tarmar_engine.actions import YIELD_SUFFIX
 
 from battle.adaptation import snapshot_beast
 from battle.persistence import TARMAR_PROFILE
@@ -18,10 +20,12 @@ from battle.turn_menu import player_menu
 from bestiary.generation import catalog_queryset
 from characters.magic import battle_loadout
 from characters.models import Character
+from common.rolling import pinned_dice
 from common.test_helpers import create_character
 from expeditions import combat, encounters, seating, services, table
 from expeditions.combat import (
     ATTACKER_ID,
+    STANCES,
     TARGET_ID,
     combat_table,
     figure_ref,
@@ -54,6 +58,12 @@ from expeditions.wording import words
 from .helpers import ExpeditionTestCase, with_fixed_wording
 
 A_SWORD = [{"item_id": "broadsword", "quantity": 1}]
+#: The engine's two names for a blow with the weapon in hand: from where the
+#: figure stands, and after a charge (which is also its name for a blow from
+#: the side or the rear).
+WEAPON_BLOWS = ("ATTACK", "CHARGE ATTACK")
+#: The pinned dice a test's generated people are rolled with.
+A_PERSON_SEED = 427
 
 
 class TableTestCase(ExpeditionTestCase):
@@ -80,9 +90,19 @@ class TableTestCase(ExpeditionTestCase):
         return seat
 
     def a_person(self, calling: str = "archer") -> ExpeditionFigure:
-        event = encounters.add_people(
-            self.expedition.pk, self.game_master, calling=calling, count=1
-        )
+        """Stand one generated person, the same one every run.
+
+        A person's numbers and weapon are rolled, and the engine's menu
+        turns on them (who is quicker decides who may close with whom). So
+        the dice are pinned: a test that passes with one person and fails
+        with another must not be left to the draw. Each person stood in a
+        test gets the next seed, so two are not twins.
+        """
+        seed = A_PERSON_SEED + ExpeditionFigure.objects.count()
+        with pinned_dice(seed):
+            event = encounters.add_people(
+                self.expedition.pk, self.game_master, calling=calling, count=1
+            )
         return ExpeditionFigure.objects.get(pk=event.payload[PAYLOAD_FIGURES][0])
 
     def pairing(self, attacker: Seat, target: Seat, **facts) -> Pairing:
@@ -99,7 +119,7 @@ class TableTestCase(ExpeditionTestCase):
             self.seat(member=self.kael), self.seat(figure=self.wolf), **facts
         )
 
-    def engine_s_forecast(self, pairing: Pairing, names: frozenset[str]):
+    def engine_s_forecast(self, pairing: Pairing, names: Collection[str]):
         """The engine's own forecast for its option of one of ``names`` at
         the target, on the table the dashboard lays for the pairing."""
         attacker = seated(pairing.attacker, ATTACKER_ID)
@@ -295,7 +315,7 @@ class LayOutTest(TableTestCase):
                             [
                                 option
                                 for option in offered
-                                if option.name in combat.BLOWS
+                                if option.name in WEAPON_BLOWS
                                 and option.target_id == TARGET_ID
                             ]
                         )
@@ -372,7 +392,7 @@ class LowestFaceTest(ExpeditionTestCase):
 
 
 class ExchangeTest(TableTestCase):
-    def assert_line_is_the_engine_s(self, pairing: Pairing, names=combat.BLOWS):
+    def assert_line_is_the_engine_s(self, pairing: Pairing, names=WEAPON_BLOWS):
         """With no modifier of the Game Master's, the row's numbers are the
         ones the engine's own menu forecasts for that attack."""
         exchange = read_exchange(pairing)
@@ -537,7 +557,7 @@ class ExchangeTest(TableTestCase):
     def test_the_damage_is_the_engine_s_with_the_armour_it_takes_off(self):
         said = words().combat_panel
         pairing = self.kael_at_the_wolf()
-        forecast = self.engine_s_forecast(pairing, combat.BLOWS)
+        forecast = self.engine_s_forecast(pairing, WEAPON_BLOWS)
         self.assertEqual(forecast.armour_stops, 0)
         self.assertIn(
             said.damage.format(dice=forecast.damage_expression),
@@ -547,7 +567,7 @@ class ExchangeTest(TableTestCase):
         stats[STOPS] = 2
         self.wolf.stats = stats
         self.wolf.save()
-        armoured = self.engine_s_forecast(pairing, combat.BLOWS)
+        armoured = self.engine_s_forecast(pairing, WEAPON_BLOWS)
         self.assertGreater(armoured.armour_stops, 0)
         self.assertIn(
             said.damage_less_armour.format(
@@ -611,22 +631,184 @@ class ExchangeTest(TableTestCase):
             [o for o in offered if o.name in combat.BLOWS and o.target_id == TARGET_ID]
         )
 
-    def test_with_no_attack_offered_there_is_no_number_and_the_options_are_shown(self):
-        said = words().combat_panel
-        names = {"attacker": "Mira", "target": self.wolf.display_name}
+    def priced_as(self, pairing: Pairing, name: str):
+        """Assert the row prices the engine's option of that name, at the
+        engine's numbers and under the engine's name, and return the row."""
+        exchange = read_exchange(pairing)
+        forecast = self.engine_s_forecast(pairing, (name,))
+        self.assertEqual(
+            (exchange.target_number, exchange.bonus),
+            (forecast.target_number, forecast.bonus),
+        )
+        self.assertEqual(
+            tarmar_rules.DIE_FACES - forecast.winning_faces + 1, exchange.face
+        )
+        self.assertIn(name, exchange.line)
+        self.assertIn(forecast.damage_expression, exchange.line)
+        self.assertEqual(exchange.why_not, "")
+        return exchange
+
+    def test_empty_hands_are_priced_as_the_engine_s_strike_in_close(self):
+        """The engine offers a figure with nothing in hand no ATTACK, and
+        does offer HTH ATTACK: that is the blow, so that is the row."""
         unarmed = self.pairing(self.seat(member=self.mira), self.seat(figure=self.wolf))
-        exchange = read_exchange(unarmed)
-        self.assertEqual(exchange.why_not, said.no_blow.format(**names))
+        exchange = self.priced_as(unarmed, "HTH ATTACK")
+        self.assertEqual(
+            exchange.line.split(":")[0],
+            words().combat_panel.attack_named.format(option="HTH ATTACK"),
+        )
+
+    def kael_holds(self, item_id: str) -> None:
+        Character.objects.filter(pk=self.kael.pk).update(
+            equipment=[{"item_id": item_id, "quantity": 1}]
+        )
+        self.kael.refresh_from_db()
+
+    def test_a_bow_held_hand_to_hand_is_priced_as_the_strike_in_close_too(self):
+        self.kael_holds("longbow")
+        pairing = self.kael_at_the_wolf()
+        exchange = self.priced_as(pairing, "HTH ATTACK")
+        # Made with bare hands, whatever is in the hand: no weapon is named.
+        bow = seated(pairing.attacker, ATTACKER_ID).weapon
+        self.assertEqual(bow.item_id, "longbow")
+        self.assertNotIn(bow.name, exchange.line)
+
+    def test_a_last_shot_is_priced_where_it_is_all_the_engine_offers(self):
+        """An archer beside a foe the engine will not let them strike in
+        close has one attack, the last shot: priced under that name, though
+        no range is stated."""
+        archer = self.seat(figure=self.a_person("archer"))
+        pairing = self.pairing(archer, self.seat(member=self.kael))
+        exchange = self.priced_as(pairing, "ONE LAST SHOT")
+        self.assertIn(seated(archer, ATTACKER_ID).weapon.name, exchange.line)
+        self.assertFalse(exchange.can_resolve)
+        self.assertEqual(exchange.table_note, words().combat_panel.shot_note)
+
+    def test_a_weapon_in_hand_is_preferred_to_the_strike_in_close(self):
+        """A dagger may strike either way; the row prices the plain blow."""
+        self.kael_holds("dagger")
+        pairing = self.kael_at_the_wolf()
+        self.engine_s_forecast(pairing, ("HTH ATTACK",))
+        exchange = self.assert_line_is_the_engine_s(pairing, ("ATTACK",))
+        self.assertNotIn("ATTACK", exchange.line)
+
+    def test_a_blow_from_a_range_is_priced_as_the_engine_s_charge(self):
+        """A sword set at a range has no shot, and the engine offers the
+        charge: priced, named as the engine names it, with the weapon."""
+        pairing = self.kael_at_the_wolf(range_hexes=2)
+        exchange = self.priced_as(pairing, "CHARGE ATTACK")
+        weapon = seated(pairing.attacker, ATTACKER_ID).weapon.name
+        self.assertEqual(
+            exchange.line.split(":")[0],
+            words().combat_panel.attack_named_with.format(
+                option="CHARGE ATTACK", weapon=weapon
+            ),
+        )
+        # With empty hands, the charge into a strike in close.
+        unarmed = self.pairing(
+            self.seat(member=self.mira), self.seat(figure=self.wolf), range_hexes=2
+        )
+        self.priced_as(unarmed, "CHARGE ATTACK (HTH)")
+
+    def test_a_thrower_s_shot_is_preferred_to_its_charge_at_a_range(self):
+        self.kael_holds("dagger")
+        pairing = self.kael_at_the_wolf(range_hexes=2)
+        self.engine_s_forecast(pairing, ("CHARGE ATTACK",))
+        self.assert_line_is_the_engine_s(pairing, ("MISSILE ATTACK",))
+
+    def test_a_blow_from_the_side_or_the_rear_is_named_as_the_engine_names_it(self):
+        for arc in (ARC_SIDE, ARC_REAR):
+            Pairing.objects.all().delete()
+            with self.subTest(arc=arc):
+                exchange = self.priced_as(
+                    self.kael_at_the_wolf(arc=arc), "CHARGE ATTACK"
+                )
+                self.assertIn("Broadsword", exchange.line)
+                # The paired blow is the dashboard's to resolve under that
+                # name too, and the list of options says so.
+                (paired,) = [
+                    option
+                    for option in exchange.options
+                    if option.line == exchange.line
+                ]
+                self.assertTrue(paired.on_dashboard)
+
+    def test_a_charge_from_a_range_is_marked_as_played_at_the_table(self):
+        exchange = read_exchange(self.kael_at_the_wolf(range_hexes=3))
+        (paired,) = [
+            option for option in exchange.options if option.line == exchange.line
+        ]
+        self.assertFalse(paired.on_dashboard)
+
+    def test_the_modifier_is_added_to_whichever_attack_is_priced(self):
+        unarmed = self.pairing(self.seat(member=self.mira), self.seat(figure=self.wolf))
+        plain = read_exchange(unarmed)
+        Pairing.objects.filter(pk=unarmed.pk).update(modifier=-2)
+        harder = read_exchange(self.fresh(unarmed))
+        assert plain.bonus is not None and harder.bonus is not None
+        self.assertEqual(harder.bonus, plain.bonus - 2)
+        self.assertEqual(harder.target_number, plain.target_number)
+
+    def test_with_no_attack_offered_at_all_there_is_no_number_and_the_options_are_shown(
+        self,
+    ):
+        """Only when the engine offers no blow at all, by any name."""
+        said = words().combat_panel
+        down = self.pairing(
+            self.seat(member=self.kael, prone=True), self.seat(figure=self.wolf)
+        )
+        offered = [
+            option.name
+            for option in combat.menu_for(
+                combat.lay_pairing(
+                    down,
+                    seated(down.attacker, ATTACKER_ID),
+                    seated(down.target, TARGET_ID),
+                ),
+                seated(down.attacker, ATTACKER_ID),
+            )
+            if option.target_id == TARGET_ID
+        ]
+        self.assertFalse(set(offered) & {*combat.BLOWS, *combat.SHOTS})
+        exchange = read_exchange(down)
+        self.assertEqual(
+            exchange.why_not,
+            said.no_blow.format(attacker="Kael", target=self.wolf.display_name),
+        )
         self.assertEqual((exchange.line, exchange.face), ("", None))
         self.assertTrue(exchange.options)
-        # A sword set at a range is no shot.
-        out_of_reach = read_exchange(self.kael_at_the_wolf(range_hexes=6))
+        # And from a range: no shot, and no charge either.
+        Pairing.objects.filter(pk=down.pk).update(range_hexes=6)
+        out_of_reach = read_exchange(self.fresh(down))
         self.assertEqual(
             out_of_reach.why_not,
             said.no_shot.format(attacker="Kael", target=self.wolf.display_name),
         )
         self.assertIsNone(out_of_reach.target_number)
         self.assertTrue(out_of_reach.options)
+
+    def test_the_engine_s_doubles_for_a_yielded_move_are_left_out(self):
+        """Hand to hand and front on, the engine lists none, so the scene
+        above cannot tell whether they are left out. At the side, the rear
+        and at a range it lists one for every option that moves."""
+        for facts in ({"arc": ARC_SIDE}, {"arc": ARC_REAR}, {"range_hexes": 4}):
+            Pairing.objects.all().delete()
+            pairing = self.kael_at_the_wolf(**facts)
+            attacker = seated(pairing.attacker, ATTACKER_ID)
+            laid = combat.lay_pairing(
+                pairing, attacker, seated(pairing.target, TARGET_ID)
+            )
+            raw = [
+                option.letter
+                for option in player_menu(TARMAR_PROFILE, laid.state, attacker)
+            ]
+            doubles = [letter for letter in raw if letter.endswith(YIELD_SUFFIX)]
+            with self.subTest(**facts):
+                self.assertTrue(doubles, "the scene has no doubles to leave out")
+                self.assertEqual(
+                    [option.letter for option in read_exchange(pairing).options],
+                    [letter for letter in raw if letter not in doubles],
+                )
 
     def test_the_options_are_the_engine_s_menu_marked_and_without_its_doubles(self):
         pairing = self.kael_at_the_wolf()
@@ -706,6 +888,26 @@ class CombatTableTest(TableTestCase):
                 (PRONE, True, said.down_button),
             ],
         )
+
+    def test_a_member_whose_character_is_deleted_has_no_card_and_no_row(self):
+        """Soft-deleted, a character stays on the party's roster until its
+        row is removed: it is not at the table."""
+        pairing = self.pairing(self.seat(member=self.mira), self.seat(figure=self.wolf))
+        self.assertIn(
+            "Mira", [card.name for card in combat_table(self.expedition).party]
+        )
+        Character.objects.filter(pk=self.mira.pk).update(is_deleted=True)
+        read = combat_table(self.expedition)
+        self.assertEqual([card.name for card in read.party], ["Kael"])
+        self.assertNotIn(pairing, [exchange.pairing for exchange in read.exchanges])
+        with self.assertRaises(combat.ExpeditionRefusal) as refused:
+            combat.pair(
+                self.expedition.pk,
+                self.game_master,
+                member_ref(self.mira.pk),
+                figure_ref(self.wolf.pk),
+            )
+        self.assertEqual(str(refused.exception), words().refusals.unknown_fighter)
 
 
 class ArrangingTheTableTest(TableTestCase):
@@ -920,6 +1122,44 @@ class ArrangingTheTableTest(TableTestCase):
         self.assertEqual(Pairing.objects.count(), 1)
         self.assertFalse(Seat.objects.filter(member=self.mira).exists())
 
+    def test_every_change_to_the_table_clears_whoever_has_left_it(self):
+        """Each of the table's own changes, with Mira gone on another page:
+        her seat and her pairing go with whichever comes first."""
+        kael, wolf = self.kael_and_the_wolf()
+        mira = member_ref(self.mira.pk)
+        (mate,) = self.stand()
+        changes = {
+            "pair": lambda: self.pair(kael, figure_ref(mate.pk)),
+            "unpair": lambda: combat.unpair(
+                self.expedition.pk, self.game_master, self.at_the_wolf.pk
+            ),
+            "set_facts": lambda: combat.set_facts(
+                self.expedition.pk,
+                self.game_master,
+                self.at_the_wolf.pk,
+                arc=ARC_SIDE,
+                range_hexes="",
+                modifier=0,
+            ),
+            "set_stance": lambda: combat.set_stance(
+                self.expedition.pk, self.game_master, kael, DEFENDING, True
+            ),
+            "next_turn": lambda: combat.next_turn(self.expedition.pk, self.game_master),
+            "end_combat": lambda: combat.end_combat(
+                self.expedition.pk, self.game_master
+            ),
+        }
+        for name, change in changes.items():
+            Seat.objects.all().delete()
+            self.party.memberships.get_or_create(character=self.mira)
+            self.at_the_wolf = self.pair(kael, wolf)
+            hers = self.pair(mira, wolf)
+            self.party.memberships.filter(character=self.mira).delete()
+            with self.subTest(change=name):
+                change()
+                self.assertFalse(Seat.objects.filter(member=self.mira).exists())
+                self.assertFalse(Pairing.objects.filter(pk=hers.pk).exists())
+
     def test_a_cleared_encounter_s_figures_leave_the_table_with_it(self):
         self.pair(*self.kael_and_the_wolf())
         encounters.clear_encounter(
@@ -957,10 +1197,51 @@ class ArrangingTheTableTest(TableTestCase):
 
 
 class StanceAndTurnTest(TableTestCase):
-    def stance(self, fighter: str, stance: object, taken: bool = True):
+    def asked(self, fighter: str, stance: object, taken: object = True):
         return combat.set_stance(
             self.expedition.pk, self.game_master, fighter, stance, taken
         )
+
+    def stance(self, fighter: str, stance: object, taken: object = True):
+        """A stance changed: the log line it wrote."""
+        event = self.asked(fighter, stance, taken)
+        assert event is not None, "nothing changed"
+        return event
+
+    def test_asked_for_what_already_is_nothing_changes_and_nothing_is_logged(self):
+        """Letting go of a stance not held once wrote "stands up" for a
+        figure never down."""
+        kael = member_ref(self.kael.pk)
+        kinds_before = self.kinds()
+        for stance in STANCES:
+            with self.subTest(let_go_of=stance):
+                self.assertIsNone(self.asked(kael, stance, False))
+        # Not even a seat is left behind by a change that changed nothing.
+        self.assertFalse(Seat.objects.filter(member=self.kael).exists())
+        self.assertEqual(self.kinds(), kinds_before)
+        self.stance(kael, DEFENDING)
+        taken_once = self.kinds()
+        self.assertIsNone(self.asked(kael, DEFENDING, True))
+        self.assertEqual(self.kinds(), taken_once)
+        self.assertEqual(self.state_of(member=self.kael), {DEFENDING: True})
+
+    def test_taken_is_true_or_false_and_nothing_else(self):
+        """Read loosely, a missing or mistyped "taken" would let a stance
+        go."""
+        kael = member_ref(self.kael.pk)
+        self.stance(kael, PRONE)
+        kinds_before = self.kinds()
+        for taken in (None, "", "1", "0", "yes", 0, 1, [], {}):
+            with (
+                self.subTest(taken=taken),
+                self.assertRaises(combat.ExpeditionRefusal) as refused,
+            ):
+                self.asked(kael, PRONE, taken)
+            self.assertEqual(
+                str(refused.exception), words().refusals.stance_taken_unknown
+            )
+        self.assertEqual(self.state_of(member=self.kael), {PRONE: True})
+        self.assertEqual(self.kinds(), kinds_before)
 
     def state_of(self, **whose) -> dict:
         return Seat.objects.get(**whose).table_state

@@ -47,6 +47,7 @@ from expeditions.resolve import (
 )
 from expeditions.seating import (
     OFF_BALANCE,
+    PRONE,
     SPARE_WEAPONS,
     TABLE_STATE_FIELDS,
     WEAPON,
@@ -462,6 +463,49 @@ class APersonAndTheirWeaponTest(ResolveTestCase):
         self.assertEqual(figure.weapon, self.weapon)
         self.assertEqual(self.dice.asked, [])
 
+    def test_disarmed_their_blow_is_the_engine_s_strike_in_close(self):
+        """With empty hands the engine offers no ATTACK and, where it lets
+        the figure close, does offer HTH ATTACK: the row prices that, and
+        Resolve runs that, at the row's numbers."""
+        at_wolf = combat.pair(
+            self.expedition.pk, self.game_master, self.guard_ref, self.wolf_ref
+        )
+        # From the rear the engine lets anyone close, whoever is quicker.
+        combat.set_facts(
+            self.expedition.pk,
+            self.game_master,
+            at_wolf.pk,
+            arc="rear",
+            range_hexes="",
+            modifier=0,
+        )
+        self.act(A_FUMBLE_DROPPING, at_wolf)
+        row = read_exchange(self.fresh(at_wolf))
+        self.assertIn("HTH ATTACK", row.line)
+        self.assertTrue(row.can_resolve)
+        dice = [*A_HIT, *DAMAGE]
+        _attacker, target, engine_events = self.engine_alone(dice, at_wolf)
+
+        event = self.act(dice, at_wolf)
+
+        self.assertEqual(event.payload[PAYLOAD_OPTION], "HTH ATTACK")
+        self.assertEqual(event.payload[PAYLOAD_LETTER], "t")
+        self.assertEqual(event.lines, [told["message"] for told in engine_events])
+        self.wolf.refresh_from_db()
+        self.assertEqual(
+            (self.wolf.current_fatigue, self.wolf.current_body),
+            (target.fatigue, target.body),
+        )
+        # A hit: the damage was rolled (the wolf's hide may stop it all).
+        self.assertEqual(self.dice.asked, ["attack", "damage"])
+        (action,) = [
+            told
+            for told in event.payload[PAYLOAD_ENGINE]
+            if told["event_type"] == "action"
+        ]
+        self.assertEqual(action["payload"]["target_number"], row.target_number)
+        self.assertEqual(action["payload"]["to_hit_bonus"], row.bonus)
+
     def test_a_weapon_strained_is_kept_so_and_breaks_on_the_next_fumble(self):
         self.act(A_FUMBLE_STRAINING, self.at_kael)
         self.assertTrue(self.guard_seat().table_state[WEAPON]["stressed"])
@@ -530,6 +574,16 @@ class RefusedTest(ResolveTestCase):
         self.assertEqual(event.payload[PAYLOAD_OPTION], "ATTACK")
 
     def test_with_no_attack_offered_there_is_none_to_resolve(self):
+        Seat.objects.filter(figure=self.wolf).update(table_state={PRONE: True})
+        self.assertEqual(read_exchange(self.fresh(self.wolf_at_kael)).line, "")
+        self.assert_refused(
+            words().refusals.no_attack_to_resolve.format(**self.names())
+        )
+
+    def test_a_charge_from_a_range_is_moved_at_the_table_first(self):
+        """The row prices the engine's charge; its move is not the
+        dashboard's to make, and the engine, asked for the blow from there,
+        would only say the charge fell short."""
         combat.set_facts(
             self.expedition.pk,
             self.game_master,
@@ -538,8 +592,13 @@ class RefusedTest(ResolveTestCase):
             range_hexes="6",
             modifier=0,
         )
+        row = read_exchange(self.fresh(self.wolf_at_kael))
+        self.assertTrue(row.line)
+        self.assertFalse(row.can_resolve)
+        self.assertEqual(row.table_note, words().combat_panel.charge_note)
+        self.assert_refused(words().refusals.charge_at_the_table)
         self.assert_refused(
-            words().refusals.no_attack_to_resolve.format(**self.names())
+            words().refusals.not_on_the_menu.format(**self.names()), letter="b"
         )
 
     def test_nobody_out_of_the_fight_acts_or_is_struck(self):
@@ -732,17 +791,11 @@ class ShotsWaitTest(ResolveTestCase):
             words().combat_panel.member_note.format(name="Kael"),
         )
         self.assertEqual(read_exchange(self.wolf_at_kael).table_note, "")
-        # The wolf has no shot: nothing is priced, so nothing is said of who
-        # rolls it.
-        combat.set_facts(
-            self.expedition.pk,
-            self.game_master,
-            self.wolf_at_kael.pk,
-            arc="front",
-            range_hexes="6",
-            modifier=0,
-        )
-        self.assertEqual(read_exchange(self.fresh(self.wolf_at_kael)).table_note, "")
+        # Down, the wolf has no attack: nothing is priced, so nothing is
+        # said of who rolls it.
+        Seat.objects.filter(figure=self.wolf).update(table_state={PRONE: True})
+        unpriced = read_exchange(self.fresh(self.wolf_at_kael))
+        self.assertEqual((unpriced.line, unpriced.table_note), ("", ""))
 
 
 class EveryOptionTest(ResolveTestCase):

@@ -235,8 +235,13 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         await beastButtons(page).first().focus();
         await page.keyboard.press('Enter');
         await expect(beastButtons(page).first()).toHaveAttribute('aria-pressed', 'true');
+        const letGoWords = await combat.locator('[data-expedition-combat]').getAttribute('data-let-go-words');
+        const beastName = await beastButtons(page).first().getAttribute('data-fighter-name');
         await page.keyboard.press('Escape');
         await expect(beastButtons(page).first()).toHaveAttribute('aria-pressed', 'false');
+        // Said, too, for whoever cannot see the button let go.
+        expect(letGoWords).toContain('{name}');
+        await expect(page.locator('[data-expedition-status]')).toHaveText(letGoWords.replace('{name}', beastName));
         await page.keyboard.press('Enter');
         await memberButton(page, member).focus();
         await untilAnswered(page, EXPEDITION_POSTS.pair, () => page.keyboard.press('Enter'));
@@ -279,13 +284,26 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         expect(modified.face - record.exchanges[0].face).toBe(3);
         expect(await shown(mine)).toEqual(read(modified));
 
-        // A sword set at a range is no shot: no number, and the row says why.
+        // A sword set at a range has no shot, and the engine offers the
+        // charge: the row prices that, at the engine's numbers.
         await mine.locator('input[name="range"]').fill('6');
         await untilAnswered(page, EXPEDITION_POSTS.pairingFacts, () => (
             mine.locator('form[action$="/facts/"] button').click()
         ));
+        const charging = onTheRecord(dashboard).exchanges[0];
+        expect(charging.why_not).toBe('');
+        expect(await shown(mine)).toEqual(read(charging));
+        await expect(mine.locator('.expedition-exchange-table-note')).toBeVisible();
+        // Farther than a charge reaches, there is no attack by any name:
+        // no number, and the row says why.
+        await mine.locator('input[name="range"]').fill('30');
+        await untilAnswered(page, EXPEDITION_POSTS.pairingFacts, () => (
+            mine.locator('form[action$="/facts/"] button').click()
+        ));
         await expect(mine.locator(LINE)).toHaveCount(0);
-        await expect(mine.locator('.expedition-exchange-none')).toHaveText(onTheRecord(dashboard).exchanges[0].why_not);
+        const outOfReach = onTheRecord(dashboard).exchanges[0].why_not;
+        expect(outOfReach).not.toBe('');
+        await expect(mine.locator('.expedition-exchange-none')).toHaveText(outOfReach);
         await mine.locator('input[name="range"]').fill('');
         await untilAnswered(page, EXPEDITION_POSTS.pairingFacts, () => (
             mine.locator('form[action$="/facts/"] button').click()
