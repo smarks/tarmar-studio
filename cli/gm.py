@@ -223,7 +223,7 @@ def stream_response(
     conversation would crowd out the reply.
     """
     if query is not None and RETRIEVAL_ENABLED:
-        canon_entry = canon_entry_for_turn(
+        canon_entry, _retrieval = canon_entry_for_turn(
             history,
             query,
             index_path=INDEX_PATH,
@@ -232,6 +232,7 @@ def stream_response(
             max_tokens=RETRIEVAL_MAX_TOKENS,
             num_ctx=GM_CONFIG.num_ctx,
             for_game_master=RUNNING_AS_GAME_MASTER,
+            embed_budget_seconds=GM_RETRIEVAL_CONFIG.embed_budget_seconds,
         )
         if canon_entry is not None:
             history.insert(len(history) - 1, canon_entry)

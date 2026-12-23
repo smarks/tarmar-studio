@@ -1627,6 +1627,14 @@ Two distinct things share the name "rules":
   the result as a hidden `kind: "canon"` history entry with a `user` role — so
   it persists and the prompt prefix keeps its cache across turns. A missing
   index or a failed embedding logs and returns nothing; the turn continues.
+  The query's embedding waits no longer than `GM_EMBED_BUDGET_SECONDS`, nor
+  than the turn's budget has left, since it runs before the turn's first
+  frame. The bound is the whole call's: it goes through the Ollama client's
+  `post_within`, which hangs the connection up at the deadline wherever the
+  call is, where httpx's timeouts would bound each phase on its own. Past it,
+  or with no time left to give it, the turn answers without excerpts, and a
+  `retrieval` turn event records the outcome, the seconds taken and the bound
+  (issue #315).
   The index covers the whole tree, DM-only pages included. A page any chunk
   of which names a term from the canon's forbidden-terms list
   (`reference/leak_rules.py`, the list the guides are leak-checked against)

@@ -15,6 +15,7 @@ CLI had been re-reading the same five variables with the same five defaults
 written out a second time.
 """
 
+import math
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -22,6 +23,7 @@ from pathlib import Path
 
 from gm.retrieval import (
     DEFAULT_CORPUS_ROOT,
+    DEFAULT_EMBED_BUDGET_SECONDS,
     DEFAULT_EMBED_MODEL,
     DEFAULT_INDEX_PATH,
     DEFAULT_MAX_EXCERPT_TOKENS,
@@ -233,6 +235,7 @@ GM_RETRIEVAL_TOP_K_ENV = "GM_RETRIEVAL_TOP_K"
 GM_RETRIEVAL_MAX_TOKENS_ENV = "GM_RETRIEVAL_MAX_TOKENS"
 GM_INDEX_PATH_ENV = "GM_INDEX_PATH"
 GM_CORPUS_ROOT_ENV = "GM_CORPUS_ROOT"
+GM_EMBED_BUDGET_SECONDS_ENV = "GM_EMBED_BUDGET_SECONDS"
 
 
 @dataclass(frozen=True)
@@ -253,6 +256,8 @@ class GMRetrievalConfig:
             tokens.
         index_path: Where ``manage.py build_gm_index`` writes the index.
         corpus_root: The canon tree the index is built from.
+        embed_budget_seconds: The longest a turn waits to embed the player's
+            message (issue #315).
     """
 
     enabled: bool = True
@@ -261,6 +266,7 @@ class GMRetrievalConfig:
     max_excerpt_tokens: int = DEFAULT_MAX_EXCERPT_TOKENS
     index_path: Path = DEFAULT_INDEX_PATH
     corpus_root: Path = DEFAULT_CORPUS_ROOT
+    embed_budget_seconds: float = DEFAULT_EMBED_BUDGET_SECONDS
 
     @classmethod
     def from_environ(
@@ -287,6 +293,9 @@ class GMRetrievalConfig:
             index_path=_parse_env_path(source, GM_INDEX_PATH_ENV, DEFAULT_INDEX_PATH),
             corpus_root=_parse_env_path(
                 source, GM_CORPUS_ROOT_ENV, DEFAULT_CORPUS_ROOT
+            ),
+            embed_budget_seconds=positive_seconds_from_environ(
+                source, GM_EMBED_BUDGET_SECONDS_ENV, DEFAULT_EMBED_BUDGET_SECONDS
             ),
         )
 
@@ -328,6 +337,37 @@ def _parse_env_number[NumberType: (int, float)](
         raise ValueError(
             f"{variable_name} must be a {parser.__name__}, got {raw_value!r}"
         ) from error
+
+
+def positive_seconds_from_environ(
+    source: Mapping[str, str], variable_name: str, default: float
+) -> float:
+    """Read a budget in seconds that must be a finite number above 0.
+
+    A budget of 0 or less gives every call it bounds no time at all, so the
+    work it bounds is skipped on every turn, and ``nan`` or ``inf`` passes
+    through ``min()`` and the clock arithmetic into the timeouts and the
+    turn's recorded events, where Postgres's jsonb refuses ``NaN``. Each
+    stops startup instead. Shared by this module and ``settings.py``, which
+    reads the turn budgets with it.
+
+    Args:
+        source: The environment to read.
+        variable_name: The variable's name, used in the error.
+        default: The value when the variable is unset or blank.
+
+    Returns:
+        The variable's value, or ``default``.
+
+    Raises:
+        ValueError: The value is not a number, or is not finite and above 0.
+    """
+    value = _parse_env_number(source, variable_name, default, float)
+    if not (math.isfinite(value) and value > 0):
+        raise ValueError(
+            f"{variable_name} must be a number of seconds above 0, got {value}"
+        )
+    return value
 
 
 def _parse_env_positive_int(

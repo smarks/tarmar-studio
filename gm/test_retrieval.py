@@ -1,14 +1,18 @@
 """Tests for the GM's canon retrieval (issue #325).
 
-No test here reaches Ollama: embeddings come from a bag-of-words fake, and the
-one test of the real HTTP client runs it against an ``httpx.MockTransport``.
+No test here reaches Ollama: embeddings come from a bag-of-words fake, the
+tests of the real HTTP client run it against an ``httpx.MockTransport``, and
+the one of its deadline against the local stand-in the Ollama client's own
+tests use.
 """
 
 import json
 import re
 import tempfile
+import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
@@ -19,16 +23,21 @@ from django.core.management.base import CommandError
 from django.test import SimpleTestCase, override_settings
 
 from accounts.models import User
+from common.services import ollama_client
 from common.test_helpers import (
     CANON_EXPECTATIONS,
     FAKE_EMBED_VOCABULARY,
+    STAND_IN_HOLD_SECONDS,
+    STAND_IN_TIMEOUT,
     BaseTestCase,
+    HandFiredDeadlines,
+    StallingOllama,
     fake_embedder,
     skip_unless_canon_expects,
     write_fake_corpus,
 )
 from gm import retrieval
-from gm.models import GMSession
+from gm.models import GMEvent, GMSession, GMTurnRecord
 from gm.retrieval import (
     CANON_CONTEXT_PREAMBLE,
     CANON_KIND,
@@ -38,9 +47,15 @@ from gm.retrieval import (
     MESSAGE_OVERHEAD_TOKENS,
     MIN_CHUNK_TOKENS,
     REPLY_RESERVE_TOKENS,
+    RETRIEVAL_DONE,
+    RETRIEVAL_FAILED,
+    RETRIEVAL_NO_INDEX,
+    RETRIEVAL_NO_TIME_LEFT,
+    RETRIEVAL_TIMED_OUT,
     ChatMessage,
     CorpusChunk,
     GMIndex,
+    QueryRetrieval,
     RetrievedChunk,
     _heading,
     build_index,
@@ -61,6 +76,8 @@ from gm.retrieval import (
     select_within_budget,
 )
 from gm.testing import gm_replies
+from gm.tests import FakeMonotonicClock, clock_in, turn_clock
+from gm.turn_engine import events as turn_events
 from reference.leak_rules import (
     LeakRules,
     load_forbidden_terms,
@@ -68,8 +85,28 @@ from reference.leak_rules import (
 )
 from reference.paths import DEFAULT_CANON_NAME, TARMAR_CANON_NAME
 
+#: The real ``open_stream``, captured before the suite's conftest replaces it
+#: for every test, for the one test that talks to a local stand-in.
+REAL_OPEN_STREAM = ollama_client.open_stream
+
 VOCABULARY = FAKE_EMBED_VOCABULARY
 write_corpus = write_fake_corpus
+
+#: What the chat-time tests give a query's embedding: any bound will do where
+#: the bound is not what is tested.
+QUERY_EMBED_BUDGET_SECONDS = 10.0
+
+
+def timing_out(clock: FakeMonotonicClock):
+    """An ``embed_texts`` stand-in for an embedder that never answers in
+    time: it takes the whole read timeout it was given, on ``clock``, then
+    raises as httpx does. Nothing reaches Ollama."""
+
+    def embed(texts, *, model, base_url, timeout, stop_at):
+        clock.advance(timeout.read)
+        raise httpx.ReadTimeout("timed out")
+
+    return embed
 
 
 class ChunkerTest(SimpleTestCase):
@@ -293,7 +330,9 @@ class TrimmedWorldLoreReachesTheModelTest(SimpleTestCase):
                     embedder=embedder,
                 )
 
-                def fake_embed_texts(texts, *, model, base_url, embedder=embedder):
+                def fake_embed_texts(
+                    texts, *, model, base_url, timeout, stop_at, embedder=embedder
+                ):
                     return embedder(texts)
 
                 # The lore left the prompt every session shares, so a
@@ -306,7 +345,8 @@ class TrimmedWorldLoreReachesTheModelTest(SimpleTestCase):
                             base_url="http://unused",
                             top_k=self.PRODUCTION_TOP_K,
                             for_game_master=for_game_master,
-                        )
+                            embed_budget_seconds=QUERY_EMBED_BUDGET_SECONDS,
+                        ).chunks
                     retrieved_text = "\n".join(item.chunk.text for item in results)
                     for fact in facts:
                         self.assertIn(fact, retrieved_text, f"{for_game_master=}")
@@ -314,15 +354,23 @@ class TrimmedWorldLoreReachesTheModelTest(SimpleTestCase):
 
 
 class EmbedClientTest(SimpleTestCase):
-    """embed_texts against a mock transport."""
+    """embed_texts against a mock transport, through the Ollama client."""
 
-    def _client_factory(self, handler):
-        real_client = httpx.Client  # bound before the patch replaces the name
+    def _answering(self, handler):
+        """Patch the Ollama client's one connection opener to ``handler``."""
 
-        def factory(**kwargs):
-            return real_client(transport=httpx.MockTransport(handler))
+        @contextmanager
+        def open_stream(
+            method, url, *, json, timeout, extensions
+        ) -> Iterator[httpx.Response]:
+            transport = httpx.MockTransport(handler)
+            with (
+                httpx.Client(transport=transport, timeout=timeout) as client,
+                client.stream(method, url, json=json) as response,
+            ):
+                yield response
 
-        return factory
+        return patch.object(ollama_client, "open_stream", open_stream)
 
     def test_batches_requests_and_returns_vectors_in_order(self):
         requests: list[dict] = []
@@ -337,7 +385,7 @@ class EmbedClientTest(SimpleTestCase):
             )
 
         texts = [f"text {index:02d}" for index in range(retrieval.EMBED_BATCH_SIZE + 3)]
-        with patch.object(retrieval.httpx, "Client", self._client_factory(handler)):
+        with self._answering(handler):
             vectors = embed_texts(texts, model="fake-model", base_url="http://ollama/")
         self.assertEqual(len(requests), 2)
         self.assertEqual(requests[0]["model"], "fake-model")
@@ -349,7 +397,7 @@ class EmbedClientTest(SimpleTestCase):
         def handler(request: httpx.Request) -> httpx.Response:
             return httpx.Response(200, json={"embeddings": [[1.0]]})
 
-        with patch.object(retrieval.httpx, "Client", self._client_factory(handler)):
+        with self._answering(handler):
             with self.assertRaisesRegex(ValueError, "1 embeddings for 2 inputs"):
                 embed_texts(["a", "b"], model="m", base_url="http://ollama")
 
@@ -357,7 +405,7 @@ class EmbedClientTest(SimpleTestCase):
         def handler(request: httpx.Request) -> httpx.Response:
             return httpx.Response(500, text="boom")
 
-        with patch.object(retrieval.httpx, "Client", self._client_factory(handler)):
+        with self._answering(handler):
             with self.assertRaises(httpx.HTTPStatusError):
                 embed_texts(["a"], model="m", base_url="http://ollama")
 
@@ -371,12 +419,59 @@ class EmbedClientTest(SimpleTestCase):
                 200, json={"embeddings": [[1.0] for _ in payload["input"]]}
             )
 
-        with patch.object(retrieval.httpx, "Client", self._client_factory(handler)):
+        with self._answering(handler):
             retrieval.embed_query(
                 "who rules?", model="nomic-embed-text", base_url="http://o"
             )
             retrieval.embed_query("who rules?", model="bge-m3", base_url="http://o")
         self.assertEqual(seen, [["search_query: who rules?"], ["who rules?"]])
+
+    def test_an_embedding_is_hung_up_at_its_deadline(self):
+        """Issue #315: the deadline bounds the whole call, not each phase.
+
+        httpx's timeouts bound connecting and each read on their own, so a
+        slow connect and a slow answer could take twice the bound. The call
+        goes through the Ollama client's hang-up, which cuts it off at
+        ``stop_at`` wherever it is. The stand-in holds its answer back until
+        it is hung up on, and the deadline passes when the test says, once
+        the request is in.
+        """
+        with (
+            patch.object(ollama_client, "open_stream", REAL_OPEN_STREAM),
+            StallingOllama([], prefill=True) as server,
+            HandFiredDeadlines() as deadlines,
+        ):
+            deadlines.pass_deadline_once(server.requested)
+            started = time.monotonic()
+            ended = threading.Event()
+            outcome: list[object] = []
+
+            def embed() -> None:
+                try:
+                    outcome.append(
+                        retrieval.embed_query(
+                            "who rules?",
+                            model="m",
+                            base_url=server.base_url,
+                            timeout=STAND_IN_TIMEOUT,
+                            stop_at=started + 60,
+                        )
+                    )
+                except Exception as error:  # handed to the assertions below
+                    outcome.append(error)
+                ended.set()
+
+            threading.Thread(target=embed, daemon=True).start()
+            self.assertTrue(ended.wait(STAND_IN_HOLD_SECONDS))
+            self.assertTrue(server.closed.wait(5))
+
+        (error,) = outcome
+        self.assertIsInstance(error, ollama_client.StreamDeadlinePassed)
+        (timer,) = deadlines.timers
+        self.assertAlmostEqual(timer.due, started + 60, delta=1.0)
+        self.assertTrue(timer.cancelled)
+        # Ollama is told to stop while it still works on the answer.
+        self.assertEqual(server.hang_ups, ["prefill"])
 
 
 class IndexBuildTest(SimpleTestCase):
@@ -782,19 +877,22 @@ class ChatTimeRetrievalTest(SimpleTestCase):
     def tearDown(self):
         self._temp.cleanup()
 
-    def _fake_embed_texts(self, texts, *, model, base_url):
+    def _fake_embed_texts(self, texts, *, model, base_url, timeout, stop_at):
         self.assertEqual(model, "fake-model", "query uses the index's model")
         return fake_embedder(texts)
 
     def test_returns_best_chunks_for_query(self):
         with patch.object(retrieval, "embed_texts", self._fake_embed_texts):
-            results = retrieve_for_query(
+            found = retrieve_for_query(
                 "tell me about the dragon",
                 index_path=self.index_path,
                 base_url="http://ollama",
                 top_k=1,
                 for_game_master=False,
+                embed_budget_seconds=QUERY_EMBED_BUDGET_SECONDS,
             )
+        self.assertEqual(found.outcome, RETRIEVAL_DONE)
+        results = found.chunks
         self.assertEqual(len(results), 1)
         self.assertEqual(results[0].chunk.source, "the-world.md")
         self.assertIn("dragon", results[0].chunk.text)
@@ -802,53 +900,143 @@ class ChatTimeRetrievalTest(SimpleTestCase):
     def test_missing_index_warns_and_returns_nothing(self):
         missing = Path(self._temp.name) / "absent.json"
         with self.assertLogs("gm.retrieval", level="WARNING") as logs:
-            results = retrieve_for_query(
+            found = retrieve_for_query(
                 "dragon",
                 index_path=missing,
                 base_url="http://ollama",
                 top_k=3,
                 for_game_master=False,
+                embed_budget_seconds=QUERY_EMBED_BUDGET_SECONDS,
             )
-        self.assertEqual(results, [])
+        self.assertEqual(found, QueryRetrieval([], RETRIEVAL_NO_INDEX, 0.0))
         self.assertIn("GM index not found", logs.output[0])
         self.assertIn("build_gm_index", logs.output[0])
 
     def test_embed_failure_is_logged_with_traceback_and_returns_nothing(self):
-        def failing(texts, *, model, base_url):
+        def failing(texts, *, model, base_url, timeout, stop_at):
             raise httpx.ConnectError("connection refused")
 
         with (
             patch.object(retrieval, "embed_texts", failing),
             self.assertLogs("gm.retrieval", level="ERROR") as logs,
         ):
-            results = retrieve_for_query(
+            found = retrieve_for_query(
                 "dragon",
                 index_path=self.index_path,
                 base_url="http://o",
                 top_k=3,
                 for_game_master=False,
+                embed_budget_seconds=QUERY_EMBED_BUDGET_SECONDS,
             )
-        self.assertEqual(results, [])
+        self.assertEqual((found.chunks, found.outcome), ([], RETRIEVAL_FAILED))
         self.assertIn("Embedding the GM query", logs.output[0])
         self.assertIn("Traceback", logs.output[0])
         self.assertIn("connection refused", logs.output[0])
 
     def test_dimension_mismatch_at_chat_time_is_logged_not_raised(self):
-        def wrong_size(texts, *, model, base_url):
+        def wrong_size(texts, *, model, base_url, timeout, stop_at):
             return [[1.0, 2.0] for _ in texts]
 
         with (
             patch.object(retrieval, "embed_texts", wrong_size),
             self.assertLogs("gm.retrieval", level="ERROR"),
         ):
-            results = retrieve_for_query(
+            found = retrieve_for_query(
                 "dragon",
                 index_path=self.index_path,
                 base_url="http://o",
                 top_k=3,
                 for_game_master=False,
+                embed_budget_seconds=QUERY_EMBED_BUDGET_SECONDS,
             )
-        self.assertEqual(results, [])
+        self.assertEqual((found.chunks, found.outcome), ([], RETRIEVAL_FAILED))
+
+    def test_the_embedding_is_held_to_the_budget_it_is_given(self):
+        """Each phase gets no more than the budget, and the whole call ends
+        when the budget does."""
+        given: list[tuple[httpx.Timeout, float]] = []
+
+        def embed(texts, *, model, base_url, timeout, stop_at):
+            given.append((timeout, stop_at))
+            return fake_embedder(texts)
+
+        clock = FakeMonotonicClock()
+        with (
+            clock_in(clock, ["gm.retrieval"]),
+            patch.object(retrieval, "embed_texts", embed),
+        ):
+            retrieve_for_query(
+                "dragon",
+                index_path=self.index_path,
+                base_url="http://o",
+                top_k=1,
+                for_game_master=False,
+                embed_budget_seconds=3.5,
+            )
+        self.assertEqual(given, [(httpx.Timeout(3.5), clock() + 3.5)])
+
+    def test_an_embedding_past_its_budget_is_a_warning_and_no_excerpts(self):
+        """Issue #315: the embedder that does not answer costs the turn its
+        budget for the embedding and no more, and the turn goes on."""
+        clock = FakeMonotonicClock()
+        with (
+            clock_in(clock, ["gm.retrieval"]),
+            patch.object(retrieval, "embed_texts", timing_out(clock)),
+            self.assertLogs("gm.retrieval", level="WARNING") as logs,
+        ):
+            found = retrieve_for_query(
+                "dragon",
+                index_path=self.index_path,
+                base_url="http://o",
+                top_k=3,
+                for_game_master=False,
+                embed_budget_seconds=QUERY_EMBED_BUDGET_SECONDS,
+            )
+        self.assertEqual(
+            found, QueryRetrieval([], RETRIEVAL_TIMED_OUT, QUERY_EMBED_BUDGET_SECONDS)
+        )
+        self.assertIn("took longer than", logs.output[0])
+        self.assertNotIn("Traceback", logs.output[0])
+
+    def test_an_embedding_cut_off_at_its_deadline_timed_out(self):
+        """The client's hang-up at ``stop_at`` is a timeout like httpx's own."""
+
+        def embed(texts, *, model, base_url, timeout, stop_at):
+            raise ollama_client.StreamDeadlinePassed("cut off")
+
+        with (
+            patch.object(retrieval, "embed_texts", embed),
+            self.assertLogs("gm.retrieval", level="WARNING") as logs,
+        ):
+            found = retrieve_for_query(
+                "dragon",
+                index_path=self.index_path,
+                base_url="http://o",
+                top_k=3,
+                for_game_master=False,
+                embed_budget_seconds=QUERY_EMBED_BUDGET_SECONDS,
+            )
+        self.assertEqual((found.chunks, found.outcome), ([], RETRIEVAL_TIMED_OUT))
+        self.assertIn("took longer than", logs.output[0])
+        self.assertNotIn("Traceback", logs.output[0])
+
+    def test_a_turn_with_no_time_left_embeds_nothing(self):
+        def embed(texts, *, model, base_url, timeout, stop_at):
+            raise AssertionError("embedded with no time to do it in")
+
+        with (
+            patch.object(retrieval, "embed_texts", embed),
+            self.assertLogs("gm.retrieval", level="WARNING"),
+        ):
+            found = retrieve_for_query(
+                "dragon",
+                index_path=self.index_path,
+                base_url="http://o",
+                top_k=3,
+                for_game_master=False,
+                embed_budget_seconds=0.0,
+            )
+        self.assertEqual(found, QueryRetrieval([], RETRIEVAL_NO_TIME_LEFT, 0.0))
 
     def test_canon_message_format(self):
         retrieved = [
@@ -893,10 +1081,12 @@ class ChatTimeRetrievalTest(SimpleTestCase):
             "max_tokens": 900,
             "num_ctx": 32768,
             "for_game_master": False,
+            "embed_budget_seconds": QUERY_EMBED_BUDGET_SECONDS,
         }
         options.update(overrides)
         with patch.object(retrieval, "embed_texts", self._fake_embed_texts):
-            return canon_entry_for_turn(history, query, **options)
+            entry, _retrieval = canon_entry_for_turn(history, query, **options)
+        return entry
 
     def test_entry_for_a_fresh_session_carries_the_best_chunks(self):
         history = [
@@ -1083,13 +1273,77 @@ class GMStreamRetrievalTest(BaseTestCase):
         self.assertEqual(response.status_code, 200)
         return b"".join(response.streaming_content)
 
-    def _fake_embed_texts(self, texts, *, model, base_url):
+    def _fake_embed_texts(self, texts, *, model, base_url, timeout, stop_at):
         return fake_embedder(texts)
 
     def _retrieval_on(self):
         return override_settings(
             GM_RETRIEVAL_ENABLED=True, GM_INDEX_PATH=self.index_path, GM_NUM_CTX=32768
         )
+
+    def _retrieval_payload(self) -> dict:
+        """What the turn's retrieval event says."""
+        return GMEvent.objects.get(kind=turn_events.RETRIEVAL).payload
+
+    def test_a_slow_embedder_leaves_the_turn_answered_without_excerpts(self):
+        """Issue #315: an embedder that does not answer held the turn 120 s
+        before the page heard anything, past nginx's 60 s. The turn waits the
+        embedding's bound and no longer, is answered without excerpts, and its
+        events say what happened."""
+        clock = FakeMonotonicClock()
+        with (
+            self._retrieval_on(),
+            override_settings(GM_EMBED_BUDGET_SECONDS=10),
+            turn_clock(clock),
+            patch.object(retrieval, "embed_texts", timing_out(clock)),
+            patch("gm.turn_engine.model.ollama_client.stream_chat") as mock_stream,
+            self.assertLogs("gm.retrieval", level="WARNING"),
+        ):
+            mock_stream.side_effect = gm_replies(["A dragon ", "stirs."])
+            content = self._post({"message": "Tell me about the dragon"})
+
+        self.assertIn(b"stirs", content)
+        self.assertNotIn(b'"error"', content)
+        self.assertEqual(GMTurnRecord.objects.get().outcome, GMTurnRecord.OUTCOME_OK)
+        self.assertEqual(
+            self._retrieval_payload(),
+            {
+                "outcome": RETRIEVAL_TIMED_OUT,
+                "seconds": 10.0,
+                "budget_seconds": 10.0,
+                "retrieved": 0,
+            },
+        )
+        self.assertFalse(
+            any(
+                message.get("kind") == CANON_KIND
+                for message in GMSession.objects.get().history
+            )
+        )
+
+    def test_the_embedding_gets_no_more_than_the_turn_has_left(self):
+        given: list[float | None] = []
+
+        def embed(texts, *, model, base_url, timeout, stop_at):
+            given.append(timeout.read)
+            return fake_embedder(texts)
+
+        with (
+            self._retrieval_on(),
+            override_settings(GM_EMBED_BUDGET_SECONDS=10, GM_STREAM_BUDGET_SECONDS=4),
+            turn_clock(FakeMonotonicClock()),
+            patch.object(retrieval, "embed_texts", embed),
+            patch("gm.turn_engine.model.ollama_client.stream_chat") as mock_stream,
+        ):
+            mock_stream.side_effect = gm_replies(["A dragon ", "stirs."])
+            self._post({"message": "Tell me about the dragon"})
+
+        self.assertEqual(given, [4.0])
+        payload = self._retrieval_payload()
+        self.assertEqual(
+            (payload["outcome"], payload["budget_seconds"]), (RETRIEVAL_DONE, 4.0)
+        )
+        self.assertGreater(payload["retrieved"], 0)
 
     def test_ordinary_turn_sends_excerpts_and_persists_them_hidden(self):
         with (
@@ -1360,7 +1614,9 @@ class GMStreamRetrievalRoleTest(BaseTestCase):
             patch.object(
                 retrieval,
                 "embed_texts",
-                lambda texts, *, model, base_url: fake_embedder(texts),
+                lambda texts, *, model, base_url, timeout, stop_at: fake_embedder(
+                    texts
+                ),
             ),
             patch("gm.turn_engine.model.ollama_client.stream_chat") as mock_stream,
         ):

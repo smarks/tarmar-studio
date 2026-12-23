@@ -151,9 +151,12 @@ uv sync --group prod  # Install psycopg
 | `GM_RETRIEVAL_ENABLED` | `true` | Ground each GM chat turn in retrieved canon excerpts (forced off under pytest) |
 | `GM_EMBED_MODEL` | `nomic-embed-text` | Ollama embedding model for the GM index |
 | `GM_RETRIEVAL_TOP_K` | `6` | Canon chunks retrieved per GM turn (retrieval width) |
+| `GM_EMBED_BUDGET_SECONDS` | `10` | Longest a turn waits to embed the player's message, the whole call together (hung up when it runs out), never past the turn's remaining budget; past it the turn answers without excerpts (issue #315) |
 | `GM_RETRIEVAL_MAX_TOKENS` | `900` | Cap on one turn's excerpt block, in estimated tokens (chars/4); chunks the session already saw are skipped |
 | `GM_INDEX_PATH` | `<BASE_DIR>/var/gm-index.json` | Where `manage.py build_gm_index` writes the index |
 | `GM_CORPUS_ROOT` | `<BASE_DIR>/reference/content` | Canon corpus the index is built from (`proposals/` excluded) |
+
+The four `GM_*_BUDGET_SECONDS` must each be a number of seconds above 0; anything else, `nan` and `inf` included, stops startup with the variable's name (issue #315).
 
 ## GM Ops
 - **Warm the GM prompt cache after an Ollama restart on the Mac Studio** (`brew upgrade ollama`, LaunchAgent restart, model swap). `deploy.sh` runs `manage.py warm_gm` after every deploy, but a restart on the LLM host empties the MLX runner's restore point and the next GM session pays a ~30 s prefill until someone runs it by hand (issue #330):

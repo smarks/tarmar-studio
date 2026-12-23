@@ -280,11 +280,14 @@ class GMServiceTest(TestCase):
         ``characters.combat`` imports, and by ``characters.movement`` and
         ``characters.weapon_skill``, and as ``characters.help_text`` builds the
         sheet's help from all three (issue #68) — a fresh interpreter proves
-        none of them drags Django along. Run out-of-process because this test
-        runner has Django loaded already.
+        none of them drags Django along. ``gm.retrieval``, which the CLI grounds
+        its turns with, now embeds through ``common.services.ollama_client``
+        (issue #315), so both are held to it too. Run out-of-process because
+        this test runner has Django loaded already.
         """
         script = (
             "import sys, gm.engine, characters.rules, characters.skill_rules\n"
+            "import gm.retrieval, common.services.ollama_client\n"
             "import characters.skills, characters.equipment_rules\n"
             "import characters.equipment, characters.movement\n"
             "import characters.weapon_skill, characters.help_text\n"
@@ -1792,6 +1795,7 @@ class GMRetrievalConfigTest(SimpleTestCase):
                 "GM_RETRIEVAL_MAX_TOKENS": "400",
                 "GM_INDEX_PATH": "/tmp/index.json",
                 "GM_CORPUS_ROOT": "/tmp/corpus",
+                "GM_EMBED_BUDGET_SECONDS": "2.5",
             }
         )
         self.assertEqual(
@@ -1803,6 +1807,7 @@ class GMRetrievalConfigTest(SimpleTestCase):
                 max_excerpt_tokens=400,
                 index_path=Path("/tmp/index.json"),
                 corpus_root=Path("/tmp/corpus"),
+                embed_budget_seconds=2.5,
             ),
         )
 
@@ -1934,8 +1939,9 @@ class FakeMonotonicClock:
         self.now += seconds
 
 
-# The modules whose ``time.monotonic`` a turn's budget is read from.
-TURN_TIME_MODULES = ("gm.views", "gm.turn_engine.engine")
+# The modules whose ``time.monotonic`` a turn's budget, and the time its
+# retrieval took (issue #315), are read from.
+TURN_TIME_MODULES = ("gm.views", "gm.turn_engine.engine", "gm.retrieval")
 # The module whose ``time.monotonic`` a recap's deadline is read from.
 RECAP_TIME_MODULES = ("gm.services",)
 

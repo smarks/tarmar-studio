@@ -39,6 +39,7 @@ import json
 import logging
 import math
 import re
+import time
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -46,6 +47,7 @@ from typing import Any
 
 import httpx
 
+from common.services import ollama_client
 from reference.leak_rules import (
     FORBIDDEN_TERMS_FILE,
     LeakRules,
@@ -84,6 +86,19 @@ DEFAULT_TOP_K = 6
 # TOKENS). Retrieved chunks are taken in rank order until the next would not
 # fit; the top chunk is always included.
 DEFAULT_MAX_EXCERPT_TOKENS = 900
+
+# The longest a turn waits to embed the player's message for its excerpts
+# (GM_EMBED_BUDGET_SECONDS, issue #315); a web turn gives it no more than its
+# own budget has left. It used to wait as long as building the index may,
+# 120 s per read: on 2026-12-04, while the Mac Studio hung, two web turns
+# spent 120 s there before the player heard anything. A web turn embeds
+# before it sends the page its first frame, and nginx's default 60 s
+# proxy_read_timeout ends a response that has sent nothing for that long.
+# Past this bound the turn answers without excerpts, as it does when the
+# embedder fails. The figure matches the web stream's keep-alive interval,
+# the longest the page otherwise goes without a frame; it is not a measured
+# embedding time.
+DEFAULT_EMBED_BUDGET_SECONDS = 10.0
 
 # Room kept free at the end of the context window for the model's reply when
 # :func:`model_messages` decides whether old excerpt blocks must go.
@@ -216,6 +231,19 @@ INDEX_FORMAT_VERSION = 1
 # request bounded on a 100-file corpus.
 EMBED_BATCH_SIZE = 32
 EMBED_TIMEOUT = httpx.Timeout(connect=10.0, read=120.0, write=30.0, pool=10.0)
+
+# What became of a turn's query embedding, as its retrieval event says
+# (issue #315).
+#: The query was embedded and the index searched.
+RETRIEVAL_DONE = "retrieved"
+#: There was no index to search; nothing was embedded.
+RETRIEVAL_NO_INDEX = "no index"
+#: The embedding outran the time the turn gave it.
+RETRIEVAL_TIMED_OUT = "embedding timed out"
+#: The turn had no time left to give the embedding; nothing was embedded.
+RETRIEVAL_NO_TIME_LEFT = "no time left"
+#: The embedding failed some other way, or did not fit the index.
+RETRIEVAL_FAILED = "embedding failed"
 
 # nomic-embed-text is trained with task prefixes and retrieves noticeably
 # better with them; other models get the bare text.
@@ -501,43 +529,77 @@ def _is_nomic(model: str) -> bool:
 
 
 def embed_texts(
-    texts: Sequence[str], *, model: str, base_url: str
+    texts: Sequence[str],
+    *,
+    model: str,
+    base_url: str,
+    timeout: httpx.Timeout = EMBED_TIMEOUT,
+    stop_at: float | None = None,
 ) -> list[list[float]]:
     """Embed ``texts`` through Ollama's ``POST /api/embed``, batched.
+
+    Each batch goes through :func:`ollama_client.post_within`, the one place
+    this project calls Ollama, so a turn's embedding is cut off at its
+    deadline by the client's own hang-up (issue #315).
 
     Args:
         texts: The strings to embed, already carrying any task prefix.
         model: The embedding model name as Ollama knows it.
         base_url: The Ollama origin, e.g. ``http://localhost:11434``.
+        timeout: The client's timeouts: :data:`EMBED_TIMEOUT`, sized for
+            building the index, unless the caller is a turn with less time.
+        stop_at: A ``time.monotonic()`` by which every batch must be in, or
+            ``None`` when only ``timeout`` bounds them.
 
     Returns:
         One vector per input, in order.
 
     Raises:
+        ollama_client.StreamDeadlinePassed: ``stop_at`` passed.
         httpx.HTTPError: On a transport failure or non-2xx response.
         ValueError: When the response does not carry one vector per input.
     """
     vectors: list[list[float]] = []
     endpoint = f"{base_url.rstrip('/')}/api/embed"
-    with httpx.Client(timeout=EMBED_TIMEOUT) as client:
-        for start in range(0, len(texts), EMBED_BATCH_SIZE):
-            batch = list(texts[start : start + EMBED_BATCH_SIZE])
-            response = client.post(endpoint, json={"model": model, "input": batch})
-            response.raise_for_status()
-            embeddings = response.json().get("embeddings")
-            if not isinstance(embeddings, list) or len(embeddings) != len(batch):
-                raise ValueError(
-                    f"Ollama returned {len(embeddings) if embeddings else 0} "
-                    f"embeddings for {len(batch)} inputs"
-                )
-            vectors.extend(embeddings)
+    for start in range(0, len(texts), EMBED_BATCH_SIZE):
+        batch = list(texts[start : start + EMBED_BATCH_SIZE])
+        response = ollama_client.post_within(
+            endpoint,
+            {"model": model, "input": batch},
+            timeout=timeout,
+            stop_at=stop_at,
+        )
+        response.raise_for_status()
+        embeddings = response.json().get("embeddings")
+        if not isinstance(embeddings, list) or len(embeddings) != len(batch):
+            raise ValueError(
+                f"Ollama returned {len(embeddings) if embeddings else 0} "
+                f"embeddings for {len(batch)} inputs"
+            )
+        vectors.extend(embeddings)
     return vectors
 
 
-def embed_query(query: str, *, model: str, base_url: str) -> list[float]:
-    """Embed a single search query, applying the model's query prefix."""
+def embed_query(
+    query: str,
+    *,
+    model: str,
+    base_url: str,
+    timeout: httpx.Timeout = EMBED_TIMEOUT,
+    stop_at: float | None = None,
+) -> list[float]:
+    """Embed a single search query, applying the model's query prefix.
+
+    ``timeout`` and ``stop_at`` are :func:`embed_texts`'s.
+    """
     prefix = NOMIC_QUERY_PREFIX if _is_nomic(model) else ""
-    return embed_texts([f"{prefix}{query}"], model=model, base_url=base_url)[0]
+    return embed_texts(
+        [f"{prefix}{query}"],
+        model=model,
+        base_url=base_url,
+        timeout=timeout,
+        stop_at=stop_at,
+    )[0]
 
 
 def _document_input(chunk: CorpusChunk, *, model: str) -> str:
@@ -808,6 +870,22 @@ def retrieve(
     return scored[:k]
 
 
+@dataclass(frozen=True)
+class QueryRetrieval:
+    """A turn's retrieval: what came back, and what became of the embedding.
+
+    Attributes:
+        chunks: The retrieved chunks, empty when retrieval was not possible.
+        outcome: One of the ``RETRIEVAL_*`` outcomes above.
+        embed_seconds: How long embedding the query took; 0 when nothing was
+            embedded.
+    """
+
+    chunks: list[RetrievedChunk]
+    outcome: str
+    embed_seconds: float
+
+
 def retrieve_for_query(
     query: str,
     *,
@@ -815,13 +893,20 @@ def retrieve_for_query(
     base_url: str,
     top_k: int,
     for_game_master: bool,
-) -> list[RetrievedChunk]:
+    embed_budget_seconds: float,
+) -> QueryRetrieval:
     """Retrieve the top-k canon chunks for a chat message, degrading visibly.
 
     This is the chat-time entry point, so it never raises: a missing index is
-    logged as a warning and an embedding failure is logged with its traceback,
-    and either way the turn proceeds with no excerpts. Every other failure
+    logged as a warning, an embedding that outruns ``embed_budget_seconds``
+    as a warning, and any other embedding failure with its traceback, and
+    each way the turn proceeds with no excerpts. Every other failure
     propagates.
+
+    The embedding used to wait as long as building the index does, 120 s per
+    read, outside the turn's budget and before the turn sends the page
+    anything (issue #315). The whole call is held to ``embed_budget_seconds``
+    now, and a turn with no time left for it embeds nothing.
 
     Args:
         query: The player's message.
@@ -830,9 +915,12 @@ def retrieve_for_query(
         top_k: How many chunks to return.
         for_game_master: Whether secret pages may come back (see
             :func:`retrieve`).
+        embed_budget_seconds: The longest the embedding may take, the whole
+            call together: connecting, sending and waiting for the answer.
+            The connection is hung up when it runs out.
 
     Returns:
-        The retrieved chunks, or an empty list when retrieval was not possible.
+        What came back and what became of the embedding.
     """
     if not index_path.exists():
         logger.warning(
@@ -840,13 +928,33 @@ def retrieve_for_query(
             "(run: manage.py build_gm_index)",
             index_path,
         )
-        return []
+        return QueryRetrieval([], RETRIEVAL_NO_INDEX, 0.0)
     index = load_index(index_path)
+    if embed_budget_seconds <= 0:
+        logger.warning(
+            "No time left in the turn to embed the GM query; answering without "
+            "canon excerpts"
+        )
+        return QueryRetrieval([], RETRIEVAL_NO_TIME_LEFT, 0.0)
+    began = time.monotonic()
     try:
         query_vector = embed_query(
-            query, model=index.embedding_model, base_url=base_url
+            query,
+            model=index.embedding_model,
+            base_url=base_url,
+            timeout=httpx.Timeout(embed_budget_seconds),
+            stop_at=began + embed_budget_seconds,
         )
-        return retrieve(index, query_vector, k=top_k, for_game_master=for_game_master)
+        chunks = retrieve(index, query_vector, k=top_k, for_game_master=for_game_master)
+    except (httpx.TimeoutException, ollama_client.StreamDeadlinePassed):
+        logger.warning(
+            "Embedding the GM query with %s at %s took longer than %gs; "
+            "answering without canon excerpts",
+            index.embedding_model,
+            base_url,
+            embed_budget_seconds,
+        )
+        return QueryRetrieval([], RETRIEVAL_TIMED_OUT, time.monotonic() - began)
     except (httpx.HTTPError, ValueError, KeyError):
         # The ValueError branch also covers a query vector whose size does
         # not match the index (the served model changed under the same name).
@@ -856,7 +964,8 @@ def retrieve_for_query(
             index.embedding_model,
             base_url,
         )
-        return []
+        return QueryRetrieval([], RETRIEVAL_FAILED, time.monotonic() - began)
+    return QueryRetrieval(chunks, RETRIEVAL_DONE, time.monotonic() - began)
 
 
 # A chat history entry as stored and sent: ``role`` and ``content`` always,
@@ -1016,7 +1125,8 @@ def canon_entry_for_turn(
     max_tokens: int,
     num_ctx: int,
     for_game_master: bool,
-) -> ChatMessage | None:
+    embed_budget_seconds: float,
+) -> tuple[ChatMessage | None, QueryRetrieval]:
     """Retrieve the excerpt block to file in front of the player's message.
 
     Retrieval runs ``top_k`` wide; chunks the model has already been shown
@@ -1036,19 +1146,24 @@ def canon_entry_for_turn(
         num_ctx: The model's context window, for the guard.
         for_game_master: Whether the session is a Game Master's; a player's
             block never carries a secret page (see :func:`retrieve`).
+        embed_budget_seconds: The longest embedding the query may take (see
+            :func:`retrieve_for_query`).
 
     Returns:
-        The new canon entry, or ``None`` when nothing new was retrieved.
+        The new canon entry, or ``None`` when nothing new was retrieved, and
+        the retrieval it came from, for the turn's events.
     """
-    retrieved = retrieve_for_query(
+    retrieval = retrieve_for_query(
         query,
         index_path=index_path,
         base_url=base_url,
         top_k=top_k,
         for_game_master=for_game_master,
+        embed_budget_seconds=embed_budget_seconds,
     )
+    retrieved = retrieval.chunks
     if not retrieved:
-        return None
+        return None, retrieval
     visible, _dropped = _drop_oldest_canon(
         history, budget=num_ctx - REPLY_RESERVE_TOKENS
     )
@@ -1059,8 +1174,11 @@ def canon_entry_for_turn(
             "All %d retrieved chunks already in the session; no new excerpts",
             len(retrieved),
         )
-        return None
-    return canon_context_message(select_within_budget(fresh, max_tokens=max_tokens))
+        return None, retrieval
+    return (
+        canon_context_message(select_within_budget(fresh, max_tokens=max_tokens)),
+        retrieval,
+    )
 
 
 def model_messages(

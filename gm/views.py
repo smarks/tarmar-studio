@@ -143,7 +143,7 @@ from .turn_engine.engine import (
     TurnOutcome,
     TurnRequest,
 )
-from .turn_engine.events import DatabaseSink, TurnEvent
+from .turn_engine.events import DatabaseSink, EventSink, TurnEvent
 from .turn_engine.executor import RecordsExecutor
 from .turn_engine.model import OllamaModel
 from .turn_engine.model_queue import TURNS_AHEAD_KEY, ModelQueueWait
@@ -1435,14 +1435,27 @@ def _plan_turn(request: HttpRequest, turn: PlannedTurn) -> StreamingHttpResponse
     # rail row or menu option for it until this turn's frames bring them.
     creating_session = session is None
 
-    def ground() -> None:
-        """File the canon and battle log, and read what the turn answers."""
+    def ground(sink: EventSink, seconds_left: float) -> None:
+        """File the canon and battle log, and read what the turn answers.
+
+        Args:
+            sink: The turn's events, where the retrieval is filed.
+            seconds_left: What is left of the turn's budget. The query's
+                embedding gets no more than that, nor more than
+                ``settings.GM_EMBED_BUDGET_SECONDS`` (issue #315).
+        """
         nonlocal known_results, latest, policy
         notices: list[str] = []
         if turn.ordinary_turn:
             notices.append(
                 ground_turn_in_canon(
-                    history, turn.user_message, for_game_master=is_game_master
+                    history,
+                    turn.user_message,
+                    for_game_master=is_game_master,
+                    embed_budget_seconds=min(
+                        float(settings.GM_EMBED_BUDGET_SECONDS), seconds_left
+                    ),
+                    sink=sink,
                 )
                 or ""
             )
@@ -1730,7 +1743,7 @@ def _plan_turn(request: HttpRequest, turn: PlannedTurn) -> StreamingHttpResponse
                 recorder.finish(GMTurnRecord.OUTCOME_TOO_SLOW, error=too_slow_error)
                 yield _sse({"error": too_slow_error})
                 return
-        ground()
+        ground(sink, budget_seconds - (time.monotonic() - started_at))
         filed_before_reply = len(history)
         executor = RecordsExecutor(
             policy,
