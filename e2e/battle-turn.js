@@ -269,20 +269,69 @@ const settled = (page) => page.evaluate(() => new Promise((resolve) => {
 }));
 
 /**
- * Whether the whole of ``locator`` is drawn in the window, once the page has
- * settled, with nothing over its middle. What is hidden, or is no longer on
- * the page, has no box and is not.
+ * Where each element ``locator`` matches is drawn, once the page has settled:
+ * whether it lies wholly within the window's height, and whether its middle,
+ * where a press lands, is its own with nothing over it. One settle and one
+ * read of the page for them all, however many there are (#462). What is
+ * hidden has no box and is neither.
+ * @param {import('@playwright/test').Locator} locator
+ * @returns {Promise<Array<{inWindow: boolean, middleClear: boolean}>>} in page order
+ */
+async function screenPlaces(locator) {
+    await settled(locator.page());
+    return locator.evaluateAll((nodes) => nodes.map((node) => {
+        const { top, bottom, left, right } = node.getBoundingClientRect();
+        const there = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+        return {
+            inWindow: bottom > top && top >= 0 && bottom <= window.innerHeight,
+            middleClear: Boolean(there) && (node.contains(there) || there.contains(node)),
+        };
+    }));
+}
+
+/**
+ * Whether each element ``locator`` matches is wholly drawn in the window
+ * with nothing over its middle (screenPlaces).
+ * @param {import('@playwright/test').Locator} locator
+ * @returns {Promise<boolean[]>} one verdict per element, in page order
+ */
+async function eachWhollyOnScreen(locator) {
+    return (await screenPlaces(locator)).map((place) => place.inWindow && place.middleClear);
+}
+
+/**
+ * The one place of ``locator``, one element, once it is on the page; or none
+ * when it is gone again by the time it is read.
+ * @param {import('@playwright/test').Locator} locator
+ */
+async function placeOfOne(locator) {
+    await locator.waitFor({ state: 'attached' });
+    const [place = { inWindow: false, middleClear: false }] = await screenPlaces(locator);
+    return place;
+}
+
+/**
+ * Whether the whole of ``locator``, one element, is drawn in the window, once
+ * the page has settled, with nothing over its middle. It waits for the
+ * element to be on the page; what is hidden, or is gone again by the time it
+ * is read, has no box and is not.
  * @param {import('@playwright/test').Locator} locator
  * @returns {Promise<boolean>}
  */
 async function whollyOnScreen(locator) {
-    await settled(locator.page());
-    return locator.evaluate((node) => {
-        const { top, bottom, left, right } = node.getBoundingClientRect();
-        const there = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
-        return bottom > top && top >= 0 && bottom <= window.innerHeight
-            && Boolean(there) && (node.contains(there) || there.contains(node));
-    });
+    const { inWindow, middleClear } = await placeOfOne(locator);
+    return inWindow && middleClear;
+}
+
+/**
+ * Whether a press on the middle of ``locator``, one element, lands on it,
+ * once the page has settled: its middle is in the window with nothing over
+ * it, however much of the rest is off the screen or covered.
+ * @param {import('@playwright/test').Locator} locator
+ * @returns {Promise<boolean>}
+ */
+async function middleIsPressable(locator) {
+    return (await placeOfOne(locator)).middleClear;
 }
 
 /**
@@ -329,7 +378,9 @@ module.exports = {
     seedLongFight,
     confirmThroughAPush,
     settled,
+    eachWhollyOnScreen,
     whollyOnScreen,
+    middleIsPressable,
     asPlayed,
     newestRuling,
     battleIdFromUrl,
