@@ -35,7 +35,11 @@ const ARROW = '[data-expedition-arrows] line';
 const PICK = '[data-expedition-pick]';
 
 /**
- * Put a broadsword in a character's hand, so the engine has a blow to offer.
+ * Put a broadsword in a character's hand, so the engine has a blow to
+ * offer, and give them the same numbers every run. A new character's
+ * attributes are rolled, and what a row needs, who may close with whom and
+ * how much a wound leaves all turn on them: left to the draw, a spec here
+ * could pass for one character and fail for the next.
  * @param {string} characterName - the exact name the spec gave them
  */
 function armWithASword(characterName) {
@@ -43,10 +47,20 @@ function armWithASword(characterName) {
 from characters.models import Character
 
 Character.objects.filter(name=${JSON.stringify(characterName)}).update(
-    equipment=[{"item_id": "broadsword", "quantity": 1}]
+    equipment=[{"item_id": "broadsword", "quantity": 1}],
+    strength=14, dexterity=12, intelligence=10, wisdom=13, constitution=15, charisma=8,
+    fatigue_roll=7, fatigue_damage=0, body_damage=0,
 )
 `);
 }
+
+/**
+ * The lowest face of the d20 that hits, by the rules: the roll and its bonus
+ * must reach the Target Number, a natural 20 always hits and a natural 1
+ * never does.
+ * @param {{target_number: number, bonus: number}} exchange
+ */
+const faceNeeded = (exchange) => Math.min(20, Math.max(2, exchange.target_number - exchange.bonus));
 
 /**
  * What the server reads for each pairing of the expedition a dashboard path
@@ -105,13 +119,16 @@ print("COMBAT_RECORD " + json.dumps({
 }
 
 /**
- * Seeds for the pinned dice of the expedition's first pairing: one whose
- * attack lands and wounds without a natural 20, and one that misses without
- * a natural 1. Found by asking the engine, not by knowing any beast's dice:
- * each seed is played on the pairing's own table with a roller seeded as the
- * pin seeds one (common.rolling.pinned_dice), and nothing is written.
+ * Seeds for the pinned dice, found by asking the engine and not by knowing
+ * any beast's dice. Each seed is played on the pairings' own tables with a
+ * roller seeded as the pin seeds one (common.rolling.pinned_dice), and
+ * nothing is written.
+ *   hit: the first pairing's attack lands and wounds;
+ *   miss: it misses, with no fumble;
+ *   allMiss: every monster's pairing, played in order off one roller as
+ *     "Resolve every monster's attack" plays them, misses with no fumble.
  * @param {string} dashboard - the dashboard's path
- * @returns {{hit: number, miss: number}}
+ * @returns {{hit: number, miss: number, allMiss: number}}
  */
 function seedsFor(dashboard) {
     const id = Number(dashboard.match(/(\d+)\/$/)[1]);
@@ -124,30 +141,41 @@ from expeditions.combat import ATTACKER_ID, TARGET_ID, lay_pairing, menu_for, pa
 from expeditions.models import Expedition
 from expeditions.seating import seated
 
-pairing = Expedition.objects.get(pk=${id}).pairings.order_by("pk").first()
+pairings = list(
+    Expedition.objects.get(pk=${id}).pairings.filter(attacker__member__isnull=True).order_by("pk")
+)
 
-def played(seed):
-    """The attack's d20 and what the blow took, with this seed's dice."""
+def played(pairing, roller, rolls):
+    """The attack's d20, what the blow took and how many rolls it made."""
     attacker = seated(pairing.attacker, ATTACKER_ID)
     target = seated(pairing.target, TARGET_ID)
     laid = lay_pairing(pairing, attacker, target)
     option = paired_attack(pairing, menu_for(laid, attacker))
     attacker.chosen_letter, attacker.chosen_target = option.letter, option.target_id
     before = (target.fatigue, target.body)
-    rolls = []
-    roller = Roller(seed=seed, on_roll=rolls.append)
+    made = len(rolls)
     TurnRunner(laid.state, roller, lambda event: None, tarmar_engine_profile()).execute_action(attacker)
     took = before[0] - target.fatigue + before[1] - target.body
-    return rolls[0].faces[0], took, len(rolls)
+    return rolls[made].faces[0], took, len(rolls) - made
+
+def a_clean_miss(d20, took, thrown):
+    return took == 0 and thrown == 1 and d20 > 1
 
 seeds = {}
 for seed in range(1, 2000):
-    d20, took, thrown = played(seed)
-    if "hit" not in seeds and took > 0 and d20 < 20:
+    rolls = []
+    roller = Roller(seed=seed, on_roll=rolls.append)
+    first = played(pairings[0], roller, rolls)
+    if "hit" not in seeds and first[1] > 0:
         seeds["hit"] = seed
-    if "miss" not in seeds and took == 0 and thrown == 1 and d20 > 1:
+    if "miss" not in seeds and a_clean_miss(*first):
         seeds["miss"] = seed
-    if len(seeds) == 2:
+    # A miss changes no record, so the rest are played as they will be.
+    if "allMiss" not in seeds and a_clean_miss(*first) and all(
+        a_clean_miss(*played(pairing, roller, rolls)) for pairing in pairings[1:]
+    ):
+        seeds["allMiss"] = seed
+    if len(seeds) == 3:
         break
 print("COMBAT_SEEDS " + json.dumps(seeds))
 `, 'COMBAT_SEEDS');
@@ -281,7 +309,11 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         ));
         const modified = onTheRecord(dashboard).exchanges[0];
         expect(modified.bonus - record.exchanges[0].bonus).toBe(-3);
-        expect(modified.face - record.exchanges[0].face).toBe(3);
+        expect(modified.target_number).toBe(record.exchanges[0].target_number);
+        // Three higher, unless only a natural 20 hits by then.
+        expect(record.exchanges[0].face).toBe(faceNeeded(record.exchanges[0]));
+        expect(modified.face).toBe(faceNeeded(modified));
+        expect(modified.face).toBeGreaterThan(record.exchanges[0].face);
         expect(await shown(mine)).toEqual(read(modified));
 
         // A sword set at a range has no shot, and the engine offers the
@@ -425,7 +457,7 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         const whole = record.members[0].fatigue_maximum;
         await expect(pool).toHaveText(`${whole}/${whole}`);
         const seeds = seedsFor(dashboard);
-        expect(Object.keys(seeds).sort()).toEqual(['hit', 'miss']);
+        expect(Object.keys(seeds).sort()).toEqual(['allMiss', 'hit', 'miss']);
 
         // A miss, the dice pinned: the log has the engine's lines and the
         // member is as they were.
@@ -489,10 +521,18 @@ test.describe('The adventure dashboard: combat, set and read', () => {
         }
         await expect(combat.locator(EXCHANGE)).toHaveCount(2);
 
+        // The dice are pinned to a seed on which both miss and neither
+        // fumbles, so what follows does not turn on the throw: nobody is
+        // hurt, and no beast is left off-balance.
+        const seeds = seedsFor(dashboard);
+        expect(seeds.allMiss).toBeDefined();
+        await pinDice(page, '**/combat/resolve-all/', seeds.allMiss);
         await untilAnswered(page, EXPEDITION_POSTS.resolveAll, () => page.click('#expedition-resolve-all'));
         let record = onTheRecord(dashboard);
         expect(record.kinds.filter((kind) => kind === 'action')).toHaveLength(2);
         await expect(page.locator(`${LOG_ENTRY}[data-event-kind="action"]`)).toHaveCount(2);
+        expect(record.members[0].fatigue_damage + record.members[0].body_damage).toBe(0);
+        expect(Object.values(record.stances)).toEqual([{}, {}, {}]);
 
         // The first beast defends, through the engine's own option.
         const row = combat.locator(EXCHANGE).first();
