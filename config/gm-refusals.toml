@@ -231,3 +231,13 @@ deciding = "deciding"
 # While the reply is written, and again as each of its words arrives after a
 # step the page named itself, such as a roll.
 writing = "writing"
+
+# What the Characters pane's draft says a character's Fatigue and Body still
+# wait for (tarmar-studio #249), as the tooltip on each unset pool. The pieces
+# are joined by the battle page's list word ("all six attributes and the 2d6
+# Fatigue roll") and put in needs_first's {missing}.
+[ledger]
+all_attributes = "all six attributes"
+# {dice}: the canon's dice for the Fatigue roll.
+fatigue_roll = "the {dice} Fatigue roll"
+needs_first = "Needs {missing} first"

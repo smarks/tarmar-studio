@@ -122,10 +122,24 @@ class ViewsAccessWords:
 class ImportServiceWords:
     """``characters.import_service``'s words: what the history records when a
     Game Master's import keeps a skill only a Game Master starts
-    (tarmar-studio #208)."""
+    (tarmar-studio #208), and the notice a player's import answers with
+    (#249)."""
 
     game_master_kept_skill: str = sentence(
         "skill", "points", required=("skill", "points")
+    )
+    player_import_dropped: str = sentence("dropped", required=("dropped",))
+    own_export_kept: str = sentence("kept", required=("kept",))
+
+
+@dataclass(frozen=True)
+class HistoryWords:
+    """``characters.services``'s lines in a character's history
+    (tarmar-studio #249): the Fatigue roll, stated or rolled."""
+
+    fatigue_roll_set: str = sentence("dice", "value", required=("value",))
+    fatigue_roll_rolled: str = sentence(
+        "dice", "faces", "total", required=("faces", "total")
     )
 
 
@@ -578,6 +592,7 @@ class CharactersRefusalWords:
     constants: ConstantsWords
     views_access: ViewsAccessWords
     import_service: ImportServiceWords
+    history: HistoryWords
     help_text: HelpTextWords
     create_page: CreatePageWords
     magic: MagicWords

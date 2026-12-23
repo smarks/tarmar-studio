@@ -134,6 +134,22 @@ not_found = "Character not found"
 # Game Master starts, which a player's import drops. {skill}: the skill, as
 # the record stores it; {points}: the points the file gives it.
 game_master_kept_skill = "import kept {skill} ({points} points): a skill only a {game_master} may start, kept because a {game_master} imported it"
+# The notice a player's import answers with (issues #744, #941; tarmar-studio
+# #249), one sentence each, the second after the first when both apply.
+# {dropped}: each value the file stated that was not kept, and each thing it
+# carried that was left out, joined "a; b; and c".
+player_import_dropped = "Imported by a player, so this is a new, living character: what the file said was rolled, earned or ruled was not kept: {dropped}. Attributes and rolls are set again on this sheet, and experience is earned here."
+# {kept}: each roll kept because the file is an export of the importer's own
+# character, joined as {dropped} is.
+own_export_kept = "Kept, since this file is an export of your own character, whose record holds it: {kept}."
+
+# The lines characters.services writes to a character's history (tarmar-studio
+# #249). The Fatigue roll: {dice} is the canon's dice for it; {value} a roll
+# a Game Master stated; {faces} the dice as rolled, joined by the battle page's
+# list word ("3 and 4"); {total} their sum.
+[history]
+fatigue_roll_set = "Fatigue roll ({dice}) set to {value}"
+fatigue_roll_rolled = "Fatigue roll ({dice}) rolled {faces} = {total}"
 
 # characters.help_text's configured words: every sentence of the character
 # sheet's help (tarmar-studio #230, #208, #201). The help fills the canon's

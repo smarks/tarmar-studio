@@ -16,6 +16,7 @@ const {
     characterIdFromUrl,
 } = require('./fixtures');
 const { runDjangoShell, readDjangoShell } = require('./django');
+const { refusal } = require('./refusals');
 const { loadedCharacterRules } = require('./character-rules');
 const { loadedSkillRules } = require('./skill-rules');
 const { sessionIdFrom } = require('./gm-session');
@@ -152,7 +153,11 @@ test.describe('The sheet states the loaded canon\'s numbers (#68)', () => {
         await loginAs(page, TEST_USER);
         await page.goto(`/tarmar/gm/?session=${sessionId}`);
         await expect(page.locator('.gm-sheet-fatigue .gm-draft-unset').first()).toHaveAttribute(
-            'title', `Needs the ${rules.fatigue.dice} Fatigue roll first`
+            'title',
+            // The configured words (tarmar-studio #249), the canon's dice in them.
+            refusal('gm', 'ledger', 'needs_first', {
+                missing: refusal('gm', 'ledger', 'fatigue_roll', { dice: rules.fatigue.dice }),
+            })
         );
     });
 });

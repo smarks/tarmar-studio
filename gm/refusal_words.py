@@ -242,6 +242,16 @@ class TurnStatusWords:
 
 
 @dataclass(frozen=True)
+class LedgerWords:
+    """``gm.ledger``'s words (tarmar-studio #249): what a draft's Fatigue
+    and Body still wait for, shown as the Characters pane's tooltip."""
+
+    all_attributes: str = sentence()
+    fatigue_roll: str = sentence("dice", required=("dice",))
+    needs_first: str = sentence("missing", required=("missing",))
+
+
+@dataclass(frozen=True)
 class GmRefusalWords:
     """The whole file: one table per module."""
 
@@ -259,6 +269,7 @@ class GmRefusalWords:
     attach: AttachWords
     transcript: TranscriptWords
     turn_status: TurnStatusWords
+    ledger: LedgerWords
 
 
 def load_refusal_words(path: Path) -> GmRefusalWords:

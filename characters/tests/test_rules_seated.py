@@ -174,7 +174,8 @@ class RollsTest(SeatedRulesTestCase):
             validate_fatigue_roll(10)
         character = Character()
         self.assertEqual(
-            apply_fatigue_roll(character, 9), "Fatigue roll (1d8+1) set to 9"
+            apply_fatigue_roll(character, 9),
+            refusal_words().history.fatigue_roll_set.format(dice="1d8+1", value=9),
         )
 
     def test_the_fatigue_sum_reads_the_canons_attributes(self) -> None:

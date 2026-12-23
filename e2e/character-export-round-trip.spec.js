@@ -17,6 +17,7 @@ const {
     characterIdFromUrl,
 } = require('./fixtures');
 const { runDjangoShell } = require('./django');
+const { refusalFixedParts } = require('./refusals');
 
 /**
  * Export the character the page is on, then import the file through the list
@@ -167,7 +168,10 @@ test.describe('Character export round trip', () => {
         const rolledHeight = page.locator('td', { has: heightLocked });
         await expect(heightLocked).toBeVisible();
         await expect(rolledHeight).toContainText('6.6.2');
-        await expect(page.locator('#import-notice')).toContainText('Kept, since this file is an export of your own character');
+        // The configured sentence (tarmar-studio #249), whatever its words.
+        await expect(page.locator('#import-notice')).toContainText(
+            refusalFixedParts('characters', 'import_service', 'own_export_kept')[0]
+        );
         await expect(page.locator('#roll-height-btn')).toBeHidden();
         // The single weight face creation rolled is final on the copy too
         // (coordinator's ruling on #948): it arrives fixed, not retypable.

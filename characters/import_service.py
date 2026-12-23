@@ -696,19 +696,12 @@ def player_import_notice(
         if _stated(name, fields[name], fresh[name])
     ]
     dropped.extend(left_out)
+    said = refusal_words().import_service
     sentences = []
     if dropped:
-        sentences.append(
-            "Imported by a player, so this is a new, living character: what the "
-            f"file said was rolled, earned or ruled was not kept: {_listed(dropped)}. "
-            "Attributes and rolls are set again on this sheet, and experience is "
-            "earned here."
-        )
+        sentences.append(said.player_import_dropped.format(dropped=_listed(dropped)))
     if site_rolls_kept:
-        sentences.append(
-            "Kept, since this file is an export of your own character, whose "
-            f"record holds it: {_listed(site_rolls_kept)}."
-        )
+        sentences.append(said.own_export_kept.format(kept=_listed(site_rolls_kept)))
     return " ".join(sentences)
 
 

@@ -963,7 +963,9 @@ def apply_fatigue_roll(character: Character, value: int | None = None) -> str:
         if refusal is not None:
             raise CharacterChangeError(refusal)
         character.fatigue_roll = value
-        return f"Fatigue roll ({fatigue_roll.dice}) set to {value}"
+        return refusal_words().history.fatigue_roll_set.format(
+            dice=fatigue_roll.dice, value=value
+        )
     rolls, total = roll_expression(fatigue_roll.dice)
     character.fatigue_roll = total
     # The dice log keeps the dice the server rolled, as creation's Fatigue
@@ -977,7 +979,9 @@ def apply_fatigue_roll(character: Character, value: int | None = None) -> str:
     # The word between the faces is the configured one, as in every list the
     # battle page prints (``common.and_word``, issue #213).
     faces = f" {battle_words().common.and_word} ".join(str(face) for face in rolls)
-    return f"Fatigue roll ({fatigue_roll.dice}) rolled {faces} = {total}"
+    return refusal_words().history.fatigue_roll_rolled.format(
+        dice=fatigue_roll.dice, faces=faces, total=total
+    )
 
 
 def can_roll_literacy(character: Character, *, is_game_master: bool) -> bool:

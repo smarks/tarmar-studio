@@ -38,6 +38,7 @@ from common.roles import DM
 from common.test_helpers import BaseTestCase, create_character, main_of
 from gm.character_schema import character_fields
 from gm.ledger import DraftLedger, draft_defaults
+from gm.refusal_words import refusal_words as gm_refusal_words
 
 FIXED_HELP_WORDS = FIXED_REFUSALS.help_text
 
@@ -522,7 +523,10 @@ class InventedRulesTest(SimpleTestCase):
 
     def test_the_ledger_names_the_fatigue_dice(self) -> None:
         ledger = DraftLedger.from_draft({})
-        self.assertIn("the 1d8+1 Fatigue roll", ledger.pools_pending)
+        self.assertIn(
+            gm_refusal_words().ledger.fatigue_roll.format(dice="1d8+1"),
+            ledger.pools_pending,
+        )
 
     def test_the_survival_naturals_follow_the_rules(self) -> None:
         """2d10 has no name for its ends, so each total is said as a number."""
