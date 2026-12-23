@@ -13,6 +13,11 @@ its line's index, ``data-entry-field``/``data-entry-index``), so it keeps a
 saved or refused mark until the next change; without script, its form posts
 to setup-entry-player with the button in <noscript>. An open place is played
 by whoever takes it, and says so.
+
+Every form and the autosave that name a line by its position also carry the
+roster version the page was drawn at (``roster_version_field``, #349), so a
+page drawn before a line was added or removed elsewhere is refused rather
+than let change whichever line now sits at that position.
 {% endcomment %}
 {% load wording battle_help %}
 {# The entry as its controls name it, number and name (one source). #}
@@ -27,9 +32,12 @@ by whoever takes it, and says so.
               class="muster-player-form">
             {% csrf_token %}
             <input type="hidden" name="index" value="{{ row.index }}">
+            <input type="hidden" name="{{ roster_version_field }}" value="{{ draft.roster_version }}">
             {% filled setup_words.entry_player_label entry=numbered as player_label %}
             <div class="muster-player" data-field="{{ plays_key }}-{{ row.index }}"
-                 data-entry-field="{{ plays_key }}" data-entry-index="{{ row.index }}">
+                 data-entry-field="{{ plays_key }}" data-entry-index="{{ row.index }}"
+                 data-entry-version-field="{{ roster_version_field }}"
+                 data-entry-version="{{ draft.roster_version }}">
                 <label for="entry-plays-{{ row.index }}" class="muster-player-label">
                     <span aria-hidden="true">{{ played_by_label }}</span>
                     <span class="sr-only">{{ player_label }}</span>
@@ -59,6 +67,7 @@ by whoever takes it, and says so.
               class="muster-team-form">
             {% csrf_token %}
             <input type="hidden" name="index" value="{{ row.index }}">
+            <input type="hidden" name="{{ roster_version_field }}" value="{{ draft.roster_version }}">
             {% filled setup_words.entry_team_label entry=numbered as team_label %}
             <label class="sr-only" for="entry-team-{{ row.index }}">{{ team_label }}</label>
             <select name="team" id="entry-team-{{ row.index }}">
@@ -90,6 +99,7 @@ by whoever takes it, and says so.
               data-confirm-label="{{ setup_words.remove_button }}">
             {% csrf_token %}
             <input type="hidden" name="index" value="{{ row.index }}">
+            <input type="hidden" name="{{ roster_version_field }}" value="{{ draft.roster_version }}">
             {# "Remove", never "Strike": that is an attack (tarmar-studio #336). #}
             <button type="submit" class="battle-button muster-strike">
                 {{ setup_words.remove_button }}

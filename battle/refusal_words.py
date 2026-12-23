@@ -37,6 +37,8 @@ class ServicesWords:
     team_needs_name: str = sentence()
     no_such_team: str = sentence()
     no_such_muster_entry: str = sentence()
+    roster_changed: str = sentence()
+    roster_changed_reload: str = sentence()
     not_a_player_choice: str = sentence()
     not_yours_to_seat: str = sentence()
     no_such_party: str = sentence()

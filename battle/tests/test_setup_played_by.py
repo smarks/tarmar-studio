@@ -31,6 +31,7 @@ from battle.services import (
     start_draft,
 )
 from battle.templatetags.battle_help import setup_help_fills
+from battle.views import ROSTER_VERSION_FIELD
 from battle.wording import words
 from bestiary.models import Beast
 from common.refusal_words import refusal_words as common_refusal_words
@@ -198,8 +199,12 @@ class PlayedByAutosaveTest(BaseTestCase):
         self.url = reverse("battle:setup-update", args=[self.draft.pk])
 
     def save(self, body: dict):
+        """Autosave ``body``, at the roster's version unless it names one."""
+        version = BattleDraft.objects.get(pk=self.draft.pk).roster_version
         return self.client.post(
-            self.url, json.dumps(body), content_type="application/json"
+            self.url,
+            json.dumps({ROSTER_VERSION_FIELD: version, **body}),
+            content_type="application/json",
         )
 
     def roster(self) -> list[dict]:

@@ -47,7 +47,7 @@ from battle.services import (
     start_battle,
     start_draft,
 )
-from battle.views import players_panel, seat_summaries
+from battle.views import ROSTER_VERSION_FIELD, players_panel, seat_summaries
 from battle.wording import words
 from bestiary.models import Beast
 from common.test_helpers import BaseTestCase, create_character
@@ -198,9 +198,16 @@ class DraftLinePlayerTest(BaseTestCase):
         add_draft_entry(
             self.draft, self.player, kind=CHARACTER_ENTRY, character_id=self.borrowed.pk
         )
-        set_draft_entry_player(self.draft, 0, control.PLAYS_RUNNER)
+        set_draft_entry_player(
+            self.draft,
+            0,
+            control.PLAYS_RUNNER,
+            roster_version=self.draft.roster_version,
+        )
         self.assertEqual(self.roster()[0][control.PLAYS_KEY], control.PLAYS_RUNNER)
-        set_draft_entry_player(self.draft, 0, control.PLAYS_AI)
+        set_draft_entry_player(
+            self.draft, 0, control.PLAYS_AI, roster_version=self.draft.roster_version
+        )
         self.assertEqual(self.roster()[0][control.PLAYS_KEY], control.PLAYS_AI)
 
     def test_a_change_not_offered_is_refused_and_the_line_kept(self):
@@ -212,14 +219,21 @@ class DraftLinePlayerTest(BaseTestCase):
                 with self.assertRaisesMessage(
                     ValueError, refusal_words().services.not_a_player_choice
                 ):
-                    set_draft_entry_player(self.draft, 0, plays)
+                    set_draft_entry_player(
+                        self.draft, 0, plays, roster_version=self.draft.roster_version
+                    )
                 self.assertNotIn(control.PLAYS_KEY, self.roster()[0])
 
     def test_a_line_the_roster_does_not_have_is_refused(self):
         with self.assertRaisesMessage(
             ValueError, refusal_words().services.no_such_muster_entry
         ):
-            set_draft_entry_player(self.draft, 0, control.PLAYS_AI)
+            set_draft_entry_player(
+                self.draft,
+                0,
+                control.PLAYS_AI,
+                roster_version=self.draft.roster_version,
+            )
 
     def test_a_game_master_may_play_his_players_character_himself(self):
         draft = BattleDraft.objects.create(created_by=self.game_master, name="Table")
@@ -228,7 +242,9 @@ class DraftLinePlayerTest(BaseTestCase):
         )
         for plays in (control.PLAYS_RUNNER, control.PLAYS_OWNER, control.PLAYS_AI):
             with self.subTest(plays=plays):
-                set_draft_entry_player(draft, 0, plays)
+                set_draft_entry_player(
+                    draft, 0, plays, roster_version=draft.roster_version
+                )
                 draft.refresh_from_db()
                 self.assertEqual(draft.roster_json[0][control.PLAYS_KEY], plays)
 
@@ -440,11 +456,17 @@ class SetupEntryPlayerViewTest(BaseTestCase):
         )
         self.url = reverse("battle:setup-entry-player", args=[self.draft.pk])
 
+    def line_zero(self, plays: str) -> dict[str, str]:
+        """The form's post naming the first line, at the roster's version."""
+        return {
+            "index": "0",
+            ROSTER_VERSION_FIELD: str(self.draft.roster_version),
+            control.PLAYS_KEY: plays,
+        }
+
     def test_the_maker_names_a_lines_player(self):
         self.login_as(self.player)
-        response = self.client.post(
-            self.url, {"index": "0", control.PLAYS_KEY: control.PLAYS_RUNNER}
-        )
+        response = self.client.post(self.url, self.line_zero(control.PLAYS_RUNNER))
         self.assertRedirects(response, reverse("battle:setup", args=[self.draft.pk]))
         self.draft.refresh_from_db()
         self.assertEqual(
@@ -453,9 +475,7 @@ class SetupEntryPlayerViewTest(BaseTestCase):
 
     def test_a_choice_not_offered_is_refused_on_the_page(self):
         self.login_as(self.player)
-        response = self.client.post(
-            self.url, {"index": "0", control.PLAYS_KEY: control.PLAYS_OWNER}
-        )
+        response = self.client.post(self.url, self.line_zero(control.PLAYS_OWNER))
         self.assertContains(
             response,
             escape(refusal_words().services.not_a_player_choice),
@@ -465,7 +485,7 @@ class SetupEntryPlayerViewTest(BaseTestCase):
     def test_a_line_named_by_no_number_is_refused(self):
         self.login_as(self.player)
         response = self.client.post(
-            self.url, {"index": "first", control.PLAYS_KEY: control.PLAYS_AI}
+            self.url, {**self.line_zero(control.PLAYS_AI), "index": "first"}
         )
         self.assertContains(
             response,
@@ -481,7 +501,7 @@ class SetupEntryPlayerViewTest(BaseTestCase):
             with self.subTest(user=user.username):
                 self.login_as(user)
                 response = self.client.post(
-                    self.url, {"index": "0", control.PLAYS_KEY: control.PLAYS_RUNNER}
+                    self.url, self.line_zero(control.PLAYS_RUNNER)
                 )
                 self.assertEqual(response.status_code, 404)
         self.draft.refresh_from_db()

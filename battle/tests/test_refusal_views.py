@@ -31,6 +31,7 @@ from battle.refusals import BattleRefusal
 from battle.services import advance_turn, create_battle
 from battle.tests.choice_bodies import pause_answered
 from battle.tests.played_by_hand import create_battle_played_by_hand
+from battle.views import ROSTER_VERSION_FIELD
 from common.helpers import SCRIPT_CALLER_HEADERS
 from common.refusal_words import refusal_words as common_refusal_words
 from common.test_helpers import BaseTestCase, logged_exception
@@ -92,7 +93,7 @@ ENDPOINTS = (
         "remove_draft_entry",
         on_draft=True,
         answers_json=False,
-        body={"index": "0"},
+        body={"index": "0", ROSTER_VERSION_FIELD: "0"},
     ),
     Endpoint(
         "setup-import-party",
@@ -120,14 +121,14 @@ ENDPOINTS = (
         "set_entry_team",
         on_draft=True,
         answers_json=False,
-        body={"index": "0", "team": ""},
+        body={"index": "0", ROSTER_VERSION_FIELD: "0", "team": ""},
     ),
     Endpoint(
         "setup-entry-player",
         "set_draft_entry_player",
         on_draft=True,
         answers_json=False,
-        body={"index": "0", "plays": "ai"},
+        body={"index": "0", ROSTER_VERSION_FIELD: "0", "plays": "ai"},
     ),
     Endpoint(
         "setup-start",

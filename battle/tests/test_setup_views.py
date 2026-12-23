@@ -13,6 +13,7 @@ from battle.models import Battle, BattleDraft
 from battle.persistence import CLASSIC_PROFILE, TARMAR_PROFILE
 from battle.refusal_words import refusal_words
 from battle.services import create_battle
+from battle.views import ROSTER_VERSION_FIELD
 from battle.wording import words
 from common.test_helpers import (
     ARENA_HOST,
@@ -272,8 +273,10 @@ class SetupRosterEndpointsTest(BaseTestCase):
     def test_remove_strikes_an_entry(self):
         self.add(kind="fighter", archetype="archer")
         self.add(kind="open_seat")
+        self.draft.refresh_from_db()
         response = self.client.post(
-            reverse("battle:setup-remove", args=[self.draft.pk]), {"index": "0"}
+            reverse("battle:setup-remove", args=[self.draft.pk]),
+            {"index": "0", ROSTER_VERSION_FIELD: str(self.draft.roster_version)},
         )
         self.assertRedirects(response, reverse("battle:setup", args=[self.draft.pk]))
         self.draft.refresh_from_db()
@@ -285,7 +288,7 @@ class SetupRosterEndpointsTest(BaseTestCase):
         for bad in ("", "abc", "5"):
             response = self.client.post(
                 reverse("battle:setup-remove", args=[self.draft.pk]),
-                {"index": bad},
+                {"index": bad, ROSTER_VERSION_FIELD: str(self.draft.roster_version)},
             )
             self.assertEqual(response.status_code, 400, bad)
 

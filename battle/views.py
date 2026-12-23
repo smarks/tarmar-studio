@@ -122,7 +122,7 @@ from .persistence import (
 )
 from .pickers import SETUP_PICKER_KINDS, claim_picker, setup_picker
 from .refusal_words import refusal_words
-from .refusals import BattleRefusal
+from .refusals import BattleRefusal, RosterChanged
 from .services import (
     BARE_HANDED_KEY,
     BEAST_ENTRY,
@@ -808,10 +808,44 @@ def _setup_context(
         # page's own word and per-figure name for setting a figure's player.
         "control_words": words().control,
         "open_seat_kind": OPEN_SEAT_ENTRY,
+        # Every write naming a line by position carries the roster version
+        # the page was drawn at, under this name (#349).
+        "roster_version_field": ROSTER_VERSION_FIELD,
     }
 
 
 SETUP_TEMPLATE = "battle/battle_setup.html"
+#: The form and autosave field carrying the roster version a setup page was
+#: drawn at, beside every line's position (issue #349).
+ROSTER_VERSION_FIELD = "roster_version"
+#: The status a write from a page drawn before the roster moved is refused
+#: with: the request was sound, the page behind it out of date.
+ROSTER_CHANGED_STATUS = 409
+
+
+def _sent_roster_version(raw: object) -> int | None:
+    """The roster version a setup write says its page was drawn at, or
+    ``None`` when it sends none a draft could hold (issue #349).
+
+    A page that sends none, or a garbled one, cannot show it is current, so
+    the views refuse it as a page drawn before the roster changed.
+    """
+    try:
+        return database_integer(raw)
+    except ValueError:
+        return None
+
+
+def _roster_changed_page(request, draft: BattleDraft) -> HttpResponse:
+    """The setup page drawn afresh with the roster-changed refusal (#349)."""
+    return render(
+        request,
+        SETUP_TEMPLATE,
+        _setup_context(request, draft, refusal_words().services.roster_changed),
+        status=ROSTER_CHANGED_STATUS,
+    )
+
+
 #: The roster's count inside its capacity sentence, styled on its own.
 CAPACITY_COUNT_MARKUP = '<span class="setup-capacity-count">{}</span>'
 
@@ -1024,9 +1058,11 @@ def battle_setup_update(request, pk):
 def _autosave_entry_player(draft: BattleDraft, data: dict) -> JsonResponse:
     """The autosave of one roster line's "Played by" menu (#338).
 
-    The body names the line by roster position (``index``) beside the
-    choice (``value``); :func:`battle.services.set_draft_entry_player` holds
-    it to what the line is offered, as the no-script form's post is.
+    The body names the line by roster position (``index``) and the roster
+    version its page was drawn at (:data:`ROSTER_VERSION_FIELD`, #349)
+    beside the choice (``value``); :func:`battle.services.set_draft_entry_player`
+    holds it to that version and to what the line is offered, as the
+    no-script form's post is.
 
     Args:
         draft: The maker's draft, already checked.
@@ -1039,8 +1075,22 @@ def _autosave_entry_player(draft: BattleDraft, data: dict) -> JsonResponse:
     if isinstance(index, bool) or not isinstance(index, int):
         return _json_error(refusal_words().views.numeric_entry_index)
     value = data.get("value")
+    roster_version = _sent_roster_version(data.get(ROSTER_VERSION_FIELD))
     try:
-        set_draft_entry_player(draft, index, value if isinstance(value, str) else "")
+        if roster_version is None:
+            raise RosterChanged(refusal_words().services.roster_changed)
+        set_draft_entry_player(
+            draft,
+            index,
+            value if isinstance(value, str) else "",
+            roster_version=roster_version,
+        )
+    except RosterChanged:
+        # The page cannot be redrawn from here, so it is told to reload.
+        return _json_error(
+            refusal_words().services.roster_changed_reload,
+            status=ROSTER_CHANGED_STATUS,
+        )
     except BattleRefusal as player_error:
         return _json_error(str(player_error))
     except BattleDraft.DoesNotExist:
@@ -1116,8 +1166,13 @@ def battle_setup_remove(request, pk):
             _setup_context(request, draft, refusal_words().views.numeric_entry_index),
             status=400,
         )
+    roster_version = _sent_roster_version(request.POST.get(ROSTER_VERSION_FIELD))
+    if roster_version is None:
+        return _roster_changed_page(request, draft)
     try:
-        remove_draft_entry(draft, index)
+        remove_draft_entry(draft, index, roster_version=roster_version)
+    except RosterChanged:
+        return _roster_changed_page(request, draft)
     except BattleRefusal as remove_error:
         return render(
             request,
@@ -1245,8 +1300,18 @@ def battle_setup_entry_team(request, pk):
             _setup_context(request, draft, refusal_words().views.numeric_entry_index),
             status=400,
         )
+    roster_version = _sent_roster_version(request.POST.get(ROSTER_VERSION_FIELD))
+    if roster_version is None:
+        return _roster_changed_page(request, draft)
     try:
-        set_entry_team(draft, index, (request.POST.get("team") or "").strip())
+        set_entry_team(
+            draft,
+            index,
+            (request.POST.get("team") or "").strip(),
+            roster_version=roster_version,
+        )
+    except RosterChanged:
+        return _roster_changed_page(request, draft)
     except BattleRefusal as move_error:
         return render(
             request,
@@ -1276,12 +1341,18 @@ def battle_setup_entry_player(request, pk):
             _setup_context(request, draft, refusal_words().views.numeric_entry_index),
             status=400,
         )
+    roster_version = _sent_roster_version(request.POST.get(ROSTER_VERSION_FIELD))
+    if roster_version is None:
+        return _roster_changed_page(request, draft)
     try:
         set_draft_entry_player(
             draft,
             index,
             (request.POST.get(control.PLAYS_KEY) or "").strip(),
+            roster_version=roster_version,
         )
+    except RosterChanged:
+        return _roster_changed_page(request, draft)
     except BattleRefusal as player_error:
         return render(
             request,

@@ -27,6 +27,7 @@ from battle.services import (
     start_battle,
     start_draft,
 )
+from battle.views import ROSTER_VERSION_FIELD
 from battle.wording import words
 from common.test_helpers import BaseTestCase, create_character, says
 from parties.models import Party, PartyMembership
@@ -78,19 +79,21 @@ class DraftTeamLedgerTest(BaseTestCase):
         add_draft_entry(
             self.draft, self.dm, kind="fighter", archetype="brawler", team="Red"
         )
-        set_entry_team(self.draft, 0, "Blue")
+        set_entry_team(self.draft, 0, "Blue", roster_version=self.draft.roster_version)
         self.draft.refresh_from_db()
         self.assertEqual(self.draft.roster_json[0]["team"], "Blue")
-        set_entry_team(self.draft, 0, "")
+        set_entry_team(self.draft, 0, "", roster_version=self.draft.roster_version)
         self.draft.refresh_from_db()
         self.assertNotIn("team", self.draft.roster_json[0])
 
     def test_set_entry_team_refuses_unknown_team_and_bad_index(self):
         add_draft_entry(self.draft, self.dm, kind="open_seat")
         with self.assertRaises(ValueError):
-            set_entry_team(self.draft, 0, "Nobody")
+            set_entry_team(
+                self.draft, 0, "Nobody", roster_version=self.draft.roster_version
+            )
         with self.assertRaises(ValueError):
-            set_entry_team(self.draft, 5, "")
+            set_entry_team(self.draft, 5, "", roster_version=self.draft.roster_version)
 
     def test_remove_team_disbands_to_the_free_pool(self):
         add_draft_team(self.draft, "Red")
@@ -507,7 +510,14 @@ class TeamSetupViewsTest(BaseTestCase):
         self.assertEqual(response.status_code, 302)
         add_draft_entry(self.draft, self.dm, kind="fighter", archetype="brawler")
         move_url = self.reverse("battle:setup-entry-team", args=[self.draft.pk])
-        response = self.client.post(move_url, {"index": "0", "team": "The Wolves"})
+        response = self.client.post(
+            move_url,
+            {
+                "index": "0",
+                ROSTER_VERSION_FIELD: str(self.draft.roster_version),
+                "team": "The Wolves",
+            },
+        )
         self.assertEqual(response.status_code, 302)
         self.draft.refresh_from_db()
         self.assertEqual(self.draft.roster_json[0]["team"], "The Wolves")

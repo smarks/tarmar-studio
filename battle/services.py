@@ -119,7 +119,7 @@ from .persistence import (
 )
 from .profiles import EVENTS_SO_FAR_KEY, PAUSED_BOARD_KEY
 from .refusal_words import refusal_words
-from .refusals import BattleRefusal
+from .refusals import BattleRefusal, RosterChanged
 from .signals import battle_ended
 from .spells import get_spell
 from .wording import game_master_name, words
@@ -1168,6 +1168,33 @@ def holds_draft[**Params, Result](
     return held
 
 
+def _hold_to_roster_version(draft: BattleDraft, roster_version: int) -> None:
+    """Refuse a write naming a line by position from a page drawn before the
+    roster's lines last moved (issue #349).
+
+    Called inside :func:`holds_draft`, so ``draft`` is the locked row as the
+    last change left it, not the caller's copy.
+
+    Args:
+        draft: The locked draft.
+        roster_version: The :attr:`BattleDraft.roster_version` the writer's
+            page was drawn at.
+
+    Raises:
+        RosterChanged: The roster's lines have moved since.
+    """
+    if roster_version != draft.roster_version:
+        raise RosterChanged(refusal_words().services.roster_changed)
+
+
+def _save_moved_roster(draft: BattleDraft, roster: list[dict]) -> None:
+    """Save a roster whose lines moved (an entry added or removed), counting
+    the move so pages drawn before it are refused (issue #349)."""
+    draft.roster_json = roster
+    draft.roster_version += 1
+    draft.save(update_fields=["roster_json", "roster_version", "updated_at"])
+
+
 #: A draft roster entry that is a fighter generated from an archetype.
 FIGHTER_ENTRY = "fighter"
 #: A draft roster entry that is a beast picked from the bestiary.
@@ -1311,7 +1338,9 @@ class DraftPlayers:
 
 
 @holds_draft
-def set_draft_entry_player(draft: BattleDraft, index: int, plays: str) -> None:
+def set_draft_entry_player(
+    draft: BattleDraft, index: int, plays: str, *, roster_version: int
+) -> None:
     """Name who plays one roster entry, by roster position (#337, #338).
 
     The setup page's only write of a line's player, made by the draft's
@@ -1325,11 +1354,14 @@ def set_draft_entry_player(draft: BattleDraft, index: int, plays: str) -> None:
         draft: The draft.
         index: The entry's roster position.
         plays: One of :data:`battle.control.PLAYS_CHOICES`.
+        roster_version: The roster version the writer's page was drawn at.
 
     Raises:
-        BattleRefusal: for a position the roster does not have, or a choice
-            not offered for that entry.
+        BattleRefusal: for a page drawn before the roster's lines moved, a
+            position the roster does not have, or a choice not offered for
+            that entry.
     """
+    _hold_to_roster_version(draft, roster_version)
     roster = list(draft.roster_json or [])
     if not 0 <= index < len(roster):
         raise BattleRefusal(refusal_words().services.no_such_muster_entry)
@@ -1384,14 +1416,21 @@ def remove_draft_team(draft: BattleDraft, name: str) -> None:
 
 
 @holds_draft
-def set_entry_team(draft: BattleDraft, index: int, team: str) -> None:
+def set_entry_team(
+    draft: BattleDraft, index: int, team: str, *, roster_version: int
+) -> None:
     """Move one muster entry (by roster position) onto a team, or off all
     of them (``team=""`` returns it to the free-for-all pool).
 
+    ``roster_version`` is the roster version the writer's page was drawn at
+    (issue #349).
+
     Raises:
-        ValueError: for a position the roster does not have, or a team the
-            draft does not have.
+        BattleRefusal: for a page drawn before the roster's lines moved, a
+            position the roster does not have, or a team the draft does not
+            have.
     """
+    _hold_to_roster_version(draft, roster_version)
     roster = list(draft.roster_json or [])
     if not 0 <= index < len(roster):
         raise BattleRefusal(refusal_words().services.no_such_muster_entry)
@@ -1483,8 +1522,7 @@ def import_party_into_draft(draft: BattleDraft, user, party_id: int) -> dict:
     roster.extend(
         {"kind": CHARACTER_ENTRY, "character_id": pk, "team": team} for pk in importable
     )
-    draft.roster_json = roster
-    draft.save(update_fields=["roster_json", "updated_at"])
+    _save_moved_roster(draft, roster)
     return {
         "team": team,
         "imported": len(importable),
@@ -1571,23 +1609,26 @@ def add_draft_entry(
     if plays:
         entry = DraftPlayers.of(draft, [entry]).with_plays(entry, plays)
     roster.append(entry)
-    draft.roster_json = roster
-    draft.save(update_fields=["roster_json", "updated_at"])
+    _save_moved_roster(draft, roster)
 
 
 @holds_draft
-def remove_draft_entry(draft: BattleDraft, index: int) -> None:
+def remove_draft_entry(draft: BattleDraft, index: int, *, roster_version: int) -> None:
     """Strike one entry (by roster position) off the draft's muster.
 
+    ``roster_version`` is the roster version the writer's page was drawn at
+    (issue #349).
+
     Raises:
-        ValueError: for a position the roster does not have.
+        BattleRefusal: for a page drawn before the roster's lines moved, or a
+            position the roster does not have.
     """
+    _hold_to_roster_version(draft, roster_version)
     roster = list(draft.roster_json or [])
     if not 0 <= index < len(roster):
         raise BattleRefusal(refusal_words().services.no_such_muster_entry)
     roster.pop(index)
-    draft.roster_json = roster
-    draft.save(update_fields=["roster_json", "updated_at"])
+    _save_moved_roster(draft, roster)
 
 
 def makers_own_character_ids(

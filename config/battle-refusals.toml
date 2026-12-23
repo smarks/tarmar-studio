@@ -20,6 +20,11 @@ combatant_count = "A battle needs between {fewest} and {most} combatants (charac
 team_needs_name = "A team needs a name"
 no_such_team = "No such team on this draft"
 no_such_muster_entry = "No such entry on the roster"
+# A setup page drawn before a line was added or removed elsewhere (another
+# tab, a stale page) names lines by positions that have moved (#349).
+roster_changed = "The roster changed since this page was drawn, so nothing was changed. Here it is as it stands now; make the change again if it is still wanted."
+# The same, said by the setup page's autosave, which cannot redraw the page.
+roster_changed_reload = "The roster changed since this page was drawn, so this was not saved. Reload the page to see it as it stands now."
 # Who plays a roster line (#337): a choice the line does not offer, and a
 # player's battle seating another account in one of its characters (#252
 # ruling 3: a player's battle fights another player's character as a copy).

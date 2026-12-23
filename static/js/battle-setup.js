@@ -93,7 +93,10 @@ if (typeof module !== 'undefined' && module.exports) {
      * roster line's "Played by" menu is one field per line on the page
      * (data-field is unique to the line) but one field on the server: its
      * container names that field (data-entry-field) and the line's roster
-     * position (data-entry-index), and the body carries both (#338).
+     * position (data-entry-index), and the body carries both (#338), with
+     * the roster version the page was drawn at, under the name the page
+     * gives it (data-entry-version-field, data-entry-version; #349), so a
+     * page drawn before a line moved is refused rather than change another.
      *
      * @param {string} field - the container's data-field
      * @param {*} value - what the field holds
@@ -102,11 +105,17 @@ if (typeof module !== 'undefined' && module.exports) {
     function setupSaveBody(field, value) {
         const container = document.querySelector(`[data-field="${field}"]`);
         if (container && container.dataset.entryField) {
-            return {
+            const body = {
                 field: container.dataset.entryField,
                 index: Number(container.dataset.entryIndex),
                 value,
             };
+            if (container.dataset.entryVersionField) {
+                body[container.dataset.entryVersionField] = Number(
+                    container.dataset.entryVersion
+                );
+            }
+            return body;
         }
         return { field, value };
     }
