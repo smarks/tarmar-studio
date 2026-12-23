@@ -6,6 +6,7 @@ import string
 import subprocess
 import threading
 import time
+import unittest
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
@@ -27,6 +28,7 @@ from common.middleware import PublicPathPassphraseMiddleware
 from common.refusal_words import refusal_words as common_refusal_words
 from common.roles import ROLE_PLACEHOLDER_VALUES
 from common.rolling import Roller, RollRecord
+from common.services import ollama_client
 from common.theme import CLASSIC_ARENA_THEME
 from reference.paths import CANON_TESTS_DIR_NAME, DM_RULES_DIR, REPO_ROOT
 
@@ -815,6 +817,33 @@ def write_fake_corpus(root: Path) -> None:
         "# Proposal\n\nA dragon emperor with a mana sword. Not canon.\n",
         encoding="utf-8",
     )
+
+
+def format_refusal(test: unittest.TestCase) -> httpx.HTTPStatusError:
+    """What Ollama raises for ``format`` on a runner that cannot constrain
+    output (tarmar-studio #251), for a test to hand a mocked call.
+
+    The client remembers a refusal for the rest of the process, and no test
+    runner resets a module's state between tests: under ``manage.py test``
+    one test's refusal sent every later test's structured call straight to
+    its fallback (#433). So a test makes a refusal here, and the memory of it
+    goes when that test ends. The root conftest fails any test that ends with
+    a refusal still remembered, however it was made.
+
+    Args:
+        test: The test that will see the refusal; its cleanups forget it.
+
+    Returns:
+        The error, on a response whose ``raise_for_status`` raises it, as a
+        streamed call reads it.
+    """
+    test.addCleanup(ollama_client.forget_format_refusals)
+    response = Mock(status_code=ollama_client.STRUCTURED_OUTPUT_UNAVAILABLE_STATUS)
+    refusal = httpx.HTTPStatusError(
+        "structured output is unavailable", request=Mock(), response=response
+    )
+    response.raise_for_status.side_effect = refusal
+    return refusal
 
 
 # How long the stand-in below holds a response open for the client to hang

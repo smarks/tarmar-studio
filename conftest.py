@@ -5,6 +5,7 @@ inherit the git or deploy variables of whatever process started it.
 """
 
 import os
+from collections.abc import Iterator
 
 import httpx
 import pytest
@@ -12,6 +13,11 @@ import pytest
 from common.services import ollama_client
 
 UNREACHABLE = "Ollama is not reachable from the unit suite"
+
+REFUSAL_OUTLIVED = (
+    "This test ended with a format refusal still remembered for {remembered}. "
+    "Make it with common.test_helpers.format_refusal, which forgets it (#433)."
+)
 
 INHERITED_VARIABLE_PREFIXES: tuple[str, ...] = ("GIT_", "TARMAR_")
 
@@ -111,13 +117,19 @@ def ollama_is_unreachable(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def no_runner_has_refused_format():
-    """Start each test from a process that has seen no ``format`` refusal.
+def no_format_refusal_outlives_its_test() -> Iterator[None]:
+    """Fail a test that ends with a ``format`` refusal still remembered.
 
     ``ollama_client`` remembers a runner that refused structured output for
-    the process's life (tarmar-studio #251), so one test's refusal would
-    otherwise send the next test's structured call straight to its fallback.
+    the process (tarmar-studio #251), so a refusal one test leaves behind
+    sends a later test's structured call straight to its fallback (#433).
+    ``common.test_helpers.format_refusal`` forgets the refusal it makes when
+    its test ends, and a test's own cleanups run before this teardown; a
+    refusal made any other way is caught here. The memory is cleared before
+    the failure, so one leak fails one test, not every test after it.
     """
-    ollama_client.forget_format_refusals()
     yield
-    ollama_client.forget_format_refusals()
+    remembered = ollama_client.format_refusals()
+    if remembered:
+        ollama_client.forget_format_refusals()
+        pytest.fail(REFUSAL_OUTLIVED.format(remembered=remembered))

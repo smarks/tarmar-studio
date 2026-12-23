@@ -12,6 +12,7 @@ timeout propagation, now that the exclusion has been lifted.
 import json
 import threading
 import time
+import unittest
 from unittest.mock import MagicMock, Mock, patch
 
 import httpx
@@ -24,6 +25,7 @@ from common.test_helpers import (
     STAND_IN_TIMEOUT,
     HandFiredDeadlines,
     StallingOllama,
+    format_refusal,
 )
 
 # The suite's conftest replaces open_stream for every test; the deadline
@@ -406,13 +408,7 @@ class ChatStructuredTest(TestCase):
     def test_a_runner_that_refuses_format_gets_the_schema_in_the_prompt(
         self, mock_chat
     ):
-        refusal = httpx.HTTPStatusError(
-            "structured output is unavailable",
-            request=MagicMock(),
-            response=MagicMock(
-                status_code=ollama_client.STRUCTURED_OUTPUT_UNAVAILABLE_STATUS
-            ),
-        )
+        refusal = format_refusal(self)
         mock_chat.side_effect = [refusal, '{"name": "Wren"}']
 
         reply = ollama_client.chat_structured(
@@ -900,13 +896,7 @@ class ChatDeadlineTest(TestCase):
 
     @patch("common.services.ollama_client.chat")
     def test_the_structured_fallback_shares_the_one_deadline(self, mock_chat):
-        refusal = httpx.HTTPStatusError(
-            "structured output is unavailable",
-            request=MagicMock(),
-            response=MagicMock(
-                status_code=ollama_client.STRUCTURED_OUTPUT_UNAVAILABLE_STATUS
-            ),
-        )
+        refusal = format_refusal(self)
         mock_chat.side_effect = [refusal, "{}"]
 
         ollama_client.chat_structured(
@@ -1021,22 +1011,29 @@ def _streamed(*lines: dict) -> MagicMock:
     response = MagicMock()
     response.iter_lines.return_value = iter(json.dumps(line) for line in lines)
     response.raise_for_status.return_value = None
+    return _answered(response)
+
+
+def _answered(response: object) -> MagicMock:
+    """An ``open_stream`` context whose answer is ``response``."""
     context = MagicMock()
     context.__enter__.return_value = response
     context.__exit__.return_value = False
     return context
 
 
-def _refused(status: int = ollama_client.STRUCTURED_OUTPUT_UNAVAILABLE_STATUS):
-    """An ``open_stream`` context whose answer is the status ``status``."""
+def _refused(test: TestCase) -> MagicMock:
+    """An ``open_stream`` context whose answer refuses ``format`` (#251)."""
+    return _answered(format_refusal(test).response)
+
+
+def _failed(status: int) -> MagicMock:
+    """An ``open_stream`` context whose answer is the error status ``status``."""
     response = MagicMock(status_code=status)
     response.raise_for_status.side_effect = httpx.HTTPStatusError(
-        "structured output is unavailable", request=MagicMock(), response=response
+        "failed", request=MagicMock(), response=response
     )
-    context = MagicMock()
-    context.__enter__.return_value = response
-    context.__exit__.return_value = False
-    return context
+    return _answered(response)
 
 
 class StreamChatStructuredTest(TestCase):
@@ -1091,7 +1088,7 @@ class StreamChatStructuredTest(TestCase):
         self, mock_stream
     ):
         mock_stream.side_effect = [
-            _refused(),
+            _refused(self),
             _streamed(
                 {"message": {"content": "{}"}, "done": True, "done_reason": "length"}
             ),
@@ -1114,7 +1111,7 @@ class StreamChatStructuredTest(TestCase):
         """A refusing runner costs one refused request per process, not one per
         turn."""
         answer = {"message": {"content": "{}"}, "done": True}
-        mock_stream.side_effect = [_refused(), _streamed(answer), _streamed(answer)]
+        mock_stream.side_effect = [_refused(self), _streamed(answer), _streamed(answer)]
 
         self.ask()
         self.ask()
@@ -1129,7 +1126,7 @@ class StreamChatStructuredTest(TestCase):
     @patch("common.services.ollama_client.open_stream")
     def test_the_refusal_is_remembered_for_that_model_only(self, mock_stream):
         answer = {"message": {"content": "{}"}, "done": True}
-        mock_stream.side_effect = [_refused(), _streamed(answer), _streamed(answer)]
+        mock_stream.side_effect = [_refused(self), _streamed(answer), _streamed(answer)]
 
         self.ask()
         list(
@@ -1146,7 +1143,7 @@ class StreamChatStructuredTest(TestCase):
     @patch("common.services.ollama_client.open_stream")
     def test_any_other_status_propagates_and_is_not_remembered(self, mock_stream):
         answer = {"message": {"content": "{}"}, "done": True}
-        mock_stream.side_effect = [_refused(500), _streamed(answer)]
+        mock_stream.side_effect = [_failed(500), _streamed(answer)]
 
         with self.assertRaises(httpx.HTTPStatusError):
             self.ask()
@@ -1166,7 +1163,7 @@ class StreamChatStructuredTest(TestCase):
         only (tarmar-studio #251)."""
         answer = {"message": {"content": "{}"}, "done": True}
         mock_stream.side_effect = [
-            _refused(),
+            _refused(self),
             _streamed(answer),
             _streamed(answer),
             _streamed(answer),
@@ -1195,7 +1192,7 @@ class StreamChatStructuredTest(TestCase):
     @patch("common.services.ollama_client.open_stream")
     def test_a_refusal_is_logged_as_a_warning(self, mock_stream):
         mock_stream.side_effect = [
-            _refused(),
+            _refused(self),
             _streamed({"message": {"content": "{}"}, "done": True}),
         ]
 
@@ -1223,17 +1220,12 @@ class StreamChatStructuredTest(TestCase):
 
     def test_the_resent_request_takes_a_hang_up_the_callers_still_reaches(self):
         sent_hang_ups: list[ollama_client.HangUp | None] = []
+        refusal = format_refusal(self)
 
         def stream_chat(model, messages, *, hang_up, response_format, **_call):
             sent_hang_ups.append(hang_up)
             if response_format is not None:
-                raise httpx.HTTPStatusError(
-                    "structured output is unavailable",
-                    request=MagicMock(),
-                    response=MagicMock(
-                        status_code=ollama_client.STRUCTURED_OUTPUT_UNAVAILABLE_STATUS
-                    ),
-                )
+                raise refusal
             yield "{}"
 
         callers = ollama_client.HangUp()
@@ -1258,13 +1250,7 @@ class ChatStructuredRemembersTest(TestCase):
 
     @patch("common.services.ollama_client.chat")
     def test_after_a_refusal_it_asks_without_format_at_once(self, mock_chat):
-        refusal = httpx.HTTPStatusError(
-            "structured output is unavailable",
-            request=MagicMock(),
-            response=MagicMock(
-                status_code=ollama_client.STRUCTURED_OUTPUT_UNAVAILABLE_STATUS
-            ),
-        )
+        refusal = format_refusal(self)
         mock_chat.side_effect = [refusal, "first", "second"]
 
         replies = [
@@ -1282,3 +1268,32 @@ class ChatStructuredRemembersTest(TestCase):
         third = mock_chat.call_args_list[2]
         self.assertIsNone(third.kwargs["response_format"])
         self.assertEqual(third.args[1], self._build_messages(schema_in_prompt=True))
+
+
+class ARefusalEndsWithTheTestThatMadeItTest(TestCase):
+    """The client remembers a refusal for the process, and no runner resets a
+    module's state between tests: under ``manage.py test`` one test's refusal
+    sent every later structured call straight to its fallback (#433)."""
+
+    @patch("common.services.ollama_client.chat")
+    def test_the_next_test_asks_with_format_again(self, mock_chat):
+        # Stands for the test that makes the refusal; this one is the next.
+        maker = unittest.FunctionTestCase(lambda: None)
+        mock_chat.side_effect = [format_refusal(maker), "{}", "{}"]
+
+        def ask() -> str:
+            return ollama_client.chat_structured(
+                "llama3",
+                ChatStructuredTest._build_messages,
+                {},
+                refusal_kept_seconds=KEPT_SECONDS,
+            )
+
+        ask()
+        maker.doCleanups()
+        ask()
+
+        self.assertEqual(
+            [call.kwargs["response_format"] for call in mock_chat.call_args_list],
+            [{}, None, {}],
+        )

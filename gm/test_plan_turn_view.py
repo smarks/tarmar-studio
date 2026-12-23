@@ -3,10 +3,11 @@
 import json
 import threading
 import time
+import unittest
+from collections.abc import Iterator
 from contextlib import ExitStack
 from unittest.mock import Mock, patch
 
-import httpx
 from django.test import override_settings
 from django.utils.html import escape
 
@@ -14,11 +15,11 @@ from common.roles import AI_DM
 from common.services import ollama_client
 from common.services.ollama_client import (
     DONE_REASON_LENGTH,
-    STRUCTURED_OUTPUT_UNAVAILABLE_STATUS,
     StreamReportedError,
 )
 from common.test_helpers import (
     BaseTestCase,
+    format_refusal,
     held_until,
     logged_exception,
     mark_gate_passed,
@@ -120,14 +121,10 @@ def scripted(*replies, clock: FakeMonotonicClock | None = None):
     return stream, calls
 
 
-def refused_before_any_token():
+def refused_before_any_token(test: unittest.TestCase) -> Iterator[str]:
     """A stream the runner refuses for its ``format``, as ``stream_chat``
     raises it: on the first read, before any token (tarmar-studio #251)."""
-    raise httpx.HTTPStatusError(
-        "structured output is unavailable",
-        request=Mock(),
-        response=Mock(status_code=STRUCTURED_OUTPUT_UNAVAILABLE_STATUS),
-    )
+    raise format_refusal(test)
     yield ""  # pragma: no cover - a generator that refuses on its first read
 
 
@@ -504,7 +501,7 @@ class PlanTurnViewTest(PlanTurnTestCase):
             formats.append(call.get("response_format"))
             if call.get("response_format") is None:
                 return stream(model, messages, **call)
-            return refused_before_any_token()
+            return refused_before_any_token(self)
 
         with patch(
             "gm.turn_engine.model.ollama_client.stream_chat", side_effect=refusing
@@ -529,7 +526,7 @@ class PlanTurnViewTest(PlanTurnTestCase):
             formats.append(call.get("response_format"))
             if call.get("response_format") is None:
                 return stream(model, messages, **call)
-            return refused_before_any_token()
+            return refused_before_any_token(self)
 
         refused_at = 1000.0
         # Read when the refusal is noted, then by the next turn's plan, whose
