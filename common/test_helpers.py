@@ -652,17 +652,18 @@ def create_character(user, **overrides):
 
 
 class FakeWallClock:
-    """Whole seconds since the epoch that move only when a test says so."""
+    """Seconds since the epoch that move only when a test says so."""
 
     def __init__(self) -> None:
         # The start of a minute, so a 60-second window starts here too.
-        self.now = 1_800_000_000
+        self.now: float = 1_800_000_000
 
     def __call__(self) -> float:
         return float(self.now)
 
-    def advance(self, seconds: int) -> None:
-        """Move the clock forward by ``seconds``."""
+    def advance(self, seconds: float) -> None:
+        """Move the clock forward by ``seconds``, a fraction of one included,
+        so a test can land between two whole seconds (issue #322)."""
         self.now += seconds
 
     def aware(self) -> datetime:

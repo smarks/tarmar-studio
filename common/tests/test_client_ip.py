@@ -15,6 +15,7 @@ from django.test import RequestFactory, TestCase, override_settings
 
 from common.helpers import UNKNOWN_CLIENT_IP, client_ip
 from common.middleware import TrustedProxyClientIPMiddleware
+from common.test_helpers import FakeWallClock, limiter_clock
 
 # The peer nginx connects from: it proxies to gunicorn over loopback.
 PROXY_ADDRESS = "127.0.0.1"
@@ -296,9 +297,11 @@ class GateRateLimitBucketTest(TestCase):
     def test_limit_still_bites_the_client_that_earned_it(self):
         """Per-client keying must not become no limit at all."""
         guesser = {"REMOTE_ADDR": PROXY_ADDRESS, "HTTP_X_REAL_IP": REAL_CLIENT}
-        self._exhaust(**guesser)
-
-        response = self._guess(**guesser)
+        # On a still clock the refusal lands the moment the window opened, so
+        # it names the whole window on any machine (issue #322).
+        with limiter_clock(FakeWallClock()):
+            self._exhaust(**guesser)
+            response = self._guess(**guesser)
         self.assertEqual(response.status_code, 429)
         self.assertEqual(response["Retry-After"], "300")
 

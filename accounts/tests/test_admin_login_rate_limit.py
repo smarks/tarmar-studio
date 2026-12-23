@@ -23,7 +23,13 @@ from accounts.login_limit import (
 from accounts.models import User
 from common.models import RateLimitCounter
 from common.refusal_words import refusal_words
-from common.test_helpers import TEST_CLIENT_ADDRESS, TEST_PASSWORD, mark_gate_passed
+from common.test_helpers import (
+    TEST_CLIENT_ADDRESS,
+    TEST_PASSWORD,
+    FakeWallClock,
+    limiter_clock,
+    mark_gate_passed,
+)
 
 WRONG_PASSWORD = "not-the-password"
 #: The counter key the test client's address charges, at either door.
@@ -42,6 +48,9 @@ class AdminLoginRateLimitTest(TestCase):
         self.admin_index_url = reverse("admin:index")
         self.site_login_url = reverse("login")
         mark_gate_passed(self.client)
+        # Every guess lands at the moment its window opened, so the lockout's
+        # Retry-After is the whole window on any machine (issue #322).
+        self.enterContext(limiter_clock(FakeWallClock()))
 
     def _admin_attempt(self, password: str = TEST_PASSWORD):
         return self.client.post(

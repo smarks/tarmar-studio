@@ -35,7 +35,7 @@ from datetime import timedelta
 
 from django.db import transaction
 from django.db.models import F
-from django.http import HttpRequest, HttpResponse
+from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.template.loader import render_to_string
 from django.utils import timezone
 
@@ -51,11 +51,53 @@ from common.models import RateLimitCounter
 GUESS_MAX_ATTEMPTS = 10
 GUESS_WINDOW_SECONDS = 300
 
+#: The header a 429 names its wait in, in whole seconds (RFC 9110 §10.2.3).
+RETRY_AFTER_HEADER = "Retry-After"
+
+
+def seconds_to_wait(key: str) -> int:
+    """The wait a 429 refusing on ``key`` states: what is left of its window.
+
+    Not the window's whole length: a client refused 290 s into a 300 s window
+    is told 10, the time after which it is served (issue #322). Never less
+    than one second, so a window that closed between the caller's count and
+    this read still gives a wait a client can act on, and the page's minutes,
+    rounded up from it, never read zero.
+
+    Args:
+        key: The counter the request was refused on.
+
+    Returns:
+        Whole seconds until the window closes, rounded up, and at least 1.
+    """
+    return max(1, seconds_until_window_closes(key))
+
+
+def too_many_requests_json(message: str, wait_seconds: int) -> JsonResponse:
+    """The 429 a JSON endpoint answers with, its wait in body and header.
+
+    ``{"error": message, "retry_after": wait_seconds}`` with a
+    ``Retry-After`` header saying the same, so a page can show the sentence
+    and a client can wait exactly as long as it has to. The views' limiter
+    (``common.decorators.rate_limit``) and the guest-battle limits
+    (``battle.limits``) both answer through this.
+
+    Args:
+        message: The refusal the page shows.
+        wait_seconds: Whole seconds until the request would be served.
+
+    Returns:
+        The 429.
+    """
+    response = JsonResponse({"error": message, "retry_after": wait_seconds}, status=429)
+    response[RETRY_AFTER_HEADER] = str(wait_seconds)
+    return response
+
 
 def too_many_attempts(
     message: str,
     *,
-    window_seconds: int,
+    counter_key: str,
     headline: str,
     request: HttpRequest | None = None,
     hint: str = "",
@@ -63,8 +105,10 @@ def too_many_attempts(
 ) -> HttpResponse:
     """The 429 a spent guessing budget answers with.
 
-    ``Retry-After`` carries the window in seconds, so a client is told when
-    the budget reopens rather than left to guess.
+    ``Retry-After`` carries the seconds left in the refusing window, so a
+    client is told when the budget reopens rather than left to guess. It
+    used to carry the window's whole length, however much of it had passed
+    (issue #322).
 
     The body used to be that sentence and nothing else -- a bare
     ``HttpResponse``, so the browser drew it in Times New Roman on white with
@@ -77,7 +121,8 @@ def too_many_attempts(
 
     Args:
         message: What to say in the body.
-        window_seconds: The limiter's fixed window, sent as ``Retry-After``
+        counter_key: The counter the request was refused on. What is left of
+            its window is sent as ``Retry-After`` (:func:`seconds_to_wait`)
             and shown to the reader rounded up to whole minutes.
         headline: The line above the message, so the gate and the sign-in can
             each say what has stopped answering. Every caller's is wording
@@ -99,7 +144,8 @@ def too_many_attempts(
     Returns:
         A 429 carrying the rendered page and a ``Retry-After`` header.
     """
-    wait_minutes = max(1, -(-window_seconds // 60))
+    wait_seconds = seconds_to_wait(counter_key)
+    wait_minutes = math.ceil(wait_seconds / 60)
     body = render_to_string(
         "429.html",
         {
@@ -112,7 +158,7 @@ def too_many_attempts(
         request=request,
     )
     response = HttpResponse(body, status=429)
-    response["Retry-After"] = str(window_seconds)
+    response[RETRY_AFTER_HEADER] = str(wait_seconds)
     return response
 
 

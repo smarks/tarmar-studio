@@ -38,7 +38,7 @@ from common.gate import (
     normalize_passphrase,
 )
 from common.middleware import GateRateLimitMiddleware, gate_counter_key
-from common.rate_limit import GUESS_WINDOW_SECONDS, current_count, too_many_attempts
+from common.rate_limit import current_count, too_many_attempts
 from common.refusal_words import refusal_words
 from common.test_helpers import TEST_CLIENT_ADDRESS
 
@@ -298,7 +298,7 @@ class GateHintTest(TestCase):
         not carry the gate's, nor an empty hint paragraph."""
         response = too_many_attempts(
             refusal_words().login.lockout_message,
-            window_seconds=GUESS_WINDOW_SECONDS,
+            counter_key=gate_counter_key(TEST_CLIENT_ADDRESS),
             headline=refusal_words().login.lockout_headline,
         )
         self.assertEqual(response.status_code, 429)

@@ -403,7 +403,7 @@ class GateRateLimitMiddleware:
                 help_offered = door_help(request)
                 return too_many_attempts(
                     refusal_words().gate.lockout_message,
-                    window_seconds=self.WINDOW_SECONDS,
+                    counter_key=cache_key,
                     headline=refusal_words().gate.lockout_headline,
                     request=request,
                     hint=help_offered.hint,

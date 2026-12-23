@@ -70,6 +70,7 @@ from common.helpers import (
 from common.mixins import ActivePageMixin
 from common.pagination import PAGE_SIZE, query_without
 from common.pickers import NO_SUCH_PICKER, asked_for, picker_body_response
+from common.rate_limit import too_many_requests_json
 from common.refusal_words import refusal_words as common_refusal_words
 from common.seeds import InvalidSeed, parse_seed
 
@@ -400,10 +401,13 @@ class BattleListView(
         # Why the New battle button is disabled, when it is. Rendered from
         # the same sentence the create endpoint refuses on, so the page
         # cannot promise something the server will decline.
-        context["creation_blocker"] = (
+        creation_block = (
             guest_creation_blocker(self.request, actor.guest_key)
             if actor.is_guest
             else None
+        )
+        context["creation_blocker"] = (
+            creation_block.sentence if creation_block is not None else None
         )
         return context
 
@@ -815,9 +819,9 @@ def battle_setup_create(request):
     """
     actor = actor_of(request, claim=True)
     if actor.is_guest:
-        blocker = guest_creation_blocker(request, actor.guest_key)
-        if blocker:
-            return _json_error(blocker, status=429)
+        block = guest_creation_blocker(request, actor.guest_key)
+        if block is not None:
+            return too_many_requests_json(block.sentence, block.wait_seconds)
         charge_guest_creation(request)
     draft = BattleDraft.objects.create(
         created_by=actor.user,

@@ -30,11 +30,11 @@ import logging
 from collections.abc import Callable
 
 from django.core.exceptions import BadRequest, PermissionDenied, SuspiciousOperation
-from django.http import Http404, HttpRequest, HttpResponseBase, JsonResponse
+from django.http import Http404, HttpRequest, HttpResponseBase
 from django.http.multipartparser import MultiPartParserError
 
 from common.helpers import _json_error, client_ip, wants_json
-from common.rate_limit import charge, seconds_until_window_closes
+from common.rate_limit import charge, seconds_to_wait, too_many_requests_json
 from common.refusal_words import refusal_words
 
 __all__ = [
@@ -113,16 +113,9 @@ def rate_limit(
             key = rate_limit_key(key_prefix, request)
             if charge(key, window_seconds) <= max_requests:
                 return view(request, *args, **kwargs)
-            retry_after = seconds_until_window_closes(key)
-            response = JsonResponse(
-                {
-                    "error": refusal_words().decorators.rate_limited,
-                    "retry_after": retry_after,
-                },
-                status=429,
+            return too_many_requests_json(
+                refusal_words().decorators.rate_limited, seconds_to_wait(key)
             )
-            response["Retry-After"] = str(retry_after)
-            return response
 
         return limited
 

@@ -550,7 +550,7 @@ sequenceDiagram
         V->>LV: POST username and password
         LV->>RL: current_count rate_limit:login_failures:ip_X
         alt 10 or more failures in 300s
-            RL-->>V: 429 text, Retry-After 300
+            RL-->>V: 429 page, Retry-After the seconds left in the window
         else
             LV->>RL: charge before checking the password
             LV->>DB: authenticate
